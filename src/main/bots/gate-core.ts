@@ -1,0 +1,365 @@
+/**
+ * The gate of a bot session (ADR-0030, spec "The gate", contracts §3).
+ *
+ * A bot may write code and run commands, and must never change its own rules: `bot.md`, its routines
+ * (Harnu's data folder), or a file that later runs outside its sandbox. This module is the ONLY place
+ * that protection is built, `--settings` and tool flags included, and it is pure: paths in, flags out.
+ *
+ * Three layers, each for what the others do not cover:
+ *  - path rules (`Edit(...)`, `Read(...)`) hold the file tools;
+ *  - the sandbox holds commands, enforced by the operating system whatever a script does;
+ *  - {@link gateProblems} reads the final command line, so nothing added later can loosen either.
+ */
+
+import * as path from 'node:path'
+import { splitOptionArgs } from '../claude-args'
+import { SCOPED_MCP_DIR, credentialPaths, type CredentialPath } from '../mcp/credential-files'
+
+export type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'child'
+
+export interface GateInput {
+  column: BotColumn
+  /** The bot of this session. */
+  bot: { id: string }
+  /** Real path of its home. */
+  home: string
+  /** Real paths of every other bot. */
+  otherHomes: string[]
+  /** Real path the session starts in. */
+  workFolder: string
+  /** Absent outside a repository. */
+  mainCheckout?: string
+  /** Real paths of the linked worktrees at start, without `workFolder`. */
+  otherWorktrees: string[]
+  /** The common git directory. */
+  gitDir?: string
+  userData: string
+  webSwitch: boolean
+  /** Harnu verbs by bare name; `[]` for a child. */
+  verbs: readonly string[]
+  recordId: string
+  /** The Hook Bridge's `hooks` map, or null when it is down. */
+  hooks: Record<string, unknown> | null
+}
+
+export interface Gate {
+  /** The one `--settings` value. */
+  settings: Record<string, unknown>
+  /** Every flag the gate owns, `--settings` included. */
+  flags: string[]
+  /** Where the caller's own `--mcp-config` and `--plugin-dir` may point; null: none is accepted. */
+  accepts: { mcpConfigDir: string | null; pluginRoot: string }
+}
+
+type RulePath = CredentialPath
+
+const NOTES = ['memory', 'journal', 'proposals'] as const
+const FILE_TOOLS = ['Edit', 'Write'] as const
+const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Skill', ...FILE_TOOLS] as const
+const SHELL_TOOLS = [
+  ...READ_ONLY_TOOLS,
+  'NotebookEdit',
+  'Bash',
+  'WebFetch',
+  'WebSearch',
+  'Agent'
+] as const
+/** Tools that write files: allowed by path, never by name. */
+const WRITES_FILES: readonly string[] = [...FILE_TOOLS, 'NotebookEdit']
+
+/** Whether the column runs commands, and so needs the sandbox to start. */
+export function hasShell(column: BotColumn): boolean {
+  return column === 'make-changes' || column === 'talk' || column === 'child'
+}
+
+/** The closed list for `--tools`. A tool a later Claude Code adds is absent until it is named here. */
+export function toolsFor(column: BotColumn, webSwitch: boolean): string[] {
+  switch (column) {
+    case 'read-only':
+      return webSwitch ? [...READ_ONLY_TOOLS, 'WebFetch'] : [...READ_ONLY_TOOLS]
+    case 'make-changes':
+      return [...SHELL_TOOLS]
+    case 'talk':
+    case 'child':
+      return [...SHELL_TOOLS, 'AskUserQuestion']
+    case 'talk-no-sandbox':
+      return [...READ_ONLY_TOOLS, 'WebFetch', 'AskUserQuestion']
+  }
+}
+
+const file = (...parts: string[]): RulePath => ({ path: path.join(...parts), kind: 'file' })
+const folder = (...parts: string[]): RulePath => ({ path: path.join(...parts), kind: 'folder' })
+
+/** What Claude Code loads, and may run, from a checkout. `.claude/worktrees/` stays writable. */
+function claudeFiles(root: string): RulePath[] {
+  return [
+    file(root, '.mcp.json'),
+    file(root, '.claude', 'settings.json'),
+    file(root, '.claude', 'settings.local.json'),
+    folder(root, '.claude', 'hooks'),
+    folder(root, '.claude', 'skills'),
+    folder(root, '.claude', 'agents'),
+    folder(root, '.claude', 'commands')
+  ]
+}
+
+/** The files `worktree-ipc.ts` reads a worktree's setup commands from. */
+function worktreeSetupFiles(root: string): RulePath[] {
+  return [
+    file(root, 'WORKTREE.md'),
+    file(root, 'worktree-manifest.md'),
+    file(root, 'WORKTREE.local.md'),
+    file(root, '.claude', 'worktree.md'),
+    file(root, 'bin', 'worktree', 'worktree.config.json')
+  ]
+}
+
+function protectedFromWriting(input: GateInput): RulePath[] {
+  const { home, otherHomes, workFolder, mainCheckout, otherWorktrees, gitDir, userData } = input
+  const roots = mainCheckout ? [workFolder, mainCheckout] : [workFolder]
+  const all = [
+    input.column === 'child' ? folder(home) : file(home, 'bot.md'),
+    ...otherHomes.map((h) => folder(h)),
+    folder(userData),
+    ...(mainCheckout
+      ? [folder(mainCheckout, '.harnu', 'memory'), folder(mainCheckout, '.harnu', 'missions-v4')]
+      : []),
+    ...roots.flatMap((r) => [...claudeFiles(r), ...worktreeSetupFiles(r)]),
+    ...otherWorktrees.flatMap(claudeFiles),
+    ...(gitDir
+      ? [file(gitDir, 'config'), file(gitDir, 'config.worktree'), folder(gitDir, 'hooks')]
+      : [])
+  ]
+  const seen = new Set<string>()
+  return all.filter((p) => !seen.has(p.path) && seen.add(p.path))
+}
+
+/**
+ * `Edit(//abs/file)` or `Edit(//abs/folder/**)`: the leading `//` is what makes a rule absolute. A rule is a
+ * pattern, so the characters that mean something in one are escaped: unescaped, a rule for `/a/[x]/bot.md`
+ * never matches that file, and a deny rule that matches nothing protects nothing (measured, 2.1.358).
+ */
+function pathRule(tool: 'Edit' | 'Read', p: RulePath): string {
+  const literal = p.path.replace(/[\\*?[\]]/g, '\\$&')
+  return `${tool}(/${literal}${p.kind === 'folder' ? '/**' : ''})`
+}
+
+/** Quote for `sh`: the data folder of macOS has a space in it. */
+function shQuote(s: string): string {
+  return `'${s.replaceAll("'", `'\\''`)}'`
+}
+
+/** The record's folder and file stem (contracts §4). */
+export function recordBase(userData: string, botId: string, recordId: string): string {
+  return path.join(userData, 'bot-sessions', botId, recordId)
+}
+
+/** The gate's own two hooks, added after the bridge's: they note each session start and finished turn. */
+function withRecordHooks(input: GateInput): Record<string, unknown> {
+  const base = recordBase(input.userData, input.bot.id, input.recordId)
+  const append = (suffix: string): unknown => ({
+    hooks: [{ type: 'command', command: `{ cat; echo; } >> ${shQuote(base + suffix)}` }]
+  })
+  const bridge = input.hooks ?? {}
+  const listOf = (event: string): unknown[] => {
+    const v = bridge[event]
+    return Array.isArray(v) ? v : []
+  }
+  return {
+    ...bridge,
+    SessionStart: [...listOf('SessionStart'), append('.starts')],
+    Stop: [...listOf('Stop'), append('.turns')]
+  }
+}
+
+export function buildGate(input: GateInput): Gate {
+  const { column, home, workFolder } = input
+  const shell = hasShell(column)
+  const child = column === 'child'
+  const tools = toolsFor(column, input.webSwitch)
+  const verbs = child ? [] : input.verbs
+  const notes = child ? [] : NOTES.map((n) => folder(home, n))
+  const denyWrite = protectedFromWriting(input)
+  const denyRead = credentialPaths(input.userData)
+
+  const settings: Record<string, unknown> = {
+    permissions: {
+      allow: [
+        ...[...notes, ...(shell ? [folder(workFolder)] : [])].map((p) => pathRule('Edit', p)),
+        ...tools.filter((t) => !WRITES_FILES.includes(t)),
+        ...verbs.map((v) => `mcp__harnu__${v}`)
+      ],
+      deny: [
+        ...denyWrite.map((p) => pathRule('Edit', p)),
+        ...denyRead.map((p) => pathRule('Read', p))
+      ],
+      disableBypassPermissionsMode: 'disable'
+    },
+    ...(shell
+      ? {
+          sandbox: {
+            enabled: true,
+            failIfUnavailable: true,
+            autoAllowBashIfSandboxed: true,
+            allowUnsandboxedCommands: false,
+            filesystem: {
+              // The folder a session works in is writable by default; a general bot's home is that folder.
+              allowWrite: workFolder === home ? [] : notes.map((p) => p.path),
+              denyWrite: denyWrite.map((p) => p.path),
+              denyRead: denyRead.map((p) => p.path)
+            },
+            // Outside the bypass the sandbox refuses every site not named; local ports stay refused.
+            network: { allowedDomains: ['*'] }
+          }
+        }
+      : {}),
+    hooks: withRecordHooks(input),
+    ...(input.hooks ? { preferredNotifChannel: 'notifications_disabled' } : {})
+  }
+
+  return {
+    settings,
+    flags: [
+      '--settings',
+      JSON.stringify(settings),
+      '--setting-sources',
+      '',
+      '--strict-mcp-config',
+      '--permission-mode',
+      'default',
+      '--tools',
+      tools.join(',')
+    ],
+    accepts: {
+      mcpConfigDir: verbs.length > 0 ? path.join(input.userData, SCOPED_MCP_DIR) : null,
+      pluginRoot: path.join(input.userData, 'skills')
+    }
+  }
+}
+
+// ---- The home -------------------------------------------------------------------------------
+
+export interface HomeFacts {
+  home: string
+  /** From `lstat`: the home, `bot.md`, the three folders, and what is in them. */
+  entries: { path: string; kind: 'file' | 'folder' | 'link' | 'missing'; links: number }[]
+}
+
+/**
+ * Whether a home may be used, and which notes to leave out. A rule is written for a path, so a link at
+ * the home, `bot.md` or a notes folder would put the real file outside it; the same goes for a `bot.md`
+ * with a second hard link, whose other name no rule covers. A linked note is only skipped.
+ */
+export function checkHome(
+  facts: HomeFacts
+): { ok: true; skip: string[] } | { ok: false; path: string } {
+  const folders = [facts.home, ...NOTES.map((n) => path.join(facts.home, n))]
+  const rules = path.join(facts.home, 'bot.md')
+  const skip: string[] = []
+  for (const e of facts.entries) {
+    if (folders.includes(e.path)) {
+      if (e.kind === 'link' || e.kind === 'file') return { ok: false, path: e.path }
+    } else if (e.path === rules) {
+      if (e.kind === 'link' || e.kind === 'folder' || e.links > 1)
+        return { ok: false, path: e.path }
+    } else if (e.kind === 'link' || (e.kind === 'file' && e.links > 1)) {
+      skip.push(e.path)
+    }
+  }
+  return { ok: true, skip }
+}
+
+// ---- The final command line -----------------------------------------------------------------
+
+/** Flags a bot session may carry besides the gate's. A closed list: an unknown flag is a problem. */
+const PLAIN_FLAGS: readonly string[] = [
+  '-p',
+  '--print',
+  '--verbose',
+  '--fork-session',
+  '--no-session-persistence'
+]
+const VALUE_FLAGS: readonly string[] = [
+  '--model',
+  '--effort',
+  '--name',
+  '--session-id',
+  '--resume',
+  '--output-format',
+  '--disallowedTools'
+]
+/** Free text: the value may start with a dash. */
+const TEXT_FLAGS: readonly string[] = ['--system-prompt', '--append-system-prompt']
+
+function isInside(root: string, p: string): boolean {
+  return path.resolve(p) === p && p.startsWith(root + path.sep)
+}
+
+/** The reasons a final command line is not the gate's. Empty means it may start. */
+export function gateProblems(argv: readonly string[], gate: Gate): string[] {
+  const problems: string[] = []
+  const { options } = splitOptionArgs(argv)
+
+  // The gate's own flags, as `[flag]` or `[flag, value]`.
+  const owned = new Map<string, string | undefined>()
+  for (let i = 0; i < gate.flags.length; i++) {
+    const next = gate.flags[i + 1]
+    const takesValue = next !== undefined && !next.startsWith('--')
+    owned.set(gate.flags[i], takesValue ? next : undefined)
+    if (takesValue) i++
+  }
+
+  const seen = new Set<string>()
+  for (let i = 0; i < options.length; i++) {
+    const flag = options[i]
+    if (!flag.startsWith('-')) {
+      problems.push(`unexpected argument: ${flag.slice(0, 80)}`)
+      continue
+    }
+    if (owned.has(flag)) {
+      if (seen.has(flag)) problems.push(`${flag} twice`)
+      seen.add(flag)
+      const want = owned.get(flag)
+      if (want !== undefined && options[++i] !== want) problems.push(`${flag} is not the gate's`)
+      continue
+    }
+    if (PLAIN_FLAGS.includes(flag)) continue
+    if (TEXT_FLAGS.includes(flag)) {
+      if (options[++i] === undefined) problems.push(`${flag} without a value`)
+      continue
+    }
+    const value = options[i + 1]
+    const valueOk = value !== undefined && !value.startsWith('-')
+    if (VALUE_FLAGS.includes(flag)) {
+      if (valueOk) i++
+      else problems.push(`${flag} without a value`)
+      continue
+    }
+    if (flag === '--mcp-config') {
+      const dir = gate.accepts.mcpConfigDir
+      if (!valueOk || dir === null || seen.has(flag) || !isInside(dir, value)) {
+        problems.push(`${flag} is not Harnu's`)
+      }
+      seen.add(flag)
+      if (valueOk) i++
+      continue
+    }
+    if (flag === '--plugin-dir') {
+      if (!valueOk || !isInside(gate.accepts.pluginRoot, value)) {
+        problems.push(`${flag} is not Harnu's`)
+      }
+      if (valueOk) i++
+      continue
+    }
+    problems.push(`${flag.split('=')[0]} is not allowed`)
+    if (valueOk) i++
+  }
+  for (const flag of owned.keys()) if (!seen.has(flag)) problems.push(`${flag} is missing`)
+  return problems
+}
+
+/** Put the gate's flags before the `--` separator of a command line. */
+export function withGate(argv: readonly string[], gate: Gate): string[] {
+  const { options, promptTail } = splitOptionArgs(argv)
+  return [...options, ...gate.flags, ...promptTail]
+}
