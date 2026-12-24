@@ -714,6 +714,8 @@ interface PtyCreateOpts {
    * treats it as `'operator'` (fail closed).
    */
   spawnedBy?: 'operator' | 'agent'
+  /** The id main gave this start, passed back as it came. */
+  startId?: string
   /**
    * T481: the operator's shell pane naming itself, so main's terminal registry knows it and an
    * agent may read it once the folder opts in. Only honored for `kind === 'shell'` with a `cwd`;
@@ -1486,6 +1488,8 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
+  /** The id of a session the window itself starts as an agent's; `ptyCreate` names it. */
+  ptyStartId: (): Promise<string> => ipcRenderer.invoke('pty:startId'),
   ptyCreate: async (opts: PtyCreateOpts): Promise<string> => {
     ptyCreates++
     let id: string | undefined
@@ -2232,7 +2236,7 @@ const api = {
   roadmapConfirmDispatch: (args: {
     folder: string
     slug: string
-    prompt: string
+    startId: string
     generate?: boolean
   }): Promise<{ ok: true }> => ipcRenderer.invoke('roadmap:confirmDispatch', args),
   // Refund a grant unit reserved by planDispatch when the spawn failed (§3.4).
