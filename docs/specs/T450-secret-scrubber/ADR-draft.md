@@ -64,8 +64,10 @@ safety path fails closed, its bookkeeping fails open, and two live off switches 
    - **Off never writes a placeholder's text into a file.** Writer calls that carry one are still
      refused.
 4. **D4 — Placeholders resolve only where the person agreed.**
-   - **Edit/Write/NotebookEdit:** never into a tracked file; silently into a gitignored file or a path
-     the repo lists; after a question for any other path. The target is classified at its real path,
+   - **Edit/Write/NotebookEdit:** never into a tracked file (except through a hard link to one, which the
+     mod cannot see); silently into a gitignored file, or a path the repo lists once the person has
+     accepted the current contents of the repo's config file; after a question for any other path. A call
+     whose `file_path` or `notebook_path` holds a placeholder is refused, and nothing is written. The target is classified at its real path,
      links followed, by `git` run from that path's own folder. Run from the session's folder, git
      misreads a worktree nested in another repo's ignored dir, and an ignored link
      ([`04-live-runs.md`](04-live-runs.md) §1.7).
