@@ -158,3 +158,105 @@ describe('Hand off to a worker…', () => {
     expect(await menu('s-mine', ['/work'])).toBeUndefined()
   })
 })
+
+describe('the fold, the filter and the hidden counts', () => {
+  const long = new Date(Date.now() - 90 * 86_400_000).toISOString()
+  const age = (sessions: ReturnType<typeof seed>, ...ids: string[]): void => {
+    for (const s of sessions.folders[0].sessions) {
+      if (ids.includes(s.sessionId)) Object.assign(s, { modified: long, fileMtime: 0 })
+    }
+  }
+  const rows = (sessions: ReturnType<typeof seed>): string[] =>
+    sessions.sidebarSessionRows(sessions.folders[0]).rows.map((r) => r.session.sessionId)
+
+  it('a filter that matches a worker session shows its row, and only that one', () => {
+    const sessions = seed()
+    sessions.filterQuery = 'Worker, now'
+    expect(rows(sessions)).toContain('s-new')
+    expect(rows(sessions)).not.toContain('s-old')
+  })
+
+  it('a worker session is never one of the "older" sessions; it stays in the fold', () => {
+    const sessions = seed()
+    sessions.sessionWindowMs = 86_400_000
+    age(sessions, 's-mine', 's-old')
+    expect(sessions.olderSessionCount(sessions.folders[0])).toBe(1)
+    expect(sessions.sidebarSessionRows(sessions.folders[0]).workerCount).toBe(2)
+  })
+
+  it('an archived worker session is drawn when the archived ones are revealed', () => {
+    const sessions = seed()
+    sessions.archiveSession('s-old')
+    const folder = sessions.folders[0]
+    expect(sessions.archivedSessionCount(folder)).toBe(1)
+    expect(sessions.sidebarSessionRows(folder).workerCount).toBe(1)
+    sessions.toggleRevealArchived(folder.path)
+    expect(rows(sessions)).toContain('s-old')
+    expect(rows(sessions)).not.toContain('s-new')
+  })
+
+  const team = (workers?: WorkerView[]) => {
+    const sessions = seed(
+      workers ?? [worker({ sessionId: 'abcd1234-w', sessionIds: ['abcd1234-w'] })]
+    )
+    sessions.folders[0].sessions = [
+      session('s-mine', 'My session'),
+      session('abcd1234-w', 'Worker lead'),
+      { ...session('s-mate', 'Helper'), teamName: 'session-abcd1234', agentName: 'helper' }
+    ] as never
+    return sessions
+  }
+
+  it("a worker's teammates are reachable once the fold is open", () => {
+    const sessions = team()
+    const of = () => sessions.sidebarSessionRows(sessions.folders[0])
+    expect(rows(sessions)).toEqual(['s-mine'])
+    sessions.toggleRevealWorkers(FOLDER)
+    expect(rows(sessions)).toEqual(['s-mine', 'abcd1234-w'])
+    expect(
+      of()
+        .teammatesByLeader.get('abcd1234-w')
+        ?.map((s) => s.sessionId)
+    ).toEqual(['s-mate'])
+    expect(of().workerCount).toBe(1)
+  })
+
+  it('a selected teammate keeps its worker lead in view', () => {
+    const sessions = team()
+    sessions.selectedId = 's-mate'
+    expect(rows(sessions)).toEqual(['s-mine', 'abcd1234-w'])
+  })
+
+  it('the keyboard cursor skips folded workers and walks them when open', () => {
+    const sessions = seed()
+    const cursor = (): string => JSON.stringify(sessions.sidebarCursorRows)
+    expect(cursor()).toContain('s-mine')
+    expect(cursor()).not.toContain('s-new')
+    sessions.toggleRevealWorkers(FOLDER)
+    expect(cursor()).toContain('s-new')
+  })
+
+  it('the fold is a button the keyboard reaches, between the rows', async () => {
+    const sessions = seed()
+    wrapper = mount(SidebarFolder, {
+      props: { folder: sessions.folders[0] },
+      global: { plugins: [i18n] }
+    })
+    await flushPromises()
+    const fold = wrapper.get('[data-test=workers-fold]')
+    expect(fold.element.tagName).toBe('BUTTON')
+    expect(fold.attributes('tabindex')).toBeUndefined()
+  })
+})
+
+describe('what the menu leaves out', () => {
+  it('a row with nothing on disk yet is not offered a hand-off', async () => {
+    const sessions = seed([])
+    Object.assign(sessions.folders[0].sessions[0], { synthetic: true })
+    useUiStore().menu = { open: true, x: 0, y: 0, sessionId: 's-mine' } as never
+    wrapper = mount(SessionMenu, { global: { plugins: [i18n] }, attachTo: document.body })
+    await flushPromises()
+    expect(document.body.textContent).toContain('Rename')
+    expect(document.body.textContent).not.toContain('Hand off to a worker…')
+  })
+})

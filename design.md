@@ -3442,9 +3442,16 @@ After the folder's session rows, one row 24 high (26 comfortable, the agent "don
 `chevron-right` 11 (rotated 90 when open) and "Show {n} workers" (`--text-3`, 11.5), "Hide workers"
 when open; `aria-expanded`. Folded is the default and is not remembered across restarts. A worker that
 needs you does not open it: it reaches you through Needs you and Your move. The **selected** worker
-session stays visible as a row without opening the rest (as a selected teammate does). Each worker row
+session stays visible as a row without opening the rest (as a selected teammate does), and so does one
+that matches the sidebar's text filter, or whose selected or matching session is a teammate of it. A
+worker's teammates nest under its row as any lead's do. Each worker row
 is a normal session row with a **Worker** badge (the Default badge at the Unmanaged badge's compact
 size) before the trailing slot.
+
+A worker session never ages out of the session window: the fold lists it, and it is not one of the
+folder's "older" sessions. An **archived** one leaves the fold and follows **Show archived**, like any
+archived session. The [folder ring](#folder-ring) and the Worktrees rail count folded worker sessions
+on purpose: they say one needs you although the fold stays closed.
 
 ### Roadmap board (lifecycle kanban)
 
