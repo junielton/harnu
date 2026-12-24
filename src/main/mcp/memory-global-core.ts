@@ -360,11 +360,15 @@ const INSIDE_HOST =
 const NOT_A_DOMAIN = /\.(?:png|jpe?g|gif|svg|webp|service|socket|timer|mount)$/i
 const CODE_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'])
 
+/** `example.com` and what is under it: the addresses a manual writes, which are no one's. */
+const isExample = (labels: readonly string[]): boolean =>
+  labels[0] === 'example' || labels[labels.length - 2] === 'example'
+
 function hasEmail(view: string): boolean {
   for (const [, user, domain] of view.matchAll(EMAIL)) {
     const host = domain.toLowerCase()
     const labels = host.split('.')
-    if (labels.includes('example') || NOT_A_DOMAIN.test(host)) continue
+    if (isExample(labels) || NOT_A_DOMAIN.test(host)) continue
     if (/^(?:internal|local|corp|lan|intranet)$/.test(labels[labels.length - 1])) continue
     // `git@github.com` is how a forge is logged in to, not a person.
     if (user.toLowerCase() === 'git' && CODE_HOSTS.has(host)) continue
@@ -374,9 +378,9 @@ function hasEmail(view: string): boolean {
 }
 
 function hasInsideHost(view: string): boolean {
-  for (const [, labels] of view.matchAll(INSIDE_HOST)) {
+  for (const [, labels, suffix] of view.matchAll(INSIDE_HOST)) {
     const names = labels.split('.').filter(Boolean)
-    if (names.includes('example')) continue
+    if (isExample([...names, suffix].map((label) => label.toLowerCase()))) continue
     if (namesSomeone(names)) return true
   }
   return false
