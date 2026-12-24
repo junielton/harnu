@@ -6673,6 +6673,9 @@ with memory_promote, and it waits here for you."
 A pending row whose page quotes a tool's output says so above the body, with the Proposed tab's
 sentence (11.5px `--warning`).
 
+Accept sends back the version of the file that was listed: when the file changed since, nothing is
+written, the list re-reads and the row says to read it again (`PROPOSAL_CHANGED`).
+
 **No confirm dialog**: a retired page stays on disk in `retired/`, and a rejected proposal can be
 proposed again. After Accept, Reject or Retire a `success` toast says what happened, with the
 file's path from `~` as its description. The list re-reads when the pane's reload is pressed and

@@ -35,6 +35,7 @@ import {
 } from './memory-core'
 import { resolveEffectiveMemoryConfig } from '../memory-location'
 import {
+  asShown,
   buildGlobalPage,
   buildPendingPage,
   denyTermsFor,
@@ -44,6 +45,7 @@ import {
   isGlobalKind,
   locatePrivacy,
   normalizedTitle,
+  oneLine,
   pageNeeds,
   spacedPathsIn,
   leadingParts,
@@ -535,6 +537,7 @@ export type GlobalError =
   | 'PAGE_NOT_FOUND'
   | 'PROPOSAL_NOT_FOUND'
   | 'PROPOSAL_UNREADABLE'
+  | 'PROPOSAL_CHANGED'
   | 'PROPOSAL_ACCEPTED'
   | 'PROMOTE_NOT_PROMOTABLE'
   | 'PROMOTE_PRIVACY'
@@ -578,6 +581,20 @@ function failure(err: unknown): GlobalRefusal {
     'GLOBAL_WRITE_FAILED',
     `the global memory could not be written (${codeOf(err) ?? 'unknown error'}); nothing was lost`
   )
+}
+
+// ---- What travels -------------------------------------------------------------
+
+/** A page's text as it is checked, shown and written. */
+function textOf(from: { title: string; body: string; note?: string }): PageText {
+  const title = oneLine(from.title)
+  const note = from.note ? oneLine(from.note) : ''
+  return {
+    title,
+    slug: globalSlug(title),
+    body: stripStamps(asShown(from.body)),
+    ...(note ? { note } : {})
+  }
 }
 
 // ---- Propose ------------------------------------------------------------------
@@ -644,11 +661,8 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
       )
     }
 
-    const title = page.fields.title.trim()
-    const slug = globalSlug(title)
-    const body = stripStamps(page.body)
-    const note = input.note?.trim() || undefined
-    const text = { title, slug, body, ...(note ? { note } : {}) }
+    const text = textOf({ title: page.fields.title, body: page.body, note: input.note })
+    const { title, slug, body, note } = text
     const home = input.home ?? os.homedir()
     const ctx = await privacyContext(input.checkout, home, text, input)
     const found = locatePrivacy(text, ctx)
@@ -729,16 +743,17 @@ function pageBuilder(
   pending: NonNullable<ReturnType<typeof readPendingPage>>,
   checkout: string
 ): (promotedAt: string) => string {
+  const { title, body } = textOf(pending)
   return (promotedAt) =>
     buildGlobalPage(
       {
         kind: pending.kind,
-        title: pending.title.trim(),
+        title,
         ...(pending.validFrom ? { validFrom: pending.validFrom } : {}),
         origin: `repo-${hash8(checkout)}`,
         promotedAt
       },
-      stripStamps(pending.body)
+      body
     )
 }
 
@@ -764,24 +779,29 @@ async function publishedAs(
 /** The content of a proposal, or the refusal that says why there is none. */
 async function proposal(root: string, id: string): Promise<{ content: string } | GlobalRefusal> {
   if (!PROPOSAL_ID.test(id)) return refuse('BAD_ARGS', 'not a proposal id')
-  const stat = await fs.lstat(path.join(root, 'pending', `${id}.md`)).catch(() => null)
+  const file = path.join(root, 'pending', `${id}.md`)
+  const stat = await fs.lstat(file).catch(() => null)
   if (!stat?.isFile()) return refuse('PROPOSAL_NOT_FOUND', 'no proposal is waiting under this id')
-  return { content: await fs.readFile(path.join(root, 'pending', `${id}.md`), 'utf8') }
+  return { content: await fs.readFile(file, 'utf8') }
 }
 
 /**
  * The operator's Accept. The pending file may have been edited, so it is read and checked again
- * against its repository as it is now. The page is written first; only then does the proposal go.
+ * against its repository as it is now; a file that is not the `version` the operator was shown is
+ * not accepted. The page is written first; only then does the proposal go.
  */
 export async function acceptProposal(
   root: string,
   id: string,
-  opts: { now: Date; home?: string }
+  opts: { now: Date; home?: string; version?: string }
 ): Promise<{ ok: true; page: string; uncleared?: true } | GlobalRefusal> {
   try {
     return await locked(root, async () => {
       const read = await proposal(root, id)
       if ('ok' in read) return read
+      if (opts.version !== undefined && opts.version !== hash8(read.content)) {
+        return refuse('PROPOSAL_CHANGED', 'the proposal changed since it was shown; read it again')
+      }
       const pending = readPendingPage(read.content)
       if (!pending) {
         return refuse(
@@ -792,9 +812,8 @@ export async function acceptProposal(
       // The repository comes from Harnu's own record, not from a file that can be edited.
       const checkout = (await readMap(root, 'sources.json'))[id]
       if (!checkout) throw new Unchecked('Harnu has no record of the repository it came from')
-      const title = pending.title.trim()
-      const slug = globalSlug(title)
-      const body = stripStamps(pending.body)
+      const text = textOf(pending)
+      const { slug } = text
       const pageWith = pageBuilder(pending, checkout)
       // The proposal stays only when it could not be removed; its page is not written twice.
       const answer = async (
@@ -806,8 +825,6 @@ export async function acceptProposal(
       const before = await publishedAs(root, id, pending.kind, pageWith)
       if (before) return answer(before)
 
-      const note = pending.note ? { note: pending.note } : {}
-      const text = { title, slug, body, ...note }
       const ctx = await privacyContext(checkout, opts.home ?? os.homedir(), text, {
         folder: (await readMap(root, 'folders.json'))[id]
       })
@@ -911,6 +928,8 @@ export interface PendingRow {
   proposedAt: string
   /** The page quotes a tool's output, which can carry instructions from outside. */
   tainted: boolean
+  /** Of the file as listed: Accept hands it back, so what is written is what was on screen. */
+  version: string
 }
 
 /** What the Global tab lists: accepted newest first, pending oldest first. */
@@ -932,7 +951,8 @@ export async function listGlobal(
   for (const name of await filesIn(root, 'pending')) {
     const id = name.slice(0, -'.md'.length)
     if (!PROPOSAL_ID.test(id)) continue
-    const p = readPendingPage((await readOrSkip(root, 'pending', name)) ?? '')
+    const content = (await readOrSkip(root, 'pending', name)) ?? ''
+    const p = readPendingPage(content)
     if (!p) continue
     const { kind, title, slug, body, origin, proposedBy, proposedAt } = p
     pending.push({
@@ -945,7 +965,8 @@ export async function listGlobal(
       originLabel: label(origin),
       proposedBy,
       proposedAt,
-      tainted: p.taint === 'tool-output'
+      tainted: p.taint === 'tool-output',
+      version: hash8(content)
     })
   }
   pending.sort((a, b) =>

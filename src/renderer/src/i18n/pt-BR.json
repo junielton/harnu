@@ -989,6 +989,7 @@
       "refused": {
         "PROMOTE_PRIVACY": "Não aceita: a página contém {kinds} ({where}). Edite a página de origem e proponha de novo, ou rejeite esta.",
         "PROMOTE_UNCHECKED": "O Harnu não conseguiu verificar nomes privados nesta página, então nada foi gravado. Tente de novo.",
+        "PROPOSAL_CHANGED": "Esta proposta mudou depois de ser exibida. Agora está atualizada: leia e responda de novo.",
         "PROPOSAL_NOT_FOUND": "Essa proposta já foi respondida.",
         "PROPOSAL_UNREADABLE": "O arquivo desta proposta não é mais legível. Rejeite-a e proponha a página de novo.",
         "PAGE_NOT_FOUND": "Essa página já não existe.",

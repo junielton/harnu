@@ -989,6 +989,7 @@
       "refused": {
         "PROMOTE_PRIVACY": "Not accepted: the page holds {kinds} ({where}). Edit the source page and propose it again, or reject this one.",
         "PROMOTE_UNCHECKED": "Harnu could not check this page for private names, so nothing was written. Try again.",
+        "PROPOSAL_CHANGED": "This proposal changed since it was shown. It is up to date now: read it, then answer again.",
         "PROPOSAL_NOT_FOUND": "That proposal was already answered.",
         "PROPOSAL_UNREADABLE": "This proposal's file no longer reads as one. Reject it, then propose the page again.",
         "PAGE_NOT_FOUND": "That page is already gone.",
