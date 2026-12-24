@@ -59,6 +59,16 @@ const MASKED: [string, string, string][] = [
   [`the ${password} is ${V}`, V, `the ${password} is`],
   [`a senha é ${V}`, V, 'a senha é'],
   [`the passphrase is correct-horse!battery`, 'horse!battery', 'passphrase is'],
+  // A flag, a space, its value.
+  [`login --${password} ${V}`, V, `login --${password} `],
+  [`deploy --token ${V} --verbose`, V, ' --verbose'],
+  [`--api-key '${V}'`, V, "--api-key '"],
+  [`--secret "two plain words"`, 'plain words', '--secret "'],
+  [`run --pass\t${V}`, V, 'run --pass'],
+  [`--auth-token \\"${V}\\"`, V, '--auth-token'],
+  [`--${password} '$${V}'`, V, `--${password} '`],
+  [`--token "walrus"`, 'walrus', '--token "'],
+  [`"login --token ${V}" then`, V, '" then'],
   // A token broken by one line break or one space.
   [J('gh', 'p_', V.slice(0, 14), '\n', V, V.slice(0, 4)), V, ''],
   [J('gh', 'p_', V.slice(0, 14), ' ', V, ' please'), V, ' please'],
@@ -96,7 +106,23 @@ const UNTOUCHED = [
   'write to me at ana@example.invalid: the build is red',
   'the sk- prefix and the ghp_ prefix are documented',
   'the glpat- authentication_and_authorization_docs need work',
-  'import { readFileSync } from "node:fs"'
+  'import { readFileSync } from "node:fs"',
+  'the --token flag is not documented',
+  `--${password} is required for this command`,
+  'run it with --token --verbose',
+  `login --${password} $DB_PASS_1`,
+  `login --${password} "$DB_PASS_1"`,
+  'login --token "${API_TOKEN}" now',
+  'login --token $(cat ~/.token)',
+  'login --token "$(gh auth token)"',
+  'login --token `cat file.txt`',
+  'login --token %API_TOKEN_2%',
+  'docker login --password-stdin < pw.txt',
+  'echo --secret | tee out.txt',
+  'deploy --token \\\n  --force',
+  'finish with --token',
+  'the --token\nabc123 is on the next line',
+  'ssh --author ana1 --verbose 12'
 ]
 
 describe('the prompt mask', () => {
@@ -137,7 +163,11 @@ describe('the prompt mask', () => {
       `${password} is `,
       'sk-',
       'eyJabcdef.',
-      'api key '
+      'api key ',
+      '--token ',
+      '--token "',
+      "--secret '",
+      '--token a1 '
     ]
     for (const unit of near) {
       const text = unit.repeat(Math.ceil((1 << 20) / unit.length))
