@@ -463,3 +463,7 @@ AC ids here are this spec's own; "PRD AC-n" names the PRD's.
 | 2026-12-22 | amendment | `companion/endpoint.json` is a credential file; AC-1                                                                                    | review of PR #656 |
 | 2026-12-22 | amendment | An unreadable record blocks every resume in the bot's home and project, with its own string; AC-13                                      | review of PR #656 |
 | 2026-12-22 | amendment | An operator's session resumed inside a Talk becomes the bot's                                                                           | review of PR #656 |
+| 2026-12-24 | deviation | `Gate` also says where Harnu's own `--mcp-config` and `--plugin-dir` may point, and `gateProblems` refuses any flag it does not know    | S-1               |
+| 2026-12-24 | deviation | A `bot.md` with a second hard link is refused like a symlink, because no rule covers its other name; AC-2                               | S-1               |
+| 2026-12-24 | deviation | Pattern characters in a path are escaped in every rule: without it a rule for a folder such as `[x]` matched nothing                    | S-1               |
+| 2026-12-24 | deviation | Only a session started in a linked worktree can commit there; AC-3's worktree commit is proven by the child column                      | S-1               |
