@@ -45,6 +45,7 @@ import {
   locatePrivacy,
   normalizedTitle,
   pageNeeds,
+  spacedPathsIn,
   parseGlobalPage,
   readAcceptedPage,
   readPendingPage,
@@ -376,10 +377,11 @@ interface WantedPath {
 
 async function ownPathsOf(
   folders: readonly string[],
-  paths: readonly string[]
+  paths: readonly string[],
+  said: string
 ): Promise<Set<string>> {
   const out = new Set<string>()
-  if (paths.length === 0) return out
+  if (paths.length === 0 && !said.includes('/')) return out
   // `/…` names a file by its whole name; `../name` is one name, looked for anywhere (`pathsOf`).
   const wanted = new Map<string, WantedPath[]>()
   for (const asked of paths) {
@@ -395,6 +397,10 @@ async function ownPathsOf(
     for (const name of await filesOf(folder)) {
       // git ends an untracked repository inside this one with a `/`.
       const parts = foldedName(name.replace(/\/$/, '')).toLowerCase().split('/')
+      if (name.includes(' ')) {
+        const isFile = !name.endsWith('/')
+        for (const path of spacedPathsIn(parts, isFile, said)) out.add(path)
+      }
       // A folder with an index file is imported by the folder's name.
       const indexed = !name.endsWith('/') && /^index\./.test(parts[parts.length - 1])
       for (let at = 0; at < parts.length; at++) {
@@ -504,7 +510,7 @@ async function privacyContext(
   const [remotes, denylist, ownPaths, names] = await Promise.all([
     remotesOf(checkout),
     denylistOf(checkout),
-    ownPathsOf(folders, needs.paths),
+    ownPathsOf(folders, needs.paths, needs.said),
     needs.ids.length > 0 || needs.links
       ? memoryNamesOf(from.memoryDir ?? (await memoryDirOf(checkout)))
       : { cardIds: new Set<string>(), memoryPages: new Set<string>() }

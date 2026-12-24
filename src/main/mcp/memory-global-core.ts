@@ -331,7 +331,7 @@ function hasTrackerKey(text: string): boolean {
   for (const m of text.replace(UUID, ' ').matchAll(KEY_SHAPE)) {
     const [whole, word, number] = m
     const capitals = word === word.toUpperCase()
-    if (capitals ? isStandard(word) : isCountable(word)) continue
+    if (capitals ? isStandard(word, number) : isCountable(word)) continue
     if (capitals) return true
     const next = text[m.index + whole.length] ?? ''
     if (number.length >= 3 && !/[A-Za-z]/.test(next)) return true
@@ -503,6 +503,26 @@ export function pathsOf(token: string): string[] {
   })
 }
 
+/** A text as a path with a space in it is looked for: one line, `/`, `%20` read, lower case. */
+const asSaid = (view: string): string =>
+  view.replace(/%20/g, ' ').replace(/\\/g, '/').replace(/\s+/g, ' ').toLowerCase()
+
+/** A token ends at a space, so a listed path holding one is looked for in the text, two names up. */
+export function spacedPathsIn(parts: readonly string[], isFile: boolean, said: string): string[] {
+  const out: string[] = []
+  const stemmed = [...parts]
+  if (isFile) stemmed[parts.length - 1] = parts[parts.length - 1].replace(/(?<=.)\.[^.]*$/, '')
+  if (!stemmed.some((part) => part.includes(' ') && said.includes(part))) return out
+  for (let start = 0; start < stemmed.length; start++) {
+    for (let end = start + 2; end <= stemmed.length; end++) {
+      const some = stemmed.slice(start, end)
+      const path = some.join('/')
+      if (path.includes(' ') && namesSomeone(some) && said.includes(path)) out.push(path)
+    }
+  }
+  return out
+}
+
 // Links to pages of the source repository.
 
 /** A page id: no space, nothing a shell test or a table of a config file would hold. */
@@ -585,7 +605,14 @@ export interface PageText {
 }
 
 /** What the check of a page has to be told about its repository, each thing asked for once. */
-export function pageNeeds(page: PageText): { paths: string[]; ids: string[]; links: boolean } {
+export function pageNeeds(page: PageText): {
+  paths: string[]
+  /** Every reading of every field, for {@link spacedPathsIn}. */
+  said: string
+  ids: string[]
+  links: boolean
+} {
+  const said = new Set<string>()
   const paths = new Set<string>()
   const ids = new Set<string>()
   let links = false
@@ -593,13 +620,14 @@ export function pageNeeds(page: PageText): { paths: string[]; ids: string[]; lin
   for (const text of [page.title, page.slug, page.body, page.note ?? '']) {
     const { all } = viewsOf(text)
     for (const view of all) {
+      said.add(asSaid(view))
       for (const token of tokensOf(view)) tokens.add(token)
       for (const id of idsIn(view)) ids.add(id)
       links ||= view.includes('[[')
     }
   }
   for (const token of tokens) for (const path of pathsOf(token)) paths.add(path)
-  return { paths: [...paths], ids: [...ids], links }
+  return { paths: [...paths], said: [...said].join('\n'), ids: [...ids], links }
 }
 
 /**
@@ -628,6 +656,11 @@ export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKi
     const tokens = tokensOf(view)
     if (tokens.some((t) => pathsOf(t).some((path) => ctx.ownPaths.has(path)))) {
       found.add('repo-path')
+    }
+    // Only a path with a space is looked for in the text itself: no token holds one.
+    const said = asSaid(view)
+    for (const path of ctx.ownPaths) {
+      if (path.includes(' ') && said.includes(path)) found.add('repo-path')
     }
     if (ctx.remotes.some(holds) || GIT_REMOTE.test(view) || tokens.some(isRepoAddress)) {
       found.add('remote-url')
@@ -728,9 +761,9 @@ export const normalizedTitle = (title: string): string =>
 
 /** A stamp as Harnu writes it: a quoted line. */
 const QUOTED_STAMP = /^\s*(?:>\s*)+(?:provenance|entry)\s*:/
-/** What a line can start with: list, quote and heading marks, a task box, emphasis and code. */
-const LINE_MARKS = /^(?:\s|>|#|[-+*_`~]|\d{1,9}[.)](?=\s)|\[[ xX]\])*/
-const DRESSED_STAMP = /^(provenance|entry)[*_`~]*\s*:/i
+/** What a line can start with: list, quote, table and heading marks, tags, a task box, emphasis. */
+const LINE_MARKS = /^(?:\s|>|#|\||<\/?[A-Za-z][^<>]{0,80}>|[-+*_`~]|\d{1,9}[.)](?=\s)|\[[ xX]\])*/
+const DRESSED_STAMP = /^(provenance|entry)(?:[*_`~]|<\/[A-Za-z][^<>]{0,20}>)*\s*:/i
 /** What a stamp holds, so a sentence that only begins like one stays. */
 const STAMP_SIGN: Record<string, RegExp> = {
   provenance: /(?<![A-Za-z])(?:branch|session|sha|commit)(?![A-Za-z-])/i,
