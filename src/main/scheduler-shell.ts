@@ -1934,6 +1934,10 @@ export function automationProjectState(
   }
 }
 
+/** Automations P8: whether a run that no event started is live there. An event run has its own key. */
+export const clockRunLive = (id: string, folder: string): boolean =>
+  liveTicks.has(projectKey(id, folder))
+
 /** Replace or append one automation with what `build` makes of the stored one. */
 export async function putAutomation(
   id: string,

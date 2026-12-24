@@ -26,6 +26,9 @@ export const JOURNAL_LIMIT = 32 * 1024
 /** The memory index: this many notes, the newest, and this much of each one's first line. */
 export const MEMORY_LINES = 200
 export const FIRST_LINE_LIMIT = 160
+/** What Harnu reads of `proposals/`: this many files, the newest, and none longer than this. */
+export const PROPOSALS_READ = 100
+export const PROPOSAL_LIMIT = 128 * 1024
 
 // ---- The bot --------------------------------------------------------------------------------
 
@@ -252,6 +255,7 @@ export interface TodayInput {
   /** The bot's own automations. */
   routines: readonly StoredAutomation[]
   runsOf: (automationId: string) => readonly Run[]
+  /** Whether a run is live there that may be for a time: not one an event started. */
   isRunning: (a: StoredAutomation, folder: string) => boolean
   now: number
   tz: string
@@ -322,8 +326,15 @@ function rowsOfTimes(
   const past = slots.filter((s) => s <= now)
   // A run does not say which time it is for: it is the last one before it started.
   const slotOf = (instant: number): number | undefined => past.filter((s) => s <= instant).at(-1)
-  const runningSlot = a.folders.some((f) => input.isRunning(a, f))
-    ? past.filter((s) => !waits(s)).at(-1)
+  const lastSlot = past.filter((s) => !waits(s)).at(-1)
+  // A run does not say whether its interval started it either: with one, a project that has had its
+  // run for the time is not running it again.
+  const hasInterval = a.triggers.some((t) => t.kind === 'interval')
+  const served = (f: string): boolean =>
+    hasInterval &&
+    runs.some((r) => (r.folder ?? a.folders[0]) === f && slotOf(r.startedAt) === lastSlot)
+  const runningSlot = a.folders.some((f) => input.isRunning(a, f) && !served(f))
+    ? lastSlot
     : undefined
 
   return slots.flatMap((at): DayRow[] => {

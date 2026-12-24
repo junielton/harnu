@@ -422,6 +422,22 @@ describe('lists the day', () => {
     expect(today([a], runs, ['plan /b'])).toMatchObject([{ state: 'running' }])
   })
 
+  it('a time that is done stays done while the routine runs on its interval', () => {
+    const a = routine('plan', {
+      folders: ['/a', '/b'],
+      triggers: [
+        { kind: 'times', days: [4], at: ['08:00'] },
+        { kind: 'interval', everyMinutes: 60 }
+      ]
+    })
+    const inA = run('plan', '08:00')
+    expect(today([a], [inA], ['plan /a'])).toMatchObject([
+      { state: 'done', line: 'Planned the day' }
+    ])
+    // The other project has not had its run for 08:00 yet: this may be it.
+    expect(today([a], [inA], ['plan /b'])).toMatchObject([{ state: 'running' }])
+  })
+
   it('today is the local day, and a time of another weekday is not in it', () => {
     const a = routine('plan', { triggers: [{ kind: 'times', days: [3], at: ['23:00'] }] })
     expect(today([a])).toEqual([])

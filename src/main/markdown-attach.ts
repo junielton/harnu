@@ -1,7 +1,8 @@
 import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
 import { MAX_MARKDOWN_BYTES, PROSE_EXTENSIONS, type MarkdownDenyCode } from './markdown-core'
+import { inHomeFolder, isBadHome } from './bots/files'
 import { markdownGate } from './markdown-read'
 import { imageExtForMime } from './canvas-assets'
 import { mkdirDataDir } from './data-dir'
@@ -25,7 +26,8 @@ import { mkdirDataDir } from './data-dir'
  *  - the destination filename is generated here (`image-<timestamp>.<ext>`),
  *    never taken from the renderer; only the MIME type picks the extension;
  *  - an `assets` entry that is a symlink is refused, so a link cannot redirect
- *    the write out of the folder;
+ *    the write out of the folder; in a bot's home, where a link can appear at any
+ *    moment, each folder is opened through `bots/files.ts`;
  *  - the create is exclusive (`wx`), so a paste never overwrites an earlier one;
  *  - the cap is the reader's {@link MAX_MARKDOWN_BYTES}, so everything we write
  *    is something the preview can read back.
@@ -105,28 +107,37 @@ export async function attachMarkdownImage(
   }
 
   const stem = attachFilenameStem(now)
-  try {
-    await mkdirDataDir(assetsDir)
+  const writeIn = async (folder: string): Promise<MarkdownAttachResult> => {
     for (let n = 0; n < 1000; n++) {
       const filename = `${stem}${n === 0 ? '' : `-${n}`}${ext}`
-      const dest = join(assetsDir, filename)
       try {
-        await fs.writeFile(dest, data, { flag: 'wx', mode: 0o644 })
+        await fs.writeFile(join(folder, filename), data, { flag: 'wx', mode: 0o644 })
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue
         return deny('write-failed')
       }
       return {
         ok: true,
-        src: `${ATTACH_ASSETS_DIR}/${basename(dest)}`,
-        path: dest,
+        src: `${ATTACH_ASSETS_DIR}/${filename}`,
+        path: join(assetsDir, filename),
         bytes: data.byteLength
       }
     }
-  } catch {
     return deny('write-failed')
   }
-  return deny('write-failed')
+  try {
+    if (gate.bot) {
+      const { home, file } = gate.bot
+      await inHomeFolder(home, dirname(file), (at) =>
+        fs.mkdir(join(at, ATTACH_ASSETS_DIR), { recursive: true })
+      )
+      return await inHomeFolder(home, join(dirname(file), ATTACH_ASSETS_DIR), writeIn)
+    }
+    await mkdirDataDir(assetsDir)
+    return await writeIn(assetsDir)
+  } catch (e) {
+    return deny(isBadHome(e) ? 'symlink' : 'write-failed')
+  }
 }
 
 export function registerMarkdownAttachHandlers(): void {
