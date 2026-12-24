@@ -80,6 +80,10 @@ const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const LIST_FENCE = /^([ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]{1,4})+)(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/
 const HEADING = /^#{1,6} /
+/** A line numbered other than 1: CommonMark reads it as text under a paragraph. */
+const NOT_ONE = /^[ \t]*(?!1[.)])\d/
+/** A first character that opens no other block, so under a blank line it starts a paragraph. */
+const PARAGRAPH = /^[^\s\d#>|`~*+_=<-]/
 const WIKI_LINK = /\[\[([^[\]]*)\]\]/g
 
 /**
@@ -186,6 +190,11 @@ function scan(content: string): ParsedText {
         fence = null
       }
       fence = fenceOpened(line)
+      // Told apart only under a paragraph of one line, where no list can still be open.
+      const above = lines[i - 2] ?? ''
+      if (fence && NOT_ONE.test(line) && PARAGRAPH.test(lines[i - 1] ?? '')) {
+        if (!above.trim() || HEADING.test(above)) fence = null
+      }
       if (fence) continue
       if (HEADING.test(line)) {
         headings.push(i + 1)
