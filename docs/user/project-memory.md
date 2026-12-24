@@ -109,6 +109,16 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 
 The other tabs are a viewer, with no edit or save controls. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
 
+## Searching memory
+
+A session searches project memory for a word or a phrase, matched as written and without regard to case. The answer is ranked, so the page that answers comes before the pages that only mention it:
+
+- **Pages first.** Up to 10 pages (a session can ask for 1 to 20), each with its title, its kind and a score. Decisions and [typed pages](#typed-pages) weigh more than the `hot.md` note, cards, learning records, session digests and archive files, in that order. Nothing is hidden by this: a digest that matches is still listed, lower down.
+- **Then the matching lines,** page by page in the same order, each with its page and line number, at most 50. Every listed page keeps at least one line, and the answer says when lines were left out (`truncated`). A match inside a replaced decision still names its replacement.
+- **Pages one link away.** Harnu also follows the `[[links]]` around the best matches: the pages the matching sections link to, and the pages that link to them, one step and no further. Such a page is marked as added by a link and names the pages that led there. It need not contain your words; the line shown for it is its heading. Because of the weights, a linked card or decision can rank above a matching digest, so a search whose only matches are in digests may show mostly linked pages; a session can turn links off for that search.
+
+To follow links, Harnu keeps a small index of them in `.harnu/memory/.index/`, refreshes it at each search and keeps the folder out of git. It is a cache: delete it whenever you like. If it can't be built, the search still answers with the matching lines and says links were not followed. A search by a read-only automation follows links without writing the index, and an [automation that watches files](automations.md) is never started by that index changing.
+
 ## Decisions that replace each other
 
 A decision a session records in `decisions.md` gets an id (`e-1a2b3c4d`) and a start date, shown on a small `> entry:` line above its provenance. When a later decision overrides it, the session names the old one, and Harnu marks the old entry `superseded_by` the new one. Nothing is deleted: searching memory for a phrase from the old decision shows the match together with the decision that replaced it, so nobody acts on the stale line. A decision can also say which files or topics it is about (`watches`); when a new mission is started on those files or with those words, the live decisions come back to the session in its reply. Entries written before this existed have no id and are simply never recalled.
@@ -218,7 +228,7 @@ It prints a short report. Each line is one measure:
 
 - **Capture coverage:** the share of your sessions (those with at least three of your messages) that left a digest in `sessions/`. A digest that has [rolled up](#weekly-rollups-of-old-digests) into `archive/` still counts.
 - **Decision yield:** how many addressable decisions were recorded per working day.
-- **Recall:** given a question file (`--questions`), how often searching memory puts the right note in the first five results.
+- **Recall:** given a question file (`--questions`), how often [searching memory](#searching-memory) puts the right note in the first five pages. It is measured with the app's own search, on a temporary copy of the pages.
 - **`memory_read` size:** how many bytes a session gets when it asks for memory with no page.
 - **Hot freshness:** how far `hot.md` lags behind your latest sessions.
 - **Orphan loss:** the share of transcripts of deleted worktrees that were never summarized.
@@ -228,5 +238,6 @@ Useful flags:
 - `--since` and `--until` (dates such as `2026-10-05`) limit the report to a window. Claude Code deletes transcripts after 30 days by default, so start the window inside that range.
 - `--json` prints the same data for scripts.
 - `--memory <dir>` reads memory from another place, for example central memory storage.
+- `--no-graph` measures recall with links turned off, to compare.
 
 The command only reads files. It never changes your memory or your transcripts, and it uses at most half of your CPU cores. A folder that is not a git repo works too: its sessions get digests like any other, so it reports capture the same way. The report says what each number is based on, such as "54 of 77 sessions", so a 0 caused by an empty folder is easy to tell apart from a real problem.

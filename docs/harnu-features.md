@@ -1,4 +1,4 @@
-<!-- harnu-features v200 (2026-12-23) -->
+<!-- harnu-features v201 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -163,7 +163,7 @@ With memory consolidation on for the repo, a week of digests more than 30 days o
 (rollup pages are in neither), while `memory_read` of `sessions/<id>` still returns a moved digest
 and `memory_query` searches both places. A name with more than one file (`archive/<id>`, `<id>-2`…)
 answers with every copy, each under its page name, split by `---`.
-`memory_query` to search it ("why did we choose X?");
+`memory_query` to search it ("why did we choose X?", see below);
 `memory_append` to record a dated decision (`page:decisions`) or to leave a note
 (`page:hot`). **`hot.md` is a typed handoff Harnu derives** (no model call): the branch, the
 last-known PR, the files touched, the next action, the last session, open questions, failed
@@ -185,6 +185,16 @@ old one gains `superseded_by`; an id that is not live on the page is refused
 single-word topics]` so a future mission scoped to the same paths or titled with the same words gets it back, and
 `mission: mnt-…` for `provenance.mission`. `memory_query` matches inside a superseded entry carry
 `supersededBy: { id, page, line, text }` — read the successor, not the stale line.
+**Searching memory is ranked.** `memory_query({ folder, query, graph?, limit? })` matches your words
+as one case-insensitive string and answers `pages` (`{ page, title, kind, scope: 'repo', via, from?,
+hits, score }`, at most `limit`: 1..20, default 10), best first, with decisions and typed pages above
+`hot`, cards, learning, digests and archive; and `matches`, the matching lines page by page in that
+order (`{ page, line, text, via, scope }`, at most 50, every listed page keeps one, `truncated` when
+matching lines were left out). A `via: 'link'` page is one link away from a top hit (`from` names
+those) and need not hold your words: its one line is its heading. `graph: false` follows no links; the
+answer's `graph` is `on`, `off` or `unavailable` (the link index failed or took too long; the hits
+still answer). Link pages can rank above digests and push your lines out: if `matches` has none of the
+words you searched for, call again with `graph: false`.
 **Typed pages** hold one fact or rule each: `memory_append` with
 `page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
 characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was learned, e.g.

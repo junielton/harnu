@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-24
+
+### Changed
+
+- **A memory search now ranks its answer and follows links.** `memory_query` lists pages best first (decisions and typed pages above cards, session digests and archive) instead of the first 50 matching lines in file order, so a long digest no longer pushes out the decision that answers. It also adds the pages one `[[link]]` away from the best matches, marked as such. A session can ask for up to 20 pages, or turn links off with `graph: false`. A search also refreshes the link index in `.harnu/memory/.index/`; an automation that watches files is not started by that.
+- **The memory benchmark measures the app's own search.** `npm run memory:bench` asks the same search a session does (on a temporary copy of the pages), counts typed pages, and takes `--no-graph` to measure recall without links.
+
 ## 2026-12-23
 
 ### Added
