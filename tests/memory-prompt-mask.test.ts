@@ -135,7 +135,36 @@ const MASKED: [string, string, string][] = [
     J('sk-', 'ant-', 'api03-', V, V.slice(0, 6), '\n', V, V.slice(0, 6)),
     V,
     '[redacted:anthropic-key]'
-  ]
+  ],
+  // A colon or an equals sign after "is", and a quoted passphrase there.
+  [`the ${password} is: ${V}`, V, `the ${password} is:`],
+  [`the ${password} is : ${V}`, V, `the ${password} is :`],
+  [`the ${password} is = ${V}`, V, `the ${password} is =`],
+  [`a senha é: ${V}`, V, 'a senha é:'],
+  [`the ${password} is "two words ${V}" ok`, V, '" ok'],
+  [`the ${password} is 'my ${V} x' ok`, V, "' ok"],
+  [`the ${password} is "two words ${V}" ok`, 'two words', '" ok'],
+  // Bold marks around the name are not the value.
+  [`**${password}:** ${V}`, V, `**${password}:**`],
+  [`**${password}**: ${V}`, V, `**${password}**:`],
+  [`**Authorization:** Bearer ${V}`, V, 'Bearer'],
+  // A name in brackets.
+  [`config['${password}'] = '${V}'`, V, `config['${password}'] = '`],
+  [`env["API_TOKEN"]="${V}"`, V, 'env["API_TOKEN"]="'],
+  [`headers['Authorization'] = 'Token ${V}'`, V, "headers['Authorization'] = 'Token"],
+  // Other users `curl -u` takes.
+  [`curl -u $API_USER:${V} https://${HOST}`, V, '$API_USER:'],
+  [`curl -u "\${USER}:${V}" https://${HOST}`, V, '"${USER}:'],
+  [`curl -u ana+ci@example.invalid:${V} https://${HOST}`, V, 'ana+ci@example.invalid:'],
+  [`curl -sSu ana%40x:${V} https://${HOST}`, V, 'ana%40x:'],
+  [`curl -u :${V} https://${HOST}`, V, `https://${HOST}`],
+  [`curl -u ":${V}" https://${HOST}`, V, `https://${HOST}`],
+  [`curl -u "ana smith:${V}" https://${HOST}`, V, '"ana smith:'],
+  // A command continued on the next line.
+  [`mysql -h db \\\n  -p${V} app`, V, ' app'],
+  [`redis-cli -h ${HOST} \\\r\n  -a ${V} ping`, V, ' ping'],
+  // A phrase inside the quotes of another.
+  [`the ${password} is "the ${password} is ${V}" ok`, V, '" ok']
 ]
 
 /** What a person types that holds no secret: it stays as it is. */
@@ -198,7 +227,18 @@ const UNTOUCHED = [
   'http://localhost:3000/#/@me',
   `http://${HOST}:8080#at=a@b`,
   `http://${HOST}:8080?at=a@b`,
-  `https://one.${HOST},https://two.${HOST}/@me`
+  `https://one.${HOST},https://two.${HOST}/@me`,
+  `the ${password} is: wrong again`,
+  `the ${password} is "too short" says the form`,
+  `**${password}** reset is broken`,
+  'docker run -u $(id -u):$(id -g) image',
+  'docker run -u "$(id -u):$(id -g)" image',
+  'docker run -u ${UID}:${GID} image',
+  'git push -u origin feature:main',
+  'drop the quote after --user" in src/app.ts:42',
+  'date -u "+%H:%M"',
+  "date -u '+%Y-%m-%dT%H:%M:%SZ'",
+  `items['token'] is read twice`
 ]
 
 /** `unit` repeated to `size`. */
@@ -312,7 +352,15 @@ describe('the prompt mask', () => {
     ['curl -u', [after('-u', ' '), fill(' -u a'), after('curl -u a:', '"'), after('-u ', 'a')]],
     [
       'a command that takes a password',
-      [fill('mysql -px '), fill('sshpass '), fill('redis-cli -a '), after('sshpass -p', ' ')]
+      [
+        fill('mysql -px '),
+        fill('sshpass '),
+        fill('redis-cli -a '),
+        after('sshpass -p', ' '),
+        fill('mysql -px \\\n'),
+        fill('redis-cli \\\n'),
+        after('mysql -p"', '\\\n')
+      ]
     ],
     [
       'a name and its value',
@@ -335,7 +383,10 @@ describe('the prompt mask', () => {
         after(`${password} is `, '['),
         after(`${password} is x`, ')'),
         after(`${password} is`, ' '),
-        fill(`${password} is `)
+        fill(`${password} is `),
+        fill(`${password} is "`),
+        after(`${password} is`, ' :'),
+        after(`${password} is "`, 'a ')
       ]
     ]
   ]
