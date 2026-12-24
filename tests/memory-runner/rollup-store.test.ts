@@ -1216,18 +1216,48 @@ describe('what a pass must not do to work in flight', () => {
 describe('rollup goes on where session digests are off', () => {
   const WAITING = `${TODAY}-5e5e5e5e`
 
-  it('folds the old weeks, sends nothing, and keeps the digest that still waits', async () => {
+  async function offWithOneWaiting(): Promise<Repo> {
     const r = await fixtureRepo()
     digest(r, WAITING)
     await setSessionDigests(r.path, false)
+    return r
+  }
+  const rolledAway = (r: Repo): void => {
+    expect(names(r, 'archive')).toContain(WAITING)
+    expect(names(r, 'sessions')).not.toContain(WAITING)
+    expect(state().repos[r.memoryDir]?.held ?? []).toEqual([])
+    expect(calls()).toBe(0)
+  }
+
+  it('folds the old weeks, sends nothing, and keeps the digest that still waits', async () => {
+    const r = await offWithOneWaiting()
 
     expect(await started(r)).toMatchObject({ skipped: 'digests-off' })
     expect(names(r, 'archive')).toEqual(OLD)
 
-    // Its week is old by now: it stays in sessions/ while it waits for its call.
-    await beat(r, 45 * DAY)
+    await beat(r, 29 * DAY)
     expect(names(r, 'sessions')).toContain(WAITING)
-    expect(names(r, 'archive')).not.toContain(WAITING)
-    expect(calls()).toBe(0)
+  })
+
+  it('lets the held one go after 30 days, and then its week rolls up too', async () => {
+    const r = await offWithOneWaiting()
+    await started(r)
+
+    await beat(r, WEEKS_ON)
+
+    rolledAway(r)
+  })
+
+  it('does so in a repo set to use another provider as well', async () => {
+    const r = await offWithOneWaiting()
+    await started(r)
+    write(
+      path.join(r.path, '.claude', 'settings.local.json'),
+      JSON.stringify({ apiKeyHelper: '/bin/true' })
+    )
+
+    expect(await beat(r, WEEKS_ON)).toMatchObject({ skipped: 'other-provider' })
+
+    rolledAway(r)
   })
 })
