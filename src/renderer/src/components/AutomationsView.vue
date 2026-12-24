@@ -52,7 +52,13 @@ import {
   type Grouping,
   type Translate
 } from '../lib/automations-view'
-import { folderWorkers, headerActions, WEEK_MS, workingCount } from '../lib/workers-view'
+import {
+  filterWorkers,
+  folderWorkers,
+  headerActions,
+  WEEK_MS,
+  workingCount
+} from '../lib/workers-view'
 import AutomationGroup from './AutomationGroup.vue'
 import AutomationDetail from './AutomationDetail.vue'
 import AutomationDialog from './AutomationDialog.vue'
@@ -108,17 +114,15 @@ const searching = computed(() => store.appliedQuery.trim() !== '')
 const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
 
 // ── Workers (phase 6) ────────────────────────────────────────────────────────────────────────
-/** The search covers a job's goal and project too. */
-const visibleWorkers = computed(() => {
-  const q = store.appliedQuery.trim().toLowerCase()
-  if (!q) return workers.items
-  return workers.items.filter((w) => `${w.goal}\n${nameOf(w.folder)}`.toLowerCase().includes(q))
-})
+const visibleWorkers = computed(() => filterWorkers(workers.items, store.appliedQuery, nameOf))
 /** A job to show: one in progress, or one finished this week. */
-const anyWorker = computed(() =>
-  workers.items.some(
-    (w) => w.state !== 'finished' || (w.ended?.at ?? 0) >= now.value.getTime() - WEEK_MS
-  )
+const shows = (w: (typeof workers.items)[number]): boolean =>
+  w.state !== 'finished' || (w.ended?.at ?? 0) >= now.value.getTime() - WEEK_MS
+const anyWorker = computed(() => workers.items.some(shows))
+const workerHits = computed(() => visibleWorkers.value.some(shows))
+/** A search shows only the sections with hits (PRD §7.10). */
+const showAutomations = computed(() =>
+  searching.value ? visible.value.length > 0 : store.items.length > 0
 )
 /** First use: nothing at all to show. */
 const firstUse = computed(() => store.empty && !anyWorker.value)
@@ -436,21 +440,34 @@ const detailName = computed(() => {
         @click.capture="noteOpener"
       >
         <!-- Nothing is set up for it until a row exists: opening with none costs nothing (AC-12). -->
-        <AutomationsNeedsYou v-if="store.needs.length > 0" />
+        <AutomationsNeedsYou v-if="store.needs.length > 0 && !searching" />
 
         <WorkersSection
-          v-if="workers.loaded"
+          v-if="workers.loaded && (!searching || workerHits)"
           :workers="visibleWorkers"
           :name-of="nameOf"
           :now="now.getTime()"
           :finished-for="WEEK_MS"
           :finished-label="$t('automations.workers.finished')"
-          show-empty
+          :show-empty="!searching"
           @open="(id) => store.open('worker', id)"
         />
 
+        <div
+          v-if="searching && visible.length === 0 && !workerHits"
+          data-dsqa-part="no-hits"
+          class="flex min-h-14 items-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-border px-3.5 text-[12.5px] text-text-3"
+        >
+          <span class="min-w-0 flex-1 truncate">{{
+            $t('automations.search.none', { text: store.appliedQuery.trim() })
+          }}</span>
+          <Button variant="ghost" size="xs" data-action="clear-search" @click="clearFind">{{
+            $t('automations.search.clear')
+          }}</Button>
+        </div>
+
         <section
-          v-if="store.items.length > 0"
+          v-if="showAutomations"
           data-dsqa-part="section"
           data-section="automations"
           class="flex min-w-0 flex-col gap-2.5"
@@ -507,19 +524,7 @@ const detailName = computed(() => {
             </div>
           </div>
 
-          <div
-            v-if="searching && visible.length === 0"
-            data-dsqa-part="no-hits"
-            class="flex min-h-14 items-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-border px-3.5 text-[12.5px] text-text-3"
-          >
-            <span class="min-w-0 flex-1 truncate">{{
-              $t('automations.search.none', { text: store.appliedQuery.trim() })
-            }}</span>
-            <Button variant="ghost" size="xs" data-action="clear-search" @click="clearFind">{{
-              $t('automations.search.clear')
-            }}</Button>
-          </div>
-          <div v-else class="automation-grid grid items-start gap-3">
+          <div class="automation-grid grid items-start gap-3">
             <AutomationGroup
               v-for="group in groups"
               :key="group.key"

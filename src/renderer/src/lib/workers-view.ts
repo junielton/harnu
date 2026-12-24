@@ -110,6 +110,20 @@ export function overviewCards(workers: readonly WorkerView[], opts: OverviewOpti
   }
 }
 
+/** Find: the goal, the project, the branch and the brief, without accents (PRD §7.10). */
+export function filterWorkers(
+  workers: readonly WorkerView[],
+  query: string,
+  nameOf: (folder: string) => string
+): WorkerView[] {
+  const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+  const needle = fold(query.trim())
+  if (!needle) return [...workers]
+  return workers.filter((w) =>
+    [w.goal, nameOf(w.folder), w.branch ?? '', w.brief].some((s) => fold(s).includes(needle))
+  )
+}
+
 /** The jobs finished since `since`, newest first, but not the ones still drawn as cards. */
 export function finishedSince(
   workers: readonly WorkerView[],

@@ -20,6 +20,7 @@ import {
   cardState,
   dealModel,
   detailState,
+  filterWorkers,
   finishedSince,
   folderWorkers,
   footerPill,
@@ -576,5 +577,56 @@ describe('counts', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// ── Find (PRD §7.10) ─────────────────────────────────────────────────────────────────────────
+
+async function search(w: VueWrapper, text: string): Promise<void> {
+  useAutomationsStore().setQuery(text)
+  await new Promise((r) => setTimeout(r, 120))
+  await settle()
+  void w
+}
+
+describe('find', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+
+  it('searches the goal, the project, the branch and the brief, without accents', () => {
+    const nameOf = (): string => 'Portal'
+    const list = [
+      worker('a', { goal: 'Ship the café page', branch: 'feature/menu', brief: 'Mind the RSS.' })
+    ]
+    for (const q of ['cafe', 'portal', 'feature/men', 'rss']) {
+      expect(filterWorkers(list, q, nameOf)).toHaveLength(1)
+    }
+    expect(filterWorkers(list, 'zebra', nameOf)).toEqual([])
+  })
+
+  it('shows only the sections with hits', async () => {
+    const w = await mountView([worker('one', { brief: 'Zebra crossing.' })])
+    await search(w, 'zebra')
+    expect(w.find('[data-section="workers"]').exists()).toBe(true)
+    expect(w.find('[data-section="automations"]').exists()).toBe(false)
+    expect(w.find('[data-dsqa-part="no-hits"]').exists()).toBe(false)
+    await search(w, 'check the build')
+    expect(w.find('[data-section="workers"]').exists()).toBe(false)
+    expect(w.find('[data-section="automations"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('No job in progress')
+    w.unmount()
+  })
+
+  it('says "Nothing matches" once when neither has a hit, also with only workers', async () => {
+    const w = await mountView([worker('one')])
+    useAutomationsStore().items = []
+    await search(w, 'nothing-like-it')
+    expect(w.findAll('[data-dsqa-part="no-hits"]')).toHaveLength(1)
+    expect(w.find('[data-section="workers"]').exists()).toBe(false)
+    expect(w.find('[data-section="automations"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('No job in progress')
+    w.unmount()
   })
 })
