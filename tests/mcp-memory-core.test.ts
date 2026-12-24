@@ -52,6 +52,9 @@ import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { planToolCall } from '../src/main/mcp/plan-tool-call'
 import { realTmpdir } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
 
 /**
  * T79 S1 — the pure Project Memory core: storage keying, the page traversal

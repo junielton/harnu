@@ -32,6 +32,9 @@ import {
   type FixtureShape
 } from './fixtures/memory-read/fixture'
 import { realTmpdir } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
 
 /** D-1: the byte cap of a `memory_read` answer, pinned here as the literal the spec fixes. */
 const MEMORY_READ_MAX_BYTES = 16_384
@@ -105,7 +108,9 @@ describe('memory_read tiers (U2 S-1)', () => {
     expect(Object.keys(m.cards).sort()).toEqual(['inProgress', 'ready'])
     // No index body and no page-id list anywhere in the answer.
     expect(text).not.toContain('"index"')
-    expect(text).not.toContain('"pages"')
+    // The one page list is the global summary (memory U4): the repo's part still has none.
+    expect(JSON.stringify(m)).not.toContain('"pages"')
+    expect((json as { global?: unknown }).global).toEqual({ count: 0, pages: [] })
     expect(m.hot).toContain('Ship S-1')
     expect(m.hot).not.toContain('provenance')
     expect(m.cards.inProgress.map((c: { id: string }) => c.id)).toEqual(['T0001', 'T0002'])
