@@ -16,6 +16,7 @@
  */
 interface MarkdownDraftCacheEntry {
   activeFilePath: string
+  readOnly: boolean
   draft: string
   savedContent: string
   mode: 'view' | 'edit'
@@ -155,6 +156,10 @@ const isProseFile = computed<boolean>(() => /\.(md|markdown)$/i.test(activeFileP
  */
 const fileKind = ref<'text' | 'image'>(cachedDraft?.kind ?? 'text')
 const isImageFile = computed<boolean>(() => fileKind.value === 'image')
+/** The reader admits this file for reading only (a memory page in central storage). */
+const readOnly = ref(cachedDraft?.readOnly ?? false)
+/** Whether this file can go to edit mode at all. */
+const editable = computed<boolean>(() => !isImageFile.value && !readOnly.value)
 
 /**
  * Edit mode, and the view mode of any non-prose text file, run on the CodeMirror editor (the
@@ -340,11 +345,10 @@ function applyResult(res: MarkdownReadResult, autoEditIfBlank = false, forceEdit
     savedContent.value = res.content
     draft.value = res.content
     fileKind.value = res.kind === 'image' ? 'image' : 'text'
-    // An image is never editable — view always wins over auto/forced edit.
+    readOnly.value = res.readOnly === true
+    // An image or a read-only file is never editable — view always wins over auto/forced edit.
     mode.value =
-      fileKind.value === 'text' && (forceEdit || (autoEditIfBlank && isBlank(res.content)))
-        ? 'edit'
-        : 'view'
+      editable.value && (forceEdit || (autoEditIfBlank && isBlank(res.content))) ? 'edit' : 'view'
     state.value = { status: 'ready' }
     if (mode.value === 'edit') void focusEditor()
   } else {
@@ -422,14 +426,15 @@ onMounted(() => {
 // Mirror the working buffer into the module cache on every change, so the next
 // mount of this pane restores it verbatim (BUG-22). Only cache once `ready` — the
 // loading/error placeholder must never overwrite a real draft.
-watch([activeFilePath, draft, savedContent, mode, state, fileKind], () => {
+watch([activeFilePath, draft, savedContent, mode, state, fileKind, readOnly], () => {
   if (state.value.status !== 'ready') return
   draftCache.set(paneId, {
     activeFilePath: activeFilePath.value,
     draft: draft.value,
     savedContent: savedContent.value,
     mode: mode.value,
-    kind: fileKind.value
+    kind: fileKind.value,
+    readOnly: readOnly.value
   })
 })
 
@@ -492,7 +497,7 @@ function reload(): void {
 }
 
 function toggleMode(): void {
-  if (isImageFile.value) return // images are view-only (button is hidden too)
+  if (!editable.value) return // images and read-only files (the button is hidden too)
   mode.value = mode.value === 'edit' ? 'view' : 'edit'
   if (mode.value === 'edit') void focusEditor()
 }
@@ -679,7 +684,7 @@ watch(
   ([id, status]) => {
     if (id !== props.pane.id || status !== 'ready') return
     helpers.consumeMarkdownEdit(props.pane.id)
-    if (isImageFile.value) {
+    if (!editable.value) {
       bodyEl.value?.focus()
       return
     }
@@ -734,11 +739,19 @@ watch(
         :aria-label="$t('markdownPane.unsaved.title')"
         >•</span
       >
+      <!-- A file opened for reading only says so where the edit toggle would be. -->
+      <span
+        v-if="state.status === 'ready' && readOnly"
+        class="shrink-0 whitespace-nowrap rounded-xs border border-border bg-surface px-1.5 text-eyebrow text-text-3"
+        :title="$t('markdownPane.readOnlyHint')"
+        data-testid="markdown-read-only"
+        >{{ $t('markdownPane.readOnly') }}</span
+      >
       <template v-if="state.status === 'ready'">
         <!-- View⇄Edit toggle (pencil in view, eye in edit). Hidden for an
-             image (design.md §6 — Body (image)): not editable. -->
+             image (design.md §6 — Body (image)) and for a read-only file. -->
         <button
-          v-if="!isImageFile"
+          v-if="editable"
           class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
           style="width: 18px; height: 18px"
           :title="mode === 'edit' ? $t('markdownPane.viewMode') : $t('markdownPane.editMode')"
