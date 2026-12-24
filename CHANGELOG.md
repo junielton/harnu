@@ -37,6 +37,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-24
 
+### Added
+
+- **A bot can never change its own rules (groundwork; the bot screens come later).** Every session of a bot, whether a routine, a session it starts, or one that is resumed or forked, now starts behind the same protection: `bot.md`, Harnu's data, other bots, cards, missions, git hooks and Claude settings cannot be written from it. If any part of that protection is missing, nothing starts and the routine's row or the terminal says why. A routine that makes changes is paused on a computer without a sandbox, and **Needs you** shows how to install one. Sessions and automations that belong to no bot start exactly as before.
+
 ### Changed
 
 - **Dragging a shape on a big canvas board is smoother.** While you drag, the shape's arrows follow as straight lines and the board is routed once, when you let go
