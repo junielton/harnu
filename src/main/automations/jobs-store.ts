@@ -64,12 +64,15 @@ const isQueueItem = (q: Record<string, unknown>): boolean =>
 const isTreeFile = (f: Record<string, unknown>): boolean =>
   isText(f.path) && typeof f.hash === 'string'
 
+const isAsk = (v: unknown): boolean => isObject(v) && isText(v.kind) && typeof v.text === 'string'
+
 const STATES = ['working', 'asleep', 'needs-you', 'stopped', 'finished']
 const FINISHES = ['pr', 'checks', 'step', 'card', 'confirm']
 
 /** The optional parts: one that is not well formed is dropped, the job is kept. */
 const OPTIONAL: ReadonlyArray<[string, (v: unknown) => boolean]> = [
-  ['ask', (v) => isObject(v) && isText(v.kind) && typeof v.text === 'string'],
+  ['ask', isAsk],
+  ['heldAsk', isAsk],
   ['turn', (v) => isObject(v) && isNum(v.startedAt) && Array.isArray(v.foreign)],
   ['talk', (v) => isObject(v) && isText(v.sessionId) && isNum(v.askedAt) && isNum(v.sent)],
   ['sending', (v) => isObject(v) && isText(v.key) && isNum(v.at)],

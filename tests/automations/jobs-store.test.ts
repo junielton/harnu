@@ -112,7 +112,8 @@ describe('round trip and version', () => {
       backoff: { attempts: 2, retryAt: T0 + 300_000 },
       current: { key: 'k0', kind: 'event', line: 'x', at: T0, counted: true },
       turn: { startedAt: T0, foreign: [] },
-      ask: { kind: 'question', text: 'Which?', options: ['a', 'b'] }
+      ask: { kind: 'question', text: 'Which?', options: ['a', 'b'] },
+      heldAsk: { kind: 'confirm', text: 'Done.' }
     }
     const first = await openJobsStore(file, now)
     await add(first, job)
@@ -176,6 +177,15 @@ describe('round trip and version', () => {
     expect(again.state().unreadable).toEqual([
       { raw: { id: 'broken' }, reason: expect.any(String) }
     ])
+  })
+
+  it('drops a part that is not well formed and keeps the job', async () => {
+    const job = { ...busyJob(), heldAsk: 'confirm', backoff: { attempts: 1 } }
+    await fs.writeFile(file, JSON.stringify({ version: 1, jobs: [job] }))
+    const [read] = (await openJobsStore(file, now)).state().jobs
+    expect(read.id).toBe('w-1')
+    expect(read.heldAsk).toBeUndefined()
+    expect(read.backoff).toBeUndefined()
   })
 
   it('keeps a finished job 90 days', async () => {

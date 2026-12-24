@@ -115,7 +115,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       boot(d, input, now, effects)
       return
     case 'delivered':
-      delivered(d, input.key, input.sessionId, now)
+      delivered(d, input.key, input.sessionId, now, effects)
       return
     case 'delivery-failed':
       if (d.sending?.key !== input.key) return
@@ -127,7 +127,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       d.turn = { startedAt: now, foreign: input.foreign ?? [] }
       delete d.waiting
       if (d.state === 'stopped') return
-      if (isPrompt(d.ask)) delete d.ask
+      dropPrompt(d)
       d.state = 'working'
       return
     case 'turn-end':
@@ -152,14 +152,19 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       return
     case 'answered':
       if (d.state !== 'needs-you' || !isPrompt(d.ask)) return
-      delete d.ask
+      dropPrompt(d)
       d.state = 'working'
       log(d, 'answered', '', now)
       return
     case 'finish-requested':
       if (d.finish.kind !== 'confirm' || d.state === 'stopped') return
-      d.ask = { kind: 'confirm', text: input.summary }
       log(d, 'confirm', '', now)
+      // A prompt of the same turn still waits: this one comes up when it is answered.
+      if (isPrompt(d.ask)) {
+        d.heldAsk = { kind: 'confirm', text: input.summary }
+        return
+      }
+      d.ask = { kind: 'confirm', text: input.summary }
       // While it works, the turn's end files the row.
       if (d.state === 'working') return
       d.state = 'needs-you'
@@ -251,10 +256,41 @@ const joined = (parts: ReadonlyArray<string | undefined>): string =>
 /** The line of an event item that holds more than one thing. */
 function composed(item: QueueItem): string {
   const labels = [...new Set(item.labels ?? [])].join(', ')
-  if (item.interrupted) return joined([INTERRUPTED, item.about, labels])
   const count = 1 + (item.also?.length ?? 0)
-  const head = item.closed ? `${count} events while Harnu was closed` : `${count} events`
-  return joined([head, item.about, labels])
+  const head = item.interrupted
+    ? INTERRUPTED
+    : item.closed
+      ? `${count} events while Harnu was closed`
+      : `${count} events`
+  return joined([head, item.about, labels, ...(item.extra ?? [])])
+}
+
+/** The retry of a failed wake: first of its class, behind any reply or no-answer. */
+function requeue(d: WorkerJob, item: QueueItem): void {
+  const at = isContinuation(item) ? 0 : d.queue.findIndex((q) => !isContinuation(q))
+  d.queue.splice(at < 0 ? d.queue.length : at, 0, { ...item, now: true })
+}
+
+/**
+ * Everything that waits after a boot becomes one wake: one item, the others' lines at its end and
+ * their message bodies kept. It is counted if any part would have been. A first turn not yet
+ * delivered takes the rest, and stays the first turn.
+ */
+function fold(d: WorkerJob, now: number): void {
+  if (d.queue.length < 2) return
+  const counted = d.queue.filter(isCounted)
+  const pool = counted.length > 0 ? counted : d.queue
+  const first = d.sessions.length === 0 ? d.queue.find((q) => q.key === 'start') : undefined
+  const base =
+    first ?? pool.find((q) => q.interrupted) ?? pool.find((q) => q.kind === 'event') ?? pool[0]
+  const rest = d.queue.filter((q) => q !== base)
+  const words = rest.map((q) => q.line)
+  const bodies = d.queue.flatMap((q) => q.text ?? [])
+  if (rest.some((q) => eligible(q, now))) base.now = true
+  base.line = joined([base.line, ...words])
+  base.extra = [...(base.extra ?? []), ...words]
+  if (bodies.length > 0) base.text = bodies.join('\n\n').slice(0, MESSAGE_MAX_CHARS)
+  d.queue = [base]
 }
 
 /** The one waiting event item new events join: not the one in flight, nor a retry. */
@@ -372,14 +408,29 @@ function takeSent(d: WorkerJob, now: number): void {
   log(d, 'woke', item.line, now)
 }
 
-function delivered(d: WorkerJob, key: string, sessionId: string, now: number): void {
-  if (d.sending?.key !== key) return
+function delivered(
+  d: WorkerJob,
+  key: string,
+  sessionId: string,
+  now: number,
+  effects: JobEffect[]
+): void {
+  if (d.sending?.key !== key) {
+    // A second answer for the turn in progress is nothing. Any other wake was dropped while it was
+    // on its way (Stop, a gone folder), so the session it started must not be left running.
+    const current = currentSession(d)?.id === sessionId
+    if (current && (d.state === 'working' || d.sending)) return
+    effects.push({ type: 'park', sessionId, force: true })
+    return
+  }
   delete d.waiting
   const last = currentSession(d)
   if (last?.id !== sessionId) {
     if (last) {
       last.endedAt = now
       log(d, 'new-session', sessionId, now)
+      // The session it replaces may still have a process.
+      effects.push({ type: 'park', sessionId: last.id })
     }
     d.sessions.push({ id: sessionId, startedAt: now })
     delete d.contextPercent
@@ -399,14 +450,22 @@ function backOff(d: WorkerJob, now: number, resetAt?: number): void {
 const isPrompt = (ask: Ask | undefined): boolean =>
   ask?.kind === 'question' || ask?.kind === 'approval'
 
+/** The prompt is over: what the operator already owed (confirm, limit) comes back. */
+function dropPrompt(d: WorkerJob): void {
+  if (!isPrompt(d.ask)) return
+  if (d.heldAsk) d.ask = d.heldAsk
+  else delete d.ask
+  delete d.heldAsk
+}
+
 function log(d: WorkerJob, kind: JobEventKind, text: string, now: number): void {
   d.events = [...d.events, { at: now, kind, text }].slice(-EVENTS_KEPT)
 }
 
-/** One park per step: the shell ends the process, or waits until the operator leaves it. */
+/** One park per session and step: the shell ends the process, or waits until it is off screen. */
 function park(d: WorkerJob, effects: JobEffect[], force?: true): void {
   const session = currentSession(d)
-  if (!session || effects.some((e) => e.type === 'park')) return
+  if (!session || effects.some((e) => e.type === 'park' && e.sessionId === session.id)) return
   effects.push({ type: 'park', sessionId: session.id, ...(force ? { force } : {}) })
 }
 
@@ -445,6 +504,7 @@ function stopped(d: WorkerJob, why: 'failures' | 'folder-gone', now: number): vo
   d.state = 'stopped'
   d.stoppedWhy = why
   delete d.ask
+  delete d.heldAsk
   delete d.waiting
   log(d, 'stopped', why, now)
 }
@@ -463,28 +523,23 @@ function turnEnd(
     park(d, effects)
     return
   }
-  if (isPrompt(d.ask)) delete d.ask
-  // Only a wake's own turn counts: a failure in a turn the operator typed is theirs to see.
+  dropPrompt(d)
+  // Only a wake's own turn says anything about the worker: a turn the operator typed neither counts
+  // a failure nor clears one.
   const failure = input.failure
-  if (failure?.kind === 'real') {
-    if (current) {
-      delete d.backoff
+  if (current && failure && failure.kind !== 'ok' && failure.kind !== 'inert') {
+    requeue(d, current)
+    park(d, effects)
+    if (failure.kind === 'real') {
       d.failureStreak = (d.failureStreak ?? 0) + 1
+      // The wake stays queued for Try again.
       if (d.failureStreak >= FAILURE_STREAK_LIMIT) {
-        // Kept for Try again.
-        d.queue.unshift({ ...current, now: true })
-        park(d, effects)
         stopped(d, 'failures', now)
         return
       }
     }
-  } else if (failure?.kind === 'transient' || failure?.kind === 'sign-in') {
-    if (current) {
-      d.queue.unshift({ ...current, now: true })
-      backOff(d, now, failure.kind === 'transient' ? failure.resetAt : undefined)
-      park(d, effects)
-    }
-  } else if (failure?.kind !== 'inert') {
+    backOff(d, now, failure.kind === 'transient' ? failure.resetAt : undefined)
+  } else if (current && failure?.kind !== 'inert') {
     if (d.failureStreak) d.failureStreak = 0
     delete d.backoff
   }
@@ -497,6 +552,7 @@ function asks(d: WorkerJob, ask: Ask, now: number): void {
   if (d.state === 'stopped') return
   if (d.state === 'needs-you' && !isPrompt(d.ask)) return
   if (d.state === 'needs-you' && JSON.stringify(d.ask) === JSON.stringify(ask)) return
+  if (d.ask && !isPrompt(d.ask)) d.heldAsk = d.ask
   d.state = 'needs-you'
   d.ask = ask
   delete d.waiting
@@ -533,6 +589,7 @@ function finish(
   d.ended = { at: now, how }
   d.queue = []
   delete d.ask
+  delete d.heldAsk
   delete d.waiting
   delete d.sending
   delete d.current
@@ -561,7 +618,7 @@ function judge(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[]
 
 /**
  * Finish facts first. A job that was working, or waiting on a prompt, lost its process: it gets one
- * wake, and whatever changed while Harnu was closed joins it.
+ * wake. Whatever changed or waited while Harnu was closed is part of that one wake.
  */
 function boot(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[]): void {
   if (judge(d, read, now, effects)) return
@@ -572,16 +629,17 @@ function boot(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[])
   else delete d.sending
   if (busy) {
     delete d.current
-    if (d.ask?.kind === 'confirm' || d.ask?.kind === 'limit') {
+    dropPrompt(d)
+    if (d.ask) {
       d.state = 'needs-you'
     } else {
-      delete d.ask
       d.state = 'asleep'
       interrupted(d, now)
     }
   }
   addEvents(d, read.events ?? [], now, true)
   noAnswer(d, now)
+  fold(d, now)
   checkDays(d, now, effects)
 }
 
