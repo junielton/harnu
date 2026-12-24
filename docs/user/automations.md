@@ -74,7 +74,25 @@ Clicking a project's card header opens that **project**: its automations in one 
 
 ## Workers
 
-A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that works toward a goal, sleeps between events and goes away when the goal is met. A session hands one off; there is no button on this screen to start one yet.
+A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that works toward a goal, sleeps between events and goes away when the goal is met. You can start one, or a session can hand one off.
+
+**Starting one.** Two ways, both opening the **New worker** form:
+
+- Right-click a session and choose **Hand off to a worker…**. The form is already filled in: the goal ("Take #412 to merge" when the branch has a pull request, else the session's title), the project, how it ends and, a little later, a brief written from the session by Claude Haiku. You can press **Start worker** without waiting for the brief; Harnu then writes one when the worker first starts. Whatever you type is never replaced. The session you hand off stays open. The entry is missing on a terminal, on a session with nothing on disk yet, on a worker's own session and in a folder where agents are blocked.
+- **New → Worker** in this screen's header, or **New worker** on the empty Workers line.
+
+The form asks for:
+
+- **Goal** (one line) and **Project**.
+- **Ends when**: the pull request merges or closes, its branch's checks pass a number of times in a row, a mission step is done, a card is done, or you confirm it. All but the last need a target, picked under it.
+- **Wakes when**: a check turns red, someone reviews or comments, the branch has a conflict (these three need a pull request or a checks finish), a mission step is done, or every morning at 09:00.
+- **Gives up**: after 7 days or 10 wakes unless you change it.
+- **Brief**: what it needs to know.
+- **Allowed to**: the same permission mode as your own sessions in that project, named under it. If the folder runs with permission checks off, the form says so in red: no approval will come to you.
+
+A pull request that already has a worker cannot get a second one: the form says so and links to it. **Start worker** opens the new worker's page.
+
+**In the sidebar**, a worker's sessions are folded under **Show {n} workers** below the folder's other sessions, each with a **Worker** badge when shown. A worker that needs you does not unfold them: it reaches you through Needs you and Your move.
 
 **The cards.** Each worker has a card with its goal, its project and branch, its state (**Asleep**, **Working**, **Needs you**, **Stopped**), how far it is, what it is waiting for, how often it woke and who started it. The progress line depends on what ends the job: for a pull request it reads **Opened · Checks · Review · Merged**, and it can go back a step when a check turns red. Cards that need you come first, then stopped, working and asleep ones; they keep their places while your pointer is over them. Past six cards, **Show all** opens the rest.
 
@@ -86,7 +104,7 @@ A project's page lists its workers above its automations, with the jobs finished
 
 ## Creating an automation
 
-**New** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
+**New** opens a menu: **Automation** or [**Worker**](#workers). **Automation** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
 
 **A new automation is on as soon as you create it.** An interval starts on its next beat rather than waiting out a whole cadence; an automation on days and times waits for its next time, so creating one, or changing its times, never runs a time that has already passed today.
 
