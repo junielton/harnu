@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearClaudePathCache } from '../../src/main/claude-cli'
 import { ingest, resetHubForTests } from '../../src/main/detect/task-state-hub'
 import {
+  appendMemoryEntry,
+  archiveDigest,
   queryMemory,
   readMemoryDefault,
+  readMemoryForFolder,
   readMemoryList,
   readMemoryPage,
   regenerateIndex,
-  resolveMemoryLocation
+  resolveMemoryLocation,
+  updateRollupPage
 } from '../../src/main/mcp/memory-store'
 import { registerMemoryReadHandlers } from '../../src/main/memory-ipc'
 import {
@@ -573,11 +577,16 @@ describe('nothing is lost, whatever happens halfway', () => {
     let step = 0
     let stopAt = 0
     let dead = false
+    let atStop = ''
+    const stateFile = (): string => path.join(env.userData, 'memory-runner', 'state.json')
     const guard = async (target: unknown, run: () => Promise<void>): Promise<void> => {
       const mine = String(target).includes(`${path.sep}.harnu${path.sep}memory${path.sep}`)
       if (mine && dead) throw new Error('the app stopped')
       await run()
-      if (mine && !String(target).endsWith('.tmp') && ++step === stopAt) dead = true
+      if (mine && !String(target).endsWith('.tmp') && ++step === stopAt) {
+        dead = true
+        atStop = fs.readFileSync(stateFile(), 'utf8')
+      }
     }
     const real = {
       link: fs.promises.link.bind(fs.promises),
@@ -601,6 +610,8 @@ describe('nothing is lost, whatever happens halfway', () => {
       await started(r)
       const stopped = dead
       await closeMemoryRunner()
+      // A stopped app leaves its state as it was: what the test let it write since never happened.
+      if (stopped) fs.writeFileSync(stateFile(), atStop)
       dead = false
       stopAt = 0
       startMemoryRunner()
@@ -899,5 +910,304 @@ describe('the source of a proposal still opens after its week rolled up', () => 
 
     expect(res.content).toContain(older)
     expect(res.content).toContain(before)
+  })
+})
+
+/** Appends to `from` once `to` has been read: an outside writer, just after the compare. */
+function appendAfterReadOf(to: string, from: string): void {
+  const readFile = fs.promises.readFile.bind(fs.promises)
+  vi.spyOn(fs.promises, 'readFile').mockImplementation((async (file: string, options?: never) => {
+    const out = await readFile(file, options)
+    if (String(file) === to && fs.existsSync(from)) fs.appendFileSync(from, 'late line\n')
+    return out
+  }) as typeof fs.promises.readFile)
+}
+
+describe('a move drops nothing another writer appended after the compare', () => {
+  const paths = (r: Repo): { from: string; to: string } => ({
+    from: path.join(r.memoryDir, 'sessions', `${OLD[0]}.md`),
+    to: path.join(r.memoryDir, 'archive', `${OLD[0]}.md`)
+  })
+
+  it('keeps it when the archive already held an identical copy that is another file', async () => {
+    const r = await fixtureRepo()
+    const { from, to } = paths(r)
+    const before = fs.readFileSync(from, 'utf8')
+    fs.mkdirSync(path.dirname(to))
+    fs.copyFileSync(from, to)
+    appendAfterReadOf(to, from)
+
+    await archiveDigest(r.memoryDir, OLD[0], OLD[0])
+
+    expect(fs.readFileSync(to, 'utf8')).toBe(`${before}late line\n`)
+    expect(fs.existsSync(from)).toBe(false)
+  })
+
+  it('keeps it on a disk without hard links', async () => {
+    const r = await fixtureRepo()
+    const { from, to } = paths(r)
+    const before = fs.readFileSync(from, 'utf8')
+    fs.mkdirSync(path.dirname(to))
+    vi.spyOn(fs.promises, 'link').mockRejectedValue(
+      Object.assign(new Error('no hard links'), { code: 'EPERM' })
+    )
+    appendAfterReadOf(to, from)
+
+    await archiveDigest(r.memoryDir, OLD[0], OLD[0])
+
+    expect(fs.readFileSync(to, 'utf8')).toBe(`${before}late line\n`)
+    expect(fs.existsSync(from)).toBe(false)
+  })
+
+  it('leaves one name where the two names are one file', async () => {
+    const r = await fixtureRepo()
+    const { from, to } = paths(r)
+    const before = fs.readFileSync(from, 'utf8')
+    fs.mkdirSync(path.dirname(to))
+    fs.linkSync(from, to)
+
+    await archiveDigest(r.memoryDir, OLD[0], OLD[0])
+
+    expect(fs.readFileSync(to, 'utf8')).toBe(before)
+    expect(fs.existsSync(from)).toBe(false)
+  })
+})
+
+const view = async (r: Repo): Promise<ConsolidationView> =>
+  (
+    await invoke<{ ok: true; data: ConsolidationView }>('memory:consolidation:view', {
+      folder: r.path
+    })
+  ).data
+
+describe('one bad file holds back its own week, and says so', () => {
+  const [W37_A, W37_B, W39_A] = OLD
+  const blockedPage = (r: Repo): string => path.join(r.memoryDir, 'sessions', `${W37}.md`)
+  const stuckOn = (r: Repo, ...file: string[]): string =>
+    path.join(path.relative(r.path, r.memoryDir), ...file)
+
+  it('moves the later week, tells of what moved and names what stopped the other', async () => {
+    const r = await fixtureRepo()
+    // The first week's page cannot be written: a directory has its name.
+    fs.mkdirSync(blockedPage(r))
+    const told = notices()
+
+    const tick = await started(r)
+
+    expect(tick).toMatchObject({ skipped: 'nothing-new' })
+    expect(names(r, 'archive')).toEqual([W39_A])
+    expect(names(r, 'sessions')).toEqual([W37_A, W37_B, RECENT, W37, W39])
+    expect(told).toEqual([moved(r, '1 session digest', '1 weekly page')])
+    expect((await view(r)).rollupStuck).toBe(stuckOn(r, 'sessions', `${W37}.md`))
+  })
+
+  it('tries the week again the next day and not before, then stops saying it', async () => {
+    const r = await fixtureRepo()
+    fs.mkdirSync(blockedPage(r))
+    await started(r)
+    fs.rmdirSync(blockedPage(r))
+
+    await beat(r, HOUR)
+    expect(names(r, 'archive')).toEqual([W39_A])
+    expect((await view(r)).rollupStuck).not.toBeNull()
+
+    await beat(r, DAY)
+    expect(names(r, 'archive')).toEqual(OLD)
+    expect((await view(r)).rollupStuck).toBeNull()
+  })
+
+  it('does not try it again the same day when no week at all could move', async () => {
+    const r = await fixtureRepo()
+    const other = path.join(r.memoryDir, 'sessions', `${W39}.md`)
+    fs.mkdirSync(blockedPage(r))
+    fs.mkdirSync(other)
+    const told = notices()
+    await started(r)
+    fs.rmdirSync(blockedPage(r))
+    fs.rmdirSync(other)
+
+    await beat(r, HOUR)
+    expect(names(r, 'archive')).toEqual([])
+    expect(told).toEqual([])
+
+    await beat(r, DAY)
+    expect(names(r, 'archive')).toEqual(OLD)
+    expect(told).toEqual([moved(r, '3 session digests', '2 weekly pages')])
+  })
+
+  it('names the archive folder where nothing can be written into it', async () => {
+    if (process.getuid?.() === 0) return
+    const r = await fixtureRepo()
+    const archive = path.join(r.memoryDir, 'archive')
+    fs.mkdirSync(archive)
+    fs.chmodSync(archive, 0o500)
+    try {
+      expect(await started(r)).toMatchObject({ skipped: 'nothing-new' })
+      expect((await view(r)).rollupStuck).toBe(stuckOn(r, 'archive'))
+    } finally {
+      fs.chmodSync(archive, 0o700)
+    }
+  })
+
+  it.each([
+    ['an archived file that cannot be read', 'archive'],
+    ['a digest that cannot be read', 'sessions']
+  ])('goes on past %s, and names it', async (_what, sub) => {
+    if (process.getuid?.() === 0) return
+    const r = await fixtureRepo()
+    const bad = path.join(r.memoryDir, sub, `${W37_A}.md`)
+    if (sub === 'archive') write(bad, digestText(W37_A))
+    fs.chmodSync(bad, 0o000)
+    const told = notices()
+    try {
+      expect(await started(r)).toMatchObject({ skipped: 'nothing-new' })
+      expect(names(r, 'archive')).toContain(W39_A)
+      expect(names(r, 'sessions')).toContain(W37_A)
+      expect(told).toHaveLength(1)
+      expect((await view(r)).rollupStuck).toBe(stuckOn(r, sub, `${W37_A}.md`))
+    } finally {
+      fs.chmodSync(bad, 0o600)
+    }
+  })
+
+  it('says nothing where consolidation was turned off since', async () => {
+    const r = await fixtureRepo()
+    fs.mkdirSync(blockedPage(r))
+    await started(r)
+
+    await turn(r, false)
+
+    expect((await view(r)).rollupStuck).toBeNull()
+  })
+})
+
+describe('the Timeline lists session digests', () => {
+  it('leaves the weekly pages out, which it has no way to open', async () => {
+    const r = await fixtureRepo()
+    await started(r)
+    expect(names(r, 'sessions')).toContain(W37)
+
+    const data = await readMemoryForFolder(r.path)
+
+    expect(data.timeline.map((d) => d.page)).toEqual([`sessions/${RECENT}`])
+  })
+})
+
+describe('the old name of a digest that has two files', () => {
+  const NAME = OLD[0]
+
+  it('answers with every copy, each under its page name, to a session and to the pane', async () => {
+    const r = await fixtureRepo()
+    const newer = read(r, `sessions/${NAME}`)
+    const older = '# An older run of this session\n'
+    write(path.join(r.memoryDir, 'archive', `${NAME}.md`), older)
+    await started(r)
+    const both = `archive/${NAME}\n\n${older}\n---\n\narchive/${NAME}-2\n\n${newer}`
+
+    expect(await readMemoryPage(r.memoryDir, `sessions/${NAME}`)).toEqual({
+      ok: true,
+      page: `sessions/${NAME}`,
+      content: both
+    })
+    expect(await invoke('memory:page:read', { folder: r.path, page: `sessions/${NAME}` })).toEqual({
+      ok: true,
+      content: both
+    })
+    // Asked for by its own name, a copy is only itself.
+    expect(await readMemoryPage(r.memoryDir, `archive/${NAME}`)).toMatchObject({ content: older })
+  })
+})
+
+describe('what a pass must not do to work in flight', () => {
+  it('keeps a week whose digest was written late on the date of the watermark', async () => {
+    const r = await fixtureRepo()
+    stamped(r, LATER, LATER_ID)
+    await started(r)
+    await until(() => state().repos[r.memoryDir].lastDigest !== null, 'the watermark')
+    // Written after its date was passed, under a name that sorts before the watermark.
+    const late = '2026-11-11-0a0a0a0a'
+    digest(r, late, 'Written late')
+
+    await beat(r, WEEKS_ON)
+
+    expect(names(r, 'sessions')).toContain(late)
+    expect(names(r, 'sessions')).toContain(LATER)
+    expect(names(r, 'archive')).toEqual([...OLD, RECENT])
+  })
+
+  /** Starts an append while `held` is being read, and gives it time to reach the file. */
+  function appendDuringReadOf(
+    held: string,
+    memoryDir: string,
+    page: string
+  ): { done: () => Promise<unknown>; before: () => string | null } {
+    const readFile = fs.promises.readFile.bind(fs.promises)
+    let append: Promise<unknown> | null = null
+    let seen: string | null = null
+    const file = path.join(memoryDir, `${page}.md`)
+    vi.spyOn(fs.promises, 'readFile').mockImplementation((async (at: string, options?: never) => {
+      const out = await readFile(at, options)
+      if (String(at) === held && !append) {
+        append = appendMemoryEntry({
+          memoryDir,
+          page,
+          entry: 'A note written meanwhile.',
+          author: 'agent',
+          now: Date.now()
+        })
+        await new Promise((done) => realDelay(done, 100))
+        seen = fs.readFileSync(file, 'utf8')
+      }
+      return out
+    }) as typeof fs.promises.readFile)
+    return { done: async () => append, before: () => seen }
+  }
+
+  it('holds an append to a digest back until the digest has moved', async () => {
+    const r = await fixtureRepo()
+    const before = read(r, `sessions/${OLD[0]}`)
+    fs.mkdirSync(path.join(r.memoryDir, 'archive'))
+    const writer = appendDuringReadOf(
+      path.join(r.memoryDir, 'archive', `${OLD[0]}.md`),
+      r.memoryDir,
+      `sessions/${OLD[0]}`
+    )
+
+    await archiveDigest(r.memoryDir, OLD[0], OLD[0])
+    await writer.done()
+
+    expect(writer.before()).toBe(before)
+    expect(read(r, `archive/${OLD[0]}`)).toBe(before)
+    expect(read(r, `sessions/${OLD[0]}`)).toContain('A note written meanwhile.')
+  })
+
+  it('holds an append to a weekly page back until the page is written', async () => {
+    const r = await fixtureRepo()
+    const page = path.join(r.memoryDir, 'sessions', `${W37}.md`)
+    write(page, W37_PAGE)
+    const writer = appendDuringReadOf(page, r.memoryDir, `sessions/${W37}`)
+
+    await updateRollupPage(r.memoryDir, '2026-W37', (text) => `${text}- a line of the rollup\n`)
+    await writer.done()
+
+    expect(writer.before()).toBe(W37_PAGE)
+    expect(read(r, `sessions/${W37}`)).toContain('- a line of the rollup')
+    expect(read(r, `sessions/${W37}`)).toContain('A note written meanwhile.')
+  })
+
+  it('gives a turn between digests even where every read answers at once', async () => {
+    const r = await fixtureRepo()
+    for (const [op, sync] of [
+      ['readFile', fs.readFileSync],
+      ['lstat', fs.lstatSync]
+    ] as const) {
+      vi.spyOn(fs.promises, op).mockImplementation((async (at: string, options?: never) =>
+        (sync as (p: string, o?: never) => unknown)(at, options)) as never)
+    }
+
+    await started(r)
+
+    expect(loop.parsed.length).toBe(3)
+    expect(new Set(loop.parsed).size).toBe(3)
   })
 })
