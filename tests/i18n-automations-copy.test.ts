@@ -117,7 +117,7 @@ const BUILT_FROM_DECK = [
 
 /** Parts no phase has built yet (phase 4 NG-1, D-1): their keys arrive with their phase. */
 const LATER_PREFIXES = [
-  'automations.menu',
+  'automations.menu.bot',
   'automations.bots',
   'automations.bot',
   'automations.ideas',
