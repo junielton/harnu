@@ -52,6 +52,7 @@ export const ALLOWED_PATHS = [
   /^tests\/memory-words\.test\.ts$/,
   // A Portuguese prompt, to prove a past session's is found with and without its accents.
   /^tests\/memory-prompt-index\.test\.ts$/,
+  /^tests\/memory-prompt-mask\.test\.ts$/,
   // This gate and its test.
   /^scripts\/ci\/english-gate(-core)?\.mjs$/,
   /^tests\/ci-english-gate\.test\.ts$/,
