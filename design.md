@@ -6533,7 +6533,8 @@ body with no padding, on the Diagram pane's dot grid. Nothing on it can be moved
 
 - **Nodes.** One box (32px high, 12px label) per page that has at least one link, plus `hot` and
   `decisions`. The label is the page's title cut to 40 characters with `…`; the box is as wide as
-  its label. The colour says what kind of page it is, from "kept up to date" to "history":
+  its label: 7px a character, or more for a title of wide glyphs (CJK, emoji, heavy capitals),
+  so no title spills out of its box. The colour says what kind of page it is, from "kept up to date" to "history":
 
   | Page                                                           | Node tone | What it reads as          |
   | -------------------------------------------------------------- | --------- | ------------------------- |

@@ -39,8 +39,8 @@ afterEach(() => {
 describe('MemoryLocationDialog with a central override that names no root', () => {
   it('shows an empty root to fill in', async () => {
     const ui = useUiStore()
-    ui.openMemoryLocation(FOLDER)
     wrapper = mount(MemoryLocationDialog, { attachTo: document.body, global: { plugins: [i18n] } })
+    ui.openMemoryLocation(FOLDER)
     await flushPromises()
 
     const input = document.body.querySelector<HTMLInputElement>(
