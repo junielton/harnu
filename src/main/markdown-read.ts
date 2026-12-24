@@ -6,8 +6,13 @@ import { keybindingsFilePath } from './keybindings'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
 import { probeGitMetaBatch } from './git-probe'
-import { readGlobalMemoryConfig, resolveEffectiveMemoryConfig } from './memory-location'
-import { parseMemoryPage, resolveMemoryCheckout, resolveMemoryDir } from './mcp/memory-core'
+import {
+  readGlobalMemoryConfig,
+  resolveEffectiveMemoryConfig,
+  sanitizeMemoryConfig
+} from './memory-location'
+import { resolveMemoryCheckout, resolveMemoryDir } from './mcp/memory-core'
+import { listGraphPages } from './mcp/memory-store'
 import {
   isNotesAssetPath,
   isNotesAssetSymlink,
@@ -182,39 +187,51 @@ export async function markdownReadGate(
 /** `<repo name>--<hash8 of the main checkout>`, the folder of one repo under a central root. */
 const CENTRAL_DIR_NAME = /--[0-9a-f]{8}$/
 
-/** The central memory folder `resolved` would be a page of, judged by its shape alone. */
-function centralPageDir(resolved: string): string | null {
+/** The folders of a memory that hold pages. */
+const PAGE_FOLDERS = new Set(['pages', 'roadmap', 'sessions', 'archive', 'learning'])
+
+/** The central memory folder and page id `resolved` would be, judged by its shape alone. */
+function centralPage(resolved: string): { dir: string; id: string } | null {
+  if (!resolved.endsWith('.md') || resolved.includes('\0')) return null
   // A page is one or two segments deep: `hot.md`, `pages/<slug>.md`.
   for (const dir of [path.dirname(resolved), path.dirname(path.dirname(resolved))]) {
     if (!CENTRAL_DIR_NAME.test(path.basename(dir))) continue
-    const rel = path.relative(dir, resolved).split(path.sep).join('/')
-    const page = parseMemoryPage(rel.replace(/\.md$/, ''))
-    if (page.ok && page.value.file === rel) return dir
+    const segments = path.relative(dir, resolved).split(path.sep)
+    if (segments.some((s) => s.startsWith('.'))) continue
+    if (segments.length === 2 && !PAGE_FOLDERS.has(segments[0])) continue
+    return { dir, id: segments.join('/').slice(0, -'.md'.length) }
   }
   return null
 }
 
 /**
- * Admits, read only, exactly a memory page in the central memory folder of a folder Harnu knows.
- * The same text is already readable through `memory_read` and the Memory pane; this is what lets a
- * node of the memory graph open its page. No link is followed from the central root down. A path
- * of another shape, or under no configured central root, costs no more than a refusal did.
+ * Admits, read only, exactly what the memory graph draws in the central memory folder of a folder
+ * Harnu knows: a page in {@link listGraphPages}, whatever its name, so no node is drawn and then
+ * refused. The same text is already readable through `memory_read` and the Memory pane. No link is
+ * followed from the central root down. A path of the shape of a page where nothing is there passes,
+ * so that the reader can say the page is gone. A path of another shape, or under no configured
+ * central root, costs no more than a refusal did.
  */
 async function centralMemoryPageGate(
   resolved: string,
   roots: string[]
 ): Promise<{ ok: true; readOnly: true } | { ok: false; code: 'outside-roots' | 'symlink' }> {
   const refused = { ok: false, code: 'outside-roots' } as const
-  const dir = centralPageDir(resolved)
-  if (!dir) return refused
+  const page = centralPage(resolved)
+  if (!page) return refused
+  const { dir, id } = page
   const centralRoot = path.dirname(dir)
   const [globalConfig, { projects }] = await Promise.all([
     readGlobalMemoryConfig(),
     readUserProjects()
   ])
-  const configured = [globalConfig, ...projects.map((p) => p.memoryOverride)].some(
-    (c) => c?.mode === 'central' && path.join(c.root, path.sep) === path.join(centralRoot, path.sep)
-  )
+  // A record edited by hand may say `central` and name no root: it configures nothing.
+  const configured = [globalConfig, ...projects.map((p) => p.memoryOverride)]
+    .map(sanitizeMemoryConfig)
+    .some(
+      (c) =>
+        c.mode === 'central' && path.join(c.root, path.sep) === path.join(centralRoot, path.sep)
+    )
   if (!configured) return refused
 
   // The same resolution the memory store does, read from each repo's `.git`: no git per folder.
@@ -233,6 +250,12 @@ async function centralMemoryPageGate(
       const stat = await fs.lstat(at).catch(() => null)
       if (stat?.isSymbolicLink()) return { ok: false, code: 'symlink' }
     }
+    const there = await fs.lstat(resolved).then(
+      () => true,
+      (err: NodeJS.ErrnoException) => err.code !== 'ENOENT'
+    )
+    // Listed last: it is the one step that costs with the size of the memory.
+    if (there && !(await listGraphPages(dir).catch((): string[] => [])).includes(id)) return refused
     return { ok: true, readOnly: true }
   }
   return refused
