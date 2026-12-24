@@ -15,6 +15,7 @@ import {
   MEMORY_QUERY_MAX_MATCHES
 } from './memory-core'
 import { substringMatcher, type Found } from './memory-rank-core'
+import { COMMON_WORDS } from './memory-common-words'
 
 /** The most words of a query that count. One bit each in a line's mask. */
 export const QUERY_WORDS_MAX = 32
@@ -31,28 +32,7 @@ const B = 0.75
 /** A word of the title counts this many times more than one of the body. */
 const TITLE_EXTRA = 4
 
-/** Very common words of English and Portuguese, accents folded. */
-const COMMON = new Set(
-  // English
-  (
-    'a about after again all also am an and any are aren as at be been before being but by can ' +
-    'cannot could couldn did didn do does doesn don down during each every for from had hadn has ' +
-    'hasn have haven he her here his how i if in into is isn it its just may me might more most ' +
-    'much must my no not of on once one only or other our out over shall she should shouldn so ' +
-    'some such than that the their them then there these they this those through to too under up ' +
-    'us very was wasn we were weren what when where whether which while who whom whose why will ' +
-    'with won would wouldn you your ' +
-    // Portuguese
-    'ai ali ao aos aquela aquele aquilo aqui as ate cada com como da das de depois do dos e ela ' +
-    'elas ele eles em entre era essa esse esta estao estar estava este eu foi foram ha isso isto ' +
-    'ja la lhe mais mas menos meu minha muita muito na nao nas no nos nossa nosso num numa o os ' +
-    'ou para pela pelas pelo pelos por porque pouco pq pra qual quais quando que quem sao se sem ' +
-    'ser seu seus sim so sobre sua suas tambem te tem temos ter tinha toda todas todo todos um ' +
-    'uma umas uns voce voces'
-  ).split(' ')
-)
-
-const NOT_ASCII = /[^\x00-\x7f]+/g
+const NOT_ASCII = /\P{ASCII}+/gu
 const MARKS = /\p{M}+/gu
 const folded = new Map<string, string>()
 
@@ -152,7 +132,7 @@ export function queryWords(query: string): QueryWords {
     }
   }
   const all = [...words.keys()]
-  const counted = all.filter((key) => !COMMON.has(key))
+  const counted = all.filter((key) => !COMMON_WORDS.has(key))
   const keys = (counted.length ? counted : all).slice(0, QUERY_WORDS_MAX)
   return { keys, shown: keys.map((key) => words.get(key)!), wholes: [...wholes] }
 }
