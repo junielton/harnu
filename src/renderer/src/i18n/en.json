@@ -802,6 +802,7 @@
       "skip": {
         "has-digest": "{count} already digested",
         "running": "{count} running or active in the last 5 minutes",
+        "unchecked": "{count} git could not check",
         "too-short": "{count} too short",
         "off": "{count} with digests off",
         "busy": "{count} being digested now"

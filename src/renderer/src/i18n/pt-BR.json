@@ -802,6 +802,7 @@
       "skip": {
         "has-digest": "{count} já com digest",
         "running": "{count} rodando ou ativa nos últimos 5 minutos | {count} rodando ou ativas nos últimos 5 minutos",
+        "unchecked": "{count} que o git não conseguiu verificar",
         "too-short": "{count} curta demais | {count} curtas demais",
         "off": "{count} com digests desligados",
         "busy": "{count} sendo registrada | {count} sendo registradas"
