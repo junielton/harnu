@@ -62,6 +62,10 @@ const lacks = (found: Found): number => found.lacks ?? 0
 const group = (found: Found): number =>
   found.asWritten ? (found.asWritten === 'whole' ? -2 : -1) : lacks(found)
 
+/** Which of two found things comes first, before anything about their kind. */
+export const compareFound = (a: Found, b: Found): number =>
+  group(a) - group(b) || b.weight - a.weight
+
 /** What the matcher found on one page. */
 export interface Found {
   /** Orders the pages before tiers and links: the higher, the earlier. */
@@ -227,9 +231,7 @@ function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): 
 }
 
 export function rankMemoryQuery(input: RankInput): RankedAnswer {
-  const lexical = [...input.hits].sort(
-    (a, b) => group(a) - group(b) || b.weight - a.weight || byText(a.page, b.page)
-  )
+  const lexical = [...input.hits].sort((a, b) => compareFound(a, b) || byText(a.page, b.page))
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
     input.graph && input.index
