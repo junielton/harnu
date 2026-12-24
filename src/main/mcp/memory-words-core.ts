@@ -14,6 +14,9 @@ import { elideLine, type MemoryFile, type MemoryMatch } from './memory-core'
 import { substringMatcher, type Found, MEMORY_QUERY_PAGE_MATCHES } from './memory-rank-core'
 import { COMMON_WORDS } from './memory-common-words'
 
+/** Pages read or weighed in one stretch before the caller may give its process back. */
+export const PAGES_PER_PAUSE = 64
+
 /** The most words of a query that count. One bit each in a line's mask. */
 export const QUERY_WORDS_MAX = 32
 
@@ -245,8 +248,14 @@ export interface PageFound extends Found {
 export interface WordSearch {
   /** Look at one page. Every page searched must pass here: BM25 counts them all. */
   read: (file: MemoryFile) => void
-  /** The pages that hold something of the query, once every page has been read. */
-  found: (entryOf: (page: string, content: string) => Outline) => PageFound[]
+  /**
+   * The pages that hold something of the query, once every page has been read. `pause` is awaited
+   * after every {@link PAGES_PER_PAUSE} of them, so a caller can give its process back.
+   */
+  found: (
+    entryOf: (page: string, content: string) => Outline,
+    pause: () => Promise<unknown>
+  ) => Promise<PageFound[]>
   /** The words of the query nowhere on a searched page, as the query wrote them. */
   missingOf: (page: string) => string[]
 }
@@ -372,11 +381,11 @@ export function wordSearch(query: string): WordSearch {
     return weight
   }
 
-  const found = (entryOf: (page: string, content: string) => Outline): PageFound[] => {
+  const found: WordSearch['found'] = async (entryOf, pause) => {
     const need = keys.length >= TWO_WORDS_FROM ? 2 : 1
     // A page with the query as written holds every word, however its words are cut.
     const enough = scans.filter((scan) => scan.asWritten.length > 0 || bits(scan.held) >= need)
-    return (enough.length ? enough : scans).map((scan) => {
+    const weighed = (scan: Scan): PageFound => {
       const asWritten = new Set(scan.asWritten)
       const missing = asWritten.size ? [] : missingIn(scan.held)
       // A line with the query as written holds every word.
@@ -410,7 +419,13 @@ export function wordSearch(query: string): WordSearch {
         ...(lacks ? { lacks } : {}),
         linkLines: lines.filter((line) => holds.get(line) === most)
       }
-    })
+    }
+    const pages: PageFound[] = []
+    for (const scan of enough.length ? enough : scans) {
+      if (pages.length && pages.length % PAGES_PER_PAUSE === 0) await pause()
+      pages.push(weighed(scan))
+    }
+    return pages
   }
 
   return { read, found, missingOf: (page) => missingIn(heldBy.get(page) ?? 0) }

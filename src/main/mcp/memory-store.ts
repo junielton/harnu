@@ -88,7 +88,7 @@ import {
   type RankedMatch,
   type RankedPage
 } from './memory-rank-core'
-import { wordSearch } from './memory-words-core'
+import { PAGES_PER_PAUSE, wordSearch } from './memory-words-core'
 import {
   assembleIndex,
   isGraphPage,
@@ -1265,8 +1265,8 @@ async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
   return out
 }
 
-/** Pages matched in one stretch before the event loop gets a turn. */
-const MATCH_BATCH = 64
+/** Give the event loop a turn. */
+const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 /** How long a search waits for the link index before it answers without links. */
 const INDEX_BUDGET_MS = 2_000
 
@@ -1334,7 +1334,7 @@ export async function queryMemory(
   // The pages that can hold an entry, so only those are parsed for one.
   const withEntries: MemoryFile[] = []
   for (let i = 0; i < files.length; i++) {
-    if (i && i % MATCH_BATCH === 0) await new Promise((resolve) => setImmediate(resolve))
+    if (i && i % PAGES_PER_PAUSE === 0) await turn()
     const file = files[i]
     if (file.page.startsWith('pages/') || file.content.includes('> entry:')) {
       withEntries.push(file)
@@ -1362,7 +1362,7 @@ export async function queryMemory(
     }
     return entry
   }
-  const hits: PageHits[] = search.found(entryOf).map((found) => {
+  const hits: PageHits[] = (await search.found(entryOf, turn)).map((found) => {
     const { kind, title } = entryOf(found.page, searched.get(found.page)!)
     return { kind, title, ...found }
   })
