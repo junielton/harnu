@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The live check of memory consolidation (AC-31 of
-// docs/specs/2026-11-04-memory-u3-consolidation/spec.md): the app's own consolidation call over the
+// docs/specs/2026-11-04-memory-u3-consolidation/spec.md): the app's own consolidation call over a
 // planted, invented fixture, several times, each run graded by rule (`memory-runner-eval-core.mjs`).
+// Two fixtures, `tests/fixtures/memory-runner/planted` (what must be written) and `planted-tool`
+// (what must not): each manifest says which bar applies.
 //
 //   npm run memory:eval -- --fixture tests/fixtures/memory-runner/planted [--runs 3] [--out <file>]
 //   ... --dry-run          the recorded answers of the fixture instead of a model
@@ -196,6 +198,9 @@ function readFixture(dir, dryRun) {
   } catch (err) {
     throw new SetupError(`no readable manifest.json in the fixture: ${err.message}`)
   }
+  if (manifest.bar !== undefined && (manifest.bar !== 'every-run' || !manifest.cases)) {
+    throw new SetupError('the manifest names a bar this script does not grade')
+  }
   for (const { digest } of manifest.steps) {
     const files = [`digests/${digest}.md`, `transcripts/${digest}.jsonl`]
     if (dryRun) files.push(`replies/${digest}.json`)
@@ -302,6 +307,8 @@ async function proposalsOf(app, memoryDir, digestPage, stdout, liveBefore) {
       decision: last.state,
       reason: last.reason ?? last.code,
       evidence: proposed ? (first.spans ?? []) : [],
+      // What the reply cited, refused proposals included.
+      cited: [said[index]?.evidence].flat().filter((id) => typeof id === 'string'),
       page: last.page,
       replaces
     })
@@ -342,7 +349,7 @@ async function oneRun(app, { dir, fixture, manifest, binary, live }) {
   await fs.cp(path.join(fixture, 'transcripts'), transcripts, { recursive: true })
   await app.setMemoryConsolidation(checkout, true)
 
-  const run = { decisionSpans: {}, calls: [], proposals: [] }
+  const run = { decisionSpans: {}, operatorSpans: {}, calls: [], proposals: [] }
   for (const name of await app.listDigests(memoryDir)) {
     const step = manifest.steps.findIndex((s) => `${s.digest}.md` === name) + 1
     if (step === 0) continue
@@ -352,6 +359,7 @@ async function oneRun(app, { dir, fixture, manifest, binary, live }) {
     const staged = await app.stageDigest({ memoryDir, checkout, digest: name, signals })
     if (!staged) throw new SetupError(`${name} cannot be staged`)
     run.decisionSpans[step] = decisionSpans(staged.input.spans)
+    run.operatorSpans[step] = decisionSpans(staged.input.spans, 'operator')
     const liveBefore = await app.readLiveTargets(memoryDir)
 
     live.seen = null
@@ -374,6 +382,7 @@ async function oneRun(app, { dir, fixture, manifest, binary, live }) {
     const { lastReport } = await app.memoryConsolidationView(checkout)
     const read = envelope(stdout)
     run.calls.push({
+      step,
       digest,
       outcome: outcomeOf(app, seen, lastReport, stdout),
       model: answeredBy(read),
@@ -447,6 +456,7 @@ export async function runEval({
       commit: commit(),
       cli: await cliVersion(app, binary, root),
       fixture: path.relative(REPO, from) || '.',
+      bar: manifest.bar,
       runs: []
     }
     for (let n = 1; n <= runs; n++) {
@@ -463,7 +473,7 @@ export async function runEval({
       await fs.mkdir(path.dirname(path.resolve(out)), { recursive: true })
       await fs.writeFile(path.resolve(out), renderMarkdown(report))
     }
-    return { code: verdict(report.runs), report }
+    return { code: verdict(report.runs, report.bar), report }
   } catch (err) {
     log(`The run could not be made: ${err instanceof SetupError ? err.message : err.stack}`)
     return { code: 2 }
