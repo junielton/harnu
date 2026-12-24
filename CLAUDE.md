@@ -384,6 +384,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | PR Stack settings pane (Settings tab, T198)         | `src/renderer/src/components/PrStackSettingsPane.vue`                            |
 | Diagram pane (canvas viewer, non-PTY, T218)         | `src/renderer/src/components/DiagramPane.vue` + `components/canvas/*`            |
 | Canvas toolbar (§6 — T536)                          | `src/renderer/src/components/CanvasToolbar.vue` + `canvas/canvas-tools.ts`       |
+| Canvas view cluster — fit and zoom (§6)             | `src/renderer/src/components/canvas/CanvasViewControls.vue`                      |
 | Canvas properties panel (§6 — T536 U3)              | `CanvasPropertiesPanel.vue` + `canvas/canvas-{style,layers}.ts`                  |
 | GitHub budget footer pill + popover (§6 — T611)     | `src/renderer/src/components/GithubBudgetPill.vue` + `GithubBudgetPopover.vue`   |
 | GitHub API settings pane (§6 — T611)                | `src/renderer/src/components/GithubBudgetPane.vue` + `lib/github-budget-view.ts` |
