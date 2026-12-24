@@ -24,7 +24,9 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   listeners: new Map<string, (...args: unknown[]) => void>(),
-  procs: [] as unknown[]
+  procs: [] as unknown[],
+  /** Called each time a screen model has parsed a chunk. */
+  parsed: (): void => {}
 }))
 
 vi.mock('electron', () => ({
@@ -68,6 +70,18 @@ vi.mock('node-pty', () => ({
     return proc
   }
 }))
+
+// The models' own `parsed` message, passed through: the host has written that chunk's replies by
+// the time it has handled it.
+vi.mock('../src/main/pty-host/screen-model', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/pty-host/screen-model')>()
+  const serveScreenModels: typeof actual.serveScreenModels = (post) =>
+    actual.serveScreenModels((message) => {
+      post(message)
+      if (message.type === 'parsed') h.parsed()
+    })
+  return { ...actual, serveScreenModels }
+})
 
 const ESC = '\x1b'
 const hop = (deliver: () => void): void => void setImmediate(deliver)
@@ -492,6 +506,17 @@ describe('a hidden pty that ends sends its last screen before the exit (AC-42)',
   })
 })
 
+/**
+ * Print `data` and wait until the model has parsed it. A fixed sleep cannot: the reply is behind the
+ * 16 ms coalesce and the parser's own timer, and one stall of the loop lets the sleep win.
+ */
+async function printParsed(proc: FakeProc, data: string): Promise<void> {
+  if (!data) return
+  const parsed = new Promise<void>((resolve) => (h.parsed = resolve))
+  proc.emitData(data)
+  await parsed
+}
+
 /** A host core with one hidden or shown PTY, main's client, and the window's end of the port. */
 async function hostOfOne(hidden: boolean, grid = { cols: 80, rows: 24 }) {
   vi.resetModules()
@@ -557,19 +582,21 @@ describe('a hidden pty is still answered, once, from the host model (AC-24)', ()
     t.client.setLooks({ colors: recorded.theme.colors, cell: recorded.cell })
     const output =
       recording.output ?? readFileSync(path.resolve(__dirname, 'fixtures', recording.file!), 'utf8')
+    const answers = recording.replies.map((e) => (e.query === UNANSWERED ? '' : e.reply))
     let from = 0
-    for (const entry of recording.replies) {
+    for (const [n, entry] of recording.replies.entries()) {
       const before = t.proc.written.length
-      t.proc.emitData(output.slice(from, entry.end))
+      await printParsed(t.proc, output.slice(from, entry.end))
       from = entry.end
-      await sleep(30)
       expect([entry.query, t.proc.written.slice(before).join('')]).toEqual([
         entry.query,
-        entry.query === UNANSWERED ? '' : entry.reply
+        answers[n]
       ])
     }
-    t.proc.emitData(output.slice(from))
+    await printParsed(t.proc, output.slice(from))
+    // Once each: an extra answer that came late lands in the next query's slice, or here.
     await sleep(30)
+    expect(t.proc.written.join('')).toBe(answers.join(''))
     // Nothing of it was for the window, on either route.
     expect(t.window).toEqual([])
     expect(t.copy.filter((chunk) => chunk.deliver)).toEqual([])
