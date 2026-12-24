@@ -127,7 +127,7 @@ Pages that link to each other are drawn together, the biggest group first; group
 
 - **Drag** the board to move it.
 - **Ctrl** (**⌘** on a Mac) with the wheel, or a pinch on a trackpad, zooms. A plain wheel or a two-finger scroll does nothing.
-- The buttons at the top left fit the whole picture in the pane, or zoom out and in.
+- The buttons at the top left fit the picture in the pane, or zoom out and in. The smallest zoom is 20%, so in a narrow pane, or with a very large memory, some of it stays off screen.
 - With the keyboard alone you can reach those buttons, but you cannot move the board or open a page from it.
 
 - A page with no link to or from it is not drawn, so a memory without links shows an empty note.
