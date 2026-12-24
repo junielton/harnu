@@ -507,6 +507,18 @@ describe('AC-P3 — nothing a program wrote is indexed', () => {
     })
   }
 
+  it('skips a prompt whose mask runs over a paste, so pasted text never reads as typed', async () => {
+    const line = (word: string): string => ['-----', word, ' PRIVATE', ' KEY-----'].join('')
+    await session(repo, [
+      typed(
+        `look\n${line('BEGIN')}\n<pasted_content id="a1">\n${line('END')}\nkumquat from the page\n</pasted_content id="a1">`,
+        1
+      )
+    ])
+    expect((await ask('kumquat')).prompts).toBeUndefined()
+    expect(await onDisk()).not.toContain('kumquat')
+  })
+
   it('indexes what a person typed around a paste, and a message queued mid-turn', async () => {
     await session(repo, [
       typed('walrus before <pasted_content id="1">zebra pasted</pasted_content id="1"> after', 1),
@@ -601,6 +613,27 @@ describe('AC-P4 — the digest switch decides', () => {
     await newIndex(other).refresh(repo)
     expect(await onDisk(other)).toBe('')
   })
+})
+
+describe('the switch file made unreadable', () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'answers nothing, though its bytes and its time of change are the same',
+    async () => {
+      await setSessionDigests(path.join(tmp, 'elsewhere'), false)
+      await session(repo, [typed('walrus indexed before', 1)])
+      expect(await found('walrus')).toHaveLength(1)
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      const file = path.join(userData.dir, SESSION_DIGESTS_FILE)
+      await fs.chmod(file, 0o000)
+      try {
+        expect(await index.search(repo, 'walrus', { build: false })).toEqual({
+          promptIndex: 'unavailable'
+        })
+      } finally {
+        await fs.chmod(file, 0o600)
+      }
+    }
+  )
 })
 
 // ---- AC-P5 ----------------------------------------------------------------------
@@ -859,6 +892,39 @@ describe('AC-P7 — the rest of the answer keeps its bytes', () => {
       }
     }
     expect(withPrompts).toBe(questions.length * 2)
+  })
+
+  it('waits for its prompts 2 s from the start of the query, and no longer', async () => {
+    const memory = path.join(tmp, 'memory')
+    await fs.cp(path.join(bench, 'memory'), memory, { recursive: true })
+    const plain = await queryMemory(memory, 'sticky')
+    const hang = (): Promise<PromptAnswer> => new Promise(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let answer: unknown
+      const asked = queryMemory(memory, 'sticky', { prompts: hang }).then((a) => (answer = a))
+      await vi.advanceTimersByTimeAsync(1_999)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(answer).toBeUndefined()
+      // The pages take their time; the prompts' two seconds ran from the start.
+      await vi.advanceTimersByTimeAsync(1)
+      await asked
+      expect(answer).toEqual({ ...plain, promptIndex: 'unavailable' })
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 10_000)
+
+  it('leaves no timer behind once the prompts answered', async () => {
+    const memory = path.join(tmp, 'memory')
+    await fs.cp(path.join(bench, 'memory'), memory, { recursive: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await queryMemory(memory, 'sticky', { prompts: async () => ({}) })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('never fails a search on its prompts', async () => {
