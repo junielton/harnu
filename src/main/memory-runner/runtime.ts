@@ -1042,7 +1042,8 @@ async function tellRollup(folder: string, at: Location): Promise<void> {
  * It answers why it stopped early, and null otherwise.
  */
 async function rollUp(folder: string, at: Location): Promise<SkipReason | 'quit' | null> {
-  const before = (await readState()).repos[at.memoryDir]
+  // Made when missing: a repository held back from its call may have no entry yet.
+  const before = await updateState(at.memoryDir, (repo) => repo)
   const today = localDate(Date.now())
   // As with the budgets, a clock set back a day still counts as the same day.
   if (before.rolledUp === today || before.rolledUp === dayAfter(today)) return null
@@ -1143,9 +1144,16 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, left.halted)
     return null
   }
+  // A rollup calls nothing and sends nothing, so it does not wait for what only the call needs.
+  const rolled = async (): Promise<boolean> => {
+    const stopped = await rollUp(folder, at)
+    if (stopped && stopped !== 'quit') await skip(at, stopped)
+    return !stopped
+  }
   // After what takes no call: with another provider only the call stops.
   const other = await usesAnotherProvider(folder, at.checkout)
   if (other) {
+    if (!(await rolled())) return null
     const held = heldAs(other)
     await skip(at, held.why, held.where)
     return null
@@ -1191,14 +1199,10 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
       }
     })
   }
+  // Old weeks fold into their page whether or not there is anything to call about.
+  if (!(await rolled())) return null
   if (closed) {
     await skip(at, 'transcripts-unreadable', { folder: closed })
-    return null
-  }
-  // Old weeks fold into their page whether or not there is anything to call about.
-  const stopped = await rollUp(folder, at)
-  if (stopped) {
-    if (stopped !== 'quit') await skip(at, stopped)
     return null
   }
   if (!next) {
