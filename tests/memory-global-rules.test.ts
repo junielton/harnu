@@ -68,7 +68,9 @@ describe('a full path counts when one of its words is a name', () => {
       'Delete C:\\Windows\\Temp before the build.',
       'Read /var/log/nginx/error.log and /usr/src/app/src/index.ts.',
       'Look in ~/projects/app or $HOME/code/web/src.',
-      'Set OUT=/tmp/build/out and /home/$USER/.cache here.'
+      'Set OUT=/tmp/build/out and /home/$USER/.cache here.',
+      // A dot folder of the home folder is where a tool keeps its settings.
+      'Tools read ~/.config/zorblat/rules.toml and ~/.zorblatrc.'
     ])
   })
 
@@ -182,6 +184,7 @@ describe('the names a repository forbids', () => {
     }
     expect(terms('code/acme-monorepo')).toEqual(['acme-monorepo', 'acme'])
     expect(terms('code/web-api', [], ['web-api'])).toEqual(['web-api'])
+    expect(terms('code/WebApiServer')).toEqual([])
   })
 
   it('counts three letters as a whole word, and never one or two', () => {
@@ -234,6 +237,7 @@ describe('mail addresses and hosts of an inside network', () => {
       'Install lodash@4.17.21 and actions/checkout@v4.',
       'Reach the host at host.docker.internal.',
       'Put secrets in .env.local, settings.local.json and CLAUDE.local.md.',
+      'Keep zorblat.local.json out of git.',
       'Python keeps per-thread state in threading.local.',
       'Binaries in ~/.local/bin, and api.example.local is fake.'
     ])
@@ -419,6 +423,28 @@ describe('an accept that was half done', () => {
     expect(await accept(root, id)).toEqual(first)
     expect(await readGlobalPages(root)).toHaveLength(1)
     expect(await rejectProposal(root, id)).toMatchObject({ error: 'PROPOSAL_NOT_FOUND' })
+  })
+})
+
+describe('a note that points at another page', () => {
+  it('is not taken for this proposal', async () => {
+    const repo = await makeRepo('dev/other')
+    const root = freshRoot()
+    const id = await proposed(root, repo)
+    const file = path.join(root, 'pending', `${id}.md`)
+    const kept = await fs.readFile(file, 'utf8')
+    const sources = await fs.readFile(path.join(root, 'sources.json'), 'utf8')
+    const first = await accept(root, id)
+    if (!first.ok) throw new Error(first.detail)
+    const page = path.join(root, 'gotchas', `${first.page.split('/')[2]}.md`)
+    const theirs = (await fs.readFile(page, 'utf8')).replace('Retry the call once.', 'Theirs.')
+    await fs.writeFile(page, theirs)
+    await fs.writeFile(file, kept)
+    await fs.writeFile(path.join(root, 'sources.json'), sources)
+
+    const again = await accept(root, id)
+    expect(again).toMatchObject({ ok: true, page: `${first.page}-2` })
+    expect(await fs.readFile(page, 'utf8')).toBe(theirs)
   })
 })
 
