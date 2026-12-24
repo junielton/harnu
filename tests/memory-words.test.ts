@@ -312,7 +312,7 @@ describe('AC-W2 — nothing the old search found is lost', () => {
     }
   }
 
-  it('every page the old rule finds is a hit, and a page holding the query is never below a partial one of its kind', async () => {
+  it('every page the old rule finds is a hit, leads every other, and the limit never drops one of a few', async () => {
     const pick = random(7)
     const word = (): string => vocabulary[pick(vocabulary.length)]
     const folders = ['sessions/', 'pages/rule-', 'roadmap/T1-', 'learning/']
@@ -348,13 +348,16 @@ describe('AC-W2 — nothing the old search found is lost', () => {
           expect(got, `${JSON.stringify(query)} lost ${page}`).toHaveLength(limit)
           expect(answer.truncated).toBe(true)
         }
-        const partial = new Set<string>()
+        if (old.length <= limit) {
+          for (const page of old) expect(got, `${JSON.stringify(query)} dropped`).toContain(page)
+        }
+        let others = false
         for (const p of answer.pages) {
-          if ((p as { missing?: string[] }).missing) partial.add(p.kind)
-          else if (old.includes(p.page)) {
-            expect(partial.has(p.kind), `${JSON.stringify(query)}: ${p.page} below`).toBe(false)
+          if (!old.includes(p.page)) others = true
+          else {
+            expect(others, `${JSON.stringify(query)}: ${p.page} below`).toBe(false)
+            expect('missing' in p, JSON.stringify(query)).toBe(false)
           }
-          if (old.includes(p.page)) expect('missing' in p, JSON.stringify(query)).toBe(false)
         }
         checked++
       }
@@ -702,5 +705,37 @@ describe('U4 S-5 delta 3 — the exact line first', () => {
     expect(answer.matches[0].text).toBe('The leak is in src/main/pty.ts today.')
     expect(answer.matches).toHaveLength(8)
     expect(answer.truncated).toBe(true)
+  })
+})
+
+describe('U4 S-5 delta 3 — the query as written leads every kind', () => {
+  /** Twelve pages of a heavier kind with the words, and one card with the query as written. */
+  const crowd = (words: string, card: string): Record<string, string> => ({
+    'roadmap/T900-card': `# The card\n\n${card}\n`,
+    ...Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [
+        `pages/decision-n${i}`,
+        `# Note ${i}\n\n${words} (${i}).\n`
+      ])
+    )
+  })
+
+  it.each([
+    // The four shapes a random run of the verifier dropped.
+    ['  sessão  ', 'the sessão ended', 'a sessao ended'],
+    ['# sessão', 'see # sessão here', 'one sessao here'],
+    ['de"', 'the "modo de" switch', 'modo de usar'],
+    ['  panel de  ', 'the panel de control', 'de um panel'],
+    // Identifiers and a message, typed exactly.
+    ['memory_query', 'memory_query answers nothing.', 'the query over memory was slow'],
+    ['src/main/pty.ts', 'The leak is in src/main/pty.ts.', 'main keeps src, pty and ts apart'],
+    ['BUG-363', 'BUG-363 happens on quit.', 'this bug broke 363 tests'],
+    ['port is already allocated', 'port is already allocated', 'allocated a port already']
+  ])('lists the one page holding %j first', async (query, exact, words) => {
+    await write(crowd(words, exact))
+    for (const graph of [false, true]) {
+      const answer = await queryMemory(dir, query, { graph })
+      expect(answer.pages[0].page).toBe('roadmap/T900-card')
+    }
   })
 })
