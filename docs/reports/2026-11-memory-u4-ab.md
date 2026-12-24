@@ -2,7 +2,7 @@
 
 Spec: [`docs/specs/2026-11-04-memory-u4-graph-global/spec.md`](../specs/2026-11-04-memory-u4-graph-global/spec.md) (slice S-5, AC-39 and AC-40, D-12). Protocol: [`docs/specs/2026-11-04-memory-benchmark/spec.md`](../specs/2026-11-04-memory-benchmark/spec.md), "A/B protocol".
 
-**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Of the 9 questions gained, 8 came with matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's two size limits in every run measured: it adds at most 600 characters to the boot handoff and at most 1,010 bytes to the page-less `memory_read` (limit 1,024).
+**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Of the 9 questions gained, 8 came with matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's two size limits in every run at `24e793e91`: it adds at most 600 characters to the boot handoff and at most 1,010 bytes to the page-less `memory_read` (limit 1,024).
 
 ## What was run
 
@@ -47,7 +47,7 @@ The frozen queries were chosen when the spec was written, each one a span of its
 | New, without links         | 34           | 30              | 35                        | 32                           | 496 to 649 |
 | New, with links            | 34           | 30              | 35                        | 32                           | 505 to 661 |
 
-**The holdout is kinder than it reads.** Its queries use the words of their entries: 142 of the 148 query words stand in the gold entry, and in 34 of the 40 queries every word does. So 34 of 40 is the score of someone who knows the entry's words.
+**The holdout is kinder than it reads.** Its queries use the words of their entries: 142 of the 148 query words stand in the gold entry, and 34 of the 40 queries have all of their words there. That 34 counts queries by their words, not right answers, although the `query` column below also reads 34. The column is the score of someone who knows the entry's words.
 
 "Page in first five" counts the whole `decisions.md` as the page for the 20 decision entries.
 
@@ -240,7 +240,7 @@ main().catch((err) => {
 
 ## The link index
 
-`rebuildLinkIndex` on a copy of this repository's memory at `7c30b46cb`, timed by the second session: 153, 122, 127, 123 and 126 ms (five runs). 3,569 pages in the index, `links.json` 1,296,130 bytes. The script that timed it is not in the repository. It bundles `src/main/mcp/memory-store.ts` with esbuild, with the stubs of `scripts/memory-bench.mjs`, and then, five times on the benchmark's copy, removes `<copy>/.index` and takes `performance.now()` around `rebuildLinkIndex(<copy>, Date.now())`.
+`rebuildLinkIndex` on a copy of this repository's memory at `7c30b46cb`, timed by the second session: 153, 122, 127, 123 and 126 ms (five runs). 3,569 pages in the index, `links.json` 1,296,130 bytes. The second session's own script timed it and is not in the repository. It bundles `src/main/mcp/memory-store.ts` with esbuild, with the stubs of `scripts/memory-bench.mjs`, and then, five times on the benchmark's copy, removes `<copy>/.index` and takes `performance.now()` around `rebuildLinkIndex(<copy>, Date.now())`.
 
 ## What was tried and dropped
 
