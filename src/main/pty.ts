@@ -47,9 +47,12 @@ import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
 import {
   isWithheldSession,
   noteRunSpawnedSession,
+  noteWorkerSession,
   takeRunSpawn,
   takeWorkerSpawn,
-  tickSessionsReady
+  tickSessionsReady,
+  workerSessionOf,
+  type WorkerSessionRecord
 } from './automations/tick-sessions'
 import { takeWorkerWake, workerPrompting } from './automations/worker-holds'
 import { linkRunSession } from './automations/run-ledger'
@@ -1974,6 +1977,8 @@ async function createPtyUnguarded(
      * cannot start a third; a step card keeps its step credential (no verb of it starts a session).
      */
     let runWithheld = false
+    /** Automations P6: this is a worker's own session, so it holds the credential of its job. */
+    let workerJob: WorkerSessionRecord | undefined
     if (kind === 'claude-new') {
       // A worker's start that was given up spawns nothing, however late its row boots.
       const claimed = takeWorkerSpawn(
@@ -1986,12 +1991,18 @@ async function createPtyUnguarded(
       const workerStart = claimed
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
+      let run: string | undefined
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
-        scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), {
+        const claim = {
           agentControlled: !!opts.agentControlled,
           prompt: opts.bootOverride?.prePrompt
-        })
+        }
+        scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), claim)
+        run = takeRunSpawn(opts.cwd ?? '', Date.now(), claim)
       }
+      // Automations P6: a session a worker started holds no Harnu verbs at all, a step card included,
+      // so it can neither start a worker nor write as one.
+      if (run?.startsWith('worker:')) scopedSpawn = undefined
       if (scopedSpawn) {
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
@@ -2003,29 +2014,26 @@ async function createPtyUnguarded(
       // S-12: a spawn a run asked for left a note (`create_session` by folder, a drained card by its
       // boot prompt). Its id is minted here and in the run set before the process starts, so not even
       // its first event can trigger an automation.
-      // Automations P6: a worker's own session is in the run set too (no session trigger) and gets no
-      // `harnu.mcp.json`; its id is minted here for the same reason a run's is.
+      // Automations P6: a worker's own session is in the run set too (no session trigger) and is never
+      // given `harnu.mcp.json`; it holds the credential of its job instead. Its id is minted here for
+      // the same reason a run's is.
       if (workerStart) {
         runWithheld = true
         const minted = effectiveClaudeSessionId ?? randomUUID()
         effectiveClaudeSessionId = minted
         if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, minted)
-        await noteRunSpawnedSession(minted)
+        workerJob = workerStart.job
+        if (workerJob) await noteWorkerSession(minted, workerJob)
+        else await noteRunSpawnedSession(minted)
         workerSpawned = () => workerStart.spawned(minted)
       }
-      if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
-        const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
-          agentControlled: !!opts.agentControlled,
-          prompt: opts.bootOverride?.prePrompt
-        })
-        if (run) {
-          runWithheld = true
-          effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
-          if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
-          await noteRunSpawnedSession(effectiveClaudeSessionId)
-          // T90: its writes are the run's own.
-          linkRunSession(effectiveClaudeSessionId, run)
-        }
+      if (run) {
+        runWithheld = true
+        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+        await noteRunSpawnedSession(effectiveClaudeSessionId)
+        // T90: its writes are the run's own.
+        linkRunSession(effectiveClaudeSessionId, run)
       }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
       // BUG-6: a session Harnu started for a step comes back as a plain resume, whoever resumes it. It
@@ -2036,6 +2044,8 @@ async function createPtyUnguarded(
       scopedFolder = known?.folder
       await tickSessionsReady()
       runWithheld = isWithheldSession(opts.claudeSessionId)
+      // Automations P6: a worker's session comes back with the credential of its job, minted afresh.
+      workerJob = workerSessionOf(opts.claudeSessionId)
     }
     if (kind === 'claude-new') {
       // A caller-minted uuid (T245) is emitted as `--session-id`; without one
@@ -2154,6 +2164,22 @@ async function createPtyUnguarded(
           : readOnlyCfg,
         harnuPreamble
       )
+    } else if (workerJob && effectiveClaudeSessionId) {
+      // Automations P6: the credential that names its job, never the shared config. `agentControlled`
+      // stays downgraded, as for any agent spawn.
+      const jobArgs = await scopedMcpArgsProvider({
+        role: 'job',
+        workerId: workerJob.workerId,
+        folder: workerJob.folder,
+        sessionId: effectiveClaudeSessionId
+      })
+      let bootArgs = spawnCfg.args
+      if (opts.agentControlled) {
+        const baseCfg = await getResolvedConfig(opts.cwd)
+        const merged = opts.bootOverride ? mergeBootConfig(baseCfg, opts.bootOverride) : baseCfg
+        bootArgs = buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
+      }
+      args = orderMcpArgs(jobArgs, bootArgs)
     } else if (scopedSpawn && !opts.agentControlled) {
       // Missions v4 S-26: a card the drain or the board dispatches for a step. It is the operator's own
       // dispatch, so its boot config stands as it is, but it holds the scoped verbs of its step and not

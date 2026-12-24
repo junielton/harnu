@@ -89,7 +89,13 @@ export interface JobEngineDeps {
    * Start a new session with this first prompt, unselected; answers with its real id. `signal` aborts
    * a start that is no longer wanted: no session of it may run.
    */
-  startSession(req: { folder: string; prompt: string; signal?: AbortSignal }): Promise<StartAnswer>
+  startSession(req: {
+    folder: string
+    prompt: string
+    /** The job the session is for: its credential names it. */
+    workerId: string
+    signal?: AbortSignal
+  }): Promise<StartAnswer>
   /** Type a user turn into exactly this session, resuming it if parked. `false`: not delivered. */
   deliverTurn(req: { sessionId: string; folder: string; text: string }): Promise<boolean>
   /** Put a message in this session's inbox, resuming it if parked. `false`: not sent. */
@@ -309,6 +315,8 @@ interface PromptParts {
 function promptOf({ job, key, line, text, inbox, summary }: PromptParts): string {
   const pr = prOf(job)
   const deal = [
+    // Also what tells this worker's first spawn from another's: two deals can read the same.
+    `Worker id: ${job.id}`,
     `Goal: ${job.goal}`,
     `Ends when: ${finishLine(job.finish)}`,
     job.wakes.length > 0 ? `Wakes you: ${job.wakes.map(wakeLine).join('; ')}` : '',
@@ -321,7 +329,7 @@ function promptOf({ job, key, line, text, inbox, summary }: PromptParts): string
     '- At each wake, fetch first and read the details yourself.',
     '- To ask the operator something, use AskUserQuestion. A question written as prose ends your turn and nobody reads it.',
     job.finish.kind === 'confirm'
-      ? '- When the goal is met, call finish_worker with a short summary. The operator decides whether it is done.'
+      ? '- When the goal is met, call finish_worker with your worker id and a short summary. The operator decides whether it is done.'
       : '- Harnu decides when the goal is met. You do not.'
   ]
   const now =
@@ -570,6 +578,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const res = await deps.startSession({
         folder: job.folder,
         prompt,
+        workerId: jobId,
         signal: flight.abort?.signal
       })
       await inOrder(async () => {

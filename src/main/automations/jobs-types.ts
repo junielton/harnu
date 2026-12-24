@@ -270,6 +270,14 @@ export interface JobReading {
   events?: WakeEvent[]
 }
 
+/** What `update_worker` may change on a live worker. */
+export interface DealPatch {
+  goal?: string
+  brief?: string
+  wakes?: WorkerTrigger[]
+  limits?: Limits
+}
+
 /**
  * Everything that happens to a job. Any input may carry `env`: with it, a wake that is due and free
  * to go is taken in the same step. Without it the queue waits for the next beat.
@@ -311,6 +319,8 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'talk'; sessionId: string; files?: TreeFile[] }
   /** `message_session` to this worker. */
   | { type: 'message'; text: string }
+  /** `update_worker`: the parts of the deal it may change. */
+  | ({ type: 'update' } & DealPatch)
   /** End it. */
   | { type: 'end' }
   /** Give it 5 more wakes. */

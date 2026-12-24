@@ -43,6 +43,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-24
 
+### Added
+
+- **Hand a goal to a worker and stop watching it.** Ask a session to hand work off and Harnu runs a worker: a session with one goal, usually getting a pull request merged. Between events it has no process and uses no tokens. A failed check, a conflict with the base branch or a review from a collaborator wakes it, and it ends by itself when the pull request merges or closes (or when a card or mission step is done, or when you confirm it). After 7 days or 10 wakes it stops and asks you, and at most 2 work at once. A worker can't start other workers, changing or ending one through a session asks you first, and other sessions can't archive a live worker's session. There is no screen for workers yet: sessions start and list them.
+
 ### Changed
 
 - **Dragging a shape on a big canvas board is smoother.** While you drag, the shape's arrows follow as straight lines and the board is routed once, when you let go

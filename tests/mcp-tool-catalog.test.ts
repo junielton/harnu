@@ -279,6 +279,9 @@ describe('T120 declarative gate fields — the def is the single source of truth
   // exhaustive.
   const silentAllowExpected = [
     'create_session',
+    // Automations P6: free, like create_session; finish_worker only asks the operator a question.
+    'start_worker',
+    'finish_worker',
     'create_worktree',
     'spawn_terminal',
     // T482 B5: free to type into a terminal the agent opened; NOT grantable, NOT always-allowable.

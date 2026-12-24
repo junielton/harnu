@@ -281,7 +281,9 @@ describe('AC-B1-3 — spawn_terminal is not replayable', () => {
       'browser_download',
       // T569 U2: two identical writes to a live panel write twice.
       'browser_set_data',
-      'browser_patch'
+      'browser_patch',
+      // Automations P6: "Not yet", then the same summary again, must file it again.
+      'finish_worker'
     ])
   })
 })
