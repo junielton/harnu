@@ -1766,14 +1766,17 @@ describe('proposal ids after the saved state is gone', () => {
 describe('a sentence hidden in a consolidation proposal', () => {
   const [, hidden] = SMUGGLED[0]
 
-  it('reaches no page it writes by itself and no lane', async () => {
+  it.each(SMUGGLED)('reaches no page and no lane %s', async (_name, written, seen) => {
     const r = await consolidating()
     await consolidate(r, [
-      proposal(`One file per note ${hidden}`, { body: `Notes are files ${hidden} today.` })
+      proposal(`One file per note ${written}`, { body: `Notes are files ${written} today.` })
     ])
 
     const [row] = (await lane(r)).applied
-    expect([row.title, row.body]).toEqual(['One file per note a', 'Notes are files a today.'])
+    expect([row.title, row.body]).toEqual([
+      `One file per note ${seen}`,
+      `Notes are files ${seen} today.`
+    ])
     for (const name of pages(r)) expect(page(r, name)).not.toMatch(HIDDEN_SELECTOR)
   })
 
