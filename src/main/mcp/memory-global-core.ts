@@ -43,6 +43,22 @@ function seen(text: string): string {
 const unmarked = (text: string): string =>
   text.replace(/<!--(?:[^-]|-(?!->))*-->/g, '').replace(/[*`~\\]/g, '')
 
+const fromCode = (whole: string, code: number): string =>
+  code <= 0x10ffff ? String.fromCodePoint(code) : whole
+
+/**
+ * What a Markdown reader would show: numeric character references and ASCII percent escapes read,
+ * tags gone. Only ever one more view of a text, so it can add a find and never hide one.
+ */
+const rendered = (text: string): string =>
+  text
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex: string) => fromCode(m, Number.parseInt(hex, 16)))
+    .replace(/&#([0-9]+);/g, (m, dec: string) => fromCode(m, Number(dec)))
+    .replace(/%([0-7][0-9a-f])/gi, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    )
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
+
 /** `AcmeWeb` → `Acme Web`, so a name joined to another is still a word. */
 const camelSplit = (text: string): string =>
   text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
@@ -216,7 +232,8 @@ export function checkGlobalPrivacy(
   const found = new Set<PrivacyKind>()
   if (!lintSecrets(text).ok || !lintSecrets(plain).ok) found.add('secret')
 
-  for (const view of [plain, unmarked(plain)]) {
+  const read = unmarked(seen(rendered(plain)))
+  for (const view of [plain, unmarked(plain), read]) {
     const low = view.toLowerCase()
     if (ABSOLUTE_PATH.test(view)) found.add('absolute-path')
     if (hasTrackerKey(view, TRACKER_KEY)) found.add('tracker-key')
@@ -230,7 +247,9 @@ export function checkGlobalPrivacy(
     if (REPO_LINK.test(view)) found.add('repo-link')
   }
 
-  const views = [plain, unmarked(plain), camelSplit(unmarked(plain))].map((v) => v.toLowerCase())
+  const views = [plain, unmarked(plain), camelSplit(unmarked(plain)), read, camelSplit(read)].map(
+    (v) => v.toLowerCase()
+  )
   for (const term of ctx.denyTerms) {
     const pattern = termPattern(term)
     if (pattern && views.some((v) => pattern.test(v))) {
