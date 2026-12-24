@@ -10,13 +10,14 @@ import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import MemoryImportStrip from './MemoryImportStrip.vue'
+import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryProposedLane from './MemoryProposedLane.vue'
 import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
  * Folder-backed project-memory viewer pane (T79 S3, design.md §6 — Memory pane).
  * The non-PTY twin of `MarkdownPane`: owns the pane chrome (header +
- * reload/close/resize) and a tab strip (**hot · decisions · timeline**), reads
+ * reload/close/resize) and a tab strip (**hot · decisions · timeline · graph**), reads
  * the repo's memory through the confined `memory:read` IPC (via `useMemoryStore`,
  * shared with the folder-hover cue), and renders each page via the reusable
  * `MarkdownRenderer`. The timeline is the default view of the `sessions/` digests
@@ -51,7 +52,7 @@ function basename(p: string): string {
 }
 const folderName = computed<string>(() => basename(paneFolder.value))
 
-type Tab = 'hot' | 'decisions' | 'timeline' | 'proposed'
+type Tab = 'hot' | 'decisions' | 'timeline' | 'graph' | 'proposed'
 const tab = ref<Tab>('hot')
 
 /**
@@ -61,8 +62,8 @@ const tab = ref<Tab>('hot')
 const consolidation = computed(() => memory.consolidation(paneFolder.value))
 const tabs = computed<Tab[]>(() =>
   memory.showsProposed(paneFolder.value)
-    ? ['hot', 'decisions', 'timeline', 'proposed']
-    : ['hot', 'decisions', 'timeline']
+    ? ['hot', 'decisions', 'timeline', 'graph', 'proposed']
+    : ['hot', 'decisions', 'timeline', 'graph']
 )
 watch(tabs, (next) => {
   if (next.includes(tab.value)) return
@@ -316,7 +317,13 @@ function onOpenDigest(d: DigestMeta): void {
   sessions.select(sessionId)
 }
 
+/** Memory U4: the graph tab's share of a reload, which reads every page again. */
+const graphRevision = ref(0)
+/** The graph tab draws its own board over the whole body: no padding, no scroll. */
+const boardShown = computed(() => tab.value === 'graph' && data.value?.exists === true)
+
 function reload(): void {
+  if (boardShown.value) graphRevision.value++
   void load(true)
 }
 
@@ -373,14 +380,14 @@ useFocusRegion(props.pane.id, rootEl, {
       </button>
     </header>
 
-    <!-- Tab strip: hot · decisions · timeline · Proposed (design.md §6 — Memory pane) -->
+    <!-- Tab strip: hot · decisions · timeline · graph · Proposed (design.md §6 — Memory pane) -->
     <div class="flex shrink-0 items-center gap-1 border-b border-border bg-bg px-2" role="tablist">
       <button
         v-for="tb in tabs"
         :key="tb"
         role="tab"
         :aria-selected="tab === tb"
-        class="relative transition-colors"
+        class="relative whitespace-nowrap transition-colors"
         :class="tab === tb ? 'text-text' : 'text-text-3 hover:text-text-2'"
         style="padding: 6px 6px; font-size: 11.5px"
         @click="selectTab(tb)"
@@ -396,9 +403,10 @@ useFocusRegion(props.pane.id, rootEl, {
 
     <div
       ref="bodyEl"
-      class="scrollable no-default-ring min-h-0 flex-1 overflow-y-auto outline-none"
+      class="no-default-ring min-h-0 flex-1 outline-none"
+      :class="boardShown ? 'overflow-hidden' : 'scrollable overflow-y-auto'"
       tabindex="-1"
-      style="padding: 14px 16px"
+      :style="boardShown ? undefined : 'padding: 14px 16px'"
     >
       <!-- Loading / error / empty-memory states -->
       <!-- Memory U3: the sweep line, the first row of the "Proposed" tab. Shown whether or not the
@@ -460,6 +468,14 @@ useFocusRegion(props.pane.id, rootEl, {
           {{ stoppedReason }}
         </div>
       </div>
+
+      <!-- graph: the pages that link to each other (memory U4) -->
+      <MemoryGraphView
+        v-else-if="tab === 'graph'"
+        :folder="paneFolder"
+        :worktree-path="worktreePath"
+        :revision="graphRevision"
+      />
 
       <!-- hot / decisions: rendered markdown, or a per-tab empty note -->
       <template v-else-if="tab === 'hot' || tab === 'decisions'">

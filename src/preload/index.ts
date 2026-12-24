@@ -168,6 +168,7 @@ import type {
   ConsolidationViewResult,
   HandoffInjectionResult,
   LastInjectionResult,
+  MemoryGraphResult,
   MemoryPageResult,
   MemoryReadResult,
   ProposalActionResult,
@@ -384,9 +385,10 @@ export type {
 // Confined project-memory read result (T79 S3). The memory UI's wire shape: the
 // `{ ok, data }` bundle (hot/decisions/timeline) or a `{ ok:false, code }` steer.
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
-export type { MemoryReadResult } from '../main/memory-ipc'
+export type { MemoryReadResult, MemoryGraphResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
 export type { SessionDigestsResult } from '../main/memory-ipc'
+export type { MemoryGraph, MemoryGraphNode } from '../main/mcp/memory-store'
 export type { ConsolidationView, TickReport } from '../main/memory-runner/runtime'
 export type { LaneRow, Lane, ActionCode } from '../main/memory-runner/proposals'
 export type { WaitingRepo } from '../main/memory-ipc'
@@ -2134,6 +2136,9 @@ const api = {
     ipcRenderer.on('memory:import:changed', listener)
     return () => ipcRenderer.removeListener('memory:import:changed', listener)
   },
+  // Memory U4: the pages of a repo's memory that link to each other. `rebuild` reads them all again.
+  memoryGraph: (folder: string, rebuild: boolean): Promise<MemoryGraphResult> =>
+    ipcRenderer.invoke('memory:graph', { folder, rebuild }),
   // Memory U3: a repo's consolidation switch (off by default) and what its last sweep did.
   memoryConsolidationSet: (folder: string, on: boolean): Promise<ConsolidationSetResult> =>
     ipcRenderer.invoke('memory:consolidation:set', { folder, on }),
