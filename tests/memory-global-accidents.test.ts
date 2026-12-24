@@ -1,5 +1,5 @@
 /**
- * Memory U4 S-4, delta 1: the accidents the privacy check must stop, and the ordinary lessons it
+ * Memory U4 S-4: the accidents the privacy check must stop, and the ordinary lessons it
  * must let through. A true lesson carries a client's name in a path or an address; nobody is
  * attacking it. Every name here is invented, and everything shaped like a ticket key is assembled at
  * run time. Real files and real git under a fake home.
