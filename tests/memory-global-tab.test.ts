@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
 import MemoryGlobalLane from '../src/renderer/src/components/MemoryGlobalLane.vue'
+import { useHelpersStore } from '@renderer/stores/helpers'
 import { useUiStore } from '@renderer/stores/ui'
 import { i18n } from '@renderer/i18n'
 
@@ -39,6 +40,7 @@ const accepted = (slug: string, over: Record<string, unknown> = {}): Record<stri
   title: `Accepted ${slug}`,
   originLabel: 'web-api',
   promotedAt: '2026-12-03T10:00:00.000Z',
+  file: `${ROOT}/rules/${slug}.md`,
   ...over
 })
 
@@ -247,6 +249,10 @@ describe('an accepted page', () => {
       expect(cell.attributes('title')).toBeTruthy()
       expect(cell.attributes('aria-label')).toBe(cell.attributes('title'))
     }
+
+    const openPane = vi.spyOn(useHelpersStore(), 'addMarkdownHelper').mockImplementation(() => '')
+    await act('global/rules/newer', 'open')
+    expect(openPane).toHaveBeenCalledWith(WT, `${ROOT}/rules/newer.md`, WT)
 
     await act('global/rules/newer', 'retire')
     expect(api.memoryGlobalRetire).toHaveBeenCalledWith('global/rules/newer')
