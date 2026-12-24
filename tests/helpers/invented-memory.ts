@@ -18,6 +18,20 @@ export interface InventedSizes {
   cards: number
   digests: number
   typed: number
+  /** Sentences of an entry of `decisions.md` that answers no question; 3 when not said. */
+  entrySentences?: number
+}
+
+/**
+ * The shape of a memory in real use: a `decisions.md` of about half a megabyte, an `index.md` of
+ * about 200 KB and 1,300 cards of one vocabulary.
+ */
+export const INVENTED_REAL: InventedSizes = {
+  entries: 700,
+  cards: 1300,
+  digests: 2000,
+  typed: 150,
+  entrySentences: 9
 }
 
 /** Small enough for a test run, large enough that every page shares words with others. */
@@ -110,7 +124,7 @@ export function inventedPages(
   for (let i = 0; i < sizes.entries; i++) {
     addEntry(
       `${words(TOPICS[pick(TOPICS.length)])} ${TOPICS[pick(TOPICS.length)]}`,
-      paragraph(pick, 3)
+      paragraph(pick, sizes.entrySentences ?? 3)
     )
     if (i % spread === 0 && placedGold < goldEntries.length) {
       const [heading, body, id] = goldEntries[placedGold++]
