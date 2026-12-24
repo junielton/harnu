@@ -211,8 +211,7 @@ order (`{ page, line, text, via, scope }`, at most 50, every listed page keeps o
 matching lines were left out). A `via: 'link'` page is one link away from a top hit (`from` names
 those) and need not hold your words: its one line is its heading. `graph: false` follows no links; the
 answer's `graph` is `on`, `off` or `unavailable` (the link index failed or took too long; the hits
-still answer). Link pages can rank above digests and push your lines out: if `matches` has none of the
-words you searched for, call again with `graph: false`.
+still answer). Linked pages take at most half of `limit` while a page with a hit is left out.
 **Typed pages** hold one fact or rule each: `memory_append` with
 `page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
 characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was learned, e.g.
