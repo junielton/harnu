@@ -9,6 +9,8 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import {
   buildBotContext,
+  JOURNAL_LIMIT,
+  MEMORY_LINES,
   parseProposal,
   WHO_LIMIT,
   type MemoryNote
@@ -315,6 +317,26 @@ describe('builds the context', () => {
     expect(said).toContain('new.md: New fact\nold.md: Old fact\n')
     expect(said).toContain('Did a thing')
     expect(said).not.toContain('Yesterday')
+  })
+
+  it('says what was cut from files that are too long, and nothing at exactly the limit', async () => {
+    const { bot, path: home } = await save({ who: 'x'.repeat(WHO_LIMIT) })
+    const journal = path.join(home, 'journal', '2026-12-24.md')
+    await fs.writeFile(journal, 'y'.repeat(JOURNAL_LIMIT))
+    await Promise.all(
+      Array.from({ length: MEMORY_LINES }, (_, i) =>
+        fs.writeFile(path.join(home, 'memory', `n${i}.md`), `fact ${i}`)
+      )
+    )
+    expect(await readBotContext(bot, [], '2026-12-24')).not.toContain('[cut:')
+
+    await fs.appendFile(path.join(home, 'bot.md'), 'z')
+    await fs.appendFile(journal, 'z')
+    await fs.writeFile(path.join(home, 'memory', 'one-more.md'), 'fact')
+    const said = await readBotContext(bot, [], '2026-12-24')
+    for (const cut of ['bot.md', 'journal/2026-12-24.md', 'memory/']) {
+      expect(said).toContain(`[cut: the rest is in ${home}/${cut}]`)
+    }
   })
 
   it('a proposal written as the instructions say is valid', async () => {
