@@ -8,6 +8,11 @@
  *   - `bypassPermissions` and `auto` are ignored in project and local settings (since 2.1.257);
  *   - local settings belong to the repository's main checkout, also for a worktree or a subfolder.
  *
+ * An agent carries a permission mode of its own, and neither the CLI's help nor its settings say how
+ * that ranks against a flag or a setting, so `--agent` or an `agent` setting makes it `unknown`. So
+ * does `--bare`, and `--safe-mode` with no mode flag (with one, its help says permissions work
+ * normally).
+ *
  * The answer may overstate what runs unasked and must never understate it: a file that could set
  * the mode and cannot be read, or says something unknown, makes it `unknown`.
  *
@@ -56,53 +61,65 @@ const MODES = ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'manual', 
 /** The CLI takes these from no file a repository can carry. */
 const NOT_FROM_A_PROJECT = new Set(['bypassPermissions', 'auto'])
 
-/** What one layer says: a mode, `''` for none, `null` when it cannot be told. */
-type Read = string | null
+/** What one layer says. */
+interface Read {
+  /** A mode, `''` for none, `null` when it cannot be told. */
+  mode: string | null
+  /** It names an agent, or it cannot be told that it does not. */
+  agent: boolean
+}
+const NOTHING: Read = { mode: '', agent: false }
+const UNTOLD: Read = { mode: null, agent: true }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** `permissions.defaultMode` of one settings text. */
-function modeIn(text: string): Read {
-  if (!text.trim()) return ''
+/** `permissions.defaultMode` and `agent` of one settings text. */
+function readIn(text: string): Read {
+  if (!text.trim()) return NOTHING
   try {
     const settings: unknown = JSON.parse(text)
-    if (!isObject(settings)) return null
+    if (!isObject(settings)) return UNTOLD
+    const agent = settings.agent !== undefined && settings.agent !== ''
     const permissions = settings.permissions
-    if (permissions === undefined) return ''
-    if (!isObject(permissions)) return null
+    if (permissions === undefined) return { mode: '', agent }
+    if (!isObject(permissions)) return { mode: null, agent }
     const mode = permissions.defaultMode
-    if (mode === undefined) return ''
-    return typeof mode === 'string' && MODES.includes(mode) ? mode : null
+    if (mode === undefined) return { mode: '', agent }
+    return { mode: typeof mode === 'string' && MODES.includes(mode) ? mode : null, agent }
   } catch {
-    return null
+    return UNTOLD
   }
 }
 
 const missing = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT'
 
 /** The same of a file; a missing one sets none unless it was asked for by name. */
-async function modeOfFile(file: string, asked = false): Promise<Read> {
+async function readOfFile(file: string, asked = false): Promise<Read> {
   try {
-    return modeIn(await readFile(file, 'utf8'))
+    return readIn(await readFile(file, 'utf8'))
   } catch (err) {
-    return !asked && missing(err) ? '' : null
+    return !asked && missing(err) ? NOTHING : UNTOLD
   }
 }
 
 /** Managed settings with their drop-ins, the last file that sets a mode winning. */
-async function managedMode(file: string): Promise<Read> {
+async function managedRead(file: string): Promise<Read> {
   const dir = `${file.replace(/\.json$/, '')}.d`
   let names: string[] = []
   try {
     names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()
   } catch (err) {
-    if (!missing(err)) return null
+    if (!missing(err)) return UNTOLD
   }
   const reads = await Promise.all(
-    [file, ...names.map((n) => join(dir, n))].map((f) => modeOfFile(f))
+    [file, ...names.map((n) => join(dir, n))].map((f) => readOfFile(f))
   )
-  return reads.includes(null) ? null : (reads.filter(Boolean).at(-1) ?? '')
+  const modes = reads.map((r) => r.mode)
+  return {
+    mode: modes.includes(null) ? null : (modes.filter(Boolean).at(-1) ?? ''),
+    agent: reads.some((r) => r.agent)
+  }
 }
 
 /**
@@ -125,20 +142,23 @@ async function localRoot(folder: string): Promise<string | null> {
   }
 }
 
-async function projectMode(file: string): Promise<Read> {
-  const mode = await modeOfFile(file)
-  return mode && NOT_FROM_A_PROJECT.has(mode) ? '' : mode
+async function projectRead(file: string): Promise<Read> {
+  const read = await readOfFile(file)
+  return read.mode && NOT_FROM_A_PROJECT.has(read.mode) ? { ...read, mode: '' } : read
 }
 
 /** The folder's and the main checkout's local files; of two that differ, the looser one. */
-async function localMode(folder: string): Promise<Read> {
+async function localRead(folder: string): Promise<Read> {
   const root = await localRoot(folder)
-  if (root === null) return null
+  if (root === null) return UNTOLD
   const reads = await Promise.all(
-    [...new Set([root, folder])].map((d) => projectMode(join(d, '.claude', 'settings.local.json')))
+    [...new Set([root, folder])].map((d) => projectRead(join(d, '.claude', 'settings.local.json')))
   )
-  if (reads.includes(null)) return null
-  return MODES.find((m) => reads.includes(m)) ?? ''
+  const modes = reads.map((r) => r.mode)
+  return {
+    mode: modes.includes(null) ? null : (MODES.find((m) => modes.includes(m)) ?? ''),
+    agent: reads.some((r) => r.agent)
+  }
 }
 
 export async function startupModeOf(
@@ -147,31 +167,33 @@ export async function startupModeOf(
   files: SettingsFiles = defaultFiles(folder)
 ): Promise<StartupMode> {
   const argv = buildClaudeArgs([], { ...config, prePrompt: undefined })
-  if (argv.includes('--dangerously-skip-permissions')) {
+  const has = (name: string): boolean => argv.some((a) => a === name || a.startsWith(`${name}=`))
+  const flag = valuesOf(argv, '--permission-mode').at(-1)
+  // Nothing is looser, so whatever else is set cannot make this an understatement.
+  if (has('--dangerously-skip-permissions') || flag === 'bypassPermissions') {
     return { kind: 'mode', mode: 'bypassPermissions' }
   }
-  const flag = valuesOf(argv, '--permission-mode').at(-1)
-  if (flag) return { kind: 'mode', mode: flag }
+  if (has('--agent') || has('--bare') || (has('--safe-mode') && !flag)) return { kind: 'unknown' }
 
   const sources = valuesOf(argv, '--setting-sources').at(-1)
-  const reads = (source: string): boolean =>
+  const applies = (source: string): boolean =>
     sources === undefined || sources.split(',').some((s) => s.trim() === source)
   const named = valuesOf(argv, '--settings').at(-1)?.trim()
   // Highest precedence first; the first one that sets a mode, or cannot be told, decides.
-  const layers: Array<() => Promise<Read>> = [
-    () => managedMode(files.managed),
-    ...(named
-      ? [
-          async () =>
-            named.startsWith('{') ? modeIn(named) : modeOfFile(resolve(folder, named), true)
-        ]
-      : []),
-    ...(reads('local') ? [() => localMode(folder)] : []),
-    ...(reads('project') ? [() => projectMode(join(folder, '.claude', 'settings.json'))] : []),
-    ...(reads('user') ? [() => modeOfFile(files.user)] : [])
-  ]
-  for (const layer of layers) {
-    const mode = await layer()
+  const layers = await Promise.all([
+    managedRead(files.managed),
+    !named
+      ? NOTHING
+      : named.startsWith('{')
+        ? readIn(named)
+        : readOfFile(resolve(folder, named), true),
+    applies('local') ? localRead(folder) : NOTHING,
+    applies('project') ? projectRead(join(folder, '.claude', 'settings.json')) : NOTHING,
+    applies('user') ? readOfFile(files.user) : NOTHING
+  ])
+  if (layers.some((l) => l.agent)) return { kind: 'unknown' }
+  if (flag) return { kind: 'mode', mode: flag }
+  for (const { mode } of layers) {
     if (mode === null) return { kind: 'unknown' }
     if (mode) return { kind: 'mode', mode }
   }

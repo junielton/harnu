@@ -159,4 +159,75 @@ describe('the mode a session starts with', () => {
     expect(await read()).toEqual({ kind: 'unknown' })
     expect(await read({ settings: 'missing.json' })).toEqual({ kind: 'unknown' })
   })
+
+  const unknown = { kind: 'unknown' }
+
+  it.each([{ agent: 'reviewer' }, { bare: true }, { safeMode: true }])(
+    'is unknown for %o with no mode flag, whatever the settings say',
+    async (config) => {
+      expect(await read(config)).toEqual(unknown)
+      await put(files.user, mode('plan'))
+      expect(await read(config)).toEqual(unknown)
+    }
+  )
+
+  it.each(['--agent reviewer', '--agent=reviewer', '--bare', '--safe-mode'])(
+    'counts %s in the extra arguments',
+    async (extraArgs) => {
+      await put(files.user, mode('default'))
+      expect(await read({ extraArgs })).toEqual(unknown)
+    }
+  )
+
+  it('keeps the mode flag in safe mode, where the CLI says permissions work normally', async () => {
+    expect(await read({ safeMode: true, permissionMode: 'plan' })).toEqual({
+      kind: 'mode',
+      mode: 'plan'
+    })
+  })
+
+  it.each([{ agent: 'reviewer' }, { bare: true }])(
+    'is unknown for %o also with a mode flag: the CLI does not say which one wins',
+    async (config) => {
+      expect(await read({ ...config, permissionMode: 'default' })).toEqual(unknown)
+    }
+  )
+
+  it.each([{ agent: 'reviewer' }, { bare: true }, { safeMode: true }])(
+    'stays bypass for %o when the folder skips permissions: nothing is looser',
+    async (config) => {
+      const bypass = { kind: 'mode', mode: 'bypassPermissions' }
+      expect(await read({ ...config, dangerouslySkipPermissions: true })).toEqual(bypass)
+      expect(await read({ ...config, permissionMode: 'bypassPermissions' })).toEqual(bypass)
+    }
+  )
+
+  const agent = { agent: 'reviewer' }
+  it.each<[string, () => Promise<void>]>([
+    ['user', () => put(files.user, { ...agent, ...mode('default') })],
+    ['project', () => put(project('settings.json'), agent)],
+    ['local', () => put(project('settings.local.json'), agent)],
+    ['managed', () => put(files.managed, agent)],
+    [
+      'managed drop-in',
+      () => put(path.join(`${files.managed.slice(0, -'.json'.length)}.d`, 'a.json'), agent)
+    ]
+  ])('is unknown when the %s settings name an agent', async (_layer, write) => {
+    await put(files.user, mode('default'))
+    await write()
+    expect(await read()).toEqual(unknown)
+    expect(await read({ permissionMode: 'default' })).toEqual(unknown)
+  })
+
+  it('counts an agent in --settings, and none in a file --setting-sources leaves out', async () => {
+    expect(await read({ settings: JSON.stringify(agent) })).toEqual(unknown)
+    await put(project('settings.json'), agent)
+    await put(files.user, mode('plan'))
+    expect(await read({ settingSources: 'user' })).toEqual({ kind: 'mode', mode: 'plan' })
+  })
+
+  it('is unknown with a mode flag when a file that could name an agent cannot be read', async () => {
+    await put(project('settings.json'), '{ nope')
+    expect(await read({ permissionMode: 'default' })).toEqual(unknown)
+  })
 })
