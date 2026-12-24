@@ -714,7 +714,7 @@ describe('AC-P6 — the index ends equal to a fresh build', () => {
     const text = await fs.readFile(file, 'utf8')
     await fs.writeFile(
       file,
-      text.replace('"schema":1', '"schema":0').replace('walrus one', 'walrus stale')
+      text.replace(/"schema":\d+/, '"schema":0').replace('walrus one', 'walrus stale')
     )
     await equalsFresh()
     expect(await onDisk()).not.toContain('stale')
