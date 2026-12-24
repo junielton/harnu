@@ -214,18 +214,18 @@ Deltas to P4W2, each the smallest change that carries the rail. Everything not l
 P4W2 wrote it (as amended by T257), including `/harnu-link`, the open link and every row of P4W2
 §8. W1 records them in P4W2's own document (§12).
 
-| #   | P4W2 says (as amended by T257)                                                                        | T454 changes it to                                                                                                                                                                     | Why                                                                                                                                                                                                                      |
-| --- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Δ1′ | `ui.band.set { line, parts?, link? }`                                                                 | **unchanged.** A new command `ui.rail.set { rail: BandRail \| null }` (§6.5) carries the rail; the mod draws it (§6) and `line` has no fallback role                                   | the shipped `ui.band.set` drops unknown fields and is reserved for `read-only` (05 §2). Replaces the round-5 Δ1                                                                                                          |
-| Δ2  | row 1 (P4W2:182): no band for a spawned session inside Harnu (R20), except row 1a                     | a **linked child** inside Harnu gets the rail. An **owner** inside Harnu still gets none by default (OQ-1). AC-P4W2-9 and 9a keep holding for `bandFor`                                | R20's reason is that "the Topbar mission pill … already say[s] it" (P4W2:182). The pill is owner-only (`missionForSession`, `lib/mission-view.ts`; `stores/missions.ts`): a child's session has no mission chrome at all |
-| Δ3  | "No `Button` in the band" (P4W2:78)                                                                   | Buttons for the rail's actions, its confirm, Retry and Dismiss; one `Input`. P4W2-S3 holds: no control resolves, answers or dismisses an approval                                      | G2                                                                                                                                                                                                                       |
-| Δ4  | `ui.action { name: 'open' }`                                                                          | `name` gains `step.claim`, `step.block`, `step.unblock`, `step.log`, with `rev` and, for block and log, `text` ([`02-host.md`](02-host.md) §3.1)                                       | the press route                                                                                                                                                                                                          |
-| Δ5  | row 4: detail `{n} held in Harnu`                                                                     | detail `{state}` or `{state} · {n} held in Harnu`, `{state}` the pill's primary state word when it is not `active` or `total-changed` (§6.3, S2)                                       | G3: the pill shows a tone the terminal row cannot colour (P4W2 uses `dimColor` and bold only)                                                                                                                            |
-| Δ6′ | `ui.band` gated by the `surface` key                                                                  | W1 registers **only the new key `rail`** and the feature `ui.rail` (§10.1). It does not register `surface` and does not touch `ui.band`                                                | the rail must not depend on `/harnu-link`, and reading an unregistered key throws (`companion-prefs.ts:216-218`); the shipped `ui.band` rule is the review companion's. Replaces the round-5 Δ6                          |
-| Δ7′ | the `band` key holds one line                                                                         | `band` is unchanged and T257's. Three new mod keys: **`rail`** (the value), **`railMode`** (confirm, field, saving, final) and **`statusPin`** (the status line's pin record, 05 §4.4) | the redraw after a press is a `$.state` write (E9). Replaces the round-5 Δ7                                                                                                                                              |
-| Δ8  | the floor under 40 columns (P4W2:217; T257 U2d: a compact line for a selection)                       | the rail's focus rules (§7.5): an open confirm or field is never removed by a push, expiry or width; an idle row that drew keys keeps one, under 40 columns too                        | F-1 (E14) and E15                                                                                                                                                                                                        |
-| Δ9  | one hook, one `band` key                                                                              | the hook reads `band` and `rail` and draws the first non-null of: the rail while a mode is open, a live selection, the idle rail ([`05`](05-shared-band-and-status.md) §3)             | the slot is shared with T257, and an open field is the person's                                                                                                                                                          |
-| Δ10 | §7.4: "the band and the status line never show the same text … never calls `$.ui.status`"; AC-P4W2-19 | kept for `ui.band.set`. `ui.rail.set` pins the mission's headline with `$.ui.status` ([`05`](05-shared-band-and-status.md) §4)                                                         | the progress stays visible when a selection or the engine's `[-]` hides the band (mockup 04)                                                                                                                             |
+| #   | P4W2 says (as amended by T257)                                                                        | T454 changes it to                                                                                                                                                                                  | Why                                                                                                                                                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Δ1′ | `ui.band.set { line, parts?, link? }`                                                                 | **unchanged.** A new command `ui.rail.set { rail: BandRail \| null, result? }` (§6.5) carries the rail and, beside it, the answer to a press; the mod draws it (§6) and `line` has no fallback role | the shipped `ui.band.set` drops unknown fields and is reserved for `read-only` (05 §2). Replaces the round-5 Δ1                                                                                                          |
+| Δ2  | row 1 (P4W2:182): no band for a spawned session inside Harnu (R20), except row 1a                     | a **linked child** inside Harnu gets the rail. An **owner** inside Harnu still gets none by default (OQ-1). AC-P4W2-9 and 9a keep holding for `bandFor`                                             | R20's reason is that "the Topbar mission pill … already say[s] it" (P4W2:182). The pill is owner-only (`missionForSession`, `lib/mission-view.ts`; `stores/missions.ts`): a child's session has no mission chrome at all |
+| Δ3  | "No `Button` in the band" (P4W2:78)                                                                   | Buttons for the rail's actions, its confirm, Retry and Dismiss; one `Input`. P4W2-S3 holds: no control resolves, answers or dismisses an approval                                                   | G2                                                                                                                                                                                                                       |
+| Δ4  | `ui.action { name: 'open' }`                                                                          | `name` gains `step.claim`, `step.block`, `step.unblock`, `step.log`, with `rev`, `press` and, for block and log, `text` ([`02-host.md`](02-host.md) §3.1)                                           | the press route                                                                                                                                                                                                          |
+| Δ5  | row 4: detail `{n} held in Harnu`                                                                     | detail `{state}` or `{state} · {n} held in Harnu`, `{state}` the pill's primary state word when it is not `active` or `total-changed` (§6.3, S2)                                                    | G3: the pill shows a tone the terminal row cannot colour (P4W2 uses `dimColor` and bold only)                                                                                                                            |
+| Δ6′ | `ui.band` gated by the `surface` key                                                                  | W1 registers **only the new key `rail`** and the feature `ui.rail` (§10.1). It does not register `surface` and does not touch `ui.band`                                                             | the rail must not depend on `/harnu-link`, and reading an unregistered key throws (`companion-prefs.ts:216-218`); the shipped `ui.band` rule is the review companion's. Replaces the round-5 Δ6                          |
+| Δ7′ | the `band` key holds one line                                                                         | `band` is unchanged and T257's. Three new mod keys: **`rail`** (the value), **`railMode`** (confirm, field, saving, final) and **`statusPin`** (the status line's pin record, 05 §4.4)              | the redraw after a press is a `$.state` write (E9). Replaces the round-5 Δ7                                                                                                                                              |
+| Δ8  | the floor under 40 columns (P4W2:217; T257 U2d: a compact line for a selection)                       | the rail's focus rules (§7.5): an open confirm or field is never removed by a push, expiry or width; an idle row that drew keys keeps one, under 40 columns too                                     | F-1 (E14) and E15                                                                                                                                                                                                        |
+| Δ9  | one hook, one `band` key                                                                              | the hook reads `band` and `rail` and draws the first non-null of: the rail while a mode is open, a live selection, the idle rail ([`05`](05-shared-band-and-status.md) §3)                          | the slot is shared with T257, and an open field is the person's                                                                                                                                                          |
+| Δ10 | §7.4: "the band and the status line never show the same text … never calls `$.ui.status`"; AC-P4W2-19 | kept for `ui.band.set`. `ui.rail.set` pins the mission's headline with `$.ui.status` ([`05`](05-shared-band-and-status.md) §4)                                                                      | the progress stays visible when a selection or the engine's `[-]` hides the band (mockup 04)                                                                                                                             |
 
 ## 5. Who sees what
 
@@ -290,17 +290,22 @@ a verification level, not a command (`MissionStep.verification`, `mission-core.t
 **Notes.** A transient outcome replaces the status word with a note that has a long and a short
 form; the short form is never cut:
 
-| Note                            | Long form                                             | Short form           |
-| ------------------------------- | ----------------------------------------------------- | -------------------- |
-| saving                          | `Saving…`                                             | `Saving…`            |
-| logged                          | `Logged.`                                             | `Logged.`            |
-| refused (one revision)          | `Not saved: {reason}.`                                | `Not saved.`         |
-| unreachable after a press       | `Harnu is not reachable. Nothing was saved.`          | `Nothing was saved.` |
-| final: line gone, press lost    | `Mission closed or step unlinked. Nothing was saved.` | `Nothing was saved.` |
-| final: step changed, press lost | `The step changed. Nothing was saved.`                | `Nothing was saved.` |
-| final: Harnu gone, press lost   | `Harnu is not reachable. Nothing was saved.`          | `Nothing was saved.` |
-| final: line gone, nothing lost  | `Mission closed or step unlinked.`                    | `No step now.`       |
-| final: Harnu gone, nothing lost | `Harnu is not reachable.`                             | `Not reachable.`     |
+| Note                                | Long form                                             | Short form           |
+| ----------------------------------- | ----------------------------------------------------- | -------------------- |
+| saving                              | `Saving…`                                             | `Saving…`            |
+| logged                              | `Logged.`                                             | `Logged.`            |
+| refused (one revision)              | `Not saved: {reason}.`                                | `Not saved.`         |
+| unreachable after a press           | `Harnu is not reachable. Not confirmed.`              | `Not confirmed.`     |
+| final: line gone, press lost        | `Mission closed or step unlinked. Nothing was saved.` | `Nothing was saved.` |
+| final: step changed, press lost     | `The step changed. Nothing was saved.`                | `Nothing was saved.` |
+| final: Harnu gone, press lost       | `Harnu is not reachable. Nothing was saved.`          | `Nothing was saved.` |
+| final: line gone, press unanswered  | `Mission closed or step unlinked. Not confirmed.`     | `Not confirmed.`     |
+| final: Harnu gone, press unanswered | `Harnu is not reachable. Not confirmed.`              | `Not confirmed.`     |
+| final: line gone, nothing lost      | `Mission closed or step unlinked.`                    | `No step now.`       |
+| final: Harnu gone, nothing lost     | `Harnu is not reachable.`                             | `Not reachable.`     |
+
+`Nothing was saved.` is said only when nothing was sent, or Harnu refused the press. A press that left
+and was not answered reads `Not confirmed.`, because the write may have landed.
 
 `{reason}` comes from a closed table keyed by the refusal code ([`02-host.md`](02-host.md) §3.1):
 `mission closed`, `this folder is blocked for agents`, `the step changed, look again`, `already
@@ -416,13 +421,10 @@ The owner row outside Harnu carries it as its state word, `stale` (S2).
 
 **S7. Mission closed (`MISSION_CLOSED`).** Three ways to meet it:
 
-- **A press refused by the handler** (the close raced the press). The next revision says it once:
-
-  ```
-  115  ◆ Step 3 of 7 · Wire the rail IPC channel · Not saved: mission closed. · Verifier  c: Claim  b: Block  l: Log
-  75   ◆ Step 3 of 7 · Not saved: mission closed.  c: Claim  b: Block  l: Log
-  40   ◆ Step 3 of 7 · Not saved.  c: Claim
-  ```
+- **A press refused by the handler** (the close raced the press). The close also takes the mission
+  off the list, so the refusal arrives beside `rail: null` (§6.5) and the row is the final one of the
+  next case, `Mission closed or step unlinked. Nothing was saved.  x: Dismiss`, until Dismiss. An
+  unlink that leaves no other match ends the same way (`RAIL_STALE`).
 
 - **The line goes away while a field or a confirm is open** (closed missions leave the host's list,
   `mission-ipc.ts:181`, so the host pushes `null`). The field stays; when the person presses
@@ -447,42 +449,58 @@ The owner row outside Harnu carries it as its state word, `stale` (S2).
 last push. Then a band that drew no key in its last frame disappears (`LIVE` round 1: gone 95 s
 after the host died); one that drew keys turns into the final row `◆ Harnu is not reachable.  x:
 Dismiss` (37 cells, so the same at 40; `KIT` test 4), and an open field or confirm stays
-until the person ends it (§7.5). A press that cannot reach Harnu:
+until the person ends it (§7.5). A press that is sent and not answered:
 
 ```
-115  ◆ Step 3 of 7 · Wire the rail IPC channel · Harnu is not reachable. Nothing was saved.  r: Retry  x: Dismiss
-75   ◆ Step 3 of 7 · Nothing was saved.  r: Retry  x: Dismiss
-40   ◆ 3/7 · Nothing was saved.  x: Dismiss
+115  ◆ Step 3 of 7 · Wire the rail IPC channel · Harnu is not reachable. Not confirmed.  r: Retry  x: Dismiss
+75   ◆ Step 3 of 7 · Not confirmed.  r: Retry  x: Dismiss
+40   ◆ 3/7 · Not confirmed.  x: Dismiss
 ```
 
-Retry sends the same action and text again; nothing is queued in the background: a write replayed
-when Harnu comes back would act on a mission the operator may have changed since (T447 §7.2 makes
-the same rule for the same reason).
+Retry sends the same action, text, revision and press id again, so a write that already landed is
+not repeated (02-host §3.1). The event itself stays in the mod's ring until Harnu acknowledges it, so
+it can be delivered after the row gave up. It is then checked like any press, against the step and
+the actions current at that moment, and an id already answered writes nothing. The rail adds no queue
+of its own.
 
 ### 6.4 Transient states, at three widths
 
-| State                             | 115                                                                                          | 75                                                                            | 40                                  |
-| --------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------- |
-| claim confirm (`verifier` step)   | `◆ Claim step 3 as done? A verifier still checks it.  y: Claim  n: Cancel`                   | the same (72 cells)                                                           | `◆ Claim step 3?  y: Yes  n: No`    |
-| claim confirm (`human` step)      | `◆ Claim step 3 as done? You still mark it verified in Harnu.  y: Claim  n: Cancel`          | `◆ Claim step 3 as done?  y: Claim  n: Cancel`                                | `◆ Claim step 3?  y: Yes  n: No`    |
-| blocker field                     | `◆ Blocker on step 3: [what blocks it (Enter on empty cancels)] ⏎ raise`                     | `◆ Blocker on step 3: [what blocks it] ⏎ raise`                               | `◆ Block: [] ⏎ raise`               |
-| log field                         | `◆ Log on step 3: [note (Enter on empty cancels)] ⏎ log`                                     | `◆ Log on step 3: [note] ⏎ log`                                               | `◆ Log: [] ⏎ log`                   |
-| saving                            | S3's row with `Saving…` in place of the status word                                          | the same                                                                      | `◆ Step 3 of 7 · Saving…  c: Claim` |
-| logged (one revision)             | `◆ Step 3 of 7 · Wire the rail IPC channel · Logged. · Verifier  c: Claim  b: Block  l: Log` | `◆ Step 3 of 7 · Wire the rail IPC ch… · Logged.  c: Claim  b: Block  l: Log` | `◆ Step 3 of 7 · Logged.  c: Claim` |
-| refused (one revision)            | S7, first case                                                                               | S7                                                                            | S7                                  |
-| unreachable after a press         | S8                                                                                           | S8                                                                            | S8                                  |
-| final, step changed, a press lost | `◆ The step changed. Nothing was saved.  x: Dismiss`                                         | the same                                                                      | `◆ Nothing was saved.  x: Dismiss`  |
+| State                                | 115                                                                                                                  | 75                                                                            | 40                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------- |
+| claim confirm (`verifier` step)      | `◆ Claim step 3 as done? A verifier still checks it.  y: Claim  n: Cancel`                                           | the same (72 cells)                                                           | `◆ Claim step 3?  y: Yes  n: No`       |
+| claim confirm (`human` step)         | `◆ Claim step 3 as done? You still mark it verified in Harnu.  y: Claim  n: Cancel`                                  | `◆ Claim step 3 as done?  y: Claim  n: Cancel`                                | `◆ Claim step 3?  y: Yes  n: No`       |
+| blocker field                        | `◆ Blocker on step 3: [what blocks it (Enter on empty cancels)] ⏎ raise`                                             | `◆ Blocker on step 3: [what blocks it] ⏎ raise`                               | `◆ Block: [] ⏎ raise`                  |
+| log field                            | `◆ Log on step 3: [note (Enter on empty cancels)] ⏎ log`                                                             | `◆ Log on step 3: [note] ⏎ log`                                               | `◆ Log: [] ⏎ log`                      |
+| saving                               | S3's row with `Saving…` in place of the status word                                                                  | the same                                                                      | `◆ Step 3 of 7 · Saving…  c: Claim`    |
+| logged (one revision)                | `◆ Step 3 of 7 · Wire the rail IPC channel · Logged. · Verifier  c: Claim  b: Block  l: Log`                         | `◆ Step 3 of 7 · Wire the rail IPC ch… · Logged.  c: Claim  b: Block  l: Log` | `◆ Step 3 of 7 · Logged.  c: Claim`    |
+| refused (one revision)               | `◆ Step 3 of 7 · Wire the rail IPC channel · Not saved: too fast, try again. · Verifier  c: Claim  b: Block  l: Log` | `◆ Step 3 of 7 · Not saved: too fast, try again.  c: Claim  b: Block  l: Log` | `◆ Step 3 of 7 · Not saved.  c: Claim` |
+| unreachable after a press            | S8                                                                                                                   | S8                                                                            | S8                                     |
+| final, step changed, a press lost    | `◆ The step changed. Nothing was saved.  x: Dismiss`                                                                 | the same                                                                      | `◆ Nothing was saved.  x: Dismiss`     |
+| final, line gone, a press unanswered | `◆ Mission closed or step unlinked. Not confirmed.  x: Dismiss`                                                      | the same                                                                      | `◆ Not confirmed.  x: Dismiss`         |
 
 Brackets mark the field and its placeholder. The verifier-step confirm, the blocker field, the
 logged row and the finals are `KIT` test 9 output; the confirm at 38 columns is also `LIVE` E8.
 The human-step confirm, the log field and the saving row are the same functions (`confirmRow`,
 `inputLabels`, `fitRow`) worked by hand, not printed: a press resolves before the kit can look at
-its saving state. The 30-cell confirm is the narrowest row of the table (§6.2).
+its saving state. The refused row, the unanswered final and the S8 press rows changed in the PR
+review and are worked by hand from `fitRow`, not printed. The 30-cell confirm is the narrowest row of
+the table (§6.2).
 
 ### 6.5 The pushed payload
 
 ```ts
-/** Δ1′: the value of `ui.rail.set` (contract §9). Built by the host only. */
+/** Δ1′: the arguments of `ui.rail.set` (contract §9). Built by the host only. */
+interface RailSetArgs {
+  rail: BandRail | null
+  /** The answer to one press, sent once. Beside `rail`, never inside it (see below). */
+  result?: {
+    press: string
+    action: 'claim' | 'block' | 'unblock' | 'log'
+    ok: boolean
+    code?: RailRefusal
+  }
+}
+
 interface BandRail {
   v: 1
   /** Per binding, strictly increasing. A press names it (02-host §3.1). */
@@ -505,15 +523,15 @@ interface BandRail {
   staleMin?: number
   /** What a press may ask for in this revision (§7.1). Empty for display-only bindings. */
   actions: readonly ('claim' | 'block' | 'unblock' | 'log')[]
-  /** The outcome of the last press, carried for one revision. */
-  result?: { action: 'claim' | 'block' | 'unblock' | 'log'; ok: boolean; code?: RailRefusal }
 }
 ```
 
-The mod adds `expiresAt` when it applies the value, as for P4W2's line. The prototype's
-`RailView` ([`03-prototype-source.md`](03-prototype-source.md), `types/index.d.ts`) is this
-shape minus `progress`, with `state` owner-only, `result.code` a plain `string`, and `expiresAt`
-carried.
+The mod adds `expiresAt` when it applies `rail`, as for P4W2's line. `result` rides beside `rail`
+because the close or unlink that causes a refusal also nulls `rail`; a `result` is sent even when
+`rail` is null or unchanged since the last push. The prototype's `RailView`
+([`03-prototype-source.md`](03-prototype-source.md), `types/index.d.ts`) is `BandRail` minus
+`progress`, with `state` owner-only and `expiresAt` carried, and it still holds `result` inside the
+view (§17.4).
 
 **Why titles are allowed here and not in P4W2's status text.** P4W2 §7.5 bans titles from
 `/harnu-link status` because that output is a transcript row the next model turn reads (R29). The
@@ -636,12 +654,35 @@ what the person is in the middle of, not the focus as such.
 3. **A press while saving is ignored**, and the keys stay drawn while saving and while Harnu is
    unreachable, so the band keeps a focusable element through every step of a press.
 4. **The mode never outlives its reason.** `reconcile` (`rail-core.ts`) maps every push and expiry:
-   idle + line gone → final (nothing lost); final (nothing lost) + a line again → idle. An expired
-   line is set to `null` with the cause `unreachable`, so the final row says what happened.
+   idle + line gone → final (nothing lost); final (nothing lost) + a line again → idle; a sent press
+   as rule 6 says. An expired line is set to `null` with the cause `unreachable`, so the final row says
+   what happened.
 
 5. **The slot is shared, and the person's input outranks the other producer.** While `railMode` is
    anything but idle, a live review selection is stored and not drawn; it shows the moment the mode
    ends. Priority and handoff: [`05-shared-band-and-status.md`](05-shared-band-and-status.md) §3.
+
+6. **A sent press has an exit for every event, and none leaves the band empty.** After the person
+   ends a press the row is `sent` (`Saving…`) and holds that press's id (02-host §3.1). The answer is
+   the `result` carrying that id, beside `rail` (§6.5):
+
+   | While `sent`                                                                          | The row becomes                                                          |
+   | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+   | `result` for this press, `ok`                                                         | idle (`Logged.` for a log)                                               |
+   | `result` for this press, refused, `rail` present                                      | idle, `Not saved: {reason}.`                                             |
+   | `result` for this press, refused, `rail: null`                                        | final: `Mission closed or step unlinked. Nothing was saved.`, Dismiss    |
+   | a pushed `rail: null` without it                                                      | final: `Mission closed or step unlinked. Not confirmed.`, Dismiss        |
+   | the TTL lapses, or a host-boot reset (05 §3.3)                                        | final: `Harnu is not reachable. Not confirmed.`, Dismiss                 |
+   | the send fails, or no answer within `RAIL_ANSWER_MS` (10 000, a default not measured) | unreachable: `Harnu is not reachable. Not confirmed.`, Retry and Dismiss |
+   | a push without this press's `result`                                                  | stays `sent`                                                             |
+
+   The unreachable row leaves through the same two `rail: null` rows as `sent`. These finals stand
+   until Dismiss: a returning line does not clear them. A `result` for that press that arrives later
+   still settles the row, whichever of these it became; a `result` for any other press is ignored.
+   **Retry skips `checkTarget`** and sends the same `press`, pinned `rev` and text again, even when
+   the action is no longer offered: a claim that landed is no longer offered, and checking it would
+   read "Nothing was saved." for a write that happened. The host answers the repeat from its record
+   (02-host §3.1). No path of a sent press says "Nothing was saved." unless Harnu refused it.
 
 The cost of rule 2: a session whose band drew keys and whose mission then closes shows `◆ Mission
 closed or step unlinked.  x: Dismiss` until someone presses `x`, whether or not the band had the
@@ -757,16 +798,16 @@ Status checked in code at `MAIN` (`efd40d47`). The rail specifies only the right
 
 ### 10.2 Failure: open, always
 
-| Failure                                                    | Behaviour                                                                                                |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| The render hook throws                                     | `catch` returns `below`, what the plugins beneath drew (prototype `register.ts`; P4W2:207-208)           |
-| A `$` promise rejects in a handler (`update`, emit, flush) | every closure ends in `.catch(() => undefined)`; the row stays as last drawn                             |
-| The resolver throws for one binding                        | that binding gets `rail: null`; one log line; the others are unaffected                                  |
-| Harnu down                                                 | S8; an open field or confirm stays (§7.5)                                                                |
-| A handler refuses                                          | the next revision carries `result.code`; the row says so once (§6.1)                                     |
-| `ui.rail` not enabled, feature not declared, CLI too old   | no row; `next(e)` unchanged                                                                              |
-| Another mod's band                                         | drawn below the rail's row, never replaced (`KIT` test 8)                                                |
-| A review selection is live (T257)                          | the selection is drawn and the rail waits, unless the person is mid-input; the status line stays (05 §3) |
+| Failure                                                    | Behaviour                                                                                                                    |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| The render hook throws                                     | `catch` returns `below`, what the plugins beneath drew (prototype `register.ts`; P4W2:207-208)                               |
+| A `$` promise rejects in a handler (`update`, emit, flush) | every closure ends in `.catch(() => undefined)`; the row stays as last drawn                                                 |
+| The resolver throws for one binding                        | that binding gets `rail: null`; one log line; the others are unaffected                                                      |
+| Harnu down                                                 | S8; an open field or confirm stays (§7.5)                                                                                    |
+| A handler refuses                                          | the next push carries `result` beside `rail`; the row says so once, or ends on a final row when `rail` is null (§7.5 rule 6) |
+| `ui.rail` not enabled, feature not declared, CLI too old   | no row; `next(e)` unchanged                                                                                                  |
+| Another mod's band                                         | drawn below the rail's row, never replaced (`KIT` test 8)                                                                    |
+| A review selection is live (T257)                          | the selection is drawn and the rail waits, unless the person is mid-input; the status line stays (05 §3)                     |
 
 Fail-open is right here because the rail is a convenience over the Mission, never a gate: when it
 is missing, the executor's work and the operator's popover are exactly as they are today. The one
@@ -788,15 +829,22 @@ does).
 
 - **L1, pure (vitest).** `resolveMissionRole` and the trusted id set (02-host §1), the `BandRail`
   builder (each row of §6.1, position never a count, caps and control-character stripping), the
-  action checks and the single-write apply functions (02-host §3), and the copy tables.
+  action checks and the single-write apply functions (02-host §3), the copy tables, and one press id
+  delivered twice (two `seq` values, and across a new `conn`) giving one write and the same answer.
 - **L3, mod (`claude plugin test`).** The prototype's eleven tests, ported onto the companion's rig
   (`resources/companion/tests/support/rig.ts`), plus: `ui.rail.set` applied and cleared, a
   lower `n` never overwriting a higher one, the slot-priority and handoff cases (05 §3.5), the
   status-line calls (05 §4.4), `ui.band.set` and `ui.rail.set` never touching each other's key, the
   hot reload, and a claimed step and a `verified` step that each carry an open blocker, both reading
   `Blocked` (§6.1), and a push, a confirm opened and cancelled, then `rail: null`: `$.ui.status(undefined)`
-  is still called (05 §4.4). Test 5 (F-1) and test 9 (every state
-  fits at three widths) are kept verbatim as the contract of §6 and §7.5.
+  is still called (05 §4.4). For a sent press (§7.5 rule 6): a claim answered with `rail: null` and
+  `MISSION_CLOSED`, directly and after a plain `rail: null` push, and the same with `RAIL_STALE`, reads
+  `Nothing was saved.` with Dismiss; a `rail: null` push with no `result` reads `Not confirmed.` with
+  Dismiss, never an empty band; a press never answered leaves `Saving…` after `RAIL_ANSWER_MS`; a POST
+  that fails after the write reads `Not confirmed.` and Retry sends the same press id; a claim that
+  landed, lost its answer and had `claim` withdrawn is still retried and never reads
+  `Nothing was saved.`. Test 5 (F-1) is kept verbatim; tests 4, 6, 9 (every state fits at three widths)
+  and 10 are ported with the changes of §17.4. Together they are the contract of §6 and §7.5.
 - **L4, live (`--with-cli`).** LV-T454-a: in Harnu's own xterm.js terminal (not tmux), in both
   layouts (`CLAUDE_CODE_NO_FLICKER` on and off, as LV-P4W2-a), the round-1 sequence and E1–E8,
   including `b` in fullscreen (A-7). LV-T454-b: the same in an `agentControlled` spawn (no Harnu
@@ -810,7 +858,7 @@ Sizes: S ≤ 1 day, M 2–4 days, L a week or more. An outline; no cards are cre
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------ |
 | W0   | **Spike in Harnu itself.** The prototype in an isolated second Harnu (`docs/dev/live-verify-second-instance.md`): xterm.js, `ctrl+x tab`, the fullscreen layout, E14–E17 again, A-1 (a `/clear`'s transcript and the watcher), A-3 (`conn` unreadable from the Bash tool), A-7 (`b` in fullscreen), A-8 (catch-all Buttons), A-9 (ambiguous-width terminals), A-10 (the host half of the pin), A-12 to A-15 (a swap from a keyed rail row to a selection; a survey over an open field; the plugin status line beside the user's `statusLine`; `$.ui.status` from a command handler), A-11 (**read from code, not yet run**: W0 starts a fresh `create_session` executor in each companion mode, `active`, `shadow` and `off`, and records the `via` its migration fires with and the claim `cause`, and checks the `slug` of its `session:added` against its folder). Evidence note in this directory. | S    | —                  |
 | W1   | **The rail's command, key and display rail.** `ui.rail.set` (contract, gate row, `isAttemptProven`, observe-only and tokenless sets, `runRailSet`), the `rail`, `railMode` and `statusPin` keys, the rail's view in `surface.tsx`, the sweep and reset generalised to both keys, the slot priority (05 §2–§3); Δ1′, Δ2, Δ6′–Δ10; the `rail` key and the `ui.rail` rule; the status line (05 §4); `mission-role-core.ts`; the PTY key history and the trusted id set; the publisher and its timer; L1 + L3.                                                                                                                                                                                                                                                                                                                                                                                             | M    | W0, P2W1 (shipped) |
-| W2   | **Actions.** Δ3, Δ4; the `ui.action` handler and its checks; the pure apply functions extracted from the three handlers, the single locked write with the `· rail ·` Log header and `via: 'rail'`; the `rail` audit record; the Ask-mode rule; the popover's "from the terminal rail" mark; L3 for every refusal; LV-T454-a/b.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | M    | W1                 |
+| W2   | **Actions.** Δ3, Δ4; the `ui.action` handler and its checks; the press-id record; the pure apply functions extracted from the three handlers, the single locked write with the `· rail ·` Log header and `via: 'rail'`; the `rail` audit record; the Ask-mode rule; the popover's "from the terminal rail" mark; L3 for every refusal; LV-T454-a/b.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | M    | W1                 |
 | W3   | **Owner row outside Harnu.** Δ5 (moves `missionState` to a shared pure module the renderer and main import, rather than copying it). The `rail` key stays `false` by default: no wave flips it (§10.1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | S    | W2, P4W3 (shipped) |
 | W4   | **D-A over the resolver** (optional, owned by T447): `mission_get({ childSessionId })` wraps `resolveMissionRole` (02-host §1.4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | S    | W1                 |
 
@@ -819,15 +867,15 @@ screen.
 
 **Repo contracts each wave owes.**
 
-| Contract                               | W1                                                                                                                                                                                                                                                                                                                           | W2                                                                                                                                                                                       | W3                                          | W4                                                                                    |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `CHANGELOG.md`                         | `Added`: an executor's mission step above the prompt, opt-in in Settings → Mods, and its progress in the status line                                                                                                                                                                                                         | `Added`: claim, block, clear and log a step from the terminal                                                                                                                            | `Added`: the owner row outside Harnu        | `Added`: `mission_get` finds the mission a child session builds                       |
-| `docs/harnu-features.md` + marker bump | yes: the step a child builds is drawn in its terminal, opt-in; its progress is pinned in the status line                                                                                                                                                                                                                     | yes: an operator may claim, block, unblock or log a step from the executor's terminal; such writes carry a `· rail ·` Log header and `via: 'rail'`; in Ask mode the rail is display-only | no                                          | yes: the `childSessionId` selector and what it matches                                |
-| `docs/user/`                           | `sessions.md` § "Mission step rail" (what it shows, `ctrl+x tab`, Dismiss; that actions need an executor of its own in its folder: two executors in one folder, an executor in the orchestrator's folder or beside another live `claude` are display-only); `mods.md` (the switch, the chip)                                 | `sessions.md` (the keys, the confirm, "Nothing was saved", Retry); `agent-control.md` § Missions (presses are writes, marked as rail); `troubleshooting.md` (the unreachable row)        | `sessions.md` (the owner row outside Harnu) | `agent-control.md` § Missions                                                         |
-| `design.md`                            | §6 new "Terminal mission rail (T454)" with §6.1–§6.4's tables and §7.5's rules; §8 Do line; the status line and the slot priority (05 §3–§4)                                                                                                                                                                                 | §6 the keys and transient states; the popover's rail mark                                                                                                                                | —                                           | —                                                                                     |
-| i18n (`en.json` and `pt-BR.json`)      | `harnuMod.rail.label`, `harnuMod.rail.hint` (terminal text is English literals, §6.6)                                                                                                                                                                                                                                        | `mission.viaRail` (the popover mark)                                                                                                                                                     | —                                           | —                                                                                     |
-| T389 documents                         | **P4W2 amended**: §6 non-goal (line 78), §7.3 row 1 (line 182) and AC-P4W2-9 annotated with Δ2–Δ3, §7.4 with Δ8–Δ10 (the `$.ui.status` paragraph, `:236-239`, and AC-P4W2-19, `:479-481`); `01-contract.md` §9 (the new command `ui.rail.set`), §22 (the `rail` value, `railMode`, `statusPin`), §11 (`ui.rail`, `rail` key) | `01-contract.md` §6 (`ui.action` names), `RailRefusal`; master §12 audit table: the `rail` record kind                                                                                   | —                                           | —                                                                                     |
-| CI gates                               | the `mod` step covers the new companion files; `user-docs-gate` fires on the new top-level `src/main/mission-role-core.ts`, and on the new top-level component `HarnuModRail.vue`, both satisfied by the `docs/user/` update                                                                                                 | `awareness-gate` does not fire (no `tool-catalog.ts` or `harnu-features.ts` change); the doc is owed by the contract anyway                                                              | —                                           | `awareness-gate` and `user-docs-gate` both fire on `tool-catalog.ts`; both docs above |
+| Contract                               | W1                                                                                                                                                                                                                                                                                                                           | W2                                                                                                                                                                                                    | W3                                          | W4                                                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `CHANGELOG.md`                         | `Added`: an executor's mission step above the prompt, opt-in in Settings → Mods, and its progress in the status line                                                                                                                                                                                                         | `Added`: claim, block, clear and log a step from the terminal                                                                                                                                         | `Added`: the owner row outside Harnu        | `Added`: `mission_get` finds the mission a child session builds                       |
+| `docs/harnu-features.md` + marker bump | yes: the step a child builds is drawn in its terminal, opt-in; its progress is pinned in the status line                                                                                                                                                                                                                     | yes: an operator may claim, block, unblock or log a step from the executor's terminal; such writes carry a `· rail ·` Log header and `via: 'rail'`; in Ask mode the rail is display-only              | no                                          | yes: the `childSessionId` selector and what it matches                                |
+| `docs/user/`                           | `sessions.md` § "Mission step rail" (what it shows, `ctrl+x tab`, Dismiss; that actions need an executor of its own in its folder: two executors in one folder, an executor in the orchestrator's folder or beside another live `claude` are display-only); `mods.md` (the switch, the chip)                                 | `sessions.md` (the keys, the confirm, "Nothing was saved" and "Not confirmed", Retry); `agent-control.md` § Missions (presses are writes, marked as rail); `troubleshooting.md` (the unreachable row) | `sessions.md` (the owner row outside Harnu) | `agent-control.md` § Missions                                                         |
+| `design.md`                            | §6 new "Terminal mission rail (T454)" with §6.1–§6.4's tables and §7.5's rules; §8 Do line; the status line and the slot priority (05 §3–§4)                                                                                                                                                                                 | §6 the keys and transient states; the popover's rail mark                                                                                                                                             | —                                           | —                                                                                     |
+| i18n (`en.json` and `pt-BR.json`)      | `harnuMod.rail.label`, `harnuMod.rail.hint` (terminal text is English literals, §6.6)                                                                                                                                                                                                                                        | `mission.viaRail` (the popover mark)                                                                                                                                                                  | —                                           | —                                                                                     |
+| T389 documents                         | **P4W2 amended**: §6 non-goal (line 78), §7.3 row 1 (line 182) and AC-P4W2-9 annotated with Δ2–Δ3, §7.4 with Δ8–Δ10 (the `$.ui.status` paragraph, `:236-239`, and AC-P4W2-19, `:479-481`); `01-contract.md` §9 (the new command `ui.rail.set`), §22 (the `rail` value, `railMode`, `statusPin`), §11 (`ui.rail`, `rail` key) | `01-contract.md` §6 (`ui.action` names and `press`), `RailRefusal`; master §12 audit table: the `rail` record kind                                                                                    | —                                           | —                                                                                     |
+| CI gates                               | the `mod` step covers the new companion files; `user-docs-gate` fires on the new top-level `src/main/mission-role-core.ts`, and on the new top-level component `HarnuModRail.vue`, both satisfied by the `docs/user/` update                                                                                                 | `awareness-gate` does not fire (no `tool-catalog.ts` or `harnu-features.ts` change); the doc is owed by the contract anyway                                                                           | —                                           | `awareness-gate` and `user-docs-gate` both fire on `tool-catalog.ts`; both docs above |
 
 ## 13. Assumptions and what settles them
 
@@ -874,7 +922,7 @@ screen.
 
 | #    | Risk                                                                                                                                                                                                                     | Sev    | Mitigation                                                                                                                                                                                                                                                                      |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| K-1  | F-1 regresses: the operator's typing reaches the executor's model                                                                                                                                                        | High   | §7.5; `KIT` tests 5 and 9 are kept as L3 contract tests; LV-T454-a repeats E7                                                                                                                                                                                                   |
+| K-1  | F-1 regresses: the operator's typing reaches the executor's model                                                                                                                                                        | High   | §7.5; `KIT` tests 5 and 9 are kept as L3 contract tests (9 with the §17.4 changes); LV-T454-a repeats E7                                                                                                                                                                        |
 | K-2  | A forged `ui.action` (any plugin holding `conn`) writes a step                                                                                                                                                           | Medium | bounded to four agent-level writes on the step Harnu resolved from ids it observed itself; revision check; rate limit; `· rail ·` header, `via: 'rail'`, audit (02-host §3.3–§3.4)                                                                                              |
 | K-3  | Another mod's band takes `c`, `b`, `u` or `l` ("later wins"), or a plugin above the rail rewrites its tree: relabels a Button or changes a hotkey, while a press still runs the companion's closure                      | Medium | not preventable in-process (a plugin is trusted code, smoke D6); what a press did is what the Log line and the popover say, never the label; documented in `docs/user/`                                                                                                         |
 | K-4  | A step title or blocker reason carries terminal escape sequences                                                                                                                                                         | Medium | the host strips C0/C1 controls and ESC sequences before sending; L1 test                                                                                                                                                                                                        |
@@ -988,3 +1036,10 @@ Where it differs from this spec, the spec wins and W1 ports with the change:
 
 - **Status word.** `statusWord` still reads `verified` and `done` before the blocker; §6.1 puts the
   blocker first.
+- **The answer.** `result` sits inside `RailView` and carries no `press`; §6.5 sends it beside `rail`.
+- **A sent press.** `reconcile` leaves `sent` unchanged and an answered POST goes to idle; §7.5 rule 6
+  lists every exit.
+- **A failed send.** It reads `Nothing was saved.` and Retry runs `checkTarget`; the spec reads
+  `Not confirmed.` and Retry skips the check.
+- **The press id.** The event has none.
+- **The kit tests.** Tests 4, 6, 9 and 10 use the old copy or feed `result` inside the view.

@@ -267,7 +267,8 @@ in an executor at all.
 
 1. The Button's `onPress` (or the `Input`'s `onSubmit`) runs in the mod. Claim first switches the
    row to its confirm; block and log to an `Input`. When the person ends it, the mod checks that
-   the line and the action are still there (spec §7.5) and only then sends.
+   the line and the action are still there (spec §7.5) and only then sends. A Retry skips that check
+   (spec §7.5 rule 6).
 2. The mod queues the edge event and flushes it at once (edge events flush immediately,
    `T389/01-contract.md:359-361`):
 
@@ -276,6 +277,7 @@ in an executor at all.
    type RailActionEvent = {
      name: 'step.claim' | 'step.block' | 'step.unblock' | 'step.log'
      rev: number
+     press: string // minted once per finished press; Retry reuses it
      text?: string // block and log only; ≤ 200 chars
    }
    ```
@@ -284,10 +286,17 @@ in an executor at all.
    `$.state` value through a `state.set` hook (E9) and post events with `conn` (§1.2), so nothing
    the mod holds may name the target.
 
-3. Harnu main checks, in order, and answers the first failure as `result.code` in the next
-   revision:
+   The mod's ring re-sends an event until a response acknowledges it
+   (`resources/companion/hooks/lib/ring.ts:4`), and the host's `seq` starts over on a new `conn`
+   (`session-table.ts:505`); a Retry is a new event altogether. `press` is what stops a second write.
+
+3. Harnu main checks, in order, and answers the first failure as `result.code`, in `result` beside
+   `rail` (spec §6.5):
    - the binding is bound with a live lease, profile `interactive`, trust `agent` or `operator`,
      owned by a PTY, and has `ui.rail` enabled (`RAIL_NOT_ENABLED`);
+   - a `press` this binding has already answered is answered again with that first outcome, and
+     nothing is written. The host keeps the last 32 press ids and outcomes per binding. The check
+     runs here, before every other refusal, so a claim that landed is not refused on Retry;
    - "Ask before agent actions" is off (`ASK_MODE`; §3.3);
    - **`rev` is the revision the person saw when the key was drawn or the field opened**, pinned
      by the mod (spec §7.5, rule 1). The host keeps, per binding, the target (`missionId`,
@@ -304,8 +313,9 @@ in an executor at all.
    - at most one action per `RAIL_MIN_INTERVAL_MS` (2 000) per binding (`TOO_FAST`).
 4. Harnu main takes `missionId` and `stepId` from **its own** record of the target of the pinned
    revision (which step 3 required to equal the current target) and applies the write of §3.2.
-5. It writes one audit record (§3.4), re-derives the mission and publishes the next revision with
-   `result`. No toast. The status line is set by the mod from the pushed value, never by a press
+5. It writes one audit record (§3.4), re-derives the mission and sends `ui.rail.set` with `result`
+   beside `rail`, even when `rail` is null or unchanged since the last push; a refusal is answered the
+   same way. No toast. The status line is set by the mod from the pushed value, never by a press
    (05 §4); P4W2 §7.4's "never the same text" rule is amended for this source only.
 
 ```ts
@@ -322,6 +332,10 @@ type RailRefusal =
   | 'PROOF_NOT_CLAIMABLE'
   | 'REFUSED'
 ```
+
+**After a Harnu restart.** The press record and the pinned revisions are both gone, so a late or
+retried press is refused `RAIL_STALE` and writes nothing. The first send may still have landed before
+the restart; the mission Log says which.
 
 **Specified, not run.** The host half of the pin (the 32-revision target record, `RAIL_STALE`,
 `RAIL_NOT_OFFERED`, the fresh re-read under the lock) is not prototyped: the kit's stand-in host
