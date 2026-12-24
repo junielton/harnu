@@ -208,7 +208,7 @@ describe('memory-bench CLI', () => {
       decision_blocks_human: 1,
       recall_hit_at_5: 0.8571,
       recall_hit_at_5_strict: 0.7143,
-      recall_hit_at_5_verbatim: 0,
+      recall_hit_at_5_verbatim: 0.8571,
       recall_questions: 7,
       boot_handoff_chars: 0,
       boot_handoff_measured: 0,

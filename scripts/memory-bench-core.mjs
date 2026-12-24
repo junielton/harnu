@@ -814,11 +814,16 @@ const ROWS = [
     (m) => `${m.recall_questions} questions, gold page in the top five`
   ],
   [
+    'recall_hit_at_5_verbatim',
+    'M3',
+    '—',
+    () => 'the same questions, each asked in full, gold page in the top five'
+  ],
+  [
     'recall_hit_at_5_strict',
     'M3',
     '≥ 0.8',
-    (m) =>
-      `a returned match lies inside the gold entry or section; the verbatim question text scores ${m.recall_hit_at_5_verbatim}`
+    () => 'a returned match lies inside the gold entry or section'
   ],
   [
     'boot_handoff_chars',
