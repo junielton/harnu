@@ -28,7 +28,12 @@ import { queryMemory } from '../src/main/mcp/memory-store'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { findSecret } from '../src/main/mcp/secret-patterns'
-import { digestRefusal, setSessionDigests, SESSION_DIGESTS_FILE } from '../src/main/session-digests'
+import {
+  digestRefusal,
+  sessionDigestsStamp,
+  setSessionDigests,
+  SESSION_DIGESTS_FILE
+} from '../src/main/session-digests'
 
 const T0 = Date.parse('2026-12-20T10:00:00.000Z')
 /** The time of the `n`th minute after {@link T0}. */
@@ -64,21 +69,12 @@ function addWorktree(main: string, name: string): string {
   return dir
 }
 
-const stampOfSwitch = async (): Promise<string> => {
-  try {
-    const stat = await fs.stat(path.join(userData.dir, SESSION_DIGESTS_FILE))
-    return `${stat.mtimeMs}:${stat.size}:${stat.ino}`
-  } catch {
-    return 'none'
-  }
-}
-
 function newIndex(dir: string, over: Partial<PromptIndexDeps> = {}): PromptIndex {
   const out = createPromptIndex({
     dir: () => dir,
     sessions: async () => sessions,
     refusal: digestRefusal,
-    switchStamp: stampOfSwitch,
+    switchStamp: sessionDigestsStamp,
     now: () => clock,
     ...over
   })
@@ -191,13 +187,13 @@ describe('AC-P1 — what was asked in a past session is found', () => {
     const middle = await ask(
       'which session asked about the cancelled orders in the invoice export?'
     )
-    expect(middle.prompts).toEqual([
-      {
-        sessionId: long.sessionId,
-        at: at(3),
-        text: 'Now make the invoice export skip cancelled orders.'
-      }
-    ])
+    expect(middle.prompts).toHaveLength(1)
+    const [hit] = middle.prompts!
+    expect(hit.sessionId).toBe(long.sessionId)
+    expect(hit.at).toBe(at(3))
+    expect(hit.text).toBe('Now make the invoice export skip cancelled orders.')
+    // The words of the question that the prompt lacks, named as they are for a page.
+    expect(hit.missing).toContain('asked')
     expect(middle.promptIndex).toBeUndefined()
 
     const one = await ask('footer flickering')
@@ -224,10 +220,17 @@ describe('AC-P1 — what was asked in a past session is found', () => {
     for (let i = 0; i < 6; i++)
       await session(repo, [typed(`Login copy change number ${i}.`, 4 + i)])
 
-    const answer = await ask('login rate limit')
-    const prompts = answer.prompts!
-    expect(prompts).toHaveLength(2)
-    expect(prompts.map((p) => p.sessionId).sort()).toEqual([best.sessionId, twice.sessionId].sort())
+    const prompts = (await ask('login rate limit')).prompts!
+    expect(prompts).toHaveLength(5)
+    // The two with every word lead; the ones holding one word fill what is left.
+    expect(
+      prompts
+        .slice(0, 2)
+        .map((p) => p.sessionId)
+        .sort()
+    ).toEqual([best.sessionId, twice.sessionId].sort())
+    expect(prompts[0].missing).toBeUndefined()
+    expect(prompts[2].missing).toEqual(['rate', 'limit'])
     expect(prompts.find((p) => p.sessionId === twice.sessionId)!.at).toBe(at(3))
 
     const one = (await ask('login')).prompts!

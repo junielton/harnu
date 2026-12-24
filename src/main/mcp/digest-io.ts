@@ -38,19 +38,17 @@ const TRANSCRIPT_TAIL_BYTES = 256 * 1024
 const NEWLINE = 0x0a
 
 /**
- * Folds a transcript into {@link TranscriptFacts}, from `from.offset` (default 0) to the last
- * complete line. Lines are split on `\n` here; a line over {@link LINE_MAX_BYTES} is skipped
- * without its bytes being kept; a trailing line with no newline yet is left for the next read
- * (the returned offset stops before it). Never throws: an unreadable file returns the input.
+ * The whole lines of a transcript from byte `start` on, handed over chunk by chunk. Lines are split
+ * on `\n` here; a line over {@link LINE_MAX_BYTES} is skipped without its bytes being kept; a
+ * trailing line with no newline yet is left for the next read. Resolves with the offset the next
+ * read starts at, or null when the file cannot be read.
  */
-export function readTranscriptFacts(
+export function readTranscriptLines(
   path: string,
-  from?: { offset: number; facts: TranscriptFacts }
-): Promise<{ facts: TranscriptFacts; offset: number }> {
-  const start = from?.offset ?? 0
-  const input = { facts: from?.facts ?? emptyFacts(), offset: start }
+  start: number,
+  onLines: (lines: string[]) => void
+): Promise<number | null> {
   return new Promise((resolve) => {
-    let facts = input.facts
     /** File offset of the first byte of the line being accumulated. */
     let lineStart = start
     /** File offset of the current chunk's first byte. */
@@ -92,17 +90,33 @@ export function readTranscriptFacts(
         pos = nl + 1
       }
       chunkStart += chunk.length
-      if (complete.length) facts = scanTranscriptLines(complete, facts)
+      if (complete.length) onLines(complete)
     })
     stream.on('error', () => {
       failed = true
       stream.destroy()
-      resolve(input)
+      resolve(null)
     })
     stream.on('end', () => {
-      if (!failed) resolve({ facts, offset: lineStart })
+      if (!failed) resolve(lineStart)
     })
   })
+}
+
+/**
+ * Folds a transcript into {@link TranscriptFacts}, from `from.offset` (default 0) to the last
+ * complete line ({@link readTranscriptLines}). Never throws: an unreadable file returns the input.
+ */
+export async function readTranscriptFacts(
+  path: string,
+  from?: { offset: number; facts: TranscriptFacts }
+): Promise<{ facts: TranscriptFacts; offset: number }> {
+  const input = { facts: from?.facts ?? emptyFacts(), offset: from?.offset ?? 0 }
+  let facts = input.facts
+  const offset = await readTranscriptLines(path, input.offset, (lines) => {
+    facts = scanTranscriptLines(lines, facts)
+  })
+  return offset === null ? input : { facts, offset }
 }
 
 /**

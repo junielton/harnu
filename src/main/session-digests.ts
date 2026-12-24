@@ -68,6 +68,16 @@ function isSwitchFile(value: unknown): value is SwitchFile {
   )
 }
 
+/** Changes whenever the switch file does, so an answer read from it can be kept until then. */
+export async function sessionDigestsStamp(): Promise<string> {
+  try {
+    const stat = await fs.stat(filePath())
+    return `${stat.mtimeMs}:${stat.size}:${stat.ino}`
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code ?? 'unreadable'
+  }
+}
+
 /** A missing file is "nothing switched"; a file that cannot be read throws, never "on". */
 async function readFile(): Promise<SwitchFile> {
   try {
