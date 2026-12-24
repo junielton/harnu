@@ -38,6 +38,8 @@ export interface AgentSession {
   correlationId: string
   /** cwd the synthetic launches in — echoed so the caller inserts into the right folder. */
   folderPath: string
+  /** The id main gave this start. */
+  startId?: string
 }
 
 /** One candidate synthetic considered during a migration bind. */

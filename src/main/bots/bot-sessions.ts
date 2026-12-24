@@ -13,7 +13,7 @@
  */
 
 import { app } from 'electron'
-import { promises as fs, realpathSync, type Dirent } from 'node:fs'
+import { promises as fs, type Dirent } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -21,8 +21,10 @@ import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
 import { runFile } from '../spawn-runner'
 import type { StoredAutomation } from '../automations/store'
 import type { Bot } from '../automations/types'
+import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
-import { isBadHome, readBotContext, readBotHome } from './files'
+import { installGitGuard, recordBotWork } from './git-guard'
+import { isBadHome, nearestReal, readBotContext, readBotHome } from './files'
 import {
   buildGate,
   gateProblems,
@@ -158,18 +160,6 @@ const recordsRoot = (): string => path.join(app.getPath('userData'), 'bot-sessio
 
 // ---- Paths and repositories ------------------------------------------------------------------
 
-/** The real path of `p`; of its nearest folder that exists, plus the rest, when it is not there. */
-export async function nearestReal(p: string): Promise<string> {
-  const full = path.resolve(p)
-  try {
-    return await fs.realpath(full)
-  } catch (e) {
-    const up = path.dirname(full)
-    if (errorCode(e) !== 'ENOENT' || up === full) throw e
-    return path.join(await nearestReal(up), path.basename(full))
-  }
-}
-
 /** `p`, or the nearest folder above it that is there. */
 async function nearestFolder(p: string): Promise<string> {
   const there = await fs.stat(p).then(
@@ -188,6 +178,25 @@ export interface RepoFacts {
   worktrees: string[]
   /** The common git directory. */
   gitDir?: string
+}
+
+/** Whether the `.git` of `at` leads into `gitDir`: git lists what a file there names, and a bot can write one. */
+async function isWorktreeOf(gitDir: string, at: string): Promise<boolean> {
+  const dot = await fs.lstat(path.join(at, '.git')).catch(() => null)
+  if (!dot?.isFile()) return false
+  const named = /^gitdir: (.+?)\r?\n?$/.exec(await fs.readFile(path.join(at, '.git'), 'utf8'))?.[1]
+  return (
+    !!named &&
+    path.dirname(await nearestReal(path.resolve(at, named))) === path.join(gitDir, 'worktrees')
+  )
+}
+
+/** The worktrees of `repo` that are worktrees of it. */
+async function realWorktrees(repo: RepoFacts): Promise<string[]> {
+  const { gitDir, worktrees } = repo
+  if (!gitDir) return []
+  const are = await Promise.all(worktrees.map((w) => isWorktreeOf(gitDir, w).catch(() => false)))
+  return worktrees.filter((_w, i) => are[i])
 }
 
 const GIT_TIMEOUT_MS = 10_000
@@ -218,14 +227,23 @@ export async function repoFacts(folder: string): Promise<RepoFacts> {
   }
 }
 
-/** Whether a path is in `folder`, in its repository, or in a worktree of it. For the control server. */
-export async function repoTest(folder: string): Promise<(p: string) => Promise<boolean>> {
+/**
+ * Whether a path is in `folder`, in its repository, or in a worktree of it; with `top`, whether it is one of
+ * those itself. For the control server.
+ */
+export async function repoTest(
+  folder: string
+): Promise<(p: string, top?: boolean) => Promise<boolean>> {
   const real = await nearestReal(folder)
   const repo = await repoFacts(real)
-  const roots = [real, ...(repo.mainCheckout ? [repo.mainCheckout] : []), ...repo.worktrees]
-  return async (p) => {
+  const roots = [
+    real,
+    ...(repo.mainCheckout ? [repo.mainCheckout] : []),
+    ...(await realWorktrees(repo))
+  ]
+  return async (p, top) => {
     const at = await nearestReal(p).catch(() => null)
-    return at !== null && roots.some((r) => within(r, at))
+    return at !== null && roots.some((r) => (top ? r === at : within(r, at)))
   }
 }
 
@@ -521,11 +539,16 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   let at = start.folder
   try {
     const userData = await nearestReal(app.getPath('userData'))
+    installGitGuard(userData)
     at = botHome(bot)
     const home = await fs.realpath(at)
     at = start.folder
     const workFolder = await fs.realpath(at)
-    const repo = await repoFacts(workFolder)
+    // A repository a bot made for itself is none of Harnu's: its start goes on without one.
+    const repo = await repoFacts(workFolder).catch((e): RepoFacts => {
+      if (errorCode(e) === 'BOT_CAN_WRITE') return { worktrees: [] }
+      throw e
+    })
     const otherHomes = (
       await Promise.all(
         store.bots
@@ -593,6 +616,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       recordId: record.recordId,
       hooks: hooksOf(start.hookSettingsJson)
     })
+    await recordBotWork({ ...repo, workFolder, home, worktrees: await realWorktrees(repo) })
     if (!start.resumes) {
       at = recordsRoot()
       await writeRecord(userData, bot.id, record, start.sessionId)
@@ -681,79 +705,92 @@ export async function childRefusal(botId: string): Promise<BotRefusal | null> {
   return { ...refuse('noSandbox', { bot: name, routine: name }), sandbox }
 }
 
-/** What waits for a spawn: a bot's child, told apart by its folder (`create_session`) or its prompt (a card). */
+/** A bot's child on its way to `pty:create`. */
 export interface ChildNote {
   botId: string
-  folder?: string
-  prompt?: string
   parent?: string
 }
 
-/** One spelling for one folder, however it was reached: a note missed is a child with no gate. */
-function sameFolder(p: string): string {
-  try {
-    return realpathSync.native(p)
-  } catch {
-    return path.resolve(p)
-  }
+/** A start Harnu asked its window for. */
+export interface ExpectedStart {
+  /** Goes with the request to the window and comes back in `pty:create`. */
+  id: string
+  /** Nothing is coming. A bot's child that comes after all does not start. */
+  drop: () => void
+  /** The window named the child's row: from now on the row's id says whose it is too. */
+  bind: (sessionKey: string) => void
 }
 
-let waiting: ChildNote[] = []
-/** By the id Harnu's window gave the row. Never forgotten: whatever starts under it is the bot's child. */
+/**
+ * Every session Harnu asks its window to start, by the id made for that start: whose child it is, or null
+ * for one that is no bot's. Only an id tells them apart. Two starts can share a folder, and the text of a
+ * prompt is a bot's to write. Never forgotten, so a second try of a row is what the first one was.
+ */
+const starts = new Map<string, ChildNote | null>()
+/** Ids of starts of a bot's that have not come yet. */
+const awaited = new Set<string>()
+/** By the id Harnu's window gave the row. */
 const bound = new Map<string, ChildNote>()
 
-/** Leave a note before the window spawns the child. It never expires, so a slow one is still caught. */
-export function noteBotChild(note: ChildNote): {
-  /** Nothing is coming: take the note back. */
-  drop: () => void
-  /** The window named the child's row: from now on the row's id says whose it is. */
-  bind: (sessionKey: string) => void
-} {
-  const own: ChildNote = {
-    ...note,
-    ...(note.folder !== undefined ? { folder: sameFolder(note.folder) } : {}),
-    ...(note.prompt !== undefined ? { prompt: note.prompt.trim() } : {})
-  }
-  waiting = waiting.filter((n) =>
-    own.prompt !== undefined ? n.prompt !== own.prompt : n.folder !== own.folder
-  )
-  waiting.push(own)
-  const drop = (): void => {
-    waiting = waiting.filter((n) => n !== own)
-  }
+/** Expect the child of a bot; with no bot, a session that is nobody's. */
+export function expectStart(note?: ChildNote): ExpectedStart {
+  const id = randomUUID()
+  starts.set(id, note ?? null)
+  if (note) awaited.add(id)
   return {
-    drop,
+    id,
+    drop: () => {
+      if (!note) return
+      starts.delete(id)
+      awaited.delete(id)
+    },
     bind: (sessionKey) => {
-      drop()
-      bound.set(sessionKey, own)
+      if (note) bound.set(sessionKey, note)
     }
   }
 }
 
-/** Forget what waits for a card's prompt: the operator confirmed it, so it starts an ordinary session. */
-export function dropCardChild(prompt: string): void {
-  waiting = waiting.filter((n) => n.prompt !== prompt.trim())
+/** `bridge`, for a caller that starts ordinary sessions with the window's `session.dispatchCard`. */
+export const ordinaryStarts = (bridge: HandoffBridge): HandoffBridge => ({
+  awaitMaterialization: (...a) => bridge.awaitMaterialization(...a),
+  dispatch: (command, payload) =>
+    bridge.dispatch(
+      command,
+      command === 'session.dispatchCard'
+        ? { ...(payload as object), startId: expectStart().id }
+        : payload
+    )
+})
+
+/** The operator confirmed this start of a bot's card, so it is an ordinary session. */
+export function confirmStart(id: string): void {
+  if (!starts.has(id)) return
+  starts.set(id, null)
+  awaited.delete(id)
 }
 
-/** The note for the session `pty:create` is about to start, if a bot asked for it. */
+/**
+ * Whose session `pty:create` is about to start: a bot's, nobody's (null), or `lost`, for one that names a
+ * start Harnu does not know, or an agent's that names none while a bot's child is awaited. A lost one
+ * might be that child, so it must not start.
+ */
 export function takeBotChild(spawn: {
   sessionKey?: string
-  cwd: string
-  agentControlled: boolean
-  prompt?: string
-}): ChildNote | undefined {
+  startId?: string
+  agent: boolean
+}): ChildNote | null | 'lost' {
   const mine = spawn.sessionKey === undefined ? undefined : bound.get(spawn.sessionKey)
   if (mine) return mine
-  const prompt = spawn.prompt?.trim()
-  const cwd = sameFolder(spawn.cwd)
-  const found = waiting.find((n) =>
-    n.prompt !== undefined ? n.prompt === prompt : spawn.agentControlled && n.folder === cwd
-  )
-  if (!found) return undefined
-  waiting = waiting.filter((n) => n !== found)
-  if (spawn.sessionKey !== undefined) bound.set(spawn.sessionKey, found)
-  return found
+  if (spawn.startId === undefined) return spawn.agent && awaited.size > 0 ? 'lost' : null
+  const note = starts.get(spawn.startId)
+  if (note === undefined) return 'lost'
+  awaited.delete(spawn.startId)
+  if (note && spawn.sessionKey !== undefined) bound.set(spawn.sessionKey, note)
+  return note
 }
+
+/** Why a session that is {@link takeBotChild} `lost` does not start. */
+export const lostStart = (): BotRefusal => refuse('gateLost', { bot: 'This session' })
 
 /** Whether `sessionId` is a session `botId` started, by its real id or by its row's. */
 export async function isBotChild(botId: string, sessionId: string): Promise<boolean> {
@@ -763,7 +800,8 @@ export async function isBotChild(botId: string, sessionId: string): Promise<bool
 }
 
 export function resetBotSessionsForTests(): void {
-  waiting = []
+  starts.clear()
+  awaited.clear()
   bound.clear()
   cache.clear()
 }
