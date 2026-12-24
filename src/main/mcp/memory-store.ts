@@ -82,7 +82,6 @@ import {
   type TypedPageKind
 } from './memory-pages-core'
 import {
-  QUERY_LIMIT_DEFAULT,
   rankMemoryQuery,
   substringMatcher,
   type PageHits,
@@ -1185,7 +1184,7 @@ export interface MemoryQueryAnswer {
 export interface MemoryQueryOptions {
   /** Add the pages one link away. Default true. */
   graph?: boolean
-  /** The most pages returned (default {@link QUERY_LIMIT_DEFAULT}). */
+  /** The most pages returned (default 10). */
   limit?: number
   /** Store the refreshed index. False for a caller that may write nothing. Default true. */
   persist?: boolean
