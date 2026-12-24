@@ -961,6 +961,7 @@
       "reject": "Reject",
       "retire": "Retire",
       "openPage": "Open page",
+      "uncleared": "The page was written, but the proposal could not be cleared. Press Accept again once ~/.harnu/global can be written.",
       "toast": {
         "accepted": "Added to global memory",
         "rejected": "Proposal rejected",
@@ -975,16 +976,25 @@
         "repo-path": "a path in the repository",
         "remote-url": "a repository address",
         "repo-link": "a link to a repository page",
-        "denylist": "a name from your denylist"
+        "denylist": "a name from your denylist",
+        "email": "an e-mail address",
+        "internal-host": "the name of an internal host"
+      },
+      "privacyField": {
+        "title": "title",
+        "file name": "file name",
+        "text": "text",
+        "note": "note"
       },
       "refused": {
-        "PROMOTE_PRIVACY": "Not accepted: the page holds {kinds}. Edit the source page and propose it again, or reject this one.",
+        "PROMOTE_PRIVACY": "Not accepted: the page holds {kinds} ({where}). Edit the source page and propose it again, or reject this one.",
         "PROMOTE_UNCHECKED": "Harnu could not check this page for private names, so nothing was written. Try again.",
         "PROPOSAL_NOT_FOUND": "That proposal was already answered.",
         "PROPOSAL_UNREADABLE": "This proposal's file no longer reads as one. Reject it, then propose the page again.",
         "PAGE_NOT_FOUND": "That page is already gone.",
         "GLOBAL_WRITE_FAILED": "Harnu couldn't write to ~/.harnu/global. Try again.",
-        "FAILED": "That didn't work. Try again."
+        "FAILED": "That didn't work. Try again.",
+        "PROPOSAL_ACCEPTED": "This one was already accepted. Retire its page under Accepted."
       }
     }
   },

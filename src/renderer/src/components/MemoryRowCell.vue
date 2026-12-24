@@ -6,7 +6,7 @@ withDefaults(defineProps<{ label: string; danger?: boolean }>(), { danger: false
 <template>
   <button
     type="button"
-    class="flex size-4 items-center justify-center rounded-xs text-text-3 transition-colors"
+    class="flex size-4 items-center justify-center rounded-xs text-text-3 transition-colors aria-disabled:cursor-default aria-disabled:opacity-50"
     :class="danger ? 'hover:text-red' : 'hover:text-text'"
     :title="label"
     :aria-label="label"

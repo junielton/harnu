@@ -7,6 +7,8 @@
  * rejected/<id>.md  retired/<slug>.md  kept, never deleted
  * origins.json                         repo-<hash8> → folder name, read by the pane only
  * sources.json                         proposal id → its checkout, read by the accept only
+ * folders.json                         proposal id → the worktree that proposed, when another
+ * became.json                          proposal id → the page its Accept wrote, so it writes one
  * ```
  *
  * Every write runs under one lock per root, and every page is claimed with an exclusive create, so
@@ -14,8 +16,8 @@
  * proposal whose content now lives somewhere else.
  *
  * The privacy check and the file formats are pure (`memory-global-core.ts`); this shell asks git
- * for the remotes and the tracked files, looks at the disk, reads the source memory's cards and
- * pages and reads the private denylist. When it cannot do one of these, it refuses.
+ * for the remotes and the files of the repository, reads the source memory's cards and pages and
+ * reads the private denylist. When it cannot do one of these, it refuses.
  */
 
 import { promises as fs, type Dirent } from 'node:fs'
@@ -35,12 +37,12 @@ import { resolveEffectiveMemoryConfig } from '../memory-location'
 import {
   buildGlobalPage,
   buildPendingPage,
-  checkPagePrivacy,
   denyTermsFor,
   foldedName,
   GLOBAL_DIR_OF,
   globalSlug,
   isGlobalKind,
+  locatePrivacy,
   normalizedTitle,
   pageNeeds,
   parseGlobalPage,
@@ -51,6 +53,7 @@ import {
   type GlobalKind,
   type PageText,
   type PrivacyContext,
+  type PrivacyField,
   type PrivacyKind
 } from './memory-global-core'
 import { parseTypedPage } from './memory-pages-core'
@@ -66,6 +69,8 @@ const PAGE_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const DIR_MODE = 0o700
 const FILE_MODE = 0o600
 const GIT_TIMEOUT_MS = 5_000
+/** The most entries compared in a folder that has no git to list it. */
+const WALK_MAX = 50_000
 
 export function globalRoot(home: string = os.homedir()): string {
   return path.join(home, '.harnu', 'global')
@@ -98,6 +103,27 @@ async function readMaybe(file: string): Promise<string | null> {
   } catch (err) {
     if (codeOf(err) === 'ENOENT') return null
     throw err
+  }
+}
+
+const skipped = new Set<string>()
+
+/**
+ * The content of one file of the root, or null when it is gone or cannot be read. One file that
+ * cannot be read is said once in the log and left out, so it does not take the others with it.
+ */
+async function readOrSkip(root: string, dir: string, name: string): Promise<string | null> {
+  const file = path.join(root, dir, name)
+  try {
+    return await readMaybe(file)
+  } catch (err) {
+    if (!skipped.has(file)) {
+      skipped.add(file)
+      console.warn(
+        `[global memory] skipped ${dir}/${name}: it could not be read (${codeOf(err) ?? 'error'})`
+      )
+    }
+    return null
   }
 }
 
@@ -194,7 +220,7 @@ export async function readGlobalPages(root: string): Promise<GlobalPage[]> {
       if (!PAGE_FILE.test(name)) continue
       const parsed = parseGlobalPage(`global/${dir}/${name.slice(0, -'.md'.length)}`)
       if (!parsed.ok) continue
-      const content = await readMaybe(path.join(root, dir, name))
+      const content = await readOrSkip(root, dir, name)
       const page = content === null ? null : readAcceptedPage(content)
       if (content === null || !page || GLOBAL_DIR_OF[page.kind] !== dir) continue
       const { kind, title, origin, promotedAt } = page
@@ -241,7 +267,15 @@ export async function readGlobalPage(root: string, page: string): Promise<ReadGl
       detail: `page "${parsed.value.page}" does not exist`
     }
   }
-  return { ok: true, page: parsed.value.page, content: await fs.readFile(file, 'utf8') }
+  const content = await readOrSkip(root, dir, `${slug}.md`)
+  if (content === null) {
+    return {
+      ok: false,
+      error: 'PAGE_NOT_FOUND',
+      detail: `page "${parsed.value.page}" could not be read`
+    }
+  }
+  return { ok: true, page: parsed.value.page, content }
 }
 
 // ---- The privacy context ----------------------------------------------------------
@@ -254,7 +288,8 @@ class Unchecked extends Error {}
  * other failure is a check that cannot be made.
  */
 async function gitOut(checkout: string, args: string[], failed: string): Promise<string | null> {
-  const env = { ...process.env }
+  // Untranslated, so the warning below is read as written.
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' }
   for (const name of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[name]
   try {
     const run = await runFile('git', ['-C', checkout, ...args], {
@@ -262,8 +297,11 @@ async function gitOut(checkout: string, args: string[], failed: string): Promise
       timeout: GIT_TIMEOUT_MS,
       maxBuffer: 64 << 20
     })
+    // git lists what it can and only warns about a folder it could not open.
+    if (/could not open directory/.test(String(run.stderr))) throw new Unchecked(failed)
     return String(run.stdout)
-  } catch {
+  } catch (err) {
+    if (err instanceof Unchecked) throw err
     if ((await readGitIdentity(checkout)).kind === 'not-a-repo') return null
     throw new Unchecked(failed)
   }
@@ -286,72 +324,76 @@ async function remotesOf(checkout: string): Promise<string[]> {
     })
 }
 
-/** Every file git tracks, and every folder above one. */
-async function trackedOf(checkout: string): Promise<{ files: Set<string>; folders: Set<string> }> {
-  const stdout = await gitOut(
-    checkout,
-    ['ls-files', '-z'],
-    'git could not list the files of the repository'
-  )
-  const files = new Set<string>()
-  const folders = new Set<string>()
-  for (const name of (stdout ?? '').split('\0')) {
-    if (name === '') continue
-    const file = foldedName(name)
-    files.add(file)
-    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1)) {
-      folders.add(file.slice(0, at))
-    }
-  }
-  return { files, folders }
-}
-
-/** The entries of one folder by folded name, or null when there is no such folder. */
-async function entriesOf(dir: string): Promise<Map<string, Dirent> | null> {
+/** The entries of one folder, or null when there is no such folder. */
+async function readDir(dir: string): Promise<Dirent[] | null> {
   try {
-    const entries = await fs.readdir(dir, { withFileTypes: true })
-    return new Map(entries.map((e) => [foldedName(e.name), e]))
+    return await fs.readdir(dir, { withFileTypes: true })
   } catch (err) {
     if (codeOf(err) === 'ENOENT' || codeOf(err) === 'ENOTDIR') return null
     throw new Unchecked('a folder of the repository could not be read')
   }
 }
 
+/** What a folder with no git holds, its dependencies aside. A link is listed and not followed. */
+async function diskFiles(folder: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (rel: string): Promise<void> => {
+    for (const entry of (await readDir(path.join(folder, rel))) ?? []) {
+      if (entry.name === 'node_modules' || entry.name === '.git') continue
+      if (out.length >= WALK_MAX) {
+        throw new Unchecked('the folder holds too many files to compare the page with')
+      }
+      const at = rel === '' ? entry.name : `${rel}/${entry.name}`
+      out.push(at)
+      if (entry.isDirectory()) await walk(at)
+    }
+  }
+  await walk('')
+  return out
+}
+
+/** Git's own list of a folder: what it tracks and what it would add. Without git, the disk. */
+async function filesOf(folder: string): Promise<string[]> {
+  const stdout = await gitOut(
+    folder,
+    ['ls-files', '-z', '-co', '--exclude-standard'],
+    'git could not list the files of the repository'
+  )
+  return stdout === null ? diskFiles(folder) : stdout.split('\0').filter(Boolean)
+}
+
 /**
- * Those of `paths` that name a file or a folder of the checkout, on disk or tracked by git. Each
- * folder is listed once, and a link is not followed, so nothing outside the checkout is looked at:
- * a path that goes on past a link is taken as one of the repository's.
+ * Those of `paths` that name a file or a folder of one of `folders`. A path of two segments or more
+ * counts wherever a listed one holds it, as it does when written from inside a package. One written
+ * from `/` counts only as the end of a file, since a route looks the same.
  */
-async function ownPathsOf(checkout: string, paths: readonly string[]): Promise<Set<string>> {
+async function ownPathsOf(
+  folders: readonly string[],
+  paths: readonly string[]
+): Promise<Set<string>> {
   const out = new Set<string>()
   if (paths.length === 0) return out
-  const tracked = await trackedOf(checkout)
-  const listed = new Map<string, Promise<Map<string, Dirent> | null>>()
-  const list = (dir: string): Promise<Map<string, Dirent> | null> => {
-    let entries = listed.get(dir)
-    if (!entries) listed.set(dir, (entries = entriesOf(dir)))
-    return entries
-  }
-
+  const wanted = new Map<string, { asked: string; parts: string[]; fileOnly: boolean }[]>()
   for (const asked of paths) {
     const fileOnly = asked.startsWith('/')
-    const path_ = fileOnly ? asked.slice(1) : asked
-    if (tracked.files.has(path_) || (!fileOnly && tracked.folders.has(path_))) {
-      out.add(asked)
-      continue
-    }
-    const parts = path_.split('/')
-    let dir = checkout
-    for (const [i, part] of parts.entries()) {
-      const entry = (await list(dir))?.get(part)
-      if (!entry) break
-      const last = i === parts.length - 1
-      if (entry.isSymbolicLink() || (last && (!fileOnly || entry.isFile()))) {
-        out.add(asked)
-        break
+    const parts = (fileOnly ? asked.slice(1) : asked).split('/')
+    const last = parts[parts.length - 1]
+    const same = wanted.get(last) ?? []
+    same.push({ asked, parts, fileOnly })
+    wanted.set(last, same)
+  }
+  for (const folder of folders) {
+    for (const name of await filesOf(folder)) {
+      // git ends an untracked repository inside this one with a `/`.
+      const parts = foldedName(name.replace(/\/$/, '')).split('/')
+      for (let at = 0; at < parts.length; at++) {
+        for (const want of wanted.get(parts[at]) ?? []) {
+          const start = at - want.parts.length + 1
+          if (start < 0 || (want.parts.length === 1 && start > 0)) continue
+          if (want.fileOnly && (at < parts.length - 1 || name.endsWith('/'))) continue
+          if (want.parts.every((part, i) => parts[start + i] === part)) out.add(want.asked)
+        }
       }
-      if (!entry.isDirectory()) break
-      dir = path.join(dir, entry.name)
     }
   }
   return out
@@ -369,8 +411,7 @@ async function memoryNamesOf(
   const cardIds = new Set<string>()
   const memoryPages = new Set<string>()
   const walk = async (rel: string): Promise<void> => {
-    const entries = await entriesOf(path.join(memoryDir, rel))
-    for (const entry of entries?.values() ?? []) {
+    for (const entry of (await readDir(path.join(memoryDir, rel))) ?? []) {
       const at = rel === '' ? entry.name : `${rel}/${entry.name}`
       if (entry.isDirectory()) {
         if (!entry.name.startsWith('.')) await walk(at)
@@ -428,18 +469,24 @@ async function privacyContext(
   checkout: string,
   home: string,
   page: PageText,
-  memoryDir?: string
+  from: { folder?: string; memoryDir?: string } = {}
 ): Promise<PrivacyContext> {
-  if (!(await fs.stat(checkout).catch(() => null))?.isDirectory()) {
+  const there = async (dir: string): Promise<boolean> =>
+    !!(await fs.stat(dir).catch(() => null))?.isDirectory()
+  if (!(await there(checkout))) {
     throw new Unchecked('the repository the page came from is not there')
   }
+  // A file of the proposing worktree's branch counts too; a worktree that is gone does not.
+  const { folder } = from
+  const folders =
+    folder && folder !== checkout && (await there(folder)) ? [checkout, folder] : [checkout]
   const needs = pageNeeds(page)
   const [remotes, denylist, ownPaths, names] = await Promise.all([
     remotesOf(checkout),
     denylistOf(checkout),
-    ownPathsOf(checkout, needs.paths),
+    ownPathsOf(folders, needs.paths),
     needs.ids.length > 0 || needs.links
-      ? memoryNamesOf(memoryDir ?? (await memoryDirOf(checkout)))
+      ? memoryNamesOf(from.memoryDir ?? (await memoryDirOf(checkout)))
       : { cardIds: new Set<string>(), memoryPages: new Set<string>() }
   ])
   return {
@@ -460,6 +507,7 @@ export type GlobalError =
   | 'PAGE_NOT_FOUND'
   | 'PROPOSAL_NOT_FOUND'
   | 'PROPOSAL_UNREADABLE'
+  | 'PROPOSAL_ACCEPTED'
   | 'PROMOTE_NOT_PROMOTABLE'
   | 'PROMOTE_PRIVACY'
   | 'PROMOTE_UNCHECKED'
@@ -471,18 +519,22 @@ export interface GlobalRefusal {
   error: GlobalError
   detail: string
   kinds?: PrivacyKind[]
+  /** The fields of the page that hold them. */
+  where?: PrivacyField[]
   existing?: { where: 'rules' | 'gotchas' | 'pending'; id: string }
 }
 
 const refuse = (error: GlobalError, detail: string): GlobalRefusal => ({ ok: false, error, detail })
 
-const privacyRefusal = (kinds: PrivacyKind[]): GlobalRefusal => ({
+const privacyRefusal = (kinds: PrivacyKind[], where: PrivacyField[]): GlobalRefusal => ({
   ...refuse(
     'PROMOTE_PRIVACY',
-    `the page would name the repository or client it came from (${kinds.join(', ')}). ` +
+    `the page would name the repository or client it came from (${kinds.join(', ')}), ` +
+      `in its ${where.join(', ')}. ` +
       'Edit the source page so that it says nothing of either, then propose it again.'
   ),
-  kinds
+  kinds,
+  where
 })
 
 const uncheckedRefusal = (err: Unchecked): GlobalRefusal =>
@@ -506,6 +558,8 @@ export interface ProposeInput {
   /** The repository's memory and main checkout, as `resolveMemoryLocation` gives them. */
   memoryDir: string
   checkout: string
+  /** The folder that proposes, when it is a worktree of the checkout. */
+  folder?: string
   page: string
   note?: string
   proposedBy: 'agent' | 'worker'
@@ -529,7 +583,7 @@ async function duplicateOf(
   for (const name of await filesIn(root, 'pending')) {
     const id = name.slice(0, -'.md'.length)
     if (!PROPOSAL_ID.test(id)) continue
-    const pending = readPendingPage((await readMaybe(path.join(root, 'pending', name))) ?? '')
+    const pending = readPendingPage((await readOrSkip(root, 'pending', name)) ?? '')
     if (pending && normalizedTitle(pending.title) === wanted) return { where: 'pending', id }
   }
   return undefined
@@ -568,9 +622,9 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
     const note = input.note?.trim() || undefined
     const text = { title, slug, body, ...(note ? { note } : {}) }
     const home = input.home ?? os.homedir()
-    const ctx = await privacyContext(input.checkout, home, text, input.memoryDir)
-    const kinds = checkPagePrivacy(text, ctx)
-    if (kinds.length > 0) return privacyRefusal(kinds)
+    const ctx = await privacyContext(input.checkout, home, text, input)
+    const found = locatePrivacy(text, ctx)
+    if (found.kinds.length > 0) return privacyRefusal(found.kinds, found.where)
 
     const origin = `repo-${hash8(input.checkout)}`
     const sourcePage = parsed.value.page
@@ -594,7 +648,8 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
           slug,
           proposedBy: input.proposedBy,
           proposedAt: input.now.toISOString(),
-          ...(note ? { note } : {})
+          ...(note ? { note } : {}),
+          ...(page.fields.taint ? { taint: page.fields.taint } : {})
         },
         body
       )
@@ -607,6 +662,13 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
       ])
       await writeMap(root, 'origins.json', { ...origins, [origin]: path.basename(input.checkout) })
       await writeMap(root, 'sources.json', { ...sources, [id]: input.checkout })
+      // An id comes back when the same page is proposed again; what it once became does not count.
+      await forget(root, 'became.json', id)
+      await forget(root, 'folders.json', id)
+      if (input.folder && input.folder !== input.checkout) {
+        const folders = await readMap(root, 'folders.json')
+        await writeMap(root, 'folders.json', { ...folders, [id]: input.folder })
+      }
       return announce({ ok: true as const, proposalId: id, kind, title, slug })
     })
   } catch (err) {
@@ -616,10 +678,59 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
 
 // ---- The operator's doors -----------------------------------------------------
 
-async function forgetSource(root: string, id: string): Promise<void> {
-  const sources = await readMap(root, 'sources.json')
-  delete sources[id]
-  await writeMap(root, 'sources.json', sources)
+async function forget(root: string, file: string, id: string): Promise<void> {
+  const map = await readMap(root, file)
+  if (!(id in map)) return
+  delete map[id]
+  await writeMap(root, file, map)
+}
+
+/** Take a proposal out of `pending/`. False when it is still there, so nothing of it is forgotten. */
+async function clearProposal(root: string, id: string): Promise<boolean> {
+  try {
+    await fs.unlink(path.join(root, 'pending', `${id}.md`))
+  } catch (err) {
+    if (codeOf(err) !== 'ENOENT') return false
+  }
+  for (const file of ['sources.json', 'folders.json']) await forget(root, file, id).catch(() => {})
+  return true
+}
+
+/** The accepted page a proposal becomes, for the day it is accepted on. */
+function pageBuilder(
+  pending: NonNullable<ReturnType<typeof readPendingPage>>,
+  checkout: string
+): (promotedAt: string) => string {
+  return (promotedAt) =>
+    buildGlobalPage(
+      {
+        kind: pending.kind,
+        title: pending.title.trim(),
+        ...(pending.validFrom ? { validFrom: pending.validFrom } : {}),
+        origin: `repo-${hash8(checkout)}`,
+        promotedAt
+      },
+      stripStamps(pending.body)
+    )
+}
+
+/**
+ * The page a proposal already became, when an Accept wrote it and could not take the proposal away.
+ * Only the very page that Accept would write counts.
+ */
+async function publishedAs(
+  root: string,
+  id: string,
+  kind: GlobalKind,
+  pageWith: (promotedAt: string) => string
+): Promise<string | null> {
+  const noted = (await readMap(root, 'became.json'))[id]
+  if (!noted) return null
+  const read = await readGlobalPage(root, noted)
+  if (!read.ok) return null
+  const written = readAcceptedPage(read.content)
+  if (!written || written.kind !== kind) return null
+  return pageWith(written.promotedAt) === read.content ? read.page : null
 }
 
 /** The content of a proposal, or the refusal that says why there is none. */
@@ -638,7 +749,7 @@ export async function acceptProposal(
   root: string,
   id: string,
   opts: { now: Date; home?: string }
-): Promise<{ ok: true; page: string } | GlobalRefusal> {
+): Promise<{ ok: true; page: string; uncleared?: true } | GlobalRefusal> {
   try {
     return await locked(root, async () => {
       const read = await proposal(root, id)
@@ -656,28 +767,37 @@ export async function acceptProposal(
       const title = pending.title.trim()
       const slug = globalSlug(title)
       const body = stripStamps(pending.body)
+      const pageWith = pageBuilder(pending, checkout)
+      // The proposal stays only when it could not be removed; its page is not written twice.
+      const answer = async (
+        page: string
+      ): Promise<{ ok: true; page: string; uncleared?: true }> => {
+        const cleared = await clearProposal(root, id)
+        return announce({ ok: true as const, page, ...(cleared ? {} : { uncleared: true }) })
+      }
+      const before = await publishedAs(root, id, pending.kind, pageWith)
+      if (before) return answer(before)
+
       const note = pending.note ? { note: pending.note } : {}
       const text = { title, slug, body, ...note }
-      const ctx = await privacyContext(checkout, opts.home ?? os.homedir(), text)
-      const kinds = checkPagePrivacy(text, ctx)
-      if (kinds.length > 0) return privacyRefusal(kinds)
+      const ctx = await privacyContext(checkout, opts.home ?? os.homedir(), text, {
+        folder: (await readMap(root, 'folders.json'))[id]
+      })
+      const found = locatePrivacy(text, ctx)
+      if (found.kinds.length > 0) return privacyRefusal(found.kinds, found.where)
 
       await prepare(root)
       const dir = GLOBAL_DIR_OF[pending.kind]
-      const page = buildGlobalPage(
-        {
-          kind: pending.kind,
-          title,
-          ...(pending.validFrom ? { validFrom: pending.validFrom } : {}),
-          origin: `repo-${hash8(checkout)}`,
-          promotedAt: opts.now.toISOString().slice(0, 10)
-        },
-        body
-      )
-      const name = await claimFree(root, dir, slug, page)
-      await fs.unlink(path.join(root, 'pending', `${id}.md`))
-      await forgetSource(root, id)
-      return announce({ ok: true as const, page: `global/${dir}/${name}` })
+      const page = pageWith(opts.now.toISOString().slice(0, 10))
+      for (let n = 1; ; n++) {
+        const name = n === 1 ? slug : `${slug}-${n}`
+        const became = await readMap(root, 'became.json')
+        // Noted first: whatever stops this Accept, the next one finds the page it wrote.
+        await writeMap(root, 'became.json', { ...became, [id]: `global/${dir}/${name}` })
+        if (await claim(path.join(root, dir, `${name}.md`), page)) {
+          return answer(`global/${dir}/${name}`)
+        }
+      }
     })
   } catch (err) {
     return failure(err)
@@ -693,10 +813,19 @@ export async function rejectProposal(
     return await locked(root, async () => {
       const read = await proposal(root, id)
       if ('ok' in read) return read
+      const pending = readPendingPage(read.content)
+      const checkout = (await readMap(root, 'sources.json'))[id]
+      if (pending && checkout) {
+        const published = await publishedAs(root, id, pending.kind, pageBuilder(pending, checkout))
+        if (published) {
+          return refuse('PROPOSAL_ACCEPTED', 'this proposal was already accepted; retire its page')
+        }
+      }
       await prepare(root)
       const name = await claimFree(root, 'rejected', id, read.content)
       await fs.unlink(path.join(root, 'pending', `${id}.md`))
-      await forgetSource(root, id)
+      await forget(root, 'sources.json', id)
+      await forget(root, 'folders.json', id)
       return announce({ ok: true as const, id, file: path.join(root, 'rejected', `${name}.md`) })
     })
   } catch (err) {
@@ -749,6 +878,8 @@ export interface PendingRow {
   originLabel: string
   proposedBy: 'agent' | 'worker'
   proposedAt: string
+  /** The page quotes a tool's output, which can carry instructions from outside. */
+  tainted: boolean
 }
 
 /** What the Global tab lists: accepted newest first, pending oldest first. */
@@ -770,7 +901,7 @@ export async function listGlobal(
   for (const name of await filesIn(root, 'pending')) {
     const id = name.slice(0, -'.md'.length)
     if (!PROPOSAL_ID.test(id)) continue
-    const p = readPendingPage((await readMaybe(path.join(root, 'pending', name))) ?? '')
+    const p = readPendingPage((await readOrSkip(root, 'pending', name)) ?? '')
     if (!p) continue
     const { kind, title, slug, body, origin, proposedBy, proposedAt } = p
     pending.push({
@@ -782,7 +913,8 @@ export async function listGlobal(
       note: p.note ?? null,
       originLabel: label(origin),
       proposedBy,
-      proposedAt
+      proposedAt,
+      tainted: p.taint === 'tool-output'
     })
   }
   pending.sort((a, b) =>

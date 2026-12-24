@@ -961,6 +961,7 @@
       "reject": "Rejeitar",
       "retire": "Retirar",
       "openPage": "Abrir página",
+      "uncleared": "A página foi gravada, mas não foi possível limpar a proposta. Aceite de novo quando der para gravar em ~/.harnu/global.",
       "toast": {
         "accepted": "Adicionada à memória global",
         "rejected": "Proposta rejeitada",
@@ -975,16 +976,25 @@
         "repo-path": "um caminho do repositório",
         "remote-url": "um endereço de repositório",
         "repo-link": "um link para uma página de repositório",
-        "denylist": "um nome da sua denylist"
+        "denylist": "um nome da sua denylist",
+        "email": "um endereço de e-mail",
+        "internal-host": "o nome de um host interno"
+      },
+      "privacyField": {
+        "title": "título",
+        "file name": "nome do arquivo",
+        "text": "texto",
+        "note": "nota"
       },
       "refused": {
-        "PROMOTE_PRIVACY": "Não aceita: a página contém {kinds}. Edite a página de origem e proponha de novo, ou rejeite esta.",
+        "PROMOTE_PRIVACY": "Não aceita: a página contém {kinds} ({where}). Edite a página de origem e proponha de novo, ou rejeite esta.",
         "PROMOTE_UNCHECKED": "O Harnu não conseguiu verificar nomes privados nesta página, então nada foi gravado. Tente de novo.",
         "PROPOSAL_NOT_FOUND": "Essa proposta já foi respondida.",
         "PROPOSAL_UNREADABLE": "O arquivo desta proposta não é mais legível. Rejeite-a e proponha a página de novo.",
         "PAGE_NOT_FOUND": "Essa página já não existe.",
         "GLOBAL_WRITE_FAILED": "O Harnu não conseguiu gravar em ~/.harnu/global. Tente de novo.",
-        "FAILED": "Não funcionou. Tente de novo."
+        "FAILED": "Não funcionou. Tente de novo.",
+        "PROPOSAL_ACCEPTED": "Esta já foi aceita. Retire a página dela em Aceitas."
       }
     }
   },

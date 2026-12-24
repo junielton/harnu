@@ -245,12 +245,13 @@ function onMemory<A extends { folder: string }, T>(
 
 // ---- The global memory (the operator's doors, IPC only) -----------------------
 
-/** A door's refusal: a code, a sentence, and the kinds a privacy refusal matched. */
+/** A door's refusal: a code, a sentence, and the kinds and fields a privacy refusal matched. */
 export interface GlobalDoorError {
   ok: false
   error: string
   detail: string
   kinds?: string[]
+  where?: string[]
 }
 type Listed = Awaited<ReturnType<typeof listGlobal>>
 export type GlobalListResult =
@@ -263,7 +264,8 @@ export type GlobalListResult =
       }
     }
   | GlobalDoorError
-export type GlobalAcceptResult = { ok: true; data: { page: string } } | GlobalDoorError
+export type GlobalAcceptResult =
+  { ok: true; data: { page: string; uncleared?: true } } | GlobalDoorError
 export type GlobalRejectResult = { ok: true; data: { id: string; file: string } } | GlobalDoorError
 export type GlobalRetireResult =
   { ok: true; data: { page: string; file: string } } | GlobalDoorError

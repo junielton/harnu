@@ -220,7 +220,7 @@ describe('proposing a page', () => {
 
   it('refuses a page that names its repository, saying the kind and never the text', async () => {
     const samples: [string, string][] = [
-      ['rule-a', 'The web-api retries once.'],
+      ['rule-a', 'The acme-labs retries once.'],
       ['rule-b', 'Acme checkout retries once.'],
       ['rule-c', `Fixed in ${KEY}.`],
       ['rule-d', `Run it from ${path.join(home, 'code/acme-shop')}.`],
@@ -330,7 +330,7 @@ describe('the operator doors', () => {
       good.replace('Retry once', 'Retry at Acme'),
       good.replace('then report it', `see ${KEY}`),
       good.replace('then report it', 'tell ac\u200Bme-labs'),
-      good.replace('source_page:', 'note: "for web-api"\nsource_page:')
+      good.replace('source_page:', 'note: "for acme-labs"\nsource_page:')
     ]) {
       await fs.writeFile(file, edited)
       expect(await accept(id), edited).toMatchObject({ error: 'PROMOTE_PRIVACY' })
