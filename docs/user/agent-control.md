@@ -366,6 +366,8 @@ If you turned on "Ask before agent actions", starting a worker shows you its goa
 
 **Changing or ending one.** A session can change a worker's goal, brief, wake events or limits, or end it. Each of those stops to ask you first. Ending a worker changes nothing on GitHub or in git, and its session and transcript stay.
 
+**Sharing a folder with you.** A worker waits while another session is working in its folder. If the folder holds uncommitted changes it did not make, its wake line says so and names a session to ask: the one that handed the work off, or else the most recently active one there. It sends that session one message, asking whether it will commit them, wants them left alone or is done with them. It never stages, stashes or reverts them, and commits only files it changed itself. If nobody answers in 15 minutes, or there is nobody to ask, it works around those files and only asks you when its fix needs them. These are instructions to a session that runs with your folder's permissions, not a lock on the files.
+
 There is no screen for workers yet: ask a session to list them (`list_workers`), and open a worker's session from its folder like any other.
 
 ## Creating an automation
@@ -462,6 +464,10 @@ Claude Code has its own cross-session inbox — one session can send another a m
 **Why bother, when the sessions could already do this themselves?** Two reasons, and they're the honest limits too. Harnu knows _exactly_ which process a session id maps to, so there's no name-guessing; and every message sent **through Harnu** lands in the audit log and posts a row in your Activity history, so you can see it. What Harnu cannot do is see traffic that doesn't go through it — sessions can reach each other directly, with or without Harnu, and nothing in Harnu can close that. Harnu is one recorded door, not the only door.
 
 **Who a session can message.** Only sessions Harnu started _for an agent_ — one a session launched itself, or one dispatched from the board — and only in a folder you haven't blocked. Everything else is refused: a session **you** opened in Harnu, a `claude` you're running in your own terminal, a teammate pane, and an old transcript with nothing running. The refusal names the reason — `RECIPIENT_NOT_HARNU_SPAWNED` when Harnu holds no process for that session, `RECIPIENT_OPERATOR_OWNED` when it is one you opened yourself. (Before the Harnu rename the first code was spelled with `CAPY` in place of `HARNU`; the spelling was changed with no alias, because it is a status code an agent reads, not a saved setting.) So an agent can't put words in front of you in your own session; if it needs your attention it has to use the Activity notice instead, which waits for you to read it rather than landing in a live turn.
+
+**The one exception is a [worker](#handing-work-to-a-worker).** A live worker can message a session you opened, but only one in the worker's own folder (not a subfolder, not a parent), and never in a blocked folder. This is how it asks about uncommitted changes it did not make. The message says which worker it is, what its goal is, and that it is not you. A parked session is woken to receive it and stays yours: no other agent gains the right to message it.
+
+**Messaging a worker.** A worker that is not working is not woken on the spot: the message waits and the sender is told it was queued.
 
 **What the sender is told.** That the message was _queued_ — not that it was read, agreed to, or acted on. Harnu has no way to hear back what the recipient did with it, and it says so rather than implying more. Every refusal is specific enough for the sending session to know what to do next instead of retrying blindly.
 

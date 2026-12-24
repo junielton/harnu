@@ -317,6 +317,8 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'finish-requested'; summary: string }
   /** The worker sent `message_session`; `files` are the changes it asked about. */
   | { type: 'talk'; sessionId: string; files?: TreeFile[] }
+  /** The message of a `talk` never left: it is not counted and nothing was asked. */
+  | { type: 'talk-failed'; sessionId: string; asked?: TreeFile[] }
   /** `message_session` to this worker. */
   | { type: 'message'; text: string }
   /** `update_worker`: the parts of the deal it may change. */

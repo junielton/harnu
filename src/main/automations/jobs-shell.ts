@@ -8,15 +8,23 @@
  * Each start or wake is answered `delivered` or `delivery-failed` exactly once, and `delivered`
  * always before that turn's end.
  *
- * Electron-free. It runs no `git` or `gh`.
+ * Electron-free. It runs no `gh`, and `git` only to read the folder's status (`jobs-folder.ts`).
  */
 
-import * as path from 'node:path'
 import type { FailureReason } from '../hook-state'
 import type { FailureClass } from '../scheduler-failure-core'
 import { pendingHumanGate } from '../your-move/source-gate'
 import { JOIN_MS } from './engine-core'
-import { createJob, currentSession, holdsSlot, keepsProcess, step } from './jobs-core'
+import {
+  createJob,
+  currentSession,
+  holdsSlot,
+  keepsProcess,
+  messageRefusal,
+  messageWaits,
+  step
+} from './jobs-core'
+import { createFolderShare, sameFolder, type FolderChanges } from './jobs-folder'
 import { JobsReadOnlyError, type JobsStore } from './jobs-store'
 import type {
   Finish,
@@ -27,6 +35,7 @@ import type {
   WorkerJob,
   WorkerTrigger
 } from './jobs-types'
+import type { ToolUse } from './run-ledger'
 import type { WorkerHolds } from './worker-holds'
 
 /** A turn that just ended is given this long (its Stop hooks, its last write) before the park. */
@@ -115,6 +124,14 @@ export interface JobEngineDeps {
   schedule(fn: () => void, ms: number): void
   /** The next resume of this session is a worker's wake. */
   noteWake?(sessionId: string): void
+  /** The folder's uncommitted changes. Absent: none is tracked or named. */
+  readChanges?(folder: string): Promise<FolderChanges | null>
+  /** Who to ask about changes that are not the worker's; `own` are sessions never to ask. */
+  askSession?(
+    folder: string,
+    prefer: string | undefined,
+    own: ReadonlySet<string>
+  ): Promise<string | undefined>
   /** The model's summary (S-6). Absent, failing or slow: the plain facts. */
   summarize?(req: SummaryRequest): Promise<string>
   log?(line: string): void
@@ -160,6 +177,26 @@ export interface JobEngine {
   /** The 30 s beat. */
   beat(): Promise<void>
   taskEvent(ev: EngineTaskEvent): Promise<void>
+  /** A file tool or a shell call of some session, as its hook arrived. */
+  toolEvent(use: ToolUse): Promise<void>
+  /** The live worker a session is, or once was, the session of. */
+  workerForSession(sessionId: string): WorkerJob | undefined
+  /**
+   * `message_session` to a worker. `queued`: it waits in the queue for a wake; `send`: the worker is
+   * working, so it is to be sent now; `ended`: the job takes no more messages.
+   */
+  receiveMessage(jobId: string, text: string): Promise<'queued' | 'send' | 'ended'>
+  /**
+   * `message_session` from a worker: take one of its messages before sending. `release` gives it
+   * back when the send fails.
+   */
+  claimMessage(
+    jobId: string,
+    to: { sessionId: string; sameFolder: boolean }
+  ): Promise<
+    | { ok: true; release(): Promise<void> }
+    | { ok: false; code: 'TALK_OPEN' | 'WAKE_MESSAGE_LIMIT' | 'WORKER_NOT_FOUND' }
+  >
   /** Park every session of a live worker that has no reason to hold a process. */
   sweepProcesses(): void
   holds(): WorkerHolds
@@ -170,8 +207,6 @@ export interface JobEngine {
 }
 
 // ---- pure helpers ---------------------------------------------------------------------------
-
-const same = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
 
 const isLive = (job: WorkerJob): boolean => job.state !== 'finished'
 
@@ -305,6 +340,8 @@ interface PromptParts {
   job: WorkerJob
   key: string
   line: string
+  /** What the wake says of the changes of others in the folder, or nothing. */
+  note: string
   text?: string
   /** The body is too long for a prompt and goes to the inbox. */
   inbox: boolean
@@ -312,7 +349,7 @@ interface PromptParts {
   summary: string
 }
 
-function promptOf({ job, key, line, text, inbox, summary }: PromptParts): string {
+function promptOf({ job, key, line, note, text, inbox, summary }: PromptParts): string {
   const pr = prOf(job)
   const deal = [
     // Also what tells this worker's first spawn from another's: two deals can read the same.
@@ -328,14 +365,17 @@ function promptOf({ job, key, line, text, inbox, summary }: PromptParts): string
     '- Do what you can, commit and push, then end your turn. Do not wait or poll: Harnu watches and wakes you.',
     '- At each wake, fetch first and read the details yourself.',
     '- To ask the operator something, use AskUserQuestion. A question written as prose ends your turn and nobody reads it.',
+    '- Other sessions may have uncommitted work in this folder. Commit only the paths you changed yourself, each by name. Never run git add -A, git add ., git commit -a, git stash, git checkout --, git restore, git reset --hard or git clean over changes that are not yours.',
+    '- A line with "uncommitted changes · session <id>" means this folder holds changes that are not yours. Send that session one message with message_session: ask whether it will commit them, wants them left alone or is done with them. Then end your turn: the answer wakes you.',
+    '- With "already asked", "no session to ask" or "no answer", leave those changes alone and work around them. Ask the operator, with AskUserQuestion, only when your fix needs those same files.',
     job.finish.kind === 'confirm'
       ? '- When the goal is met, call finish_worker with your worker id and a short summary. The operator decides whether it is done.'
       : '- Harnu decides when the goal is met. You do not.'
   ]
   const now =
     key === 'start'
-      ? ['Start now.']
-      : [line, text ? (inbox ? 'The message is in your inbox.' : text) : '']
+      ? ['Start now.', note ? `${line}${note}` : '']
+      : [`${line}${note}`, text ? (inbox ? 'The message is in your inbox.' : text) : '']
   return [
     'You are a Harnu worker: a session Harnu started to reach one goal. Harnu ends your process when your turn ends and wakes you with a line starting [harnu-wake] when something changes.',
     deal.filter(Boolean).join('\n'),
@@ -415,20 +455,47 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   const live = (): WorkerJob[] => all().filter(isLive)
   const get = (id: string): WorkerJob | undefined => all().find((j) => j.id === id)
 
+  const sessionsOf = (job: WorkerJob): Set<string> => new Set(job.sessions.map((s) => s.id))
+
+  /** Another session is working in the job's exact folder. */
+  const othersWorking = (job: WorkerJob): boolean => {
+    const own = sessionsOf(job)
+    return deps
+      .workingSessions()
+      .some((s) => !own.has(s.sessionId) && sameFolder(s.folder, job.folder))
+  }
+
+  const share = createFolderShare({
+    job: get,
+    save: (jobId, tree) => apply(jobId, { type: 'tree', tree }).then(() => undefined),
+    ...(deps.readChanges ? { read: (folder: string) => deps.readChanges!(folder) } : {}),
+    ...(deps.askSession
+      ? { askSession: (folder, prefer, own) => deps.askSession!(folder, prefer, own) }
+      : {}),
+    othersWorking,
+    ownSessions: () => new Set(all().flatMap((j) => j.sessions.map((s) => s.id)))
+  })
+
   function envFor(job: WorkerJob, jobs: readonly WorkerJob[]): WakeEnv {
-    const own = new Set(job.sessions.map((s) => s.id))
     const others = jobs.filter((j) => j.id !== job.id && holdsSlot(j))
     return {
       window: deps.windowOpen(),
       usageLimited: deps.usageLimited(),
       awake: others.length,
-      folderBusy:
-        others.some((j) => same(j.folder, job.folder)) ||
-        deps.workingSessions().some((s) => same(s.folder, job.folder) && !own.has(s.sessionId))
+      folderBusy: others.some((j) => sameFolder(j.folder, job.folder)) || othersWorking(job)
     }
   }
 
   async function commit(jobId: string, input: EngineInput): Promise<WorkerJob | undefined> {
+    await transition(jobId, input)
+    return get(jobId)
+  }
+
+  /** One step of a job, with what it was before. */
+  async function transition(
+    jobId: string,
+    input: EngineInput
+  ): Promise<{ before: WorkerJob; after: WorkerJob } | undefined> {
     const out = await deps.jobs.transact((s) => {
       const before = s.jobs.find((j) => j.id === jobId)
       if (!before) return { next: s, result: undefined }
@@ -437,7 +504,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         r.job === before ? s : { ...s, jobs: s.jobs.map((j) => (j === before ? r.job : j)) }
       return { next, result: { before, after: r.job, effects: r.effects } }
     })
-    if (!out || disposed) return out?.after
+    if (!out || disposed) return out
     perform(out.after, out.effects)
     cancelDroppedStart(out.after)
     scheduleJoin(out.after)
@@ -445,7 +512,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       for (const fn of listeners) fn()
       if (holdsSlot(out.before) && !holdsSlot(out.after)) void track(pumpWaiting())
     }
-    return get(jobId)
+    return out
   }
 
   const apply = (jobId: string, input: EngineInput): Promise<WorkerJob | undefined> =>
@@ -568,13 +635,22 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const job = get(jobId)
       if (!job) return
       const inbox = (e.text?.length ?? 0) > PROMPT_BODY_MAX
+      const note = await share.note(jobId)
       const summary = await promptSummary(job, e.reason)
       // Dropped while the summary was being written: End it, Stop, a gone folder.
       if (get(jobId)?.sending?.key !== e.key) {
         inflight.delete(jobId)
         return
       }
-      const prompt = promptOf({ job, key: e.key, line: e.line, text: e.text, inbox, summary })
+      const prompt = promptOf({
+        job,
+        key: e.key,
+        line: e.line,
+        note,
+        text: e.text,
+        inbox,
+        summary
+      })
       const res = await deps.startSession({
         folder: job.folder,
         prompt,
@@ -614,6 +690,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       if (!job) return
       deps.noteWake?.(e.sessionId)
       flight.size = (await deps.transcriptSize(e.sessionId)) ?? 0
+      // Before anything is handed over: what is somebody else's in the folder right now.
+      const note = await share.note(jobId)
       // The body first: with no inbox to take it, nothing has been typed and it all waits.
       if (e.text !== undefined) {
         sent = await send(e.sessionId, e.text)
@@ -630,10 +708,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
               job,
               key: e.key,
               line: e.line,
+              note,
               inbox: false,
               summary: await promptSummary(job, 'first')
             })
-          : e.line
+          : `${e.line}${note}`
       const ok = await deps.deliverTurn({ sessionId: e.sessionId, folder: job.folder, text })
       await inOrder(() => answer(jobId, flight, ok || sent, e.sessionId))
     } catch (err) {
@@ -702,6 +781,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     const size = await deps.transcriptSize(sessionId)
     const before = handed.get(sessionId)?.size
     restarted.delete(sessionId)
+    await share.turnEnd(jobId)
     await apply(jobId, {
       type: 'turn-end',
       failure: { kind: 'inert' },
@@ -760,13 +840,14 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     if (ev.event === 'UserPromptSubmit') {
       // The turn is here, so its delivery is too.
       if (mine) await answer(job.id, flight, true, ev.sessionId)
-      await apply(job.id, { type: 'turn-start' })
+      await apply(job.id, { type: 'turn-start', foreign: await share.turnStart(job.id) })
       return
     }
     if (ev.event === 'Stop' || ev.event === 'StopFailure') {
       if (mine) await answer(job.id, flight, true, ev.sessionId)
       looked.delete(ev.sessionId)
       const contextPercent = deps.contextPercent(ev.sessionId)
+      await share.turnEnd(job.id)
       await apply(job.id, {
         type: 'turn-end',
         ...(contextPercent !== undefined ? { contextPercent } : {}),
@@ -937,9 +1018,49 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     return { ok: true, job: get(newJob.id)! }
   }
 
+  async function claimMessage(
+    jobId: string,
+    to: { sessionId: string; sameFolder: boolean }
+  ): ReturnType<JobEngine['claimMessage']> {
+    const files = to.sameFolder ? await share.foreignNow(jobId) : []
+    // The refusal is judged on the job the write saw, so two calls at once cannot both pass.
+    const out = await track(transition(jobId, { type: 'talk', sessionId: to.sessionId, files }))
+    if (!out || out.before.state === 'finished') return { ok: false, code: 'WORKER_NOT_FOUND' }
+    const refused = messageRefusal(out.before)
+    if (refused) return { ok: false, code: refused }
+    return {
+      ok: true,
+      async release() {
+        await apply(jobId, {
+          type: 'talk-failed',
+          sessionId: to.sessionId,
+          ...(out.before.asked ? { asked: out.before.asked } : {})
+        })
+      }
+    }
+  }
+
+  /** A hook's arrival is when its call was made: what follows may run later, in turn. */
+  function toolEvent(use: ToolUse): Promise<void> {
+    const at = Date.now()
+    share.noteOthers()
+    return inOrder(async () => {
+      const job = live().find((j) => currentSession(j)?.id === use.sessionId)
+      if (job) await share.tool(job.id, use, at)
+    })
+  }
+
   return {
     apply,
     startWorker,
+    toolEvent,
+    claimMessage,
+    workerForSession: (sessionId) => live().find((j) => j.sessions.some((s) => s.id === sessionId)),
+    async receiveMessage(jobId, text) {
+      const out = await track(transition(jobId, { type: 'message', text }))
+      if (!out || out.before.state === 'finished') return 'ended'
+      return messageWaits(out.before) ? 'queued' : 'send'
+    },
     list: () => [...all()],
     get,
     liveCounts(sessionId) {
@@ -959,7 +1080,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     tryAgain: (id) => act(id, { type: 'try-again' }),
     confirm: (id, yes) => act(id, { type: 'confirm', yes }),
     beat: () => track(beat()),
-    taskEvent: (ev) => inOrder(() => handle(ev)),
+    taskEvent(ev) {
+      // Now, not when its turn in line comes: a short turn of another session may be over by then.
+      share.noteOthers()
+      return inOrder(() => handle(ev))
+    },
     sweepProcesses,
     holds() {
       const sessions = new Map<string, { workerId: string; goal: string }>()
