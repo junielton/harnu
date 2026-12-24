@@ -146,6 +146,20 @@ describe('checkGlobalPrivacy', () => {
     expect(kinds(`${TOKEN.slice(0, 6)}\u200D${TOKEN.slice(6)}`)).toContain('secret')
   })
 
+  it('catches a Windows path into a Workspace and a CamelCase remote name written apart', () => {
+    expect(kinds('under Workspace\\org\\www')).toContain('workspace-dir')
+    const terms = denyTermsFor({
+      checkout: '/srv/repo',
+      home: HOME,
+      remotes: ['git@host.example:ProjectDelta/x.git'],
+      denylist: []
+    })
+    const ctx = { ...CTX, denyTerms: terms }
+    for (const form of ['project delta', 'project-delta', 'PROJECTDELTA', 'Project\nDelta']) {
+      expect(checkGlobalPrivacy(form, ctx), JSON.stringify(form)).toEqual(['denylist'])
+    }
+  })
+
   it('checks the title, the slug, the note and the body', () => {
     const clean = { title: 'Retry once', slug: 'retry-once', body: 'Retry the call once.' }
     expect(checkPagePrivacy(clean, CTX)).toEqual([])
