@@ -474,8 +474,8 @@ const PARSE_SLICE = 200
 
 /**
  * The decisions of a memory, live or not: the typed pages of kind decision, then the entries of
- * `decisions.md`, since `rankDecisions` breaks a tie of dates for the later one. `retracted` holds every retracted page, of any kind, since one of any kind may
- * have replaced a decision.
+ * `decisions.md`, since `rankDecisions` breaks a tie of dates for the later one. `retracted`
+ * holds every retracted page, of any kind, since one of any kind may have replaced a decision.
  */
 async function decisionsOf(
   memoryDir: string
