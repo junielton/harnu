@@ -70,15 +70,21 @@ function classify(char: string): number {
   return LETTER_OR_DIGIT.test(char) ? BASE : MARK.test(char) ? ON_A_BASE : APART
 }
 
+/** The most marks one letter holds. No writing stacks as many; past it, a mark is no word's. */
+const MARKS_MAX = 30
+
 /** By code point, so a pair is one character: an astral letter is a letter, an emoji is not. */
 function classOf(point: number): number {
   if (point > 0xffff) return classify(String.fromCodePoint(point))
   return (classes[point] ||= classify(String.fromCharCode(point)))
 }
 
-/** Whether the character ending at `end` is part of a word: a mark is what it sits on. */
+/**
+ * Whether the character ending at `end` is part of a word: a mark is what it sits on. The walk back
+ * over marks is bounded, or a long run of them is walked once per match.
+ */
 function wordBefore(text: string, end: number): boolean {
-  for (let i = end - 1; i >= 0; i--) {
+  for (let i = end - 1, marks = 0; i >= 0 && marks <= MARKS_MAX; i--, marks++) {
     let point = text.charCodeAt(i)
     if (point >= 0xdc00 && point <= 0xdfff && i > 0 && text.codePointAt(i - 1)! > 0xffff) {
       point = text.codePointAt(--i)!
