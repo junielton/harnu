@@ -1297,7 +1297,11 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   }
   // A keyboard user walking a tab strip with the arrows keeps the focus there until Enter.
   const onStrip = (document.activeElement as Element | null)?.closest?.('[role="tablist"]')
-  if (live.hostId === hostId && host.primary && !onStrip) live.term.focus()
+  // BUG-21: nor from the selection. Another folder mounts on the session it showed last before the clicked one's tab
+  // comes forward; its `focusin` would select it. With none selected (a folder), the session shown is about to be (D-3).
+  const selected = sessions.selectedId
+  const otherSelected = !!selected && selected !== live.sessionId
+  if (live.hostId === hostId && host.primary && !onStrip && !otherSelected) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
   sessions.clearHibernated(sessionId)
 }
