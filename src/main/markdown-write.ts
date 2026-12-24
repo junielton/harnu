@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { inHomeFolder, isBadHome } from './bots/files'
+import { inHomeFolder, isBadHome, saveNote } from './bots/files'
 import { MAX_MARKDOWN_BYTES, type MarkdownDenyCode } from './markdown-core'
 import { markdownGate } from './markdown-read'
 import { keybindingsFilePath } from './keybindings'
@@ -29,7 +29,8 @@ import { suppressNextChange } from './markdown-watch'
  *    viewer stays reproducible and a runaway buffer can't fill the disk.
  *  - **Atomic** — write to a `.tmp` sibling of this save's own then `rename` (like
  *    `helpers-store`), so a crash mid-write never truncates the operator's file and two
- *    saves at once never touch each other's.
+ *    saves at once never touch each other's. A note in a bot's home is the one exception:
+ *    `saveNote` (`bots/files.ts`) writes into the file itself, and says why.
  *
  * The writer is INTENTIONALLY narrow: it takes a single absolute path + the full
  * new UTF-8 content and replaces the file. It creates a NEW file (used by the
@@ -110,8 +111,13 @@ export async function writeMarkdownFile(
     }
   }
   try {
-    if (gate.bot) await inHomeFolder(gate.bot.home, dirname(gate.bot.file), replaceIn)
-    else await replaceIn(dirname(resolved))
+    if (!gate.bot) await replaceIn(dirname(resolved))
+    // `bot.md` is never half-written: no bot can swap the home itself.
+    else if (dirname(gate.bot.file) === gate.bot.home) {
+      await inHomeFolder(gate.bot.home, gate.bot.home, replaceIn)
+    } else {
+      await saveNote(gate.bot, content, () => suppressNextChange(resolved))
+    }
     return { ok: true, path: resolved, bytes }
   } catch (e) {
     return deny(isBadHome(e) ? 'symlink' : 'write-failed')

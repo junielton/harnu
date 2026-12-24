@@ -38,6 +38,7 @@ import type {
   QueuedRun,
   SeenKey,
   SkipReason,
+  StartedBy,
   Trigger
 } from './types'
 
@@ -83,8 +84,15 @@ export interface RunTrigger {
   also?: string[]
 }
 
-/** A run to start. An event run names its subject and trigger; a clock run has neither. */
-export type PlannedStart = ProjectRef & { subject?: string; trigger?: RunTrigger }
+/**
+ * A run to start. An event run names its subject and trigger; a clock run has neither. Without
+ * `startedBy` it tries the project's last run again, and is for what that one was for.
+ */
+export type PlannedStart = ProjectRef & {
+  subject?: string
+  trigger?: RunTrigger
+  startedBy?: StartedBy
+}
 
 export type PlannedSkip = ProjectRef & {
   skipReason: SkipReason
@@ -268,7 +276,16 @@ interface DueRun {
   line: 'interval' | 'times'
 }
 
-/** The instants `triggers` hold for one project: the run owed, and the latest instant consumed. */
+/** What a waiting run, or one that would wait, is for. */
+function causeOf(p: NonNullable<FolderState['pending']>): StartedBy {
+  if (p.key === 'manual') return { by: 'now', at: p.at }
+  return p.line === 'times' ? { by: 'time', at: p.at } : { by: 'interval' }
+}
+
+/**
+ * The instants `triggers` hold for one project: the run owed, and the latest instant consumed. A time
+ * that is due together with an interval is what the run is for.
+ */
 function evaluate(
   triggers: Trigger[],
   lastRunAt: number | undefined,
@@ -283,8 +300,10 @@ function evaluate(
     const owed = owedBy(t, lastRunAt, ifMissed, now, tz, look)
     const at = owed.due ?? owed.missed
     if (at !== undefined) consumed.push(at)
-    if (owed.due !== undefined && owed.due >= (due?.at ?? 0)) {
-      due = { at: owed.due, line: t.kind === 'times' ? 'times' : 'interval' }
+    if (owed.due === undefined) continue
+    const line = t.kind === 'times' ? 'times' : 'interval'
+    if (!due || (line === due.line ? owed.due >= due.at : line === 'times')) {
+      due = { at: owed.due, line }
     }
   }
   // First sight of a project with days and times only: remember it, so a later one can be missed.
@@ -306,6 +325,8 @@ interface Candidate {
   boot?: boolean
   /** An event run whose join has closed (R-4). */
   event?: QueuedRun
+  /** What a run on boot or a retry is for, when a time was owed (`owedTime`). */
+  owed?: StartedBy
 }
 
 function withoutPending(s: FolderState): FolderState {
@@ -680,10 +701,20 @@ export function plan(
           candidates.push({ a, project, state: entry.state, waiting: true, event: q })
       }
 
+      // A run on boot and a retry also serve a time that was owed: then they are for that time.
+      const owedTime = (): { owed?: StartedBy } => {
+        const { pending, lastRunAt } = entry.state
+        if (pending?.line === 'times') return { owed: causeOf(pending) }
+        const times = a.triggers.filter((t) => t.kind === 'times')
+        const { due } = evaluate(times, lastRunAt, a.ifMissed, now, tz, look)
+        return due ? { owed: { by: 'time', at: due.at } } : {}
+      }
+
       // A project that runs on boot is not checked again by If missed, so one boot starts one run.
       if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
+        const owed = owedTime()
         entry.state = { ...withoutPending(entry.state), lastRunAt: now }
-        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true })
+        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true, ...owed })
         else out.skip.push({ ...project, skipReason: 'condition' })
         continue
       }
@@ -699,8 +730,9 @@ export function plan(
       if (gate.due) {
         // A transient retry whose time has come runs even when no trigger is due.
         if (!queued && state.reason === 'beat') {
+          const owed = owedTime()
           entry.state = { ...entry.state, lastRunAt: now }
-          candidates.push({ a, project, state: entry.state })
+          candidates.push({ a, project, state: entry.state, ...owed })
         }
         continue
       }
@@ -756,7 +788,12 @@ export function plan(
         !running.includes(runKey(c.project.automationId, c.project.folder, q.subject))
       ) {
         served()
-        out.start.push({ ...c.project, subject: q.subject, trigger })
+        out.start.push({
+          ...c.project,
+          subject: q.subject,
+          trigger,
+          startedBy: { by: 'event' }
+        })
         free--
       } else {
         out.pending.push(c.project)
@@ -771,7 +808,9 @@ export function plan(
         entry.state = withoutPending(entry.state)
         continue
       }
-      out.start.push(c.project)
+      const wanted = c.waiting ? entry.state.pending : c.keep
+      const startedBy = wanted ? causeOf(wanted) : (c.owed ?? (c.boot && { by: 'boot' as const }))
+      out.start.push({ ...c.project, ...(startedBy ? { startedBy } : {}) })
       free--
       if (c.waiting) {
         entry.state = withoutPending(entry.state)
