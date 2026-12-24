@@ -867,6 +867,9 @@ const sessionIndex = new PtySessionIndex()
  */
 const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
 
+/** Where each parked Claude session ran and when it last did anything, for as long as it is parked. */
+const parkedSessions = new Map<string, { folder: string; activeAt: number }>()
+
 /**
  * session key -> epoch ms the operator last selected it (T119). The renderer is the only
  * thing that knows about focus, so it pushes over `pty:touchFocus`.
@@ -907,6 +910,21 @@ export function liveSessionFolders(): { sessionKey: string; cwd: string }[] {
   const out: { sessionKey: string; cwd: string }[] = []
   for (const rec of ptys.values()) {
     if (rec.sessionKey) out.push({ sessionKey: rec.sessionKey, cwd: rec.cwd })
+  }
+  return out
+}
+
+/**
+ * Automations P6: every Claude session Harnu holds, live or parked, with the folder its process runs
+ * (or ran) in: who `message_session` can reach, and who a worker may ask about a shared folder.
+ */
+export function heldClaudeSessions(): { sessionId: string; folder: string; activeAt: number }[] {
+  const out = [...parkedSessions]
+    .filter(([sessionKey]) => isHibernated(sessionKey))
+    .map(([sessionId, parked]) => ({ sessionId, ...parked }))
+  for (const rec of ptys.values()) {
+    if (!rec.sessionKey || !rec.kind.startsWith('claude')) continue
+    out.push({ sessionId: rec.sessionKey, folder: rec.cwd, activeAt: rec.lastActivityAt })
   }
   return out
 }
@@ -1003,6 +1021,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     forgetTaskState(sessionKey)
     lastFocusedAt.delete(sessionKey)
     markHibernated(sessionKey, rec.stageFolder)
+    if (rec.kind.startsWith('claude')) {
+      parkedSessions.set(sessionKey, { folder: rec.cwd, activeAt: rec.lastActivityAt })
+    }
     recordPark(sessionKey, Date.now())
     // `ptyId`: the terminal this park ended, so a pane already showing a woken one is left alone.
     getWindow()?.webContents.send('pty:hibernated', { sessionKey, ptyId })
@@ -2236,7 +2257,8 @@ async function createPtyUnguarded(
       trust: trustFor({
         readOnly: opts.readOnly,
         agentControlled: opts.agentControlled,
-        spawnedBy: opts.spawnedBy
+        // A background wake with no origin of its own is an agent's doing, for what it may trust.
+        spawnedBy: opts.spawnedBy ?? (opts.wakeGesture === 'peer-message' ? 'agent' : undefined)
       })
     })
     args = await withOptionArgs(args, async (optionArgs) => {
@@ -2352,8 +2374,12 @@ async function createPtyUnguarded(
     rows: opts.rows,
     startedAt: spawnedAt,
     lastActivityAt: spawnedAt,
-    // T215: fail closed — an unstamped spawn is treated as the operator's.
-    spawnedBy: opts.spawnedBy === 'agent' ? 'agent' : 'operator',
+    // T215: fail closed — an unstamped spawn is treated as the operator's. A background wake keeps
+    // the origin already recorded, so one agent's message opens nobody's session to the others.
+    spawnedBy:
+      (opts.wakeGesture === 'peer-message' && opts.sessionKey
+        ? sessionSpawnOrigins.get(opts.sessionKey)
+        : undefined) ?? (opts.spawnedBy === 'agent' ? 'agent' : 'operator'),
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
     applied: { cols: opts.cols, rows: opts.rows },
@@ -2389,6 +2415,7 @@ async function createPtyUnguarded(
     // Waking clears the parked flag, so a session with a live PTY can never stay
     // flagged as hibernated (T119, spec §5.1 — self-healing by construction).
     clearHibernated(opts.sessionKey)
+    parkedSessions.delete(opts.sessionKey)
     // BUG-70 §4: record the wake against the ledger instead of letting the
     // clear above erase the only trace a park happened. A no-op when this
     // key has no open park entry (the common "brand-new session" case).

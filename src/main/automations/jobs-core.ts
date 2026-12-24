@@ -44,6 +44,8 @@ import {
 const DAY_MS = 24 * 60 * 60_000
 const INTERRUPTED = 'Harnu was closed while you were working'
 const WAKE_PREFIX = '[harnu-wake] '
+/** Room for the lines `message_session` puts before a worker's message, whose own cap is the verb's. */
+const SENDER_HEADER_MAX = 1024
 
 /** A new job: asleep, with its first turn queued. Feed it a beat to start it. */
 export function createJob(input: NewJob, now: number): WorkerJob {
@@ -175,6 +177,9 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       return
     case 'talk':
       talk(d, input.sessionId, input.files, now)
+      return
+    case 'talk-failed':
+      talkFailed(d, input.sessionId, input.asked)
       return
     case 'message':
       message(d, input.text, now)
@@ -750,6 +755,16 @@ function talk(
   d.asked = [...(d.asked ?? []).filter((f) => !paths.has(f.path)), ...files]
 }
 
+/** Undo a {@link talk} whose message could not be sent. */
+function talkFailed(d: WorkerJob, sessionId: string, asked: TreeFile[] | undefined): void {
+  if (d.talk?.sessionId !== sessionId) return
+  delete d.talk
+  if ((d.wakeSent ?? 0) > 1) d.wakeSent = d.wakeSent! - 1
+  else delete d.wakeSent
+  if (asked) d.asked = asked
+  else delete d.asked
+}
+
 /** While a talk is open the first message is its reply: the transport names no sender. */
 function message(d: WorkerJob, text: string, now: number): void {
   const talking = d.talk
@@ -762,7 +777,7 @@ function message(d: WorkerJob, text: string, now: number): void {
     kind: talking ? 'reply' : 'message',
     line: talking ? `reply · session ${talking.sessionId}` : 'message',
     at: now,
-    text: text.slice(0, MESSAGE_MAX_CHARS)
+    text: text.slice(0, MESSAGE_MAX_CHARS + SENDER_HEADER_MAX)
   })
 }
 

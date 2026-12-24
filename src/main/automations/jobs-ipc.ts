@@ -21,6 +21,7 @@ import { spawnedSessionId } from '../mcp/session-boot'
 import { sendPeerMessage } from '../messaging'
 import { observeMissionsIn } from '../mission-ipc'
 import {
+  heldClaudeSessions,
   isSessionOnScreen,
   liveSessionFolders,
   onScreenSessionsChanged,
@@ -34,6 +35,7 @@ import { readFrom } from '../your-move/transcript'
 import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
 import { currentSession } from './jobs-core'
+import { chooseSession, readFolderChanges } from './jobs-folder'
 import {
   createJobEngine,
   type ActAnswer,
@@ -44,6 +46,8 @@ import {
 import { createJobSources } from './jobs-sources'
 import { openJobsStore } from './jobs-store'
 import type { Limits, WorkerJob } from './jobs-types'
+import { observeTools } from './run-ledger'
+import { isTickSession } from './tick-sessions'
 import { noteWorkerWake, setWorkerHolds } from './worker-holds'
 import { createWorkerStarter } from './worker-start'
 
@@ -377,6 +381,17 @@ export function registerWorkers(
     },
     schedule: (fn, ms) => void setTimeout(fn, ms),
     noteWake: noteWorkerWake,
+    readChanges: readFolderChanges,
+    // A session of an automation's run holds no Harnu verbs, so it could never answer.
+    askSession: async (folder, prefer, own) =>
+      chooseSession(
+        heldClaudeSessions().filter(
+          (s) => !s.sessionId.startsWith('synthetic-') && !isTickSession(s.sessionId)
+        ),
+        folder,
+        prefer,
+        own
+      ),
     log: (line) => console.warn(line)
   })
 
@@ -448,6 +463,7 @@ export function registerWorkers(
         observeSteps()
         sources.reconcile()
       }),
+      observeTools((use) => void eng.toolEvent(use)),
       addTaskEventObserver((ev) => {
         if (ev.payload?.cwd) folders.set(ev.sessionId, ev.payload.cwd)
         fleetTranscriptLocator().note(ev.sessionId, ev.payload?.transcriptPath)

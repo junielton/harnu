@@ -246,6 +246,52 @@ export function isOwn(
   })
 }
 
+// ---- A worker's turns (Automations P6) ------------------------------------------------------------
+
+/**
+ * One file tool or shell call, as its hook reported it. A worker is told of these to keep the list of
+ * its own uncommitted changes (`jobs-folder.ts`).
+ */
+export interface ToolUse {
+  sessionId: string
+  phase: 'shell-open' | 'shell-close' | 'write'
+  /** The call's `tool_use_id`. */
+  id: string
+  /** `write`: the file the tool wrote. */
+  file?: string
+}
+
+const toolObservers = new Set<(use: ToolUse) => void>()
+
+/**
+ * Hear of every file write and shell call a run's tool hooks report, in the order they arrive and
+ * before anything here awaits. Returns the unsubscribe.
+ */
+export function observeTools(fn: (use: ToolUse) => void): () => void {
+  toolObservers.add(fn)
+  return () => void toolObservers.delete(fn)
+}
+
+function toolUseOf(event: string, body: Record<string, unknown>): ToolUse | undefined {
+  const sessionId = str(body.session_id)
+  const tool = str(body.tool_name)
+  if (!sessionId || !tool) return undefined
+  const id = str(body.tool_use_id) ?? ''
+  if (tool === 'Bash') {
+    if (event === 'PreToolUse') return { sessionId, phase: 'shell-open', id }
+    if (event === 'PostToolUse' || event === 'PostToolUseFailure') {
+      return { sessionId, phase: 'shell-close', id }
+    }
+    return undefined
+  }
+  if (event !== 'PostToolUse' || !FILE_TOOLS.includes(tool)) return undefined
+  const input = body.tool_input
+  if (!input || typeof input !== 'object') return undefined
+  const rec = input as Record<string, unknown>
+  const file = str(rec.file_path) ?? str(rec.notebook_path)
+  return file ? { sessionId, phase: 'write', id, file } : undefined
+}
+
 // ---- The Hook Bridge -----------------------------------------------------------------------------
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined)
@@ -253,28 +299,22 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
 /**
  * One tool hook of the run-only set (`hook-settings-blob.ts`, tag `run_tool`): a `Bash` call opens an
  * interval at `PreToolUse` and closes it at `PostToolUse` or `PostToolUseFailure`; a file tool's
- * `PostToolUse` records the file it wrote. Anything from a session that is no run's is ignored.
+ * `PostToolUse` records the file it wrote. The observers hear of it first; the ledger itself ignores
+ * a session that is no run's.
  */
 export async function handleRunToolHook(
   event: string,
   body: Record<string, unknown>,
   now = Date.now()
 ): Promise<void> {
-  const sid = str(body.session_id)
-  const tool = str(body.tool_name)
-  if (!sid || !tool || !runOfSession(sid)) return
-  const id = str(body.tool_use_id) ?? ''
-  if (tool === 'Bash') {
-    if (event === 'PreToolUse') openInterval(sid, id, now)
-    else if (event === 'PostToolUse' || event === 'PostToolUseFailure') closeInterval(sid, id, now)
-    return
-  }
-  if (event !== 'PostToolUse' || !FILE_TOOLS.includes(tool)) return
-  const input = body.tool_input
-  if (!input || typeof input !== 'object') return
-  const rec = input as Record<string, unknown>
-  const file = str(rec.file_path) ?? str(rec.notebook_path)
-  if (file) await recordToolWrite(sid, file, now)
+  const use = toolUseOf(event, body)
+  if (!use) return
+  for (const fn of toolObservers) fn(use)
+  const { sessionId: sid, phase, id, file } = use
+  if (!runOfSession(sid)) return
+  if (phase === 'shell-open') openInterval(sid, id, now)
+  else if (phase === 'shell-close') closeInterval(sid, id, now)
+  else if (file) await recordToolWrite(sid, file, now)
 }
 
 // ---- Tests -------------------------------------------------------------------------------------
