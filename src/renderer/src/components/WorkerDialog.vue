@@ -10,7 +10,7 @@
  * dropped. **Start worker** never waits for it. It does wait for the branch's PR, which decides what
  * ends the worker: until that is read, or a finish is chosen, no finish is selected.
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown, LoaderCircle, TriangleAlert } from '@lucide/vue'
 import Dialog from './ui/Dialog.vue'
@@ -59,6 +59,9 @@ interface Target {
   label: string
 }
 
+/** What had the keyboard when the dialog opened: it gets it back when the dialog is closed. */
+const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+
 const goalOf = (n: number): string => t('automations.worker.form.goalPr', { n })
 
 /** What the dialog was opened from, read once: the component is keyed on the opening. */
@@ -100,6 +103,7 @@ const closedPr = ref<number | null>(null)
 /** The worker the engine named when it refused a second one for this PR. */
 const existing = ref<{ id: string; pr: string; number: number } | null>(null)
 const listOpen = ref(false)
+const targetField = ref<HTMLButtonElement | null>(null)
 const attempted = ref(false)
 const saving = ref(false)
 const startError = ref<string | null>(null)
@@ -432,6 +436,25 @@ const holder = computed(() => {
   return named && prKey(draftOf(form.value, prs.value)?.pr) === named.pr ? named : null
 })
 const refused = (problem: Problem): boolean => attempted.value && found.value.includes(problem)
+const badNumber = (n: number): boolean => !(Number.isSafeInteger(n) && n > 0)
+
+/** The first field Start refused, in the order drawn. */
+async function focusRefused(): Promise<void> {
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-dsqa-part=worker-dialog] [aria-invalid=true]')?.focus()
+}
+
+/** Cancel, ✕, scrim and Esc; Esc closes an open target list first. */
+function close(reason?: 'esc' | 'scrim' | 'button'): void {
+  if (reason === 'esc' && listOpen.value) {
+    listOpen.value = false
+    void nextTick(() => targetField.value?.focus())
+    return
+  }
+  workers.closeDialog()
+  // `App.vue` removes the dialog with its state, before its focus trap can give the focus back.
+  void nextTick(() => opener?.isConnected && opener.focus())
+}
 
 function show(id: string): void {
   workers.closeDialog()
@@ -443,7 +466,8 @@ async function onStart(): Promise<void> {
   attempted.value = true
   startError.value = null
   const draft = draftOf(form.value, prs.value)
-  if (saving.value || unresolved.value || found.value.length > 0 || !draft) return
+  if (saving.value || unresolved.value) return
+  if (found.value.length > 0 || !draft) return focusRefused()
   saving.value = true
   const answer = await workers.start(draft)
   saving.value = false
@@ -474,7 +498,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
     size="lg"
     :title="t('automations.worker.new')"
     initial-focus="#worker-goal"
-    @close="workers.closeDialog()"
+    @close="close"
   >
     <div class="flex flex-col gap-4">
       <div :class="FIELD" data-field="goal">
@@ -487,10 +511,11 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             :maxlength="GOAL_MAX"
             :class="[INPUT, inputBorder(refused('goal'))]"
             :aria-invalid="refused('goal') ? 'true' : undefined"
+            :aria-describedby="refused('goal') ? 'worker-refusal-goal' : undefined"
             :value="form.goal"
             @input="onGoal"
           />
-          <p v-if="refused('goal')" data-refusal="goal" :class="REFUSAL">
+          <p v-if="refused('goal')" id="worker-refusal-goal" data-refusal="goal" :class="REFUSAL">
             {{ t('automations.worker.form.needGoal') }}
           </p>
         </div>
@@ -509,13 +534,25 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             :search-placeholder="t('scheduler.folderCombobox.searchPlaceholder')"
             :no-match-label="t('scheduler.folderCombobox.noMatch')"
             :choose-another-label="t('scheduler.folderCombobox.chooseAnother')"
+            :invalid="refused('project') || refused('blocked')"
+            describedby="worker-refusal-project"
             @update:model-value="onProject"
             @choose-folder="chooseProject"
           />
-          <p v-if="found.includes('blocked')" data-refusal="blocked" :class="REFUSAL">
+          <p
+            v-if="found.includes('blocked')"
+            id="worker-refusal-project"
+            data-refusal="blocked"
+            :class="REFUSAL"
+          >
             {{ t('automations.worker.form.blocked') }}
           </p>
-          <p v-else-if="refused('project')" data-refusal="project" :class="REFUSAL">
+          <p
+            v-else-if="refused('project')"
+            id="worker-refusal-project"
+            data-refusal="project"
+            :class="REFUSAL"
+          >
             {{ t('automations.worker.form.needProject') }}
           </p>
         </div>
@@ -570,6 +607,8 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
               class="min-w-0 flex-1 font-mono"
               :class="[INPUT, inputBorder(refused('target'))]"
               :value="form.checksBranch"
+              :aria-invalid="refused('target') && !form.checksBranch.trim() ? 'true' : undefined"
+              :aria-describedby="refused('target') ? 'worker-refusal-target' : undefined"
               :aria-label="t('automations.worker.form.branch')"
               :placeholder="t('automations.worker.form.branch')"
               @input="onChecksBranch"
@@ -580,6 +619,8 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
               class="w-14 font-mono tabular-nums"
               :class="[INPUT, inputBorder(refused('target'))]"
               :value="form.checksTimes"
+              :aria-invalid="refused('target') && badNumber(form.checksTimes) ? 'true' : undefined"
+              :aria-describedby="refused('target') ? 'worker-refusal-target' : undefined"
               :aria-label="t('automations.worker.form.times')"
               @input="setNumber('checksTimes', $event)"
             />
@@ -588,8 +629,11 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
 
           <template v-else-if="!unresolved && form.finishKind !== 'confirm'">
             <button
+              ref="targetField"
               type="button"
               data-test="target-field"
+              :aria-invalid="refused('target') ? 'true' : undefined"
+              :aria-describedby="refused('target') ? 'worker-refusal-target' : undefined"
               class="flex w-full items-center gap-2 text-left"
               :class="[INPUT, inputBorder(refused('target'))]"
               :aria-expanded="listOpen"
@@ -636,7 +680,13 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             </div>
           </template>
 
-          <p v-if="refused('target')" data-refusal="target" :class="REFUSAL" class="mt-0">
+          <p
+            v-if="refused('target')"
+            id="worker-refusal-target"
+            data-refusal="target"
+            :class="REFUSAL"
+            class="mt-0"
+          >
             {{ t('automations.worker.form.needTarget') }}
           </p>
           <div
@@ -673,15 +723,23 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
           <label
             v-for="key in wakeRows"
             :key="key"
-            class="flex h-[34px] items-center gap-2 text-[12.5px] text-text"
+            class="flex min-h-[34px] items-center gap-2.5 text-[12.5px] text-text not-first:border-t not-first:border-border"
           >
-            <input
-              type="checkbox"
-              class="size-3.5 accent-(--color-accent)"
-              :data-wake="key"
-              :checked="form.wakes[key]"
-              @change="toggleWake(key)"
-            />
+            <span class="relative flex size-3.5 flex-none">
+              <input
+                type="checkbox"
+                class="peer absolute inset-0 m-0 size-3.5 cursor-pointer appearance-none rounded-[var(--radius-xs)] border border-border-2 bg-bg checked:border-accent checked:bg-accent"
+                :data-wake="key"
+                :checked="form.wakes[key]"
+                @change="toggleWake(key)"
+              />
+              <Check
+                :size="11"
+                :stroke-width="3"
+                class="pointer-events-none absolute top-[1.5px] left-[1.5px] hidden text-accent-ink peer-checked:block"
+                aria-hidden="true"
+              />
+            </span>
             {{ t(`automations.worker.form.wake.${key}`) }}
           </label>
         </div>
@@ -698,6 +756,8 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
               class="w-14 font-mono tabular-nums"
               :class="[INPUT, inputBorder(refused('limits'))]"
               :value="form.days"
+              :aria-invalid="refused('limits') && badNumber(form.days) ? 'true' : undefined"
+              :aria-describedby="refused('limits') ? 'worker-refusal-limits' : undefined"
               :aria-label="t('automations.worker.form.days')"
               @input="setNumber('days', $event)"
             />
@@ -708,12 +768,19 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
               class="w-14 font-mono tabular-nums"
               :class="[INPUT, inputBorder(refused('limits'))]"
               :value="form.maxWakes"
+              :aria-invalid="refused('limits') && badNumber(form.maxWakes) ? 'true' : undefined"
+              :aria-describedby="refused('limits') ? 'worker-refusal-limits' : undefined"
               :aria-label="t('automations.worker.form.wakes')"
               @input="setNumber('maxWakes', $event)"
             />
             <span>{{ t('automations.worker.givesUp') }}</span>
           </div>
-          <p v-if="refused('limits')" data-refusal="limits" :class="REFUSAL">
+          <p
+            v-if="refused('limits')"
+            id="worker-refusal-limits"
+            data-refusal="limits"
+            :class="REFUSAL"
+          >
             {{ t('automations.worker.form.needLimits') }}
           </p>
         </div>
@@ -776,7 +843,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
       }}</span>
     </template>
     <template #footer>
-      <Button variant="ghost" data-test="cancel" @click="workers.closeDialog()">{{
+      <Button variant="ghost" data-test="cancel" @click="close()">{{
         t('automations.form.cancel')
       }}</Button>
       <Button
