@@ -987,6 +987,11 @@ function noteAskedFolders(folders: readonly string[]): void {
   }
 }
 
+/** A worker waiting on a step needs its folder read even when nothing is pinned or on screen. */
+export function observeMissionsIn(folders: readonly string[]): void {
+  noteAskedFolders(folders)
+}
+
 /** Where the observer looks for open missions: what the renderer asked about and the pinned folders. */
 async function observerFolders(): Promise<string[]> {
   const out = new Set<string>(askedFolders)

@@ -22,8 +22,11 @@ export interface UserTurnPayload {
   sessionId: string | null
   folder: string
   text: string
-  /** `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not here. */
-  source: 'page-event' | 'overlay' | 'walk'
+  /**
+   * `walk`: a `[harnu-walk]` turn from a guided walk (spec S-2); its undeliverable turns wait in the run's outbox, not here.
+   * `worker`: a `[harnu-wake]` line (Automations P6). It goes to its own session or to none.
+   */
+  source: 'page-event' | 'overlay' | 'walk' | 'worker'
 }
 
 export interface DeliveryDeps {

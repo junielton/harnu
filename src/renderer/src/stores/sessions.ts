@@ -1305,6 +1305,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     archivedIds.value = new Set(next)
   }
 
+  /** The current session of every worker that is not finished: those cannot be archived. */
+  let workerSessionIds: ReadonlySet<string> = new Set()
+
+  function setWorkerSessions(workers: ReadonlyArray<{ state: string; sessionId?: string }>): void {
+    workerSessionIds = new Set(
+      workers.flatMap((w) => (w.state !== 'finished' && w.sessionId ? [w.sessionId] : []))
+    )
+  }
+
   /** Write an archive / restore through the main-process store. Best-effort: never throws. */
   function writeArchive(sessionIds: string[], archived: boolean): void {
     const write = window.api?.sessionArchiveSet
@@ -3853,6 +3862,15 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function archiveSession(sessionId: string): void {
     if (archivedIds.value.has(sessionId)) return
+    // Automations P6: a live worker's session is not put away from under it.
+    if (workerSessionIds.has(sessionId)) {
+      useUiStore().pushToast({
+        kind: 'warning',
+        title: i18n.global.t('automations.worker.archiveRefusedTitle'),
+        description: i18n.global.t('automations.worker.archiveRefusedBody')
+      })
+      return
+    }
     putAway(sessionId)
     setArchivedIds([...archivedIds.value, sessionId])
     writeArchive([sessionId], true)
@@ -7004,6 +7022,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     // T655: the archived set is main-owned; load it (importing the old localStorage ids
     // once) BEFORE the first model load so no archived row flashes into the list.
     await hydrateArchivedIds()
+    if (typeof window.api.onWorkersChanged === 'function') {
+      cleanupFns.push(window.api.onWorkersChanged(({ workers }) => setWorkerSessions(workers)))
+      // Not awaited: the session list does not wait for the workers.
+      void window.api
+        .workersList?.()
+        .then(({ workers }) => setWorkerSessions(workers))
+        .catch(() => undefined)
+    }
     if (typeof window.api.onSessionArchiveChanged === 'function') {
       cleanupFns.push(window.api.onSessionArchiveChanged(({ ids }) => applyArchivedFromMain(ids)))
     }

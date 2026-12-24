@@ -48,8 +48,10 @@ import {
   isWithheldSession,
   noteRunSpawnedSession,
   takeRunSpawn,
+  takeWorkerSpawn,
   tickSessionsReady
 } from './automations/tick-sessions'
+import { takeWorkerWake, workerPrompting } from './automations/worker-holds'
 import { linkRunSession } from './automations/run-ledger'
 import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
@@ -877,6 +879,27 @@ const lastFocusedAt = new Map<string, number>()
  * Never hibernation victims.
  */
 const onScreen = new OnScreenSessions()
+const onScreenListeners = new Set<() => void>()
+
+/** Whether the operator has this session on screen right now. */
+export function isSessionOnScreen(sessionKey: string): boolean {
+  return onScreen.has(sessionKey)
+}
+
+/** Told every time the set of sessions on screen changes. Returns the unsubscribe. */
+export function onScreenSessionsChanged(fn: () => void): () => void {
+  onScreenListeners.add(fn)
+  return () => void onScreenListeners.delete(fn)
+}
+
+/** Each live PTY that runs a session, with the folder it runs in. */
+export function liveSessionFolders(): { sessionKey: string; cwd: string }[] {
+  const out: { sessionKey: string; cwd: string }[] = []
+  for (const rec of ptys.values()) {
+    if (rec.sessionKey) out.push({ sessionKey: rec.sessionKey, cwd: rec.cwd })
+  }
+  return out
+}
 
 const SWEEP_INTERVAL_MS = 60_000
 let sweepTimer: ReturnType<typeof setInterval> | null = null
@@ -926,7 +949,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // `needs-input` in the hook FSM, which is NOT in the immunity list — parking it
         // is safe (the confirm is re-raised on resume). Wired as `false` deliberately,
         // not forgotten; revisit if a confirm is ever found to be lost on wake.
-        hasPendingApproval: false
+        // A worker's pending question or prompt is the exception: ending its process discards it.
+        hasPendingApproval: workerPrompting(rec.sessionKey)
       })
     }
     // T363: never park an active mission's owner while one of its children is live.
@@ -1177,6 +1201,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.on('pty:setOnScreen', (_e, keys: unknown) => {
     if (!Array.isArray(keys)) return
     onScreen.set(keys.filter((k): k is string => typeof k === 'string'))
+    for (const fn of onScreenListeners) fn()
   })
 
   // Enumerate live PTYs that carry a logical session key, so a freshly-mounted
@@ -1960,6 +1985,14 @@ async function createPtyUnguarded(
       // S-12: a spawn a run asked for left a note (`create_session` by folder, a drained card by its
       // boot prompt). Its id is minted here and in the run set before the process starts, so not even
       // its first event can trigger an automation.
+      // Automations P6: a worker's own session is in the run set too (no session trigger) and gets no
+      // `harnu.mcp.json`; its id is minted here for the same reason a run's is.
+      if (opts.spawnedBy === 'agent' && takeWorkerSpawn(opts.bootOverride?.prePrompt)) {
+        runWithheld = true
+        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+        await noteRunSpawnedSession(effectiveClaudeSessionId)
+      }
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
         const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
           agentControlled: !!opts.agentControlled,
@@ -2313,7 +2346,12 @@ async function createPtyUnguarded(
     // BUG-70 §4: record the wake against the ledger instead of letting the
     // clear above erase the only trace a park happened. A no-op when this
     // key has no open park entry (the common "brand-new session" case).
-    recordWake(opts.sessionKey, spawnedAt, opts.wakeGesture ?? 'unknown')
+    const workerWake = opts.claudeSessionId !== undefined && takeWorkerWake(opts.claudeSessionId)
+    recordWake(
+      opts.sessionKey,
+      spawnedAt,
+      workerWake ? 'worker-event' : (opts.wakeGesture ?? 'unknown')
+    )
     // Seed focus so a just-spawned session is never instantly the coldest victim.
     lastFocusedAt.set(opts.sessionKey, spawnedAt)
     sessionIndex.register(opts.sessionKey, id)

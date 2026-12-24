@@ -167,6 +167,8 @@ export function buildDispatchActions(): CommandRouterActions {
       helpers.addBrowserHelper(worktreePath, spec, { origin: 'agent' }),
     // T569 U2 `session.userTurn`: a page event (later a comment) becomes a user turn in the owner session, else
     // the folder's selected one. Same paste + quiescence-submit path as a lesson result (`MarkdownPane`).
+    // A worker's wake (Automations P6) goes to its own session or nowhere, and says nothing: the engine
+    // keeps it queued and the screen shows the worker.
     deliverUserTurn: ({ sessionId, folder, text, source }) => {
       const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
       const selected = sessions.selectedId
@@ -175,7 +177,7 @@ export function buildDispatchActions(): CommandRouterActions {
         sessions.folders.some(
           (f) => f.path === folder && f.sessions.some((s) => s.sessionId === selected)
         )
-      const target = owner ?? (selectedHere ? selected : null)
+      const target = owner ?? (selectedHere && source !== 'worker' ? selected : null)
       if (!target) {
         // Neither the owner nor a selected session of the folder: the event is held on the pane. A comment
         // has its own answer (main copies it to the clipboard and the composer says so), so no toast here;
@@ -213,6 +215,7 @@ export function buildDispatchActions(): CommandRouterActions {
         text
       ).then((pasted): UserTurnResult => {
         if (!pasted) return { parked: true, sessionId: target }
+        if (source === 'worker') return { delivered: true, sessionId: target }
         notifications.notify({
           ts: Date.now(),
           source: 'agent',
