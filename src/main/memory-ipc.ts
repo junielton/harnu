@@ -23,7 +23,7 @@ import {
 } from './mcp/memory-store'
 import {
   acceptProposal,
-  digestPageOf,
+  digestPagesOf,
   laneCounts,
   listLane,
   onProposalsChanged,
@@ -208,9 +208,13 @@ async function waitingRepos(): Promise<WaitingRepo[]> {
 /** A typed page or a digest of a repository's memory, and nothing else. */
 async function readEvidencePage(memoryDir: string, page: string): Promise<MemoryPageResult> {
   if (typeof page !== 'string' || !/^(pages|sessions)\/[^/\\]+$/.test(page)) return { ok: false }
-  const at = page.startsWith('sessions/') ? await digestPageOf(memoryDir, page) : page
-  const read = at ? await readMemoryPage(memoryDir, at) : null
-  return read?.ok ? { ok: true, content: read.content } : { ok: false }
+  const pages = page.startsWith('sessions/') ? await digestPagesOf(memoryDir, page) : [page]
+  const found: string[] = []
+  for (const at of pages) {
+    const read = await readMemoryPage(memoryDir, at)
+    if (read.ok) found.push(read.content)
+  }
+  return found.length > 0 ? { ok: true, content: found.join('\n---\n\n') } : { ok: false }
 }
 
 /** One lane call: the folder confined, then the repository's memory. */
