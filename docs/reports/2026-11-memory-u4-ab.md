@@ -2,14 +2,14 @@
 
 Spec: [`docs/specs/2026-11-04-memory-u4-graph-global/spec.md`](../specs/2026-11-04-memory-u4-graph-global/spec.md) (slice S-5, AC-39 and AC-40, D-12). Protocol: [`docs/specs/2026-11-04-memory-benchmark/spec.md`](../specs/2026-11-04-memory-benchmark/spec.md), "A/B protocol".
 
-**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Almost all of the gain comes from matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's size limits with titles of ordinary length, but **not in the worst cases**: with 120-character titles the page-less `memory_read` grows by 1,235 bytes (limit 1,024), and with a boot block filled to its cap the handoff grows by 602 characters (limit 600).
+**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Almost all of the gain comes from matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer adds at most 600 characters to the boot handoff, as AC-40 allows. The page-less `memory_read` grows within AC-40's 1,024 bytes with titles of ordinary length, but **in the worst case it is 11 bytes over** the run before the chapter (+1,035).
 
 ## What was run
 
 - **Corpus:** this repository's memory, one temporary copy per measurement, deleted afterwards. Measured 2026-12-24. The benchmark's copy holds 3,593 Markdown files (47.8 MB, `index.md` 212,327 bytes); its transcript window is 2026-11-24 to 2026-12-23.
 - **Head:** `7a342df7b` for the benchmark, `c6cafeea8` for the holdout. The search code is the same in both.
-- **Later commits:** up to `db318cca8` (the base of this report), `git diff --stat 7a342df7b db318cca8` lists the global layer's privacy check (`memory-global-core.ts`, `memory-global-store.ts`, `memory-global-words.ts`), its test and one user doc. No search file changed.
-- **Size runs** (the global layer, below): `db318cca8` against `bb208d350`.
+- **Later commits:** `git diff --stat 7a342df7b c7015651c` lists the global layer (`memory-global-core.ts`, `memory-global-store.ts`, `memory-global-words.ts`), the line that joins its block in `handoff-injection.ts`, the global list in `memory-core.ts`, tests and two docs. `memory-rank-core.ts` and `memory-store.ts` did not change, and the change to `memory-core.ts` is in `summarizeGlobalPages` only, so no search code changed and the benchmark and holdout numbers stand.
+- **Size runs** (the global layer, below): `c7015651c` against `bb208d350`.
 
 ## The spec's benchmark
 
@@ -75,19 +75,20 @@ The misses that remain are mostly cards and digests with near twins on the same 
 
 ## Size cost of the global layer (AC-40)
 
-**Met with titles of ordinary length, unmet in the two worst cases.** Against the pre-chapter run no benchmark metric is worse. The two sizes the global layer adds to were measured on an invented repository with a fake `HOME`, through the app's own `memory_read` handler and `SessionStart` answerer, with five accepted global pages against an empty global root. Differences are against `bb208d350`.
+**The handoff: met. `memory_read`: met with titles of ordinary length, unmet by 11 bytes in the worst case.** Against the pre-chapter run no benchmark metric is worse. The two sizes the global layer adds to were measured on an invented repository with a fake `HOME`, through the app's own `memory_read` handler and `SessionStart` answerer, with five accepted global pages against an empty global root. Differences are against `bb208d350`.
 
-| Run                              | `boot_handoff_chars` | Difference (limit 600) | `memory_read` bytes | Difference (limit 1,024) |
-| -------------------------------- | -------------------- | ---------------------- | ------------------- | ------------------------ |
-| Before the chapter               | 319                  |                        | 499                 |                          |
-| Head, empty global root          | 319                  | +0                     | 531                 | +32                      |
-| Five pages, ordinary titles      | 913                  | +594                   | 1,266               | +767                     |
-| Five pages, 120-character titles | 850                  | +531                   | 1,734               | **+1,235**               |
-| Five pages, block filled to 600  | 921                  | **+602**               | 1,274               | +775                     |
+| Run                                           | `boot_handoff_chars` | Difference (limit 600) | `memory_read` bytes | Difference (limit 1,024) |
+| --------------------------------------------- | -------------------- | ---------------------- | ------------------- | ------------------------ |
+| Before the chapter                            | 319                  |                        | 499                 |                          |
+| Head, empty global root                       | 319                  | +0                     | 531                 | +32                      |
+| Five pages, ordinary titles                   | 913                  | +594                   | 1,266               | +767                     |
+| Five pages, 120-character titles              | 850                  | +531                   | 1,534               | **+1,035**               |
+| Five pages, 120 characters, half of them wide | 847                  | +528                   | 1,520               | +1,021                   |
+| Five pages, block filled to its limit         | 919                  | +600                   | 1,272               | +773                     |
 
-- **Ordinary titles: within both limits.**
-- **Longest titles (120 characters, gotcha pages): `memory_read` is 211 bytes over.** It lists five titles uncut up to 120 characters, each with its page id. The boot block cuts a title at 80 characters and stops before 600, so only 3 of the 5 are named there.
-- **Full block: the handoff is 2 characters over.** The block itself holds to 600; the blank line that joins it to the handoff is not counted in it. The fifth run was added to show this.
+- **First measurement, at `db318cca8`:** +1,235 bytes with 120-character titles and +602 characters with a filled block. Fixed in `c7015651c`: the list shortens its titles together to fit 1,024 bytes of JSON, and the block's limit counts the blank line in front of it.
+- **Why `memory_read` still goes over.** The 1,024 bytes of the fix are the list alone. The `"global":` key in front of it adds 10 more, and on a repository this small the answer's own `bytes` field gains a digit: 1,024 + 10 + 1. On a repository the size of this one the field keeps its digits, which leaves 10 over.
+- **The other reading of the limit.** AC-40 also says "against an empty global root". Measured from that run, which already carries an empty `global` field, the largest growth is +1,003, within the limit. This report grades against the run before the chapter, as its first measurement did.
 - The benchmark protocol's own tolerance on `memory_read` (2 %) is tighter than AC-40's allowance: 767 bytes on this repository's 7,847 is 9.8 %, which the protocol alone would count as a regression.
 
 The script, run from this checkout with `bb208d350` extracted beside it:
@@ -156,6 +157,7 @@ async function main() {
   home('base')
   const files = ['mcp/tool-handlers', 'handoff-injection']
   const extra = ['mcp/memory-global-store', 'mcp/memory-global-core', 'mcp/memory-pages-core']
+  extra.push('mcp/memory-core')
   const now = await load(head, 'head', [...files, ...extra])
   const old = await load(before, 'before', files)
 
@@ -206,23 +208,23 @@ async function main() {
   await accept('longest', 'gotcha', cut([120, 120, 120, 120, 120]))
   await measure('120-character titles', now)
 
-  // Title lengths for which the boot block comes to exactly its 600-character cap.
-  const slug = (t) =>
-    t
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .slice(0, 60)
-      .replace(/-$/, '')
+  // 120 characters, half of them three bytes long, ahead of words that give a full-length page id.
+  const wide = TITLES.map((t) => `${'漢字の教訓'.repeat(12)} ${t}${TAIL}`.slice(0, 120))
+  await accept('wide', 'gotcha', wide)
+  await measure('120 wide characters', now)
+
+  // Title lengths for which the boot block and its joiner come to exactly the 600-character limit.
   const size = (titles) =>
     now.buildGlobalHandoffBlock(
-      titles.map((title) => ({ page: `global/rules/${slug(title)}`, title }))
+      titles.map((title) => ({ page: `global/rules/${now.globalSlug(title)}`, title }))
     ).length
   let fill
   for (let a = 44; a <= 75 && !fill; a++)
     for (let b = 44; b <= 75 && !fill; b++)
-      if (size(cut([a, a, a, b, b])) === 600) fill = cut([a, a, a, b, b])
+      if (size(cut([a, a, a, b, b])) === 598) fill = cut([a, a, a, b, b])
   await accept('full', 'rule', fill)
-  await measure('block filled to 600', now)
+  await measure('block filled to its limit', now)
+
   process.exit(0)
 }
 main().catch((err) => {
@@ -245,4 +247,3 @@ main().catch((err) => {
 - The protocol's flow metrics, which need a window of use after the build is installed.
 - Questions in Portuguese.
 - Any other repository.
-- Titles in letters that take more than one byte, which would make `memory_read` larger still.
