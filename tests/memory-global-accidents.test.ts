@@ -493,6 +493,34 @@ describe('ordinary lessons that must pass', () => {
   })
 })
 
+describe('a repository named after the technology it holds', () => {
+  const terms = (name: string, denylist: string[] = []): string[] =>
+    denyTermsFor({
+      checkout: `/home/dev/code/${name}`,
+      home: '/home/dev',
+      remotes: [`git@github.com:northwind-traders/${name}.git`],
+      denylist
+    })
+
+  it('forbids its whole name, not the name of the technology', () => {
+    for (const [name, words] of [
+      ['electron-shell', ['electron', 'shell']],
+      ['docker-images', ['docker', 'images']],
+      ['postgres-backup', ['postgres', 'backup']],
+      ['react-dashboard', ['react']],
+      ['node-runner', ['node', 'runner']],
+      ['customer-portal-monorepo', ['customer', 'monorepo']]
+    ] as const) {
+      expect(terms(name), name).toContain(name)
+      for (const word of words) expect(terms(name), word).not.toContain(word)
+    }
+  })
+
+  it('still forbids a word the operator lists', () => {
+    expect(terms('electron-shell', ['Shell'])).toContain('Shell')
+  })
+})
+
 describe('the cost of a page full of paths', () => {
   const ctx: PrivacyContext = {
     checkout: '/home/dev/code/northwind-traders/web-api',
