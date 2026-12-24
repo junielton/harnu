@@ -209,19 +209,21 @@ letters and digits, any case, accents folded; `memory_query`, `electron-vite`, `
 `BUG-363` and `keepPages` are found whole and in parts; there is no stemming. Very common English and
 Portuguese words do not count unless the query has nothing else, and at most 32 words count. The query
 as written still matches too (a half word, one letter, a sign). It answers `pages` (`{ page, title,
-kind, scope: 'repo', via, from?, hits, score, missing? }`, at most `limit`: 1..20, default 10): pages
-holding **every** word first, then, while there is room, pages holding some (those holding more words first), with `missing` naming the
-words each lacks (absent when none). On a query of four words or more such a page needs two of them.
-Within the pages that hold as many of the words, decisions and typed pages weigh more than `hot`,
-cards, learning, digests and archive, so `score` compares only those. **Check `missing` before you
-rely on a page**: a page lacking most words may be about something else. `matches` holds the matching
-lines page by page in that order (`{ page, line, text, via, scope }`, at most 50, every listed page
-keeps one; the lines with the most words first; while some page holds every word, a page with only
-some gives one line; `truncated` when matching lines were left out). A `via: 'link'` page is one link
-away from a top hit (`from` names those) and need not hold your words: its one line is its `# `
-heading, else its title or first line. `graph: false` follows no links; the answer's `graph` is `on`,
-`off` or `unavailable` (the link index failed or took too long; the hits still answer). Linked pages
-take at most half of `limit` while a page with a hit is left out.
+kind, scope: 'repo', via, from?, hits, score, missing? }`, at most `limit`: 1..20, default 10). Order:
+pages whose **best passage** (at most 8 lines in a row under one heading) holds every word first, then
+by how many words that passage lacks, so a long page with the words far apart does not pass in front of
+a page that answers in one place. On a query of four words or more a page needs two of them. Among
+pages lacking as many, decisions and typed pages weigh more than `hot`, cards, learning, digests and
+archive, so `score` compares only those. `missing` names the words nowhere on the page (absent when
+none). **Check `missing` before you rely on a page**: a page lacking most words may be about something
+else. `matches` holds the matching lines page by page in that order (`{ page, line, text, via, scope }`,
+at most 50 and **at most 8 a page**, the lines with the most words first; every listed page keeps one;
+while some page holds every word in one passage, a page that does not gives one line; `hits` still
+counts every matching line and `truncated` says lines were left out: read the page for the rest). A
+`via: 'link'` page is one link away from a top hit (`from` names those) and need not hold your words:
+its one line is its `# ` heading, else its title or first line. `graph: false` follows no links; the
+answer's `graph` is `on`, `off` or `unavailable` (the link index failed or took too long; the hits
+still answer). Linked pages take at most half of `limit` while a page with a hit is left out.
 **Typed pages** hold one fact or rule each: `memory_append` with
 `page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
 characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was learned, e.g.
