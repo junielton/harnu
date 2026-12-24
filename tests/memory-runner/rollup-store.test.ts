@@ -24,6 +24,7 @@ import {
   type ConsolidationView,
   type TickReport
 } from '../../src/main/memory-runner/runtime'
+import { setSessionDigests } from '../../src/main/session-digests'
 import { mkRealTmp } from '../helpers/tmp'
 
 /**
@@ -1209,5 +1210,24 @@ describe('what a pass must not do to work in flight', () => {
 
     expect(loop.parsed.length).toBe(3)
     expect(new Set(loop.parsed).size).toBe(3)
+  })
+})
+
+describe('rollup goes on where session digests are off', () => {
+  const WAITING = `${TODAY}-5e5e5e5e`
+
+  it('folds the old weeks, sends nothing, and keeps the digest that still waits', async () => {
+    const r = await fixtureRepo()
+    digest(r, WAITING)
+    await setSessionDigests(r.path, false)
+
+    expect(await started(r)).toMatchObject({ skipped: 'digests-off' })
+    expect(names(r, 'archive')).toEqual(OLD)
+
+    // Its week is old by now: it stays in sessions/ while it waits for its call.
+    await beat(r, 45 * DAY)
+    expect(names(r, 'sessions')).toContain(WAITING)
+    expect(names(r, 'archive')).not.toContain(WAITING)
+    expect(calls()).toBe(0)
   })
 })
