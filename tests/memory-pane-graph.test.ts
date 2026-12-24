@@ -190,7 +190,7 @@ describe('Memory pane — graph tab', () => {
   it('keeps Proposed last, and nothing before it moves when it appears', async () => {
     proposals = true
     const w = await open()
-    expect(tabs(w)).toEqual(['hot', 'decisions', 'timeline', 'graph', 'global', 'Proposed'])
+    expect(tabs(w)).toEqual(['hot', 'decisions', 'timeline', 'graph', 'global', 'proposed'])
   })
 
   it.each([

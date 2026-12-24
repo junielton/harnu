@@ -36,14 +36,17 @@ const CTX: PrivacyContext = {
     home: HOME,
     remotes: REMOTES,
     denylist: ['ProjectGamma', '# a comment', '', '  Jo  ']
-  })
+  }),
+  ownPaths: new Set(),
+  cardIds: new Set(),
+  memoryPages: new Set()
 }
 
 const TOKEN = 'ghp_' + 'A1b2'.repeat(9)
 const KEY = ['PROJ', '231'].join('-')
 const DIGEST = ['SHA', '256'].join('-')
 
-const kinds = (text: string, slug = false): PrivacyKind[] => checkGlobalPrivacy(text, CTX, { slug })
+const kinds = (text: string): PrivacyKind[] => checkGlobalPrivacy(text, CTX)
 
 describe('checkGlobalPrivacy', () => {
   it('the privacy check refuses every identifying kind and echoes none', () => {
@@ -177,12 +180,14 @@ describe('checkGlobalPrivacy', () => {
     expect(checkPagePrivacy(clean, CTX)).toEqual([])
     expect(checkPagePrivacy({ ...clean, title: 'Acme retries' }, CTX)).toEqual(['denylist'])
     expect(checkPagePrivacy({ ...clean, slug: 'ac-me-retries' }, CTX)).toEqual(['denylist'])
-    expect(checkPagePrivacy({ ...clean, slug: KEY.toLowerCase() }, CTX)).toEqual(['tracker-key'])
+    // In lower case a key is one only when the source repository has that card.
+    expect(checkPagePrivacy({ ...clean, slug: KEY.toLowerCase() }, CTX)).toEqual([])
+    const carded = { ...CTX, cardIds: new Set([KEY.toLowerCase()]) }
+    expect(checkPagePrivacy({ ...clean, slug: KEY.toLowerCase() }, carded)).toEqual(['tracker-key'])
     expect(checkPagePrivacy({ ...clean, note: 'for acme' }, CTX)).toEqual(['denylist'])
     expect(checkPagePrivacy({ ...clean, body: `As in ${KEY}.` }, CTX)).toEqual(['tracker-key'])
-    // A lowercase key is only refused in a slug, and a standard's name never is.
     expect(kinds(KEY.toLowerCase())).toEqual([])
-    expect(kinds(DIGEST.toLowerCase(), true)).toEqual([])
+    expect(kinds(DIGEST.toLowerCase())).toEqual([])
   })
 
   it('takes deny terms from every form of remote and from the folders above the checkout', () => {
