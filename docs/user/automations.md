@@ -90,7 +90,7 @@ The form asks for:
 - **Brief**: what it needs to know. If you clear it, none is written for you.
 - **Allowed to**: the same permission mode as your own sessions in that project: the one Harnu is set to launch with, else the default in your Claude Code settings, counting the project's own settings and, in a worktree or a subfolder, the main checkout's local ones (`bypassPermissions` and `auto` are not taken from a project's files, as Claude Code ignores them there). The form names it and says what runs without asking. It says so in red when permission checks are off, when Claude Code decides by itself, or when the mode could not be read. When nothing sets a mode, Claude Code starts in auto, and the form says so in red. A policy your organization pushes from a server or a device manager is not read.
 
-While Harnu looks for the branch's pull request, **Ends when** has nothing selected and **Start worker** waits. You can choose a finish yourself at any moment. If the pull request cannot be read, the form says so and you pick what ends the worker.
+While Harnu looks for the branch's pull request, **Ends when** has nothing selected and **Start worker** waits. You can choose a finish yourself at any moment. If the pull request cannot be read, the form says so and you pick what ends the worker. If a pull request Harnu already knew turns out to be closed or merged, the form says so and takes it back out. A brief you have not edited follows the pull request you pick.
 
 A pull request that already has a worker cannot get a second one: the form says so and links to it, and keeps what you typed. **Start worker** opens the new worker's page.
 

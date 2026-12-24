@@ -38,6 +38,8 @@ export interface WakeChoices {
 
 export interface WorkerForm {
   goal: string
+  /** The handing-off session's title, the goal when no PR names one. */
+  title: string
   folder: string
   brief: string
   finishKind: FinishKind
@@ -69,8 +71,10 @@ export interface FormStart {
 }
 
 export function newForm(start: FormStart): WorkerForm {
+  const title = (start.title ?? '').replace(/\s+/g, ' ').trim().slice(0, GOAL_MAX)
   return {
-    goal: (start.title ?? '').replace(/\s+/g, ' ').trim().slice(0, GOAL_MAX),
+    goal: title,
+    title,
     folder: start.folder ?? '',
     brief: '',
     finishKind: 'confirm',
@@ -112,6 +116,10 @@ export function applyBranchPr(
   // The goal names the PR that ends it, which the operator may have picked.
   const named = next.finishKind === 'pr' ? next.pr : pr
   if (named && !form.touched.goal) next.goal = goalOf(named.number)
+  // The PR that named the goal is gone: the session's title names it again.
+  else if (!form.touched.goal && form.knownPr && form.goal === goalOf(form.knownPr.number)) {
+    next.goal = form.title
+  }
   return next
 }
 

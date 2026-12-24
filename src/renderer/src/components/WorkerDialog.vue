@@ -94,6 +94,8 @@ const loadingTargets = ref(false)
 const briefLoading = ref(!!form.value.sourceSessionId && !!form.value.folder)
 /** Whether the branch's PR is known; `done` also when there is none to know. */
 const branchRead = ref<'pending' | 'done' | 'failed'>('done')
+/** The branch's known PR, when a fresh read found it closed or merged. */
+const closedPr = ref<number | null>(null)
 /** The worker the engine named when it refused a second one for this PR. */
 const existing = ref<{ id: string; pr: string; number: number } | null>(null)
 const listOpen = ref(false)
@@ -114,7 +116,10 @@ const projects = computed(() => sessions.folders.filter((f) => !blocked(f.path))
 
 // ── What the project offers ──────────────────────────────────────────────────────────────────
 interface Snapshot {
-  graph?: { nodes?: { pr: { number: number; title: string; branch: string; state: string } }[] }
+  graph?: {
+    nodes?: { pr: { number: number; title: string; branch: string; state: string } }[]
+    defaultBranch?: string
+  }
 }
 
 function openPrs(snapshot: Snapshot | null, repo: string): FormPr[] {
@@ -133,29 +138,44 @@ async function quietly<T>(read: () => Promise<T>): Promise<T | null> {
   }
 }
 
-/** Set when the brief was asked for: once per opening. */
-let briefAsked = false
+/** The PR number the last brief was asked about (`null`: none); `undefined` before any request. */
+let askedPr: number | null | undefined
+let briefSeq = 0
 
 async function askBrief(): Promise<void> {
-  if (briefAsked) return
+  if (askedPr !== undefined) return
   const request = briefRequest(form.value)
   if (!request || blocked(form.value.folder)) {
     briefLoading.value = false
     return
   }
-  briefAsked = true
+  askedPr = request.pr?.number ?? null
+  const seq = ++briefSeq
   briefLoading.value = true
   const text = await quietly(() => window.api.workersBrief(request))
-  if (!alive) return
+  if (!alive || seq !== briefSeq) return
   briefLoading.value = false
   form.value = applyBrief(form.value, request.sessionId, text ?? '', request.pr?.number)
 }
+
+// A brief about one PR is not one about another: an untouched one is dropped and asked again.
+watch(
+  () => briefRequest(form.value)?.pr?.number ?? null,
+  (pr) => {
+    if (askedPr === undefined || askedPr === null || askedPr === pr) return
+    if (form.value.touched.brief || !form.value.sourceSessionId) return
+    form.value = { ...form.value, brief: '' }
+    askedPr = undefined
+    void askBrief()
+  }
+)
 
 async function readProject(folder: string): Promise<void> {
   prs.value = []
   steps.value = []
   cards.value = []
   startup.value = null
+  closedPr.value = null
   if (!folder) return
   const current = (): boolean => alive && form.value.folder === folder
   loadingTargets.value = true
@@ -221,8 +241,10 @@ async function readProject(folder: string): Promise<void> {
   const branchPr = (): FormPr | null =>
     prs.value.find((p) => p.branch === form.value.branch) ?? null
   const apply = (snapshot: Snapshot | null): void => {
+    const before = form.value.knownPr
     prs.value = openPrs(snapshot, repo)
     form.value = applyBranchPr(form.value, branchPr(), goalOf)
+    if (before && !form.value.knownPr) closedPr.value = before.number
   }
 
   // What Harnu already knows answers at once; the read after it may be newer.
@@ -235,7 +257,9 @@ async function readProject(folder: string): Promise<void> {
   const found = (snapshot: Snapshot): boolean =>
     openPrs(snapshot, repo).some((p) => p.branch === branch)
   // The shared read may be older than the PR: the session may have just opened it.
-  if (branch && read && !read.ghFailure && !found(read)) {
+  // The default branch has no PR of its own: nothing to read a second time.
+  const own = branch !== read?.graph?.defaultBranch
+  if (branch && own && read && !read.ghFailure && !found(read)) {
     read = await quietly(() => window.api.prStackLoad(folder))
     if (!current()) return
   }
@@ -533,6 +557,16 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             class="mt-0"
           >
             {{ t('automations.worker.form.prFailed') }}
+          </p>
+
+          <p
+            v-if="closedPr && !form.touched.finish"
+            data-test="pr-closed"
+            role="status"
+            :class="HINT"
+            class="mt-0"
+          >
+            {{ t('automations.worker.form.prClosed', { n: closedPr }) }}
           </p>
 
           <div
