@@ -4,8 +4,8 @@
  * `memory-rank-core` orders what this finds.
  *
  * A word is a run of Unicode letters and digits, lower case, accents folded. A word written in one
- * run with capitals (`keepPages`) is one word of a query, held by a line with it or with all its
- * parts; a page that writes it also has each part. An identifier joined by signs counts by its
+ * run with capitals (`keepPages`) is one word of a query, held by a line with it or with its parts
+ * in a row; a page that writes it also has each part. An identifier joined by signs counts by its
  * parts. The query as written (the old rule) stays as one way to match, so
  * nothing the old search found is lost.
  */
@@ -135,7 +135,7 @@ interface QueryWords {
   keys: string[]
   /** The same words as the query wrote them, lower case. */
   shown: string[]
-  /** For a word written in one run with capitals, its parts: a line with them all holds it. */
+  /** For a word written in one run with capitals, its parts: a line with them in a row holds it. */
   parts: (string[] | undefined)[]
   /** Identifiers written whole (`electron-vite`, `keeppages`): they weigh, and are not counted. */
   wholes: string[]
@@ -177,7 +177,10 @@ export function queryWords(query: string): QueryWords {
     for (const word of runs) {
       // A lone letter inside an identifier (`e.g`) is no word of its own.
       if (runs.length > 1 && /^\p{L}$/u.test(word.key)) continue
-      if (!words.has(word.key)) words.set(word.key, word)
+      const known = words.get(word.key)
+      if (!known) words.set(word.key, word)
+      // `github GitHub`: the capitals of either spelling give the parts.
+      else known.parts ??= word.parts
     }
   }
   const all = [...words.keys()]
@@ -269,12 +272,14 @@ export interface Outline {
 export function wordSearch(query: string): WordSearch {
   const { keys, shown, parts, wholes } = queryWords(query)
   const terms = new Map(keys.map((key, at) => [key, at]))
-  // The words written with capitals, which a line also holds by all their parts.
+  // The words written with capitals, which a line also holds by their parts in a row.
   const split = parts.flatMap((of, at) => (of ? [{ at, of }] : []))
-  const pieces = new Set(split.flatMap(({ of }) => of))
+  const pieces = split.flatMap(({ of }) => of)
+  const longest = split.reduce((most, { of }) => Math.max(most, of.length), 0)
   // A word of the page is cut out and looked up only when a query word or part starts as it does.
   const starts = new Set([...keys, ...pieces].map((word) => word.charCodeAt(0)))
   const substring = substringMatcher(query)
+  const needle = query.trim().toLowerCase()
   const scans: Scan[] = []
   /** Which words each of those pages holds. */
   const heldBy = new Map<string, number>()
@@ -291,35 +296,52 @@ export function wordSearch(query: string): WordSearch {
     lines: Map<number, number>
   ): void => {
     let line = 1
-    /** The parts seen on this line. */
-    const seen = new Set<string>()
+    /** The last words of this line, as many as the longest run of parts. */
+    const recent: string[] = []
+    /** The split words whose parts stood in a row on this line. */
+    let inRow = 0
     const hold = (at: number): void => {
       count[at]++
       lines.set(line, (lines.get(line) ?? 0) | (1 << at))
     }
+    // A line holds such a word once, however often its parts stand there, and not beside itself.
     const close = (): void => {
-      for (const { at, of } of split) {
-        if ((lines.get(line) ?? 0) & (1 << at)) continue
-        if (of.every((part) => seen.has(part))) hold(at)
+      for (const { at } of split) {
+        if (inRow & (1 << at) && !((lines.get(line) ?? 0) & (1 << at))) hold(at)
       }
-      seen.clear()
+      inRow = 0
+    }
+    const follow = (word: string): void => {
+      recent.push(word)
+      if (recent.length > longest) recent.shift()
+      for (const { at, of } of split) {
+        const from = recent.length - of.length
+        if (from >= 0 && word === of[of.length - 1] && of.every((p, i) => recent[from + i] === p)) {
+          inRow |= 1 << at
+        }
+      }
     }
     scanWords(
       cased,
       lower,
-      (start, end) => {
-        if (!starts.has(lower.charCodeAt(start))) return
+      (start, end, whole) => {
+        // A word that starts as no part does still ends a row.
+        if (!starts.has(lower.charCodeAt(start))) {
+          if (!whole) recent.length = 0
+          return
+        }
         const word = lower.slice(start, end)
-        if (pieces.has(word)) seen.add(word)
+        if (longest && !whole) follow(word)
         const at = terms.get(word)
         if (at !== undefined) hold(at)
       },
       () => {
-        if (seen.size) close()
+        if (inRow) close()
+        recent.length = 0
         line++
       }
     )
-    if (seen.size) close()
+    if (inRow) close()
   }
 
   const read = (file: MemoryFile): void => {
@@ -396,6 +418,9 @@ export function wordSearch(query: string): WordSearch {
       const most = lines.reduce((max, line) => Math.max(max, holds.get(line)!), 0)
 
       const text = scan.content.split(/\r?\n/)
+      const whole = scan.asWritten.some(
+        (line) => countWhole(text[line - 1].toLowerCase(), needle) > 0
+      )
       const matches: MemoryMatch[] = [...lines]
         .sort(
           (a, b) =>
@@ -414,7 +439,7 @@ export function wordSearch(query: string): WordSearch {
         weight: weigh(scan, title),
         lines,
         matches,
-        asWritten: asWritten.size > 0,
+        ...(asWritten.size ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
         linkLines: lines.filter((line) => holds.get(line) === most)
