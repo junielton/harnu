@@ -1,7 +1,8 @@
 /**
  * The memory graph as a canvas document (memory U4, design.md §6 "Memory pane", the graph tab):
- * one box per page, one arrow per link, placed by a force layout with no randomness, so the same
- * input gives the same document, byte for byte. Pure: no DOM, and type-only imports from main.
+ * one box per page, one arrow per link. Each connected group is laid out on its own (a force layout
+ * with no randomness) and the groups are then packed in rows, so the same input gives the same
+ * document, byte for byte. Pure: no DOM, and type-only imports from main.
  */
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../../main/canvas-core'
 import type { MemoryGraph } from '../../../preload'
@@ -29,14 +30,14 @@ const CHAR_WIDTH = 7
 const NODE_PADDING = 24
 const NODE_MIN_WIDTH = 64
 
-/** The force layout: how many passes, and how many between two yields. */
+/** The force layout: how many passes, and how much work (pairs weighed) between two yields. */
 const ITERATIONS = 200
-const SLICE = 10
+const SLICE_WORK = 400_000
 /** The distance two linked pages settle at, before the horizontal stretch. */
-const IDEAL = 90
+const IDEAL = 70
 /** Boxes are wide and low, so the picture is worked out square and then stretched sideways. */
-const STRETCH = 2.4
-const GRAVITY = 0.9
+const STRETCH = 1.4
+const GRAVITY = 2
 
 /** Room kept between two boxes, so an arrow between them shows. */
 const GAP_X = 28
@@ -47,6 +48,19 @@ const STEP_Y = 16
 const RING = 90
 /** Boxes placed between two yields. */
 const PLACE_SLICE = 25
+
+/** A group this big gets the force layout; smaller ones are set down by hand, in a block. */
+const BIG_GROUP = 4
+/** Clear space between two groups, and between two of the small ones. */
+const GROUP_GAP = 96
+const SMALL_GAP = 56
+/** Room between the boxes of a small group, for the arrow. */
+const PAIR_GAP = 40
+/** The rows of groups aim at a picture this much wider than tall. */
+const ASPECT = 1.6
+
+/** A label is 12px: under this zoom it is under 9px on screen and cannot be read. */
+export const MEMORY_GRAPH_MIN_ZOOM = 0.75
 
 export function memoryGraphLabel(title: string): string {
   const chars = [...title]
@@ -64,7 +78,11 @@ interface Body {
 }
 
 /** Fruchterman–Reingold on a fixed cooling schedule, with a pull to the centre. */
-function* forces(bodies: Body[], links: [number, number][]): Generator<void, void> {
+function* forces(
+  bodies: Body[],
+  links: [number, number][],
+  meter: { work: number }
+): Generator<void, void> {
   const n = bodies.length
   const radius = (IDEAL * n) / (2 * Math.PI)
   const xs = new Float64Array(n)
@@ -112,7 +130,11 @@ function* forces(bodies: Body[], links: [number, number][]): Generator<void, voi
       xs[i] += mx * move
       ys[i] += my * move
     }
-    if ((it + 1) % SLICE === 0) yield
+    meter.work += (n * (n - 1)) / 2 + links.length
+    if (meter.work >= SLICE_WORK) {
+      meter.work = 0
+      yield
+    }
   }
   for (let i = 0; i < n; i++) {
     bodies[i].x = xs[i] * STRETCH
@@ -187,6 +209,145 @@ function* separate(bodies: Body[]): Generator<void, void> {
   }
 }
 
+/** The connected groups of `count` pages: the biggest first, equal sizes by their first page. */
+function groupsOf(count: number, links: [number, number][]): number[][] {
+  const parent = Array.from({ length: count }, (_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  for (const [a, b] of links) {
+    const [x, y] = [find(a), find(b)]
+    if (x !== y) parent[Math.max(x, y)] = Math.min(x, y)
+  }
+  const groups = new Map<number, number[]>()
+  for (let i = 0; i < count; i++) {
+    const root = find(i)
+    const held = groups.get(root)
+    if (held) held.push(i)
+    else groups.set(root, [i])
+  }
+  return [...groups.values()].sort((a, b) => b.length - a.length || a[0] - b[0])
+}
+
+/** Two or three pages: the one with most links on top, the others side by side under it. */
+function setDown(bodies: Body[], links: [number, number][]): void {
+  const degree = bodies.map((_, i) => links.filter(([a, b]) => a === i || b === i).length)
+  const first = degree.indexOf(Math.max(...degree))
+  bodies[first].x = 0
+  bodies[first].y = 0
+  const rest = bodies.filter((_, i) => i !== first)
+  let left = -(rest.reduce((sum, b) => sum + b.w, 0) + GAP_X * (rest.length - 1)) / 2
+  for (const body of rest) {
+    body.x = left + body.w / 2
+    body.y = NODE_HEIGHT + PAIR_GAP
+    left += body.w + GAP_X
+  }
+}
+
+interface Rect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+const around = (rects: Rect[]): Rect => ({
+  left: Math.min(...rects.map((r) => r.left)),
+  top: Math.min(...rects.map((r) => r.top)),
+  right: Math.max(...rects.map((r) => r.right)),
+  bottom: Math.max(...rects.map((r) => r.bottom))
+})
+
+/**
+ * Move each laid out group to its place: the big ones in rows, biggest first, then the small ones
+ * under them in a grid of equal columns.
+ */
+function pack(groups: Body[][]): void {
+  const boxes = groups.map((bodies) => {
+    const box = around(
+      bodies.map((b) => ({
+        left: b.x - b.w / 2,
+        top: b.y - NODE_HEIGHT / 2,
+        right: b.x + b.w / 2,
+        bottom: b.y + NODE_HEIGHT / 2
+      }))
+    )
+    return {
+      bodies,
+      left: box.left,
+      top: box.top,
+      width: Math.ceil(box.right - box.left),
+      height: Math.ceil(box.bottom - box.top)
+    }
+  })
+  const area = boxes.reduce((sum, b) => sum + (b.width + GROUP_GAP) * (b.height + GROUP_GAP), 0)
+  const rowWidth = Math.ceil(Math.max(Math.sqrt(area * ASPECT), ...boxes.map((b) => b.width)))
+  const move = (box: (typeof boxes)[number], x: number, y: number): void => {
+    for (const body of box.bodies) {
+      body.x += x - box.left
+      body.y += y - box.top
+    }
+  }
+
+  const big = boxes.filter((b) => b.bodies.length >= BIG_GROUP)
+  let x = 0
+  let y = 0
+  let tallest = 0
+  for (const box of big) {
+    if (x > 0 && x + box.width > rowWidth) {
+      x = 0
+      y += tallest + GROUP_GAP
+      tallest = 0
+    }
+    move(box, x, y)
+    x += box.width + GROUP_GAP
+    tallest = Math.max(tallest, box.height)
+  }
+
+  const small = boxes.filter((b) => b.bodies.length < BIG_GROUP)
+  if (!small.length) return
+  if (big.length) y += tallest + GROUP_GAP
+  const column = Math.max(...small.map((b) => b.width))
+  const columns = Math.max(1, Math.floor((rowWidth + SMALL_GAP) / (column + SMALL_GAP)))
+  tallest = 0
+  small.forEach((box, i) => {
+    const at = i % columns
+    if (at === 0 && i > 0) {
+      y += tallest + SMALL_GAP
+      tallest = 0
+    }
+    move(box, at * (column + SMALL_GAP) + Math.floor((column - box.width) / 2), y)
+    tallest = Math.max(tallest, box.height)
+  })
+}
+
+/** Every group laid out on its own, then packed. */
+function* layout(bodies: Body[], links: [number, number][]): Generator<void, void> {
+  const meter = { work: 0 }
+  const groups = groupsOf(bodies.length, links).map((members) => {
+    const at = new Map(members.map((body, i) => [body, i]))
+    return {
+      bodies: members.map((i) => bodies[i]),
+      links: links
+        .filter(([a]) => at.has(a))
+        .map(([a, b]): [number, number] => [at.get(a)!, at.get(b)!])
+    }
+  })
+  for (const group of groups) {
+    if (group.bodies.length < BIG_GROUP) {
+      setDown(group.bodies, group.links)
+      continue
+    }
+    yield* forces(group.bodies, group.links, meter)
+    yield* separate(group.bodies)
+  }
+  pack(groups.map((g) => g.bodies))
+}
+
 function* build(data: MemoryGraphData): Generator<void, CanvasDocument> {
   // The layout runs over the ids in order, whatever order the pages and links arrive in.
   const bodies: Body[] = data.nodes
@@ -205,8 +366,7 @@ function* build(data: MemoryGraphData): Generator<void, CanvasDocument> {
     .sort((a, b) => byCode(a.from, b.from) || byCode(a.to, b.to))
     .map((e): [number, number] => [index.get(e.from)!, index.get(e.to)!])
 
-  yield* forces(bodies, links)
-  yield* separate(bodies)
+  yield* layout(bodies, links)
 
   const nodes: CanvasNode[] = data.nodes.map((node) => {
     const body = bodies[index.get(node.id)!]
@@ -258,4 +418,52 @@ export async function buildMemoryGraphDocumentInSlices(
     step = steps.next()
   }
   return step.value
+}
+
+/** How the view opens: the whole picture, or a readable zoom around a point of it. */
+export type MemoryGraphViewport = { fit: true } | { fit: false; zoom: number; x: number; y: number }
+
+/**
+ * Fit the whole picture when its labels stay readable in a board of `size`. When they would not,
+ * open at {@link MEMORY_GRAPH_MIN_ZOOM} on the biggest group, without showing more than `padding`
+ * of nothing past the edge of the picture.
+ */
+export function memoryGraphView(
+  doc: CanvasDocument,
+  size: { width: number; height: number },
+  padding = 40
+): MemoryGraphViewport {
+  if (!doc.nodes.length) return { fit: true }
+  const rects = doc.nodes.map((n) => ({
+    left: n.x,
+    top: n.y,
+    right: n.x + (n.width ?? 0),
+    bottom: n.y + (n.height ?? 0)
+  }))
+  const all = around(rects)
+  const scale = Math.min(
+    (size.width - 2 * padding) / (all.right - all.left),
+    (size.height - 2 * padding) / (all.bottom - all.top)
+  )
+  if (scale >= MEMORY_GRAPH_MIN_ZOOM) return { fit: true }
+
+  const index = new Map(doc.nodes.map((n, i) => [n.id, i]))
+  const links = doc.edges.map((e): [number, number] => [index.get(e.source)!, index.get(e.target)!])
+  const group = around(groupsOf(doc.nodes.length, links)[0].map((i) => rects[i]))
+  const margin = padding / MEMORY_GRAPH_MIN_ZOOM
+  const centre = (from: number, to: number, lo: number, hi: number, span: number): number => {
+    const wanted = (from + to) / 2
+    // A group wider than the board is shown from its middle.
+    if (to - from >= span) return Math.round(wanted)
+    const min = lo - margin + span / 2
+    const max = hi + margin - span / 2
+    if (min > max) return Math.round((lo + hi) / 2)
+    return Math.round(Math.min(Math.max(wanted, min), max))
+  }
+  return {
+    fit: false,
+    zoom: MEMORY_GRAPH_MIN_ZOOM,
+    x: centre(group.left, group.right, all.left, all.right, size.width / MEMORY_GRAPH_MIN_ZOOM),
+    y: centre(group.top, group.bottom, all.top, all.bottom, size.height / MEMORY_GRAPH_MIN_ZOOM)
+  }
 }
