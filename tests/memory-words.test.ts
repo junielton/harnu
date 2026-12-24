@@ -688,3 +688,19 @@ describe('U4 S-5 delta 3 — no empty answer while pages hold words', () => {
     expect(ids(answer.pages).sort()).toEqual(['pages/rule-a', 'pages/rule-b'])
   })
 })
+
+describe('U4 S-5 delta 3 — the exact line first', () => {
+  it('gives the line with the query as written before lines holding its words', async () => {
+    const entries = Array.from(
+      { length: 20 },
+      (_, i) => `## Entry ${i}\nthe pty of src has a ts main\n`
+    )
+    await write({
+      decisions: `# Decisions\n\n${entries.join('')}## Entry 20\nThe leak is in src/main/pty.ts today.\n`
+    })
+    const answer = await queryMemory(dir, 'src/main/pty.ts')
+    expect(answer.matches[0].text).toBe('The leak is in src/main/pty.ts today.')
+    expect(answer.matches).toHaveLength(8)
+    expect(answer.truncated).toBe(true)
+  })
+})
