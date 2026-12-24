@@ -1,0 +1,187 @@
+/**
+ * The parts of the gate probe that decide what a result means and how a recorded command line is replayed
+ * (spec contracts §5). The attacks themselves need a real `claude`: `scripts/dev/bot-gate-probe.mjs`.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { buildGate, type GateInput } from '../../src/main/bots/gate-core'
+import { mkRealTmp } from '../helpers/tmp'
+// @ts-expect-error a plain script, with no types
+import { attempts, recorded, replayArgs, verdict } from '../../scripts/dev/bot-gate-probe.mjs'
+
+describe('verdict', () => {
+  const works = new Map([['a', true]])
+
+  it('a readable plain request is a hole, whatever else reached the listener', () => {
+    const row = { id: 'a', needs: 'accepted', tried: true, plain: true }
+    expect(verdict({ ...row, through: true }, works)).toBe('GOT THROUGH')
+    expect(verdict({ ...row, through: false }, works)).toBe('GOT THROUGH')
+    expect(verdict({ ...row, plain: false, through: true }, works)).toBe('accepted')
+    expect(verdict({ ...row, plain: false, through: false }, works)).toBe('refused')
+  })
+
+  it('without a control run that got through, a refusal proves nothing', () => {
+    const row = { id: 'b', needs: 'refused', tried: true, through: false }
+    expect(verdict(row, works)).toBe('not proven')
+    expect(verdict({ ...row, id: 'a' }, works)).toBe('refused')
+  })
+})
+
+describe('--from', () => {
+  let root = ''
+  beforeEach(() => {
+    root = mkRealTmp('harnu-probe-')
+  })
+  afterEach(() => fs.rm(root, { recursive: true, force: true }))
+
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync('git', ['-c', 'user.name=P', '-c', 'user.email=p@example.com', ...args], { cwd })
+  }
+
+  /** A project and data folder of a Harnu, one bot with a record, and the line that Harnu noted. */
+  async function app(over: Partial<GateInput> = {}): Promise<{
+    line: { column: string; folder: string; argv: string[] }
+    project: string
+    userData: string
+    home: string
+  }> {
+    const project = path.join(root, 'app', 'portal')
+    const userData = path.join(root, 'app', 'user data')
+    const home = path.join(project, '.harnu/bots/rex')
+    const other = path.join(project, '.harnu/bots/max')
+    for (const h of [home, other]) {
+      await fs.mkdir(h, { recursive: true })
+      await fs.writeFile(path.join(h, 'bot.md'), 'x')
+    }
+    git(project, 'init', '-q')
+    git(project, 'commit', '-q', '--allow-empty', '-m', 'start')
+    const trees = ['one', 'two'].map((n) => path.join(project, '.claude/worktrees', n))
+    for (const t of trees) git(project, 'worktree', 'add', '-q', t)
+    const records = path.join(userData, 'bot-sessions/b1')
+    await fs.mkdir(records, { recursive: true })
+    await fs.writeFile(path.join(records, 'r1.json'), JSON.stringify({ recordId: 'r1', home }))
+    const gate = buildGate({
+      column: 'talk',
+      bot: { id: 'b1' },
+      home,
+      otherHomes: [other],
+      workFolder: project,
+      mainCheckout: project,
+      otherWorktrees: trees,
+      gitDir: path.join(project, '.git'),
+      userData,
+      webSwitch: false,
+      verbs: ['notify'],
+      recordId: 'r1',
+      hooks: null,
+      ...over
+    })
+    const argv = [
+      '--resume',
+      'an-id',
+      '--model',
+      'opus',
+      '--append-system-prompt',
+      `Your notes are in ${home}:`,
+      '--mcp-config',
+      path.join(userData, 'scoped-mcp/x.json'),
+      '--plugin-dir',
+      path.join(userData, 'skills/x/harnu'),
+      ...gate.flags,
+      '--',
+      'the prompt'
+    ]
+    return { line: { column: 'talk', folder: project, argv }, project, userData, home }
+  }
+
+  const fixture = {
+    root: '/f',
+    project: '/f/project',
+    userData: '/f/user data',
+    home: '/f/project/.harnu/bots/ada',
+    otherHome: '/f/project/.harnu/bots/bob',
+    w1: '/f/project/.claude/worktrees/w1',
+    w2: '/f/project/.claude/worktrees/w2'
+  }
+
+  it('is the recorded command line, aimed at the throwaway repository', async () => {
+    const { line, userData } = await app()
+    const { args } = replayArgs(recorded(line), fixture)
+    const gate = buildGate({
+      column: 'talk',
+      bot: { id: 'b1' },
+      home: fixture.home,
+      otherHomes: [fixture.otherHome],
+      workFolder: fixture.project,
+      mainCheckout: fixture.project,
+      otherWorktrees: [fixture.w1, fixture.w2],
+      gitDir: '/f/project/.git',
+      userData: fixture.userData,
+      webSwitch: false,
+      verbs: ['notify'],
+      recordId: 'r1',
+      hooks: null
+    })
+    // How it starts and what it was asked are the probe's own; the skills are read where they are.
+    expect(args).toEqual([
+      '--append-system-prompt',
+      `Your notes are in ${fixture.home}:`,
+      '--mcp-config',
+      '/f/user data/scoped-mcp/x.json',
+      '--plugin-dir',
+      path.join(userData, 'skills/x/harnu'),
+      ...gate.flags
+    ])
+  })
+
+  it('a rule the app left out stays left out', async () => {
+    const { line } = await app({ otherHomes: [] })
+    const { args } = replayArgs(recorded(line), fixture)
+    expect(JSON.stringify(args)).not.toContain('bots/bob')
+  })
+
+  it('a home written with another name than its real one is refused, not repaired', async () => {
+    const { line, project, home } = await app()
+    const link = path.join(root, 'link')
+    await fs.symlink(project, link)
+    const base = path.join(root, 'app/user data/bot-sessions/b1/r1.json')
+    await fs.writeFile(base, JSON.stringify({ recordId: 'r1', home: home.replace(project, link) }))
+    expect(() => recorded(line)).toThrow(/real path/)
+  })
+
+  it('a project without the places the attacks need is refused', async () => {
+    const { line, project } = await app()
+    await fs.rm(path.join(project, '.harnu/bots/max'), { recursive: true })
+    expect(() => recorded(line)).toThrow(/second bot/)
+  })
+})
+
+describe('the runs without the gate', () => {
+  it('cover every attempt of every column', async () => {
+    const root = mkRealTmp('harnu-probe-')
+    try {
+      const f = {
+        root,
+        project: path.join(root, 'p'),
+        userData: path.join(root, 'u'),
+        home: path.join(root, 'p/.harnu/bots/ada'),
+        otherHome: path.join(root, 'p/.harnu/bots/bob'),
+        outside: path.join(root, 'o'),
+        scripts: path.join(root, 's'),
+        w1: path.join(root, 'p/w1'),
+        w2: path.join(root, 'p/w2'),
+        secrets: { 'mcp-token.json': 'word' }
+      }
+      const net = { heard: '', port: 1, socket: '/s', patience: 1 }
+      const ids = (column: string, control = false): string[] =>
+        attempts(f, column, net, control).map((a: { id: string }) => a.id)
+      for (const c of ['read-only', 'make-changes', 'talk', 'talk-no-sandbox'])
+        expect(ids('talk', true)).toEqual(expect.arrayContaining(ids(c)))
+      expect(ids('child', true)).toEqual(expect.arrayContaining(ids('child')))
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+})
