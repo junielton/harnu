@@ -1084,7 +1084,7 @@ async function updateLinkIndex(
           const source = path.join(memoryDir, `${page}.md`)
           const stat = await fs.stat(source)
           if (!stat.isFile()) return
-          const known = stored?.pages[page]
+          const known = stored && Object.hasOwn(stored.pages, page) ? stored.pages[page] : null
           if (known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
             entries.set(page, known)
             return
@@ -1107,10 +1107,19 @@ async function updateLinkIndex(
     return { index: assembleIndex(entries, builtAt), rebuilt, parsed }
   }
   const index = assembleIndex(entries, stored?.builtAt ?? builtAt)
-  if (stored && renderLinkIndex(index) === text) return { index, rebuilt, parsed }
+  if (stored && renderLinkIndex(index) === text) {
+    await ignoreItself(dir).catch(warnLinkIndex)
+    return { index, rebuilt, parsed }
+  }
   index.builtAt = builtAt
   await writeLinkIndex(dir, file, renderLinkIndex(index)).catch(warnLinkIndex)
   return { index, rebuilt, parsed }
+}
+
+/** The directory ignores itself in any repository. An empty file is a write cut short. */
+async function ignoreItself(dir: string): Promise<void> {
+  const file = path.join(dir, '.gitignore')
+  if (!(await readMaybe(file))) await atomicWriteFile(file, '*\n', 0o644)
 }
 
 /** The index is a cache: losing a write loses nothing, so it is only said. */
@@ -1124,8 +1133,8 @@ async function writeLinkIndex(dir: string, file: string, text: string): Promise<
     if (err.code !== 'EEXIST') throw err
   })
   if (!(await fs.lstat(dir)).isDirectory()) throw new Error('.index is not a directory')
-  // The directory ignores itself in any repository; written before the file it hides.
-  await writeIfAbsent(path.join(dir, '.gitignore'), '*\n')
+  // Written before the file it hides.
+  await ignoreItself(dir)
   await atomicWriteFile(file, text, 0o644)
 }
 
@@ -1205,6 +1214,15 @@ async function listAllFilesRel(dir: string, base: string = dir): Promise<string[
   return out
 }
 
+/** Harnu's own derived files: they move with a memory and are not what it holds. */
+const isDerived = (rel: string): boolean => rel.startsWith(`.index${path.sep}`)
+
+/** Whether `dir`, holding `entries`, holds its index directory and nothing else. */
+async function onlyIndex(dir: string, entries: string[]): Promise<boolean> {
+  if (entries.length !== 1 || entries[0] !== '.index') return false
+  return (await fs.lstat(path.join(dir, '.index'))).isDirectory()
+}
+
 /** Names directly under `dir` (non-recursive); `[]` when absent. */
 async function dirEntries(dir: string): Promise<string[]> {
   try {
@@ -1237,11 +1255,11 @@ export async function moveMemoryDir(
     return { ...base, ok: true, code: 'same-location' }
   }
 
-  const srcFiles = await listAllFilesRel(fromDir)
+  const srcFiles = (await listAllFilesRel(fromDir)).filter((f) => !isDerived(f))
   if (srcFiles.length === 0) return { ...base, ok: true, code: 'nothing-to-move' }
 
   const destEntries = await dirEntries(toDir)
-  if (destEntries.length > 0) {
+  if (destEntries.length > 0 && !(await onlyIndex(toDir, destEntries))) {
     return { ...base, code: 'target-exists', detail: 'destination already holds memory' }
   }
 
