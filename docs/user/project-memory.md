@@ -121,12 +121,19 @@ A memory page points at another by writing `[[page-name]]`. The graph tab draws 
 | Plain             | a card                                                            |
 | Grey              | history: session digests, archive and learning pages              |
 
-Hover a box to read its kind and whole title. Drag the board to move around and use **Ctrl** (**⌘** on a Mac) with the wheel to zoom. Click a box to open its page. Nothing on the board can be moved or edited.
+Hover a box to read its kind and whole title. Click a box to open its page. Nothing on the board can be moved or edited.
+
+Pages that link to each other are drawn together, the biggest group first; groups of two or three come last. A small memory fits the pane. A large one opens zoomed in on its biggest group, so the titles can be read, and you move around it:
+
+- **Drag** the board to move it.
+- **Ctrl** (**⌘** on a Mac) with the wheel, or a pinch on a trackpad, zooms. A plain wheel or a two-finger scroll does nothing.
+- The buttons at the top left fit the whole picture in the pane, or zoom out and in.
+- With the keyboard alone you can reach those buttons, but you cannot move the board or open a page from it.
 
 - A page with no link to or from it is not drawn, so a memory without links shows an empty note.
 - With more than 300 linked pages, the 300 with the most links are drawn and a line above the board says how many there are.
 - The header's reload button reads every page again.
-- A large memory is easier to read zoomed in: fitted to a narrow pane, the titles are too small to read.
+- **Fit to view** on a large memory shows its shape; the titles are then too small to read.
 - With [central storage](#where-it-lives-and-the-move-from-capy), a page opened from the graph is read only, because it lives outside your folders.
 
 ## Searching memory
