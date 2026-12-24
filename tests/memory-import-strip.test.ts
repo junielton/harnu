@@ -69,6 +69,21 @@ describe('the import store', () => {
   })
 })
 
+describe('the import strip on what is sent', () => {
+  // With consolidation on, a recent imported session goes to the model later, so the strip may
+  // promise nothing beyond the import itself. One sentence for both cases: nothing moves.
+  it('says nothing is sent now, and that consolidation may send recent sessions later', async () => {
+    await push(READY)
+    expect(wrapper.text()).toContain(
+      'Nothing is sent now. Consolidation, if on, may send recent ones later.'
+    )
+    i18n.global.locale.value = 'pt-BR'
+    await flushPromises()
+    expect(wrapper.text()).toContain(ptBR.memoryPane.import.local)
+    expect(ptBR.memoryPane.import.local).toMatch(/consolida/i)
+  })
+})
+
 describe('the import strip against a double-click', () => {
   // The first click counts; where it landed, the second one would press the Import just shown.
   it('does not start on the second click of a double-click, and does on one click', async () => {
