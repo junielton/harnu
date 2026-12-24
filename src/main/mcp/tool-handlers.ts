@@ -256,10 +256,12 @@ import {
   dropPendingSpawn,
   registerPendingSpawn,
   type PendingSpawn,
+  type BotScope,
   type NarrowScope,
   type RunScope,
   type JobScope
 } from './scope'
+import { childRefusal, noteBotChild, refusalError } from '../bots/bot-sessions'
 import { pokeManifestDrain } from '../manifest-drain'
 import {
   dropRunSpawn,
@@ -316,6 +318,7 @@ import {
   type CardComplexity,
   type CardKind,
   type CardMoveTarget,
+  updateFrontmatterFields,
   type CardSubstrate
 } from '../roadmap-core'
 import { claudeTmpRoot, confirmTmpImageSource } from '../claude-tmp-images'
@@ -401,6 +404,8 @@ export type HandlerCaller =
    * the verbs that start or end work read it.
    */
   | { kind: 'worker'; scope: JobScope }
+  /** Automations P8 S-3: a session of a bot. The server has judged its verb and what the call names. */
+  | { kind: 'bot'; scope: BotScope }
 
 /** Everything a handler may need beyond its own validated `input`. */
 export interface ToolHandlerCtx {
@@ -1080,7 +1085,9 @@ async function bindCreatedStepSession(
   folder: string,
   spawn: PendingSpawn,
   booted: { syntheticId: string; sessionId: string },
-  bridge: CommandBridge
+  bridge: CommandBridge,
+  /** Automations P8 S-3: the bot that asked, whose mark the step's card gets. */
+  bot?: BotScope
 ): Promise<Record<string, unknown>> {
   const sessionId = spawnedSessionId(booted.syntheticId) ?? booted.sessionId
   let reason: string
@@ -1096,7 +1103,12 @@ async function bindCreatedStepSession(
       },
       await realBoardIo(folder)
     )
-    if (done.ok) return dispatchAck(done)
+    if (done.ok) {
+      const ack = dispatchAck(done)
+      const slug = strField(asRecord(ack.card), 'slug')
+      if (bot && slug) await writeCardFields(folder, slug, { botWrote: bot.botId })
+      return ack
+    }
     reason = done.error
   } catch (err) {
     reason = err instanceof Error ? err.message : String(err)
@@ -1196,6 +1208,11 @@ const createSessionHandler: Handler = async (args, ctx) => {
   const stepSpawn = await stepSpawnOf(args, folder)
   if (stepSpawn && 'error' in stepSpawn) return errorResult(stepSpawn.error)
   const run = runOf(ctx)
+  // Automations P8 S-3 (D-1): what a bot starts is its child, behind the gate. A child that could not
+  // start is refused here, before anything is dispatched.
+  const bot = botOf(ctx)
+  const refusedChild = bot && (await childRefusal(bot.botId))
+  if (refusedChild) return errorResult(refusalError(refusedChild))
   const payload: Record<string, unknown> = { folder }
   const prePrompt = strField(args, 'prePrompt')
   if (prePrompt) payload.prePrompt = prePrompt
@@ -1230,10 +1247,15 @@ const createSessionHandler: Handler = async (args, ctx) => {
       // Automations P5 S-12 (R-7): a run's child. `pty:create` takes this note, withholds the config
       // and puts the id it mints in the run set before the process starts.
       if (run) noteRunSpawn({ run, folder, agentOnly: true })
+      const child = bot && noteBotChild({ botId: bot.botId, folder })
       let result = await bridge.dispatch('session.create', p)
       if (asRecord(result).error === 'FOLDER_NOT_FOUND') {
         result = await ensureFolderThenRetryCreate(folder, p, bridge)
       }
+      // A dispatch that throws (a slow window) may still spawn, so its note stays.
+      const childRow = strField(asRecord(result), 'syntheticId')
+      if (childRow) child?.bind(childRow)
+      else child?.drop()
       if (stepSpawn && !dispatchSucceeded(result)) dropPendingSpawn(folder)
       if (run && !dispatchSucceeded(result)) dropRunSpawn(folder)
       if (run && dispatchSucceeded(result)) {
@@ -1281,13 +1303,13 @@ const createSessionHandler: Handler = async (args, ctx) => {
     ...(stepSpawn
       ? {
           bindMaterialized: (mat: Materialization) =>
-            bindCreatedStepSession(folder, stepSpawn, mat, bridge),
+            bindCreatedStepSession(folder, stepSpawn, mat, bridge, bot),
           // The ACK says the spawn did not materialize; the step is still owed its attach (BUG-296).
           onNotMaterialized: (syntheticId: string) => {
             void awaitSessionBoot(syntheticId, LATE_BOOT_WAIT_MS)
               .then(async (boot) => {
                 if (boot) {
-                  await bindCreatedStepSession(folder, stepSpawn, boot, bridge)
+                  await bindCreatedStepSession(folder, stepSpawn, boot, bridge, bot)
                   return
                 }
                 await reportStepBindFailure(
@@ -1319,14 +1341,30 @@ const createSessionHandler: Handler = async (args, ctx) => {
   return res
 }
 
+/** The bot whose credential this call came with (Automations P8 S-3). */
+const botOf = (ctx: ToolHandlerCtx): BotScope | undefined =>
+  ctx.caller?.kind === 'bot' ? ctx.caller.scope : undefined
+
+/**
+ * Automations P5 S-12: the run a caller's credential names (`run:<sid>`), or `undefined`. A bot's
+ * routine is a run too; its Talk is not.
+ */
+export function runOfCaller(caller: HandlerCaller | undefined): string | undefined {
+  if (caller?.kind === 'run') return `run:${caller.scope.sessionId}`
+  return caller?.kind === 'bot' && caller.scope.automationId
+    ? `run:${caller.scope.sessionId}`
+    : undefined
+}
+
 /**
  * Automations P5 S-12 and P6: the unattended work a caller's credential names, a run (`run:<sid>`) or
  * a worker (`worker:<id>`), or `undefined`. What it starts is given no Harnu verbs.
  */
-function runOf(ctx: ToolHandlerCtx): string | undefined {
-  if (ctx.caller?.kind === 'run') return `run:${ctx.caller.scope.sessionId}`
-  return ctx.caller?.kind === 'worker' ? `worker:${ctx.caller.scope.workerId}` : undefined
+function unattendedOf(caller: HandlerCaller | undefined): string | undefined {
+  return caller?.kind === 'worker' ? `worker:${caller.scope.workerId}` : runOfCaller(caller)
 }
+
+const runOf = (ctx: ToolHandlerCtx): string | undefined => unattendedOf(ctx.caller)
 
 /** The session id a successful `create_session` ACK names (materialized, else synthetic). */
 function createdSessionId(res: CallToolResult): string | null {
@@ -1898,6 +1936,7 @@ const createWorktreeHandler: Handler = async (args, ctx) => {
   try {
     const result = await createWorktree(ctx.folder, branch, base, ref, undefined, {
       origin: ctx.folder,
+      ...(botOf(ctx) ? { bare: true } : {}),
       ...(ctx.opts?.worktreeInherit
         ? { inherit: { optedOut: ctx.opts.worktreeInherit.optedOut } }
         : {})
@@ -2461,7 +2500,12 @@ const createCardHandler: Handler = async (args, ctx) => {
       ...(spec ? { spec } : {}),
       provenance: { author: 'agent', at: new Date().toISOString(), ...(branch ? { branch } : {}) }
     })
-    const created = await createCardFile(folder, slug, content)
+    const bot = botOf(ctx)
+    const created = await createCardFile(
+      folder,
+      slug,
+      bot ? updateFrontmatterFields(content, { botWrote: bot.botId }) : content
+    )
     return created.ok ? { ok: true, file: created.file, slug, id } : created
   })
 
@@ -2520,6 +2564,21 @@ const updateCardHandler: Handler = async (args, ctx) => {
   // ACK for.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
 
+  // Automations P8 S-3: a card a bot edits is marked, and an approval it had is void, whatever field it
+  // changes. Marked again after the edit: an operator's Allow of the older text may land in between.
+  const bot = botOf(ctx)
+  const mark = async (): Promise<string | null> => {
+    if (!bot) return null
+    const res = await writeCardFields(folder, slug, {
+      botWrote: bot.botId,
+      approved: null,
+      approvedBodyHash: null
+    })
+    return res.ok ? null : `WRITE_FAILED: ${res.code}`
+  }
+  const unmarked = await mark()
+  if (unmarked) return errorResult(unmarked)
+
   const changed: string[] = []
   // T104 §2.3: editing title/spec/body invalidates a manifest stamp — but the
   // edit still succeeds (zero friction, §2.3 "permitidos"). The gate re-hashes
@@ -2577,8 +2636,10 @@ const updateCardHandler: Handler = async (args, ctx) => {
     changed.push('body')
     touchesFingerprint = true
   }
+  const lost = await mark()
+  if (lost) return errorResult(lost)
   const warning =
-    card.approved && touchesFingerprint
+    card.approved && (touchesFingerprint || bot)
       ? 'this card had a manifest approval; this edit voids the stamp — dispatch will fall back to a per-card confirm (manifest-stale) until it goes through a manifest again.'
       : undefined
   return textResult({ ok: true, op: 'update_card', slug, changed, ...(warning ? { warning } : {}) })
@@ -2717,6 +2778,7 @@ function manifestBuildErrorMessage(err: ManifestBuildError): string {
  * disclosed at parking time; the silent path resolves them fresh, since there
  * is no confirm to have parked them earlier).
  */
+const OPERATOR_GO = 'manifest go'
 async function stampManifestAndAck(
   folder: string,
   resolved: readonly ManifestCardResolved[],
@@ -2734,11 +2796,12 @@ async function stampManifestAndAck(
     selectedSlugs,
     Date.now(),
     substrateOverrides,
-    caller?.kind === 'run'
-      ? `run:${caller.scope.sessionId}`
-      : caller?.kind === 'worker'
-        ? `worker:${caller.scope.workerId}`
-        : null
+    unattendedOf(caller) ?? null,
+    approvalSource === OPERATOR_GO
+      ? 'operator'
+      : caller?.kind === 'bot'
+        ? { bot: caller.scope.botId }
+        : undefined
   )
   const skipped = resolved.map((r) => r.slug).filter((slug) => !selectedSlugs.includes(slug))
   // Campaign spec §3.2: each stamped card drains into a dispatch — one ledger row per card.
@@ -2865,7 +2928,7 @@ const submitManifestHandler: Handler = async (args, ctx) => {
       resolved,
       selectedSlugs,
       substrateOverrides,
-      'manifest go',
+      OPERATOR_GO,
       ctx.caller
     )
   }
@@ -3237,7 +3300,7 @@ async function sendNow(
   // Automations P5 S-12 (R-7, D-4): the turn a run's message causes triggers no automation. Marked
   // before the send, so a turn that starts the instant the message lands is already covered.
   // Automations P6: a worker's message too: the same loop, one session causing another's turn.
-  const byRun = ctx.caller?.kind === 'run' || ctx.caller?.kind === 'worker'
+  const byRun = runOf(ctx) !== undefined
   if (byRun) markMessagedTurn(sessionId)
   const sent = await sendPeerMessage(sessionId, body)
   if (!sent.ok) {

@@ -1019,6 +1019,13 @@ async function confirmDispatch(): Promise<void> {
       ui.pushToast({ kind: 'info', title: t('roadmap.dispatch.internalNote') })
       return
     }
+    // Before the spawn: until main hears it, a card a bot wrote starts that bot's child.
+    await window.api.roadmapConfirmDispatch({
+      folder: roadmap.folderPath,
+      slug: dc.card.slug,
+      prompt: dc.prompt,
+      ...(dc.isGenerate ? { generate: true } : {})
+    })
     // dc.routing/dc.substrate carry whatever the operator left in the override
     // pickers — prefilled from the routing table / the card's substrate,
     // editable before Allow (T97/T102). `!dc.isGenerate` (T130 S4): a Generate

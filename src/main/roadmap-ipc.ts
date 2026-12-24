@@ -87,11 +87,13 @@ import {
   type RoadmapCard
 } from './roadmap-core'
 import { createRoadmapWatcher, scanRoadmapDir, type RoadmapWatcherHandle } from './roadmap-watcher'
+import { dropCardChild } from './bots/bot-sessions'
 import { pokeManifestDrain } from './manifest-drain'
 import {
   asksForVerifier,
   bindStepSession,
   noteBoardCardSpawn,
+  noteCardChild,
   noticeVerifierRefused
 } from './missions/dispatch'
 import { withPageFileLock } from './mcp/memory-store'
@@ -125,6 +127,8 @@ export type RoadmapDispatchPlan =
       provenanceAuthor: RoadmapCard['provenance']['author']
       grantId: string | null
       grantBudgetRemaining: number | null
+      /** The bot whose mark the card had when this prompt was read from it. */
+      botWrote?: string
     }
   | {
       ok: true
@@ -134,6 +138,7 @@ export type RoadmapDispatchPlan =
       reason: DispatchConfirmReason
       /** T104: set only for `reason: 'manifest-stale'` — the "summarized diff". */
       staleFields?: ApprovalStaleField[]
+      botWrote?: string
     }
   | { ok: false; code: RoadmapWriteCode }
 
@@ -302,7 +307,8 @@ export async function atomicWrite(file: string, content: string): Promise<void> 
 export async function writeCardFields(
   folder: string,
   slug: unknown,
-  updates: Record<string, string | null>
+  /** Or what to write once the card is read, under its lock. */
+  updates: Record<string, string | null> | ((card: RoadmapCard) => Record<string, string | null>)
 ): Promise<{ ok: true } | { ok: false; code: RoadmapWriteCode }> {
   const { roadmapDir } = await resolveRoadmap(folder)
   const file = resolveCardFile(roadmapDir, slug)
@@ -318,7 +324,9 @@ export async function writeCardFields(
         return { ok: false, code: 'not-found' }
       }
       try {
-        await atomicWrite(file, updateFrontmatterFields(content, updates))
+        const fields =
+          typeof updates === 'function' ? updates(parseCard(content, String(slug))) : updates
+        await atomicWrite(file, updateFrontmatterFields(content, fields))
         return { ok: true }
       } catch {
         return { ok: false, code: 'write-failed' }
@@ -1012,12 +1020,39 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
   ipcMain.handle(
     'roadmap:planDispatch',
     async (_e, args: { folder: string; slug: string; labels: BootPromptLabels }) => {
-      const plan = await planDispatchCore(args?.folder ?? '', args?.slug, args?.labels)
+      const plan = await planDispatchCore(args?.folder ?? '', args?.slug, args?.labels, true)
       // Missions v4 S-26: a card that is the work of a step spawns a session holding that step's verbs.
       if (plan.ok && typeof args?.slug === 'string') {
         await noteBoardCardSpawn(args?.folder ?? '', args.slug, undefined, plan.prompt)
+        noteCardChild(plan.botWrote, plan.prompt)
       }
       return plan
+    }
+  )
+
+  // Automations P8 S-3: the operator confirmed Dispatch (or Generate) of a card a bot wrote, so what starts
+  // is theirs. Until this is said, the prompt starts the bot's child. The mark goes only if the card still
+  // says what the operator read; Generate starts a side task and leaves it.
+  ipcMain.handle(
+    'roadmap:confirmDispatch',
+    async (
+      _e,
+      args: { folder: string; slug: string; prompt: string; generate?: boolean }
+    ): Promise<{ ok: true }> => {
+      if (typeof args?.prompt !== 'string') return { ok: true }
+      const read = boardPlans.get(args.prompt)
+      if (!read) return { ok: true }
+      boardPlans.delete(args.prompt)
+      dropCardChild(args.prompt)
+      if (!args.generate) {
+        await writeCardFields(
+          args.folder ?? '',
+          args.slug,
+          (card): Record<string, string | null> =>
+            computeCardApprovalHash(card) === read ? { botWrote: null } : {}
+        )
+      }
+      return { ok: true }
     }
   )
 
@@ -1027,7 +1062,12 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
   ipcMain.handle(
     'roadmap:planGenerate',
     (_e, args: { folder: string; slug: string; artifact: string; labels: GeneratorPromptLabels }) =>
-      planGenerateCore(args?.folder ?? '', args?.slug, args?.artifact, args?.labels)
+      planGenerateCore(args?.folder ?? '', args?.slug, args?.artifact, args?.labels).then(
+        (plan) => {
+          if (plan.ok) noteCardChild(plan.botWrote, plan.prompt)
+          return plan
+        }
+      )
   )
 
   // Refund a unit reserved by `planDispatch` when the renderer's spawn failed —
@@ -1271,6 +1311,7 @@ async function gateAndReserve(
   prompt: string
 ): Promise<RoadmapDispatchPlan> {
   const provenanceAuthor = card.provenance.author
+  const mark = card.botWrote ? { botWrote: card.botWrote } : {}
   // BUG-43: resolve the posture BEFORE the synchronous snapshot→decide→reserve
   // block so the atomic-reserve guarantee (grant-registry §reserve) still holds.
   const askOff = !(await readMcpAsk())
@@ -1302,7 +1343,8 @@ async function gateAndReserve(
         prompt,
         provenanceAuthor,
         grantId: null,
-        grantBudgetRemaining: null
+        grantBudgetRemaining: null,
+        ...mark
       }
     }
     if (reserve(gate.grantId)) {
@@ -1318,7 +1360,8 @@ async function gateAndReserve(
         prompt,
         provenanceAuthor,
         grantId: gate.grantId,
-        grantBudgetRemaining
+        grantBudgetRemaining,
+        ...mark
       }
     }
     // The grant died between snapshot and reserve (a concurrent spend drained
@@ -1352,7 +1395,9 @@ async function gateAndReserve(
 export async function planDispatchCore(
   folder: string,
   slug: unknown,
-  labels: BootPromptLabels
+  labels: BootPromptLabels,
+  /** Asked from the board, where the operator is there to answer for a card a bot wrote. */
+  onBoard = false
 ): Promise<RoadmapDispatchPlan> {
   const built = await buildDispatchPrompt(folder, slug, labels)
   if (!built.ok) return built
@@ -1361,8 +1406,29 @@ export async function planDispatchCore(
     await noticeVerifierRefused(folder, built.card.slug)
     return { ok: false, code: 'bad-args' }
   }
-  return gateAndReserve(folder, built.card, built.prompt)
+  return onBoard && built.card.botWrote
+    ? askForBotCard(built.card, built.prompt)
+    : gateAndReserve(folder, built.card, built.prompt)
 }
+
+/**
+ * Automations P8 S-3: on the board a card with a bot's mark always asks, whatever approval it has. The
+ * confirm is what makes it the operator's (`roadmap:confirmDispatch`), so what they read is kept.
+ */
+function askForBotCard(card: RoadmapCard, prompt: string): RoadmapDispatchPlan {
+  boardPlans.set(prompt, computeCardApprovalHash(card))
+  return {
+    ok: true,
+    mode: 'confirm',
+    prompt,
+    provenanceAuthor: card.provenance.author,
+    reason: 'agent-provenance',
+    botWrote: card.botWrote
+  }
+}
+
+/** By the prompt shown to the operator: the fingerprint of the card it was built from. */
+const boardPlans = new Map<string, string>()
 
 /**
  * Shared server-side Generate-prompt build for `roadmap:planGenerate` (T130
@@ -1410,7 +1476,9 @@ export async function planGenerateCore(
   if (!isArtifactKey(artifact)) return { ok: false, code: 'bad-args' }
   const built = await buildGeneratePrompt(folder, slug, artifact, labels)
   if (!built.ok) return built
-  return gateAndReserve(folder, built.card, built.prompt)
+  return built.card.botWrote
+    ? askForBotCard(built.card, built.prompt)
+    : gateAndReserve(folder, built.card, built.prompt)
 }
 
 /**
@@ -1758,7 +1826,12 @@ export async function stampManifestApprovals(
    * Automations P5 S-12: the run whose credential submitted the manifest (`run:<sid>`), or `null` for
    * any other caller, which removes a `dispatchedBy` an earlier run's stamp left.
    */
-  dispatchedBy: string | null = null
+  dispatchedBy: string | null = null,
+  /**
+   * Automations P8 S-3: the bot that submits it, whose mark the card gets with the stamp; or `operator` for
+   * their Allow, which clears a mark if the card still says what they read. Any other caller leaves it.
+   */
+  by?: { bot: string } | 'operator'
 ): Promise<{ stamped: string[]; failed: string[] }> {
   const selected = new Set(selectedSlugs)
   const stamped: string[] = []
@@ -1775,7 +1848,12 @@ export async function stampManifestApprovals(
       dispatchedBy
     }
     if (override !== undefined && isCardSubstrate(override)) updates.substrate = override
-    const res = await writeCardFields(folder, row.slug, updates)
+    if (by && by !== 'operator') updates.botWrote = by.bot
+    const res = await writeCardFields(folder, row.slug, (card) =>
+      by === 'operator' && card.botWrote && computeCardApprovalHash(card) === row.bodyHash
+        ? { ...updates, botWrote: null }
+        : updates
+    )
     if (res.ok) stamped.push(row.slug)
     else failed.push(row.slug)
   }

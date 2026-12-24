@@ -270,6 +270,12 @@ export interface RoadmapCard {
    */
   dispatchedBy?: string
   /**
+   * Automations P8 S-3: the bot that created, edited or submitted this card. Whoever submits it, it starts
+   * that bot's child, behind the gate. Only the operator clears it: Allow on a manifest that lists the
+   * card, or the confirm of Dispatch on the board. `update_card` refuses it.
+   */
+  botWrote?: string
+  /**
    * Missions v4 S-10: the mission, milestone and step this card is the dispatched work of. Stamped
    * ONLY by Harnu when a step is dispatched (`missions/cards.ts`), never by a verb: `update_card`
    * refuses all three. A card with none of them is an ordinary board card.
@@ -485,6 +491,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
   const approved = unquote(fm.scalars.get('approved') ?? '') || undefined
   const approvedBodyHash = unquote(fm.scalars.get('approvedBodyHash') ?? '') || undefined
   const dispatchedBy = readOptionalScalar(fm, 'dispatchedBy')
+  const botWrote = readOptionalScalar(fm, 'botWrote')
   // Missions v4 S-10: read like `session` — blank or `null` degrades to absent.
   const mission = readOptionalScalar(fm, 'mission')
   const milestone = readOptionalScalar(fm, 'milestone')
@@ -515,6 +522,7 @@ export function parseCard(content: string, slug: string): RoadmapCard {
     ...(approved ? { approved } : {}),
     ...(approvedBodyHash ? { approvedBodyHash } : {}),
     ...(dispatchedBy ? { dispatchedBy } : {}),
+    ...(botWrote ? { botWrote } : {}),
     ...(mission ? { mission } : {}),
     ...(milestone ? { milestone } : {}),
     ...(step ? { step } : {}),
@@ -1016,6 +1024,8 @@ export const CARD_CONTROLLED_FIELDS = [
   'approvedBodyHash',
   // Automations P5 S-12: written only by the manifest stamp, beside `approved`.
   'dispatchedBy',
+  // Automations P8 S-3: written by Harnu when a bot writes the card, cleared by the operator only.
+  'botWrote',
   // Missions v4 S-10: stamped by Harnu when a step is dispatched (`missions/cards.ts`).
   'mission',
   'milestone',

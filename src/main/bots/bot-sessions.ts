@@ -1,0 +1,747 @@
+/**
+ * Automations P8 S-3: which bot a session belongs to, and the one way a bot's session starts (spec "Which
+ * session is a bot's", contracts §3 and §4). A routine, a Talk and a child all come through
+ * {@link prepareBotSession}, on a start, a resume and a fork, so none of them can miss the gate.
+ *
+ * Everything here fails closed: what is missing, unreadable or unexpected gives a {@link BotRefusal}, and
+ * the caller starts nothing and shows why.
+ *
+ * The record of a session is `<userData>/bot-sessions/<bot id>/<record id>.json`, with the ids of its
+ * sessions in `<record id>.starts`, one JSON line each. The gate's own `SessionStart` hook appends to it, so
+ * a `/clear`, a `/resume` or a fork inside a session is noted with the Hook Bridge down too. Harnu writes
+ * the id it minted there before the spawn: a hook that never ran cannot leave a session unknown.
+ */
+
+import { app } from 'electron'
+import { promises as fs, type Dirent } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import * as path from 'node:path'
+import { atomicWriteFile } from '../mcp/atomic-write'
+import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
+import { runFile } from '../spawn-runner'
+import type { StoredAutomation } from '../automations/store'
+import type { Bot } from '../automations/types'
+import { botHome, whenOf } from './bots-core'
+import { isBadHome, readBotContext, readBotHome } from './files'
+import {
+  buildGate,
+  gateProblems,
+  hasShell,
+  recordBase,
+  withGate,
+  type BotColumn,
+  type Gate
+} from './gate-core'
+import { checkSandbox, type SandboxCheck } from './sandbox-probe'
+
+// ---- Why a session does not start ------------------------------------------------------------
+
+export type BotRefusalKey =
+  | 'badHome'
+  | 'homeGone'
+  | 'homeFailed'
+  | 'storeUnread'
+  | 'gateLost'
+  | 'gone'
+  | 'noResume'
+  | 'noSandbox'
+
+/** `key` is a key of `automations.bot.*`, `params` what fills it. */
+export interface BotRefusal {
+  ok: false
+  key: BotRefusalKey
+  params: Record<string, string>
+  /** `noSandbox` only: what the check said. */
+  sandbox?: Extract<SandboxCheck, { ok: false }>
+}
+
+const refuse = (key: BotRefusalKey, params: Record<string, string> = {}): BotRefusal => ({
+  ok: false,
+  key,
+  params
+})
+
+/** The English of {@link BotRefusalKey}, for the terminal and the control server; the deck has the same. */
+const ENGLISH: Record<BotRefusalKey, string> = {
+  badHome: '{path} is a link to another place, so {bot} does not run.',
+  homeGone: '{path} is missing, so {bot} does not run. Save its instructions to create it again.',
+  homeFailed: 'Harnu cannot read or create {path}, so {bot} does not run.',
+  storeUnread: 'Harnu could not read its automations, so bots do not start.',
+  gateLost:
+    '{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.',
+  gone: 'Its bot was removed, so it does not run.',
+  noResume:
+    'Sessions here cannot be resumed: a session record of {bot} cannot be read, so Harnu cannot tell which are its own. Start a new one.',
+  noSandbox:
+    '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands'
+}
+export const BOT_REFUSAL_ENGLISH: Readonly<Record<BotRefusalKey, string>> = ENGLISH
+
+const fill = (text: string, params: Record<string, string>): string =>
+  text.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? '')
+
+/** The second line of `noSandbox`, by what the check said (contracts §4). */
+const SANDBOX_ENGLISH = {
+  noSandboxLinux: 'Install what is missing: {command}',
+  cannotStart: 'bubblewrap is installed, but this system does not let it start.'
+} as const
+export const BOT_SANDBOX_ENGLISH: Readonly<Record<keyof typeof SANDBOX_ENGLISH, string>> =
+  SANDBOX_ENGLISH
+
+/** What to do about a missing sandbox, as a key of `automations.bot.*`; undefined off Linux. */
+export function sandboxLine(
+  why: Extract<SandboxCheck, { ok: false }>['why'],
+  command?: string
+): { key: keyof typeof SANDBOX_ENGLISH; params: Record<string, string> } | undefined {
+  if (why === 'cannot-start') return { key: 'cannotStart', params: {} }
+  if (why !== 'missing' || process.platform !== 'linux') return undefined
+  return { key: 'noSandboxLinux', params: { command: command ?? 'bubblewrap, socat' } }
+}
+
+/** What the operator, or the calling session, reads. */
+export function refusalText(r: BotRefusal): string {
+  const more = r.sandbox && sandboxLine(r.sandbox.why, r.sandbox.command)
+  return [
+    fill(ENGLISH[r.key], r.params),
+    ...(more ? [fill(SANDBOX_ENGLISH[more.key], more.params)] : [])
+  ].join('\n')
+}
+
+const CODES: Record<BotRefusalKey, string> = {
+  badHome: 'BOT_HOME_IS_LINK',
+  homeGone: 'BOT_HOME_GONE',
+  homeFailed: 'BOT_HOME_FAILED',
+  storeUnread: 'BOT_STORE_UNREAD',
+  gateLost: 'BOT_GATE_LOST',
+  gone: 'BOT_GONE',
+  noResume: 'BOT_RECORD_UNREAD',
+  noSandbox: 'NO_SANDBOX'
+}
+
+/** The same for a calling session: `CODE: text`. */
+export const refusalError = (r: BotRefusal): string => `${CODES[r.key]}: ${refusalText(r)}`
+
+// ---- What the rest of the app gives this module ----------------------------------------------
+
+export interface BotStore {
+  bots: Bot[]
+  automations: StoredAutomation[]
+  readOnly?: string
+}
+let readStore: (() => Promise<BotStore>) | null = null
+/** Set by the scheduler, which owns the store. Without it the store counts as unreadable. */
+export function setBotStore(fn: (() => Promise<BotStore>) | null): void {
+  readStore = fn
+}
+let writeMcpConfig: ((scope: Scope) => Promise<string | undefined>) | null = null
+/** Set by the control server. Without it a bot's session has no Harnu verbs. */
+export function setBotMcpConfigWriter(
+  fn: ((scope: Scope) => Promise<string | undefined>) | null
+): void {
+  writeMcpConfig = fn
+}
+
+async function storeNow(): Promise<BotStore | null> {
+  try {
+    const s = readStore && (await readStore())
+    return s && !s.readOnly ? s : null
+  } catch {
+    return null
+  }
+}
+
+const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
+const recordsRoot = (): string => path.join(app.getPath('userData'), 'bot-sessions')
+
+// ---- Paths and repositories ------------------------------------------------------------------
+
+/** The real path of `p`; of its nearest folder that exists, plus the rest, when it is not there. */
+export async function nearestReal(p: string): Promise<string> {
+  const full = path.resolve(p)
+  try {
+    return await fs.realpath(full)
+  } catch (e) {
+    const up = path.dirname(full)
+    if (errorCode(e) !== 'ENOENT' || up === full) throw e
+    return path.join(await nearestReal(up), path.basename(full))
+  }
+}
+
+/** `p`, or the nearest folder above it that is there. */
+async function nearestFolder(p: string): Promise<string> {
+  const there = await fs.stat(p).then(
+    (s) => s.isDirectory(),
+    () => false
+  )
+  return there || path.dirname(p) === p ? p : nearestFolder(path.dirname(p))
+}
+
+const within = (root: string, p: string): boolean =>
+  p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
+
+export interface RepoFacts {
+  mainCheckout?: string
+  /** Every linked worktree, real paths. */
+  worktrees: string[]
+  /** The common git directory. */
+  gitDir?: string
+}
+
+const GIT_TIMEOUT_MS = 10_000
+
+/** The repository `folder` (a real path) is in. Throws when git cannot say: that is not "no repository". */
+export async function repoFacts(folder: string): Promise<RepoFacts> {
+  const git = (args: string[]): Promise<string> =>
+    runFile('git', ['-C', folder, ...args], {
+      timeout: GIT_TIMEOUT_MS,
+      env: { ...process.env, LC_ALL: 'C' }
+    }).then((r) => r.stdout)
+  let common: string
+  try {
+    common = (await git(['rev-parse', '--git-common-dir'])).replace(/\r?\n$/, '')
+  } catch (e) {
+    const said = String((e as { stderr?: unknown }).stderr ?? '')
+    if (/not a git repository/.test(said)) return { worktrees: [] }
+    throw e
+  }
+  const listed = (await git(['worktree', 'list', '--porcelain']))
+    .split('\n')
+    .flatMap((l) => (l.startsWith('worktree ') ? [l.slice('worktree '.length)] : []))
+  const [main, ...linked] = await Promise.all(listed.map(nearestReal))
+  return {
+    ...(main ? { mainCheckout: main } : {}),
+    worktrees: linked,
+    gitDir: await nearestReal(path.resolve(folder, common))
+  }
+}
+
+/** Whether a path is in `folder`, in its repository, or in a worktree of it. For the control server. */
+export async function repoTest(folder: string): Promise<(p: string) => Promise<boolean>> {
+  const real = await nearestReal(folder)
+  const repo = await repoFacts(real)
+  const roots = [real, ...(repo.mainCheckout ? [repo.mainCheckout] : []), ...repo.worktrees]
+  return async (p) => {
+    const at = await nearestReal(p).catch(() => null)
+    return at !== null && roots.some((r) => within(r, at))
+  }
+}
+
+/** Both the name and the real place of another bot's home, so a home that became a link is covered twice. */
+async function placesOf(home: string): Promise<string[]> {
+  const named = path.join(await nearestReal(path.dirname(home)), path.basename(home))
+  const real = await nearestReal(home)
+  return real === named ? [named] : [named, real]
+}
+
+// ---- The records -----------------------------------------------------------------------------
+
+export interface SessionRecord {
+  recordId: string
+  /** Real path of the bot's home. */
+  home: string
+  kind: 'routine' | 'talk' | 'child'
+  /** The record of the session it was started or forked from. */
+  parent?: string
+}
+
+export interface OwnedSession {
+  botId: string
+  record: SessionRecord
+}
+
+/** Bots with a record that cannot be read, and the homes their other records name. */
+interface BrokenBot {
+  botId: string
+  homes: string[]
+}
+
+interface Records {
+  owner?: OwnedSession
+  /** `null`: the folder of records itself cannot be read, so nothing is known. */
+  broken: BrokenBot[] | null
+}
+
+const KINDS: readonly string[] = ['routine', 'talk', 'child']
+
+function parseRecord(text: string, recordId: string): SessionRecord | null {
+  try {
+    const raw = JSON.parse(text) as Partial<SessionRecord> | null
+    if (!raw || raw.recordId !== recordId || typeof raw.home !== 'string') return null
+    if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) return null
+    return {
+      recordId,
+      home: raw.home,
+      kind: raw.kind,
+      ...(typeof raw.parent === 'string' ? { parent: raw.parent } : {})
+    }
+  } catch {
+    return null
+  }
+}
+
+const ID_IN_LINE = /"session_id"\s*:\s*"([0-9a-fA-F-]{36})"/g
+
+/** The ids of a `.starts` file, or null when a line of it names none. */
+function parseStarts(text: string): string[] | null {
+  const ids: string[] = []
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue
+    const found = [...line.matchAll(ID_IN_LINE)].map((m) => m[1].toLowerCase())
+    if (found.length === 0) return null
+    ids.push(...found)
+  }
+  return ids
+}
+
+/** What a file said when it was last read. It is read again when its size or time changes. */
+const cache = new Map<string, { stamp: string; value: unknown }>()
+
+/** Throws when it cannot be read; `parse` answers null for a file that makes no sense. */
+async function readCached<T>(file: string, parse: (text: string) => T): Promise<T> {
+  const s = await fs.stat(file, { bigint: true })
+  const stamp = `${s.ino}:${s.size}:${s.mtimeNs}`
+  const had = cache.get(file)
+  if (had?.stamp === stamp) return had.value as T
+  const value = parse(await fs.readFile(file, 'utf8'))
+  cache.set(file, { stamp, value })
+  return value
+}
+
+/** Everything the records say about `sessionId`, read now. */
+async function readRecords(sessionId: string): Promise<Records> {
+  const root = recordsRoot()
+  const id = sessionId.toLowerCase()
+  let dirs: Dirent[]
+  try {
+    dirs = await fs.readdir(root, { withFileTypes: true })
+  } catch (e) {
+    return errorCode(e) === 'ENOENT' ? { broken: [] } : { broken: null }
+  }
+  const broken: BrokenBot[] = []
+  let owner: (OwnedSession & { at: number }) | undefined
+  for (const { name: botId } of dirs.filter((d) => !d.name.startsWith('.'))) {
+    const dir = path.join(root, botId)
+    const homes = new Set<string>()
+    let whole = true
+    const names = await fs.readdir(dir).catch(() => null)
+    const ids = new Set(
+      (names ?? []).flatMap((n) => /^([^.].*)\.(?:json|starts)$/.exec(n)?.[1] ?? [])
+    )
+    if (names === null) whole = false
+    for (const recordId of ids) {
+      const base = path.join(dir, recordId)
+      const record = await readCached(`${base}.json`, (t) => parseRecord(t, recordId)).catch(
+        () => null
+      )
+      if (record) homes.add(record.home)
+      const starts = await readCached(`${base}.starts`, parseStarts).catch(() => null)
+      if (!record || !starts) {
+        whole = false
+        continue
+      }
+      if (!starts.includes(id)) continue
+      // Resumed inside a second bot's Talk, it is the bot's that started it last.
+      const at = await fs.stat(`${base}.starts`).then(
+        (s) => s.mtimeMs,
+        () => 0
+      )
+      if (!owner || at >= owner.at) owner = { botId, record, at }
+    }
+    if (!whole) broken.push({ botId, homes: [...homes] })
+  }
+  return { ...(owner ? { owner: { botId: owner.botId, record: owner.record } } : {}), broken }
+}
+
+/** The bot a session is of, or undefined. For who is asking and who may be messaged, never to start one. */
+export async function ownerOf(sessionId: string): Promise<OwnedSession | undefined> {
+  return (await readRecords(sessionId)).owner
+}
+
+/** Whether `cwd` is a place where the unreadable record of `bad` may be about the session there. */
+async function covers(bad: BrokenBot, cwd: string, store: BotStore | null): Promise<boolean> {
+  const bot = store?.bots.find((b) => b.id === bad.botId)
+  const places = [
+    ...bad.homes,
+    ...(bot ? [botHome(bot), ...(bot.home === 'repo' ? [bot.folder] : [])] : []),
+    ...(store?.automations ?? []).filter((a) => a.ownerBot === bad.botId).flatMap((a) => a.folders)
+  ]
+  // Nothing says where it worked: any session may be its own.
+  if (places.length === 0) return true
+  try {
+    const at = await nearestReal(cwd)
+    const { gitDir } = await repoFacts(await nearestFolder(at))
+    for (const p of places) {
+      const root = await nearestReal(p)
+      if (within(root, at)) return true
+      // The same repository, whichever worktree of it.
+      if (gitDir && (await repoFacts(await nearestFolder(root))).gitDir === gitDir) return true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Whose session is about to be resumed or forked: a bot's, an ordinary one (`null`), or one that may not
+ * be, because a record that could name it cannot be read.
+ */
+export async function resumeOwner(
+  sessionId: string,
+  cwd: string
+): Promise<OwnedSession | BotRefusal | null> {
+  const { owner, broken } = await readRecords(sessionId)
+  if (broken === null) return refuse('noResume', { bot: recordsRoot() })
+  if (broken.length > 0) {
+    const store = await storeNow()
+    for (const bad of broken) {
+      if (await covers(bad, cwd, store)) {
+        const name = store?.bots.find((b) => b.id === bad.botId)?.name
+        return refuse('noResume', { bot: name ?? bad.botId })
+      }
+    }
+  }
+  return owner ?? null
+}
+
+/** Write a session's record, and the id it is about to have, before it starts. */
+async function writeRecord(
+  userData: string,
+  botId: string,
+  record: SessionRecord,
+  sessionId: string
+): Promise<void> {
+  const base = recordBase(userData, botId, record.recordId)
+  await fs.mkdir(path.dirname(base), { recursive: true, mode: 0o700 })
+  try {
+    await fs.writeFile(
+      `${base}.starts`,
+      `${JSON.stringify({ session_id: sessionId, source: 'harnu' })}\n`,
+      { mode: 0o600, flag: 'wx' }
+    )
+    await atomicWriteFile(`${base}.json`, JSON.stringify(record), 0o600)
+  } catch (e) {
+    await Promise.all(
+      ['.starts', '.json'].map((s) => fs.rm(base + s, { force: true }).catch(() => {}))
+    )
+    throw e
+  }
+}
+
+// ---- Starting one ----------------------------------------------------------------------------
+
+export interface BotStart {
+  botId: string
+  kind: SessionRecord['kind']
+  /** A routine's own choice; a Talk's and a child's column is worked out here. */
+  mode?: 'read-only' | 'make-changes'
+  /** The folder it works in. */
+  folder: string
+  /** The id Harnu minted, or the one it resumes. */
+  sessionId: string
+  webSwitch?: boolean
+  /** The Hook Bridge's `--settings` JSON, or null when it is down. */
+  hookSettingsJson: string | null
+  /** The routine this is a run of, and its name for the operator. */
+  automationId?: string
+  routine?: string
+  /** A resume keeps its record. */
+  resumes?: SessionRecord
+  /** The record it was forked or started from. */
+  parent?: string
+}
+
+export interface BotReady {
+  ok: true
+  column: BotColumn
+  gate: Gate
+  bot: Bot
+  /** What Harnu adds to its system prompt; absent for a child. */
+  context?: string
+  /** Its own `--mcp-config`, when it has verbs and the control server is up. */
+  mcpConfigPath?: string
+}
+
+const CONTEXT_KEYS: Record<string, BotRefusalKey> = {
+  BAD_HOME: 'badHome',
+  HOME_GONE: 'homeGone',
+  HOME_FAILED: 'homeFailed'
+}
+
+const localDate = (d = new Date()): string =>
+  [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+
+function hooksOf(json: string | null): Record<string, unknown> | null {
+  if (!json) return null
+  const { hooks } = JSON.parse(json) as { hooks?: Record<string, unknown> }
+  return hooks ?? null
+}
+
+/** Whether a session of this column can start with the sandbox as it is. */
+const needsSandbox = (column: BotColumn): boolean =>
+  hasShell(column) || process.platform === 'win32'
+
+/**
+ * Check everything a bot's session needs and build its gate. Nothing has started when it answers; the
+ * record is written last, so a refused start leaves none.
+ */
+export async function prepareBotSession(start: BotStart): Promise<BotReady | BotRefusal> {
+  const store = await storeNow()
+  if (!store) return refuse('storeUnread')
+  const bot = store.bots.find((b) => b.id === start.botId)
+  if (!bot) return refuse('gone')
+  const no = (key: BotRefusalKey, at = ''): BotRefusal => refuse(key, { bot: bot.name, path: at })
+
+  const found = await readBotHome(bot)
+  if (!found.ok) return no(found.error, found.path)
+
+  let column: BotColumn =
+    start.kind === 'child' ? 'child' : start.kind === 'talk' ? 'talk' : (start.mode ?? 'read-only')
+  if (needsSandbox(column)) {
+    const sandbox = await checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
+    if (!sandbox.ok) {
+      if (column !== 'talk' || sandbox.why === 'windows') {
+        return {
+          ...refuse('noSandbox', { bot: bot.name, routine: start.routine ?? bot.name }),
+          sandbox
+        }
+      }
+      column = 'talk-no-sandbox'
+    }
+  }
+
+  // The rules are written for the real path: a rule for a name that is a link matches nothing.
+  let at = start.folder
+  try {
+    const userData = await nearestReal(app.getPath('userData'))
+    at = botHome(bot)
+    const home = await fs.realpath(at)
+    at = start.folder
+    const workFolder = await fs.realpath(at)
+    const repo = await repoFacts(workFolder)
+    const otherHomes = (
+      await Promise.all(
+        store.bots
+          .filter((b) => b.id !== bot.id)
+          .map((b) => {
+            at = botHome(b)
+            return placesOf(at)
+          })
+      )
+    ).flat()
+
+    let context: string | undefined
+    if (column !== 'child') {
+      const routines = store.automations
+        .filter((a) => a.ownerBot === bot.id)
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          when: whenOf(a.triggers),
+          prompt: a.do.kind === 'prompt' ? a.do.prompt : a.do.goal
+        }))
+      // Told and read by its real path, which is the one the rules name.
+      const there: Bot = { ...bot, home: 'general', folder: home }
+      try {
+        context = await readBotContext(there, routines, localDate())
+      } catch (e) {
+        const [code, where] = String((e as Error).message).split(/: (.*)/s)
+        return no(CONTEXT_KEYS[code] ?? (isBadHome(e) ? 'badHome' : 'homeFailed'), where ?? home)
+      }
+    }
+
+    const verbs = botVerbs(column)
+    const scope: BotScope | null =
+      column === 'child'
+        ? null
+        : {
+            role: 'bot',
+            botId: bot.id,
+            column,
+            folder: workFolder,
+            sessionId: start.sessionId,
+            ...(start.automationId ? { automationId: start.automationId } : {})
+          }
+    const written = scope && (await writeMcpConfig?.(scope))
+    const mcpConfigPath = written ? await fs.realpath(written) : undefined
+
+    const record: SessionRecord = start.resumes ?? {
+      recordId: randomUUID(),
+      home,
+      kind: start.kind,
+      ...(start.parent ? { parent: start.parent } : {})
+    }
+    const gate = buildGate({
+      column,
+      bot,
+      home,
+      otherHomes,
+      workFolder,
+      ...(repo.mainCheckout ? { mainCheckout: repo.mainCheckout } : {}),
+      otherWorktrees: repo.worktrees.filter((w) => w !== workFolder),
+      ...(repo.gitDir ? { gitDir: repo.gitDir } : {}),
+      userData,
+      webSwitch: start.webSwitch === true,
+      verbs,
+      recordId: record.recordId,
+      hooks: hooksOf(start.hookSettingsJson)
+    })
+    if (!start.resumes) {
+      at = recordsRoot()
+      await writeRecord(userData, bot.id, record, start.sessionId)
+    }
+    return {
+      ok: true,
+      column,
+      gate,
+      bot,
+      ...(context !== undefined ? { context } : {}),
+      ...(mcpConfigPath ? { mcpConfigPath } : {})
+    }
+  } catch (e) {
+    console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
+    return no('homeFailed', at)
+  }
+}
+
+/**
+ * Read the command line about to be started. A problem means the gate is not what was built, and nothing
+ * may start. The one place that also notes it for the probe (contracts §5).
+ */
+export async function checkFinal(
+  argv: readonly string[],
+  ready: BotReady,
+  folder: string
+): Promise<BotRefusal | null> {
+  const problems = gateProblems(argv, ready.gate)
+  if (problems.length > 0) {
+    console.error('[bots] not started, the gate was not in place:', problems.join('; '))
+    return refuse('gateLost', { bot: ready.bot.name })
+  }
+  const out = process.env.HARNU_BOT_PROBE_OUT
+  if (out) {
+    await fs.appendFile(out, `${JSON.stringify({ column: ready.column, folder, argv })}\n`, {
+      mode: 0o600
+    })
+  }
+  return null
+}
+
+/** The command line of a Talk or a child in a terminal: how it starts, then only what is named here. */
+export function terminalArgv(input: {
+  base: readonly string[]
+  ready: BotReady
+  model?: string
+  effort?: string
+  /** Real path of the staged skills. */
+  pluginDir?: string
+  prompt?: string
+}): string[] {
+  const { base, ready, model, effort, pluginDir, prompt } = input
+  return withGate(
+    [
+      ...base,
+      ...(model ? ['--model', model] : []),
+      ...(effort ? ['--effort', effort] : []),
+      ...(ready.context ? ['--append-system-prompt', ready.context] : []),
+      ...(ready.mcpConfigPath ? ['--mcp-config', ready.mcpConfigPath] : []),
+      ...(pluginDir ? ['--plugin-dir', pluginDir] : []),
+      ...(prompt ? ['--', prompt] : [])
+    ],
+    ready.gate
+  )
+}
+
+// ---- A child on its way ------------------------------------------------------------------------
+
+/** Why a bot's child cannot start now, or null. Asked before anything is dispatched. */
+export async function childRefusal(botId: string): Promise<BotRefusal | null> {
+  const store = await storeNow()
+  if (!store) return refuse('storeUnread')
+  const bot = store.bots.find((b) => b.id === botId)
+  if (!bot) return refuse('gone')
+  const found = await readBotHome(bot)
+  if (!found.ok) return refuse(found.error, { bot: bot.name, path: found.path })
+  const sandbox = await checkSandbox().catch((): SandboxCheck => ({ ok: false, why: 'missing' }))
+  if (sandbox.ok) return null
+  return { ...refuse('noSandbox', { bot: bot.name, routine: bot.name }), sandbox }
+}
+
+/** What waits for a spawn: a bot's child, told apart by its folder (`create_session`) or its prompt (a card). */
+export interface ChildNote {
+  botId: string
+  folder?: string
+  prompt?: string
+  parent?: string
+}
+
+let waiting: ChildNote[] = []
+/** By the id Harnu's window gave the row. Never forgotten: whatever starts under it is the bot's child. */
+const bound = new Map<string, ChildNote>()
+
+/** Leave a note before the window spawns the child. It never expires, so a slow one is still caught. */
+export function noteBotChild(note: ChildNote): {
+  /** Nothing is coming: take the note back. */
+  drop: () => void
+  /** The window named the child's row: from now on the row's id says whose it is. */
+  bind: (sessionKey: string) => void
+} {
+  const own: ChildNote = {
+    ...note,
+    ...(note.folder !== undefined ? { folder: path.resolve(note.folder) } : {}),
+    ...(note.prompt !== undefined ? { prompt: note.prompt.trim() } : {})
+  }
+  waiting = waiting.filter((n) =>
+    own.prompt !== undefined ? n.prompt !== own.prompt : n.folder !== own.folder
+  )
+  waiting.push(own)
+  const drop = (): void => {
+    waiting = waiting.filter((n) => n !== own)
+  }
+  return {
+    drop,
+    bind: (sessionKey) => {
+      drop()
+      bound.set(sessionKey, own)
+    }
+  }
+}
+
+/** Forget what waits for a card's prompt: the operator confirmed it, so it starts an ordinary session. */
+export function dropCardChild(prompt: string): void {
+  waiting = waiting.filter((n) => n.prompt !== prompt.trim())
+}
+
+/** The note for the session `pty:create` is about to start, if a bot asked for it. */
+export function takeBotChild(spawn: {
+  sessionKey?: string
+  cwd: string
+  agentControlled: boolean
+  prompt?: string
+}): ChildNote | undefined {
+  const mine = spawn.sessionKey === undefined ? undefined : bound.get(spawn.sessionKey)
+  if (mine) return mine
+  const prompt = spawn.prompt?.trim()
+  const found = waiting.find((n) =>
+    n.prompt !== undefined
+      ? n.prompt === prompt
+      : spawn.agentControlled && n.folder === path.resolve(spawn.cwd)
+  )
+  if (!found) return undefined
+  waiting = waiting.filter((n) => n !== found)
+  if (spawn.sessionKey !== undefined) bound.set(spawn.sessionKey, found)
+  return found
+}
+
+/** Whether `sessionId` is a session `botId` started, by its real id or by its row's. */
+export async function isBotChild(botId: string, sessionId: string): Promise<boolean> {
+  if (bound.get(sessionId)?.botId === botId) return true
+  const owner = await ownerOf(sessionId)
+  return owner?.botId === botId && owner.record.kind === 'child'
+}
+
+export function resetBotSessionsForTests(): void {
+  waiting = []
+  bound.clear()
+  cache.clear()
+}
