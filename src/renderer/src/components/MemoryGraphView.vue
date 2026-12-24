@@ -137,7 +137,8 @@ function retitle(): void {
 async function openPage(id: string): Promise<void> {
   const node = data.value?.nodes.find((n) => n.id === id)
   if (!node || !data.value) return
-  const path = `${data.value.memoryDir}/${node.file}`
+  // A global page is outside the project's memory, and its node carries the whole path.
+  const path = node.scope === 'global' ? node.file : `${data.value.memoryDir}/${node.file}`
   const res = await window.api.markdownRead(path)
   if (!alive) return
   // Gone since the graph was read. Any other refusal is for the pane to explain.
