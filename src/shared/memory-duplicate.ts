@@ -20,12 +20,17 @@ const JOINING_SCRIPTS = (
   .map((script) => `\\p{Script_Extensions=${script}}`)
   .join('')
 
-/** One letter or mark of such a script. */
-const JOINABLE = `(?=[\\p{L}\\p{M}])[${JOINING_SCRIPTS}]`
+/**
+ * One letter or mark of such a script that is drawn. Some of their marks are not, and a joiner
+ * leaning on one would outlive it: any number of joiners could then sit behind one letter.
+ */
+const JOINABLE = `(?!\\p{Default_Ignorable_Code_Point})(?=[\\p{L}\\p{M}])[${JOINING_SCRIPTS}]`
 
 /**
- * Where a character no screen draws is part of the text. Each is one, against a character that is
- * drawn, so what stays can say a yes or a no per visible character and never a sentence behind one.
+ * Where a character no screen draws is part of the text. Each leans on a character that is drawn
+ * and stays, so what can be said unseen is bounded by what is seen, never a sentence behind one
+ * character: three states (none, or one of two) on a letter or mark of a joining script and on
+ * `#`, `*`, a digit or a flag letter, five on a pictograph, none on any other character.
  */
 const NEEDED = [
   // The selector that picks the text or the emoji form.
