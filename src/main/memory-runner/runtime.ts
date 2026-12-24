@@ -53,12 +53,20 @@ import {
   parseCard,
   readMissionsDeduped,
   readUserProjects,
+  sessionDigestSetting,
   resolveClaudePath,
   setUserProjectMemoryConsolidation,
   spawnChild,
   rawRm
 } from './seam'
-import { listDigests, readLiveTargets, sessionOf, stageDigest, originCheck } from './stage'
+import {
+  listDigests,
+  readLiveTargets,
+  sessionOf,
+  foldersOfSession,
+  stageDigest,
+  originCheck
+} from './stage'
 
 /** How often the runner looks for a due repository. */
 const POLL_MS = 5_000
@@ -95,6 +103,8 @@ export type SkipReason =
   | 'other-provider'
   | 'settings-unreadable'
   | 'transcripts-unreadable'
+  | 'digests-off'
+  | 'digests-unreadable'
   | 'check-failed'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
@@ -125,6 +135,7 @@ export type TickReport = {
       /**
        * With `other-provider` or `settings-unreadable`: the worktree, as the sidebar names it.
        * With `transcripts-unreadable`: the path of the folder that cannot be opened.
+       * With `digests-unreadable`: the path of the digest switch file.
        */
       folder?: string
     }
@@ -149,6 +160,8 @@ interface RepoState {
   /** The digests of the watermark's date already done: a later one of that date may sort first. */
   done: string[]
   failures: { digest: string; count: number } | null
+  /** The digests the switch keeps back: they wait, also once the watermark is past them. */
+  held?: string[]
   proposalSeq: { date: string; n: number }
   spent: Counted
   lastNoticeDate: string | null
@@ -343,7 +356,7 @@ function updateState<T>(
 // ---- which digest ------------------------------------------------------------
 
 function isPending(name: string, repo: RepoState): boolean {
-  if (!repo.lastDigest) return true
+  if (!repo.lastDigest || repo.held?.includes(name)) return true
   const date = name.slice(0, 10)
   const watermark = repo.lastDigest.slice(0, 10)
   return date > watermark || (date === watermark && !repo.done.includes(name))
@@ -352,10 +365,14 @@ function isPending(name: string, repo: RepoState): boolean {
 /** Moves the watermark past one digest. */
 function advance(repo: RepoState, name: string): void {
   const date = name.slice(0, 10)
-  if (repo.lastDigest?.slice(0, 10) !== date) repo.done = []
+  const watermark = repo.lastDigest?.slice(0, 10)
+  repo.held = repo.held?.filter((waiting) => waiting !== name)
+  repo.failures = null
+  // One that was kept back behind the watermark moves nothing else.
+  if (watermark && date < watermark) return
+  if (watermark !== date) repo.done = []
   repo.done.push(name)
   if (!repo.lastDigest || name > repo.lastDigest) repo.lastDigest = name
-  repo.failures = null
 }
 
 const readOrNull = (file: string): Promise<string | null> =>
@@ -522,6 +539,30 @@ async function pausedSkip(
     .catch(() => undefined)
 }
 
+// ---- the digest switch -------------------------------------------------------
+
+/** Why the digest switch keeps a session back: off where it ran, or nobody can read it. */
+type DigestHold = { why: 'digests-off' } | { why: 'digests-unreadable'; where: { folder: string } }
+
+/**
+ * The digest switch of the folder a session ran in, asked as every digest write asks it: a
+ * removed worktree keeps its own value, and a session no folder lists goes by the repository's.
+ */
+async function digestHold(sessionId: string, checkout: string): Promise<DigestHold | null> {
+  const known = await foldersOfSession(sessionId)
+  try {
+    for (const folder of known.length > 0 ? known : [checkout]) {
+      if (!(await sessionDigestSetting(folder, checkout)).enabled) return { why: 'digests-off' }
+    }
+    return null
+  } catch (err) {
+    // The switch names its file when it cannot be read; anything else is a failed check.
+    const file = (err as { file?: unknown }).file
+    if (typeof file !== 'string') throw err
+    return { why: 'digests-unreadable', where: { folder: file } }
+  }
+}
+
 // ---- the call ----------------------------------------------------------------
 
 /** Why the operator's settings say no call may run for a folder, and nothing be written for it. */
@@ -530,7 +571,13 @@ type Refusal = 'consolidation-off' | 'blocked'
 type StopReason = Refusal | 'repo-working' | 'repo-recently-active' | 'quit'
 
 /** Why a call was not sent at all: its process never started. */
-type NotSent = StopReason | 'other-provider' | 'settings-unreadable' | 'check-failed'
+type NotSent =
+  | StopReason
+  | 'other-provider'
+  | 'settings-unreadable'
+  | 'digests-off'
+  | 'digests-unreadable'
+  | 'check-failed'
 
 /** The skip a held repository reports. */
 const heldAs = ({
@@ -580,14 +627,17 @@ async function closedCall(
   }
   let other: OtherProvider | null
   let no: Refusal | null
+  let held: DigestHold | null
   try {
     other = await usesAnotherProvider(job.repo, checkout)
+    held = await digestHold(job.sessionId, checkout)
     no = await refusal(job.repo)
   } catch {
     return notSent('check-failed')
   }
   const stopped = asked ?? no
   if (stopped) return notSent(stopped)
+  if (held) return notSent(held.why, held.why === 'digests-unreadable' ? held.where : undefined)
   if (other) {
     const held = heldAs(other)
     return notSent(held.why, held.where)
@@ -772,7 +822,8 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   const more =
     ran &&
     (await sortDigests(job.location, ahead, boardOf(job.location))
-      .then(({ pending }) => pending.length > 0)
+      // One that is kept back is no reason to look again soon.
+      .then(({ pending }) => pending.some((name) => !ahead.held?.includes(name)))
       .catch(() => false))
 
   await updateState(memoryDir, (repo, all) => {
@@ -831,6 +882,8 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const { pending, leave } = await sortDigests(at, before, board)
   let next: Pending | undefined
   const elsewhere: string[] = []
+  const held: string[] = []
+  let switchDown: Extract<DigestHold, { why: 'digests-unreadable' }> | undefined
   const originOf = originCheck()
   let closed: string | undefined
   for (const name of pending) {
@@ -838,6 +891,16 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     if (text !== null) {
       // One Anthropic did not answer directly, or that cannot be read, is done with and never sent.
       const session = sessionOf(text)
+      // Asked first: a transcript of a folder that is off is not even read.
+      const hold = await digestHold(session, at.checkout)
+      if (hold?.why === 'digests-unreadable') {
+        switchDown = hold
+        break
+      }
+      if (hold) {
+        held.push(name)
+        continue
+      }
       const origin = await originOf(session)
       // Nobody could look: this one and what follows it wait, with the watermark behind them.
       if (typeof origin === 'object') {
@@ -852,8 +915,10 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     }
     leave.push(name)
   }
-  if (leave.length > 0) {
+  if (leave.length > 0 || held.length > 0) {
     await updateState(at.memoryDir, (repo) => {
+      // Recorded before anything moves past them.
+      if (held.length > 0) repo.held = [...new Set([...(repo.held ?? []), ...held])]
       leave.forEach((name) => advance(repo, name))
       if (elsewhere.length > 0) {
         repo.otherModel = [...new Set([...(repo.otherModel ?? []), ...elsewhere])]
@@ -864,8 +929,12 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, 'transcripts-unreadable', { folder: closed })
     return null
   }
+  if (switchDown) {
+    await skip(at, switchDown.why, switchDown.where)
+    return null
+  }
   if (!next) {
-    await skip(at, 'nothing-new')
+    await skip(at, held.length > 0 ? 'digests-off' : 'nothing-new')
     return null
   }
 

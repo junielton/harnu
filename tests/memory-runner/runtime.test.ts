@@ -13,6 +13,7 @@ import {
   type ConsolidationView,
   type TickReport
 } from '../../src/main/memory-runner/runtime'
+import { setSessionDigests } from '../../src/main/session-digests'
 import en from '../../src/renderer/src/i18n/en.json'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -1572,5 +1573,156 @@ describe('a session Anthropic did not answer directly', () => {
 
     expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
     expect(runs.spawned).toBe(0)
+  })
+})
+
+describe('a folder with session digests off sends nothing', () => {
+  const NEXT_DAY = '2026-11-11'
+  const switchFile = (): string => path.join(env.userData, 'session-digests.json')
+  const worktree = (r: Repo, name: string): string => {
+    const at = path.join(r.path, '.claude', 'worktrees', name)
+    fs.mkdirSync(at, { recursive: true })
+    return at
+  }
+  /** Which of the sessions a call was about. */
+  const sent = (): number[] =>
+    calls().map((c) => Number([1, 2, 3].find((n) => c.stdin.includes(sessionId(n)))))
+  const untouched = (): void => {
+    expect(calls()).toEqual([])
+    expect(runs.spawned).toBe(0)
+    expect(state().spentAll.tokens).toBe(0)
+    expect(Object.values(state().repos)[0]).toMatchObject({ lastDigest: null, failures: null })
+  }
+
+  async function ready(name = 'example-web'): Promise<Repo> {
+    const r = await repo(name)
+    await pin(r)
+    return r
+  }
+
+  it('keeps back a session of a repository that is off, and says so', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    await setSessionDigests(r.path, false)
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    untouched()
+    expect((await view(r)).pending).toBe(1)
+  })
+
+  it('holds back one worktree of two, goes on with the other, and takes it when turned on', async () => {
+    const r = await ready()
+    const off = worktree(r, 'off')
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, off)
+    digest(r, TODAY, 2)
+    session(r, 2, HOUR, worktree(r, 'on'))
+    digest(r, NEXT_DAY, 3)
+    session(r, 3)
+    await setSessionDigests(off, false)
+
+    await turn(r, true)
+    await beat(r)
+    await beat(r, HOUR)
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'digests-off' })
+    expect(sent()).toEqual([2, 3])
+    expect((await view(r)).pending).toBe(1)
+
+    // The watermark is past it by now: it is still taken, and nothing is sent twice.
+    await setSessionDigests(off, true)
+    await beat(r, HOUR)
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'nothing-new' })
+    expect(sent()).toEqual([2, 3, 1])
+  })
+
+  it('takes a held session of the same date without sending the others again', async () => {
+    const r = await ready()
+    const off = worktree(r, 'off')
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, off)
+    digest(r, TODAY, 2)
+    session(r, 2)
+    await setSessionDigests(off, false)
+
+    await turn(r, true)
+    await beat(r)
+    await setSessionDigests(off, true)
+    await beat(r, HOUR)
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'nothing-new' })
+
+    expect(sent()).toEqual([2, 1])
+  })
+
+  it('asks again right before the call', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    // Runs once the tick is planned and the call's routing is read.
+    runs.onRoute = () => {
+      write(switchFile(), JSON.stringify({ version: 1, folders: { [r.path]: { enabled: false } } }))
+    }
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    untouched()
+  })
+
+  it('sends nothing while the switch file cannot be read, and names the file', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    write(switchFile(), '{ broken')
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-unreadable', folder: switchFile() })
+    untouched()
+
+    fs.rmSync(switchFile())
+    await beat(r, HOUR)
+    expect(sent()).toEqual([1])
+  })
+
+  it('asks nothing of the runner when the file cannot be read right before the call', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    runs.onRoute = () => {
+      write(switchFile(), '{ broken')
+    }
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-unreadable' })
+    untouched()
+  })
+
+  it('keeps the value of a worktree that was removed', async () => {
+    const r = await ready()
+    const gone = worktree(r, 'gone')
+    await setSessionDigests(gone, false)
+    fs.rmSync(gone, { recursive: true })
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, gone)
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    untouched()
+  })
+
+  it('asks the repository about a session no folder lists', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    await setSessionDigests(r.path, false)
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    untouched()
   })
 })
