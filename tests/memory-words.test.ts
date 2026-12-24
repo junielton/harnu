@@ -459,3 +459,19 @@ describe('U4 S-5 — a long question and the noise around it', () => {
     expect(answer.truncated).toBe(false)
   })
 })
+
+describe('U4 S-5 — a long page among pages with some words', () => {
+  it('stands above pages that hold fewer of them, however long it is', async () => {
+    const filler = 'unrelated filler about other things\n'.repeat(2000)
+    const pages: Record<string, string> = {
+      decisions: `# Decisions\n\n${filler}\nalpha bravo charlie delta\n`
+    }
+    for (let i = 0; i < 25; i++) {
+      pages[`pages/rule-s${i}`] = `# s${i}\n\n${i % 2 ? 'alpha bravo' : 'charlie delta'}\n`
+    }
+    await write(pages)
+    const answer = await queryMemory(dir, 'alpha bravo charlie delta echo')
+    expect(answer.pages[0].page).toBe('decisions')
+    expect(answer.pages[0].missing).toEqual(['echo'])
+  })
+})
