@@ -55,17 +55,17 @@ async function propose(title: string): Promise<string> {
   const page = `pages/rule-${title.toLowerCase().replace(/ /g, '-')}`
   await fs.writeFile(
     path.join(memoryDir, `${page}.md`),
-    renderTypedPage({
-      kind: 'rule',
-      title,
-      body: 'Wait, then try once more.',
-      id: 'e-0000abcd',
-      validFrom: '2026-12-01',
-      evidence: ['[[sessions/x]]'],
-      watches: [],
-      author: 'agent',
-      sessions: []
-    })
+    renderTypedPage(
+      {
+        id: 'e-0000abcd',
+        kind: 'rule',
+        title,
+        valid_from: '2026-12-01',
+        author: 'agent',
+        evidence: ['[[sessions/x]]']
+      },
+      'Wait, then try once more.\n'
+    )
   )
   const res = await proposeGlobalPage(root, {
     memoryDir,
