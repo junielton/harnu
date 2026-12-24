@@ -64,6 +64,7 @@ import {
 } from './mcp/digest-state'
 import { digestRefusal, sessionDigestsStamp } from './session-digests'
 import { digestTriggerFor } from './mcp/digest-core'
+import { getFleetFolders } from './fleet-model'
 import { importSessions } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
 
@@ -317,14 +318,15 @@ async function sweep(e: DigestEngine): Promise<void> {
 const livePromptIndex = (): PromptIndex =>
   createPromptIndex({
     dir: () => join(app.getPath('userData'), 'prompt-index'),
-    sessions: async () => importSessions(await scanFolders()).filter((s) => !s.sidechain),
+    // The fleet model the app already holds: a build lists nothing from disk on its own.
+    sessions: async () => importSessions(await getFleetFolders()).filter((s) => !s.sidechain),
     refusal: digestRefusal,
     switchStamp: sessionDigestsStamp
   })
 
 /** A digest edge is when a session has something new to index. */
 async function indexPromptsOf(index: PromptIndex, sessionId: string): Promise<void> {
-  const session = await resolveSession(sessionId)
+  const session = importSessions(await getFleetFolders()).find((s) => s.sessionId === sessionId)
   if (session) await index.refreshFolder(session.folder)
 }
 
