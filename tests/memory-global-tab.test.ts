@@ -267,3 +267,126 @@ describe('an accepted page', () => {
     ])
   })
 })
+
+describe('a held key answers once (delta 2)', () => {
+  /** A key held down: the browser clicks the focused button on each repeat it is not told to ignore. */
+  async function hold(times: number): Promise<void> {
+    for (let i = 0; i < times; i++) {
+      const el = document.activeElement as HTMLElement
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        repeat: i > 0,
+        bubbles: true,
+        cancelable: true
+      })
+      if (el.dispatchEvent(event) && el.tagName === 'BUTTON') el.click()
+      await flushPromises()
+    }
+  }
+  const three = (): Record<string, unknown>[] =>
+    ['p-aaaaaaaa', 'p-bbbbbbbb', 'p-cccccccc'].map((id) => pending(id))
+
+  it('accepts one of three pages', async () => {
+    listed.pending = three()
+    await open()
+    ;(rowOf('p-aaaaaaaa').find('[data-act="accept"]').element as HTMLElement).focus()
+    await hold(8)
+    expect(api.memoryGlobalAccept).toHaveBeenCalledTimes(1)
+    const next = rowOf('p-bbbbbbbb').element
+    expect(document.activeElement).toBe(next)
+    expect(next.getAttribute('tabindex')).toBe('-1')
+    expect(next.getAttribute('aria-label')).toBe('Title p-bbbbbbbb')
+  })
+
+  it.each(['accept', 'reject'])('a repeating key does not press %s', async (action) => {
+    listed.pending = three()
+    await open()
+    ;(rowOf('p-bbbbbbbb').find(`[data-act="${action}"]`).element as HTMLElement).focus()
+    for (const repeat of [false, true]) {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', repeat, cancelable: true })
+      document.activeElement!.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(repeat)
+    }
+  })
+
+  it('nor Retire', async () => {
+    listed.accepted = [accepted('retry-once')]
+    await open()
+    const event = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true })
+    rowOf('global/rules/retry-once').find('[data-act="retire"]').element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('goes to the heading of the list after the last page', async () => {
+    listed = { pending: [pending('p-aaaaaaaa')], accepted: [accepted('retry-once')] }
+    await open()
+    await act('p-aaaaaaaa', 'accept')
+    expect((document.activeElement as HTMLElement).tagName).toBe('H3')
+  })
+})
+
+describe('what an answer says in its row (delta 2)', () => {
+  const refused = async (): Promise<unknown> => ({
+    ok: false,
+    error: 'PROMOTE_PRIVACY',
+    detail: 'refused',
+    kinds: ['tracker-key'],
+    where: ['file name', 'text']
+  })
+
+  it.each([
+    ['en', 'file name, text'],
+    ['pt-BR', 'nome do arquivo, texto']
+  ] as const)('a refusal is in the refused row, and says where (%s)', async (locale, where) => {
+    i18n.global.locale.value = locale
+    listed.pending = [pending('p-aaaaaaaa'), pending('p-bbbbbbbb')]
+    api.memoryGlobalAccept = vi.fn(refused)
+    await open()
+    await act('p-bbbbbbbb', 'accept')
+
+    const alert = rowOf('p-bbbbbbbb').find('[role="alert"]')
+    expect(alert.text()).toContain(where)
+    const button = rowOf('p-bbbbbbbb').find('[data-act="accept"]').element
+    expect(button.compareDocumentPosition(alert.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(wrapper!.findAll('[role="alert"]')).toHaveLength(1)
+    expect(wrapper!.find('[role="status"]').exists()).toBe(false)
+  })
+
+  it('reads the buttons as busy without taking them away', async () => {
+    listed.pending = [pending('p-aaaaaaaa')]
+    let done = (): void => {}
+    api.memoryGlobalAccept = vi.fn(
+      () => new Promise((resolve) => (done = () => resolve({ ok: false, error: 'FAILED' })))
+    )
+    await open()
+    const button = rowOf('p-aaaaaaaa').find('[data-act="accept"]')
+    await button.trigger('click')
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(api.memoryGlobalAccept).toHaveBeenCalledTimes(1)
+    done()
+    await flushPromises()
+    expect(button.attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('says when the proposal could not be cleared', async () => {
+    listed.pending = [pending('p-aaaaaaaa')]
+    api.memoryGlobalAccept = vi.fn(async () => ({
+      ok: true,
+      data: { page: 'global/rules/retry-once', uncleared: true }
+    }))
+    await open()
+    await act('p-aaaaaaaa', 'accept')
+    expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.global.uncleared'))
+    expect(toasts()).toHaveLength(1)
+  })
+
+  it('warns that a proposal quotes a tool', async () => {
+    listed.pending = [pending('p-aaaaaaaa', { tainted: true }), pending('p-bbbbbbbb')]
+    await open()
+    const warning = i18n.global.t('memoryPane.proposed.tainted')
+    expect(rowOf('p-aaaaaaaa').text()).toContain(warning)
+    expect(rowOf('p-bbbbbbbb').text()).not.toContain(warning)
+  })
+})
