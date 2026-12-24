@@ -491,9 +491,22 @@ describe('a home or a bot.md that is missing', () => {
   it('a project that is gone is not made again', async () => {
     const { bot } = await save({ home: 'repo', folder: repo })
     await fs.rm(repo, { recursive: true })
+    // Saving its instructions would not help, so it is not `homeGone`.
+    expect((await call<BotRow[]>('bots:list'))[0].blocked).toBe('homeFailed')
+    await expect(readBotContext(bot, [], '2026-12-24')).rejects.toThrow('HOME_FAILED')
     const again = draft({ id: bot.id, home: 'repo', folder: repo })
     expect(await call('bots:save', again)).toMatchObject({ ok: false, error: 'homeFailed' })
     expect(await exists(repo)).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('a bot.md that is a pipe blocks the bot', async () => {
+    const { bot, path: home } = await save()
+    const rules = path.join(home, 'bot.md')
+    await fs.rm(rules)
+    expect(spawnSync('mkfifo', [rules]).status).toBe(0)
+    expect((await call<BotRow[]>('bots:list'))[0].blocked).toBe('homeFailed')
+    expect(await call('bots:save', draft({ id: bot.id }))).toMatchObject({ error: 'homeFailed' })
+    expect((await fs.lstat(rules)).isFIFO()).toBe(true)
   })
 
   it('an empty bot.md is a bot without instructions', async () => {

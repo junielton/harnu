@@ -98,6 +98,8 @@ import {
   projectKey,
   runKey,
   settleEdit,
+  causeOf,
+  owedTime,
   type Plan,
   type PlanReason,
   type ProjectRef,
@@ -820,18 +822,25 @@ interface StartOf {
 /** What the engine adds to a start: also an event run's subject, its slot. */
 type PlannedRun = StartOf & { subject?: string }
 
+/** The planned time `folder` still has to run, if there is one (`owedTime`). */
+function owedNow(id: string, folder: string, now: number): FolderState['pending'] {
+  const a = findAutomation(id)
+  return a && owedTime(a, a.perFolder[folder] ?? emptyFolderState(), now, timeZone())
+}
+
 /**
- * Start a run the engine did not plan (Run now, Try again), pressed at `at`. An interval counts from
- * it, and it serves one that was waiting. A planned time that is due or waits still has its own run.
+ * Start a run the engine did not plan, pressed at `at`. It serves what waited and an interval counts
+ * from it, but a planned time that is owed is not used up: after Run now it has a run of its own.
+ * Try again (`again`) starts one run only, so there it is the run for that time.
  */
-async function startManual(worker: Worker, at: number): Promise<void> {
-  const startedBy: StartedBy = { by: 'now', at }
+async function startManual(worker: Worker, at: number, again = false): Promise<void> {
+  const owed = owedNow(worker.id, worker.folder, at)
+  const startedBy: StartedBy = again && owed ? causeOf(owed) : { by: 'now', at }
   starting.set(projectKey(worker.id, worker.folder), startedBy)
-  const everyMinutes = findAutomation(worker.id)?.triggers.some((t) => t.kind === 'interval')
   await writeProject(worker.id, worker.folder, (s) => {
-    const next = { ...s, ...(everyMinutes ? { lastRunAt: Math.max(at, s.lastRunAt ?? 0) } : {}) }
-    if (next.pending?.line !== 'times') delete next.pending
-    return next
+    const next = { ...s, lastRunAt: Math.max(at, s.lastRunAt ?? 0) }
+    delete next.pending
+    return owed && !again ? { ...next, pending: owed } : next
   }).catch((err) => console.warn('[automations] could not record the run', err))
   await startTick(worker, { startedBy })
 }
@@ -2015,10 +2024,13 @@ export async function runAutomationNow(id: string, folder?: string): Promise<str
   const at = Date.now()
   for (const worker of now) void startManual(worker, at)
   for (const worker of workers.slice(now.length)) {
-    // One run waits per project, and a planned time that waits already is not taken from it.
-    await writeProject(id, worker.folder, (s) =>
-      s.pending?.line === 'times' ? s : { ...s, pending: { key: 'manual', line: 'manual', at } }
-    )
+    // One run waits per project, and a planned time that is owed comes first.
+    const owed = owedNow(id, worker.folder, at)
+    await writeProject(id, worker.folder, (s) => ({
+      ...s,
+      ...(owed ? { lastRunAt: Math.max(owed.at, s.lastRunAt ?? 0) } : {}),
+      pending: owed ?? { key: 'manual', line: 'manual', at }
+    }))
   }
   return workers.map((w) => w.folder)
 }
@@ -2393,7 +2405,7 @@ export async function tryAgain(id: string): Promise<Worker[]> {
     const at = Date.now()
     // The projects that were held back; with none, it is a Run now.
     for (const worker of idleProjects(a, paused.length > 0 ? paused : a.folders)) {
-      void startManual(worker, at)
+      void startManual(worker, at, true)
     }
   }
   return workersCache

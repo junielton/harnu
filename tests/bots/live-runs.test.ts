@@ -126,10 +126,10 @@ const runsOf = async (id: string): Promise<Run[]> => {
   return (await loadRuns(id)) as Run[]
 }
 
-/** The run started last ends with this sentence, or fails with this error. */
-async function finish(id: string, said: string, failed = false): Promise<void> {
+/** The run started last, or the nth, ends with this sentence, or fails with this error. */
+async function finish(id: string, said: string, failed = false, nth = -1): Promise<void> {
   const had = (await runsOf(id)).length
-  const child = h.spawn.mock.results.at(-1)!.value as FakeChild
+  const child = h.spawn.mock.results.at(nth)!.value as FakeChild
   const result = failed ? said : `x\nresult: ${said}`
   child.stdout.emit('data', JSON.stringify({ type: 'result', result, is_error: failed }))
   child.emit('exit', failed ? 1 : 0)
@@ -175,9 +175,8 @@ it('lists the day: a time that is done stays done while an event run is live', a
 })
 
 it('every run stores what started it, and a missed time keeps its row', async () => {
-  const every = { kind: 'interval', everyMinutes: 180 }
   vi.setSystemTime(at(4))
-  const { shell, id } = await boot([eight, every, review], { ifMissed: 'run-once' })
+  const { shell, id } = await boot([eight, every(180), review], { ifMissed: 'run-once' })
   await beat(shell, at(7), 1)
   await finish(id, 'First look')
   // The computer slept through 08:00, and the interval is due as well: the run is for 08:00.
@@ -229,6 +228,113 @@ it('Run now leaves a missed time missed, and one that is due its own run', async
     '18 done Closed the day',
     '18 done Again'
   ])
+})
+
+/** Press Run now at `now`; `spawned` runs have started by then, in all. */
+async function runNow(shell: Shell, id: string, now: number, spawned: number): Promise<void> {
+  vi.setSystemTime(now)
+  await shell.runAutomationNow(id)
+  await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(spawned))
+}
+const every = (everyMinutes: number): unknown => ({ kind: 'interval', everyMinutes })
+const causes = async (id: string): Promise<unknown[]> => (await runsOf(id)).map((r) => r.startedBy)
+
+it('Run now does not use up a time that is due, also with an interval', async () => {
+  const { shell, id } = await boot([eight, every(180)])
+  await runNow(shell, id, at(8) + 5000, 1)
+  await beat(shell, at(8) + 30_000, 1)
+  await finish(id, 'On demand')
+  await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(2))
+  expect(await day()).toEqual(['8 running', '8 done On demand', '18 next'])
+  await finish(id, 'Planned the day')
+  await beat(shell, at(8) + 90_000, 2)
+  expect(await causes(id)).toEqual([
+    { by: 'now', at: at(8) + 5000 },
+    { by: 'time', at: at(8) }
+  ])
+  expect(await day()).toEqual(['8 done Planned the day', '8 done On demand', '18 next'])
+})
+
+it('Run now does not use up a time that came while the project waits to retry', async () => {
+  const { shell, id } = await boot([eight, every(59)])
+  await beat(shell, at(8) - 60_000, 1)
+  vi.setSystemTime(at(8) - 30_000)
+  await finish(id, 'API Error: 529 Overloaded', true)
+  // The retry is a minute later, so 08:00 cannot start yet.
+  await beat(shell, at(8) + 5000, 1)
+  await runNow(shell, id, at(8) + 10_000, 2)
+  await finish(id, 'On demand')
+  await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(3))
+  await finish(id, 'Planned the day')
+  await beat(shell, at(8) + 90_000, 3)
+  expect((await causes(id)).slice(1)).toEqual([
+    { by: 'now', at: at(8) + 10_000 },
+    { by: 'time', at: at(8) }
+  ])
+  expect(await day()).toContain('8 done Planned the day')
+})
+
+it('Run now leaves a time that waits for its turn waiting', async () => {
+  const { shell, id } = await boot([eight, every(180)])
+  vi.setSystemTime(at(8) + 60_000)
+  const pending = { key: `time:${at(8)}`, line: 'times', at: at(8) }
+  await shell.putAutomation(id, (prev) => ({
+    ...prev!,
+    perFolder: { [repo]: { lastRunAt: at(8), failureStreak: 0, seenKeys: [], pending } }
+  }))
+  await runNow(shell, id, at(8) + 70_000, 1)
+  await finish(id, 'On demand')
+  await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(2))
+  await finish(id, 'Planned the day')
+  expect(await day()).toEqual(['8 done Planned the day', '8 done On demand', '18 next'])
+})
+
+it('Run now in many projects: one without a free slot keeps the time it is owed', async () => {
+  const { shell, id } = await boot([eight])
+  const folders = ['a', 'b', 'c'].map((n) => path.join(path.dirname(repo), n))
+  for (const f of folders) await fs.mkdir(f)
+  const [stored] = (await shell.readAutomations()).automations
+  await shell.putAutomation('many', () => {
+    const { ownerBot: _bot, ...plain } = stored
+    void _bot
+    return { ...plain, id: 'many', folders, perFolder: {} }
+  })
+  await shell.putAutomation(id, (prev) => ({ ...prev!, enabled: false }))
+
+  await runNow(shell, 'many', at(8) + 5000, 2)
+  for (let i = 0; i < 5; i++) {
+    await vi.waitFor(() => expect(h.spawn.mock.results.length).toBeGreaterThan(i))
+    await finish('many', 'done', false, i)
+  }
+  await beat(shell, at(8) + 60_000, 5)
+  const forEight = (await runsOf('many')).filter((r) => r.startedBy?.by === 'time')
+  expect(forEight.map((r) => r.folder).sort()).toEqual(folders)
+})
+
+it.each([
+  ['a time that is owed', 'run-once', { by: 'time', at: at(8) }, '8 done Planned the day'],
+  ['nothing', 'skip', { by: 'now', at: at(12) }, '12 done Planned the day']
+])('Try again starts one run, for %s', async (_name, ifMissed, startedBy, row) => {
+  const { shell, id } = await boot([eight, every(600)], { ifMissed })
+  await shell.putAutomation(id, (prev) => ({
+    ...prev!,
+    perFolder: {
+      [repo]: {
+        lastRunAt: at(7),
+        failureStreak: 3,
+        seenKeys: [],
+        paused: { why: 'failures', since: at(7) }
+      }
+    }
+  }))
+  await beat(shell, at(8) + 5000, 0)
+  vi.setSystemTime(at(12))
+  await shell.tryAgain(id)
+  await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(1))
+  await finish(id, 'Planned the day')
+  await beat(shell, at(12) + 60_000, 1)
+  expect(await causes(id)).toEqual([startedBy])
+  expect(await day()).toContain(row)
 })
 
 it('a retry is for the time that failed', async () => {
