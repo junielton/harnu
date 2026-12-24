@@ -30,7 +30,14 @@ import {
   type TypedPageKind
 } from '../mcp/memory-pages-core'
 import type { TranscriptEntry } from '../transcript-truth'
-import { isChainParticipant, isNoiseEntry } from './seam'
+import {
+  comparedBody,
+  isChainParticipant,
+  isNoiseEntry,
+  normalizeBreaks,
+  normalizedTitle,
+  stripHidden
+} from './seam'
 
 export type Kind = TypedPageKind
 
@@ -121,23 +128,8 @@ export const CANDIDATES_MAX = 30
 
 // ---- The staged form ----------------------------------------------------------
 
-/** Every way of ending a line, so nothing hides a fence or a command behind a bare CR. */
-const LINE_BREAKS = /\r\n?|[\v\f\u0085\u2028\u2029]/g
-
-const normalizeBreaks = (text: string): string => text.replace(LINE_BREAKS, '\n')
-
 /** What a reader does not see: ignorable code points and control characters, newline and tab aside. */
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}|(?![\n\t])\p{Cc}/gu
-
-/**
- * What a person cannot see and would still read into a page: direction controls, other invisible
- * format characters (tag characters included) and controls that are no line break or tab. The
- * joiners and variation selectors stay, since emoji and several scripts are written with them.
- */
-const HIDDEN =
-  /[\p{Bidi_Control}\u00AD\u180E\u200B\u2060-\u2064\u206A-\u206F\uFEFF\u{E0000}-\u{E007F}]|(?![\t\n\v\f\r\x85])\p{Cc}/gu
-
-export const stripHidden = (text: string): string => text.replace(HIDDEN, '')
 
 /** The CLI expands `@path` into the file, even inside a fence: a space after every `@` stops it. */
 const noMentions = (text: string): string => text.replace(/@/g, '@ ')
@@ -595,20 +587,10 @@ export function validateProposal(
  * whitespace collapsed, sha256 hex. Every builder of a {@link LiveTarget} uses it.
  */
 export function bodyHash(body: string): string {
-  const own = normalizeBreaks(body)
-    .split('\n')
-    .filter((line) => !/^\s*> (?:provenance|entry):/.test(line))
-    .join('\n')
-  return createHash('sha256').update(own.replace(/\s+/g, ' ').trim()).digest('hex')
+  return createHash('sha256').update(comparedBody(body)).digest('hex')
 }
 
-export const normalizedTitle = (title: string): string =>
-  title
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/[\p{P}\p{Cf}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+export { normalizedTitle, stripHidden }
 
 /** A live target a proposal replaces, and how it was found. */
 export interface SupersedeMatch {

@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronRight, FileText, Undo2 } from '@lucide/vue'
 import { useMemoryStore } from '../stores/memory'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import type { LaneRow } from '../../../preload'
+import { comparedBody, normalizedTitle, stripHidden } from '../../../shared/memory-duplicate'
 
 /**
  * The lane of the Memory pane's "Proposed" tab (memory U3, design.md §6 — Memory pane): the
@@ -177,29 +178,14 @@ function back(): void {
 const replacesKey = (section: Section, row: LaneRow): string =>
   section === 'applied' ? 'replaces' : row.weak ? 'mayReplace' : 'wouldReplace'
 
-/** A title and a text as the main process compares them when it looks for a duplicate. */
-const plainTitle = (title: string): string =>
-  title
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/[\p{P}\p{Cf}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-const plainBody = (body: string): string =>
-  body
-    .split(/\r\n?|\n/)
-    .filter((line) => !/^\s*> (?:provenance|entry):/.test(line))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-
 /** An edit of a duplicate that is no longer the same page, so that accept writes it. */
 function differs(row: LaneRow): boolean {
   const edited = editing.value?.id === row.id ? editing.value : null
+  // As an accept does: what nobody sees is stripped first, then the two rules of a duplicate.
   return (
     !!edited &&
-    (plainTitle(edited.title) !== plainTitle(row.title) ||
-      plainBody(edited.body) !== plainBody(row.body))
+    (normalizedTitle(stripHidden(edited.title)) !== normalizedTitle(row.title) ||
+      comparedBody(stripHidden(edited.body)) !== comparedBody(row.body))
   )
 }
 
