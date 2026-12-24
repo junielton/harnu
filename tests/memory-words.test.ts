@@ -431,6 +431,16 @@ describe('U4 S-5 — a long question and the noise around it', () => {
     expect(await listed(dir, 'quorum zeppelin hangar mooring')).toEqual(['pages/rule-a'])
   })
 
+  it('asks for two words though some of the question are in no page', async () => {
+    await write({
+      'pages/rule-one': '# One\n\nfooter\n',
+      'pages/rule-two': '# Two\n\nfooter blank\n'
+    })
+    expect(await listed(dir, 'how does the footer avoid going silently blank')).toEqual([
+      'pages/rule-two'
+    ])
+  })
+
   it('gives one line to a page with only some words while a page holds them all', async () => {
     await write({
       'pages/rule-all': '# All\n\npoller cadence\npoller cadence\npoller cadence\n',
