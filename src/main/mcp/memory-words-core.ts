@@ -18,8 +18,8 @@ import { COMMON_WORDS } from './memory-common-words'
 export const QUERY_WORDS_MAX = 32
 
 /**
- * From this many words on, one shared word is noise: a page holding only some of them needs two,
- * or the one the memory has when it has no more.
+ * From this many words on, one shared word is noise: a page holding only some of them needs two.
+ * When no page has two, the pages with one are listed.
  */
 const TWO_WORDS_FROM = 4
 
@@ -367,12 +367,10 @@ export function wordSearch(query: string): WordSearch {
   }
 
   const found = (entryOf: (page: string, content: string) => Outline): PageFound[] => {
-    // The words this memory has at all: a word nobody holds sets no page apart.
-    const known = keys.filter((_, at) => df[at] > 0).length
-    const need = keys.length >= TWO_WORDS_FROM ? Math.min(2, known) : 1
+    const need = keys.length >= TWO_WORDS_FROM ? 2 : 1
     // A page with the query as written holds every word, however its words are cut.
-    const enough = (scan: Scan): boolean => scan.asWritten.length > 0 || bits(scan.held) >= need
-    return scans.filter(enough).map((scan) => {
+    const enough = scans.filter((scan) => scan.asWritten.length > 0 || bits(scan.held) >= need)
+    return (enough.length ? enough : scans).map((scan) => {
       const asWritten = new Set(scan.asWritten)
       const missing = asWritten.size ? [] : shown.filter((_, at) => !(scan.held & (1 << at)))
       // A line with the query as written holds every word.
