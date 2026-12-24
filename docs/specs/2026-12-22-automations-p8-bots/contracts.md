@@ -127,13 +127,16 @@ interface BotRow {
   started.
 - **Run now** gives one row at the time it was pressed, in any routine: `running`, then `done` with its line, also
   when the run found nothing. It never changes the row of a planned time, and a planned time that is waiting still
-  has its own run.
+  has its own run. So has one that is due and has not started yet.
+- **Try again** starts one run. When a planned time is owed, it is the run for that time; else it counts as Run now.
 - **Before the routine was created** (`createdAt`) a planned time gives no row. A routine without `createdAt` shows
   every time of the day.
 - **Blocked by its files.** `homeGone`: the home or its `bot.md` is missing. Only a save that sends `who` makes them
   again; any other save is refused and creates nothing. `homeFailed`: the home, a folder of notes in it or `bot.md`
   cannot be read, and no save writes over it. An empty `bot.md` is a bot without instructions, and is not blocked.
-  `bots:get` answers with the row, its `blocked`, and an empty `who`.
+  A `bot.md` that is not a plain file is `homeFailed` too, and so is a repo bot whose project folder is gone, because
+  a save cannot bring that back. `bots:get` answers with the row and its `blocked`; `who` is empty only when `bot.md`
+  is missing or cannot be read.
 - **`error` keys** also cover the limits: the form's fields stop at 40 characters and 32 KiB, and a routine that
   main refuses returns `field: 'routines'` with the sentence the automation save gives today.
 - `RoutineDraft` is what the automation dialog sends today to create an automation, without folder and owner.
