@@ -147,6 +147,8 @@ interface World {
   now: number
   starts: { folder: string; prompt: string; sessionId: string }[]
   turns: { sessionId: string; text: string }[]
+  /** What was put in a session's inbox. */
+  messages: string[]
   /** Every transcript the engine read, by session. */
   reads: string[]
   /** The other sessions working right now. */
@@ -179,6 +181,7 @@ async function world(seed: WorkerJob[], setup: Setup = {}): Promise<World> {
     now: T0,
     starts: [],
     turns: [],
+    messages: [],
     reads: [],
     working: [],
     folderThere: true,
@@ -210,7 +213,10 @@ async function world(seed: WorkerJob[], setup: Setup = {}): Promise<World> {
       w.turns.push(req)
       return true
     },
-    sendMessage: async () => true,
+    sendMessage: async (_id, body) => {
+      w.messages.push(body)
+      return true
+    },
     park: () => 'gone',
     processAlive: () => false,
     onScreen: () => false,
@@ -594,6 +600,48 @@ describe('a summary that the worker outlives no longer', () => {
 
     expect(w.turns).toEqual([])
     expect(killedAtOnce).toBe(true)
+  })
+
+  /** The first prompt again, with a message that a boot folded into it. */
+  const withMessage = (): WorkerJob => ({
+    ...sleeping(10, { brief: '' }),
+    sourceSessionId: 'source-1',
+    queue: [
+      { key: 'start', kind: 'event', line: 'start', at: T0, now: true, counted: true, text: 'Hi' }
+    ]
+  })
+
+  it('sends no message to a worker that ended while its first prompt was summarized', async () => {
+    const model = held()
+    const w = await world([withMessage()], { summarize: model.summarize, transcripts })
+    await w.engine.beat()
+    await model.called(1)
+    await w.engine.end('w-1')
+    model.calls[0].release()
+    await w.engine.idle()
+
+    expect(w.messages).toEqual([])
+    expect(w.turns).toEqual([])
+  })
+
+  it('sends no message while another session holds the folder it took during the summary', async () => {
+    const model = held()
+    const w = await world([withMessage()], { summarize: model.summarize, transcripts })
+    await w.engine.beat()
+    await model.called(1)
+    w.working = [{ sessionId: 'operator-1', folder: FOLDER }]
+    model.calls[0].release()
+    await w.engine.idle()
+    expect(w.messages).toEqual([])
+    expect(w.job('w-1')).toMatchObject({ state: 'asleep', waiting: 'folder' })
+
+    w.working = []
+    await w.engine.beat()
+    await model.called(2)
+    model.calls[1].release()
+    await w.engine.idle()
+    expect(w.messages).toEqual(['Hi'])
+    expect(w.turns).toHaveLength(1)
   })
 
   it('ends the child at once and starts nothing when End it comes before a fresh session', async () => {

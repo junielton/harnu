@@ -783,6 +783,10 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       flight.size = (await deps.transcriptSize(e.sessionId)) ?? 0
       // Before anything is handed over: what is somebody else's in the folder right now.
       const note = await share.note(jobId)
+      if (dropped(jobId, flight)) return forget(jobId, flight)
+      if (summary && folderTaken(jobId)) {
+        return await inOrder(() => answer(jobId, flight, false, undefined, true))
+      }
       // The body first: with no inbox to take it, nothing has been typed and it all waits.
       if (e.text !== undefined) {
         sent = await send(e.sessionId, e.text)
@@ -792,11 +796,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         e.key === 'start'
           ? promptOf({ job, key: e.key, line: e.line, note, inbox: false, summary })
           : `${e.line}${note}`
-      // Nothing may be awaited between these checks and the typing.
+      // Again: sending can take a while. Nothing may be awaited between this and the typing.
       if (dropped(jobId, flight)) return forget(jobId, flight)
-      if (!sent && summary && folderTaken(jobId)) {
-        return await inOrder(() => answer(jobId, flight, false, undefined, true))
-      }
       const ok = await deps.deliverTurn({ sessionId: e.sessionId, folder: job.folder, text })
       await inOrder(() => answer(jobId, flight, ok || sent, e.sessionId))
     } catch (err) {
