@@ -37,6 +37,7 @@ import {
   buildPendingPage,
   checkPagePrivacy,
   denyTermsFor,
+  foldedName,
   GLOBAL_DIR_OF,
   globalSlug,
   isGlobalKind,
@@ -294,8 +295,9 @@ async function trackedOf(checkout: string): Promise<{ files: Set<string>; folder
   )
   const files = new Set<string>()
   const folders = new Set<string>()
-  for (const file of (stdout ?? '').split('\0')) {
-    if (file === '') continue
+  for (const name of (stdout ?? '').split('\0')) {
+    if (name === '') continue
+    const file = foldedName(name)
     files.add(file)
     for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1)) {
       folders.add(file.slice(0, at))
@@ -304,11 +306,11 @@ async function trackedOf(checkout: string): Promise<{ files: Set<string>; folder
   return { files, folders }
 }
 
-/** The entries of one folder, or null when there is no such folder. */
+/** The entries of one folder by folded name, or null when there is no such folder. */
 async function entriesOf(dir: string): Promise<Map<string, Dirent> | null> {
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true })
-    return new Map(entries.map((e) => [e.name, e]))
+    return new Map(entries.map((e) => [foldedName(e.name), e]))
   } catch (err) {
     if (codeOf(err) === 'ENOENT' || codeOf(err) === 'ENOTDIR') return null
     throw new Unchecked('a folder of the repository could not be read')
@@ -349,7 +351,7 @@ async function ownPathsOf(checkout: string, paths: readonly string[]): Promise<S
         break
       }
       if (!entry.isDirectory()) break
-      dir = path.join(dir, part)
+      dir = path.join(dir, entry.name)
     }
   }
   return out
@@ -400,10 +402,14 @@ async function memoryNamesOf(
 
 /** Where the memory of a checkout is now, as `resolveMemoryLocation` says it. */
 async function memoryDirOf(checkout: string): Promise<string> {
-  const { repoId } = await probeGitMeta(checkout)
-  const owner = resolveMemoryCheckout(checkout, repoId)
-  await dataDirReady(owner)
-  return resolveMemoryDir(checkout, repoId, await resolveEffectiveMemoryConfig(owner))
+  try {
+    const { repoId } = await probeGitMeta(checkout)
+    const owner = resolveMemoryCheckout(checkout, repoId)
+    await dataDirReady(owner)
+    return resolveMemoryDir(checkout, repoId, await resolveEffectiveMemoryConfig(owner))
+  } catch {
+    throw new Unchecked("the repository's memory could not be found")
+  }
 }
 
 async function denylistOf(checkout: string): Promise<string[]> {
