@@ -396,7 +396,8 @@ describe('the proposal log is the durable audit trail', () => {
     expect(page(r, 'decision-one-file-per-note.md')).toContain(`proposal: ${ids[0]}\n`)
 
     // The log is not memory: a search never returns a line of it.
-    expect((await queryMemory(r.memoryDir, 'restart after a schema edit')).matches).toEqual([])
+    const found = await queryMemory(r.memoryDir, 'restart after a schema edit')
+    expect(found.pages.filter((p) => !p.missing)).toEqual([])
   })
 
   it('logs a digest whose tick failed twice as refused, TICK_FAILED', async () => {
