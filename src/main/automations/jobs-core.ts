@@ -1,0 +1,651 @@
+/**
+ * Automations phase 6, S-1: the worker state machine (PRD §5.2;
+ * `docs/specs/2026-12-22-automations-p6-workers/spec.md` § The job, § One wake).
+ *
+ * `step(job, input, now)` answers the next job and what the shell must do about it: start or wake a
+ * session, park it, or send a notice. The job's `state` is the whole truth the screen and Needs you
+ * read. Facts are judged before wakes, so a finish that arrives with an event wakes nothing.
+ *
+ * A wake leaves the queue only once delivery answers: the step that takes it marks it `sending`, and
+ * `delivered` or `delivery-failed` closes it. Pure: no Electron, no fs, no clock of its own.
+ */
+
+import { MESSAGE_MAX_CHARS } from '../messaging-socket'
+import { FAILURE_STREAK_LIMIT, transientDelayMs } from '../scheduler-failure-core'
+import { ALSO_MAX, JOIN_MS, SEEN_MAX, SEEN_MAX_AGE_MS } from './engine-core'
+import {
+  CONTEXT_FRESH_PERCENT,
+  DEFAULT_LIMITS,
+  EVENTS_KEPT,
+  EXTEND_DAYS,
+  EXTEND_WAKES,
+  MAX_AWAKE,
+  NO_ANSWER_MS,
+  WAKE_MESSAGES_MAX,
+  type Ask,
+  type FinishOutcome,
+  type JobEffect,
+  type JobEventKind,
+  type JobFacts,
+  type JobInput,
+  type JobReading,
+  type JobSession,
+  type JobStep,
+  type NewJob,
+  type QueueItem,
+  type TreeFile,
+  type WaitingFor,
+  type WakeEnv,
+  type WakeEvent,
+  type WorkerJob
+} from './jobs-types'
+
+const DAY_MS = 24 * 60 * 60_000
+const INTERRUPTED = 'Harnu was closed while you were working'
+const WAKE_PREFIX = '[harnu-wake] '
+
+/** A new job: asleep, with its first turn queued. Feed it a beat to start it. */
+export function createJob(input: NewJob, now: number): WorkerJob {
+  return {
+    ...input,
+    limits: { ...(input.limits ?? DEFAULT_LIMITS) },
+    state: 'asleep',
+    queue: [
+      { key: 'start', kind: 'event', line: 'start', at: now, now: true as const, counted: true }
+    ],
+    seenKeys: [],
+    sessions: [],
+    facts: { at: now },
+    events: [],
+    wakeCount: 0,
+    startedAt: now
+  }
+}
+
+/** The session it runs in now. */
+export const currentSession = (job: WorkerJob): JobSession | undefined => job.sessions.at(-1)
+
+/** Whether it takes one of the {@link MAX_AWAKE} slots. A pending prompt does not. */
+export const holdsSlot = (job: WorkerJob): boolean =>
+  job.state === 'working' || job.sending !== undefined
+
+/** Whether its process must be left running. */
+export const keepsProcess = (job: WorkerJob): boolean =>
+  holdsSlot(job) || (job.state === 'needs-you' && isPrompt(job.ask))
+
+/** Whether a message to it waits in the queue instead of being sent at once. */
+export const messageWaits = (job: WorkerJob): boolean =>
+  job.state !== 'finished' && job.state !== 'working'
+
+/** Why the worker may not send another message now, or `undefined`. */
+export function messageRefusal(job: WorkerJob): 'TALK_OPEN' | 'WAKE_MESSAGE_LIMIT' | undefined {
+  if (job.talk) return 'TALK_OPEN'
+  if ((job.wakeSent ?? 0) >= WAKE_MESSAGES_MAX) return 'WAKE_MESSAGE_LIMIT'
+  return undefined
+}
+
+export function step(job: WorkerJob, input: JobInput, now: number): JobStep {
+  if (job.state === 'finished') {
+    // A wake that was in flight when it ended started a session nobody is watching.
+    const effects: JobEffect[] =
+      input.type === 'delivered' ? [{ type: 'park', sessionId: input.sessionId, force: true }] : []
+    return { job, effects }
+  }
+  const d = structuredClone(job)
+  const effects: JobEffect[] = []
+  apply(d, input, now, effects)
+  if (input.env && d.state !== 'finished') pump(d, input.env, now, effects)
+  return { job: JSON.stringify(d) === JSON.stringify(job) ? job : d, effects }
+}
+
+function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[]): void {
+  switch (input.type) {
+    case 'events':
+      addEvents(d, input.events, now, false)
+      return
+    case 'facts':
+      if (judge(d, input, now, effects)) return
+      addEvents(d, input.events ?? [], now, false)
+      return
+    case 'beat':
+      noAnswer(d, now)
+      checkDays(d, now, effects)
+      return
+    case 'boot':
+      boot(d, input, now, effects)
+      return
+    case 'delivered':
+      delivered(d, input.key, input.sessionId, now)
+      return
+    case 'delivery-failed':
+      if (d.sending?.key !== input.key) return
+      delete d.sending
+      backOff(d, now)
+      park(d, effects)
+      return
+    case 'turn-start':
+      d.turn = { startedAt: now, foreign: input.foreign ?? [] }
+      delete d.waiting
+      if (d.state === 'stopped') return
+      if (isPrompt(d.ask)) delete d.ask
+      d.state = 'working'
+      return
+    case 'turn-end':
+      turnEnd(d, input, now, effects)
+      return
+    case 'tree':
+      d.tree = input.tree
+      return
+    case 'question':
+      asks(
+        d,
+        {
+          kind: 'question',
+          text: input.text,
+          ...(input.options ? { options: input.options } : {})
+        },
+        now
+      )
+      return
+    case 'approval':
+      asks(d, { kind: 'approval', text: input.text }, now)
+      return
+    case 'answered':
+      if (d.state !== 'needs-you' || !isPrompt(d.ask)) return
+      delete d.ask
+      d.state = 'working'
+      log(d, 'answered', '', now)
+      return
+    case 'finish-requested':
+      if (d.finish.kind !== 'confirm' || d.state === 'stopped') return
+      d.ask = { kind: 'confirm', text: input.summary }
+      log(d, 'confirm', '', now)
+      // While it works, the turn's end files the row.
+      if (d.state === 'working') return
+      d.state = 'needs-you'
+      delete d.waiting
+      park(d, effects)
+      return
+    case 'talk':
+      talk(d, input.sessionId, input.files, now)
+      return
+    case 'message':
+      message(d, input.text, now)
+      return
+    case 'end':
+      finish(d, 'you', true, now, effects)
+      return
+    case 'extend':
+      extend(d, now)
+      return
+    case 'confirm':
+      if (d.ask?.kind !== 'confirm') return
+      if (input.yes) {
+        finish(d, 'fact', true, now, effects)
+        return
+      }
+      delete d.ask
+      if (d.state === 'needs-you') d.state = 'asleep'
+      return
+    case 'wake-now':
+      if (d.state !== 'asleep') return
+      delete d.backoff
+      wakeAtOnce(d, 'wake now', now)
+      return
+    case 'try-again':
+      if (d.state !== 'stopped') return
+      d.state = 'asleep'
+      d.failureStreak = 0
+      delete d.stoppedWhy
+      delete d.backoff
+      wakeAtOnce(d, 'try again', now)
+      return
+    case 'stop':
+      if (d.state !== 'working') return
+      // The turn being stopped is the wake in flight: stopping it must not deliver it again.
+      takeSent(d, now)
+      delete d.turn
+      delete d.current
+      park(d, effects, true)
+      settle(d, now, effects)
+      return
+    case 'folder-gone':
+      if (d.stoppedWhy === 'folder-gone') return
+      delete d.turn
+      delete d.current
+      delete d.sending
+      park(d, effects, true)
+      stopped(d, 'folder-gone', now)
+      return
+  }
+}
+
+// ── the queue ───────────────────────────────────────────────────────────────
+
+const isContinuation = (q: QueueItem): boolean => q.kind === 'reply' || q.kind === 'no-answer'
+
+/** Whether delivering it uses one of the job's wakes. */
+const isCounted = (q: QueueItem): boolean => !q.counted && !isContinuation(q)
+
+const eligible = (q: QueueItem, now: number): boolean =>
+  q.kind !== 'event' || q.now === true || now >= q.at + JOIN_MS
+
+/** A continuation goes behind the other continuations and ahead of everything else. */
+function insert(d: WorkerJob, item: QueueItem): void {
+  if (!isContinuation(item)) {
+    d.queue.push(item)
+    return
+  }
+  const at = d.queue.findIndex((q) => !isContinuation(q))
+  d.queue.splice(at < 0 ? d.queue.length : at, 0, item)
+}
+
+function aboutOf(d: WorkerJob): string | undefined {
+  const pr = d.pr ?? (d.finish.kind === 'pr' ? d.finish : undefined)
+  return pr ? `PR #${pr.number}` : undefined
+}
+
+const joined = (parts: ReadonlyArray<string | undefined>): string =>
+  parts.filter(Boolean).join(' · ')
+
+/** The line of an event item that holds more than one thing. */
+function composed(item: QueueItem): string {
+  const labels = [...new Set(item.labels ?? [])].join(', ')
+  if (item.interrupted) return joined([INTERRUPTED, item.about, labels])
+  const count = 1 + (item.also?.length ?? 0)
+  const head = item.closed ? `${count} events while Harnu was closed` : `${count} events`
+  return joined([head, item.about, labels])
+}
+
+/** The one waiting event item new events join: not the one in flight, nor a retry. */
+const openItem = (d: WorkerJob): QueueItem | undefined =>
+  d.queue.find((q) => q.kind === 'event' && !q.counted && q.key !== d.sending?.key)
+
+/** Dedupe by key, then join everything that waits into one wake (D-6). */
+function addEvents(d: WorkerJob, events: readonly WakeEvent[], now: number, closed: boolean): void {
+  const seen = new Set(d.seenKeys.map((s) => s.key))
+  const fresh = events.filter((e) => {
+    if (seen.has(e.key)) return false
+    seen.add(e.key)
+    return true
+  })
+  if (fresh.length === 0) return
+  d.seenKeys = [
+    ...d.seenKeys.filter((s) => now - s.at < SEEN_MAX_AGE_MS),
+    ...fresh.map((e) => ({ key: e.key, at: now }))
+  ].slice(-SEEN_MAX)
+  for (const e of fresh) {
+    const open = openItem(d)
+    if (!open) {
+      insert(d, {
+        key: e.key,
+        kind: 'event',
+        line: e.line,
+        at: now,
+        labels: [e.label],
+        ...(e.about ? { about: e.about } : {}),
+        ...(closed ? { closed: true as const } : {})
+      })
+      continue
+    }
+    open.also = [...(open.also ?? []), e.key].slice(-ALSO_MAX)
+    open.labels = [...(open.labels ?? []), e.label].slice(-ALSO_MAX)
+    if (e.about) open.about = e.about
+    if (closed) open.closed = true
+    open.line = composed(open)
+  }
+}
+
+/** Wake now and Try again: what already waits goes first, else an empty wake of its own. */
+function wakeAtOnce(d: WorkerJob, label: string, now: number): void {
+  if (d.queue.length > 0) {
+    d.queue[0].now = true
+    return
+  }
+  const about = aboutOf(d)
+  insert(d, {
+    key: `${label}:${now}`,
+    kind: 'event',
+    line: joined([label, about]),
+    at: now,
+    labels: [label],
+    ...(about ? { about } : {}),
+    now: true
+  })
+}
+
+/** Take the head of the queue if nothing holds it back (spec § One wake, steps 1 to 3). */
+function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): void {
+  const head = d.queue[0]
+  if (d.state !== 'asleep' || !head) {
+    delete d.waiting
+    return
+  }
+  if (d.sending) return
+  if (d.backoff && now < d.backoff.retryAt) return
+  if (!eligible(head, now)) return
+  const why: WaitingFor | undefined = !env.window
+    ? 'window'
+    : env.usageLimited
+      ? 'usage-limit'
+      : env.awake >= MAX_AWAKE
+        ? 'slot'
+        : env.folderBusy
+          ? 'folder'
+          : undefined
+  if (why) {
+    if (!d.waiting) park(d, effects)
+    d.waiting = why
+    return
+  }
+  delete d.waiting
+  if (isCounted(head) && d.wakeCount >= d.limits.wakes) {
+    toLimit(d, 'wakes', now, effects)
+    return
+  }
+  d.sending = { key: head.key, at: now }
+  const delivery = {
+    key: head.key,
+    kind: head.kind,
+    line: WAKE_PREFIX + head.line,
+    ...(head.text !== undefined ? { text: head.text } : {})
+  }
+  const session = currentSession(d)
+  if (!session) effects.push({ type: 'start', reason: 'first', ...delivery })
+  else if ((d.contextPercent ?? 0) > CONTEXT_FRESH_PERCENT) {
+    effects.push({ type: 'start', reason: 'context', ...delivery })
+  } else effects.push({ type: 'wake', sessionId: session.id, ...delivery })
+}
+
+/** The wake in flight is known to have arrived: off the queue, counted, kept for a retry. */
+function takeSent(d: WorkerJob, now: number): void {
+  const key = d.sending?.key
+  delete d.sending
+  const item = d.queue.find((q) => q.key === key)
+  if (!item) return
+  d.queue = d.queue.filter((q) => q !== item)
+  if (isCounted(item)) {
+    d.wakeCount += 1
+    delete d.wakeSent
+  }
+  d.current = { ...item, counted: true }
+  log(d, 'woke', item.line, now)
+}
+
+function delivered(d: WorkerJob, key: string, sessionId: string, now: number): void {
+  if (d.sending?.key !== key) return
+  delete d.waiting
+  const last = currentSession(d)
+  if (last?.id !== sessionId) {
+    if (last) {
+      last.endedAt = now
+      log(d, 'new-session', sessionId, now)
+    }
+    d.sessions.push({ id: sessionId, startedAt: now })
+    delete d.contextPercent
+  }
+  if (d.state === 'asleep') d.state = 'working'
+  takeSent(d, now)
+}
+
+/** Phase 1's transient back-off: 1, 5, 15, then 60 minutes, or the reset time of a usage limit. */
+function backOff(d: WorkerJob, now: number, resetAt?: number): void {
+  const attempts = (d.backoff?.attempts ?? 0) + 1
+  d.backoff = { attempts, retryAt: resetAt ?? now + transientDelayMs(attempts) }
+}
+
+// ── states ──────────────────────────────────────────────────────────────────
+
+const isPrompt = (ask: Ask | undefined): boolean =>
+  ask?.kind === 'question' || ask?.kind === 'approval'
+
+function log(d: WorkerJob, kind: JobEventKind, text: string, now: number): void {
+  d.events = [...d.events, { at: now, kind, text }].slice(-EVENTS_KEPT)
+}
+
+/** One park per step: the shell ends the process, or waits until the operator leaves it. */
+function park(d: WorkerJob, effects: JobEffect[], force?: true): void {
+  const session = currentSession(d)
+  if (!session || effects.some((e) => e.type === 'park')) return
+  effects.push({ type: 'park', sessionId: session.id, ...(force ? { force } : {}) })
+}
+
+const daysOver = (d: WorkerJob, now: number): boolean => now - d.startedAt >= d.limits.days * DAY_MS
+
+function toLimit(d: WorkerJob, which: 'wakes' | 'days', now: number, effects: JobEffect[]): void {
+  d.state = 'needs-you'
+  d.ask = { kind: 'limit', text: which }
+  delete d.waiting
+  log(d, 'limit', which, now)
+  park(d, effects)
+}
+
+/** The days are checked on the beat and at boot, so a quiet PR reaches its limit too. */
+function checkDays(d: WorkerJob, now: number, effects: JobEffect[]): void {
+  if (d.state === 'asleep' && !d.sending && daysOver(d, now)) toLimit(d, 'days', now, effects)
+}
+
+/** Where a turn that is over leaves it. */
+function settle(d: WorkerJob, now: number, effects: JobEffect[]): void {
+  if (d.ask?.kind === 'confirm' || d.ask?.kind === 'limit') {
+    d.state = 'needs-you'
+    park(d, effects)
+    return
+  }
+  if (daysOver(d, now)) {
+    toLimit(d, 'days', now, effects)
+    return
+  }
+  const slept = d.state !== 'asleep'
+  d.state = 'asleep'
+  if (slept) log(d, 'slept', '', now)
+}
+
+function stopped(d: WorkerJob, why: 'failures' | 'folder-gone', now: number): void {
+  d.state = 'stopped'
+  d.stoppedWhy = why
+  delete d.ask
+  delete d.waiting
+  log(d, 'stopped', why, now)
+}
+
+function turnEnd(
+  d: WorkerJob,
+  input: Extract<JobInput, { type: 'turn-end' }>,
+  now: number,
+  effects: JobEffect[]
+): void {
+  if (input.contextPercent !== undefined) d.contextPercent = input.contextPercent
+  const current = d.current
+  delete d.current
+  delete d.turn
+  if (d.state === 'stopped') {
+    park(d, effects)
+    return
+  }
+  if (isPrompt(d.ask)) delete d.ask
+  // Only a wake's own turn counts: a failure in a turn the operator typed is theirs to see.
+  const failure = input.failure
+  if (failure?.kind === 'real') {
+    if (current) {
+      delete d.backoff
+      d.failureStreak = (d.failureStreak ?? 0) + 1
+      if (d.failureStreak >= FAILURE_STREAK_LIMIT) {
+        // Kept for Try again.
+        d.queue.unshift({ ...current, now: true })
+        park(d, effects)
+        stopped(d, 'failures', now)
+        return
+      }
+    }
+  } else if (failure?.kind === 'transient' || failure?.kind === 'sign-in') {
+    if (current) {
+      d.queue.unshift({ ...current, now: true })
+      backOff(d, now, failure.kind === 'transient' ? failure.resetAt : undefined)
+      park(d, effects)
+    }
+  } else if (failure?.kind !== 'inert') {
+    if (d.failureStreak) d.failureStreak = 0
+    delete d.backoff
+  }
+  settle(d, now, effects)
+  if (d.queue.length === 0) park(d, effects)
+}
+
+/** A pending question or permission prompt. It keeps its process and holds no slot. */
+function asks(d: WorkerJob, ask: Ask, now: number): void {
+  if (d.state === 'stopped') return
+  if (d.state === 'needs-you' && !isPrompt(d.ask)) return
+  if (d.state === 'needs-you' && JSON.stringify(d.ask) === JSON.stringify(ask)) return
+  d.state = 'needs-you'
+  d.ask = ask
+  delete d.waiting
+  log(d, 'asked', ask.kind, now)
+}
+
+function extend(d: WorkerJob, now: number): void {
+  if (d.ask?.kind !== 'limit') return
+  d.limits.wakes += EXTEND_WAKES
+  if (daysOver(d, now)) {
+    d.limits.days += EXTEND_DAYS
+    // Long over (Harnu was closed, or the row was left): the two days are counted from now.
+    if (daysOver(d, now)) {
+      d.limits.days = Math.ceil((now - d.startedAt) / DAY_MS) + EXTEND_DAYS
+    }
+  }
+  delete d.ask
+  if (d.state === 'needs-you') d.state = 'asleep'
+  log(d, 'extended', '', now)
+}
+
+function finish(
+  d: WorkerJob,
+  how: 'fact' | 'you' | 'closed-unmerged',
+  quiet: boolean,
+  now: number,
+  effects: JobEffect[]
+): void {
+  park(d, effects, true)
+  if (how !== 'you' && !quiet) effects.push({ type: 'notice', notice: 'finished', how })
+  const last = currentSession(d)
+  if (last) last.endedAt = now
+  d.state = 'finished'
+  d.ended = { at: now, how }
+  d.queue = []
+  delete d.ask
+  delete d.waiting
+  delete d.sending
+  delete d.current
+  delete d.backoff
+  delete d.talk
+  delete d.turn
+  delete d.stoppedWhy
+  log(d, 'finished', how, now)
+}
+
+const HOW: Record<FinishOutcome, 'fact' | 'closed-unmerged'> = {
+  done: 'fact',
+  'closed-unmerged': 'closed-unmerged'
+}
+
+/** Take a read's facts, and end the job if its finish is true. `true`: it ended. */
+function judge(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[]): boolean {
+  const changed = Object.entries(read.facts ?? {}).some(
+    ([key, value]) => key !== 'at' && d.facts[key as keyof JobFacts] !== value
+  )
+  if (changed) d.facts = { ...d.facts, ...read.facts, at: now }
+  if (!read.finish) return false
+  finish(d, HOW[read.finish], read.quiet === true, now, effects)
+  return true
+}
+
+/**
+ * Finish facts first. A job that was working, or waiting on a prompt, lost its process: it gets one
+ * wake, and whatever changed while Harnu was closed joins it.
+ */
+function boot(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[]): void {
+  if (judge(d, read, now, effects)) return
+  delete d.turn
+  const busy = d.state === 'working' || (d.state === 'needs-you' && isPrompt(d.ask))
+  // Busy means its turn had started, so a wake still marked as in flight did arrive.
+  if (busy) takeSent(d, now)
+  else delete d.sending
+  if (busy) {
+    delete d.current
+    if (d.ask?.kind === 'confirm' || d.ask?.kind === 'limit') {
+      d.state = 'needs-you'
+    } else {
+      delete d.ask
+      d.state = 'asleep'
+      interrupted(d, now)
+    }
+  }
+  addEvents(d, read.events ?? [], now, true)
+  noAnswer(d, now)
+  checkDays(d, now, effects)
+}
+
+/** The one wake a cut-off job gets: what already waits for it becomes part of it. */
+function interrupted(d: WorkerJob, now: number): void {
+  const open = openItem(d)
+  if (open) {
+    open.closed = true
+    open.interrupted = true
+    open.line = composed(open)
+    return
+  }
+  const about = aboutOf(d)
+  insert(d, {
+    key: `interrupted:${now}`,
+    kind: 'event',
+    line: joined([INTERRUPTED, about]),
+    at: now,
+    ...(about ? { about } : {}),
+    closed: true,
+    interrupted: true
+  })
+}
+
+// ── talking to another session ──────────────────────────────────────────────
+
+function talk(
+  d: WorkerJob,
+  sessionId: string,
+  files: readonly TreeFile[] | undefined,
+  now: number
+): void {
+  if (messageRefusal(d)) return
+  d.wakeSent = (d.wakeSent ?? 0) + 1
+  d.talk = { sessionId, askedAt: now, sent: d.wakeSent }
+  if (!files || files.length === 0) return
+  const paths = new Set(files.map((f) => f.path))
+  d.asked = [...(d.asked ?? []).filter((f) => !paths.has(f.path)), ...files]
+}
+
+/** While a talk is open the first message is its reply: the transport names no sender. */
+function message(d: WorkerJob, text: string, now: number): void {
+  const talking = d.talk
+  delete d.talk
+  if (!messageWaits(d)) return
+  let key = `message:${now}`
+  while (d.queue.some((q) => q.key === key)) key += '+'
+  insert(d, {
+    key,
+    kind: talking ? 'reply' : 'message',
+    line: talking ? `reply · session ${talking.sessionId}` : 'message',
+    at: now,
+    text: text.slice(0, MESSAGE_MAX_CHARS)
+  })
+}
+
+function noAnswer(d: WorkerJob, now: number): void {
+  const open = d.talk
+  if (!open || now - open.askedAt < NO_ANSWER_MS) return
+  delete d.talk
+  insert(d, {
+    key: `no-answer:${open.askedAt}`,
+    kind: 'no-answer',
+    line: `no answer · session ${open.sessionId}`,
+    at: now
+  })
+}
