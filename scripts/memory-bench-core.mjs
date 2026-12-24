@@ -3,13 +3,13 @@
 // memory-bench.mjs reads the files and feeds them here, so every metric is unit-testable on
 // plain strings and numbers. The metric names are the contract later chapters cite.
 //
-// Two functions here MIRROR product code and must change with it (the AC-4 parity test in
+// One function here MIRRORS product code and must change with it (the AC-4 parity test in
 // tests/memory-bench-core.test.ts fails otherwise):
 //   - memoryReadDefaultPayload / listPageIds ← memoryReadHandler + readMemoryDefault +
 //     buildMemoryReadAnswer (src/main/mcp/tool-handlers.ts, memory-store.ts, memory-core.ts):
 //     U2 D-6, the bench rebuilds the F-1 answer from the files
-//   - grepMemory / recall                     ← queryMemory + grepMemory
-//     (src/main/mcp/memory-store.ts, src/main/mcp/memory-core.ts)
+// Recall has no mirror: the shell asks memory_query itself, on a copy of the memory
+// (collectAnswers), and the core scores what it answered.
 
 /** Every metric the scorecard prints, in output order. All are finite numbers. */
 export const METRIC_NAMES = [
@@ -45,14 +45,14 @@ export const METRIC_NAMES = [
   'orphan_transcripts'
 ]
 
-/** The memory_query cap on returned matches (MEMORY_QUERY_MAX_MATCHES). */
-export const QUERY_MAX_MATCHES = 50
 /** Sessions the hot-freshness median looks at (PRD M6). */
 export const HOT_WINDOW_SESSIONS = 30
 /** A counted session has at least this many operator turns (PRD §4 terms). */
 export const MIN_OPERATOR_TURNS = 3
 /** The memory subfolders memory_read lists, in its order. */
 export const PAGE_DIRS = ['roadmap', 'sessions', 'archive', 'learning']
+/** A typed page's file name under `pages/` (memory-pages-core.ts `typedPageKind`). */
+const TYPED_PAGE_FILE = /^(decision|gotcha|rule|concept)-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 
 const DAY_MS = 86_400_000
 const DIGEST_NAME = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]+)\.md$/
@@ -292,19 +292,22 @@ export function parseBlocks(content) {
   return out
 }
 
-// ---- the memory_read and memory_query mirrors -------------------------------------------------
+// ---- the memory_read mirror -------------------------------------------------------------------
 
 /**
- * The page ids memory_read lists, in its order: root pages, then each of PAGE_DIRS, every list
- * sorted by file name (`listMd` sorts). Input: `.md` file names per location.
+ * Every page of a memory: root pages, then the typed pages of `pages/`, then each of PAGE_DIRS,
+ * every list sorted by file name (`listMd` sorts). Input: `.md` file names per location.
  */
 export function listPageIds(names) {
   const strip = (n) => n.replace(/\.md$/, '')
   const md = (list) => (list ?? []).filter((n) => n.endsWith('.md')).sort()
   const ids = md(names.root).map(strip)
+  for (const n of typedNames(names)) ids.push(`pages/${strip(n)}`)
   for (const dir of PAGE_DIRS) for (const n of md(names[dir])) ids.push(`${dir}/${strip(n)}`)
   return ids
 }
+
+const typedNames = (names) => (names?.pages ?? []).filter((n) => TYPED_PAGE_FILE.test(n)).sort()
 
 // The U2 F-1 constants, as memory-core.ts names them.
 export const MEMORY_READ_MAX_BYTES = 16_384
@@ -400,7 +403,9 @@ const NO_MEMORY_MESSAGE =
  */
 export function memoryReadDefaultPayload({ hot, decisions, names, cards }) {
   const md = (list) => (list ?? []).filter((n) => n.endsWith('.md'))
-  const pageCount = PAGE_DIRS.reduce((n, d) => n + md(names?.[d]).length, md(names?.root).length)
+  const pages = typedNames(names).length
+  const pageCount =
+    pages + PAGE_DIRS.reduce((n, d) => n + md(names?.[d]).length, md(names?.root).length)
   if (hot === null && pageCount === 0) {
     return JSON.stringify({ ok: true, memory: null, message: NO_MEMORY_MESSAGE })
   }
@@ -432,13 +437,15 @@ export function memoryReadDefaultPayload({ hot, decisions, names, cards }) {
     sessions: md(names?.sessions).filter((n) => !ROLLUP_PAGE.test(n)).length,
     decisions: decisions ? parseBlocks(decisions).filter((b) => b.entryId).length : 0,
     archive: md(names?.archive).length,
-    learning: md(names?.learning).length
+    learning: md(names?.learning).length,
+    ...(pages ? { pages } : {})
   }
   const more = {
     cards: "memory_read({ folder, page: 'cards', status?, limit?, cursor? })",
     sessions: "memory_read({ folder, page: 'sessions', limit?, cursor? })",
     learning: "memory_read({ folder, page: 'learning', limit?, cursor? })",
-    page: "memory_read({ folder, page: '<page id>' })"
+    page: "memory_read({ folder, page: '<page id>' })",
+    ...(pages ? { pages: "memory_read({ folder, page: 'pages', limit?, cursor? })" } : {})
   }
   const hotCut = cutToBytes(hotForRead(hot ?? ''), READ_HOT_MAX_BYTES)
 
@@ -472,26 +479,6 @@ export function memoryReadDefaultPayload({ hot, decisions, names, cards }) {
 /** M5: byte length of {@link memoryReadDefaultPayload}. */
 export function memoryReadDefaultBytes(input) {
   return utf8Bytes(memoryReadDefaultPayload(input))
-}
-
-/**
- * The memory_query matcher: a case-insensitive substring over every line of every page, pages
- * in memory_read order, capped at QUERY_MAX_MATCHES. `files` = `[{ page, content }]` in that
- * order. Returns `[{ page, line }]`.
- */
-export function grepMemory(files, query, max = QUERY_MAX_MATCHES) {
-  const needle = query.trim().toLowerCase()
-  const matches = []
-  if (!needle) return matches
-  for (const file of files) {
-    const lines = file.content.split(/\r?\n/)
-    for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].toLowerCase().includes(needle)) continue
-      if (matches.length >= max) return matches
-      matches.push({ page: file.page, line: i + 1 })
-    }
-  }
-  return matches
 }
 
 /** The first five distinct page ids of a match list. */
@@ -547,13 +534,12 @@ export function resolveGold(gold, files, blocksByPage) {
 }
 
 /**
- * Score one question (spec S-1 "The two mirrors"). `page`: some gold's page is among the first
- * five distinct pages memory_query returns — the PRD M3 definition. `strict`: as `page` for a
+ * Score one question from the `matches` memory_query answered. `page`: some gold's page is among
+ * the first five distinct pages of them — the PRD M3 definition. `strict`: as `page` for a
  * plain page id, but an entry id or section anchor only hits when one of the returned matches
  * on a top-five page lies inside it, so a 400 KB page that matches everything does not count.
  */
-export function recallHit(files, blocksByPage, searchText, expect) {
-  const matches = grepMemory(files, searchText)
+export function recallHit(matches, files, blocksByPage, expect) {
   const top = topPages(matches)
   let page = false
   let strict = false
@@ -569,6 +555,23 @@ export function recallHit(files, blocksByPage, searchText, expect) {
     }
   }
   return { page, strict }
+}
+
+/**
+ * Ask memory_query what each question's `query` and verbatim `question` return, one at a time.
+ * `search(text, opts)` answers `{ matches }`. With `graph: false` it is told not to follow links;
+ * otherwise nothing about links is passed, so memory_query's default holds. Returns a map from
+ * the searched text to its matches, for computeScorecard's `answers`.
+ */
+export async function collectAnswers(questions, search, { graph = true } = {}) {
+  const answers = new Map()
+  for (const q of questions) {
+    for (const text of [q.query, q.question]) {
+      if (answers.has(text)) continue
+      answers.set(text, (await search(text, graph ? {} : { graph: false })).matches)
+    }
+  }
+  return answers
 }
 
 /** Validate a parsed question set; throws with a message naming the bad entry. */
@@ -634,7 +637,7 @@ function median(values) {
  *   boot: { startup?, resume?, compact? } texts, or null
  */
 export function computeScorecard(input) {
-  const { repo, roots, window, memory, questions, boot } = input
+  const { repo, roots, window, memory, questions, answers, boot } = input
   const sessions = [...input.sessions]
     .filter((s) => s.startMs !== null && inWindow(s.startMs, window))
     .sort((a, b) => (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0))
@@ -681,12 +684,13 @@ export function computeScorecard(input) {
   const unresolved = []
   if (questions && memory) {
     const blocksByPage = new Map(memory.files.map((f) => [f.page, parseBlocks(f.content)]))
+    const score = (text, expect) => recallHit(answers.get(text), memory.files, blocksByPage, expect)
     for (const q of questions) {
-      const hit = recallHit(memory.files, blocksByPage, q.query, q.expect)
+      const hit = score(q.query, q.expect)
       if (hit.page) hits++
       if (hit.strict) strictHits++
       else misses.push(q.question)
-      if (recallHit(memory.files, blocksByPage, q.question, q.expect).page) verbatimHits++
+      if (score(q.question, q.expect).page) verbatimHits++
       for (const gold of q.expect) {
         if (!resolveGold(gold, memory.files, blocksByPage)) unresolved.push(gold)
       }
