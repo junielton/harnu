@@ -96,7 +96,8 @@ export function clearParking(ptyId: string): void {
  * — BUG-70 built it precisely so a wake stops being an untraceable flag flip —
  * so an agent-driven wake must be legible here, not folded into `'unknown'`.
  */
-export type WakeGesture = 'select' | 'restart' | 'notification-click' | 'peer-message' | 'unknown'
+export type WakeGesture =
+  'select' | 'restart' | 'notification-click' | 'peer-message' | 'worker-event' | 'unknown'
 
 export interface ParkEvent {
   sessionKey: string

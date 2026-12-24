@@ -1,4 +1,4 @@
-<!-- harnu-features v190 (2026-12-22) -->
+<!-- harnu-features v191 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -1367,7 +1367,9 @@ with the Harnu window closed (the archive set lives in the main process); an ope
 updates live. ACK: `{ ok, op, unarchive, results: [{ sessionId, outcome, reason? }], counts }`,
 one row per id; `outcome` is `archived`, `alreadyArchived`, `restored`, `alreadyActive`,
 `notFound` or `refused`, and a `refused` row carries `reason`: `FOLDER_NOT_ALLOWED` (the
-operator blocked that session's folder), `SESSION_WORKING` or `OPEN_CARDS`
+operator blocked that session's folder), `WORKER_LIVE` (it is the session of a worker that
+is not finished: leave it, only the operator can end the worker; the row's `hint` says how),
+`SESSION_WORKING` or `OPEN_CARDS`
 (archiving only: it is working or Your move holds an open card
 for it in the operator's queue, which only the operator may close: leave the session; an Observe-mode card does not count). `ok` is true only when no row is
 `refused` or `notFound`: read each row rather than retrying the batch. Every row is decided

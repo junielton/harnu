@@ -4,6 +4,7 @@
 // unit-tested in tests/gc-bundle-core.test.ts.
 
 import { posix, win32 } from 'node:path'
+import { workerHeldFolders } from '../automations/worker-holds'
 import { resolveDetachedFate, resolveFate, type FateResult } from './fate-core'
 import type { BranchFacts, ReapItem } from '../reaper/reaper-core'
 import {
@@ -621,6 +622,7 @@ export function buildBundles(input: BuildBundlesInput): WorktreeBundle[] {
   }
 
   const neverClean = new Set([...input.neverClean].map(real))
+  const held = workerHeldFolders().map(real)
 
   // Every known worktree path a bundle could contain: each bundle's own path and every known
   // folder, on real paths (delta 6, F1). One that did not resolve is left to the
@@ -705,7 +707,11 @@ export function buildBundles(input: BuildBundlesInput): WorktreeBundle[] {
       ),
       depsBytes: item.hydration?.reclaimableBytes ?? null,
       keep: input.keep.has(item.id),
-      neverClean: neverClean.has(path) || neverClean.has(real(item.repoPath)),
+      // A live worker's folder is never cleaned from under it (Automations P6).
+      neverClean:
+        neverClean.has(path) ||
+        neverClean.has(real(item.repoPath)) ||
+        held.some((h) => h === path || isInside(h, path)),
       isMainCheckout: path === real(item.repoPath),
       localTip:
         item.kind === 'detached-worktree' ? (item.headSha ?? null) : (fateInput?.localTip ?? null),

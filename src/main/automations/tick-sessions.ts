@@ -313,3 +313,29 @@ export function watchTickSessions(
   const offs = [host.bus.on('hello', note), host.onBindingChange(note)]
   return () => offs.forEach((off) => off())
 }
+
+// ---- A worker's own session (Automations P6) ----------------------------------------------------
+
+/** A boot can queue behind others before its spawn. */
+let workerSpawns: { prompt: string; expires: number }[] = []
+
+/**
+ * Leave the note `pty:create` takes for a new worker session, keyed by its first prompt. The session
+ * it takes is then recorded with {@link noteRunSpawnedSession}: in the set for good, so it never
+ * fires a session trigger, and with no `harnu.mcp.json` at any spawn.
+ */
+export function noteWorkerSpawn(prompt: string, now = Date.now()): void {
+  const key = prompt.trim()
+  workerSpawns = workerSpawns.filter((n) => n.expires > now && n.prompt !== key)
+  workerSpawns.push({ prompt: key, expires: now + CARD_NOTE_TTL_MS })
+}
+
+/** Whether this spawn is a worker's first. Takes the note. */
+export function takeWorkerSpawn(prompt: string | undefined, now = Date.now()): boolean {
+  const key = prompt?.trim()
+  if (!key) return false
+  const at = workerSpawns.findIndex((n) => n.expires > now && n.prompt === key)
+  if (at < 0) return false
+  workerSpawns.splice(at, 1)
+  return true
+}

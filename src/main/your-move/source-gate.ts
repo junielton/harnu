@@ -6,8 +6,12 @@
  * hooks cannot say which tool is waiting (`tool_name` is not forwarded and `PreToolUse` is
  * global-install only), so the transcript tail is read on each needs-input edge and each sweep.
  * Tool permissions get no card: they stay in the Approval Inbox.
+ *
+ * A live worker's session is skipped (Automations P6): its question is the worker's Needs you row,
+ * which makes its own card, so one here would be the second for one question.
  */
 
+import { workerOfSession } from '../automations/worker-holds'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import type { TaskState } from '../hook-state'
 import { HUMAN_GATING_TOOLS, isChainParticipant } from '../transcript-truth'
@@ -32,6 +36,8 @@ export interface PendingGate {
   toolUseId: string
   tool: string
   question: string
+  /** The labels of the first question's choices, when it offers any. */
+  options?: string[]
 }
 
 /** The `system` subtypes the CLI writes when a turn has ended: nothing can be parked after one. */
@@ -42,6 +48,14 @@ const contentBlocks = (e: Record<string, unknown>): Record<string, unknown>[] =>
   return message && Array.isArray(message.content)
     ? (message.content.filter((b) => b && typeof b === 'object') as Record<string, unknown>[])
     : []
+}
+
+function optionLabels(question: unknown): string[] {
+  const options = (question as { options?: unknown }).options
+  if (!Array.isArray(options)) return []
+  return options.flatMap((o: { label?: unknown } | null) =>
+    typeof o?.label === 'string' && o.label.trim() ? [o.label.trim()] : []
+  )
 }
 
 /** Every tool call in the window that has a result there: those gates are answered. */
@@ -93,7 +107,11 @@ export function pendingHumanGate(lines: readonly Record<string, unknown>[]): Pen
         typeof (first as { question?: unknown }).question === 'string'
           ? (first as { question: string }).question.trim()
           : ''
-      found = { gate: { toolUseId: id, tool: b.name, question }, at }
+      const options = question ? optionLabels(first) : []
+      found = {
+        gate: { toolUseId: id, tool: b.name, question, ...(options.length ? { options } : {}) },
+        at
+      }
     }
   }
   return found && found.at > lastTurnEnd ? found.gate : null
@@ -194,6 +212,7 @@ export function createGateWatch(deps: GateWatchDeps): {
       spot = { path, folder }
       where.set(sessionId, spot)
     }
+    if (workerOfSession(sessionId)) return
     if (!(await deps.eligible(sessionId, spot.folder)) || disposed) return
     const size = await deps.size(spot.path)
     if (onlyIfGrown && lastSize.get(sessionId) === size) return

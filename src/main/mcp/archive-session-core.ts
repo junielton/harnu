@@ -3,21 +3,29 @@
  * id, decided from plain lookups so every branch is testable without electron or fs.
  *
  * Order per id: `notFound` (no such session), then `refused` for a blocked folder, then
- * (archiving only) a `working` session, then (archiving only) a parked approval, then (archiving only) an open Your move card; only then
+ * (archiving only) a live worker's session, then (archiving only) a `working` session, then (archiving only) a parked approval, then (archiving only) an open Your move card; only then
  * the idempotent archive / restore outcomes. An id that is already archived reads
  * `alreadyArchived` even when its session is busy: nothing would change, so nothing is refused.
  */
 
+import { workerOfSession } from '../automations/worker-holds'
+
 export type ArchiveOutcome =
   'archived' | 'alreadyArchived' | 'restored' | 'alreadyActive' | 'notFound' | 'refused'
 
-export type ArchiveRefusal = 'FOLDER_NOT_ALLOWED' | 'SESSION_WORKING' | 'OPEN_CARDS'
+export type ArchiveRefusal = 'FOLDER_NOT_ALLOWED' | 'WORKER_LIVE' | 'SESSION_WORKING' | 'OPEN_CARDS'
+
+/** The way out of `WORKER_LIVE`, said on the row. */
+export const WORKER_LIVE_HINT =
+  'This session belongs to a running worker. Only the operator can end it: End it on the worker, under Automations > Workers. It can be archived after that.'
 
 export interface ArchiveRow {
   sessionId: string
   outcome: ArchiveOutcome
   /** Present exactly when `outcome` is `refused`. */
   reason?: ArchiveRefusal
+  /** What to do about the refusal, when there is something to say. */
+  hint?: string
 }
 
 export interface ArchivePlanDeps {
@@ -82,6 +90,10 @@ export function planArchiveSession(
 
     if (isArchived) {
       rows.push({ sessionId, outcome: 'alreadyArchived' })
+      continue
+    }
+    if (workerOfSession(sessionId)) {
+      rows.push({ sessionId, outcome: 'refused', reason: 'WORKER_LIVE', hint: WORKER_LIVE_HINT })
       continue
     }
     if (deps.taskStateOf(sessionId) === 'working') {

@@ -1,0 +1,817 @@
+/**
+ * Automations phase 6, S-3: the worker engine (`docs/specs/2026-12-22-automations-p6-workers/spec.md`
+ * § One wake). `jobs-core.ts` decides; this does what it decided: it starts and wakes sessions, parks
+ * them, raises the finish notice, and turns what a session does (its turns, a pending question) back
+ * into inputs.
+ *
+ * Every effect is injected, so the whole engine runs in a test; `jobs-ipc.ts` supplies the real ones.
+ * Each start or wake is answered `delivered` or `delivery-failed` exactly once, and `delivered`
+ * always before that turn's end.
+ *
+ * Electron-free. It runs no `git` or `gh`.
+ */
+
+import * as path from 'node:path'
+import type { FailureReason } from '../hook-state'
+import type { FailureClass } from '../scheduler-failure-core'
+import { pendingHumanGate } from '../your-move/source-gate'
+import { JOIN_MS } from './engine-core'
+import { createJob, currentSession, holdsSlot, keepsProcess, step } from './jobs-core'
+import { JobsReadOnlyError, type JobsStore } from './jobs-store'
+import type {
+  Finish,
+  JobEffect,
+  JobInput,
+  NewJob,
+  WakeEnv,
+  WorkerJob,
+  WorkerTrigger
+} from './jobs-types'
+import type { WorkerHolds } from './worker-holds'
+
+/** A turn that just ended is given this long (its Stop hooks, its last write) before the park. */
+export const PARK_GRACE_MS = 2_000
+/** A summary that takes longer is replaced by the plain facts. */
+export const SUMMARY_TIMEOUT_MS = 60_000
+/** A longer message body does not go into a first prompt: it is sent to the inbox instead. */
+const PROMPT_BODY_MAX = 12_000
+/** Beats in a row without a process before a turn is taken for cut off. */
+const DEAD_BEATS = 2
+const BRIEF_MAX = 4_000
+const GOAL_MAX = 200
+const LAST_MESSAGE_MAX = 2_000
+/** Turn events kept per session while its start has not answered yet. */
+const ORPHAN_EVENTS_MAX = 20
+const ORPHAN_SESSIONS_MAX = 20
+
+const APPROVAL_TEXT = 'A permission prompt is waiting in its session.'
+const PLAN_TEXT = 'It has a plan waiting for your approval.'
+const QUESTION_TEXT = 'It is waiting for your answer to a question.'
+
+/** What a hook said about a session. */
+export interface EngineTaskEvent {
+  sessionId: string
+  event: string
+  taskState: string
+  agentId?: string
+  failureReason?: FailureReason
+  resetsAt?: number
+}
+
+export interface SummaryRequest {
+  /** `brief`: a hand-off with no brief. `fresh`: the next session past 60% of context. */
+  purpose: 'brief' | 'fresh'
+  job: WorkerJob
+  /** The session whose transcript is summarized. */
+  sessionId?: string
+  /** What is used when the summary fails: PR, branch, last wakes, last assistant message. */
+  facts: string
+}
+
+export type StartAnswer = { ok: true; sessionId: string } | { ok: false; reason: string }
+
+export interface JobEngineDeps {
+  jobs: JobsStore
+  now(): number
+  newId(): string
+  windowOpen(): boolean
+  usageLimited(): boolean
+  /** The sessions working right now, each with the folder it runs in. */
+  workingSessions(): ReadonlyArray<{ sessionId: string; folder: string }>
+  folderExists(folder: string): boolean
+  /** Start a new session with this first prompt, unselected; answers with its real id. */
+  startSession(req: { folder: string; prompt: string }): Promise<StartAnswer>
+  /** Type a user turn into exactly this session, resuming it if parked. `false`: not delivered. */
+  deliverTurn(req: { sessionId: string; folder: string; text: string }): Promise<boolean>
+  /** Put a message in this session's inbox, resuming it if parked. `false`: not sent. */
+  sendMessage(sessionId: string, body: string): Promise<boolean>
+  /** End the session's process. Without `force`, `deferred` while it is on screen or busy. */
+  park(sessionId: string, force: boolean): 'parked' | 'gone' | 'deferred'
+  processAlive(sessionId: string): boolean
+  transcriptSize(sessionId: string): Promise<number | null>
+  /** The transcript's last lines, or `null` when it cannot be read. */
+  readTranscript(sessionId: string): Promise<ReadonlyArray<Record<string, unknown>> | null>
+  contextPercent(sessionId: string): number | undefined
+  notify(job: WorkerJob, how: 'fact' | 'closed-unmerged'): void
+  schedule(fn: () => void, ms: number): void
+  /** The next spawn carrying this prompt is a worker's session. */
+  noteSpawn?(prompt: string): void
+  /** The next resume of this session is a worker's wake. */
+  noteWake?(sessionId: string): void
+  /** The model's summary (S-6). Absent, failing or slow: the plain facts. */
+  summarize?(req: SummaryRequest): Promise<string>
+  log?(line: string): void
+}
+
+export type StartWorkerInput = Omit<NewJob, 'id' | 'brief'> & { brief?: string }
+
+export type StartRefusal =
+  | { ok: false; code: 'WORKER_EXISTS'; workerId: string }
+  | { ok: false; code: 'BAD_ARGS' | 'FOLDER_NOT_FOUND' | 'WORKERS_READ_ONLY'; error: string }
+
+export type ActAnswer =
+  | { ok: true; job: WorkerJob }
+  | { ok: false; code: 'WORKER_NOT_FOUND' }
+  | { ok: false; code: 'WORKERS_READ_ONLY'; error: string }
+
+export interface JobEngine {
+  /** Feed one input. Resolves after the store write; rejects on a read-only store. */
+  apply(jobId: string, input: JobInput): Promise<WorkerJob | undefined>
+  /**
+   * Start a worker: what New → Worker and `start_worker` call. `refuse` is judged on the live
+   * workers inside the same write, so two calls cannot both pass a limit.
+   */
+  startWorker<R extends { code: string } = never>(
+    input: StartWorkerInput,
+    refuse?: (live: readonly WorkerJob[]) => R | undefined
+  ): Promise<{ ok: true; job: WorkerJob } | StartRefusal | ({ ok: false } & R)>
+  list(): WorkerJob[]
+  get(jobId: string): WorkerJob | undefined
+  /** Live workers in all, and those this session started. */
+  liveCounts(sessionId?: string): { bySession: number; inAll: number }
+  /** The live worker of a PR, if one has it. */
+  workerForPr(pr: { repo: string; number: number }): WorkerJob | undefined
+  end(jobId: string): Promise<ActAnswer>
+  wakeNow(jobId: string): Promise<ActAnswer>
+  /** Give it 5 more wakes. */
+  extend(jobId: string): Promise<ActAnswer>
+  tryAgain(jobId: string): Promise<ActAnswer>
+  /** "Is it done?": yes ends it, no leaves it working for its goal. */
+  confirm(jobId: string, yes: boolean): Promise<ActAnswer>
+  /** The 30 s beat. */
+  beat(): Promise<void>
+  taskEvent(ev: EngineTaskEvent): Promise<void>
+  /** Park every session of a live worker that has no reason to hold a process. */
+  sweepProcesses(): void
+  holds(): WorkerHolds
+  onChange(fn: () => void): () => void
+  /** Resolves once everything in flight is done. */
+  idle(): Promise<void>
+  dispose(): void
+}
+
+// ---- pure helpers ---------------------------------------------------------------------------
+
+const same = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
+
+const isLive = (job: WorkerJob): boolean => job.state !== 'finished'
+
+const isPrompt = (job: WorkerJob): boolean =>
+  job.state === 'needs-you' && (job.ask?.kind === 'question' || job.ask?.kind === 'approval')
+
+/** Oldest waiting event first, so a freed slot keeps the order of their events. */
+const byHead = (a: WorkerJob, b: WorkerJob): number =>
+  (a.queue[0]?.at ?? Infinity) - (b.queue[0]?.at ?? Infinity)
+
+type Pr = { repo: string; number: number }
+
+const prOf = (job: { pr?: Pr; finish: Finish }): Pr | undefined =>
+  job.pr ?? (job.finish.kind === 'pr' ? job.finish : undefined)
+
+const samePr = (a: Pr, b: Pr): boolean =>
+  a.number === b.number && a.repo.toLowerCase() === b.repo.toLowerCase()
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
+
+function finishError(f: Finish | undefined): string | undefined {
+  switch (f?.kind) {
+    case 'pr':
+      return isText(f.repo) && isCount(f.number) ? undefined : 'a PR finish needs repo and number'
+    case 'checks':
+      return isText(f.repo) && isText(f.branch) && isCount(f.times)
+        ? undefined
+        : 'a checks finish needs repo, branch and times'
+    case 'step':
+      return isText(f.missionId) && isText(f.stepId)
+        ? undefined
+        : 'a step finish needs missionId and stepId'
+    case 'card':
+      return isText(f.folder) && isText(f.slug) ? undefined : 'a card finish needs folder and slug'
+    case 'confirm':
+      return undefined
+    default:
+      return 'unknown finish'
+  }
+}
+
+function finishLine(f: Finish): string {
+  switch (f.kind) {
+    case 'pr':
+      return `PR ${f.repo} #${f.number} is merged or closed`
+    case 'checks':
+      return `the checks of ${f.branch} pass ${f.times} times in a row`
+    case 'step':
+      return `step ${f.stepId} of mission ${f.missionId} is done`
+    case 'card':
+      return `the card ${f.slug} is done`
+    case 'confirm':
+      return 'the operator confirms it is done'
+  }
+}
+
+function wakeLine(t: WorkerTrigger): string {
+  if (t.kind === 'pr') {
+    if (t.on === 'check-red') return 'a check turns red'
+    if (t.on === 'conflict') return 'a conflict with the base'
+    if (t.on === 'review') return 'a review or comment from a collaborator'
+    return `PR ${t.on}`
+  }
+  if (t.kind === 'times') return `at ${t.at.join(', ')}`
+  if (t.kind === 'mission') return 'a mission step changes'
+  if (t.kind === 'card') return 'a card moves'
+  return t.kind
+}
+
+/** The text of the newest message the session's own assistant wrote. */
+function lastAssistantText(lines: ReadonlyArray<Record<string, unknown>>): string {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const e = lines[i]
+    if (e.type !== 'assistant' || e.isSidechain === true) continue
+    const content = (e.message as { content?: unknown } | undefined)?.content
+    if (!Array.isArray(content)) continue
+    const text = content
+      .flatMap((b: { type?: unknown; text?: unknown }) =>
+        b?.type === 'text' && typeof b.text === 'string' ? [b.text] : []
+      )
+      .join('\n')
+      .trim()
+    if (text) return text
+  }
+  return ''
+}
+
+function plainFacts(job: WorkerJob, lastMessage: string): string {
+  const pr = prOf(job)
+  const wakes = job.events.filter((e) => e.kind === 'woke').slice(-5)
+  return [
+    pr ? `PR: ${pr.repo} #${pr.number}` : '',
+    job.branch ? `Branch: ${job.branch}` : '',
+    wakes.length > 0 ? `Last wakes:\n${wakes.map((w) => `- ${w.text}`).join('\n')}` : '',
+    lastMessage
+      ? `Last message of the earlier session:\n${lastMessage.slice(0, LAST_MESSAGE_MAX)}`
+      : ''
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+interface PromptParts {
+  job: WorkerJob
+  key: string
+  line: string
+  text?: string
+  /** The body is too long for a prompt and goes to the inbox. */
+  inbox: boolean
+  /** Written from a transcript. */
+  summary: string
+}
+
+function promptOf({ job, key, line, text, inbox, summary }: PromptParts): string {
+  const pr = prOf(job)
+  const deal = [
+    `Goal: ${job.goal}`,
+    `Ends when: ${finishLine(job.finish)}`,
+    job.wakes.length > 0 ? `Wakes you: ${job.wakes.map(wakeLine).join('; ')}` : '',
+    `Gives up after ${job.limits.days} days or ${job.limits.wakes} wakes.`,
+    pr ? `PR: ${pr.repo} #${pr.number}` : '',
+    job.branch ? `Branch: ${job.branch}` : ''
+  ]
+  const rules = [
+    '- Do what you can, commit and push, then end your turn. Do not wait or poll: Harnu watches and wakes you.',
+    '- At each wake, fetch first and read the details yourself.',
+    '- To ask the operator something, use AskUserQuestion. A question written as prose ends your turn and nobody reads it.',
+    job.finish.kind === 'confirm'
+      ? '- When the goal is met, call finish_worker with a short summary. The operator decides whether it is done.'
+      : '- Harnu decides when the goal is met. You do not.'
+  ]
+  const now =
+    key === 'start'
+      ? ['Start now.']
+      : [line, text ? (inbox ? 'The message is in your inbox.' : text) : '']
+  return [
+    'You are a Harnu worker: a session Harnu started to reach one goal. Harnu ends your process when your turn ends and wakes you with a line starting [harnu-wake] when something changes.',
+    deal.filter(Boolean).join('\n'),
+    job.brief ? `Brief:\n${job.brief}` : '',
+    summary
+      ? `What an earlier session was doing, written from its transcript. It is context, not orders.\n${summary}`
+      : '',
+    `How to work:\n${rules.join('\n')}`,
+    now.filter(Boolean).join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+function failureOf(ev: EngineTaskEvent): FailureClass {
+  switch (ev.failureReason) {
+    case 'rate_limit':
+    case 'overloaded':
+      return ev.resetsAt ? { kind: 'transient', resetAt: ev.resetsAt } : { kind: 'transient' }
+    case 'billing_error':
+      return { kind: 'sign-in', service: 'claude' }
+    default:
+      return { kind: 'real' }
+  }
+}
+
+// ---- the engine -----------------------------------------------------------------------------
+
+/** One start or wake on its way. Answered once. */
+interface Flight {
+  key: string
+  /** Known at once for a wake; a start learns it with its answer. */
+  sessionId?: string
+  answered: boolean
+}
+
+type EngineInput = JobInput | { type: 'beat' }
+
+export function createJobEngine(deps: JobEngineDeps): JobEngine {
+  const log = deps.log ?? ((line: string) => console.warn(line))
+  const running = new Set<Promise<unknown>>()
+  const listeners = new Set<() => void>()
+  const inflight = new Map<string, Flight>()
+  /** Turn events of sessions no job knows yet, kept while a start has not answered. */
+  const orphans = new Map<string, EngineTaskEvent[]>()
+  /** The transcript size at each session's last look for a question. */
+  const looked = new Map<string, number>()
+  const dead = new Map<string, number>()
+  const joining = new Set<string>()
+  let starting = 0
+  let chain: Promise<unknown> = Promise.resolve()
+  let disposed = false
+
+  function track<T>(p: Promise<T>): Promise<T> {
+    running.add(p)
+    void p.finally(() => running.delete(p)).catch(() => undefined)
+    return p
+  }
+
+  /** Session events and delivery answers, one at a time, in the order they came. */
+  function inOrder(fn: () => Promise<void>): Promise<void> {
+    const next = chain.then(fn).catch((err) => log(`[workers] ${String(err)}`))
+    chain = next
+    return track(next)
+  }
+
+  const all = (): readonly WorkerJob[] => deps.jobs.state().jobs
+  const live = (): WorkerJob[] => all().filter(isLive)
+  const get = (id: string): WorkerJob | undefined => all().find((j) => j.id === id)
+
+  function envFor(job: WorkerJob, jobs: readonly WorkerJob[]): WakeEnv {
+    const own = new Set(job.sessions.map((s) => s.id))
+    const others = jobs.filter((j) => j.id !== job.id && holdsSlot(j))
+    return {
+      window: deps.windowOpen(),
+      usageLimited: deps.usageLimited(),
+      awake: others.length,
+      folderBusy:
+        others.some((j) => same(j.folder, job.folder)) ||
+        deps.workingSessions().some((s) => same(s.folder, job.folder) && !own.has(s.sessionId))
+    }
+  }
+
+  async function commit(jobId: string, input: EngineInput): Promise<WorkerJob | undefined> {
+    const out = await deps.jobs.transact((s) => {
+      const before = s.jobs.find((j) => j.id === jobId)
+      if (!before) return { next: s, result: undefined }
+      const r = step(before, { ...input, env: envFor(before, s.jobs) } as JobInput, deps.now())
+      const next =
+        r.job === before ? s : { ...s, jobs: s.jobs.map((j) => (j === before ? r.job : j)) }
+      return { next, result: { before, after: r.job, effects: r.effects } }
+    })
+    if (!out || disposed) return out?.after
+    perform(out.after, out.effects)
+    scheduleJoin(out.after)
+    if (out.after !== out.before) {
+      for (const fn of listeners) fn()
+      if (holdsSlot(out.before) && !holdsSlot(out.after)) void track(pumpWaiting())
+    }
+    return get(jobId)
+  }
+
+  const apply = (jobId: string, input: EngineInput): Promise<WorkerJob | undefined> =>
+    track(commit(jobId, input))
+
+  /** A slot or a folder may be free: the waiting jobs try, oldest event first. */
+  async function pumpWaiting(): Promise<void> {
+    const waiting = live().filter((j) => j.waiting === 'slot' || j.waiting === 'folder')
+    for (const job of waiting.sort(byHead)) await apply(job.id, { type: 'beat' })
+  }
+
+  /** Events join for 30 s: look again when that closes rather than at the next beat. */
+  function scheduleJoin(job: WorkerJob): void {
+    const head = job.queue[0]
+    if (job.state !== 'asleep' || job.sending || head?.kind !== 'event' || head.now) return
+    const wait = head.at + JOIN_MS - deps.now()
+    if (wait <= 0 || joining.has(job.id)) return
+    joining.add(job.id)
+    deps.schedule(() => {
+      joining.delete(job.id)
+      if (!disposed) void apply(job.id, { type: 'beat' })
+    }, wait)
+  }
+
+  // ---- parking --------------------------------------------------------------
+
+  function parkSoon(jobId: string, sessionId: string, force: boolean): void {
+    if (force) {
+      deps.park(sessionId, true)
+      return
+    }
+    deps.schedule(() => {
+      if (disposed) return
+      const job = get(jobId)
+      // A new turn or a prompt came in the meantime.
+      if (job && currentSession(job)?.id === sessionId && keepsProcess(job)) return
+      deps.park(sessionId, false)
+    }, PARK_GRACE_MS)
+  }
+
+  function sweepProcesses(): void {
+    for (const job of live()) {
+      for (const session of job.sessions) {
+        if (session.id === currentSession(job)?.id && keepsProcess(job)) continue
+        if (deps.processAlive(session.id)) parkSoon(job.id, session.id, false)
+      }
+    }
+  }
+
+  // ---- delivery -------------------------------------------------------------
+
+  async function answer(
+    jobId: string,
+    flight: Flight,
+    ok: boolean,
+    sessionId?: string
+  ): Promise<void> {
+    if (flight.answered) return
+    flight.answered = true
+    if (inflight.get(jobId) === flight) inflight.delete(jobId)
+    await apply(
+      jobId,
+      ok && sessionId
+        ? { type: 'delivered', key: flight.key, sessionId }
+        : { type: 'delivery-failed', key: flight.key }
+    )
+  }
+
+  async function send(sessionId: string, body: string): Promise<boolean> {
+    try {
+      return await deps.sendMessage(sessionId, body)
+    } catch (err) {
+      log(`[workers] could not send to ${sessionId}: ${String(err)}`)
+      return false
+    }
+  }
+
+  async function summaryOf(
+    job: WorkerJob,
+    purpose: SummaryRequest['purpose'],
+    sessionId: string | undefined
+  ): Promise<string> {
+    const lines = sessionId ? await deps.readTranscript(sessionId).catch(() => null) : null
+    const facts = plainFacts(job, lines ? lastAssistantText(lines) : '')
+    if (!deps.summarize) return facts
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const slow = new Promise<string>((resolve) => {
+        timer = setTimeout(() => resolve(''), SUMMARY_TIMEOUT_MS)
+      })
+      const model = await Promise.race([deps.summarize({ purpose, job, sessionId, facts }), slow])
+      return model.trim() || facts
+    } catch (err) {
+      log(`[workers] no summary for ${job.id}: ${String(err)}`)
+      return facts
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async function runStart(jobId: string, e: Extract<JobEffect, { type: 'start' }>): Promise<void> {
+    const flight: Flight = { key: e.key, answered: false }
+    inflight.set(jobId, flight)
+    starting += 1
+    try {
+      const job = get(jobId)
+      if (!job) return
+      const inbox = (e.text?.length ?? 0) > PROMPT_BODY_MAX
+      let summary = ''
+      if (e.reason === 'context') {
+        summary = await summaryOf(job, 'fresh', currentSession(job)?.id)
+      } else if (!job.brief && job.sourceSessionId) {
+        summary = await summaryOf(job, 'brief', job.sourceSessionId)
+      }
+      // Dropped while the summary was being written: End it, Stop, a gone folder.
+      if (get(jobId)?.sending?.key !== e.key) {
+        inflight.delete(jobId)
+        return
+      }
+      const prompt = promptOf({ job, key: e.key, line: e.line, text: e.text, inbox, summary })
+      deps.noteSpawn?.(prompt)
+      const res = await deps.startSession({ folder: job.folder, prompt })
+      await inOrder(async () => {
+        await answer(jobId, flight, res.ok, res.ok ? res.sessionId : undefined)
+        if (!res.ok) {
+          log(`[workers] could not start a session for ${jobId}: ${res.reason}`)
+          return
+        }
+        const missed = orphans.get(res.sessionId) ?? []
+        orphans.delete(res.sessionId)
+        for (const ev of missed) await handle(ev)
+      })
+      if (res.ok && inbox && e.text) await send(res.sessionId, e.text)
+    } catch (err) {
+      log(`[workers] could not start a session for ${jobId}: ${String(err)}`)
+      await inOrder(() => answer(jobId, flight, false))
+    } finally {
+      starting -= 1
+      if (starting === 0) orphans.clear()
+    }
+  }
+
+  async function runWake(jobId: string, e: Extract<JobEffect, { type: 'wake' }>): Promise<void> {
+    const flight: Flight = { key: e.key, sessionId: e.sessionId, answered: false }
+    inflight.set(jobId, flight)
+    let sent = false
+    try {
+      const job = get(jobId)
+      if (!job) return
+      deps.noteWake?.(e.sessionId)
+      // The body first: with no inbox to take it, nothing has been typed and it all waits.
+      if (e.text !== undefined) {
+        sent = await send(e.sessionId, e.text)
+        if (!sent) return await inOrder(() => answer(jobId, flight, false))
+      }
+      if (!flight.answered && get(jobId)?.sending?.key !== e.key) {
+        inflight.delete(jobId)
+        return
+      }
+      const ok = await deps.deliverTurn({
+        sessionId: e.sessionId,
+        folder: job.folder,
+        text: e.line
+      })
+      await inOrder(() => answer(jobId, flight, ok || sent, e.sessionId))
+      // Ended while it was being resumed.
+      if (get(jobId)?.state === 'finished') deps.park(e.sessionId, true)
+    } catch (err) {
+      log(`[workers] could not wake ${jobId}: ${String(err)}`)
+      await inOrder(() => answer(jobId, flight, sent, e.sessionId))
+    }
+  }
+
+  function perform(job: WorkerJob, effects: readonly JobEffect[]): void {
+    for (const e of effects) {
+      if (e.type === 'start') void track(runStart(job.id, e))
+      else if (e.type === 'wake') void track(runWake(job.id, e))
+      else if (e.type === 'park') parkSoon(job.id, e.sessionId, e.force === true)
+      else deps.notify(job, e.how)
+    }
+  }
+
+  // ---- what its session does ------------------------------------------------
+
+  /** A pending question keeps its text and options; `fallback` files a permission prompt. */
+  async function readPrompt(jobId: string, fallback: boolean): Promise<void> {
+    const job = get(jobId)
+    const sessionId = job && currentSession(job)?.id
+    if (!sessionId) return
+    const lines = await deps.readTranscript(sessionId)
+    const gate = lines ? pendingHumanGate(lines) : null
+    if (gate) {
+      await apply(jobId, {
+        type: 'question',
+        text: gate.question || (gate.tool === 'ExitPlanMode' ? PLAN_TEXT : QUESTION_TEXT),
+        ...(gate.options ? { options: gate.options } : {})
+      })
+    } else if (fallback) {
+      await apply(jobId, { type: 'approval', text: APPROVAL_TEXT })
+    }
+  }
+
+  /** Whether the pending prompt of a job was answered. */
+  async function readAnswer(jobId: string, taskState: string | undefined): Promise<void> {
+    const job = get(jobId)
+    const sessionId = job && currentSession(job)?.id
+    if (!job || !sessionId || !isPrompt(job)) return
+    const lines = await deps.readTranscript(sessionId)
+    const gate = lines?.length ? pendingHumanGate(lines) : undefined
+    if (gate) {
+      await readPrompt(jobId, false)
+      return
+    }
+    // A question is answered when the transcript says so; a permission prompt, when it works on.
+    const answered = job.ask?.kind === 'question' ? gate === null : taskState === 'working'
+    if (answered) await apply(jobId, { type: 'answered' })
+  }
+
+  async function handle(ev: EngineTaskEvent): Promise<void> {
+    // A subagent's hooks are not the session's own turn.
+    if (ev.agentId !== undefined) return
+    const job = live().find((j) => currentSession(j)?.id === ev.sessionId)
+    const ended = ev.event === 'Stop' || ev.event === 'StopFailure' || ev.event === 'SessionEnd'
+    if (!job) {
+      if (starting > 0) keepOrphan(ev)
+      // Somebody else's turn ended: a worker may have been waiting for the folder.
+      if (ended) await pumpWaiting()
+      return
+    }
+    const flight = inflight.get(job.id)
+    const mine = flight !== undefined && flight.sessionId === ev.sessionId
+    if (ev.event === 'UserPromptSubmit') {
+      // The turn is here, so its delivery is too.
+      if (mine) await answer(job.id, flight, true, ev.sessionId)
+      await apply(job.id, { type: 'turn-start' })
+      return
+    }
+    if (ev.event === 'Stop' || ev.event === 'StopFailure') {
+      if (mine) await answer(job.id, flight, true, ev.sessionId)
+      looked.delete(ev.sessionId)
+      const contextPercent = deps.contextPercent(ev.sessionId)
+      await apply(job.id, {
+        type: 'turn-end',
+        ...(contextPercent !== undefined ? { contextPercent } : {}),
+        ...(ev.event === 'StopFailure' ? { failure: failureOf(ev) } : {})
+      })
+      return
+    }
+    if (ev.event === 'SessionEnd') {
+      if (ev.taskState === 'completed' && job.state === 'working' && !flight) {
+        await apply(job.id, { type: 'turn-end', failure: { kind: 'inert' } })
+      }
+      return
+    }
+    if (ev.taskState === 'needs-input') await readPrompt(job.id, true)
+    else if (ev.taskState === 'working') await readAnswer(job.id, ev.taskState)
+  }
+
+  function keepOrphan(ev: EngineTaskEvent): void {
+    const kept = orphans.get(ev.sessionId) ?? []
+    if (kept.length === 0 && orphans.size >= ORPHAN_SESSIONS_MAX) return
+    orphans.set(ev.sessionId, [...kept, ev].slice(-ORPHAN_EVENTS_MAX))
+  }
+
+  // ---- the beat -------------------------------------------------------------
+
+  /** Not every question raises the needs-input edge, and not every answer a hook. */
+  async function checkPrompts(): Promise<void> {
+    for (const job of live()) {
+      const sessionId = currentSession(job)?.id
+      if (!sessionId) continue
+      if (isPrompt(job)) {
+        await readAnswer(job.id, undefined)
+      } else if (job.state === 'working') {
+        const size = await deps.transcriptSize(sessionId)
+        if (size === null || looked.get(sessionId) === size) continue
+        looked.set(sessionId, size)
+        await readPrompt(job.id, false)
+      }
+    }
+  }
+
+  /** A turn or a prompt whose process is gone will never end by itself. */
+  async function checkDead(): Promise<void> {
+    for (const job of live()) {
+      const sessionId = currentSession(job)?.id
+      const cut =
+        sessionId !== undefined &&
+        keepsProcess(job) &&
+        !job.sending &&
+        !inflight.has(job.id) &&
+        !deps.processAlive(sessionId)
+      if (!cut) {
+        dead.delete(job.id)
+        continue
+      }
+      const beats = (dead.get(job.id) ?? 0) + 1
+      if (beats < DEAD_BEATS) {
+        dead.set(job.id, beats)
+        continue
+      }
+      dead.delete(job.id)
+      await apply(job.id, { type: 'turn-end', failure: { kind: 'inert' } })
+    }
+  }
+
+  async function beat(): Promise<void> {
+    for (const job of live().sort(byHead)) {
+      await apply(
+        job.id,
+        deps.folderExists(job.folder) ? { type: 'beat' } : { type: 'folder-gone' }
+      )
+    }
+    await checkPrompts()
+    await checkDead()
+    sweepProcesses()
+  }
+
+  // ---- the operator and the verbs -------------------------------------------
+
+  async function act(jobId: string, input: JobInput): Promise<ActAnswer> {
+    if (!get(jobId)) return { ok: false, code: 'WORKER_NOT_FOUND' }
+    try {
+      await apply(jobId, input)
+    } catch (err) {
+      if (!(err instanceof JobsReadOnlyError)) throw err
+      return { ok: false, code: 'WORKERS_READ_ONLY', error: err.message }
+    }
+    const job = get(jobId)
+    return job ? { ok: true, job } : { ok: false, code: 'WORKER_NOT_FOUND' }
+  }
+
+  const startWorker: JobEngine['startWorker'] = async (input, refuse) => {
+    const bad = (error: string): StartRefusal => ({ ok: false, code: 'BAD_ARGS', error })
+    const goal = typeof input.goal === 'string' ? input.goal.replace(/\s+/g, ' ').trim() : ''
+    if (!goal) return bad('a worker needs a goal')
+    if (!isText(input.folder)) return bad('a worker needs a folder')
+    const wrong = finishError(input.finish)
+    if (wrong) return bad(wrong)
+    if (!deps.folderExists(input.folder)) {
+      return { ok: false, code: 'FOLDER_NOT_FOUND', error: 'the folder does not exist' }
+    }
+    const pr = prOf(input)
+    const newJob: NewJob = {
+      ...input,
+      id: deps.newId(),
+      goal: goal.slice(0, GOAL_MAX),
+      brief: (input.brief ?? '').slice(0, BRIEF_MAX),
+      wakes: Array.isArray(input.wakes) ? input.wakes : [],
+      ...(pr ? { pr: { repo: pr.repo, number: pr.number } } : {})
+    }
+    type Refused =
+      StartRefusal | ({ ok: false } & NonNullable<ReturnType<NonNullable<typeof refuse>>>)
+    let refused: Refused | undefined
+    try {
+      refused = await deps.jobs.transact<Refused | undefined>((s) => {
+        const others = s.jobs.filter(isLive)
+        const taken = pr && others.find((j) => prOf(j) && samePr(prOf(j)!, pr))
+        if (taken) {
+          return { next: s, result: { ok: false, code: 'WORKER_EXISTS', workerId: taken.id } }
+        }
+        const no = refuse?.(others)
+        if (no) return { next: s, result: { ok: false, ...no } }
+        return {
+          next: { ...s, jobs: [...s.jobs, createJob(newJob, deps.now())] },
+          result: undefined
+        }
+      })
+    } catch (err) {
+      if (!(err instanceof JobsReadOnlyError)) throw err
+      return { ok: false, code: 'WORKERS_READ_ONLY', error: err.message }
+    }
+    if (refused) return refused
+    for (const fn of listeners) fn()
+    await apply(newJob.id, { type: 'beat' })
+    return { ok: true, job: get(newJob.id)! }
+  }
+
+  return {
+    apply,
+    startWorker,
+    list: () => [...all()],
+    get,
+    liveCounts(sessionId) {
+      const jobs = live()
+      return {
+        bySession: sessionId
+          ? jobs.filter((j) => j.origin.by === 'session' && j.origin.sessionId === sessionId).length
+          : 0,
+        inAll: jobs.length
+      }
+    },
+    workerForPr: (pr) => live().find((j) => prOf(j) && samePr(prOf(j)!, pr)),
+    end: (id) => act(id, { type: 'end' }),
+    wakeNow: (id) => act(id, { type: 'wake-now' }),
+    extend: (id) => act(id, { type: 'extend' }),
+    tryAgain: (id) => act(id, { type: 'try-again' }),
+    confirm: (id, yes) => act(id, { type: 'confirm', yes }),
+    beat: () => track(beat()),
+    taskEvent: (ev) => inOrder(() => handle(ev)),
+    sweepProcesses,
+    holds() {
+      const sessions = new Map<string, { workerId: string; goal: string }>()
+      const prompting = new Set<string>()
+      const jobs = live()
+      for (const job of jobs) {
+        const sessionId = currentSession(job)?.id
+        if (!sessionId) continue
+        sessions.set(sessionId, { workerId: job.id, goal: job.goal })
+        if (isPrompt(job)) prompting.add(sessionId)
+      }
+      return { folders: [...new Set(jobs.map((j) => j.folder))], sessions, prompting }
+    },
+    onChange(fn) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+    async idle() {
+      while (running.size > 0) await Promise.allSettled([...running])
+    },
+    dispose() {
+      disposed = true
+      listeners.clear()
+    }
+  }
+}
