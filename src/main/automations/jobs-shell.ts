@@ -37,6 +37,8 @@ export const SUMMARY_TIMEOUT_MS = 60_000
 const PROMPT_BODY_MAX = 12_000
 /** Beats in a row without a process before a turn is taken for cut off. */
 const DEAD_BEATS = 2
+/** Beats in a row the hub has not seen it work, its transcript still, before a turn is taken for over. */
+const QUIET_BEATS = 3
 const BRIEF_MAX = 4_000
 const GOAL_MAX = 200
 const LAST_MESSAGE_MAX = 2_000
@@ -79,8 +81,11 @@ export interface JobEngineDeps {
   /** The sessions working right now, each with the folder it runs in. */
   workingSessions(): ReadonlyArray<{ sessionId: string; folder: string }>
   folderExists(folder: string): boolean
-  /** Start a new session with this first prompt, unselected; answers with its real id. */
-  startSession(req: { folder: string; prompt: string }): Promise<StartAnswer>
+  /**
+   * Start a new session with this first prompt, unselected; answers with its real id. `signal` aborts
+   * a start that is no longer wanted: no session of it may run.
+   */
+  startSession(req: { folder: string; prompt: string; signal?: AbortSignal }): Promise<StartAnswer>
   /** Type a user turn into exactly this session, resuming it if parked. `false`: not delivered. */
   deliverTurn(req: { sessionId: string; folder: string; text: string }): Promise<boolean>
   /** Put a message in this session's inbox, resuming it if parked. `false`: not sent. */
@@ -88,14 +93,14 @@ export interface JobEngineDeps {
   /** End the session's process. Without `force`, `deferred` while it is on screen or busy. */
   park(sessionId: string, force: boolean): 'parked' | 'gone' | 'deferred'
   processAlive(sessionId: string): boolean
+  /** What the hooks last said of the session (`working`, `needs-input`, `idle`, ...). */
+  taskState(sessionId: string): string | undefined
   transcriptSize(sessionId: string): Promise<number | null>
   /** The transcript's last lines, or `null` when it cannot be read. */
   readTranscript(sessionId: string): Promise<ReadonlyArray<Record<string, unknown>> | null>
   contextPercent(sessionId: string): number | undefined
   notify(job: WorkerJob, how: 'fact' | 'closed-unmerged'): void
   schedule(fn: () => void, ms: number): void
-  /** The next spawn carrying this prompt is a worker's session. */
-  noteSpawn?(prompt: string): void
   /** The next resume of this session is a worker's wake. */
   noteWake?(sessionId: string): void
   /** The model's summary (S-6). Absent, failing or slow: the plain facts. */
@@ -325,6 +330,8 @@ interface Flight {
   /** Known at once for a wake; a start learns it with its answer. */
   sessionId?: string
   answered: boolean
+  /** A start's: cancels it when the job no longer wants it. */
+  abort?: AbortController
 }
 
 type EngineInput = JobInput | { type: 'beat' }
@@ -339,6 +346,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   /** The transcript size at each session's last look for a question. */
   const looked = new Map<string, number>()
   const dead = new Map<string, number>()
+  const quiet = new Map<string, { beats: number; size: number | null }>()
   const joining = new Set<string>()
   let starting = 0
   let chain: Promise<unknown> = Promise.resolve()
@@ -385,6 +393,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     })
     if (!out || disposed) return out?.after
     perform(out.after, out.effects)
+    cancelDroppedStart(out.after)
     scheduleJoin(out.after)
     if (out.after !== out.before) {
       for (const fn of listeners) fn()
@@ -395,6 +404,12 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
 
   const apply = (jobId: string, input: EngineInput): Promise<WorkerJob | undefined> =>
     track(commit(jobId, input))
+
+  /** End it, Stop or a gone folder while its session was starting. */
+  function cancelDroppedStart(job: WorkerJob): void {
+    const flight = inflight.get(job.id)
+    if (flight?.abort && !flight.answered && job.sending?.key !== flight.key) flight.abort.abort()
+  }
 
   /** A slot or a folder may be free: the waiting jobs try, oldest event first. */
   async function pumpWaiting(): Promise<void> {
@@ -491,28 +506,33 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
   }
 
+  /** What an earlier session was doing, for a prompt that needs it. */
+  async function promptSummary(job: WorkerJob, reason: 'first' | 'context'): Promise<string> {
+    if (reason === 'context') return summaryOf(job, 'fresh', currentSession(job)?.id)
+    if (job.brief || !job.sourceSessionId) return ''
+    return summaryOf(job, 'brief', job.sourceSessionId)
+  }
+
   async function runStart(jobId: string, e: Extract<JobEffect, { type: 'start' }>): Promise<void> {
-    const flight: Flight = { key: e.key, answered: false }
+    const flight: Flight = { key: e.key, answered: false, abort: new AbortController() }
     inflight.set(jobId, flight)
     starting += 1
     try {
       const job = get(jobId)
       if (!job) return
       const inbox = (e.text?.length ?? 0) > PROMPT_BODY_MAX
-      let summary = ''
-      if (e.reason === 'context') {
-        summary = await summaryOf(job, 'fresh', currentSession(job)?.id)
-      } else if (!job.brief && job.sourceSessionId) {
-        summary = await summaryOf(job, 'brief', job.sourceSessionId)
-      }
+      const summary = await promptSummary(job, e.reason)
       // Dropped while the summary was being written: End it, Stop, a gone folder.
       if (get(jobId)?.sending?.key !== e.key) {
         inflight.delete(jobId)
         return
       }
       const prompt = promptOf({ job, key: e.key, line: e.line, text: e.text, inbox, summary })
-      deps.noteSpawn?.(prompt)
-      const res = await deps.startSession({ folder: job.folder, prompt })
+      const res = await deps.startSession({
+        folder: job.folder,
+        prompt,
+        signal: flight.abort?.signal
+      })
       await inOrder(async () => {
         await answer(jobId, flight, res.ok, res.ok ? res.sessionId : undefined)
         if (!res.ok) {
@@ -523,7 +543,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         orphans.delete(res.sessionId)
         for (const ev of missed) await handle(ev)
       })
-      if (res.ok && inbox && e.text) await send(res.sessionId, e.text)
+      if (res.ok && inbox && e.text) {
+        await send(res.sessionId, e.text)
+        // Ended while the message was on its way, which can resume it.
+        if (get(jobId)?.state === 'finished') deps.park(res.sessionId, true)
+      }
     } catch (err) {
       log(`[workers] could not start a session for ${jobId}: ${String(err)}`)
       await inOrder(() => answer(jobId, flight, false))
@@ -550,17 +574,29 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         inflight.delete(jobId)
         return
       }
-      const ok = await deps.deliverTurn({
-        sessionId: e.sessionId,
-        folder: job.folder,
-        text: e.line
-      })
+      // A wake with the key of the start is the first prompt again.
+      const text =
+        e.key === 'start'
+          ? promptOf({
+              job,
+              key: e.key,
+              line: e.line,
+              inbox: false,
+              summary: await promptSummary(job, 'first')
+            })
+          : e.line
+      const ok = await deps.deliverTurn({ sessionId: e.sessionId, folder: job.folder, text })
       await inOrder(() => answer(jobId, flight, ok || sent, e.sessionId))
-      // Ended while it was being resumed.
-      if (get(jobId)?.state === 'finished') deps.park(e.sessionId, true)
     } catch (err) {
       log(`[workers] could not wake ${jobId}: ${String(err)}`)
       await inOrder(() => answer(jobId, flight, sent, e.sessionId))
+    } finally {
+      // Sending and typing both resume a parked session. When the worker ended, or the wake was
+      // dropped, while that was on its way, nothing else will end it.
+      const now = get(jobId)
+      if (now?.state === 'finished' || (!flight.answered && !now?.sending)) {
+        deps.park(e.sessionId, true)
+      }
     }
   }
 
@@ -609,6 +645,20 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     if (answered) await apply(jobId, { type: 'answered' })
   }
 
+  /**
+   * A turn that is over without a Stop hook: Esc, a question dismissed, a wake whose turn never
+   * began. A question still pending is not over.
+   */
+  async function quietEnd(jobId: string): Promise<void> {
+    const busy = (): boolean => {
+      const job = get(jobId)
+      return job?.state === 'working' && !job.sending && !inflight.has(jobId)
+    }
+    if (!busy()) return
+    await readPrompt(jobId, false)
+    if (busy()) await apply(jobId, { type: 'turn-end', failure: { kind: 'inert' } })
+  }
+
   async function handle(ev: EngineTaskEvent): Promise<void> {
     // A subagent's hooks are not the session's own turn.
     if (ev.agentId !== undefined) return
@@ -647,6 +697,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
     if (ev.taskState === 'needs-input') await readPrompt(job.id, true)
     else if (ev.taskState === 'working') await readAnswer(job.id, ev.taskState)
+    // A resumed session announces itself as idle before its turn.
+    else if (ev.taskState === 'idle' && ev.event !== 'SessionStart') await quietEnd(job.id)
   }
 
   function keepOrphan(ev: EngineTaskEvent): void {
@@ -697,6 +749,34 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
   }
 
+  /** The same, when no hook said so at all. */
+  async function checkQuiet(): Promise<void> {
+    for (const job of live()) {
+      const sessionId = currentSession(job)?.id
+      const state = sessionId === undefined ? undefined : deps.taskState(sessionId)
+      const idle =
+        sessionId !== undefined &&
+        job.state === 'working' &&
+        !job.sending &&
+        !inflight.has(job.id) &&
+        state !== 'working' &&
+        state !== 'needs-input'
+      if (!idle) {
+        quiet.delete(job.id)
+        continue
+      }
+      const size = await deps.transcriptSize(sessionId)
+      const seen = quiet.get(job.id)
+      const beats = seen && seen.size === size ? seen.beats + 1 : 1
+      if (beats < QUIET_BEATS) {
+        quiet.set(job.id, { beats, size })
+        continue
+      }
+      quiet.delete(job.id)
+      await quietEnd(job.id)
+    }
+  }
+
   async function beat(): Promise<void> {
     for (const job of live().sort(byHead)) {
       await apply(
@@ -706,6 +786,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
     await checkPrompts()
     await checkDead()
+    await checkQuiet()
     sweepProcesses()
   }
 

@@ -538,6 +538,7 @@ function turnEnd(
 ): void {
   if (input.contextPercent !== undefined) d.contextPercent = input.contextPercent
   const current = d.current
+  const turned = d.turn !== undefined
   delete d.current
   delete d.turn
   if (d.state === 'stopped') {
@@ -560,6 +561,11 @@ function turnEnd(
       }
     }
     backOff(d, now, failure.kind === 'transient' ? failure.resetAt : undefined)
+  } else if (current && failure?.kind === 'inert' && !turned) {
+    // The wake was handed over and no turn of it ever began: it is still to be done.
+    requeue(d, current)
+    backOff(d, now)
+    park(d, effects)
   } else if (current && failure?.kind !== 'inert') {
     if (d.failureStreak) d.failureStreak = 0
     delete d.backoff

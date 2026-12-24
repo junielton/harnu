@@ -53,7 +53,7 @@ import {
 } from './automations/tick-sessions'
 import { takeWorkerWake, workerPrompting } from './automations/worker-holds'
 import { linkRunSession } from './automations/run-ledger'
-import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
+import { noteSessionRekey, noteSpawnedSessionId, spawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
 import {
@@ -878,6 +878,13 @@ const lastFocusedAt = new Map<string, number>()
  * The sessions on screen in the renderer (tabs shell S-2), pushed over `pty:setOnScreen`.
  * Never hibernation victims.
  */
+/** Drop what the hub holds of a session: under its key, and under the id minted for that row. */
+function forgetTaskState(sessionKey: string): void {
+  pruneTaskState(sessionKey)
+  const minted = spawnedSessionId(sessionKey)
+  if (minted) pruneTaskState(minted)
+}
+
 const onScreen = new OnScreenSessions()
 const onScreenListeners = new Set<() => void>()
 
@@ -990,7 +997,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     ptys.delete(ptyId)
     rec.endedKey = sessionKey
     sessionIndex.removeByPtyId(ptyId)
-    pruneTaskState(sessionKey)
+    forgetTaskState(sessionKey)
     lastFocusedAt.delete(sessionKey)
     markHibernated(sessionKey, rec.stageFolder)
     recordPark(sessionKey, Date.now())
@@ -1306,7 +1313,7 @@ export async function quitPtys(): Promise<void> {
   } finally {
     for (const id of ended) {
       const key = sessionIndex.getSessionKey(id)
-      if (key) pruneTaskState(key)
+      if (key) forgetTaskState(key)
     }
     ptys.clear()
   }
@@ -1316,7 +1323,7 @@ export function killAllPtys(): void {
   killAll()
   for (const id of ptys.keys()) {
     const key = sessionIndex.getSessionKey(id)
-    if (key) pruneTaskState(key)
+    if (key) forgetTaskState(key)
   }
   ptys.clear()
 }
@@ -1543,7 +1550,7 @@ function destroyPty(id: string): string | undefined {
   }
   ptys.delete(id)
   const destroyedKey = sessionIndex.getSessionKey(id)
-  if (destroyedKey) pruneTaskState(destroyedKey)
+  if (destroyedKey) forgetTaskState(destroyedKey)
   // T545 C4: `onExit` runs after the index entry below is gone; it routes `session.ended` by this.
   rec.endedKey = destroyedKey
   sessionIndex.removeByPtyId(id)
@@ -1929,6 +1936,8 @@ async function createPtyUnguarded(
   // T389: the companion mod's plan for THIS spawn (null → exactly as before), and the plugin
   // dirs Harnu itself put on the argv (what the sideload retry may take off again).
   let companionPlan: CompanionSpawnPlan | null = null
+  // Automations P6: tells a worker's start that its process exists; `false` when it was given up.
+  let workerSpawned: (() => boolean) | undefined
   let injectedDirs: string[] = []
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -1966,6 +1975,15 @@ async function createPtyUnguarded(
      */
     let runWithheld = false
     if (kind === 'claude-new') {
+      // A worker's start that was given up spawns nothing, however late its row boots.
+      const claimed = takeWorkerSpawn(
+        opts.spawnedBy === 'agent' ? opts.bootOverride?.prePrompt : undefined,
+        opts.sessionKey
+      )
+      if (claimed === 'refused') {
+        throw new Error('This worker start was cancelled, so its session is not started.')
+      }
+      const workerStart = claimed
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
@@ -1987,11 +2005,13 @@ async function createPtyUnguarded(
       // its first event can trigger an automation.
       // Automations P6: a worker's own session is in the run set too (no session trigger) and gets no
       // `harnu.mcp.json`; its id is minted here for the same reason a run's is.
-      if (opts.spawnedBy === 'agent' && takeWorkerSpawn(opts.bootOverride?.prePrompt)) {
+      if (workerStart) {
         runWithheld = true
-        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
-        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
-        await noteRunSpawnedSession(effectiveClaudeSessionId)
+        const minted = effectiveClaudeSessionId ?? randomUUID()
+        effectiveClaudeSessionId = minted
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, minted)
+        await noteRunSpawnedSession(minted)
+        workerSpawned = () => workerStart.spawned(minted)
       }
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
         const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
@@ -2463,7 +2483,7 @@ async function createPtyUnguarded(
           console.error('[pty] exit observer threw', err)
         }
       }
-      pruneTaskState(exitedKey)
+      forgetTaskState(exitedKey)
     }
     // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
     // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
@@ -2590,6 +2610,11 @@ async function createPtyUnguarded(
   // What it has said so far arrives now, its exit included. The window may hear it before the
   // create is answered; the preload keeps it for the pane (F-293).
   pty.start()
+
+  // Given up while the process was being made: nothing would track it.
+  if (workerSpawned && !workerSpawned()) {
+    rec.pty.kill()
+  }
 
   return id
 }
