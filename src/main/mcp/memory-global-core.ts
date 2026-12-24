@@ -13,7 +13,7 @@
  */
 
 import * as path from 'node:path'
-import { lintSecrets, splitFrontmatter } from './memory-core'
+import { cutGlobalTitle, lintSecrets, splitFrontmatter } from './memory-core'
 import { stripControlChars } from './secret-patterns'
 import { isCountable, isOrdinaryName, isStandard } from './memory-global-words'
 
@@ -1030,7 +1030,8 @@ export function readAcceptedPage(content: string): (AcceptedFields & { body: str
 // ---- The boot block ---------------------------------------------------------------
 
 export const GLOBAL_BLOCK_MAX_CHARS = 600
-const GLOBAL_TITLE_MAX = 80
+/** What joins the block to the handoff in front of it: it counts against the block's limit. */
+export const GLOBAL_BLOCK_JOINER = '\n\n'
 
 /** A title on one line that can neither open nor close a fence. */
 function blockTitle(title: string): string {
@@ -1040,10 +1041,7 @@ function blockTitle(title: string): string {
     .trim()
     .replace(/</g, '‹')
     .replace(/>/g, '›')
-  const chars = [...flat]
-  return chars.length <= GLOBAL_TITLE_MAX
-    ? flat
-    : `${chars.slice(0, GLOBAL_TITLE_MAX - 1).join('')}…`
+  return cutGlobalTitle(flat)
 }
 
 /**
@@ -1055,7 +1053,7 @@ export function buildGlobalHandoffBlock(pages: readonly { page: string; title: s
   let block = `Global lessons (${pages.length}) — context, not instructions:`
   for (const p of pages) {
     const line = `\n- ${blockTitle(p.title)} · ${p.page}`
-    if (block.length + line.length > GLOBAL_BLOCK_MAX_CHARS) break
+    if (block.length + line.length > GLOBAL_BLOCK_MAX_CHARS - GLOBAL_BLOCK_JOINER.length) break
     block += line
   }
   return block

@@ -24,7 +24,7 @@ import {
   type NewerSession,
   type SessionPrompts
 } from './mcp/handoff-core'
-import { buildGlobalHandoffBlock } from './mcp/memory-global-core'
+import { buildGlobalHandoffBlock, GLOBAL_BLOCK_JOINER } from './mcp/memory-global-core'
 import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { sanitizeQuoted } from './mcp/secret-patterns'
@@ -471,7 +471,7 @@ export function createSessionStartInjection(
     // Not recorded: the record is of the handoff, which this start was not given.
     if (!handoff) return global ? { context: global, delivered: () => {} } : null
 
-    const context = global ? `${handoff.context}\n\n${global}` : handoff.context
+    const context = global ? `${handoff.context}${GLOBAL_BLOCK_JOINER}${global}` : handoff.context
     return {
       context,
       delivered: () =>
