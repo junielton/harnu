@@ -1,4 +1,4 @@
-<!-- harnu-features v205 (2026-12-24) -->
+<!-- harnu-features v206 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -203,15 +203,25 @@ old one gains `superseded_by`; an id that is not live on the page is refused
 single-word topics]` so a future mission scoped to the same paths or titled with the same words gets it back, and
 `mission: mnt-…` for `provenance.mission`. `memory_query` matches inside a superseded entry carry
 `supersededBy: { id, page, line, text }` — read the successor, not the stale line.
-**Searching memory is ranked.** `memory_query({ folder, query, graph?, limit? })` matches your words
-as one case-insensitive string and answers `pages` (`{ page, title, kind, scope: 'repo', via, from?,
-hits, score }`, at most `limit`: 1..20, default 10), best first, with decisions and typed pages above
-`hot`, cards, learning, digests and archive; and `matches`, the matching lines page by page in that
-order (`{ page, line, text, via, scope }`, at most 50, every listed page keeps one, `truncated` when
-matching lines were left out). A `via: 'link'` page is one link away from a top hit (`from` names
-those) and need not hold your words: its one line is its `# ` heading, else its title or first line. `graph: false` follows no links; the
-answer's `graph` is `on`, `off` or `unavailable` (the link index failed or took too long; the hits
-still answer). Linked pages take at most half of `limit` while a page with a hit is left out.
+**Searching memory takes a plain question.** `memory_query({ folder, query, graph?, limit? })`: ask
+as you would ask a person ("why did we pick electron-vite"), or give words or an identifier. A word is
+letters and digits, any case, accents folded; `memory_query`, `electron-vite`, `src/main/pty.ts`,
+`BUG-363` and `keepPages` are found whole and in parts; there is no stemming. Very common English and
+Portuguese words do not count unless the query has nothing else, and at most 32 words count. The query
+as written still matches too (a half word, one letter, a sign). It answers `pages` (`{ page, title,
+kind, scope: 'repo', via, from?, hits, score, missing? }`, at most `limit`: 1..20, default 10): pages
+holding **every** word first, then, while there is room, pages holding some, with `missing` naming the
+words each lacks (absent when none). On a query of four words or more such a page needs two of them.
+Within the pages that hold as many of the words, decisions and typed pages weigh more than `hot`,
+cards, learning, digests and archive, so `score` compares only those. **Check `missing` before you
+rely on a page**: a page lacking most words may be about something else. `matches` holds the matching
+lines page by page in that order (`{ page, line, text, via, scope }`, at most 50, every listed page
+keeps one; the lines with the most words first; while some page holds every word, a page with only
+some gives one line; `truncated` when matching lines were left out). A `via: 'link'` page is one link
+away from a top hit (`from` names those) and need not hold your words: its one line is its `# `
+heading, else its title or first line. `graph: false` follows no links; the answer's `graph` is `on`,
+`off` or `unavailable` (the link index failed or took too long; the hits still answer). Linked pages
+take at most half of `limit` while a page with a hit is left out.
 **Typed pages** hold one fact or rule each: `memory_append` with
 `page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
 characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was learned, e.g.
