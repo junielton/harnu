@@ -24,6 +24,8 @@ const NEIGHBOURS_PER_SEED_MAX = 5
 const NEIGHBOURS_MAX = 20
 /** The most seeds a page added by a link names. */
 const FROM_MAX = 3
+/** The share of `limit` that pages added by a link may take while a page with a hit is left out. */
+const LINK_SHARE = 0.5
 /** Reciprocal rank fusion's constant. */
 const RRF_K = 60
 
@@ -183,11 +185,11 @@ function titleMatch(page: string, content: string, entry: PageEntry): MemoryMatc
 
 /**
  * The first `limit` of the ranked pages. While a page with a hit would be left out, the pages a link
- * added take at most half of the places (rounded down), so linked pages never hide the words. The
- * scores and the order stay: this only picks which pages are kept.
+ * added take at most {@link LINK_SHARE} of the places (rounded down), so linked pages never hide the
+ * words. The scores and the order stay: this only picks which pages are kept.
  */
 function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): RankedPage[] {
-  let linkRoom = limit - Math.min(hits, Math.ceil(limit / 2))
+  let linkRoom = limit - Math.min(hits, limit - Math.floor(limit * LINK_SHARE))
   return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, limit)
 }
 
