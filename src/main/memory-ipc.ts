@@ -4,6 +4,11 @@ import { isPathAllowed } from './settings'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
 import { readMemoryForFolder, type MemoryPaneData } from './mcp/memory-store'
+import {
+  memoryConsolidationView,
+  setMemoryConsolidation,
+  type ConsolidationView
+} from './memory-runner/runtime'
 
 /**
  * Confined project-memory reader for the renderer (T79 S3). The memory UI (the
@@ -54,7 +59,35 @@ export async function readMemory(rawFolder: string): Promise<MemoryReadResult> {
   return { ok: true, data }
 }
 
+export type ConsolidationSetResult =
+  { ok: true; enabled: boolean } | { ok: false; code: MemoryDenyCode }
+export type ConsolidationViewResult =
+  { ok: true; data: ConsolidationView } | { ok: false; code: MemoryDenyCode }
+
+/** The folder resolved, or why the renderer may not act on it: the same gate the reader has. */
+async function confine(raw: string): Promise<{ folder: string } | { code: MemoryDenyCode }> {
+  if (typeof raw !== 'string' || raw.length === 0) return { code: 'invalid-path' }
+  const folder = resolve(raw)
+  return isPathAllowed(folder, await knownRoots()) ? { folder } : { code: 'outside-roots' }
+}
+
 export function registerMemoryReadHandlers(): void {
+  ipcMain.handle(
+    'memory:consolidation:set',
+    async (_e, args: { folder: string; on: boolean }): Promise<ConsolidationSetResult> => {
+      const at = await confine(args?.folder)
+      if ('code' in at) return { ok: false, code: at.code }
+      return { ok: true, enabled: await setMemoryConsolidation(at.folder, args.on === true) }
+    }
+  )
+  ipcMain.handle(
+    'memory:consolidation:view',
+    async (_e, args: { folder: string }): Promise<ConsolidationViewResult> => {
+      const at = await confine(args?.folder)
+      if ('code' in at) return { ok: false, code: at.code }
+      return { ok: true, data: await memoryConsolidationView(at.folder) }
+    }
+  )
   ipcMain.handle('memory:read', (_e, args: { folder: string }): Promise<MemoryReadResult> => {
     const folder = args?.folder ?? ''
     return readMemory(folder)

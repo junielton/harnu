@@ -21,6 +21,8 @@ import { realTmpdir } from '../helpers/tmp'
 
 const reads = vi.hoisted(() => [] as string[])
 const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
+/** The size of each read of a transcript's end. */
+const tails = vi.hoisted(() => [] as number[])
 
 /** The module with every function that opens or lists a path writing that path down. */
 const recording = vi.hoisted(() => {
@@ -49,7 +51,21 @@ vi.mock('node:fs/promises', async (original) => {
   const wrapped = recording(await original<typeof import('node:fs/promises')>())
   return { ...wrapped, default: wrapped }
 })
-vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
+vi.mock('../../src/main/your-move/transcript', async (original) => {
+  const real = await original<typeof import('../../src/main/your-move/transcript')>()
+  return {
+    ...real,
+    readFrom: (...args: Parameters<typeof real.readFrom>) => {
+      tails.push((args[1] as { tail: number }).tail)
+      return real.readFrom(...args)
+    }
+  }
+})
+vi.mock('../../src/main/fleet-model', () => ({
+  // No transcripts root: the look on disk is origin.test.ts's.
+  fleetProjectsRoot: () => '/nonexistent/projects',
+  getFleetFolders: async () => fleet.folders
+}))
 
 const SIGNALS = {
   stopFailure: false,
@@ -192,6 +208,15 @@ describe('what the stager leaves out', () => {
     expect(reads.filter((p) => p.includes(`${path.sep}pages`))).toEqual([])
   })
 
+  it('lists nothing of a memory reached through a link into a bot home', async () => {
+    const home = path.join(checkout, '.harnu', 'bots', 'scout', 'memory')
+    write(path.join(home, 'sessions', DIGEST), digest('SENTINEL-BOT-DIGEST'))
+    const linked = path.join(root, 'linked-memory')
+    fs.symlinkSync(home, linked)
+
+    expect(await listDigests(linked)).toEqual([])
+  })
+
   it('nothing is read through a directory that leads out of the memory', async () => {
     const other = path.join(root, 'api-gateway', '.harnu', 'memory')
     write(path.join(other, 'sessions', DIGEST), digest('SENTINEL-OTHER-DIGEST'))
@@ -281,7 +306,8 @@ describe('what the stager reads', () => {
     for (const folders of [fleet.folders, []]) {
       fleet.folders = folders
       const { input } = await stage()
-      expect(Object.values(input.spans).every((s) => s.source === 'digest')).toBe(true)
+      // The digest's own sections and no other: `d` ids.
+      expect(Object.keys(input.spans).every((id) => id.startsWith('d'))).toBe(true)
     }
     for (const name of ['2026-11-09-99999999.md', '../decisions.md', 'rollup-2026-W01.md']) {
       expect(await stageDigest({ memoryDir, checkout, digest: name, signals: SIGNALS })).toBeNull()
@@ -325,8 +351,9 @@ describe('what the stager reads', () => {
       return JSON.stringify({ type: 'filler', pad: 'x'.repeat(bytes - empty.length) }) + '\n'
     }
     const size = (text: string): number => Buffer.byteLength(text)
-    // What is read of a transcript, from its end.
-    const tail = 32 * 1024 * 1024
+    // What is read of a transcript, from its end. It is parsed in one go on the app's main process,
+    // so it is no more than the cap needs: at most 19.6 MiB was needed on the measured transcripts.
+    const tail = 24 * 1024 * 1024
     // The window opens this many bytes into the cut line.
     const into = 4_001
     const fill = filler(tail + into - size(cutLine) - size(recent))
@@ -341,7 +368,8 @@ describe('what the stager reads', () => {
 
     const { input } = await stage()
 
-    expect(Object.values(input.spans).filter((s) => s.source !== 'digest')).toEqual([
+    const said = Object.entries(input.spans).filter(([id]) => !id.startsWith('d'))
+    expect(said.map(([, s]) => s)).toEqual([
       { source: 'operator', text: 'keep one file per note · € ≠ ✓' }
     ])
     expect(input.text).not.toContain('OLDER-THAN-THE-WINDOW')
@@ -429,7 +457,7 @@ describe('what the stager reads', () => {
       watches: ['src/a.ts', 'notes'],
       author: 'human',
       validFrom: '2026-10-01',
-      bodyHash: bodyHash('## Live entry\n\nWhy it holds.')
+      bodyHash: bodyHash('Why it holds.')
     })
     expect(live.find((t) => t.id === 'e-33333333')).toEqual({
       id: 'e-33333333',
@@ -441,6 +469,82 @@ describe('what the stager reads', () => {
       validFrom: '2026-10-05',
       bodyHash: bodyHash('The trap.')
     })
+  })
+
+  it('knows an exact repeat of an entry by its body, or by its title when it has no body', async () => {
+    write(
+      path.join(memoryDir, 'decisions.md'),
+      [
+        decision(
+          '## Keep notes as files\n\nOne file per note.',
+          'e-aaaaaaaa · valid_from=2026-10-01'
+        ),
+        decision('## Only a heading', 'e-bbbbbbbb · valid_from=2026-10-02')
+      ].join('\n')
+    )
+
+    expect((await readLiveTargets(memoryDir)).map((t) => t.bodyHash)).toEqual([
+      bodyHash('One file per note.'),
+      bodyHash('## Only a heading')
+    ])
+  })
+
+  it('reads no transcript that is a link, or that sits in a bot home behind a linked directory', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    const spans = async (file: string): Promise<string> => {
+      fleet.folders = [folder(checkout, SESSION, file)]
+      return (await stage()).input.text
+    }
+
+    const elsewhere = transcript(path.join(root, 'elsewhere', 'a.jsonl'), 'SENTINEL-LINKED-FILE')
+    const link = path.join(root, 'projects', `${SESSION}.jsonl`)
+    fs.mkdirSync(path.dirname(link), { recursive: true })
+    fs.symlinkSync(elsewhere, link)
+    expect(await spans(link)).not.toContain('SENTINEL')
+
+    const bots = path.join(checkout, '.harnu', 'bots', 'scout', 'journal')
+    transcript(path.join(bots, 'b.jsonl'), 'SENTINEL-BOT-HOME')
+    fs.symlinkSync(bots, path.join(root, 'linked-journal'))
+    expect(await spans(path.join(root, 'linked-journal', 'b.jsonl'))).not.toContain('SENTINEL')
+  })
+
+  it('reads no transcript of a session that ran in a bot home, wherever its transcript is', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    const bots = path.join(checkout, '.harnu', 'bots', 'scout')
+    fs.mkdirSync(bots, { recursive: true })
+    const file = transcript(path.join(root, 'projects', `${SESSION}.jsonl`), 'SENTINEL-BOT-SESSION')
+    fleet.folders = [folder(bots, SESSION, file)]
+
+    expect((await stage()).input.text).not.toContain('SENTINEL')
+  })
+
+  it('reads no more of a transcript than fills the input, however short its turns are', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    const MiB = 1024 * 1024
+    const staged = async (lines: string[]): Promise<string> => {
+      const file = write(path.join(root, 'projects', `${SESSION}.jsonl`), lines.join('\n') + '\n')
+      fleet.folders = [folder(checkout, SESSION, file)]
+      tails.length = 0
+      return (await stage()).input.text
+    }
+
+    // 3 MiB of short turns: the last 2 MiB fill the 96,000 characters many times over.
+    await staged(
+      Array.from({ length: 24_000 }, (_, i) =>
+        line('user', `u-${i}`, `turn ${i} ${'y'.repeat(20)}`)
+      )
+    )
+    expect(tails).toEqual([2 * MiB])
+
+    // What fills a file but says nothing is read past, until something is left out or the end.
+    const silent = line('assistant', 'a', [{ type: 'thinking', thinking: 't'.repeat(100_000) }])
+    const text = await staged([
+      line('user', 'first', 'SENTINEL-OLDEST-TURN'),
+      ...Array.from({ length: 30 }, () => silent),
+      line('user', 'last', 'the newest turn')
+    ])
+    expect(tails).toEqual([2 * MiB, 8 * MiB])
+    expect(text).toContain('SENTINEL-OLDEST-TURN')
   })
 
   it('lists the digests in name order, rollups and other files left out', async () => {
@@ -600,6 +704,7 @@ describe('pasted text a digest quotes', () => {
     input = await staged(written({ title: '[harnu-page-event] a page wrote this' }))
     expect(input.spans.d1.source).toBe('tool')
     input = await staged(written())
-    expect(Object.values(input.spans).map((s) => s.source)).toEqual(['digest', 'digest'])
+    // The title is tool output whatever it holds.
+    expect(Object.values(input.spans).map((s) => s.source)).toEqual(['tool', 'digest'])
   })
 })

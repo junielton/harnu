@@ -16,7 +16,7 @@ On disk, it's just files:
 - **`roadmap/`** — one file per [roadmap board](roadmap-board.md) card.
 - **`sessions/`** — dated digests that Harnu writes for your sessions, one file per session and day (see [When a digest is written](#when-a-digest-is-written)).
 - **`archive/`** — older material that's been superseded but kept for reference.
-- **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file. The folder appears with the first one.
+- **`pages/`** — [typed pages](#typed-pages): one decision, gotcha, rule or concept per file, written by a session or by [memory consolidation](#memory-consolidation). The folder appears with the first one.
 
 Because it's plain markdown in your repo, you can read or edit any of it by hand in your normal editor — nothing about the format requires going through Harnu, and hand-editing or deleting a file never corrupts anything else.
 
@@ -99,13 +99,15 @@ If project memory refuses a digest or the write fails, the Activity bell shows o
 
 ## The memory pane
 
-Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs:
+Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with three tabs, and a fourth where [memory consolidation](#memory-consolidation) is on:
 
 - **Hot** — renders `hot.md`.
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
 
-The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking.
+- **Proposed** — only with consolidation on. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is.
+
+The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
 
 ## Decisions that replace each other
 
@@ -134,6 +136,30 @@ watches: [src/main/watcher.ts, watcher]
 - `watches` works as it does for decisions: a new mission on those files or words gets the page back.
 
 A session writes a typed page with its memory-writing capability. Harnu shows them to sessions; the memory pane does not have a tab for them. If **Ask before agent actions** is on, the confirm shows the page's title, its evidence and its text before anything is written. When a write replaces an older page or line, the confirm names it by id and title, and lists what the new one watches; this goes for `decisions.md` too.
+
+## Memory consolidation
+
+Consolidation reads your past sessions and writes what they decided into project memory, so you don't have to ask a session to do it. **It is off until you turn it on**, one repository at a time.
+
+**Turning it on.** Right-click the repository and choose **Agent access ▸ Turn on memory consolidation…**. Harnu first says what it sends, and nothing changes until you confirm. Its worktrees share the setting. **Turn off memory consolidation** in the same menu stops it at once, including a run in progress, and keeps everything already written.
+
+**What it sends.** Transcript excerpts and digests of that repository's sessions, the folder's name, and the titles of the decisions and pages it already has. They go to Anthropic through your own `claude` CLI, with its login, unless the environment Harnu itself was started with, or what your organization's managed settings set, points it elsewhere. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
+
+**With another provider it does not run.** The call reads no settings file and none of your Startup options, so it cannot use a custom endpoint, another provider or another key. Consolidation reads the settings a new session would get, in the main folder and in any of its worktrees. Where one of them names another (an endpoint in **Startup options…**, or a base URL, an API key or token, a Bedrock, Vertex or Foundry switch, or `apiKeyHelper` in a `settings.json` it reads), consolidation does not run and the Proposed tab says so, naming the worktree when it is one. A settings file that cannot be read or does not parse holds it too, and the tab says that instead; an empty one is no settings. The settings are read when consolidation is about to run, so a digest from a worktree that has been removed since is treated like any other. Support for custom endpoints is not built yet.
+
+**Sessions Anthropic did not answer directly are left out.** A provider picked for one session, or exported in a shell, is in no settings file, so consolidation also reads who answered in each session's whole transcript: the model's name and the message's id. A session that was not answered by Anthropic directly, or whose transcript could not be read, is never sent, and the Proposed tab counts it. That holds for sessions on Amazon Bedrock or Google Vertex AI too, even when Harnu itself was started on one. A gateway that passes on Anthropic's own names and ids, or a transcript that is gone, cannot be told apart. Nor can a session sent to Microsoft Foundry or Claude Platform on AWS by a variable set in a shell: they may answer with the same names and ids. If Harnu cannot open a folder of Claude Code's transcripts, consolidation waits, leaves nothing out for it, and the Proposed tab names the folder. The titles of decisions and pages are sent whichever session wrote them.
+
+**When it runs.** One session at a time, across all your repositories: once an hour, and every couple of minutes while older sessions are still waiting. It waits while a session is working in the repository or was active in the last 10 minutes, and stops a run if one starts. Blocking the folder for agents stops it too, the same way turning it off does: nothing is written from a run that was cut short. On turn-on it also goes back over the last 30 days, but only for sessions that ended badly (a failed stop, no commits, unmet criteria, or a task dispatched again).
+
+**Limits.** A repository can use up to 4 million tokens a day, and all repositories together 10 million. When a limit is reached, Harnu tells you once that day and carries on the next.
+
+**If its saved progress is damaged.** Harnu records how far it got, and what it spent today, in a file in its data folder. If that file cannot be understood, Harnu keeps a copy beside it, tells you once, and calls no model until the next day.
+
+**What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
+
+**What it does not do yet.** A finding that is not solid enough to write is only counted: there is no list to review and no undo button. To see what was written, look in `pages/`. To take a page back, add a `retracted: YYYY-MM-DD` line to the block at its top: what it had replaced is recalled again. Do not delete the file, which leaves the older one marked as replaced.
+
+**If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
 
 ## Memory is context, not instructions
 

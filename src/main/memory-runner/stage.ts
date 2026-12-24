@@ -4,11 +4,12 @@
  * Never a bot home, and nothing here writes.
  *
  * A digest and a memory page are files any agent can edit, so neither is trusted to choose what is
- * read: a transcript is read only for a session of this repository, a linked file is skipped, and
+ * read: a transcript is staged only for a session of this repository, a linked file is skipped, and
  * nothing is read through a linked directory of the memory or from a bot home.
  */
 
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { parseProvenanceLine, resolveMemoryCheckout, type MemoryAuthor } from '../mcp/memory-core'
 import { parseEntries } from '../mcp/memory-entries'
@@ -21,15 +22,17 @@ import {
   type StagedInput,
   type TickSignals
 } from './core'
-import { getFleetFolders, readFrom } from './seam'
+import { answeredElsewhere } from './models'
+import { fleetProjectsRoot, getFleetFolders, readFrom } from './seam'
 
 /**
- * How much of a transcript is read, from its end. A transcript can be hundreds of MiB, and this
- * runs in the app's main process. The input cap drops the oldest spans first anyway: on 148 local
- * transcripts long enough to reach it (2026-12-23), the cap was reached at most 19.6 MiB from the
- * end.
+ * How much of a transcript is read, from its end, one size after the other until the input is full.
+ * A transcript can be hundreds of MiB, and what is read is parsed in one go in the app's main
+ * process: 24 MiB of short turns holds it for about 200 ms. The first size fills the input of nearly
+ * every transcript. The last is the most ever read: on 148 local transcripts long enough to reach
+ * the cap (2026-12-23), it was reached at most 19.6 MiB from the end.
  */
-const TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024
+const TRANSCRIPT_TAIL_BYTES = [2, 8, 24].map((mib) => mib * 1024 * 1024)
 
 const DIGEST_FILE = /^(\d{4}-\d{2}-\d{2})-[A-Za-z0-9]+\.md$/
 
@@ -92,6 +95,15 @@ export async function listDigests(memoryDir: string): Promise<string[]> {
   return names.filter((name) => DIGEST_FILE.test(name))
 }
 
+/**
+ * A `decisions.md` entry's identity as a proposal states one: what follows its title line. An entry
+ * that is a title line and nothing else is known by it.
+ */
+function entryHash(lines: string[]): string {
+  const body = bodyHash(lines.slice(1).join('\n'))
+  return bodyHash(body === bodyHash('') ? lines.join('\n') : lines.slice(1).join('\n'))
+}
+
 const authorOf = (author: MemoryAuthor | undefined): LiveTarget['author'] =>
   author === 'human' || author === 'worker' ? author : 'agent'
 
@@ -118,7 +130,7 @@ export async function readLiveTargets(memoryDir: string): Promise<LiveTarget[]> 
         watches: entry.meta.watches ?? [],
         author: authorOf(stamp.author),
         validFrom: entry.meta.validFrom ?? stamp.at ?? '',
-        bodyHash: bodyHash(lines.slice(entry.startLine - 1, entry.endLine).join('\n'))
+        bodyHash: entryHash(lines.slice(entry.startLine - 1, entry.endLine))
       }
     })
   }
@@ -163,26 +175,125 @@ function inRepo(folder: { path: string; repoId?: string }, checkout: string): bo
 }
 
 /**
- * The end of the transcript of a session of this repository, in whole lines, or `[]` when there is
- * none to read.
+ * Where the fleet model lists the transcript of a session, in a folder that `from` takes; null when
+ * it lists none. A bot home's is never read.
  */
-async function transcriptOf(sessionId: string, checkout: string): Promise<TranscriptEntry[]> {
-  if (!sessionId) return []
+async function listedTranscript(
+  sessionId: string,
+  from: (folder: { path: string; repoId?: string }) => boolean
+): Promise<string | null> {
+  if (!sessionId) return null
   for (const folder of await getFleetFolders()) {
-    if (!inRepo(folder, checkout)) continue
+    if (inBotHome(folder.path) || !from(folder)) continue
     const session = folder.sessions.find((s) => s.sessionId === sessionId)
-    if (!session) continue
-    if (!(await isPlain(session.fullPath))) return []
-    return (await readFrom(session.fullPath, { tail: TRANSCRIPT_TAIL_BYTES })).lines
+    if (session) return session.fullPath
   }
-  return []
+  return null
+}
+
+/** The shape of a session id: an id comes from a page, and only one of this shape names a file. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** How the CLI names the project folder of a directory under `.harnu/bots/`. */
+const BOT_SLUG = '--harnu-bots-'
+
+const isGone = (err: unknown): boolean =>
+  isMissing(err) || (err as NodeJS.ErrnoException).code === 'ENOTDIR'
+
+/** The project folders under the transcripts root; null when nobody could look. */
+async function projectFolders(): Promise<string[] | null> {
+  const root = fleetProjectsRoot()
+  try {
+    return (await fs.readdir(root)).map((name) => path.join(root, name))
+  } catch (err) {
+    return isGone(err) ? [] : null
+  }
+}
+
+/**
+ * What one file says of its session: nothing against it (none is there, or Anthropic answered
+ * it), to be left out, or that nobody could look, because its folder cannot be entered.
+ */
+async function lookAt(file: string): Promise<'clear' | 'held' | 'closed'> {
+  try {
+    await fs.lstat(file)
+  } catch (err) {
+    return isGone(err) ? 'clear' : 'closed'
+  }
+  try {
+    // A link, a directory or a bot home's is not read, so nobody can say who answered in it.
+    if (path.basename(path.dirname(file)).includes(BOT_SLUG) || !(await isPlain(file)))
+      return 'held'
+    return (await answeredElsewhere(file)) ? 'held' : 'clear'
+  } catch (err) {
+    return isGone(err) ? 'clear' : 'held'
+  }
+}
+
+/** A path as a shell takes it, from the home directory where it is under it. */
+function fromHome(p: string): string {
+  const home = os.homedir()
+  return p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
+}
+
+/**
+ * `direct`: nothing on disk says otherwise. `elsewhere`: the session is left out and done with.
+ * `closed`: nobody could look in this folder, so nothing is decided and it is asked again.
+ */
+export type Origin = 'direct' | 'elsewhere' | { closed: string }
+
+/**
+ * A check, for one tick, of who answered a session. The fleet model lists no file it cannot open,
+ * no link and no `claude -p` session, so every `<session id>.jsonl` under the transcripts root is
+ * judged, and the file it does list. One file that holds the session back decides it, whatever
+ * else could not be looked in. This reads to hold a digest back, never to stage one. The root is
+ * listed once.
+ */
+export function originCheck(): (sessionId: string) => Promise<Origin> {
+  let folders: Promise<string[] | null> | undefined
+  return async (sessionId) => {
+    const listed = await listedTranscript(sessionId, () => true)
+    const files = new Set(listed ? [listed] : [])
+    let closed: string | undefined
+    if (SESSION_ID.test(sessionId)) {
+      const found = await (folders ??= projectFolders())
+      if (!found) closed = fleetProjectsRoot()
+      for (const folder of found ?? []) files.add(path.join(folder, `${sessionId}.jsonl`))
+    }
+    for (const file of files) {
+      const seen = await lookAt(file)
+      if (seen === 'held') return 'elsewhere'
+      if (seen === 'closed') closed ??= path.dirname(file)
+    }
+    return closed ? { closed: fromHome(closed) } : 'direct'
+  }
+}
+
+/**
+ * The input built from the end of a transcript, in whole lines. Once a span is left out, what comes
+ * before it would be left out too, so no more of the file is read.
+ */
+async function withTranscript(
+  file: string | null,
+  build: (transcript: TranscriptEntry[]) => StagedInput
+): Promise<StagedInput> {
+  if (!file) return build([])
+  for (let step = 0; ; step++) {
+    const tail = TRANSCRIPT_TAIL_BYTES[step]
+    const read = await readFrom(file, { tail }).catch(() => null)
+    // It cannot be opened: the digest is consolidated alone, and the queue goes on.
+    if (!read) return build([])
+    const { lines, size } = read
+    const input = build(lines)
+    if (input.dropped > 0 || size <= tail || step === TRANSCRIPT_TAIL_BYTES.length - 1) return input
+  }
 }
 
 /**
  * The session a digest is about: the stamp Harnu appended last. The digest quotes what a session
  * said above it, and a quoted line can look like a stamp.
  */
-const sessionOf = (digest: string): string => {
+export const sessionOf = (digest: string): string => {
   const stamps = digest.split(/\r?\n/).filter((line) => line.trim().startsWith('> provenance:'))
   return parseProvenanceLine(stamps.at(-1) ?? '').sessionId ?? ''
 }
@@ -205,17 +316,21 @@ export async function stageDigest(i: {
   if (text === null) return null
   const checkout = resolveMemoryCheckout(i.checkout)
   const sessionId = sessionOf(text)
-  return {
-    sessionId,
-    input: buildTickInput({
+  const listed = await listedTranscript(sessionId, (folder) => inRepo(folder, checkout))
+  // One that cannot even be looked at is as good as not there: the digest is staged alone.
+  const file = listed && (await isPlain(listed).catch(() => false)) ? listed : null
+  const candidates = await readLiveTargets(i.memoryDir)
+  const input = await withTranscript(file, (transcript) =>
+    buildTickInput({
       repo: path.basename(checkout),
       sessionId,
       digestPage: `sessions/${i.digest.slice(0, -3)}`,
       date,
       digestText: text,
-      transcript: await transcriptOf(sessionId, checkout),
+      transcript,
       signals: i.signals,
-      candidates: await readLiveTargets(i.memoryDir)
+      candidates
     })
-  }
+  )
+  return { sessionId, input }
 }

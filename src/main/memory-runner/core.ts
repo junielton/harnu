@@ -144,6 +144,19 @@ interface Span {
   text: string
 }
 
+/** A transcript span as it was said. Staging it is work, and a long transcript drops most spans. */
+interface Said {
+  id: string
+  source: 'operator' | 'assistant' | 'tool'
+  raw: string
+}
+
+const stagedSpan = ({ id, source, raw }: Said): Span => ({
+  id,
+  source,
+  text: stagedText(raw, source === 'tool' ? TOOL_SPAN_MAX_CHARS : Infinity)
+})
+
 type Obj = Record<string, unknown>
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -228,13 +241,12 @@ function resultText(content: unknown): string {
  * lines, the CLI's own injections and compact summaries say nothing anyone said, but their tool
  * results are still tool output.
  */
-function transcriptSpans(transcript: readonly TranscriptEntry[]): Span[] {
-  const spans: Span[] = []
+function transcriptSpans(transcript: readonly TranscriptEntry[]): Said[] {
+  const spans: Said[] = []
   const counters = { operator: 0, assistant: 0, tool: 0 }
   const push = (source: keyof typeof counters, raw: string): void => {
     if (!raw.trim()) return
-    const text = stagedText(raw, source === 'tool' ? TOOL_SPAN_MAX_CHARS : Infinity)
-    spans.push({ id: `${source[0] === 'o' ? 'u' : source[0]}${++counters[source]}`, source, text })
+    spans.push({ id: `${source[0] === 'o' ? 'u' : source[0]}${++counters[source]}`, source, raw })
   }
   for (const entry of transcript) {
     const queued = queuedMessage(entry)
@@ -262,21 +274,27 @@ const NOT_TYPED_LINE = new RegExp(WRITTEN_BY_SOMETHING_ELSE.source, 'm')
 const unquoted = (section: string): string =>
   normalizeBreaks(section).replace(/^[ \t]*(?:(?:[>#]|-(?=[ \t]))[ \t]*)+/gm, '')
 
+/** A title and the lines that follow it up to the header line the writer puts under one. */
+const TITLE_BLOCK = /^# [^\n]*(?:\n(?!_Session `)[^\n]*)*?(?=\n\n_Session `)/gm
+
 /**
  * The digest split on its `## ` headings; the text before the first one is the title section.
  *
  * A section that can hold pasted text is staged as tool output, so it taints. `Left off` is the
  * session's last prompt; so is `Recap` when the writer had no summary (then no `Left off` follows
- * it); and the title falls back to that prompt. The CLI records the last prompt without the wrapper
- * of a paste, so no marker is left to look for in these. Elsewhere a paste wrapper, or a quoted
- * turn nobody typed, marks the section.
+ * it); and the title can be that prompt, so it is always marked. The CLI records the last prompt
+ * without the wrapper of a paste, so no marker is left to look for in these. Elsewhere a paste
+ * wrapper, or a quoted turn nobody typed, marks the section. A line break inside a title opens no
+ * section: the title is put back on one line first.
  *
  * A page holds one digest per write of the day, each with its own title, so each is judged on its
  * own, and the title of a later one falls in the last section of the one before it.
  */
 function digestSpans(digest: string): Span[] {
   // On `\n` only, the break the writer quotes by: no other one in a prompt opens a section.
-  const pieces = digest.split(/(?<=\n)(?=##? )/)
+  const pieces = digest
+    .replace(TITLE_BLOCK, (title) => title.replace(/\n+/g, ' '))
+    .split(/(?<=\n)(?=##? )/)
   const heads = pieces.map((piece) => piece.split('\n', 1)[0].trim())
   const isTitle = (head: string): boolean => head.startsWith('# ')
 
@@ -287,9 +305,9 @@ function digestSpans(digest: string): Span[] {
     const own = heads.slice(start, end)
     const leftOff = own.indexOf('## Left off')
     own.forEach((head, i) => {
-      prompt[start + i] = head === '## Left off' || (head === '## Recap' && leftOff < i)
+      prompt[start + i] =
+        isTitle(head) || head === '## Left off' || (head === '## Recap' && leftOff < i)
     })
-    if (prompt.slice(start, end).includes(true)) prompt[start] = true
   }
 
   const sections: { text: string; pasted: boolean }[] = []
@@ -398,8 +416,8 @@ export function buildTickInput(i: {
   const transcript = transcriptSpans(i.transcript)
   const sizeOf = (span: Span): number => fenced(span).length + BLOCK_SEPARATOR.length
   let digestSize = digest.reduce((n, span) => n + sizeOf(span), 0)
-  let transcriptSize = transcript.reduce((n, span) => n + sizeOf(span), 0)
-  let dropped = 0
+  let transcriptSize = 0
+  let dropped = transcript.length
   let sectionsCut = 0
   let shortened = false
   const excess = (): number =>
@@ -408,8 +426,17 @@ export function buildTickInput(i: {
     transcriptSize -
     TICK_INPUT_MAX_CHARS
 
-  while (dropped < transcript.length && excess() > 0)
-    transcriptSize -= sizeOf(transcript[dropped++])
+  // The oldest spans are the ones left out, so they are taken from the newest until one no longer
+  // fits, and the rest are never staged.
+  const newest: Span[] = []
+  while (dropped > 0) {
+    const span = stagedSpan(transcript[dropped - 1])
+    const size = header(dropped - 1, 0, false).length + digestSize + transcriptSize + sizeOf(span)
+    if (size > TICK_INPUT_MAX_CHARS) break
+    newest.push(span)
+    transcriptSize += sizeOf(span)
+    dropped--
+  }
   while (sectionsCut < digest.length - 1 && excess() > 0) {
     digestSize -= sizeOf(digest[digest.length - 1 - sectionsCut++])
   }
@@ -420,7 +447,7 @@ export function buildTickInput(i: {
     kept[0] = { ...only, text: cut(only.text, Math.max(0, only.text.length - excess())) }
   }
 
-  const spans = [...kept, ...transcript.slice(dropped)]
+  const spans = [...kept, ...newest.reverse()]
   return {
     text: [header(dropped, sectionsCut, shortened), ...spans.map(fenced)].join(BLOCK_SEPARATOR),
     digestPage: i.digestPage,
@@ -458,17 +485,21 @@ function sharesToolText(texts: readonly string[], staged: StagedInput): boolean 
 }
 
 /**
- * Check one proposal of a reply against the input that was staged. The result is built field by
- * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
- * here: it cites a tool span, or its title or body repeats one. A refusal never echoes the text.
- */
-/**
  * A path or one word, as written: no space, no separator, nothing a reader does not see. A watch is
- * stored and recalled like a title, so a sentence is not one.
+ * stored and recalled like a title, so a sentence is not one: what is no path is shorter than the
+ * run that taints, and a path is checked for such a run.
  */
 const isWatch = (watch: string): boolean =>
-  watch.length <= WATCH_MAX_CHARS && !/[\s,·]/.test(watch) && watch.search(INVISIBLE) === -1
+  watch.length <= (/[/.]/.test(watch) ? WATCH_MAX_CHARS : TAINT_RUN - 1) &&
+  !/[\s,·]/.test(watch) &&
+  watch.search(INVISIBLE) === -1
 
+/**
+ * Check one proposal of a reply against the input that was staged. The result is built field by
+ * field, so nothing else the model wrote about its own proposal survives, and `taint` is computed
+ * here: it cites a tool span, or its title, its body or a watch repeats one. A refusal never echoes
+ * the text.
+ */
 export function validateProposal(
   raw: RawProposal,
   staged: StagedInput
@@ -498,10 +529,9 @@ export function validateProposal(
     ? given.watches.filter((w): w is string => typeof w === 'string')
     : []
   // What is not a watch is dropped, never a reason to refuse the proposal.
-  const watches = [...new Set(asWritten.map((w) => w.trim()).filter(isWatch))]
-    .map(normalizeWatch)
-    .filter(Boolean)
-    .slice(0, WATCHES_MAX)
+  // One that normalizes to nothing is out before the cap, so every watch kept is one checked.
+  const paths = [...new Set(asWritten.map((w) => w.trim()).filter(isWatch))].filter(normalizeWatch)
+  const watches = paths.map(normalizeWatch).slice(0, WATCHES_MAX)
   // The watches as written, the dropped ones too: a secret anywhere refuses the proposal.
   for (const text of [title, body, asWritten.join('\n')]) {
     const secret = lintSecrets(text)
@@ -519,7 +549,7 @@ export function validateProposal(
 
   const tainted =
     evidence.some((id) => staged.spans[id].source === 'tool') ||
-    sharesToolText([title, body], staged)
+    sharesToolText([title, body, ...paths.slice(0, WATCHES_MAX)], staged)
   return {
     ok: true,
     proposal: {

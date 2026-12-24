@@ -761,7 +761,8 @@
     "tab": {
       "hot": "hot",
       "decisions": "decisões",
-      "timeline": "timeline"
+      "timeline": "timeline",
+      "proposed": "Propostas"
     },
     "empty": {
       "title": "Ainda sem memória de projeto",
@@ -779,6 +780,34 @@
       "noCommitsHint": "Escrito só a partir da conversa: a sessão não fez commits.",
       "noGitHint": "Esta pasta não é um repositório git, então o digest não tem evidência de git.",
       "orphanHint": "Recuperado do transcript de uma pasta removida antes de o Cleanup poder mandá-lo para a lixeira."
+    },
+    "sweep": {
+      "never": "Nenhuma varredura ainda. A primeira roda quando o repositório estiver parado.",
+      "ok": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} retidas",
+      "okRefused": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} retidas, {refused} recusadas",
+      "error": "A sessão {session} não foi consolidada: a chamada falhou",
+      "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
+      "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
+      "otherModel": "{n} sessão ficou de fora: a Anthropic não a respondeu diretamente, ou não foi possível ler o transcript | {n} sessões ficaram de fora: a Anthropic não as respondeu diretamente, ou não foi possível ler os transcripts",
+      "settingsUnreadableIn": "Não rodou: não foi possível ler um arquivo de configurações do Claude na pasta “{folder}”. Corrija o arquivo para a consolidação voltar a rodar.",
+      "transcriptsUnreadableIn": "Não rodou: o Harnu não consegue abrir a pasta “{folder}”, então não dá para saber quem respondeu nas sessões em espera. A consolidação aguarda até conseguir.",
+      "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
+      "skipped": {
+        "nothing-new": "Nada novo para consolidar",
+        "repo-working": "Aguardando: há uma sessão trabalhando aqui",
+        "repo-recently-active": "Aguardando: este repositório teve atividade nos últimos 10 minutos",
+        "runner-busy": "Aguardando: outro repositório está sendo consolidado",
+        "daily-budget": "Pausado por hoje: o orçamento diário deste repositório acabou",
+        "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
+        "consolidation-off": "A consolidação está desativada",
+        "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
+        "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação",
+        "other-provider": "Não rodou: esta pasta usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
+        "settings-unreadable": "Não rodou: não foi possível ler um arquivo de configurações do Claude. Corrija o arquivo para a consolidação voltar a rodar.",
+        "transcripts-unreadable": "Não rodou: o Harnu não consegue abrir uma pasta de transcripts do Claude. A consolidação aguarda até conseguir.",
+        "check-failed": "Não rodou: o Harnu não conseguiu ler o que precisa deste repositório"
+      },
+      "waiting": "Mais antiga na fila: hoje | Mais antiga na fila: 1 dia | Mais antiga na fila: {n} dias"
     }
   },
   "explorerPane": {
@@ -867,7 +896,12 @@
     },
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
-    "openFolder": "Abrir pasta"
+    "openFolder": "Abrir pasta",
+    "memoryConsolidationOn": "Ativar consolidação de memória…",
+    "memoryConsolidationOff": "Desativar consolidação de memória",
+    "memoryConsolidationTitle": "Ativar consolidação de memória",
+    "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
+    "memoryConsolidationConfirm": "Ativar"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",

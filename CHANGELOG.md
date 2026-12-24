@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Memory consolidation, off until you turn it on.** Right-click a repo, then **Agent access → Turn on memory consolidation…**. Harnu reads one past session at a time while the repo is quiet and writes the decisions, gotchas and concepts it finds as typed pages in the project memory. It first tells you what it sends to the model, which is Anthropic: in a repo set to use another provider, endpoint or key, in its main folder or a worktree, it does not run, and a session that was not answered by Anthropic directly (Bedrock and Vertex included), or whose transcript could not be read, is never sent. If Harnu cannot open a folder of Claude Code's transcripts, it waits and names the folder. A new **Proposed** tab in the Memory pane says what the last run did, or why it did not run. It waits while a session is working in the repo, stops if one starts, and has daily token limits.
 - **Typed pages in project memory.** A session can now write a decision, a gotcha, a rule or a concept as its own file under `.harnu/memory/pages/`, with links to where it was learned. Typed pages are searched, listed and counted in the memory index, and a newer one can replace an older page or a line in `decisions.md`. With **Ask before agent actions** on, the confirm of a typed page shows its title and evidence, and a write that replaces an older page or decision names it and lists what it watches.
 
 ### Fixed

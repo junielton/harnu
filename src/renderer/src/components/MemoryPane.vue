@@ -27,7 +27,7 @@ interface Props {
 }
 const props = defineProps<Props>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const helpers = useHelpersStore()
 const memory = useMemoryStore()
 const sessions = useSessionsStore()
@@ -47,9 +47,73 @@ function basename(p: string): string {
 }
 const folderName = computed<string>(() => basename(paneFolder.value))
 
-type Tab = 'hot' | 'decisions' | 'timeline'
+type Tab = 'hot' | 'decisions' | 'timeline' | 'proposed'
 const tab = ref<Tab>('hot')
-const TABS: Tab[] = ['hot', 'decisions', 'timeline']
+
+/** Memory U3: the "Proposed" tab exists only where consolidation is on, and comes last. */
+const consolidation = computed(() => memory.consolidation(paneFolder.value))
+const tabs = computed<Tab[]>(() =>
+  consolidation.value?.enabled
+    ? ['hot', 'decisions', 'timeline', 'proposed']
+    : ['hot', 'decisions', 'timeline']
+)
+watch(tabs, (next) => {
+  if (!next.includes(tab.value)) tab.value = 'hot'
+})
+
+/** The last beat in words: what a tick did, how it ended, or why it did not run. */
+/** The reasons that name where they were found: a worktree, or a folder that cannot be opened. */
+const IN_FOLDER: Record<string, string> = {
+  'other-provider': 'memoryPane.sweep.otherProviderIn',
+  'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn',
+  'transcripts-unreadable': 'memoryPane.sweep.transcriptsUnreadableIn'
+}
+
+const runText = computed<string>(() => {
+  const report = consolidation.value?.lastReport
+  if (!report) return t('memoryPane.sweep.never')
+  if ('skipped' in report) {
+    return report.folder
+      ? t(IN_FOLDER[report.skipped], { folder: report.folder })
+      : t(`memoryPane.sweep.skipped.${report.skipped}`)
+  }
+  const session = report.sessionId.slice(0, 8)
+  if (report.status !== 'ok') return t(`memoryPane.sweep.${report.status}`, { session })
+  const key = report.refused > 0 ? 'okRefused' : 'ok'
+  return t(`memoryPane.sweep.${key}`, {
+    session,
+    proposed: report.proposed,
+    applied: report.applied,
+    parked: report.parked,
+    refused: report.refused
+  })
+})
+
+/** The sweep line: the last run, then the sessions left out of it for good, when there are any. */
+const sweepText = computed<string>(() => {
+  const left = consolidation.value?.lastReport?.otherModel
+  return left ? `${runText.value} · ${t('memoryPane.sweep.otherModel', left)}` : runText.value
+})
+const sweepAt = computed<string | undefined>(() => {
+  const report = consolidation.value?.lastReport
+  return report ? new Date(report.at).toLocaleString(locale.value) : undefined
+})
+
+/** Whole days since the oldest digest still to consolidate, or null when none waits. */
+const waitingDays = computed<number | null>(() => {
+  const date = consolidation.value?.oldestPending
+  if (!date) return null
+  const [y, m, d] = date.split('-').map(Number)
+  const today = new Date()
+  const from = Date.UTC(y, m - 1, d)
+  const to = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  return Math.max(0, Math.round((to - from) / 86_400_000))
+})
+
+function selectTab(next: Tab): void {
+  tab.value = next
+  if (next === 'proposed') void memory.loadConsolidation(paneFolder.value)
+}
 
 type ViewState =
   { status: 'loading' } | { status: 'ready'; data: MemoryPaneData } | { status: 'error' }
@@ -63,6 +127,7 @@ async function load(force = false): Promise<void> {
     return
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
+  void memory.loadConsolidation(folder)
   const data = await memory.load(folder, { force })
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
@@ -75,6 +140,12 @@ watch(
   (next, prev) => {
     if (next && next !== prev) void load()
   }
+)
+
+// The folder menu's switch adds or removes the tab of an open pane at once.
+watch(
+  () => sessions.memoryConsolidationPaths,
+  () => void memory.loadConsolidation(paneFolder.value)
 )
 
 const data = computed<MemoryPaneData | null>(() =>
@@ -197,17 +268,17 @@ useFocusRegion(props.pane.id, rootEl, {
       </button>
     </header>
 
-    <!-- Tab strip: hot · decisions · timeline (design.md §6 — Memory pane) -->
+    <!-- Tab strip: hot · decisions · timeline · Proposed (design.md §6 — Memory pane) -->
     <div class="flex shrink-0 items-center gap-1 border-b border-border bg-bg px-2" role="tablist">
       <button
-        v-for="tb in TABS"
+        v-for="tb in tabs"
         :key="tb"
         role="tab"
         :aria-selected="tab === tb"
         class="relative transition-colors"
         :class="tab === tb ? 'text-text' : 'text-text-3 hover:text-text-2'"
         style="padding: 6px 6px; font-size: 11.5px"
-        @click="tab = tb"
+        @click="selectTab(tb)"
       >
         {{ $t(`memoryPane.tab.${tb}`) }}
         <span
@@ -225,7 +296,27 @@ useFocusRegion(props.pane.id, rootEl, {
       style="padding: 14px 16px"
     >
       <!-- Loading / error / empty-memory states -->
-      <div v-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
+      <!-- Memory U3: the sweep line, the first row of the "Proposed" tab. Shown whether or not the
+           repository has memory files yet: the sweep is what writes them. -->
+      <div
+        v-if="tab === 'proposed'"
+        class="flex flex-wrap items-baseline justify-between rounded-sm border border-border bg-surface"
+        style="gap: 12px; padding: 7px 8px"
+        data-testid="memory-sweep-line"
+      >
+        <span class="min-w-0 text-text-2" style="font-size: 12px" :title="sweepAt">{{
+          sweepText
+        }}</span>
+        <span
+          v-if="waitingDays !== null"
+          class="shrink-0 whitespace-nowrap tabular-nums text-text-4"
+          style="font-size: 10.5px"
+          data-testid="memory-sweep-waiting"
+          >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
+        >
+      </div>
+
+      <div v-else-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.loading') }}
       </div>
       <div

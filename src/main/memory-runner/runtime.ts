@@ -1,0 +1,1074 @@
+/**
+ * Memory U3 S-4 — the runner at run time (ADR-0031). It looks every few seconds for a repository
+ * that is due, and for one that is: waits while someone works there, takes the oldest digest past
+ * the watermark, checks the daily budgets, stages it, makes ONE closed call, writes what may be
+ * written and keeps a report of what happened. One call at a time across every repository.
+ *
+ * Nothing here runs for a repository unless the operator turned consolidation on for it.
+ *
+ * State lives in Harnu's own store (`<userData>/memory-runner/state.json`), keyed by the
+ * repository's memory directory, never in the repository.
+ */
+
+import { app } from 'electron'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import type { HookTaskEvent } from '../detect/task-state-hub'
+import { retractedIds } from '../mcp/memory-entries'
+import { markPageSuperseded, parseTypedPage } from '../mcp/memory-pages-core'
+import {
+  appendMemoryEntry,
+  regenerateIndex,
+  resolveMemoryLocation,
+  withPageFileLock
+} from '../mcp/memory-store'
+import {
+  PROPOSALS_MAX,
+  applyDecision,
+  bodyHash,
+  evidenceLinks,
+  matchSupersede,
+  validateProposal,
+  type RawProposal,
+  type StagedInput,
+  type TickSignals
+} from './core'
+import { repoActivity } from './idle'
+import {
+  CLOSED_CALL_TIMEOUT_MS,
+  closedCallArgv,
+  closedCallDir,
+  closedCallEnv,
+  closedCallRouting
+} from './policy'
+import { usesAnotherProvider, type OtherProvider } from './provider'
+import { parseReply } from './reply'
+import {
+  addTaskEventObserver,
+  atomicWriteFile,
+  getUserProjectMemoryConsolidation,
+  isFolderDenied,
+  parseCard,
+  readMissionsDeduped,
+  readUserProjects,
+  resolveClaudePath,
+  setUserProjectMemoryConsolidation,
+  spawnChild,
+  rawRm
+} from './seam'
+import { listDigests, readLiveTargets, sessionOf, stageDigest, originCheck } from './stage'
+
+/** How often the runner looks for a due repository. */
+const POLL_MS = 5_000
+/** A repository already on when the app starts waits this long for its first tick. */
+const FIRST_LOOK_MS = 60_000
+/** The beat (D-3): when the next tick is due after one that left nothing waiting, or a skip. */
+export const BEAT_MS = 60 * 60_000
+/** While digests wait, the next tick is due this long after the last one ended. */
+export const DRAIN_MS = 2 * 60_000
+/** How often a running call checks that nobody started working in its repository. */
+const CANCEL_CHECK_MS = 2_000
+/** Days of history the first ticks after turn-on look back over (D-8). */
+const BACKFILL_DAYS = 30
+/** Charged before a call starts, and the least a call that did not end `ok` costs (AC-20). */
+const RESERVE_TOKENS = 500_000
+const REPO_DAILY_TOKENS = 4_000_000
+const GLOBAL_DAILY_TOKENS = 10_000_000
+/** Past this much output, what a call prints is not a reply. */
+const MAX_REPLY_CHARS = 5_000_000
+
+const BUDGET_NOTICE = 'Memory consolidation paused for today: daily budget reached'
+const STATE_NOTICE = 'Memory consolidation paused for today: its saved state could not be read'
+
+export type SkipReason =
+  | 'nothing-new'
+  | 'repo-working'
+  | 'repo-recently-active'
+  | 'runner-busy'
+  | 'daily-budget'
+  | 'global-budget'
+  | 'consolidation-off'
+  | 'blocked'
+  | 'state-unreadable'
+  | 'other-provider'
+  | 'settings-unreadable'
+  | 'transcripts-unreadable'
+  | 'check-failed'
+
+export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
+
+export type TickReport = {
+  /** How many sessions were left out: not answered by Anthropic directly, or unreadable. */
+  otherModel?: number
+} & (
+  | {
+      kind: 'memory-sweep'
+      at: string
+      sessionId: string
+      digest: string
+      status: TickStatus
+      proposed: number
+      applied: number
+      parked: number
+      refused: number
+      tokens: number
+      costUsd: number
+      /** The last digest consolidation is done with, after this tick. */
+      watermark: string | null
+    }
+  | {
+      kind: 'memory-sweep'
+      at: string
+      skipped: SkipReason
+      /**
+       * With `other-provider` or `settings-unreadable`: the worktree, as the sidebar names it.
+       * With `transcripts-unreadable`: the path of the folder that cannot be opened.
+       */
+      folder?: string
+    }
+)
+
+/** What the Memory pane shows of a repository's consolidation. */
+export interface ConsolidationView {
+  enabled: boolean
+  lastReport: TickReport | null
+  /** The date of the oldest digest still to consolidate. */
+  oldestPending: string | null
+  pending: number
+}
+
+interface Counted {
+  date: string
+  tokens: number
+}
+
+interface RepoState {
+  lastDigest: string | null
+  /** The digests of the watermark's date already done: a later one of that date may sort first. */
+  done: string[]
+  failures: { digest: string; count: number } | null
+  proposalSeq: { date: string; n: number }
+  spent: Counted
+  lastNoticeDate: string | null
+  lastReport: TickReport | null
+  /** When consolidation was first turned on, and how far back it then looks (D-8). */
+  enabledAt: string
+  backfillFrom: string
+  /** The day this entry was found unreadable and started over: no call for it until the next. */
+  heldDate?: string
+  /** The sessions left out: not answered by Anthropic directly, or their transcript unreadable. */
+  otherModel?: string[]
+}
+
+interface RunnerState {
+  repos: Record<string, RepoState>
+  spentAll: Counted
+  /** The day an unreadable state was set aside: no call for the rest of it. */
+  heldDate?: string
+}
+
+interface Location {
+  memoryDir: string
+  checkout: string
+}
+
+export interface NoticeBridge {
+  dispatch(command: string, payload: unknown): Promise<unknown>
+}
+
+interface Pending {
+  name: string
+  signals: TickSignals
+}
+
+interface Job {
+  repo: string
+  location: Location
+  digest: string
+  sessionId: string
+  staged: StagedInput
+  binary: string
+}
+
+let notices: NoticeBridge | null = null
+let timer: ReturnType<typeof setInterval> | null = null
+let unobserve: (() => void) | null = null
+let polling: Promise<void> | null = null
+let running: { repo: string; done: Promise<void>; stop: (why: StopReason) => void } | null = null
+/** Repository → when its next tick is due (epoch ms). */
+const due = new Map<string, number>()
+/** Digest file of before turn-on → whether it was left out, so no pass judges it a second time. */
+const judged = new Map<string, boolean>()
+/** Sessions whose last hub event carried a failure (the `stopFailure` signal). */
+const failed = new Set<string>()
+
+export function setMemoryRunnerNoticeBridge(bridge: NoticeBridge): void {
+  notices = bridge
+}
+
+// ---- dates -------------------------------------------------------------------
+
+const two = (n: number): string => String(n).padStart(2, '0')
+
+/** `YYYY-MM-DD` in local time: budgets reset at the operator's midnight. */
+function localDate(at: number): string {
+  const d = new Date(at)
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+function daysBefore(at: number, days: number): string {
+  const d = new Date(at)
+  d.setDate(d.getDate() - days)
+  return localDate(d.getTime())
+}
+
+const dayAfter = (date: string): string => {
+  const [y, m, d] = date.split('-').map(Number)
+  return localDate(new Date(y, m - 1, d + 1).getTime())
+}
+
+/**
+ * Whether a count is today's. One dated tomorrow is too: the clock, or the time zone, went back a
+ * day, and that gives no fresh budget. A date further ahead was a wrong clock, and is not kept.
+ */
+const counts = (counted: Counted, date: string): boolean =>
+  counted.date === date || counted.date === dayAfter(date)
+
+const spentOn = (counted: Counted, date: string): number =>
+  counts(counted, date) ? counted.tokens : 0
+
+const charged = (counted: Counted, date: string, tokens: number): Counted => ({
+  date: counts(counted, date) ? counted.date : date,
+  tokens: spentOn(counted, date) + tokens
+})
+
+// ---- state -------------------------------------------------------------------
+
+const stateFile = (): string => path.join(app.getPath('userData'), 'memory-runner', 'state.json')
+
+const emptyState = (): RunnerState => ({ repos: {}, spentAll: { date: '', tokens: 0 } })
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const isRepoState = (r: unknown): boolean =>
+  isObject(r) && Array.isArray(r.done) && isObject(r.spent) && isObject(r.proposalSeq)
+
+/**
+ * The state a file holds, or null when it does not hold one. An entry that holds none is replaced
+ * by a new one held for the day, and `dropped` says so.
+ */
+function parseState(text: string): { state: RunnerState; dropped: boolean } | null {
+  let read: unknown
+  try {
+    read = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!isObject(read) || !isObject(read.repos) || !isObject(read.spentAll)) return null
+  const state = read as unknown as RunnerState
+  const bad = Object.keys(state.repos).filter((dir) => !isRepoState(state.repos[dir]))
+  const now = Date.now()
+  for (const dir of bad) state.repos[dir] = { ...newRepoState(now), heldDate: localDate(now) }
+  return { state, dropped: bad.length > 0 }
+}
+
+async function writeState(state: RunnerState): Promise<void> {
+  await fs.mkdir(path.dirname(stateFile()), { recursive: true })
+  await atomicWriteFile(stateFile(), JSON.stringify(state, null, 2) + '\n', 0o600)
+}
+
+/**
+ * The stored state. No file is a new start. A file that holds no state is kept aside under another
+ * name, never written over, and the runner calls no model for the rest of the day: the watermark,
+ * the skipped digests and today's spend are in it. A file that could not be read at all throws.
+ */
+async function loadState(): Promise<RunnerState> {
+  let text: string
+  try {
+    text = await fs.readFile(stateFile(), 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyState()
+    throw err
+  }
+  const parsed = parseState(text)
+  if (parsed && !parsed.dropped) return parsed.state
+  await fs.rename(stateFile(), `${stateFile()}.unreadable-${Date.now()}`)
+  const next = parsed?.state ?? { ...emptyState(), heldDate: localDate(Date.now()) }
+  await writeState(next)
+  return next
+}
+
+function newRepoState(now: number): RepoState {
+  return {
+    lastDigest: null,
+    done: [],
+    failures: null,
+    proposalSeq: { date: '', n: 0 },
+    spent: { date: '', tokens: 0 },
+    lastNoticeDate: null,
+    lastReport: null,
+    enabledAt: localDate(now),
+    backfillFrom: daysBefore(now, BACKFILL_DAYS)
+  }
+}
+
+let writes: Promise<unknown> = Promise.resolve()
+
+/** One thing at a time on the state file. */
+function queued<T>(work: () => Promise<T>): Promise<T> {
+  const next = writes.then(work)
+  writes = next.catch(() => undefined)
+  return next
+}
+
+const readState = (): Promise<RunnerState> => queued(loadState)
+
+/** Reads, changes and writes the state, one change at a time. */
+function updateState<T>(
+  memoryDir: string,
+  change: (repo: RepoState, all: RunnerState) => T
+): Promise<T> {
+  return queued(async () => {
+    const state = await loadState()
+    const repo = (state.repos[memoryDir] ??= newRepoState(Date.now()))
+    const result = change(repo, state)
+    await writeState(state)
+    return result
+  })
+}
+
+// ---- which digest ------------------------------------------------------------
+
+function isPending(name: string, repo: RepoState): boolean {
+  if (!repo.lastDigest) return true
+  const date = name.slice(0, 10)
+  const watermark = repo.lastDigest.slice(0, 10)
+  return date > watermark || (date === watermark && !repo.done.includes(name))
+}
+
+/** Moves the watermark past one digest. */
+function advance(repo: RepoState, name: string): void {
+  const date = name.slice(0, 10)
+  if (repo.lastDigest?.slice(0, 10) !== date) repo.done = []
+  repo.done.push(name)
+  if (!repo.lastDigest || name > repo.lastDigest) repo.lastDigest = name
+  repo.failures = null
+}
+
+const readOrNull = (file: string): Promise<string | null> =>
+  fs.readFile(file, 'utf8').catch(() => null)
+
+const markdownIn = async (dir: string): Promise<string[]> =>
+  (await fs.readdir(dir).catch((): string[] => [])).filter((f) => f.endsWith('.md')).sort()
+
+/** What the retrospective signals need from the missions and the cards: the sessions they name. */
+interface Board {
+  unmet: Set<string>
+  redispatched: Set<string>
+}
+
+/** Reads the missions and every card once. There can be thousands of cards. */
+async function readBoard(at: Location): Promise<Board> {
+  const unmet = new Set<string>()
+  const { missions } = await readMissionsDeduped([at.checkout], { includeClosed: true })
+  for (const { mission } of missions) {
+    for (const step of mission.steps) {
+      if (step.verifiedBy?.verdict !== 'unmet') continue
+      for (const link of step.links) if (link.kind === 'session') unmet.add(link.ref)
+    }
+  }
+  const redispatched = new Set<string>()
+  const cards = path.join(at.memoryDir, 'roadmap')
+  for (const file of await markdownIn(cards)) {
+    const text = await readOrNull(path.join(cards, file))
+    if (!text || (text.match(/^dispatched-with:/gm)?.length ?? 0) < 2) continue
+    const { session } = parseCard(text, file.slice(0, -3))
+    if (session) redispatched.add(session)
+  }
+  return { unmet, redispatched }
+}
+
+/** The board of one pass: read when the first digest needs it, and only then. */
+function boardOf(at: Location): () => Promise<Board> {
+  let board: Promise<Board> | null = null
+  return () => (board ??= readBoard(at))
+}
+
+/** The retrospective signals of a digest's session (memory PRD T265). */
+function signalsOf(digestText: string, board: Board): TickSignals {
+  const sessionId = sessionOf(digestText)
+  return {
+    stopFailure: failed.has(sessionId),
+    noCommits:
+      /^\*\*Commits \(0\)\*\*/m.test(digestText) && !/^\*\*Commits \([1-9]/m.test(digestText),
+    unmetCriteria: board.unmet.has(sessionId),
+    repeatDispatch: board.redispatched.has(sessionId)
+  }
+}
+
+const digestFile = (at: Location, name: string): string => path.join(at.memoryDir, 'sessions', name)
+
+/**
+ * Whether a digest is left out: older than the backfill window, or written before turn-on with no
+ * retrospective signal (D-8). A digest of after turn-on is taken whatever it holds, so it is not
+ * read to know it; one of before is judged once while the app runs.
+ */
+async function isLeftOut(
+  at: Location,
+  repo: RepoState,
+  name: string,
+  board: () => Promise<Board>
+): Promise<boolean> {
+  const date = name.slice(0, 10)
+  if (date < repo.backfillFrom) return true
+  if (date >= repo.enabledAt) return false
+  const file = digestFile(at, name)
+  const known = judged.get(file)
+  if (known !== undefined) return known
+  const text = await readOrNull(file)
+  // One that could not be read is not remembered: it is left out of this pass only.
+  if (text === null) return true
+  const left = !Object.values(signalsOf(text, await board())).some(Boolean)
+  judged.set(file, left)
+  return left
+}
+
+/**
+ * The digests still to consolidate, oldest first, and those left out before the first of them: the
+ * watermark may pass those, and no other.
+ */
+async function sortDigests(
+  at: Location,
+  repo: RepoState,
+  board: () => Promise<Board>
+): Promise<{ pending: string[]; leave: string[] }> {
+  const pending: string[] = []
+  const leave: string[] = []
+  for (const name of await listDigests(at.memoryDir)) {
+    if (!isPending(name, repo)) continue
+    if (!(await isLeftOut(at, repo, name, board))) pending.push(name)
+    else if (pending.length === 0) leave.push(name)
+  }
+  return { pending, leave }
+}
+
+// ---- half-done supersedes ----------------------------------------------------
+
+/**
+ * A crash between writing a page and marking what it replaces leaves both live. Completes the mark
+ * before anything is staged, for pages the runner wrote on both sides: what a person or a session
+ * wrote is never retired here (D-7).
+ */
+async function completeSupersedes(memoryDir: string): Promise<void> {
+  const dir = path.join(memoryDir, 'pages')
+  const files: { page: string; content: string }[] = []
+  for (const name of await markdownIn(dir)) {
+    const content = await readOrNull(path.join(dir, name))
+    if (content !== null) files.push({ page: `pages/${name.slice(0, -3)}`, content })
+  }
+  const retracted = retractedIds(files)
+  const pages = files.flatMap((f) => {
+    const page = parseTypedPage(f.content)
+    return page ? [{ file: path.join(memoryDir, `${f.page}.md`), fields: page.fields }] : []
+  })
+  let marked = false
+  for (const { fields } of pages) {
+    if (fields.author !== 'worker' || !fields.supersedes || fields.retracted) continue
+    const old = pages.find((p) => p.fields.id === fields.supersedes)
+    if (!old || old.fields.author !== 'worker') continue
+    await withPageFileLock(old.file, async () => {
+      const content = await readOrNull(old.file)
+      const next = content === null ? null : markPageSuperseded(content, fields.id, retracted)
+      if (next === null) return
+      await atomicWriteFile(old.file, next, 0o644)
+      marked = true
+    })
+  }
+  if (marked) await regenerateIndex(memoryDir, Date.now())
+}
+
+// ---- reports -----------------------------------------------------------------
+
+async function skip(at: Location, reason: SkipReason, where?: { folder: string }): Promise<void> {
+  await updateState(at.memoryDir, (repo) => {
+    const now = new Date().toISOString()
+    repo.lastReport = { kind: 'memory-sweep', at: now, skipped: reason, ...where }
+  })
+}
+
+/** A skip that lasts the day, told to the operator once per repository. */
+async function pausedSkip(
+  folder: string,
+  at: Location,
+  reason: 'daily-budget' | 'global-budget' | 'state-unreadable'
+): Promise<void> {
+  const today = localDate(Date.now())
+  const tell = await updateState(at.memoryDir, (repo) => {
+    repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: reason }
+    if (repo.lastNoticeDate === today) return false
+    repo.lastNoticeDate = today
+    return true
+  })
+  if (!tell || !notices) return
+  await notices
+    .dispatch('notify.push', {
+      folderPath: folder,
+      title: reason === 'state-unreadable' ? STATE_NOTICE : BUDGET_NOTICE,
+      kind: 'warning'
+    })
+    .catch(() => undefined)
+}
+
+// ---- the call ----------------------------------------------------------------
+
+/** Why the operator's settings say no call may run for a folder, and nothing be written for it. */
+type Refusal = 'consolidation-off' | 'blocked'
+
+type StopReason = Refusal | 'repo-working' | 'repo-recently-active' | 'quit'
+
+/** Why a call was not sent at all: its process never started. */
+type NotSent = StopReason | 'other-provider' | 'settings-unreadable' | 'check-failed'
+
+/** The skip a held repository reports. */
+const heldAs = ({
+  folder,
+  unreadable
+}: OtherProvider): { why: NotSent & SkipReason; where?: { folder: string } } => ({
+  why: unreadable ? 'settings-unreadable' : 'other-provider',
+  where: folder ? { folder } : undefined
+})
+
+async function refusal(folder: string): Promise<Refusal | null> {
+  if (!(await getUserProjectMemoryConsolidation(folder))) return 'consolidation-off'
+  const denied = (await readUserProjects()).projects.filter((p) => p.agentDenied).map((p) => p.path)
+  return isFolderDenied(folder, denied, os.homedir()) ? 'blocked' : null
+}
+
+interface Ending {
+  how: 'exit' | 'timeout' | 'stopped' | 'overflow' | 'no-start' | 'not-sent'
+  why?: NotSent
+  where?: { folder: string }
+  code: number
+  stdout: string
+}
+
+const NOT_STARTED: Ending = { how: 'no-start', code: 1, stdout: '' }
+
+/** One closed call in an empty directory, the staged input on its standard input. */
+async function closedCall(
+  job: Job,
+  onStop: (stop: (why: StopReason) => void) => void
+): Promise<Ending> {
+  const { checkout } = job.location
+  const routing = await closedCallRouting(checkout)
+  const cwd = closedCallDir(app.getPath('userData'))
+  await rawRm(cwd, { recursive: true, force: true })
+  await fs.mkdir(cwd, { recursive: true })
+
+  // The last look before the process exists: a stop asked for from here on finds it. The slow
+  // question first, then the switch and the block, with nothing awaited after them.
+  let asked: StopReason | null = null
+  let stop = (why: StopReason): void => {
+    asked = why
+  }
+  onStop((why) => stop(why))
+  const notSent = (why: NotSent, where?: { folder: string }): Ending => {
+    return { how: 'not-sent', why, where, code: 1, stdout: '' }
+  }
+  let other: OtherProvider | null
+  let no: Refusal | null
+  try {
+    other = await usesAnotherProvider(job.repo, checkout)
+    no = await refusal(job.repo)
+  } catch {
+    return notSent('check-failed')
+  }
+  const stopped = asked ?? no
+  if (stopped) return notSent(stopped)
+  if (other) {
+    const held = heldAs(other)
+    return notSent(held.why, held.where)
+  }
+
+  return new Promise((resolve) => {
+    let stdout = ''
+    let printed = 0
+    let settled = false
+    const child = spawnChild(job.binary, closedCallArgv(routing), {
+      cwd,
+      env: closedCallEnv(process.env),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      priority: os.constants.priority.PRIORITY_LOW
+    })
+    const end = (how: Ending['how'], code = 1, why?: StopReason): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(limit)
+      clearInterval(watch)
+      if (how !== 'exit') child.kill('SIGKILL')
+      resolve({ how, why, code, stdout: how === 'exit' ? stdout : '' })
+    }
+    const limit = setTimeout(() => end('timeout'), CLOSED_CALL_TIMEOUT_MS)
+    // A look that fails says nothing: the next one is two seconds away.
+    const watch = setInterval(() => {
+      void refusal(job.repo)
+        .then(async (no) => no ?? (await repoActivity(checkout, Date.now())))
+        .then((why) => why && end('stopped', 1, why))
+        .catch(() => undefined)
+    }, CANCEL_CHECK_MS)
+    child.on('error', () => end('no-start'))
+    child.on('close', (code: number | null) => end('exit', code ?? 1))
+    // Both streams are read so the process never blocks on a full pipe. One that goes on printing
+    // is not replying, and is stopped.
+    const heard = (chunk: { length: number }): boolean => {
+      printed += chunk.length
+      if (printed > MAX_REPLY_CHARS) end('overflow')
+      return !settled
+    }
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      if (heard(chunk)) stdout += chunk
+    })
+    child.stderr?.on('data', heard)
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(job.staged.text)
+    stop = (reason) => end('stopped', 1, reason)
+  })
+}
+
+interface Tally {
+  proposed: number
+  applied: number
+  parked: number
+  refused: number
+}
+
+/**
+ * Writes what may be written by itself, each proposal judged against one snapshot (AC-21). The
+ * switch and the block are read again before each write: `halted` says which one ended it.
+ */
+async function apply(
+  job: Job,
+  raw: RawProposal[]
+): Promise<{ tally: Tally; halted: Refusal | null }> {
+  const tally: Tally = { proposed: raw.length, applied: 0, parked: 0, refused: 0 }
+  const { memoryDir } = job.location
+  const live = await readLiveTargets(memoryDir)
+  const seen = new Set<string>()
+  for (const [index, proposal] of raw.entries()) {
+    // Checking one is synchronous work over the whole staged input: typing gets a turn between two.
+    await nextTurn()
+    const checked = index < PROPOSALS_MAX ? validateProposal(proposal, job.staged) : null
+    if (!checked?.ok) {
+      tally.refused++
+      continue
+    }
+    const p = checked.proposal
+    const twin = [p.kind, p.title.toLowerCase(), bodyHash(p.body)].join('\n')
+    const match = matchSupersede(p, live)
+    if (seen.has(twin) || (match && 'duplicate' in match)) {
+      tally.refused++
+      continue
+    }
+    seen.add(twin)
+    // The approval switch arrives with the Proposed lane (S-5).
+    if (applyDecision(p, match, { approvalOn: false }).decision === 'park') {
+      tally.parked++
+      continue
+    }
+    const halted = await refusal(job.repo)
+    if (halted) return { tally, halted }
+    const now = Date.now()
+    const today = localDate(now)
+    const n = await updateState(memoryDir, (repo) => {
+      const last = repo.proposalSeq
+      repo.proposalSeq = { date: today, n: last.date === today ? last.n + 1 : 1 }
+      return repo.proposalSeq.n
+    })
+    const written = await appendMemoryEntry({
+      memoryDir,
+      page: `pages/${p.kind}-page`,
+      entry: p.body,
+      title: p.title,
+      author: 'worker',
+      sessionId: job.sessionId,
+      now,
+      watches: p.watches,
+      supersedes: match?.target.id,
+      evidence: evidenceLinks(p, job.staged.digestPage),
+      validFrom: job.staged.date,
+      proposal: `p-${today}-${String(n).padStart(4, '0')}`,
+      taint: p.taint
+    }).catch(() => ({ ok: false }) as const)
+    if (written.ok) tally.applied++
+    else tally.refused++
+  }
+  return { tally, halted: await refusal(job.repo) }
+}
+
+/** The call of one job, its charge, what it wrote and its report. Returns when the next is due. */
+async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void): Promise<number> {
+  const { memoryDir } = job.location
+  const started = localDate(Date.now())
+  // Charged before the call, so a quit or a crash in the middle of it still counts.
+  await updateState(memoryDir, (repo, all) => {
+    repo.spent = charged(repo.spent, started, RESERVE_TOKENS)
+    all.spentAll = charged(all.spentAll, started, RESERVE_TOKENS)
+  })
+
+  const ended = await closedCall(job, onStop).catch(() => NOT_STARTED)
+  if (ended.how === 'not-sent') {
+    // Nothing was spent, and the digest waits. A quit leaves the last report as it is.
+    await updateState(memoryDir, (repo, all) => {
+      repo.spent = charged(repo.spent, started, -RESERVE_TOKENS)
+      all.spentAll = charged(all.spentAll, started, -RESERVE_TOKENS)
+      const why = ended.why as NotSent
+      if (why === 'quit') return
+      const now = new Date().toISOString()
+      repo.lastReport = { kind: 'memory-sweep', at: now, skipped: why, ...ended.where }
+    })
+    return BEAT_MS
+  }
+  // The app is quitting: the charge stays, and the report is still the last tick's.
+  if (ended.why === 'quit') return BEAT_MS
+
+  const reply = parseReply(ended.stdout)
+  const ok = ended.how === 'exit' && ended.code === 0 && reply.ok
+  const status: TickStatus = ok
+    ? 'ok'
+    : ended.how === 'timeout'
+      ? 'timeout'
+      : ended.how === 'stopped'
+        ? 'stopped'
+        : 'error'
+  const none = { proposed: 0, applied: 0, parked: 0, refused: 0 }
+  const { tally, halted } = ok
+    ? await apply(job, reply.proposals)
+    : {
+        tally: none,
+        halted: ended.why === 'consolidation-off' || ended.why === 'blocked' ? ended.why : null
+      }
+  // A process that never started spent nothing, and says nothing about the digest.
+  const ran = ended.how !== 'no-start'
+  const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
+
+  /** What this tick leaves behind it in the queue. */
+  const settle = (repo: RepoState): void => {
+    // Turned off or blocked: the digest waits.
+    if (halted) return
+    if (ok) advance(repo, job.digest)
+    else if (ran && status !== 'stopped') {
+      const count = repo.failures?.digest === job.digest ? repo.failures.count + 1 : 1
+      if (count >= 2) advance(repo, job.digest)
+      else repo.failures = { digest: job.digest, count }
+    }
+  }
+  // Read before the report is written: whoever reads it finds the runner about to be free.
+  const ahead = structuredClone((await readState()).repos[memoryDir])
+  settle(ahead)
+  const more =
+    ran &&
+    (await sortDigests(job.location, ahead, boardOf(job.location))
+      .then(({ pending }) => pending.length > 0)
+      .catch(() => false))
+
+  await updateState(memoryDir, (repo, all) => {
+    repo.spent = charged(repo.spent, started, tokens - RESERVE_TOKENS)
+    all.spentAll = charged(all.spentAll, started, tokens - RESERVE_TOKENS)
+    settle(repo)
+    // The report of a halted tick says which of the two halted it.
+    if (halted) {
+      repo.lastReport = { kind: 'memory-sweep', at: new Date().toISOString(), skipped: halted }
+      return
+    }
+    repo.lastReport = {
+      kind: 'memory-sweep',
+      at: new Date().toISOString(),
+      sessionId: job.sessionId,
+      digest: job.digest,
+      status,
+      ...tally,
+      tokens,
+      costUsd: reply.costUsd,
+      watermark: repo.lastDigest
+    }
+  })
+  return more ? DRAIN_MS : BEAT_MS
+}
+
+/** Everything that comes before a call: the reasons not to make one, then the staged input. */
+async function prepare(folder: string, at: Location): Promise<Job | null> {
+  const no = await refusal(folder)
+  if (no) {
+    await skip(at, no)
+    return null
+  }
+  const other = await usesAnotherProvider(folder, at.checkout)
+  if (other) {
+    const held = heldAs(other)
+    await skip(at, held.why, held.where)
+    return null
+  }
+  const saved = await readState()
+  const day = localDate(Date.now())
+  if (saved.heldDate === day || saved.repos[at.memoryDir]?.heldDate === day) {
+    await pausedSkip(folder, at, 'state-unreadable')
+    return null
+  }
+  const busy = await repoActivity(at.checkout, Date.now())
+  if (busy) {
+    await skip(at, busy)
+    return null
+  }
+
+  await completeSupersedes(at.memoryDir)
+
+  const before = await updateState(at.memoryDir, (repo) => repo)
+  const board = boardOf(at)
+  const { pending, leave } = await sortDigests(at, before, board)
+  let next: Pending | undefined
+  const elsewhere: string[] = []
+  const originOf = originCheck()
+  let closed: string | undefined
+  for (const name of pending) {
+    const text = await readOrNull(digestFile(at, name))
+    if (text !== null) {
+      // One Anthropic did not answer directly, or that cannot be read, is done with and never sent.
+      const session = sessionOf(text)
+      const origin = await originOf(session)
+      // Nobody could look: this one and what follows it wait, with the watermark behind them.
+      if (typeof origin === 'object') {
+        closed = origin.closed
+        break
+      }
+      if (origin === 'direct') {
+        next = { name, signals: signalsOf(text, await board()) }
+        break
+      }
+      elsewhere.push(session)
+    }
+    leave.push(name)
+  }
+  if (leave.length > 0) {
+    await updateState(at.memoryDir, (repo) => {
+      leave.forEach((name) => advance(repo, name))
+      if (elsewhere.length > 0) {
+        repo.otherModel = [...new Set([...(repo.otherModel ?? []), ...elsewhere])]
+      }
+    })
+  }
+  if (closed) {
+    await skip(at, 'transcripts-unreadable', { folder: closed })
+    return null
+  }
+  if (!next) {
+    await skip(at, 'nothing-new')
+    return null
+  }
+
+  const state = await readState()
+  const today = localDate(Date.now())
+  const mine = spentOn(state.repos[at.memoryDir].spent, today)
+  if (mine + RESERVE_TOKENS > REPO_DAILY_TOKENS) {
+    await pausedSkip(folder, at, 'daily-budget')
+    return null
+  }
+  if (spentOn(state.spentAll, today) + RESERVE_TOKENS > GLOBAL_DAILY_TOKENS) {
+    await pausedSkip(folder, at, 'global-budget')
+    return null
+  }
+
+  const binary = await resolveClaudePath()
+  const staged = await stageDigest({
+    memoryDir: at.memoryDir,
+    checkout: at.checkout,
+    digest: next.name,
+    signals: next.signals
+  })
+  if (!staged || !binary) {
+    await updateState(at.memoryDir, (repo) => {
+      // A digest that cannot be staged is left behind; a missing CLI waits for the next beat.
+      if (!staged) advance(repo, next.name)
+      repo.lastReport = {
+        kind: 'memory-sweep',
+        at: new Date().toISOString(),
+        sessionId: staged?.sessionId ?? '',
+        digest: next.name,
+        status: 'error',
+        proposed: 0,
+        applied: 0,
+        parked: 0,
+        refused: 0,
+        tokens: 0,
+        costUsd: 0,
+        watermark: repo.lastDigest
+      }
+    })
+    return null
+  }
+  // Staging takes a while: someone may have come back, or turned it off.
+  const back = (await refusal(folder)) ?? (await repoActivity(at.checkout, Date.now()))
+  if (back) {
+    await skip(at, back)
+    return null
+  }
+  return {
+    repo: folder,
+    location: at,
+    digest: next.name,
+    sessionId: staged.sessionId,
+    staged: staged.input,
+    binary
+  }
+}
+
+// ---- the loop ----------------------------------------------------------------
+
+/** The repositories the operator turned consolidation on for. */
+const enabledRepos = async (): Promise<string[]> =>
+  (await readUserProjects()).projects
+    .filter((p) => p.memoryConsolidation === true)
+    .map((p) => p.path)
+
+const locate = async (folder: string): Promise<Location> => {
+  const { memoryDir, checkout } = await resolveMemoryLocation(folder)
+  return { memoryDir, checkout }
+}
+
+async function look(): Promise<void> {
+  const repos = await enabledRepos()
+  for (const repo of due.keys()) if (!repos.includes(repo)) due.delete(repo)
+  const now = Date.now()
+  for (const repo of repos) {
+    const at = due.get(repo)
+    if (at === undefined) due.set(repo, now + FIRST_LOOK_MS)
+    // Nothing is ever due further off than a beat, unless the clock went back.
+    else if (at - now > BEAT_MS) due.set(repo, now + BEAT_MS)
+  }
+
+  const ready = repos.filter((r) => due.get(r)! <= now && r !== running?.repo)
+  for (const repo of ready.sort((a, b) => due.get(a)! - due.get(b)!)) {
+    let at: Location | null = null
+    try {
+      at = await locate(repo)
+      if (running) {
+        await skip(at, 'runner-busy')
+        due.set(repo, Date.now() + DRAIN_MS)
+        continue
+      }
+      const job = await prepare(repo, at)
+      if (!job || !timer) {
+        due.set(repo, Date.now() + BEAT_MS)
+        continue
+      }
+      start(job)
+    } catch (err) {
+      console.warn('[memory-runner] tick failed to start:', (err as Error).message)
+      due.set(repo, Date.now() + BEAT_MS)
+      // The pane says so: a queue that stops in silence looks like one with nothing to do.
+      if (at) await skip(at, 'check-failed').catch(() => undefined)
+    }
+  }
+}
+
+function start(job: Job): void {
+  let stop: ((why: StopReason) => void) | null = null
+  let asked: StopReason | null = null
+  const done = tick(job, (end) => {
+    stop = end
+    if (asked) end(asked)
+  })
+    .catch((err) => {
+      console.warn('[memory-runner] tick failed:', (err as Error).message)
+      return BEAT_MS
+    })
+    .then((wait) => {
+      if (due.has(job.repo)) due.set(job.repo, Date.now() + wait)
+      running = null
+    })
+  running = {
+    repo: job.repo,
+    done,
+    // Asked for before the process exists, the stop is held until it does.
+    stop: (why) => {
+      asked = why
+      stop?.(why)
+    }
+  }
+}
+
+function poll(): void {
+  if (polling) return
+  polling = look()
+    .catch((err) => console.warn('[memory-runner] look failed:', (err as Error).message))
+    .finally(() => {
+      polling = null
+    })
+}
+
+function onTaskEvent(ev: HookTaskEvent): void {
+  if (ev.agentId !== undefined) return
+  if (ev.failureReason) failed.add(ev.sessionId)
+  else failed.delete(ev.sessionId)
+}
+
+export function startMemoryRunner(): void {
+  if (timer) return
+  unobserve = addTaskEventObserver(onTaskEvent)
+  timer = setInterval(poll, POLL_MS)
+}
+
+/** Stops the beat and kills a running call. */
+export async function closeMemoryRunner(): Promise<void> {
+  if (timer) clearInterval(timer)
+  timer = null
+  unobserve?.()
+  unobserve = null
+  running?.stop('quit')
+  await polling
+  await running?.done
+  await writes
+  due.clear()
+  judged.clear()
+  failed.clear()
+  notices = null
+}
+
+// ---- what the app asks -------------------------------------------------------
+
+/** Turns a repository's consolidation on or off. Returns the value now in force. */
+export async function setMemoryConsolidation(folder: string, on: boolean): Promise<boolean> {
+  await setUserProjectMemoryConsolidation(folder, on)
+  const repos = await enabledRepos()
+  if (on) {
+    // Creating the entry dates the turn-on; a repository turned on before keeps its watermark.
+    await updateState((await locate(folder)).memoryDir, () => undefined)
+    const now = Date.now()
+    for (const repo of repos) if (!due.has(repo)) due.set(repo, now)
+  } else {
+    for (const repo of due.keys()) if (!repos.includes(repo)) due.delete(repo)
+    if (running && !repos.includes(running.repo)) running.stop('consolidation-off')
+  }
+  return getUserProjectMemoryConsolidation(folder)
+}
+
+export async function memoryConsolidationView(folder: string): Promise<ConsolidationView> {
+  const at = await locate(folder)
+  // The switch is the repository's: a linked worktree, wherever it is, has no entry of its own.
+  const enabled = await getUserProjectMemoryConsolidation(at.checkout)
+  const repo = (await readState()).repos[at.memoryDir]
+  const pending = enabled
+    ? (await sortDigests(at, repo ?? newRepoState(Date.now()), boardOf(at))).pending
+    : []
+  const otherModel = repo?.otherModel?.length
+  const last = repo?.lastReport ?? null
+  return {
+    enabled,
+    lastReport: last && otherModel ? { ...last, otherModel } : last,
+    oldestPending: pending[0]?.slice(0, 10) ?? null,
+    pending: pending.length
+  }
+}
