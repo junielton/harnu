@@ -75,9 +75,11 @@ export const isGraphPage = (page: string): boolean => !NOT_NODES.has(page)
 /** Code-unit order: the same on every machine, unlike a locale compare. */
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
+// The `s` flag lets the info string hold a lone CR or a line separator. Without it `.` stops there
+// and the run before it is tried at every length: seconds for a long one.
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/s
 /** A fence opened on a list line: one or more markers, each with one to four spaces after it. */
-const LIST_FENCE = /^([ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]{1,4})+)(`{3,}|~{3,})(.*)$/
+const LIST_FENCE = /^([ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]{1,4})+)(`{3,}|~{3,})(.*)$/s
 const FENCE_CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/
 const HEADING = /^#{1,6} /
 /** A line numbered other than 1: CommonMark reads it as text under a paragraph. */
