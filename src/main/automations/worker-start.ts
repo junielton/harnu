@@ -14,8 +14,15 @@ export interface WorkerStarterDeps {
   dispatch(folder: string, prompt: string): Promise<unknown>
   /** End the process held under this row, if there is one. */
   park(row: string): void
+  /** Add a folder the window does not know to the sidebar, as `create_session` does. */
+  adopt(folder: string): Promise<unknown>
   timeoutMs: number
 }
+
+type Ack = { sessionId?: unknown; error?: unknown } | null | undefined
+
+/** How often the window is asked again after its folder was added. */
+const ADOPTED_POLL_MS = 150
 
 export function createWorkerStarter(
   deps: WorkerStarterDeps
@@ -38,8 +45,15 @@ export function createWorkerStarter(
       signal?.addEventListener('abort', cancel)
     })
     const booted = async (): Promise<StartAnswer> => {
-      const ack = (await deps.dispatch(folder, prompt)) as
-        { sessionId?: unknown; error?: unknown } | null | undefined
+      let ack = (await deps.dispatch(folder, prompt)) as Ack
+      if (ack?.error === 'FOLDER_NOT_FOUND') {
+        await deps.adopt(folder)
+        // The window learns of the folder a moment later; the start's own timeout ends the wait.
+        while (ack?.error === 'FOLDER_NOT_FOUND' && !gaveUp) {
+          await new Promise((resolve) => setTimeout(resolve, ADOPTED_POLL_MS))
+          if (!gaveUp) ack = (await deps.dispatch(folder, prompt)) as Ack
+        }
+      }
       if (typeof ack?.sessionId !== 'string' || !ack.sessionId) {
         return { ok: false, reason: String(ack?.error ?? 'no session id') }
       }

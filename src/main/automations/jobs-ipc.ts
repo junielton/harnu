@@ -37,6 +37,7 @@ import {
 } from '../pty'
 import { getTelemetryPayload } from '../telemetry-store'
 import { readUserProjects } from '../user-projects'
+import { adoptExistingFolder } from '../worktree-ipc'
 import { readFrom } from '../your-move/transcript'
 import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
@@ -392,6 +393,7 @@ export function registerWorkers(
     dispatch: (folder, prompt) =>
       bridge.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
     park: (row) => void park(row, true),
+    adopt: (folder) => adoptExistingFolder(folder),
     timeoutMs: START_TIMEOUT_MS
   })
 

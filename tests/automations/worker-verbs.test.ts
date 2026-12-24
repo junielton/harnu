@@ -358,6 +358,7 @@ async function engineThatSpawns(): Promise<JobEngine> {
         return { sessionId: sessionKey }
       },
       park: () => {},
+      adopt: async () => {},
       timeoutMs: 5_000
     })
   })
