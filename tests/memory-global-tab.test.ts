@@ -270,7 +270,7 @@ describe('an accepted page', () => {
   })
 })
 
-describe('a held key answers once (delta 2)', () => {
+describe('a held key answers once', () => {
   /** A key held down: the browser clicks the focused button on each repeat it is not told to ignore. */
   async function hold(times: number): Promise<void> {
     for (let i = 0; i < times; i++) {
@@ -327,7 +327,7 @@ describe('a held key answers once (delta 2)', () => {
   })
 })
 
-describe('what an answer says in its row (delta 2)', () => {
+describe('what an answer says in its row', () => {
   const refused = async (): Promise<unknown> => ({
     ok: false,
     error: 'PROMOTE_PRIVACY',
