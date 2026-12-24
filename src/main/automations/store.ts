@@ -190,6 +190,7 @@ function readAutomation(raw: unknown): StoredAutomation | string {
     perFolder
   }
   if (!(typeof out.pinnedAt === 'number' && Number.isFinite(out.pinnedAt))) delete out.pinnedAt
+  if (!Number.isFinite(out.createdAt)) delete out.createdAt
   return out
 }
 
