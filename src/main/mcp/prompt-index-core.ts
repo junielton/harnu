@@ -31,6 +31,17 @@ export const SESSION_PROMPTS_MAX = 200
 export const ANSWER_PROMPTS_MAX = 5
 /** The most characters an answer quotes of one. */
 export const ANSWER_TEXT_MAX = 240
+/**
+ * Words about asking, sessions and time, as folded (no accents). "What did I ask about X last
+ * week" is a search for X: for prompts they do not count unless the query has nothing else.
+ */
+const ASKING_WORDS: ReadonlySet<string> = new Set(
+  (
+    'ask asked asking asks session sessions last week weeks yesterday today ' +
+    'pedi pediu pedimos perguntei perguntou perguntamos sessao sessoes ' +
+    'semana semanas passada ultima ultimo ontem hoje'
+  ).split(' ')
+)
 /** How much of a long line is quoted before the word that was found. */
 const LEAD_CHARS = 80
 
@@ -254,7 +265,7 @@ export async function searchPrompts(
   query: string,
   pause: () => Promise<unknown>
 ): Promise<FoundPrompt[][]> {
-  const search = wordSearch(query)
+  const search = wordSearch(query, ASKING_WORDS)
   const all: { session: IndexedSession; prompt: Prompt }[] = []
   for (const session of sessions) {
     for (const prompt of session.prompts) {
@@ -264,7 +275,7 @@ export async function searchPrompts(
     }
   }
   const hits = await search.found(() => ({ title: '', headings: [] }), pause)
-  const counted = queryWords(query).keys.length
+  const counted = queryWords(query, ASKING_WORDS).keys.length
   const ranked = hits
     .filter((hit) => hit.asWritten || (hit.missing?.length ?? 0) * 2 <= counted)
     .map((hit) => ({ hit, ...all[Number(hit.page)] }))
@@ -290,7 +301,7 @@ export async function searchPrompts(
 
 /** Where in `line` the first word of the query stands, in characters. */
 function firstWordAt(line: string, query: string): number {
-  const keys = new Set(queryWords(query).keys)
+  const keys = new Set(queryWords(query, ASKING_WORDS).keys)
   let at = -1
   for (const word of line.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
     if (queryWords(word[0]).keys.some((key) => keys.has(key))) {
