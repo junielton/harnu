@@ -111,7 +111,13 @@ describe('a memory page in central storage', () => {
     'roadmap/T1-a.md',
     'sessions/2026-01-05-ab12cd34.md',
     'archive/old.md',
-    'learning/record-0001-intro.md'
+    'learning/record-0001-intro.md',
+    'notes.md',
+    'my notes.md',
+    'decisão.md',
+    'hot.md.md',
+    'roadmap/uma ideia.md',
+    'sessions/reunião.md'
   ])('%s opens, read only', async (rel) => {
     const file = await write(path.join(memory, rel), '# page\n')
     expect(await read(file)).toMatchObject({ ok: true, content: '# page\n', readOnly: true })
@@ -143,14 +149,40 @@ describe('a memory page in central storage', () => {
     'proposals/x.md',
     'pages/.index.md',
     'where.md',
-    'hot.md.md',
-    'notes.md',
+    'index.md',
+    '.hidden.md',
+    'roadmap/.hidden.md',
     'hot.txt',
     'pages/a/b.md',
+    'pages/my notes.md',
+    'Roadmap/x.md',
     'other/x.md'
-  ])('refuses %s, which is not a memory page', async (rel) => {
+  ])('refuses %s, which the graph does not list', async (rel) => {
     const file = await write(path.join(memory, rel), 'x\n')
     expect(await refusal(file)).toBe('outside-roots')
+  })
+
+  it('says a page that is gone is not there, whatever its name', async () => {
+    for (const rel of ['hot.md', 'my notes.md', 'roadmap/gone.md']) {
+      await fs.rm(path.join(memory, rel), { force: true })
+      expect(await refusal(path.join(memory, rel))).toBe('not-found')
+    }
+    expect(await refusal(path.join(memory, '.index', 'gone.md'))).toBe('outside-roots')
+    expect(await refusal(`${memory}/a\0b.md`)).toBe('outside-roots')
+  })
+
+  it('refuses, and does not throw, when the pages of the memory cannot be listed', async () => {
+    await write(path.join(memory, 'pages'), 'a file where the folder of typed pages goes\n')
+    expect(await refusal(path.join(memory, 'hot.md'))).toBe('outside-roots')
+  })
+
+  it('refuses plainly when a per-project override says central and names no root', async () => {
+    const broken = { mode: 'central' } as unknown as (typeof h.overrides)[string]
+    h.overrides[repo] = broken
+    expect(await refusal(path.join(memory, 'hot.md'))).toBe('outside-roots')
+    // Nor for a path under a root that no setting names, where every record is looked at.
+    const elsewhere = path.join(tmp, 'x', centralMemoryFolderName(repo), 'hot.md')
+    expect(await refusal(await write(elsewhere, 'x\n'))).toBe('outside-roots')
   })
 
   it('refuses the memory of a folder Harnu does not know', async () => {
@@ -236,7 +268,7 @@ describe('a memory page in central storage', () => {
     h.overrideReads = []
     await write(path.join(tmp, 'elsewhere', 'hot.md'), 'x\n')
     expect(await refusal(path.join(tmp, 'elsewhere', 'hot.md'))).toBe('outside-roots')
-    expect(await refusal(path.join(memory, 'notes.md'))).toBe('outside-roots')
+    expect(await refusal(path.join(memory, '.index', 'links.md'))).toBe('outside-roots')
     expect(await read(await write(path.join(repo, 'README.md'), 'r\n'))).toMatchObject({ ok: true })
     expect(h.overrideReads).toEqual([])
 
@@ -270,6 +302,37 @@ describe('memory:graph', () => {
       ok: true,
       readOnly: true
     })
+  })
+
+  it('draws no node that does not open', async () => {
+    const link = '[[decisions]]\n'
+    for (const rel of [
+      'decisions.md',
+      'notes.md',
+      'my notes.md',
+      'decisão.md',
+      'roadmap/uma ideia.md',
+      'sessions/reunião.md',
+      'archive/old one.md',
+      'learning/ção.md',
+      'pages/gotcha-a.md'
+    ]) {
+      await write(path.join(memory, rel), rel === 'decisions.md' ? '# D\n' : `# ${rel}\n\n${link}`)
+    }
+
+    const result = (await graph(repo)) as {
+      ok: true
+      data: { memoryDir: string; nodes: { id: string; file: string }[] }
+    }
+
+    expect(result.data.nodes.length).toBeGreaterThanOrEqual(10)
+    for (const node of result.data.nodes) {
+      const got = await read(path.join(result.data.memoryDir, node.file))
+      expect({ node: node.id, got: got.ok ? 'opens' : got.code }).toEqual({
+        node: node.id,
+        got: 'opens'
+      })
+    }
   })
 
   it('refuses a folder Harnu does not know', async () => {
