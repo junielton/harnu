@@ -8,6 +8,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-uti
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, type Component } from 'vue'
 import WorkerDialog from '../src/renderer/src/components/WorkerDialog.vue'
+import AutomationsNewMenu from '../src/renderer/src/components/AutomationsNewMenu.vue'
 import { i18n } from '../src/renderer/src/i18n'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useAutomationsStore } from '../src/renderer/src/stores/automations'
@@ -234,6 +235,18 @@ describe('hand-off prefill', () => {
     await flushPromises()
     expect(useWorkersStore().dialog).toBeNull()
     expect(document.activeElement).toBe(opener)
+  })
+
+  it('New leaves the focus on its button, so the dialog can give it back', async () => {
+    const menu = mount(AutomationsNewMenu, {
+      props: { open: true },
+      global: { plugins: [i18n] },
+      attachTo: document.body
+    })
+    menu.get<HTMLElement>('[data-new=worker]').element.focus()
+    await menu.get('[data-new=worker]').trigger('click')
+    expect(document.activeElement).toBe(menu.get('[data-dsqa-part=new-button]').element)
+    menu.unmount()
   })
 
   it('Start with missing fields moves to the first bad one, tied to its message', async () => {

@@ -40,8 +40,10 @@ function onKey(e: KeyboardEvent): void {
 
 function pick(kind: 'automation' | 'worker'): void {
   open.value = false
-  if (kind === 'automation') store.openNew()
-  else workers.openNew()
+  if (kind === 'automation') return store.openNew()
+  // The item leaves with the menu: the worker dialog gives the focus back to New instead.
+  focusTrigger()
+  workers.openNew()
 }
 
 function focusTrigger(): void {
