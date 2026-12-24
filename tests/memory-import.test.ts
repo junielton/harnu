@@ -14,7 +14,8 @@ import {
   rmSync,
   statSync,
   utimesSync,
-  writeFileSync
+  writeFileSync,
+  realpathSync
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
@@ -1460,5 +1461,65 @@ describe('a count that was put away', () => {
     await subject.start(repo)
     expect(await subject.state(repo)).toEqual({ phase: 'idle' })
     expect(pages()).toEqual([])
+  })
+})
+
+describe('files that came in only through a merge commit', () => {
+  it('count as the repository’s history', async () => {
+    git(repo, ['checkout', '-q', '-b', 'side'])
+    commit(repo, 'chore: side', '2026-01-02T00:00:00.000Z')
+    git(repo, ['checkout', '-q', 'main'])
+    commit(repo, 'chore: main', '2026-01-03T00:00:00.000Z')
+    git(repo, ['merge', '-q', '--no-ff', '--no-commit', 'side'])
+    // As `git subtree add` leaves them: in the merge commit and in neither parent.
+    const api = join(repo, 'vendored')
+    mkdirSync(api)
+    writeFileSync(join(api, 'index.ts'), 'export {}\n')
+    git(repo, ['add', '-A'])
+    git(repo, ['commit', '-q', '-m', 'merge: bring the api in'])
+    transcript(sid(1), { folder: api })
+    rmSync(api, { recursive: true })
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+})
+
+describe('a history too long to read at once', () => {
+  /** Removed folders of the repository, their owners asked with room for almost no output. */
+  async function ask(
+    ...names: string[]
+  ): Promise<Map<string, Awaited<ReturnType<typeof ownersOfRemovedFolders>>>> {
+    const folders = names.map((name) => join(repo, name))
+    const found = await ownersOfRemovedFolders(folders, { maxOutput: 64 })
+    return new Map(names.map((name, i) => [name, found.get(folders[i]!)])) as never
+  }
+
+  beforeEach(() => {
+    mkdirSync(join(repo, 'heavy'))
+    for (let i = 0; i < 8; i++) {
+      writeFileSync(join(repo, 'heavy', `a-file-with-a-long-name-${i}.ts`), 'export {}\n')
+    }
+    mkdirSync(join(repo, 'lib'))
+    writeFileSync(join(repo, 'lib', 'index.ts'), 'export {}\n')
+    git(repo, ['add', '-A'])
+    const head = git(repo, ['rev-parse', 'HEAD']).trim()
+    git(repo, ['update-index', '--add', '--cacheinfo', `160000,${head},module`])
+    git(repo, ['commit', '-q', '-m', 'feat: heavy and light'])
+    rmSync(join(repo, 'heavy'), { recursive: true })
+    rmSync(join(repo, 'lib'), { recursive: true })
+  })
+
+  it('does not let one heavy folder decide for the others', async () => {
+    const owner = { kind: 'owner', checkout: realpathSync(repo) }
+    const found = await ask('heavy', 'lib', 'never-there')
+    expect(found.get('heavy')).toEqual(owner)
+    expect(found.get('lib')).toEqual(owner)
+    expect(found.get('never-there')).toEqual({ kind: 'nobody' })
+  })
+
+  it('reads a name as a name when asking about one folder', async () => {
+    // `l?b` is not `lib`, and a submodule link is not files under a folder.
+    const found = await ask('heavy', 'l?b', 'module')
+    expect(found.get('l?b')).toEqual({ kind: 'nobody' })
+    expect(found.get('module')).toEqual({ kind: 'nobody' })
   })
 })
