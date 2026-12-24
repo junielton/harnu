@@ -183,14 +183,10 @@ export interface JobEngine {
   /** The live worker a session is, or once was, the session of. */
   workerForSession(sessionId: string): WorkerJob | undefined
   /**
-   * `message_session` to a worker. `queued`: it waits in the queue for a wake; `ended`: the job takes
-   * no more messages. Otherwise the worker is working: send it now, and call `sent` once that
-   * succeeded, which closes the question it answers.
+   * `message_session` to a worker. `queued`: it waits in the queue for a wake, because the worker is
+   * not working or has a question open; `send`: send it now; `ended`: the job takes no more.
    */
-  receiveMessage(
-    jobId: string,
-    text: string
-  ): Promise<'queued' | 'ended' | { sent(): Promise<void> }>
+  receiveMessage(jobId: string, text: string): Promise<'queued' | 'send' | 'ended'>
   /**
    * `message_session` from a worker: take one of its messages before sending. `release` gives it
    * back when the send fails.
@@ -1064,15 +1060,9 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     claimMessage,
     workerForSession: (sessionId) => live().find((j) => j.sessions.some((s) => s.id === sessionId)),
     async receiveMessage(jobId, text) {
-      const out = await track(transition(jobId, { type: 'message', text, unsent: true }))
+      const out = await track(transition(jobId, { type: 'message', text }))
       if (!out || out.before.state === 'finished') return 'ended'
-      if (messageWaits(out.before)) return 'queued'
-      const askedAt = out.before.talk?.askedAt
-      return {
-        async sent() {
-          if (askedAt !== undefined) await apply(jobId, { type: 'message-sent', askedAt })
-        }
-      }
+      return messageWaits(out.before) || out.before.talk ? 'queued' : 'send'
     },
     list: () => [...all()],
     get,

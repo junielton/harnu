@@ -929,13 +929,20 @@ describe('state transitions', () => {
       expect(sim.job.wakeCount).toBe(0)
     })
 
-    it('a reply to a working worker closes the talk and queues nothing', () => {
+    it('a reply to a working worker waits in the queue and closes the talk', () => {
       const sim = new Sim().asleep()
       sim.send({ type: 'turn-start' })
       sim.send({ type: 'talk', sessionId: 'op-1' })
       expect(messageWaits(sim.job)).toBe(false)
       sim.send({ type: 'message', text: 'done' })
       expect(sim.job.talk).toBeUndefined()
+      expect(sim.job.queue).toMatchObject([{ kind: 'reply', text: 'done' }])
+    })
+
+    it('queues nothing for a working worker with no open talk: it is sent at once', () => {
+      const sim = new Sim().asleep()
+      sim.send({ type: 'turn-start' })
+      sim.send({ type: 'message', text: 'main moved' })
       expect(sim.job.queue).toEqual([])
     })
 
@@ -953,8 +960,15 @@ describe('state transitions', () => {
       const before = sim.job
       sim.send({ type: 'talk', sessionId: 'op-1' })
       expect(sim.job).toBe(before)
-      // The next counted wake starts the count again.
+      // Each queued reply continues the same wake: the limit holds through them.
       sim.endTurn()
+      for (let i = 0; i < 2; i++) {
+        sim.beat()
+        sim.deliver()
+        sim.endTurn()
+        expect(messageRefusal(sim.job)).toBe('WAKE_MESSAGE_LIMIT')
+      }
+      // The next counted wake starts the count again.
       sim.wake('b')
       expect(messageRefusal(sim.job)).toBeUndefined()
     })

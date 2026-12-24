@@ -2964,8 +2964,8 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   if (!message) return errorResult('BAD_ARGS: message is required')
   if (message.length > MESSAGE_MAX_CHARS) return steerError('MESSAGE_TOO_LARGE', ctx.folder)
 
-  // Automations P6: the job store first. A live worker that is not working takes no process now:
-  // the text waits in its queue. And a worker that sends is held to its own bounds.
+  // Automations P6: the job store first. For a live worker that is not working, or that is waiting
+  // for an answer, the text waits in its queue. And a worker that sends is held to its own bounds.
   const engine = workerEngine()
   const recipient = engine?.workerForSession(sessionId)
   const sender = ctx.caller?.kind === 'worker' ? ctx.caller.scope : undefined
@@ -3034,11 +3034,7 @@ const messageSessionHandler: Handler = async (args, ctx) => {
       reportSent(ctx, sessionId, message, { pid: 0, bytes: Buffer.byteLength(body, 'utf8') })
       return textResult({ ok: true, op: 'message_session', sessionId, queued: true })
     }
-    const res = await sendNow(target, body, message, ctx)
-    // Only a message that arrived answers the worker's question. It is not queued as well: a turn
-    // that ended meanwhile does not make it two messages.
-    if (!res.isError) await taken?.sent()
-    return res
+    return sendNow(target, body, message, ctx)
   }
 
   try {

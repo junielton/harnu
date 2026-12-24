@@ -467,7 +467,7 @@ Claude Code has its own cross-session inbox — one session can send another a m
 
 **The one exception is a [worker](#handing-work-to-a-worker).** A live worker can message a session you opened, but only one in the worker's own folder (not a subfolder, not a parent), and never in a blocked folder. This is how it asks about uncommitted changes it did not make. The message says which worker it is, what its goal is, and that it is not you. A parked session is woken to receive it and stays yours: no other agent gains the right to message it.
 
-**Messaging a worker.** A worker that is not working is not woken on the spot: the message waits and the sender is told it was queued.
+**Messaging a worker.** A worker that is not working is not woken on the spot, and one that asked a question and has no answer yet is not interrupted: the message waits and the sender is told it was queued.
 
 **What the sender is told.** That the message was _queued_ — not that it was read, agreed to, or acted on. Harnu has no way to hear back what the recipient did with it, and it says so rather than implying more. Every refusal is specific enough for the sending session to know what to do next instead of retrying blindly.
 

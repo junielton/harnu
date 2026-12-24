@@ -76,7 +76,7 @@ export const holdsSlot = (job: WorkerJob): boolean =>
 export const keepsProcess = (job: WorkerJob): boolean =>
   holdsSlot(job) || (job.state === 'needs-you' && isPrompt(job.ask))
 
-/** Whether a message to it waits in the queue instead of being sent at once. */
+/** Whether a message to it waits in the queue, whether or not a question of its is open. */
 export const messageWaits = (job: WorkerJob): boolean =>
   job.state !== 'finished' && job.state !== 'working'
 
@@ -182,11 +182,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       talkFailed(d, input.sessionId, input.asked)
       return
     case 'message':
-      message(d, input.text, now, input.unsent === true)
-      return
-    case 'message-sent':
-      // Only the question that was open when the message left: a later one has no answer yet.
-      if (d.talk?.askedAt === input.askedAt) delete d.talk
+      message(d, input.text, now)
       return
     case 'update':
       update(d, input, now)
@@ -769,13 +765,16 @@ function talkFailed(d: WorkerJob, sessionId: string, asked: TreeFile[] | undefin
   else delete d.asked
 }
 
-/** While a talk is open the first message is its reply: the transport names no sender. */
-function message(d: WorkerJob, text: string, now: number, unsent: boolean): void {
-  // To a working worker it is sent at once. Not sent yet: its question stays open until it is.
-  if (unsent && !messageWaits(d)) return
+/**
+ * While a talk is open the first message is its reply: the transport names no sender. A reply always
+ * waits in the queue, also for a working worker: one sent as its turn ends would be lost at the park,
+ * with the question closed and nothing left to wake it.
+ */
+function message(d: WorkerJob, text: string, now: number): void {
   const talking = d.talk
+  // With no question open, a working worker is sent it at once.
+  if (!talking && !messageWaits(d)) return
   delete d.talk
-  if (!messageWaits(d)) return
   let key = `message:${now}`
   while (d.queue.some((q) => q.key === key)) key += '+'
   insert(d, {
