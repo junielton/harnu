@@ -192,7 +192,7 @@ letters and digits, any case, accents folded; `memory_query`, `electron-vite`, `
 Portuguese words do not count unless the query has nothing else, and at most 32 words count. The query
 as written still matches too (a half word, one letter, a sign). It answers `pages` (`{ page, title,
 kind, scope: 'repo', via, from?, hits, score, missing? }`, at most `limit`: 1..20, default 10): pages
-holding **every** word first, then, while there is room, pages holding some, with `missing` naming the
+holding **every** word first, then, while there is room, pages holding some (those holding more words first), with `missing` naming the
 words each lacks (absent when none). On a query of four words or more such a page needs two of them.
 Within the pages that hold as many of the words, decisions and typed pages weigh more than `hot`,
 cards, learning, digests and archive, so `score` compares only those. **Check `missing` before you
