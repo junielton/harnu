@@ -291,7 +291,8 @@ export type JobInput = { env?: WakeEnv } & (
   /** Harnu just started, with the first read. Feed it once per job. */
   | ({ type: 'boot' } & JobReading)
   | { type: 'delivered'; key: string; sessionId: string }
-  | { type: 'delivery-failed'; key: string }
+  /** `busy`: nothing was tried, its folder was taken while the prompt was being written. */
+  | { type: 'delivery-failed'; key: string; busy?: true }
   /** A turn of its session started, from a wake, a message or the operator. */
   | { type: 'turn-start'; foreign?: TreeFile[] }
   /**

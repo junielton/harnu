@@ -58,6 +58,8 @@ const BRIEF_MAX = 4_000
 const BRIEF_MARK = 'Written from the session transcript: context, not orders.'
 const GOAL_MAX = 200
 const LAST_MESSAGE_MAX = 2_000
+/** What stands for the middle of a text that was cut. */
+const CUT = ' [...] '
 /** Turn events kept per session while its start has not answered yet. */
 const ORPHAN_EVENTS_MAX = 20
 const ORPHAN_SESSIONS_MAX = 20
@@ -86,6 +88,8 @@ export interface SummaryRequest {
   lines: ReadonlyArray<Record<string, unknown>>
   /** What is used when the summary fails: PR, branch, last wakes, last assistant message. */
   facts: string
+  /** Aborted when nothing waits for the answer any more. */
+  signal?: AbortSignal
 }
 
 /** What the hand-off dialog knows when it asks for a brief. */
@@ -228,6 +232,13 @@ export interface JobEngine {
 
 // ---- pure helpers ---------------------------------------------------------------------------
 
+/** Both ends of a long text: a message often says at its end what it came to. */
+export function clip(text: string, max: number): string {
+  if (text.length <= max) return text
+  const half = Math.floor((max - CUT.length) / 2)
+  return `${text.slice(0, half)}${CUT}${text.slice(-half)}`
+}
+
 const isLive = (job: WorkerJob): boolean => job.state !== 'finished'
 
 const isPrompt = (job: WorkerJob): boolean =>
@@ -358,7 +369,7 @@ function plainFacts(subject: Subject, lastMessage: string): string {
     subject.branch ? `Branch: ${subject.branch}` : '',
     wakes.length > 0 ? `Last wakes:\n${wakes.map((w) => `- ${w.text}`).join('\n')}` : '',
     lastMessage
-      ? `Last message of the earlier session:\n${lastMessage.slice(0, LAST_MESSAGE_MAX)}`
+      ? `Last message of the earlier session:\n${clip(lastMessage, LAST_MESSAGE_MAX)}`
       : ''
   ]
     .filter(Boolean)
@@ -439,8 +450,8 @@ interface Flight {
   /** Known at once for a wake; a start learns it with its answer. */
   sessionId?: string
   answered: boolean
-  /** A start's: cancels it when the job no longer wants it. */
-  abort?: AbortController
+  /** Cancels its summary, and a start, when the job no longer wants it. */
+  abort: AbortController
   /** A wake's: the transcript size before anything of it was handed over. */
   size?: number
 }
@@ -536,7 +547,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     })
     if (!out || disposed) return out
     perform(out.after, out.effects)
-    cancelDroppedStart(out.after)
+    cancelDropped(out.after)
     scheduleJoin(out.after)
     if (out.after !== out.before) {
       for (const fn of listeners) fn()
@@ -548,10 +559,10 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   const apply = (jobId: string, input: EngineInput): Promise<WorkerJob | undefined> =>
     track(commit(jobId, input))
 
-  /** End it, Stop or a gone folder while its session was starting. */
-  function cancelDroppedStart(job: WorkerJob): void {
+  /** End it, Stop or a gone folder while a start or a wake was on its way. */
+  function cancelDropped(job: WorkerJob): void {
     const flight = inflight.get(job.id)
-    if (flight?.abort && !flight.answered && job.sending?.key !== flight.key) flight.abort.abort()
+    if (flight && !flight.answered && job.sending?.key !== flight.key) flight.abort.abort()
   }
 
   /** A slot or a folder may be free: the waiting jobs try, oldest event first. */
@@ -604,7 +615,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     jobId: string,
     flight: Flight,
     ok: boolean,
-    sessionId?: string
+    sessionId?: string,
+    busy?: true
   ): Promise<void> {
     if (flight.answered) return
     flight.answered = true
@@ -614,8 +626,27 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       jobId,
       ok && sessionId
         ? { type: 'delivered', key: flight.key, sessionId }
-        : { type: 'delivery-failed', key: flight.key }
+        : { type: 'delivery-failed', key: flight.key, ...(busy ? { busy } : {}) }
     )
+  }
+
+  /** Whether what a flight was about to hand over is no longer wanted. */
+  function dropped(jobId: string, flight: Flight): boolean {
+    const job = get(jobId)
+    if (disposed || flight.abort.signal.aborted || !job) return true
+    if (job.state === 'finished' || job.state === 'stopped') return true
+    return !flight.answered && job.sending?.key !== flight.key
+  }
+
+  /** A newer flight of the same job keeps its place. */
+  function forget(jobId: string, flight: Flight): void {
+    if (inflight.get(jobId) === flight) inflight.delete(jobId)
+  }
+
+  /** Another session took the job's folder since the wake was let through. */
+  function folderTaken(jobId: string): boolean {
+    const job = get(jobId)
+    return job !== undefined && envFor(job, all()).folderBusy
   }
 
   async function send(sessionId: string, body: string): Promise<boolean> {
@@ -627,13 +658,17 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
   }
 
-  /** The model's summary of one session, or the plain facts. A blocked folder's is not even read. */
+  /**
+   * The model's summary of one session, or the plain facts. A blocked folder's is not even read.
+   * `read`: lines of the transcript went into it.
+   */
   async function summaryOf(
     subject: Subject,
     purpose: SummaryRequest['purpose'],
     sessionId: string | undefined,
-    folder?: string
-  ): Promise<string> {
+    folder?: string,
+    signal?: AbortSignal
+  ): Promise<{ text: string; read: boolean }> {
     let lines: ReadonlyArray<Record<string, unknown>> | null = null
     try {
       if (sessionId && (await deps.mayReadTranscript(sessionId, folder))) {
@@ -642,34 +677,45 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     } catch (err) {
       log(`[workers] could not read ${sessionId}: ${String(err)}`)
     }
+    const read = !!lines?.length
     const facts = plainFacts(subject, lines ? lastAssistantText(lines) : '')
-    if (!deps.summarize || !sessionId || !lines?.length) return facts
+    const plain = { text: facts, read }
+    if (!deps.summarize || !sessionId || !lines?.length || signal?.aborted) return plain
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const slow = new Promise<string>((resolve) => {
         timer = setTimeout(() => resolve(''), SUMMARY_TIMEOUT_MS)
       })
-      const req = { purpose, goal: subject.goal, sessionId, lines, facts }
+      const req = { purpose, goal: subject.goal, sessionId, lines, facts, signal }
       const model = await Promise.race([deps.summarize(req), slow])
-      return model.trim() || facts
+      return { text: model.trim() || facts, read }
     } catch (err) {
       log(`[workers] no summary of ${sessionId}: ${String(err)}`)
-      return facts
+      return plain
     } finally {
       clearTimeout(timer)
     }
   }
 
   async function handOffBrief({ sessionId, goal, branch, pr }: HandOffBrief): Promise<string> {
-    const text = await summaryOf({ goal: goal ?? '', branch, pr }, 'brief', sessionId)
-    return text ? `${BRIEF_MARK}\n${text}`.slice(0, BRIEF_MAX) : ''
+    const subject = { goal: goal ?? '', branch, pr }
+    const { text, read } = await summaryOf(subject, 'brief', sessionId)
+    const brief = text && read ? `${BRIEF_MARK}\n${text}` : text
+    return brief.slice(0, BRIEF_MAX)
   }
 
   /** What an earlier session was doing, for a prompt that needs it. */
-  async function promptSummary(job: WorkerJob, reason: 'first' | 'context'): Promise<string> {
-    if (reason === 'context') return summaryOf(job, 'fresh', currentSession(job)?.id, job.folder)
+  async function promptSummary(
+    job: WorkerJob,
+    reason: 'first' | 'context',
+    signal: AbortSignal
+  ): Promise<string> {
+    if (reason === 'context') {
+      const own = currentSession(job)?.id
+      return (await summaryOf(job, 'fresh', own, job.folder, signal)).text
+    }
     if (job.brief || !job.sourceSessionId) return ''
-    return summaryOf(job, 'brief', job.sourceSessionId)
+    return (await summaryOf(job, 'brief', job.sourceSessionId, undefined, signal)).text
   }
 
   async function runStart(jobId: string, e: Extract<JobEffect, { type: 'start' }>): Promise<void> {
@@ -680,12 +726,12 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const job = get(jobId)
       if (!job) return
       const inbox = (e.text?.length ?? 0) > PROMPT_BODY_MAX
+      // The summary first: it can take a minute, and what is read after it must be fresh.
+      const summary = await promptSummary(job, e.reason, flight.abort.signal)
       const note = await share.note(jobId)
-      const summary = await promptSummary(job, e.reason)
-      // Dropped while the summary was being written: End it, Stop, a gone folder.
-      if (get(jobId)?.sending?.key !== e.key) {
-        inflight.delete(jobId)
-        return
+      if (dropped(jobId, flight)) return forget(jobId, flight)
+      if (summary && folderTaken(jobId)) {
+        return await inOrder(() => answer(jobId, flight, false, undefined, true))
       }
       const prompt = promptOf({
         job,
@@ -700,7 +746,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         folder: job.folder,
         prompt,
         workerId: jobId,
-        signal: flight.abort?.signal
+        signal: flight.abort.signal
       })
       await inOrder(async () => {
         await answer(jobId, flight, res.ok, res.ok ? res.sessionId : undefined)
@@ -727,12 +773,15 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   }
 
   async function runWake(jobId: string, e: Extract<JobEffect, { type: 'wake' }>): Promise<void> {
-    const flight: Flight = { key: e.key, sessionId: e.sessionId, answered: false }
+    const abort = new AbortController()
+    const flight: Flight = { key: e.key, sessionId: e.sessionId, answered: false, abort }
     inflight.set(jobId, flight)
     let sent = false
     try {
       const job = get(jobId)
       if (!job) return
+      // A wake with the key of the start is the first prompt again: its summary comes first.
+      const summary = e.key === 'start' ? await promptSummary(job, 'first', abort.signal) : ''
       deps.noteWake?.(e.sessionId)
       flight.size = (await deps.transcriptSize(e.sessionId)) ?? 0
       // Before anything is handed over: what is somebody else's in the folder right now.
@@ -742,22 +791,15 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         sent = await send(e.sessionId, e.text)
         if (!sent) return await inOrder(() => answer(jobId, flight, false))
       }
-      if (!flight.answered && get(jobId)?.sending?.key !== e.key) {
-        inflight.delete(jobId)
-        return
-      }
-      // A wake with the key of the start is the first prompt again.
       const text =
         e.key === 'start'
-          ? promptOf({
-              job,
-              key: e.key,
-              line: e.line,
-              note,
-              inbox: false,
-              summary: await promptSummary(job, 'first')
-            })
+          ? promptOf({ job, key: e.key, line: e.line, note, inbox: false, summary })
           : `${e.line}${note}`
+      // Nothing may be awaited between these checks and the typing.
+      if (dropped(jobId, flight)) return forget(jobId, flight)
+      if (!sent && summary && folderTaken(jobId)) {
+        return await inOrder(() => answer(jobId, flight, false, undefined, true))
+      }
       const ok = await deps.deliverTurn({ sessionId: e.sessionId, folder: job.folder, text })
       await inOrder(() => answer(jobId, flight, ok || sent, e.sessionId))
     } catch (err) {

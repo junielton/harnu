@@ -123,7 +123,8 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
     case 'delivery-failed':
       if (d.sending?.key !== input.key) return
       delete d.sending
-      backOff(d, now)
+      // A busy folder is not a failure: it waits its turn, with no delay of its own.
+      if (!input.busy) backOff(d, now)
       park(d, effects)
       return
     case 'turn-start':
