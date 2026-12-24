@@ -45,8 +45,14 @@ const TIERS: Readonly<Record<string, number>> = {
 }
 const OTHER_TIER = 0.6
 
-/** The group of a page added by a link whose seeds all lack words: after every page with a hit. */
-const LINK_LAST = 3
+/** A page added by a link whose seeds all lack words stands after every page with a hit. */
+const LINK_LAST = Number.MAX_SAFE_INTEGER
+
+/**
+ * Which pages come before which, whatever their kind and score: those lacking fewer words of the
+ * query. 0 lacks none.
+ */
+const lacks = (found: Found): number => found.missing?.length ?? 0
 
 /** What the matcher found on one page. */
 export interface Found {
@@ -56,11 +62,6 @@ export interface Found {
   lines: number[]
   /** The best of those lines with their text, no more than an answer can hold. */
   matches: MemoryMatch[]
-  /**
-   * Which pages come before which, whatever their kind and score: 0 (the default) holds every
-   * word of the query, a higher group lacks more of them. Below {@link LINK_LAST}.
-   */
-  group?: number
   /** The query stands on a line as written: the page leads its group. */
   asWritten?: boolean
   /** The words of the query the page lacks, when it lacks some. */
@@ -215,7 +216,7 @@ function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): 
 export function rankMemoryQuery(input: RankInput): RankedAnswer {
   const lexical = [...input.hits].sort(
     (a, b) =>
-      (a.group ?? 0) - (b.group ?? 0) ||
+      lacks(a) - lacks(b) ||
       Number(b.asWritten ?? false) - Number(a.asWritten ?? false) ||
       b.weight - a.weight ||
       byText(a.page, b.page)
@@ -243,13 +244,13 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     score: score(page, kind),
     ...(missing ? { missing } : {})
   }))
-  const groups = new Map(lexical.map((hits) => [hits.page, hits.group ?? 0]))
+  const groups = new Map(lexical.map((hits) => [hits.page, lacks(hits)]))
   for (const [page, { from }] of linked) {
     const entry = input.index?.pages[page]
     if (found.has(page) || !entry) continue
     const { title, kind } = entry
     // A page with only some of the words brings no neighbour in ahead of a page with words.
-    groups.set(page, from.some((seed) => found.get(seed)!.hits.group) ? LINK_LAST : 0)
+    groups.set(page, from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0)
     all.push({
       page,
       title: clipTitle(title),

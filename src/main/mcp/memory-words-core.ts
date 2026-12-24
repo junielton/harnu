@@ -283,9 +283,7 @@ export function wordSearch(query: string): WordSearch {
         lines,
         matches,
         asWritten: asWritten.size > 0,
-        ...(missing.length
-          ? { missing, group: bits(scan.held) * 2 >= known ? 1 : 2 }
-          : { group: 0 }),
+        ...(missing.length ? { missing } : {}),
         linkLines: lines.filter((line) => holds.get(line) === most)
       }
     })
