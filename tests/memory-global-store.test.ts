@@ -515,11 +515,18 @@ describe('the verbs', () => {
       `${'abcde'[i]} long words of a lesson `.repeat(3) + '"\\'.repeat(60)
   }
 
-  async function seedTitled(title: (i: number) => string): Promise<void> {
+  /** The repository's five pages, written first so a reading before and after differs only in the global layer. */
+  async function titledPages(title: (i: number) => string): Promise<() => Promise<void>> {
+    const pages: string[] = []
     for (let i = 0; i < 5; i++) {
-      const from = await writePage(repo, `gotcha-long-${i}`, [...title(i)].slice(0, 120).join(''))
-      const res = await acceptProposal(root, await proposed(repo, from), { now: NOW, home })
-      if (!res.ok) throw new Error(res.detail)
+      const name = [...title(i)].slice(0, 120).join('')
+      pages.push(await writePage(repo, `gotcha-long-${i}`, name))
+    }
+    return async () => {
+      for (const page of pages) {
+        const res = await acceptProposal(root, await proposed(repo, page), { now: NOW, home })
+        if (!res.ok) throw new Error(res.detail)
+      }
     }
   }
 
@@ -529,8 +536,9 @@ describe('the verbs', () => {
       const bytes = (answer: Json): number => Buffer.byteLength(JSON.stringify(answer), 'utf8')
       await fs.mkdir(repo.memoryDir, { recursive: true })
       await fs.writeFile(path.join(repo.memoryDir, 'hot.md'), 'left off here\n')
+      const share = await titledPages(title)
       const before = await call('memory_read', {})
-      await seedTitled(title)
+      await share()
       const after = await call('memory_read', {})
       expect(after.global.pages).toHaveLength(5)
       expect(bytes(after) - bytes(before)).toBeLessThanOrEqual(1_024)
@@ -556,8 +564,9 @@ describe('the verbs', () => {
         path.join(repo.memoryDir, 'hot.md'),
         '---\nkind: handoff\nschema: 1\ngenerated: 2026-12-23T12:00:00Z\n---\n\nHERE\n'
       )
+      const share = await titledPages(title)
       const before = await start()
-      await seedTitled(title)
+      await share()
       const after = await start()
       expect(after).toContain('Global lessons (5)')
       expect(after.length - before.length).toBeLessThanOrEqual(600)
