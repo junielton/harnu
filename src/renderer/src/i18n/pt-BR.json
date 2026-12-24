@@ -789,7 +789,7 @@
       "counting": "Contando sessões…",
       "countingOf": "Contando sessões, {done} de {total}…",
       "ready": "{count} sessão para importar, de {from}. | {count} sessões para importar, de {from} a {to}.",
-      "local": "Nenhum modelo é chamado e nada é enviado para fora.",
+      "local": "Nada é enviado agora. A consolidação, se ligada, pode enviar as recentes depois.",
       "gone": "{count} rodou em uma pasta que foi removida. | {count} rodaram em pastas que foram removidas.",
       "beforeOn": "{count} rodou antes de os digests serem religados, mesmo que tenha sido com eles desligados. | {count} rodaram antes de os digests serem religados, inclusive as de quando estavam desligados.",
       "run": "Importar",

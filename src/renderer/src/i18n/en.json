@@ -789,7 +789,7 @@
       "counting": "Counting sessions…",
       "countingOf": "Counting sessions, {done} of {total}…",
       "ready": "{count} session to import, from {from}. | {count} sessions to import, from {from} to {to}.",
-      "local": "No model is called and nothing is sent anywhere.",
+      "local": "Nothing is sent now. Consolidation, if on, may send recent ones later.",
       "gone": "{count} ran in a folder that was removed. | {count} ran in folders that were removed.",
       "beforeOn": "{count} ran before digests were turned back on, including any from while they were off.",
       "run": "Import",

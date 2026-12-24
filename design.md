@@ -6576,8 +6576,9 @@ sentences above grow and shrink. Until pressed it is one line ("Older sessions m
 digest.") and one ghost button (**Import older sessions**); after a run or a count that left nothing waiting, the
 button alone. No button of the strip takes the second click of a double-click, since **Import** and **Cancel** appear where the
 first one landed.
-Every count in these sentences has its plural forms. Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "No
-model is called and nothing is sent anywhere.", the removed-folder and before-turn-on counts when not zero, what is
+Every count in these sentences has its plural forms. Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "Nothing
+is sent now. Consolidation, if on, may send recent ones later." (one sentence whether consolidation is on or off, so
+nothing moves when it changes), the removed-folder and before-turn-on counts when not zero, what is
 left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} of {total}…", **Stop** `ghost`,
 and above the row a 3px bar (`margin-bottom 4px`; below it, the bar would lift the controls): `--surface-2` track, `--accent` fill, `role="progressbar"`); _done_ (why it stopped
 if it did, written, failed, left out; **Close** `ghost`); _nothing to import_ (**Close**); _digests off_ (**Turn
