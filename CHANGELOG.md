@@ -30,7 +30,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **See how your project memory connects.** The Memory pane has a new **graph** tab: one box for each page that links to another with `[[page-name]]` (plus `hot` and `decisions`), one arrow per link, coloured by the kind of page. Linked pages are drawn together, biggest group first, and it opens at a size where the titles can be read. Hover a box for its kind and full title, click it to open the page, drag to move, and use Ctrl/⌘ + wheel or the buttons to zoom. It is read only, and shows the 300 most linked pages when there are more.
+- **See how your project memory connects.** The Memory pane has a new **graph** tab: one box for each page that links to another with `[[page-name]]` (plus `hot` and `decisions`), one arrow per link, coloured by the kind of page. Linked pages are drawn together, biggest group first, and it opens at a size where the titles can be read. Hover a box for its kind and full title, click it to open the page, drag to move, and use Ctrl/⌘ + wheel or the buttons to zoom. It is read only, and shows the 300 most linked pages when there are more. Hidden files and links are not drawn, so every box you see opens.
 - **A memory page kept in central storage can be opened from the graph.** It opens for reading only, with a **Read only** chip in place of the edit button; reload shows changes made on disk. Only memory pages of folders you have in Harnu are opened this way, and nothing can write them through it.
 
 ### Changed
@@ -41,7 +41,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
-- **A memory location edited by hand no longer breaks memory.** A project record that says `central` and names no folder made reading that project's memory fail, and its location dialog with it. Harnu now treats it as stored inside the project, and the dialog opens with the folder empty so you can fill it in.
+- **A memory location edited by hand no longer breaks memory.** A project record that says `central` and names no usable folder made reading that project's memory fail, and its location dialog with it. Harnu now treats it as stored inside the project, and the dialog opens with the folder empty so you can fill it in.
 - **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the secondary text colour on a box with no tone, and a quieter text colour on a muted one
 
 ## 2026-12-23

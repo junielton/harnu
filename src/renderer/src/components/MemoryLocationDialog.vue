@@ -77,7 +77,9 @@ async function load(): Promise<void> {
     before.value = res
     if (!res.override) overrideMode.value = 'global'
     else overrideMode.value = res.override.mode
-    root.value = res.override?.mode === 'central' ? (res.override.root ?? '') : ''
+    // A record edited by hand may name no root, or one that is not a string.
+    const named = res.override?.mode === 'central' ? res.override.root : ''
+    root.value = typeof named === 'string' ? named : ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
