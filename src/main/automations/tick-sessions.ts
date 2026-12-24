@@ -316,26 +316,95 @@ export function watchTickSessions(
 
 // ---- A worker's own session (Automations P6) ----------------------------------------------------
 
-/** A boot can queue behind others before its spawn. */
-let workerSpawns: { prompt: string; expires: number }[] = []
+/** What `pty:create` holds while it starts a worker's session. */
+export interface WorkerSpawnClaim {
+  /** The process exists under this id. `false`: the start was given up meanwhile, so end it. */
+  spawned(sessionId: string): boolean
+}
+
+/** What the start holds of the note it left. */
+export interface WorkerSpawnNote {
+  /** The session's id once its process exists; `null` once refused. */
+  readonly spawned: Promise<string | null>
+  /** The synthetic row the window answered the dispatch with. */
+  bind(row: string): void
+  /** No spawn of this start may happen from now on. */
+  refuse(): void
+}
+
+interface WorkerNote {
+  prompt: string
+  expires: number
+  row?: string
+  refused: boolean
+  resolve: (sessionId: string | null) => void
+}
+
+/** A boot can queue behind others before its spawn. A refused note stays until it expires. */
+let workerSpawns: WorkerNote[] = []
+/** Rows whose start was given up: refused by name for as long as Harnu runs. */
+const refusedRows = new Set<string>()
+const REFUSED_ROWS_MAX = 200
+
+function refuseRow(row: string): void {
+  refusedRows.add(row)
+  if (refusedRows.size > REFUSED_ROWS_MAX) {
+    refusedRows.delete(refusedRows.values().next().value as string)
+  }
+}
 
 /**
  * Leave the note `pty:create` takes for a new worker session, keyed by its first prompt. The session
  * it takes is then recorded with {@link noteRunSpawnedSession}: in the set for good, so it never
  * fires a session trigger, and with no `harnu.mcp.json` at any spawn.
  */
-export function noteWorkerSpawn(prompt: string, now = Date.now()): void {
-  const key = prompt.trim()
-  workerSpawns = workerSpawns.filter((n) => n.expires > now && n.prompt !== key)
-  workerSpawns.push({ prompt: key, expires: now + CARD_NOTE_TTL_MS })
+export function noteWorkerSpawn(prompt: string, now = Date.now()): WorkerSpawnNote {
+  let resolve: WorkerNote['resolve'] = () => undefined
+  const spawned = new Promise<string | null>((r) => (resolve = r))
+  const note: WorkerNote = {
+    prompt: prompt.trim(),
+    expires: now + CARD_NOTE_TTL_MS,
+    refused: false,
+    resolve
+  }
+  workerSpawns = [...workerSpawns.filter((n) => n.expires > now), note]
+  return {
+    spawned,
+    bind(row) {
+      note.row = row
+      if (note.refused) refuseRow(row)
+    },
+    refuse() {
+      note.refused = true
+      if (note.row) refuseRow(note.row)
+      note.resolve(null)
+    }
+  }
 }
 
-/** Whether this spawn is a worker's first. Takes the note. */
-export function takeWorkerSpawn(prompt: string | undefined, now = Date.now()): boolean {
+/**
+ * What a spawn under `row` with this first prompt is: a worker's (a claim), one that must not happen
+ * (`'refused'`), or neither.
+ */
+export function takeWorkerSpawn(
+  prompt: string | undefined,
+  row: string | undefined,
+  now = Date.now()
+): WorkerSpawnClaim | 'refused' | undefined {
+  if (row && refusedRows.has(row)) return 'refused'
   const key = prompt?.trim()
-  if (!key) return false
-  const at = workerSpawns.findIndex((n) => n.expires > now && n.prompt === key)
-  if (at < 0) return false
-  workerSpawns.splice(at, 1)
-  return true
+  if (!key) return undefined
+  const same = workerSpawns.filter((n) => n.expires > now && n.prompt === key)
+  if (same.length === 0) return undefined
+  const mine = same.filter((n) => !n.row || n.row === row)
+  const note = [...mine].reverse().find((n) => !n.refused)
+  if (!note) return 'refused'
+  return {
+    spawned(sessionId) {
+      if (note.refused) return false
+      workerSpawns = workerSpawns.filter((n) => n !== note)
+      note.resolve(sessionId)
+      return true
+    }
+  }
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { withActor } from '../src/main/gc/gc-actor'
+import { setWorkerHolds } from '../src/main/automations/worker-holds'
 import { createGcOps } from '../src/main/gc/gc-shell'
 import { defaultGcPrefs } from '../src/main/gc/gc-prefs'
 import type { GcShellDeps } from '../src/main/gc/gc-shell'
@@ -105,5 +106,42 @@ describe('the live protection check resolves real paths (delta 3b, item 12)', ()
       defaultGcPrefs()
     )
     expect(await wrapped.isProtectedNow(bundle('/real/wt', 'ready'))).toBe(true)
+  })
+})
+
+describe("a live worker's worktree is protected at the moment of a clean (P6 AC-14)", () => {
+  const link = async (p: string): Promise<string | null> =>
+    p.startsWith('/link/') ? `/real/${p.slice('/link/'.length)}` : p
+
+  const holding = (folders: string[]): (() => void) =>
+    setWorkerHolds(() => ({ folders, sessions: new Map(), prompting: new Set() }))
+
+  it.each(['autopilot', 'operator'] as const)(
+    'refuses the %s when the worker started after the scan',
+    async (actor) => {
+      const { deps } = base()
+      const wrapped = withActor({ ...deps, realpath: link }, actor, () => defaultGcPrefs())
+      const b = bundle('/real/wt', 'ready')
+      expect(await wrapped.isProtectedNow(b)).toBe(false)
+      const off = holding(['/link/wt'])
+      try {
+        expect(await wrapped.isProtectedNow(b)).toBe(true)
+        expect(await wrapped.isProtectedNow(bundle('/real/other', 'ready'))).toBe(false)
+      } finally {
+        off()
+      }
+    }
+  )
+
+  it('covers a worker that runs in a folder inside the worktree', async () => {
+    const { deps } = base()
+    const wrapped = withActor(deps, 'autopilot', () => defaultGcPrefs())
+    const off = holding(['/ws/wt/a/packages/api'])
+    try {
+      expect(await wrapped.isProtectedNow(bundle('/ws/wt/a', 'ready'))).toBe(true)
+      expect(await wrapped.isProtectedNow(bundle('/ws/wt/ab', 'ready'))).toBe(false)
+    } finally {
+      off()
+    }
   })
 })

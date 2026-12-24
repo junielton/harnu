@@ -3860,8 +3860,9 @@ export const useSessionsStore = defineStore('sessions', () => {
    * as it was. Reversible, so no `window.confirm`. No-op for synthetics (they
    * have no JSONL yet) and already-archived ids.
    */
-  function archiveSession(sessionId: string): void {
-    if (archivedIds.value.has(sessionId)) return
+  /** Whether it archived: `false` when it already was, or a live worker holds it. */
+  function archiveSession(sessionId: string): boolean {
+    if (archivedIds.value.has(sessionId)) return false
     // Automations P6: a live worker's session is not put away from under it.
     if (workerSessionIds.has(sessionId)) {
       useUiStore().pushToast({
@@ -3869,11 +3870,12 @@ export const useSessionsStore = defineStore('sessions', () => {
         title: i18n.global.t('sessionMenu.workerArchiveTitle'),
         description: i18n.global.t('sessionMenu.workerArchiveBody')
       })
-      return
+      return false
     }
     putAway(sessionId)
     setArchivedIds([...archivedIds.value, sessionId])
     writeArchive([sessionId], true)
+    return true
   }
 
   /**

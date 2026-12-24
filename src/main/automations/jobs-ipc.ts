@@ -18,7 +18,6 @@ import { addTaskEventObserver, getTaskStates } from '../hook-bridge'
 import { spawnedSessionId } from '../mcp/session-boot'
 import { sendPeerMessage } from '../messaging'
 import { observeMissionsIn } from '../mission-ipc'
-import { bridgeStarter } from '../missions/handoff'
 import {
   isSessionOnScreen,
   liveSessionFolders,
@@ -43,8 +42,8 @@ import {
 import { createJobSources } from './jobs-sources'
 import { openJobsStore } from './jobs-store'
 import type { Limits, WorkerJob } from './jobs-types'
-import { noteWorkerSpawn } from './tick-sessions'
 import { noteWorkerWake, setWorkerHolds } from './worker-holds'
+import { createWorkerStarter } from './worker-start'
 
 const BEAT_MS = 30_000
 const PUSH_EVERY_MS = 250
@@ -292,7 +291,12 @@ export function registerWorkers(
     }
   }
 
-  const start = bridgeStarter(bridge, { timeoutMs: START_TIMEOUT_MS })
+  const startSession = createWorkerStarter({
+    dispatch: (folder, prompt) =>
+      bridge.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
+    park: (row) => void park(row, true),
+    timeoutMs: START_TIMEOUT_MS
+  })
 
   const deps = (jobs: JobEngineDeps['jobs']): JobEngineDeps => ({
     jobs,
@@ -311,10 +315,7 @@ export function registerWorkers(
       })
     },
     folderExists: (folder) => existsSync(folder),
-    startSession: async (req) => {
-      const out = await start(req)
-      return out.ok ? out : { ok: false, reason: out.reason }
-    },
+    startSession,
     async deliverTurn({ sessionId, folder, text }) {
       const out = await deliverUserTurn(
         { dispatch: (c, p) => bridge.dispatch(c, p), waitForSessionReady },
@@ -325,6 +326,7 @@ export function registerWorkers(
     sendMessage: (sessionId, body) => sendMessage(bridge, sessionId, body),
     park,
     processAlive: running,
+    taskState: (sessionId) => getTaskStates().get(sessionId),
     async transcriptSize(sessionId) {
       const file = await transcriptPath(sessionId)
       if (!file) return null
@@ -362,7 +364,6 @@ export function registerWorkers(
       flushNotices()
     },
     schedule: (fn, ms) => void setTimeout(fn, ms),
-    noteSpawn: noteWorkerSpawn,
     noteWake: noteWorkerWake,
     log: (line) => console.warn(line)
   })

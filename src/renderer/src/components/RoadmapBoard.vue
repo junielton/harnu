@@ -1168,8 +1168,8 @@ async function doClose(card: RoadmapCard): Promise<void> {
     ui.pushToast({ kind: 'danger', title: writeError(res.code) })
     return
   }
-  if (boundSession && !sessions.isArchived(boundSession)) {
-    sessions.archiveSession(boundSession)
+  // A live worker's session is refused, with its own toast: nothing was archived, so say nothing.
+  if (boundSession && sessions.archiveSession(boundSession)) {
     ui.pushToast({
       kind: 'info',
       title: t('roadmap.closeSessionArchived'),

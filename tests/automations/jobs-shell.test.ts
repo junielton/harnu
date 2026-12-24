@@ -43,6 +43,8 @@ import {
 } from '../../src/main/automations/jobs-shell'
 import { createJobSources, type JobSourceDeps } from '../../src/main/automations/jobs-sources'
 import { openJobsStore } from '../../src/main/automations/jobs-store'
+import { noteWorkerSpawn, takeWorkerSpawn } from '../../src/main/automations/tick-sessions'
+import { createWorkerStarter } from '../../src/main/automations/worker-start'
 import type { JobInput, WorkerJob } from '../../src/main/automations/jobs-types'
 import { setWorkerHolds, workerHeldFolders } from '../../src/main/automations/worker-holds'
 import { buildBundles } from '../../src/main/gc/bundle-core'
@@ -111,7 +113,6 @@ interface World {
   notices: { id: string; how: string }[]
   /** The order the delivery effects were asked in. */
   order: string[]
-  spawnNotes: string[]
   wakeNotes: string[]
   timers: { fn: () => void; at: number }[]
   file: string
@@ -147,7 +148,7 @@ const STATE_OF: Record<string, EngineTaskEvent['taskState']> = {
   SessionEnd: 'completed'
 }
 
-async function world(seed: WorkerJob[] = []): Promise<World> {
+async function world(seed: WorkerJob[] = [], over: Partial<JobEngineDeps> = {}): Promise<World> {
   const file = path.join(dir, 'workers.json')
   if (seed.length > 0) await fs.writeFile(file, JSON.stringify({ version: 1, jobs: seed }))
   // The store's clock only prunes jobs finished 90 days ago: none here.
@@ -201,9 +202,9 @@ async function world(seed: WorkerJob[] = []): Promise<World> {
     contextPercent: (id) => w.context.get(id),
     notify: (job, how) => void w.notices.push({ id: job.id, how }),
     schedule: (fn, ms) => void w.timers.push({ fn, at: w.now + ms }),
-    noteSpawn: (prompt) => void w.spawnNotes.push(prompt),
     noteWake: (id) => void w.wakeNotes.push(id),
-    log: () => undefined
+    log: () => undefined,
+    ...over
   }
 
   const w: World = {
@@ -227,7 +228,6 @@ async function world(seed: WorkerJob[] = []): Promise<World> {
     parks: [],
     notices: [],
     order: [],
-    spawnNotes: [],
     wakeNotes: [],
     timers: [],
     file,
@@ -310,7 +310,6 @@ describe('parks after its turn', () => {
     const job = await started(w)
     expect(w.starts).toHaveLength(1)
     expect(w.starts[0].prompt).toContain('Get PR 412 merged')
-    expect(w.spawnNotes).toEqual([w.starts[0].prompt])
     expect(job.state).toBe('working')
 
     await w.turn('ses-1')
@@ -894,5 +893,229 @@ describe('start entry', () => {
     expect(await w.engine.startWorker(deal({ folder: '/nope' }))).toMatchObject({
       code: 'FOLDER_NOT_FOUND'
     })
+  })
+})
+
+/** The process exists: what `pty:create` does with the note of a worker's start. */
+function boot(prompt: string, row: string, sessionId: string): boolean | 'refused' | undefined {
+  const claim = takeWorkerSpawn(prompt, row)
+  return claim === 'refused' || claim === undefined ? claim : claim.spawned(sessionId)
+}
+
+/** A starter over a window that answers each dispatch with the next synthetic row. */
+function window_(tag: string, timeoutMs: number) {
+  const rows: { row: string; prompt: string }[] = []
+  const parked: string[] = []
+  const start = createWorkerStarter({
+    dispatch: async (_folder, prompt) => {
+      const row = `synthetic-${tag}-${rows.length + 1}`
+      rows.push({ row, prompt })
+      return { sessionId: row }
+    },
+    park: (row) => void parked.push(row),
+    timeoutMs
+  })
+  return { start, rows, parked }
+}
+
+describe('late start', () => {
+  const req = (prompt: string): { folder: string; prompt: string } => ({
+    folder: '/org/proj/www',
+    prompt
+  })
+
+  it('answers with the minted id of a boot that comes late but in time', async () => {
+    const win = window_('in-time', 2_000)
+    const answer = win.start(req('in time'))
+    await vi.waitFor(() => expect(win.rows).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(boot('in time', win.rows[0].row, 'ses-minted')).toBe(true)
+    await expect(answer).resolves.toEqual({ ok: true, sessionId: 'ses-minted' })
+    expect(win.parked).toEqual([])
+  })
+
+  it('refuses a boot that comes after the start gave up, and parks the row', async () => {
+    const win = window_('too-late', 20)
+    await expect(win.start(req('too late'))).resolves.toEqual({ ok: false, reason: 'timeout' })
+    expect(win.parked).toEqual(['synthetic-too-late-1'])
+    expect(boot('too late', 'synthetic-too-late-1', 'ses-x')).toBe('refused')
+    // Again, with the prompt gone from the row: the row itself stays refused.
+    expect(takeWorkerSpawn(undefined, 'synthetic-too-late-1')).toBe('refused')
+  })
+
+  it('tells a spawn claimed before the start gave up to end', async () => {
+    const win = window_('claimed', 30)
+    const answer = win.start(req('claimed'))
+    await vi.waitFor(() => expect(win.rows).toHaveLength(1))
+    const claim = takeWorkerSpawn('claimed', win.rows[0].row)
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'timeout' })
+    if (claim === 'refused' || !claim) throw new Error('no claim')
+    expect(claim.spawned('ses-y')).toBe(false)
+  })
+
+  it('leaves no spawn possible when the window never answers the dispatch', async () => {
+    const start = createWorkerStarter({
+      dispatch: () => new Promise(() => undefined),
+      park: () => undefined,
+      timeoutMs: 20
+    })
+    await expect(start(req('no answer'))).resolves.toEqual({ ok: false, reason: 'timeout' })
+    expect(boot('no answer', 'synthetic-unknown', 'ses-z')).toBe('refused')
+  })
+
+  it('a second attempt with the same prompt does not let the first row boot', async () => {
+    const win = window_('retry', 25)
+    await win.start(req('same prompt'))
+    const second = win.start(req('same prompt'))
+    await vi.waitFor(() => expect(win.rows).toHaveLength(2))
+    expect(boot('same prompt', win.rows[0].row, 'ses-first')).toBe('refused')
+    expect(boot('same prompt', win.rows[1].row, 'ses-second')).toBe(true)
+    await expect(second).resolves.toEqual({ ok: true, sessionId: 'ses-second' })
+  })
+
+  it('a note nothing was dispatched for refuses nothing else', () => {
+    noteWorkerSpawn('pending start')
+    expect(takeWorkerSpawn('a card of the operator', 'synthetic-card')).toBeUndefined()
+  })
+
+  it('End during a late start cancels it: no session, and its boot is refused', async () => {
+    const win = window_('ended', 60_000)
+    const w = await world([], { startSession: win.start })
+    const out = await w.engine.startWorker(deal())
+    if (!out.ok) throw new Error(out.code)
+    await vi.waitFor(() => expect(win.rows).toHaveLength(1))
+
+    await w.engine.end(out.job.id)
+    await w.flush()
+    expect(w.job(out.job.id).state).toBe('finished')
+    expect(win.parked).toEqual([win.rows[0].row])
+    expect(boot(win.rows[0].prompt, win.rows[0].row, 'ses-late')).toBe('refused')
+  })
+})
+
+describe('a turn with no Stop hook', () => {
+  const idle = (w: World, sessionId: string): Promise<void> =>
+    w.hook(sessionId, 'Notification', { taskState: 'idle' })
+
+  it('ends on the idle notification, and parks it', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.hook('ses-1', 'UserPromptSubmit')
+    await idle(w, 'ses-1')
+    await w.flush()
+    expect(w.job(job.id).state).toBe('asleep')
+    expect(w.job(job.id).queue).toEqual([])
+    expect([...w.alive]).toEqual([])
+    expect(holdsSlot(w.job(job.id))).toBe(false)
+  })
+
+  it('sends a wake again when its turn never started', async () => {
+    const w = await world([sleeping('w-a')])
+    await w.send('w-a', red('r1'))
+    await afterJoin(w)
+    expect(w.turns).toHaveLength(1)
+    expect(w.job('w-a').state).toBe('working')
+
+    await idle(w, 'old-w-a')
+    await w.flush()
+    expect(w.job('w-a').state).toBe('asleep')
+    expect(w.job('w-a').queue).toHaveLength(1)
+    expect(w.job('w-a').wakeCount).toBe(1)
+
+    await afterJoin(w)
+    expect(w.turns).toHaveLength(2)
+    expect(w.turns[1].text).toBe(w.turns[0].text)
+    expect(w.job('w-a').wakeCount).toBe(1)
+  })
+
+  it('ends on the beat once the hub has not seen it work for a while', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.engine.beat()
+    await w.engine.beat()
+    expect(w.job(job.id).state).toBe('working')
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('asleep')
+  })
+
+  it('keeps a turn the hub reads as working, or whose transcript grows', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.taskStates.set('ses-1', 'working')
+    for (let i = 0; i < 6; i++) await w.engine.beat()
+    expect(w.job(job.id).state).toBe('working')
+
+    w.taskStates.delete('ses-1')
+    for (let i = 0; i < 6; i++) {
+      w.transcripts.set(
+        'ses-1',
+        Array.from({ length: i + 1 }, () => ({ type: 'user' }))
+      )
+      await w.engine.beat()
+    }
+    expect(w.job(job.id).state).toBe('working')
+  })
+
+  it('does not end a turn when a resumed session announces itself', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.hook('ses-1', 'SessionStart', { taskState: 'idle' })
+    expect(w.job(job.id).state).toBe('working')
+  })
+
+  it('keeps a pending question over an idle notification', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.hook('ses-1', 'UserPromptSubmit')
+    w.transcripts.set('ses-1', askLines('tool-1', 'Which port?', ['3000', '4000']))
+    await idle(w, 'ses-1')
+    await w.flush()
+    expect(w.job(job.id).state).toBe('needs-you')
+    expect([...w.alive]).toEqual(['ses-1'])
+  })
+})
+
+describe('end it while a wake is on its way', () => {
+  it.each([true, false])(
+    'leaves no process when End lands while the message is pending (sent: %s)',
+    async (sent) => {
+      let release = (): void => undefined
+      const gate = new Promise<void>((r) => (release = r))
+      const holder: { w?: World } = {}
+      const w = await world([sleeping('w-a')], {
+        sendMessage: async (sessionId) => {
+          await gate
+          // The resume happened before the message was answered for.
+          holder.w!.alive.add(sessionId)
+          return sent
+        }
+      })
+      holder.w = w
+      await w.engine.apply('w-a', { type: 'message', text: 'Rebase first.' })
+      w.now += MIN
+      void w.engine.beat()
+      await vi.waitFor(() => expect(w.job('w-a').sending).toBeDefined())
+
+      await w.engine.end('w-a')
+      release()
+      await w.flush()
+      expect([...w.alive]).toEqual([])
+      expect(w.job('w-a').state).toBe('finished')
+    }
+  )
+})
+
+describe('a wake with the key of the start', () => {
+  it('sends the whole first prompt again, not only its line', async () => {
+    const w = await world()
+    await started(w)
+    await w.hook('ses-1', 'UserPromptSubmit')
+    await w.hook('ses-1', 'StopFailure', { failureReason: 'overloaded' })
+    await w.flush()
+    await afterJoin(w)
+    expect(w.turns).toHaveLength(1)
+    expect(w.turns[0].text).toContain('Goal: Get PR 412 merged')
+    expect(w.turns[0].text).toContain('Start now.')
   })
 })
