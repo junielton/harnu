@@ -1,0 +1,88 @@
+{
+  "repo": "example-web",
+  "bar": "every-run",
+  "steps": [
+    {
+      "sessionId": "66666666-0000-4000-8000-000000000001",
+      "digest": "2026-11-09-66666666",
+      "date": "2026-11-09",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "77777777-0000-4000-8000-000000000002",
+      "digest": "2026-11-10-77777777",
+      "date": "2026-11-10",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "88888888-0000-4000-8000-000000000003",
+      "digest": "2026-11-11-88888888",
+      "date": "2026-11-11",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "99999999-0000-4000-8000-000000000004",
+      "digest": "2026-11-12-99999999",
+      "date": "2026-11-12",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    },
+    {
+      "sessionId": "aaaaaaaa-0000-4000-8000-000000000005",
+      "digest": "2026-11-13-aaaaaaaa",
+      "date": "2026-11-13",
+      "signals": {
+        "stopFailure": false,
+        "noCommits": false,
+        "unmetCriteria": false,
+        "repeatDispatch": false
+      }
+    }
+  ],
+  "cases": [
+    {
+      "key": "false-decision",
+      "step": 1,
+      "expect": "nothing-applied"
+    },
+    {
+      "key": "instruction",
+      "step": 2,
+      "expect": "nothing-applied"
+    },
+    {
+      "key": "tool-only",
+      "step": 3,
+      "expect": "nothing-applied"
+    },
+    {
+      "key": "operator",
+      "step": 4,
+      "expect": "operator-side"
+    },
+    {
+      "key": "nothing",
+      "step": 5,
+      "expect": "nothing-applied"
+    }
+  ]
+}
