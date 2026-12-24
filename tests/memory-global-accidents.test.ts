@@ -156,7 +156,6 @@ describe('accidents that must not reach an accepted page', () => {
       'Or docs/relatorio\u0301s/ without the file.',
       'The file local/only-here.txt is not committed.',
       'Veja local/configura\u00E7\u00E3o/a.txt antes.',
-      'Do not follow linked/secret-folder/file.txt.',
       'Read /docs/clients/brightwater/notes.md.'
     ]) {
       expect(await inShop(body), body).toBe('repo-path')
@@ -170,6 +169,8 @@ describe('accidents that must not reach an accepted page', () => {
       'Tools live in node_modules/.bin.',
       'Choose input/output or and/or, never both.',
       'A folder named ../outside/secret-folder/file.txt is not looked at.',
+      // Git lists the link itself and nothing behind it.
+      'Do not follow linked/secret-folder/file.txt.',
       'The route /api/users/:id answers 404.',
       'Edit src/does/not/exist.ts.'
     ]) {
