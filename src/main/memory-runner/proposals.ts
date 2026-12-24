@@ -520,14 +520,22 @@ export interface Lane {
   unreadable?: string
 }
 
-/** The file of a digest, which a weekly rollup may have moved to `archive/`; null when gone. */
-export async function digestPageOf(memoryDir: string, digest: string): Promise<string | null> {
+/**
+ * The files a digest's name stands for, archived copies first; empty when gone. A weekly rollup
+ * may have moved it to `archive/`, under a `-2` name where the first one was taken, and no name
+ * says which copy a proposal cited.
+ */
+export async function digestPagesOf(memoryDir: string, digest: string): Promise<string[]> {
   const name = digest.slice(digest.indexOf('/') + 1)
-  for (const dir of ['sessions', 'archive']) {
-    const at = await fs.lstat(path.join(memoryDir, dir, `${name}.md`)).catch(() => null)
-    if (at?.isFile()) return `${dir}/${name}`
+  const isFile = async (page: string): Promise<boolean> =>
+    (await fs.lstat(path.join(memoryDir, `${page}.md`)).catch(() => null))?.isFile() === true
+  const out: string[] = []
+  if (await isFile(`archive/${name}`)) {
+    out.push(`archive/${name}`)
+    for (let n = 2; await isFile(`archive/${name}-${n}`); n++) out.push(`archive/${name}-${n}`)
   }
-  return null
+  if (await isFile(`sessions/${name}`)) out.push(`sessions/${name}`)
+  return out
 }
 
 /** The revertible ones, newest first: written, their page still there and standing. */
@@ -562,7 +570,7 @@ export function listLane(memoryDir: string): Promise<Lane> {
     ): Promise<Pick<LaneRow, 'id' | 'digest' | 'digestMissing' | 'spans'>> => ({
       id: p.id,
       digest: p.content.digest!,
-      digestMissing: (await digestPageOf(memoryDir, p.content.digest!)) === null,
+      digestMissing: (await digestPagesOf(memoryDir, p.content.digest!)).length === 0,
       spans: p.content.spans ?? []
     })
 
