@@ -84,7 +84,9 @@ import {
 import { sortSessions, type SessionSortMode } from '../components/session-sort'
 import { sortFolders, sortTopLevelByLabel, type FolderSortMode } from '../components/folder-sort'
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
-import { buildSessionRows, teamHex } from '../components/teammate-grouping'
+import { buildSessionRows, teamHex, type SessionRows } from '../components/teammate-grouping'
+import { useWorkersStore } from './workers'
+import { workerSessionIds as sessionsOfWorkers } from '../lib/worker-form'
 import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
@@ -514,6 +516,9 @@ export interface Folder extends Omit<FolderEntry, 'sessions'> {
    */
   gitListed?: boolean
 }
+
+/** A folder's sidebar rows, with what its "Show {n} workers" row says. */
+type FolderRows = SessionRows<Session> & { workerCount: number; workersOpen: boolean }
 
 /** Result of {@link dispatchCardSession} (BUG-40 §3.2) — a named reason on failure. */
 export type DispatchCardSessionResult =
@@ -2664,19 +2669,35 @@ export const useSessionsStore = defineStore('sessions', () => {
   // recomputes that folder alone. The tree and the header ring read only
   // primitives from these, so a transcript append that changes no verdict wakes
   // neither.
-  function buildFolderRows(folder: Folder): ReturnType<typeof buildSessionRows<Session>> {
-    return buildSessionRows(
-      sessionsForDisplay(folder),
-      teammateLeadCandidates(folder),
+  /**
+   * The folder's rows. Worker sessions come last, and only when the folder's "Show {n} workers" is
+   * open; the selected one is drawn either way, so an open session never loses its row.
+   */
+  function buildFolderRows(folder: Folder): FolderRows {
+    const all = sessionsForDisplay(folder)
+    const workers = all.filter((s) => isWorkerSession(s.sessionId))
+    const workersOpen = revealedWorkerPaths.value.has(folder.path)
+    const built = buildSessionRows(
+      all.filter((s) => !isWorkerSession(s.sessionId)),
+      teammateLeadCandidates(folder).filter((s) => !isWorkerSession(s.sessionId)),
       selectedId.value
     )
+    const shown = workersOpen ? workers : workers.filter((s) => s.sessionId === selectedId.value)
+    return {
+      ...built,
+      rows: [...built.rows, ...shown.map((session) => ({ session }))],
+      workerCount: workers.length,
+      workersOpen
+    }
   }
-  const folderRows = createKeyedComputeds<ReturnType<typeof buildSessionRows<Session>>>((path) => {
+  const folderRows = createKeyedComputeds<FolderRows>((path) => {
     const folder = findFolderByPath(path)
-    return folder ? buildFolderRows(folder) : { rows: [], teammatesByLeader: new Map() }
+    return folder
+      ? buildFolderRows(folder)
+      : { rows: [], teammatesByLeader: new Map(), workerCount: 0, workersOpen: false }
   })
 
-  function sidebarSessionRows(folder: Folder): ReturnType<typeof buildSessionRows<Session>> {
+  function sidebarSessionRows(folder: Folder): FolderRows {
     // A folder object the model does not hold (a detached copy) is computed on the spot.
     return findFolderByPath(folder.path) === folder
       ? folderRows.get(folder.path)
@@ -2687,7 +2708,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     const folder = findFolderByPath(path)
     return (
       !!folder &&
-      (sidebarSessionRows(folder).rows.length > 0 || terminalsForFolder(folder).length > 0)
+      (sidebarSessionRows(folder).rows.length > 0 ||
+        sidebarSessionRows(folder).workerCount > 0 ||
+        terminalsForFolder(folder).length > 0)
     )
   })
 
@@ -3453,6 +3476,24 @@ export const useSessionsStore = defineStore('sessions', () => {
       selectedId: selectedId.value,
       livePtySessionIds: livePtySessionIds.value
     }
+  }
+
+  // ── Worker sessions (Automations P6 S-8) ───────────────────────────────────
+  // Folded away under their folder, like archived ones; `workersOpen` is not persisted.
+  const workersStore = useWorkersStore()
+  const revealedWorkerPaths = ref<ReadonlySet<string>>(new Set())
+  // A string first, so a push that changes no session id wakes no folder's rows.
+  const workerSessionKey = computed(() => sessionsOfWorkers(workersStore.items).sort().join(' '))
+  const workerSessions = computed(() => new Set(workerSessionKey.value.split(' ').filter(Boolean)))
+
+  function isWorkerSession(sessionId: string): boolean {
+    return workerSessions.value.has(sessionId)
+  }
+
+  function toggleRevealWorkers(path: string): void {
+    const next = new Set(revealedWorkerPaths.value)
+    if (!next.delete(path)) next.add(path)
+    revealedWorkerPaths.value = next
   }
 
   /**
@@ -7489,6 +7530,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     focusedTree,
     focusElsewhere,
     sidebarSessionRows,
+    isWorkerSession,
+    toggleRevealWorkers,
     folderRingLevel,
     sidebarCursorRows,
     checkoutHasRows,

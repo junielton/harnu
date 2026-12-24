@@ -48,6 +48,8 @@ import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import ClaudeBootDialog from './components/ClaudeBootDialog.vue'
 import NewSessionDialog from './components/NewSessionDialog.vue'
+import WorkerDialog from './components/WorkerDialog.vue'
+import { useWorkersStore } from './stores/workers'
 import RemoveWorktreeDialog from './components/RemoveWorktreeDialog.vue'
 import NewWorktreeDialog from './components/NewWorktreeDialog.vue'
 import NewFolderDialog from './components/NewFolderDialog.vue'
@@ -130,6 +132,7 @@ const { t } = useI18n()
 
 useThemeStore()
 const sessions = useSessionsStore()
+const workers = useWorkersStore()
 const ui = useUiStore()
 // Tabs shell S-4: the Fleet panel opens by itself when a session the operator cannot see stops.
 onUnmounted(startFleetArrival(sessions, ui))
@@ -1956,6 +1959,8 @@ onUnmounted(() => {
       <SettingsDialog />
       <ClaudeBootDialog />
       <NewSessionDialog />
+      <!-- New worker and "Hand off to a worker…" (P6 S-8): over whatever is on screen. -->
+      <WorkerDialog v-if="workers.dialog" :key="workers.dialog.seq" />
       <RemoveWorktreeDialog />
       <NewWorktreeDialog />
       <NewFolderDialog />
