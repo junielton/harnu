@@ -3517,12 +3517,21 @@ const startWorkerHandler: Handler = async (args, ctx) => {
 }
 
 /** The folder's own startup permission mode: a worker's session is not downgraded. */
-async function startupPermissionMode(folder: string): Promise<string> {
+async function startupPermissionMode(
+  folder: string
+): Promise<{ mode: string; says: string; note?: string }> {
   const read = await startupModeOf(await getResolvedConfig(folder), folder)
-  if (read.kind === 'mode') return read.mode
-  return read.kind === 'own-default'
-    ? "Claude Code's own default"
-    : 'unknown, it may act without asking'
+  if (read.kind === 'unknown') {
+    return { mode: 'unknown', says: 'unknown, it may act without asking you' }
+  }
+  const { mode, unset } = read
+  return {
+    mode,
+    says: unset ? 'auto, because nothing sets one' : mode,
+    ...(mode === 'auto'
+      ? { note: 'In auto, Claude Code decides which actions run without asking you.' }
+      : {})
+  }
 }
 
 /** What the operator reads under "Ask before agent actions", before a worker verb runs. */
@@ -3541,16 +3550,18 @@ export async function workerConfirm(
         : `An agent asks to finish a worker in:\n  ${folder}\n\n${raw}`
     return { prompt, permissionMode: 'default' }
   }
-  const permissionMode = await startupPermissionMode(folder)
+  const { mode: permissionMode, says, note } = await startupPermissionMode(folder)
   const parsed = StartWorkerSchema.safeParse(args)
   if (!parsed.success) {
-    return { prompt: `Start a worker in:\n  ${folder}\n\n${raw}`, permissionMode }
+    const lines = [`Start a worker in:\n  ${folder}`, ...(note ? [note] : []), raw]
+    return { prompt: lines.join('\n\n'), permissionMode }
   }
   const { goal, finish, brief, wakes, limits } = parsed.data
   const { days, wakes: most } = { ...DEFAULT_LIMITS, ...limits }
   const prompt = [
     `Hand a goal to a worker in:\n  ${folder}`,
-    `It runs unattended in this folder's startup permission mode (${permissionMode}), with every Harnu verb.`,
+    `It runs unattended in this folder's startup permission mode (${says}), with every Harnu verb.`,
+    ...(note ? [note] : []),
     `Goal:\n${goal}`,
     `Brief:\n${brief || 'None given. Harnu may summarize the starting session instead.'}`,
     `Finish: ${JSON.stringify(finish)}`,

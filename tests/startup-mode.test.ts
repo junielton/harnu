@@ -2,9 +2,11 @@
  * Automations P6 S-8 — the permission mode a new session of a folder starts with, as the worker
  * dialog and the confirm of `start_worker` disclose it. It must never understate.
  */
+import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearRootCache } from '../src/main/data-dir'
 import { startupModeOf, type SettingsFiles } from '../src/main/startup-mode'
 import { realTmpdir } from './helpers/tmp'
 
@@ -20,6 +22,7 @@ const mode = (defaultMode: string) => ({ permissions: { defaultMode } })
 const project = (name: string): string => path.join(folder, '.claude', name)
 
 beforeEach(async () => {
+  clearRootCache()
   root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-startup-mode-'))
   folder = path.join(root, 'portal')
   await fs.mkdir(folder)
@@ -52,8 +55,76 @@ describe('the mode a session starts with', () => {
     expect(await read()).toEqual({ kind: 'mode', mode: 'acceptEdits' })
     await put(project('settings.json'), mode('plan'))
     expect(await read()).toEqual({ kind: 'mode', mode: 'plan' })
-    await put(project('settings.local.json'), mode('bypassPermissions'))
+    await put(project('settings.local.json'), mode('default'))
+    expect(await read()).toEqual({ kind: 'mode', mode: 'default' })
+  })
+
+  it.each(['bypassPermissions', 'auto'])(
+    'skips %s in the project and local settings, as the CLI does',
+    async (ignored) => {
+      await put(files.user, mode('plan'))
+      await put(project('settings.json'), mode(ignored))
+      await put(project('settings.local.json'), mode(ignored))
+      expect(await read()).toEqual({ kind: 'mode', mode: 'plan' })
+    }
+  )
+
+  it('takes bypass and auto from the user, managed and --settings layers', async () => {
+    await put(files.user, mode('bypassPermissions'))
     expect(await read()).toEqual({ kind: 'mode', mode: 'bypassPermissions' })
+    expect(await read({ settings: JSON.stringify(mode('auto')) })).toEqual({
+      kind: 'mode',
+      mode: 'auto'
+    })
+    await put(files.managed, mode('plan'))
+    expect(await read()).toEqual({ kind: 'mode', mode: 'plan' })
+  })
+
+  it('reads the managed drop-ins, the last file winning', async () => {
+    await put(files.managed, mode('plan'))
+    await put(path.join(`${files.managed.slice(0, -'.json'.length)}.d`, '10-a.json'), mode('auto'))
+    expect(await read()).toEqual({ kind: 'mode', mode: 'auto' })
+  })
+
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync('git', ['-C', cwd, ...args], { stdio: 'ignore' })
+  }
+  const localOf = (dir: string): string => path.join(dir, '.claude', 'settings.local.json')
+  async function repo(): Promise<void> {
+    git(folder, 'init', '-q')
+    git(folder, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'x', '--allow-empty')
+  }
+
+  it("reads the main checkout's local settings in a worktree", async () => {
+    await repo()
+    const linked = path.join(root, 'linked')
+    git(folder, 'worktree', 'add', '-q', linked)
+    await put(localOf(folder), mode('acceptEdits'))
+    expect(await startupModeOf({}, linked, files)).toEqual({ kind: 'mode', mode: 'acceptEdits' })
+  })
+
+  it("reads the repository root's local settings from a subfolder", async () => {
+    await repo()
+    const sub = path.join(folder, 'apps', 'web')
+    await fs.mkdir(sub, { recursive: true })
+    await put(localOf(folder), mode('acceptEdits'))
+    expect(await startupModeOf({}, sub, files)).toEqual({ kind: 'mode', mode: 'acceptEdits' })
+    // Of two local files that disagree, the looser one is named.
+    await put(localOf(sub), mode('default'))
+    expect(await startupModeOf({}, sub, files)).toEqual({ kind: 'mode', mode: 'acceptEdits' })
+  })
+
+  it('is unknown when the repository root cannot be resolved', async () => {
+    await put(path.join(folder, '.git'), `gitdir: ${path.join(root, 'gone', 'worktrees', 'x')}\n`)
+    expect(await read()).toEqual({ kind: 'unknown' })
+  })
+
+  it("reads CLAUDE_CONFIG_DIR's settings, which the spawn inherits", async () => {
+    const dir = path.join(root, 'config')
+    await put(path.join(dir, 'settings.json'), mode('dontAsk'))
+    vi.stubEnv('CLAUDE_CONFIG_DIR', dir)
+    expect(await startupModeOf({}, folder)).toEqual({ kind: 'mode', mode: 'dontAsk' })
+    vi.unstubAllEnvs()
   })
 
   it('counts --settings and --setting-sources', async () => {
@@ -68,9 +139,19 @@ describe('the mode a session starts with', () => {
     expect(await read({ settings: 'extra.json' })).toEqual({ kind: 'mode', mode: 'dontAsk' })
   })
 
-  it("is Claude Code's own default when nothing sets one", async () => {
+  it('is auto when nothing sets a mode', async () => {
     await put(files.user, { model: 'x' })
-    expect(await read()).toEqual({ kind: 'own-default' })
+    expect(await read()).toEqual({ kind: 'mode', mode: 'auto', unset: true })
+  })
+
+  it.each([
+    '[]',
+    '{"permissions":"all"}',
+    '{"permissions":{"defaultMode":1}}',
+    '{"permissions":{"defaultMode":"yolo"}}'
+  ])('is unknown, never a mild mode, for the malformed %s', async (text) => {
+    await put(files.user, text)
+    expect(await read()).toEqual({ kind: 'unknown' })
   })
 
   it('is unknown when a file that could set it cannot be read', async () => {
