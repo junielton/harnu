@@ -475,3 +475,89 @@ describe('U4 S-5 — a long page among pages with some words', () => {
     expect(answer.pages[0].missing).toEqual(['echo'])
   })
 })
+
+describe('U4 S-5 delta 1 — words are counted by passage for the order', () => {
+  const apart = (gap: number, ...lines: string[]): string =>
+    lines.join(`\n${'filler\n'.repeat(gap - 1)}`) + '\n'
+  const card = '# Card\n\nalpha bravo\ncharlie\n'
+
+  it('puts a card with the words in one passage before a long page holding them far apart', async () => {
+    await write({
+      decisions: `# Decisions\n\n${apart(300, 'alpha', 'bravo', 'charlie')}`,
+      'roadmap/T1-card': card
+    })
+    const answer = await queryMemory(dir, 'alpha bravo charlie')
+    expect(ids(answer.pages)).toEqual(['roadmap/T1-card', 'decisions'])
+    // `missing` still says what is nowhere on the page.
+    expect(answer.pages.map((p) => p.missing)).toEqual([undefined, undefined])
+  })
+
+  it('takes a passage of 8 lines at most', async () => {
+    await write({
+      'pages/rule-eight': `# Eight\n\n${apart(7, 'alpha', 'bravo charlie')}`,
+      'pages/rule-nine': `# Nine\n\n${apart(8, 'alpha alpha alpha', 'bravo bravo charlie')}`
+    })
+    expect(await listed(dir, 'alpha bravo charlie')).toEqual([
+      'pages/rule-eight',
+      'pages/rule-nine'
+    ])
+  })
+
+  it('never takes a passage across a heading', async () => {
+    await write({
+      decisions: '# Decisions\n\n## One\n\nalpha\n## Two\n\nbravo charlie\n',
+      'roadmap/T1-card': card
+    })
+    expect(await listed(dir, 'alpha bravo charlie')).toEqual(['roadmap/T1-card', 'decisions'])
+  })
+
+  it('counts a page with the query as written as lacking none', async () => {
+    await write({
+      decisions: `# Decisions\n\nalpha bravo\n${'filler\n'.repeat(20)}charlie\n`,
+      'roadmap/T1-card': card
+    })
+    expect(await listed(dir, 'alpha bravo')).toEqual(['decisions', 'roadmap/T1-card'])
+  })
+
+  it('gives one line to a page whose words are far apart while a page holds them in one passage', async () => {
+    await write({
+      decisions: `# Decisions\n\n${apart(20, 'alpha', 'bravo', 'charlie')}`,
+      'roadmap/T1-card': card
+    })
+    const answer = await queryMemory(dir, 'alpha bravo charlie')
+    expect(answer.matches.filter((m) => m.page === 'roadmap/T1-card')).toHaveLength(2)
+    expect(answer.matches.filter((m) => m.page === 'decisions')).toHaveLength(1)
+    expect(answer.truncated).toBe(true)
+  })
+
+  it('brings no neighbour of such a page in ahead of a page with words', async () => {
+    await write({
+      decisions: `# Decisions\n\n[[rule-linked]] alpha\n${'filler\n'.repeat(20)}bravo charlie\n`,
+      'pages/rule-linked': '# Linked\n',
+      'roadmap/T1-card': card
+    })
+    expect(await listed(dir, 'alpha bravo charlie')).toEqual([
+      'roadmap/T1-card',
+      'decisions',
+      'pages/rule-linked'
+    ])
+  })
+})
+
+describe('U4 S-5 delta 1 — at most 8 lines a page', () => {
+  it('keeps those holding the most words, then file order, and still counts every line', async () => {
+    const lines = ['alpha', ...Array<string>(9).fill('alpha'), 'alpha bravo', 'alpha']
+    await write({ 'pages/rule-many': `# Many\n\n${lines.join('\n')}\n` })
+    const answer = await queryMemory(dir, 'alpha bravo')
+    expect(answer.matches.map((m) => m.line)).toEqual([13, 3, 4, 5, 6, 7, 8, 9])
+    expect(answer.pages[0].hits).toBe(12)
+    expect(answer.truncated).toBe(true)
+  })
+
+  it('says nothing was cut when a page has 8', async () => {
+    await write({ 'pages/rule-eight': `# Eight\n\n${'alpha\n'.repeat(8)}` })
+    const answer = await queryMemory(dir, 'alpha')
+    expect(answer.matches).toHaveLength(8)
+    expect(answer.truncated).toBe(false)
+  })
+})
