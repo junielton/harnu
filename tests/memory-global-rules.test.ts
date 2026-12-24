@@ -132,7 +132,7 @@ describe('a ticket key in any case', () => {
     passEach([
       `Free ${key('port', 3000)}, ${key('exit', 137)}, ${key('code', 137)}, ${key('http', 404)}.`,
       `Use ${key('UTF', 16)}, ${key('sha', 256)}, ${key('iso', 8601)}, ${key('AES', 256)}.`,
-      `Use text-gray-500 and bg-blue-600, ${key('chmod', 600)} too.`,
+      `Use text-${key('gray', 500)} and bg-${key('blue', 600)}, ${key('chmod', 600)} too.`,
       `${key('porta', 5432)} e ${key('erro', 500)}.`,
       `${key('zor', 14)} is two digits in lower case.`,
       'A run is 550e8400-e29b-41d4-dead-446655440000.'
@@ -142,12 +142,14 @@ describe('a ticket key in any case', () => {
   it('reads two digits in the file name when the title writes the word in capitals', () => {
     const at = (title: string, slug: string): string =>
       locatePrivacy({ title, slug, body: 'Retry.' }, ctx).kinds.join('+')
-    expect(at('ZOR 14 came back', 'zor-14-came-back')).toBe('tracker-key')
-    expect(at('Zor 14 came back', 'zor-14-came-back')).toBe('')
-    expect(at('Node 22 came back', 'node-22-came-back')).toBe('')
-    expect(at('HTTP 404 came back', 'http-404-came-back')).toBe('')
+    const zor = `${key('zor', 14)}-came-back`
+    expect(at('ZOR 14 came back', zor)).toBe('tracker-key')
+    expect(at('Zor 14 came back', zor)).toBe('')
+    expect(at('Node 22 came back', `${key('node', 22)}-came-back`)).toBe('')
+    expect(at('HTTP 404 came back', `${key('http', 404)}-came-back`)).toBe('')
     expect(at('PROJ 231 came back', 'proj-231-came-back')).toBe('tracker-key')
-    expect(at('Port 5432 and exit code 137', 'port-5432-and-exit-code-137')).toBe('')
+    const port = `${key('port', 5432)}-and-exit-${key('code', 137)}`
+    expect(at('Port 5432 and exit code 137', port)).toBe('')
   })
 })
 

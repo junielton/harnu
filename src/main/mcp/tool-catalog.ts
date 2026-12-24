@@ -1778,7 +1778,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_promote',
     description:
-      "Propose one typed `rule` or `gotcha` page of this repository's memory for the GLOBAL memory, which every project on this machine reads. It only files a proposal: the operator reads it and accepts or rejects it, and nothing else writes the global memory. Write the source page so that it names no repository, client, person or path. A page that does is refused PROMOTE_PRIVACY with the `kinds` that matched (never the text): edit the source page and propose it again. PROMOTE_NOT_PROMOTABLE: the page is of another kind, retracted or superseded. PROMOTE_DUPLICATE: a global or pending page already has the title, and `existing` names it. PROMOTE_UNCHECKED: the check could not be made, so nothing was filed.",
+      "Propose one typed `rule` or `gotcha` page of this repository's memory for the GLOBAL memory, which every project on this machine reads. It only files a proposal: the operator reads it and accepts or rejects it, and nothing else writes the global memory. Write the source page so that it names no repository, client, person or path. A page that does is refused PROMOTE_PRIVACY with the `kinds` that matched and `where` (title, file name, text, note), never the text: edit the source page and propose it again. PROMOTE_NOT_PROMOTABLE: the page is of another kind, retracted or superseded. PROMOTE_DUPLICATE: a global or pending page already has the title, and `existing` names it. PROMOTE_UNCHECKED: the check could not be made, so nothing was filed.",
     inputSchema: z.object({
       folder: z
         .string()

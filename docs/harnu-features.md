@@ -275,10 +275,14 @@ ANY project, write it as a typed page first, then `memory_promote({ folder, page
 'pages/<rule|gotcha>-…', note? })` files a **proposal**: ACK `proposalId`, `kind`, `title`, `slug`.
 It runs free. Only the operator accepts, rejects or retires, in the Global tab of Project memory, so
 say it is waiting there and never that it is in the global memory; no verb does those. The page must
-name no repository, client, person or path: `PROMOTE_PRIVACY` lists the `kinds` that matched (never
-the text), so edit the source page and propose again. Also refused: `PROMOTE_NOT_PROMOTABLE`
+name no repository, client, person or path: `PROMOTE_PRIVACY` lists the `kinds` that matched and
+`where` (`title`, `file name`, `text`, `note`), never the text, so edit the source page and propose
+again. A path or a project name made of ordinary words (`/etc/docker/daemon.json`, `src/index.ts`)
+passes, and `port-3000` is no ticket key. A word, a dash and three digits in any case is one, and
+e-mail addresses, internal hosts and public repository addresses are refused. Also refused: `PROMOTE_NOT_PROMOTABLE`
 (another kind, retracted or superseded), `PROMOTE_DUPLICATE` (`existing` names the page with that
-title), `PROMOTE_UNCHECKED` (git or the private denylist could not be read; nothing was filed).
+title), `PROMOTE_UNCHECKED` (git, the
+repository's files, its memory or the private denylist could not be read; nothing was filed).
 **Write everything you persist to memory** — `hot`, decisions,
 digests, roadmap/kanban cards, session summaries — **in Harnu's configured app language**
 (named in the app-language line at the very end of these instructions); chat stays in the

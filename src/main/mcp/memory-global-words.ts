@@ -5,7 +5,7 @@
  * and technology words. A path is refused only when one of its segments holds another word, and a
  * repository or folder name made of these words alone is not forbidden.
  *
- * `COUNTABLE` holds words a number normally follows (`port-3000`, `text-gray-500`), which are
+ * `COUNTABLE` holds words a number normally follows (a port, an exit code, a shade of a colour), which are
  * therefore no ticket key. It is narrower on purpose: `app`, `web` or `api` name no one, yet are
  * common tracker prefixes.
  */
