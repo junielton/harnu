@@ -76,7 +76,9 @@ export const isGraphPage = (page: string): boolean => !NOT_NODES.has(page)
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
+/** A fence opened on a list line: one or more markers, each with one to four spaces after it. */
+const LIST_FENCE = /^([ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]{1,4})+)(`{3,}|~{3,})(.*)$/
+const FENCE_CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/
 const HEADING = /^#{1,6} /
 const WIKI_LINK = /\[\[([^[\]]*)\]\]/g
 
@@ -122,6 +124,31 @@ function maskCodeSpans(line: string): string {
   return out.join('')
 }
 
+/** The column a run of blanks or a list prefix ends at, a tab going to the next stop of four. */
+function columnOf(text: string): number {
+  let column = 0
+  for (const char of text) column += char === '\t' ? 4 - (column % 4) : 1
+  return column
+}
+
+interface Fence {
+  mark: string
+  size: number
+  /** The column of the list item's text for a fence opened on a list line, else 0. */
+  indent: number
+}
+
+/** The fence a line opens, if any. */
+function fenceOpened(line: string): Fence | null {
+  const plain = FENCE_OPEN.exec(line)
+  const listed = plain ? null : LIST_FENCE.exec(line)
+  const run = plain?.[1] ?? listed?.[2]
+  const info = plain?.[2] ?? listed?.[3]
+  // A backtick fence's info string holds no backtick: else it is inline code.
+  if (!run || (run[0] === '`' && info?.includes('`'))) return null
+  return { mark: run[0], size: run.length, indent: listed ? columnOf(listed[1]) : 0 }
+}
+
 /** The name a written link points at: no alias, no heading, no `.md`. */
 const targetOf = (raw: string): string =>
   raw.split('|')[0].split('#')[0].trim().replace(/\.md$/i, '')
@@ -142,22 +169,24 @@ function scan(content: string): ParsedText {
   const links: LinkRef[] = []
   const headings: number[] = []
   let firstHeading = ''
-  let fence: { mark: string; size: number } | null = null
+  let fence: Fence | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (i > close) {
       if (fence) {
-        const end = FENCE_CLOSE.exec(line)?.[1]
-        if (end && end[0] === fence.mark && end.length >= fence.size) fence = null
-        continue
+        const indent = columnOf(/^[ \t]*/.exec(line)![0])
+        // A list item's fence ends where the item does: at a line not indented into its text.
+        if (indent >= fence.indent || !line.trim()) {
+          const end = FENCE_CLOSE.exec(line)?.[1]
+          const closes = end && end[0] === fence.mark && end.length >= fence.size
+          if (closes && indent - fence.indent <= 3) fence = null
+          continue
+        }
+        fence = null
       }
-      const open = FENCE_OPEN.exec(line)
-      // A backtick fence's info string holds no backtick: else it is inline code.
-      if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
-        fence = { mark: open[1][0], size: open[1].length }
-        continue
-      }
+      fence = fenceOpened(line)
+      if (fence) continue
       if (HEADING.test(line)) {
         headings.push(i + 1)
         if (!firstHeading && line.startsWith('# ')) firstHeading = line.slice(2).trim()
@@ -306,8 +335,10 @@ export function resolveLinks(
 
 /** The index over pages already parsed: keys sorted, links resolved. */
 export function assembleIndex(entries: ReadonlyMap<string, PageEntry>, builtAt: string): LinkIndex {
-  const pages: Record<string, PageEntry> = {}
-  for (const id of [...entries.keys()].sort(byText)) pages[id] = entries.get(id)!
+  // `fromEntries` makes a page named `__proto__` a key; assigning it would set the prototype.
+  const pages: Record<string, PageEntry> = Object.fromEntries(
+    [...entries.keys()].sort(byText).map((id) => [id, entries.get(id)!])
+  )
   return { schema: LINK_INDEX_SCHEMA, builtAt, pages, ...resolveLinks(pages) }
 }
 
