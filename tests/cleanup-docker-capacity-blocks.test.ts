@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 // U3.7 AC-2/AC-5: the Docker card's new blocks, from the approved mockup (screen docker-card).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import CleanupDockerCard from '../src/renderer/src/components/CleanupDockerCard.vue'
 import { i18n } from '../src/renderer/src/i18n'
+import { useUiStore } from '../src/renderer/src/stores/ui'
 import enMessages from '../src/renderer/src/i18n/en.json'
 import ptMessages from '../src/renderer/src/i18n/pt-BR.json'
 import { defaultGcPrefs } from '../src/main/gc/gc-prefs'
@@ -179,6 +181,42 @@ describe('Paused stacks block', () => {
   it("ages follow the screen's clock, not one of the card's own", () => {
     const w = mountCard({ paused: [paused('proj-12', 24)], now: NOW + 24 * HOUR })
     expect(w.get('[data-testid="docker-paused-row"]').text()).toContain('idle 2 d')
+  })
+
+  it('confirms a copy on the clicked row only, for two seconds', async () => {
+    vi.useRealTimers() // the suite's Date-only clock has to go before timers can be faked
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const w = mountCard({ paused: [paused('proj-12', 5), paused('proj-15', 48)] })
+    const [first, second] = w.findAll('[data-testid="docker-paused-copy"]')
+    await first!.trigger('click')
+    await flushPromises()
+    expect(first!.attributes('aria-label')).toBe('Copied')
+    expect(second!.attributes('aria-label')).toBe('Copy restore command for proj-15')
+    vi.advanceTimersByTime(2000)
+    await flushPromises()
+    expect(first!.attributes('aria-label')).toBe('Copy restore command for proj-12')
+  })
+
+  it('a clipboard failure raises a toast instead of claiming a copy', async () => {
+    setActivePinia(createPinia())
+    const writeText = vi.fn(async () => {
+      throw new Error('denied')
+    })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const toast = vi.spyOn(useUiStore(), 'pushToast')
+    const w = mountCard({ paused: [paused('proj-12', 5)] })
+    const button = w.get('[data-testid="docker-paused-copy"]')
+    await button.trigger('click')
+    await flushPromises()
+    expect(button.attributes('aria-label')).toBe('Copy restore command for proj-12')
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast.mock.calls[0]![0]).toMatchObject({
+      kind: 'danger',
+      title: "Couldn't copy to the clipboard."
+    })
   })
 
   it('says "None paused" when nothing is paused', () => {

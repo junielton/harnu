@@ -3035,7 +3035,9 @@
           "idle": "idle {age}",
           "copy": "Copy restore command for {name}",
           "more": "+ {n} more in Inspect stacks",
-          "note": "Stopped when idle; volumes kept. Start one again with its compose up -d command."
+          "note": "Stopped when idle; volumes kept. Start one again with its compose up -d command.",
+          "copied": "Copied",
+          "copyFailed": "Couldn't copy to the clipboard."
         },
         "actions": {
           "title": "Automatic actions",

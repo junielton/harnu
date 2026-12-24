@@ -11332,7 +11332,9 @@ false`, or no pass has read it yet): neutral badge **Unknown**, an `Info` 12px g
 - **Paused stacks** (`data-testid="docker-paused"`). Heading "Paused stacks"; "{n} paused" (13px, tabular) or "None paused"
   in `--text-3`; during the report-only first cycle "Would pause {n}" counts the plan's `pause` items instead. Up to 3 rows,
   newest first: mono 11px stack name, "idle {age}" in `--text-4` (the time since the pause), and an icon-only **Copy restore
-  command** button (22px, `Copy` 12px) that copies the stack's `compose up -d` command; a fourth and later stack reads "+ {n}
+  command** button (22px, `Copy` 12px) that copies the stack's `compose up -d` command. A successful copy turns that row's
+  icon into a `--green` `Check` titled "Copied" for 2s; a failed one raises a Danger toast "Couldn't copy to the clipboard."
+  (the command is not on the card to select by hand). A fourth and later stack reads "+ {n}
   more in Inspect stacks". Footer caption: "Stopped when idle; volumes kept. Start one again with its `compose up -d` command."
   The word is **Paused**, never "parked".
 - **Automatic actions** (`data-testid="docker-actions"`, `col-span-full`, last in the grid). Heading "Automatic actions" with
