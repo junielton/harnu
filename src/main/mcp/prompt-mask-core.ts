@@ -163,35 +163,55 @@ const USER = /[^\s:/?#@[\]]{0,256}:/y
 const PORT = /\d+(?:[/?#]|$)/y
 /** A password that is already a mask, then its host: no other `@` before the path. */
 const MASKED_PASSWORD = /\[redacted(?::[a-z-]+)?\]@[^@/?#]*(?:[/?#]|$)/y
+/** What a path, a query or a fragment starts with: the shared rule stops at them. */
+const BEFORE_SIGN = /[^/?#]*/y
+/** Between two URLs written together. */
+const NEXT_URL = /[,;](?=[a-z][\w+.-]*:\/\/)/gi
+
+/** A run cut into the URLs written together in it, each with where it starts. */
+function* urlsOf(run: string): Iterable<[offset: number, url: string]> {
+  let start = 0
+  let nextAt = run.indexOf('@')
+  for (const cut of run.matchAll(NEXT_URL)) {
+    // Cut only after an `@`: before one, the `,` may be inside the password.
+    if (nextAt < 0 || nextAt > cut.index) continue
+    yield [start, run.slice(start, cut.index)]
+    start = cut.index + 1
+    nextAt = run.indexOf('@', start)
+  }
+  yield [start, run.slice(start)]
+}
 
 /**
- * `https://<token>@host`, and the passwords the shared rule leaves: one that holds a `/`, one with
- * no user, and the rest of one it masked in part.
+ * `https://<token>@host`, and the passwords the shared rule leaves: one that holds a `/`, `?` or
+ * `#`, one with no user, and the rest of one it masked in part.
  */
 const urlCredentials: Rule = function* (text) {
   for (const run of text.matchAll(RUN)) {
-    const word = run[0]
-    if (!word.includes('://')) continue
-    const lastAt = word.lastIndexOf('@')
-    // Looked for once a run: a search from each `://` would read the run again and again.
-    const lastMask = word.lastIndexOf('[redacted')
-    for (let i = word.indexOf('://'); i >= 0 && i + 3 < lastAt; i = word.indexOf('://', i + 3)) {
-      const lone = at(LONE_USER, word, i + 3)
-      if (lone && lone[0].length >= LONE_USER_MIN && !isMask(lone[0])) {
-        yield [run.index + i + 3, run.index + i + 3 + lone[0].length, USER_MASK]
+    if (!run[0].includes('://')) continue
+    for (const [offset, word] of urlsOf(run[0])) {
+      const base = run.index + offset
+      const lastAt = word.lastIndexOf('@')
+      // Looked for once a URL: a search from each `://` would read it again and again.
+      const lastMask = word.lastIndexOf('[redacted')
+      for (let i = word.indexOf('://'); i >= 0 && i + 3 < lastAt; i = word.indexOf('://', i + 3)) {
+        const lone = at(LONE_USER, word, i + 3)
+        if (lone && lone[0].length >= LONE_USER_MIN && !isMask(lone[0])) {
+          yield [base + i + 3, base + i + 3 + lone[0].length, USER_MASK]
+          continue
+        }
+        const user = at(USER, word, i + 3)
+        if (!user) continue
+        const from = i + 3 + user[0].length
+        const noUser = user[0] === ':'
+        // A number there is a port, and what follows it is not a password: `host:3000/users/@me`.
+        if (from >= lastAt || (!noUser && (at(PORT, word, from) || word[from] === '/'))) continue
+        if (at(MASKED_PASSWORD, word, from)) continue
+        const sign = from + at(BEFORE_SIGN, word, from)![0].length
+        if (!noUser && !(lastMask >= from) && sign >= lastAt) continue
+        yield [base + from, base + lastAt]
         break
       }
-      const user = at(USER, word, i + 3)
-      if (!user) continue
-      const from = i + 3 + user[0].length
-      const noUser = user[0] === ':'
-      // A number there is a port, and what follows it a path: `host:3000/users/@me`.
-      if (from >= lastAt || (!noUser && (at(PORT, word, from) || word[from] === '/'))) continue
-      if (at(MASKED_PASSWORD, word, from)) continue
-      const slash = word.indexOf('/', from)
-      if (!noUser && !(lastMask >= from) && (slash < 0 || slash >= lastAt)) continue
-      yield [run.index + from, run.index + lastAt]
-      break
     }
   }
 }
