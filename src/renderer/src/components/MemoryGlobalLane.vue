@@ -133,10 +133,10 @@ async function answer<T extends Answer>(
   focusAfter(next)
 }
 
-const accept = (id: string): Promise<void> =>
+const accept = ({ id, version }: Listed['pending'][number]): Promise<void> =>
   answer(
     id,
-    () => window.api.memoryGlobalAccept(id),
+    () => window.api.memoryGlobalAccept(id, version),
     (res) => ({
       title: t('memoryPane.global.toast.accepted'),
       file: `~/.harnu/global/${res.data.page.slice('global/'.length)}.md`,
@@ -231,7 +231,7 @@ const pageOf = (kind: string, slug: string): string =>
               tone="accent"
               :aria-disabled="busy || undefined"
               @keydown="once"
-              @click="accept(row.id)"
+              @click="accept(row)"
             >
               {{ $t('memoryPane.global.accept') }}
             </MemoryRowButton>

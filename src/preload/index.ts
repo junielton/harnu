@@ -2175,8 +2175,8 @@ const api = {
   },
   // Memory U4: the global memory and the operator's doors to it. No MCP verb does any of these.
   memoryGlobalList: (): Promise<GlobalListResult> => ipcRenderer.invoke('memory:global:list'),
-  memoryGlobalAccept: (id: string): Promise<GlobalAcceptResult> =>
-    ipcRenderer.invoke('memory:global:accept', { id }),
+  memoryGlobalAccept: (id: string, version: string): Promise<GlobalAcceptResult> =>
+    ipcRenderer.invoke('memory:global:accept', { id, version }),
   memoryGlobalReject: (id: string): Promise<GlobalRejectResult> =>
     ipcRenderer.invoke('memory:global:reject', { id }),
   memoryGlobalRetire: (page: string): Promise<GlobalRetireResult> =>
