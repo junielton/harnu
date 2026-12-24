@@ -109,25 +109,26 @@ const days = computed(() =>
 const deal = computed(() => (worker.value ? dealModel(worker.value, props.now, tr) : null))
 /** The mode a session of this folder starts with now, read again at every wake. */
 const startup = ref<{ folder: string; mode: StartupMode } | null>(null)
-let startupReads = 0
-watch(
-  () => [worker.value?.folder, worker.value?.wakeCount, worker.value?.state] as const,
-  async ([folder]) => {
-    const me = ++startupReads
-    if (!folder) return
-    // What the last read said is not what this one will say.
-    startup.value = null
-    const mode = await window.api.claudeConfigStartupMode(folder).catch(() => null)
-    if (me === startupReads) startup.value = { folder, mode: mode ?? { kind: 'unknown' } }
-  },
-  { immediate: true }
-)
 const allowed = computed<Allowed>(() => {
   const w = worker.value
   if (!w) return { text: '' }
   const read = startup.value?.folder === w.folder ? startup.value.mode : null
   return workerAllowed(w, read, tr)
 })
+let startupReads = 0
+watch(
+  // Three getters, not one array: every push replaces the worker, which is no reason to read again.
+  [() => worker.value?.folder, () => worker.value?.wakeCount, () => worker.value?.state] as const,
+  async ([folder]) => {
+    const me = ++startupReads
+    if (!folder) return
+    // What the last read said is not what this one will say, but a warning stays until it lands.
+    if (startup.value?.folder !== folder || !allowed.value.warn) startup.value = null
+    const mode = await window.api.claudeConfigStartupMode(folder).catch(() => null)
+    if (me === startupReads) startup.value = { folder, mode: mode ?? { kind: 'unknown' } }
+  },
+  { immediate: true }
+)
 const context = computed(() => {
   const percent = worker.value?.contextPercent
   return percent === undefined ? null : Math.round(Math.min(100, Math.max(0, percent)))

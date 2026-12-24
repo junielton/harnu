@@ -616,7 +616,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             <input
               type="number"
               min="1"
-              class="w-14 font-mono tabular-nums"
+              class="w-14 font-mono tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
               :class="[INPUT, inputBorder(refused('target'))]"
               :value="form.checksTimes"
               :aria-invalid="refused('target') && badNumber(form.checksTimes) ? 'true' : undefined"
@@ -753,7 +753,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             <input
               type="number"
               min="1"
-              class="w-14 font-mono tabular-nums"
+              class="w-14 font-mono tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
               :class="[INPUT, inputBorder(refused('limits'))]"
               :value="form.days"
               :aria-invalid="refused('limits') && badNumber(form.days) ? 'true' : undefined"
@@ -765,7 +765,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             <input
               type="number"
               min="1"
-              class="w-14 font-mono tabular-nums"
+              class="w-14 font-mono tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
               :class="[INPUT, inputBorder(refused('limits'))]"
               :value="form.maxWakes"
               :aria-invalid="refused('limits') && badNumber(form.maxWakes) ? 'true' : undefined"
