@@ -158,7 +158,9 @@ const displayRows = computed(() =>
 /** The rows drawn, with the fold in its place: `null` is the fold. */
 const rowsWithFold = computed(() => {
   const rows: ((typeof displayRows.value)[number] | null)[] = [...displayRows.value]
-  if (sessionRows.value.workerCount > 0) rows.splice(sessionRows.value.foldAt, 0, null)
+  const { workersOpen, workerCount, hiddenWorkerCount, foldAt } = sessionRows.value
+  // Nothing left to show, no fold.
+  if ((workersOpen ? workerCount : hiddenWorkerCount) > 0) rows.splice(foldAt, 0, null)
   return rows
 })
 
@@ -263,7 +265,11 @@ function onSelectTeammate(session: Session): void {
         <span class="flex-1 truncate leading-[14px]">{{
           sessionRows.workersOpen
             ? $t('sidebar.workers.hide')
-            : $t('sidebar.workers.show', { n: sessionRows.workerCount }, sessionRows.workerCount)
+            : $t(
+                'sidebar.workers.show',
+                { n: sessionRows.hiddenWorkerCount },
+                sessionRows.hiddenWorkerCount
+              )
         }}</span>
       </button>
       <template v-for="{ session: s, mission } in [row]" v-else :key="s.sessionId">

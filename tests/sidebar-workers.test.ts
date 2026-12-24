@@ -123,6 +123,21 @@ describe('folded by default', () => {
     expect(w.get('[data-test=workers-fold]').attributes('aria-expanded')).toBe('false')
   })
 
+  it('counts only the workers it is not already showing', async () => {
+    const { w, sessions } = await open()
+    sessions.selectedId = 's-new'
+    await flushPromises()
+    expect(w.get('[data-test=workers-fold]').text()).toBe('Show 1 worker')
+  })
+
+  it('draws no fold when the only worker is already shown', async () => {
+    const { w, sessions } = await open([worker({ sessionIds: ['s-new'] })])
+    sessions.selectedId = 's-new'
+    await flushPromises()
+    expect(ids(w)).toContain('s-new')
+    expect(w.find('[data-test=workers-fold]').exists()).toBe(false)
+  })
+
   it('draws no row in a folder with no worker', async () => {
     const { w } = await open([])
     expect(ids(w).sort()).toEqual(['s-mine', 's-new', 's-old'])

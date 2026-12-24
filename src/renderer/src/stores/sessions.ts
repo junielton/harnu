@@ -520,6 +520,8 @@ export interface Folder extends Omit<FolderEntry, 'sessions'> {
 /** A folder's sidebar rows, with what its "Show {n} workers" row says. */
 type FolderRows = SessionRows<Session> & {
   workerCount: number
+  /** The workers the closed fold is not already showing: what "Show {n} workers" counts. */
+  hiddenWorkerCount: number
   workersOpen: boolean
   /** How many of `rows` come before the fold. */
   foldAt: number
@@ -2709,6 +2711,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       rows: [...others, ...shown],
       teammatesByLeader: built.teammatesByLeader,
       workerCount: workers.length,
+      hiddenWorkerCount: workers.length - shown.length,
       workersOpen,
       foldAt: others.length
     }
@@ -2717,7 +2720,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     const folder = findFolderByPath(path)
     return folder
       ? buildFolderRows(folder)
-      : { rows: [], teammatesByLeader: new Map(), workerCount: 0, workersOpen: false, foldAt: 0 }
+      : {
+          rows: [],
+          teammatesByLeader: new Map(),
+          workerCount: 0,
+          hiddenWorkerCount: 0,
+          workersOpen: false,
+          foldAt: 0
+        }
   })
 
   function sidebarSessionRows(folder: Folder): FolderRows {
