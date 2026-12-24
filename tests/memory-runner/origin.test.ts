@@ -12,6 +12,7 @@ import { resolveMemoryLocation } from '../../src/main/mcp/memory-store'
 import { registerMemoryReadHandlers } from '../../src/main/memory-ipc'
 import {
   closeMemoryRunner,
+  BEAT_MS,
   startMemoryRunner,
   type ConsolidationView
 } from '../../src/main/memory-runner/runtime'
@@ -43,10 +44,16 @@ const START = new Date(2026, 10, 10, 10, 0, 0).getTime()
 const TODAY = '2026-11-10'
 const ID = '11111111-0000-4000-8000-000000000001'
 const OTHER_ID = '22222222-0000-4000-8000-000000000001'
+const THIRD_ID = '33333333-0000-4000-8000-000000000001'
+const CLOSED = 'transcripts-unreadable'
 const AS_ROOT = process.getuid?.() === 0
 
 const realDelay = setTimeout
-const before = { path: process.env.PATH, config: process.env.CLAUDE_CONFIG_DIR }
+const before = {
+  path: process.env.PATH,
+  config: process.env.CLAUDE_CONFIG_DIR,
+  home: process.env.HOME
+}
 
 let root = ''
 let projects = ''
@@ -185,6 +192,7 @@ afterEach(async () => {
   await __resetFleetModelForTests()
   __setRootDirForTests(null)
   process.env.PATH = before.path
+  process.env.HOME = before.home
   if (before.config === undefined) delete process.env.CLAUDE_CONFIG_DIR
   else process.env.CLAUDE_CONFIG_DIR = before.config
   clearClaudePathCache()
@@ -246,19 +254,81 @@ describe('a transcript the app does not list is still judged', () => {
     digest()
     await heldBack()
   })
+})
 
-  it.skipIf(AS_ROOT)('leaves a session out when a project folder cannot be entered', async () => {
-    fs.mkdirSync(path.join(projects, '-somebody-elses'))
-    unreadable(path.join(projects, '-somebody-elses'))
-    digest()
-    await heldBack()
+/** Turns the clock to the next tick and waits for what it says. */
+async function nextTick(): Promise<ConsolidationView> {
+  const last = (await view()).lastReport?.at
+  for (let i = 0; i < 1000; i++) {
+    await vi.advanceTimersByTimeAsync(i === 0 ? BEAT_MS + 10_000 : 0)
+    const seen = await view()
+    if (seen.lastReport && seen.lastReport.at !== last) return seen
+    await new Promise((done) => realDelay(done, 5))
+  }
+  throw new Error('no next report')
+}
+
+/** A folder of the transcripts root that nobody can enter. */
+function closedFolder(): string {
+  const dir = path.join(projects, '-somebody-elses')
+  fs.mkdirSync(dir)
+  unreadable(dir)
+  return dir
+}
+
+const spent = (): number =>
+  JSON.parse(fs.readFileSync(path.join(env.userData, 'memory-runner', 'state.json'), 'utf8'))
+    .spentAll.tokens
+
+describe('nobody could look: nothing is marked done and the next tick asks again', () => {
+  it.skipIf(AS_ROOT)('waits on a folder it cannot enter, and goes on once it can', async () => {
+    const dir = closedFolder()
+    for (const id of [ID, OTHER_ID, THIRD_ID]) digest(id)
+    transcript(ID)
+
+    const held = await look()
+    expect(held).toMatchObject({ lastReport: { skipped: CLOSED, folder: dir }, pending: 3 })
+    expect(held.lastReport).not.toHaveProperty('otherModel')
+    expect(fs.existsSync(sent)).toBe(false)
+    expect(spent()).toBe(0)
+
+    fs.chmodSync(dir, 0o700)
+    const opened = await nextTick()
+    expect(opened.lastReport).toMatchObject({ status: 'ok', sessionId: ID })
+    expect(opened.pending).toBe(2)
   })
 
-  it.skipIf(AS_ROOT)('leaves a session out when the projects root cannot be listed', async () => {
+  it.skipIf(AS_ROOT)('waits on a projects root it cannot list, and names it', async () => {
     transcript(ID)
     digest()
     unreadable(projects)
-    await heldBack()
+
+    const held = await look()
+    expect(held).toMatchObject({ lastReport: { skipped: CLOSED, folder: projects }, pending: 1 })
+    expect(fs.existsSync(sent)).toBe(false)
+
+    fs.chmodSync(projects, 0o700)
+    expect((await nextTick()).lastReport).toMatchObject({ status: 'ok', sessionId: ID })
+  })
+
+  it.skipIf(AS_ROOT)('still leaves out a session another folder shows to be Bedrock', async () => {
+    closedFolder()
+    for (const id of [ID, OTHER_ID, THIRD_ID]) digest(id)
+    transcript(ID, BEDROCK)
+    transcript(OTHER_ID)
+
+    expect(await look()).toMatchObject({
+      lastReport: { skipped: CLOSED, otherModel: 1 },
+      pending: 2
+    })
+    expect(fs.existsSync(sent)).toBe(false)
+  })
+
+  it.skipIf(AS_ROOT)('writes the folder from the home directory, as a shell takes it', async () => {
+    process.env.HOME = root
+    closedFolder()
+    digest()
+    expect((await look()).lastReport).toMatchObject({ folder: '~/projects/-somebody-elses' })
   })
 })
 
@@ -280,6 +350,13 @@ describe('what still goes', () => {
     expect(fs.readFileSync(sent, 'utf8')).toContain('writes one file per note')
   })
 
+  it('is not held by a project folder that is gone', async () => {
+    fs.symlinkSync(path.join(root, 'removed'), path.join(projects, '-removed'))
+    transcript(ID)
+    digest()
+    expect((await look()).lastReport).toMatchObject({ status: 'ok' })
+  })
+
   it('takes no excerpt from a file only the disk lookup found', async () => {
     transcript(ID, { entrypoint: 'sdk-cli' })
     digest()
@@ -293,7 +370,7 @@ describe('the look on disk', () => {
     // Where `../escape` would lead from a project folder.
     fs.mkdirSync(path.join(projects, 'slug'))
     write(path.join(projects, 'escape.jsonl'), '{"type":"assistant","message":{}}\n')
-    expect(await originCheck()('../escape')).toBe(false)
+    expect(await originCheck()('../escape')).toBe('direct')
   })
 
   it('lists the project folders once for all the sessions it is asked about', async () => {
@@ -305,7 +382,7 @@ describe('the look on disk', () => {
     const answers = [await check(ID), await check(OTHER_ID), await check(ID)]
     const listings = spy.mock.calls.filter(([dir]) => dir === projects).length
     spy.mockRestore()
-    expect(answers).toEqual([false, true, false])
+    expect(answers).toEqual(['direct', 'elsewhere', 'direct'])
     expect(listings).toBe(1)
   })
 })

@@ -85,6 +85,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
       'state-unreadable',
       'other-provider',
       'settings-unreadable',
+      'transcripts-unreadable',
       'check-failed'
     ]
     for (const locale of [en, ptBR]) {
@@ -157,6 +158,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(section).toMatch(/transcript that is gone/i)
     expect(section).toMatch(/Microsoft Foundry or Claude Platform on AWS/i)
     expect(section).toMatch(/may answer with the same names and ids/i)
+    expect(section).toMatch(/cannot open a folder of Claude Code's transcripts/i)
     expect(section).toMatch(/titles of decisions and pages are sent whichever session wrote them/i)
     expect(section).not.toMatch(/model that is not Anthropic's/i)
     // Deleting the file is not the same: a page it had replaced stays replaced, with no successor.
