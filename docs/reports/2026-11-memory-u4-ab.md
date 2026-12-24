@@ -2,7 +2,7 @@
 
 Spec: [`docs/specs/2026-11-04-memory-u4-graph-global/spec.md`](../specs/2026-11-04-memory-u4-graph-global/spec.md) (slice S-5, AC-39 and AC-40, D-12). Protocol: [`docs/specs/2026-11-04-memory-benchmark/spec.md`](../specs/2026-11-04-memory-benchmark/spec.md), "A/B protocol".
 
-**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. The better score comes from the new ranked search, which matches words instead of the query as one string. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's size limits with titles of ordinary length, but **not in the worst cases**: with 120-character titles the page-less `memory_read` grows by 1,235 bytes (limit 1,024), and with a boot block filled to its cap the handoff grows by 602 characters (limit 600).
+**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Almost all of the gain comes from matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's size limits with titles of ordinary length, but **not in the worst cases**: with 120-character titles the page-less `memory_read` grows by 1,235 bytes (limit 1,024), and with a boot block filled to its cap the handoff grows by 602 characters (limit 600).
 
 ## What was run
 
@@ -61,7 +61,7 @@ The same script also asks the frozen set, and reads 3 lower than the benchmark t
 | Old                                    | 33           | 0               | 33                        | 0                            |
 | New, with or without links             | 41           | 42              | 42                        | 42                           |
 
-The reason is the script, not the search. It takes a gold given as a decision entry id (`e-…`) for a page name, and 3 frozen questions have no other gold, so it can never score them. The counts line up with the benchmark's once those 3 are added (old `query` 36 is its 0.7826, new `query` 44 its strict 0.9565, new `question` 45 its verbatim 0.9783), but the script was not fixed and run again.
+The reason is the script, not the search. It takes a gold given as a decision entry id (`e-…`) for a page name, and 3 frozen questions have no other gold, so it can never score them. The counts line up with the benchmark's once those 3 are added (old `query` 36 is its 0.7826, new `query` 44 its strict 0.9565, new `question` 45 its verbatim 0.9783), but the script was not fixed and run again. The holdout has no gold of that form (0 of 40, checked), so its counts stand.
 
 ## Links (AC-39): unmet
 
@@ -71,7 +71,7 @@ The reason is the script, not the search. It takes a gold given as a decision en
 
 The misses that remain are mostly cards and digests with near twins on the same subject, not missing words.
 
-D-12 also asks for the number at the merge of the ranked search (S-2). **It is not in this report:** it was not among the measurements.
+**At the merge of the ranked search (D-12).** `cf0a76b26`, ranked results with one hop of links, before the search by words: same command, window and questions, on a fresh copy of the memory (`index.md` 212,443 bytes). `recall_hit_at_5` 0.8043, strict 0.8043, verbatim 0, the same with `--no-graph`; `memory_read_default_bytes` 7,852. So ranking alone won one question of 46 over the 0.7826 baseline, and the search by words (up to `b0da2ec69`) won the rest.
 
 ## Size cost of the global layer (AC-40)
 
@@ -233,7 +233,7 @@ main().catch((err) => {
 
 ## The link index
 
-`rebuildLinkIndex` on the real memory, reads and write included: 166, 133, 119, 124 and 129 ms (five runs, warm disk, three other sessions working on the machine). 3,565 pages in the index, `links.json` 1,298,977 bytes. It was timed with a one-off script that is not part of this report.
+`rebuildLinkIndex` on the real memory, reads and write included: 166, 133, 119, 124 and 129 ms (five runs, warm disk, three other sessions working on the machine). 3,565 pages in the index, `links.json` 1,298,977 bytes. The script that timed it is not in the repository. It bundles `src/main/mcp/memory-store.ts` with esbuild, with the stubs of `scripts/memory-bench.mjs`, and five times removes `<copy>/.index`, calls `rebuildLinkIndex(<copy>, Date.now())` and takes `performance.now()` around the call.
 
 ## What was tried and dropped
 
