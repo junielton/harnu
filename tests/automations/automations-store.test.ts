@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
+import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -340,7 +341,7 @@ describe('keeps bots', () => {
     id: 'b-1',
     name: 'Ada',
     home: 'general',
-    folder: '/home/me/Harnu/bots/ada',
+    folder: path.join(homedir(), 'Harnu', 'bots', 'ada'),
     slug: 'ada',
     connectors: []
   }
@@ -407,7 +408,17 @@ describe('keeps bots', () => {
   })
 
   it('a bot that cannot be read makes the store read-only, and the file is not touched', async () => {
-    for (const bad of [{}, { ...bot, slug: '../..' }, { ...bot, folder: 'here' }, null]) {
+    const bots = path.dirname(bot.folder)
+    for (const bad of [
+      {},
+      { ...bot, slug: '../..' },
+      { ...bot, folder: 'here' },
+      { ...bot, folder: '/' },
+      { ...bot, folder: bots },
+      { ...bot, folder: path.join(bots, 'ada', 'memory') },
+      { ...bot, folder: path.join(bots, 'eve') },
+      null
+    ]) {
       const body = JSON.stringify({ version: 2, automations: [one], bots: [bot, bad] })
       await fs.writeFile(file, body)
       const store = await openAutomationsStore(file)

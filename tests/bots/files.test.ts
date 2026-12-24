@@ -5,6 +5,7 @@
  * not, in the bot's folder.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import {
@@ -12,6 +13,8 @@ import {
   JOURNAL_LIMIT,
   MEMORY_LINES,
   parseProposal,
+  PROPOSAL_LIMIT,
+  PROPOSALS_READ,
   WHO_LIMIT,
   type MemoryNote
 } from '../../src/main/bots/bots-core'
@@ -89,10 +92,12 @@ async function boot(): Promise<void> {
   const { registerBotsIpc } = await import('../../src/main/bots/ipc')
   const { registerMarkdownReadHandlers } = await import('../../src/main/markdown-read')
   const { registerMarkdownWriteHandlers } = await import('../../src/main/markdown-write')
+  const { registerMarkdownAttachHandlers } = await import('../../src/main/markdown-attach')
   shell.registerScheduler(() => null, { dispatch: async () => ({}) } as never)
   registerBotsIpc(() => null)
   registerMarkdownReadHandlers()
   registerMarkdownWriteHandlers()
+  registerMarkdownAttachHandlers()
   stop = shell.stopSchedulerTicker
   await shell.whenSchedulerLoaded()
 }
@@ -177,6 +182,9 @@ describe('creates a home without overwriting', () => {
       [{ who: ' \n' }, 'who', 'needWho'],
       [{ who: 'é'.repeat(WHO_LIMIT / 2 + 1) }, 'who', 'needWho'],
       [{ home: 'repo', folder: path.join(root, 'nowhere') }, 'home', 'homeFailed'],
+      [{ home: 'elsewhere' }, 'home', 'homeFailed'],
+      [{ home: 3 }, 'home', 'homeFailed'],
+      [{ newRoutines: 'x' }, 'routines', 'AUTOMATION_INVALID: new routines are a list'],
       [{ newRoutines: [{ name: 'r', triggers: [] }] }, 'routines', undefined]
     ] as const) {
       const res = await call<BotRefusal>('bots:save', draft(over))
@@ -386,6 +394,27 @@ describe('builds the context', () => {
   })
 })
 
+describe('reads a bounded number of suggestions', () => {
+  it('reads the 100 newest, none longer than 128 KiB, and counts the others as unread', async () => {
+    const { path: home } = await save()
+    const dir = path.join(home, 'proposals')
+    const good = (title: string): string =>
+      JSON.stringify({ target: 'bot.md', title, reason: 'r', find: 'a', replace: 'b' })
+    const unread = async (): Promise<number> => (await call<BotRow[]>('bots:list'))[0].unread
+    await fs.writeFile(path.join(dir, 'fits.json'), good('t').padEnd(PROPOSAL_LIMIT))
+    expect(await unread()).toBe(0)
+    await fs.writeFile(path.join(dir, 'long.json'), good('t').padEnd(PROPOSAL_LIMIT + 1))
+    expect(await unread()).toBe(1)
+    await fs.rm(path.join(dir, 'long.json'))
+    await Promise.all(
+      Array.from({ length: PROPOSALS_READ + 4 }, (_, i) =>
+        fs.writeFile(path.join(dir, `p${i}.json`), good(`t${i}`))
+      )
+    )
+    expect(await unread()).toBe(5)
+  })
+})
+
 describe('refuses links', () => {
   it('does not create a bot over a link', async () => {
     await fs.mkdir(path.join(root, 'elsewhere'))
@@ -481,6 +510,89 @@ describe('opens a bot home', () => {
       expect((await fs.readdir(dir)).sort()).toEqual(['in.md'])
     }
   })
+
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+
+  it('attaches an image to a note, beside it', async () => {
+    const { path: home } = await save()
+    const note = path.join(home, 'memory', 'tea.md')
+    await fs.writeFile(note, 'x')
+    const args = { path: note, mime: 'image/png', bytes: PNG }
+    const res = await call<{ ok: boolean; path: string }>('markdown:attachImage', args)
+    expect(res.ok).toBe(true)
+    expect(path.dirname(res.path)).toBe(path.join(home, 'memory', 'assets'))
+    expect([...(await fs.readFile(res.path))]).toEqual([...PNG])
+  })
+
+  /** Makes the project a folder Harnu knows. */
+  const knownRepo = (): Promise<void> =>
+    fs.writeFile(
+      path.join(h.userDataDir, 'projects.json'),
+      JSON.stringify({ version: 1, projects: [{ path: repo, addedAt: 1 }] })
+    )
+
+  it('nothing is reached through a link under another spelling of the path', async () => {
+    await knownRepo()
+    const { path: home } = await save({ home: 'repo', folder: repo })
+    const secret = path.join(root, 'secret.md')
+    await fs.writeFile(secret, 'SECRET')
+    await fs.symlink(secret, path.join(home, 'memory', 'soft.md'))
+    await fs.symlink(secret, path.join(home, '..soft.md'))
+    await fs.symlink(home, path.join(repo, 'alias'))
+    await fs.writeFile(path.join(home, '..plain.md'), 'plain')
+    const spellings = [
+      path.join(home, '..soft.md'),
+      path.join(repo, 'alias', 'memory', 'soft.md'),
+      path.join(repo, '.HARNU', 'BOTS', 'ada', 'memory', 'soft.md')
+    ]
+    for (const p of spellings) {
+      // A disk that tells letter cases apart has no such file.
+      if (!(await exists(p))) continue
+      const refused = { ok: false, code: 'symlink' }
+      expect(await call('markdown:read', { path: p }), p).toMatchObject(refused)
+      expect(await call('markdown:write', { path: p, content: 'x' }), p).toMatchObject(refused)
+    }
+    expect(await call('markdown:read', { path: path.join(home, '..plain.md') })).toMatchObject({
+      ok: true,
+      content: 'plain'
+    })
+  })
+
+  it('a folder swapped for a link while the app reads and writes is not followed', async () => {
+    const { bot, path: home } = await save()
+    const outside = path.join(root, 'outside')
+    await fs.mkdir(outside)
+    await fs.writeFile(path.join(outside, 'n.md'), 'SECRET')
+    await fs.writeFile(path.join(outside, 'only-outside.md'), 'x')
+    const memory = path.join(home, 'memory')
+    await fs.writeFile(path.join(memory, 'n.md'), 'fine')
+    const link = path.join(home, 'link')
+    await fs.symlink(outside, link)
+    const flip = `const f = require('fs'); const [m, k, l] = process.argv.slice(1)
+      for (;;) { f.renameSync(m, k); f.renameSync(l, m); f.renameSync(m, l); f.renameSync(k, m) }`
+    const flipper = spawn(process.execPath, ['-e', flip, memory, path.join(home, 'kept'), link])
+    const bad: string[] = []
+    let good = 0
+    try {
+      const until = Date.now() + 4_000
+      while (Date.now() < until) {
+        const said = await readBotContext(bot, [], '2026-12-24').catch(() => '')
+        if (/SECRET|only-outside/.test(said)) bad.push('context')
+        const p = path.join(memory, 'n.md')
+        const seen = await call<{ content?: string }>('markdown:read', { path: p })
+        if (seen.content === 'SECRET') bad.push('read')
+        if (seen.content === 'fine') good++
+        await call('markdown:write', { path: path.join(memory, 'w.md'), content: 'x' })
+        await call('markdown:attachImage', { path: p, mime: 'image/png', bytes: PNG })
+      }
+    } finally {
+      flipper.kill('SIGKILL')
+    }
+    expect(bad).toEqual([])
+    expect((await fs.readdir(outside)).sort()).toEqual(['n.md', 'only-outside.md'])
+    // And it did read, so the refusals above are not all there is.
+    expect(good).toBeGreaterThan(0)
+  }, 30_000)
 
   it('a link waiting at the name of the temporary file is not followed', async () => {
     const { path: home } = await save()

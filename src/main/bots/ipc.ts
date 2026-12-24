@@ -14,7 +14,7 @@ import type { StoredAutomation } from '../automations/store'
 import type { Bot, BotProposal, Run } from '../automations/types'
 import { setBotHomes } from '../markdown-read'
 import {
-  automationProjectState,
+  clockRunLive,
   isAutomationsReadOnly,
   onAutomationsChange,
   readBots,
@@ -26,12 +26,14 @@ import {
   lastUseful,
   NAME_LIMIT,
   parseProposal,
+  PROPOSAL_LIMIT,
+  PROPOSALS_READ,
   slugOf,
   todayRows,
   WHO_LIMIT,
   type TodayRow
 } from './bots-core'
-import { createHome, generalHome, readHome, readPlain, saveHome } from './files'
+import { createHome, generalHome, readHome, readInHome, saveHome } from './files'
 
 export type BotField = 'name' | 'home' | 'who' | 'routines' | 'connectors'
 /** `error` is a key of `automations.bot.*`; for `routines`, the sentence the automation save gives. */
@@ -76,7 +78,7 @@ const refuse = (error: string, field?: BotField): BotRefusal => ({
   error
 })
 
-/** The most `bots:get` reads of a `bot.md` edited by hand, and of a file in `proposals/`. */
+/** The most `bots:get` reads of a `bot.md` edited by hand. */
 const WHOLE_FILE = 2 * 1024 * 1024
 const PUSH_EVERY_MS = 250
 
@@ -90,9 +92,13 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
   )
   const found = await readHome(home)
   const files = found.ok ? found : { notes: [], journal: [], proposals: [] }
-  const read = await Promise.all(
-    files.proposals.map((f) => readPlain(path.join(home, 'proposals', f), WHOLE_FILE))
-  )
+  // One at a time: a bot can leave any number of files there. What is not read counts as unread.
+  let unread = Math.max(files.proposals.length - PROPOSALS_READ, 0)
+  for (const f of files.proposals.slice(0, PROPOSALS_READ)) {
+    const file = path.join(home, 'proposals', f)
+    const text = await readInHome(home, file, PROPOSAL_LIMIT + 1).catch(() => '')
+    if (Buffer.byteLength(text) > PROPOSAL_LIMIT || parseProposal(text) === null) unread++
+  }
   const useful = lastUseful([...runs.values()].flat())
   const blocked = stored.readOnly ? 'storeUnread' : found.ok ? undefined : 'badHome'
   return {
@@ -102,7 +108,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     today: todayRows({
       routines: mine,
       runsOf: (id) => runs.get(id) ?? [],
-      isRunning: (a, folder) => automationProjectState(a, folder).running,
+      isRunning: (a, folder) => clockRunLive(a.id, folder),
       now: Date.now(),
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone
     }),
@@ -112,7 +118,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     proposals: stored.botProposals.filter(
       (p) => p.botId === bot.id && ['open', 'moved', 'unfit'].includes(p.state)
     ),
-    unread: read.filter((text) => parseProposal(text) === null).length,
+    unread,
     ...(blocked ? { blocked } : {})
   }
 }
@@ -127,8 +133,9 @@ async function get(id: unknown): Promise<{ row: BotRow; who: string } | BotRefus
   const bot = stored.bots.find((b) => b.id === id)
   if (!bot) return refuse('gone')
   const row = await rowOf(bot, stored)
-  const readable = row.blocked !== 'badHome'
-  return { row, who: readable ? await readPlain(path.join(row.path, 'bot.md'), WHOLE_FILE) : '' }
+  const rules = path.join(row.path, 'bot.md')
+  const who = row.blocked === 'badHome' ? '' : readInHome(row.path, rules, WHOLE_FILE)
+  return { row, who: await Promise.resolve(who).catch(() => '') }
 }
 
 const isFolder = (p: string): Promise<boolean> =>
@@ -149,6 +156,7 @@ async function botFrom(d: BotDraft, bots: readonly Bot[]): Promise<Bot | BotRefu
       return refuse('needWho', 'who')
     }
   }
+  if (d.home !== 'general' && d.home !== 'repo') return refuse('homeFailed', 'home')
   const slug = slugOf(name)
   // The place and the slug of a bot that exists never change.
   let place: Pick<Bot, 'home' | 'folder'>
@@ -178,9 +186,12 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
   if (isRefusal(bot)) return bot
   const home = botHome(bot)
 
+  if (!Array.isArray(d.newRoutines)) {
+    return refuse('AUTOMATION_INVALID: new routines are a list', 'routines')
+  }
   let routines: StoredAutomation[]
   try {
-    routines = (Array.isArray(d.newRoutines) ? d.newRoutines : []).map((r) =>
+    routines = d.newRoutines.map((r) =>
       mergeAutomation(undefined, { ...r, folders: [home], ownerBot: bot.id }, randomUUID())
     )
   } catch (e) {

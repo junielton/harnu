@@ -9,6 +9,7 @@
 
 import { promises as fs } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
+import { generalHome } from '../bots/files'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { normalizePause } from '../scheduler-failure-core'
 import type { NetworkLossNotice } from '../scheduler-store'
@@ -212,6 +213,8 @@ const isBot = (v: unknown): v is Bot =>
   typeof v.slug === 'string' &&
   // It names a folder.
   /^[a-z0-9-]+$/.test(v.slug) &&
+  // The file viewer opens everything in it.
+  (v.home === 'repo' || v.folder === generalHome(v.slug)) &&
   isStrings(v.connectors)
 
 const isBotProposal = (v: unknown): v is BotProposal =>
