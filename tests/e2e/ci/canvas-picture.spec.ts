@@ -16,7 +16,8 @@ import { realTmpdir } from '../../helpers/tmp'
  *
  * Set `HARNU_PICTURE_CAPTURES` to a directory to keep the pictures the verbs returned.
  *
- * Requires `npm run build` first. NO `--remote-debugging-port` (see `launch-app.ts`).
+ * Requires `VITE_HARNU_E2E=1 npm run build` first: the flag compiles in the window hook the
+ * comparison calls. NO `--remote-debugging-port` (see `launch-app.ts`).
  */
 
 const WIDTH = 1600
