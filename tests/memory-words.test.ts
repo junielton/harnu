@@ -520,6 +520,14 @@ describe('U4 S-5 delta 1 — words are counted by passage for the order', () => 
     expect(await listed(dir, 'alpha bravo')).toEqual(['decisions', 'roadmap/T1-card'])
   })
 
+  it('counts a phrase of half words as lacking none', async () => {
+    await write({
+      'pages/rule-phrase': '# Phrase\n\nelectron vite\n',
+      'pages/rule-words': '# Words\n\ntron\nvit\n'
+    })
+    expect(await listed(dir, 'tron vit')).toEqual(['pages/rule-phrase', 'pages/rule-words'])
+  })
+
   it('gives one line to a page whose words are far apart while a page holds them in one passage', async () => {
     await write({
       decisions: `# Decisions\n\n${apart(20, 'alpha', 'bravo', 'charlie')}`,
