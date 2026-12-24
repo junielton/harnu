@@ -108,6 +108,7 @@ vi.mock('../../src/main/user-projects', async (importOriginal) => ({
       ...h.denied.map((p) => ({ path: p, agentDenied: true }))
     ]
   }),
+  isPinnedFolder: async (folder: string): Promise<boolean> => h.pinned.includes(folder),
   getUserProjectAutoOrganize: async (): Promise<boolean> => false,
   getUserProjectOrchestratorDefault: async (): Promise<boolean> => false
 }))

@@ -99,6 +99,8 @@ interface World {
   onScreen: Set<string>
   taskStates: Map<string, string>
   transcripts: Map<string, Lines>
+  /** Runs while the engine reads a transcript's size. */
+  onSize?: () => Promise<void>
   context: Map<string, number>
   missingFolders: Set<string>
   /** The folders the operator blocked for agents. */
@@ -199,6 +201,7 @@ async function world(seed: WorkerJob[] = [], over: Partial<JobEngineDeps> = {}):
     onScreen: (id) => w.onScreen.has(id),
     taskState: (id) => w.taskStates.get(id),
     transcriptSize: async (id) => {
+      await w.onSize?.()
       const lines = w.transcripts.get(id)
       return lines ? JSON.stringify(lines).length : null
     },
@@ -835,6 +838,64 @@ describe('question', () => {
     expect(w.job(job.id).ask).toBeUndefined()
   })
 
+  it('takes that back when the session turns out to be running, and then times its first turn', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    w.now += 35_000
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('needs-you')
+
+    // Answered, but its turn never begins.
+    w.taskStates.set('ses-1', 'idle')
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('working')
+    expect(w.job(job.id).ask).toBeUndefined()
+    await beats(w, 7)
+    // Dropped by the first-turn rule, and tried again in a new session.
+    expect(w.parks).toEqual([{ sessionId: 'ses-1', force: true }])
+    expect(w.job(job.id).sessions.map((x) => x.id)).toEqual(['ses-2'])
+  })
+
+  it('does not ask for a turn that began while it was looking', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    w.now += 35_000
+    w.onSize = async () => {
+      w.onSize = undefined
+      await w.engine.apply(job.id, { type: 'turn-start' })
+    }
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('working')
+  })
+
+  it('starts a new session after Stop at that prompt', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    await w.engine.stop(job.id)
+    await w.flush()
+    expect(w.parks).toEqual([{ sessionId: 'ses-1', force: true }])
+    expect(w.job(job.id).sessions).toEqual([])
+    await w.engine.wakeNow(job.id)
+    await w.flush()
+    expect(w.starts).toHaveLength(2)
+    expect(w.turns).toEqual([])
+  })
+
+  it('keeps a session that wrote a transcript through Stop, whatever its hooks said', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.set('ses-1', [{ type: 'user' }])
+    await w.engine.stop(job.id)
+    await w.flush()
+    expect(w.job(job.id).sessions.map((x) => x.id)).toEqual(['ses-1'])
+  })
+
   it('drops a session closed at that prompt, and starts a new one', async () => {
     // "No, exit" ends the process.
     const w = await world()
@@ -887,6 +948,53 @@ describe('closed while busy', () => {
     expect(w.starts).toHaveLength(1)
     expect(w.starts[0].prompt).toContain('Harnu was closed while you were working')
     expect(w.job('w-a').sessions.map((s) => s.id)).toEqual(['ses-1'])
+  })
+
+  it('hands over again, uncounted, what that session never read', async () => {
+    const cut: WorkerJob = {
+      ...sleeping('w-a', { finish: { kind: 'confirm' } }),
+      state: 'working',
+      wakeCount: 1,
+      sessions: [
+        { id: 'ses-old', startedAt: T0, begun: true },
+        { id: 'ses-new', startedAt: T0 }
+      ],
+      current: {
+        key: 'm1',
+        kind: 'message',
+        line: 'message',
+        at: T0,
+        text: 'Use v2.',
+        counted: true
+      },
+      pr: undefined
+    }
+    const w = await world([cut])
+    w.transcripts.set('ses-old', [{ type: 'user' }])
+    const g = github(w, 'sam', 'OPEN')
+    await g.sources.start()
+    await w.flush()
+    await afterJoin(w)
+    expect(JSON.stringify([w.turns, w.starts, w.messages])).toContain('Use v2.')
+    expect(JSON.stringify([w.turns, w.starts])).not.toContain('Harnu was closed')
+    expect(w.job('w-a').wakeCount).toBe(1)
+  })
+
+  it('keeps a session that wrote a transcript, though its first hook was lost', async () => {
+    const cut: WorkerJob = {
+      ...sleeping('w-a', { finish: { kind: 'confirm' } }),
+      state: 'working',
+      sessions: [{ id: 'ses-old', startedAt: T0 }],
+      pr: undefined
+    }
+    const w = await world([cut])
+    w.transcripts.set('ses-old', [{ type: 'user' }])
+    const g = github(w, 'sam', 'OPEN')
+    await g.sources.start()
+    await w.flush()
+    await afterJoin(w)
+    expect(w.starts).toEqual([])
+    expect(w.turns.map((t) => t.sessionId)).toEqual(['ses-old'])
   })
 
   it('gives each cut-off worker exactly one wake at boot, with its old row gone', async () => {
@@ -1117,6 +1225,25 @@ describe('late start', () => {
       ok: false,
       reason: 'not an existing directory'
     })
+  })
+
+  it('does not add the folder when the start was cancelled meanwhile', async () => {
+    const abort = new AbortController()
+    const added: string[] = []
+    const start = createWorkerStarter({
+      dispatch: async () => {
+        abort.abort()
+        await new Promise((r) => setTimeout(r, 5))
+        return { error: 'FOLDER_NOT_FOUND' }
+      },
+      park: () => undefined,
+      adopt: async (folder) => void added.push(folder),
+      timeoutMs: 2_000
+    })
+    const answer = await start({ ...req('ended early'), signal: abort.signal })
+    expect(answer).toEqual({ ok: false, reason: 'cancelled' })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(added).toEqual([])
   })
 
   it('stops asking once the start gave up', async () => {

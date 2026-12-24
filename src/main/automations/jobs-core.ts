@@ -246,6 +246,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       delete d.current
       delete d.backoff
       park(d, effects, true)
+      if (unsaved(d, input.noTranscript)) dropSession(d)
       settle(d, now, effects)
       return
     case 'folder-gone':
@@ -609,7 +610,7 @@ function turnEnd(
   if (current && failure && failure.kind !== 'ok' && (failure.kind !== 'inert' || unstarted)) {
     requeue(d, current)
     // A first turn that never wrote anything leaves a session that cannot be resumed.
-    const drop = unstarted && input.noTranscript === true && !currentSession(d)?.begun
+    const drop = unstarted && unsaved(d, input.noTranscript)
     park(d, effects, drop ? true : undefined)
     if (drop) dropSession(d)
     if (failure.kind === 'real' || unstarted) {
@@ -641,6 +642,12 @@ function begun(d: WorkerJob): void {
   if (session) session.begun = true
 }
 
+/** The newest session never began a turn and saved nothing: there is no conversation to resume. */
+function unsaved(d: WorkerJob, noTranscript: boolean | undefined): boolean {
+  const session = currentSession(d)
+  return noTranscript === true && session !== undefined && !session.begun
+}
+
 /** Forget the newest session, so the next delivery starts one. */
 function dropSession(d: WorkerJob): void {
   d.sessions.pop()
@@ -652,8 +659,10 @@ function dropSession(d: WorkerJob): void {
   if (before.contextPercent !== undefined) d.contextPercent = before.contextPercent
 }
 
-/** A pending question or permission prompt. It keeps its process and holds no slot. */
-/** `beforeTurn`: the prompt came up before the session's first turn, so it saved no conversation. */
+/**
+ * A pending question or permission prompt. It keeps its process and holds no slot. `beforeTurn`: it
+ * came up before the session's first turn, so nothing says that one began.
+ */
 function asks(d: WorkerJob, ask: Ask, now: number, beforeTurn?: true): void {
   if (d.state === 'stopped') return
   if (d.state === 'needs-you' && !isPrompt(d.ask)) return
@@ -745,24 +754,28 @@ function judge(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[]
  * Finish facts first. A job that was working, or waiting on a prompt, lost its process: it gets one
  * wake. Whatever changed or waited while Harnu was closed is part of that one wake.
  */
-function boot(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[]): void {
+function boot(
+  d: WorkerJob,
+  read: JobReading & { noTranscript?: true },
+  now: number,
+  effects: JobEffect[]
+): void {
   if (judge(d, read, now, effects)) return
   delete d.turn
   const busy = d.state === 'working' || (d.state === 'needs-you' && isPrompt(d.ask))
   // Busy means its turn had started, so a wake still marked as in flight did arrive.
   if (busy) takeSent(d, now)
   else delete d.sending
+  const lost = unsaved(d, read.noTranscript)
+  // Nobody read what that session was handed: it is still to be done, and is not a cut-off turn.
+  const unread = busy && lost ? d.current : undefined
+  if (lost) dropSession(d)
   if (busy) {
-    // Closed before its first turn: it saved no conversation, so there is nothing to resume.
-    if (currentSession(d) && !currentSession(d)?.begun) dropSession(d)
     delete d.current
     dropPrompt(d)
-    if (d.ask) {
-      d.state = 'needs-you'
-    } else {
-      d.state = 'asleep'
-      interrupted(d, now)
-    }
+    d.state = d.ask ? 'needs-you' : 'asleep'
+    if (unread) requeue(d, unread)
+    else if (!d.ask) interrupted(d, now)
   }
   addEvents(d, read.events ?? [], now, true)
   noAnswer(d, now)

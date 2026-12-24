@@ -307,7 +307,7 @@ export type JobInput = { env?: WakeEnv } & (
   /** The 30 s beat. */
   | { type: 'beat'; env: WakeEnv }
   /** Harnu just started, with the first read. Feed it once per job. */
-  | ({ type: 'boot' } & JobReading)
+  | ({ type: 'boot'; noTranscript?: true } & JobReading)
   | { type: 'delivered'; key: string; sessionId: string }
   /** `busy`: nothing was tried, its folder was taken or blocked while the prompt was being written. */
   | { type: 'delivery-failed'; key: string; busy?: true }
@@ -351,8 +351,8 @@ export type JobInput = { env?: WakeEnv } & (
   /** `force`: once past a known usage limit, whose reading may be old. */
   | { type: 'wake-now'; force?: true }
   | { type: 'try-again' }
-  /** Stop the turn in progress. */
-  | { type: 'stop' }
+  /** Stop the turn in progress. `noTranscript`: as at a turn's end. */
+  | { type: 'stop'; noTranscript?: true }
   | { type: 'folder-gone' }
 )
 

@@ -52,7 +52,7 @@ const DEAD_BEATS = 2
 const QUIET_BEATS = 3
 /** An idle this soon after a delivery is from before the turn. */
 const IDLE_SETTLE_MS = 10_000
-/** A new session with no hook after this long is at a prompt of its own, such as "Trust this folder?". */
+/** A new session nothing was heard of for this long is at a prompt such as "Trust this folder?". */
 const FIRST_TURN_ASK_MS = 30_000
 /** A session's first turn can sit behind a slow boot, or a trust or login dialog. */
 const FIRST_TURN_MIN_MS = 120_000
@@ -481,8 +481,6 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   const handed = new Map<string, { at: number; size: number }>()
   /** Sessions that announced a start inside a turn (auto-compaction): their `idle` says nothing. */
   const restarted = new Set<string>()
-  /** Sessions whose SessionStart hook was heard. */
-  const announced = new Set<string>()
   const joining = new Set<string>()
   /** The folders blocked for agents, as last read. */
   const blocked = new Set<string>()
@@ -584,8 +582,22 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     return out
   }
 
+  /** Whether the job's session never began a turn and has nothing on disk to resume. */
+  async function nothingSaved(jobId: string): Promise<boolean> {
+    const job = get(jobId)
+    const session = job && currentSession(job)
+    if (!session || session.begun) return false
+    return (await deps.transcriptSize(session.id)) === null
+  }
+
   const apply = (jobId: string, input: EngineInput): Promise<WorkerJob | undefined> =>
-    track(commit(jobId, input))
+    track(
+      (async () => {
+        const ends = input.type === 'boot' || input.type === 'stop'
+        const bare = ends && (await nothingSaved(jobId))
+        return commit(jobId, bare ? { ...input, noTranscript: true } : input)
+      })()
+    )
 
   /** End it, Stop or a gone folder while a start or a wake was on its way. */
   function cancelDropped(job: WorkerJob): void {
@@ -951,7 +963,6 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     const flight = inflight.get(job.id)
     const mine = flight !== undefined && flight.sessionId === ev.sessionId
     if (ev.event === 'SessionStart') {
-      announced.add(ev.sessionId)
       if (job.turn) restarted.add(ev.sessionId)
     } else if (ended || ev.taskState === 'working') {
       restarted.delete(ev.sessionId)
@@ -994,22 +1005,41 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
 
   // ---- the beat -------------------------------------------------------------
 
+  /**
+   * Whether a new session shows no sign of running: no transcript, and no state but a prompt's.
+   * Claude Code sends no hook before the first turn (it takes no http hook for SessionStart).
+   */
+  function silent(sessionId: string, size: number | null): boolean {
+    const state = deps.taskState(sessionId)
+    return size === null && (state === undefined || state === 'needs-input')
+  }
+
   /** Not every question raises the needs-input edge, and not every answer a hook. */
   async function checkPrompts(): Promise<void> {
     for (const job of live()) {
       const sessionId = currentSession(job)?.id
       if (!sessionId) continue
       if (isPrompt(job)) {
-        await readAnswer(job.id, undefined)
+        // Raised before its first turn: any sign of life answers it, and the quiet rule goes on.
+        if (
+          job.ask?.kind === 'approval' &&
+          !currentSession(job)?.begun &&
+          !silent(sessionId, await deps.transcriptSize(sessionId))
+        ) {
+          await apply(job.id, { type: 'answered' })
+        } else {
+          await readAnswer(job.id, undefined)
+        }
       } else if (job.state === 'working') {
         const size = await deps.transcriptSize(sessionId)
-        const session = currentSession(job)
-        // Hooks run only once such a prompt is answered; then the turn's start clears this.
+        // Read again: its turn can have begun meanwhile.
+        const now = get(job.id)
+        const session = now && currentSession(now)
         if (
-          size === null &&
-          session &&
+          now?.state === 'working' &&
+          session?.id === sessionId &&
           !session.begun &&
-          !announced.has(sessionId) &&
+          silent(sessionId, size) &&
           deps.now() - session.startedAt >= FIRST_TURN_ASK_MS &&
           deps.processAlive(sessionId)
         ) {
