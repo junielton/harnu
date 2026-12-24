@@ -962,3 +962,23 @@ describe('U4 S-5 ship — the parts of a capitalised word stand in a row', () =>
     }
   })
 })
+
+describe('marks after one letter', () => {
+  const mark = '\u0301'
+
+  it('answers a lone combining mark on a line of 100,000 marks at once', async () => {
+    await write({ 'pages/rule-marks': `a${mark.repeat(100_000)}\n` })
+    const before = performance.now()
+    const answer = await queryMemory(dir, mark)
+    expect(ids(answer.pages)).toEqual(['pages/rule-marks'])
+    expect(performance.now() - before).toBeLessThan(2_000)
+  })
+
+  it('still holds a word after a letter with 30 marks', async () => {
+    const memory = await another({
+      'pages/rule-inside': `a${mark.repeat(30)}port\n`,
+      'pages/rule-zwhole': 'the port\n'
+    })
+    expect(await listed(memory, 'port')).toEqual(['pages/rule-zwhole', 'pages/rule-inside'])
+  })
+})

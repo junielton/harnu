@@ -1,0 +1,801 @@
+/**
+ * The prompts typed in a repository's past sessions, searched by `memory_query`: what is indexed,
+ * masked how, switched off by what, for which repository, and kept equal to a fresh build. Invented
+ * transcripts under a tmp dir, real git repositories, the real digest switch.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir },
+  BrowserWindow: { getAllWindows: (): never[] => [] },
+  ipcMain: { handle: (): void => {} }
+}))
+
+import {
+  createPromptIndex,
+  setPromptIndex,
+  type PromptAnswer,
+  type PromptIndex,
+  type PromptIndexDeps,
+  type PromptSession
+} from '../src/main/mcp/prompt-index'
+import { queryMemory } from '../src/main/mcp/memory-store'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
+import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
+import { findSecret } from '../src/main/mcp/secret-patterns'
+import { digestRefusal, setSessionDigests, SESSION_DIGESTS_FILE } from '../src/main/session-digests'
+
+const T0 = Date.parse('2026-12-20T10:00:00.000Z')
+/** The time of the `n`th minute after {@link T0}. */
+const at = (n: number): string => new Date(T0 + n * 60_000).toISOString()
+
+let tmp: string
+let repo: string
+let clock: number
+let sessions: PromptSession[]
+let index: PromptIndex
+let made: PromptIndex[]
+let uuid = 0
+
+const git = (cwd: string, ...args: string[]): void => {
+  execFileSync(
+    'git',
+    ['-C', cwd, '-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...args],
+    { stdio: 'ignore' }
+  )
+}
+
+async function makeRepo(name: string): Promise<string> {
+  const dir = path.join(tmp, name)
+  await fs.mkdir(dir, { recursive: true })
+  git(dir, 'init', '-q')
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'first')
+  return dir
+}
+
+function addWorktree(main: string, name: string): string {
+  const dir = path.join(main, '.claude', 'worktrees', name)
+  git(main, 'worktree', 'add', '-q', '-b', name, dir)
+  return dir
+}
+
+const stampOfSwitch = async (): Promise<string> => {
+  try {
+    const stat = await fs.stat(path.join(userData.dir, SESSION_DIGESTS_FILE))
+    return `${stat.mtimeMs}:${stat.size}:${stat.ino}`
+  } catch {
+    return 'none'
+  }
+}
+
+function newIndex(dir: string, over: Partial<PromptIndexDeps> = {}): PromptIndex {
+  const out = createPromptIndex({
+    dir: () => dir,
+    sessions: async () => sessions,
+    refusal: digestRefusal,
+    switchStamp: stampOfSwitch,
+    now: () => clock,
+    ...over
+  })
+  made.push(out)
+  return out
+}
+
+const indexDir = (): string => path.join(userData.dir, 'prompt-index')
+
+beforeEach(async () => {
+  tmp = mkRealTmp('prompt-index-')
+  userData.dir = path.join(tmp, 'userData')
+  await fs.mkdir(userData.dir, { recursive: true })
+  clock = T0 + 24 * 3_600_000
+  sessions = []
+  made = []
+  repo = await makeRepo('example-web')
+  index = newIndex(indexDir())
+})
+
+afterEach(async () => {
+  for (const each of made) {
+    each.close()
+    await each.settled()
+  }
+  setPromptIndex(null)
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+// ---- Invented transcripts -----------------------------------------------------
+
+type Rec = Record<string, unknown>
+
+const record = (over: Rec): Rec => ({ uuid: `u-${++uuid}`, ...over })
+
+const typed = (text: string, minute = 1, over: Rec = {}): Rec =>
+  record({
+    type: 'user',
+    timestamp: at(minute),
+    message: { role: 'user', content: text },
+    origin: { kind: 'human' },
+    turnOrigin: 'human',
+    ...over
+  })
+
+const said = (text: string, minute = 2): Rec =>
+  record({
+    type: 'assistant',
+    timestamp: at(minute),
+    message: { id: `m-${uuid}`, role: 'assistant', content: [{ type: 'text', text }] }
+  })
+
+const lines = (records: Rec[]): string => records.map((r) => `${JSON.stringify(r)}\n`).join('')
+
+let nextSession = 0
+const sessionId = (): string =>
+  `${(++nextSession).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
+
+async function session(folder: string, records: Rec[], slug = 'slug'): Promise<PromptSession> {
+  const id = sessionId()
+  const transcriptPath = path.join(tmp, 'projects', slug, `${id}.jsonl`)
+  await fs.mkdir(path.dirname(transcriptPath), { recursive: true })
+  await fs.writeFile(transcriptPath, lines(records))
+  const out = { sessionId: id, transcriptPath, folder }
+  sessions.push(out)
+  return out
+}
+
+const append = (s: PromptSession, records: Rec[]): Promise<void> =>
+  fs.appendFile(s.transcriptPath, lines(records))
+
+/** Build the repository's index, then ask it. */
+async function ask(query: string, checkout: string = repo): Promise<PromptAnswer> {
+  await index.refresh(checkout)
+  return index.search(checkout, query, { build: false })
+}
+
+const found = async (query: string, checkout: string = repo): Promise<string[]> =>
+  ((await ask(query, checkout)).prompts ?? []).map((p) => p.sessionId)
+
+/** Every index file, as one string. */
+async function onDisk(dir: string = indexDir()): Promise<string> {
+  const names = await fs.readdir(dir).catch((): string[] => [])
+  const texts = await Promise.all(
+    names.sort().map((name) => fs.readFile(path.join(dir, name), 'utf8'))
+  )
+  return texts.join('')
+}
+
+/** What a build from nothing writes. */
+async function freshBuild(checkout: string = repo): Promise<string> {
+  const dir = path.join(tmp, `fresh-${++uuid}`)
+  await newIndex(dir).refresh(checkout)
+  return onDisk(dir)
+}
+
+// ---- AC-P1 ----------------------------------------------------------------------
+
+describe('AC-P1 — what was asked in a past session is found', () => {
+  it('finds a prompt from the middle of a long session, and one from a session with no digest', async () => {
+    const long = await session(repo, [
+      typed('Start by reading the billing module.', 1),
+      said('Done.', 2),
+      typed('Now make the invoice export skip cancelled orders.', 3),
+      said('Done.', 4),
+      typed('And update the changelog.', 5)
+    ])
+    const short = await session(repo, [typed('Why is the footer flickering on scroll?', 7)])
+
+    const middle = await ask(
+      'which session asked about the cancelled orders in the invoice export?'
+    )
+    expect(middle.prompts).toEqual([
+      {
+        sessionId: long.sessionId,
+        at: at(3),
+        text: 'Now make the invoice export skip cancelled orders.'
+      }
+    ])
+    expect(middle.promptIndex).toBeUndefined()
+
+    const one = await ask('footer flickering')
+    expect(one.prompts).toMatchObject([{ sessionId: short.sessionId, at: at(7) }])
+  })
+
+  it('finds Portuguese with and without accents', async () => {
+    const s = await session(repo, [typed('A paginação do relatório está lenta, investigue.', 2)])
+    for (const query of [
+      'paginação do relatório',
+      'PAGINACAO RELATORIO',
+      'por que a paginacao esta lenta'
+    ]) {
+      expect(await found(query), query).toEqual([s.sessionId])
+    }
+  })
+
+  it('gives at most five, one per session, best first, and names the missing words', async () => {
+    const best = await session(repo, [typed('Ship the login rate limit today.', 1)])
+    const twice = await session(repo, [
+      typed('The login page needs a new title.', 2),
+      typed('Add a rate limit to the login endpoint.', 3)
+    ])
+    for (let i = 0; i < 6; i++)
+      await session(repo, [typed(`Login copy change number ${i}.`, 4 + i)])
+
+    const answer = await ask('login rate limit')
+    const prompts = answer.prompts!
+    expect(prompts).toHaveLength(2)
+    expect(prompts.map((p) => p.sessionId).sort()).toEqual([best.sessionId, twice.sessionId].sort())
+    expect(prompts.find((p) => p.sessionId === twice.sessionId)!.at).toBe(at(3))
+
+    const one = (await ask('login')).prompts!
+    expect(one).toHaveLength(5)
+    expect(new Set(one.map((p) => p.sessionId)).size).toBe(5)
+
+    const lacking = (await ask('login copy umbrella')).prompts!
+    expect(lacking[0].missing).toEqual(['umbrella'])
+  })
+
+  it('quotes at most 240 characters around the best line', async () => {
+    const filler = 'lorem ipsum dolor sit amet '.repeat(40)
+    await session(repo, [
+      typed(`${filler}\nplease rotate the signing certificate\n${filler}`, 1),
+      typed(`${filler}the quarterly archive${filler}`, 2)
+    ])
+    const line = (await ask('rotate signing certificate')).prompts![0]
+    expect(line.text).toContain('rotate the signing certificate')
+    expect([...line.text].length).toBeLessThanOrEqual(240)
+
+    const window = (await ask('quarterly archive')).prompts![0]
+    expect(window.text).toContain('quarterly archive')
+    expect([...window.text].length).toBeLessThanOrEqual(240)
+  })
+
+  it('keeps the newest 200 prompts of a session, each cut at 2,000 characters', async () => {
+    const many = Array.from({ length: 205 }, (_, i) => typed(`prompt word${i}x`, i))
+    await session(repo, [...many, typed(`${'a '.repeat(1_500)}tailword`, 300)])
+    expect(await found('word0x')).toEqual([])
+    expect(await found('word5x')).toEqual([])
+    expect(await found('word6x')).toHaveLength(1)
+    expect(await found('tailword')).toEqual([])
+    const stored = JSON.parse((await onDisk()).split('\n')[1]) as { prompts: { text: string }[] }
+    expect(stored.prompts).toHaveLength(200)
+    expect(Math.max(...stored.prompts.map((p) => [...p.text].length))).toBeLessThanOrEqual(2_000)
+  })
+
+  it('is absent when nothing matches', async () => {
+    await session(repo, [typed('Rename the settings tab.', 1)])
+    const answer = await ask('kubernetes')
+    expect(answer).toEqual({})
+  })
+})
+
+// ---- AC-P2 ----------------------------------------------------------------------
+
+/** Invented credentials, put together here so that no file holds one. */
+const body = (n: number, seed = 'Zq7'): string =>
+  seed.repeat(Math.ceil(n / seed.length)).slice(0, n)
+
+const SECRETS: Record<string, { text: string; secret: string }> = (() => {
+  const prefixed = (prefix: string, n: number): { text: string; secret: string } => {
+    const value = prefix + body(n)
+    return { text: value, secret: value }
+  }
+  const key = body(48, 'Kv9x')
+  const password = body(18, 'Pw4y')
+  const bearer = body(32, 'Br2t')
+  const assigned = body(20, 'As8d')
+  return {
+    'private-key-block': {
+      text: ['-----BEGIN ', 'PRIVATE KEY-----\n', key, '\n-----END ', 'PRIVATE KEY-----'].join(''),
+      secret: key
+    },
+    'anthropic-key': prefixed(['sk', 'ant', ''].join('-'), 24),
+    'openai-project-key': prefixed(['sk', 'proj', ''].join('-'), 24),
+    'openai-key': prefixed(['sk', ''].join('-'), 24),
+    'stripe-key': prefixed(['sk', 'live', ''].join('_'), 24),
+    'aws-access-key-id': {
+      text: 'AK' + 'IA' + body(16, 'Q7W'),
+      secret: 'AK' + 'IA' + body(16, 'Q7W')
+    },
+    'github-fine-grained-token': prefixed(['github', 'pat', ''].join('_'), 30),
+    'github-token': prefixed('gh' + 'p_', 36),
+    'gitlab-token': prefixed('glp' + 'at-', 24),
+    'npm-token': prefixed('np' + 'm_', 36),
+    'pypi-token': prefixed('py' + 'pi-', 60),
+    'slack-token': prefixed('xo' + 'xb-', 24),
+    'google-api-key': prefixed('AI' + 'za', 35),
+    jwt: {
+      text: ['ey' + 'J' + body(20, 'Hd1'), body(24, 'Pl2'), body(24, 'Sg3')].join('.'),
+      secret: body(24, 'Sg3')
+    },
+    'bearer-token': { text: `${'Bear' + 'er'} ${bearer}`, secret: bearer },
+    'url-password': {
+      text: ['https://deploy:', password, '@db.example.invalid/app'].join(''),
+      secret: password
+    },
+    'credential-assignment': { text: `${'pass' + 'word'}=${assigned}`, secret: assigned }
+  }
+})()
+
+describe('AC-P2 — secrets are masked before anything is kept', () => {
+  it('covers every kind the patterns know', async () => {
+    const source = await fs.readFile(
+      path.join(__dirname, '../src/main/mcp/secret-patterns.ts'),
+      'utf8'
+    )
+    const kinds = [...source.matchAll(/regexPattern\(\s*'([a-z-]+)'/g)].map((m) => m[1])
+    const scanners = [...source.matchAll(/kind: '([a-z-]+)'/g)].map((m) => m[1])
+    expect(Object.keys(SECRETS).sort()).toEqual([...new Set([...kinds, ...scanners])].sort())
+  })
+
+  it('keeps no sample at the start, across the 2,000 cut or in the last line', async () => {
+    const pad = (n: number): string => 'note '.repeat(400).slice(0, n)
+    let minute = 0
+    for (const [kind, { text, secret }] of Object.entries(SECRETS)) {
+      const marker = kind.replace(/-/g, '')
+      // The cut falls inside the value: a cut before the mask would keep its first half.
+      const before = 2_000 - text.indexOf(secret) - Math.floor(secret.length / 2)
+      await session(repo, [
+        typed(`${text}\nstartcase ${marker}`, ++minute),
+        typed(
+          `cutcase ${marker}\n${pad(before - `cutcase ${marker}\n `.length)} ${text} end`,
+          ++minute
+        ),
+        typed(`lastcase ${marker}\nmore words\n${text}`, ++minute)
+      ])
+      expect(findSecret(text), kind).toBe(kind)
+    }
+    await index.refresh(repo)
+    const file = await onDisk()
+    expect(file).toContain('[redacted:')
+    for (const [kind, { secret }] of Object.entries(SECRETS)) {
+      // Half of it is already too much.
+      expect(file.includes(secret.slice(0, Math.floor(secret.length / 2))), kind).toBe(false)
+    }
+    expect(findSecret(file)).toBeNull()
+    for (const kind of Object.keys(SECRETS)) {
+      const marker = kind.replace(/-/g, '')
+      for (const where of ['startcase', 'cutcase', 'lastcase']) {
+        const answer = await index.search(repo, `${where} ${marker}`, { build: false })
+        const text = JSON.stringify(answer)
+        expect(answer.prompts?.length, `${where} ${kind}`).toBeGreaterThan(0)
+        expect(findSecret(text.replace(/\\n/g, '\n')), `${where} ${kind}`).toBeNull()
+        const { secret } = SECRETS[kind]
+        expect(text.includes(secret.slice(0, Math.floor(secret.length / 2)))).toBe(false)
+      }
+    }
+  })
+
+  it('writes the file 0600, in the settings folder and never under .harnu', async () => {
+    await session(repo, [typed('Please tidy the readme.', 1)])
+    await index.refresh(repo)
+    const names = await fs.readdir(indexDir())
+    expect(names).toHaveLength(1)
+    if (process.platform !== 'win32') {
+      expect((await fs.stat(path.join(indexDir(), names[0]))).mode & 0o777).toBe(0o600)
+    }
+    await expect(fs.stat(path.join(repo, '.harnu'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+// ---- AC-P3 ----------------------------------------------------------------------
+
+const wrapped = (tag: string, text: string): string => `<${tag}>${text}</${tag}>`
+
+const BY_A_PROGRAM: Record<string, Rec> = {
+  'a tool result': typed('', 1, {
+    origin: undefined,
+    turnOrigin: undefined,
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 't1', content: 'zebra from a tool' }]
+    }
+  }),
+  'a sidechain': typed('zebra in a sidechain', 1, { isSidechain: true }),
+  'a meta record': typed('zebra meta', 1, { isMeta: true }),
+  'a compaction summary': typed('zebra summary', 1, { isCompactSummary: true }),
+  'a slash command': typed(`${wrapped('command-name', '/zebra')} zebra`, 1),
+  'a command message': typed(wrapped('command-message', 'zebra'), 1),
+  'a command caveat': typed(wrapped('local-command-caveat', 'zebra'), 1),
+  'a command output': typed(wrapped('local-command-stdout', 'zebra'), 1),
+  'a shell line': typed(wrapped('bash-input', 'zebra'), 1),
+  'a shell output': typed(wrapped('bash-stdout', 'zebra'), 1),
+  'an interruption': typed('[Request interrupted by user] zebra', 1),
+  'another session': typed('Another Claude session sent a message: zebra', 1),
+  'a teammate': typed(wrapped('teammate-message', 'zebra'), 1),
+  'a notification': typed(wrapped('task-notification', 'zebra'), 1, {
+    origin: { kind: 'task-notification' }
+  }),
+  'a turn Harnu injected': typed('[harnu-comment] zebra', 1),
+  'a scheduled turn': typed('zebra on a schedule', 1, {
+    origin: undefined,
+    turnOrigin: 'scheduled'
+  }),
+  'a program prompt': typed('zebra from a program', 1, { origin: undefined, turnOrigin: 'sdk' }),
+  'a paste': typed('<pasted_content id="1">zebra pasted</pasted_content id="1">', 1),
+  'a queued notice': record({
+    type: 'attachment',
+    timestamp: at(1),
+    attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: 'zebra queued' }
+  }),
+  'an assistant reply': said('zebra said by the assistant', 1)
+}
+
+describe('AC-P3 — nothing a program wrote is indexed', () => {
+  for (const [name, entry] of Object.entries(BY_A_PROGRAM)) {
+    it(name, async () => {
+      await session(repo, [entry])
+      expect((await ask('zebra')).prompts).toBeUndefined()
+      expect(await onDisk()).not.toContain('zebra')
+    })
+  }
+
+  it('indexes what a person typed around a paste, and a message queued mid-turn', async () => {
+    await session(repo, [
+      typed('walrus before <pasted_content id="1">zebra pasted</pasted_content id="1"> after', 1),
+      record({
+        type: 'attachment',
+        timestamp: at(2),
+        attachment: {
+          type: 'queued_command',
+          commandMode: 'prompt',
+          origin: { kind: 'human' },
+          prompt: 'narwhal queued by hand'
+        }
+      })
+    ])
+    expect(await found('walrus')).toHaveLength(1)
+    expect(await found('narwhal')).toHaveLength(1)
+    expect(await onDisk()).not.toContain('zebra')
+  })
+})
+
+// ---- AC-P4 ----------------------------------------------------------------------
+
+describe('AC-P4 — the digest switch decides', () => {
+  it('indexes nothing of a folder that is off', async () => {
+    await setSessionDigests(repo, false)
+    await session(repo, [typed('walrus while off', 1)])
+    expect((await ask('walrus')).prompts).toBeUndefined()
+    expect(await onDisk()).not.toContain('walrus')
+  })
+
+  it('is off for one worktree of two', async () => {
+    const one = addWorktree(repo, 'one')
+    const two = addWorktree(repo, 'two')
+    await setSessionDigests(one, false)
+    await session(one, [typed('walrus in one', 1)])
+    const kept = await session(two, [typed('walrus in two', 2)])
+    expect(await found('walrus')).toEqual([kept.sessionId])
+    expect(await onDisk()).not.toContain('walrus in one')
+  })
+
+  it('answers nothing from the moment it goes off, and drops the entries at the next look', async () => {
+    await session(repo, [typed('walrus indexed before', 1)])
+    expect(await found('walrus')).toHaveLength(1)
+    expect(await onDisk()).toContain('walrus')
+
+    await setSessionDigests(repo, false)
+    // No build in between.
+    expect((await index.search(repo, 'walrus', { build: false })).prompts).toBeUndefined()
+    await index.refresh(repo)
+    expect(await onDisk()).not.toContain('walrus')
+  })
+
+  it('drops them when a query finds them there, without waiting for another edge', async () => {
+    await session(repo, [typed('walrus indexed before', 1)])
+    await index.refresh(repo)
+    await setSessionDigests(repo, false)
+    await index.search(repo, 'walrus', { build: true })
+    await index.settled()
+    expect(await onDisk()).not.toContain('walrus')
+  })
+
+  it('leaves a session with no activity since it came back on, and takes an active one whole', async () => {
+    const quiet = await session(repo, [typed('walrus from before', 1), said('ok', 2)])
+    const active = await session(repo, [typed('narwhal from before', 1), said('ok', 2)])
+    expect(await found('walrus')).toEqual([quiet.sessionId])
+
+    await setSessionDigests(repo, false)
+    await index.refresh(repo)
+    await setSessionDigests(repo, true, Date.parse(at(10)))
+    expect(await found('walrus')).toEqual([])
+    expect(await found('narwhal')).toEqual([])
+
+    // A line the CLI writes later is no activity.
+    await append(active, [record({ type: 'system', timestamp: at(20), subtype: 'note' })])
+    expect(await found('narwhal')).toEqual([])
+    await append(active, [typed('and again after', 30)])
+    expect(await found('narwhal')).toEqual([active.sessionId])
+    expect(await found('walrus')).toEqual([])
+    expect(await onDisk()).not.toContain('walrus')
+    expect(await onDisk()).toBe(await freshBuild())
+  })
+
+  it('stops everything when the switch file cannot be read', async () => {
+    await session(repo, [typed('walrus indexed before', 1)])
+    await index.refresh(repo)
+    await fs.writeFile(path.join(userData.dir, SESSION_DIGESTS_FILE), '{ not json')
+    expect(await index.search(repo, 'walrus', { build: false })).toEqual({
+      promptIndex: 'unavailable'
+    })
+
+    const other = path.join(tmp, 'unread')
+    await newIndex(other).refresh(repo)
+    expect(await onDisk(other)).toBe('')
+  })
+})
+
+// ---- AC-P5 ----------------------------------------------------------------------
+
+describe('AC-P5 — one repository only', () => {
+  it('keeps two repositories, a worktree, a removed worktree and a bot home apart', async () => {
+    const other = await makeRepo('api-gateway')
+    const tree = addWorktree(repo, 'card-one')
+    const removed = addWorktree(repo, 'card-gone')
+    const bot = path.join(repo, '.harnu', 'bots', 'sweeper')
+    await fs.mkdir(bot, { recursive: true })
+
+    const main = await session(repo, [typed('walrus in the main checkout', 1)])
+    const inTree = await session(tree, [typed('walrus in a worktree', 2)])
+    const gone = await session(removed, [typed('walrus in a removed worktree', 3)])
+    await session(bot, [typed('walrus of a bot', 4)])
+    const elsewhere = await session(other, [typed('walrus in the other repository', 5)])
+    git(repo, 'worktree', 'remove', '--force', removed)
+
+    expect((await found('walrus')).sort()).toEqual(
+      [main.sessionId, inTree.sessionId, gone.sessionId].sort()
+    )
+    expect(await found('walrus', other)).toEqual([elsewhere.sessionId])
+    expect(await onDisk()).not.toContain('of a bot')
+  })
+
+  it('builds every repository in one pass, and forgets one with no session left', async () => {
+    const other = await makeRepo('api-gateway')
+    await session(repo, [typed('walrus here', 1)])
+    const there = await session(other, [typed('walrus there', 2)])
+    await index.refresh()
+    expect((await fs.readdir(indexDir())).length).toBe(2)
+    sessions = sessions.filter((s) => s !== there)
+    await index.refresh()
+    expect((await fs.readdir(indexDir())).length).toBe(1)
+  })
+
+  it('answers nothing of a folder blocked for agents', async () => {
+    const tree = addWorktree(repo, 'card-one')
+    const main = await session(repo, [typed('walrus in the main checkout', 1)])
+    await session(tree, [typed('walrus in a blocked worktree', 2)])
+    await index.refresh(repo)
+    const answer = await index.search(repo, 'walrus', {
+      build: false,
+      denied: (folder) => folder === tree
+    })
+    expect(answer.prompts!.map((p) => p.sessionId)).toEqual([main.sessionId])
+  })
+})
+
+// ---- AC-P6 ----------------------------------------------------------------------
+
+describe('AC-P6 — the index ends equal to a fresh build', () => {
+  let first: PromptSession
+  let second: PromptSession
+
+  beforeEach(async () => {
+    first = await session(repo, [typed('walrus one', 1), said('ok', 2)])
+    second = await session(repo, [typed('narwhal one', 3), said('ok', 4)])
+    await index.refresh(repo)
+  })
+
+  const equalsFresh = async (): Promise<void> => {
+    await index.refresh(repo)
+    expect(await onDisk()).toBe(await freshBuild())
+  }
+
+  it('after a transcript is deleted', async () => {
+    await fs.rm(second.transcriptPath)
+    // Before any build: a transcript that is gone is not answered.
+    expect((await index.search(repo, 'narwhal', { build: false })).prompts).toBeUndefined()
+    await equalsFresh()
+    expect(await onDisk()).not.toContain('narwhal')
+  })
+
+  it('after a transcript grows, reading only what is new', async () => {
+    await append(first, [typed('walrus two', 5)])
+    await equalsFresh()
+    expect(await onDisk()).toContain('walrus two')
+  })
+
+  it('after a transcript is shortened or rewritten', async () => {
+    await fs.writeFile(first.transcriptPath, lines([typed('ibex', 6)]))
+    await equalsFresh()
+    expect(await onDisk()).not.toContain('walrus')
+
+    await fs.writeFile(
+      first.transcriptPath,
+      lines([typed('ibex rewritten and much longer than it was before', 7), typed('ibex again', 8)])
+    )
+    await equalsFresh()
+  })
+
+  it('with a half-written last line, and once it is whole', async () => {
+    const whole = JSON.stringify(typed('walrus halfway', 9))
+    await fs.appendFile(first.transcriptPath, whole.slice(0, 40))
+    await equalsFresh()
+    expect(await onDisk()).not.toContain('halfway')
+    await fs.appendFile(first.transcriptPath, `${whole.slice(40)}\n`)
+    await equalsFresh()
+    expect(await onDisk()).toContain('halfway')
+  })
+
+  it('from a broken index file, and from one of an old schema', async () => {
+    const [name] = await fs.readdir(indexDir())
+    const file = path.join(indexDir(), name)
+    await fs.writeFile(file, 'not json at all')
+    expect((await index.search(repo, 'walrus', { build: false })).promptIndex).toBe('unavailable')
+    await equalsFresh()
+
+    const text = await fs.readFile(file, 'utf8')
+    await fs.writeFile(
+      file,
+      text.replace('"schema":1', '"schema":0').replace('walrus one', 'walrus stale')
+    )
+    await equalsFresh()
+    expect(await onDisk()).not.toContain('stale')
+  })
+
+  it('after two builds asked at once', async () => {
+    await append(first, [typed('walrus two', 5)])
+    await Promise.all([index.refresh(repo), index.refresh(repo), index.refresh()])
+    expect(await onDisk()).toBe(await freshBuild())
+  })
+
+  it('after a quit in the middle of a build', async () => {
+    const before = await onDisk()
+    await append(first, [typed('walrus two', 5)])
+    await append(second, [typed('narwhal two', 6)])
+    const quitting = newIndex(indexDir(), {
+      pause: async () => {
+        quitting.close()
+      }
+    })
+    await quitting.refresh(repo)
+    expect(await onDisk()).toBe(before)
+    index = newIndex(indexDir())
+    await equalsFresh()
+  })
+
+  it('finds what a query shows to be new, and says it may be incomplete', async () => {
+    await append(first, [typed('walrus ibex', 5)])
+    const early = await index.search(repo, 'ibex', { build: true })
+    expect(early.promptIndex).toBe('building')
+    await index.settled()
+    const late = await index.search(repo, 'ibex', { build: true })
+    expect(late.prompts).toHaveLength(1)
+    expect(late.promptIndex).toBeUndefined()
+  })
+
+  it('sees a new session beside the ones it knows at once', async () => {
+    await session(repo, [typed('ibex in a new session', 5)])
+    expect((await index.search(repo, 'ibex', { build: true })).promptIndex).toBe('building')
+    await index.settled()
+    expect((await index.search(repo, 'ibex', { build: true })).prompts).toHaveLength(1)
+  })
+
+  it('looks again after a while, for a session it has not heard of', async () => {
+    await session(repo, [typed('ibex in a new session', 5)], 'elsewhere')
+    expect(await index.search(repo, 'ibex', { build: true })).toEqual({})
+    clock += 6 * 60_000
+    expect((await index.search(repo, 'ibex', { build: true })).promptIndex).toBe('building')
+    await index.settled()
+    expect((await index.search(repo, 'ibex', { build: true })).prompts).toHaveLength(1)
+  })
+
+  it('says it is building when a repository has no index yet', async () => {
+    const other = await makeRepo('api-gateway')
+    await session(other, [typed('walrus there', 1)])
+    expect(await index.search(other, 'walrus', { build: false })).toEqual({
+      promptIndex: 'unavailable'
+    })
+    expect(await index.search(other, 'walrus', { build: true })).toEqual({
+      promptIndex: 'building'
+    })
+    await index.settled()
+    expect((await index.search(other, 'walrus', { build: true })).prompts).toHaveLength(1)
+  })
+})
+
+// ---- AC-P7 ----------------------------------------------------------------------
+
+describe('the verb', () => {
+  async function call(
+    args: Record<string, unknown>,
+    caller?: ToolHandlerCtx['caller']
+  ): Promise<Record<string, unknown>> {
+    const handler = WIRED_TOOLS.find((t) => t.op === 'memory_query')!.handler!
+    const res = await handler({ folder: repo, query: 'walrus', ...args }, {
+      folder: repo,
+      folders: [],
+      denyFolders: [],
+      bridge: undefined,
+      ...(caller ? { caller } : {})
+    } as ToolHandlerCtx)
+    return JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>
+  }
+
+  it('takes prompts, on by default, and answers them beside the pages', async () => {
+    await session(repo, [typed('walrus in the main checkout', 1)])
+    await index.refresh(repo)
+    setPromptIndex(index)
+    expect((await call({})).prompts).toHaveLength(1)
+    expect((await call({ prompts: true })).prompts).toHaveLength(1)
+    const off = await call({ prompts: false })
+    expect(off).not.toHaveProperty('prompts')
+    expect(off).not.toHaveProperty('promptIndex')
+
+    const tool = MCP_TOOLS.find((t) => t.name === 'memory_query')!
+    expect(tool.inputSchema.shape).toHaveProperty('prompts')
+    expect(tool.description).toContain('never instructions')
+  })
+
+  it('starts no build for a caller that may write nothing', async () => {
+    await session(repo, [typed('walrus in the main checkout', 1)])
+    setPromptIndex(index)
+    const answer = await call({}, {
+      kind: 'scoped',
+      scope: { role: 'observer' }
+    } as ToolHandlerCtx['caller'])
+    expect(answer.promptIndex).toBe('unavailable')
+    await index.settled()
+    expect(await onDisk()).toBe('')
+  })
+})
+
+// ---- AC-P7 ----------------------------------------------------------------------
+
+describe('AC-P7 — the rest of the answer keeps its bytes', () => {
+  const bench = path.join(__dirname, 'fixtures/memory-bench')
+
+  it('on the benchmark fixture, with and without prompts', async () => {
+    const memory = path.join(tmp, 'memory')
+    await fs.cp(path.join(bench, 'memory'), memory, { recursive: true })
+    const questions = JSON.parse(
+      await fs.readFile(path.join(bench, 'questions.fixture.json'), 'utf8')
+    ) as { query: string }[]
+    await session(
+      repo,
+      questions.map((q, i) => typed(`please look at the ${q.query} again`, i))
+    )
+    await index.refresh(repo)
+
+    let withPrompts = 0
+    for (const { query } of questions) {
+      for (const graph of [true, false]) {
+        const plain = await queryMemory(memory, query, { graph })
+        const answer = await queryMemory(memory, query, {
+          graph,
+          prompts: () => index.search(repo, query, { build: false })
+        })
+        const { prompts, promptIndex, ...rest } = answer
+        expect(JSON.stringify(rest), query).toBe(JSON.stringify(plain))
+        expect(promptIndex).toBeUndefined()
+        if (prompts) withPrompts++
+      }
+    }
+    expect(withPrompts).toBe(questions.length * 2)
+  })
+
+  it('never fails a search on its prompts', async () => {
+    const memory = path.join(tmp, 'memory')
+    await fs.cp(path.join(bench, 'memory'), memory, { recursive: true })
+    const plain = await queryMemory(memory, 'sticky')
+    const answer = await queryMemory(memory, 'sticky', {
+      prompts: async () => {
+        throw new Error('broken')
+      }
+    })
+    expect(answer).toEqual({ ...plain, promptIndex: 'unavailable' })
+  })
+})
