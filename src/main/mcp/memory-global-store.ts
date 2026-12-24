@@ -14,15 +14,24 @@
  * proposal whose content now lives somewhere else.
  *
  * The privacy check and the file formats are pure (`memory-global-core.ts`); this shell asks git
- * for the remotes and reads the private denylist. When it cannot do either, it refuses.
+ * for the remotes and the tracked files, looks at the disk, reads the source memory's cards and
+ * pages and reads the private denylist. When it cannot do one of these, it refuses.
  */
 
-import { promises as fs } from 'node:fs'
+import { promises as fs, type Dirent } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { atomicWriteFile } from './atomic-write'
-import { centralMemoryFolderName, hash8, parseMemoryPage, resolvePageFile } from './memory-core'
+import {
+  centralMemoryFolderName,
+  hash8,
+  parseMemoryPage,
+  resolveMemoryCheckout,
+  resolveMemoryDir,
+  resolvePageFile
+} from './memory-core'
+import { resolveEffectiveMemoryConfig } from '../memory-location'
 import {
   buildGlobalPage,
   buildPendingPage,
@@ -32,19 +41,21 @@ import {
   globalSlug,
   isGlobalKind,
   normalizedTitle,
+  pageNeeds,
   parseGlobalPage,
   readAcceptedPage,
   readPendingPage,
   stripStamps,
   type GlobalDir,
   type GlobalKind,
+  type PageText,
   type PrivacyContext,
   type PrivacyKind
 } from './memory-global-core'
 import { parseTypedPage } from './memory-pages-core'
 import { serializeByKey } from '../roadmap-core'
 import { DATA_DIR, dataDirReady } from '../data-dir'
-import { readGitIdentity } from '../git-probe'
+import { probeGitMeta, readGitIdentity } from '../git-probe'
 import { runFile } from '../spawn-runner'
 
 const DIRS = ['rules', 'gotchas', 'pending', 'rejected', 'retired'] as const
@@ -237,26 +248,34 @@ export async function readGlobalPage(root: string, page: string): Promise<ReadGl
 /** A check that could not be made. The page is refused, not passed. */
 class Unchecked extends Error {}
 
-/** Every URL `git remote -v` prints. A folder that is in no repository has none. */
-async function remotesOf(checkout: string): Promise<string[]> {
+/**
+ * What git prints for `args` in the checkout, or null for a folder that is in no repository. Any
+ * other failure is a check that cannot be made.
+ */
+async function gitOut(checkout: string, args: string[], failed: string): Promise<string | null> {
   const env = { ...process.env }
   for (const name of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE']) delete env[name]
-  let stdout: string
   try {
-    stdout = String(
-      (
-        await runFile('git', ['-C', checkout, 'remote', '-v'], {
-          env,
-          timeout: GIT_TIMEOUT_MS,
-          maxBuffer: 1 << 20
-        })
-      ).stdout
-    )
+    const run = await runFile('git', ['-C', checkout, ...args], {
+      env,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: 64 << 20
+    })
+    return String(run.stdout)
   } catch {
-    if ((await readGitIdentity(checkout)).kind === 'not-a-repo') return []
-    throw new Unchecked('git could not list the remotes of the repository')
+    if ((await readGitIdentity(checkout)).kind === 'not-a-repo') return null
+    throw new Unchecked(failed)
   }
-  return stdout
+}
+
+/** Every URL `git remote -v` prints. A folder that is in no repository has none. */
+async function remotesOf(checkout: string): Promise<string[]> {
+  const stdout = await gitOut(
+    checkout,
+    ['remote', '-v'],
+    'git could not list the remotes of the repository'
+  )
+  return (stdout ?? '')
     .split('\n')
     .filter((line) => line.trim() !== '')
     .map((line) => {
@@ -264,6 +283,127 @@ async function remotesOf(checkout: string): Promise<string[]> {
       if (!m) throw new Unchecked('git printed a remote Harnu could not read')
       return m[1]
     })
+}
+
+/** Every file git tracks, and every folder above one. */
+async function trackedOf(checkout: string): Promise<{ files: Set<string>; folders: Set<string> }> {
+  const stdout = await gitOut(
+    checkout,
+    ['ls-files', '-z'],
+    'git could not list the files of the repository'
+  )
+  const files = new Set<string>()
+  const folders = new Set<string>()
+  for (const file of (stdout ?? '').split('\0')) {
+    if (file === '') continue
+    files.add(file)
+    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1)) {
+      folders.add(file.slice(0, at))
+    }
+  }
+  return { files, folders }
+}
+
+/** The entries of one folder, or null when there is no such folder. */
+async function entriesOf(dir: string): Promise<Map<string, Dirent> | null> {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true })
+    return new Map(entries.map((e) => [e.name, e]))
+  } catch (err) {
+    if (codeOf(err) === 'ENOENT' || codeOf(err) === 'ENOTDIR') return null
+    throw new Unchecked('a folder of the repository could not be read')
+  }
+}
+
+/**
+ * Those of `paths` that name a file or a folder of the checkout, on disk or tracked by git. Each
+ * folder is listed once, and a link is not followed, so nothing outside the checkout is looked at:
+ * a path that goes on past a link is taken as one of the repository's.
+ */
+async function ownPathsOf(checkout: string, paths: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (paths.length === 0) return out
+  const tracked = await trackedOf(checkout)
+  const listed = new Map<string, Promise<Map<string, Dirent> | null>>()
+  const list = (dir: string): Promise<Map<string, Dirent> | null> => {
+    let entries = listed.get(dir)
+    if (!entries) listed.set(dir, (entries = entriesOf(dir)))
+    return entries
+  }
+
+  for (const asked of paths) {
+    const fileOnly = asked.startsWith('/')
+    const path_ = fileOnly ? asked.slice(1) : asked
+    if (tracked.files.has(path_) || (!fileOnly && tracked.folders.has(path_))) {
+      out.add(asked)
+      continue
+    }
+    const parts = path_.split('/')
+    let dir = checkout
+    for (const [i, part] of parts.entries()) {
+      const entry = (await list(dir))?.get(part)
+      if (!entry) break
+      const last = i === parts.length - 1
+      if (entry.isSymbolicLink() || (last && (!fileOnly || entry.isFile()))) {
+        out.add(asked)
+        break
+      }
+      if (!entry.isDirectory()) break
+      dir = path.join(dir, part)
+    }
+  }
+  return out
+}
+
+const CARD_FOLDERS = new Set(['roadmap', 'roadmap-archive'])
+
+/**
+ * The names the source memory answers to: the ids of its cards (from the file name and the
+ * frontmatter), and every spelling a link reaches one of its pages by. All in lower case.
+ */
+async function memoryNamesOf(
+  memoryDir: string
+): Promise<{ cardIds: Set<string>; memoryPages: Set<string> }> {
+  const cardIds = new Set<string>()
+  const memoryPages = new Set<string>()
+  const walk = async (rel: string): Promise<void> => {
+    const entries = await entriesOf(path.join(memoryDir, rel))
+    for (const entry of entries?.values() ?? []) {
+      const at = rel === '' ? entry.name : `${rel}/${entry.name}`
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith('.')) await walk(at)
+        continue
+      }
+      if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+      const stem = entry.name.slice(0, -'.md'.length).toLowerCase()
+      memoryPages.add(at.slice(0, -'.md'.length).toLowerCase()).add(stem)
+      if (!CARD_FOLDERS.has(rel.split('/')[0])) continue
+      const named = /^(?:[a-z]{1,6}-[0-9]{1,6}|t[0-9]{1,5})(?=-|$)/.exec(stem)?.[0]
+      const content = await readMaybe(path.join(memoryDir, at))
+      const id = /^id:[ \t]*["']?([A-Za-z0-9-]+)/m.exec(content?.slice(0, 2_000) ?? '')?.[1]
+      for (const card of [named, id?.toLowerCase()]) {
+        if (card) {
+          cardIds.add(card)
+          memoryPages.add(card)
+        }
+      }
+    }
+  }
+  try {
+    await walk('')
+  } catch (err) {
+    if (err instanceof Unchecked) throw err
+    throw new Unchecked("the repository's memory could not be read")
+  }
+  return { cardIds, memoryPages }
+}
+
+/** Where the memory of a checkout is now, as `resolveMemoryLocation` says it. */
+async function memoryDirOf(checkout: string): Promise<string> {
+  const { repoId } = await probeGitMeta(checkout)
+  const owner = resolveMemoryCheckout(checkout, repoId)
+  await dataDirReady(owner)
+  return resolveMemoryDir(checkout, repoId, await resolveEffectiveMemoryConfig(owner))
 }
 
 async function denylistOf(checkout: string): Promise<string[]> {
@@ -277,16 +417,32 @@ async function denylistOf(checkout: string): Promise<string[]> {
   }
 }
 
-async function privacyContext(checkout: string, home: string): Promise<PrivacyContext> {
+/** What the page's check needs to know about its repository, as it is now. */
+async function privacyContext(
+  checkout: string,
+  home: string,
+  page: PageText,
+  memoryDir?: string
+): Promise<PrivacyContext> {
   if (!(await fs.stat(checkout).catch(() => null))?.isDirectory()) {
     throw new Unchecked('the repository the page came from is not there')
   }
-  const [remotes, denylist] = await Promise.all([remotesOf(checkout), denylistOf(checkout)])
+  const needs = pageNeeds(page)
+  const [remotes, denylist, ownPaths, names] = await Promise.all([
+    remotesOf(checkout),
+    denylistOf(checkout),
+    ownPathsOf(checkout, needs.paths),
+    needs.ids.length > 0 || needs.links
+      ? memoryNamesOf(memoryDir ?? (await memoryDirOf(checkout)))
+      : { cardIds: new Set<string>(), memoryPages: new Set<string>() }
+  ])
   return {
     checkout,
     centralFolderName: centralMemoryFolderName(checkout),
     remotes,
-    denyTerms: denyTermsFor({ checkout, home, remotes, denylist })
+    denyTerms: denyTermsFor({ checkout, home, remotes, denylist }),
+    ownPaths,
+    ...names
   }
 }
 
@@ -400,12 +556,14 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
       )
     }
 
-    const ctx = await privacyContext(input.checkout, input.home ?? os.homedir())
     const title = page.fields.title.trim()
     const slug = globalSlug(title)
     const body = stripStamps(page.body)
     const note = input.note?.trim() || undefined
-    const kinds = checkPagePrivacy({ title, slug, body, ...(note ? { note } : {}) }, ctx)
+    const text = { title, slug, body, ...(note ? { note } : {}) }
+    const home = input.home ?? os.homedir()
+    const ctx = await privacyContext(input.checkout, home, text, input.memoryDir)
+    const kinds = checkPagePrivacy(text, ctx)
     if (kinds.length > 0) return privacyRefusal(kinds)
 
     const origin = `repo-${hash8(input.checkout)}`
@@ -489,12 +647,13 @@ export async function acceptProposal(
       // The repository comes from Harnu's own record, not from a file that can be edited.
       const checkout = (await readMap(root, 'sources.json'))[id]
       if (!checkout) throw new Unchecked('Harnu has no record of the repository it came from')
-      const ctx = await privacyContext(checkout, opts.home ?? os.homedir())
       const title = pending.title.trim()
       const slug = globalSlug(title)
       const body = stripStamps(pending.body)
       const note = pending.note ? { note: pending.note } : {}
-      const kinds = checkPagePrivacy({ title, slug, body, ...note }, ctx)
+      const text = { title, slug, body, ...note }
+      const ctx = await privacyContext(checkout, opts.home ?? os.homedir(), text)
+      const kinds = checkPagePrivacy(text, ctx)
       if (kinds.length > 0) return privacyRefusal(kinds)
 
       await prepare(root)

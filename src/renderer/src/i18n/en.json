@@ -766,7 +766,7 @@
       "timeline": "timeline",
       "graph": "graph",
       "global": "global",
-      "proposed": "Proposed"
+      "proposed": "proposed"
     },
     "empty": {
       "title": "No project memory yet",
