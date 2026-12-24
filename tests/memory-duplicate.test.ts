@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { comparedBody, normalizedTitle, stripHidden } from '../src/shared/memory-duplicate'
-import { SMUGGLED, WHOLE } from './helpers/hidden-text'
+import { joiners, SENTENCE, SMUGGLED, UNSEEN_MARKS, WHOLE } from './helpers/hidden-text'
 
 const at = (...points: number[]): string => String.fromCodePoint(...points)
 const points = (text: string): string =>
@@ -48,6 +48,42 @@ describe('stripHidden', () => {
       [`a${vs16}`, 'a']
     ]
     for (const [written, seen] of gone) expect(points(stripHidden(written))).toBe(points(seen))
+  })
+
+  it.each(UNSEEN_MARKS)('lets no joiner lean on the unseen mark %i', (mark) => {
+    expect(points(stripHidden(`a${joiners(SENTENCE, mark)}`))).toBe(points('a'))
+  })
+
+  it('leaves nothing for a second pass to take', () => {
+    const alphabet = [
+      // Joiners, selectors and the other unseen ones.
+      ...[0x200c, 0x200d, 0xfe0e, 0xfe0f, 0xfe00, 0xe0101, 0xe0041, 0x200b, 0x34f, 0x3164, 0x07],
+      ...UNSEEN_MARKS,
+      // Marks and letters of joining scripts, emoji parts, the rest.
+      ...[0x64e, 0x94d, 0x17d2, 0x645, 0x915, 0x1780, 0x1820, 0x1f525, 0x2764, 0x2605, 0x1f3fd],
+      ...[0x61, 0x31, 0x23, 0x20, 0x0a]
+    ].map((code) => at(code))
+    // A fixed seed, so a failure is the same one every run.
+    let seed = 2463534242
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return Math.floor((seed / 2 ** 32) * n)
+    }
+    const again: string[] = []
+    for (let i = 0; i < 5000; i++) {
+      const text = Array.from({ length: 1 + below(14) }, () => alphabet[below(alphabet.length)])
+      const once = stripHidden(text.join(''))
+      if (stripHidden(once) !== once) again.push(points(text.join('')))
+    }
+    expect(again.slice(0, 3)).toEqual([])
+  })
+
+  it('never takes out what another character leans on to stay', () => {
+    const anchor = /[\p{Emoji}\p{Extended_Pictographic}\p{Emoji_Modifier}]/u
+    for (let code = 0; code < 0x110000; code++) {
+      const c = String.fromCodePoint(code)
+      if (anchor.test(c)) expect(stripHidden(c), code.toString(16)).toBe(c)
+    }
   })
 
   it('reads 200 KB of them in under 50 ms', () => {
