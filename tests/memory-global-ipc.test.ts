@@ -42,6 +42,8 @@ import { mkRealTmpAsync } from './helpers/tmp'
 
 useFakeHome()
 
+// Loose on purpose: each test reads the fields it asserts.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Answer = Record<string, any>
 
 let checkout: string
