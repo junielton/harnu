@@ -205,15 +205,17 @@ single-word topics]` so a future mission scoped to the same paths or titled with
 `supersededBy: { id, page, line, text }` — read the successor, not the stale line.
 **Searching memory takes a plain question.** `memory_query({ folder, query, graph?, limit? })`: ask
 as you would ask a person ("why did we pick electron-vite"), or give words or an identifier. A word is
-letters and digits with their marks, any case, Latin accents folded; there is no stemming. A name
+letters and digits with their marks, any case, Latin, Greek and Cyrillic accents folded (other marks,
+such as Japanese voicing marks and Hindi vowel signs, stay); there is no stemming. A name
 written in one run with capitals (`GitHub`, `keepPages`) is **one** word of a query, held by a line
-with it in any case or with all its parts (`Git Hub`, so `GitHub` also finds that and `github` does
-not); a page writing it is also found by each part. Identifiers joined by signs (`memory_query`,
+with it in any case or with its parts side by side, in order (`Git Hub`, `git-hub`, so `GitHub` also
+finds those and `github` does not); a page writing it is also found by each part. Identifiers joined by signs (`memory_query`,
 `src/main/pty.ts`, `BUG-363`) count by their parts. Very common English and Portuguese words do not
 count unless the query has nothing else, and at most 32 words count. The query as written still matches
 too (a half word, one letter, a sign). It answers `pages` (`{ page, title, kind, scope: 'repo', via,
 from?, hits, score, missing? }`, at most `limit`: 1..20, default 10). Order: **every page with the query
-as written comes first**, whatever its kind, so when the old exact-text rule matched `limit` pages or
+as written comes first**, whatever its kind, and among them those where it stands as whole words
+before those where it only sits inside other words (`port` before `report`), so when the old exact-text rule matched `limit` pages or
 fewer they are all listed; then by how many words a page's **best passage** (at most 8 lines in a row
 under one heading) lacks, so a long page with the words far apart does not pass in front of a page that
 answers in one place. On a query of four words or more a page needs two of them, or one when no page
