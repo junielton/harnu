@@ -62,8 +62,8 @@ describe('resolveSkillEnabled — the tri-state cascade', () => {
 describe('resolveSkillEnabled — the per-skill default (D-21, guided walks S-6)', () => {
   // This block REVERSES the rule the file used to pin ("a missing key resolves off, an empty enabled set emits
   // no --plugin-dir"): `walk` now resolves ON when nobody chose, and every other skill still resolves off.
-  it('names exactly one default-on skill: walk', () => {
-    expect(SKILL_DEFAULTS).toEqual({ walk: true })
+  it('names exactly the two default-on skills: walk and canvas', () => {
+    expect(SKILL_DEFAULTS).toEqual({ walk: true, canvas: true })
   })
 
   it('resolves walk ON when neither the folder nor the global map chose', () => {

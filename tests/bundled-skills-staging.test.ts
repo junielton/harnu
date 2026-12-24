@@ -191,9 +191,9 @@ describe('stageSkillsForFolder', () => {
     it('shows the pane the resolved value: on until the operator turns it off', async () => {
       const m = await load()
       const view = await m.readBundledSkillsView()
-      expect(view.enabled).toEqual({ walk: true })
+      expect(view.enabled).toEqual({ walk: true, canvas: true })
       await setGlobal({ walk: false })
-      expect((await m.readBundledSkillsView()).enabled).toEqual({ walk: false })
+      expect((await m.readBundledSkillsView()).enabled).toEqual({ walk: false, canvas: true })
     })
   })
 
