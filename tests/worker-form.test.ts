@@ -152,7 +152,7 @@ describe('hand-off prefill', () => {
       prStackLoad: vi.fn(async () => ({ graph: { nodes: [node] }, ghFailure: null })),
       missionList: vi.fn(async () => ({ views: [] })),
       roadmapPeek: vi.fn(async () => ({ active: [] })),
-      claudeConfigGetResolved: vi.fn(async () => ({})),
+      claudeConfigStartupMode: vi.fn(async () => ({ kind: 'mode', mode: 'default' })),
       workersBrief: vi.fn(
         () =>
           new Promise<string>((resolve) => {
@@ -235,10 +235,50 @@ describe('hand-off prefill', () => {
     expect(api.workersStart).toHaveBeenCalledWith(expect.objectContaining({ noBrief: true }))
   })
 
-  it('discloses the permission mode', async () => {
-    await open()
-    expect(body().get('[data-test=allowed]').text()).toContain('Approvals still come to you')
-    expect(body().get('[data-test=allowed]').text()).toContain('default')
+  describe('what it discloses about permissions', () => {
+    const allowed = () => body().get('[data-test=allowed]').text()
+    async function openWith(read: () => Promise<unknown>) {
+      const api = stubApi()
+      api.claudeConfigStartupMode.mockImplementation(read as never)
+      useSessionsStore().folders = [{ path: FOLDER, alias: 'portal', sessions: [] }] as never
+      useWorkersStore().openNew(FOLDER)
+      wrapper = mount(WorkerDialog, { global: { plugins: [i18n] }, attachTo: document.body })
+      await flushPromises()
+    }
+    const says = (mode: string) => () => Promise.resolve({ kind: 'mode', mode })
+
+    it('default: approvals still come to you', async () => {
+      await openWith(says('default'))
+      expect(allowed()).toContain('Approvals still come to you')
+      expect(allowed()).toContain('default')
+    })
+
+    it('bypass: no approval will come', async () => {
+      await openWith(says('bypassPermissions'))
+      expect(allowed()).toContain('permission checks off')
+      expect(allowed()).not.toContain('Approvals still come to you')
+    })
+
+    it.each([
+      ['acceptEdits', 'File edits are approved without asking'],
+      ['auto', 'decides which actions run without asking'],
+      ['dontAsk', 'Nothing is asked']
+    ])('%s: says what runs unasked', async (mode, words) => {
+      await openWith(says(mode))
+      expect(allowed()).toContain(words)
+      expect(allowed()).not.toContain('Approvals still come to you')
+    })
+
+    it.each([
+      ['nothing sets one', () => Promise.resolve({ kind: 'own-default' }), 'own default'],
+      ['the read is pending', () => new Promise(() => {}), 'Reading the permission mode'],
+      ['the read fails', () => Promise.reject(new Error('nope')), 'may act without asking'],
+      ['a file is unreadable', () => Promise.resolve({ kind: 'unknown' }), 'may act without asking']
+    ])('claims no approvals when %s', async (_name, read, words) => {
+      await openWith(read)
+      expect(allowed()).toContain(words)
+      expect(allowed()).not.toContain('Approvals still come to you')
+    })
   })
 
   it('Start does not wait for the brief, and opens the new worker', async () => {
@@ -493,7 +533,7 @@ describe('validation', () => {
         prStackLoad: vi.fn(async () => ({ graph: { nodes: prs }, ghFailure: null })),
         missionList: vi.fn(async () => ({ views: [] })),
         roadmapPeek: vi.fn(async () => ({ active: [] })),
-        claudeConfigGetResolved: vi.fn(async () => ({})),
+        claudeConfigStartupMode: vi.fn(async () => ({ kind: 'mode', mode: 'default' })),
         workersBrief: vi.fn(async () => ''),
         workersStart: vi.fn(async () => ({ ok: true, worker: worker() }))
       }

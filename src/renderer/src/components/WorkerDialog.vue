@@ -17,6 +17,7 @@ import Dialog from './ui/Dialog.vue'
 import Button from './ui/Button.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import FolderCombobox from './ui/FolderCombobox.vue'
+import type { StartupMode } from '../../../preload'
 import { useSessionsStore } from '../stores/sessions'
 import { useAutomationsStore } from '../stores/automations'
 import { useUiStore } from '../stores/ui'
@@ -86,7 +87,8 @@ const form = ref<WorkerForm>(initialForm())
 const prs = ref<FormPr[]>([])
 const steps = ref<(Target & { missionId: string; stepId: string })[]>([])
 const cards = ref<Target[]>([])
-const mode = ref('default')
+/** The mode the worker would start with; `null` while it is being read. */
+const startup = ref<StartupMode | null>(null)
 const loadingTargets = ref(false)
 // Loading from the opening: the brief is asked once the PR is known.
 const briefLoading = ref(!!form.value.sourceSessionId && !!form.value.folder)
@@ -153,16 +155,13 @@ async function readProject(folder: string): Promise<void> {
   prs.value = []
   steps.value = []
   cards.value = []
-  mode.value = 'default'
+  startup.value = null
   if (!folder) return
   const current = (): boolean => alive && form.value.folder === folder
   loadingTargets.value = true
 
-  void quietly(() => window.api.claudeConfigGetResolved(folder)).then((config) => {
-    if (!current() || !config) return
-    mode.value = config.dangerouslySkipPermissions
-      ? 'bypassPermissions'
-      : (config.permissionMode ?? 'default')
+  void quietly(() => window.api.claudeConfigStartupMode(folder)).then((read) => {
+    if (current()) startup.value = read ?? { kind: 'unknown' }
   })
   void quietly(() => window.api.missionList([folder])).then((list) => {
     if (!current()) return
@@ -386,6 +385,25 @@ const wakeRows = computed<WakeKey[]>(() => [
 function toggleWake(key: WakeKey): void {
   form.value = { ...form.value, wakes: { ...form.value.wakes, [key]: !form.value.wakes[key] } }
 }
+
+// ── Allowed to ───────────────────────────────────────────────────────────────────────────────
+/** What "Allowed to" says: the sentence, the mode's own name, and whether it is a warning. */
+const allowed = computed<{ text: string; mode?: string; warn?: boolean }>(() => {
+  const words = 'automations.worker.form.'
+  const read = startup.value
+  if (!form.value.folder) return { text: t(`${words}modeNoProject`) }
+  if (!read) return { text: t(`${words}modePending`) }
+  if (read.kind === 'unknown') return { text: t(`${words}modeUnknown`), warn: true }
+  if (read.kind === 'own-default') return { text: t(`${words}modeOwnDefault`) }
+  const { mode } = read
+  if (mode === 'bypassPermissions') return { text: t(`${words}bypass`), warn: true }
+  if (mode === 'acceptEdits') return { text: t(`${words}modeAcceptEdits`), mode }
+  if (mode === 'auto') return { text: t(`${words}modeAuto`), mode, warn: true }
+  if (mode === 'dontAsk') return { text: t(`${words}modeDontAsk`), mode }
+  // Only a mode that asks may say approvals come to the operator.
+  const asks = ['default', 'manual', 'plan'].includes(mode)
+  return { text: asks ? t('automations.worker.allowedValue') : '', mode }
+})
 
 // ── Start ────────────────────────────────────────────────────────────────────────────────────
 const taken = computed(() => takenBy(form.value, workers.items, prs.value))
@@ -710,15 +728,15 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
         <span :class="LABEL">{{ t('automations.worker.allowed') }}</span>
         <div data-test="allowed" class="pt-1.5 text-[12.5px] leading-5 text-text-2">
           <div
-            v-if="mode === 'bypassPermissions'"
+            v-if="allowed.warn"
             class="rounded-[5px] border border-red-line bg-red-soft px-2.5 py-[9px] text-[11.5px] leading-[17px]"
           >
-            {{ t('automations.worker.form.bypass') }}
+            {{ allowed.text }}
           </div>
-          <template v-else>
-            {{ t('automations.worker.allowedValue') }}
-            <p :class="HINT">{{ t('automations.worker.form.mode', { mode }) }}</p>
-          </template>
+          <template v-else>{{ allowed.text }}</template>
+          <p v-if="allowed.mode" :class="HINT">
+            {{ t('automations.worker.form.mode', { mode: allowed.mode }) }}
+          </p>
         </div>
       </div>
 

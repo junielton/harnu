@@ -245,6 +245,7 @@ import {
 } from './canvas-ops'
 import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
+import { startupModeOf } from '../startup-mode'
 import { type ClaudeBootConfig } from '../claude-args'
 import { parsePlanMission } from './validate'
 import {
@@ -3517,10 +3518,11 @@ const startWorkerHandler: Handler = async (args, ctx) => {
 
 /** The folder's own startup permission mode: a worker's session is not downgraded. */
 async function startupPermissionMode(folder: string): Promise<string> {
-  const config = await getResolvedConfig(folder)
-  return config.dangerouslySkipPermissions
-    ? 'bypassPermissions'
-    : (config.permissionMode ?? 'default')
+  const read = await startupModeOf(await getResolvedConfig(folder), folder)
+  if (read.kind === 'mode') return read.mode
+  return read.kind === 'own-default'
+    ? "Claude Code's own default"
+    : 'unknown, it may act without asking'
 }
 
 /** What the operator reads under "Ask before agent actions", before a worker verb runs. */

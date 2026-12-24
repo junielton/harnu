@@ -5651,7 +5651,14 @@
         "exists": "PR #{n} already has a worker.",
         "openWorker": "Open its worker",
         "prLooking": "Looking for the branch's pull request…",
-        "prFailed": "Could not read the branch's pull request. Pick what ends it."
+        "prFailed": "Could not read the branch's pull request. Pick what ends it.",
+        "modeNoProject": "Pick a project to see its permission mode.",
+        "modePending": "Reading the permission mode…",
+        "modeUnknown": "Could not read the permission mode. The worker may act without asking you.",
+        "modeOwnDefault": "Harnu sets no permission mode for this project: the worker runs with Claude Code's own default.",
+        "modeAcceptEdits": "File edits are approved without asking. Other approvals still come to you.",
+        "modeAuto": "Claude Code decides which actions run without asking you.",
+        "modeDontAsk": "Nothing is asked: what is not already allowed is refused."
       }
     },
     "menu": {

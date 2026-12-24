@@ -9,6 +9,7 @@ import {
   type ClaudeBootConfig,
   type EndpointProfile
 } from './claude-args'
+import { startupModeOf } from './startup-mode'
 
 /**
  * "Claude Boot" config persistence (global + per-folder launch options) plus
@@ -332,6 +333,9 @@ export function registerClaudeConfigHandlers(): void {
   ipcMain.handle('claudeConfig:getFolder', (_e, folderPath: string) => getFolderConfig(folderPath))
   ipcMain.handle('claudeConfig:getResolved', (_e, folderPath: string | undefined) =>
     getResolvedConfig(folderPath)
+  )
+  ipcMain.handle('claudeConfig:startupMode', async (_e, folderPath: string) =>
+    startupModeOf(await getResolvedConfig(folderPath), folderPath)
   )
   ipcMain.handle('claudeConfig:setFolder', (_e, folderPath: string, cfg: ClaudeBootConfig) =>
     setFolderConfig(folderPath, cfg)
