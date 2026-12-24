@@ -1312,6 +1312,8 @@ async function botLookups(scope: BotScope, args: Record<string, unknown>): Promi
   const terminalFolder = terminalRegistry.get(strField(args, 'terminalId') ?? '')?.folder
   const inRepo = await repoTest(scope.folder).catch(() => async (): Promise<boolean> => false)
   const inside = new Set<string>()
+  const folder = strField(args, 'folder')
+  const isTop = folder !== undefined && (await inRepo(folder, true))
   for (const p of [
     strField(args, 'folder'),
     strField(args, 'path'),
@@ -1322,7 +1324,10 @@ async function botLookups(scope: BotScope, args: Record<string, unknown>): Promi
     if (p !== undefined && (await inRepo(p))) inside.add(path.resolve(p))
   }
   return {
-    inRepo: (p) => inside.has(path.resolve(p)),
+    inRepo: (p, top) =>
+      top
+        ? isTop && folder !== undefined && path.resolve(p) === path.resolve(folder)
+        : inside.has(path.resolve(p)),
     sessionFolder: () => sessionFolder,
     paneFolder: () => paneFolder,
     terminalFolder: () => terminalFolder,

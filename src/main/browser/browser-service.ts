@@ -578,7 +578,7 @@ export function makeBrowserReadDeps(env: BrowserHandlerEnv): BrowserReadDeps {
       const dir = join(folder, SHOTS_DIR)
       await mkdir(dir, { recursive: true })
       const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 6)}.${ext === 'jpeg' ? 'jpg' : 'png'}`
-      await writeFile(join(dir, name), data, { mode: 0o644 })
+      await writeFile(join(dir, name), data, { mode: 0o644, flag: 'wx' })
       return `${SHOTS_DIR}/${name}`
     },
     // `browser_snapshot({ include: ['data'] })`: the live panel's saved data, from the same sidecar `harnu.getData()`

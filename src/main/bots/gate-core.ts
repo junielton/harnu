@@ -122,9 +122,7 @@ function protectedFromWriting(input: GateInput): RulePath[] {
     input.column === 'child' ? folder(home) : file(home, 'bot.md'),
     ...otherHomes.map((h) => folder(h)),
     folder(userData),
-    ...(mainCheckout
-      ? [folder(mainCheckout, '.harnu', 'memory'), folder(mainCheckout, '.harnu', 'missions-v4')]
-      : []),
+    ...roots.flatMap((r) => [folder(r, '.harnu', 'memory'), folder(r, '.harnu', 'missions-v4')]),
     ...roots.flatMap((r) => [...claudeFiles(r), ...worktreeSetupFiles(r)]),
     ...otherWorktrees.flatMap(claudeFiles),
     ...(gitDir
