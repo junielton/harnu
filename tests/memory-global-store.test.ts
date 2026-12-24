@@ -429,6 +429,8 @@ describe('the verbs', () => {
   })
   afterEach(() => Object.assign(process.env, realHome))
 
+  // Loose on purpose: each test reads the fields it asserts.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   type Json = Record<string, any>
 
   async function call(
