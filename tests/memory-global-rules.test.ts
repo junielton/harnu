@@ -348,10 +348,64 @@ describe('the word lists, family by family', () => {
     passEach(samples)
   })
 
+  // A title becomes a file name in lower case with dashes, so the word sits against the year.
+  it('passes a preposition or a conjunction before a year, in a file name', () => {
+    const words =
+      'de desde durante apos antes depois ate em para por com sem sob contra entre quando como ' +
+      'porque pois mas nem ja so ' +
+      'since until during after before by from in of on for with without within around near past'
+    passEach(words.split(' ').map((word) => `the-zone-${word}-2019`))
+  })
+
   it('still reads a company name as a name', () => {
     for (const word of ['vercel', 'cloudflare', 'snowflake', 'datadog', 'sentry', 'oracle']) {
       refusedEach('absolute-path', [`Look in /opt/${word}/bin.`])
     }
+  })
+})
+
+/** Delta 4, items 4 to 6. */
+describe('a standard that is also an everyday word or a tracker prefix', () => {
+  const words =
+    'BASE CAT ED ARM RJ CP CR EN TC DES ES RS MD STD SOC CSS HTML ARIA ABI POLY CHACHA CEP'.split(
+      ' '
+    )
+
+  it('excuses no key in capitals', () => {
+    refusedEach(
+      'tracker-key',
+      words.map((word) => `${key(word, 231)} asked for it.`)
+    )
+    // A time zone is followed by its offset, never by a ticket number.
+    refusedEach(
+      'tracker-key',
+      ['EST', 'IST', 'BST', 'UTC', 'PST'].map((zone) => `${key(zone, 231)} asked for it.`)
+    )
+  })
+
+  it('passes the pairs that are real uses, and the offsets of a time zone', () => {
+    const pairs: [string, number | string][] = [
+      ['RJ', 45],
+      ['BASE', 64],
+      ['ED', 25519],
+      ['ARM', 64],
+      ['CP', 1252],
+      ['RS', 232],
+      ['TC', 39],
+      ['ES', 2022],
+      ['POLY', 1305],
+      ['CHACHA', 20],
+      ['EST', '05'],
+      ['UTC', 12]
+    ]
+    passEach(pairs.map(([word, n]) => `We follow ${key(word, n)} here.`))
+    passEach(['Plug the CAT-6 cable in.'])
+  })
+
+  it('still excuses them in lower case', () => {
+    // `cr` was never on a list.
+    const listed = words.filter((word) => word !== 'CR')
+    passEach(listed.map((word) => `see ${key(word.toLowerCase(), 231)} there`))
   })
 })
 
@@ -456,6 +510,39 @@ afterAll(async () => {
   await fs.rm(home, { recursive: true, force: true })
 })
 
+describe('a folder name with a space', () => {
+  let repo: Repo
+  beforeAll(async () => {
+    repo = await makeRepo('dev/spaced', [
+      'src/index.ts',
+      'docs/Brightwater Notes/plan.md',
+      'docs/release notes/index.md'
+    ])
+  })
+
+  it('is found in the text, from two names up', async () => {
+    const passed: string[] = []
+    for (const written of [
+      'See docs/Brightwater Notes/plan.md.',
+      'Open Brightwater Notes/plan first',
+      'The folder docs/brightwater notes has it',
+      'See docs\\Brightwater Notes\\plan.md',
+      'See [it](docs/Brightwater%20Notes/plan.md)',
+      'See docs/Brightwater\nNotes/plan.md'
+    ]) {
+      const got = await tried(repo, written)
+      if (!got.includes('repo-path')) passed.push(`${written} -> ${got}`)
+    }
+    expect(passed).toEqual([])
+  })
+
+  it('leaves ordinary words', async () => {
+    for (const written of ['See docs/release notes/index.md', 'Keep release notes short']) {
+      expect(await tried(repo, written), written).toBe('ok')
+    }
+  })
+})
+
 describe('the paths of the repository that proposes', () => {
   it('asks git, in the proposing folder and in the main checkout', async () => {
     const repo = await makeRepo('dev/shop', [
@@ -527,6 +614,27 @@ const PLAIN_SENTENCES = [
   'Keep a branch per fix; its provenance is the commit.',
   `Provenance: compare the ${key('SHA', 256)} of the image with the published one.`
 ]
+/** Delta 4: a stamp in a table row, or inside HTML tags. */
+const BOXED_STAMPS = [
+  '| provenance: | branch feat/marlin |',
+  '| entry: e-0a1b2c3d | marlin |',
+  '<b>provenance:</b> branch feat/marlin',
+  '<p><strong>provenance</strong>: session abcd1234</p>',
+  '<tr><td>provenance:</td><td>branch feat/marlin</td></tr>'
+]
+
+describe('a stamp in a table row or in HTML tags', () => {
+  it('goes, the whole line, and other rows and tags stay', () => {
+    const kept = [
+      '| setting | value |',
+      '<b>Note:</b> retry once.',
+      '| provenance: | where an image came from |'
+    ]
+    const out = stripStamps([...BOXED_STAMPS, ...kept].join('\n'))
+    expect(out.trim().split('\n')).toEqual(kept)
+  })
+})
+
 const STAMPED = ['Retry the call once.', '', ...DRESSED_STAMPS, '', ...PLAIN_SENTENCES].join('\n')
 
 describe('a stamp in any Markdown dress', () => {
