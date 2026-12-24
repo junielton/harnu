@@ -1,9 +1,10 @@
 /**
  * Automations P8 S-2: a bot's files (spec "Files and what a run reads").
  *
- * A bot with a shell can put a link where Harnu expects a note, at any moment, so nothing here follows
- * one: `checkHome` (`gate-core.ts`) judges what `lstat` says, and a file is then opened inside the
- * folder that was really opened (`inHomeFolder`) and judged again once open. Electron-free.
+ * A bot with a shell can put a link where Harnu expects a note, so no link that is there is followed:
+ * `checkHome` (`gate-core.ts`) judges what `lstat` says, and a file is then opened through the folder
+ * that was opened (`inHomeFolder`, which says what is left on macOS) and judged again once open.
+ * Electron-free.
  */
 
 import { constants, promises as fs, type Stats } from 'node:fs'
@@ -46,8 +47,10 @@ const badHome = (p: string): Error =>
 export const isBadHome = (e: unknown): boolean => errorCode(e) === 'BAD_HOME'
 
 /**
- * A name for the folder `handle` has open that stays that folder, whatever is renamed around it.
- * Where the system or the disk has none, `at` itself.
+ * A name for the folder `handle` has open. On Linux it stays that folder, whatever is renamed around
+ * it. On macOS it mostly does: a folder swapped for a link at the very moment the name is used was
+ * still followed, rarely, when measured. Where the system or the disk has no such name, it is `at`
+ * itself, and a swap during the use is followed.
  */
 async function steadyName(handle: FileHandle, at: string): Promise<string> {
   const open = await handle.stat({ bigint: true })
@@ -59,8 +62,9 @@ async function steadyName(handle: FileHandle, at: string): Promise<string> {
 
 /**
  * Do `job` in `folder`, which is `home` or a folder below it. Each folder on the way is opened without
- * following a link, inside the one before it, so a folder swapped for a link is refused and never
- * followed. `job` gets the name to use for the folder. Throws `BAD_HOME` for a link.
+ * following a link, inside the one before it, so a folder that is a link is refused. `job` gets the
+ * name to use for the folder; `steadyName` says how far it holds when the folder is swapped meanwhile.
+ * Throws `BAD_HOME` for a link.
  */
 export async function inHomeFolder<T>(
   home: string,
@@ -104,7 +108,8 @@ const inFolderIfThere = <T>(
 
 /** What is in a home that may be used, with every linked file left out. */
 export type HomeContents =
-  | { ok: false; path: string }
+  // `badHome` for a link, `homeFailed` for what cannot be read.
+  | { ok: false; error: 'badHome' | 'homeFailed'; path: string }
   | {
       ok: true
       /** Every note, the newest first. */
@@ -114,12 +119,13 @@ export type HomeContents =
       proposals: string[]
     }
 
+/** Never throws: a bot can make its own folders unreadable, and that is no other bot's problem. */
 export async function readHome(home: string): Promise<HomeContents> {
   const parts = [home, ...['bot.md', ...FOLDERS].map((n) => path.join(home, n))]
   const entries = await Promise.all(parts.map(async (p) => entryOf(p, await lstatOf(p))))
   // Judged before anything inside is listed: `readdir` would follow a linked folder.
   const first = checkHome({ home, entries })
-  if (!first.ok) return first
+  if (!first.ok) return { ...first, error: 'badHome' }
 
   type Listed = { folder: string; name: string; stat: Stats | null }
   let inside: Listed[][]
@@ -127,23 +133,28 @@ export async function readHome(home: string): Promise<HomeContents> {
     inside = await Promise.all(
       FOLDERS.map((folder) =>
         inFolderIfThere(home, path.join(home, folder), [] as Listed[], async (at) => {
-          const names = await fs.readdir(at).catch((): string[] => [])
+          const names = await fs.readdir(at)
           return Promise.all(
-            names.map(async (name) => ({ folder, name, stat: await lstatOf(path.join(at, name)) }))
+            names.map(async (name) => {
+              const stat = await fs.lstat(path.join(at, name)).catch((e) => {
+                if (errorCode(e) === 'ENOENT') return null // Deleted since it was listed.
+                throw e
+              })
+              return { folder, name, stat }
+            })
           )
         })
       )
     )
   } catch (e) {
-    if (isBadHome(e)) return { ok: false, path: home }
-    throw e
+    return { ok: false, error: isBadHome(e) ? 'badHome' : 'homeFailed', path: home }
   }
   const files = inside.flat()
   const checked = checkHome({
     home,
     entries: files.map((f) => entryOf(path.join(home, f.folder, f.name), f.stat))
   })
-  if (!checked.ok) return checked
+  if (!checked.ok) return { ...checked, error: 'badHome' }
   const skip = new Set(checked.skip)
   const plain = (folder: string, name: RegExp): { name: string; at: number }[] =>
     files
@@ -232,7 +243,9 @@ export async function readBotContext(
 ): Promise<string> {
   const home = botHome(bot)
   const found = await readHome(home)
-  if (!found.ok) throw new Error(`BAD_HOME: ${found.path}`)
+  if (!found.ok) {
+    throw new Error(`${found.error === 'badHome' ? 'BAD_HOME' : 'HOME_FAILED'}: ${found.path}`)
+  }
   // One more than the index holds, so the prompt says that notes were left out.
   const newest = found.notes.slice(0, MEMORY_LINES + 1)
   return buildBotContext({
@@ -347,7 +360,8 @@ export async function saveHome(
   home: string,
   who: string | undefined
 ): Promise<{ ok: true } | { ok: false; error: HomeError }> {
-  if (!(await readHome(home)).ok) return { ok: false, error: 'badHome' }
+  const found = await readHome(home)
+  if (!found.ok) return { ok: false, error: found.error }
   try {
     // A home that was deleted is made again.
     await fs.mkdir(home, { recursive: true })
