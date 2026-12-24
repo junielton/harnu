@@ -2,14 +2,14 @@
 
 Spec: [`docs/specs/2026-11-04-memory-u4-graph-global/spec.md`](../specs/2026-11-04-memory-u4-graph-global/spec.md) (slice S-5, AC-39 and AC-40, D-12). Protocol: [`docs/specs/2026-11-04-memory-benchmark/spec.md`](../specs/2026-11-04-memory-benchmark/spec.md), "A/B protocol".
 
-**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Almost all of the gain comes from matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer adds at most 600 characters to the boot handoff, as AC-40 allows. The page-less `memory_read` grows within AC-40's 1,024 bytes with titles of ordinary length, but **in the worst case it is 11 bytes over** the run before the chapter (+1,035).
+**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Almost all of the gain comes from matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's two size limits, in the worst case too: it adds at most 600 characters to the boot handoff and at most 1,010 bytes to the page-less `memory_read` (limit 1,024).
 
 ## What was run
 
 - **Corpus:** this repository's memory, one temporary copy per measurement, deleted afterwards. Measured 2026-12-24. The benchmark's copy holds 3,593 Markdown files (47.8 MB, `index.md` 212,327 bytes); its transcript window is 2026-11-24 to 2026-12-23.
 - **Head:** `7a342df7b` for the benchmark, `c6cafeea8` for the holdout. The search code is the same in both.
-- **Later commits:** `git diff --stat 7a342df7b c7015651c` lists the global layer (`memory-global-core.ts`, `memory-global-store.ts`, `memory-global-words.ts`), the line that joins its block in `handoff-injection.ts`, the global list in `memory-core.ts`, tests and two docs. `memory-rank-core.ts` and `memory-store.ts` did not change, and the change to `memory-core.ts` is in `summarizeGlobalPages` only, so no search code changed and the benchmark and holdout numbers stand.
-- **Size runs** (the global layer, below): `c7015651c` against `bb208d350`.
+- **Later commits:** `git diff --stat 7a342df7b 24e793e91` lists the global layer (`memory-global-core.ts`, `memory-global-store.ts`, `memory-global-words.ts`), the line that joins its block in `handoff-injection.ts`, the global list in `memory-core.ts`, tests and two docs. `memory-rank-core.ts` and `memory-store.ts` did not change, and the changes to `memory-core.ts` are in `summarizeGlobalPages` and its limits only, so no search code changed and the benchmark and holdout numbers stand.
+- **Size runs** (the global layer, below): `24e793e91` against `bb208d350`.
 
 ## The spec's benchmark
 
@@ -75,20 +75,19 @@ The misses that remain are mostly cards and digests with near twins on the same 
 
 ## Size cost of the global layer (AC-40)
 
-**The handoff: met. `memory_read`: met with titles of ordinary length, unmet by 11 bytes in the worst case.** Against the pre-chapter run no benchmark metric is worse. The two sizes the global layer adds to were measured on an invented repository with a fake `HOME`, through the app's own `memory_read` handler and `SessionStart` answerer, with five accepted global pages against an empty global root. Differences are against `bb208d350`.
+**Met.** Against the pre-chapter run no benchmark metric is worse. The two sizes the global layer adds to were measured on an invented repository with a fake `HOME`, through the app's own `memory_read` handler and `SessionStart` answerer, with five accepted global pages against an empty global root. Differences are against `bb208d350`.
 
 | Run                                           | `boot_handoff_chars` | Difference (limit 600) | `memory_read` bytes | Difference (limit 1,024) |
 | --------------------------------------------- | -------------------- | ---------------------- | ------------------- | ------------------------ |
 | Before the chapter                            | 319                  |                        | 499                 |                          |
 | Head, empty global root                       | 319                  | +0                     | 531                 | +32                      |
 | Five pages, ordinary titles                   | 913                  | +594                   | 1,266               | +767                     |
-| Five pages, 120-character titles              | 850                  | +531                   | 1,534               | **+1,035**               |
-| Five pages, 120 characters, half of them wide | 847                  | +528                   | 1,520               | +1,021                   |
+| Five pages, 120-character titles              | 850                  | +531                   | 1,509               | +1,010                   |
+| Five pages, 120 characters, half of them wide | 847                  | +528                   | 1,505               | +1,006                   |
 | Five pages, block filled to its limit         | 919                  | +600                   | 1,272               | +773                     |
 
-- **First measurement, at `db318cca8`:** +1,235 bytes with 120-character titles and +602 characters with a filled block. Fixed in `c7015651c`: the list shortens its titles together to fit 1,024 bytes of JSON, and the block's limit counts the blank line in front of it.
-- **Why `memory_read` still goes over.** The 1,024 bytes of the fix are the list alone. The `"global":` key in front of it adds 10 more, and on a repository this small the answer's own `bytes` field gains a digit: 1,024 + 10 + 1. On a repository the size of this one the field keeps its digits, which leaves 10 over.
-- **The other reading of the limit.** AC-40 also says "against an empty global root". Measured from that run, which already carries an empty `global` field, the largest growth is +1,003, within the limit. This report grades against the run before the chapter, as its first measurement did.
+- **First measurement, at `db318cca8`:** +1,235 bytes with 120-character titles and +602 characters with a filled block. `c7015651c` made the list shorten its titles together and the block count the blank line in front of it, which left `memory_read` 11 bytes over (+1,035, the `global` key being outside the list's cap). `24e793e91` lowered the cap to leave room for it.
+- Measured from the run with an empty global root instead (AC-40 also words it that way), the largest growth of `memory_read` is +978.
 - The benchmark protocol's own tolerance on `memory_read` (2 %) is tighter than AC-40's allowance: 767 bytes on this repository's 7,847 is 9.8 %, which the protocol alone would count as a regression.
 
 The script, run from this checkout with `bb208d350` extracted beside it:
