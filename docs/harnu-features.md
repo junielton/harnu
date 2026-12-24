@@ -1,4 +1,4 @@
-<!-- harnu-features v193 (2026-12-24) -->
+<!-- harnu-features v194 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -497,8 +497,10 @@ about to sit and wait on a PR, offer to hand it off.
   that already has that PR, `WORKER_CANNOT_START_WORKER`, `RUN_CANNOT_START_WORKER` (an
   automation's run). `WORKERS_NOT_READY` just after Harnu starts: retry shortly.
 - `list_workers` shows them (`kind: 'worker'`: `id`, `folderAlias`, `goal`, `state`, `finish`,
-  `wakes`, `waiting`, `agentControllable`). There is no screen to send the operator to yet: the
-  worker's session sits under its folder.
+  `wakes`, `waiting`, `agentControllable`). The operator watches them on the Automations screen
+  (**Workers**; a worker's page has Open session, Wake now and End it). A worker's question,
+  permission prompt, limit, stop or "is it done?" reaches them there as a Needs you row and a Your
+  move card, so do not raise it again with `notify` or `your_move`.
 - `update_worker` with a worker's id takes only `goal`, `brief`, `wakes` and `limits` in `set` and
   ALWAYS confirms; raising a limit past what ran out lets it go on. A new goal or brief is not
   sent to the session it already has, only to a later one. `delete_worker({ id })` ENDS it, ALWAYS

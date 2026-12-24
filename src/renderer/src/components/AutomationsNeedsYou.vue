@@ -50,6 +50,9 @@ export function useNeedsAnnouncer(t: Translate): Ref<string> {
  * question over its source · the buttons, the one that solves it last and `soft`. At most 4 rows,
  * then "Show {n} more". **No dismiss, ever**: a row leaves when main says its cause is gone.
  *
+ * A worker's row (phase 6) has the worker's finish icon in its folder's colour, and its **Open**,
+ * **Answer** and **Review** are the window's own too: the worker's detail, or its session.
+ *
  * Open and Review are the window's own (the automation's detail, the old watchdogs dialog the
  * takeover mounts); every other button asks main through `automations:needsAct`, Choose folder
  * after the folder picker. The live region that announces a new row is the takeover's
@@ -61,7 +64,11 @@ import { useNow } from '@vueuse/core'
 import { Hand, Terminal, Wrench } from '@lucide/vue'
 import type { NeedsAction } from '../../../preload'
 import { SUBJECT_HUE, sinceAgo, type Subject } from '../lib/automations-view'
+import { folderHue } from '../lib/folder-hue'
+import { useSessionsStore } from '../stores/sessions'
+import { useWorkersStore } from '../stores/workers'
 import { SUBJECT_ICON } from './AutomationRow.vue'
+import { FINISH_ICON } from './WorkerCard.vue'
 import { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import Button from './ui/Button.vue'
 
@@ -69,6 +76,8 @@ import Button from './ui/Button.vue'
 const SHOWN = 4
 
 const store = useAutomationsStore()
+const workers = useWorkersStore()
+const sessions = useSessionsStore()
 const { t } = useI18n()
 const now = useNow({ interval: 60_000 })
 
@@ -84,6 +93,15 @@ const question = (row: NeedsRow): string => questionOf(row, t as Translate)
 function source(row: NeedsRow): string {
   if (row.kind === 'watchdogs') return t('automations.update.why')
   if (row.kind === 'unmigrated') return t('automations.needs.unmigratedWhy')
+  if (row.worker) {
+    const folder = row.worker.folder
+    const known = sessions.folders.find((f) => f.path === folder)
+    return t('automations.needs.workerSource', {
+      goal: row.worker.goal,
+      project: known?.alias || folder.split('/').filter(Boolean).pop() || folder,
+      ago: sinceAgo(row.since, now.value.getTime(), t as Translate)
+    })
+  }
   const n = new Set(row.subjects.flatMap((s) => s.folders)).size
   const ago = sinceAgo(row.since, now.value.getTime(), t as Translate)
   return t('automations.needs.source', { n, ago }, n)
@@ -93,6 +111,17 @@ function source(row: NeedsRow): string {
 function subjectOf(row: NeedsRow): Subject {
   const id = row.subjects[0]?.automationId
   return store.items.find((a) => a.id === id)?.subject ?? 'upkeep'
+}
+
+/** The avatar: a worker's finish icon in its folder's colour, else the automation's subject. */
+function avatarOf(row: NeedsRow): { icon: typeof Wrench; hue: string } {
+  const worker = row.worker
+  if (worker) {
+    const finish = workers.items.find((w) => w.id === worker.id)?.finish.kind ?? 'pr'
+    return { icon: FINISH_ICON[finish], hue: folderHue(worker.folder) }
+  }
+  const subject = subjectOf(row)
+  return { icon: SUBJECT_ICON[subject] ?? Wrench, hue: SUBJECT_HUE[subject] }
 }
 
 const LABEL: Record<NeedsAction, string> = {
@@ -106,10 +135,24 @@ const LABEL: Record<NeedsAction, string> = {
   showFile: 'automations.needs.showFile',
   removeUnmigrated: 'automations.needs.remove',
   runAll: 'automations.needs.runAll',
-  onlyNewest: 'automations.needs.onlyNewest'
+  onlyNewest: 'automations.needs.onlyNewest',
+  answer: 'automations.needs.answer',
+  reviewPrompt: 'automations.needs.review',
+  extend: 'automations.worker.more',
+  confirmNo: 'automations.needs.confirmNo',
+  confirmYes: 'automations.needs.confirmYes'
 }
 
 async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
+  // Opening a screen or a session changes nothing, so a read-only store does not stop it.
+  if (row.worker && action === 'open') {
+    store.open('worker', row.worker.id)
+    return
+  }
+  if (action === 'answer' || action === 'reviewPrompt') {
+    if (row.worker?.sessionId) sessions.activateSession(row.worker.sessionId)
+    return
+  }
   if (store.readOnly) return
   if (action === 'open') {
     const id = row.subjects[0]?.automationId
@@ -166,9 +209,9 @@ async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
           data-dsqa-part="avatar"
           aria-hidden="true"
           class="needs-avatar flex size-6 flex-none items-center justify-center rounded-[var(--radius-sm)]"
-          :class="`fh-${SUBJECT_HUE[subjectOf(row)]}`"
+          :class="`fh-${avatarOf(row).hue}`"
         >
-          <component :is="SUBJECT_ICON[subjectOf(row)] ?? Wrench" :size="13" :stroke-width="1.7" />
+          <component :is="avatarOf(row).icon" :size="13" :stroke-width="1.7" />
         </span>
         <span class="needs-text flex min-w-0 flex-1 flex-col">
           <span

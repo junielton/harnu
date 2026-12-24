@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Automations P4 S-6 — the project detail (design.md §6 "Automations (takeover)" → "Project
- * detail", PRD §7.13, without the workers list until phase 6). It sits inside the takeover's own
+ * detail", PRD §7.13). Phase 6 adds its workers above its automations. It sits inside the takeover's own
  * state (`{ view: 'project', id: folder }`); the header (back crumb, **New here**) belongs to
  * `AutomationsView.vue`.
  *
@@ -15,6 +15,8 @@ import { useI18n } from 'vue-i18n'
 import { Radio, Wrench } from '@lucide/vue'
 import type { AutomationRun, AutomationView } from '../../../preload'
 import { useAutomationsStore } from '../stores/automations'
+import { useWorkersStore } from '../stores/workers'
+import { folderWorkers, PROJECT_FINISHED_MS } from '../lib/workers-view'
 import {
   clockTime,
   dayBarsLabel,
@@ -29,6 +31,7 @@ import {
 } from '../lib/automations-view'
 import { folderHue, folderInitial } from '../lib/folder-hue'
 import AutomationRow, { SUBJECT_ICON } from './AutomationRow.vue'
+import WorkersSection from './WorkersSection.vue'
 
 const props = defineProps<{
   folder: string
@@ -36,15 +39,29 @@ const props = defineProps<{
   nameOf: (folder: string) => string
   now: number
 }>()
-const emit = defineEmits<{ openAutomation: [id: string] }>()
+const emit = defineEmits<{ openAutomation: [id: string]; openWorker: [id: string] }>()
 
 const store = useAutomationsStore()
+const workers = useWorkersStore()
 const { t, locale } = useI18n()
 const tr = t as Translate
 
 const name = computed(() => props.nameOf(props.folder))
 const hue = computed(() => folderHue(props.folder))
 const mine = computed(() => props.automations.filter((a) => a.folders.includes(props.folder)))
+const here = computed(() => workers.items.filter((w) => w.folder === props.folder))
+const inProgress = computed(() => folderWorkers(workers.items, props.folder).length)
+/** "3 workers · 1 automation"; the workers part only when there is one. */
+const counts = computed(() =>
+  [
+    inProgress.value > 0
+      ? t('automations.workers.chip', { n: inProgress.value }, inProgress.value)
+      : '',
+    t('automations.project.count', { n: mine.value.length }, mine.value.length)
+  ]
+    .filter(Boolean)
+    .join(' · ')
+)
 /** The one card: the main screen's By project card for this folder, without its header. */
 const rows = computed(
   () =>
@@ -110,26 +127,38 @@ const iconOf = (a: AutomationView | undefined): typeof Wrench =>
           {{ name }}
         </h2>
         <p class="truncate text-[12.5px] leading-[18px] text-text-2">
-          {{ $t('automations.project.count', { n: mine.length }, mine.length) }}
+          {{ counts }}
         </p>
       </div>
     </div>
 
     <div data-dsqa-part="columns" class="detail-columns grid items-start gap-4">
-      <div
-        data-dsqa-part="card"
-        :data-folder="folder"
-        class="min-w-0 overflow-hidden rounded-[var(--radius-lg)] border border-border bg-sidebar"
-        :class="`fh-${hue}`"
-        :aria-label="$t('automations.title')"
-        role="group"
-      >
-        <AutomationRow
-          :rows="rows"
-          :captions="captions"
-          :bars-labels="barsLabels"
-          @open="(id) => emit('openAutomation', id)"
+      <div class="flex min-w-0 flex-col gap-7">
+        <WorkersSection
+          v-if="here.length > 0"
+          :workers="here"
+          :name-of="nameOf"
+          :now="now"
+          :finished-for="PROJECT_FINISHED_MS"
+          :finished-label="$t('automations.workers.finishedEarlier')"
+          @open="(id) => emit('openWorker', id)"
         />
+        <div
+          v-if="rows.length > 0"
+          data-dsqa-part="card"
+          :data-folder="folder"
+          class="min-w-0 overflow-hidden rounded-[var(--radius-lg)] border border-border bg-sidebar"
+          :class="`fh-${hue}`"
+          :aria-label="$t('automations.title')"
+          role="group"
+        >
+          <AutomationRow
+            :rows="rows"
+            :captions="captions"
+            :bars-labels="barsLabels"
+            @open="(id) => emit('openAutomation', id)"
+          />
+        </div>
       </div>
 
       <section

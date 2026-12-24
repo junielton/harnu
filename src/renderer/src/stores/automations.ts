@@ -16,9 +16,9 @@ export const GROUPING_KEY = 'om2tab.automations.grouping'
 /** The search filters this long after the last key (design.md "First use, quiet, search"). */
 export const SEARCH_DEBOUNCE_MS = 80
 
-/** Where the takeover is: the main screen, or one automation or project (`{ view, id }`). */
+/** Where the takeover is: the main screen, or one automation, project or worker (`{ view, id }`). */
 export type AutomationsNav =
-  { view: 'main' } | { view: 'automation'; id: string } | { view: 'project'; id: string }
+  { view: 'main' } | { view: 'automation' | 'project' | 'worker'; id: string }
 
 /** The project detail reads this many local days of runs (design.md "Project detail"). */
 export const PROJECT_RUN_DAYS = 7
@@ -254,7 +254,7 @@ export const useAutomationsStore = defineStore('automations', () => {
     appliedQuery.value = ''
   }
 
-  function open(view: 'automation' | 'project', id: string): void {
+  function open(view: 'automation' | 'project' | 'worker', id: string): void {
     nav.value = { view, id }
   }
 

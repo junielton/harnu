@@ -370,7 +370,7 @@ If you turned on "Ask before agent actions", starting a worker shows you its goa
 
 **Sharing a folder with you.** A worker waits while another session is working in its folder. If the folder holds uncommitted changes it did not make, its wake line says so and names a session to ask: the one that handed the work off, or else the most recently active one there. It sends that session one message, asking whether it will commit them, wants them left alone or is done with them. It never stages, stashes or reverts them, and commits only files it changed itself. If nobody answers in 15 minutes, or there is nobody to ask, it works around those files and only asks you when its fix needs them. These are instructions to a session that runs with your folder's permissions, not a lock on the files.
 
-There is no screen for workers yet: ask a session to list them (`list_workers`), and open a worker's session from its folder like any other.
+You watch them on the [Automations screen](automations.md#workers), under **Workers**; a session can list them too (`list_workers`).
 
 ## Creating an automation
 

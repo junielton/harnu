@@ -67,6 +67,8 @@ import { useClaudeStatusStore } from '../stores/claude-status'
 import { useReaperStore } from '../stores/reaper'
 import { useAutomationsStore } from '../stores/automations'
 import { useContainersStore } from '../stores/containers'
+import { useWorkersStore } from '../stores/workers'
+import { footerPill, workingCount } from '../lib/workers-view'
 import { useGcStore } from '../stores/gc'
 import { useStatuslineHealStore } from '../stores/statusline-heal'
 import { useUiStore } from '../stores/ui'
@@ -105,6 +107,7 @@ const sessions = useSessionsStore()
 const status = useClaudeStatusStore()
 const reaper = useReaperStore()
 const automations = useAutomationsStore()
+const workers = useWorkersStore()
 const containers = useContainersStore()
 const gc = useGcStore()
 const ui = useUiStore()
@@ -126,6 +129,7 @@ const statuslineHeal = useStatuslineHealStore()
 onMounted(() => {
   reaper.init()
   void automations.init().catch(() => {})
+  void workers.init().catch(() => {})
   void containers.init()
   void gc.init()
   // The Activity notice for a statusLine self-heal must fire whatever view is open (BUG-196).
@@ -189,22 +193,19 @@ const cleanupToneClass = computed(() => {
   return 'text-text-3 hover:text-text'
 })
 /**
- * The Automations pill (design.md "Automations footer pill"): one variant at a time, and Needs you
- * wins over running. The counts are the Needs you rows and the automations with a run in progress.
+ * The Automations pill (design.md "Automations footer pill"): one variant at a time. Needs you wins
+ * over working, and working over running. The counts are the Needs you rows, the workers working and
+ * the automations with a run in progress.
  */
 const automationsPill = computed(() => {
-  const needYou = automations.needs.length
-  if (needYou > 0) {
-    return {
-      kind: 'needs' as const,
-      text: t('footer.automations.needYou', { n: needYou }, needYou)
-    }
-  }
-  const running = automations.running.length
-  if (running > 0) {
-    return { kind: 'running' as const, text: t('footer.automations.running', { n: running }) }
-  }
-  return { kind: 'quiet' as const, text: t('automations.title') }
+  const { kind, n } = footerPill(
+    automations.needs.length,
+    workingCount(workers.items),
+    automations.running.length
+  )
+  if (kind === 'quiet') return { kind, text: t('automations.title') }
+  const key = kind === 'needs' ? 'needYou' : kind
+  return { kind, text: t(`footer.automations.${key}`, { n }, n) }
 })
 const automationsLabel = computed(() => t('footer.automations.open'))
 /**
@@ -891,7 +892,7 @@ function openFullDashboard(): void {
       <!-- Memory gauge (T127 S3) — the heap status is its colour; opens the System Monitor -->
       <HeapGauge />
 
-      <!-- Automations (P4 S-5) — the one pill that writes its state: quiet, {n} running, {n} need you;
+      <!-- Automations (P4 S-5) — the one pill that writes its state: quiet, {n} running, {n} working, {n} need you;
            toggles the takeover. Its slot keeps the internal id `scheduler` (view id, keybinding). -->
       <button
         type="button"
@@ -904,7 +905,7 @@ function openFullDashboard(): void {
             ? 'bg-surface-2 text-accent'
             : automationsPill.kind === 'needs'
               ? 'text-warning'
-              : automationsPill.kind === 'running'
+              : automationsPill.kind === 'running' || automationsPill.kind === 'working'
                 ? 'text-green'
                 : 'text-text-4 hover:text-text'
         "

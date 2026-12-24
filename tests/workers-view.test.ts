@@ -1,0 +1,580 @@
+// @vitest-environment jsdom
+/**
+ * Automations phase 6, S-7 — what the Workers section, the worker detail, the project views and the
+ * footer pill draw (AC-26, AC-27, AC-29; design.md §6 "Automations (takeover)" → "Workers section",
+ * "Worker card and progress path", "Worker detail"; PRD §7.7, §7.12, §7.16).
+ *
+ * The view model is pure, so each of the six detail states and each overview state is reached here
+ * from a plain worker.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
+import { i18n } from '@renderer/i18n'
+import AutomationsView from '../src/renderer/src/components/AutomationsView.vue'
+import StatusFooter from '../src/renderer/src/components/StatusFooter.vue'
+import { useAutomationsStore } from '../src/renderer/src/stores/automations'
+import { FINISH_LINGER_MS, useWorkersStore } from '../src/renderer/src/stores/workers'
+import {
+  cardState,
+  dealModel,
+  detailState,
+  finishedSince,
+  folderWorkers,
+  footerPill,
+  footerText,
+  happenedDays,
+  headerActions,
+  nowLine,
+  overviewCards,
+  pathPoints,
+  resultOf,
+  stripModel,
+  WEEK_MS,
+  whyOf,
+  workingCount,
+  type Translate
+} from '../src/renderer/src/lib/workers-view'
+import type { AutomationView, WorkerDetailView, WorkerView } from '../src/preload'
+
+const t = i18n.global.t as unknown as Translate
+const NOW = Date.UTC(2026, 11, 24, 12, 0)
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+const PORTAL = '/work/portal'
+
+function worker(id: string, extra: Partial<WorkerView> = {}): WorkerView {
+  return {
+    id,
+    goal: `Take ${id} to merge`,
+    brief: 'Fix what turns red.',
+    folder: PORTAL,
+    branch: 'feature/login-form',
+    origin: { by: 'operator' },
+    finish: { kind: 'pr', repo: 'org/portal', number: 412 },
+    wakes: [
+      { kind: 'pr', on: 'check-red' },
+      { kind: 'pr', on: 'review' }
+    ],
+    limits: { days: 7, wakes: 10 },
+    state: 'asleep',
+    wakeCount: 3,
+    startedAt: NOW - 3 * DAY,
+    pr: { repo: 'org/portal', number: 412 },
+    facts: { pr: 'OPEN', checks: 'passing', at: NOW - HOUR },
+    sessionId: `session-${id}`,
+    queued: 0,
+    starting: false,
+    talking: false,
+    activeAt: NOW - HOUR,
+    ...extra
+  }
+}
+
+const finished = (id: string, at: number, extra: Partial<WorkerView> = {}): WorkerView =>
+  worker(id, { state: 'finished', ended: { at, how: 'fact' }, activeAt: at, ...extra })
+
+const events = (list: Array<[number, string, string]>): WorkerDetailView['events'] =>
+  list.map(([at, kind, text]) => ({ at, kind, text })) as WorkerDetailView['events']
+
+describe('overview', () => {
+  it('orders cards Needs you, Stopped, Working, Asleep, then by latest activity', () => {
+    const out = overviewCards(
+      [
+        worker('old', { activeAt: NOW - 5 * HOUR }),
+        worker('new', { activeAt: NOW - MIN }),
+        worker('working', { state: 'working' }),
+        worker('stopped', { state: 'stopped' }),
+        worker('needs', { state: 'needs-you' }),
+        finished('done', NOW - HOUR)
+      ],
+      { now: NOW }
+    )
+    expect(out.cards.map((w) => w.id)).toEqual(['needs', 'stopped', 'working', 'new', 'old'])
+  })
+
+  it('counts a wake on its way as working', () => {
+    expect(cardState(worker('a', { starting: true }))).toBe('working')
+    expect(cardState(worker('a'))).toBe('asleep')
+  })
+
+  it('shows 6 cards and offers the rest', () => {
+    const many = Array.from({ length: 8 }, (_, i) => worker(`w${i}`, { activeAt: NOW - i * MIN }))
+    const cut = overviewCards(many, { now: NOW })
+    expect([cut.cards.length, cut.total, cut.hidden]).toEqual([6, 8, 2])
+    expect(overviewCards(many, { now: NOW, showAll: true }).cards).toHaveLength(8)
+  })
+
+  it('holds the order while the pointer is over the grid, and puts a new card last', () => {
+    const a = worker('a', { activeAt: NOW - HOUR })
+    const b = worker('b', { activeAt: NOW - MIN })
+    const held = overviewCards([a, b], { now: NOW }).order
+    const later = [{ ...a, state: 'needs-you' as const }, b, worker('c', { state: 'stopped' })]
+    expect(overviewCards(later, { now: NOW, held }).cards.map((w) => w.id)).toEqual(['b', 'a', 'c'])
+    expect(overviewCards(later, { now: NOW }).cards.map((w) => w.id)).toEqual(['a', 'c', 'b'])
+  })
+
+  it('lists the jobs finished in the last week, newest first, and keeps a lingering one in the grid', () => {
+    const list = [
+      finished('older', NOW - 2 * DAY),
+      finished('newer', NOW - HOUR),
+      finished('ancient', NOW - 8 * DAY)
+    ]
+    expect(finishedSince(list, NOW - WEEK_MS).map((w) => w.id)).toEqual(['newer', 'older'])
+    const lingering = new Set(['newer'])
+    expect(finishedSince(list, NOW - WEEK_MS, lingering).map((w) => w.id)).toEqual(['older'])
+    expect(overviewCards(list, { now: NOW, lingering }).cards.map((w) => w.id)).toEqual(['newer'])
+  })
+
+  it('keeps the card of a job that just finished where it was', () => {
+    const working = worker('a', { state: 'working', activeAt: NOW - HOUR })
+    const asleep = worker('b', { activeAt: NOW - MIN })
+    const done = finished('b', NOW)
+    const out = overviewCards([working, done], {
+      now: NOW,
+      lingering: new Set(['b']),
+      before: new Map([['b', asleep]])
+    })
+    expect(out.cards.map((w) => w.id)).toEqual(['a', 'b'])
+    expect(footerText(done, NOW, t)).toBe('3 wakes')
+  })
+
+  it('names each result of a finished job', () => {
+    const say = (w: WorkerView): [string, boolean] => {
+      const r = resultOf(w, t)
+      return [r.text, r.done]
+    }
+    expect(say(finished('a', NOW, { wakeCount: 2 }))).toEqual(['Merged · 2 wakes', true])
+    expect(
+      say(
+        finished('b', NOW, {
+          wakeCount: 1,
+          finish: { kind: 'checks', repo: 'org/portal', branch: 'main', times: 3 }
+        })
+      )
+    ).toEqual(['Checks passed · 1 wake', true])
+    expect(say(finished('c', NOW, { wakeCount: 4, finish: { kind: 'confirm' } }))).toEqual([
+      'You confirmed it · 4 wakes',
+      true
+    ])
+    expect(say(finished('d', NOW, { ended: { at: NOW, how: 'closed-unmerged' } }))).toEqual([
+      'Closed, not merged · 3 wakes',
+      false
+    ])
+    expect(say(finished('e', NOW, { ended: { at: NOW, how: 'you' } }))[1]).toBe(false)
+  })
+
+  it('writes the now-line of each wait', () => {
+    const line = (extra: Partial<WorkerView>): string => nowLine(worker('a', extra), t).text
+    expect(line({ waiting: 'window' })).toBe("Waiting for Harnu's window")
+    expect(line({ waiting: 'slot' })).toBe('Waiting for its turn')
+    expect(line({ waiting: 'folder' })).toBe('Waiting for another session in this folder')
+    expect(line({ talking: true })).toBe('Asked another session about its uncommitted changes')
+    expect(line({ facts: { pr: 'OPEN', prUnread: true, at: NOW } })).toBe(
+      'Waiting to read its pull request'
+    )
+    expect(line({ starting: true })).toBe('Waking up')
+    expect(line({})).toBe(
+      'Waiting for the merge. Wakes when a check turns red or someone reviews or comments.'
+    )
+  })
+
+  it('writes the question of a job that needs you, in bold', () => {
+    const w = worker('a', {
+      state: 'needs-you',
+      ask: { kind: 'question', text: 'Keep the old endpoint, or remove it now?' }
+    })
+    expect(nowLine(w, t)).toEqual({
+      text: 'Keep the old endpoint, or remove it now?',
+      strong: true
+    })
+  })
+
+  it('says why it woke from the wake line', () => {
+    expect(whyOf('check failed · PR #412 · abc1234', t)).toBe('a check failed')
+    expect(whyOf('changes requested · PR #412 · by sam · review 9', t)).toBe(
+      'changes were requested by sam'
+    )
+    expect(whyOf('3 events while Harnu was closed · PR #412 · check failed, comment', t)).toBe(
+      '3 events while Harnu was closed'
+    )
+    expect(whyOf('wake now', t)).toBe('you woke it')
+  })
+
+  it('writes the footer of a sleeping and a working card', () => {
+    expect(footerText(worker('a'), NOW, t)).toBe('Woke 3 times · 4 days left')
+    expect(footerText(worker('a', { state: 'working', wokeAt: NOW - 2 * MIN }), NOW, t)).toBe(
+      'Woke 2m ago · 3 of 10 wakes'
+    )
+  })
+})
+
+describe('progress path', () => {
+  const marks = (w: WorkerView): string[] =>
+    pathPoints(w, t, 'en').map((p) => `${p.label}:${p.mark}`)
+
+  it('walks a PR from checks to review, and back when a check turns red', () => {
+    expect(marks(worker('a'))).toEqual(['Opened:ok', 'Checks:ok', 'Review:now', 'Merged:'])
+    expect(marks(worker('a', { facts: { pr: 'OPEN', checks: 'failing', at: NOW } }))).toEqual([
+      'Opened:ok',
+      'Checks:now',
+      'Review:',
+      'Merged:'
+    ])
+  })
+
+  it('rings the current point amber or red, and leaves none on a finished job', () => {
+    expect(marks(worker('a', { state: 'needs-you' }))[2]).toBe('Review:ask')
+    expect(marks(worker('a', { state: 'stopped' }))[2]).toBe('Review:err')
+    expect(marks(finished('a', NOW))).toEqual(['Opened:ok', 'Checks:ok', 'Review:ok', 'Merged:ok'])
+    expect(marks(finished('a', NOW, { ended: { at: NOW, how: 'you' } }))).toEqual([
+      'Opened:ok',
+      'Checks:ok',
+      'Review:',
+      'Merged:'
+    ])
+  })
+
+  it('draws the points of the other finishes', () => {
+    const checks = (times: number, greens: number): WorkerView =>
+      worker('a', {
+        finish: { kind: 'checks', repo: 'org/portal', branch: 'main', times },
+        facts: { pr: 'OPEN', greens, at: NOW }
+      })
+    expect(marks(checks(3, 1))).toEqual(['Started:ok', 'Green 1:ok', 'Green 2:now', 'Green 3:'])
+    expect(marks(checks(1, 0))).toEqual(['Started:ok', 'Running:now', 'Green:'])
+    expect(marks(checks(5, 3))).toEqual(['Started:ok', 'Green 3:ok', 'Green 4:now', 'Green 5:'])
+    expect(
+      marks(worker('a', { finish: { kind: 'step', missionId: 'm', stepId: 's' }, pr: undefined }))
+    ).toEqual(['Started:ok', 'PR open:now', 'Checked:', 'Done:'])
+    expect(marks(worker('a', { finish: { kind: 'card', folder: PORTAL, slug: 'c' } }))).toEqual([
+      'Started:ok',
+      'PR open:ok',
+      'Review:now',
+      'Done:'
+    ])
+    expect(marks(worker('a', { finish: { kind: 'confirm' } }))).toEqual([
+      'Started:ok',
+      'Says done:now',
+      'You confirm:'
+    ])
+    expect(
+      marks(
+        worker('a', {
+          finish: { kind: 'confirm' },
+          state: 'needs-you',
+          ask: { kind: 'confirm', text: 'Done.' }
+        })
+      )
+    ).toEqual(['Started:ok', 'Says done:ok', 'You confirm:ask'])
+  })
+})
+
+describe('detail states', () => {
+  const woke = events([[NOW - 2 * MIN, 'woke', 'check failed · PR #412 · abc1234']])
+  const strip = (w: WorkerView, ev = woke): ReturnType<typeof stripModel> =>
+    stripModel(w, ev, NOW, t, 'en')
+
+  it('default: asleep, no strip, Wake now and End it', () => {
+    const w = worker('a')
+    expect(detailState(w)).toBe('default')
+    expect(strip(w)).toBeNull()
+    expect(headerActions(w)).toEqual({ openSession: true, wakeNow: true, end: true })
+  })
+
+  it('default while something holds it: a neutral strip with the wait', () => {
+    expect(strip(worker('a', { waiting: 'folder' }))).toMatchObject({
+      tone: 'wait',
+      title: 'Waiting for another session in this folder',
+      actions: []
+    })
+  })
+
+  it('working: why it woke and Stop, but no Stop while the wake is still being sent', () => {
+    const w = worker('a', { state: 'working' })
+    expect(detailState(w)).toBe('working')
+    expect(strip(w)).toMatchObject({
+      tone: 'run',
+      title: 'Working for 2m.',
+      sub: 'Woke: a check failed',
+      actions: ['stop']
+    })
+    expect(headerActions(w).wakeNow).toBe(false)
+    expect(strip(worker('a', { starting: true }))?.actions).toEqual([])
+  })
+
+  it('needs you: the question, two ready answers as text, and Answer in session', () => {
+    const w = worker('a', {
+      state: 'needs-you',
+      ask: { kind: 'question', text: 'Split it?', options: ['Split it', 'Explain', 'Other'] }
+    })
+    expect(detailState(w)).toBe('needs-you')
+    expect(strip(w)).toMatchObject({
+      tone: 'you',
+      title: 'Split it?',
+      chips: ['Split it', 'Explain'],
+      actions: ['answer']
+    })
+  })
+
+  it('needs you to confirm: Not yet and Yes, end it', () => {
+    const w = worker('a', {
+      state: 'needs-you',
+      finish: { kind: 'confirm' },
+      ask: { kind: 'confirm', text: 'The docs are updated.' }
+    })
+    expect(strip(w)).toMatchObject({
+      tone: 'you',
+      title: 'Is it done?',
+      sub: 'The docs are updated.',
+      actions: ['confirmNo', 'confirmYes']
+    })
+  })
+
+  it('limit: what ran out and 5 more wakes', () => {
+    const w = worker('a', {
+      state: 'needs-you',
+      wakeCount: 10,
+      ask: { kind: 'limit', text: 'wakes' }
+    })
+    expect(detailState(w)).toBe('limit')
+    expect(strip(w)).toMatchObject({
+      tone: 'you',
+      title: 'It used its 10 wakes and the goal is not met.',
+      sub: 'It will not wake again unless you say so.',
+      actions: ['extend']
+    })
+  })
+
+  it('stopped: why, and Try again', () => {
+    const w = worker('a', { state: 'stopped', stoppedWhy: 'folder-gone' })
+    expect(detailState(w)).toBe('stopped')
+    expect(strip(w)).toMatchObject({
+      tone: 'bad',
+      title: 'Its folder is gone, so it stopped.',
+      actions: ['tryAgain']
+    })
+  })
+
+  it('done: how it ended, what it took and Open #412', () => {
+    const w = finished('a', NOW - HOUR, { startedAt: NOW - HOUR - 2 * DAY })
+    expect(detailState(w)).toBe('done')
+    const s = strip(w)
+    expect(s?.tone).toBe('ok')
+    expect(s?.title).toContain('#412')
+    expect(s?.sub).toBe('3 wakes in 2d.')
+    expect(s?.actions).toEqual(['openPr'])
+    expect(headerActions(w)).toEqual({ openSession: true, wakeNow: false, end: false })
+  })
+
+  it('writes the deal and says why no comment wakes it', () => {
+    const deal = dealModel(worker('a'), NOW, t)
+    expect(deal.ends).toBe('#412 is merged or closed. Harnu checks it, not the worker')
+    expect(deal.wakes).toBe('A check turns red or someone reviews or comments')
+    expect(deal.givesUp).toBe('7 days or 10 wakes, then asks you')
+    expect(deal.meter).toEqual({ ratio: 0.3, text: '3 of 10 wakes · 4 days left' })
+    expect(deal.note).toBeNull()
+    const unread = worker('a', {
+      facts: { pr: 'OPEN', collaboratorsUnreadable: true, at: NOW }
+    })
+    expect(dealModel(unread, NOW, t).note).toBe(
+      "Harnu could not read the repository's collaborators, so no comment wakes it."
+    )
+  })
+
+  it('writes What happened by day, from its start', () => {
+    const days = happenedDays(
+      worker('a'),
+      events([
+        [NOW - DAY, 'woke', 'check failed · PR #412 · abc1234'],
+        [NOW - DAY + MIN, 'slept', ''],
+        [NOW - HOUR, 'asked', 'question']
+      ]),
+      { now: NOW, t, locale: 'en', startedBy: null }
+    )
+    expect(days.map((d) => d.label)).toEqual(['Today', 'Yesterday', expect.any(String)])
+    expect(days.flatMap((d) => d.rows.map((r) => r.text))).toEqual([
+      'Asked you a question',
+      'Went back to sleep',
+      'Woke: a check failed',
+      'Started by you'
+    ])
+  })
+})
+
+// ── The counts: the project card, the project detail and the footer pill (AC-29) ─────────────
+
+function auto(id: string): AutomationView {
+  return {
+    id,
+    name: id,
+    enabled: true,
+    subject: 'upkeep',
+    origin: { by: 'operator' },
+    triggers: [{ kind: 'interval', everyMinutes: 30 }],
+    conditions: [],
+    do: { kind: 'prompt', prompt: 'Check the build.' },
+    folders: [PORTAL],
+    perFolder: { [PORTAL]: { failureStreak: 0, seenKeys: [] } },
+    projects: [{ folder: PORTAL, running: false, usefulThisWeek: 0 }],
+    days: [],
+    usefulThisWeek: 0
+  } as unknown as AutomationView
+}
+
+let pushWorkers: ((list: { workers: WorkerView[] }) => void) | null = null
+let calls: Array<[string, unknown[]]> = []
+
+function stubApi(workers: WorkerView[], needs: unknown[] = []): void {
+  calls = []
+  pushWorkers = null
+  const none = (): (() => void) => () => {}
+  const record =
+    (name: string, answer: unknown) =>
+    async (...args: unknown[]): Promise<unknown> => {
+      calls.push([name, args])
+      return answer
+    }
+  ;(window as unknown as { api: unknown }).api = new Proxy(
+    {
+      automationsList: record('automationsList', { items: [auto('a')] }),
+      automationsNeeds: record('automationsNeeds', needs),
+      automationsProjectRuns: record('automationsProjectRuns', []),
+      workersList: record('workersList', { workers }),
+      workersGet: async (id: string) => {
+        const w = workers.find((x) => x.id === id)
+        return w ? { ...w, events: [], sessions: [] } : null
+      },
+      workersEnd: record('workersEnd', { ok: true, worker: workers[0] }),
+      onWorkersChanged: (cb: (list: { workers: WorkerView[] }) => void) => {
+        pushWorkers = cb
+        return () => {}
+      },
+      reaperSnapshot: record('reaperSnapshot', null),
+      reaperJournal: record('reaperJournal', []),
+      reaperPrefs: record('reaperPrefs', { dehydrateIdleDays: 7 }),
+      containersSnapshot: record('containersSnapshot', null),
+      gcSnapshot: record('gcSnapshot', null),
+      gcJobs: record('gcJobs', [])
+    } as Record<string, unknown>,
+    {
+      get: (target, key: string) => {
+        if (key in target) return target[key]
+        return key.startsWith('on') ? none : vi.fn(async () => null)
+      }
+    }
+  )
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i++) await flushPromises()
+}
+
+async function mountView(workers: WorkerView[]): Promise<VueWrapper> {
+  stubApi(workers)
+  const header = document.createElement('div')
+  header.innerHTML = '<div id="takeover-shell-icon"></div><div id="takeover-shell-actions"></div>'
+  document.body.append(header)
+  const w = mount(AutomationsView, { attachTo: document.body, global: { plugins: [i18n] } })
+  await settle()
+  return w
+}
+
+describe('counts', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+
+  const list = [
+    worker('one', { state: 'working' }),
+    worker('two', { starting: true }),
+    worker('three'),
+    worker('elsewhere', { folder: '/work/web-api' }),
+    finished('done', Date.now() - HOUR)
+  ]
+
+  it('counts the jobs in progress of a folder and the ones working', () => {
+    expect(folderWorkers(list, PORTAL).map((w) => w.id)).toEqual(['one', 'two', 'three'])
+    expect(workingCount(list)).toBe(2)
+  })
+
+  it('lets Needs you win over working, and working over running', () => {
+    expect(footerPill(1, 2, 3)).toEqual({ kind: 'needs', n: 1 })
+    expect(footerPill(0, 2, 3)).toEqual({ kind: 'working', n: 2 })
+    expect(footerPill(0, 0, 3)).toEqual({ kind: 'running', n: 3 })
+    expect(footerPill(0, 0, 0)).toEqual({ kind: 'quiet', n: 0 })
+  })
+
+  it('reads "{n} working" in the footer pill, and "{n} need you" wins', async () => {
+    stubApi(list)
+    const w = mount(StatusFooter, { global: { plugins: [i18n] } })
+    await settle()
+    const pill = () => w.get('[data-dsqa="automations-footer-pill"]')
+    expect(pill().text()).toBe('2 working')
+    expect(pill().attributes('aria-label')).toBe('Open Automations, 2 working')
+    useAutomationsStore().needs = [{ id: 'x' } as never]
+    await nextTick()
+    expect(pill().text()).toBe('1 needs you')
+    w.unmount()
+  })
+
+  it('puts the "{n} worker" chip on the project card and the workers in the project detail', async () => {
+    const w = await mountView(list)
+    expect(w.get('[data-dsqa-part="worker-chip"]').text()).toBe('3 workers')
+    expect(w.get('[data-section="workers"] [data-dsqa-part="section-count"]').text()).toBe('4')
+    useAutomationsStore().open('project', PORTAL)
+    await settle()
+    expect(w.text()).toContain('3 workers · 1 automation')
+    expect(w.findAll('[data-dsqa-part="worker-card"]')).toHaveLength(3)
+    w.unmount()
+  })
+
+  it('draws the section, the empty line and the finished fold', async () => {
+    const w = await mountView([finished('done', Date.now() - HOUR, { wakeCount: 2 })])
+    const section = w.get('[data-section="workers"]')
+    expect(section.text()).toContain(
+      'No job in progress. A session can hand one off, or you can start one.'
+    )
+    const fold = section.get('[data-dsqa-part="finished-fold"]')
+    expect(fold.text()).toContain('Finished this week')
+    await fold.trigger('click')
+    expect(section.get('[data-dsqa-part="finished-row"]').text()).toContain('Merged · 2 wakes')
+    w.unmount()
+  })
+
+  it('opens a card on Enter and ends a worker only after the confirm', async () => {
+    const w = await mountView([worker('one')])
+    await w.get('[data-dsqa-part="worker-card"]').trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'one' })
+    const actions = new DOMWrapper(document.querySelector('#takeover-shell-actions') as Element)
+    await actions.get('[data-action="end-worker"]').trigger('click')
+    await settle()
+    expect(calls.some(([name]) => name === 'workersEnd')).toBe(false)
+    const confirm = document.querySelector<HTMLButtonElement>('[data-action="end-confirm"]')!
+    confirm.click()
+    await settle()
+    expect(calls.filter(([name]) => name === 'workersEnd')).toEqual([['workersEnd', ['one']]])
+    w.unmount()
+  })
+
+  it('keeps a job that just finished in the grid for 5 seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      stubApi([worker('one')])
+      const store = useWorkersStore()
+      void store.init()
+      await vi.advanceTimersByTimeAsync(0)
+      pushWorkers!({ workers: [finished('one', Date.now())] })
+      expect([...store.lingering]).toEqual(['one'])
+      await vi.advanceTimersByTimeAsync(FINISH_LINGER_MS)
+      expect([...store.lingering]).toEqual([])
+      store.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

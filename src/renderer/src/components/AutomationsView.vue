@@ -6,8 +6,8 @@
  * close button; this view's icon, summary, Find and **New** reach it through the two deferred
  * `<Teleport>`s at the end of the template.
  *
- * The main screen is Needs you (when it has rows) then Automations, and nothing for Workers, Bots
- * or Ideas until they ship: no header, no empty slot. The Automations section groups By project
+ * The main screen is Needs you (when it has rows), Workers (phase 6, `WorkersSection.vue`) then
+ * Automations, and nothing for Bots or Ideas until they ship: no header, no empty slot. The Automations section groups By project
  * (the default) or By subject. Opening reads `automations:list` and `automations:needs` only: the
  * 14-day bars and the right slot come with the list, never from a run file (R-13).
  *
@@ -19,12 +19,16 @@
  * inside the takeover's own state (`store.nav`). Their header actions teleport with the back
  * crumb. Going back (the crumb, or Esc) returns the scroll position and the focus to the card or
  * row that opened the detail (PRD §7.17).
+ *
+ * Phase 6 adds the worker detail (`WorkerDetail.vue`, `{ view: 'worker', id }`): **Open session**,
+ * **Wake now** while asleep and **End it**, which asks once here.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useElementSize, useNow } from '@vueuse/core'
 import {
   ChevronLeft,
+  ExternalLink,
   Pencil,
   Play,
   Plus,
@@ -34,11 +38,13 @@ import {
   Trash2,
   TriangleAlert,
   Workflow,
-  X
+  X,
+  Zap
 } from '@lucide/vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { useWorkersStore } from '../stores/workers'
 import {
   filterAutomations,
   groupAutomations,
@@ -46,16 +52,21 @@ import {
   type Grouping,
   type Translate
 } from '../lib/automations-view'
+import { folderWorkers, headerActions, WEEK_MS, workingCount } from '../lib/workers-view'
 import AutomationGroup from './AutomationGroup.vue'
 import AutomationDetail from './AutomationDetail.vue'
 import AutomationDialog from './AutomationDialog.vue'
 import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vue'
 import AutomationsProject from './AutomationsProject.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
+import WorkerDetail from './WorkerDetail.vue'
+import WorkersSection from './WorkersSection.vue'
+import Dialog from './ui/Dialog.vue'
 import Button from './ui/Button.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 const store = useAutomationsStore()
+const workers = useWorkersStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const { t } = useI18n()
@@ -71,12 +82,15 @@ const narrow = computed(() => width.value > 0 && width.value <= 760)
 onMounted(() => {
   document.addEventListener('keydown', onEscCapture, true)
   void store.init().catch(() => {})
+  void workers.init().catch(() => {})
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onEscCapture, true)
   // The dialog belongs to this screen: it does not come back the next time the screen opens.
   store.closeDialog()
   store.dispose()
+  workers.cancelEnd()
+  workers.dispose()
 })
 
 /** A project's name: the sidebar's alias, or the folder's last segment. */
@@ -90,8 +104,30 @@ const groups = computed(() =>
   groupAutomations(visible.value, store.grouping, nameOf, now.value.getTime())
 )
 const searching = computed(() => store.appliedQuery.trim() !== '')
-const summary = computed(() => headerSummary(store.items, store.needs.length, t as Translate))
+
 const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
+
+// ── Workers (phase 6) ────────────────────────────────────────────────────────────────────────
+/** The search covers a job's goal and project too. */
+const visibleWorkers = computed(() => {
+  const q = store.appliedQuery.trim().toLowerCase()
+  if (!q) return workers.items
+  return workers.items.filter((w) => `${w.goal}\n${nameOf(w.folder)}`.toLowerCase().includes(q))
+})
+/** A job to show: one in progress, or one finished this week. */
+const anyWorker = computed(() =>
+  workers.items.some(
+    (w) => w.state !== 'finished' || (w.ended?.at ?? 0) >= now.value.getTime() - WEEK_MS
+  )
+)
+/** First use: nothing at all to show. */
+const firstUse = computed(() => store.empty && !anyWorker.value)
+const summary = computed(
+  () =>
+    headerSummary(store.items, store.needs.length, t as Translate, workingCount(workers.items)) ||
+    // Sleeping workers alone are something that exists, and all of it is quiet.
+    (anyWorker.value ? t('automations.summary.quiet') : '')
+)
 
 // ── Find ─────────────────────────────────────────────────────────────────────────────────────
 const findInput = ref<HTMLInputElement | null>(null)
@@ -127,7 +163,7 @@ function onFindEsc(e: KeyboardEvent): void {
  */
 function onEscCapture(e: KeyboardEvent): void {
   if (e.key === '/') return onSlash(e)
-  if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog) return
+  if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog || workers.endingId) return
   if (store.nav.view !== 'main') {
     e.preventDefault()
     e.stopPropagation()
@@ -154,8 +190,8 @@ function onSlash(e: KeyboardEvent): void {
   findInput.value.focus()
 }
 
-/** The rows of a list that ↑ and ↓ move between: automations on the main screen, runs on a detail. */
-const LIST_ROWS = ['automation-row', 'run-row'] as const
+/** The rows of a list that ↑ and ↓ move between: automations, finished jobs, a detail's runs. */
+const LIST_ROWS = ['automation-row', 'run-row', 'finished-row'] as const
 
 /** ↑ and ↓ move the focus to the row above or below in the same kind of list (PRD §7.17). */
 function onListKey(e: KeyboardEvent): void {
@@ -173,8 +209,10 @@ function onListKey(e: KeyboardEvent): void {
 // ── The detail screens (slice S-6) ──────────────────────────────────────────────────────────
 /** The main screen's body: its scroll position is kept across a detail. */
 const mainBody = ref<HTMLElement | null>(null)
-/** What opens a detail on the main screen: a project card's header, or an automation row. */
-const OPENERS = '[data-dsqa-part=project-header], [data-dsqa-part=automation-row]'
+/** What opens a detail on the main screen: a project's header, an automation row or a job. */
+const OPENERS =
+  '[data-dsqa-part=project-header], [data-dsqa-part=automation-row], ' +
+  '[data-dsqa-part=worker-card], [data-dsqa-part=finished-row]'
 /** Where the main screen was when a detail opened: its scroll and the opener's place. */
 let returnTo: { scrollTop: number; opener: number } | null = null
 
@@ -210,6 +248,21 @@ const detailAutomation = computed(() => {
 // An automation deleted while its detail is open: back to the main screen.
 watch(
   () => store.nav.view === 'automation' && store.loaded && !detailAutomation.value,
+  (gone) => {
+    if (gone) void goBack()
+  }
+)
+
+const detailWorker = computed(() => {
+  const nav = store.nav
+  return nav.view === 'worker' ? workers.items.find((w) => w.id === nav.id) : undefined
+})
+const workerActions = computed(() =>
+  detailWorker.value ? headerActions(detailWorker.value) : null
+)
+// A job that is no longer kept while its detail is open: back to the main screen.
+watch(
+  () => store.nav.view === 'worker' && workers.loaded && !detailWorker.value,
   (gone) => {
     if (gone) void goBack()
   }
@@ -254,6 +307,7 @@ const detailName = computed(() => {
   const nav = store.nav
   if (nav.view === 'automation') return store.items.find((a) => a.id === nav.id)?.name ?? ''
   if (nav.view === 'project') return nameOf(nav.id)
+  if (nav.view === 'worker') return detailWorker.value?.goal ?? ''
   return ''
 })
 </script>
@@ -335,7 +389,7 @@ const detailName = computed(() => {
 
     <template v-if="store.nav.view === 'main'">
       <div
-        v-if="store.empty"
+        v-if="firstUse"
         class="flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-[18px] py-6"
       >
         <!-- The mockup's `.first`: the 860 column, not the scroller around it. -->
@@ -383,6 +437,17 @@ const detailName = computed(() => {
       >
         <!-- Nothing is set up for it until a row exists: opening with none costs nothing (AC-12). -->
         <AutomationsNeedsYou v-if="store.needs.length > 0" />
+
+        <WorkersSection
+          v-if="workers.loaded"
+          :workers="visibleWorkers"
+          :name-of="nameOf"
+          :now="now.getTime()"
+          :finished-for="WEEK_MS"
+          :finished-label="$t('automations.workers.finished')"
+          show-empty
+          @open="(id) => store.open('worker', id)"
+        />
 
         <section
           v-if="store.items.length > 0"
@@ -461,6 +526,7 @@ const detailName = computed(() => {
               :group="group"
               :grouping="store.grouping"
               :name-of="nameOf"
+              :worker-count="group.folder ? folderWorkers(workers.items, group.folder).length : 0"
               @open-automation="(id) => store.open('automation', id)"
               @open-project="(folder) => store.open('project', folder)"
             />
@@ -469,7 +535,7 @@ const detailName = computed(() => {
       </div>
 
       <div
-        v-if="!store.empty"
+        v-if="!firstUse"
         data-dsqa-part="caption"
         class="flex h-[30px] flex-none items-center gap-1.5 px-[18px] text-[11px] leading-4 text-text-3"
         :title="$t('automations.caption')"
@@ -498,7 +564,24 @@ const detailName = computed(() => {
         :name-of="nameOf"
         :now="now.getTime()"
         @open-automation="(id) => store.open('automation', id)"
+        @open-worker="(id) => store.open('worker', id)"
       />
+      <WorkerDetail
+        v-else-if="store.nav.view === 'worker'"
+        :id="store.nav.id"
+        :key="store.nav.id"
+        :name-of="nameOf"
+        :now="now.getTime()"
+      />
+    </div>
+    <div
+      v-if="store.nav.view === 'worker'"
+      data-dsqa-part="caption"
+      class="flex h-[30px] flex-none items-center gap-1.5 px-[18px] text-[11px] leading-4 text-text-3"
+      :title="$t('automations.worker.caption')"
+    >
+      <Radio :size="12" :stroke-width="1.7" class="flex-none" aria-hidden="true" />
+      <span class="min-w-0 truncate">{{ $t('automations.worker.caption') }}</span>
     </div>
 
     <div data-dsqa-part="needs-live" aria-live="polite" aria-atomic="true" class="sr-only">
@@ -513,6 +596,28 @@ const detailName = computed(() => {
     <!-- New, Edit, Delete and New here only set the store's one `dialog` state; this draws it.
          Mounted only while that state is set, for the same reason (AC-12). -->
     <AutomationDialog v-if="store.dialog" />
+    <Dialog
+      v-if="workers.endingId"
+      :open="!!workers.endingId"
+      data-dsqa-part="end-dialog"
+      size="md"
+      :title="$t('automations.worker.endTitle')"
+      describedby="worker-end-body"
+      initial-focus='[data-action="end-cancel"]'
+      @close="workers.cancelEnd()"
+    >
+      <p id="worker-end-body" class="text-[12.5px] leading-[18px] text-text-2">
+        {{ $t('automations.worker.endBody') }}
+      </p>
+      <template #footer>
+        <Button variant="ghost" data-action="end-cancel" @click="workers.cancelEnd()">{{
+          $t('automations.delete.cancel')
+        }}</Button>
+        <Button variant="danger" data-action="end-confirm" @click="workers.end()">{{
+          $t('automations.worker.end')
+        }}</Button>
+      </template>
+    </Dialog>
 
     <Teleport defer to="#takeover-shell-icon">
       <Workflow :size="15" :stroke-width="1.7" class="flex-none text-accent" aria-hidden="true" />
@@ -527,7 +632,7 @@ const detailName = computed(() => {
         >
         <span class="flex-1" />
         <label
-          v-if="!store.empty"
+          v-if="!firstUse"
           data-dsqa-part="find"
           class="find flex h-[26px] min-w-[96px] flex-[0_1_220px] items-center gap-[7px] rounded-[var(--radius-sm)] border border-border-2 bg-bg px-2 text-[11px] text-text-4"
         >
@@ -623,6 +728,38 @@ const detailName = computed(() => {
             :aria-label="$t('automations.detail.enabled')"
             @update:model-value="onSwitch"
           />
+        </template>
+        <template v-else-if="detailWorker && workerActions">
+          <Button
+            v-if="workerActions.openSession"
+            variant="ghost"
+            size="xs"
+            data-action="open-session"
+            @click="sessions.activateSession(detailWorker.sessionId!)"
+          >
+            <ExternalLink :size="12" :stroke-width="1.7" aria-hidden="true" />{{
+              $t('automations.worker.openSession')
+            }}
+          </Button>
+          <Button
+            v-if="workerActions.wakeNow"
+            variant="ghost"
+            size="xs"
+            data-action="wake-now"
+            @click="workers.wakeNow(detailWorker.id)"
+          >
+            <Zap :size="12" :stroke-width="1.7" aria-hidden="true" />{{
+              $t('automations.worker.wakeNow')
+            }}
+          </Button>
+          <Button
+            v-if="workerActions.end"
+            variant="danger"
+            size="xs"
+            data-action="end-worker"
+            @click="workers.askEnd(detailWorker.id)"
+            >{{ $t('automations.worker.end') }}</Button
+          >
         </template>
         <Button
           v-else-if="store.nav.view === 'project'"

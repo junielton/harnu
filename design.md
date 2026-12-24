@@ -563,6 +563,10 @@ fleet-wide like the sidebar itself.
 | `workflow`                               | Automations — the feature: the takeover's header icon (15, accent), the empty state (26), the footer pill (11). Lucide `Workflow`                                                                                                                                      |
 | `repeat`                                 | Automations — an automation: the Automations section header (14). Lucide `Repeat`                                                                                                                                                                                      |
 | `hand`                                   | Automations — Needs you: the section header (14) of what only the operator can unblock. Lucide `Hand`                                                                                                                                                                  |
+| `target` (workers)                       | Automations — Workers: the section header (14) and the project card's worker chip (11). Lucide `Target`                                                                                                                                                                |
+| `flask-conical`                          | Automations — a worker that ends when checks pass (card and detail avatar); PR merges uses `git-pull-request`                                                                                                                                                          |
+| `milestone` / `square-kanban`            | Automations — a worker that ends on a step / on a card                                                                                                                                                                                                                 |
+| `flag` (workers)                         | Automations — a worker that ends when you confirm                                                                                                                                                                                                                      |
 
 ### Editor marks (brand glyphs, T581)
 
@@ -14522,8 +14526,9 @@ its own projects, so the screen spans every repo at once. Internal ids keep the 
 An **automation** runs one prompt in 1 to 20 projects, on days and times or every few minutes,
 without opening a session, and starts fresh each run. Phase 4 builds only what can be filled today:
 **Needs you** and **Automations** on the main screen, the automation and project details, the
-automation dialog and the footer pill. Workers (phase 6), Ideas (phase 7) and Bots (phase 8) arrive
-later and **leave no gap**: no header, no empty slot, no disabled control stands for them. **New**
+automation dialog and the footer pill. Phase 6 adds **Workers** ("Workers section", "Worker card and
+progress path", "Worker detail" below; drawn in `overview.html` and `worker.html`). Ideas (phase 7)
+and Bots (phase 8) arrive later and **leave no gap**: no header, no empty slot, no disabled control stands for them. **New**
 opens the automation dialog directly (spec D-1); the New menu arrives with the second kind.
 
 **Files.** `AutomationsView.vue` (frame, sections, caption, search, states, width steps, detail
@@ -14531,6 +14536,9 @@ navigation), `AutomationsNeedsYou.vue`, `AutomationGroup.vue` + `AutomationRow.v
 `AutomationDetail.vue`, `AutomationsProject.vue`, `AutomationDialog.vue` + `TriggerPicker.vue`,
 `ui/DayBars.vue`; state in `stores/automations.ts`, pure logic in `lib/automations-view.ts` (sections,
 grouping, order, summary, right slot, search, the rule's sentences) and `lib/automation-form.ts`.
+Workers: `WorkersSection.vue` (the section, on the main and project screens), `WorkerCard.vue` (card and
+finished row), `WorkerStatePill.vue`, `WorkerPath.vue`, `WorkerDetail.vue`, state in
+`stores/workers.ts`, pure logic in `lib/workers-view.ts`.
 
 **Measures and type.** CSS pixels at 100% zoom; `W` is the width of the takeover itself, not of the
 window, and the width steps are a container query on it. Reference frame W 1232 × 860, also drawn at
@@ -14560,6 +14568,17 @@ state is always written as a word next to its colour, never colour alone.
 | Needs you | `--color-warning` | 6 px dot                   |
 | Paused    | `--color-red`     | 6 px dot                   |
 | Off       | `--color-text-4`  | none, the row at 55%       |
+
+A worker's states use the same rule, in a pill 20 high (padding 0 8, gap 6, radius 999, 1 px
+border, 11 px):
+
+| Word      | Colour                                                    | Mark                            |
+| --------- | --------------------------------------------------------- | ------------------------------- |
+| Working   | `--color-green` on `--color-green-soft`, line `-line`     | 6 px dot with the 14 px halo    |
+| Needs you | `--color-warning` on `--color-warning-soft`, line `-line` | 6 px dot, the needs-input blink |
+| Stopped   | `--color-red` on `--color-red-soft`, line `-line`         | 6 px dot                        |
+| Asleep    | `--color-text-3`, `--color-border` line                   | `moon` 11                       |
+| Finished  | `--color-text-3`, `--color-border` line                   | `check` 11, stroke 2            |
 
 A healthy automation shows no state, only how long since its last useful run. The accent colour is
 not a state: it marks the one main action of a screen, **New** on the main screen.
@@ -14604,8 +14623,11 @@ many). **The bottom caption is a caption, not a bar**: no background, no top bor
 exactly one bar at its bottom, and it belongs to the status footer (BUG-120); an element that ends
 where the footer begins never carries both a top border and the footer's background.
 
-**Order of the main screen:** Needs you → Automations. Each section shows only when it has
-something (no header with nothing under it), and is a named region (`aria-label` = its name).
+**Order of the main screen:** Needs you → Workers → Automations. Each section shows only when it has
+something (no header with nothing under it), and is a named region (`aria-label` = its name). The one
+exception is Workers: once anything exists on the screen it is always there, and with no job in
+progress it shows its empty line. First use shows only with no automation, no worker shown and no
+Needs-you row.
 
 **Width steps** (container query on W):
 
@@ -14615,7 +14637,8 @@ something (no header with nothing under it), and is a named region (`aria-label`
 | 1000 and under | Detail screens become one column                                                                                                                                                            |
 | 760 and under  | Section definitions and the header summary hide. Needs-you buttons go to a second line, aligned with the text. The run list's project name and the detail's big figure and 14-day bars hide |
 
-Automation groups fill a grid by themselves: min 400 wide, gap 12.
+Automation groups fill a grid by themselves: min 400 wide, gap 12. Worker cards fill their own grid:
+min 340 wide, gap 12.
 
 #### Needs you
 
@@ -14658,10 +14681,130 @@ title `automations.unmigrated.title`, body `automations.unmigrated.body`, Cancel
 Remove (`danger`), as the Delete dialog. Confirmed, the entries leave Harnu's state and the row
 leaves with them.
 
+**Worker rows** (phase 6, PRD §5.4), one per cause, filed the same way and each also one Your move
+card. The avatar is the worker's finish icon in its folder's colour; the source line is
+`automations.needs.workerSource` ("{goal} · {project} · {ago}"):
+
+| Cause          | Dot               | Question (key, under `automations.needs.`)                          | Buttons                         |
+| -------------- | ----------------- | ------------------------------------------------------------------- | ------------------------------- |
+| Question       | `--color-warning` | the question itself (`workerQuestion`; `workerPlan`, `workerAsked`) | Open · **Answer**               |
+| Approval       | `--color-warning` | `workerApproval`                                                    | Open · **Review**               |
+| Limit reached  | `--color-warning` | `workerLimit`, `workerDays` (`…NoPr` without a PR)                  | Open · **Give it 5 more wakes** |
+| Stopped        | `--color-red`     | `workerStopped`, `workerFolderGone`                                 | Open · **Try again**            |
+| Says it's done | `--color-warning` | `workerConfirm` ("Is it done? …")                                   | Not yet · **Yes, end it**       |
+
+**Open** shows the worker detail. **Answer** and **Review** open its session, where the question or
+the permission prompt is waiting; the answer is given there.
+
 **No dismiss, ever**: a row leaves when its cause is gone. The section has no accent button (New is
 the only accent of the screen, and the position already says "first"). It is a **polite live
 region**: a new row is announced once. **Review** opens the existing `WatchdogReviewDialog.vue`
 ("Old watchdogs review dialog" below) over this takeover.
+
+#### Workers section
+
+Between Needs you and Automations. Section header as above: icon `target` 14, name "Workers"
+(`automations.workers.title`), count of the jobs in progress, definition `automations.workers.def`
+("One job each, gone when the goal is met").
+
+- **Grid** of worker cards (min 340, gap 12), ordered Needs you, Stopped, Working, Asleep, then by
+  latest activity. The order is **held while the pointer is over the grid**: cards change in place and
+  a new one goes last.
+- Over 6 jobs: 6 cards and a `automations.workers.showAll` ("Show all {n}") fold row, 32 high.
+- **None in progress:** one dashed line, min 56 high, padding 0 14, gap 12, radius `--radius-lg`:
+  `moon` 14 and `automations.workers.none`.
+- **Finished this week**: a fold row 32 high (`chevron-right` 13, `chevron-down` open; the label and a
+  mono count), closed by default. Open, one card holds rows 40 high, gap 10, one button each: result
+  icon 13 stroke 2 (`check` in `--color-green`; `x` in `--color-text-4` for a PR closed without merging
+  or a job you ended) · avatar 18 · goal (row name, ellipsis) · "{result} · {n} wakes" (caption, hidden
+  at 760 and under) · day. Jobs finished in the last 7 days.
+
+#### Worker card and progress path
+
+**Card** (`WorkerCard.vue`): 192 high at every width, padding 14 / 14 / 10, gap 12, radius
+`--radius-lg`, `--color-sidebar`, 1 px `--color-border` (`--color-warning-line` when it needs you,
+`--color-red-line` when stopped), a 3 px top stripe in the folder's colour. The whole card is one Tab
+stop and Enter opens it. Hover: `--color-border-2` and `--color-surface` at 35%.
+
+| Part   | Spec                                                                                                                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Head   | Avatar 30 with the finish icon · goal (Name) over "{project} · {branch}" (caption) · state pill                                                                                             |
+| Path   | `WorkerPath` `md`                                                                                                                                                                           |
+| Now    | 2 lines, always 36 high (Body, clamped). Needs you, Stopped and the question are `--color-text` at 500                                                                                      |
+| Footer | 28 high, 1 px line above: "Woke {n} times · {d} days left" (working: "Woke {ago} · {n} of {max} wakes") · spacer · `corner-down-right` 11 and who started it ("You", or the session's name) |
+
+Finish icons: PR merges `git-pull-request` · Checks pass `flask-conical` · Step is done `milestone` ·
+Card is done `square-kanban` · I confirm `flag`.
+
+**Progress path** (`WorkerPath.vue`): an ordered list, the points joined by a 2 px line.
+
+| Size | Node (border 2) | Label                                              | Used on    |
+| ---- | --------------- | -------------------------------------------------- | ---------- |
+| `md` | 10              | Caption, 6 below                                   | The card   |
+| `lg` | 14              | 12.5 / 18, 8 below, then a caption under the label | The detail |
+
+| Ends when    | Points                                                                      |
+| ------------ | --------------------------------------------------------------------------- |
+| PR merges    | Opened · Checks · Review · Merged                                           |
+| Checks pass  | Started · Green 1 · Green 2 · Green 3 (one time: Started · Running · Green) |
+| Step is done | Started · PR open · Checked · Done                                          |
+| Card is done | Started · PR open · Review · Done                                           |
+| I confirm    | Started · Says done · You confirm                                           |
+
+A passed point is filled in the folder's colour and its line takes that colour. The current point
+(`aria-current="step"`) has a ring in the folder's colour with an 18% fill and its label at 500; when
+the job needs you the ring is `--color-warning`, when it is stopped `--color-red`. A point can go back
+(a check turns red after review). A finished job has no current point. The checks row draws at most
+three green points, the last three when more are asked for.
+
+**Now-lines** (the card's two lines, and the detail's neutral strip for a wait), the first that
+applies: the question or problem (needs you, stopped) · "Waiting for Harnu's window" · "Waiting for
+its turn" · "Waiting for another session in this folder" · "Waiting for the usage limit to reset" ·
+"Asked another session about its uncommitted changes" · "Waiting to read its pull request" (or its
+mission step) · "Waking up" · "Woke: {why}" · what an asleep job waits for, by how it ends
+(`automations.workers.now.*`).
+
+#### Worker detail
+
+`WorkerDetail.vue`, inside the takeover (`{ view: 'worker', id }`). Header actions: **Open session**
+(`ghost` `xs`) · **Wake now** (`ghost` `xs`, only while asleep) · **End it** (`Button` `danger` `xs`,
+asks once in an `md` dialog, focus on Cancel: "End this worker?" / its process stops and nothing
+changes on GitHub or git) · close. A finished job has Open session only.
+
+States: `default` (asleep), `working`, `needs-you`, `limit`, `stopped`, `done`.
+
+**Strip** (min 44, radius `--radius`, padding 7 / 8 / 7 / 14, gap 10; a bold line, a second line in
+`--color-text-3`, buttons at the right):
+
+| State     | Box                                                  | Says                                             | Buttons                                                           |
+| --------- | ---------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
+| Working   | `--color-green-soft` on `--color-green-line`         | "Working for {duration}." / "Woke: {why}"        | **Stop** (not while the wake is still being sent)                 |
+| Needs you | `--color-warning-soft` on `--color-warning-line`     | the question, its ready answers as chips         | **Answer in session**; for "I confirm": Not yet · **Yes, end it** |
+| Limit     | same amber                                           | "It used its {n} wakes and the goal is not met." | **Give it 5 more wakes**                                          |
+| Stopped   | `--color-red-soft` on `--color-red-line`             | why it stopped                                   | **Try again**                                                     |
+| Done      | `--color-sidebar` on `--color-border`                | "Finished. #{pr} was merged …" / wakes and time  | **Open #{pr}**                                                    |
+| Waiting   | `--color-sidebar` on `--color-border` (asleep, held) | the waiting now-line                             | none                                                              |
+
+The **ready answers** (at most 2) are text chips, not buttons: the question is answered in the
+session.
+
+**Title block:** avatar 44 · goal (Title) · "{project} · {branch} · handed off by the session
+“{name}”" (Body; "started by you") · state pill. **Progress** card: padding 18 / 14 / 14, `WorkerPath`
+`lg`. Then columns 1fr and 340, gap 16, one column at 1000 and under:
+
+- **What happened**: days (Eyebrow), rows 34 high: time 40 · icon 14 · sentence. `zap` in
+  `--color-warning` for a wake, `check` in `--color-green` for the end, `moon` in `--color-text-3` for
+  "Went back to sleep", `hand` for what it asked, `x` in `--color-red` for a stop, `corner-down-right`
+  for the start.
+- **The deal**: rows of icon 14, caption and sentence, 8 above and below, 1 px line between: Ends when
+  · Wakes when · Gives up after (with a meter 4 high and "{n} of {max} wakes · {d} days left") ·
+  Allowed to. When the repository's collaborators cannot be read, Wakes when adds, in
+  `--color-warning`, "Harnu could not read the repository's collaborators, so no comment wakes it."
+- **Its session**: "Conversation", what it is doing now ("Asleep on disk, nothing running"), a meter
+  4 high with "{p}% of its context used", and "Past 60%, the next wake starts a fresh session from a
+  summary."
+
+Bottom caption (`radio` 12): `automations.worker.caption`.
 
 #### Automations section
 
@@ -14673,8 +14816,10 @@ per install ("Grouping switch" below).
 
 **By project:** one card per project, alphabetical. A 3 px stripe at the header's left in the
 folder's colour (`lib/folder-hue.ts`: solid for the stripe, 18% for the avatar, 7% for the tinted
-header); header 44 high, padding 0 14, gap 10: avatar 24 · name · "{n} on" (`automations.list.on`,
-or "off" when none is on) · `chevron-right` 13. The header opens the project. An automation in 4
+header); header 44 high, padding 0 14, gap 10: avatar 24 · name · the "{n} worker" chip when the project has
+a job in progress (`target` 11, 20 high, padding 0 7, gap 5, radius `--radius-sm`, `--color-surface`,
+11 px `--color-text-2`) · "{n} on" (`automations.list.on`, or "off" when none is on) ·
+`chevron-right` 13. The header opens the project. An automation in 4
 projects shows in 4 cards.
 
 **By subject:** one card per subject with at least one automation: header 44 high, padding 0 14, gap
@@ -14825,7 +14970,9 @@ copy is ready for both shapes.
 #### Project detail
 
 `AutomationsProject.vue`. Title block (avatar 44 in the folder's colour, the project name as Title,
-"{n} automations" as Body) · its automations in **one** card (the rows above) · and on the right
+"{n} workers · {m} automations" as Body, the workers part only when there is one) · its **Workers**
+(the section header and card grid above, then its jobs finished in the last 90 days in the same fold)
+· its automations in **one** card (the rows above) · and on the right
 _What happened here_: the runs of all of them for the last 7 days, the same 34 px rows. **New here**
 (`xs`) opens the automation dialog with the project filled in. Back returns the scroll position and
 the focus to the card that opened the detail.
@@ -14995,14 +15142,15 @@ store's one `dialog` state (`new`, `edit` or `delete`), so whichever screen asks
 
 #### Motion
 
-| What                    | How                                                                     |
-| ----------------------- | ----------------------------------------------------------------------- |
-| Running dot             | The existing `.anim-pulse-halo`: halo from 6 to 14 px and fading, 1.8 s |
-| Needs-you dot           | The existing needs-input blink: opacity 1 to 0.45, 1.2 s                |
-| Hover on card or button | `--dur` (140 ms) / `--dur-fast` (100 ms), `--ease`                      |
-| Takeover, dialog        | The existing `anim-fade-in`, `anim-fade-in-scale`, `anim-overlay-fade`  |
-| A row changes state     | Colour changes in `--dur-slow` (220 ms). The row does not move or pulse |
-| Reduced motion          | No loops, no transitions                                                |
+| What                    | How                                                                         |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Running dot             | The existing `.anim-pulse-halo`: halo from 6 to 14 px and fading, 1.8 s     |
+| Needs-you dot           | The existing needs-input blink: opacity 1 to 0.45, 1.2 s                    |
+| Hover on card or button | `--dur` (140 ms) / `--dur-fast` (100 ms), `--ease`                          |
+| Takeover, dialog        | The existing `anim-fade-in`, `anim-fade-in-scale`, `anim-overlay-fade`      |
+| A row changes state     | Colour changes in `--dur-slow` (220 ms). The row does not move or pulse     |
+| A worker finishes       | Last point fills (`--dur-slow`), the card stays 5 s, then moves to the fold |
+| Reduced motion          | No loops, no transitions                                                    |
 
 **Nothing moves under the pointer**: no control appears on hover in a place that was empty, and no
 element's box changes when the pointer enters a card, row or button.
@@ -15166,18 +15314,20 @@ and `pt-BR.json`. Worker names and folder names stay untranslated.
 
 ### Automations footer pill (StatusFooter.vue)
 
-Automations phase 4 (PRD §7.14, mockup `footer-pill:*`). It replaces the Scheduler's `clock` icon in the
+Automations phases 4 and 6 (PRD §7.14, mockup `footer-pill:*`). It replaces the Scheduler's `clock` icon in the
 footer's right cluster, in the same place (after memory, before Cleanup), and is the cluster's one item that
 writes its state as words. A borderless pill, 20 high, padding 0 7, gap 6, radius `--radius-sm`, 11 px; hover
-`--color-surface-2`. Three variants, one at a time:
+`--color-surface-2`. Four variants, one at a time:
 
 | Variant   | Shows                                                             | Colour            | Key                          |
 | --------- | ----------------------------------------------------------------- | ----------------- | ---------------------------- |
 | Quiet     | `workflow` 11 (stroke 1.7) and "Automations"                      | `--color-text-4`  | `automations.title`          |
 | Running   | the 6 px running dot (`.anim-pulse-halo`) and "{n} running"       | `--color-green`   | `footer.automations.running` |
+| Working   | the same dot and "{n} working", when a worker is working          | `--color-green`   | `footer.automations.working` |
 | Needs you | the 6 px needs-you dot (the needs-input blink) and "{n} need you" | `--color-warning` | `footer.automations.needYou` |
 
-**Needs you wins over running.** The counts are the Needs-you rows and the runs in progress. The tooltip is
+**Needs you wins over working, and working over running.** The counts are the Needs-you rows, the
+workers working and the runs in progress; "{n} working" counts workers only, as the header summary does. The tooltip is
 `footer.automations.open` ("Open Automations"). The `aria-label` replaces the pill's text, so it is that
 label when quiet and `footer.automations.openState` ("Open Automations, {state}") otherwise, with the
 pill's words as `{state}` ("Open Automations, 2 running"): a screen reader hears the counts too. A click **toggles** the takeover; while it is

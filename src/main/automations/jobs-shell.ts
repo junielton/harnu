@@ -38,6 +38,7 @@ import type {
 } from './jobs-types'
 import type { ToolUse } from './run-ledger'
 import type { WorkerHolds } from './worker-holds'
+import { APPROVAL_TEXT, PLAN_TEXT, QUESTION_TEXT } from '../../shared/worker-texts'
 
 /** A turn that just ended is given this long (its Stop hooks, its last write) before the park. */
 export const PARK_GRACE_MS = 2_000
@@ -63,10 +64,6 @@ const CUT = ' [...] '
 /** Turn events kept per session while its start has not answered yet. */
 const ORPHAN_EVENTS_MAX = 20
 const ORPHAN_SESSIONS_MAX = 20
-
-const APPROVAL_TEXT = 'A permission prompt is waiting in its session.'
-const PLAN_TEXT = 'It has a plan waiting for your approval.'
-const QUESTION_TEXT = 'It is waiting for your answer to a question.'
 
 /** What a hook said about a session. */
 export interface EngineTaskEvent {

@@ -464,12 +464,15 @@ export function runningCount(list: readonly AutomationView[]): number {
 export function headerSummary(
   list: readonly AutomationView[],
   needYou: number,
-  t: Translate
+  t: Translate,
+  /** Workers working (phase 6). */
+  working = 0
 ): string {
-  if (list.length === 0 && needYou === 0) return ''
+  if (list.length === 0 && needYou === 0 && working === 0) return ''
   const running = runningCount(list)
   const parts = [
     running > 0 ? t('automations.summary.running', { n: running }) : '',
+    working > 0 ? t('automations.summary.working', { n: working }) : '',
     needYou > 0 ? t('automations.summary.needYou', { n: needYou }, needYou) : ''
   ].filter(Boolean)
   return parts.length === 0 ? t('automations.summary.quiet') : parts.join(' · ')
