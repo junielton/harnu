@@ -7,7 +7,7 @@
  *
  * `COUNTABLE` holds words a number normally follows (a port, an exit code, a shade of a colour), which are
  * therefore no ticket key. It is narrower on purpose: `app`, `web` or `api` name no one, yet are
- * common tracker prefixes.
+ * common tracker prefixes. Written in capitals, only its standards (`STANDARDS`) excuse a key.
  */
 
 const list = (words: string): string[] => words.split(/\s+/).filter(Boolean)
@@ -55,11 +55,16 @@ const ORDINARY = new Set(
   `)
 )
 
-const COUNTABLE = new Set(
+const STANDARDS = new Set(
   list(`
   aes ansi bcp cp css crc cve cwe des ecma es fips ghsa html http https iec ieee ipv iso jsr md nist
   pci pep rfc rs rsa sha soc std tls usb utf wcag arm base cat rj ed
+`)
+)
 
+const COUNTABLE = new Set([
+  ...STANDARDS,
+  ...list(`
   a an the and or of in on at to by as is be if it no not for with from into over under than then
   until after before since about above below max min top all any new old one two use uses used set
   get got run runs add put has have had was are can may per via exit code port error status line page
@@ -77,7 +82,7 @@ const COUNTABLE = new Set(
   que se ao aos erro porta codigo linha passo dia ano saida usa usar use rode mata passa acima abaixo
   entre sobre tem
   `)
-)
+])
 
 /** A version on its own, or at the end of an ordinary word: `18`, `v2`, `python3`. */
 const VERSION = /^v?\d+$/
@@ -103,3 +108,6 @@ export function isOrdinaryName(name: string): boolean {
 
 /** True for a word that a number follows without naming a ticket. */
 export const isCountable = (word: string): boolean => COUNTABLE.has(word.toLowerCase())
+
+/** `UTF`, `RFC`, `SHA` before their number: the one kind of word that excuses a key in capitals. */
+export const isStandard = (word: string): boolean => STANDARDS.has(word.toLowerCase())
