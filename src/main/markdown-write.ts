@@ -91,7 +91,9 @@ export async function writeMarkdownFile(
   // between the two leaves the original intact (never a half-written file).
   const tmp = `${resolved}.harnu-tmp`
   try {
-    await fs.writeFile(tmp, content, 'utf8')
+    // A link or a leftover at the temporary name is removed, never written through.
+    await fs.rm(tmp, { force: true })
+    await fs.writeFile(tmp, content, { encoding: 'utf8', flag: 'wx' })
     suppressNextChange(resolved)
     await fs.rename(tmp, resolved)
     return { ok: true, path: resolved, bytes }

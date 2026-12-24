@@ -224,7 +224,7 @@ type StampedAutomation = StoredAutomation & { offAt?: number }
  * `offAt` is now. Still off: the stamp it had, or none for one turned off before stamps existed
  * (the detail then falls back to its last run). On: no stamp.
  */
-function stampOff(
+export function stampOff(
   prev: StoredAutomation | undefined,
   next: StoredAutomation,
   now = Date.now()
@@ -237,8 +237,8 @@ function stampOff(
   return out
 }
 
-/** The stored automation with the draft's own fields over it. */
-function merge(
+/** The stored automation with the draft's own fields over it. Throws when it is not valid. */
+export function mergeAutomation(
   prev: StoredAutomation | undefined,
   draft: Record<string, unknown>,
   id: string
@@ -246,11 +246,16 @@ function merge(
   const set = Object.fromEntries(
     DRAFT_KEYS.filter((k) => draft[k] !== undefined).map((k) => [k, draft[k]])
   )
+  // Automations P8: a routine is its bot's from its first save, and no later one changes that.
+  if (prev) delete set.ownerBot
+  else if (set.ownerBot !== undefined && typeof set.ownerBot !== 'string') {
+    throw new AutomationInvalidError('an owner is a bot')
+  }
   const next = {
     ...(prev ?? {
       name: '',
       enabled: false,
-      subject: 'upkeep',
+      subject: set.ownerBot ? 'personal' : 'upkeep',
       origin: { by: 'operator' },
       conditions: [],
       mode: 'observe',
@@ -276,7 +281,7 @@ function merge(
 async function save(draft: unknown): Promise<AutomationView> {
   if (!isObject(draft)) throw new AutomationInvalidError('not an automation')
   const id = typeof draft.id === 'string' && draft.id.length > 0 ? draft.id : randomUUID()
-  await putAutomation(id, (prev) => merge(prev, draft, id))
+  await putAutomation(id, (prev) => mergeAutomation(prev, draft, id))
   return (await get(id)) as AutomationView
 }
 
@@ -483,6 +488,12 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
         written = write.map((a) => a.id)
         return write
       })
+      // P8: a routine of a repo bot stays in its project (`applyRoutineRules`), and so do its counts.
+      const from = needsRows(input).find((r) => r.id === req.rowId)?.folder
+      const stay = (await readAutomations()).automations.filter((a) =>
+        a.folders.includes(from ?? '')
+      )
+      written = written.filter((id) => !stay.some((a) => a.id === id))
       // Automations P4 (AC-6): the day counts follow the folder. Choose folder moves the gone
       // project's counts to the picked folder; Remove it here drops them. Only for the automations
       // the write changed: one whose last folder it is keeps both its folder and its counts.

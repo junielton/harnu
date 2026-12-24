@@ -180,10 +180,57 @@ export interface UnmigratedEntry {
   reason: string
 }
 
+/** Automations P8: a folder of notes plus the automations it owns (`ownerBot`), its routines. */
+export interface Bot {
+  id: string
+  /** 1 to 40 characters after trim. */
+  name: string
+  home: 'general' | 'repo'
+  /** general: `~/Harnu/bots/<slug>`; repo: the project's folder (`botHome` gives the home). */
+  folder: string
+  /** From the name when the bot is created, and never changed. */
+  slug: string
+  hue?: string
+  /** Always empty until connectors ship. */
+  connectors: string[]
+}
+
+/** What a suggestion may set on a routine, and nothing else. */
+export interface RoutineSet {
+  days?: number[]
+  at?: string[]
+  everyMinutes?: number
+  prompt?: string
+  enabled?: boolean
+}
+
+export type Change =
+  | { target: 'bot.md'; find: string; replace: string }
+  | { target: 'routine'; routineId: string; set: RoutineSet }
+
+/** Automations P8: a change a bot suggested, as Harnu copied it when it first read the file. */
+export interface BotProposal {
+  id: string
+  botId: string
+  /** Its name in `proposals/`: how Harnu knows it read it. */
+  file: string
+  title: string
+  reason: string
+  change: Change
+  /** sha256 of what it would change, as it was. */
+  targetHash: string
+  state: 'open' | 'moved' | 'unfit' | 'accepted' | 'refused'
+  readAt: number
+  answeredAt?: number
+}
+
 /** `<userData>/automations.json`. */
 export interface AutomationsFile {
-  version: 1
+  /** 2 from the save that adds the first bot, and never 1 again: an older Harnu opens it read-only. */
+  version: 1 | 2
   automations: Automation[]
+  bots?: Bot[]
+  botProposals?: BotProposal[]
   unmigrated?: UnmigratedEntry[]
   /** The notice owed by the BUG-166 heal, carried over from `schedulers.json`. */
   pendingNetworkNotice?: NetworkLossNotice[]
