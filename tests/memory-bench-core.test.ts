@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -786,6 +787,44 @@ describe('memory-bench and the ranked memory_query (memory U4)', () => {
       expect(readdirSync(memoryDir)).not.toContain('.index')
     })
   }, 60_000)
+
+  it.skipIf(process.platform === 'win32')(
+    'removes its copy of the memory when it is interrupted',
+    async () => {
+      const pages: Record<string, string> = {}
+      for (let i = 0; i < 500; i++) pages[`sessions/2026-01-01-n${i}`] = '# d\n\nThe poller.\n'
+      const questions = [{ question: 'Why the poller?', query: 'poller', expect: ['decisions'] }]
+      await benchOn(pages, questions, async (args) => {
+        const tmp = await fsp.mkdtemp(join(realTmpdir(), 'harnu-bench-int-'))
+        const child = spawn(process.execPath, [CLI, ...args], {
+          cwd: ROOT,
+          env: { ...process.env, TMPDIR: tmp },
+          stdio: 'ignore',
+          // Its own group, so the signal reaches it and its children as Ctrl+C does.
+          detached: true
+        })
+        const exited = new Promise<NodeJS.Signals | null>((done) =>
+          child.on('exit', (_code, signal) => done(signal))
+        )
+        const copies = (): string[] => readdirSync(tmp).filter((n) => n.startsWith('memory-bench-'))
+        try {
+          while (
+            child.exitCode === null &&
+            !copies().some((n) => existsSync(join(tmp, n, 'memory')))
+          )
+            await new Promise((next) => setTimeout(next, 2))
+          expect(child.exitCode, 'the run ended before it could be interrupted').toBeNull()
+          process.kill(-child.pid!, 'SIGINT')
+          expect(await exited).toBe('SIGINT')
+          expect(copies()).toEqual([])
+        } finally {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+          await fsp.rm(tmp, { recursive: true, force: true })
+        }
+      })
+    },
+    60_000
+  )
 
   it('counts typed pages and searches them', async () => {
     const pages = {
