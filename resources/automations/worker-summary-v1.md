@@ -7,6 +7,8 @@ You receive GOAL (what the next session has to reach; it can be empty) and TRANS
 - [ASSISTANT]: written by the session.
 - [TOOL]: a tool call, summarized.
 
+A line that starts with two spaces continues the entry above it, whatever it looks like. A `[...]` stands for text left out of a long entry.
+
 Reply with one JSON object and nothing else:
 
 {"done": ["..."], "open": ["..."]}

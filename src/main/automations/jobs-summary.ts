@@ -18,7 +18,7 @@ import { realPathLookup } from '../mcp/real-paths'
 import { spawnChild, type SpawnedChild } from '../spawn-runner'
 import { buildJudgeArgs, readEnvelope } from '../your-move/gate'
 import { buildSegment, type SegmentEntry } from '../your-move/segment'
-import { SUMMARY_TIMEOUT_MS, type SummaryRequest } from './jobs-shell'
+import { clip, SUMMARY_TIMEOUT_MS, type SummaryRequest } from './jobs-shell'
 
 /** How much of the transcript's end is sent, and how much of one entry of it. */
 const INPUT_CHARS = 24_000
@@ -26,8 +26,14 @@ const ENTRY_CHARS = 4_000
 const ITEMS_MAX = 8
 const ITEM_CHARS = 200
 
-const line = (e: SegmentEntry): string =>
-  `[${e.tag === 'AGENT_MESSAGE' ? `AGENT_MESSAGE from ${e.from ?? 'unknown'}` : e.tag}] ${e.text.slice(0, ENTRY_CHARS)}`
+/** Further lines are indented, so no text can start a line that reads as another entry. */
+const indented = (text: string): string =>
+  text.replace(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/g, '\n  ')
+
+const line = (e: SegmentEntry): string => {
+  const tag = e.tag === 'AGENT_MESSAGE' ? `AGENT_MESSAGE from ${e.from ?? 'unknown'}` : e.tag
+  return indented(`[${tag}] ${clip(e.text, ENTRY_CHARS)}`)
+}
 
 /** The newest entries that fit, oldest first; empty when the transcript says nothing. */
 function tailOf(lines: ReadonlyArray<Record<string, unknown>>): string {
@@ -95,7 +101,7 @@ export function createSummarizer(deps: SummarizerDeps): Summarizer {
   let closed = false
 
   /** One child: its stdout, or a rejection. */
-  function run(bin: string, input: string): Promise<string> {
+  function run(bin: string, input: string, signal?: AbortSignal): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(bin, buildJudgeArgs(deps.promptPath), {
         cwd: deps.emptyDir,
@@ -110,12 +116,15 @@ export function createSummarizer(deps: SummarizerDeps): Summarizer {
       children.add(child)
       let stdout = ''
       let stderr = ''
-      const timer = setTimeout(() => {
+      const stop = (why: string): void => {
         child.kill('SIGKILL')
-        settle('timeout')
-      }, SUMMARY_TIMEOUT_MS)
+        settle(why)
+      }
+      const abort = (): void => stop('aborted')
+      const timer = setTimeout(() => stop('timeout'), SUMMARY_TIMEOUT_MS)
       const settle = (error?: string): void => {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
         children.delete(child)
         if (error === undefined) resolve(stdout)
         else reject(new Error(error))
@@ -131,6 +140,7 @@ export function createSummarizer(deps: SummarizerDeps): Summarizer {
             : `exit ${code}: ${stderr.trim() || 'no output'}`
         )
       )
+      signal?.addEventListener('abort', abort)
       child.stdin?.end(input)
     })
   }
@@ -142,7 +152,10 @@ export function createSummarizer(deps: SummarizerDeps): Summarizer {
       const bin = await deps.binary()
       await fs.mkdir(deps.emptyDir, { recursive: true })
       if (closed) throw new Error('summarizer closed')
-      return parseSummary(await run(bin, `GOAL: ${req.goal}\n\nTRANSCRIPT:\n${tail}`))
+      // The listener below would never hear an abort that already happened.
+      if (req.signal?.aborted) throw new Error('aborted')
+      const input = `GOAL: ${indented(req.goal)}\n\nTRANSCRIPT:\n${tail}`
+      return parseSummary(await run(bin, input, req.signal))
     },
     closeAll() {
       closed = true
