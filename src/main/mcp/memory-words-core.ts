@@ -17,7 +17,10 @@ import { COMMON_WORDS } from './memory-common-words'
 /** Pages read or weighed in one stretch before the caller may give its process back. */
 export const PAGES_PER_PAUSE = 64
 
-/** The most words of a query that count. One bit each in a line's mask. */
+/**
+ * The most words of a query that count, one bit each in a line's mask, and the most identifiers
+ * written whole that weigh: each one is looked for on every page.
+ */
 export const QUERY_WORDS_MAX = 32
 
 /**
@@ -190,7 +193,7 @@ export function queryWords(query: string): QueryWords {
     keys,
     shown: keys.map((key) => words.get(key)!.shown),
     parts: keys.map((key) => words.get(key)!.parts),
-    wholes: [...wholes]
+    wholes: [...wholes].slice(0, QUERY_WORDS_MAX)
   }
 }
 
