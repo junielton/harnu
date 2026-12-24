@@ -49,7 +49,9 @@ export function createWorkerStarter(
       gaveUp = true
       // Refuse first: nothing may spawn between the park and the answer.
       note.refuse()
-      if (row) deps.park(row)
+      // A spawn can have landed although the dispatch never answered.
+      const held = row || note.row
+      if (held) deps.park(held)
     }
     try {
       const answer = await Promise.race([booted(), stopped])

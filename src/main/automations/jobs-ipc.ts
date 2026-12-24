@@ -13,7 +13,9 @@ import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { deliverUserTurn } from '../browser/page-delivery'
 import type { CommandBridge } from '../command-bridge'
+import { encodePathToSlug } from '../../shared/claude-slug'
 import { fleetTranscriptLocator } from '../fleet-index'
+import { fleetProjectsRoot } from '../fleet-model'
 import { addTaskEventObserver, getTaskStates } from '../hook-bridge'
 import { spawnedSessionId } from '../mcp/session-boot'
 import { sendPeerMessage } from '../messaging'
@@ -180,9 +182,18 @@ function draftOf(raw: unknown): StartWorkerInput {
 
 // ---- the engine's real effects --------------------------------------------------------------
 
+/** The session's transcript file, or `null` when there is none on disk. */
 async function transcriptPath(sessionId: string): Promise<string | null> {
   const found = await fleetTranscriptLocator().lookup(sessionId)
-  return found.state === 'found' ? found.path : null
+  if (found.state === 'found') return found.path
+  // The locator remembers a miss for minutes, and a first turn may have written the file since:
+  // look where the CLI writes it for this worker's folder before saying there is none.
+  const folder = engine
+    ?.list()
+    .find((j) => j.sessions.some((session) => session.id === sessionId))?.folder
+  if (!folder) return null
+  const file = path.join(fleetProjectsRoot(), encodePathToSlug(folder), `${sessionId}.jsonl`)
+  return existsSync(file) ? file : null
 }
 
 /**
@@ -327,6 +338,7 @@ export function registerWorkers(
     park,
     processAlive: running,
     taskState: (sessionId) => getTaskStates().get(sessionId),
+    onScreen: (sessionId) => isSessionOnScreen(ptyKey(sessionId)),
     async transcriptSize(sessionId) {
       const file = await transcriptPath(sessionId)
       if (!file) return null
@@ -438,6 +450,7 @@ export function registerWorkers(
       }),
       addTaskEventObserver((ev) => {
         if (ev.payload?.cwd) folders.set(ev.sessionId, ev.payload.cwd)
+        fleetTranscriptLocator().note(ev.sessionId, ev.payload?.transcriptPath)
         void eng.taskEvent({
           sessionId: ev.sessionId,
           event: ev.event,

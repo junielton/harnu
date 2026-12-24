@@ -59,6 +59,10 @@ export interface JobSession {
   id: string
   startedAt: number
   endedAt?: number
+  /** A turn of it is known to have run. */
+  begun?: boolean
+  /** What it had used when another session replaced it. */
+  contextPercent?: number
 }
 
 /** The last known facts about what it watches. The sources write them; a restart compares them. */
@@ -282,7 +286,17 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'delivery-failed'; key: string }
   /** A turn of its session started, from a wake, a message or the operator. */
   | { type: 'turn-start'; foreign?: TreeFile[] }
-  | { type: 'turn-end'; contextPercent?: number; failure?: FailureClass }
+  /**
+   * `ran`: the transcript grew since the wake was handed over, so a turn ran whatever the hooks
+   * said. `noTranscript`: the session has none on disk.
+   */
+  | {
+      type: 'turn-end'
+      contextPercent?: number
+      failure?: FailureClass
+      ran?: boolean
+      noTranscript?: boolean
+    }
   /** The worker's own changes, after a file tool or a shell call. */
   | { type: 'tree'; tree: TreeFile[] }
   /** A pending `AskUserQuestion` or `ExitPlanMode`. */
