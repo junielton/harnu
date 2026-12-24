@@ -653,12 +653,16 @@ const memoryReadHandler: Handler = async (args) => {
   return textResult(answer)
 }
 
-const memoryQueryHandler: Handler = async (args) => {
+const memoryQueryHandler: Handler = async (args, ctx) => {
   const folder = strField(args, 'folder') ?? ''
   const query = strField(args, 'query') ?? ''
   const { memoryDir } = await resolveMemoryLocation(folder)
-  const { matches, truncated } = await queryMemory(memoryDir, query)
-  return textResult({ ok: true, query, matches, truncated })
+  // `graph` and `limit` are already what the tool's schema takes (boolean, 1..20).
+  const { graph, limit } = args as { graph?: boolean; limit?: number }
+  // An observe run may write nothing, so its search does not store the index it refreshes.
+  const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
+  const answer = await queryMemory(memoryDir, query, { graph, limit, persist })
+  return textResult({ ok: true, query, ...answer })
 }
 
 const listWorktreesHandler: Handler = async (args, ctx) => {
