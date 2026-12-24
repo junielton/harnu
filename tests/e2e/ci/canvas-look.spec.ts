@@ -332,7 +332,8 @@ const ICON_BOARD: BoardFixture = {
       props: { icon: 'rocket', subtitle: 'as before' },
       tone: 'green'
     }
-  ]
+  ],
+  edges: [{ key: 'e1', from: 'tall', to: 'short' }]
 }
 
 /** AC-26: two framed boxes and one outside them. */
@@ -430,6 +431,7 @@ test.describe('canvas boards: the look (canvas map S-2)', () => {
   test('an icon on a box with no tone draws in the secondary text colour', async () => {
     const testInfo = test.info()
     const { ids } = await showBoard(ICON_BOARD)
+    const pictures: string[] = []
 
     for (const theme of ['default-dark', 'light']) {
       await setTheme(theme)
@@ -453,15 +455,19 @@ test.describe('canvas boards: the look (canvas map S-2)', () => {
       expect(await strokes('green'), `${theme}: green`).toEqual([colors.green, colors.green])
 
       await capture(testInfo, `icons-${name}`)
-      // The picture a session gets back, after a change that moves nothing.
+      // The picture a session gets back, after a change that moves nothing. The two calls differ
+      // on purpose: an identical one is answered with the first call's picture.
+      const same = theme === 'light' ? { y: 0 } : { x: 0 }
       const drawn = await mcp.send('draw_canvas', {
         folder,
-        ops: [{ op: 'update_node', id: ids.tall, x: 0 }]
+        ops: [{ op: 'update_node', id: ids.tall, ...same }]
       })
       const picture = drawn.content.find((c) => c.type === 'image')
       expect(picture?.data, `${theme}: no picture, ${drawn.text}`).toBeTruthy()
       await keep(testInfo, `icons-${name}-picture`, Buffer.from(picture!.data!, 'base64'))
+      pictures.push(picture!.data!)
     }
+    expect(pictures[1], 'the light theme picture').not.toBe(pictures[0])
     await setTheme('default-dark')
   })
 
