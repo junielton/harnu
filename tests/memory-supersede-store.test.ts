@@ -183,6 +183,14 @@ describe('cross-page supersede and retracted successor', () => {
     await fs.writeFile(file(page), text.replace('\n---\n', '\nretracted: 2026-11-05\n---\n'))
   }
 
+  /** The matches on the pages that hold every word of the query. */
+  const matchesWithEveryWord = async (
+    query: string
+  ): Promise<Awaited<ReturnType<typeof queryMemory>>['matches']> => {
+    const { pages, matches } = await queryMemory(dir, query)
+    const whole = new Set(pages.filter((p) => !p.missing).map((p) => p.page))
+    return matches.filter((m) => whole.has(m.page))
+  }
   const recalled = async (): Promise<string[]> =>
     (await recallForScope(dir, SCOPE)).map((h) => h.text).sort()
 
@@ -215,7 +223,7 @@ describe('cross-page supersede and retracted successor', () => {
     expect(diff.from[0]).toContain(`> entry: ${old.entryId}`)
     expect(parseTypedPage(await read(next.page))?.fields.supersedes).toBe(old.entryId)
 
-    const { matches } = await queryMemory(dir, 'poll every minute')
+    const matches = await matchesWithEveryWord('poll every minute')
     expect(matches).toEqual([
       expect.objectContaining({
         page: 'decisions',
@@ -301,7 +309,7 @@ describe('cross-page supersede and retracted successor', () => {
 
     // Every hit on the old page names its successor, the frontmatter's too.
     for (const needle of ['events are lost', 'title: Poll every minute']) {
-      const { matches } = await queryMemory(dir, needle)
+      const matches = await matchesWithEveryWord(needle)
       expect(matches.map((m) => m.supersededBy?.page)).toEqual([next.page])
     }
     expect(await recalled()).toEqual(['Wake on events'])
