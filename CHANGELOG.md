@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Opening Cleanup no longer runs a full Docker scan every time.** Harnu now refreshes the Docker data itself after Cleanup acts; use Cleanup's rescan button to pick up stacks you started or stopped outside Harnu.
 - **The Docker card's Automatic actions no longer undercount a busy pass.** The card now reads Cleanup's own journal lines in a longer window, so other stops and removals cannot push them out before they are counted.
 - **Removing a leftover volume no longer adds a fake `cleanup-volumes` stack to Recent.** The record Harnu keeps for its own checks stays out of Containers → Recent and out of what agents list, so it cannot push real entries and their restore commands off the list.
 - **A damaged stale-volume record no longer repeats old warnings.** If Harnu cannot read the list of volumes it already warned about, it now skips the check and leaves the file alone, instead of treating the list as empty and overwriting it.

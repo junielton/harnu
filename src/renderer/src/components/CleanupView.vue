@@ -136,31 +136,16 @@ onMounted(async () => {
   // Cleanup (they register later, and stop Esc) keeps its Esc (T486 §6.1).
   document.addEventListener('keydown', onKeydown, true)
   // The Docker card reads Paused stacks and the journal from the Containers snapshot (U3.7).
+  // Main rescans and pushes after Cleanup's own Docker passes, so opening scans only when there is
+  // no usable snapshot: none yet, or one taken while Docker was down.
   void containers
     .init()
-    // Always scan: Cleanup's own Docker actions write the journal without going through the service.
-    .then(() => containers.scanNow())
+    .then(() => (containers.available ? undefined : containers.scanNow()))
     .catch(() => undefined)
   await Promise.all([gc.init(), reaper.init()])
   if (!reaper.snapshot) await scanFirst()
 })
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
-
-/**
- * Cleanup's own Docker actions (the capacity watcher, the hourly cycle) write the Containers journal
- * without going through the Containers service, so its snapshot does not know about them. When a pass
- * reports that it acted, scan once so the card's Paused stacks and Automatic actions are current.
- */
-watch(
-  () => {
-    const w = gc.dockerWatch
-    const c = gc.snapshot?.lastCycle
-    return `${w && w.acted > 0 ? w.at : 0}:${c?.docker && c.docker.acted > 0 ? c.at : 0}`
-  },
-  (key) => {
-    if (key !== '0:0') void containers.scanNow().catch(() => undefined)
-  }
-)
 
 const model = computed(() => gc.model)
 const prefs = computed(() => gc.prefs)
@@ -860,6 +845,8 @@ function hydrationBusy(id: string): 'dehydrating' | 'rehydrating' | null {
 
 async function rescan(): Promise<void> {
   clearSelection()
+  // Stacks started or stopped outside Harnu show up here too.
+  void containers.scanNow().catch(() => undefined)
   // Before any scan has ever worked, a rescan is the first scan: it owns the "Scanning…" state.
   if (!reaper.snapshot) return scanFirst()
   await reaper.scanNow()

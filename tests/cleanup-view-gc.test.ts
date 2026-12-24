@@ -1268,38 +1268,46 @@ describe('Cleanup screen — the Docker card reads the Containers snapshot (U3.7
     expect(containersScan).toHaveBeenCalledTimes(1)
   })
 
-  it('rescans Containers when the capacity watcher acted, so the new journal line shows', async () => {
+  async function mountWithContainers(
+    snapshot: Record<string, unknown> | null
+  ): Promise<{ api: Api; containersScan: ReturnType<typeof vi.fn> }> {
     const api = install(snap())
     const base = (window as unknown as { api: Record<string, unknown> }).api
     const containersScan = vi.fn(async () => null)
-    const available = {
-      dockerAvailable: true,
-      scannedAt: 1,
-      zombieAfterDays: 2,
-      stacks: [],
-      paused: [],
-      recent: [],
-      totals: {}
-    }
     ;(window as unknown as { api: unknown }).api = new Proxy(base, {
       get: (t2, k: string) =>
         k === 'containersSnapshot'
-          ? async () => available
+          ? async () => snapshot
           : k === 'containersScan'
             ? containersScan
             : t2[k]
     })
     await mountView()
-    const opened = containersScan.mock.calls.length // the open-time scan
-    const record = (acted: number, at: number): Record<string, unknown> => ({
-      at,
+    return { api, containersScan }
+  }
+
+  const usable = {
+    dockerAvailable: true,
+    scannedAt: 1,
+    zombieAfterDays: 2,
+    stacks: [],
+    paused: [],
+    recent: [],
+    automatic: [],
+    totals: {}
+  }
+
+  it('does not scan on open, or after a watcher pass: main scans and pushes', async () => {
+    const { api, containersScan } = await mountWithContainers(usable)
+    api.push.dockerWatch!({
+      at: 2000,
       trigger: 'timer',
       mode: 'act',
       mark: 3,
       capacity: { known: true, total: 31, used: 27, free: 4, source: 'default' },
       pressure: true,
-      found: acted,
-      acted,
+      found: 2,
+      acted: 2,
       refused: 0,
       failed: 0,
       deferred: 0,
@@ -1311,36 +1319,26 @@ describe('Cleanup screen — the Docker card reads the Containers snapshot (U3.7
       notice: null,
       report: null
     })
-    api.push.dockerWatch!(record(0, 1000))
     await flushPromises()
-    expect(containersScan).toHaveBeenCalledTimes(opened)
-    api.push.dockerWatch!(record(2, 2000))
-    await flushPromises()
-    expect(containersScan).toHaveBeenCalledTimes(opened + 1)
+    expect(containersScan).not.toHaveBeenCalled()
   })
 
-  it("refreshes a snapshot that already exists, because Cleanup's own actions are not in it", async () => {
-    install(snap())
-    const base = (window as unknown as { api: Record<string, unknown> }).api
-    const containersScan = vi.fn(async () => null)
-    const available = {
-      dockerAvailable: true,
+  it('scans on open when the snapshot was taken while Docker was down', async () => {
+    const { containersScan } = await mountWithContainers({
+      dockerAvailable: false,
+      dockerError: 'down',
       scannedAt: 1,
       zombieAfterDays: 2,
-      stacks: [],
-      paused: [],
       recent: [],
-      totals: {}
-    }
-    ;(window as unknown as { api: unknown }).api = new Proxy(base, {
-      get: (t2, k: string) =>
-        k === 'containersSnapshot'
-          ? async () => available
-          : k === 'containersScan'
-            ? containersScan
-            : t2[k]
+      automatic: []
     })
-    await mountView()
+    expect(containersScan).toHaveBeenCalledTimes(1)
+  })
+
+  it('the rescan button scans Containers too', async () => {
+    const { containersScan } = await mountWithContainers(usable)
+    await domGet('[data-testid="cleanup-rescan"]').trigger('click')
+    await flushPromises()
     expect(containersScan).toHaveBeenCalledTimes(1)
   })
 })

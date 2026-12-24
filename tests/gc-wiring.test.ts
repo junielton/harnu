@@ -397,3 +397,15 @@ describe('a finished job runs afterJob with the real seams (F0)', () => {
     )
   })
 })
+
+describe('the autopilot journal writes refresh the Containers snapshot (U3.7)', () => {
+  it('marks the journal written, and scans once after the cycle and the watcher pass', () => {
+    expect(ipc).toMatch(
+      /journalDirty = true\s+return appendContainersTombstone\(containersJournal, t\)/
+    )
+    expect(ipc.match(/\.finally\(\s*scanIfJournalWritten\s*\)/g)).toHaveLength(2)
+    expect(between(ipc, 'const scanIfJournalWritten', 'const dockerGarbage')).toMatch(
+      /getContainersService\(\)\s*\?\.scan\(\)/
+    )
+  })
+})

@@ -448,6 +448,16 @@ export async function registerGcHandlers(
   // Every docker mutation is one of three plain calls (stop, rm, network rm); the journal is the
   // Containers one, written as the `autopilot`.
   const containersJournal = containersJournalFile(userData)
+  // The autopilot writes that journal without going through the Containers service. After a pass
+  // that did, the service scans once and pushes, so Paused stacks and Automatic actions are current.
+  let journalDirty = false
+  const scanIfJournalWritten = (): void => {
+    if (!journalDirty) return
+    journalDirty = false
+    void getContainersService()
+      ?.scan()
+      .catch(() => undefined)
+  }
   const dockerGarbage = createDockerGarbage({
     emptyNetworks: () => readEmptyComposeNetworks({ run: runDocker }),
     scan: async () =>
@@ -466,7 +476,10 @@ export async function registerGcHandlers(
       removeContainers: dockerActions.removeContainers,
       removeNetwork: dockerActions.removeNetwork
     },
-    appendTombstone: (t) => appendContainersTombstone(containersJournal, t),
+    appendTombstone: (t) => {
+      journalDirty = true
+      return appendContainersTombstone(containersJournal, t)
+    },
     now: () => Date.now()
   })
   // The Docker slot: garbage first (U3.3), then pauses (U3.5), dispatched by the kind each owns.
@@ -530,7 +543,7 @@ export async function registerGcHandlers(
           now: () => Date.now()
         },
         state
-      ),
+      ).finally(scanIfJournalWritten),
     state,
     now: () => Date.now()
   }
@@ -555,7 +568,9 @@ export async function registerGcHandlers(
   }
   const capacityWatcher = createCapacityWatcher({
     pass: async (trigger) => {
-      const rec = await runCapacityPass(capacityPassDeps, state, trigger)
+      const rec = await runCapacityPass(capacityPassDeps, state, trigger).finally(
+        scanIfJournalWritten
+      )
       // Pushed only when something besides the clock changed: a quiet machine sends nothing.
       const key = JSON.stringify({ ...rec, at: 0, trigger: 'timer' })
       if (key === lastWatchKey) return
