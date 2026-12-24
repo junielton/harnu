@@ -18,7 +18,9 @@
  *    "Memory digest failed" notice per folder per hour through `notify.push`, over the
  *    command bridge `index.ts` hands in once it exists ({@link setDigestNoticeBridge}),
  *  - the catch-up sweep (S-4): 60 s after registration and every 30 minutes, the fleet model's
- *    sessions go to `engine.catchUp`, which digests the quiet ones no hook reached.
+ *    sessions go to `engine.catchUp`, which digests the quiet ones no hook reached,
+ *  - the prompt index (`./mcp/prompt-index`), brought up to date by that same sweep and by each
+ *    digest edge; a query that finds it old asks for it too.
  *
  * Fully main-side so it survives renderer reloads like the hook bridge itself.
  */
@@ -60,7 +62,10 @@ import {
   serializeDigestState,
   type DigestState
 } from './mcp/digest-state'
-import { digestRefusal } from './session-digests'
+import { digestRefusal, sessionDigestsStamp } from './session-digests'
+import { digestTriggerFor } from './mcp/digest-core'
+import { importSessions } from './mcp/digest-import'
+import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
 
 export { LONG_IDLE_MS } from './mcp/digest-engine'
 
@@ -307,7 +312,24 @@ async function sweep(e: DigestEngine): Promise<void> {
   }
 }
 
+// ---- Prompt index ------------------------------------------------------------
+
+const livePromptIndex = (): PromptIndex =>
+  createPromptIndex({
+    dir: () => join(app.getPath('userData'), 'prompt-index'),
+    sessions: async () => importSessions(await scanFolders()).filter((s) => !s.sidechain),
+    refusal: digestRefusal,
+    switchStamp: sessionDigestsStamp
+  })
+
+/** A digest edge is when a session has something new to index. */
+async function indexPromptsOf(index: PromptIndex, sessionId: string): Promise<void> {
+  const session = await resolveSession(sessionId)
+  if (session) await index.refreshFolder(session.folder)
+}
+
 let engine: DigestEngine | null = null
+let promptIndex: PromptIndex | null = null
 let unsubscribe: (() => void) | null = null
 
 /**
@@ -318,13 +340,22 @@ let unsubscribe: (() => void) | null = null
 export function registerDigestEngine(): DigestEngineHandle {
   const e = createDigestEngine(liveDeps, { state: loadState() })
   engine = e
+  const index = livePromptIndex()
+  promptIndex = index
+  setPromptIndex(index)
   unsubscribe = addTaskEventObserver((ev) => {
     void e.onTaskEdge(ev)
+    const trigger = digestTriggerFor({ event: ev.event, taskState: ev.taskState })
+    if (trigger !== 'none' && trigger !== 'cancel-idle') void indexPromptsOf(index, ev.sessionId)
   })
+  const pass = (): void => {
+    void sweep(e)
+    void index.refresh()
+  }
   catchUpFirst = setTimeout(() => {
     catchUpFirst = null
-    void sweep(e)
-    catchUpEvery = setInterval(() => void sweep(e), CATCH_UP_EVERY_MS)
+    pass()
+    catchUpEvery = setInterval(pass, CATCH_UP_EVERY_MS)
   }, CATCH_UP_FIRST_MS)
   return { close: () => closeDigestEngine() }
 }
@@ -362,5 +393,10 @@ export function closeDigestEngine(): void {
   if (engine) {
     engine.close()
     engine = null
+  }
+  if (promptIndex) {
+    promptIndex.close()
+    promptIndex = null
+    setPromptIndex(null)
   }
 }

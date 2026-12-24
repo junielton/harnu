@@ -89,6 +89,7 @@ import {
   type RankedPage
 } from './memory-rank-core'
 import { PAGES_PER_PAUSE, wordSearch } from './memory-words-core'
+import type { PromptAnswer } from './prompt-index-core'
 import {
   assembleIndex,
   isGraphPage,
@@ -1273,7 +1274,7 @@ const INDEX_BUDGET_MS = 2_000
 type QueryMatch = RankedMatch & Pick<AnnotatedMatch, 'supersededBy'>
 
 /** The answer `memory_query` gives, without its `ok` and `query`. */
-export interface MemoryQueryAnswer {
+export interface MemoryQueryAnswer extends PromptAnswer {
   /** `unavailable`: the index could not be built in time, so no page was added by a link. */
   graph: 'on' | 'off' | 'unavailable'
   pages: RankedPage[]
@@ -1289,6 +1290,8 @@ export interface MemoryQueryOptions {
   /** Store the refreshed index. False for a caller that may write nothing. Default true. */
   persist?: boolean
   indexBudgetMs?: number
+  /** The prompts of past sessions that answer the query, added beside the pages. */
+  prompts?: () => Promise<PromptAnswer>
 }
 
 /** The refreshed index, or null when it failed or took too long: a search never fails on it. */
@@ -1322,6 +1325,10 @@ export async function queryMemory(
   opts: MemoryQueryOptions = {}
 ): Promise<MemoryQueryAnswer> {
   const graph = opts.graph ?? true
+  // Alongside the pages, and never able to fail them.
+  const asked: Promise<PromptAnswer> = Promise.resolve()
+    .then(() => opts.prompts?.() ?? {})
+    .catch((): PromptAnswer => ({ promptIndex: 'unavailable' }))
   const index = await indexForQuery(
     memoryDir,
     opts.persist ?? true,
@@ -1381,7 +1388,8 @@ export async function queryMemory(
     // Campaign ch.6: a hit inside a superseded decision names the entry that replaced it. The
     // annotation keeps every other field of a match.
     matches: annotateSuperseded(withEntries, ranked.matches) as QueryMatch[],
-    truncated: ranked.truncated
+    truncated: ranked.truncated,
+    ...(await asked)
   }
 }
 
