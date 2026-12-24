@@ -84,11 +84,11 @@ import {
 } from './memory-pages-core'
 import {
   rankMemoryQuery,
-  substringMatcher,
   type PageHits,
   type RankedMatch,
   type RankedPage
 } from './memory-rank-core'
+import { wordSearch } from './memory-words-core'
 import {
   assembleIndex,
   isGraphPage,
@@ -1310,9 +1310,8 @@ export async function queryMemory(
   )
   const files = await readAllMemoryFiles(memoryDir)
 
-  const match = substringMatcher(query)
+  const search = wordSearch(query)
   const searched = new Map<string, string>()
-  const hits: PageHits[] = []
   // The pages that can hold an entry, so only those are parsed for one.
   const withEntries: MemoryFile[] = []
   for (let i = 0; i < files.length; i++) {
@@ -1325,22 +1324,36 @@ export async function queryMemory(
       if (entriesOf(file).some((e) => e.retracted)) continue
     }
     searched.set(file.page, file.content)
-    const found = match(file)
-    if (!found) continue
-    // A page written since the refresh is not in the index yet, whatever its name.
-    const { kind, title } =
-      index && Object.hasOwn(index.pages, file.page)
-        ? index.pages[file.page]
-        : parsePage({ page: file.page, content: file.content, mtimeMs: 0, size: 0 })
-    hits.push({ page: file.page, kind, title, ...found })
+    search.read(file)
   }
+
+  // A page written since the refresh is not in the index yet, whatever its name.
+  const entries = new Map<string, Pick<PageEntry, 'kind' | 'title'>>()
+  const entryOf = (page: string, content: string): Pick<PageEntry, 'kind' | 'title'> => {
+    let entry = entries.get(page)
+    if (!entry) {
+      entry =
+        index && Object.hasOwn(index.pages, page)
+          ? index.pages[page]
+          : parsePage({ page, content, mtimeMs: 0, size: 0 })
+      entries.set(page, entry)
+    }
+    return entry
+  }
+  const hits: PageHits[] = search
+    .found((page, content) => entryOf(page, content).title)
+    .map((found) => {
+      const { kind, title } = entryOf(found.page, searched.get(found.page)!)
+      return { kind, title, ...found }
+    })
 
   const ranked = rankMemoryQuery({
     hits,
     index,
     contentOf: (page) => searched.get(page),
     graph,
-    limit: opts.limit
+    limit: opts.limit,
+    words: search.words
   })
   return {
     graph: !graph ? 'off' : index ? 'on' : 'unavailable',
