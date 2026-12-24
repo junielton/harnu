@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
+import { COMPANION_ENDPOINT_FILE } from '../mcp/credential-files'
 import { SOCKET_PATH_MAX_BYTES, type BootId, type EndpointFile } from './contract'
 
 export type Transport = { transport: 'unix'; socketPath: string } | { transport: 'tcp' }
@@ -26,7 +27,7 @@ export function chooseTransport(socketPath: string, platform: NodeJS.Platform): 
   return { transport: 'unix', socketPath }
 }
 
-export const endpointPath = (dir: string): string => join(dir, 'endpoint.json')
+export const endpointPath = (dir: string): string => join(dir, COMPANION_ENDPOINT_FILE)
 export const socketPathOf = (dir: string): string => join(dir, 'c.sock')
 
 export interface PreviousEndpoint {

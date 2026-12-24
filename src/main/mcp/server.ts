@@ -93,6 +93,7 @@ import {
   shouldInjectMcpConfig
 } from './config-file'
 import { atomicWriteFile } from './atomic-write'
+import { LEGACY_MCP_CONFIG_FILE, MCP_CONFIG_FILE, SCOPED_MCP_DIR } from './credential-files'
 import { rawRm } from '../raw-fs'
 import { readOrCreateToken, readStoredPort, writeStore } from './token-store'
 import { buildHarnuMcpInstructions } from './instructions'
@@ -290,7 +291,7 @@ let isInitializeRequestFn: (value: unknown) => boolean = () => false
 
 /** `<userData>/harnu.mcp.json` — the `--mcp-config` document for spawned `claude`. */
 function configPath(): string {
-  return path.join(app.getPath('userData'), 'harnu.mcp.json')
+  return path.join(app.getPath('userData'), MCP_CONFIG_FILE)
 }
 
 /**
@@ -298,7 +299,7 @@ function configPath(): string {
  * but it carries a live bearer token, so it is unlinked rather than left behind.
  */
 function legacyConfigPath(): string {
-  return path.join(app.getPath('userData'), 'capy.mcp.json')
+  return path.join(app.getPath('userData'), LEGACY_MCP_CONFIG_FILE)
 }
 
 /** `<userData>/mcp-audit.json` — the persisted audit ring. */
@@ -338,7 +339,7 @@ async function deleteConfigFile(): Promise<void> {
 
 /** `<userData>/scoped-mcp` — one 0600 config per session Harnu spawned (each holds a live bearer). */
 function scopedDir(): string {
-  return path.join(app.getPath('userData'), 'scoped-mcp')
+  return path.join(app.getPath('userData'), SCOPED_MCP_DIR)
 }
 
 /** Remove every scoped config: a credential does not outlive the boot (or the stop) that minted it. */

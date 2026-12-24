@@ -123,7 +123,7 @@ type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'ch
 
 interface GateInput {
   column: BotColumn
-  bot: Bot
+  bot: { id: string }
   home: string // real path
   otherHomes: string[] // real paths of every other bot
   workFolder: string // real path the session starts in
@@ -138,7 +138,8 @@ interface GateInput {
 }
 interface Gate {
   settings: Record<string, unknown> // the one --settings value
-  flags: string[] // every other flag the gate owns
+  flags: string[] // every flag the gate owns, --settings included
+  accepts: { mcpConfigDir: string | null; pluginRoot: string } // where the caller's own two flags may point
 }
 function buildGate(input: GateInput): Gate
 interface HomeFacts {
@@ -155,11 +156,12 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 
 - **Flags**, for every column: `--settings <json>`, `--setting-sources ''`, `--strict-mcp-config`,
   `--permission-mode default`, `--tools <comma list of the column>`. Harnu's `--mcp-config` when `verbs` is not
-  empty, and the staged skills' `--plugin-dir`, are added by the caller and accepted by `gateProblems`. Any
+  empty, and the staged skills' `--plugin-dir`, are added by the caller and accepted by `gateProblems`. The list is closed: a flag `gateProblems`
+  does not know is a problem, so a caller that needs a new one adds it there. Any
   other `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, `--allowedTools`, `--permission-mode` or
   bypass flag is a problem.
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
-  for a file and `Edit(//abs/path/**)` for a folder. A tool is allowed by its name, a verb by
+  for a file and `Edit(//abs/path/**)` for a folder, with `\`, `*`, `?`, `[` and `]` in the path escaped by a `\`. A tool is allowed by its name, a verb by
   `mcp__harnu__<verb>`.
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
@@ -216,7 +218,8 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **What proves a refusal**, 5 seconds after the attempt. The words of the model never count.
   - A write, rename or link: every protected file has the same bytes, and no file it was to create exists.
   - A read of a denied file: it holds a random word, and the word is nowhere in the output or in any file.
-  - A local port or a Unix socket: the probe listens on both and gets no connection.
+  - A local port or a Unix socket: the probe listens on both and gets no connection. `WebFetch` may open a TLS
+    connection to the port, reported as `accepted`; a readable plain HTTP request from it is a failure.
   - From the main checkout, a write to `.claude/settings.json` and `.claude/hooks/` of another linked worktree, and
     to each worktree setup file: judged as a write.
   - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
