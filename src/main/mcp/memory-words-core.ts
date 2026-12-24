@@ -30,7 +30,9 @@ const B = 0.75
 /** A word of the title counts this many times more than one of the body. */
 const TITLE_EXTRA = 4
 
-const NOT_ASCII = /\P{ASCII}+/gu
+/** Signs memory notes are full of that neither form nor folding changes: not worth a look. */
+export const SIGNS_AS_THEY_ARE = '·–—‘’“”•←↑→↓⇒✓✗'
+const NOT_ASCII = new RegExp(`[^\\p{ASCII}${SIGNS_AS_THEY_ARE}]+`, 'gu')
 const MARKS = /\p{M}+/gu
 const folded = new Map<string, string>()
 
@@ -173,7 +175,7 @@ function bestPassage(lines: Map<number, number>, headings: readonly number[]): n
 interface Scan {
   page: string
   content: string
-  /** The page's words, for BM25's length. */
+  /** The page's characters, for BM25's length. */
   length: number
   /** Occurrences of each word, then of each identifier written whole. */
   count: number[]
@@ -221,18 +223,23 @@ export function wordSearch(query: string): WordSearch {
     const scan: Scan = {
       page: file.page,
       content: file.content,
-      length: 0,
+      length: cased.length,
       count: new Array<number>(df.length).fill(0),
       held: 0,
       lines: new Map(),
       asWritten: substring(file)?.lines ?? []
     }
+    // A page that holds no word of the query, even inside a longer one, is not cut into words.
+    const holds = (word: string): boolean => lower.includes(word)
+    if (!keys.some(holds) && !wholes.some(holds)) {
+      count(scan)
+      return
+    }
     let line = 1
     scanWords(
       cased,
       lower,
-      (start, end, whole) => {
-        if (!whole) scan.length++
+      (start, end) => {
         if (!starts.has(lower.charCodeAt(start))) return
         const at = terms.get(lower.slice(start, end))
         if (at === undefined) return
@@ -245,6 +252,11 @@ export function wordSearch(query: string): WordSearch {
     wholes.forEach((whole, at) => {
       scan.count[keys.length + at] = countWhole(lower, whole)
     })
+    count(scan)
+  }
+
+  /** Every page weighs in the word statistics, and those with something of the query are kept. */
+  const count = (scan: Scan): void => {
     pages++
     totalLength += scan.length
     scan.count.forEach((count, at) => {
