@@ -357,6 +357,8 @@ describe('AC-P2 — secrets are masked before anything is kept', () => {
     for (const [kind, { secret }] of Object.entries(SECRETS)) {
       // Half of it is already too much.
       expect(file.includes(secret.slice(0, Math.floor(secret.length / 2))), kind).toBe(false)
+      // Nor a few characters short of half: a cut ends with a mark that takes one of them.
+      expect(file.includes(secret.slice(0, Math.floor(secret.length / 2) - 3)), kind).toBe(false)
     }
     expect(findSecret(file)).toBeNull()
     for (const kind of Object.keys(SECRETS)) {
