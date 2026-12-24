@@ -57,6 +57,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Sessions can message each other on a Mac again.** Recent versions of Claude Code keep a session's inbox in a different place on macOS, so every message ended with "no socket". Harnu now looks there too, and only writes to an inbox that belongs to you.
 - **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the secondary text colour on a box with no tone, and a quieter text colour on a muted one
 
 ## 2026-12-23

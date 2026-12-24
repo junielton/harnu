@@ -59,6 +59,9 @@ export const MESSAGING_SOCKET_PATH_MAX = 103
  * return path.join(n, `cc-socks-${uid}`, `${pid}.sock`)
  * ```
  *
+ * `/tmp/cc-socks/<pid>.sock`, with no uid, is the last candidate: Claude Code 2.1.358 binds there on
+ * macOS, whatever `$TMPDIR` says (seen live 2026-12-24).
+ *
  * Two deliberate differences from the CLI, both in the safe direction:
  *  - the fallback is ALWAYS returned as a second candidate when the primary
  *    fits, so a resolver probes both directories rather than trusting one path
@@ -90,8 +93,9 @@ export function messagingSocketCandidates(
   const termuxPrefix = env.TERMUX_VERSION ? env.PREFIX : undefined
   const fallbackRoot = termuxPrefix ? path.join(termuxPrefix, 'tmp') : '/tmp'
   const fallback = path.join(fallbackRoot, `cc-socks-${uid}`, `${pid}.sock`)
-  if (Buffer.byteLength(primary) > MESSAGING_SOCKET_PATH_MAX) return [fallback]
-  return primary === fallback ? [primary] : [primary, fallback]
+  const shared = path.join(fallbackRoot, 'cc-socks', `${pid}.sock`)
+  const fits = Buffer.byteLength(primary) <= MESSAGING_SOCKET_PATH_MAX
+  return [...new Set([...(fits ? [primary] : []), fallback, shared])]
 }
 
 // ---- the recipient predicate (spec §3.2a) ----------------------------------
