@@ -174,7 +174,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       )
       return
     case 'approval':
-      asks(d, { kind: 'approval', text: input.text }, now)
+      asks(d, { kind: 'approval', text: input.text }, now, input.beforeTurn)
       return
     case 'answered':
       if (d.state !== 'needs-you' || !isPrompt(d.ask)) return
@@ -653,11 +653,12 @@ function dropSession(d: WorkerJob): void {
 }
 
 /** A pending question or permission prompt. It keeps its process and holds no slot. */
-function asks(d: WorkerJob, ask: Ask, now: number): void {
+/** `beforeTurn`: the prompt came up before the session's first turn, so it saved no conversation. */
+function asks(d: WorkerJob, ask: Ask, now: number, beforeTurn?: true): void {
   if (d.state === 'stopped') return
   if (d.state === 'needs-you' && !isPrompt(d.ask)) return
   if (d.state === 'needs-you' && JSON.stringify(d.ask) === JSON.stringify(ask)) return
-  begun(d)
+  if (!beforeTurn) begun(d)
   if (d.ask && !isPrompt(d.ask)) d.heldAsk = d.ask
   d.state = 'needs-you'
   d.ask = ask
@@ -752,6 +753,8 @@ function boot(d: WorkerJob, read: JobReading, now: number, effects: JobEffect[])
   if (busy) takeSent(d, now)
   else delete d.sending
   if (busy) {
+    // Closed before its first turn: it saved no conversation, so there is nothing to resume.
+    if (currentSession(d) && !currentSession(d)?.begun) dropSession(d)
     delete d.current
     dropPrompt(d)
     if (d.ask) {

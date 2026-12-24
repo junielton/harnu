@@ -52,6 +52,8 @@ const DEAD_BEATS = 2
 const QUIET_BEATS = 3
 /** An idle this soon after a delivery is from before the turn. */
 const IDLE_SETTLE_MS = 10_000
+/** A new session with no hook after this long is at a prompt of its own, such as "Trust this folder?". */
+const FIRST_TURN_ASK_MS = 30_000
 /** A session's first turn can sit behind a slow boot, or a trust or login dialog. */
 const FIRST_TURN_MIN_MS = 120_000
 const BRIEF_MAX = 4_000
@@ -479,6 +481,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   const handed = new Map<string, { at: number; size: number }>()
   /** Sessions that announced a start inside a turn (auto-compaction): their `idle` says nothing. */
   const restarted = new Set<string>()
+  /** Sessions whose SessionStart hook was heard. */
+  const announced = new Set<string>()
   const joining = new Set<string>()
   /** The folders blocked for agents, as last read. */
   const blocked = new Set<string>()
@@ -947,6 +951,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     const flight = inflight.get(job.id)
     const mine = flight !== undefined && flight.sessionId === ev.sessionId
     if (ev.event === 'SessionStart') {
+      announced.add(ev.sessionId)
       if (job.turn) restarted.add(ev.sessionId)
     } else if (ended || ev.taskState === 'working') {
       restarted.delete(ev.sessionId)
@@ -998,6 +1003,18 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         await readAnswer(job.id, undefined)
       } else if (job.state === 'working') {
         const size = await deps.transcriptSize(sessionId)
+        const session = currentSession(job)
+        // Hooks run only once such a prompt is answered; then the turn's start clears this.
+        if (
+          size === null &&
+          session &&
+          !session.begun &&
+          !announced.has(sessionId) &&
+          deps.now() - session.startedAt >= FIRST_TURN_ASK_MS &&
+          deps.processAlive(sessionId)
+        ) {
+          await apply(job.id, { type: 'approval', text: APPROVAL_TEXT, beforeTurn: true })
+        }
         if (size === null || looked.get(sessionId) === size) continue
         looked.set(sessionId, size)
         await readPrompt(job.id, false)

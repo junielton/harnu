@@ -811,6 +811,52 @@ describe('question', () => {
     expect(w.job(job.id).state).toBe('working')
   })
 
+  it('asks for the operator when a new session stops at a prompt before its first turn', async () => {
+    // Claude's "Trust this folder?": the process lives, with no hook and no transcript.
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    w.now += 20_000
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('working')
+
+    w.now += 15_000
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('needs-you')
+    expect(w.job(job.id).ask?.kind).toBe('approval')
+    expect(w.alive.has('ses-1')).toBe(true)
+    // It saved no conversation yet, so a restart must not try to resume it.
+    expect(w.job(job.id).sessions[0].begun).toBeUndefined()
+
+    await w.hook('ses-1', 'UserPromptSubmit')
+    expect(w.job(job.id).state).toBe('working')
+    expect(w.job(job.id).ask).toBeUndefined()
+  })
+
+  it('drops a session closed at that prompt, and starts a new one', async () => {
+    // "No, exit" ends the process.
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    w.now += 35_000
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('needs-you')
+
+    w.alive.delete('ses-1')
+    await w.engine.beat()
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).ask).toBeUndefined()
+    expect(w.job(job.id).sessions).toEqual([])
+    w.now += 5 * MIN
+    await w.engine.beat()
+    await w.flush()
+    expect(w.starts).toHaveLength(2)
+  })
+
   it('frees the worker when its process is gone while the prompt waits', async () => {
     const { w, id } = await asking()
     await w.hook('ses-1', 'PermissionRequest')
@@ -824,6 +870,25 @@ describe('question', () => {
 })
 
 describe('closed while busy', () => {
+  it('starts afresh when Harnu closed before the first turn began', async () => {
+    // Its session saved no conversation, so there is nothing to resume.
+    const cut: WorkerJob = {
+      ...sleeping('w-a', { finish: { kind: 'confirm' } }),
+      state: 'working',
+      sessions: [{ id: 'ses-old', startedAt: T0 }],
+      pr: undefined
+    }
+    const w = await world([cut])
+    const g = github(w, 'sam', 'OPEN')
+    await g.sources.start()
+    await w.flush()
+    await afterJoin(w)
+    expect(w.turns).toEqual([])
+    expect(w.starts).toHaveLength(1)
+    expect(w.starts[0].prompt).toContain('Harnu was closed while you were working')
+    expect(w.job('w-a').sessions.map((s) => s.id)).toEqual(['ses-1'])
+  })
+
   it('gives each cut-off worker exactly one wake at boot, with its old row gone', async () => {
     const busy: WorkerJob = {
       ...sleeping('w-a', { folder: '/org/proj/a', finish: { kind: 'confirm' } }),
@@ -949,6 +1014,7 @@ function window_(tag: string, timeoutMs: number) {
       return { sessionId: row }
     },
     park: (row) => void parked.push(row),
+    adopt: async () => undefined,
     timeoutMs
   })
   return { start, rows, parked }
@@ -993,6 +1059,7 @@ describe('late start', () => {
     const start = createWorkerStarter({
       dispatch: () => new Promise(() => undefined),
       park: () => undefined,
+      adopt: async () => undefined,
       timeoutMs: 20
     })
     await expect(start(req('no answer'))).resolves.toEqual({ ok: false, reason: 'timeout' })
@@ -1005,6 +1072,7 @@ describe('late start', () => {
     const start = createWorkerStarter({
       dispatch: () => new Promise((_resolve, reject) => (fail = reject)),
       park: (row) => void parked.push(row),
+      adopt: async () => undefined,
       timeoutMs: 2_000
     })
     const answer = start(req('landed first'))
@@ -1013,6 +1081,56 @@ describe('late start', () => {
     await expect(answer).resolves.toMatchObject({ ok: false })
     expect(parked).toEqual(['synthetic-landed'])
     expect(takeWorkerSpawn(undefined, 'synthetic-landed')).toBe('refused')
+  })
+
+  it('adds a folder the window does not know, then starts in it', async () => {
+    const known: string[] = []
+    let asked = 0
+    const start = createWorkerStarter({
+      dispatch: async (folder) => {
+        asked++
+        // The window hears of an added folder a moment after main saved it.
+        if (!known.includes(folder) || asked < 3) return { error: 'FOLDER_NOT_FOUND' }
+        return { sessionId: 'synthetic-new-folder' }
+      },
+      park: () => undefined,
+      adopt: async (folder) => void known.push(folder),
+      timeoutMs: 5_000
+    })
+    const answer = start(req('new folder'))
+    await vi.waitFor(() => expect(asked).toBe(3))
+    expect(boot('new folder', 'synthetic-new-folder', 'ses-new')).toBe(true)
+    await expect(answer).resolves.toEqual({ ok: true, sessionId: 'ses-new' })
+    expect(known).toEqual(['/org/proj/www'])
+  })
+
+  it('says why when the folder cannot be added', async () => {
+    const start = createWorkerStarter({
+      dispatch: async () => ({ error: 'FOLDER_NOT_FOUND' }),
+      park: () => undefined,
+      adopt: async () => {
+        throw new Error('not an existing directory')
+      },
+      timeoutMs: 2_000
+    })
+    await expect(start(req('gone folder'))).resolves.toEqual({
+      ok: false,
+      reason: 'not an existing directory'
+    })
+  })
+
+  it('stops asking once the start gave up', async () => {
+    let asked = 0
+    const start = createWorkerStarter({
+      dispatch: async () => (asked++, { error: 'FOLDER_NOT_FOUND' }),
+      park: () => undefined,
+      adopt: async () => undefined,
+      timeoutMs: 40
+    })
+    await expect(start(req('never known'))).resolves.toEqual({ ok: false, reason: 'timeout' })
+    const after = asked
+    await new Promise((r) => setTimeout(r, 400))
+    expect(asked).toBe(after)
   })
 
   it('a second attempt with the same prompt does not let the first row boot', async () => {
@@ -1238,6 +1356,7 @@ describe('a first session slow to start its turn', () => {
   it('is left alone while the operator has it on screen', async () => {
     const w = await world()
     const job = await started(w)
+    await w.hook('ses-1', 'SessionStart', { taskState: 'idle' })
     w.onScreen.add('ses-1')
     await beats(w, 12)
     expect(w.job(job.id).state).toBe('working')
@@ -1247,6 +1366,7 @@ describe('a first session slow to start its turn', () => {
   it('with no transcript is dropped, and the retry is a fresh start', async () => {
     const w = await world()
     const job = await started(w)
+    await w.hook('ses-1', 'SessionStart', { taskState: 'idle' })
     await beats(w, 7)
     expect(w.job(job.id).sessions).toEqual([])
     expect(w.parks).toEqual([{ sessionId: 'ses-1', force: true }])

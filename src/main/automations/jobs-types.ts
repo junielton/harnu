@@ -329,7 +329,7 @@ export type JobInput = { env?: WakeEnv } & (
   /** A pending `AskUserQuestion` or `ExitPlanMode`. */
   | { type: 'question'; text: string; options?: string[] }
   /** A pending permission prompt. */
-  | { type: 'approval'; text: string }
+  | { type: 'approval'; text: string; beforeTurn?: true }
   /** The question or the prompt was answered. */
   | { type: 'answered' }
   /** `finish_worker`. */
