@@ -294,6 +294,67 @@ describe('mail addresses and hosts of an inside network', () => {
   })
 })
 
+/** Delta 4: the lists are filled by family. Each row is one family, never one word. */
+describe('the word lists, family by family', () => {
+  const capitals = (...names: [string, number | string][]): string[] =>
+    names.map(([letters, n]) => `We follow ${letters}-${n} here.`)
+
+  const FAMILIES: [string, string[]][] = [
+    ['time zones', capitals(['GMT', '03'], ['UTC', '03'], ['BRT', '03'], ['CEST', '02'])],
+    ['runtimes and kits', capitals(['JDK', 17], ['JRE', 11], ['JEP', 444], ['NDK', 26])],
+    ['language rules', capitals(['PSR', 12], ['PEP', 668], ['JSR', 310], ['ES', 2022])],
+    ['hardware and formats', capitals(['DDR', 16], ['DIN', 476], ['NBR', 5891], ['COVID', 19])],
+    ['cryptography and HTTP', capitals(['HMAC', 256], ['ECDSA', 384], ['HTTP', 404])],
+    [
+      'places of Linux',
+      [
+        'Look in /var/log/syslog and /var/log/journal.',
+        'Edit /etc/udev/rules.d and /etc/apt/sources.list.d.',
+        'Layers are in /var/lib/docker/overlay2.'
+      ]
+    ],
+    [
+      'places of macOS and Windows',
+      [
+        'Plists go in ~/Library/LaunchAgents and /Library/LaunchDaemons.',
+        'Clear ~/Library/Developer/Xcode/DerivedData.',
+        'Edit C:\\Windows\\System32\\drivers\\etc\\hosts.'
+      ]
+    ],
+    [
+      'package managers',
+      [
+        'Homebrew is in /opt/homebrew/bin and /usr/local/Cellar.',
+        'Look in /home/linuxbrew/.linuxbrew/bin, /nix/store and /snap/bin.'
+      ]
+    ],
+    [
+      'databases and servers',
+      [
+        'Data is in /var/lib/elasticsearch and /var/lib/clickhouse.',
+        'Edit /etc/rabbitmq and /etc/haproxy/haproxy.cfg.'
+      ]
+    ],
+    [
+      'languages, tools and editors',
+      [
+        'Set it in /usr/lib/jvm/openjdk and /var/lib/jenkins.',
+        'Install under /opt/gradle, /opt/terraform or /opt/pycharm.'
+      ]
+    ]
+  ]
+
+  it.each(FAMILIES)('passes %s', (_family, samples) => {
+    passEach(samples)
+  })
+
+  it('still reads a company name as a name', () => {
+    for (const word of ['vercel', 'cloudflare', 'snowflake', 'datadog', 'sentry', 'oracle']) {
+      refusedEach('absolute-path', [`Look in /opt/${word}/bin.`])
+    }
+  })
+})
+
 // ---- On disk --------------------------------------------------------------------
 
 interface Repo {
@@ -334,7 +395,8 @@ async function makeRepo(rel: string, files: string[] = [], init = true): Promise
 async function typed(
   repo: Repo,
   body: string,
-  title = `Lesson ${++count}`,
+  // `no` is a word a number follows, so a three-digit counter is no ticket key.
+  title = `Lesson no ${++count}`,
   extra: { taint?: 'tool-output' } = {}
 ): Promise<string> {
   const name = `gotcha-${++count}`
@@ -495,6 +557,87 @@ describe('a stamp in any Markdown dress', () => {
     expectStripped(
       await fs.readFile(path.join(root, ...done.page.split('/').slice(1)) + '.md', 'utf8')
     )
+  })
+})
+
+/** Delta 4: one row per way a developer writes a path. */
+const PATH_FORMS: [string, string][] = [
+  ['dot slash', './src/clients/brightwater.ts'],
+  ['dot dot', '../clients/brightwater.ts'],
+  ['a run of dot dot', '../../../clients/brightwater.ts'],
+  ['diff old side', 'a/src/clients/brightwater.ts'],
+  ['diff new side', 'b/src/clients/brightwater.ts'],
+  ['alias at', '@/clients/brightwater.ts'],
+  ['alias tilde', '~/clients/brightwater.ts'],
+  ['revision branch', 'main:src/clients/brightwater.ts'],
+  ['revision offset', 'HEAD~1:src/clients/brightwater.ts'],
+  ['line', 'src/clients/brightwater.ts:12'],
+  ['line and column', 'src/clients/brightwater.ts:12:3'],
+  ['line anchor', 'src/clients/brightwater.ts#L12'],
+  ['any anchor', 'src/clients/brightwater.ts#rounding'],
+  ['query', 'src/clients/brightwater.ts?raw'],
+  ['query with value', 'src/clients/brightwater.ts?v=2/a'],
+  ['test name', 'tests/billing/test_brightwater.py::test_rounding'],
+  ['class and method', 'tests/billing/test_brightwater.py::Totals::test_rounding'],
+  ['controller method', 'app/Models/BrightwaterOrder@total'],
+  ['full stop', 'src/clients/brightwater.ts.'],
+  ['comma', 'src/clients/brightwater.ts,'],
+  ['backslash', 'app\\Models\\BrightwaterOrder.php'],
+  ['namespace', 'App\\Models\\BrightwaterOrder'],
+  ['namespace method', 'App\\Models\\BrightwaterOrder::total()'],
+  ['no extension', '../clients/brightwater'],
+  ['import without extension', "'@/clients/brightwater'"],
+  ['folder of an index', '../portals/brightwater'],
+  ['letter case', 'Src/Clients/Brightwater.ts'],
+  ['one name after dot dot', '../brightwater'],
+  ['one folder after dot dot', '../../zorblat'],
+  ['one name after dot slash', './BrightwaterBadge'],
+  ['one name after alias', '@/BrightwaterBadge.vue']
+]
+/** Nothing of the repository, or nothing but ordinary words. */
+const NOT_ITS_PATHS = [
+  '../billing',
+  './index',
+  '../contoso',
+  '../../contoso/brightwater-notes',
+  'src/index.ts',
+  'and/or',
+  'main:src/index.ts',
+  '/clients/brightwater',
+  'billing.brightwater',
+  'BrightwaterOrder.php'
+]
+
+describe('a path the way people write it', () => {
+  let repo: Repo
+  beforeAll(async () => {
+    repo = await makeRepo('dev/forms', [
+      'src/index.ts',
+      'src/clients/brightwater.ts',
+      'src/components/BrightwaterBadge.vue',
+      'tests/billing/test_brightwater.py',
+      'app/Models/BrightwaterOrder.php',
+      'src/portals/brightwater/index.ts',
+      'packages/zorblat/index.ts'
+    ])
+  })
+
+  it('is compared as the plain path it names', async () => {
+    const passed: string[] = []
+    for (const [form, written] of PATH_FORMS) {
+      const got = await tried(repo, `Open ${written} first`)
+      if (!got.includes('repo-path')) passed.push(`${form}: ${written} -> ${got}`)
+    }
+    expect(passed).toEqual([])
+  })
+
+  it('leaves what names no file of the repository', async () => {
+    const refused: string[] = []
+    for (const written of NOT_ITS_PATHS) {
+      const got = await tried(repo, `Open ${written} first`)
+      if (got !== 'ok') refused.push(`${written} -> ${got}`)
+    }
+    expect(refused).toEqual([])
   })
 })
 
