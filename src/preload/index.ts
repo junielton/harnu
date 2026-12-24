@@ -166,6 +166,10 @@ import type {
   ApprovalSetResult,
   ConsolidationSetResult,
   ConsolidationViewResult,
+  GlobalAcceptResult,
+  GlobalListResult,
+  GlobalRejectResult,
+  GlobalRetireResult,
   HandoffInjectionResult,
   LastInjectionResult,
   MemoryGraphResult,
@@ -389,6 +393,13 @@ export type { MemoryReadResult, MemoryGraphResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
 export type { SessionDigestsResult } from '../main/memory-ipc'
 export type { MemoryGraph, MemoryGraphNode } from '../main/mcp/memory-store'
+export type {
+  GlobalListResult,
+  GlobalAcceptResult,
+  GlobalRejectResult,
+  GlobalRetireResult
+} from '../main/memory-ipc'
+export type { AcceptedRow, PendingRow } from '../main/mcp/memory-global-store'
 export type { ConsolidationView, TickReport } from '../main/memory-runner/runtime'
 export type { LaneRow, Lane, ActionCode } from '../main/memory-runner/proposals'
 export type { WaitingRepo } from '../main/memory-ipc'
@@ -2161,6 +2172,19 @@ const api = {
     const handler = (): void => cb()
     ipcRenderer.on('memory:proposals:changed', handler)
     return () => ipcRenderer.removeListener('memory:proposals:changed', handler)
+  },
+  // Memory U4: the global memory and the operator's doors to it. No MCP verb does any of these.
+  memoryGlobalList: (): Promise<GlobalListResult> => ipcRenderer.invoke('memory:global:list'),
+  memoryGlobalAccept: (id: string): Promise<GlobalAcceptResult> =>
+    ipcRenderer.invoke('memory:global:accept', { id }),
+  memoryGlobalReject: (id: string): Promise<GlobalRejectResult> =>
+    ipcRenderer.invoke('memory:global:reject', { id }),
+  memoryGlobalRetire: (page: string): Promise<GlobalRetireResult> =>
+    ipcRenderer.invoke('memory:global:retire', { page }),
+  onMemoryGlobalChanged: (cb: () => void): (() => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('memory:global:changed', handler)
+    return () => ipcRenderer.removeListener('memory:global:changed', handler)
   },
   /** A typed page or a digest of the repository's memory. */
   memoryPageRead: (folder: string, page: string): Promise<MemoryPageResult> =>
