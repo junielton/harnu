@@ -311,7 +311,7 @@ describe('the page a promotion writes', () => {
   })
 
   it('slugs a title and gates a global page id', () => {
-    expect(globalSlug('Ação: retry ONCE!')).toBe('acao-retry-once')
+    expect(globalSlug('A\u00e7\u00e3o: retry ONCE!')).toBe('acao-retry-once')
     expect(globalSlug('!!!')).toBe('lesson')
     expect(globalSlug('a'.repeat(59) + ' bb')).toBe('a'.repeat(59))
     expect(parseGlobalPage('global/rules/retry-once')).toEqual({
