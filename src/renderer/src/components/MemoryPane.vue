@@ -419,6 +419,14 @@ useFocusRegion(props.pane.id, rootEl, {
             data-testid="memory-sweep-waiting"
             >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
           >
+          <p
+            v-if="consolidation?.rollupStuck"
+            class="w-full break-words text-warning"
+            style="font-size: 12px; margin-top: -8px"
+            data-testid="memory-rollup-stuck"
+          >
+            {{ $t('memoryPane.sweep.rollupStuck', { path: consolidation.rollupStuck }) }}
+          </p>
         </div>
         <MemoryProposedLane :folder="paneFolder" />
       </template>
