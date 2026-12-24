@@ -10,6 +10,7 @@ import {
   isProjectPath,
   wantedSources
 } from '../../src/main/automations/events-core'
+import { centralMemoryFolderName } from '../../src/main/mcp/memory-core'
 import type { Automation, Trigger } from '../../src/main/automations/types'
 
 const SID = '0b5e1c2d-1111-4222-8333-944455556666'
@@ -249,6 +250,36 @@ describe('fileChangedEvent and fileTriggerMatches', () => {
     expect(fileTriggerMatches('.', '.harnu/memory/sessions/.index.md')).toBe(true)
     expect(fileTriggerMatches('.', 'docs/.index/a.json')).toBe(true)
     expect(fileTriggerMatches('.', 'memory/.index/a.json')).toBe(true)
+  })
+
+  it('never matches the link cache of a central memory folder, and only that', () => {
+    // Central storage can sit inside a watched project.
+    const central = `notes/${centralMemoryFolderName('/work/org/my.app two')}`
+    for (const changed of [
+      `${central}/.index`,
+      `${central}/.index/links.json`,
+      `${central}/.index/.gitignore`,
+      `${centralMemoryFolderName('/work/org/repo')}/.index/links.json`
+    ]) {
+      for (const trigger of ['.', 'notes']) {
+        const under = trigger === '.' || changed.startsWith('notes/')
+        if (under) expect(fileTriggerMatches(trigger, changed), `${trigger} ${changed}`).toBe(false)
+      }
+    }
+    expect(fileTriggerMatches('notes', `${central}/decisions.md`)).toBe(true)
+    // A person's own `.index`, or a folder that is not named as central memory names one.
+    for (const changed of [
+      'notes/.index/a.json',
+      'notes/repo/.index/a.json',
+      'notes/repo--1a2b3c4/.index/a.json',
+      'notes/repo--1a2b3c4de/.index/a.json',
+      'notes/repo--1a2b3c4g/.index/a.json',
+      'notes/--1a2b3c4d/.index/a.json',
+      'notes/repo--1a2b3c4d/.indexes/a.json',
+      'notes/repo--1a2b3c4d/pages/.index/a.json'
+    ]) {
+      expect(fileTriggerMatches('notes', changed), changed).toBe(true)
+    }
   })
 })
 
