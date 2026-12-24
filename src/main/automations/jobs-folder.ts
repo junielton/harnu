@@ -3,18 +3,19 @@
  * (`docs/specs/2026-12-22-automations-p6-workers/spec.md` § Sharing the folder).
  *
  * The one rule behind all of it: a worker never takes somebody else's uncommitted change for its own.
- * `tree` holds only what the worker itself made. A path joins it only if it was not somebody else's
- * when the turn started, and either one of the worker's file tools wrote it, or it changed during one
- * of the worker's shell calls while no other session worked in the folder. Every doubt goes the other
- * way: an unread status, a hook that never came or a call that never finished leaves the change as
- * somebody else's.
+ * `tree` holds only what the worker itself made, each path with the hash it was left with. A path joins
+ * it only if nothing has said it is somebody else's, and either one of the worker's file tools wrote
+ * it, or it changed during one of the worker's shell calls while no other session worked anywhere in
+ * the repository. Every doubt resolves against the worker: an unread status, a hook that never came, a
+ * call that never finished, a file that changed again, or a change seen mid-turn that nothing claims,
+ * leaves it as somebody else's.
  *
  * Git is only read, with `--no-optional-locks`, so a status taken while the operator works neither
  * writes the index nor blocks their command. Electron-free.
  */
 
 import { createHash } from 'node:crypto'
-import { promises as fs, realpathSync } from 'node:fs'
+import { existsSync, promises as fs, realpathSync } from 'node:fs'
 import * as path from 'node:path'
 import { runFile } from '../spawn-runner'
 import { SHELL_SLACK_MS, type ToolUse } from './run-ledger'
@@ -24,9 +25,9 @@ import type { TreeFile, WorkerJob } from './jobs-types'
 const HASH_MAX_BYTES = 4 * 1024 * 1024
 const GIT_TIMEOUT_MS = 15_000
 const GIT_MAX_BUFFER = 16 * 1024 * 1024
-/** A rewrite this soon after the worker's own write is its formatter's, not somebody else's. */
-export const REWRITE_WINDOW_MS = 10_000
 const GONE = 'gone'
+/** A nested repository or a submodule: what is inside it is not told apart, so it is never claimed. */
+const DIRECTORY = 'dir'
 /** What may stand as a session id in a wake line. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
 
@@ -52,13 +53,29 @@ export function realFolder(folder: string): string {
 /** The same directory, however each side spells it. */
 export const sameFolder = (a: string, b: string): boolean => realFolder(a) === realFolder(b)
 
+/** The top of the repository `folder` is in, else the folder itself. Read at once, without git. */
+function repositoryRoot(folder: string): string {
+  const start = realFolder(folder)
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) return dir
+    if (path.dirname(dir) === dir) return start
+  }
+}
+
+/** Whether `other` is anywhere in the repository of `folder`: its root or below. */
+export function inSameRepository(folder: string, other: string): boolean {
+  const root = repositoryRoot(folder)
+  const real = realFolder(other)
+  return real === root || real.startsWith(root + path.sep)
+}
+
 async function describeFile(root: string, file: string): Promise<ChangedFile> {
   const abs = path.join(root, file)
   try {
     const st = await fs.lstat(abs)
     const stamp = Math.max(st.mtimeMs, st.ctimeMs)
     if (st.isSymbolicLink()) return { path: file, hash: `link:${await fs.readlink(abs)}`, stamp }
-    if (st.isDirectory()) return { path: file, hash: 'dir', stamp }
+    if (st.isDirectory()) return { path: file, hash: DIRECTORY, stamp }
     if (st.size > HASH_MAX_BYTES)
       return { path: file, hash: `size:${st.size}:${st.mtimeMs}`, stamp }
     const hash = createHash('sha1')
@@ -139,7 +156,7 @@ export interface FolderShareDeps {
   save(jobId: string, tree: TreeFile[]): Promise<void>
   /** Absent: nothing is tracked and no change is named. */
   read?(folder: string): Promise<FolderChanges | null>
-  /** Another session is working in the job's folder right now. */
+  /** Another session is working anywhere in the job's repository right now. */
   othersWorking(job: WorkerJob): boolean
   askSession?(
     folder: string,
@@ -150,31 +167,36 @@ export interface FolderShareDeps {
   ownSessions(): ReadonlySet<string>
 }
 
+/** A shell call in progress. */
 interface Shell {
   from: number
   contested: boolean
-  /** What was already deleted when it opened. */
-  gone: Set<string>
+  /** The status as the call opened: what it did not change since is never its own. */
+  atOpen: Promise<FolderChanges | null>
 }
 
 /** What is known of a job's turn besides what the store keeps. */
 interface Turn {
   /** What was somebody else's before anything of a wake was handed over. */
   before?: TreeFile[]
+  /** Seen changed during the turn and not claimed: somebody else's from then on. */
+  seen: Map<string, TreeFile>
   /** The status could not be read when it started: nothing of it can be told apart. */
   blind: boolean
-  contested: boolean
   shells: Map<string, Shell>
-  /** When each path was last claimed. */
-  claimed: Map<string, number>
 }
 
 export interface FolderShare {
+  /** A prompt's hook arrived: a shell call still open will not be heard of as this turn's. */
+  promptArrived(jobId: string): void
   /** A turn of the worker's session starts: what is somebody else's in it. */
   turnStart(jobId: string): Promise<TreeFile[]>
   turnEnd(jobId: string): Promise<void>
-  /** A file tool or a shell call of the worker's session; `at` is when its hook arrived. */
-  tool(jobId: string, use: ToolUse, at: number): Promise<void>
+  /**
+   * A file tool or a shell call of the worker's session, called as its hook arrives: what must be
+   * known of that moment is taken before it returns. The returned function does the rest, in turn.
+   */
+  tool(jobId: string, use: ToolUse, at: number): () => Promise<void>
   /** Another session did something: whoever it works beside cannot claim a shell change. */
   noteOthers(): void
   /** What a wake about to be delivered says of the changes of others, or nothing. */
@@ -189,7 +211,7 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
   function turnOf(jobId: string): Turn {
     let turn = turns.get(jobId)
     if (!turn) {
-      turn = { blind: false, contested: false, shells: new Map(), claimed: new Map() }
+      turn = { blind: false, seen: new Map(), shells: new Map() }
       turns.set(jobId, turn)
     }
     return turn
@@ -204,132 +226,126 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
     await deps.save(job.id, tree)
   }
 
-  /** Outside its turns: a path of the tree that is gone or changed is no longer the worker's. */
-  const prune = (job: WorkerJob, files: readonly ChangedFile[]): Promise<void> =>
-    save(
-      job,
-      (job.tree ?? []).filter((t) => files.some((f) => sameFile(t, f)))
+  /** A path of the tree that is gone or changed is no longer the worker's. */
+  const stillOwn = (job: WorkerJob, files: readonly ChangedFile[]): TreeFile[] =>
+    (job.tree ?? []).filter((t) => files.some((f) => sameFile(t, f)))
+
+  /** Everything the turn knows to be somebody else's. */
+  const foreignOf = (job: WorkerJob, turn: Turn | undefined): TreeFile[] => [
+    ...(job.turn?.foreign ?? []),
+    ...(turn?.before ?? []),
+    ...(turn?.seen.values() ?? [])
+  ]
+
+  /**
+   * One read of the status during a turn: add to the tree what `claimable` says the worker just
+   * made, and keep as somebody else's whatever is then changed and not in it.
+   */
+  async function settle(
+    job: WorkerJob,
+    turn: Turn,
+    changes: FolderChanges,
+    claimable: (file: ChangedFile) => boolean
+  ): Promise<void> {
+    const foreign = pathsOf(foreignOf(job, turn))
+    const mine = changes.files.filter(
+      (f) => !foreign.has(f.path) && f.hash !== DIRECTORY && claimable(f)
     )
+    const taken = pathsOf(mine)
+    const kept = stillOwn(job, changes.files).filter(
+      (f) => !taken.has(f.path) && !foreign.has(f.path)
+    )
+    const tree = [...kept, ...mine.map(plain)]
+    for (const f of notOwn(changes.files, tree)) turn.seen.set(f.path, f)
+    await save(job, tree)
+  }
 
   async function turnStart(jobId: string): Promise<TreeFile[]> {
     const job = deps.job(jobId)
     if (!job || !deps.read) return []
     const turn = turnOf(jobId)
-    const running = job.turn !== undefined
-    const known = [...(job.turn?.foreign ?? []), ...(turn.before ?? [])]
-    const prior = [...new Map(known.map((f) => [f.path, f])).values()]
-    // Said again inside a turn: with a shell call on, what is new may be its own half-done work.
-    if (running && turn.shells.size > 0) return prior
+    const prior = [...new Map(foreignOf(job, turn).map((f) => [f.path, f])).values()]
     const changes = await read(job)
     if (!changes) {
-      turn.blind = !running && turn.before === undefined
+      turn.blind = true
       return prior
     }
-    const before = pathsOf(prior)
-    const mine = running ? pathsOf(job.tree ?? []) : undefined
-    const foreign = changes.files
-      .filter(
-        (f) =>
-          before.has(f.path) ||
-          (mine ? !mine.has(f.path) : !(job.tree ?? []).some((t) => sameFile(t, f)))
-      )
-      .map(plain)
-    if (!running) {
-      await prune(job, changes.files)
-      turn.shells.clear()
-      turn.claimed.clear()
-      turn.contested = false
-    }
+    const known = pathsOf(prior)
+    const tree = stillOwn(job, changes.files).filter((f) => !known.has(f.path))
+    const foreign = notOwn(changes.files, tree)
+    await save(job, tree)
+    turn.seen.clear()
     delete turn.before
     turn.blind = false
-    if (deps.othersWorking(job)) turn.contested = true
     return foreign
   }
 
-  /** Add to the tree what `pick` says the worker just made. */
-  async function claim(
-    job: WorkerJob,
-    turn: Turn,
-    changes: FolderChanges,
-    pick: (file: ChangedFile) => boolean,
-    at: number
-  ): Promise<void> {
-    const foreign = pathsOf([...(job.turn?.foreign ?? []), ...(turn.before ?? [])])
-    const mine = changes.files.filter((f) => !foreign.has(f.path) && pick(f))
-    for (const f of mine) turn.claimed.set(f.path, at)
-    const taken = pathsOf(mine)
-    const present = pathsOf(changes.files)
-    const kept = (job.tree ?? []).filter((t) => present.has(t.path) && !taken.has(t.path))
-    await save(job, [...kept, ...mine.map(plain)])
-  }
+  /** No turn whose start is known: there is no telling what was already there. */
+  const claims = (job: WorkerJob, turn: Turn): boolean =>
+    !turn.blind && (job.turn !== undefined || turn.before !== undefined)
 
-  async function tool(jobId: string, use: ToolUse, at: number): Promise<void> {
+  function tool(jobId: string, use: ToolUse, at: number): () => Promise<void> {
     const job = deps.job(jobId)
-    if (!job || !deps.read) return
+    if (!job || !deps.read) return async () => {}
     const turn = turnOf(jobId)
-    // No turn it knows the start of: there is no telling what was already there.
-    if ((job.turn === undefined && turn.before === undefined) || turn.blind) return
+    // Read now: by the time its turn in line comes, somebody else may have changed the file.
+    const now = read(job)
+
     if (use.phase === 'shell-open') {
-      const shell: Shell = { from: at, contested: deps.othersWorking(job), gone: new Set() }
+      const shell: Shell = { from: at, contested: deps.othersWorking(job), atOpen: now }
       turn.shells.set(use.id, shell)
-      const changes = await read(job)
-      if (!changes) turn.shells.delete(use.id)
-      else for (const f of changes.files) if (f.hash === GONE) shell.gone.add(f.path)
-      return
+      return async () => {
+        const changes = await now
+        const current = deps.job(jobId)
+        if (!changes) turn.shells.delete(use.id)
+        else if (current && claims(current, turn)) await settle(current, turn, changes, () => false)
+      }
     }
+
     if (use.phase === 'shell-close') {
       const shell = turn.shells.get(use.id)
       turn.shells.delete(use.id)
-      if (!shell || shell.contested || deps.othersWorking(job)) return
-      const changes = await read(job)
-      if (!changes) return
-      await claim(
-        job,
-        turn,
-        changes,
-        (f) =>
-          f.stamp === undefined
-            ? !shell.gone.has(f.path)
-            : f.stamp >= shell.from - SHELL_SLACK_MS && f.stamp <= at + SHELL_SLACK_MS,
-        at
-      )
-      return
+      const contested = !shell || shell.contested || deps.othersWorking(job)
+      return async () => {
+        const [changes, opened] = await Promise.all([now, shell?.atOpen])
+        const current = deps.job(jobId)
+        if (!changes || !current || !claims(current, turn)) return
+        const before = new Map(opened?.files.map((f) => [f.path, f.hash]))
+        await settle(current, turn, changes, (f) => {
+          if (contested || !shell || !opened) return false
+          if (before.get(f.path) === f.hash) return false
+          return (
+            f.stamp === undefined ||
+            (f.stamp >= shell.from - SHELL_SLACK_MS && f.stamp <= at + SHELL_SLACK_MS)
+          )
+        })
+      }
     }
-    const changes = await read(job)
-    if (!changes || !use.file) return
-    const abs = path.resolve(job.folder, use.file)
-    const real = path.join(realFolder(path.dirname(abs)), path.basename(abs))
-    const written = path.relative(changes.root, real).split(path.sep).join('/')
-    await claim(job, turn, changes, (f) => f.path === written, at)
+
+    return async () => {
+      const changes = await now
+      const current = deps.job(jobId)
+      if (!changes || !current || !use.file || !claims(current, turn)) return
+      const abs = path.resolve(current.folder, use.file)
+      const real = path.join(realFolder(path.dirname(abs)), path.basename(abs))
+      const written = path.relative(changes.root, real).split(path.sep).join('/')
+      await settle(current, turn, changes, (f) => f.path === written)
+    }
   }
 
   async function turnEnd(jobId: string): Promise<void> {
-    const job = deps.job(jobId)
-    const turn = turns.get(jobId)
     turns.delete(jobId)
-    if (!job || !turn || (job.tree ?? []).length === 0) return
+    const job = deps.job(jobId)
+    if (!job || (job.tree ?? []).length === 0) return
     const changes = await read(job)
-    if (!changes) return
-    const tree = (job.tree ?? []).flatMap((t) => {
-      const now = changes.files.find((f) => f.path === t.path)
-      if (!now) return []
-      if (now.hash === t.hash) return [t]
-      const claimed = turn.claimed.get(t.path)
-      const rewritten =
-        !turn.contested &&
-        claimed !== undefined &&
-        now.stamp !== undefined &&
-        now.stamp <= claimed + REWRITE_WINDOW_MS
-      return rewritten ? [plain(now)] : []
-    })
-    await save(job, tree)
+    if (changes) await save(job, stillOwn(job, changes.files))
   }
 
   function noteOthers(): void {
     for (const [jobId, turn] of turns) {
+      if (turn.shells.size === 0) continue
       const job = deps.job(jobId)
       if (!job || !deps.othersWorking(job)) continue
-      turn.contested = true
       for (const shell of turn.shells.values()) shell.contested = true
     }
   }
@@ -343,7 +359,7 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
     if (job.turn === undefined) {
       // Kept for the turn this wake starts, whatever starts it first.
       turnOf(jobId).before = foreign
-      await prune(job, changes.files)
+      await save(job, stillOwn(job, changes.files))
     }
     if (foreign.length === 0) return ''
     const named = ' · uncommitted changes'
@@ -362,10 +378,22 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
     if (!job || !deps.read) return []
     const changes = await read(job)
     if (!changes) return []
-    const started = pathsOf(job.turn?.foreign ?? [])
-    const mine = pathsOf(job.tree ?? [])
-    return changes.files.filter((f) => started.has(f.path) || !mine.has(f.path)).map(plain)
+    const turn = turns.get(jobId)
+    if (turn && claims(job, turn)) await settle(job, turn, changes, () => false)
+    const known = pathsOf(foreignOf(job, turns.get(jobId)))
+    const tree = job.tree ?? []
+    return changes.files
+      .filter((f) => known.has(f.path) || !tree.some((t) => sameFile(t, f)))
+      .map(plain)
   }
 
-  return { turnStart, turnEnd, tool, noteOthers, note, foreignNow }
+  return {
+    promptArrived: (jobId) => turns.get(jobId)?.shells.clear(),
+    turnStart,
+    turnEnd,
+    tool,
+    noteOthers,
+    note,
+    foreignNow
+  }
 }

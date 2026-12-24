@@ -2964,15 +2964,17 @@ const messageSessionHandler: Handler = async (args, ctx) => {
   if (!message) return errorResult('BAD_ARGS: message is required')
   if (message.length > MESSAGE_MAX_CHARS) return steerError('MESSAGE_TOO_LARGE', ctx.folder)
 
-  // 1. Known at all? The scan lists sessions with a transcript on disk; a
-  //    live born-synthetic has none, so both in-flight registries are consulted
-  //    too — the same widening the gate folder needed.
   // Automations P6: the job store first. A live worker that is not working takes no process now:
   // the text waits in its queue. And a worker that sends is held to its own bounds.
   const engine = workerEngine()
   const recipient = engine?.workerForSession(sessionId)
   const sender = ctx.caller?.kind === 'worker' ? ctx.caller.scope : undefined
   const job = sender ? engine?.get(sender.workerId) : undefined
+  if (sender && (sessionId === sender.sessionId || job?.sessions.some((s) => s.id === sessionId))) {
+    return errorResult(
+      'RECIPIENT_IS_SELF: that is your own session. A worker cannot message itself.'
+    )
+  }
   // A worker's credential outlives its job: the wider reach and the bounds need a live one.
   const live = job && job.state !== 'finished' ? job : undefined
   const waits = recipient !== undefined && messageWaits(recipient)
@@ -3008,36 +3010,34 @@ const messageSessionHandler: Handler = async (args, ctx) => {
     }
   }
 
-  if (takePeerMessageSlot(sessionId, Date.now()) === null) {
-    return errorResult(
-      `PEER_MESSAGE_RATE_LIMIT: this recipient already received ${PEER_MESSAGE_LIMIT_PER_DAY} brokered messages today — the cap resets at UTC midnight. It is a loop-abandon backstop, not a normal ceiling; if the two sessions genuinely need to talk more, ask the operator.`
-    )
-  }
-
   const body = sender
     ? `${workerHeader(sender.workerId, job?.goal, (job && currentSession(job)?.id) ?? sender.sessionId)}\n\n${message}`
     : message
 
+  // The worker's own bound first: a message it may not send charges the recipient nothing.
   const claim = live
     ? await engine!.claimMessage(live.id, { sessionId: target, sameFolder: beside })
     : undefined
   if (claim && !claim.ok) return errorResult(`${claim.code}: ${MESSAGE_BOUNDS[claim.code]}`)
 
   const send = async (): Promise<CallToolResult> => {
-    if (waits) {
-      const taken = await engine!.receiveMessage(recipient.id, body)
-      if (taken === 'ended') {
-        return errorResult('WORKER_NOT_FOUND: that worker has ended and takes no more messages.')
-      }
-      if (taken === 'queued') {
-        reportSent(ctx, sessionId, message, { pid: 0, bytes: Buffer.byteLength(body, 'utf8') })
-        return textResult({ ok: true, op: 'message_session', sessionId, queued: true })
-      }
+    if (takePeerMessageSlot(sessionId, Date.now()) === null) {
+      return errorResult(
+        `PEER_MESSAGE_RATE_LIMIT: this recipient already received ${PEER_MESSAGE_LIMIT_PER_DAY} brokered messages today — the cap resets at UTC midnight. It is a loop-abandon backstop, not a normal ceiling; if the two sessions genuinely need to talk more, ask the operator.`
+      )
+    }
+    const taken = recipient ? await engine!.receiveMessage(recipient.id, body) : undefined
+    if (taken === 'ended') {
+      return errorResult('WORKER_NOT_FOUND: that worker has ended and takes no more messages.')
+    }
+    if (taken === 'queued') {
+      reportSent(ctx, sessionId, message, { pid: 0, bytes: Buffer.byteLength(body, 'utf8') })
+      return textResult({ ok: true, op: 'message_session', sessionId, queued: true })
     }
     const res = await sendNow(target, body, message, ctx)
-    // The first message to a worker with a question open is its answer. Should its turn have ended
-    // while this was on its way, the text waits for its next wake too.
-    if (recipient && !res.isError) await engine!.receiveMessage(recipient.id, body)
+    // Only a message that arrived answers the worker's question. It is not queued as well: a turn
+    // that ended meanwhile does not make it two messages.
+    if (!res.isError) await taken?.sent()
     return res
   }
 

@@ -182,7 +182,11 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       talkFailed(d, input.sessionId, input.asked)
       return
     case 'message':
-      message(d, input.text, now)
+      message(d, input.text, now, input.unsent === true)
+      return
+    case 'message-sent':
+      // Only the question that was open when the message left: a later one has no answer yet.
+      if (d.talk?.askedAt === input.askedAt) delete d.talk
       return
     case 'update':
       update(d, input, now)
@@ -766,7 +770,9 @@ function talkFailed(d: WorkerJob, sessionId: string, asked: TreeFile[] | undefin
 }
 
 /** While a talk is open the first message is its reply: the transport names no sender. */
-function message(d: WorkerJob, text: string, now: number): void {
+function message(d: WorkerJob, text: string, now: number, unsent: boolean): void {
+  // To a working worker it is sent at once. Not sent yet: its question stays open until it is.
+  if (unsent && !messageWaits(d)) return
   const talking = d.talk
   delete d.talk
   if (!messageWaits(d)) return
