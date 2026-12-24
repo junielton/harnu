@@ -2,14 +2,14 @@
 
 Spec: [`docs/specs/2026-11-04-memory-u4-graph-global/spec.md`](../specs/2026-11-04-memory-u4-graph-global/spec.md) (slice S-5, AC-39 and AC-40, D-12). Protocol: [`docs/specs/2026-11-04-memory-benchmark/spec.md`](../specs/2026-11-04-memory-benchmark/spec.md), "A/B protocol".
 
-**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Of the 9 questions gained, 8 came with matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's two size limits in every run at `24e793e91`: it adds at most 600 characters to the boot handoff and at most 1,010 bytes to the page-less `memory_read` (limit 1,024).
+**The answer.** The search got much better and the links have nothing to do with it. On the frozen benchmark `recall_hit_at_5` went from 0.7826 to 0.9783, and it is the same 0.9783 with links switched off, so the +0.10 that AC-39 asks of the links is **unmet**. Of the 9 questions gained, 8 came with matching words instead of the query as one string: the ranked search, before that change, had reached 0.8043, one question more than the baseline. The search finds what is asked in the entry's words and misses most of what is asked in others: of 40 holdout entries it answers 30 from their original whole questions and 7 from new ones reworded to avoid the entry's own words. A search takes more than twice as long, about 0.5 to 0.66 s instead of 0.23 s. The global layer stays within AC-40's two size limits in every run at `4600ef9e8`: it adds at most 600 characters to the boot handoff and at most 1,010 bytes to the page-less `memory_read` (limit 1,024).
 
 ## What was run
 
 - **Corpus:** this repository's memory, one temporary copy per measurement, deleted afterwards. Measured 2026-12-24. The benchmark's copy holds 3,593 Markdown files (47.8 MB, `index.md` 212,327 bytes); its transcript window is 2026-11-24 to 2026-12-23.
 - **Head:** `7a342df7b` for the benchmark, `c6cafeea8` for the holdout. The search code is the same in both.
-- **Later commits:** `git diff --stat 7a342df7b 24e793e91` lists the global layer (`memory-global-core.ts`, `memory-global-store.ts`, `memory-global-words.ts`), the line that joins its block in `handoff-injection.ts`, the global list in `memory-core.ts`, tests and two docs. `memory-rank-core.ts` and `memory-store.ts` did not change, and the changes to `memory-core.ts` are in `summarizeGlobalPages` and its limits only, so no search code changed and the benchmark and holdout numbers stand.
-- **Size runs** (the global layer, below): `24e793e91` against `bb208d350`.
+- **Later commits:** `git diff --stat 7a342df7b 4600ef9e8` lists the global layer (`memory-global-core.ts`, `memory-global-store.ts`, `memory-global-words.ts`), its two tabs, their IPC and their strings, the line that joins its block in `handoff-injection.ts`, the global list in `memory-core.ts`, tests and docs. It also lists `memory-duplicate.ts`, the shared helper that compares pages and strips hidden characters, and `memory-runner/proposals.ts`, where the memory runner accepts a proposal. `memory-rank-core.ts` and `memory-store.ts` did not change, the changes to `memory-core.ts` are in `summarizeGlobalPages` and its limits only, and none of those three imports the helper, so no search code changed and the benchmark and holdout numbers stand.
+- **Size runs** (the global layer, below): `4600ef9e8` against `bb208d350`.
 - **Run again by a second session** at `7c30b46cb`, on a copy of 3,597 files (`index.md` 212,543 bytes): the benchmark, the holdout, the size runs and the index timing, with every recall figure the same (`memory_read_default_bytes` 7,857 at head, the memory having grown). It did not run the stemming trials.
 
 ## The spec's benchmark
@@ -47,7 +47,7 @@ The frozen queries were chosen when the spec was written, each one a span of its
 | New, without links         | 34           | 30              | 35                        | 32                           | 496 to 649 |
 | New, with links            | 34           | 30              | 35                        | 32                           | 505 to 661 |
 
-**The holdout is kinder than it reads.** Its queries use the words of their entries: 142 of the 148 query words stand in the gold entry, and 34 of the 40 queries have all of their words there. That 34 counts queries by their words, not right answers, although the `query` column below also reads 34. The column is the score of someone who knows the entry's words.
+**The holdout is kinder than it reads.** Its queries use the words of their entries: 142 of the 148 query words stand in the gold entry, and 34 of the 40 queries have all of their words there. That 34 counts queries by their words, not right answers, although the first table's `query` column also reads 34. That column is the score of someone who knows the entry's words.
 
 "Page in first five" counts the whole `decisions.md` as the page for the 20 decision entries.
 
@@ -67,6 +67,13 @@ The same script also asks the frozen set, and reads 3 lower than the benchmark t
 | New, with or without links             | 41           | 42              | 42                        | 42                           |
 
 The reason is the script, not the search. It takes a gold given as a decision entry id (`e-…`) for a page name, and 3 frozen questions have no other gold, so it can never score them. The counts line up with the benchmark's once those 3 are added (old `query` 36 is its 0.7826, new `query` 44 its strict 0.9565, new `question` 45 its verbatim 0.9783), but the script was not fixed and run again. The holdout has no gold of that form (0 of 40, checked), so its counts stand.
+
+**The same 40 entries, reworded.** Another session wrote 40 new questions for them, each with the same answer, reworded to avoid the entry's own words and keeping no tool or file name, all written before any run. It asked them on the search code of `24e793e91`, on a copy of 3,593 Markdown files. The second session above did not run them. The result was the same with links on and off.
+
+| New search, 40 whole questions | Right | Page in first five | Right, 20 decisions | Right, 20 cards and digests |
+| ------------------------------ | ----- | ------------------ | ------------------- | --------------------------- |
+| Original questions             | 30    | 32                 | 17                  | 13                          |
+| Reworded                       | 7     | 19                 | 6                   | 1                           |
 
 ## Links (AC-39): unmet
 
