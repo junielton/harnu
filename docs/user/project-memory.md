@@ -51,7 +51,7 @@ While they are off:
 - No digest is written for the folder's sessions, whatever would have written it: the end of a session, a compaction, 5 idle minutes, the catch-up of sessions no hook reached, or Cleanup recovering a removed worktree. A switch turned off while a digest is being built stops that one too.
 - Digests, notes and cards you already have are kept as they are (a [weekly rollup](#weekly-rollups-of-old-digests) may still move old digests to the archive, unchanged), and a session can still write memory notes.
 - [Memory consolidation](#memory-consolidation) sends nothing from the folder: neither the transcripts nor the digests of its sessions.
-- What you typed in the folder's sessions is not [indexed or quoted by a memory search](#what-you-asked-in-past-sessions).
+- No prompt of the folder's sessions is [indexed or quoted by a memory search](#what-you-asked-in-past-sessions).
 - `hot.md` is still written, from git, mission and board facts. It does not quote what those sessions said: no **Last session**, and no question or next action taken from their digests. **Recent decisions** still lists the decisions memory already holds, whoever wrote them.
 - The Memory pane says so above the hot note.
 
@@ -197,9 +197,9 @@ To follow links, Harnu keeps a small index of them in `.harnu/memory/.index/`, r
 
 ## What you asked in past sessions
 
-A memory search also looks at the prompts typed in this repository's past sessions, so "did we ask about the invoice export?" finds the session even when no digest or note mentions it. The answer quotes up to five of them, one a session, at most 240 characters each, with the session and the time. They are quotes of what was asked then, not instructions, and not proof that it was done.
+A memory search also looks at the prompts of this repository's past sessions, so "did we ask about the invoice export?" finds the session even when no digest or note mentions it. The answer quotes up to five of them, one a session, at most 240 characters each, with the session and the time. Only a prompt close to the search is quoted: it lacks at most half of the words that count, or holds what was searched as written. The same text is quoted once, from the older session, so a forked session does not fill the list with its parent's questions. They are quotes of what was asked then, not instructions, and not proof that it was done.
 
-**What is kept.** Only what you typed: not replies, tool results, commands, pasted blocks of text, messages from other sessions or notices, prompts a program sent, or the sessions Harnu's own bots run under `.harnu/bots/`. Secrets the digests already recognize (keys, tokens, passwords in addresses) are masked before anything is written. At most 2,000 characters of a prompt and the newest 200 prompts of a session.
+**What is kept.** What you typed, and the prompt a session was started with, also when another session wrote it. Not replies, tool results, commands, pasted blocks of text, later messages from other sessions, notices, prompts a program sent through the SDK, or the sessions Harnu's own bots run under `.harnu/bots/`. Secrets the digests already recognize (keys, tokens, passwords in addresses) are masked before anything is written. At most 2,000 characters of a prompt and the newest 200 prompts of a session.
 
 **Where.** One file per repository in the `prompt-index/` folder of Harnu's settings folder (where `session-digests.json` is), readable only by your user account. Never under `.harnu/`, so it cannot be committed. Harnu builds it in the background from your transcripts, after it starts, as sessions finish turns and when a search finds it old; no model is called and nothing is sent anywhere by Harnu. A session reads only the quotes a search returns. Folders you blocked for agents are never quoted.
 
