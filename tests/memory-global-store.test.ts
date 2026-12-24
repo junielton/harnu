@@ -503,6 +503,67 @@ describe('the verbs', () => {
     expect(parseMemoryQuery({ folder: '/x', query: 'q', scope: 'elsewhere' }).ok).toBe(false)
   })
 
+  /**
+   * AC-40: the two sizes the global layer adds, in the worst case. Titles of 120 characters, slugs
+   * of the full length, and characters that cost more than one byte.
+   */
+  const LONG_TITLES: Record<string, (i: number) => string> = {
+    'plain words': (i) => `${'abcde'[i]} long words of a lesson `.repeat(6),
+    'wide characters': (i) => `${'abcde'[i]} ` + '漢字の教訓 '.repeat(20),
+    'pairs of code units': (i) => `${'abcde'[i]} ` + '🧭'.repeat(120),
+    'quotes and backslashes': (i) =>
+      `${'abcde'[i]} long words of a lesson `.repeat(3) + '"\\'.repeat(60)
+  }
+
+  async function seedTitled(title: (i: number) => string): Promise<void> {
+    for (let i = 0; i < 5; i++) {
+      const from = await writePage(repo, `gotcha-long-${i}`, [...title(i)].slice(0, 120).join(''))
+      const res = await acceptProposal(root, await proposed(repo, from), { now: NOW, home })
+      if (!res.ok) throw new Error(res.detail)
+    }
+  }
+
+  it.each(Object.entries(LONG_TITLES))(
+    'memory_read grows by at most 1,024 bytes: %s',
+    async (_name, title) => {
+      const bytes = (answer: Json): number => Buffer.byteLength(JSON.stringify(answer), 'utf8')
+      await fs.mkdir(repo.memoryDir, { recursive: true })
+      await fs.writeFile(path.join(repo.memoryDir, 'hot.md'), 'left off here\n')
+      const before = await call('memory_read', {})
+      await seedTitled(title)
+      const after = await call('memory_read', {})
+      expect(after.global.pages).toHaveLength(5)
+      expect(bytes(after) - bytes(before)).toBeLessThanOrEqual(1_024)
+      for (const row of after.global.pages) {
+        expect([...row.title].length).toBeLessThanOrEqual(80)
+        expect([...row.title].length).toBeGreaterThan(10)
+        expect((await call('memory_read', { page: row.page })).ok).toBe(true)
+      }
+    }
+  )
+
+  it.each(Object.entries(LONG_TITLES))(
+    'a session start grows by at most 600 characters: %s',
+    async (_name, title) => {
+      const start = async (): Promise<string> =>
+        (await createSessionStartInjection({ sessions: async () => [] })({
+          source: 'startup',
+          cwd: repo.checkout,
+          session_id: '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+        }))!.context
+      await fs.mkdir(repo.memoryDir, { recursive: true })
+      await fs.writeFile(
+        path.join(repo.memoryDir, 'hot.md'),
+        '---\nkind: handoff\nschema: 1\ngenerated: 2026-12-23T12:00:00Z\n---\n\nHERE\n'
+      )
+      const before = await start()
+      await seedTitled(title)
+      const after = await start()
+      expect(after).toContain('Global lessons (5)')
+      expect(after.length - before.length).toBeLessThanOrEqual(600)
+    }
+  )
+
   it('global pages are readable through their own gate', async () => {
     // With no memory and no global page, the answer still says so.
     const empty = await call('memory_read', {})
