@@ -129,11 +129,14 @@ import type { UserProject } from '../../preload'
 
 // Canvas map S-4: the e2e suite calls the function `view_canvas` draws with, to compare what it
 // drew with the pane (`tests/e2e/ci/canvas-picture.spec.ts`). It only draws the board it is given.
-Object.assign(window, {
-  // Imported when asked for, so the picture code stays out of the start-up bundle.
-  __harnuCanvasPicture: (request: BoardPictureRequest) =>
-    import('./lib/canvas-picture').then((m) => m.drawBoardPicture(request))
-})
+// Compiled in only by a build with `VITE_HARNU_E2E=1`, which the e2e job makes.
+if (import.meta.env.VITE_HARNU_E2E === '1') {
+  Object.assign(window, {
+    // Imported when asked for, so the picture code stays out of the start-up bundle.
+    __harnuCanvasPicture: (request: BoardPictureRequest) =>
+      import('./lib/canvas-picture').then((m) => m.drawBoardPicture(request))
+  })
+}
 
 const { t } = useI18n()
 
