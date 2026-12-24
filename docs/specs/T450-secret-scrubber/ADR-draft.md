@@ -53,7 +53,7 @@ safety path fails closed, its bookkeeping fails open, and two live off switches 
      the strongest fail-closed answer `session.append` has.
    - **Bookkeeping failures.** A failed count write changes nothing.
    - **The blast radius.** The mod is on by default, staged everywhere, and hooks every tool. So a
-     scrub bug would stall every Harnu session. Three consecutive failures trip a breaker that tells
+     scrub bug would stall every Harnu session. Three consecutive failures in the same hook trip a breaker that tells
      the person how to turn it off. Two live off switches reach running sessions: `/scrub off`, and
      Harnu's Settings toggle, which a running scrubber reads from a flag file every 5 s, both ways.
    - **The flag is not authenticated.** Any process running as the operator's user can create it, the

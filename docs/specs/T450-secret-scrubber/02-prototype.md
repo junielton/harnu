@@ -691,6 +691,8 @@ Known after PR review, kept as run (W1 fixes each, `00-spec.md` §16.4):
   (`00-spec.md` §6.3).
 - The tracked-file refusal says "a secret is never written into a tracked file" with no hard-link
   qualifier (`00-spec.md` §6.2).
+- One failure count serves all three hooks, so the success of the deny row's `session.append` resets
+  it and `tool.call` failures never trip the breaker. W1 counts per hook (`00-spec.md` §9.2).
 
 ### 2.5 `claude plugin validate .` (2.1.296)
 

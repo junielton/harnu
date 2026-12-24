@@ -659,9 +659,9 @@ sessions.
 
 What bounds it:
 
-1. **A circuit breaker.** Three safety failures in a row trip it. The mod then raises a toast that
+1. **A circuit breaker.** Three safety failures in a row in the same hook trip it. The mod then raises a toast that
    names the way out ("/scrub off turns it off for this session"), sets the status line to `failing:
-/scrub off`, and sets `tripped: true` in its counts. Any success resets the count. Harnu relays the
+/scrub off`, and sets `tripped: true` in its counts. `session.append`, `prompt.submit` and `tool.call` each keep their own count, and only a success of the same hook resets it (an errored result with no secret in it is a `tool.call` success). `/scrub on` resets all three, and `/scrub` shows `(failing)` while any of them is at 3. W1 test: three `tool.call` calls that each fail after `next`, with a successful `session.append` after each, raise one toast and set `tripped: true`. The prototype has one shared count, which the deny row's own `session.append` resets, so `tool.call` failures never trip it (02 §2.4). Harnu relays the
    flag as an operator-facing Activity notice (W3). The breaker **does not** fail open by itself: a
    tripped scrubber that started passing rows would leak exactly when something is wrong. It makes the
    failure loud and the exit one step away (test `three failures in a row trip the breaker`).
@@ -797,20 +797,20 @@ entry. Its `resources/scrubber/` source is covered by the CI mod step.
 
 ## 14. Open questions (C-7)
 
-| Id      | Question                                                                                                                                                                                                                                                        | Who decides                    |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| SCR-Q1  | Default on, or opt-in, for agent-dispatched sessions and ticks? This spec says on everywhere (§9.1). The breaker and the flag file bound the damage of a bug, but a false positive in an unattended run has no person to notice it.                             | Operator                       |
-| SCR-Q2  | When W0 has measured real tool output: what false-positive rate makes the `high-entropy` rule default on? This spec proposes under one per MB.                                                                                                                  | Operator, on W0's numbers      |
-| SCR-Q3  | Should silent resolution into a gitignored file also require that the value came from **that same file**? That would make "edit my `.env`" silent and every other copy a question (§6.2, the trade).                                                            | Operator, with security review |
-| SCR-Q4  | Share one rule module between the scrubber and `lintSecrets` (and `redactTranscript`)? One list in Node and in the mod means a build step, or a copied table with a parity test.                                                                                | Implementer (W1)               |
-| SCR-Q5  | Images: drop image blocks in sessions that opt in to a strict mode, or accept L3?                                                                                                                                                                               | Operator                       |
-| SCR-Q6  | Offer a one-time "scrub my existing transcripts" pass from Harnu over `~/.claude/projects/`? It rewrites the operator's history files and cannot be undone.                                                                                                     | Operator                       |
-| SCR-Q7  | Add `lintSecrets` to `create_card` (§11)? Out of this card's scope, and a one-line fix.                                                                                                                                                                         | Operator (a separate card)     |
-| SCR-Q8  | Placeholder format. `[REDACTED:<rule>#<tag>]` is ASCII, greppable and passes `lintSecrets`. Keep it, or align it with `redactTranscript`'s `<redacted>`?                                                                                                        | Implementer (W1)               |
-| SCR-Q9  | Ask Anthropic for `prompt.submit` to run before the `-p` enqueue (L2), and for a hook on the persisted-output write (L1)?                                                                                                                                       | Operator                       |
-| SCR-Q10 | Strip placeholder tags from what Harnu writes to project memory (§7.2)? Stripping loses "same secret as before" across digests, and keeping it leaks that correlation if memory is committed.                                                                   | Operator                       |
-| SCR-Q12 | The live off switch is an unauthenticated flag file, with a Bash guard on its plain name and Harnu's tamper watch (§9.1). Accept that, or drop the live switch for unattended sessions and rely on the breaker plus a restart?                                  | Operator, with security review |
-| SCR-Q11 | The breaker trips at 3 consecutive failures and stays fail-closed (§9.2). Should a trip in an **unattended** session (nobody to type `/scrub off`) also turn the scrubber off for that session after the operator is notified, or wait for the operator's flag? | Operator                       |
+| Id      | Question                                                                                                                                                                                                                                                                    | Who decides                    |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| SCR-Q1  | Default on, or opt-in, for agent-dispatched sessions and ticks? This spec says on everywhere (§9.1). The breaker and the flag file bound the damage of a bug, but a false positive in an unattended run has no person to notice it.                                         | Operator                       |
+| SCR-Q2  | When W0 has measured real tool output: what false-positive rate makes the `high-entropy` rule default on? This spec proposes under one per MB.                                                                                                                              | Operator, on W0's numbers      |
+| SCR-Q3  | Should silent resolution into a gitignored file also require that the value came from **that same file**? That would make "edit my `.env`" silent and every other copy a question (§6.2, the trade).                                                                        | Operator, with security review |
+| SCR-Q4  | Share one rule module between the scrubber and `lintSecrets` (and `redactTranscript`)? One list in Node and in the mod means a build step, or a copied table with a parity test.                                                                                            | Implementer (W1)               |
+| SCR-Q5  | Images: drop image blocks in sessions that opt in to a strict mode, or accept L3?                                                                                                                                                                                           | Operator                       |
+| SCR-Q6  | Offer a one-time "scrub my existing transcripts" pass from Harnu over `~/.claude/projects/`? It rewrites the operator's history files and cannot be undone.                                                                                                                 | Operator                       |
+| SCR-Q7  | Add `lintSecrets` to `create_card` (§11)? Out of this card's scope, and a one-line fix.                                                                                                                                                                                     | Operator (a separate card)     |
+| SCR-Q8  | Placeholder format. `[REDACTED:<rule>#<tag>]` is ASCII, greppable and passes `lintSecrets`. Keep it, or align it with `redactTranscript`'s `<redacted>`?                                                                                                                    | Implementer (W1)               |
+| SCR-Q9  | Ask Anthropic for `prompt.submit` to run before the `-p` enqueue (L2), and for a hook on the persisted-output write (L1)?                                                                                                                                                   | Operator                       |
+| SCR-Q10 | Strip placeholder tags from what Harnu writes to project memory (§7.2)? Stripping loses "same secret as before" across digests, and keeping it leaks that correlation if memory is committed.                                                                               | Operator                       |
+| SCR-Q12 | The live off switch is an unauthenticated flag file, with a Bash guard on its plain name and Harnu's tamper watch (§9.1). Accept that, or drop the live switch for unattended sessions and rely on the breaker plus a restart?                                              | Operator, with security review |
+| SCR-Q11 | The breaker trips at 3 consecutive failures in one hook and stays fail-closed (§9.2). Should a trip in an **unattended** session (nobody to type `/scrub off`) also turn the scrubber off for that session after the operator is notified, or wait for the operator's flag? | Operator                       |
 
 ## 15. Repo contracts for this change (C-8)
 
@@ -864,10 +864,11 @@ tree (`npx prettier --check`, `npx vitest run tests/no-client-identifiers.test.t
 
 ### 16.4 PR review
 
-| Finding                                                                   | Answer                                                                                             |
-| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Every short contextual value joins the vault's literal match (`postgres`) | §4 (a floor before a value joins; one pass over the original text; three W1 tests).                |
-| `secret-assignment` is quadratic on a long unbroken token run             | 01 §2 and §5.3 (the name bounded to 64 characters; reproduced and re-measured on the regex alone). |
-| A placeholder in `file_path` is classified before it resolves             | §6.2 (a placeholder in the target path is refused).                                                |
-| The committed repo config is trusted as is                                | §6.3 ("The repo's file is untrusted"), 01 §4.                                                      |
-| "Never into a tracked file" lacks the hard-link qualifier; the test count | §0 item 3, §3 (67 tests).                                                                          |
+| Finding                                                                              | Answer                                                                                             |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Every short contextual value joins the vault's literal match (`postgres`)            | §4 (a floor before a value joins; one pass over the original text; three W1 tests).                |
+| `secret-assignment` is quadratic on a long unbroken token run                        | 01 §2 and §5.3 (the name bounded to 64 characters; reproduced and re-measured on the regex alone). |
+| A placeholder in `file_path` is classified before it resolves                        | §6.2 (a placeholder in the target path is refused).                                                |
+| The committed repo config is trusted as is                                           | §6.3 ("The repo's file is untrusted"), 01 §4.                                                      |
+| "Never into a tracked file" lacks the hard-link qualifier; the test count            | §0 item 3, §3 (67 tests).                                                                          |
+| The breaker never trips on `tool.call` failures: any success resets the shared count | §9.2 (a count per hook; a W1 test with successful appends between the failures).                   |
