@@ -20,6 +20,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **See your workers on the Automations screen.** A new **Workers** section shows one card per job, with its state, how far it is, what it waits for and how often it woke, and keeps the jobs finished this week in a fold. A worker's page shows what happened, the deal it runs under and its session, with **Open session**, **Wake now** and **End it**. A question, a permission prompt, a limit, a stop or an "is it done?" from a worker is one **Needs you** row and one Your move card, and clearing either clears both. Project cards and pages count their workers, and the footer pill reads "{n} working" while one works.
 - **A worker shares its folder carefully.** It waits while another session is working there. When the folder holds uncommitted changes it did not make, it asks the session that handed the work off (or the most recently active one there) whether it will commit them, wants them left alone or is done with them, and it is told never to stage, stash or revert them. To do that a worker, and only a worker, can message a session you opened, in its own folder only; the message says it comes from a worker and not from you. With no answer in 15 minutes it works around those files and asks you only if its fix needs them.
 
+### Fixed
+
+- **Sessions can message each other on a Mac again.** Recent versions of Claude Code keep a session's inbox in a different place on macOS, so every message ended with "no socket". Harnu now looks there too, and only writes to an inbox that belongs to you.
+
 ## 2026-12-23
 
 ### Fixed

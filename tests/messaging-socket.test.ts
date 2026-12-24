@@ -61,7 +61,7 @@ describe('messagingSocketCandidates — mirrors the CLI resolver', () => {
     )
     const primary = `${longRuntime}/cc-socks/758734.sock`
     expect(Buffer.byteLength(primary)).toBeGreaterThan(MESSAGING_SOCKET_PATH_MAX)
-    expect(candidates).toEqual(['/tmp/cc-socks-1000/758734.sock'])
+    expect(candidates).toEqual(['/tmp/cc-socks-1000/758734.sock', '/tmp/cc-socks/758734.sock'])
   })
 
   it('keeps a path exactly AT the cap (the boundary is <=, not <)', () => {
@@ -96,7 +96,19 @@ describe('messagingSocketCandidates — mirrors the CLI resolver', () => {
       1000,
       TMP
     )
-    expect(candidates).toEqual(['/data/data/com.termux/files/usr/tmp/cc-socks-1000/7.sock'])
+    expect(candidates).toEqual([
+      '/data/data/com.termux/files/usr/tmp/cc-socks-1000/7.sock',
+      '/data/data/com.termux/files/usr/tmp/cc-socks/7.sock'
+    ])
+  })
+
+  it('offers /tmp/cc-socks/<pid>.sock, where Claude Code 2.1.358 binds on macOS', () => {
+    // Seen live: TMPDIR was /var/folders/…/T and every session's socket was in /tmp/cc-socks.
+    expect(messagingSocketCandidates(25073, {}, 501, '/var/folders/xy/T')).toEqual([
+      '/var/folders/xy/T/cc-socks/25073.sock',
+      '/tmp/cc-socks-501/25073.sock',
+      '/tmp/cc-socks/25073.sock'
+    ])
   })
 
   it('never returns an empty candidate list, and never duplicates a path', () => {
