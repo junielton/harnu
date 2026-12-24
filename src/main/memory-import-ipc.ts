@@ -8,7 +8,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { scanFolders } from './claude-reader'
-import { importOlderSession, memoryCheckout } from './memory-digest'
+import { importOlderSession, indexImported, memoryCheckout } from './memory-digest'
 import { confine, type MemoryDenyCode } from './memory-ipc'
 import { createDigestImporter, importSessions, type ImportState } from './mcp/digest-import'
 import { parseRegistryEntry, sessionsRegistryDir } from './session-registry-watch'
@@ -47,6 +47,7 @@ export function registerMemoryImportHandlers(): void {
     liveIds,
     setting: sessionDigestSetting,
     importSession: importOlderSession,
+    indexImported,
     now: () => Date.now(),
     turn: () => new Promise((resolve) => setTimeout(resolve, TURN_MS))
   })

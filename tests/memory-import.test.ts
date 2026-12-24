@@ -39,7 +39,13 @@ import {
   readTranscriptFacts,
   readTranscriptTruth
 } from '../src/main/mcp/digest-io'
-import { folderExists, hasDigest, memoryCheckout, writeDigest } from '../src/main/memory-digest'
+import {
+  folderExists,
+  hasDigest,
+  indexImported,
+  memoryCheckout,
+  writeDigest
+} from '../src/main/memory-digest'
 import {
   createDigestImporter,
   importSessions,
@@ -241,6 +247,7 @@ function importer(over: Partial<ImporterDeps> = {}): DigestImporter {
     liveIds: async () => live,
     setting: sessionDigestSetting,
     importSession: (args) => engine.importSession(args),
+    indexImported,
     now: () => NOW,
     turn: async () => between(),
     ...over
@@ -393,6 +400,28 @@ describe('I1: putting the answer away', () => {
     await run(subject)
     await subject.dismiss(repo)
     expect(await subject.state(repo)).toEqual({ phase: 'idle', complete: true })
+  })
+})
+
+// Refreshing the index lists and stats every page of the memory: once a session, it made an import
+// into a memory of two thousand pages twice as slow.
+describe('the link index and an import', () => {
+  const indexed = (): string[] => {
+    const file = join(memoryDirFor(repo), '.index', 'links.json')
+    if (!existsSync(file)) return []
+    const { pages: all } = JSON.parse(readFileSync(file, 'utf8')) as { pages: object }
+    return Object.keys(all).filter((p) => p.startsWith('sessions/'))
+  }
+
+  it('is brought up to date once, when the run ends', async () => {
+    transcript(sid(1))
+    transcript(sid(2), { at: APRIL })
+    const during: number[] = []
+
+    await run(importer(), repo, () => void during.push(indexed().length))
+
+    expect(during).toEqual([0])
+    expect(indexed()).toHaveLength(2)
   })
 })
 
