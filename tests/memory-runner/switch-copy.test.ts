@@ -81,6 +81,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
       'daily-budget',
       'global-budget',
       'consolidation-off',
+      'digests-off',
       'blocked',
       'state-unreadable',
       'other-provider',
