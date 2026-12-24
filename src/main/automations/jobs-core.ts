@@ -272,25 +272,41 @@ function requeue(d: WorkerJob, item: QueueItem): void {
 }
 
 /**
- * Everything that waits after a boot becomes one wake: one item, the others' lines at its end and
- * their message bodies kept. It is counted if any part would have been. A first turn not yet
- * delivered takes the rest, and stays the first turn.
+ * Several waiting items as one: the others' lines at the base's end and every message body kept
+ * whole (the cap is per message). The base is the first turn if it is among them, so it keeps its
+ * key; it is uncounted only if every item is, or it is the first turn.
  */
-function fold(d: WorkerJob, now: number): void {
-  if (d.queue.length < 2) return
-  const counted = d.queue.filter(isCounted)
-  const pool = counted.length > 0 ? counted : d.queue
-  const first = d.sessions.length === 0 ? d.queue.find((q) => q.key === 'start') : undefined
+function merged(items: readonly QueueItem[], now: number): QueueItem {
+  const counted = items.filter(isCounted)
+  const pool = counted.length > 0 ? counted : items
   const base =
-    first ?? pool.find((q) => q.interrupted) ?? pool.find((q) => q.kind === 'event') ?? pool[0]
-  const rest = d.queue.filter((q) => q !== base)
+    items.find((q) => q.key === 'start') ??
+    pool.find((q) => q.interrupted) ??
+    pool.find((q) => q.kind === 'event') ??
+    pool[0]
+  const rest = items.filter((q) => q !== base)
+  if (rest.length === 0) return base
   const words = rest.map((q) => q.line)
-  const bodies = d.queue.flatMap((q) => q.text ?? [])
+  const bodies = items.flatMap((q) => q.text ?? [])
   if (rest.some((q) => eligible(q, now))) base.now = true
   base.line = joined([base.line, ...words])
   base.extra = [...(base.extra ?? []), ...words]
-  if (bodies.length > 0) base.text = bodies.join('\n\n').slice(0, MESSAGE_MAX_CHARS)
-  d.queue = [base]
+  if (bodies.length > 0) base.text = bodies.join('\n\n')
+  return base
+}
+
+/**
+ * Everything that waits after a boot becomes one wake. With no wake left it is two items: what is
+ * already paid for (a reply, no answer, a retry) goes now, and what needs a new wake stays behind it
+ * until the operator gives more.
+ */
+function fold(d: WorkerJob, now: number): void {
+  if (d.queue.length < 2) return
+  const spent = d.wakeCount >= d.limits.wakes
+  const groups = spent
+    ? [d.queue.filter((q) => !isCounted(q)), d.queue.filter(isCounted)]
+    : [d.queue]
+  d.queue = groups.filter((g) => g.length > 0).map((g) => merged(g, now))
 }
 
 /** The one waiting event item new events join: not the one in flight, nor a retry. */
