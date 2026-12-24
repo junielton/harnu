@@ -9,6 +9,7 @@
 import {
   grepMemory,
   MEMORY_QUERY_MAX_MATCHES,
+  READ_TITLE_MAX_CHARS,
   splitFrontmatter,
   type MemoryFile,
   type MemoryMatch
@@ -142,6 +143,14 @@ function linkedPages(
   )
 }
 
+/** A heading can be a paragraph: a listed title is cut as `memory_read`'s card rows are. */
+function clipTitle(title: string): string {
+  const chars = Array.from(title)
+  return chars.length <= READ_TITLE_MAX_CHARS
+    ? title
+    : chars.slice(0, READ_TITLE_MAX_CHARS - 1).join('') + '…'
+}
+
 /** The one line that stands for a page a link added: its first `# ` heading, else line 1. */
 function titleMatch(page: string, content: string): MemoryMatch {
   const lines = content.split(/\r?\n/)
@@ -171,7 +180,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
 
   const all: RankedPage[] = lexical.map(({ page, title, kind, lines }) => ({
     page,
-    title,
+    title: clipTitle(title),
     kind,
     scope: 'repo',
     via: 'hit',
@@ -184,7 +193,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     const { title, kind } = entry
     all.push({
       page,
-      title,
+      title: clipTitle(title),
       kind,
       scope: 'repo',
       via: 'link',
