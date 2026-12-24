@@ -16,6 +16,7 @@ import {
 import type { ReaderPr } from '../../src/main/automations/github-reader-core'
 import { createGithubSources, shareDemand } from '../../src/main/automations/github-sources'
 import { createJob, step } from '../../src/main/automations/jobs-core'
+import { parseJobsFile } from '../../src/main/automations/jobs-store'
 import { createJobSources, type JobSourceDeps } from '../../src/main/automations/jobs-sources'
 import type {
   Finish,
@@ -106,6 +107,10 @@ interface World {
   people: string[] | 'unreadable'
   viewer: string | null
   cards: Map<string, CardLite[]>
+  /** What an on-demand mission read answers. */
+  missions: Record<string, Record<string, 'done' | 'todo' | 'doing'>> | 'unreadable'
+  /** The status of the reader's PR list. */
+  list_: 'ok' | 'paused'
   jobs: WorkerJob[]
   effects: JobEffect[]
   asked: string[]
@@ -180,7 +185,10 @@ function world(jobs: WorkerJob[] = [asleep()]): World {
         }
       },
       stop: () => undefined,
-      prs: async () => ({ status: 'ok', current: snapshot(), previous: null }),
+      prs: async () =>
+        w.list_ === 'ok'
+          ? { status: 'ok', current: snapshot(), previous: null }
+          : { status: w.list_, current: null, previous: null },
       rest: async (path, opts) => {
         w.asked.push(path)
         if (opts?.maxAgeMs === 0) w.fresh.push(path)
@@ -210,6 +218,10 @@ function world(jobs: WorkerJob[] = [asleep()]): World {
       return () => void boards.delete(folder)
     },
     readCards: async (folder) => w.cards.get(folder) ?? [],
+    readSteps: async () => {
+      if (w.missions === 'unreadable') throw new Error('unreadable')
+      return Object.entries(w.missions).map(([missionId, states]) => ({ missionId, states }))
+    },
     now: () => w.now,
     timeZone: () => 'UTC',
     log: () => undefined
@@ -223,6 +235,8 @@ function world(jobs: WorkerJob[] = [asleep()]): World {
     people: ['me-dev', 'sam'],
     viewer: 'me-dev',
     cards: new Map(),
+    missions: {},
+    list_: 'ok',
     jobs,
     effects: [],
     asked: [],
@@ -461,6 +475,15 @@ describe('only collaborators wake', () => {
     expect(events(w)).toEqual([])
   })
 
+  it('finds a comment REST listed late, with a time before the last read', async () => {
+    const w = await watching()
+    await w.poll([pr({ updatedAt: iso(T0 + 10 * MIN) })])
+    w.talk = { issue: [comment(1, 'sam', T0 + 8 * MIN)] }
+    await w.poll([pr({ updatedAt: iso(T0 + 20 * MIN) })])
+    await w.poll([pr({ updatedAt: iso(T0 + 21 * MIN) })])
+    expect(events(w)).toEqual(['comment · PR #412 · by sam · comment 1'])
+  })
+
   it('wakes on nothing while the collaborators cannot be read, and says so', async () => {
     const w = await watching(undefined, (w) => {
       w.people = 'unreadable'
@@ -665,6 +688,168 @@ describe('boot', () => {
   })
 })
 
+/** The same jobs after a restart: through `workers.json`, into fresh sources. */
+function reopened(w: World, set: (next: World) => void): World {
+  const stored = parseJobsFile(JSON.stringify({ version: 1, jobs: w.jobs })).state.jobs
+  const next = world(stored)
+  next.now = w.now + 60 * MIN
+  set(next)
+  return next
+}
+
+const spawned = (w: World): JobEffect[] =>
+  w.effects.filter((e) => e.type === 'wake' || e.type === 'start')
+
+/** A job that was busy when Harnu closed: boot owes it one wake. */
+function busy(over: Partial<NewJob> = {}): WorkerJob {
+  return step(asleep(over), { type: 'turn-start' }, T0).job
+}
+
+describe('changed while closed gives one wake', () => {
+  const card = (status: string): CardLite => ({ id: 'T12', slug: 'fix-it', status })
+  const deal = { pr: undefined, finish: { kind: 'confirm' } as Finish }
+
+  it('for a step that moved into done', async () => {
+    const before = await watching([
+      asleep({ ...deal, wakes: [{ kind: 'mission', on: 'step-done' }] })
+    ])
+    await before.steps('mnt-1', { 'stp-1': 'doing' })
+    const w = reopened(before, (w) => {
+      w.missions = { 'mnt-1': { 'stp-1': 'done' } }
+    })
+    await w.sources.start()
+    await w.steps('mnt-1', { 'stp-1': 'done' })
+    expect(events(w)).toEqual(['step done · mnt-1 · stp-1'])
+    expect(w.job().queue[0].closed).toBe(true)
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+
+  it('for a card that moved', async () => {
+    const before = await watching(
+      [asleep({ ...deal, wakes: [{ kind: 'card', on: 'moved', to: 'review' }] })],
+      (w) => w.cards.set(MAIN, [card('in-progress')])
+    )
+    const w = reopened(before, (w) => w.cards.set(MAIN, [card('review')]))
+    await w.sources.start()
+    await w.sources.idle()
+    expect(events(w)).toEqual(['card moved · T12 · review'])
+    expect(w.job().queue[0].closed).toBe(true)
+  })
+
+  it('for a step, a card and a red check together', async () => {
+    const wakes: WorkerTrigger[] = [
+      ...PR_WAKES,
+      { kind: 'mission', on: 'step-done' },
+      { kind: 'card', on: 'moved' }
+    ]
+    const before = await watching([asleep({ wakes })], (w) => {
+      w.cards.set(MAIN, [card('in-progress')])
+    })
+    await before.steps('mnt-1', { 'stp-1': 'doing' })
+    const w = reopened(before, (w) => {
+      w.cards.set(MAIN, [card('review')])
+      w.missions = { 'mnt-1': { 'stp-1': 'done' } }
+      w.list = [pr({ statusCheckRollup: [failing] })]
+    })
+    await w.sources.start()
+    await w.sources.idle()
+    expect(w.job().queue).toHaveLength(1)
+    expect(w.job().queue[0].line).toMatch(/^3 events while Harnu was closed · PR #412 · /)
+  })
+
+  it('judges a step finish at boot, before any wake', async () => {
+    const finish: Finish = { kind: 'step', missionId: 'mnt-1', stepId: 'stp-2' }
+    const w = world([busy({ finish, pr: undefined, wakes: [] })])
+    w.missions = { 'mnt-1': { 'stp-2': 'done' } }
+    await w.sources.start()
+    w.beat()
+    expect(w.job().state).toBe('finished')
+    expect(spawned(w)).toEqual([])
+  })
+
+  it('judges a card finish at boot, before any wake', async () => {
+    const finish: Finish = { kind: 'card', folder: MAIN, slug: 'fix-it' }
+    const w = world([busy({ finish, pr: undefined, wakes: [] })])
+    w.cards.set(MAIN, [card('done')])
+    await w.sources.start()
+    w.beat()
+    expect(w.job().state).toBe('finished')
+    expect(spawned(w)).toEqual([])
+  })
+
+  it('holds a step worker whose mission could not be read, until a pass reads it', async () => {
+    const finish: Finish = { kind: 'step', missionId: 'mnt-1', stepId: 'stp-2' }
+    const w = world([busy({ finish, pr: undefined, wakes: [] })])
+    w.missions = 'unreadable'
+    await w.sources.start()
+    w.beat()
+    await w.steps('mnt-9', { 'stp-2': 'done' })
+    w.beat()
+    expect(spawned(w)).toEqual([])
+    await w.steps('mnt-1', { 'stp-2': 'doing' })
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+})
+
+describe('a PR unread at boot', () => {
+  const offline = (): World => {
+    const w = world([busy()])
+    w.list_ = 'paused'
+    return w
+  }
+  const PULL = 'repos/org/repo/pulls/412'
+
+  it('holds the wakes, and a merge found later wakes nothing', async () => {
+    const w = offline()
+    await w.sources.start()
+    w.beat()
+    w.beat()
+    expect(spawned(w)).toEqual([])
+    w.pages.set(PULL, ok({ number: 412, state: 'closed', merged: true }))
+    await w.poll([pr({ state: 'MERGED' })])
+    expect(w.job().state).toBe('finished')
+    expect(spawned(w)).toEqual([])
+  })
+
+  it('releases the one wake once a read succeeds', async () => {
+    const w = offline()
+    await w.sources.start()
+    await w.poll([pr()])
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+
+  it('reads the PR by number when the list cannot be read', async () => {
+    const w = offline()
+    w.pages.set(PULL, ok({ number: 412, state: 'closed', merged: true }))
+    await w.sources.start()
+    w.beat()
+    expect(w.job().state).toBe('finished')
+    expect(spawned(w)).toEqual([])
+  })
+
+  it('lets go of a held job whose deal stops naming the PR', async () => {
+    const w = world([busy({ finish: { kind: 'confirm' } })])
+    w.list_ = 'paused'
+    await w.sources.start()
+    w.jobs = w.jobs.map((j) => ({ ...j, wakes: [] }))
+    w.sources.reconcile()
+    await w.sources.idle()
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+
+  it('holds when the list answers without the PR and the read by number fails', async () => {
+    const w = world([busy()])
+    w.list = []
+    await w.sources.start()
+    w.beat()
+    expect(spawned(w)).toEqual([])
+  })
+})
+
 describe('other wakes', () => {
   it('wakes at a time of day, once for each time', async () => {
     const wakes: WorkerTrigger[] = [{ kind: 'times', days: [0, 1, 2, 3, 4, 5, 6], at: ['11:00'] }]
@@ -766,6 +951,7 @@ describe('shares the read', () => {
         observeSteps: () => () => undefined,
         watchCards: () => () => undefined,
         readCards: async () => [],
+        readSteps: async () => [],
         now: () => Date.now(),
         timeZone: () => 'UTC'
       })

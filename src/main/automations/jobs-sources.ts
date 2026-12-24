@@ -5,7 +5,8 @@
  * Workers are a second consumer of phase 5's sources. This turns the shared reader's PR reads, the
  * mission pass, the board and the clock into `jobs-core.ts` inputs. A change is always the difference
  * between a job's stored `facts` and what is read now, so what happened while Harnu was closed is found
- * the same way as what happens while it runs.
+ * the same way as what happens while it runs. A finish fact that cannot be read at boot holds the
+ * job's wakes until it is (`facts.prUnread`, `facts.stepUnread`).
  *
  * A wake line carries only PR numbers, shas, ids, enum words and logins that pass `safeToken`: no
  * title, body, branch or check name ever reaches it. A review or comment wakes only when its author can
@@ -19,6 +20,7 @@ import * as path from 'node:path'
 import type { CardLite, EventSourceDeps } from './event-sources'
 import {
   cardMovedEvent,
+  hashOf,
   prDiffEvents,
   REPO_RE,
   rollupOf,
@@ -32,6 +34,12 @@ import type { GithubReader } from './github-reader'
 import { GITHUB_LOGIN_RE, parseCollaborators, type ReaderPr } from './github-reader-core'
 import type { JobFacts, JobInput, JobReading, WakeEvent, WorkerJob } from './jobs-types'
 import { missedTime } from './times-core'
+
+/** The derived step states of one mission. */
+export interface MissionSteps {
+  missionId: string
+  states: Readonly<Record<string, string>>
+}
 
 export interface JobSourceDeps {
   /** The reader as a consumer of its own (`shareDemand`): its demand and stop touch no one else's. */
@@ -49,6 +57,11 @@ export interface JobSourceDeps {
   watchCards: EventSourceDeps['watchCards']
   /** The board of `folder` as it is now, for the boot read. */
   readCards(folder: string): Promise<CardLite[]>
+  /**
+   * The open missions of `root` (and mission `also`, open or not) as they derive now, for the boot
+   * read. Rejects when they cannot be read.
+   */
+  readSteps(root: string, also?: string): Promise<MissionSteps[]>
   now(): number
   /** IANA name of the zone a time of day is read in. */
   timeZone(): string
@@ -74,6 +87,8 @@ const HOUR_MS = 60 * 60_000
 /** The collaborators read is cached this long (R-10), and a failed one is not repeated this long. */
 const PEOPLE_TTL_MS = 24 * HOUR_MS
 const PEOPLE_RETRY_MS = 15 * 60_000
+/** How far before the last read's `updatedAt` the conversation is read again, for a late listing. */
+const CURSOR_OVERLAP_MS = 5 * 60_000
 const FULL_SHA = /^[0-9a-f]{40}$/
 
 type Reading = Required<Pick<JobReading, 'events'>> & JobReading & { facts: Partial<JobFacts> }
@@ -292,6 +307,89 @@ function timeEvents(job: WorkerJob, now: number, tz: string): WakeEvent[] {
   return [about ? { ...event, about } : event]
 }
 
+const needsSteps = (job: WorkerJob): boolean =>
+  job.finish.kind === 'step' || job.wakes.some((w) => w.kind === 'mission')
+
+const hearsCards = (job: WorkerJob): boolean => job.wakes.some((w) => w.kind === 'card')
+
+/** A stored digest back as an object; empty when there is none or it is not one. */
+const parsed = (digest: string | undefined): Record<string, unknown> => obj(json(digest ?? ''))
+
+/** One spelling per content, since facts are compared as strings. */
+const digestOf = (entries: Record<string, unknown>): string =>
+  JSON.stringify(Object.fromEntries(Object.entries(entries).sort(([a], [b]) => (a < b ? -1 : 1))))
+
+/**
+ * What one mission's step states say to one job: its step finish, and for a mission wake the steps that
+ * moved into done since the states in `facts.stepsSeen`. A mission not seen before is the baseline.
+ */
+function stepReading(
+  job: WorkerJob,
+  missionId: string,
+  states: MissionSteps['states'],
+  now: number
+): Reading {
+  const out = empty()
+  const f = job.finish
+  if (f.kind === 'step' && f.missionId === missionId) {
+    if (states[f.stepId] === 'done') out.finish = 'done'
+    if (job.facts.stepUnread) out.facts.stepUnread = false
+  }
+  // A step worker hears its own mission's other steps; any other worker hears every mission.
+  const hears =
+    job.wakes.some((w) => w.kind === 'mission') && (f.kind !== 'step' || f.missionId === missionId)
+  if (!hears) return out
+  const seen = parsed(job.facts.stepsSeen)
+  const last = seen[missionId]
+  const prev = last
+    ? Object.fromEntries(
+        Object.entries(obj(last)).map(([id, done]) => [id, done ? 'done' : 'todo'])
+      )
+    : undefined
+  out.events = stepDoneEvents(prev, states, { folder: job.folder, missionId, at: now })
+    .filter((e) => f.kind !== 'step' || !e.subject.endsWith(`#${f.stepId}`))
+    .map((e) => ({
+      key: e.key,
+      line: joined('step done', ...e.subject.slice('mission:'.length).split('#')),
+      label: 'step done'
+    }))
+  seen[missionId] = parsed(
+    digestOf(
+      Object.fromEntries(Object.entries(states).map(([id, s]) => [id, s === 'done' ? 1 : 0]))
+    )
+  )
+  out.facts.stepsSeen = digestOf(seen)
+  return out
+}
+
+/**
+ * The cards of a job's folder that changed status since `facts.cardsSeen`, those its deal names. A card
+ * not seen before wakes nothing. An empty read keeps what was seen.
+ */
+function cardReading(job: WorkerJob, cards: readonly CardLite[], now: number): Reading {
+  const out = empty()
+  if (!hearsCards(job) || cards.length === 0) return out
+  const seen = parsed(job.facts.cardsSeen)
+  const next: Record<string, unknown> = {}
+  for (const card of cards) {
+    const key = hashOf(card.slug)
+    next[key] = card.status
+    const before = seen[key]
+    if (typeof before !== 'string') continue
+    const moved = cardMovedEvent({ status: before }, card, job.folder, now)
+    if (!moved) continue
+    if (!job.wakes.some((w) => w.kind === 'card' && (!w.to || w.to === moved.to))) continue
+    out.events.push({
+      // The digest already stops repeats, so the same move made twice wakes twice.
+      key: `${moved.key}:${now}`,
+      line: joined('card moved', moved.subject.slice('card:'.length), moved.to),
+      label: 'card moved'
+    })
+  }
+  out.facts.cardsSeen = digestOf(next)
+  return out
+}
+
 /** The events the job has not heard yet. */
 function unheard(job: WorkerJob, events: readonly WakeEvent[]): WakeEvent[] {
   const seen = new Set(job.seenKeys.map((s) => s.key))
@@ -310,9 +408,7 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
   const unreadable = new Map<string, number>()
   let offRead: (() => void) | null = null
   let offSteps: (() => void) | null = null
-  /** `<root>\0<missionId>` to the step states of the last pass. */
-  const steps = new Map<string, Readonly<Record<string, string>>>()
-  const boards = new Map<string, { stop: () => void; statuses: Map<string, string> | null }>()
+  const boards = new Map<string, { stop: () => void; cards: Map<string, CardLite> | null }>()
   let demanded = '[]'
 
   const live = (id: string): WorkerJob | undefined =>
@@ -437,9 +533,11 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
     }
     const me = await operator()
     if (me === null) return { facts }
+    // Overlapped, since REST may list an item after the read its time belongs to; keys stop repeats.
     // Never before the job started: what was there at the hand-off is in the brief.
-    const sinceMs = Math.max(Date.parse(job.facts.prUpdatedAt ?? '') || 0, job.startedAt)
-    // Inclusive: a comment of the same second as the last read's `updatedAt`. Keys stop repeats.
+    const cursor = Date.parse(job.facts.prUpdatedAt ?? '') || 0
+    const sinceMs = Math.max(cursor - CURSOR_OVERLAP_MS, job.startedAt)
+    // Inclusive of `since` itself.
     const after = sinceMs - 1
     const read = await prConversation(
       freshPages,
@@ -480,9 +578,12 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
 
   async function githubReading(job: WorkerJob, prs: readonly ReaderPr[]): Promise<Reading> {
     const t = target(job)
-    const p = t && (await findPr(t, prs))
-    if (!t || !p) return empty()
-    const out = prReading(job, p, t.repo, deps.now())
+    if (!t) return empty()
+    const p = await findPr(t, prs)
+    const out = p ? prReading(job, p, t.repo, deps.now()) : empty()
+    // A branch with no open PR is an answer too; a numbered PR has to be found.
+    if (job.facts.prUnread && (p || t.number === undefined)) out.facts.prUnread = false
+    if (!p) return out
     if (out.finish === 'done' && job.finish.kind === 'pr') {
       out.quiet = await mergedByOperator(t.repo, p)
     }
@@ -498,76 +599,45 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
 
   // ---- the board and the mission pass ------------------------------------------------------
 
+  /** Every job the board of `folder` concerns, against the cards as they are now. */
   function judgeCards(folder: string): void {
-    const statuses = boards.get(folder)?.statuses
-    if (!statuses) return
+    const board = boards.get(folder)
+    if (!board?.cards) return
+    const cards = [...board.cards.values()]
     for (const job of liveJobs()) {
       const f = job.finish
-      if (f.kind !== 'card' || f.folder !== folder || statuses.get(f.slug) !== 'done') continue
-      void enqueue(job.id, (j) => feed(j, { finish: 'done' }))
+      const done =
+        f.kind === 'card' && f.folder === folder && board.cards.get(f.slug)?.status === 'done'
+      const hears = job.folder === folder && hearsCards(job)
+      if (!done && !hears) continue
+      void enqueue(job.id, (j) => {
+        const reading = hears ? cardReading(j, cards, deps.now()) : empty()
+        return feed(j, done ? { ...reading, finish: 'done' } : reading)
+      })
     }
   }
 
   function watchBoard(folder: string): void {
-    const board = { stop: (): void => undefined, statuses: null as Map<string, string> | null }
+    const board = { stop: (): void => undefined, cards: null as Map<string, CardLite> | null }
     boards.set(folder, board)
     board.stop = deps.watchCards(folder, {
       seed(cards) {
-        board.statuses = new Map(cards.map((c) => [c.slug, c.status]))
+        board.cards = new Map(cards.map((c) => [c.slug, c]))
         judgeCards(folder)
       },
       card(card) {
-        if (!board.statuses) return
-        const before = board.statuses.get(card.slug)
-        board.statuses.set(card.slug, card.status)
+        if (!board.cards) return
+        board.cards.set(card.slug, card)
         judgeCards(folder)
-        if (before === undefined) return
-        const moved = cardMovedEvent({ status: before }, card, folder, deps.now())
-        if (!moved) return
-        const id = moved.subject.slice('card:'.length)
-        const event: WakeEvent = {
-          key: moved.key,
-          line: joined('card moved', id, moved.to),
-          label: 'card moved'
-        }
-        for (const job of liveJobs()) {
-          if (job.folder !== folder) continue
-          const wanted = job.wakes.some((w) => w.kind === 'card' && (!w.to || w.to === moved.to))
-          if (wanted) void enqueue(job.id, (j) => feed(j, { events: [event] }))
-        }
       }
     })
   }
 
-  function onSteps(
-    root: string,
-    missionId: string,
-    states: Readonly<Record<string, string>>,
-    now: number
-  ): void {
-    const key = `${root}\u0000${missionId}`
-    const prev = steps.get(key)
-    steps.set(key, { ...states })
+  function onSteps(root: string, missionId: string, states: MissionSteps['states']): void {
+    const snapshot = { ...states }
     for (const job of liveJobs()) {
-      if (deps.missionRoot(job.folder) !== root) continue
-      const f = job.finish
-      const done = f.kind === 'step' && f.missionId === missionId && states[f.stepId] === 'done'
-      // A step worker hears its own mission's other steps; any other worker hears every mission.
-      const hears =
-        job.wakes.some((w) => w.kind === 'mission') &&
-        (f.kind !== 'step' || f.missionId === missionId)
-      const events = hears
-        ? stepDoneEvents(prev, states, { folder: job.folder, missionId, at: now })
-            .filter((e) => f.kind !== 'step' || !e.subject.endsWith(`#${f.stepId}`))
-            .map((e): WakeEvent => ({
-              key: e.key,
-              line: joined('step done', ...e.subject.slice('mission:'.length).split('#')),
-              label: 'step done'
-            }))
-        : []
-      if (done || events.length > 0) {
-        void enqueue(job.id, (j) => feed(j, { ...(done ? { finish: 'done' } : {}), events }))
-      }
+      if (!needsSteps(job) || deps.missionRoot(job.folder) !== root) continue
+      void enqueue(job.id, (j) => feed(j, stepReading(j, missionId, snapshot, deps.now())))
     }
   }
 
@@ -582,19 +652,20 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
       demanded = wanted
       deps.reader.setDemand({ prRepos, issueRepos: [], notificationRepos: [] })
     }
-    const needsSteps = jobs.some(
-      (j) => j.finish.kind === 'step' || j.wakes.some((w) => w.kind === 'mission')
-    )
-    if (needsSteps && !offSteps) offSteps = deps.observeSteps(onSteps)
-    else if (!needsSteps && offSteps) {
+    // A job held for a PR its deal no longer names would never be read again.
+    for (const job of jobs.filter((j) => j.facts.prUnread && !needsPr(j))) {
+      void enqueue(job.id, (j) => feed(j, { facts: { prUnread: false } }))
+    }
+    const wantsSteps = jobs.some(needsSteps)
+    if (wantsSteps && !offSteps) offSteps = deps.observeSteps(onSteps)
+    else if (!wantsSteps && offSteps) {
       offSteps()
       offSteps = null
-      steps.clear()
     }
     const folders = new Set<string>()
     for (const j of jobs) {
       if (j.finish.kind === 'card') folders.add(j.finish.folder)
-      if (j.wakes.some((w) => w.kind === 'card')) folders.add(j.folder)
+      if (hearsCards(j)) folders.add(j.folder)
     }
     for (const [folder, board] of [...boards]) {
       if (folders.has(folder)) continue
@@ -620,18 +691,46 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
       }
     }
     if (needsPr(job)) {
+      let listed = false
       await read('the PR', async () => {
-        const list = await deps.reader.prs(repoKey(job))
-        if (list.status === 'ok' && list.current) {
-          merge(reading, await githubReading(job, list.current.prs))
+        const list = await deps.reader.prs(repoKey(job)).catch(() => null)
+        const prs = list?.status === 'ok' && list.current ? list.current.prs : null
+        listed = prs !== null
+        // With no list, a numbered PR is still asked for by number.
+        if (prs || target(job)?.number !== undefined) {
+          merge(reading, await githubReading(job, prs ?? []))
         }
       })
+      // A numbered PR has to be found; for a branch the list is the answer. Unanswered, it may be
+      // merged: hold the wakes.
+      const answered = target(job)?.number === undefined ? listed : reading.facts.pr !== undefined
+      if (!answered) reading.facts.prUnread = true
+    }
+    if (needsSteps(job)) {
+      const finishing = job.finish.kind === 'step' ? job.finish.missionId : undefined
+      try {
+        let seen = job
+        for (const m of await deps.readSteps(deps.missionRoot(job.folder), finishing)) {
+          const one = stepReading(seen, m.missionId, m.states, deps.now())
+          merge(reading, one)
+          seen = { ...seen, facts: { ...seen.facts, ...one.facts } }
+        }
+        if (job.facts.stepUnread) reading.facts.stepUnread = false
+      } catch (err) {
+        log(`[workers] could not read the missions of ${job.id} at boot: ${String(err)}`)
+        if (finishing !== undefined) reading.facts.stepUnread = true
+      }
     }
     const f = job.finish
     if (f.kind === 'card') {
       await read('the card', async () => {
         const cards = await deps.readCards(f.folder)
         if (cards.some((c) => c.slug === f.slug && c.status === 'done')) reading.finish = 'done'
+      })
+    }
+    if (hearsCards(job)) {
+      await read('the board', async () => {
+        merge(reading, cardReading(job, await deps.readCards(job.folder), deps.now()))
       })
     }
     reading.events.push(...timeEvents(job, deps.now(), deps.timeZone()))
@@ -685,7 +784,6 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
       for (const board of boards.values()) board.stop()
       boards.clear()
       latest.clear()
-      steps.clear()
       deps.reader.stop()
     }
   }
