@@ -404,6 +404,19 @@ describe('U4 S-5 — stable and bounded', () => {
   })
 })
 
+describe('U4 S-5 ship — a page the graph leaves out is still searched', () => {
+  it('finds a dot name and a symbolic link by their words', async () => {
+    await write({ 'roadmap/.T1-draft': '# Draft\n\nThe cadence of the poller.\n' })
+    const elsewhere = path.join(root, 'note.md')
+    await fs.writeFile(elsewhere, '# Note\n\nThe poller has a cadence.\n')
+    await fs.symlink(elsewhere, path.join(dir, 'roadmap', 'T2-linked.md'))
+    const answer = await queryMemory(dir, 'poller cadence')
+    expect(answer.graph).toBe('on')
+    expect(ids(answer.pages).sort()).toEqual(['roadmap/.T1-draft', 'roadmap/T2-linked'])
+    expect(answer.pages.map((p) => p.missing)).toEqual([undefined, undefined])
+  })
+})
+
 describe('U4 S-5 ship — no part of a query grows the work without end', () => {
   it('weighs at most 32 of the identifiers it writes whole', () => {
     const query = Array.from({ length: 500 }, (_, i) => `id${i}-x`).join(' ')
