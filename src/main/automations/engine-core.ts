@@ -277,7 +277,7 @@ interface DueRun {
 }
 
 /** What a waiting run, or one that would wait, is for. */
-function causeOf(p: NonNullable<FolderState['pending']>): StartedBy {
+export function causeOf(p: NonNullable<FolderState['pending']>): StartedBy {
   if (p.key === 'manual') return { by: 'now', at: p.at }
   return p.line === 'times' ? { by: 'time', at: p.at } : { by: 'interval' }
 }
@@ -312,6 +312,24 @@ function evaluate(
   return { due, lastRunAt: consumed.length > 0 ? Math.max(...consumed) : lastRunAt }
 }
 
+/**
+ * The planned time a project still has to run, as the run that would wait for it: one that waits
+ * already, or one that is due and that no look at the clock has taken yet.
+ */
+export function owedTime(
+  a: StoredAutomation,
+  state: FolderState,
+  now: number,
+  tz: string
+): NonNullable<FolderState['pending']> | undefined {
+  if (!a.enabled) return undefined
+  if (state.pending?.line === 'times') return state.pending
+  const times = a.triggers.filter((t) => t.kind === 'times')
+  const look: Look = { onBeat: false, slept: false }
+  const { due } = evaluate(times, state.lastRunAt, a.ifMissed, now, tz, look)
+  return due && { key: `time:${due.at}`, ...due }
+}
+
 /** A project that may start in this look. */
 interface Candidate {
   a: StoredAutomation
@@ -325,8 +343,8 @@ interface Candidate {
   boot?: boolean
   /** An event run whose join has closed (R-4). */
   event?: QueuedRun
-  /** What a run on boot or a retry is for, when a time was owed (`owedTime`). */
-  owed?: StartedBy
+  /** The time a run on boot or a retry serves, when one was owed. */
+  owed?: FolderState['pending']
 }
 
 function withoutPending(s: FolderState): FolderState {
@@ -701,20 +719,11 @@ export function plan(
           candidates.push({ a, project, state: entry.state, waiting: true, event: q })
       }
 
-      // A run on boot and a retry also serve a time that was owed: then they are for that time.
-      const owedTime = (): { owed?: StartedBy } => {
-        const { pending, lastRunAt } = entry.state
-        if (pending?.line === 'times') return { owed: causeOf(pending) }
-        const times = a.triggers.filter((t) => t.kind === 'times')
-        const { due } = evaluate(times, lastRunAt, a.ifMissed, now, tz, look)
-        return due ? { owed: { by: 'time', at: due.at } } : {}
-      }
-
       // A project that runs on boot is not checked again by If missed, so one boot starts one run.
       if (state.reason === 'boot' && a.enabled && a.runOnBoot && !entry.state.paused) {
-        const owed = owedTime()
+        const owed = owedTime(a, entry.state, now, tz)
         entry.state = { ...withoutPending(entry.state), lastRunAt: now }
-        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true, ...owed })
+        if (holds(a)) candidates.push({ a, project, state: entry.state, boot: true, owed })
         else out.skip.push({ ...project, skipReason: 'condition' })
         continue
       }
@@ -730,9 +739,9 @@ export function plan(
       if (gate.due) {
         // A transient retry whose time has come runs even when no trigger is due.
         if (!queued && state.reason === 'beat') {
-          const owed = owedTime()
+          const owed = owedTime(a, entry.state, now, tz)
           entry.state = { ...entry.state, lastRunAt: now }
-          candidates.push({ a, project, state: entry.state, ...owed })
+          candidates.push({ a, project, state: entry.state, owed })
         }
         continue
       }
@@ -808,8 +817,8 @@ export function plan(
         entry.state = withoutPending(entry.state)
         continue
       }
-      const wanted = c.waiting ? entry.state.pending : c.keep
-      const startedBy = wanted ? causeOf(wanted) : (c.owed ?? (c.boot && { by: 'boot' as const }))
+      const wanted = c.waiting ? entry.state.pending : (c.keep ?? c.owed)
+      const startedBy = wanted ? causeOf(wanted) : c.boot && { by: 'boot' as const }
       out.start.push({ ...c.project, ...(startedBy ? { startedBy } : {}) })
       free--
       if (c.waiting) {

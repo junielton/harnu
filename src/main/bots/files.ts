@@ -175,7 +175,13 @@ export async function readHome(home: string): Promise<HomeContents> {
       )
     )
     if (entries[1].kind === 'missing') return { ok: false, error: 'homeGone', path: rules }
-    await (await openInHome({ home, file: rules }, READ)).close()
+    const handle = await openInHome({ home, file: rules }, READ)
+    try {
+      // A pipe, say, holds no instructions.
+      if (!isPlain(await handle.stat())) return { ok: false, error: 'homeFailed', path: rules }
+    } finally {
+      await handle.close()
+    }
   } catch (e) {
     return { ok: false, error: isBadHome(e) ? 'badHome' : 'homeFailed', path: home }
   }
@@ -198,6 +204,14 @@ export async function readHome(home: string): Promise<HomeContents> {
     journal: plain('journal', /^\d{4}-\d{2}-\d{2}\.md$/).map((f) => f.name),
     proposals: plain('proposals', /^[^.].*\.json$/s).map((f) => f.name)
   }
+}
+
+/** `readHome` for a bot. One whose whole project is gone cannot be helped by a save: `homeFailed`. */
+export async function readBotHome(bot: Bot): Promise<HomeContents> {
+  const found = await readHome(botHome(bot))
+  if (found.ok || found.error !== 'homeGone' || bot.home === 'general') return found
+  const project = await fs.stat(bot.folder).catch(() => null)
+  return project?.isDirectory() ? found : { ok: false, error: 'homeFailed', path: bot.folder }
 }
 
 /** What is not a plain file with one name is no note. */
@@ -311,7 +325,7 @@ export async function readBotContext(
   today: string
 ): Promise<string> {
   const home = botHome(bot)
-  const found = await readHome(home)
+  const found = await readBotHome(bot)
   if (!found.ok) throw new Error(`${CONTEXT_ERROR[found.error]}: ${found.path}`)
   const who = await readInHome(home, path.join(home, 'bot.md'), WHO_LIMIT + OVER)
   // It was there a moment ago. A bot never runs on instructions that were not read.
