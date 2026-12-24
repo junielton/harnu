@@ -706,8 +706,9 @@ export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResu
 
     if (target && !a.keepBoth && a.seen !== seenAs(target)) return no('OLD_CHANGED')
 
-    const title = a.edit ? stripHidden(a.edit.title).trim() : proposal.title
-    const body = a.edit ? stripHidden(a.edit.body).trim() : proposal.body
+    // A row parked earlier is stripped too: what is written is what the lane showed to be read.
+    const title = a.edit ? stripHidden(a.edit.title).trim() : stripHidden(proposal.title)
+    const body = a.edit ? stripHidden(a.edit.body).trim() : stripHidden(proposal.body)
     const twin = matchSupersede({ ...proposal, title, body }, live)
     if (twin && 'duplicate' in twin) return no('DUPLICATE')
 
