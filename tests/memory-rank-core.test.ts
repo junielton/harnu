@@ -489,6 +489,8 @@ describe('Q6 — the search gives the event loop turns', () => {
     setImmediate(beat)
     await queryMemory(dir, 'needle')
     running = false
+    // The stretch still open when the answer came.
+    most = Math.max(most, matched.pages)
 
     expect(most).toBeGreaterThan(0)
     expect(most).toBeLessThanOrEqual(64)
