@@ -352,10 +352,15 @@ positives base64 len 64: 3.5→92.0%  3.75→92.0%  4→92.0%  4.25→92.0%  4.5
   assignment) are caught by their rules instead.
 - **Speed: 57 ms per MB** with every rule on, against a 10 s hook budget (`d.ts:5109`). Round 1
   measured 9 ms. The round-2 `public-pem` filter searches back for a `BEGIN` line from every
-  candidate, and that search is the difference; W1 can index the `BEGIN`/`END` lines once per text.
-  The whole 26.4 MB corpus took 414 ms for the rules alone, so a large lockfile or log such as
-  `package-lock.json` never comes near the budget.
-- **One shape does: a long unbroken run of `[A-Za-z0-9_.-]`.** `secret-assignment`'s name part
+  candidate, and that search is the difference. It is
+  quadratic in the number of candidates: PR review measured 6.9 s on 588 KB of base64url lines with
+  `highEntropy` on. **W1 indexes the `-----BEGIN` and `-----END` positions once per text** (the same
+  `public-pem` results, no search per candidate). The two runs above do not show the cost: the 414 ms one,
+  over the whole 26.4 MB corpus, was rules only and never ran the search, and the 57 ms one ran it on a
+  lockfile, not on a worst case. W1 times `detect()` with `highEntropy` on over about 600 KB of random
+  base64url lines built at run time, once with no `BEGIN` line and once with an unclosed one at the top,
+  under a ceiling such as 1 s; the certificate-body case (03) still passes.
+- **Another slow shape: a long unbroken run of `[A-Za-z0-9_.-]`.** `secret-assignment`'s name part
   (`[A-Za-z0-9_.-]*?` before the secret word) is lazy and unbounded, and every `_`, `.` or `-` in the
   run is a new start, so the rule is quadratic there. Found in PR review (2.1 s at 267 KB of
   base64url, 11.8 s at 600 KB, over the 10 s hook budget). Reproduced on 2026-12-08 with the

@@ -230,7 +230,8 @@ export function detect(text: string, opts: DetectOptions): Finding[] {
 Known after PR review, kept as run: `secret-assignment`'s name part is unbounded and turns quadratic
 on a long run of `[A-Za-z0-9_.-]`. W1 starts the rule at the secret word (01 §5.3). Its value class also cuts a
 symbol password short, and `SECRET_KEY`, `APP_KEY`, an empty URL user and a JSON `Authorization` header
-are missed (01 §2).
+are missed (01 §2). The `public-pem` filter searches the text once per candidate, which is quadratic with
+`highEntropy` on; W1 indexes the markers (01 §5.3).
 
 ### 2.4 `hooks/register.ts`
 
