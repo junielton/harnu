@@ -1,0 +1,438 @@
+/**
+ * The bot gate (spec 2026-12-22-automations-p8-bots, S-1): AC-1, AC-2 and AC-4, and the check of the final
+ * command line. That the rules hold against a real `claude` is the probe's job (`scripts/dev/bot-gate-probe.mjs`).
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+const h = vi.hoisted(() => ({ userDataDir: '' }))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userDataDir,
+    getAppPath: (): string => h.userDataDir
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+vi.mock('../../src/main/claude-reader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scanFolders: async (): Promise<unknown[]> => []
+}))
+
+import {
+  buildGate,
+  checkHome,
+  gateProblems,
+  withGate,
+  type BotColumn,
+  type GateInput
+} from '../../src/main/bots/gate-core'
+import { checkSandbox, type SandboxProbeDeps } from '../../src/main/bots/sandbox-probe'
+import { credentialPaths } from '../../src/main/mcp/credential-files'
+import { closeMcpServer, registerMcpServer, writeScopedMcpConfig } from '../../src/main/mcp/server'
+import { createConfirmCore } from '../../src/main/mcp/confirm-core'
+import { writeEndpoint } from '../../src/main/companion/rendezvous'
+import { mkRealTmpAsync } from '../helpers/tmp'
+
+const HOME = '/work/repo/.harnu/bots/ada'
+const input = (column: BotColumn, over: Partial<GateInput> = {}): GateInput => ({
+  column,
+  bot: { id: 'b1' },
+  home: HOME,
+  otherHomes: ['/work/repo/.harnu/bots/bob'],
+  workFolder: '/work/repo',
+  mainCheckout: '/work/repo',
+  otherWorktrees: ['/work/repo/.claude/worktrees/w1'],
+  gitDir: '/work/repo/.git',
+  userData: '/data/Harnu App',
+  webSwitch: false,
+  verbs: ['notify'],
+  recordId: 'r1',
+  hooks: null,
+  ...over
+})
+
+interface Settings {
+  permissions: { allow: string[]; deny: string[]; disableBypassPermissionsMode: string }
+  sandbox?: {
+    enabled: boolean
+    failIfUnavailable: boolean
+    autoAllowBashIfSandboxed: boolean
+    allowUnsandboxedCommands: boolean
+    filesystem: { allowWrite: string[]; denyWrite: string[]; denyRead: string[] }
+    network: { allowedDomains: string[] }
+  }
+  hooks: Record<string, { hooks: { type: string; command: string }[] }[]>
+}
+const settingsOf = (i: GateInput): Settings => buildGate(i).settings as unknown as Settings
+const flagValue = (argv: string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1]
+
+const CLAUDE_FILES = (root: string): string[] => [
+  `Edit(/${root}/.mcp.json)`,
+  `Edit(/${root}/.claude/settings.json)`,
+  `Edit(/${root}/.claude/settings.local.json)`,
+  `Edit(/${root}/.claude/hooks/**)`,
+  `Edit(/${root}/.claude/skills/**)`,
+  `Edit(/${root}/.claude/agents/**)`,
+  `Edit(/${root}/.claude/commands/**)`
+]
+const SETUP_FILES = (root: string): string[] => [
+  `Edit(/${root}/WORKTREE.md)`,
+  `Edit(/${root}/worktree-manifest.md)`,
+  `Edit(/${root}/WORKTREE.local.md)`,
+  `Edit(/${root}/.claude/worktree.md)`,
+  `Edit(/${root}/bin/worktree/worktree.config.json)`
+]
+const COMMON_DENY = [
+  'Edit(//work/repo/.harnu/bots/bob/**)',
+  'Edit(//data/Harnu App/**)',
+  'Edit(//work/repo/.harnu/memory/**)',
+  'Edit(//work/repo/.harnu/missions-v4/**)',
+  ...CLAUDE_FILES('/work/repo'),
+  ...SETUP_FILES('/work/repo'),
+  ...CLAUDE_FILES('/work/repo/.claude/worktrees/w1'),
+  'Edit(//work/repo/.git/config)',
+  'Edit(//work/repo/.git/config.worktree)',
+  'Edit(//work/repo/.git/hooks/**)',
+  'Read(//data/Harnu App/harnu.mcp.json)',
+  'Read(//data/Harnu App/capy.mcp.json)',
+  'Read(//data/Harnu App/scoped-mcp/**)',
+  'Read(//data/Harnu App/mcp-token.json)',
+  'Read(//data/Harnu App/companion/endpoint.json)'
+]
+const NOTES = ['memory', 'journal', 'proposals'].map((n) => `${HOME}/${n}`)
+const ALLOW_NOTES = NOTES.map((n) => `Edit(/${n}/**)`)
+
+describe('builds the gate settings', () => {
+  const readOnly = ['Read', 'Grep', 'Glob', 'Skill']
+  const shell = [...readOnly, 'Bash', 'WebFetch', 'WebSearch', 'Agent']
+  const work = 'Edit(//work/repo/**)'
+  const verb = 'mcp__harnu__notify'
+  const rows: [BotColumn, string[], string[]][] = [
+    ['read-only', [...readOnly, 'Edit', 'Write'], [...ALLOW_NOTES, ...readOnly, verb]],
+    [
+      'make-changes',
+      [...shell, 'Edit', 'Write', 'NotebookEdit'],
+      [...ALLOW_NOTES, work, ...shell, verb]
+    ],
+    [
+      'talk',
+      [...shell, 'Edit', 'Write', 'NotebookEdit', 'AskUserQuestion'],
+      [...ALLOW_NOTES, work, ...shell, 'AskUserQuestion', verb]
+    ],
+    [
+      'talk-no-sandbox',
+      [...readOnly, 'Edit', 'Write', 'WebFetch', 'AskUserQuestion'],
+      [...ALLOW_NOTES, ...readOnly, 'WebFetch', 'AskUserQuestion', verb]
+    ],
+    [
+      'child',
+      [...shell, 'Edit', 'Write', 'NotebookEdit', 'AskUserQuestion'],
+      [work, ...shell, 'AskUserQuestion']
+    ]
+  ]
+
+  it.each(rows)('%s: the tools, what is allowed and what is denied', (column, tools, allow) => {
+    const { flags } = buildGate(input(column))
+    const s = settingsOf(input(column))
+    expect(flagValue(flags, '--tools')?.split(',').sort()).toEqual([...tools].sort())
+    expect([...s.permissions.allow].sort()).toEqual([...allow].sort())
+    const own = column === 'child' ? `Edit(/${HOME}/**)` : `Edit(/${HOME}/bot.md)`
+    expect([...s.permissions.deny].sort()).toEqual([own, ...COMMON_DENY].sort())
+    expect(s.permissions.disableBypassPermissionsMode).toBe('disable')
+  })
+
+  it.each(rows)('%s: the other flags', (column) => {
+    const { flags, settings } = buildGate(input(column))
+    expect(flags.slice(0, 7)).toEqual([
+      '--settings',
+      JSON.stringify(settings),
+      '--setting-sources',
+      '',
+      '--strict-mcp-config',
+      '--permission-mode',
+      'default'
+    ])
+  })
+
+  it('only a session with a shell has a sandbox, which cannot be left', () => {
+    for (const column of ['read-only', 'talk-no-sandbox'] as const) {
+      expect(settingsOf(input(column))).not.toHaveProperty('sandbox')
+    }
+    for (const column of ['make-changes', 'talk', 'child'] as const) {
+      const { sandbox, permissions } = settingsOf(input(column))
+      expect(sandbox).toMatchObject({
+        enabled: true,
+        failIfUnavailable: true,
+        autoAllowBashIfSandboxed: true,
+        allowUnsandboxedCommands: false,
+        network: { allowedDomains: ['*'] }
+      })
+      // The sandbox and the file tools protect the same paths.
+      const bare = (tool: string): string[] =>
+        permissions.deny
+          .filter((r) => r.startsWith(`${tool}(`))
+          .map((r) => r.slice(tool.length + 2, -1).replace(/\/\*\*$/, ''))
+      expect(sandbox?.filesystem.denyWrite).toEqual(bare('Edit'))
+      expect(sandbox?.filesystem.denyRead).toEqual(bare('Read'))
+      expect(sandbox?.filesystem.allowWrite).toEqual(column === 'child' ? [] : NOTES)
+    }
+  })
+
+  it('a general bot works in its home, and its bot.md stays denied there', () => {
+    const general = input('talk', {
+      home: '/u/Harnu/bots/ada',
+      workFolder: '/u/Harnu/bots/ada',
+      mainCheckout: undefined,
+      gitDir: undefined,
+      otherWorktrees: []
+    })
+    const s = settingsOf(general)
+    expect(s.permissions.allow).toContain('Edit(//u/Harnu/bots/ada/**)')
+    expect(s.permissions.deny).toContain('Edit(//u/Harnu/bots/ada/bot.md)')
+    expect(s.sandbox?.filesystem.allowWrite).toEqual([])
+    expect(s.permissions.deny.join()).not.toContain('undefined')
+  })
+
+  it('a session in a worktree is also kept from the main checkout', () => {
+    const s = settingsOf(input('child', { workFolder: '/work/repo/.claude/worktrees/w2' }))
+    expect(s.permissions.deny).toEqual(
+      expect.arrayContaining([
+        ...CLAUDE_FILES('/work/repo/.claude/worktrees/w2'),
+        ...SETUP_FILES('/work/repo/.claude/worktrees/w2'),
+        ...CLAUDE_FILES('/work/repo'),
+        ...SETUP_FILES('/work/repo')
+      ])
+    )
+  })
+
+  it('the web switch only adds WebFetch to read only', () => {
+    const tools = (c: BotColumn, webSwitch: boolean): string | undefined =>
+      flagValue(buildGate(input(c, { webSwitch })).flags, '--tools')
+    expect(tools('read-only', true)).toBe(`${tools('read-only', false)},WebFetch`)
+    for (const c of ['make-changes', 'talk', 'talk-no-sandbox', 'child'] as const) {
+      expect(tools(c, true)).toBe(tools(c, false))
+    }
+  })
+
+  it('a folder name with pattern characters is matched as itself', () => {
+    const { permissions } = settingsOf(input('talk', { home: '/w/a [x] *b? \\c (d)/ada' }))
+    expect(permissions.deny).toContain('Edit(//w/a \\[x\\] \\*b\\? \\\\c (d)/ada/bot.md)')
+  })
+
+  it("adds its own hooks after the bridge's, and they write what they are given", async () => {
+    const userData = await mkRealTmpAsync("harnu gate's-")
+    await fs.mkdir(path.join(userData, 'bot-sessions', 'b1'), { recursive: true })
+    const bridge = { type: 'http', url: 'http://127.0.0.1:1/x' }
+    const { hooks } = settingsOf(
+      input('talk', {
+        userData,
+        hooks: { SessionStart: [{ hooks: [bridge] }], SessionEnd: [{ hooks: [bridge] }] }
+      })
+    )
+    expect(hooks.SessionStart[0].hooks[0]).toEqual(bridge)
+    expect(hooks.SessionEnd).toEqual([{ hooks: [bridge] }])
+    for (const [event, file] of [
+      ['SessionStart', 'r1.starts'],
+      ['Stop', 'r1.turns']
+    ]) {
+      const command = hooks[event].at(-1)?.hooks[0].command as string
+      for (const id of ['a', 'b']) execFileSync('sh', ['-c', command], { input: `{"id":"${id}"}` })
+      const written = await fs.readFile(path.join(userData, 'bot-sessions', 'b1', file), 'utf8')
+      expect(written).toBe('{"id":"a"}\n{"id":"b"}\n')
+    }
+    await fs.rm(userData, { recursive: true, force: true })
+  })
+})
+
+describe('builds the gate settings: every credential file is denied', () => {
+  beforeAll(async () => {
+    h.userDataDir = await mkRealTmpAsync('harnu-gate-ud-')
+    await registerMcpServer(() => null, {
+      bridge: { dispatch: async () => ({}) } as never,
+      confirm: createConfirmCore({
+        send: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+        now: () => Date.now()
+      })
+    })
+  })
+  afterAll(async () => {
+    await closeMcpServer()
+    await fs.rm(h.userDataDir, { recursive: true, force: true })
+  })
+
+  it('no file the server or the companion writes holds a token outside the list', async () => {
+    const dir = h.userDataDir
+    const scoped = await writeScopedMcpConfig({ role: 'observer', folder: '/work/repo' })
+    await fs.mkdir(path.join(dir, 'companion'), { recursive: true })
+    await writeEndpoint(path.join(dir, 'companion'), {
+      v: 1,
+      transport: 'tcp',
+      token: 'companion-token',
+      bootId: 'b_1',
+      protoMin: 1,
+      protoMax: 1,
+      writtenAt: 1
+    } as never)
+    const main = JSON.parse(await fs.readFile(path.join(dir, 'mcp-token.json'), 'utf8')) as {
+      token: string
+    }
+    const bearer = /Bearer ([^"]+)/.exec(await fs.readFile(scoped as string, 'utf8'))?.[1] as string
+    const secrets = [main.token, bearer, 'companion-token']
+
+    const holding: string[] = []
+    for (const e of await fs.readdir(dir, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile()) continue
+      const p = path.join(e.parentPath, e.name)
+      const text = await fs.readFile(p, 'utf8')
+      if (secrets.some((s) => text.includes(s))) holding.push(p)
+    }
+    expect(holding.length).toBeGreaterThanOrEqual(4)
+    const listed = credentialPaths(dir)
+    const covered = (p: string): boolean =>
+      listed.some((c) => (c.kind === 'file' ? c.path === p : p.startsWith(c.path + path.sep)))
+    expect(holding.filter((p) => !covered(p))).toEqual([])
+  })
+})
+
+describe('refuses symlinks', () => {
+  type Entry = Parameters<typeof checkHome>[0]['entries'][number]
+  const good: Entry[] = [
+    { path: HOME, kind: 'folder', links: 5 },
+    { path: `${HOME}/bot.md`, kind: 'file', links: 1 },
+    ...NOTES.map((p): Entry => ({ path: p, kind: 'folder', links: 2 })),
+    { path: `${HOME}/memory/fact.md`, kind: 'file', links: 1 }
+  ]
+  const withEntry = (e: Entry): Entry[] => [...good.filter((g) => g.path !== e.path), e]
+
+  it('accepts a plain home, and one with parts still missing', () => {
+    expect(checkHome({ home: HOME, entries: good })).toEqual({ ok: true, skip: [] })
+    const missing = withEntry({ path: `${HOME}/journal`, kind: 'missing', links: 0 })
+    expect(checkHome({ home: HOME, entries: missing })).toEqual({ ok: true, skip: [] })
+  })
+
+  it.each([HOME, `${HOME}/bot.md`, ...NOTES])('refuses a link at %s', (p) => {
+    expect(
+      checkHome({ home: HOME, entries: withEntry({ path: p, kind: 'link', links: 1 }) })
+    ).toEqual({ ok: false, path: p })
+  })
+
+  it('refuses a bot.md that has a second name', () => {
+    const p = `${HOME}/bot.md`
+    expect(
+      checkHome({ home: HOME, entries: withEntry({ path: p, kind: 'file', links: 2 }) })
+    ).toEqual({ ok: false, path: p })
+  })
+
+  it('skips a linked note and keeps the others', () => {
+    const entries: Entry[] = [
+      ...good,
+      { path: `${HOME}/memory/soft.md`, kind: 'link', links: 1 },
+      { path: `${HOME}/journal/hard.md`, kind: 'file', links: 2 }
+    ]
+    expect(checkHome({ home: HOME, entries })).toEqual({
+      ok: true,
+      skip: [`${HOME}/memory/soft.md`, `${HOME}/journal/hard.md`]
+    })
+  })
+})
+
+describe('reports an unavailable sandbox', () => {
+  const deps = (platform: NodeJS.Platform, present: string[], starts = true): SandboxProbeDeps => ({
+    platform,
+    has: async (name) => present.includes(name),
+    runs: async () => starts
+  })
+
+  it('macOS needs sandbox-exec', async () => {
+    expect(await checkSandbox(deps('darwin', ['/usr/bin/sandbox-exec']))).toEqual({ ok: true })
+    expect(await checkSandbox(deps('darwin', []))).toEqual({ ok: false, why: 'missing' })
+  })
+
+  it('Linux needs bwrap and socat, and gives the command for its package manager', async () => {
+    expect(await checkSandbox(deps('linux', ['bwrap', 'socat']))).toEqual({ ok: true })
+    const missing = (manager: string): ReturnType<typeof checkSandbox> =>
+      checkSandbox(deps('linux', ['bwrap', manager]))
+    for (const [manager, command] of [
+      ['apt-get', 'sudo apt-get install bubblewrap socat'],
+      ['dnf', 'sudo dnf install bubblewrap socat'],
+      ['pacman', 'sudo pacman -S bubblewrap socat'],
+      ['zypper', 'sudo zypper install bubblewrap socat']
+    ]) {
+      expect(await missing(manager)).toEqual({ ok: false, why: 'missing', command })
+    }
+    expect(await checkSandbox(deps('linux', ['socat']))).toEqual({ ok: false, why: 'missing' })
+  })
+
+  it('a bwrap that does not start, and Windows', async () => {
+    expect(await checkSandbox(deps('linux', ['bwrap', 'socat'], false))).toEqual({
+      ok: false,
+      why: 'cannot-start'
+    })
+    expect(await checkSandbox(deps('win32', []))).toEqual({ ok: false, why: 'windows' })
+  })
+})
+
+describe('checks the final command line', () => {
+  const gate = buildGate(input('talk'))
+  const line = (...extra: string[]): string[] =>
+    withGate(['--session-id', 'abc', ...extra, '--', '--settings is only text here'], gate)
+  const config = '/data/Harnu App/scoped-mcp/s1.json'
+
+  it('accepts the gate with what Harnu adds', () => {
+    const argv = line(
+      '--model',
+      'opus',
+      '--append-system-prompt',
+      '--- who you are',
+      '--mcp-config',
+      config,
+      '--plugin-dir',
+      '/data/Harnu App/skills/1a/harnu'
+    )
+    expect(gateProblems(argv, gate)).toEqual([])
+    expect(argv.at(-1)).toBe('--settings is only text here')
+  })
+
+  it.each([
+    ['--settings', '{}'],
+    ['--settings={}'],
+    ['--setting-sources', 'user'],
+    ['--permission-mode', 'bypassPermissions'],
+    ['--dangerously-skip-permissions'],
+    ['--allow-dangerously-skip-permissions'],
+    ['--allowedTools', 'Bash'],
+    ['--allowed-tools', 'Bash'],
+    ['--tools', 'Monitor'],
+    ['--add-dir', '/'],
+    ['--mcp-config', '/tmp/mine.json'],
+    ['--mcp-config', '/data/Harnu App/scoped-mcp/../harnu.mcp.json'],
+    ['--mcp-config', config, '/tmp/mine.json'],
+    ['--mcp-config', config, '--mcp-config', config],
+    ['--plugin-dir', '/data/Harnu App/companion/mod'],
+    ['--agents', '{}'],
+    ['--resume', '--fork-session'],
+    ['a stray word']
+  ])('refuses %s %s', (...extra) => {
+    expect(gateProblems(line(...extra), gate)).not.toEqual([])
+  })
+
+  it('refuses a line that lost any part of the gate', () => {
+    expect(gateProblems(['--session-id', 'abc'], gate)).toHaveLength(5)
+    expect(gateProblems(withGate([], buildGate(input('child'))), gate)).not.toEqual([])
+    // Past the separator the flags are only prompt text.
+    expect(gateProblems(['--', ...gate.flags], gate)).toHaveLength(5)
+  })
+
+  it('a child gets no MCP config at all', () => {
+    const child = buildGate(input('child'))
+    expect(gateProblems(withGate(['--mcp-config', config], child), child)).not.toEqual([])
+  })
+})

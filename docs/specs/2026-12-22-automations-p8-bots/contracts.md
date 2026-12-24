@@ -123,7 +123,7 @@ type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'ch
 
 interface GateInput {
   column: BotColumn
-  bot: Bot
+  bot: { id: string }
   home: string // real path
   otherHomes: string[] // real paths of every other bot
   workFolder: string // real path the session starts in
@@ -138,7 +138,8 @@ interface GateInput {
 }
 interface Gate {
   settings: Record<string, unknown> // the one --settings value
-  flags: string[] // every other flag the gate owns
+  flags: string[] // every flag the gate owns, --settings included
+  accepts: { mcpConfigDir: string | null; pluginRoot: string } // where the caller's own two flags may point
 }
 function buildGate(input: GateInput): Gate
 interface HomeFacts {
@@ -155,11 +156,12 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 
 - **Flags**, for every column: `--settings <json>`, `--setting-sources ''`, `--strict-mcp-config`,
   `--permission-mode default`, `--tools <comma list of the column>`. Harnu's `--mcp-config` when `verbs` is not
-  empty, and the staged skills' `--plugin-dir`, are added by the caller and accepted by `gateProblems`. Any
+  empty, and the staged skills' `--plugin-dir`, are added by the caller and accepted by `gateProblems`. The list is closed: a flag `gateProblems`
+  does not know is a problem, so a caller that needs a new one adds it there. Any
   other `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, `--allowedTools`, `--permission-mode` or
   bypass flag is a problem.
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
-  for a file and `Edit(//abs/path/**)` for a folder. A tool is allowed by its name, a verb by
+  for a file and `Edit(//abs/path/**)` for a folder, with `\`, `*`, `?`, `[` and `]` in the path escaped by a `\`. A tool is allowed by its name, a verb by
   `mcp__harnu__<verb>`.
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
