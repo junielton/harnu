@@ -1773,7 +1773,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_query',
     description:
-      "Search this project's Harnu memory (`.harnu/memory/`) — good for 'why did we choose X?' (decisions) or 'what's the status of T…?' (roadmap). Returns `pages`, ranked (decisions and typed pages above cards, digests and archive), with the pages one link away from them marked `via: 'link'` (at most half of `limit` while a matching page is left out), and `matches`: the matching lines, page by page in that order, with their line number. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
+      "Search this project's Harnu memory (`.harnu/memory/`). Ask in plain words, such as 'why did we choose X?' or 'what is the status of T…?'. Returns `pages`, best first: those holding every word, then those holding some (`missing` names the words a page lacks), decisions and typed pages weighing more than cards, digests and archive within each; pages one link away join them as `via: 'link'` (at most half of `limit` while a matching page is left out). `matches` holds the matching lines with their number, page by page, the lines with the most words first. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
     inputSchema: z.object({
       folder: z
         .string()
@@ -1782,7 +1782,9 @@ export const MCP_TOOLS: McpToolDef[] = [
       query: z
         .string()
         .min(1)
-        .describe('Case-insensitive substring to grep for across the memory.'),
+        .describe(
+          'A question, words or an identifier. Case and accents do not matter; common English and Portuguese words do not count; at most 32 words count.'
+        ),
       graph: z
         .boolean()
         .optional()
