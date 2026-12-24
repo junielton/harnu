@@ -354,7 +354,7 @@ Which model and effort level a card actually launches with is controlled by a ro
 
 ## Handing work to a worker
 
-A **worker** is a session Harnu runs toward one goal, usually getting a pull request merged, so you can stop watching it. Ask a session to hand the work off and it starts one with `start_worker`: the folder, the goal, what ends it, and a brief. This runs without asking, like starting any other session.
+A **worker** is a session Harnu runs toward one goal, usually getting a pull request merged, so you can stop watching it. Ask a session to hand the work off and it starts one with `start_worker`: the folder, the goal, what ends it, and a brief. This runs without asking, like starting any other session. You can also [start one yourself](automations.md#workers), from a session's right-click menu or from **New** on the Automations screen.
 
 **It sleeps between events.** When its turn ends, its process ends: a sleeping worker uses no memory and no tokens. A check that turns red, a conflict with the base branch, or a review or comment from someone with push access to the repository wakes it. Its own pushes and comments don't, and neither does anything else posted under your GitHub sign-in. At most 2 workers work at once; the others wait, as does one whose folder has another session working in it. Waking one needs a Harnu window open.
 
