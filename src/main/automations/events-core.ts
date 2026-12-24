@@ -378,6 +378,13 @@ export function isProjectPath(p: unknown): p is string {
 }
 
 /**
+ * The link cache a `memory_query` writes: an automation that searches would start itself again. It is
+ * the `.index` of a memory folder in the repo, or of a central one, `<name>--<8 hex>`
+ * (`centralMemoryFolderName`), which can sit inside a watched project.
+ */
+const LINK_CACHE = /(?:^|\/)(?:\.harnu\/memory|[^/]+--[0-9a-f]{8})\/\.index(?:\/|$)/
+
+/**
  * Whether a change at `changedRel` (relative to the project) is one the file trigger at `triggerPath`
  * listens to: the path itself or anything under it, never inside `.git/` or `node_modules/`.
  */
@@ -385,8 +392,7 @@ export function fileTriggerMatches(triggerPath: string, changedRel: string): boo
   const changed = normalPath(changedRel)
   const parts = changed.split('/')
   if (parts.includes('.git') || parts.includes('node_modules')) return false
-  // The link cache a `memory_query` writes: an automation that searches would start itself again.
-  if (`/${changed}/`.includes('/.harnu/memory/.index/')) return false
+  if (LINK_CACHE.test(changed)) return false
   const path = normalPath(triggerPath)
   return path === '.' || changed === path || changed.startsWith(path + '/')
 }

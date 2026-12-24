@@ -11,7 +11,7 @@
 // Transcripts are streamed, at most half the CPUs at a time.
 
 import { execFileSync } from 'node:child_process'
-import { createReadStream, existsSync, promises as fs } from 'node:fs'
+import { createReadStream, existsSync, mkdtempSync, promises as fs, rmSync } from 'node:fs'
 import { availableParallelism, cpus, homedir, tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -189,10 +189,31 @@ async function loadQueryMemory(dir) {
   return (await import(pathToFileURL(outfile).href)).queryMemory
 }
 
+/** Run `work` on a new temporary folder, removed when it ends and when the run is interrupted. */
+async function withTempDir(prefix, work) {
+  let dir = null
+  const remove = () => {
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+  // `once` takes the handler off first, so raising the signal again ends the process as it would.
+  const interrupted = (signal) => {
+    remove()
+    process.kill(process.pid, signal)
+  }
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  for (const signal of signals) process.once(signal, interrupted)
+  try {
+    dir = mkdtempSync(path.join(tmpdir(), prefix))
+    return await work(dir)
+  } finally {
+    remove()
+    for (const signal of signals) process.off(signal, interrupted)
+  }
+}
+
 /** What memory_query answers for every question, asked on a copy of the pages read above. */
 async function askMemoryQuery(files, questions, graph) {
-  const dir = await fs.mkdtemp(path.join(tmpdir(), 'memory-bench-'))
-  try {
+  return withTempDir('memory-bench-', async (dir) => {
     const copy = path.join(dir, 'memory')
     for (const { page, content } of files) {
       const file = path.join(copy, `${page}.md`)
@@ -206,10 +227,8 @@ async function askMemoryQuery(files, questions, graph) {
       if (answer.graph === 'unavailable') throw new Error('memory_query could not build the index')
       return answer
     }
-    return await collectAnswers(questions, search, { graph })
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true })
-  }
+    return collectAnswers(questions, search, { graph })
+  })
 }
 
 async function foldFile(file) {
