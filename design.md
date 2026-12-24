@@ -11368,7 +11368,9 @@ false`, or no pass has read it yet): neutral badge **Unknown**, an `Info` 12px g
 overlay class for the backdrop, Esc and a focus trap), opened only from the card's one-time callout. Mockup screen
 `docker-pool-advice.html`. Eyebrow "Docker address pools", title "Add more room for Docker networks", body "Docker is using
 its default address pools, which hold {total} networks. Free slots fell to {free} on this machine. A wider pool gives every
-compose project room to start." Two numbered steps:
+compose project room to start." `{free}` is `squeezeFree`, the lowest free count recorded at or below the mark on these
+pools (not the current count, which may have risen since); saved state without it falls back to the current free count. Two
+numbered steps:
 
 1. "Add this to `/etc/docker/daemon.json`" with the caption "If the file already exists, add the key to it instead of
    replacing the file. Pick a range your VPN and LAN don't use." and a mono code block holding
