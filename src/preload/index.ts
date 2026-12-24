@@ -67,6 +67,8 @@ import type { KokoroInstallPlan, KokoroProgress, KokoroStatus } from '../main/sp
 import type { AgentSpeechPrefs } from '../main/speech-gate-core'
 import type { ClaudeChangelogState } from '../main/claude-changelog-state'
 import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
+import type { StartupMode } from '../main/startup-mode'
+export type { StartupMode }
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 import type {
   AutomationList,
@@ -2807,6 +2809,9 @@ const api = {
    */
   claudeConfigGetResolved: (folderPath?: string): Promise<ClaudeBootConfig> =>
     ipcRenderer.invoke('claudeConfig:getResolved', folderPath),
+  /** The permission mode a new session of the folder would start with. */
+  claudeConfigStartupMode: (folderPath: string): Promise<StartupMode> =>
+    ipcRenderer.invoke('claudeConfig:startupMode', folderPath),
   claudeConfigSetFolder: (folderPath: string, cfg: ClaudeBootConfig): Promise<ClaudeBootConfig> =>
     ipcRenderer.invoke('claudeConfig:setFolder', folderPath, cfg),
 
