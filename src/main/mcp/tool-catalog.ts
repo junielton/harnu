@@ -1773,7 +1773,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_query',
     description:
-      "Search this project's Harnu memory (`.harnu/memory/`) — good for 'why did we choose X?' (decisions) or 'what's the status of T…?' (roadmap). Returns `pages`, ranked (decisions and typed pages above cards, digests and archive), with the pages one link away from them marked `via: 'link'` (at most half of `limit` while a matching page is left out), and `matches`: the matching lines, page by page in that order, with their line number. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
+      "Search this project's Harnu memory (`.harnu/memory/`). Ask in plain words, such as 'why did we choose X?' or 'what is the status of T…?'. Returns `pages`, best first: those where the query stands as written (as whole words before inside other words), then by how many words their best passage (8 lines in a row, under one heading) lacks; among pages lacking as many, decisions and typed pages weigh more than cards, digests and archive. With four words or more that count, a page needs two of them, or one when no page has two. `missing` names the words nowhere on a page. Pages one link away join as `via: 'link'` (at most half of `limit` while a matching page is left out). `matches` holds the matching lines with their number, page by page, at most 8 a page: those with the query as written first, then those with the most words. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
     inputSchema: z.object({
       folder: z
         .string()
@@ -1782,7 +1782,9 @@ export const MCP_TOOLS: McpToolDef[] = [
       query: z
         .string()
         .min(1)
-        .describe('Case-insensitive substring to grep for across the memory.'),
+        .describe(
+          'A question, words or an identifier. Case and Latin, Greek and Cyrillic accents do not matter, marks such as Japanese voicing marks and Hindi vowel signs do; a word with capitals inside (GitHub) is one word; common English and Portuguese words do not count; at most 32 words count.'
+        ),
       graph: z
         .boolean()
         .optional()

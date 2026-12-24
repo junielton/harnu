@@ -242,8 +242,10 @@ describe('AC-6.3 — recall at create', () => {
 describe('AC-6.2 — memory_query shows a superseded decision with its successor (on the wire)', () => {
   it('names the successor next to the stale line', async () => {
     const r = await ok('memory_query', { folder: main, query: 'Poll the steward every minute' })
-    const matches = r.matches as Array<{ supersededBy?: { text: string } }>
-    expect(matches).toHaveLength(1)
+    const matches = r.matches as Array<{ text: string; supersededBy?: { text: string } }>
+    // Lines holding some of the words follow; the line with the query as written leads.
+    expect(matches[0].text).toBe('## Poll the steward every minute')
     expect(matches[0].supersededBy?.text).toBe('Wake the steward on events')
+    expect(matches.slice(1).map((m) => m.supersededBy)).toEqual([undefined])
   })
 })

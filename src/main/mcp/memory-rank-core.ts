@@ -2,8 +2,9 @@
  * T624 S-2 — how `memory_query` ranks its answer, pure (ADR-0001: no `fs`, no clock): which pages
  * lead, which pages one link away join them, and which lines of each are returned.
  *
- * The matcher is an input: {@link substringMatcher} finds the lines of a page and weighs it, and
- * the ranking does not know how a line matched.
+ * The matcher is an input: it finds the lines of a page, weighs it and says how much of the query
+ * it lacks, and the ranking does not know how a line matched. `memory-words-core` is the matcher
+ * `memory_query` uses; {@link substringMatcher}, the query as one string, is one of its ways.
  */
 
 import {
@@ -44,14 +45,42 @@ const TIERS: Readonly<Record<string, number>> = {
 }
 const OTHER_TIER = 0.6
 
+/** A page added by a link, one of whose seeds lacks words, stands after every page with a hit. */
+const LINK_LAST = Number.MAX_SAFE_INTEGER
+
+/** The most matching lines one page gives. */
+export const MEMORY_QUERY_PAGE_MATCHES = 8
+
+/** How many words of the query the page's best passage lacks; 0 lacks none. */
+const lacks = (found: Found): number => found.lacks ?? 0
+
+/**
+ * Which pages come before which, whatever their kind and score: first those with the query as
+ * written, so a page limit never drops one of a few for a page without it, and among them those
+ * where it stands as whole words; then by {@link lacks}.
+ */
+const group = (found: Found): number =>
+  found.asWritten ? (found.asWritten === 'whole' ? -2 : -1) : lacks(found)
+
 /** What the matcher found on one page. */
 export interface Found {
   /** Orders the pages before tiers and links: the higher, the earlier. */
   weight: number
   /** Every matching line, 1-indexed. */
   lines: number[]
-  /** The first of those lines with their text, no more than an answer can hold. */
+  /** The best of those lines with their text, no more than an answer can hold. */
   matches: MemoryMatch[]
+  /**
+   * The query stands on a line as written: the page comes before every page without it. `whole`:
+   * somewhere with no letter or digit at either side; `inside`: only inside other words.
+   */
+  asWritten?: 'whole' | 'inside'
+  /** The words of the query nowhere on the page, when there are some. */
+  missing?: string[]
+  /** How many words of the query the page's best passage lacks; 0 when not said. */
+  lacks?: number
+  /** The lines whose sections' links are followed; every matching line when not said. */
+  linkLines?: number[]
 }
 
 export interface PageHits extends Found {
@@ -72,6 +101,8 @@ export interface RankedPage {
   from?: string[]
   hits: number
   score: number
+  /** The words of the query the page lacks; absent when it lacks none. */
+  missing?: string[]
 }
 
 export interface RankedMatch extends MemoryMatch {
@@ -88,6 +119,8 @@ export interface RankInput {
   contentOf: (page: string) => string | undefined
   graph: boolean
   limit?: number
+  /** The words of the query nowhere on a page, for one a link added. */
+  missingOf?: (page: string) => string[]
 }
 
 export interface RankedAnswer {
@@ -125,7 +158,7 @@ function linkedPages(
 ): Map<string, Linked> {
   const reached = new Map<string, { best: number; from: string[] }>()
   lexical.slice(0, SEEDS_MAX).forEach((seed, at) => {
-    neighbours(index, seed.page, { lines: seed.lines })
+    neighbours(index, seed.page, { lines: seed.linkLines ?? seed.lines })
       .filter(searched)
       .slice(0, NEIGHBOURS_PER_SEED_MAX)
       .forEach((page) => {
@@ -194,7 +227,9 @@ function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): 
 }
 
 export function rankMemoryQuery(input: RankInput): RankedAnswer {
-  const lexical = [...input.hits].sort((a, b) => b.weight - a.weight || byText(a.page, b.page))
+  const lexical = [...input.hits].sort(
+    (a, b) => group(a) - group(b) || b.weight - a.weight || byText(a.page, b.page)
+  )
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
     input.graph && input.index
@@ -208,19 +243,25 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     return Number(((TIERS[kind] ?? OTHER_TIER) * sum).toFixed(4))
   }
 
-  const all: RankedPage[] = lexical.map(({ page, title, kind, lines }) => ({
+  const all: RankedPage[] = lexical.map(({ page, title, kind, lines, missing }) => ({
     page,
     title: clipTitle(title),
     kind,
     scope: 'repo',
     via: 'hit',
     hits: lines.length,
-    score: score(page, kind)
+    score: score(page, kind),
+    ...(missing ? { missing } : {})
   }))
+  const groups = new Map(lexical.map((hits) => [hits.page, group(hits)]))
   for (const [page, { from }] of linked) {
     const entry = input.index?.pages[page]
     if (found.has(page) || !entry) continue
     const { title, kind } = entry
+    // A page with only some of the words brings no neighbour in ahead of a page with words, even
+    // one that a page with them all reaches too.
+    groups.set(page, from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0)
+    const missing = input.missingOf?.(page) ?? []
     all.push({
       page,
       title: clipTitle(title),
@@ -229,25 +270,33 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
       via: 'link',
       from,
       hits: 0,
-      score: score(page, kind)
+      score: score(page, kind),
+      ...(missing.length ? { missing } : {})
     })
   }
-  all.sort((a, b) => b.score - a.score || byText(a.page, b.page))
+  all.sort(
+    (a, b) =>
+      groups.get(a.page)! - groups.get(b.page)! || b.score - a.score || byText(a.page, b.page)
+  )
   const pages = keepPages(all, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
 
   // Every listed page keeps one line, so none is listed without a match; the rest of the room goes
-  // to the pages in order.
+  // to the pages in order, up to the most a page gives. While a page holds every word, a page with
+  // only some gets no more. This asks the whole page, not its best passage: a long page with every
+  // word spread out keeps its lines, which is where the answer often is.
+  const whole = pages.some((page) => page.via === 'hit' && !page.missing)
   let spare = MEMORY_QUERY_MAX_MATCHES - pages.length
   const matches: RankedMatch[] = []
   let returned = 0
-  for (const { page, via, from } of pages) {
+  for (const { page, via, from, missing } of pages) {
     if (via === 'link') {
       const line = titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])
       matches.push({ ...line, via, from, scope: 'repo' })
       continue
     }
     const own = found.get(page)!.hits.matches
-    const extra = Math.min(spare, own.length - 1)
+    const wanted = Math.min(own.length, MEMORY_QUERY_PAGE_MATCHES) - 1
+    const extra = whole && missing ? 0 : Math.min(spare, wanted)
     spare -= extra
     for (const match of own.slice(0, 1 + extra)) matches.push({ ...match, via, scope: 'repo' })
     returned += 1 + extra
