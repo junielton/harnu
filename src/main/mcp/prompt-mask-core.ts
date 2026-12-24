@@ -28,8 +28,11 @@ type Rule = (text: string) => Iterable<Span>
 /** The tag of a paste: a mask never runs over one, or pasted text would read as typed. */
 const PASTE_TAG = /<\/?pasted_content\b/
 
-/** `value` is already a mask, so there is nothing to do. */
-const isMask = (value: string): boolean => /^\\?["']?\[redacted:[a-z-]+\]/.test(value)
+/**
+ * The whole of `value` is a mask, so there is nothing to do. With anything before or after it, the
+ * shared list took only a part of the value, and the value is masked whole.
+ */
+const isMask = (value: string): boolean => /^\[redacted(?::[a-z-]+)?\]$/.test(value)
 
 /** The match of a sticky `re` at `at`. */
 function at(re: RegExp, text: string, index: number): RegExpExecArray | null {
@@ -151,31 +154,42 @@ const authorization: Rule = function* (text) {
 
 /** One run with no space, quote or bracket: a URL is inside one. */
 const RUN = /[^\s"'`<>\\]+/g
-/** A token alone as the user. Short ones (`git@`) are names. */
-const LONE_USER = /[^\s:/?#@"'`<>\\[\]]{8,}(?=@)/y
+/** A token alone as the user, masks and all. Short ones (`git@`) are names. */
+// The second form is the shared list's own mask of a mask, which it leaves in this position.
+const LONE_USER =
+  /(?:\[redacted(?::[a-z-]+)?\]|\[redacted:(?=\[redacted)|[^\s:/?#@"'`<>\\[\]])+(?=@)/y
+const LONE_USER_MIN = 8
 const USER = /[^\s:/?#@[\]]{0,256}:/y
 const PORT = /\d+(?:[/?#]|$)/y
+/** A password that is already a mask, then its host: no other `@` before the path. */
+const MASKED_PASSWORD = /\[redacted(?::[a-z-]+)?\]@[^@/?#]*(?:[/?#]|$)/y
 
-/** `https://<token>@host`, and a password that holds a `/`, which the shared rule leaves. */
+/**
+ * `https://<token>@host`, and the passwords the shared rule leaves: one that holds a `/`, one with
+ * no user, and the rest of one it masked in part.
+ */
 const urlCredentials: Rule = function* (text) {
   for (const run of text.matchAll(RUN)) {
     const word = run[0]
     if (!word.includes('://')) continue
     const lastAt = word.lastIndexOf('@')
+    // Looked for once a run: a search from each `://` would read the run again and again.
+    const lastMask = word.lastIndexOf('[redacted')
     for (let i = word.indexOf('://'); i >= 0 && i + 3 < lastAt; i = word.indexOf('://', i + 3)) {
       const lone = at(LONE_USER, word, i + 3)
-      if (lone) {
+      if (lone && lone[0].length >= LONE_USER_MIN && !isMask(lone[0])) {
         yield [run.index + i + 3, run.index + i + 3 + lone[0].length, USER_MASK]
         break
       }
       const user = at(USER, word, i + 3)
       if (!user) continue
       const from = i + 3 + user[0].length
+      const noUser = user[0] === ':'
       // A number there is a port, and what follows it a path: `host:3000/users/@me`.
-      if (at(PORT, word, from) || word[from] === '/' || isMask(word.slice(from, from + 40)))
-        continue
+      if (from >= lastAt || (!noUser && (at(PORT, word, from) || word[from] === '/'))) continue
+      if (at(MASKED_PASSWORD, word, from)) continue
       const slash = word.indexOf('/', from)
-      if (slash < 0 || slash >= lastAt) continue
+      if (!noUser && !(lastMask >= from) && (slash < 0 || slash >= lastAt)) continue
       yield [run.index + from, run.index + lastAt]
       break
     }
@@ -184,53 +198,104 @@ const urlCredentials: Rule = function* (text) {
 
 // ---- Command lines -------------------------------------------------------------
 
-/** `-u user:password`, `--user`, also among other short flags (`-su`). */
+/** `-u user:password`, `--user`, also among other short flags (`-su`). The shared list may have masked the user. */
 const CURL_USER =
-  /(?<!\S)(?:--user|-[A-Za-z]{0,5}u)[ \t=]*(["']?)([A-Za-z0-9_][\w.@\\-]{0,127}):([^\s"']+)/g
+  /(?<!\S)(?:--user|-[A-Za-z]{0,5}u)[ \t=]*(["']?)((?:\[redacted:[a-z-]+\]|[A-Za-z0-9_])(?:\[redacted:[a-z-]+\]|[\w.@\\-]){0,127}):/g
 
 const curlUser: Rule = function* (text) {
-  for (const m of text.matchAll(CURL_USER)) {
-    const [whole, , user, password] = m
+  const re = new RegExp(CURL_USER)
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    const [whole, quote, user] = m
+    const start = m.index + whole.length
+    // Quoted, the password runs to the closing quote, spaces and all.
+    let end = quote ? closingQuote(text, start, quote) : -1
+    if (end < 0) end = start + at(/[^\s"']*/y, text, start)![0].length
+    re.lastIndex = Math.max(end, start)
+    const password = text.slice(start, end)
     // `1000:1000` is a user and group id.
-    if ((/^\d+$/.test(user) && /^\d+$/.test(password)) || isMask(password)) continue
-    const end = m.index + whole.length
-    yield [end - password.length, end]
+    if (!password || isMask(password) || (/^\d+$/.test(user) && /^\d+$/.test(password))) continue
+    yield [start, end]
   }
 }
 
-const MYSQL = /\b(?:mysql(?:dump|admin|import)?|mariadb(?:-dump)?)\b/
+/** A command, and its flag for a password. `repeats`: every such flag of its line is one. */
+const PASSWORD_FLAGS: readonly { command: RegExp; flag: RegExp; repeats?: boolean }[] = [
+  // Nothing may stand between `-p` and the value here: what follows a space is a database.
+  {
+    command: /\b(?:mysql(?:dump|admin|import)?|mariadb(?:-dump)?)\b/g,
+    flag: /(?<=\s)-p(?=\S)/g,
+    repeats: true
+  },
+  // The first flag after the command is its own; a later `-p` is the port of what it runs.
+  // With `-e`, `-f` or `-d` the password comes from elsewhere, and a later `-p` is not its own.
+  { command: /\bsshpass(?![ \t]+-[efd])(?=[ \t])/g, flag: /(?<=\s)-p[ \t]*(?=\S)/g },
+  { command: /\bredis-cli\b/g, flag: /(?<=\s)-a[ \t]*(?=\S)/g }
+]
 
-/** `mysql -p<password>`, with nothing between the flag and it. */
-const mysqlPassword: Rule = function* (text) {
-  let from = 0
-  for (const line of text.split('\n')) {
-    const command = MYSQL.exec(line)
-    if (command) {
-      const flag = /(?<=\s)-p(?=\S)/g
-      flag.lastIndex = command.index
-      while (flag.exec(line) !== null) {
-        let start = flag.lastIndex
-        const quote = at(QUOTE, line, start)?.[0]
-        let end = -1
-        if (quote) {
-          start += quote.length
-          end = closingQuote(line, start, quote)
+/** `mysql -p<password>`, `sshpass -p <password>`, `redis-cli -a <password>`. */
+const commandPasswords = PASSWORD_FLAGS.map(
+  ({ command, flag, repeats }): Rule =>
+    function* (text) {
+      const commands = new RegExp(command)
+      const flags = new RegExp(flag)
+      let from = 0
+      for (const line of text.split('\n')) {
+        commands.lastIndex = 0
+        let found: RegExpExecArray | null
+        // Both searches only move on, so a line is read once by each.
+        while ((found = commands.exec(line)) !== null) {
+          flags.lastIndex = commands.lastIndex
+          let flagged = flags.exec(line) !== null
+          // No flag after this command, so none after a later one: stop, or each reads the rest.
+          if (!flagged) break
+          let read = flags.lastIndex
+          while (flagged) {
+            let start = flags.lastIndex
+            const quote = at(QUOTE, line, start)?.[0]
+            let end = -1
+            if (quote) {
+              start += quote.length
+              end = closingQuote(line, start, quote)
+            }
+            if (end < 0) end = start + at(/\S*/y, line, start)![0].length
+            flags.lastIndex = read = Math.max(end, flags.lastIndex)
+            const value = line.slice(start, end)
+            if (value && !isMask(value)) yield [from + start, from + end]
+            flagged = !!repeats && flags.exec(line) !== null
+          }
+          if (repeats) break
+          commands.lastIndex = Math.max(read, commands.lastIndex)
         }
-        if (end < 0) end = start + at(/\S*/y, line, start)![0].length
-        flag.lastIndex = Math.max(end, flag.lastIndex)
-        const value = line.slice(start, end)
-        if (value && !isMask(value)) yield [from + start, from + end]
+        from += line.length + 1
       }
     }
-    from += line.length + 1
-  }
-}
+)
 
 // ---- A value, or a word of the sentence -----------------------------------------
 
 /** A digit, or a sign inside the word: not a plain word, so likely the value itself. */
 const NOT_A_WORD = /\p{N}|[^\p{L}\p{N}'’-]/u
-const EDGES = /^["'`([{]+|["'`)\]}.,;:!?…]+$/g
+const OPENING = '"\'`([{'
+const CLOSING = '"\'`)]}.,;:!?…'
+const QUOTES = '"\'`'
+
+/**
+ * `value` without the characters of `marks` at its end. A walk, not a `[…]+$` pattern: that one
+ * starts over at every character of a long run that something else ends.
+ */
+function trimEnd(value: string, marks: string): string {
+  let end = value.length
+  while (end > 0 && marks.includes(value[end - 1])) end--
+  return value.slice(0, end)
+}
+
+/** The word inside the punctuation around it. */
+function core(value: string): string {
+  let start = 0
+  while (start < value.length && OPENING.includes(value[start])) start++
+  return trimEnd(value.slice(start), CLOSING)
+}
 
 // ---- `--password X` ------------------------------------------------------------
 
@@ -261,9 +326,9 @@ const flagValues: Rule = function* (text) {
       const run = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
       re.lastIndex = start + run.length
       // A quote at its end closes what the whole command sits in.
-      value = run.replace(/["'`]+$/, '')
-      const core = value.replace(EDGES, '')
-      if (NOT_A_VALUE.test(value) || !NOT_A_WORD.test(core) || !/[\p{L}\p{N}]/u.test(core)) continue
+      value = trimEnd(run, QUOTES)
+      const word = core(value)
+      if (NOT_A_VALUE.test(value) || !NOT_A_WORD.test(word) || !/[\p{L}\p{N}]/u.test(word)) continue
     }
     if (value && !isMask(value)) yield [start, start + value.length]
   }
@@ -276,7 +341,7 @@ const phrases: Rule = function* (text) {
   for (const m of text.matchAll(PHRASE)) {
     const from = m.index + m[0].length
     const value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, from)![0]
-    if (isMask(value) || !NOT_A_WORD.test(value.replace(EDGES, ''))) continue
+    if (isMask(value) || !NOT_A_WORD.test(core(value))) continue
     yield [from, from + value.length]
   }
 }
@@ -332,7 +397,7 @@ const RULES: readonly Rule[] = [
   authorization,
   urlCredentials,
   curlUser,
-  mysqlPassword,
+  ...commandPasswords,
   assignments,
   flagValues,
   phrases
