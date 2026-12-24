@@ -528,15 +528,15 @@ describe('U4 S-5 delta 1 — words are counted by passage for the order', () => 
     expect(await listed(dir, 'tron vit')).toEqual(['pages/rule-phrase', 'pages/rule-words'])
   })
 
-  it('gives one line to a page whose words are far apart while a page holds them in one passage', async () => {
+  it('keeps the lines of a long page holding every word, though never in one passage', async () => {
     await write({
       decisions: `# Decisions\n\n${apart(20, 'alpha', 'bravo', 'charlie')}`,
       'roadmap/T1-card': card
     })
     const answer = await queryMemory(dir, 'alpha bravo charlie')
-    expect(answer.matches.filter((m) => m.page === 'roadmap/T1-card')).toHaveLength(2)
-    expect(answer.matches.filter((m) => m.page === 'decisions')).toHaveLength(1)
-    expect(answer.truncated).toBe(true)
+    expect(ids(answer.pages)).toEqual(['roadmap/T1-card', 'decisions'])
+    expect(answer.matches.filter((m) => m.page === 'decisions')).toHaveLength(3)
+    expect(answer.truncated).toBe(false)
   })
 
   it('brings no neighbour of such a page in ahead of a page with words', async () => {
