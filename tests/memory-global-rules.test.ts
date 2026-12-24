@@ -516,7 +516,7 @@ describe('a folder name with a space', () => {
     repo = await makeRepo('dev/spaced', [
       'src/index.ts',
       'docs/Brightwater Notes/plan.md',
-      'docs/release notes/index.md'
+      'docs/test data/index.md'
     ])
   })
 
@@ -537,7 +537,7 @@ describe('a folder name with a space', () => {
   })
 
   it('leaves ordinary words', async () => {
-    for (const written of ['See docs/release notes/index.md', 'Keep release notes short']) {
+    for (const written of ['See docs/test data/index.md', 'Keep test data small']) {
       expect(await tried(repo, written), written).toBe('ok')
     }
   })
