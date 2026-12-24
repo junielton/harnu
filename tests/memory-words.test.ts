@@ -398,3 +398,54 @@ describe('U4 S-5 — stable and bounded', () => {
     expect(missingOf(answer)['pages/rule-b']).toHaveLength(30)
   })
 })
+
+describe('U4 S-5 — a long question and the noise around it', () => {
+  const question = 'why are orphan volumes never removed by docker cleanup'
+  const noise: Record<string, string> = {}
+  for (let i = 0; i < 12; i++) noise[`pages/rule-n${i}`] = `# Rule ${i}\n\nThe docker stack.\n`
+
+  it('leaves out a page holding one word of four or more', async () => {
+    await write({
+      ...noise,
+      'pages/decision-volumes': '# Volumes\n\nOrphan volumes are never removed by cleanup.\n',
+      'sessions/two': '# s\n\nThe docker cleanup ran.\n'
+    })
+    const answer = await queryMemory(dir, question)
+    expect(ids(answer.pages)).toEqual(['pages/decision-volumes', 'sessions/two'])
+    expect(answer.truncated).toBe(false)
+  })
+
+  it('still lists it for a question of three words', async () => {
+    await write({
+      'pages/rule-a': '# A\n\ndocker\n',
+      'pages/rule-b': '# B\n\norphan volumes\n'
+    })
+    expect((await listed(dir, 'orphan docker volumes')).sort()).toEqual([
+      'pages/rule-a',
+      'pages/rule-b'
+    ])
+  })
+
+  it('counts only the words the memory has: a word nobody wrote asks for no second one', async () => {
+    await write({ 'pages/rule-a': '# A\n\nquorum\n' })
+    expect(await listed(dir, 'quorum zeppelin hangar mooring')).toEqual(['pages/rule-a'])
+  })
+
+  it('gives one line to a page with only some words while a page holds them all', async () => {
+    await write({
+      'pages/rule-all': '# All\n\npoller cadence\npoller cadence\npoller cadence\n',
+      'sessions/some': '# some\n\npoller\npoller\npoller\n'
+    })
+    const answer = await queryMemory(dir, 'poller cadence')
+    expect(answer.matches.filter((m) => m.page === 'pages/rule-all')).toHaveLength(3)
+    expect(answer.matches.filter((m) => m.page === 'sessions/some')).toHaveLength(1)
+    expect(answer.truncated).toBe(true)
+  })
+
+  it('gives the pages with some words the room when no page holds them all', async () => {
+    await write({ 'sessions/some': '# some\n\npoller\npoller\npoller\n' })
+    const answer = await queryMemory(dir, 'poller cadence')
+    expect(answer.matches).toHaveLength(3)
+    expect(answer.truncated).toBe(false)
+  })
+})
