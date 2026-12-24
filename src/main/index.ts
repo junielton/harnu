@@ -189,6 +189,7 @@ import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
 import { registerAutomationsIpc } from './automations/ipc'
 import { registerWorkers } from './automations/jobs-ipc'
+import { registerBotsIpc } from './bots/ipc'
 import { startAutomationEventSources } from './automations/event-sources-wiring'
 import { configureTickSessionStore } from './automations/tick-sessions'
 import { handleRunToolHook } from './automations/run-ledger'
@@ -1018,6 +1019,7 @@ app.whenReady().then(async () => {
   registerAutomationsIpc(() => mainWindow)
   // Automations P6: the workers. After the bridge (their sessions start and wake over it) and the hub.
   stopWorkers = registerWorkers(() => mainWindow, cmdBridge.bridge)
+  registerBotsIpc(() => mainWindow)
   // Automations P5 S-2: session, mission, card and file events, live only while a trigger needs them.
   stopAutomationEvents = startAutomationEventSources()
   // Automations P5 S-3: PR and issue events from the shared GitHub reader, polled only for live triggers.

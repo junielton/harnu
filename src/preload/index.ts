@@ -84,6 +84,7 @@ import type {
   WorkersList
 } from '../main/automations/jobs-ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+import type { BotDraft, BotRefusal, BotRow, BotSaved } from '../main/bots/ipc'
 import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -623,6 +624,14 @@ export type {
   WorkersList,
   WorkerView
 } from '../main/automations/jobs-ipc'
+export type {
+  BotDraft,
+  BotField,
+  BotRefusal,
+  BotRow,
+  BotSaved,
+  RoutineDraft
+} from '../main/bots/ipc'
 /** Automations P4: one run as a run file holds it, with its project and what it counted as. */
 export type { Run as AutomationRun } from '../main/automations/types'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -3878,6 +3887,18 @@ const api = {
   /** At most one every 250 ms, with every worker, when one changed. */
   onWorkersChanged: (cb: (list: WorkersList) => void): (() => void) =>
     subscribe('workers:changed', cb),
+  // ---- Bots (Automations P8) -----------------------------------------------------------------
+  botsList: (): Promise<BotRow[]> => ipcRenderer.invoke('bots:list'),
+  /** `who` is the text of `bot.md`. */
+  botsGet: (id: string): Promise<{ row: BotRow; who: string } | BotRefusal> =>
+    ipcRenderer.invoke('bots:get', id),
+  /** Creates a bot, or changes one when `id` is given; its new routines are saved in the same write. */
+  botsSave: (draft: BotDraft): Promise<BotSaved | BotRefusal> =>
+    ipcRenderer.invoke('bots:save', draft),
+  /** Turns its routines off and takes it off the list; its folder stays. */
+  botsRemove: (id: string): Promise<{ ok: true } | BotRefusal> =>
+    ipcRenderer.invoke('bots:remove', id),
+  onBotsChanged: (cb: () => void): (() => void) => subscribe('bots:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),
