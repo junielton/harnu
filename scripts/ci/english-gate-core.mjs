@@ -47,6 +47,9 @@ export const ALLOWED_PATHS = [
   /^resources\/companion\/tests\/report-card\.test\.tsx$/,
   // Asserts that a bundled skill contains NO Portuguese, so it must name the words.
   /^tests\/bundled-report-skills\.test\.ts$/,
+  // The memory search's common words of both languages, and the test that asks in Portuguese.
+  /^src\/main\/mcp\/memory-common-words\.ts$/,
+  /^tests\/memory-words\.test\.ts$/,
   // This gate and its test.
   /^scripts\/ci\/english-gate(-core)?\.mjs$/,
   /^tests\/ci-english-gate\.test\.ts$/,
