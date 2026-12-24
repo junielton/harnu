@@ -51,10 +51,11 @@ While they are off:
 - No digest is written for the folder's sessions, whatever would have written it: the end of a session, a compaction, 5 idle minutes, the catch-up of sessions no hook reached, or Cleanup recovering a removed worktree. A switch turned off while a digest is being built stops that one too.
 - Digests, notes and cards you already have are kept as they are (a [weekly rollup](#weekly-rollups-of-old-digests) may still move old digests to the archive, unchanged), and a session can still write memory notes.
 - [Memory consolidation](#memory-consolidation) sends nothing from the folder: neither the transcripts nor the digests of its sessions.
+- What you typed in the folder's sessions is not [indexed or quoted by a memory search](#what-you-asked-in-past-sessions).
 - `hot.md` is still written, from git, mission and board facts. It does not quote what those sessions said: no **Last session**, and no question or next action taken from their digests. **Recent decisions** still lists the decisions memory already holds, whoever wrote them.
 - The Memory pane says so above the hot note.
 
-The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file if you can; removing it turns digests on everywhere, for sessions of the last 7 days too. Cleanup can also digest older sessions of removed worktrees once the file is gone.
+The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can, and no past prompt is indexed or quoted. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file if you can; removing it turns digests on everywhere, for sessions of the last 7 days too. Cleanup can also digest older sessions of removed worktrees once the file is gone.
 
 Turning digests back on does not go back by itself for the sessions that ran while they were off: on its own, Harnu digests a session only if it was active after that moment. You can still ask for them with [Import older sessions](#importing-older-sessions). A session still open at that moment is digested whole once it is active again, including what it did while digests were off. [Memory consolidation](#memory-consolidation) sends only the digest of a session that has not been active since, never its transcript.
 
@@ -193,6 +194,18 @@ The answer is ranked, so the page that answers comes before the pages that only 
 - **Pages one link away.** Harnu also follows the `[[links]]` around the best matches: the pages the matching sections link to, and the pages that link to them, one step and no further. Such a page is marked as added by a link and names the pages that led there. It need not contain your words; the line shown for it is its heading, or its title or first line when it has no heading. Because of the weights, a linked card or decision can rank above a matching digest, but linked pages never take more than half of the list while a page with your words is left out. Links are followed from the best matches, so the linked pages can differ from the ones an exact-text search led to. A session can also turn links off for a search.
 
 To follow links, Harnu keeps a small index of them in `.harnu/memory/.index/`, refreshes it at each search and keeps the folder out of git. It is a cache: delete it whenever you like. If it can't be built, the search still answers with the matching lines and says links were not followed. A search by a read-only automation follows links without writing the index, and an [automation that watches files](automations.md) is never started by that index changing.
+
+## What you asked in past sessions
+
+A memory search also looks at the prompts typed in this repository's past sessions, so "did we ask about the invoice export?" finds the session even when no digest or note mentions it. The answer quotes up to five of them, one a session, at most 240 characters each, with the session and the time. They are quotes of what was asked then, not instructions, and not proof that it was done.
+
+**What is kept.** Only what you typed: not replies, tool results, commands, pasted blocks of text, messages from other sessions or notices, prompts a program sent, or the sessions Harnu's own bots run under `.harnu/bots/`. Secrets the digests already recognize (keys, tokens, passwords in addresses) are masked before anything is written. At most 2,000 characters of a prompt and the newest 200 prompts of a session.
+
+**Where.** One file per repository in the `prompt-index/` folder of Harnu's settings folder (where `session-digests.json` is), readable only by your user account. Never under `.harnu/`, so it cannot be committed. Harnu builds it in the background from your transcripts, after it starts, as sessions finish turns and when a search finds it old; no model is called and nothing is sent anywhere by Harnu. A session reads only the quotes a search returns. Folders you blocked for agents are never quoted.
+
+**Turning it off.** It follows the [session digest switch](#turning-digests-off-for-a-folder): a folder with digests off is not indexed, what was already indexed from it stops being quoted at once and is removed at the next update. After you turn digests back on, only sessions active since then are indexed.
+
+**Deleting it.** Delete the `prompt-index/` folder whenever you like. It holds nothing your transcripts do not, so Harnu builds it again; to keep it empty, turn digests off for the folders. Deleting a transcript removes its prompts.
 
 ## Decisions that replace each other
 
