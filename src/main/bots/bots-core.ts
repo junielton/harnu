@@ -17,7 +17,15 @@ import {
   nextIntervalDayStart,
   nextTime
 } from '../automations/times-core'
-import type { Bot, BotProposal, Change, RoutineSet, Run, Trigger } from '../automations/types'
+import type {
+  Bot,
+  BotProposal,
+  Change,
+  RoutineSet,
+  Run,
+  StartedBy,
+  Trigger
+} from '../automations/types'
 
 export const NAME_LIMIT = 40
 /** `bot.md` keeps its first 32 KiB in the prompt, and the journal its last. */
@@ -244,7 +252,7 @@ export function parseProposal(text: string): ProposalFile | null {
 
 export interface TodayRow {
   automationId: string
-  /** The planned time, or the end of the run for a routine without times. */
+  /** The planned time, when Run now was pressed, or the end of any other run. */
   at: number
   state: 'done' | 'running' | 'missed' | 'next' | 'later'
   line?: string
@@ -255,8 +263,8 @@ export interface TodayInput {
   /** The bot's own automations. */
   routines: readonly StoredAutomation[]
   runsOf: (automationId: string) => readonly Run[]
-  /** Whether a run is live there that may be for a time: not one an event started. */
-  isRunning: (a: StoredAutomation, folder: string) => boolean
+  /** What started each of its live runs. */
+  liveOf: (automationId: string) => readonly (StartedBy | undefined)[]
   now: number
   tz: string
 }
@@ -313,63 +321,75 @@ function doneRow(automationId: string, at: number, r: Run): TodayRow {
 /** A row before the whole bot is known: `coming` becomes `next` or `later`. */
 type DayRow = Omit<TodayRow, 'state'> & { state: TodayRow['state'] | 'coming' }
 
-function rowsOfTimes(
-  a: StoredAutomation,
-  slots: readonly number[],
-  runs: readonly Run[],
-  input: TodayInput
-): DayRow[] {
-  const { now } = input
-  const live = a.enabled ? a.folders.filter((f) => !a.perFolder[f]?.paused) : []
-  const waits = (at: number): boolean =>
-    live.some((f) => a.perFolder[f]?.pending?.key === `time:${at}`)
-  const past = slots.filter((s) => s <= now)
-  // A run does not say which time it is for: it is the last one before it started.
-  const slotOf = (instant: number): number | undefined => past.filter((s) => s <= instant).at(-1)
-  const lastSlot = past.filter((s) => !waits(s)).at(-1)
-  // A run does not say whether its interval started it either: with one, a project that has had its
-  // run for the time is not running it again.
-  const hasInterval = a.triggers.some((t) => t.kind === 'interval')
-  const served = (f: string): boolean =>
-    hasInterval &&
-    runs.some((r) => (r.folder ?? a.folders[0]) === f && slotOf(r.startedAt) === lastSlot)
-  const runningSlot = a.folders.some((f) => input.isRunning(a, f) && !served(f))
-    ? lastSlot
-    : undefined
+const startOf = (r: Run): StartedBy | undefined =>
+  r.startedBy ?? (r.trigger ? { by: 'event' } : undefined)
 
-  return slots.flatMap((at): DayRow[] => {
-    const row = { automationId: a.id, at }
-    if (at === runningSlot) return [{ ...row, state: 'running' }]
-    const last = runs
-      .filter((r) => slotOf(r.startedAt) === at)
-      .reduce<Run | undefined>((x, r) => (!x || r.endedAt >= x.endedAt ? r : x), undefined)
-    if (last) return [doneRow(a.id, at, last)]
-    if (live.length === 0) return []
-    if (at > now - ON_TIME_MS || waits(at)) return [{ ...row, state: 'coming' }]
-    return [{ ...row, state: 'missed' }]
+const lastToEnd = (runs: readonly Run[]): Run | undefined =>
+  runs.reduce<Run | undefined>((x, r) => (!x || r.endedAt >= x.endedAt ? r : x), undefined)
+
+/** The day of one routine. */
+function rowsOf(a: StoredAutomation, input: TodayInput, start: number, end: number): DayRow[] {
+  const { now, tz } = input
+  const today = (at: number): boolean => at >= start && at < end
+  const ran = input.runsOf(a.id).filter((r) => r.status !== 'skipped')
+  const live = input.liveOf(a.id)
+  const timed = a.triggers.some((t) => t.kind === 'times')
+  // It had no times before it was created.
+  const planned = plannedTimes(a, start, end, tz).filter((at) => at >= (a.createdAt ?? 0))
+
+  const open = a.enabled ? a.folders.filter((f) => !a.perFolder[f]?.paused) : []
+  const waits = (at: number): boolean =>
+    open.some((f) => a.perFolder[f]?.pending?.key === `time:${at}`)
+  // A run from before `startedBy` does not say which time it is for: it is the last one before it.
+  const past = planned.filter((s) => s <= now)
+  const slotOf = (instant: number): number | undefined => past.filter((s) => s <= instant).at(-1)
+
+  const forTime = (by: StartedBy | undefined, startedAt: number): number | undefined =>
+    by ? (by.by === 'time' ? by.at : undefined) : slotOf(startedAt)
+  const pressed = (by: StartedBy | undefined): number | undefined =>
+    by?.by === 'now' ? by.at : undefined
+
+  /** The row at `at` of the runs `atOf` places there, when there is one. */
+  const rowOfRuns = (
+    at: number,
+    atOf: (by: StartedBy | undefined, startedAt: number) => number | undefined
+  ): DayRow | undefined => {
+    if (live.some((by) => atOf(by, now) === at)) return { automationId: a.id, at, state: 'running' }
+    const last = lastToEnd(ran.filter((r) => atOf(startOf(r), r.startedAt) === at))
+    return last && doneRow(a.id, at, last)
+  }
+  const instants = (
+    atOf: (by: StartedBy | undefined, startedAt: number) => number | undefined
+  ): number[] =>
+    [...ran.map((r) => atOf(startOf(r), r.startedAt)), ...live.map((by) => atOf(by, now))].filter(
+      (at): at is number => at !== undefined && today(at)
+    )
+
+  // A time that was taken off the routine keeps the run it had.
+  const times = [...new Set([...planned, ...instants(forTime)])]
+  const presses = [...new Set(instants(pressed))]
+  const loose = ran.filter((r) => {
+    const by = startOf(r)
+    const own = by ? by.by === 'time' || by.by === 'now' : timed
+    return !own && today(r.endedAt) && ['useful', 'failed'].includes(runKind(r))
   })
+  return [
+    ...loose.map((r) => doneRow(a.id, r.endedAt, r)),
+    ...presses.flatMap((at) => rowOfRuns(at, pressed) ?? []),
+    ...times.flatMap((at): DayRow[] => {
+      const row = rowOfRuns(at, forTime)
+      if (row) return [row]
+      if (open.length === 0) return []
+      const coming = at > now - ON_TIME_MS || waits(at)
+      return [{ automationId: a.id, at, state: coming ? 'coming' : 'missed' }]
+    })
+  ]
 }
 
-/** The day of one bot: a row for every time its routines have, and for every finished run of the others. */
+/** The day of one bot, by time: the times its routines have, each Run now, and the other finished runs. */
 export function todayRows(input: TodayInput): TodayRow[] {
   const { start, end } = localToday(input.now, input.tz)
-  const rows = input.routines.flatMap((a): DayRow[] => {
-    const ran = input.runsOf(a.id).filter((r) => r.status !== 'skipped')
-    const timed = a.triggers.some((t) => t.kind === 'times')
-    // An event run of a routine that also has times is for no time.
-    const loose = ran.filter(
-      (r) =>
-        (!timed || r.trigger) &&
-        r.endedAt >= start &&
-        r.endedAt < end &&
-        ['useful', 'failed'].includes(runKind(r))
-    )
-    const timedRuns = ran.filter((r) => !r.trigger)
-    return [
-      ...loose.map((r) => doneRow(a.id, r.endedAt, r)),
-      ...(timed ? rowsOfTimes(a, plannedTimes(a, start, end, input.tz), timedRuns, input) : [])
-    ]
-  })
+  const rows = input.routines.flatMap((a) => rowsOf(a, input, start, end))
   let next = true
   return rows
     .sort((x, y) => x.at - y.at)

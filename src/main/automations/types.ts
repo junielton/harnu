@@ -169,6 +169,8 @@ export interface Automation {
   notifyOn: 'silent' | 'failure' | 'found' | 'every'
   ownerBot?: string
   pinnedAt?: number
+  /** Automations P8: when it was first saved. Absent on one from before that was stored. */
+  createdAt?: number
   /** Keyed by the project folder, as listed in `folders`. */
   perFolder: Record<string, FolderState>
 }
@@ -239,10 +241,23 @@ export interface AutomationsFile {
 /** Why a run was skipped. `own-run` (T90): the event was a change its own automation's run made. */
 export type SkipReason = 'condition' | 'queued' | 'own-run'
 
+/**
+ * Automations P8: what started a run. `at` is the planned time it is for, also when it was made up
+ * later, or the moment Run now was pressed. `boot` is Run when Harnu starts.
+ */
+export type StartedBy =
+  | { by: 'time'; at: number }
+  | { by: 'interval' }
+  | { by: 'event' }
+  | { by: 'boot' }
+  | { by: 'now'; at: number }
+
 /** One line of a run history: today's fields plus optional ones, so old lines still read. */
 export interface Run extends SchedulerRun {
   folder?: string
   trigger?: { key: string; line: string; also?: string[] }
+  /** Absent on a skip, and on runs from before it was stored. */
+  startedBy?: StartedBy
   /**
    * Only on a `skipped` run: a condition did not hold, one run was already waiting, or (T90) the
    * automation's own run made the change.
