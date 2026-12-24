@@ -9,7 +9,7 @@ import MemoryRowBody from './MemoryRowBody.vue'
 import MemoryRowButton from './MemoryRowButton.vue'
 import MemoryRowCell from './MemoryRowCell.vue'
 import type { LaneRow } from '../../../preload'
-import { comparedBody, normalizedTitle, stripHidden } from '../../../shared/memory-duplicate'
+import { comparedBody, normalizedTitle } from '../../../shared/memory-duplicate'
 
 /**
  * The lane of the Memory pane's "Proposed" tab (memory U3, design.md §6 — Memory pane): the
@@ -185,11 +185,11 @@ const replacesKey = (section: Section, row: LaneRow): string =>
 /** An edit of a duplicate that is no longer the same page, so that accept writes it. */
 function differs(row: LaneRow): boolean {
   const edited = editing.value?.id === row.id ? editing.value : null
-  // As an accept does: what nobody sees is stripped first, then the two rules of a duplicate.
+  // The two rules of a duplicate, which leave out what nobody sees, as an accept does.
   return (
     !!edited &&
-    (normalizedTitle(stripHidden(edited.title)) !== normalizedTitle(row.title) ||
-      comparedBody(stripHidden(edited.body)) !== comparedBody(row.body))
+    (normalizedTitle(edited.title) !== normalizedTitle(row.title) ||
+      comparedBody(edited.body) !== comparedBody(row.body))
   )
 }
 
