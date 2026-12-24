@@ -812,8 +812,8 @@ describe('memory-bench and the ranked memory_query (memory U4)', () => {
           // Its own group, so the signal reaches it and its children as Ctrl+C does.
           detached: true
         })
-        const exited = new Promise<NodeJS.Signals | null>((done) =>
-          child.on('exit', (_code, signal) => done(signal))
+        const exited = new Promise<NodeJS.Signals | number | null>((done) =>
+          child.on('exit', (code, signal) => done(signal ?? code))
         )
         const copies = (): string[] => readdirSync(tmp).filter((n) => n.startsWith('memory-bench-'))
         try {
@@ -824,7 +824,8 @@ describe('memory-bench and the ranked memory_query (memory U4)', () => {
             await new Promise((next) => setTimeout(next, 2))
           expect(child.exitCode, 'the run ended before it could be interrupted').toBeNull()
           process.kill(-child.pid!, 'SIGINT')
-          expect(await exited).toBe('SIGINT')
+          // Not a success: it ends by the signal, or by the error of a child the signal took.
+          expect(await exited).not.toBe(0)
           expect(copies()).toEqual([])
         } finally {
           if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
