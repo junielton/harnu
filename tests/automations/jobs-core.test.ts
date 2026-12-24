@@ -833,6 +833,29 @@ describe('state transitions', () => {
       expect(sim.job.wakeCount).toBe(1)
     })
 
+    it('keeps every folded message body whole', () => {
+      const sim = new Sim().asleep()
+      const [first, second] = ['a'.repeat(3000), 'b'.repeat(3000)]
+      sim.send({ type: 'message', text: first })
+      sim.send({ type: 'message', text: second })
+      sim.send({ type: 'boot' }, DAY)
+      expect(oneWake(sim)).toMatchObject({ text: `${first}\n\n${second}` })
+    })
+
+    it('a retried first turn keeps its key when an event is folded in', () => {
+      const sim = new Sim()
+      sim.beat()
+      sim.deliver()
+      sim.send({ type: 'turn-end', failure: { kind: 'transient' } })
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      expect(oneWake(sim)).toMatchObject({
+        type: 'wake',
+        key: 'start',
+        line: '[harnu-wake] start · conflict · PR #412'
+      })
+      expect(sim.job.wakeCount).toBe(0)
+    })
+
     it('a queued retry is folded in too', () => {
       const sim = new Sim().asleep()
       sim.send({ type: 'events', events: [event('a')] })
@@ -1004,6 +1027,58 @@ describe('wake limit', () => {
     const out = sim.beat({}, NO_ANSWER_MS)
     expect(wakes(out)).toHaveLength(1)
     expect(sim.job.state).toBe('asleep')
+  })
+
+  describe('at boot with no wake left', () => {
+    /** The paid-for wake goes, uncounted; what needs a new one waits for Give it 5 more wakes. */
+    const paidFirst = (sim: Sim, first: Record<string, unknown>): void => {
+      const out = wakes(sim.beat({}, JOIN_MS))
+      expect(out).toEqual([expect.objectContaining(first)])
+      sim.deliver()
+      expect(sim.job.wakeCount).toBe(10)
+      sim.endTurn()
+      expect(wakes(sim.beat())).toEqual([])
+      expect(sim.job).toMatchObject({ state: 'needs-you', ask: { kind: 'limit', text: 'wakes' } })
+      expect(wakes(sim.send({ type: 'extend', env: ENV }))).toHaveLength(1)
+    }
+    const asked = (): Sim => {
+      const sim = used()
+      sim.send({ type: 'turn-start' })
+      sim.send({ type: 'talk', sessionId: 'op-1' })
+      return sim
+    }
+
+    it('a no answer is delivered, not folded with the event', () => {
+      const sim = asked()
+      sim.endTurn()
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      paidFirst(sim, { kind: 'no-answer', line: '[harnu-wake] no answer · session op-1' })
+    })
+
+    it('a reply is delivered with its body', () => {
+      const sim = asked()
+      sim.endTurn()
+      sim.send({ type: 'message', text: 'I will commit it' })
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      paidFirst(sim, { kind: 'reply', text: 'I will commit it' })
+    })
+
+    it('a no answer is delivered ahead of the interrupted wake', () => {
+      const sim = asked()
+      sim.send({ type: 'boot' }, DAY)
+      paidFirst(sim, { kind: 'no-answer' })
+    })
+
+    it('a retry already counted is delivered too', () => {
+      const sim = new Sim().asleep()
+      for (let i = 0; i < 9; i++) sim.wake(`e${i}`)
+      sim.send({ type: 'events', events: [event('e9')] })
+      sim.beat({}, JOIN_MS)
+      sim.deliver()
+      sim.send({ type: 'turn-end', failure: { kind: 'transient' } })
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      paidFirst(sim, { line: '[harnu-wake] e9 · PR #412' })
+    })
   })
 
   it('with the days over and no event at all, the next beat gives Needs you', () => {

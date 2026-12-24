@@ -114,7 +114,10 @@ export interface QueueItem {
   at: number
   /** The keys of the events that joined it. */
   also?: string[]
-  /** The body of a `message` or `reply`, at most `message_session`'s 4 KiB. */
+  /**
+   * The body of a `message` or `reply`, at most `message_session`'s 4 KiB each. A boot fold joins
+   * several whole, so an item's text can be longer.
+   */
   text?: string
   /** Events only: the enum words the joined line lists, what they are about, and why. */
   labels?: string[]
