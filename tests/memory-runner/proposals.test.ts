@@ -37,7 +37,8 @@ import { mkRealTmp } from '../helpers/tmp'
 const env = vi.hoisted(() => ({
   userData: '',
   handlers: new Map<string, (event: unknown, args: unknown) => unknown>(),
-  sent: [] as string[]
+  sent: [] as string[],
+  projects: ''
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => env.userData },
@@ -51,7 +52,10 @@ vi.mock('electron', () => ({
     getAllWindows: () => [{ webContents: { send: (channel: string) => env.sent.push(channel) } }]
   }
 }))
-vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => [] }))
+vi.mock('../../src/main/fleet-model', () => ({
+  fleetProjectsRoot: () => env.projects,
+  getFleetFolders: async () => []
+}))
 vi.mock('../../src/main/claude-reader', async (original) => ({
   ...(await original<typeof import('../../src/main/claude-reader')>()),
   scanFolders: async () => []
@@ -321,6 +325,7 @@ beforeEach(() => {
   digests = 0
   // The runner reads the settings files a session would: never the ones of whoever runs the tests.
   process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config')
+  env.projects = path.join(root, 'claude-config', 'projects')
   fakeClaude()
   answer([])
   vi.useFakeTimers({
@@ -1121,6 +1126,45 @@ describe('hot.md quotes the decisions that are live', () => {
 
     expect(titles).toHaveLength(5)
     expect(titles).toContain('The cache is cleared at night')
+  })
+})
+
+// ---- a transcripts folder nobody can open ----------------------------------------
+
+describe('while a folder of transcripts cannot be opened', () => {
+  it.skipIf(process.getuid?.() === 0)('keeps the lane and its four actions working', async () => {
+    const r = await consolidating()
+    await approval(r.path, true)
+    await consolidate(
+      r,
+      [
+        'One file per note',
+        'Search runs in the browser',
+        'Exports keep a header row',
+        'Imports are checked first'
+      ].map((title) => proposal(title))
+    )
+    const [first] = (await lane(r)).parked
+    expect(await accept(r, first)).toEqual({ ok: true })
+    const closed = path.join(env.projects, '-somebody-elses')
+    fs.mkdirSync(closed, { recursive: true })
+    fs.chmodSync(closed, 0o000)
+    try {
+      digest(r)
+      expect(await beat(r, HOUR)).toMatchObject({ skipped: 'transcripts-unreadable' })
+
+      const { parked, applied } = await lane(r)
+      expect([parked.length, applied.length]).toEqual([3, 1])
+      expect(await accept(r, parked[0])).toEqual({ ok: true })
+      expect(await accept(r, parked[1], { title: 'Headers stay', body: 'They do.' })).toEqual({
+        ok: true
+      })
+      expect(await reject(r, parked[2])).toEqual({ ok: true })
+      expect(await revert(r, applied[0])).toEqual({ ok: true })
+      expect((await lane(r)).parked).toEqual([])
+    } finally {
+      fs.chmodSync(closed, 0o700)
+    }
   })
 })
 
