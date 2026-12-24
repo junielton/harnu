@@ -531,9 +531,10 @@ export interface McpToolDef {
    * repeat with identical args inside 10 minutes replays the first result WITHOUT actuating.
    * That is right for `create_session` and wrong for a verb whose effect is "make another one"
    * (`spawn_terminal`: a replay would hand back a dead terminal's ACK). `false` makes
-   * `server.ts` skip `deriveCallId`/`beginCall` for this verb. Omitted ⇒ replayable.
+   * `server.ts` skip `deriveCallId`/`beginCall` for this verb. Omitted ⇒ replayable. A function
+   * decides per call, from the arguments.
    */
-  replayable?: boolean
+  replayable?: boolean | ((args: Record<string, unknown>) => boolean)
   /**
    * T120: the op's actuation — the body that used to live in a `runRead`/
    * `runMutation` `case`. NEVER populated on {@link MCP_TOOLS} entries directly
@@ -1781,7 +1782,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'draw_canvas',
     description:
-      'Draw on a Harnu canvas — an infinite whiteboard the operator sees live in a pane and can edit back. Applies INCREMENTAL ops (add_node, add_edge, update_node, update_edge, remove_node, remove_edge, clear) to a `*.harnucanvas.json` document, IN ORDER and ALL-OR-NOTHING: if any op is invalid nothing is written and the file is byte-identical to what it was. Defaults to the folder\'s board at .harnu/out/canvas/board.harnucanvas.json (gitignored, per-worktree) and opens the pane so the drawing is visible without a second call. Everything this verb creates is stamped origin "agent" server-side — supplying your own `origin` is REFUSED, and `clear` removes only YOUR elements, never the operator\'s. `remove_node` cascades to every edge touching it. The ACK carries `shapes`, the full registered-shape catalog, so one call teaches you the vocabulary; an unknown shape is refused listing the valid set. Nodes take an optional `style` (tone, stroke, corners, font size, alignment, opacity) that merges per key, and an optional `zIndex` (integer >= 1, higher draws on top; arrows always draw under nodes; when adding onto a board the operator may have restacked, pass one above the highest in the file). Arrows take an optional `style` too (tone, stroke, motion; allowed values are in the `edgeStyle` field of the ACK). A box takes `props.icon` (one of the `icons` on its catalog entry) and `props.subtitle`. A `frame` node groups the nodes named in `props.around`: Harnu sizes it, so it takes no position or size. Do not give arrows a `router`: Harnu routes them. Read a canvas back with your ordinary file tools — it is plain JSON in the working tree.',
+      'Draw on a Harnu canvas — an infinite whiteboard the operator sees live in a pane and can edit back. NEVER work out coordinates: send nodes without x/y/width/height, connect them by `key` in the same call, and Harnu sizes and places them (a node added later is given room and the rest stays put; `layout` places the whole board again). Applies INCREMENTAL ops (add_node, add_edge, update_node, update_edge, remove_node, remove_edge, clear) to a `*.harnucanvas.json` document, IN ORDER and ALL-OR-NOTHING: if any op is invalid nothing is written and the file is byte-identical to what it was. Defaults to the folder\'s board at .harnu/out/canvas/board.harnucanvas.json (gitignored, per-worktree) and opens the pane so the drawing is visible without a second call. Everything this verb creates is stamped origin "agent" server-side — supplying your own `origin` is REFUSED, and `clear` removes only YOUR elements, never the operator\'s. `remove_node` cascades to every edge touching it. The ACK carries `keys`, `moved` (nodes that were on the board and moved) and `overlaps` (pairs of nodes that cover one another, empty when none), and `shapes`, the full registered-shape catalog, so one call teaches you the vocabulary; an unknown shape is refused listing the valid set. Nodes take an optional `style` (tone, stroke, corners, font size, alignment, opacity) that merges per key, and an optional `zIndex` (integer >= 1, higher draws on top; arrows always draw under nodes; when adding onto a board the operator may have restacked, pass one above the highest in the file). Arrows take an optional `style` too (tone, stroke, motion; allowed values are in the `edgeStyle` field of the ACK). A box takes `props.icon` (one of the `icons` on its catalog entry) and `props.subtitle`. A `frame` node groups the nodes named in `props.around`: Harnu sizes it, so it takes no position or size. Do not give arrows a `router`: Harnu routes them. Read a canvas back with your ordinary file tools — it is plain JSON in the working tree.',
     inputSchema: z.object({
       folder: z
         .string()
@@ -1796,10 +1797,16 @@ export const MCP_TOOLS: McpToolDef[] = [
         ),
       ops: z
         .array(z.record(z.string(), z.unknown()))
-        .min(1)
         .max(MAX_CANVAS_OPS_PER_CALL)
+        .optional()
         .describe(
-          "Ops applied in order, all-or-nothing. add_node{shape,x,y,width?,height?,label?,props?,style?,zIndex?} -> assigns an id; a `frame` is add_node{shape:'frame',label?,props:{around:[nodeId,...]},style?} with no x/y/width/height/zIndex; add_edge{source,target,label?,router?,style?}; update_node{id, any of x,y,width,height,label,props,style,zIndex}; update_edge{id, any of label,router,style}; remove_node{id} (cascades its edges); remove_edge{id}; clear{} (agent-origin elements only). `style` merges per key (null removes); allowed keys and values per shape are in the ACK's `shapes[].style`. Arrows take `style` too (tone, stroke, motion); their allowed values are in the ACK's `edgeStyle`. `zIndex` (integer >= 1, higher on top; null removes it on update_node) sets stacking; nodes without one stack at 1 in file order (pass one above the file's highest when adding) and arrows always draw under nodes."
+          "Ops applied in order, all-or-nothing; at least one unless `layout` is given. add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?} -> assigns an id; leave x and y out (both or neither) and Harnu places the node, leave width and height out and it sizes the node from its label. `key` is a name you pick: `source`, `target` and `around` in the same call accept it, it is never saved, and the answer's `keys` maps it to the id; a `frame` is add_node{shape:'frame',label?,props:{around:[nodeId,...]},style?} with no x/y/width/height/zIndex; add_edge{source,target,label?,router?,style?}; update_node{id, any of x,y,width,height,label,props,style,zIndex}; update_edge{id, any of label,router,style}; remove_node{id} (cascades its edges); remove_edge{id}; clear{} (agent-origin elements only). `style` merges per key (null removes); allowed keys and values per shape are in the ACK's `shapes[].style`. Arrows take `style` too (tone, stroke, motion); their allowed values are in the ACK's `edgeStyle`. `zIndex` (integer >= 1, higher on top; null removes it on update_node) sets stacking; nodes without one stack at 1 in file order (pass one above the file's highest when adding) and arrows always draw under nodes."
+        ),
+      layout: z
+        .enum(['auto', 'rows', 'down'])
+        .optional()
+        .describe(
+          'Place every node of the board again: `rows` reads left to right and wraps, `down` goes top to bottom, `auto` lets Harnu choose. Takes no op with x or y; `ops` may be left out.'
         ),
       images: z
         .array(z.string().min(1))
@@ -1814,6 +1821,9 @@ export const MCP_TOOLS: McpToolDef[] = [
         .describe('Open/reveal the canvas pane in the background. Defaults to true.')
     }),
     mutates: true,
+    // A call with no ops only places the board again: running it twice is harmless, and a replay
+    // would swallow a second "tidy up" made after the board changed.
+    replayable: (args) => Array.isArray(args.ops) && args.ops.length > 0,
     op: 'draw_canvas',
     grantable: isSafeGrantVerb('draw_canvas'),
     alwaysAllowable: true,

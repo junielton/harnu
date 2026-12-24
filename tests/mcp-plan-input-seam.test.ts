@@ -326,6 +326,18 @@ describe('buildPlanInput → parseToolInput seam (BUG-14 regression net)', () =>
     expect(Object.keys(input)).toEqual(['goal'])
   })
 
+  // Canvas map S-3: `layout` alone is a whole call, so dropping it here makes the verb refuse it.
+  it('draw_canvas: `layout` passes through, with ops and without them', () => {
+    for (const args of [
+      { folder: ALLOWED, layout: 'down' },
+      { folder: ALLOWED, layout: 'rows', ops: [{ op: 'clear' }] }
+    ]) {
+      const input = buildPlanInput('draw_canvas', args, ALLOWED)
+      expect(input.layout).toBe(args.layout)
+      expect(parseToolInput('draw_canvas', input).ok).toBe(true)
+    }
+  })
+
   // BUG-79: `translateUpdateCard` carried `set`/`appendBody` through but
   // silently dropped `replaceBody` — a catalog call using ONLY that field
   // translated to a T10 gate input with none of set/appendBody/replaceBody

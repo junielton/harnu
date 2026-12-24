@@ -20,6 +20,9 @@
  *  - rule 6  `props` keys must be declared by the shape's manifest entry;
  *  - canvas map S-2: the values of `icon`, `subtitle` and `around`, and the size
  *            of a `frame`, which only this module sets;
+ *  - canvas map S-3: `key` (a name for a node, valid in its own call), and the
+ *            sizes and positions a caller leaves out, computed by
+ *            `canvas-layout.ts`;
  *  - T536 U3 `style` keys and values must be declared by the manifest entry's
  *            `style` table, and merge per key rather than replacing;
  *  - rule 7  geometry, checked per-op so the refusal names which op;
@@ -58,6 +61,18 @@ import {
   type CanvasStyleValue
 } from './canvas-shapes'
 import { buildCardAssetFilename, resolveCardAssetSource } from '../roadmap-core'
+import {
+  fullLayout,
+  makeRoom,
+  nodeSize,
+  overlapsOf,
+  type LayoutBoard,
+  type LayoutMode,
+  type LayoutNode,
+  type Positions,
+  FRAME_MARGIN,
+  FRAME_MARGIN_TOP
+} from '../canvas-layout'
 
 /** Max ops in a single call (§4.7 / §8.3 rule 4). Over or empty: `BAD_ARGS`. */
 export const MAX_CANVAS_OPS_PER_CALL = 200
@@ -289,7 +304,18 @@ export interface AppliedCanvasOp {
 }
 
 export type ApplyCanvasOpsResult =
-  { ok: true; doc: CanvasDocument; applied: AppliedCanvasOp[] } | CanvasVerbErr
+  | {
+      ok: true
+      doc: CanvasDocument
+      applied: AppliedCanvasOp[]
+      /** The id each `key` of the call stands for. */
+      keys: Record<string, string>
+      /** Ids of nodes that were on the board before and moved; a frame is never listed. */
+      moved: string[]
+      /** Pairs of ids of nodes, frames left out, that cover one another. */
+      overlaps: [string, string][]
+    }
+  | CanvasVerbErr
 
 /** Mint a candidate id. `attempt` starts at 0 and rises only on a collision,
  *  so a deterministic test generator is a one-liner. */
@@ -298,8 +324,10 @@ export type CanvasIdMinter = (prefix: 'n' | 'e', attempt: number) => string
 export interface ApplyCanvasOpsInput {
   /** The document as it stands on disk (or a fresh empty one). Never mutated. */
   doc: CanvasDocument
-  /** The caller's raw, untrusted ops. */
+  /** The caller's raw, untrusted ops. May be empty when `layout` is given. */
   ops: unknown
+  /** Place every node of the board again (S-3). */
+  layout?: LayoutMode
   /** Assigns ids for `add_node`/`add_edge`. */
   mintId: CanvasIdMinter
   /** Overridable for tests; defaults to the real catalog. */
@@ -314,7 +342,19 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  *  a typo'd field must not be silently ignored, or the agent believes it set
  *  something it did not. */
 const OP_KEYS: Record<CanvasOpName, readonly string[]> = {
-  add_node: ['op', 'shape', 'x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'],
+  add_node: [
+    'op',
+    'shape',
+    'key',
+    'x',
+    'y',
+    'width',
+    'height',
+    'label',
+    'props',
+    'style',
+    'zIndex'
+  ],
   add_edge: ['op', 'source', 'target', 'label', 'router', 'style'],
   update_node: ['op', 'id', 'x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'],
   update_edge: ['op', 'id', 'label', 'router', 'style'],
@@ -412,9 +452,6 @@ function checkProps(
 // ---- canvas map S-2: frames ------------------------------------------------
 
 export const CANVAS_FRAME_SHAPE = 'frame'
-/** Room around the framed nodes: at the sides and bottom, and on top for the name. */
-const FRAME_MARGIN = 18
-const FRAME_MARGIN_TOP = 34
 /** What a frame never takes from a caller: its box comes from its nodes. */
 const FRAME_FORBIDDEN = ['x', 'y', 'width', 'height', 'zIndex'] as const
 
@@ -623,6 +660,79 @@ function isErr(v: unknown): v is CanvasVerbErr {
   return isRecord(v) && v.ok === false
 }
 
+// ---- canvas map S-3: keys and placement -----------------------------------
+
+/** A node waiting for the layout. It never reaches the document. */
+const UNPLACED = Number.NaN
+const isPlaced = (node: CanvasNode): boolean => Number.isFinite(node.x) && Number.isFinite(node.y)
+
+/** The board as the layout reads it: every node that is not a frame, with its size. */
+function layoutBoard(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  specFor: (name: string) => CanvasShapeSpec | undefined
+): LayoutBoard & { nodes: LayoutNode[] } {
+  return {
+    nodes: nodes
+      .filter((n) => !isFrame(n))
+      .map((n) => {
+        const size = specFor(n.shape)?.defaultSize ?? canvasShapeSpec('box')!.defaultSize
+        return {
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          width: n.width ?? size.width,
+          height: n.height ?? size.height,
+          text: n.shape === 'text'
+        }
+      }),
+    arrows: edges.map((e) => ({ source: e.source, target: e.target, label: e.label })),
+    frames: nodes.filter(isFrame).map((n) => ({ id: n.id, around: aroundOf(n) }))
+  }
+}
+
+/**
+ * Give a position to every node that needs one, writing into `nodes`: all of them with `layout`,
+ * or when the board holds only new nodes and none has a position; else the new ones are slotted in.
+ * Returns the direction to save in `meta.layout`, when the whole board was laid out.
+ */
+function placeNodes(
+  doc: CanvasDocument,
+  nodes: CanvasNode[],
+  edges: readonly CanvasEdge[],
+  layout: LayoutMode | undefined,
+  specFor: (name: string) => CanvasShapeSpec | undefined
+): 'rows' | 'down' | undefined {
+  const board = layoutBoard(nodes, edges, specFor)
+  const unplaced = nodes.filter((n) => !isFrame(n) && !isPlaced(n))
+  if (!layout && unplaced.length === 0) return undefined
+
+  let positions: Positions
+  let direction: 'rows' | 'down' | undefined
+  if (layout || unplaced.length === board.nodes.length) {
+    // The top left corner stays where the board's was; on an empty board it is 0, 0.
+    const stayed = new Set(doc.nodes.map((n) => n.id))
+    const before = board.nodes.filter((n) => stayed.has(n.id))
+    const origin = before.length
+      ? { x: Math.min(...before.map((n) => n.x)), y: Math.min(...before.map((n) => n.y)) }
+      : { x: 0, y: 0 }
+    const laid = fullLayout(board, layout ?? 'auto', origin)
+    positions = laid.positions
+    direction = laid.direction
+  } else {
+    positions = makeRoom(
+      board,
+      unplaced.map((n) => n.id),
+      doc.meta.layout === 'down' ? 'down' : 'rows'
+    )
+  }
+  nodes.forEach((node, i) => {
+    const at = positions.get(node.id)
+    if (at) nodes[i] = { ...node, ...at }
+  })
+  return direction
+}
+
 /**
  * Apply `ops` to `doc`, IN ORDER, all-or-nothing (§8.2, §8.3).
  *
@@ -637,14 +747,16 @@ function isErr(v: unknown): v is CanvasVerbErr {
  * id is `UNKNOWN_ID`.
  */
 export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult {
-  const { doc, ops: rawOps, mintId } = input
+  const { doc, ops: rawOps, mintId, layout } = input
   const shapes = input.shapes ?? CANVAS_SHAPE_CATALOG
   const shapeNames = shapes.map((s) => s.name)
   const specFor = (name: string): CanvasShapeSpec | undefined =>
     input.shapes ? input.shapes.find((s) => s.name === name) : canvasShapeSpec(name)
 
   if (!Array.isArray(rawOps)) return deny('BAD_ARGS', 'ops must be an array')
-  if (rawOps.length === 0) return deny('BAD_ARGS', 'ops must contain at least one op')
+  if (rawOps.length === 0 && !layout) {
+    return deny('BAD_ARGS', 'ops must contain at least one op')
+  }
   if (rawOps.length > MAX_CANVAS_OPS_PER_CALL) {
     return deny(
       'BAD_ARGS',
@@ -670,6 +782,11 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
   }
 
   const applied: AppliedCanvasOp[] = []
+  // S-3: the names this call gave its nodes. Never written to the file.
+  const keys = new Map<string, string>()
+  const idOf = (ref: string): string => keys.get(ref) ?? ref
+  const aroundIds = (around: unknown): unknown =>
+    Array.isArray(around) ? around.map((v) => (typeof v === 'string' ? idOf(v) : v)) : around
 
   for (let i = 0; i < rawOps.length; i++) {
     const raw = rawOps[i]
@@ -699,6 +816,13 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
       )
     }
 
+    if (layout && (raw.x !== undefined || raw.y !== undefined)) {
+      return deny(
+        'BAD_ARGS',
+        `${at}: a call with "layout" places every node, so it takes no "x" or "y"`
+      )
+    }
+
     switch (name) {
       case 'add_node': {
         const shape = raw.shape
@@ -718,12 +842,22 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         if (frame) {
           const sent = refuseFrameGeometry(raw, at)
           if (sent) return sent
-        } else {
-          for (const axis of ['x', 'y'] as const) {
-            if (raw[axis] === undefined) {
-              return deny('BAD_ARGS', `${at}: add_node requires "${axis}"`)
-            }
+        } else if ((raw.x === undefined) !== (raw.y === undefined)) {
+          return deny('BAD_ARGS', `${at}: give both "x" and "y", or neither`)
+        }
+        const key = raw.key
+        if (key !== undefined) {
+          if (typeof key !== 'string' || key.length === 0) {
+            return deny('BAD_ARGS', `${at}: "key" must be a non-empty string`)
           }
+          if (usedIds.has(key) || keys.has(key)) {
+            return deny(
+              'BAD_ARGS',
+              `${at}: "key" ${JSON.stringify(key)} is already a key of this call or an id on the board`
+            )
+          }
+          // Reserved, so no id minted later can be the same word.
+          usedIds.add(key)
         }
         const geo = checkGeometry(raw, at)
         if (geo) return geo
@@ -747,20 +881,35 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (isErr(checked)) return checked
           zIndex = checked.zIndex ?? undefined
         }
-        let box = {
-          x: raw.x as number,
-          y: raw.y as number,
-          width: (raw.width as number | undefined) ?? spec.defaultSize.width,
-          height: (raw.height as number | undefined) ?? spec.defaultSize.height
-        }
+        let box: { x: number; y: number; width: number; height: number }
         if (frame) {
-          const checked = checkAround(props?.around, nodes, undefined, at)
+          const checked = checkAround(aroundIds(props?.around), nodes, undefined, at)
           if (isErr(checked)) return checked
           props = { ...props, around: checked.around }
-          box = frameBox(checked.around, nodes, specFor)!
+          const sized = frameBox(checked.around, nodes, specFor)!
+          // Around nodes still waiting for the layout there is no box yet: it is computed after.
+          box = Object.values(sized).every(Number.isFinite)
+            ? sized
+            : { x: 0, y: 0, ...spec.defaultSize }
+        } else {
+          box = {
+            x: (raw.x as number | undefined) ?? UNPLACED,
+            y: (raw.y as number | undefined) ?? UNPLACED,
+            ...nodeSize({
+              shape: spec.name,
+              label: raw.label as string | undefined,
+              subtitle: props?.subtitle as string | undefined,
+              icon: props?.icon !== undefined,
+              fontSize: (props?.style as { fontSize?: string } | undefined)?.fontSize,
+              width: raw.width as number | undefined,
+              height: raw.height as number | undefined,
+              defaultSize: spec.defaultSize
+            })
+          }
         }
         const id = nextId('n')
         if (isErr(id)) return id
+        if (key !== undefined) keys.set(key as string, id)
         nodes.push({
           id,
           shape,
@@ -781,7 +930,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             return deny('BAD_ARGS', `${at}: add_edge requires a "${end}"`)
           }
           // Rule 8, against the document AS IT STANDS after the preceding ops.
-          const node = nodes.find((n) => n.id === v)
+          const node = nodes.find((n) => n.id === idOf(v))
           if (!node) {
             return deny('UNKNOWN_ID', `${at}: ${end} ${JSON.stringify(v)} is not a node right now`)
           }
@@ -805,8 +954,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         if (isErr(id)) return id
         edges.push({
           id,
-          source: raw.source as string,
-          target: raw.target as string,
+          source: idOf(raw.source as string),
+          target: idOf(raw.target as string),
           ...(raw.label === undefined ? {} : { label: raw.label as string }),
           origin: 'agent',
           ...(raw.router === undefined ? {} : { router: raw.router as string }),
@@ -867,7 +1016,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
             const oldStyle = node.props?.style
             props = oldStyle === undefined ? checked.props : { ...checked.props, style: oldStyle }
             if (isFrame(node)) {
-              const framed = checkAround(props.around, nodes, node.id, at)
+              const framed = checkAround(aroundIds(props.around), nodes, node.id, at)
               if (isErr(framed)) return framed
               props = { ...props, around: framed.around }
             }
@@ -1003,17 +1152,35 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
     }
   }
 
+  // S-3 runs once, on the board as it stands after every op.
+  const direction = placeNodes(doc, nodes, edges, layout, specFor)
+
   // FINAL GATE: U1's validator is the authority on what a document is (origin,
   // duplicate ids, dangling edges, label length, node/edge caps). Running it
   // here — rather than re-deriving those rules above — is what guarantees the
   // verb and the pane can never disagree about a document.
   const validated = validateCanvasDocument({
     ...doc,
+    ...(direction ? { meta: { ...doc.meta, layout: direction } } : {}),
     nodes: settleFrames(nodes, specFor),
     edges
   })
   if (!validated.ok) return deny(canvasVerbCode(validated.code), validated.error)
-  return { ok: true, doc: validated.doc, applied }
+  const was = new Map(doc.nodes.map((n) => [n.id, n]))
+  const final = validated.doc.nodes.filter((n) => !isFrame(n))
+  return {
+    ok: true,
+    doc: validated.doc,
+    applied,
+    keys: Object.fromEntries(keys),
+    moved: final
+      .filter((n) => {
+        const old = was.get(n.id)
+        return old !== undefined && (old.x !== n.x || old.y !== n.y)
+      })
+      .map((n) => n.id),
+    overlaps: overlapsOf(layoutBoard(final, [], specFor).nodes)
+  }
 }
 
 /** The catalog exactly as the ACK carries it (§8.1) — names, one-line

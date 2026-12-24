@@ -1940,3 +1940,179 @@ describe('refuses a wrong look', () => {
     expect(frameOf(doc).props?.around).toEqual(['a'])
   })
 })
+
+// ------------------------------------------- canvas map S-3: keys and the answer ---
+
+/** The whole answer of a batch that must succeed. */
+function answered(
+  ops: Record<string, unknown>[],
+  doc: CanvasDocument = docWith(),
+  layout?: 'auto' | 'rows' | 'down'
+): Extract<ReturnType<typeof applyCanvasOps>, { ok: true }> {
+  const res = applyCanvasOps({ doc, ops, layout, mintId: counterMinter() })
+  if (!res.ok) throw new Error(`${res.code}: ${res.error}`)
+  return res
+}
+
+describe('connects by key in one call', () => {
+  const ops = [
+    { op: 'add_node', shape: 'box', label: 'Plan', key: 'plan' },
+    { op: 'add_node', shape: 'box', label: 'Build', key: 'build' },
+    { op: 'add_edge', source: 'plan', target: 'build' },
+    {
+      op: 'add_node',
+      shape: 'frame',
+      label: 'Delivery',
+      key: 'phase',
+      props: { around: ['build'] }
+    }
+  ]
+
+  it('one call creates the nodes, the arrow and the frame, and answers with the ids', () => {
+    const res = answered(ops)
+    expect(res.keys).toEqual({ plan: 'n-0', build: 'n-1', phase: 'n-2' })
+    expect(res.doc.edges[0]).toMatchObject({ source: 'n-0', target: 'n-1' })
+    const frame = res.doc.nodes.find((n) => n.shape === 'frame')!
+    expect(frame).toMatchObject({ id: 'n-2', label: 'Delivery' })
+    expect(frame.props?.around).toEqual(['n-1'])
+  })
+
+  it('no key reaches the file', () => {
+    const file = serializeCanvasDocument(answered(ops).doc)
+    expect(file).not.toContain('"key"')
+    for (const key of ['plan', 'build', 'phase']) expect(file).not.toContain(`"${key}"`)
+  })
+
+  it('the three added fields are always there, empty when there is nothing', () => {
+    expect(answered([{ op: 'add_node', shape: 'box', x: 0, y: 0 }])).toMatchObject({
+      keys: {},
+      moved: [],
+      overlaps: []
+    })
+  })
+
+  it('refuses a repeated key, a key that is an id, and a key that is not a word', () => {
+    const box = { op: 'add_node', shape: 'box' }
+    expect(
+      refusal([
+        { ...box, key: 'a' },
+        { ...box, key: 'a' }
+      ])
+    ).toBe('BAD_ARGS')
+    expect(refusal([{ ...box, key: 'old' }], docWith([boxAt('old', 0, 0)]))).toBe('BAD_ARGS')
+    for (const key of ['', 3, null]) expect(refusal([{ ...box, key }])).toBe('BAD_ARGS')
+  })
+
+  it('a key means nothing before the op that defines it, or in another call', () => {
+    expect(
+      refusal([
+        { op: 'add_edge', source: 'a', target: 'a' },
+        { op: 'add_node', shape: 'box', key: 'a' }
+      ])
+    ).toBe('UNKNOWN_ID')
+    const doc = answered([{ op: 'add_node', shape: 'box', key: 'a' }]).doc
+    expect(refusal([{ op: 'add_edge', source: 'a', target: 'a' }], doc)).toBe('UNKNOWN_ID')
+  })
+})
+
+describe('positions are optional', () => {
+  const box = { op: 'add_node', shape: 'box' }
+
+  it('takes both or neither', () => {
+    expect(refusal([{ ...box, x: 1 }])).toBe('BAD_ARGS')
+    expect(refusal([{ ...box, y: 1 }])).toBe('BAD_ARGS')
+    expect(refusal([box])).toBe('ok')
+  })
+
+  it('`layout` places every node again, with no ops at all', () => {
+    const doc = docWith(
+      [boxAt('a', 40, 90), boxAt('b', 40, 90)],
+      [{ id: 'e', source: 'a', target: 'b', origin: 'agent' }]
+    )
+    const res = answered([], doc, 'rows')
+    // 40 + 100 + 60
+    expect(res.doc.nodes.map((n) => [n.x, n.y])).toEqual([
+      [40, 90],
+      [200, 90]
+    ])
+    expect(res.moved).toEqual(['b'])
+    expect(res.doc.meta.layout).toBe('rows')
+  })
+
+  it('refuses `layout` with a position, and an empty batch without `layout`', () => {
+    const doc = docWith([boxAt('a', 0, 0)])
+    for (const ops of [[{ ...box, x: 1, y: 1 }], [{ op: 'update_node', id: 'a', x: 5 }]]) {
+      const res = applyCanvasOps({ doc, ops, layout: 'rows', mintId: counterMinter() })
+      expect(res).toMatchObject({ ok: false, code: 'BAD_ARGS' })
+    }
+    expect(applyCanvasOps({ doc, ops: [], mintId: counterMinter() })).toMatchObject({
+      ok: false,
+      code: 'BAD_ARGS'
+    })
+  })
+
+  it('a board that `clear` empties of everything else is laid out afresh', () => {
+    const doc = docWith([boxAt('a', 700, 700)])
+    const res = answered([{ op: 'clear' }, box], doc)
+    expect(res.doc.nodes.map((n) => [n.x, n.y])).toEqual([[0, 0]])
+    expect(res.doc.meta.layout).toBe('rows')
+  })
+
+  it('a frame left empty by the same call that made it is still written', () => {
+    const res = answered([
+      { op: 'add_node', shape: 'box', key: 'a' },
+      { op: 'add_node', shape: 'frame', props: { around: ['a'] } },
+      { op: 'remove_node', id: 'n-0' }
+    ])
+    expect(res.doc.nodes.map((n) => [n.shape, n.props?.around])).toEqual([['frame', []]])
+  })
+
+  it('making room keeps the board’s direction', () => {
+    const doc = docWith([boxAt('a', 0, 0)])
+    const res = answered([box], { ...doc, meta: { ...doc.meta, layout: 'down' } })
+    expect(res.doc.meta.layout).toBe('down')
+  })
+})
+
+describe('reports overlaps', () => {
+  it('lists every pair by id, the caller’s own positions included', () => {
+    const res = answered(
+      [
+        { op: 'add_node', shape: 'box', x: 50, y: 10 },
+        { op: 'add_node', shape: 'box', x: 500, y: 500 }
+      ],
+      docWith([boxAt('a', 0, 0), boxAt('b', 60, 20), boxAt('c', 900, 900)])
+    )
+    expect(res.overlaps).toEqual([
+      ['a', 'b'],
+      ['a', 'n-0'],
+      ['b', 'n-0']
+    ])
+  })
+
+  it('counts only more than 1px in both directions, and never a frame', () => {
+    const res = answered(
+      [{ op: 'add_node', shape: 'frame', props: { around: ['a'] } }],
+      docWith([boxAt('a', 0, 0), boxAt('b', 99, 0), boxAt('c', 0, 39)])
+    )
+    expect(res.overlaps).toEqual([])
+    expect(
+      answered(
+        [{ op: 'update_node', id: 'b', x: 98, y: 38 }],
+        docWith([boxAt('a', 0, 0), boxAt('b', 0, 0)])
+      ).overlaps
+    ).toEqual([['a', 'b']])
+  })
+
+  it('`moved` lists only nodes that were on the board before and moved', () => {
+    const res = answered(
+      [
+        { op: 'update_node', id: 'a', x: 10 },
+        { op: 'update_node', id: 'b', label: 'same place' },
+        { op: 'add_node', shape: 'box', x: 400, y: 400 }
+      ],
+      docWith([boxAt('a', 0, 0), boxAt('b', 200, 0)])
+    )
+    expect(res.moved).toEqual(['a'])
+  })
+})
