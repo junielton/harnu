@@ -1,0 +1,400 @@
+/**
+ * U4 S-5 — `memory_query` finds by words: the words of a plain question, not the question as one
+ * string. Driven through `queryMemory` on invented pages under a tmp dir.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { substringMatcher } from '../src/main/mcp/memory-rank-core'
+import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
+import { realTmpdir } from './helpers/tmp'
+
+let root: string
+let dir: string
+let made = 0
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-words-'))
+  dir = path.join(root, 'memory')
+})
+afterEach(async () => {
+  await fs.rm(root, { recursive: true, force: true })
+})
+
+async function write(files: Record<string, string>, to: string = dir): Promise<string> {
+  for (const [page, content] of Object.entries(files)) {
+    const file = path.join(to, `${page}.md`)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, content)
+  }
+  return to
+}
+
+/** A memory of its own, for a test that needs several. */
+const another = (files: Record<string, string>): Promise<string> =>
+  write(files, path.join(root, `memory-${++made}`))
+
+const ids = (rows: readonly { page: string }[]): string[] => rows.map((r) => r.page)
+const listed = async (
+  memory: string,
+  query: string,
+  opts: { limit?: number } = {}
+): Promise<string[]> => ids((await queryMemory(memory, query, opts)).pages)
+const missingOf = (answer: MemoryQueryAnswer): Record<string, string[] | undefined> =>
+  Object.fromEntries(
+    answer.pages.map((p) => [p.page, (p as { missing?: string[] }).missing] as const)
+  )
+
+describe('AC-W3 — what a word is', () => {
+  const answerPage = 'pages/decision-electron-vite'
+  const files = {
+    [answerPage]:
+      '# Build tool\n\nWe picked electron-vite because one config builds the three processes.\n',
+    'sessions/2026-01-01-aaaa1111': '# A digest\n\nWe talked about the footer.\n'
+  }
+
+  it('a question in plain words finds the page that answers it', async () => {
+    await write(files)
+    expect((await listed(dir, 'why did we pick electron-vite'))[0]).toBe(answerPage)
+    expect((await listed(dir, 'Which config builds the processes?'))[0]).toBe(answerPage)
+  })
+
+  it('folds case and accents', async () => {
+    await write({
+      'pages/rule-pagination': '# Regra\n\nA paginação é feita no servidor.\n',
+      'pages/rule-other': '# Other\n\nNothing here.\n'
+    })
+    for (const query of ['PAGINACAO SERVIDOR', 'paginação no Servidor', 'sérvidor paginacao']) {
+      expect(await listed(dir, query), query).toEqual(['pages/rule-pagination'])
+    }
+  })
+
+  it('reads both Unicode forms as the same', async () => {
+    const composed = 'Decisão sobre a sessão'
+    const decomposed = composed.normalize('NFD')
+    expect(decomposed).not.toBe(composed)
+    const first = await another({ 'pages/rule-a': `# A\n\n${composed}.\n` })
+    const second = await another({ 'pages/rule-a': `# A\n\n${decomposed}.\n` })
+    for (const memory of [first, second]) {
+      for (const query of ['sessão decisão', 'sessão decisão'.normalize('NFD'), 'sessao']) {
+        expect(await listed(memory, query), query).toEqual(['pages/rule-a'])
+      }
+    }
+  })
+
+  const identifiers =
+    '# Names\n\nThe memory_query verb, electron-vite, src/main/pty.ts, BUG-363 and keepPages.\n'
+
+  it('answers an identifier whole and in parts', async () => {
+    await write({ 'pages/rule-names': identifiers, 'pages/rule-other': '# Other\n\nNo name.\n' })
+    for (const query of [
+      'memory_query',
+      'what about memory_query?',
+      'electron-vite',
+      'src/main/pty.ts',
+      'the file pty.ts',
+      'BUG-363',
+      'bug 363',
+      'keepPages',
+      'keeppages',
+      'keep pages',
+      'query verb',
+      'vite build of electron',
+      'where is pty',
+      '363'
+    ]) {
+      expect((await listed(dir, query))[0], query).toBe('pages/rule-names')
+    }
+  })
+
+  it('takes a part for the word: the identifier page lacks nothing', async () => {
+    await write({ 'pages/rule-names': identifiers })
+    for (const query of ['query memory', 'pages keep', 'electron vite', 'main pty ts']) {
+      const answer = await queryMemory(dir, query)
+      expect(ids(answer.pages), query).toEqual(['pages/rule-names'])
+      expect(missingOf(answer)['pages/rule-names'], query).toBeUndefined()
+    }
+  })
+
+  it('does not take a longer word for a word', async () => {
+    await write({
+      'pages/rule-a': '# A\n\nThe maintainer keeps the poller.\n',
+      'pages/rule-b': '# B\n\nThe main poller.\n'
+    })
+    const answer = await queryMemory(dir, 'main poller keeps')
+    expect(missingOf(answer)).toEqual({
+      'pages/rule-a': ['main'],
+      'pages/rule-b': ['keeps']
+    })
+  })
+
+  it('counts a query of only common words', async () => {
+    await write({
+      'pages/rule-a': '# A\n\nThat is what it is.\n',
+      'pages/rule-b': '# B\n\nNothing.\n'
+    })
+    expect(await listed(dir, 'what is that')).toEqual(['pages/rule-a'])
+  })
+
+  it('leaves the common words of English and Portuguese out of the count', async () => {
+    await write({
+      'pages/rule-a': '# A\n\nPoller cadence.\n',
+      'pages/rule-b': '# B\n\nWhy is the one of it, por que o e a da.\n'
+    })
+    for (const query of [
+      'why is the poller cadence',
+      'por que o poller e a cadence da',
+      "what's the poller's cadence"
+    ]) {
+      const answer = await queryMemory(dir, query)
+      expect(ids(answer.pages), query).toEqual(['pages/rule-a'])
+      expect(missingOf(answer)['pages/rule-a'], query).toBeUndefined()
+    }
+  })
+
+  it('answers a Portuguese question from a Portuguese page', async () => {
+    await write({
+      'pages/decision-compilar':
+        '# Ferramenta\n\nEscolhemos o electron-vite para compilar o aplicativo.\n',
+      'pages/rule-rodape': '# Rodapé\n\nO rodapé mostra a versão do aplicativo.\n'
+    })
+    const answer = await queryMemory(dir, 'Por que escolhemos o electron-vite para compilar?')
+    expect(ids(answer.pages)[0]).toBe('pages/decision-compilar')
+    expect(missingOf(answer)['pages/decision-compilar']).toBeUndefined()
+  })
+})
+
+describe('AC-W4 — all the words before some of them', () => {
+  it('lists every page with all the words first, and names what the others lack', async () => {
+    await write({
+      'archive/2026-01-01-aaaa1111': '# Old\n\nThe poller cadence was changed.\n',
+      'pages/decision-poller': '# Poller\n\nThe poller stays.\n',
+      'pages/rule-cadence': '# Cadence\n\ncadence, cadence, cadence.\n',
+      'pages/rule-neither': '# Neither\n\nNothing.\n'
+    })
+    const answer = await queryMemory(dir, 'poller cadence')
+    expect(ids(answer.pages)[0]).toBe('archive/2026-01-01-aaaa1111')
+    expect(ids(answer.pages).slice(1).sort()).toEqual([
+      'pages/decision-poller',
+      'pages/rule-cadence'
+    ])
+    expect(missingOf(answer)).toEqual({
+      'archive/2026-01-01-aaaa1111': undefined,
+      'pages/decision-poller': ['cadence'],
+      'pages/rule-cadence': ['poller']
+    })
+    expect('missing' in answer.pages[0]).toBe(false)
+  })
+
+  it('names the words as the query wrote them, lowercased', async () => {
+    await write({ 'pages/rule-a': '# A\n\nA paginacao.\n' })
+    const answer = await queryMemory(dir, 'Paginação Rodapé')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-a': ['rodapé'] })
+  })
+
+  it('lists no page with only some of the words once the pages with all fill the limit', async () => {
+    await write({
+      'sessions/a': '# a\n\npoller cadence\n',
+      'sessions/b': '# b\n\npoller cadence\n',
+      'pages/decision-poller': '# Poller\n\npoller poller poller\n'
+    })
+    const answer = await queryMemory(dir, 'poller cadence', { limit: 2 })
+    expect(ids(answer.pages)).toEqual(['sessions/a', 'sessions/b'])
+    expect(answer.truncated).toBe(true)
+  })
+
+  it('leads its kind with the page where the query stands as written', async () => {
+    await write({
+      // Far heavier by its words, and the words never side by side.
+      'sessions/a': '# a\n\n' + 'poller\ncadence\n'.repeat(8),
+      'sessions/b': `# b\n\n${'many other things happened that day. '.repeat(20)}\nthe poller cadence\n`
+    })
+    expect(await listed(dir, 'poller cadence')).toEqual(['sessions/b', 'sessions/a'])
+  })
+
+  it('weighs a rare word above a common one, and the title above the body', async () => {
+    const filler: Record<string, string> = {}
+    for (let i = 0; i < 12; i++) filler[`sessions/f${i}`] = '# f\n\nthe poller again\n'
+    await write({
+      ...filler,
+      'sessions/z-rare': '# z\n\nthe quorum held\n'
+    })
+    expect((await listed(dir, 'poller quorum'))[0]).toBe('sessions/z-rare')
+
+    const two = await another({
+      'sessions/a': '# Notes of a day\n\nWe saw the quorum and went on with the work.\n',
+      'sessions/b': '# The quorum\n\nWe saw it there and went on with the day of work.\n'
+    })
+    expect((await listed(two, 'quorum'))[0]).toBe('sessions/b')
+  })
+
+  it('a page holding most of a long question stands above pages sharing one rare word', async () => {
+    const noise: Record<string, string> = {}
+    for (let i = 0; i < 12; i++) {
+      noise[`pages/rule-n${i}`] = `# Rule ${i}\n\nThe zeppelin ${'is elsewhere '.repeat(3)}.\n`
+    }
+    const filler: Record<string, string> = {}
+    for (let i = 0; i < 40; i++) filler[`sessions/f${i}`] = '# f\n\nfooter canvas poller worker\n'
+    await write({
+      ...noise,
+      ...filler,
+      'roadmap/T1-answer':
+        '# The answer\n\nThe footer of the canvas shows the poller and its worker cadence.\n'
+    })
+    const pages = await listed(dir, 'footer canvas poller worker cadence shows zeppelin hangar')
+    expect(pages[0]).toBe('roadmap/T1-answer')
+  })
+
+  it('puts the lines holding most of the words first, then file order', async () => {
+    await write({
+      'pages/rule-a':
+        '# A\n\ncadence here\n\nnothing\n\npoller here\n\nthe poller has a cadence\n\ncadence, poller\n'
+    })
+    const answer = await queryMemory(dir, 'poller cadence')
+    expect(answer.matches.map((m) => m.line)).toEqual([9, 11, 3, 7])
+    expect(answer.pages[0].hits).toBe(4)
+  })
+
+  const linked = {
+    'pages/rule-both': '# Both\n\npoller cadence, see [[T1-near]].\n',
+    'pages/rule-some': '# Some\n\npoller, see [[T2-far]].\n',
+    'pages/rule-zother': '# Other\n\ncadence\n',
+    'roadmap/T1-near': '# Near\n',
+    'roadmap/T2-far': '# Far\n'
+  }
+
+  it('never lets the neighbour of a partial page in ahead of a page with words', async () => {
+    await write(linked)
+    const answer = await queryMemory(dir, 'poller cadence')
+    const pages = ids(answer.pages)
+    expect(pages[0]).toBe('pages/rule-both')
+    // The neighbour of the full hit competes with it; the other comes after every page with a word.
+    expect(pages.at(-1)).toBe('roadmap/T2-far')
+    expect(pages.indexOf('roadmap/T1-near')).toBeLessThan(pages.indexOf('pages/rule-some'))
+    expect(missingOf(answer)['roadmap/T1-near']).toEqual(['poller', 'cadence'])
+  })
+})
+
+describe('AC-W2 — nothing the old search found is lost', () => {
+  const vocabulary = [
+    'electron-vite',
+    'memory_query',
+    'src/main/pty.ts',
+    'keepPages',
+    'BUG-363',
+    'sessão',
+    'paginação',
+    'the',
+    'why',
+    'a',
+    'e',
+    '->',
+    '§',
+    '`',
+    '[[link]]',
+    'x',
+    'İstanbul',
+    'straße',
+    '你好',
+    '𝒜lpha',
+    'poll',
+    'poller',
+    'every',
+    'minute'
+  ]
+
+  function random(seed: number): (n: number) => number {
+    let state = seed >>> 0
+    return (n) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+      return Math.floor((state / 4294967296) * n)
+    }
+  }
+
+  it('every page the old rule finds is a hit, and a page holding the query is never below a partial one of its kind', async () => {
+    const pick = random(7)
+    const word = (): string => vocabulary[pick(vocabulary.length)]
+    const folders = ['sessions/', 'pages/rule-', 'roadmap/T1-', 'learning/']
+    let checked = 0
+    for (let round = 0; round < 12; round++) {
+      const files: Record<string, string> = {}
+      for (let i = 0; i < 6 + pick(14); i++) {
+        const lines = Array.from({ length: 1 + pick(6) }, () =>
+          Array.from({ length: 1 + pick(7) }, word).join(pick(4) === 0 ? '' : ' ')
+        )
+        files[`${folders[pick(folders.length)]}p${i}`] = `# p${i}\n\n${lines.join('\n')}\n`
+      }
+      const memory = await another(files)
+      const text = Object.values(files).join('\n').split('\n').filter(Boolean)
+      for (let q = 0; q < 20; q++) {
+        const line = text[pick(text.length)]
+        const from = pick(line.length)
+        // A piece of a line, cut anywhere, or a few words of the vocabulary.
+        const query =
+          q % 2
+            ? line.slice(from, from + 1 + pick(14))
+            : Array.from({ length: 1 + pick(4) }, word).join(' ')
+        if (!query.trim()) continue
+        const match = substringMatcher(query)
+        const old = Object.entries(files)
+          .filter(([page, content]) => match({ page, content }))
+          .map(([page]) => page)
+        const limit = 1 + pick(20)
+        const answer = await queryMemory(memory, query, { limit, graph: false })
+        const got = ids(answer.pages)
+        for (const page of old) {
+          if (got.includes(page)) continue
+          expect(got, `${JSON.stringify(query)} lost ${page}`).toHaveLength(limit)
+          expect(answer.truncated).toBe(true)
+        }
+        const partial = new Set<string>()
+        for (const p of answer.pages) {
+          if ((p as { missing?: string[] }).missing) partial.add(p.kind)
+          else if (old.includes(p.page)) {
+            expect(partial.has(p.kind), `${JSON.stringify(query)}: ${p.page} below`).toBe(false)
+          }
+          if (old.includes(p.page)) expect('missing' in p, JSON.stringify(query)).toBe(false)
+        }
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(150)
+  }, 60_000)
+
+  it('keeps half a word, one letter and a sign', async () => {
+    await write({
+      'pages/rule-a': '# A\n\nelectron-vite → builds\n',
+      'pages/rule-b': '# B\n\nq\n'
+    })
+    expect(await listed(dir, 'electr')).toEqual(['pages/rule-a'])
+    expect(await listed(dir, 'tron-vi')).toEqual(['pages/rule-a'])
+    expect(await listed(dir, '→')).toEqual(['pages/rule-a'])
+    expect(await listed(dir, 'q')).toEqual(['pages/rule-b'])
+  })
+})
+
+describe('U4 S-5 — stable and bounded', () => {
+  it('gives the same bytes for the same pages and query', async () => {
+    const files: Record<string, string> = {}
+    for (let i = 0; i < 30; i++)
+      files[`sessions/s${i}`] = `# s\n\npoller ${'cadence '.repeat(i % 4)}\n`
+    await write(files)
+    const first = JSON.stringify(await queryMemory(dir, 'poller cadence'))
+    expect(JSON.stringify(await queryMemory(dir, 'poller cadence'))).toBe(first)
+    const copy = await another(files)
+    expect(JSON.stringify(await queryMemory(copy, 'poller cadence'))).toBe(first)
+  })
+
+  it('counts at most 32 words of a very long query and still finds it as written', async () => {
+    const long = Array.from({ length: 1_500 }, (_, i) => `w${i}`).join(' ')
+    expect(long.length).toBeGreaterThan(7_000)
+    await write({
+      'pages/rule-a': `# A\n\n${long}\n`,
+      'pages/rule-b': '# B\n\nw0 and w1 only\n'
+    })
+    const answer = await queryMemory(dir, long)
+    expect(ids(answer.pages)).toEqual(['pages/rule-a', 'pages/rule-b'])
+    expect(missingOf(answer)['pages/rule-a']).toBeUndefined()
+    expect(missingOf(answer)['pages/rule-b']).toHaveLength(30)
+  })
+})
