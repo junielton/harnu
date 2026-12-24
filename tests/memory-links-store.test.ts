@@ -490,7 +490,7 @@ describe('the pages a query reads', () => {
 // ---- The graph read (memory U4, slice S-3) ----------------------------------
 
 describe('readMemoryGraph', () => {
-  const page = (n: number): string => `p${String(n).padStart(3, '0')}`
+  const page = (n: number): string => `gotcha-p${String(n).padStart(3, '0')}`
 
   it('the graph read caps nodes and reports what it dropped', async () => {
     // A hub linking nine pages (its first link twice, and linked back once), then 155 linked pairs:
@@ -498,12 +498,13 @@ describe('readMemoryGraph', () => {
     const files: Record<string, string> = {
       'hot.md': '# Where we left off\n',
       'decisions.md': '# Decisions\n',
-      'pages/alone.md': '# Linked to nothing\n'
+      'pages/gotcha-alone.md': '# Linked to nothing\n'
     }
     const hubLinks = Array.from({ length: 9 }, (_, i) => `[[${page(i + 1)}]]`).join(' ')
-    files['pages/p000.md'] = `# Hub\n\n${hubLinks}\n\n## Again\n\n[[p001]] [[nowhere-at-all]]\n`
+    files['pages/gotcha-p000.md'] =
+      `# Hub\n\n${hubLinks}\n\n## Again\n\n[[gotcha-p001]] [[nowhere-at-all]]\n`
     for (let n = 1; n <= 9; n++) files[`pages/${page(n)}.md`] = `# Leaf ${n}\n`
-    files['pages/p001.md'] = '# Leaf 1\n\nBack to [[p000]].\n'
+    files['pages/gotcha-p001.md'] = '# Leaf 1\n\nBack to [[gotcha-p000]].\n'
     for (let n = 10; n < 320; n += 2) {
       files[`pages/${page(n)}.md`] = `# Left ${n}\n\n[[${page(n + 1)}]]\n`
       files[`pages/${page(n + 1)}.md`] = `# Right ${n + 1}\n`
@@ -519,14 +520,14 @@ describe('readMemoryGraph', () => {
     expect(graph.nodes).toHaveLength(300)
     // By degree first, then by id. The hub has the pairs to p001..p009 and the one back.
     expect(graph.nodes[0]).toEqual({
-      id: 'pages/p000',
+      id: 'pages/gotcha-p000',
       kind: expect.any(String),
       title: 'Hub',
       degree: 10,
       scope: 'repo',
-      file: 'pages/p000.md'
+      file: 'pages/gotcha-p000.md'
     })
-    expect(graph.nodes[1]).toMatchObject({ id: 'pages/p001', degree: 2 })
+    expect(graph.nodes[1]).toMatchObject({ id: 'pages/gotcha-p001', degree: 2 })
     const rest = graph.nodes.slice(2)
     expect(rest.every((n) => n.degree === 1)).toBe(true)
     expect(rest.map((n) => n.id)).toEqual(
@@ -545,8 +546,8 @@ describe('readMemoryGraph', () => {
     await write({
       'hot.md': '# Where we left off\n',
       'decisions.md': '# Decisions\n',
-      'pages/alone.md': '# Linked to nothing\n',
-      'pages/self.md': '# Only links itself\n\n[[self]]\n'
+      'pages/gotcha-alone.md': '# Linked to nothing\n',
+      'pages/gotcha-self.md': '# Only links itself\n\n[[gotcha-self]]\n'
     })
 
     const graph = await readMemoryGraph(dir, { now: NOW })
@@ -561,7 +562,7 @@ describe('readMemoryGraph', () => {
   })
 
   it('parses every page again only when a rebuild is asked for', async () => {
-    await write({ 'pages/a.md': '# A\n\n[[b]]\n', 'pages/b.md': '# B\n' })
+    await write({ 'pages/gotcha-a.md': '# A\n\n[[gotcha-b]]\n', 'pages/gotcha-b.md': '# B\n' })
     await readMemoryGraph(dir, { now: NOW })
 
     parses.count = 0
