@@ -277,7 +277,7 @@ describe('hand-off prefill', () => {
     })
 
     it.each([
-      ['the read is pending', () => new Promise(() => {}), 'Reading the permission mode'],
+      ['the read is pending', () => new Promise(() => {}), 'may act without asking'],
       ['the read fails', () => Promise.reject(new Error('nope')), 'may act without asking'],
       ['a file is unreadable', () => Promise.resolve({ kind: 'unknown' }), 'may act without asking']
     ])('claims no approvals when %s', async (_name, read, words) => {

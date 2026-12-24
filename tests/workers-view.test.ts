@@ -7,7 +7,7 @@
  * The view model is pure, so each of the six detail states and each overview state is reached here
  * from a plain worker.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
@@ -591,6 +591,91 @@ async function search(w: VueWrapper, text: string): Promise<void> {
   await settle()
   void w
 }
+
+// ── "Allowed to" on the detail: the folder's real startup mode, as the dialog says it ─────────
+
+describe('what the detail discloses about permissions', () => {
+  let view: VueWrapper | null = null
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+  afterEach(() => {
+    view?.unmount()
+    view = null
+  })
+
+  async function openWith(
+    read: (folder: string) => Promise<unknown>,
+    extra: Partial<WorkerView> = {}
+  ): Promise<string> {
+    view = await mountView([worker('one', extra)])
+    ;(window.api as unknown as Record<string, unknown>).claudeConfigStartupMode = read
+    await view.get('[data-dsqa-part="worker-card"]').trigger('click')
+    await settle()
+    return allowed().text()
+  }
+  const allowed = (): DOMWrapper<Element> => view!.get('[data-dsqa-part="allowed"]')
+  const says = (mode: string, extra = {}) => vi.fn(async () => ({ kind: 'mode', mode, ...extra }))
+  const red = (): boolean => allowed().find('.bg-red-soft').exists()
+
+  it.each([
+    ['default', 'Approvals still come to you', false],
+    ['manual', 'Approvals still come to you', false],
+    ['plan', 'Approvals still come to you', false],
+    ['acceptEdits', 'File edits are approved without asking', false],
+    ['dontAsk', 'Nothing is asked', false],
+    ['auto', 'decides which actions run without asking you', true],
+    ['bypassPermissions', 'permission checks off', true]
+  ])('%s', async (mode, words, warns) => {
+    const read = says(mode)
+    const text = await openWith(read)
+    expect(read).toHaveBeenCalledWith(PORTAL)
+    expect(text).toContain(words)
+    expect(text).toContain(mode)
+    expect(red()).toBe(warns)
+    if (!words.startsWith('Approvals')) expect(text).not.toContain('Approvals still come to you')
+  })
+
+  it('nothing set: says auto, in red', async () => {
+    expect(await openWith(says('auto', { unset: true }))).toContain('No permission mode is set')
+    expect(red()).toBe(true)
+  })
+
+  it.each([
+    ['pending', () => new Promise(() => {})],
+    ['failed', () => Promise.reject(new Error('nope'))],
+    ['empty', () => Promise.resolve(null)],
+    ['unknown', () => Promise.resolve({ kind: 'unknown' })]
+  ])('a %s read says it could not be read, in red', async (_name, read) => {
+    const text = await openWith(read)
+    expect(text).toContain('Could not read the permission mode')
+    expect(text).not.toContain('Approvals still come to you')
+    expect(red()).toBe(true)
+  })
+
+  it.each<Partial<WorkerView>>([
+    { state: 'working' },
+    { state: 'needs-you', ask: { kind: 'question', text: 'Which one?' } }
+  ])('says a session already started may have another mode', async (extra) => {
+    const text = await openWith(says('default'), extra)
+    expect(text).toContain('may have started with another')
+    expect(text).not.toContain('Approvals still come to you')
+  })
+
+  it('says nothing of a running session while none runs', async () => {
+    expect(await openWith(says('default'))).not.toContain('may have started with another')
+  })
+
+  it('reads the mode again when the worker wakes', async () => {
+    const read = says('default')
+    await openWith(read)
+    read.mockResolvedValue({ kind: 'mode', mode: 'bypassPermissions' })
+    pushWorkers!({ workers: [worker('one', { wakeCount: 4 })] })
+    await settle()
+    expect(allowed().text()).toContain('permission checks off')
+  })
+})
 
 describe('find', () => {
   beforeEach(() => {
