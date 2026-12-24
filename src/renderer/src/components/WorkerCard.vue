@@ -37,11 +37,13 @@ import { Check, CornerDownRight, X } from '@lucide/vue'
 import { folderHue, folderInitial } from '../lib/folder-hue'
 import {
   cardState,
+  finishedDay,
   finishIcon,
   footerText,
   nowLine,
   pathPoints,
   resultOf,
+  whereLine,
   type Translate
 } from '../lib/workers-view'
 import WorkerPath from './WorkerPath.vue'
@@ -64,9 +66,7 @@ const tr = t as Translate
 const state = computed(() => cardState(props.worker))
 const hue = computed(() => folderHue(props.worker.folder))
 const project = computed(() => props.nameOf(props.worker.folder))
-const where = computed(() =>
-  [project.value, props.worker.branch].filter((part) => !!part).join(' · ')
-)
+const where = computed(() => whereLine(props.worker, project.value))
 const points = computed(() => pathPoints(props.worker, tr, locale.value))
 const line = computed(() => nowLine(props.worker, tr))
 const footer = computed(() => footerText(props.worker, props.now, tr))
@@ -77,9 +77,7 @@ const starter = computed(() =>
     : t('automations.workers.you')
 )
 const finishedOn = computed(() =>
-  new Date(props.worker.ended?.at ?? props.now).toLocaleDateString(locale.value, {
-    weekday: 'short'
-  })
+  finishedDay(props.worker.ended?.at ?? props.now, props.now, tr, locale.value)
 )
 
 const open = (): void => emit('open', props.worker.id)

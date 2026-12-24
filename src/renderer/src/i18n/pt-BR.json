@@ -5101,7 +5101,7 @@
       "workerStopped": "Parou depois de {n} falhas seguidas",
       "workerFolderGone": "A pasta dele não existe mais",
       "workerConfirm": "Está pronto? {text}",
-      "workerSource": "{goal} · {project} · {ago}"
+      "workerSource": "Worker “{goal}” em {project} · {ago}"
     },
     "state": {
       "running": "Rodando",
@@ -5424,7 +5424,7 @@
         "card": "Card concluído",
         "confirmed": "Você confirmou",
         "closed": "Fechado sem merge",
-        "ended": "Você encerrou"
+        "ended": "Encerrado por você"
       },
       "point": {
         "opened": "Aberto",
@@ -5547,7 +5547,8 @@
         "merged": "Concluído. #{pr} foi mesclado em {date} às {time}.",
         "closed": "Concluído. #{pr} foi fechado sem merge em {date} às {time}.",
         "done": "Concluído: {result}, em {date} às {time}.",
-        "doneStats": "{wakes} em {duration}."
+        "doneStats": "{wakes} em {duration}.",
+        "ended": "Concluído. Encerrado por você em {date} às {time}."
       },
       "event": {
         "startedByName": "Iniciado pela sessão “{name}”",

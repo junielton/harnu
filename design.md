@@ -14683,7 +14683,7 @@ leaves with them.
 
 **Worker rows** (phase 6, PRD §5.4), one per cause, filed the same way and each also one Your move
 card. The avatar is the worker's finish icon in its folder's colour; the source line is
-`automations.needs.workerSource` ("{goal} · {project} · {ago}"):
+`automations.needs.workerSource` ("Worker “{goal}” in {project} · {ago}"):
 
 | Cause          | Dot               | Question (key, under `automations.needs.`)                          | Buttons                         |
 | -------------- | ----------------- | ------------------------------------------------------------------- | ------------------------------- |
@@ -14717,7 +14717,8 @@ Between Needs you and Automations. Section header as above: icon `target` 14, na
   mono count), closed by default. Open, one card holds rows 40 high, gap 10, one button each: result
   icon 13 stroke 2 (`check` in `--color-green`; `x` in `--color-text-4` for a PR closed without merging
   or a job you ended) · avatar 18 · goal (row name, ellipsis) · "{result} · {n} wakes" (caption, hidden
-  at 760 and under) · day. Jobs finished in the last 7 days.
+  at 760 and under) · day ("Today", "Yesterday", else the short weekday). A job you ended reads "Ended
+  by you". Jobs finished in the last 7 days.
 
 #### Worker card and progress path
 
@@ -14728,7 +14729,7 @@ stop and Enter opens it. Hover: `--color-border-2` and `--color-surface` at 35%.
 
 | Part   | Spec                                                                                                                                                                                        |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Head   | Avatar 30 with the finish icon · goal (Name) over "{project} · {branch}" (caption) · state pill                                                                                             |
+| Head   | Avatar 30 with the finish icon · goal (Name) over "{project} · {branch or step}" (caption) · state pill                                                                                     |
 | Path   | `WorkerPath` `md`                                                                                                                                                                           |
 | Now    | 2 lines, always 36 high (Body, clamped). Needs you, Stopped and the question are `--color-text` at 500                                                                                      |
 | Footer | 28 high, 1 px line above: "Woke {n} times · {d} days left" (working: "Woke {ago} · {n} of {max} wakes") · spacer · `corner-down-right` 11 and who started it ("You", or the session's name) |
@@ -14779,14 +14780,15 @@ States: `default` (asleep), `working`, `needs-you`, `limit`, `stopped`, `done`.
 | State     | Box                                                  | Says                                             | Buttons                                                           |
 | --------- | ---------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
 | Working   | `--color-green-soft` on `--color-green-line`         | "Working for {duration}." / "Woke: {why}"        | **Stop** (not while the wake is still being sent)                 |
-| Needs you | `--color-warning-soft` on `--color-warning-line`     | the question, its ready answers as chips         | **Answer in session**; for "I confirm": Not yet · **Yes, end it** |
+| Needs you | `--color-warning-soft` on `--color-warning-line`     | the question, its ready answers as text          | **Answer in session**; for "I confirm": Not yet · **Yes, end it** |
 | Limit     | same amber                                           | "It used its {n} wakes and the goal is not met." | **Give it 5 more wakes**                                          |
 | Stopped   | `--color-red-soft` on `--color-red-line`             | why it stopped                                   | **Try again**                                                     |
 | Done      | `--color-sidebar` on `--color-border`                | "Finished. #{pr} was merged …" / wakes and time  | **Open #{pr}**                                                    |
 | Waiting   | `--color-sidebar` on `--color-border` (asleep, held) | the waiting now-line                             | none                                                              |
 
-The **ready answers** (at most 2) are text chips, not buttons: the question is answered in the
-session.
+The **ready answers** (at most 2) are quoted text in `--color-text-2`, 11 px, with no fill or border
+so they do not look pressable, each cut to one line with its full text on hover: the question is
+answered in the session.
 
 **Title block:** avatar 44 · goal (Title) · "{project} · {branch} · handed off by the session
 “{name}”" (Body; "started by you") · state pill. **Progress** card: padding 18 / 14 / 14, `WorkerPath`
@@ -14794,7 +14796,7 @@ session.
 
 - **What happened**: days (Eyebrow), rows 34 high: time 40 · icon 14 · sentence. `zap` in
   `--color-warning` for a wake, `check` in `--color-green` for the end, `moon` in `--color-text-3` for
-  "Went back to sleep", `hand` for what it asked, `x` in `--color-red` for a stop, `corner-down-right`
+  "Went back to sleep", `hand` in `--color-warning` for what it asked and in `--color-text-3` for what you did, `x` in `--color-red` for a stop, `corner-down-right`
   for the start.
 - **The deal**: rows of icon 14, caption and sentence, 8 above and below, 1 px line between: Ends when
   · Wakes when · Gives up after (with a meter 4 high and "{n} of {max} wakes · {d} days left") ·

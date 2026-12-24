@@ -5101,7 +5101,7 @@
       "workerStopped": "Stopped after {n} failures in a row",
       "workerFolderGone": "Its folder is gone",
       "workerConfirm": "Is it done? {text}",
-      "workerSource": "{goal} · {project} · {ago}"
+      "workerSource": "Worker “{goal}” in {project} · {ago}"
     },
     "state": {
       "running": "Running",
@@ -5424,7 +5424,7 @@
         "card": "Card done",
         "confirmed": "You confirmed it",
         "closed": "Closed, not merged",
-        "ended": "You ended it"
+        "ended": "Ended by you"
       },
       "point": {
         "opened": "Opened",
@@ -5547,7 +5547,8 @@
         "merged": "Finished. #{pr} was merged on {date} at {time}.",
         "closed": "Finished. #{pr} was closed without merging on {date} at {time}.",
         "done": "Finished: {result}, on {date} at {time}.",
-        "doneStats": "{wakes} in {duration}."
+        "doneStats": "{wakes} in {duration}.",
+        "ended": "Finished. Ended by you on {date} at {time}."
       },
       "event": {
         "startedByName": "Started by the session “{name}”",
