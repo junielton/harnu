@@ -6900,7 +6900,8 @@ a held button; the right-button drag is kept so nobody loses the old habit.
 
 **Node styles (T536 U3).** A node carries an optional `style` of seven keys, written to the
 file as the spelling in the first column. A key that is absent renders as its default, so
-a canvas drawn before U3 looks exactly as it did. No new colour: every tone is an
+a canvas drawn before U3 gains no style (how it draws still follows "Label wrapping" and
+"Arrow routing" below). No new colour: every tone is an
 existing token pair.
 
 | Key           | Values (file spelling)                                           | Default   | Renders as                                                         |
@@ -6967,7 +6968,8 @@ any style).
 **Arrow styles (T536 U5).** An arrow carries an optional `style` of three keys, written to the
 file as the spelling in the first column, in the edge's `props.style` (never a new
 top-level edge key). A key that is absent renders as its default, so a board drawn before U5
-looks exactly as it did. Width stays 1.5px, except for `motion: flow` (2.5px, "Board look").
+gains no style (its arrows are still routed and labelled as in "Arrow routing" and "Arrow
+pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look").
 
 | Key      | Values (file spelling)                                  | Default   | Renders as                                         |
 | -------- | ------------------------------------------------------- | --------- | -------------------------------------------------- |
@@ -6985,7 +6987,7 @@ looks exactly as it did. Width stays 1.5px, except for `motion: flow` (2.5px, "B
 | `purple`   | `--purple`         |
 | `muted`    | `--text-3`         |
 
-`default` is today's arrow, so no existing board changes. There is no `accent` value: it
+`default` keeps the accent line an unstyled arrow always had. There is no `accent` value: it
 would draw exactly like `default`. `muted` uses `--text-3`, not the node `muted` stroke
 (`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. The
 arrowhead takes the line's colour and is never dashed. The label's pill takes the arrow's
@@ -6995,7 +6997,8 @@ same treatment as a selected node.
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a
 moving line on the path in progress. All of it is drawing only, from what the file says; a board
-with none of the new keys keeps its nodes exactly as they were. Components: `canvas-cells.ts`
+with none of the new keys gains nothing from them, though label wrapping and `left`/`right`
+alignment can still change how its nodes draw. Components: `canvas-cells.ts`
 (box, frame, arrow cells), `canvas-icons.ts`, `canvas-route.ts` (pure arrow routing) and
 `canvas-routing.ts` (which puts the routes on the graph).
 

@@ -158,7 +158,9 @@ Select one or more shapes or arrows in **Select** and a small **Properties** pan
 | **Align**        | Left, Center, Right                                     | Where the label sits across the shape.                                          |
 | **Opacity**      | 25%, 50%, 75%, 100%                                     | How see-through the shape and its label are.                                    |
 
-The first option of each group (Default, Solid, Regular, Round, Medium, Center, 100%) is how a shape looks before you style it, so a board drawn earlier looks exactly as it did.
+The first option of each group (Default, Solid, Regular, Round, Medium, Center, 100%) is how a shape looks before you style it.
+
+**A board drawn earlier can look different**, although its file is not touched until you save. Arrows are now routed for you (except one the file gives its own routing), their labels sit in rounded tags, a long label in a box, ellipse or diamond wraps or ends in “…”, and Left and Right alignment keep the label inside the shape's text area.
 
 **The panel only shows what every selected shape accepts.** Not every shape takes every group:
 
