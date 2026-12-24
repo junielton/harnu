@@ -870,13 +870,13 @@ tree (`npx prettier --check`, `npx vitest run tests/no-client-identifiers.test.t
 
 ### 16.4 PR review
 
-| Finding                                                                                       | Answer                                                                                             |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Every short contextual value joins the vault's literal match (`postgres`)                     | §4 (a floor before a value joins; one pass over the original text; three W1 tests).                |
-| `secret-assignment` is quadratic on a long unbroken token run                                 | 01 §2 and §5.3 (the name bounded to 64 characters; reproduced and re-measured on the regex alone). |
-| A placeholder in `file_path` is classified before it resolves                                 | §6.2 (a placeholder in the target path is refused).                                                |
-| The committed repo config is trusted as is                                                    | §6.3 ("The repo's file is untrusted"), 01 §4.                                                      |
-| "Never into a tracked file" lacks the hard-link qualifier; the test count                     | §0 item 3, §3 (67 tests).                                                                          |
-| The breaker never trips on `tool.call` failures: any success resets the shared count          | §9.2 (a count per hook; a W1 test with successful appends between the failures).                   |
-| A `tool.call` hook that fails before `next` stores its result unscrubbed                      | §9.2 (`.catch` runs the call and withholds the result; a W1 test).                                 |
-| Symbol passwords are redacted in part or not at all, and five common secret shapes are missed | 01 §2 (where a value ends; the new words and forms; what stays open; the W1 positives).            |
+| Finding                                                                                       | Answer                                                                                                                                                |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every short contextual value joins the vault's literal match (`postgres`)                     | §4 (a floor before a value joins; one pass over the original text; three W1 tests).                                                                   |
+| `secret-assignment` is quadratic on a long unbroken token run                                 | 01 §2 and §5.3 (W1 starts the rule at the secret word: a bounded name would miss a 65+ character one; reproduced and re-measured on the regex alone). |
+| A placeholder in `file_path` is classified before it resolves                                 | §6.2 (a placeholder in the target path is refused).                                                                                                   |
+| The committed repo config is trusted as is                                                    | §6.3 ("The repo's file is untrusted"), 01 §4.                                                                                                         |
+| "Never into a tracked file" lacks the hard-link qualifier; the test count                     | §0 item 3, §3 (67 tests).                                                                                                                             |
+| The breaker never trips on `tool.call` failures: any success resets the shared count          | §9.2 (a count per hook; a W1 test with successful appends between the failures).                                                                      |
+| A `tool.call` hook that fails before `next` stores its result unscrubbed                      | §9.2 (`.catch` runs the call and withholds the result; a W1 test).                                                                                    |
+| Symbol passwords are redacted in part or not at all, and five common secret shapes are missed | 01 §2 (where a value ends; the new words and forms; what stays open; the W1 positives).                                                               |
