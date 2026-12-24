@@ -8,13 +8,8 @@
  * nothing the old search found is lost.
  */
 
-import {
-  elideLine,
-  type MemoryFile,
-  type MemoryMatch,
-  MEMORY_QUERY_MAX_MATCHES
-} from './memory-core'
-import { substringMatcher, type Found } from './memory-rank-core'
+import { elideLine, type MemoryFile, type MemoryMatch } from './memory-core'
+import { substringMatcher, type Found, MEMORY_QUERY_PAGE_MATCHES } from './memory-rank-core'
 import { COMMON_WORDS } from './memory-common-words'
 
 /** The most words of a query that count. One bit each in a line's mask. */
@@ -25,6 +20,9 @@ export const QUERY_WORDS_MAX = 32
  * or the one the memory has when it has no more.
  */
 const TWO_WORDS_FROM = 4
+
+/** A passage is at most this many lines in a row, under one heading. */
+const PASSAGE_LINES = 8
 
 /** BM25. */
 const K1 = 1.2
@@ -155,6 +153,22 @@ function bits(mask: number): number {
   return count
 }
 
+/** The most words one passage holds. `lines` is in line order, `headings` too. */
+function bestPassage(lines: Map<number, number>, headings: readonly number[]): number {
+  const held = [...lines]
+  let best = 0
+  let next = 0
+  for (let i = 0; i < held.length; i++) {
+    const [first] = held[i]
+    while (next < headings.length && headings[next] <= first) next++
+    const end = Math.min(first + PASSAGE_LINES, headings[next] ?? Infinity)
+    let mask = 0
+    for (let j = i; j < held.length && held[j][0] < end; j++) mask |= held[j][1]
+    best = Math.max(best, bits(mask))
+  }
+  return best
+}
+
 /** What one page holds of the query. */
 interface Scan {
   page: string
@@ -181,7 +195,13 @@ export interface WordSearch {
   /** Look at one page. Every page searched must pass here: BM25 counts them all. */
   read: (file: MemoryFile) => void
   /** The pages that hold something of the query, once every page has been read. */
-  found: (titleOf: (page: string, content: string) => string) => PageFound[]
+  found: (entryOf: (page: string, content: string) => Outline) => PageFound[]
+}
+
+/** What a page says of itself: its title, and the line of each heading that starts a section. */
+export interface Outline {
+  title: string
+  headings: readonly number[]
 }
 
 export function wordSearch(query: string): WordSearch {
@@ -255,7 +275,7 @@ export function wordSearch(query: string): WordSearch {
     return weight
   }
 
-  const found = (titleOf: (page: string, content: string) => string): PageFound[] => {
+  const found = (entryOf: (page: string, content: string) => Outline): PageFound[] => {
     // The words this memory has at all: a word nobody holds sets no page apart.
     const known = keys.filter((_, at) => df[at] > 0).length
     const need = keys.length >= TWO_WORDS_FROM ? Math.min(2, known) : 1
@@ -274,16 +294,20 @@ export function wordSearch(query: string): WordSearch {
       const text = scan.content.split(/\r?\n/)
       const matches: MemoryMatch[] = [...lines]
         .sort((a, b) => holds.get(b)! - holds.get(a)! || a - b)
-        .slice(0, MEMORY_QUERY_MAX_MATCHES)
+        .slice(0, MEMORY_QUERY_PAGE_MATCHES)
         .map((line) => ({ page: scan.page, line, text: elideLine(text[line - 1].trim()) }))
+
+      const { title, headings } = entryOf(scan.page, scan.content)
+      const lacks = asWritten.size ? 0 : keys.length - bestPassage(scan.lines, headings)
 
       return {
         page: scan.page,
-        weight: weigh(scan, titleOf(scan.page, scan.content)),
+        weight: weigh(scan, title),
         lines,
         matches,
         asWritten: asWritten.size > 0,
         ...(missing.length ? { missing } : {}),
+        ...(lacks ? { lacks } : {}),
         linkLines: lines.filter((line) => holds.get(line) === most)
       }
     })
