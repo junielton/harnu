@@ -268,7 +268,7 @@ operator to look there. An automation watching `.harnu/memory/` fires on its wri
 this machine; every project reads it. Its ids are `global/rules/<slug>` and
 `global/gotchas/<slug>`. `memory_query` searches it with the repository by default (`scope: 'repo'`,
 `'global'` or `'all'`; a row's `scope` says which it is, and `'global'` returns no `prompts`), a
-page-less `memory_read` adds `global: { count, pages }` (the newest 5), `memory_read({ page:
+page-less `memory_read` adds `global: { count, pages }` (the newest 5, long titles cut), `memory_read({ page:
 'global/rules/<slug>' })` returns one, and a new session's start shows their titles. A page of this
 repository may link one as `[[global/rules/<slug>]]`. When you learn something that would help in
 ANY project, write it as a typed page first, then `memory_promote({ folder, page:
