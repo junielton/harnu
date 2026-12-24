@@ -46,6 +46,7 @@ import {
   normalizedTitle,
   pageNeeds,
   spacedPathsIn,
+  leadingParts,
   type ListedPath,
   parseGlobalPage,
   readAcceptedPage,
@@ -383,9 +384,12 @@ async function ownPathsOf(
 ): Promise<Set<string>> {
   const out = new Set<string>()
   if (paths.length === 0 && !said.includes('/')) return out
+  const listed: string[] = []
+  for (const folder of folders) for (const name of await filesOf(folder)) listed.push(name)
+  const deepest = listed.reduce((max, name) => Math.max(max, name.split('/').length), 0)
   // `/…` names a file by its whole name; `../name` is one name, looked for anywhere (`pathsOf`).
   const wanted = new Map<string, WantedPath[]>()
-  for (const asked of paths) {
+  for (const asked of new Set(paths.flatMap((path) => leadingParts(path, deepest)))) {
     const anywhere = asked.startsWith('../')
     const fileOnly = asked.startsWith('/')
     const parts = asked.slice(anywhere ? 3 : fileOnly ? 1 : 0).split('/')
@@ -395,27 +399,25 @@ async function ownPathsOf(
     wanted.set(last, same)
   }
   const spaced: ListedPath[] = []
-  for (const folder of folders) {
-    for (const name of await filesOf(folder)) {
-      // git ends an untracked repository inside this one with a `/`.
-      const parts = foldedName(name.replace(/\/$/, '')).toLowerCase().split('/')
-      if (name.includes(' ')) spaced.push({ parts, isFile: !name.endsWith('/') })
-      // A folder with an index file is imported by the folder's name.
-      const indexed = !name.endsWith('/') && /^index\./.test(parts[parts.length - 1])
-      for (let at = 0; at < parts.length; at++) {
-        const isFile = at === parts.length - 1 && !name.endsWith('/')
-        // A file is also named without its extension; the memory's pages are linked, not imported.
-        const dot = isFile && parts[0] !== '.harnu' ? parts[at].lastIndexOf('.') : -1
-        for (const said of dot > 0 ? [parts[at], parts[at].slice(0, dot)] : [parts[at]]) {
-          for (const want of wanted.get(said) ?? []) {
-            const start = at - want.parts.length + 1
-            const single = want.parts.length === 1
-            if (start < 0 || (single && start > 0 && !want.anywhere)) continue
-            if (want.anywhere && !isFile && !(indexed && at === parts.length - 2)) continue
-            if (want.fileOnly && (!isFile || said !== parts[at])) continue
-            if (want.parts.slice(0, -1).every((part, i) => parts[start + i] === part)) {
-              out.add(want.asked)
-            }
+  for (const name of listed) {
+    // git ends an untracked repository inside this one with a `/`.
+    const parts = foldedName(name.replace(/\/$/, '')).toLowerCase().split('/')
+    if (name.includes(' ')) spaced.push({ parts, isFile: !name.endsWith('/') })
+    // A folder with an index file is imported by the folder's name.
+    const indexed = !name.endsWith('/') && /^index\./.test(parts[parts.length - 1])
+    for (let at = 0; at < parts.length; at++) {
+      const isFile = at === parts.length - 1 && !name.endsWith('/')
+      // A file is also named without its extension; the memory's pages are linked, not imported.
+      const dot = isFile && parts[0] !== '.harnu' ? parts[at].lastIndexOf('.') : -1
+      for (const said of dot > 0 ? [parts[at], parts[at].slice(0, dot)] : [parts[at]]) {
+        for (const want of wanted.get(said) ?? []) {
+          const start = at - want.parts.length + 1
+          const single = want.parts.length === 1
+          if (start < 0 || (single && start > 0 && !want.anywhere)) continue
+          if (want.anywhere && !isFile && !(indexed && at === parts.length - 2)) continue
+          if (want.fileOnly && (!isFile || said !== parts[at])) continue
+          if (want.parts.slice(0, -1).every((part, i) => parts[start + i] === part)) {
+            out.add(want.asked)
           }
         }
       }
