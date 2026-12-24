@@ -5375,6 +5375,10 @@
         "paused": "GitHub reads are paused, so no one is listed. Type a login.",
         "failed": "Could not read who can push. Type a login."
       }
+    },
+    "worker": {
+      "archiveRefusedTitle": "This session belongs to a worker",
+      "archiveRefusedBody": "End the worker before you archive its session."
     }
   },
   "scheduler": {
@@ -5412,7 +5416,10 @@
       "title": "Automations: {name}",
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the automation resumes by itself within 5 minutes.",
-      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour."
+      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.",
+      "workerTitle": "Worker: {goal}",
+      "workerFinished": "Finished.",
+      "workerClosed": "Finished: the pull request was closed without merging."
     },
     "readOnly": "Automations are read-only.",
     "days": {

@@ -159,7 +159,7 @@ export interface CommandRouterActions {
     folder: string
     text: string
     /** `walk` (S-2): a `[harnu-walk]` turn from a guided walk. */
-    source: 'page-event' | 'overlay' | 'walk'
+    source: 'page-event' | 'overlay' | 'walk' | 'worker'
   }): UserTurnResult | Promise<UserTurnResult>
   /**
    * T171 `close_file`: close the non-PTY, file/folder-backed pane (markdown /
@@ -522,7 +522,9 @@ function handleSessionUserTurn(
   if (!isRecord(payload)) return BAD_ARGS
   if (!isNonEmptyString(payload.folder) || !isNonEmptyString(payload.text)) return BAD_ARGS
   const source =
-    payload.source === 'overlay' ? 'overlay' : payload.source === 'walk' ? 'walk' : 'page-event'
+    payload.source === 'overlay' || payload.source === 'walk' || payload.source === 'worker'
+      ? payload.source
+      : 'page-event'
   const out = actions.deliverUserTurn({
     sessionId: isNonEmptyString(payload.sessionId) ? payload.sessionId : null,
     folder: payload.folder,

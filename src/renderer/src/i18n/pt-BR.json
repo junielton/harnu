@@ -5375,6 +5375,10 @@
         "paused": "As leituras do GitHub estão pausadas, então ninguém aparece. Digite um login.",
         "failed": "Não foi possível ler quem pode fazer push. Digite um login."
       }
+    },
+    "worker": {
+      "archiveRefusedTitle": "Esta sessão pertence a um worker",
+      "archiveRefusedBody": "Encerre o worker antes de arquivar a sessão dele."
     }
   },
   "scheduler": {
@@ -5412,7 +5416,10 @@
       "title": "Automações: {name}",
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; a automação volta sozinha em até 5 minutos.",
-      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
+      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora.",
+      "workerTitle": "Worker: {goal}",
+      "workerFinished": "Concluído.",
+      "workerClosed": "Concluído: o pull request foi fechado sem merge."
     },
     "readOnly": "As automações estão somente leitura.",
     "days": {
