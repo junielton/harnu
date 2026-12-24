@@ -225,8 +225,10 @@ export interface FoundPrompt {
 }
 
 /**
- * The best prompt of each session that holds something of the query, best first, by the word rule
- * pages are found by. The prompts are weighed among themselves, so no page's score moves.
+ * The best prompt of each session that is close to the query, best first, matched and ordered by
+ * the word rule pages are found by. A prompt is close when it lacks at most half of the words that
+ * count, or holds the query as written: a list filled with weaker ones is mostly noise. The prompts
+ * are weighed among themselves, so no page's score moves.
  */
 export async function searchPrompts(
   sessions: readonly IndexedSession[],
@@ -243,7 +245,9 @@ export async function searchPrompts(
     }
   }
   const hits = await search.found(() => ({ title: '', headings: [] }), pause)
+  const counted = queryWords(query).keys.length
   const ranked = hits
+    .filter((hit) => hit.asWritten || (hit.missing?.length ?? 0) * 2 <= counted)
     .map((hit) => ({ hit, ...all[Number(hit.page)] }))
     .sort(
       (a, b) =>
