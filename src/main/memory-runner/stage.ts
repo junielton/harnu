@@ -23,7 +23,7 @@ import {
   type TickSignals
 } from './core'
 import { answeredElsewhere } from './models'
-import { fleetProjectsRoot, getFleetFolders, readFrom } from './seam'
+import { fleetProjectsRoot, getFleetFolders, readFrom, readLastMessageAt } from './seam'
 
 /**
  * How much of a transcript is read, from its end, one size after the other until the input is full.
@@ -191,6 +191,16 @@ async function listedTranscript(
   return null
 }
 
+/** When a session of this repository was last talked in; null when no transcript says. */
+export async function lastMessageOfSession(
+  sessionId: string,
+  checkout: string
+): Promise<number | null> {
+  const main = resolveMemoryCheckout(checkout)
+  const listed = await listedTranscript(sessionId, (folder) => inRepo(folder, main))
+  return listed && (await isPlain(listed).catch(() => false)) ? readLastMessageAt(listed) : null
+}
+
 /** The folders the sidebar lists a session in; none for one it does not know. */
 export async function foldersOfSession(sessionId: string): Promise<string[]> {
   if (!sessionId) return []
@@ -317,6 +327,8 @@ export async function stageDigest(i: {
   /** A file name under `sessions/`. */
   digest: string
   signals: TickSignals
+  /** The digest without a word of its transcript. */
+  alone?: boolean
 }): Promise<{ sessionId: string; input: StagedInput } | null> {
   const date = DIGEST_FILE.exec(i.digest)?.[1]
   if (!date) return null
@@ -324,7 +336,9 @@ export async function stageDigest(i: {
   if (text === null) return null
   const checkout = resolveMemoryCheckout(i.checkout)
   const sessionId = sessionOf(text)
-  const listed = await listedTranscript(sessionId, (folder) => inRepo(folder, checkout))
+  const listed = i.alone
+    ? null
+    : await listedTranscript(sessionId, (folder) => inRepo(folder, checkout))
   // One that cannot even be looked at is as good as not there: the digest is staged alone.
   const file = listed && (await isPlain(listed).catch(() => false)) ? listed : null
   const candidates = await readLiveTargets(i.memoryDir)
