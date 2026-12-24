@@ -37,7 +37,8 @@ import {
   type WaitingFor,
   type WakeEnv,
   type WakeEvent,
-  type WorkerJob
+  type WorkerJob,
+  type DealPatch
 } from './jobs-types'
 
 const DAY_MS = 24 * 60 * 60_000
@@ -177,6 +178,9 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       return
     case 'message':
       message(d, input.text, now)
+      return
+    case 'update':
+      update(d, input, now)
       return
     case 'end':
       finish(d, 'you', true, now, effects)
@@ -605,6 +609,24 @@ function asks(d: WorkerJob, ask: Ask, now: number): void {
   d.ask = ask
   delete d.waiting
   log(d, 'asked', ask.kind, now)
+}
+
+/**
+ * `update_worker`. A limit raised above what ran out lets it go on, as "Give it 5 more wakes" does;
+ * a limit lowered takes effect where it is judged (the next beat, the next counted wake).
+ */
+function update(d: WorkerJob, patch: DealPatch, now: number): void {
+  if (patch.goal !== undefined) d.goal = patch.goal
+  if (patch.brief !== undefined) d.brief = patch.brief
+  if (patch.wakes !== undefined) d.wakes = patch.wakes
+  if (patch.limits === undefined) return
+  d.limits = { ...patch.limits }
+  if (d.wakeCount >= d.limits.wakes || daysOver(d, now)) return
+  if (d.heldAsk?.kind === 'limit') delete d.heldAsk
+  if (d.ask?.kind !== 'limit') return
+  delete d.ask
+  if (d.state === 'needs-you') d.state = 'asleep'
+  log(d, 'extended', '', now)
 }
 
 function extend(d: WorkerJob, now: number): void {

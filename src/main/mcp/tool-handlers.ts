@@ -252,7 +252,8 @@ import {
   registerPendingSpawn,
   type PendingSpawn,
   type NarrowScope,
-  type RunScope
+  type RunScope,
+  type JobScope
 } from './scope'
 import { pokeManifestDrain } from '../manifest-drain'
 import {
@@ -260,8 +261,19 @@ import {
   markMessagedTurn,
   noteRunSpawn,
   noteRunSpawnedSession,
-  unmarkMessagedTurn
+  unmarkMessagedTurn,
+  workerSessionOf
 } from '../automations/tick-sessions'
+import { workerEngine } from '../automations/jobs-ipc'
+import { JobsReadOnlyError } from '../automations/jobs-store'
+import {
+  DEFAULT_LIMITS,
+  type Finish,
+  type WorkerJob,
+  type WorkerTrigger
+} from '../automations/jobs-types'
+import { workerOfSession } from '../automations/worker-holds'
+import { FinishWorkerSchema, StartWorkerSchema, WorkerDealPatchSchema } from './tool-catalog'
 import { isFolderDenied, isWithinRoot, normalizePath, resolveKnownFolder } from './permission-core'
 import { scanFolders } from '../claude-reader'
 import { createGrant } from './grant-registry'
@@ -377,6 +389,12 @@ export type HandlerCaller =
    * narrows it; the verbs that start or reach a session read it to note what the run caused.
    */
   | { kind: 'run'; scope: RunScope }
+  /**
+   * Automations P6: a worker's session on the credential that names its job. Unnarrowed like a run;
+   * the verbs that start or end work read it.
+   */
+  | { kind: 'worker'; scope: JobScope }
+  | { kind: 'worker'; scope: JobScope }
 
 /** Everything a handler may need beyond its own validated `input`. */
 export interface ToolHandlerCtx {
@@ -1295,9 +1313,13 @@ const createSessionHandler: Handler = async (args, ctx) => {
   return res
 }
 
-/** Automations P5 S-12: the run a caller's credential names (`run:<sid>`), or `undefined`. */
+/**
+ * Automations P5 S-12 and P6: the unattended work a caller's credential names, a run (`run:<sid>`) or
+ * a worker (`worker:<id>`), or `undefined`. What it starts is given no Harnu verbs.
+ */
 function runOf(ctx: ToolHandlerCtx): string | undefined {
-  return ctx.caller?.kind === 'run' ? `run:${ctx.caller.scope.sessionId}` : undefined
+  if (ctx.caller?.kind === 'run') return `run:${ctx.caller.scope.sessionId}`
+  return ctx.caller?.kind === 'worker' ? `worker:${ctx.caller.scope.workerId}` : undefined
 }
 
 /** The session id a successful `create_session` ACK names (materialized, else synthetic). */
@@ -2653,7 +2675,11 @@ async function stampManifestAndAck(
     selectedSlugs,
     Date.now(),
     substrateOverrides,
-    caller?.kind === 'run' ? `run:${caller.scope.sessionId}` : null
+    caller?.kind === 'run'
+      ? `run:${caller.scope.sessionId}`
+      : caller?.kind === 'worker'
+        ? `worker:${caller.scope.workerId}`
+        : null
   )
   const skipped = resolved.map((r) => r.slug).filter((slug) => !selectedSlugs.includes(slug))
   // Campaign spec §3.2: each stamped card drains into a dispatch — one ledger row per card.
@@ -2988,7 +3014,8 @@ const messageSessionHandler: Handler = async (args, ctx) => {
 
   // Automations P5 S-12 (R-7, D-4): the turn a run's message causes triggers no automation. Marked
   // before the send, so a turn that starts the instant the message lands is already covered.
-  const byRun = ctx.caller?.kind === 'run'
+  // Automations P6: a worker's message too: the same loop, one session causing another's turn.
+  const byRun = ctx.caller?.kind === 'run' || ctx.caller?.kind === 'worker'
   if (byRun) markMessagedTurn(sessionId)
   const sent = await sendPeerMessage(sessionId, message)
   if (!sent.ok) {
@@ -3190,7 +3217,218 @@ const listWorkersHandler: Handler = async (args, ctx) => {
     agentControllable: !isFolderDenied(w.folder, ctx.denyFolders),
     ...(w.lastRun ? { lastRun: w.lastRun } : {})
   }))
-  return textResult({ workers })
+  // Automations P6: the worker jobs, after the automations. A card finish names its folder by alias.
+  const wanted = scope ? path.resolve(scope) : undefined
+  const jobs = (workerEngine()?.list() ?? [])
+    .filter((j) => !wanted || path.resolve(j.folder) === wanted)
+    .map((j) => ({
+      id: j.id,
+      kind: 'worker' as const,
+      folderAlias: path.basename(j.folder) || j.folder,
+      goal: j.goal,
+      state: j.state,
+      finish: j.finish.kind === 'card' ? { kind: 'card', slug: j.finish.slug } : j.finish,
+      wakes: j.wakes,
+      ...(j.waiting ? { waiting: j.waiting } : {}),
+      agentControllable: !isFolderDenied(j.folder, ctx.denyFolders)
+    }))
+  return textResult({ workers: [...workers, ...jobs] })
+}
+
+// ---- Automations P6 S-4: the worker verbs -----------------------------------
+
+/** Workers live at once: per starting session, and in all (PRD §8.5). */
+const WORKERS_PER_SESSION = 5
+const WORKERS_IN_ALL = 20
+
+const WORKERS_NOT_READY = 'WORKERS_NOT_READY: Harnu is still opening its workers. Retry shortly.'
+
+/** The three wakes a worker on a PR has when the call names none (PRD §5.2). */
+const PR_WAKES: readonly WorkerTrigger[] = [
+  { kind: 'pr', on: 'check-red' },
+  { kind: 'pr', on: 'conflict' },
+  { kind: 'pr', on: 'review' }
+]
+
+function defaultWakes(finish: { kind: Finish['kind'] }): WorkerTrigger[] {
+  if (finish.kind === 'pr' || finish.kind === 'checks') return [...PR_WAKES]
+  if (finish.kind === 'step') return [{ kind: 'mission', on: 'step-done' }]
+  return []
+}
+
+/** A PR wake has nothing to watch without a PR: the finish's, or the job's own. */
+function pointlessWake(wakes: readonly WorkerTrigger[], hasPr: boolean): string | undefined {
+  return !hasPr && wakes.some((w) => w.kind === 'pr')
+    ? 'BAD_ARGS: a pr wake needs a pr or checks finish'
+    : undefined
+}
+
+/** Judged inside the store's own write, so two calls cannot both pass. */
+function workerLimit(
+  live: readonly WorkerJob[],
+  sessionId: string | undefined
+): { code: 'WORKER_LIMIT'; error: string } | undefined {
+  if (live.length >= WORKERS_IN_ALL) {
+    return { code: 'WORKER_LIMIT', error: `${WORKERS_IN_ALL} workers are live already` }
+  }
+  // Calls that name no session share one allowance.
+  const mine = live.filter((j) => j.origin.by === 'session' && j.origin.sessionId === sessionId)
+  if (mine.length >= WORKERS_PER_SESSION) {
+    return {
+      code: 'WORKER_LIMIT',
+      error: `this session already has ${WORKERS_PER_SESSION} live workers`
+    }
+  }
+  return undefined
+}
+
+const badArgs = (error: {
+  issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>
+}): CallToolResult => {
+  const first = error.issues[0]
+  return errorResult(`BAD_ARGS: ${first ? `${first.path.join('.')}: ${first.message}` : ''}`)
+}
+
+/** Whether the operator already pinned this folder. */
+async function isPinned(folder: string): Promise<boolean> {
+  const wanted = await normalizeStoredPath(folder)
+  return (await readUserProjects()).projects.some((p) => p.path === wanted)
+}
+
+const startWorkerHandler: Handler = async (args, ctx) => {
+  if (ctx.caller?.kind === 'run') {
+    return errorResult(
+      "RUN_CANNOT_START_WORKER: an automation's run starts no worker: the sessions it starts hold no Harnu verbs, and a worker would."
+    )
+  }
+  const declared = declaredCaller(args)
+  if (!declared.ok) return errorResult(declared.error)
+  const sid = declared.sessionId
+  // By its credential, or by the session it says it is.
+  if (ctx.caller?.kind === 'worker' || (sid && (workerSessionOf(sid) ?? workerOfSession(sid)))) {
+    return errorResult(
+      'WORKER_CANNOT_START_WORKER: a worker starts no other worker. Ask the operator if the work needs one.'
+    )
+  }
+  const parsed = StartWorkerSchema.safeParse(args)
+  if (!parsed.success) return badArgs(parsed.error)
+  const { goal, finish, brief, limits } = parsed.data
+  const engine = workerEngine()
+  if (!engine) return errorResult(WORKERS_NOT_READY)
+  const folder = path.resolve(ctx.folder)
+  const wakes = parsed.data.wakes ?? defaultWakes(finish)
+  const wrong = pointlessWake(wakes, finish.kind === 'pr' || finish.kind === 'checks')
+  if (wrong) return errorResult(wrong)
+  // The window starts a session only in a folder it knows. A pinned one with no session yet is not
+  // in the scan, and adopting it again would replace the operator's entry (alias, trust flags).
+  const known = ctx.folders.some((f) => path.resolve(f.path) === folder) || (await isPinned(folder))
+  if (!known) {
+    try {
+      await adoptExistingFolder(folder)
+    } catch {
+      return errorResult('FOLDER_NOT_FOUND: the folder does not exist')
+    }
+  }
+  const started = await engine.startWorker(
+    {
+      goal,
+      folder,
+      ...(brief ? { brief } : {}),
+      // A card is read from the worker's own folder.
+      finish: finish.kind === 'card' ? { kind: 'card', folder, slug: finish.slug } : finish,
+      wakes,
+      limits: { ...DEFAULT_LIMITS, ...limits },
+      origin: { by: 'session', ...(sid ? { sessionId: sid } : {}) },
+      ...(sid ? { sourceSessionId: sid } : {})
+    },
+    (live) => workerLimit(live, sid)
+  )
+  if (!started.ok) {
+    if (started.code !== 'WORKER_EXISTS') return errorResult(`${started.code}: ${started.error}`)
+    return {
+      ...textResult({
+        error: 'WORKER_EXISTS',
+        workerId: started.workerId,
+        message: 'That PR already has a worker: this one.'
+      }),
+      isError: true
+    }
+  }
+  const { job } = started
+  return textResult({
+    ok: true,
+    workerId: job.id,
+    state: job.state,
+    ...(job.waiting ? { waiting: job.waiting } : {})
+  })
+}
+
+const finishWorkerHandler: Handler = async (args, ctx) => {
+  const parsed = FinishWorkerSchema.safeParse(args)
+  if (!parsed.success) return badArgs(parsed.error)
+  const { workerId, summary } = parsed.data
+  const refuse = (why: string): CallToolResult => errorResult(`NOT_A_CONFIRM_WORKER: ${why}`)
+  // Only the worker itself, on its own credential.
+  if (ctx.caller?.kind !== 'worker' || ctx.caller.scope.workerId !== workerId) {
+    return refuse('finish_worker is called by the worker it names, and by nobody else.')
+  }
+  const engine = workerEngine()
+  if (!engine) return errorResult(WORKERS_NOT_READY)
+  const job = engine.get(workerId)
+  if (!job || job.finish.kind !== 'confirm') {
+    return refuse('Harnu decides when this worker is done. There is nothing to confirm.')
+  }
+  if (job.state === 'finished' || job.state === 'stopped') {
+    return refuse(`this worker is ${job.state}.`)
+  }
+  try {
+    const after = await engine.apply(workerId, { type: 'finish-requested', summary })
+    return textResult({ ok: true, workerId, state: after?.state ?? job.state })
+  } catch (err) {
+    if (err instanceof JobsReadOnlyError) return errorResult(`WORKERS_READ_ONLY: ${err.message}`)
+    throw err
+  }
+}
+
+/** The fields of `update_worker`'s `set` that only a worker has. */
+const DEAL_FIELDS = Object.keys(WorkerDealPatchSchema.shape)
+
+/** `update_worker` on a worker's id: goal, brief, wakes and limits, and nothing else. */
+async function updateJob(job: WorkerJob, set: Record<string, unknown>): Promise<CallToolResult> {
+  const parsed = WorkerDealPatchSchema.safeParse(set)
+  if (!parsed.success) {
+    return errorResult(`BAD_ARGS: a worker takes ${DEAL_FIELDS.join(', ')} only`)
+  }
+  if (job.state === 'finished') return errorResult('WORKER_NOT_FOUND: that worker has finished')
+  const { goal, brief, wakes, limits } = parsed.data
+  const hasPr = !!job.pr || job.finish.kind === 'pr' || job.finish.kind === 'checks'
+  const wrong = wakes ? pointlessWake(wakes, hasPr) : undefined
+  if (wrong) return errorResult(wrong)
+  const engine = workerEngine()
+  if (!engine) return errorResult(WORKERS_NOT_READY)
+  try {
+    const after = await engine.apply(job.id, {
+      type: 'update',
+      ...(goal !== undefined ? { goal: goal.replace(/\s+/g, ' ') } : {}),
+      ...(brief !== undefined ? { brief } : {}),
+      ...(wakes !== undefined ? { wakes } : {}),
+      ...(limits !== undefined ? { limits: { ...job.limits, ...limits } } : {})
+    })
+    const now = after ?? job
+    return textResult({
+      ok: true,
+      op: 'update_worker',
+      id: job.id,
+      kind: 'worker',
+      goal: now.goal,
+      state: now.state,
+      wakes: now.wakes,
+      limits: now.limits
+    })
+  } catch (err) {
+    if (err instanceof JobsReadOnlyError) return errorResult(`WORKERS_READ_ONLY: ${err.message}`)
+    throw err
+  }
 }
 
 /**
@@ -3250,6 +3488,11 @@ const updateWorkerHandler: Handler = async (args) => {
   if (Object.keys(setRaw).length === 0) {
     return errorResult('BAD_ARGS: set must include at least one field')
   }
+  const job = workerEngine()?.get(id)
+  if (job) return updateJob(job, setRaw)
+  if (DEAL_FIELDS.some((k) => k in setRaw)) {
+    return errorResult(`BAD_ARGS: ${DEAL_FIELDS.join(', ')} belong to a worker, not an automation`)
+  }
   const patch = patchFromSetArg(setRaw)
   if (patch === 'BAD_ARGS' || Object.keys(patch).length === 0) {
     return errorResult('BAD_ARGS: set must include at least one recognized, valid field')
@@ -3290,6 +3533,16 @@ const updateWorkerHandler: Handler = async (args) => {
 const deleteWorkerHandler: Handler = async (args) => {
   const id = strField(args, 'id')
   if (!id) return errorResult('BAD_ARGS: id is required')
+
+  // Automations P6: on a worker's id this ends it. The gate has already asked the operator.
+  const engine = workerEngine()
+  const job = engine?.get(id)
+  if (engine && job) {
+    const ended = await engine.end(id)
+    if (!ended.ok) return errorResult(ended.code)
+    const wasRunning = job.state === 'working'
+    return textResult({ ok: true, op: 'delete_worker', id, kind: 'worker', wasRunning })
+  }
 
   let result: Awaited<ReturnType<typeof deleteWorkerForAgent>>
   try {
@@ -4743,6 +4996,10 @@ function actorOf(
       ? { ok: true, actor: { kind: 'worker' } }
       : { ok: true, actor: { kind: 'session', sessionId: scope.sessionId } }
   }
+  // Automations P6: a worker's session is the one in its credential, too.
+  if (ctx.caller?.kind === 'worker') {
+    return { ok: true, actor: { kind: 'session', sessionId: ctx.caller.scope.sessionId } }
+  }
   const sessionId = strField(args, 'sessionId')
   if (sessionId === undefined) {
     if (opts.optional) return { ok: true, actor: { kind: 'session', sessionId: '' } }
@@ -4869,6 +5126,8 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   speak: speakHandler,
   create_worker: createWorkerHandler,
   list_workers: listWorkersHandler,
+  start_worker: startWorkerHandler,
+  finish_worker: finishWorkerHandler,
   list_containers: listContainersHandler,
   list_cleanup: listCleanupHandler,
   github_budget: githubBudgetHandler,

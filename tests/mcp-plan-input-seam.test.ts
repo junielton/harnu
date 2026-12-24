@@ -162,6 +162,16 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
     mode: 'observe'
   },
   list_workers: { folder: ALLOWED },
+  // Automations P6: finish_worker names no folder; the server anchors it on the job's.
+  start_worker: {
+    folder: ALLOWED,
+    goal: 'Get PR 412 merged',
+    finish: { kind: 'pr', repo: 'org/repo', number: 412 },
+    wakes: [{ kind: 'pr', on: 'check-red' }],
+    limits: { days: 3 },
+    brief: 'Keep the diff small.'
+  },
+  finish_worker: { folder: ALLOWED, workerId: 'wk-00000001', summary: 'Done.' },
   list_containers: { folder: ALLOWED },
   // T474: both filters optional; `folder` gates, `ownerSessionId` is a pure filter.
   list_terminals: { folder: ALLOWED, ownerSessionId: 'sess-1' },

@@ -48,7 +48,7 @@ import { MCP_TOOLS } from './tool-catalog'
 
 // ---- Roles and what each holds ---------------------------------------------------------
 
-export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'run'
+export type ScopedRole = 'worker' | 'verifier' | 'observer' | 'run' | 'job'
 
 /** What a credential proves: who the caller is and the one thing it is bound to. */
 export type Scope =
@@ -63,6 +63,7 @@ export type Scope =
     }
   | { role: 'observer'; folder: string }
   | RunScope
+  | JobScope
 
 /** Automations P5 S-12: one _Make changes_ run of one automation in one project. */
 export interface RunScope {
@@ -74,8 +75,20 @@ export interface RunScope {
   sessionId: string
 }
 
+/**
+ * Automations P6: one session of one worker job. (`worker` above is a mission step's worker; this
+ * role is a job in `workers.json`.)
+ */
+export interface JobScope {
+  role: 'job'
+  workerId: string
+  /** The job's folder. */
+  folder: string
+  sessionId: string
+}
+
 /** A step or observer credential: the roles the server narrows. */
-export type NarrowScope = Exclude<Scope, RunScope>
+export type NarrowScope = Exclude<Scope, RunScope | JobScope>
 
 /**
  * What an observe tick may call, by name: the allowlist the Scheduler's tick already uses
@@ -104,7 +117,9 @@ export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   verifier: STEP_ROLE_VERBS,
   observer: OBSERVER_VERBS,
   // Every verb the shared config gives an act tick: a run's credential changes who is calling, not what.
-  run: MCP_TOOLS.map((t) => t.op)
+  run: MCP_TOOLS.map((t) => t.op),
+  // Automations P6: the same for a worker's session. What it may not do, the verbs refuse by caller.
+  job: MCP_TOOLS.map((t) => t.op)
 }
 
 /**
@@ -115,6 +130,9 @@ export const claimsOnly = (scope: Scope): boolean => scope.role === 'worker'
 
 /** Whether a scope is a run's (S-12), which the server leaves unnarrowed. */
 export const isRunScope = (scope: Scope): scope is RunScope => scope.role === 'run'
+
+/** Whether a scope is a worker job's (P6), which the server leaves unnarrowed too. */
+export const isJobScope = (scope: Scope): scope is JobScope => scope.role === 'job'
 
 /** The verbs that write a step: a worker's own step is theirs, and only theirs. */
 const STEP_VERBS: ReadonlySet<string> = new Set([
@@ -144,13 +162,20 @@ function canonical(scope: Scope): string {
             folder: scope.folder,
             sessionId: scope.sessionId
           }
-        : {
-            role: scope.role,
-            sessionId: scope.sessionId,
-            folder: scope.folder,
-            missionId: scope.missionId,
-            stepId: scope.stepId
-          }
+        : scope.role === 'job'
+          ? {
+              role: scope.role,
+              workerId: scope.workerId,
+              folder: scope.folder,
+              sessionId: scope.sessionId
+            }
+          : {
+              role: scope.role,
+              sessionId: scope.sessionId,
+              folder: scope.folder,
+              missionId: scope.missionId,
+              stepId: scope.stepId
+            }
   )
 }
 
@@ -190,6 +215,11 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
     if (!automationId || !sessionId || !isBareSessionUuid(sessionId)) return null
     return { role: 'run', automationId, folder, sessionId }
   }
+  if (raw.role === 'job') {
+    const workerId = str(raw.workerId)
+    if (!workerId || !sessionId || !isBareSessionUuid(sessionId)) return null
+    return { role: 'job', workerId, folder, sessionId }
+  }
   const missionId = str(raw.missionId)
   const stepId = str(raw.stepId)
   if ((raw.role !== 'worker' && raw.role !== 'verifier') || !sessionId || !missionId || !stepId) {
@@ -202,6 +232,7 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
 /** A short, non-reversible handle on a credential: what the server keys an MCP session by. */
 export function scopeKey(scope: Scope): string {
   if (scope.role === 'run') return `scoped:run:${scope.sessionId}`
+  if (scope.role === 'job') return `scoped:job:${scope.sessionId}`
   return scope.role === 'observer'
     ? `scoped:observer:${scope.folder}`
     : `scoped:${scope.role}:${scope.sessionId}:${scope.missionId}:${scope.stepId}`
@@ -258,8 +289,9 @@ export function scopeCallRefusal(input: {
   lookups: ScopeLookups
 }): ScopeCall {
   const { op, scope } = input
-  // A run holds every verb and is bound to nothing it calls: what it may do is what an act tick could.
-  if (scope.role === 'run') return { ok: true, args: input.args }
+  // A run or a worker holds every verb and is bound to nothing it calls: what it may do is what an act
+  // tick, or any new session of the project, could.
+  if (scope.role === 'run' || scope.role === 'job') return { ok: true, args: input.args }
   const args = { ...input.args }
   const allowed = SCOPED_VERBS[scope.role]
   if (!allowed.includes(op)) {

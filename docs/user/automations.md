@@ -2,7 +2,7 @@
 
 An automation is a prompt that runs itself on the clock, in one or more of your projects, without you opening a session. Point it at a repo and tell it what to do ("check if there's a new PR and review it", "look for anything stale in the roadmap") and it runs every few minutes or hours, or on the days and times you pick, for as long as Harnu is open.
 
-> **Knew the Scheduler?** This screen replaces it, and what it called a _worker_ is now an **automation**: same prompt, same schedule, same history, nothing to redo. The word "worker" will mean something else in a later version, so this page avoids it.
+> **Knew the Scheduler?** This screen replaces it, and what it called a _worker_ is now an **automation**: same prompt, same schedule, same history, nothing to redo. A [worker](agent-control.md#handing-work-to-a-worker) is now something else (a session that sleeps until something happens to its goal), so this page doesn't use the word for automations.
 
 ## What an automation actually is
 

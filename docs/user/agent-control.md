@@ -43,6 +43,7 @@ If a session tells you it was refused, it hit #2 or #3 — those are the only th
 - Draw on a canvas — an infinite whiteboard that opens in a pane beside the session and that you can edit back. See "Drawing on a canvas" below
 - Send a message to another Harnu session — see "Sessions talking to each other" below
 - Open a browser pane on your dev server or a site, navigate it, read what is on the page, click, type, fill forms and run scripts in it, list and close its panes — see "Browser panes a session opens" below
+- Hand a goal to a worker — see "Handing work to a worker" below
 - Create a read-only (`observe`) automation — see "Creating an automation" below
 - Keep track of a larger piece of work as a **Mission** — see "Tracking a mission's progress" below
 
@@ -350,6 +351,20 @@ If you turn "Ask before agent actions" on, submitting a manifest goes back to sh
 Either way, once a card is marked cleared to run it dispatches itself in the declared order. If a card was edited after being cleared, its approval is void and it always waits for a per-card Dispatch click — the toast names the card and the reason.
 
 Which model and effort level a card actually launches with is controlled by a routing table you configure yourself (per card kind — scout, bug, feature, chore, review) in a folder's launch settings, not by whatever the session suggests when it drafts the card — a session's suggestion is shown to you as a hint, but the table decides.
+
+## Handing work to a worker
+
+A **worker** is a session Harnu runs toward one goal, usually getting a pull request merged, so you can stop watching it. Ask a session to hand the work off and it starts one with `start_worker`: the folder, the goal, what ends it, and a brief. This runs without asking, like starting any other session.
+
+**It sleeps between events.** When its turn ends, its process ends: a sleeping worker uses no memory and no tokens. A check that turns red, a conflict with the base branch, or a review or comment from someone with push access to the repository wakes it. Its own pushes and comments don't, and neither does anything else posted under your GitHub sign-in. At most 2 workers work at once; the others wait, as does one whose folder has another session working in it. Waking one needs a Harnu window open.
+
+**A fact ends it, not the worker's opinion:** the pull request is merged or closed, the branch's checks pass a number of times in a row, a mission step or a roadmap card is done, or you say so. In that last case the worker asks "Is it done?" and ends nothing itself. After 7 days or 10 wakes (unless the session set other limits) it stops and asks you instead of going on. One session can have 5 workers, and there can be 20 in all.
+
+**What it may do.** A worker has the same reach as any new session in that folder. It can't start another worker, and the sessions it starts get no Harnu tools. An automation's run can't start a worker either.
+
+**Changing or ending one.** A session can change a worker's goal, brief, wake events or limits, or end it. Each of those stops to ask you first. Ending a worker changes nothing on GitHub or in git, and its session and transcript stay.
+
+There is no screen for workers yet: ask a session to list them (`list_workers`), and open a worker's session from its folder like any other.
 
 ## Creating an automation
 

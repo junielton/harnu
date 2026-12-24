@@ -58,6 +58,9 @@ const DENIED_VERBS = [
   'browser_navigate',
   'browser_close',
   'create_session',
+  // Automations P6: a tick neither hands work to a worker nor answers for one.
+  'start_worker',
+  'finish_worker',
   'create_worktree',
   'spawn_terminal',
   // T482 (B4 carry-in): typing into a terminal is never an observe tick's.

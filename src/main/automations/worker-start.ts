@@ -19,10 +19,15 @@ export interface WorkerStarterDeps {
 
 export function createWorkerStarter(
   deps: WorkerStarterDeps
-): (req: { folder: string; prompt: string; signal?: AbortSignal }) => Promise<StartAnswer> {
-  return async ({ folder, prompt, signal }) => {
+): (req: {
+  folder: string
+  prompt: string
+  workerId: string
+  signal?: AbortSignal
+}) => Promise<StartAnswer> {
+  return async ({ folder, prompt, workerId, signal }) => {
     if (signal?.aborted) return { ok: false, reason: 'cancelled' }
-    const note = noteWorkerSpawn(prompt)
+    const note = noteWorkerSpawn(prompt, Date.now(), { workerId, folder })
     let row = ''
     let gaveUp = false
     let timer: ReturnType<typeof setTimeout> | undefined
