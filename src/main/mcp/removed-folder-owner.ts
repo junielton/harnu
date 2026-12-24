@@ -24,6 +24,8 @@ export interface OwnerQuestion {
   of?: string
   /** Read between two folders and before each history look; what is not decided is left out. */
   cancelled?: () => boolean
+  /** Bytes of history read at once; more than this and each folder is asked about on its own. */
+  maxOutput?: number
 }
 
 const GIT_TIMEOUT_MS = 2_000
@@ -52,12 +54,16 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /** Git's answer, or null where it gave none. */
-async function git(cwd: string, args: string[]): Promise<string | null> {
+async function git(
+  cwd: string,
+  args: string[],
+  maxBuffer = GIT_MAX_BUFFER
+): Promise<string | null> {
   try {
     const { stdout } = await runFile('git', ['-C', cwd, ...args], {
       timeout: GIT_TIMEOUT_MS,
       windowsHide: true,
-      maxBuffer: GIT_MAX_BUFFER
+      maxBuffer
     })
     return stdout
   } catch {
@@ -144,22 +150,30 @@ async function worktreesBelow(root: string): Promise<string[] | null> {
  * Which of `rels` had files of `root` under them at any time, in one walk of its history. A
  * submodule is only a link, with nothing under it.
  */
-async function pathsInHistory(root: string, rels: string[]): Promise<Set<string> | null> {
+async function pathsInHistory(
+  root: string,
+  rels: string[],
+  maxOutput: number
+): Promise<Set<string> | null> {
   const found = new Set<string>()
   for (let i = 0; i < rels.length; i += PATHS_PER_LOOK) {
     const specs = rels.slice(i, i + PATHS_PER_LOOK).map((rel) => `:(literal)${rel}`)
-    const out = await git(root, [
-      'log',
-      '--all',
-      '--full-history',
-      '--no-renames',
-      '--diff-filter=A',
-      '--format=',
-      '--name-only',
-      '-z',
-      '--',
-      ...specs
-    ])
+    const out = await git(
+      root,
+      [
+        'log',
+        '--all',
+        '--full-history',
+        '--no-renames',
+        '--diff-filter=A',
+        '--format=',
+        '--name-only',
+        '-z',
+        '--',
+        ...specs
+      ],
+      maxOutput
+    )
     if (out === null) return null
     for (const path of out.split('\0')) {
       const parts = path.replace(/^\n+/, '').split('/')
@@ -175,7 +189,8 @@ const relInGit = (root: string, folder: string): string =>
 /** Which of the paths under each root git has had; null for a root it did not answer for. */
 async function askRoots(
   wanted: Map<string, string[]>,
-  cancelled: () => boolean
+  cancelled: () => boolean,
+  maxOutput: number
 ): Promise<Map<string, Set<string> | null>> {
   const had = new Map<string, Set<string> | null>()
   for (const [root, folders] of wanted) {
@@ -191,7 +206,8 @@ async function askRoots(
     const history = rest.length
       ? await pathsInHistory(
           root,
-          rest.map((folder) => relInGit(root, folder))
+          rest.map((folder) => relInGit(root, folder)),
+          maxOutput
         )
       : new Set<string>()
     if (!history) had.set(root, null)
@@ -207,7 +223,7 @@ async function askRoots(
 
 export async function ownersOfRemovedFolders(
   folders: readonly string[],
-  { of, cancelled = () => false }: OwnerQuestion = {}
+  { of, cancelled = () => false, maxOutput = GIT_MAX_BUFFER }: OwnerQuestion = {}
 ): Promise<Map<string, RemovedFolderOwner>> {
   const owners = new Map<string, RemovedFolderOwner>()
   const open = new Map<string, Candidate[]>()
@@ -226,7 +242,7 @@ export async function ownersOfRemovedFolders(
     }
   }
 
-  const had = await askRoots(wanted, cancelled)
+  const had = await askRoots(wanted, cancelled, maxOutput)
   if (cancelled()) return owners
 
   for (const [folder, candidates] of open) {
