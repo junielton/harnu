@@ -1052,14 +1052,14 @@ export function grepMemory(
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i].toLowerCase().includes(needle)) continue
       if (matches.length >= max) return { matches, truncated: true }
-      matches.push({ page: file.page, line: i + 1, text: elide(lines[i].trim()) })
+      matches.push({ page: file.page, line: i + 1, text: elideLine(lines[i].trim()) })
     }
   }
   return { matches, truncated: false }
 }
 
-/** Truncate an over-long grep line so the query payload stays bounded. */
-function elide(text: string): string {
+/** Truncate an over-long matched line so the query payload stays bounded. */
+export function elideLine(text: string): string {
   return text.length <= QUERY_LINE_MAX_CHARS ? text : text.slice(0, QUERY_LINE_MAX_CHARS - 1) + '…'
 }
 
