@@ -439,8 +439,8 @@ function isRepoAddress(token: string): boolean {
 
 /** A path from the root of the machine that no repository is meant by. */
 const SYSTEM_ROOT = /^\/(?:bin|dev|etc|proc|sys|tmp|usr|var)(?:\/|$)/
-/** `:12`, `:12:3`, `:12-20` or `#L12` after a file name. */
-const LINE_REF = /(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?)$/
+/** `:12`, `:12:3` or `:12-20` after a file name. */
+const LINE_REF = /:\d+(?:[:-]\d+)?$/
 
 /** A file name as the check reads a text, so an accent or a look-alike dash does not hide it. */
 export const foldedName = (name: string): string => seen(name)
@@ -456,23 +456,51 @@ function inside(path: string): string | null {
   return out.length > 0 ? out.join('/') : null
 }
 
+/** What the end of a path says about a place in the file, not which file: taken off. */
+function withoutSuffix(path: string): string {
+  let out = path
+  for (const mark of ['::', '?', '#']) {
+    const at = out.indexOf(mark)
+    if (at >= 0) out = out.slice(0, at)
+  }
+  out = trimmed(out, '.:!?,')
+  const ref = LINE_REF.exec(out.slice(-24))
+  if (ref) out = trimmed(out.slice(0, out.length - ref[0].length), '.:!?,')
+  // `Controllers/OrderController@total`.
+  const method = out.lastIndexOf('@')
+  return method > out.lastIndexOf('/') && method > 0 ? out.slice(0, method) : out
+}
+
+/** `./`, any run of `../`, `@/`, `~/`, `#/`, and the `@` or `#` of a package or an alias. */
+const FRONT = /^(?:(?:\.{1,2}|[@~#])\/+)+|^[@#]/
+
 /**
- * The path a token names inside a repository, or null. One written from `/` keeps the `/`: it
- * counts only when it names a file, since a route looks the same.
+ * The plain paths a token may name inside a repository, read the way people write them, in lower
+ * case. `/…` names a file only, since a route looks the same. `../name` is one name said from a
+ * folder nobody named (`../x`, `./x`, `@/x`), so it is looked for anywhere in the repository.
  */
-function pathOf(token: string): string | null {
-  if (!/[/\\]/.test(token) || token.includes('://') || /^[~$%]/.test(token)) return null
-  let path = token.replace(/\\/g, '/').replace(/^@/, '')
-  if (/^[A-Za-z]:|^\/\//.test(path)) return null
-  path = trimmed(path, '.:!?')
-  const tail = path.slice(-24)
-  const ref = LINE_REF.exec(tail)
-  if (ref) path = path.slice(0, path.length - ref[0].length)
-  const rooted = path.startsWith('/')
-  if (rooted && SYSTEM_ROOT.test(path)) return null
-  const local = inside(path)
-  if (local === null || !namesSomeone(segmentsOf(local))) return null
-  return rooted ? `/${local}` : local
+export function pathsOf(token: string): string[] {
+  if (!/[/\\]/.test(token) || token.includes('://') || /^(?:[$%]|~(?!\/))/.test(token)) return []
+  let path = token.replace(/\\/g, '/')
+  if (/^[A-Za-z]:|^\/\//.test(path)) return []
+  path = withoutSuffix(path.replace(/^#(?!\/)/, ''))
+  // A revision before the path: `main:src/x`, `HEAD~1:src/x`.
+  const colon = path.indexOf(':')
+  if (colon >= 0 && path.indexOf('/', colon) > colon) path = path.slice(colon + 1)
+  const front = FRONT.exec(path)?.[0] ?? ''
+  path = path.slice(front.length)
+  const relative = front.endsWith('/')
+  const rooted = front === '' && path.startsWith('/')
+  if (rooted && SYSTEM_ROOT.test(path)) return []
+  // A diff writes its two sides as `a/…` and `b/…`; a repository may also have such a folder.
+  const written = /^[ab]\//.test(path) ? [path, path.slice(2)] : [path]
+  return written.flatMap((candidate) => {
+    const local = inside(candidate)
+    if (local === null || !namesSomeone(segmentsOf(local))) return []
+    const key = local.toLowerCase()
+    if (rooted) return [`/${key}`]
+    return [relative && !key.includes('/') ? `../${key}` : key]
+  })
 }
 
 // Links to pages of the source repository.
@@ -570,10 +598,7 @@ export function pageNeeds(page: PageText): { paths: string[]; ids: string[]; lin
       links ||= view.includes('[[')
     }
   }
-  for (const token of tokens) {
-    const path = pathOf(token)
-    if (path !== null) paths.add(path)
-  }
+  for (const token of tokens) for (const path of pathsOf(token)) paths.add(path)
   return { paths: [...paths], ids: [...ids], links }
 }
 
@@ -601,7 +626,9 @@ export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKi
       value !== '' && low.includes(seen(value).toLowerCase())
     if (holds(ctx.checkout) || holds(ctx.centralFolderName)) found.add('repo-path')
     const tokens = tokensOf(view)
-    if (tokens.some((t) => ctx.ownPaths.has(pathOf(t) ?? ''))) found.add('repo-path')
+    if (tokens.some((t) => pathsOf(t).some((path) => ctx.ownPaths.has(path)))) {
+      found.add('repo-path')
+    }
     if (ctx.remotes.some(holds) || GIT_REMOTE.test(view) || tokens.some(isRepoAddress)) {
       found.add('remote-url')
     }
