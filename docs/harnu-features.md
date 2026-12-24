@@ -191,7 +191,7 @@ hits, score }`, at most `limit`: 1..20, default 10), best first, with decisions 
 `hot`, cards, learning, digests and archive; and `matches`, the matching lines page by page in that
 order (`{ page, line, text, via, scope }`, at most 50, every listed page keeps one, `truncated` when
 matching lines were left out). A `via: 'link'` page is one link away from a top hit (`from` names
-those) and need not hold your words: its one line is its heading. `graph: false` follows no links; the
+those) and need not hold your words: its one line is its `# ` heading, else its title or first line. `graph: false` follows no links; the
 answer's `graph` is `on`, `off` or `unavailable` (the link index failed or took too long; the hits
 still answer). Linked pages take at most half of `limit` while a page with a hit is left out.
 **Typed pages** hold one fact or rule each: `memory_append` with
