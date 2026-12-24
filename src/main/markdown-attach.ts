@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import { MAX_MARKDOWN_BYTES, PROSE_EXTENSIONS, type MarkdownDenyCode } from './markdown-core'
-import { inHomeFolder, isBadHome } from './bots/files'
+import { createHomeFile, inHomeFolder, isBadHome } from './bots/files'
 import { markdownGate } from './markdown-read'
 import { imageExtForMime } from './canvas-assets'
 import { mkdirDataDir } from './data-dir'
@@ -107,14 +107,16 @@ export async function attachMarkdownImage(
   }
 
   const stem = attachFilenameStem(now)
-  const writeIn = async (folder: string): Promise<MarkdownAttachResult> => {
+  const writeWith = async (
+    create: (filename: string) => Promise<void>
+  ): Promise<MarkdownAttachResult> => {
     for (let n = 0; n < 1000; n++) {
       const filename = `${stem}${n === 0 ? '' : `-${n}`}${ext}`
       try {
-        await fs.writeFile(join(folder, filename), data, { flag: 'wx', mode: 0o644 })
+        await create(filename)
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue
-        return deny('write-failed')
+        throw err
       }
       return {
         ok: true,
@@ -128,13 +130,20 @@ export async function attachMarkdownImage(
   try {
     if (gate.bot) {
       const { home, file } = gate.bot
-      await inHomeFolder(home, dirname(file), (at) =>
-        fs.mkdir(join(at, ATTACH_ASSETS_DIR), { recursive: true })
-      )
-      return await inHomeFolder(home, join(dirname(file), ATTACH_ASSETS_DIR), writeIn)
+      const assets = join(dirname(file), ATTACH_ASSETS_DIR)
+      // Made only when it is missing: `mkdir` goes by name, unlike the write.
+      const there = await fs.lstat(assets).catch(() => null)
+      if (!there) {
+        await inHomeFolder(home, dirname(file), (at) =>
+          fs.mkdir(join(at, ATTACH_ASSETS_DIR), { recursive: true })
+        )
+      }
+      return await writeWith((name) => createHomeFile({ home, file: join(assets, name) }, data))
     }
     await mkdirDataDir(assetsDir)
-    return await writeIn(assetsDir)
+    return await writeWith((name) =>
+      fs.writeFile(join(assetsDir, name), data, { flag: 'wx', mode: 0o644 })
+    )
   } catch (e) {
     return deny(isBadHome(e) ? 'symlink' : 'write-failed')
   }

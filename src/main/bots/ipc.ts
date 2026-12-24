@@ -14,7 +14,7 @@ import type { StoredAutomation } from '../automations/store'
 import type { Bot, BotProposal, Run } from '../automations/types'
 import { setBotHomes } from '../markdown-read'
 import {
-  clockRunLive,
+  liveStarts,
   isAutomationsReadOnly,
   onAutomationsChange,
   readBots,
@@ -53,7 +53,7 @@ export interface BotRow {
   proposals: BotProposal[]
   /** Proposal files that break a rule. */
   unread: number
-  blocked?: 'badHome' | 'homeFailed' | 'storeUnread'
+  blocked?: 'badHome' | 'homeGone' | 'homeFailed' | 'storeUnread'
 }
 
 /** What the automation dialog sends to create an automation, without folder and owner. */
@@ -96,7 +96,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
   let unread = Math.max(files.proposals.length - PROPOSALS_READ, 0)
   for (const f of files.proposals.slice(0, PROPOSALS_READ)) {
     const file = path.join(home, 'proposals', f)
-    const text = await readInHome(home, file, PROPOSAL_LIMIT + 1).catch(() => '')
+    const text = (await readInHome(home, file, PROPOSAL_LIMIT + 1).catch(() => null)) ?? ''
     if (Buffer.byteLength(text) > PROPOSAL_LIMIT || parseProposal(text) === null) unread++
   }
   const useful = lastUseful([...runs.values()].flat())
@@ -108,7 +108,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     today: todayRows({
       routines: mine,
       runsOf: (id) => runs.get(id) ?? [],
-      isRunning: (a, folder) => clockRunLive(a.id, folder),
+      liveOf: liveStarts,
       now: Date.now(),
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone
     }),
@@ -133,10 +133,9 @@ async function get(id: unknown): Promise<{ row: BotRow; who: string } | BotRefus
   const bot = stored.bots.find((b) => b.id === id)
   if (!bot) return refuse('gone')
   const row = await rowOf(bot, stored)
-  if (row.blocked === 'homeFailed') return refuse('homeFailed', 'home')
   const rules = path.join(row.path, 'bot.md')
-  const who = row.blocked === 'badHome' ? '' : readInHome(row.path, rules, WHOLE_FILE)
-  return { row, who: await Promise.resolve(who).catch(() => '') }
+  const who = await readInHome(row.path, rules, WHOLE_FILE).catch(() => null)
+  return { row, who: who ?? '' }
 }
 
 const isFolder = (p: string): Promise<boolean> =>
@@ -205,6 +204,8 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
     if (!made.ok) return refuse(made.error, made.error === 'homeTaken' ? 'name' : 'home')
     undo = made.undo
   } else {
+    // A home can be made again; the project it is in cannot.
+    if (bot.home === 'repo' && !(await isFolder(bot.folder))) return refuse('homeFailed', 'home')
     const saved = await saveHome(home, d.who)
     if (!saved.ok) return refuse(saved.error, 'home')
   }

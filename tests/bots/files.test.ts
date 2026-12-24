@@ -5,7 +5,7 @@
  * not, in the bot's folder.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import {
@@ -425,6 +425,7 @@ describe.skipIf(process.getuid?.() === 0)('a home that cannot be read', () => {
     ['memory', 0o000],
     ['journal', 0o000],
     ['proposals', 0o000],
+    ['bot.md', 0o000],
     // Its names can be listed, but nothing about them can be read.
     ['memory', 0o444]
   ])('blocks only its own bot: %s with mode %i', async (part, mode) => {
@@ -439,9 +440,11 @@ describe.skipIf(process.getuid?.() === 0)('a home that cannot be read', () => {
         ['Ada', 'homeFailed', 0],
         ['Eve', undefined, 1]
       ])
+      expect(await call('bots:get', bot.id)).toMatchObject({ row: { blocked: 'homeFailed' } })
       const refused = { ok: false, field: 'home', error: 'homeFailed' }
-      expect(await call('bots:get', bot.id)).toEqual(refused)
-      expect(await call('bots:save', draft({ id: bot.id, name: 'New' }))).toEqual(refused)
+      for (const who of ['New.', undefined]) {
+        expect(await call('bots:save', draft({ id: bot.id, name: 'New', who }))).toEqual(refused)
+      }
       expect((await storedBots()).map((b) => b.name)).toEqual(['Ada', 'Eve'])
       await expect(readBotContext(bot, [], '2026-12-24')).rejects.toThrow('HOME_FAILED')
       expect(await call('bots:get', eve.bot.id)).toMatchObject({ who: 'Plans my day.\n' })
@@ -449,6 +452,55 @@ describe.skipIf(process.getuid?.() === 0)('a home that cannot be read', () => {
       await fs.chmod(folder, 0o755)
     }
     expect((await call<BotRow[]>('bots:list'))[0].blocked).toBeUndefined()
+    expect(await read(path.join(home, 'bot.md'))).toBe('Plans my day.\n')
+  })
+})
+
+describe('a home or a bot.md that is missing', () => {
+  it.each([
+    ['the home', '.', {}],
+    ['bot.md', 'bot.md', {}],
+    ['the home in a repo', '.', { home: 'repo' }]
+  ])('%s: blocked until who it is is saved again', async (_name, gone, over) => {
+    const where = over.home ? { ...over, folder: repo } : {}
+    const { bot, path: home } = await save(where)
+    await save({ name: 'Eve' })
+    const missing = path.join(home, gone)
+    await fs.rm(missing, { recursive: true })
+
+    const rows = await call<BotRow[]>('bots:list')
+    expect(rows.map((r) => r.blocked)).toEqual(['homeGone', undefined])
+    expect(await call('bots:get', bot.id)).toMatchObject({ row: { blocked: 'homeGone' }, who: '' })
+    await expect(readBotContext(bot, [], '2026-12-24')).rejects.toThrow('HOME_GONE')
+
+    const again = draft({ ...where, id: bot.id, name: 'New' })
+    expect(await call('bots:save', { ...again, who: undefined })).toEqual({
+      ok: false,
+      field: 'home',
+      error: 'homeGone'
+    })
+    expect(await exists(missing)).toBe(false)
+    expect((await storedBots())[0].name).toBe('Ada')
+
+    expect(await call('bots:save', { ...again, who: 'Back.' })).toMatchObject({ ok: true })
+    expect((await call<BotRow[]>('bots:list'))[0].blocked).toBeUndefined()
+    expect(await read(path.join(home, 'bot.md'))).toBe('Back.')
+    expect((await fs.readdir(home)).sort()).toEqual(['bot.md', 'journal', 'memory', 'proposals'])
+  })
+
+  it('a project that is gone is not made again', async () => {
+    const { bot } = await save({ home: 'repo', folder: repo })
+    await fs.rm(repo, { recursive: true })
+    const again = draft({ id: bot.id, home: 'repo', folder: repo })
+    expect(await call('bots:save', again)).toMatchObject({ ok: false, error: 'homeFailed' })
+    expect(await exists(repo)).toBe(false)
+  })
+
+  it('an empty bot.md is a bot without instructions', async () => {
+    const { bot, path: home } = await save()
+    await fs.writeFile(path.join(home, 'bot.md'), '')
+    expect((await call<BotRow[]>('bots:list'))[0].blocked).toBeUndefined()
+    expect(await readBotContext(bot, [], '2026-12-24')).toContain('Nothing yet.')
   })
 })
 
@@ -595,41 +647,120 @@ describe('opens a bot home', () => {
     })
   })
 
-  it('a folder swapped for a link while the app reads and writes is not followed', async () => {
-    const { bot, path: home } = await save()
-    const outside = path.join(root, 'outside')
-    await fs.mkdir(outside)
-    await fs.writeFile(path.join(outside, 'n.md'), 'SECRET')
-    await fs.writeFile(path.join(outside, 'only-outside.md'), 'x')
-    const memory = path.join(home, 'memory')
-    await fs.writeFile(path.join(memory, 'n.md'), 'fine')
-    const link = path.join(home, 'link')
-    await fs.symlink(outside, link)
-    const flip = `const f = require('fs'); const [m, k, l] = process.argv.slice(1)
-      for (;;) { f.renameSync(m, k); f.renameSync(l, m); f.renameSync(m, l); f.renameSync(k, m) }`
-    const flipper = spawn(process.execPath, ['-e', flip, memory, path.join(home, 'kept'), link])
-    const bad: string[] = []
-    let good = 0
-    try {
-      const until = Date.now() + 4_000
-      while (Date.now() < until) {
-        const said = await readBotContext(bot, [], '2026-12-24').catch(() => '')
-        if (/SECRET|only-outside/.test(said)) bad.push('context')
-        const p = path.join(memory, 'n.md')
-        const seen = await call<{ content?: string }>('markdown:read', { path: p })
-        if (seen.content === 'SECRET') bad.push('read')
-        if (seen.content === 'fine') good++
-        await call('markdown:write', { path: path.join(memory, 'w.md'), content: 'x' })
-        await call('markdown:attachImage', { path: p, mime: 'image/png', bytes: PNG })
+  /** Swaps two names for ever, each time in one step. Null where there is no C compiler. */
+  function fastSwapper(): string | null {
+    const program = path.join(root, 'swap')
+    const code = `
+      #ifdef __APPLE__
+      #include <stdio.h>
+      #include <sys/stat.h>
+      #define SWAP(a, b) renamex_np(a, b, RENAME_SWAP)
+      #else
+      #include <fcntl.h>
+      #include <sys/syscall.h>
+      #include <unistd.h>
+      #define SWAP(a, b) syscall(SYS_renameat2, AT_FDCWD, a, AT_FDCWD, b, 2)
+      #endif
+      int main(int c, char **v) { for (;;) SWAP(v[1], v[2]); }`
+    const built = spawnSync('cc', ['-w', '-x', 'c', '-', '-o', program], { input: code })
+    return built.status === 0 ? program : null
+  }
+  const slowSwap = `const f = require('fs'); const [m, l] = process.argv.slice(1); const k = m + '-kept'
+    for (;;) { f.renameSync(m, k); f.renameSync(l, m); f.renameSync(m, l); f.renameSync(k, m) }`
+
+  // HARNU_SWAP_MS makes each longer, to look for a leak that is rare.
+  const SWAP_MS = Number(process.env.HARNU_SWAP_MS ?? 1500)
+
+  it.each(['read', 'context', 'save', 'image'])(
+    'a folder swapped for a link meanwhile is not followed: %s',
+    async (what) => {
+      const { bot, path: home } = await save()
+      const outside = path.join(root, 'outside')
+      await fs.mkdir(path.join(outside, 'assets'), { recursive: true })
+      await fs.writeFile(path.join(outside, 'n.md'), 'SECRET')
+      await fs.writeFile(path.join(outside, 'only-outside.md'), 'SECRET')
+      const memory = path.join(home, 'memory')
+      const note = path.join(memory, 'n.md')
+      await fs.writeFile(note, 'fine')
+      await fs.mkdir(path.join(memory, 'assets'))
+      const link = path.join(home, 'link')
+      await fs.symlink(outside, link)
+      const fast = fastSwapper()
+      const swapper = fast
+        ? spawn(fast, [memory, link])
+        : spawn(process.execPath, ['-e', slowSwap, memory, link])
+
+      const count = { calls: 0, good: 0, outside: 0 }
+      const once: Record<string, () => Promise<void>> = {
+        read: async () => {
+          const seen = await call<{ content?: string }>('markdown:read', { path: note })
+          if (seen.content === 'fine') count.good++
+          if (seen.content === 'SECRET') count.outside++
+        },
+        context: async () => {
+          const said = await readBotContext(bot, [], '2026-12-24').catch(() => '')
+          if (said.includes('fine')) count.good++
+          if (/SECRET|only-outside/.test(said)) count.outside++
+        },
+        save: async () => {
+          const p = path.join(memory, `w${count.calls % 8}.md`)
+          const res = await call<{ ok: boolean }>('markdown:write', { path: p, content: 'x' })
+          if (res.ok) count.good++
+        },
+        image: async () => {
+          const args = { path: note, mime: 'image/png', bytes: PNG }
+          const res = await call<{ ok: boolean }>('markdown:attachImage', args)
+          if (res.ok) count.good++
+        }
       }
-    } finally {
-      flipper.kill('SIGKILL')
+      try {
+        const until = Date.now() + SWAP_MS
+        while (Date.now() < until) {
+          count.calls += 8
+          await Promise.all(Array.from({ length: 8 }, once[what]))
+        }
+      } finally {
+        swapper.kill('SIGKILL')
+        await new Promise((done) => swapper.once('exit', done))
+      }
+      const extra = (await fs.readdir(outside)).length - 3
+      count.outside += extra + (await fs.readdir(path.join(outside, 'assets'))).length
+      if (process.env.HARNU_SWAP_MS)
+        console.log(`@@ ${what} ${JSON.stringify({ fast: !!fast, ...count })}`)
+      expect(count.outside).toBe(0)
+      // And some went through, so the refusals above are not all there is.
+      expect(count.good).toBeGreaterThan(0)
+    },
+    SWAP_MS + 30_000
+  )
+
+  it('a note is saved into its own file: shorter, longer, and two at once', async () => {
+    const { path: home } = await save()
+    const note = path.join(home, 'memory', 'tea.md')
+    await fs.writeFile(note, 'a long note that was there before', { mode: 0o600 })
+    const { ino } = await fs.stat(note)
+    const write = (content: string): Promise<unknown> =>
+      call('markdown:write', { path: note, content })
+    for (const text of ['short', 'é'.repeat(5000), '']) {
+      expect(await write(text)).toMatchObject({ ok: true })
+      expect(await read(note)).toBe(text)
     }
-    expect(bad).toEqual([])
-    expect((await fs.readdir(outside)).sort()).toEqual(['n.md', 'only-outside.md'])
-    // And it did read, so the refusals above are not all there is.
-    expect(good).toBeGreaterThan(0)
-  }, 30_000)
+    const whole = ['a'.repeat(300_000), 'b'.repeat(200_000)]
+    for (let i = 0; i < 20; i++) {
+      expect(await Promise.all(whole.map(write))).toMatchObject([{ ok: true }, { ok: true }])
+      expect(whole.includes(await read(note))).toBe(true)
+    }
+    const after = await fs.stat(note)
+    expect([after.ino, after.mode & 0o777]).toEqual([ino, 0o600])
+    // Nothing is left beside it, and bot.md is still replaced as a whole.
+    expect(await fs.readdir(path.join(home, 'memory'))).toEqual(['tea.md'])
+    const rules = path.join(home, 'bot.md')
+    const before = await fs.stat(rules)
+    expect(await call('markdown:write', { path: rules, content: 'New.' })).toMatchObject({
+      ok: true
+    })
+    expect((await fs.stat(rules)).ino).not.toBe(before.ino)
+  })
 
   it('a link waiting at the name of the temporary file is not followed', async () => {
     const { path: home } = await save()

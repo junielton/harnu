@@ -8,7 +8,7 @@ import { applyRoutineRules, lastUseful, todayRows, whenOf } from '../../src/main
 import type { BotRefusal, BotRow, BotSaved } from '../../src/main/bots/ipc'
 import type { AutomationView } from '../../src/main/automations/ipc'
 import type { StoredAutomation } from '../../src/main/automations/store'
-import type { Bot, FolderState, Run } from '../../src/main/automations/types'
+import type { Bot, FolderState, Run, StartedBy } from '../../src/main/automations/types'
 import { mkRealTmp } from '../helpers/tmp'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
@@ -291,13 +291,14 @@ function run(workerId: string, from: string, over: Partial<Run> = {}): Run {
 const today = (
   routines: StoredAutomation[],
   runs: Run[] = [],
-  running: string[] = [],
+  live: (StartedBy | undefined)[] = [],
   now = NOW
 ): ReturnType<typeof todayRows> =>
   todayRows({
     routines,
     runsOf: (id) => runs.filter((r) => r.workerId === id),
-    isRunning: (a, folder) => running.includes(`${a.id} ${folder}`),
+    // The first routine's.
+    liveOf: (id) => (id === routines[0].id ? live : []),
     now,
     tz: TZ
   })
@@ -317,7 +318,7 @@ describe('lists the day', () => {
         routine('close', times('17:00', '20:00'))
       ],
       [run('plan', '08:01')],
-      ['plan /a']
+      [undefined]
     )
     expect(short(rows)).toEqual([
       '08:00 plan done',
@@ -406,7 +407,7 @@ describe('lists the day', () => {
         { ...run('watch', '09:00'), startedAt: at('09:00', 23), endedAt: at('09:01', 23) },
         run('review', '09:15')
       ],
-      ['watch /a']
+      [{ by: 'interval' }]
     )
     expect(short(rows)).toEqual(['09:01 watch done', '09:16 review done', '10:01 watch done'])
     expect(rows[2].line).toBe('broke')
@@ -419,23 +420,103 @@ describe('lists the day', () => {
       run('plan', '08:01', { folder: '/b', endedAt: at('08:05'), summary: 'from b' })
     ]
     expect(today([a], runs)).toMatchObject([{ state: 'done', line: 'from a' }])
-    expect(today([a], runs, ['plan /b'])).toMatchObject([{ state: 'running' }])
+    expect(today([a], runs, [{ by: 'time', at: at('08:00') }])).toMatchObject([
+      { state: 'running' }
+    ])
   })
 
-  it('a time that is done stays done while the routine runs on its interval', () => {
-    const a = routine('plan', {
-      folders: ['/a', '/b'],
+  /** A routine with a time, an interval and an event, and what each kind of run says. */
+  const mixed = (over: Partial<StoredAutomation> = {}): StoredAutomation =>
+    routine('plan', {
       triggers: [
-        { kind: 'times', days: [4], at: ['08:00'] },
-        { kind: 'interval', everyMinutes: 60 }
-      ]
+        { kind: 'times', days: [4], at: ['08:00', '18:00'] },
+        { kind: 'interval', everyMinutes: 60 },
+        { kind: 'pr', on: 'opened' }
+      ],
+      ...over
     })
-    const inA = run('plan', '08:00')
-    expect(today([a], [inA], ['plan /a'])).toMatchObject([
-      { state: 'done', line: 'Planned the day' }
+  const by = (startedBy: StartedBy, from: string, summary: string, over: Partial<Run> = {}): Run =>
+    run('plan', from, { startedBy, summary, ...over })
+  const lines = (rows: ReturnType<typeof todayRows>): string[] =>
+    rows.map((r) =>
+      `${new Date(r.at).toISOString().slice(11, 16)} ${r.state} ${r.line ?? ''}`.trim()
+    )
+  const forEight: StartedBy = { by: 'time', at: at('08:00') }
+
+  it('a time takes only its own run; an interval or event run has its own row', () => {
+    const own = [by(forEight, '08:00', 'planned')]
+    const others = [
+      by({ by: 'interval' }, '09:00', 'looked'),
+      by({ by: 'interval' }, '10:00', '', { useful: false, summary: undefined }),
+      by({ by: 'event' }, '11:00', 'reviewed'),
+      by({ by: 'boot' }, '11:30', 'booted')
+    ]
+    const loose = ['09:01 done looked', '11:01 done reviewed', '11:31 done booted']
+    expect(lines(today([mixed()], [...own, ...others]))).toEqual([
+      '08:00 done planned',
+      ...loose,
+      '18:00 next'
     ])
-    // The other project has not had its run for 08:00 yet: this may be it.
-    expect(today([a], [inA], ['plan /b'])).toMatchObject([{ state: 'running' }])
+    expect(lines(today([mixed()], others))).toEqual(['08:00 missed', ...loose, '18:00 next'])
+    // While they are live they are for no time either.
+    const live: StartedBy[] = [{ by: 'interval' }, { by: 'event' }]
+    expect(lines(today([mixed()], own, live))).toEqual(['08:00 done planned', '18:00 next'])
+    expect(lines(today([mixed()], [], [forEight]))).toEqual(['08:00 running', '18:00 next'])
+  })
+
+  it('a run made up later belongs to the time that was missed', () => {
+    const a = routine('plan', times('08:00', '12:00'))
+    const runs = [
+      by(forEight, '12:20', 'late'),
+      by({ by: 'time', at: at('12:00') }, '12:00', 'noon')
+    ]
+    expect(lines(today([a], runs))).toEqual(['08:00 done late', '12:00 done noon'])
+    // One from yesterday is not in today.
+    const old = [by({ by: 'time', at: at('23:00', 23) }, '00:10', 'old')]
+    expect(lines(today([a], old))).toEqual(['08:00 missed', '12:00 missed'])
+  })
+
+  it('Run now has its own row at the time it was pressed, and changes no planned time', () => {
+    const now: StartedBy = { by: 'now', at: at('12:10') }
+    const pressed = by(now, '12:12', 'on demand')
+    const quiet = by(now, '12:12', '', { useful: false, summary: undefined })
+    const done = by(forEight, '08:00', 'planned')
+    const a = routine('plan', times('08:00', '18:00'))
+    expect(lines(today([a], [], [now]))).toEqual(['08:00 missed', '12:10 running', '18:00 next'])
+    expect(lines(today([a], [pressed]))).toEqual([
+      '08:00 missed',
+      '12:10 done on demand',
+      '18:00 next'
+    ])
+    expect(lines(today([a], [done, quiet]))).toEqual([
+      '08:00 done planned',
+      '12:10 done',
+      '18:00 next'
+    ])
+    // The same without times, and switched off.
+    for (const over of [{ triggers: [{ kind: 'interval' as const, everyMinutes: 30 }] }, {}]) {
+      const other = routine('plan', { enabled: false, ...over })
+      expect(lines(today([other], [quiet]))).toEqual(['12:10 done'])
+      expect(lines(today([other], [], [now]))).toEqual(['12:10 running'])
+    }
+  })
+
+  it('a time from before the routine was created has no row', () => {
+    const t = times('08:00', '10:00', '12:00', '18:00')
+    const created = (hhmm: string): string[] =>
+      lines(today([routine('plan', { ...t, createdAt: at(hhmm) })]))
+    expect(created('10:00')).toEqual(['10:00 missed', '12:00 missed', '18:00 next'])
+    expect(created('10:01')).toEqual(['12:00 missed', '18:00 next'])
+    expect(created('23:00')).toHaveLength(0)
+    expect(lines(today([routine('plan', t)]))).toHaveLength(4)
+  })
+
+  it('a time taken off the routine keeps the run it had', () => {
+    const runs = [by(forEight, '08:00', 'planned')]
+    expect(lines(today([routine('plan', times('18:00'))], runs))).toEqual([
+      '08:00 done planned',
+      '18:00 next'
+    ])
   })
 
   it('today is the local day, and a time of another weekday is not in it', () => {
@@ -446,7 +527,7 @@ describe('lists the day', () => {
     const rows = todayRows({
       routines: [fri],
       runsOf: () => [],
-      isRunning: () => false,
+      liveOf: () => [],
       now: NOW,
       tz: 'Pacific/Kiritimati'
     })

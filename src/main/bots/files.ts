@@ -1,10 +1,10 @@
 /**
  * Automations P8 S-2: a bot's files (spec "Files and what a run reads").
  *
- * A bot with a shell can put a link where Harnu expects a note, so no link that is there is followed:
- * `checkHome` (`gate-core.ts`) judges what `lstat` says, and a file is then opened through the folder
- * that was opened (`inHomeFolder`, which says what is left on macOS) and judged again once open.
- * Electron-free.
+ * A bot with a shell can put a link where Harnu expects a note, at any moment, so no file is read or
+ * written through one: `checkHome` (`gate-core.ts`) judges what `lstat` says, `openInHome` refuses a
+ * link anywhere on the way, and what it opened is judged before use. Folders are listed and made by
+ * name (`inHomeFolder`), which is weaker on macOS. Electron-free.
  */
 
 import { constants, promises as fs, type Stats } from 'node:fs'
@@ -94,22 +94,41 @@ export async function inHomeFolder<T>(
   }
 }
 
-/** `job` in a folder of the home that may not be there: then `none`. */
-const inFolderIfThere = <T>(
-  home: string,
-  folder: string,
-  none: T,
-  job: (at: string) => Promise<T>
-): Promise<T> =>
-  inHomeFolder(home, folder, job).catch((e) => {
-    if (errorCode(e) === 'ENOENT') return none
-    throw e
-  })
+// Without `O_NONBLOCK`, opening a pipe a bot left there would wait for ever.
+const READ = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)
+/** `<sys/fcntl.h>`: a link anywhere on the path is refused. Node has no name for it. */
+const MACOS_NOFOLLOW_ANY = 0x20000000
+
+/** A file in a bot's home: `file` is its path under `home`, however it was asked for. */
+export interface BotFile {
+  home: string
+  file: string
+}
+
+/**
+ * Open a file of a home so that no link is followed, at the file or at a folder below the home's
+ * parent, whatever is swapped meanwhile. Throws `BAD_HOME` for a link. What was opened may still be no
+ * plain file: the caller looks at the handle.
+ */
+async function openInHome({ home, file }: BotFile, flags: number): Promise<FileHandle> {
+  try {
+    if (process.platform === 'darwin') {
+      const parent = path.dirname(home)
+      const real = path.join(await fs.realpath(parent), path.relative(parent, file))
+      return await fs.open(real, flags | MACOS_NOFOLLOW_ANY, 0o644)
+    }
+    return await inHomeFolder(home, path.dirname(file), (at) =>
+      fs.open(path.join(at, path.basename(file)), flags | (constants.O_NOFOLLOW ?? 0), 0o644)
+    )
+  } catch (e) {
+    throw LINK_CODES.includes(errorCode(e)) ? badHome(file) : e
+  }
+}
 
 /** What is in a home that may be used, with every linked file left out. */
 export type HomeContents =
-  // `badHome` for a link, `homeFailed` for what cannot be read.
-  | { ok: false; error: 'badHome' | 'homeFailed'; path: string }
+  // A link; the home or `bot.md` missing; or one of them, or a notes folder, that cannot be read.
+  | { ok: false; error: 'badHome' | 'homeGone' | 'homeFailed'; path: string }
   | {
       ok: true
       /** Every note, the newest first. */
@@ -119,33 +138,44 @@ export type HomeContents =
       proposals: string[]
     }
 
+const lstatIfThere = (p: string): Promise<Stats | null> =>
+  fs.lstat(p).catch((e) => {
+    if (errorCode(e) === 'ENOENT') return null
+    throw e
+  })
+
 /** Never throws: a bot can make its own folders unreadable, and that is no other bot's problem. */
 export async function readHome(home: string): Promise<HomeContents> {
-  const parts = [home, ...['bot.md', ...FOLDERS].map((n) => path.join(home, n))]
-  const entries = await Promise.all(parts.map(async (p) => entryOf(p, await lstatOf(p))))
-  // Judged before anything inside is listed: `readdir` would follow a linked folder.
-  const first = checkHome({ home, entries })
-  if (!first.ok) return { ...first, error: 'badHome' }
-
+  const rules = path.join(home, 'bot.md')
   type Listed = { folder: string; name: string; stat: Stats | null }
   let inside: Listed[][]
   try {
+    const parts = [home, rules, ...FOLDERS.map((n) => path.join(home, n))]
+    const entries = await Promise.all(parts.map(async (p) => entryOf(p, await lstatIfThere(p))))
+    // Judged before anything inside is listed: `readdir` would follow a linked folder.
+    const first = checkHome({ home, entries })
+    if (!first.ok) return { ...first, error: 'badHome' }
+    if (entries[0].kind === 'missing') return { ok: false, error: 'homeGone', path: home }
+
     inside = await Promise.all(
       FOLDERS.map((folder) =>
-        inFolderIfThere(home, path.join(home, folder), [] as Listed[], async (at) => {
+        inHomeFolder(home, path.join(home, folder), async (at) => {
           const names = await fs.readdir(at)
           return Promise.all(
-            names.map(async (name) => {
-              const stat = await fs.lstat(path.join(at, name)).catch((e) => {
-                if (errorCode(e) === 'ENOENT') return null // Deleted since it was listed.
-                throw e
-              })
-              return { folder, name, stat }
-            })
+            names.map(async (name) => ({
+              folder,
+              name,
+              stat: await lstatIfThere(path.join(at, name))
+            }))
           )
+        }).catch((e): Listed[] => {
+          if (errorCode(e) === 'ENOENT') return []
+          throw e
         })
       )
     )
+    if (entries[1].kind === 'missing') return { ok: false, error: 'homeGone', path: rules }
+    await (await openInHome({ home, file: rules }, READ)).close()
   } catch (e) {
     return { ok: false, error: isBadHome(e) ? 'badHome' : 'homeFailed', path: home }
   }
@@ -170,70 +200,109 @@ export async function readHome(home: string): Promise<HomeContents> {
   }
 }
 
-// Without `O_NONBLOCK`, opening a pipe a bot left there would wait for ever.
-const READ_PLAIN = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+/** What is not a plain file with one name is no note. */
+const isPlain = (s: Stats): boolean => s.isFile() && s.nlink === 1
 
-async function readPlain(file: string, bytes: number, end: 'first' | 'last'): Promise<string> {
-  const handle = await fs.open(file, READ_PLAIN).catch(() => null)
-  if (!handle) return ''
+/**
+ * The first (or last) `bytes` of `file`, inside `home`: null when it is not there, cannot be read, or
+ * is not a plain file with one name. Throws `BAD_HOME` for a link, at the file or on the way.
+ */
+export async function readInHome(
+  home: string,
+  file: string,
+  bytes: number,
+  end: 'first' | 'last' = 'first'
+): Promise<string | null> {
   try {
-    const stat = await handle.stat()
-    if (!stat.isFile() || stat.nlink > 1) return ''
-    const size = Math.min(stat.size, bytes)
-    const buffer = Buffer.alloc(size)
-    const from = end === 'first' ? 0 : stat.size - size
-    const { bytesRead } = await handle.read(buffer, 0, size, from)
-    return buffer.toString('utf8', 0, bytesRead)
-  } catch {
-    return ''
+    const handle = await openInHome({ home, file }, READ)
+    try {
+      const stat = await handle.stat()
+      if (!isPlain(stat)) return null
+      const size = Math.min(stat.size, bytes)
+      const buffer = Buffer.alloc(size)
+      const from = end === 'first' ? 0 : stat.size - size
+      const { bytesRead } = await handle.read(buffer, 0, size, from)
+      return buffer.toString('utf8', 0, bytesRead)
+    } finally {
+      await handle.close()
+    }
+  } catch (e) {
+    if (isBadHome(e)) throw e
+    return null
+  }
+}
+
+/** All of `file`, inside `home`, for the file viewer; or why not. */
+export async function readHomeFile(
+  file: BotFile,
+  limit: number
+): Promise<Buffer | 'symlink' | 'not-found' | 'too-large' | 'read-failed'> {
+  try {
+    const handle = await openInHome(file, READ)
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile()) return 'not-found'
+      if (!isPlain(stat)) return 'symlink'
+      if (stat.size > limit) return 'too-large'
+      const buffer = Buffer.alloc(stat.size)
+      const { bytesRead } = await handle.read(buffer, 0, stat.size, 0)
+      return buffer.subarray(0, bytesRead)
+    } finally {
+      await handle.close()
+    }
+  } catch (e) {
+    if (errorCode(e) === 'ENOENT') return 'not-found'
+    return isBadHome(e) ? 'symlink' : 'read-failed'
+  }
+}
+
+/** Create a file that is not there yet; `EEXIST` when it is. */
+export async function createHomeFile(file: BotFile, data: Uint8Array): Promise<void> {
+  const { O_WRONLY, O_CREAT, O_EXCL } = constants
+  const handle = await openInHome(file, O_WRONLY | O_CREAT | O_EXCL)
+  try {
+    await handle.writeFile(data)
   } finally {
     await handle.close()
   }
 }
 
-/**
- * The first (or last) `bytes` of `file`, inside `home`: '' when it is not there, or is not a plain
- * file with one name. Throws `BAD_HOME` when a folder on the way is a link.
- */
-export const readInHome = (
-  home: string,
-  file: string,
-  bytes: number,
-  end: 'first' | 'last' = 'first'
-): Promise<string> =>
-  inFolderIfThere(home, path.dirname(file), '', (at) =>
-    readPlain(path.join(at, path.basename(file)), bytes, end)
-  )
+let saving: Promise<unknown> = Promise.resolve()
 
-/** All of `file`, inside `home`, for the file viewer; or why not. */
-export async function readHomeFile(
-  { home, file }: BotFile,
-  limit: number
-): Promise<Buffer | 'symlink' | 'not-found' | 'too-large' | 'read-failed'> {
-  try {
-    return await inHomeFolder(home, path.dirname(file), async (at) => {
-      const handle = await fs.open(path.join(at, path.basename(file)), READ_PLAIN)
-      try {
-        const stat = await handle.stat()
-        if (!stat.isFile()) return 'not-found'
-        if (stat.nlink > 1) return 'symlink'
-        if (stat.size > limit) return 'too-large'
-        const buffer = Buffer.alloc(stat.size)
-        const { bytesRead } = await handle.read(buffer, 0, stat.size, 0)
-        return buffer.subarray(0, bytesRead)
-      } finally {
-        await handle.close()
-      }
-    })
-  } catch (e) {
-    if (errorCode(e) === 'ENOENT') return 'not-found'
-    return LINK_CODES.includes(errorCode(e)) ? 'symlink' : 'read-failed'
+/**
+ * Save a note into the file itself, created when it is not there. Not through a temporary file and a
+ * rename: a rename follows a folder swapped for a link. So a crash in the middle leaves it half
+ * written, which the operator accepted. One save at a time, so two never mix. `onWrite` is told right
+ * before the file changes.
+ */
+export function saveNote(file: BotFile, content: string, onWrite: () => void): Promise<void> {
+  const job = async (): Promise<void> => {
+    const { O_WRONLY, O_CREAT, O_NONBLOCK } = constants
+    const handle = await openInHome(file, O_WRONLY | O_CREAT | (O_NONBLOCK ?? 0))
+    try {
+      if (!isPlain(await handle.stat())) throw badHome(file.file)
+      const bytes = Buffer.from(content, 'utf8')
+      onWrite()
+      await handle.writeFile(bytes)
+      await handle.truncate(bytes.length)
+    } finally {
+      await handle.close()
+    }
   }
+  const run = saving.then(job, job)
+  saving = run.catch(() => {})
+  return run
 }
 
 /** Longer than a limit by more than a character, so what was cut can be told from what was not. */
 const OVER = 8
 const FIRST_LINE_BYTES = 1024
+
+const CONTEXT_ERROR = {
+  badHome: 'BAD_HOME',
+  homeGone: 'HOME_GONE',
+  homeFailed: 'HOME_FAILED'
+} as const
 
 /** What a session of `bot` is told, read from its files now. Throws when its home may not be used. */
 export async function readBotContext(
@@ -243,26 +312,28 @@ export async function readBotContext(
 ): Promise<string> {
   const home = botHome(bot)
   const found = await readHome(home)
-  if (!found.ok) {
-    throw new Error(`${found.error === 'badHome' ? 'BAD_HOME' : 'HOME_FAILED'}: ${found.path}`)
-  }
+  if (!found.ok) throw new Error(`${CONTEXT_ERROR[found.error]}: ${found.path}`)
+  const who = await readInHome(home, path.join(home, 'bot.md'), WHO_LIMIT + OVER)
+  // It was there a moment ago. A bot never runs on instructions that were not read.
+  if (who === null) throw new Error(`${CONTEXT_ERROR.homeFailed}: ${home}`)
   // One more than the index holds, so the prompt says that notes were left out.
   const newest = found.notes.slice(0, MEMORY_LINES + 1)
+  const memory = await Promise.all(
+    newest.map(async ({ name, at }) => {
+      const text = await readInHome(home, path.join(home, 'memory', name), FIRST_LINE_BYTES)
+      return text === null ? [] : [{ name, at, firstLine: text.split('\n')[0] }]
+    })
+  )
+  const day = `${today}.md`
+  // A linked one is not in the list.
+  const journal = found.journal.includes(day)
+    ? await readInHome(home, path.join(home, 'journal', day), JOURNAL_LIMIT + OVER, 'last')
+    : null
   return buildBotContext({
     bot,
-    who: await readInHome(home, path.join(home, 'bot.md'), WHO_LIMIT + OVER),
-    memory: await Promise.all(
-      newest.map(async ({ name, at }) => {
-        const text = await readInHome(home, path.join(home, 'memory', name), FIRST_LINE_BYTES)
-        return { name, at, firstLine: text.split('\n')[0] }
-      })
-    ),
-    journal: await readInHome(
-      home,
-      path.join(home, 'journal', `${today}.md`),
-      JOURNAL_LIMIT + OVER,
-      'last'
-    ),
+    who,
+    memory: memory.flat(),
+    journal: journal ?? '',
     today,
     routines
   })
@@ -278,12 +349,6 @@ export async function linkedInHome(home: string, target: string): Promise<boolea
   }
   const checked = checkHome({ home, entries })
   return !checked.ok || checked.skip.length > 0
-}
-
-/** A file in a bot's home: `file` is its path under `home`, however it was asked for. */
-export interface BotFile {
-  home: string
-  file: string
 }
 
 /**
@@ -313,7 +378,7 @@ export async function findBotFile(file: string, homes: readonly string[]): Promi
   }
 }
 
-export type HomeError = 'badHome' | 'homeTaken' | 'homeFailed'
+export type HomeError = 'badHome' | 'homeGone' | 'homeTaken' | 'homeFailed'
 
 /**
  * Create a home with its four parts. A folder that holds something is refused, and `bot.md` is created
@@ -355,15 +420,19 @@ export async function createHome(
   }
 }
 
-/** Save an existing home: put back a folder that is missing, and write `bot.md` when `who` is given. */
+/**
+ * Save an existing home: put back a folder that is missing, and write `bot.md` when `who` is given.
+ * Only that makes a home or a `bot.md` that is missing again.
+ */
 export async function saveHome(
   home: string,
   who: string | undefined
 ): Promise<{ ok: true } | { ok: false; error: HomeError }> {
   const found = await readHome(home)
-  if (!found.ok) return { ok: false, error: found.error }
+  if (!found.ok && !(found.error === 'homeGone' && who !== undefined)) {
+    return { ok: false, error: found.error }
+  }
   try {
-    // A home that was deleted is made again.
     await fs.mkdir(home, { recursive: true })
     await inHomeFolder(home, home, async (at) => {
       for (const folder of FOLDERS) await fs.mkdir(path.join(at, folder), { recursive: true })
