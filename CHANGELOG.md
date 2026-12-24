@@ -446,6 +446,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
   focus leave. An open session has a thin line above and below it. The keyboard walks it as one stop
   with the arrow keys, **Show … more** included, and those keys no longer also move the sidebar's
   cursor. Modes Off and Observe are unchanged.
+- **A session's first look at project memory is now a small answer instead of the whole archive.** Asking for memory without naming a page used to return `hot.md`, the full `index.md` and a list of every page (235 KB on this repo's own memory, mostly the card catalog); it now returns the "where we left off" note, the cards in progress and ready to start, and counts, capped at 16 KB with a `truncated` flag that says when rows were left out. Every card, every session digest and every Harnu Learn page is still reachable: `page: 'cards'`, `page: 'sessions'` and `page: 'learning'` list them a page at a time, with a `limit`, a `status` filter for cards and a `cursor` to continue. The `index.md` Harnu regenerates is capped at 8 KB the same way: counts per folder, the cards in progress and ready, and a pointer to the card list. The memory benchmark's `memory_read` size now measures the new answer.
 - A folder you had focused on stays focused while the sidebar fills in at launch: it shows as soon as it arrives, and the focus is only dropped when the scan ends without it, never after a scan that could not read your project folders.
 
 ## 2026-12-01
