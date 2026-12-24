@@ -220,8 +220,27 @@ async function copyExclusive(from: string, to: string): Promise<void> {
 }
 
 /**
- * Moves `sessions/<stem>.md` to `archive/<as>.md`. The destination is created, never replaced, and
- * the source goes only once the destination holds its bytes, so a stop in between loses nothing.
+ * The files a digest's name stands for, archived copies first; empty when there is none. A weekly
+ * rollup may have moved it to `archive/`, under a `-2` name where the first one was taken, and no
+ * name says which copy a link meant.
+ */
+export async function digestPagesOf(memoryDir: string, digest: string): Promise<string[]> {
+  const name = digest.slice(digest.indexOf('/') + 1)
+  const isFile = async (page: string): Promise<boolean> =>
+    (await fs.lstat(path.join(memoryDir, `${page}.md`)).catch(() => null))?.isFile() === true
+  const out: string[] = []
+  if (await isFile(`archive/${name}`)) {
+    out.push(`archive/${name}`)
+    for (let n = 2; await isFile(`archive/${name}-${n}`); n++) out.push(`archive/${name}-${n}`)
+  }
+  if (await isFile(`sessions/${name}`)) out.push(`sessions/${name}`)
+  return out
+}
+
+/**
+ * Moves `sessions/<stem>.md` to `archive/<as>.md`. The destination is created, never given other
+ * bytes, and the source goes only once the destination holds its own, so a stop in between loses
+ * nothing.
  */
 export async function archiveDigest(memoryDir: string, stem: string, as: string): Promise<void> {
   const from = path.join(memoryDir, 'sessions', `${stem}.md`)
@@ -237,7 +256,14 @@ export async function archiveDigest(memoryDir: string, stem: string, as: string)
     if (!(await fs.readFile(from)).equals(await fs.readFile(to))) {
       throw new Error(`archive/${as}.md holds other content`)
     }
-    await fs.unlink(from)
+    // Two names of one file: dropping one loses nothing. A separate copy is replaced by the source
+    // itself, so that what another program appended since the compare moves with it.
+    const [source, copy] = await Promise.all([
+      fs.lstat(from, { bigint: true }),
+      fs.lstat(to, { bigint: true })
+    ])
+    if (source.dev === copy.dev && source.ino === copy.ino) await fs.unlink(from)
+    else await fs.rename(from, to)
   })
 }
 
@@ -482,12 +508,31 @@ export type ReadPageResult =
   | { ok: true; page: string; content: string }
   | { ok: false; error: 'BAD_PAGE' | 'PAGE_NOT_FOUND'; detail: string }
 
+/**
+ * A digest asked for by the name it was written under: every file that name stands for, each under
+ * its page name where there is more than one. Null when there is none.
+ */
+async function readDigestCopies(memoryDir: string, page: string): Promise<ReadPageResult | null> {
+  const copies: MemoryFile[] = []
+  for (const at of await digestPagesOf(memoryDir, page)) {
+    const content = await readMaybe(path.join(memoryDir, `${at}.md`))
+    if (content !== null) copies.push({ page: at, content })
+  }
+  if (copies.length < 2) return copies[0] ? { ok: true, ...copies[0] } : null
+  const content = copies.map((c) => `${c.page}\n\n${c.content}`).join('\n---\n\n')
+  return { ok: true, page, content }
+}
+
 /** Read one named memory page's content (traversal-safe via the page gate). */
 export async function readMemoryPage(memoryDir: string, page: string): Promise<ReadPageResult> {
   const parsed = parseMemoryPage(page)
   if (!parsed.ok) return { ok: false, error: 'BAD_PAGE', detail: parsed.detail }
   const file = resolvePageFile(memoryDir, parsed.value)
   if (!file) return { ok: false, error: 'BAD_PAGE', detail: 'page escapes the memory directory' }
+  if (DIGEST_PAGE.exec(parsed.value.page)?.[1] === 'sessions') {
+    const answer = await readDigestCopies(memoryDir, parsed.value.page)
+    if (answer) return answer
+  }
   const content = await readMaybe(file)
   if (content === null) {
     // A link to a digest reads on either side of its move.
@@ -544,7 +589,8 @@ export async function readMemoryForFolder(folder: string): Promise<MemoryPaneDat
   const [hot, decisions, digestNames] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
-    listMd(path.join(memoryDir, 'sessions'))
+    // Without the weekly pages: a Timeline row opens a session, and it has no way to open a page.
+    listSessions(memoryDir)
   ])
 
   const digestFiles: DigestFile[] = []
