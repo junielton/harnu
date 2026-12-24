@@ -12,9 +12,11 @@ import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import {
   applyCanvasPalette,
+  CANVAS_DERIVED_CHANGE,
   createCanvasGraph,
   fitCanvas,
   hideCanvasResizeHandles,
+  isCanvasFrame,
   missingCanvasPlugins,
   openCanvasResizeHandleId,
   operatorEdgeSpec,
@@ -26,7 +28,14 @@ import {
   setCanvasRubberband,
   zoomCanvasBy
 } from './canvas/canvas-graph'
-import { canvasImageSources, toX6Node, type ResolvedImages } from './canvas/canvas-cells'
+import { setCanvasFileOrder } from './canvas/canvas-routing'
+import {
+  canvasImageSources,
+  FRAME_SHAPE,
+  toX6Node,
+  type ResolvedImages
+} from './canvas/canvas-cells'
+import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from './canvas/canvas-text'
 import { arrowEdgeEnds, pointInRect, topmostNodeId } from './canvas/canvas-arrow'
 import {
   ERASE_REACH_PX,
@@ -36,6 +45,7 @@ import {
   strokeSamples
 } from './canvas/canvas-erase'
 import {
+  takenCellIds,
   buildCanvasDocumentFromCells,
   duplicateOperatorNode,
   imageNodeSize,
@@ -303,8 +313,9 @@ function ensureGraph(): Graph | null {
  * the history plugin would miss whatever it chooses not to record.
  */
 function wireEditing(g: Graph): void {
-  const touched = (): void => {
-    if (programmatic) return
+  const touched = ({ options }: { options?: Record<string, unknown> }): void => {
+    // A derived write (a restyle, the route of an arrow) is not an edit.
+    if (programmatic || options?.[CANVAS_DERIVED_CHANGE]) return
     dirty.value = true
     refreshHistoryFlags()
   }
@@ -366,6 +377,7 @@ function wireEditing(g: Graph): void {
   }
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
+  g.on('node:change:size', restyled)
 }
 
 function refreshHistoryFlags(): void {
@@ -377,8 +389,7 @@ function refreshHistoryFlags(): void {
 /** Every id currently in play — what a new element must be minted against. */
 function takenIds(): Set<string> {
   const g = graph.value
-  if (!g) return new Set()
-  return new Set(g.getCells().map((c) => c.id))
+  return g ? takenCellIds(g.getCells()) : new Set()
 }
 
 // ── Tool modes (T536 U1, spec §4.3, §5) ───────────────────────────────────
@@ -483,8 +494,10 @@ const panelCells = computed<Cell[]>(() => {
   if (!g) return []
   return selectedIds.value.map((id) => g.getCellById(id)).filter((c): c is Cell => c !== null)
 })
-/** The selected NODES only: Layers acts on nodes, never on an arrow (T536 U4). */
-const panelNodes = computed<Node[]>(() => panelCells.value.filter((c): c is Node => c.isNode()))
+/** The selected NODES only: Layers acts on nodes, never on an arrow (T536 U4) or a frame. */
+const panelNodes = computed<Node[]>(() =>
+  panelCells.value.filter((c): c is Node => c.isNode() && !isCanvasFrame(c))
+)
 /** What EVERY selected cell takes, per key (U3 Review Focus 4, U5 Review Focus 3). */
 const panelOptions = computed<StyleOptions>(() =>
   sharedStyleOptions(panelCells.value.map(cellKind))
@@ -497,7 +510,14 @@ const panelEdgeOnly = computed<boolean>(
   () => panelCells.value.length > 0 && panelCells.value.every((c) => c.isEdge())
 )
 const panelStyleValues = computed(() =>
-  panelValues(panelCells.value.map((c) => ({ kind: cellKind(c), props: cellProps(c) })))
+  panelValues(
+    panelCells.value.map((c) => ({
+      kind: cellKind(c),
+      props: cellProps(c),
+      // An icon sits beside the text or above it by the box's height.
+      ...(c.isNode() ? { height: c.getSize().height } : {})
+    }))
+  )
 )
 /**
  * The CHOSEN tool, not the effective one: holding Space is a temporary Hand, and
@@ -582,7 +602,7 @@ const LAYER_BATCH = 'layer'
 function applyLayerMove(move: LayerMove): void {
   const g = graph.value
   if (!g) return
-  const nodes = g.getNodes()
+  const nodes = g.getNodes().filter((n) => !isCanvasFrame(n))
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const live = nodes.map((n) => ({ id: n.id, z: n.getZIndex() ?? 0 }))
   const stack: StackNode[] = liveStackOrder(live).map((id) => {
@@ -666,12 +686,18 @@ function restorePendingSelection(): void {
   }
 }
 
-/** The rubberband has just replaced the selection; with shift, add the old one back. */
+/**
+ * The rubberband has just replaced the selection. A band never picks a frame (it is picked
+ * by its outline or name), and with shift the old selection is added back.
+ */
 function onBlankMouseUp(): void {
   const g = graph.value
   const ids = additiveSelection
   additiveSelection = null
-  if (g && ids) selectIds(g, ids)
+  if (!g) return
+  const frames = g.getSelectedCells().filter((c) => c.isNode() && isCanvasFrame(c))
+  if (frames.length > 0) g.unselect(frames)
+  if (ids) selectIds(g, ids)
 }
 
 // ── Gestures: draw, place, pan ────────────────────────────────────────────
@@ -877,7 +903,8 @@ function startToolGesture(
     case 'arrow': {
       // Only a node starts an arrow (spec §5: no free arrows in v1). A press
       // on blank board shows nothing; the toolbar hint already says why.
-      if (!node || nodeIntent(tool, 'press', node.shape) !== 'start-arrow') return
+      if (!node || node.shape === FRAME_SHAPE) return
+      if (nodeIntent(tool, 'press', node.shape) !== 'start-arrow') return
       const cell = g.getCellById(node.id)
       if (!cell || !cell.isNode()) return
       const centre = cell.getBBox().getCenter()
@@ -947,7 +974,13 @@ function probeErase(g: Graph, gs: EraseGesture, client: { x: number; y: number }
   const box = bodyEl.value
   if (!box || !pointInRect(client, box.getBoundingClientRect())) return
   const p = g.clientToLocal(client.x, client.y)
-  for (const n of g.getNodesFromPoint(p.x, p.y)) markForErase(g, gs, n)
+  for (const n of g.getNodesFromPoint(p.x, p.y)) {
+    if (!isCanvasFrame(n)) markForErase(g, gs, n)
+  }
+  // A frame is taken on its outline or name only, which is what takes the pointer there.
+  const hit = document.elementFromPoint?.(client.x, client.y)?.closest('.x6-node')
+  const frame = hit ? g.getCellById(hit.getAttribute('data-cell-id') ?? '') : null
+  if (frame?.isNode() && isCanvasFrame(frame)) markForErase(g, gs, frame)
   const reach = eraseReach(g.zoom())
   for (const edge of g.getEdges()) {
     if (gs.marked.has(edge.id)) continue
@@ -1108,7 +1141,10 @@ function finishArrow(g: Graph, source: string, ev: MouseEvent): void {
   const box = bodyEl.value
   if (!box || !pointInRect({ x: ev.clientX, y: ev.clientY }, box.getBoundingClientRect())) return
   const p = g.clientToLocal(ev.clientX, ev.clientY)
-  const hits = g.getNodesFromPoint(p.x, p.y).map((n) => ({ id: n.id, zIndex: n.getZIndex() ?? 0 }))
+  const hits = g
+    .getNodesFromPoint(p.x, p.y)
+    .filter((n) => !isCanvasFrame(n))
+    .map((n) => ({ id: n.id, zIndex: n.getZIndex() ?? 0 }))
   const sourceCell = g.getCellById(source)
   // The source can vanish mid-drag: a reload keeps an Arrow in flight (an
   // agent's write, a Save's echo), and the new document may no longer hold
@@ -1209,7 +1245,16 @@ function startRename(nodeId: string): void {
   if (!g || !box) return
   const cell = g.getCellById(nodeId)
   if (!cell || !cell.isNode()) return
-  const bbox = cell.getBBox()
+  const own = cell.getBBox()
+  // A frame's name is renamed where it is written, not over the whole frame.
+  const bbox = isCanvasFrame(cell)
+    ? {
+        x: own.x + FRAME_NAME_X / 2,
+        y: own.y,
+        width: own.width - FRAME_NAME_INSET / 2,
+        height: 2 * FRAME_NAME_Y
+      }
+    : own
   const tl = g.localToClient(bbox.x, bbox.y)
   const br = g.localToClient(bbox.x + bbox.width, bbox.y + bbox.height)
   const host = box.getBoundingClientRect()
@@ -1299,7 +1344,7 @@ function duplicateSelection(): void {
   if (!g || !base) return
   const draft = currentDraft(base)
   const selected = new Set(g.getSelectedCells().map((c) => c.id))
-  const sources = draft.nodes.filter((n) => selected.has(n.id))
+  const sources = draft.nodes.filter((n) => selected.has(n.id) && n.shape !== FRAME_SHAPE)
   if (sources.length === 0) return
   const taken = takenIds()
   const created: string[] = []
@@ -1815,6 +1860,7 @@ async function save(): Promise<void> {
   saving.value = false
   if (res.ok) {
     doc.value = draft as CanvasDocument
+    if (graph.value) setCanvasFileOrder(graph.value, doc.value)
     dirty.value = false
     staleOnDisk.value = false
     dismissUnsavedToast()

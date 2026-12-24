@@ -989,13 +989,17 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
         expect(await edgeDash(edgeId), 'a styled-by-tone arrow is solid').toBeNull()
 
         // A click on the middle of the arrow selects it, and the panel offers an arrow's
-        // groups only: tone and stroke, no Layers, and no accent tone.
+        // groups only: tone, stroke and motion, no Layers, and no accent tone.
         await clickEdge(edgeId)
         if (!(await option('tone', 'amber').isVisible()))
           await pane.getByTestId('canvas-properties-toggle').click()
         await expect(pane.getByTestId('canvas-prop-group-tone')).toBeVisible()
         await expect(pane.getByTestId('canvas-prop-group-stroke')).toBeVisible()
-        expect(await groupKeys(), 'an arrow takes tone and stroke only').toEqual(['stroke', 'tone'])
+        expect(await groupKeys(), 'an arrow takes tone, stroke and motion').toEqual([
+          'motion',
+          'stroke',
+          'tone'
+        ])
         await expect(pane.getByTestId('canvas-layers')).toHaveCount(0)
         await expect(option('tone', 'accent')).toHaveCount(0)
         await expect(option('tone', 'amber')).toHaveAttribute('aria-checked', 'true')
@@ -1320,8 +1324,12 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
       await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
       await ended
     }
-    if (userData) rmSync(userData, { recursive: true, force: true })
-    if (folder) rmSync(folder, { recursive: true, force: true })
+    // The app's `claude -p /usage` probe can outlive it and write into the profile while it is
+    // being removed, so the removal is retried until nothing lands in between.
+    await expect(() => {
+      if (userData) rmSync(userData, { recursive: true, force: true })
+      if (folder) rmSync(folder, { recursive: true, force: true })
+    }).toPass({ timeout: 20_000 })
   })
 
   test('labels stay inside every shape', async () => {
@@ -1443,6 +1451,56 @@ test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
       await expect(behind.locator('g.x6-node')).toHaveCount(8)
       await expect.poll(async () => (await nodeRects())[0]).toEqual(first)
     })
+  })
+
+  // Canvas map S-2 on top of the fit above: a frame is sized and the arrows are routed while the
+  // pane has no size, and the first show must not leave either of them wrong.
+  test('a framed board first shown from behind a tab is fitted and routed', async () => {
+    await openSeededBoard(column(6))
+    const drawBoard = (name: string, ops: Record<string, unknown>[]) =>
+      mcp.call('draw_canvas', { folder, path: `.harnu/out/canvas/${name}.harnucanvas.json`, ops })
+    const added = (res: Record<string, unknown>): string[] =>
+      (res.applied as { id: string }[]).map((a) => a.id)
+
+    await drawBoard('front', column(6, 'Front'))
+    const boxes = added(await drawBoard('behind', column(6, 'Behind')))
+    const tab = (name: string): Locator => page.getByRole('tab', { name: `${name}.harnucanvas` })
+    const behind = page.getByTestId('diagram-pane').filter({
+      has: page.locator('g.x6-node', { hasText: 'Behind 1' })
+    })
+    await expect(tab('behind')).toHaveAttribute('aria-selected', 'false')
+    await expect(behind.locator('g.x6-node')).toHaveCount(6)
+    const [, ...arrows] = added(
+      await drawBoard('behind', [
+        { op: 'add_node', shape: 'frame', label: 'A phase', props: { around: boxes.slice(0, 3) } },
+        { op: 'add_edge', source: boxes[0], target: boxes[3], label: 'skip' },
+        { op: 'add_edge', source: boxes[5], target: boxes[0], label: 'again' }
+      ])
+    )
+    await expect(behind.locator('g.x6-node')).toHaveCount(7)
+    await expect(behind.locator('g.x6-edge')).toHaveCount(2)
+
+    await tab('behind').click()
+    await expect(behind).toBeVisible()
+    await expect
+      .poll(async () => Math.min(...Object.values(await fitMargins(behind))), 'first shown')
+      .toBeGreaterThanOrEqual(39)
+
+    const lines = (): Promise<(string | null)[]> =>
+      Promise.all(
+        arrows.map((id) =>
+          behind.locator(`g.x6-edge[data-cell-id="${id}"] path`).nth(1).getAttribute('d')
+        )
+      )
+    const firstShown = await lines()
+    // A colour change redraws the board in view and moves nothing.
+    const fill = behind.locator(`g.x6-node[data-cell-id="${boxes[1]}"] > rect`)
+    const plain = await fill.getAttribute('fill')
+    await drawBoard('behind', [{ op: 'update_node', id: boxes[1], style: { tone: 'blue' } }])
+    await expect(fill).not.toHaveAttribute('fill', plain!)
+    await expect
+      .poll(lines, 'the arrows routed out of sight are the ones drawn in view')
+      .toEqual(firstShown)
   })
 
   test('wrapping never reaches the file', async () => {

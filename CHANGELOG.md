@@ -12,7 +12,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-23
 
+### Added
+
+- **Canvas boards can look like a map.** A box can carry an icon and a one-line subtitle, a named dashed frame can group the steps of a phase, shapes and arrows gain blue and purple, and an arrow can move to mark the path in progress (it stands still if your system asks for reduced motion). A session draws these; by hand you can select, rename, recolour and delete a frame
+
 ### Changed
+
+- **Arrows find their own way.** They curve between neighbouring steps and go around other shapes and frame names, keep unrelated arrows apart when there is room, and their labels sit in a rounded tag where they cover the least. Boards drawn earlier are re-routed on screen; their files do not change
 
 - **Labels stay inside their shape on the canvas.** A long label in a box, ellipse or diamond now wraps onto several lines. What still does not fit ends in “…”, and hovering the shape shows all of it. Left and right alignment follow the room inside the shape. Only the drawing changes: the board file keeps the label as typed
 

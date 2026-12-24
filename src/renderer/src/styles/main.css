@@ -993,6 +993,23 @@ textarea,
   letter-spacing: 0 !important;
 }
 
+/* The arrow of the path in progress (canvas map S-2, `design.md` §6 "Board look"): its dashes
+ * move one period (10 + 14) from start to end. Only the arrows the router marks move, so a board
+ * full of them stays calm; with reduced motion they stand still and keep their dashes. */
+@keyframes canvas-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.x6-edge.canvas-flow path[stroke-dasharray='10 14'] {
+  animation: canvas-flow 1.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .x6-edge.canvas-flow path[stroke-dasharray='10 14'] {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

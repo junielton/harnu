@@ -18,6 +18,8 @@ import {
   LEGACY_CANVAS_SHAPE_NAMES,
   canvasShapeSpec
 } from '../src/main/mcp/canvas-shapes'
+import { CANVAS_ICONS } from '../src/main/mcp/canvas-shapes'
+import { CANVAS_ICON_PATHS } from '../src/renderer/src/components/canvas/canvas-icons'
 import { applyCanvasOps, type CanvasIdMinter } from '../src/main/mcp/canvas-ops'
 import { emptyCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import { STYLE_MERGE_CASES } from './fixtures/canvas-style-merge'
@@ -73,10 +75,41 @@ describe('style tables — renderer mirror vs. the agent catalog', () => {
   })
 })
 
+/**
+ * Beside an icon the default alignment is left, so `center` is a choice there and is stored.
+ * A box with no icon keeps the rule of every other key: its default is removed.
+ */
+const BESIDE_AN_ICON: typeof STYLE_MERGE_CASES = [
+  {
+    name: 'center is stored on a box with an icon',
+    props: { icon: 'bug' },
+    patch: { align: 'center' },
+    expected: { icon: 'bug', style: { align: 'center' } }
+  },
+  {
+    name: 'center replaces right on a box with an icon',
+    props: { icon: 'bug', style: { align: 'right' } },
+    patch: { align: 'center' },
+    expected: { icon: 'bug', style: { align: 'center' } }
+  },
+  {
+    name: 'null still removes it',
+    props: { icon: 'bug', style: { align: 'center' } },
+    patch: { align: null },
+    expected: { icon: 'bug' }
+  },
+  {
+    name: 'a subtitle alone is no icon: center is the default and goes',
+    props: { subtitle: 'why', style: { align: 'left' } },
+    patch: { align: 'center' },
+    expected: { subtitle: 'why' }
+  }
+]
+
 describe('the merge — renderer vs. the agent path, one fixture table', () => {
   const mint: CanvasIdMinter = (prefix, attempt) => `${prefix}-${attempt}`
 
-  for (const c of STYLE_MERGE_CASES) {
+  for (const c of [...STYLE_MERGE_CASES, ...BESIDE_AN_ICON]) {
     it(c.name, () => {
       const doc: CanvasDocument = {
         ...emptyCanvasDocument('2026-10-19T12:00:00.000Z'),
@@ -179,4 +212,12 @@ describe('the merge — renderer vs. the agent path, on an EDGE (T536 U5)', () =
       expect(viaAgent).toEqual(c.expected)
     })
   }
+})
+
+// Canvas map S-2: the icons the agent may pick are the icons the pane can draw.
+describe('box icons', () => {
+  it('the renderer has a drawing for every icon the verb accepts, and no other', () => {
+    expect(Object.keys(CANVAS_ICON_PATHS)).toEqual([...CANVAS_ICONS])
+    for (const name of CANVAS_ICONS) expect(CANVAS_ICON_PATHS[name].length).toBeGreaterThan(0)
+  })
 })

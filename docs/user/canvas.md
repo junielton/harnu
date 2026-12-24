@@ -44,8 +44,13 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 ## Reading the board
 
 - **Boxes** are labelled rounded rectangles. **Ellipses** and **diamonds** are labelled too, and look like boxes with a different outline: use an ellipse for a state or a start/end point, and a diamond for a decision in a flow. **Text** nodes are bare labels with no frame, for annotations. **Image** nodes show a picture stored next to the canvas in `assets/`.
-- **Arrows** are routed around your boxes rather than drawn straight through them, and they carry their own label.
+- **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least. Moving a shape routes them again.
+- A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both.
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
+
+## Frames
+
+A **frame** is a named dashed outline around a group of shapes, for a phase of a plan. A session draws it, and Harnu sizes it around the shapes it was given. Select one by clicking its outline or its name; you can rename it (double-click), change its colour and delete it, which leaves the shapes inside. You cannot move, resize, duplicate or connect a frame, and clicks inside it reach the shapes. The Eraser takes a frame only on its outline or name, and a selection box never picks it. Moving a shape by hand does not move its frame; the frame is fitted again the next time a session draws on the board.
 
 ## Long labels
 
@@ -143,15 +148,15 @@ Undo history is **per pane and not saved**. Close the canvas or reload it and th
 
 Select one or more shapes or arrows in **Select** and a small **Properties** panel appears at the left edge of the board, under the zoom controls (or under the toolbar when the toolbar has wrapped onto its own row). Click an option and it applies to everything you have selected, straight away. The panel shows for any selection of shapes, even ones that take no styling: those get the Layers buttons described below. It is a floating panel, so it stays put when you pan or zoom. The groups below are for shapes; arrows take a shorter list, described under [Styling arrows](#styling-arrows).
 
-| Group            | Options                                         | What it changes                                                                 |
-| ---------------- | ----------------------------------------------- | ------------------------------------------------------------------------------- |
-| **Color**        | Default, Accent, Green, Amber, Red, Muted       | The outline, a soft tint inside the shape, and the label colour where it helps. |
-| **Stroke**       | Solid, Dashed, Dotted                           | The outline pattern.                                                            |
-| **Stroke width** | Thin, Regular, Bold                             | How heavy the outline is.                                                       |
-| **Corners**      | Sharp, Round                                    | Square or rounded corners (boxes only).                                         |
-| **Text size**    | Small, Medium, Large, Extra large (11 to 20 px) | The size of the label.                                                          |
-| **Align**        | Left, Center, Right                             | Where the label sits across the shape.                                          |
-| **Opacity**      | 25%, 50%, 75%, 100%                             | How see-through the shape and its label are.                                    |
+| Group            | Options                                                 | What it changes                                                                 |
+| ---------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Color**        | Default, Accent, Green, Amber, Red, Blue, Purple, Muted | The outline, a soft tint inside the shape, and the label colour where it helps. |
+| **Stroke**       | Solid, Dashed, Dotted                                   | The outline pattern.                                                            |
+| **Stroke width** | Thin, Regular, Bold                                     | How heavy the outline is.                                                       |
+| **Corners**      | Sharp, Round                                            | Square or rounded corners (boxes only).                                         |
+| **Text size**    | Small, Medium, Large, Extra large (11 to 20 px)         | The size of the label.                                                          |
+| **Align**        | Left, Center, Right                                     | Where the label sits across the shape.                                          |
+| **Opacity**      | 25%, 50%, 75%, 100%                                     | How see-through the shape and its label are.                                    |
 
 The first option of each group (Default, Solid, Regular, Round, Medium, Center, 100%) is how a shape looks before you style it, so a board drawn earlier looks exactly as it did.
 
@@ -182,12 +187,15 @@ Styles are saved in the board file when you press **Save**, with the shape they 
 
 ### Styling arrows
 
-Select an arrow in **Select** (click on the line) and the same **Properties** panel appears with two groups:
+Select an arrow in **Select** (click on the line) and the same **Properties** panel appears with three groups:
 
-| Group      | Options                           | What it changes                                              |
-| ---------- | --------------------------------- | ------------------------------------------------------------ |
-| **Color**  | Default, Green, Amber, Red, Muted | The colour of the line. The arrowhead takes the same colour. |
-| **Stroke** | Solid, Dashed, Dotted             | The line pattern. The arrowhead itself is always solid.      |
+| Group      | Options                                         | What it changes                                              |
+| ---------- | ----------------------------------------------- | ------------------------------------------------------------ |
+| **Color**  | Default, Green, Amber, Red, Blue, Purple, Muted | The colour of the line. The arrowhead takes the same colour. |
+| **Stroke** | Solid, Dashed, Dotted                           | The line pattern. The arrowhead itself is always solid.      |
+| **Motion** | None, Flowing                                   | Flowing dashes mark the path in progress.                    |
+
+Flowing replaces the line pattern. The dashes stand still when your system asks for reduced motion, and only the first eight flowing arrows in the file move.
 
 A few things worth knowing:
 
@@ -240,7 +248,7 @@ A few consequences worth knowing:
 
 Ask a session for a picture — an architecture map, a flow, a plan in boxes, a mockup — and it draws it here instead of into the transcript. What lands on the board is **editable**: move a box, rename it, wire two together, delete the ones that are wrong, then Save. The full agent-side story is in [Agent control](agent-control.md#drawing-on-a-canvas); what matters at this end is what you will see.
 
-**Shapes.** A session can draw boxes, ellipses and diamonds (a flow's decisions are natural diamonds), plus text labels, cards and images. They are the same shapes the toolbar gives you, so anything it draws can be moved, resized and renamed like something you drew yourself.
+**Shapes.** A session can draw boxes, ellipses and diamonds (a flow's decisions are natural diamonds), plus frames, text labels, cards and images. They are the same shapes the toolbar gives you, so anything it draws can be moved, resized and renamed like something you drew yourself.
 
 **Screenshots and generated images.** A session can put a PNG or SVG it produced onto the board as an image node. The bytes are copied into `assets/` next to the canvas exactly like one you paste yourself, and the board keeps only the short pointer — so a board full of screenshots is still a small, fast file.
 
@@ -307,6 +315,8 @@ The pane refuses rather than guessing, and says which of these it is:
 ## What is not built yet
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
+- **Icons and subtitles are set by sessions only.** Renaming a box by hand keeps both.
+- **You cannot draw a frame by hand**, and nothing places the shapes for you.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.
 - **You cannot rename an arrow.** Arrow labels can only be written into the file by hand. This is deliberate for now: it keeps Harnu's reading of a label and the drawing library's copy of it from ever disagreeing, which is the bug that would have an agent tell you an arrow says something it no longer says.
 - **Unused images are never cleaned up.** Delete an image node, or paste one and never save, and its file stays in `assets/`. Under `.harnu/out/canvas/` — the default board — that folder is gitignored, so it costs you nothing but disk. Under `docs/canvas/` it is **not**: that is a tracked path, so its `assets/` is tracked too, and stale binaries there will follow you into a commit unless you delete them.
@@ -314,5 +324,5 @@ The pane refuses rather than guessing, and says which of these it is:
 - **A small set of shapes.** Boxes, ellipses, diamonds and text labels; there are no other outlines (triangles, cylinders, and so on) yet.
 - **Diamonds and ellipses are hit as rectangles.** The Eraser and the Arrow treat them as the rectangle around them, so a press or stroke in the empty corner just outside the outline still counts as the shape.
 - **Copy and paste between canvases** isn't there; **Ctrl/⌘ + D** duplicates within one board.
-- **Arrows take only a colour and a line pattern.** There is no arrow width, no Accent colour (it is already the default) and no arrowhead choice; the arrowhead follows the line colour. Arrows cannot be restacked either, so they always draw under shapes.
+- **Arrows take only a colour, a line pattern and motion.** There is no arrow width, no Accent colour (it is already the default) and no arrowhead choice; the arrowhead follows the line colour. Arrows cannot be restacked either, so they always draw under shapes.
 - **A node kind Harnu doesn't know** — a component from a _newer_ build than yours — renders as a dashed box, so an unfamiliar board still opens instead of failing. You can move and delete it, and saving keeps it the kind it was, so opening it in the newer build shows it properly again.

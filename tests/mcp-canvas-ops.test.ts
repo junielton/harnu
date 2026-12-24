@@ -90,6 +90,7 @@ describe('shape manifest (§5.2)', () => {
       'diamond',
       'text',
       'image',
+      'frame',
       'harnu/mockup-card'
     ])
   })
@@ -102,7 +103,13 @@ describe('shape manifest (§5.2)', () => {
     const ack = canvasShapeCatalogAck()
     expect(ack).toHaveLength(CANVAS_SHAPE_CATALOG.length)
     for (const entry of ack) {
-      expect(Object.keys(entry).sort()).toEqual(['defaultSize', 'description', 'name', 'style'])
+      expect(Object.keys(entry).sort()).toEqual([
+        'defaultSize',
+        'description',
+        ...(entry.name === 'box' ? ['icons'] : []),
+        'name',
+        'style'
+      ])
       expect(entry.description.length).toBeGreaterThan(0)
       expect(entry.defaultSize.width).toBeGreaterThan(0)
       expect(entry.defaultSize.height).toBeGreaterThan(0)
@@ -678,9 +685,14 @@ describe('U5-5 — the ACK carries the catalog; an unknown shape is refused list
 
   it('accepts every name the catalog advertises', () => {
     for (const name of canvasShapeNames()) {
+      // A frame takes no position, only the nodes it goes around.
       const res = applyCanvasOps({
-        doc: docWith(),
-        ops: [{ op: 'add_node', shape: name, x: 0, y: 0 }],
+        doc: docWith([{ id: 'a', shape: 'box', x: 0, y: 0, origin: 'agent' }]),
+        ops: [
+          name === 'frame'
+            ? { op: 'add_node', shape: name, props: { around: ['a'] } }
+            : { op: 'add_node', shape: name, x: 0, y: 0 }
+        ],
         mintId: counterMinter()
       })
       expect(res.ok, `shape ${name}`).toBe(true)
@@ -1173,8 +1185,10 @@ describe('T536 U3 — node style', () => {
   })
 
   it('the catalog: which shape takes which keys (design.md §6 Node styles)', () => {
-    expect(styleKeysOf('box')).toEqual([...CANVAS_STYLE_KEYS])
-    const all = [...CANVAS_STYLE_KEYS]
+    // `motion` is the arrow's own key: no shape takes it.
+    const all = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
+    expect(styleKeysOf('box')).toEqual(all)
+    expect(styleKeysOf('frame')).toEqual(['tone'])
     expect(styleKeysOf('ellipse')).toEqual(all.filter((k) => k !== 'corners'))
     expect(styleKeysOf('diamond')).toEqual(all.filter((k) => k !== 'corners'))
     expect(styleKeysOf('text')).toEqual(['tone', 'fontSize', 'align', 'opacity'])
@@ -1199,10 +1213,10 @@ describe('T536 U3 — node style', () => {
   })
 
   it('add_node refuses a value outside the key list, listing the six tones, and returns no doc', () => {
-    const res = run([{ op: 'add_node', shape: 'box', x: 0, y: 0, style: { tone: 'purple' } }])
+    const res = run([{ op: 'add_node', shape: 'box', x: 0, y: 0, style: { tone: 'pink' } }])
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     if (res.ok) return
-    for (const t of ['default', 'accent', 'green', 'amber', 'red', 'muted']) {
+    for (const t of ['default', 'accent', 'green', 'amber', 'red', 'blue', 'purple', 'muted']) {
       expect(res.error).toContain(t)
     }
     expect('doc' in res).toBe(false)
@@ -1321,7 +1335,7 @@ describe('T536 U3 — node style', () => {
 
   it('update_node refusals return no doc (no partial apply)', () => {
     const doc = docWith([styledNode({ style: { tone: 'green' } })])
-    const res = run([{ op: 'update_node', id: 's', style: { tone: 'purple' } }], doc)
+    const res = run([{ op: 'update_node', id: 's', style: { tone: 'pink' } }], doc)
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     expect('doc' in res).toBe(false)
   })
@@ -1366,7 +1380,16 @@ describe('T536 U3 — node style', () => {
   it("the ACK catalog carries each shape's style table", () => {
     const ack = canvasShapeCatalogAck()
     const box = ack.find((s) => s.name === 'box')!
-    expect(box.style.tone).toEqual(['default', 'accent', 'green', 'amber', 'red', 'muted'])
+    expect(box.style.tone).toEqual([
+      'default',
+      'accent',
+      'green',
+      'amber',
+      'red',
+      'blue',
+      'purple',
+      'muted'
+    ])
     expect(box.style.opacity).toEqual([25, 50, 75, 100])
     expect(ack.find((s) => s.name === 'harnu/mockup-card')!.style).toEqual({})
   })
@@ -1430,7 +1453,7 @@ describe('T536 U5 — edge style', () => {
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     if (res.ok) return
     expect(res.error).toContain(
-      'style "tone" must be one of "default", "green", "amber", "red", "muted"'
+      'style "tone" must be one of "default", "green", "amber", "red", "blue", "purple", "muted"'
     )
     expect('doc' in res).toBe(false)
   })
@@ -1538,7 +1561,7 @@ describe('T536 U5 — edge style', () => {
     expect('doc' in accent).toBe(false)
     if (!accent.ok) {
       expect(accent.error).toContain(
-        'style "tone" must be one of "default", "green", "amber", "red", "muted"'
+        'style "tone" must be one of "default", "green", "amber", "red", "blue", "purple", "muted"'
       )
     }
   })
@@ -1574,7 +1597,15 @@ describe('T536 U5 — edge style', () => {
 
   it('canvasEdgeStyleAck mirrors CANVAS_EDGE_STYLE, and every value is one the node table knows', () => {
     expect(canvasEdgeStyleAck()).toEqual(CANVAS_EDGE_STYLE)
-    expect(canvasEdgeStyleAck().tone).toEqual(['default', 'green', 'amber', 'red', 'muted'])
+    expect(canvasEdgeStyleAck().tone).toEqual([
+      'default',
+      'green',
+      'amber',
+      'red',
+      'blue',
+      'purple',
+      'muted'
+    ])
     expect(canvasEdgeStyleAck().stroke).toEqual(['solid', 'dashed', 'dotted'])
     for (const [key, values] of Object.entries(CANVAS_EDGE_STYLE)) {
       const allowed = CANVAS_STYLE_VALUES[key as keyof typeof CANVAS_STYLE_VALUES]
@@ -1685,5 +1716,227 @@ describe('T536 U4 — zIndex', () => {
     const before = JSON.stringify(doc)
     run([{ op: 'update_node', id: 's', zIndex: 9 }], doc)
     expect(JSON.stringify(doc)).toBe(before)
+  })
+})
+
+// ------------------------------------------ canvas map S-2: the board look ---
+
+/** Run a batch on `doc`, failing the test if it is refused. */
+function applied(ops: Record<string, unknown>[], doc: CanvasDocument = docWith()): CanvasDocument {
+  const res = applyCanvasOps({ doc, ops, mintId: counterMinter() })
+  if (!res.ok) throw new Error(`${res.code}: ${res.error}`)
+  return res.doc
+}
+/** The refusal code of a batch, or `'ok'`; the input document is never touched. */
+function refusal(ops: Record<string, unknown>[], doc: CanvasDocument = docWith()): string {
+  const before = JSON.stringify(doc)
+  const res = applyCanvasOps({ doc, ops, mintId: counterMinter() })
+  expect(JSON.stringify(doc)).toBe(before)
+  return res.ok ? 'ok' : res.code
+}
+const boxAt = (
+  id: string,
+  x: number,
+  y: number,
+  extra: Partial<CanvasDocument['nodes'][number]> = {}
+): CanvasDocument['nodes'][number] => ({
+  id,
+  shape: 'box',
+  x,
+  y,
+  width: 100,
+  height: 40,
+  origin: 'agent',
+  ...extra
+})
+const frameOf = (doc: CanvasDocument, id?: string): CanvasDocument['nodes'][number] => {
+  const found = doc.nodes.find((n) => n.shape === 'frame' && (id === undefined || n.id === id))
+  if (!found) throw new Error('no frame')
+  return found
+}
+const geometry = (n: CanvasDocument['nodes'][number]): number[] => [
+  n.x,
+  n.y,
+  n.width ?? -1,
+  n.height ?? -1
+]
+
+describe('frames follow their nodes', () => {
+  const base = (): CanvasDocument => docWith([boxAt('a', 0, 0), boxAt('b', 300, 100)])
+  const addFrame = { op: 'add_node', shape: 'frame', label: 'Build', props: { around: ['a', 'b'] } }
+
+  it('sizes a frame around its nodes with 18px sides and bottom and 34px on top', () => {
+    const doc = applied([addFrame], base())
+    // a..b spans 0..400 × 0..140
+    expect(geometry(frameOf(doc))).toEqual([-18, -34, 436, 192])
+    expect(frameOf(doc).props?.around).toEqual(['a', 'b'])
+    expect(frameOf(doc).label).toBe('Build')
+  })
+
+  it('follows a node a later call moves, and comes before every other node in the file', () => {
+    const first = applied([addFrame], base())
+    const moved = applied([{ op: 'update_node', id: 'b', x: 500, y: 200 }], first)
+    expect(geometry(frameOf(moved))).toEqual([-18, -34, 636, 292])
+    expect(moved.nodes.map((n) => n.shape)).toEqual(['frame', 'box', 'box'])
+  })
+
+  it('frames a node added in the same call, and keeps frames first after later adds', () => {
+    const doc = applied([
+      { op: 'add_node', shape: 'box', x: 10, y: 50 },
+      { op: 'add_node', shape: 'frame', props: { around: ['n-0'] } },
+      { op: 'add_node', shape: 'box', x: 900, y: 900 }
+    ])
+    // box default size is 132×52
+    expect(geometry(frameOf(doc))).toEqual([-8, 16, 168, 104])
+    expect(doc.nodes.map((n) => n.shape)).toEqual(['frame', 'box', 'box'])
+    expect(JSON.parse(serializeCanvasDocument(doc)).nodes[0].shape).toBe('frame')
+  })
+
+  it('is recomputed by a call that does not mention it', () => {
+    const stale = docWith([
+      { ...boxAt('f', 0, 0), shape: 'frame', props: { around: ['a'] } },
+      boxAt('a', 40, 60)
+    ])
+    const doc = applied([{ op: 'add_node', shape: 'box', x: 900, y: 900 }], stale)
+    expect(geometry(frameOf(doc))).toEqual([22, 26, 136, 92])
+  })
+
+  it('never writes a zIndex on a frame', () => {
+    const doc = applied([addFrame], base())
+    expect('zIndex' in frameOf(doc)).toBe(false)
+  })
+
+  it('refuses a position, a size or a zIndex for a frame', () => {
+    const doc = applied([addFrame], base())
+    const id = frameOf(doc).id
+    for (const field of ['x', 'y', 'width', 'height', 'zIndex']) {
+      expect(refusal([{ ...addFrame, props: { around: ['a'] }, [field]: 5 }], base()), field).toBe(
+        'BAD_ARGS'
+      )
+      expect(refusal([{ op: 'update_node', id, [field]: 5 }], doc), field).toBe('BAD_ARGS')
+    }
+  })
+
+  it('refuses an arrow from or to a frame', () => {
+    const doc = applied([addFrame], base())
+    const id = frameOf(doc).id
+    expect(refusal([{ op: 'add_edge', source: 'a', target: id }], doc)).toBe('BAD_ARGS')
+    expect(refusal([{ op: 'add_edge', source: id, target: 'a' }], doc)).toBe('BAD_ARGS')
+  })
+
+  it('lets a frame be renamed and toned, keeping its nodes', () => {
+    const doc = applied([addFrame], base())
+    const next = applied(
+      [{ op: 'update_node', id: frameOf(doc).id, label: 'Ship', style: { tone: 'blue' } }],
+      doc
+    )
+    expect(frameOf(next).label).toBe('Ship')
+    expect(frameOf(next).props).toEqual({ around: ['a', 'b'], style: { tone: 'blue' } })
+  })
+
+  it('takes a tone and no other style', () => {
+    expect(refusal([{ ...addFrame, style: { stroke: 'dotted' } }], base())).toBe('BAD_PROPS')
+  })
+
+  it('drops a removed node from around, and keeps its size when none is left', () => {
+    const doc = applied([addFrame], base())
+    const one = applied([{ op: 'remove_node', id: 'b' }], doc)
+    expect(frameOf(one).props?.around).toEqual(['a'])
+    expect(geometry(frameOf(one))).toEqual([-18, -34, 136, 92])
+    const none = applied([{ op: 'remove_node', id: 'a' }], one)
+    expect(frameOf(none).props?.around).toEqual([])
+    expect(geometry(frameOf(none))).toEqual([-18, -34, 136, 92])
+  })
+
+  it('clear removes a frame the agent drew', () => {
+    const doc = applied([addFrame], base())
+    expect(applied([{ op: 'clear' }], doc).nodes).toEqual([])
+  })
+})
+
+describe('refuses a wrong look', () => {
+  const box = { op: 'add_node', shape: 'box', x: 0, y: 0 }
+
+  it('takes an icon from the list and a one-line subtitle', () => {
+    const doc = applied([{ ...box, props: { icon: 'rocket', subtitle: 'ships it' } }])
+    expect(doc.nodes[0].props).toEqual({ icon: 'rocket', subtitle: 'ships it' })
+  })
+
+  it('lists the 30 icons on the box entry of the catalog, and on no other', () => {
+    const ack = canvasShapeCatalogAck() as { name: string; icons?: readonly string[] }[]
+    expect(ack.find((e) => e.name === 'box')?.icons).toEqual(
+      (
+        'target flag play split merge repeat code terminal test-tube bug wrench package ' +
+        'git-branch rocket file-text folder database server cloud globe search shield-check ' +
+        'clock lightbulb triangle-alert circle-question-mark message-square user users bot'
+      ).split(' ')
+    )
+    expect(ack.filter((e) => e.icons !== undefined).map((e) => e.name)).toEqual(['box'])
+  })
+
+  it('refuses an icon outside the list and a subtitle that is not text, writing nothing', () => {
+    for (const props of [
+      { icon: 'unicorn' },
+      { icon: 3 },
+      { subtitle: 7 },
+      { subtitle: ['a'] },
+      { subtitle: null }
+    ]) {
+      expect(refusal([{ ...box, props }]), JSON.stringify(props)).toBe('BAD_PROPS')
+    }
+    // All-or-nothing: the good op before it is not applied either (`refusal` checks the input).
+    expect(refusal([box, { ...box, props: { icon: 'unicorn' } }])).toBe('BAD_PROPS')
+  })
+
+  it('stores center beside an icon, where left is the default, and nowhere else', () => {
+    const centred = { align: 'center' }
+    const doc = applied([
+      { ...box, props: { icon: 'bug' }, style: centred },
+      { ...box, x: 300, style: centred }
+    ])
+    expect(doc.nodes[0].props).toEqual({ icon: 'bug', style: centred })
+    expect(doc.nodes[1].props).toBeUndefined()
+  })
+
+  it('refuses icon and subtitle on a shape that is not a box', () => {
+    expect(refusal([{ ...box, shape: 'ellipse', props: { icon: 'bug' } }])).toBe('BAD_PROPS')
+  })
+
+  it('leaves a subtitle on another shape that reads one as it was', () => {
+    // The text rule is a box's: the mockup card declared `subtitle` before boxes had one.
+    const doc = applied([{ ...box, shape: 'harnu/mockup-card', props: { subtitle: 7 } }])
+    expect(doc.nodes[0].props).toEqual({ subtitle: 7 })
+  })
+
+  it('refuses a frame with no node, an unknown id, or a node two frames would hold', () => {
+    const doc = applied(
+      [{ op: 'add_node', shape: 'frame', props: { around: ['a'] } }],
+      docWith([boxAt('a', 0, 0), boxAt('b', 200, 0)])
+    )
+    const frame = (around: unknown): Record<string, unknown> => ({
+      op: 'add_node',
+      shape: 'frame',
+      props: { around }
+    })
+    expect(refusal([frame([])], doc)).toBe('BAD_PROPS')
+    expect(refusal([frame('a')], doc)).toBe('BAD_PROPS')
+    expect(refusal([frame([3])], doc)).toBe('BAD_PROPS')
+    expect(refusal([{ op: 'add_node', shape: 'frame' }], doc)).toBe('BAD_PROPS')
+    expect(refusal([frame(['ghost'])], doc)).toBe('UNKNOWN_ID')
+    expect(refusal([frame(['a'])], doc)).toBe('BAD_PROPS')
+    expect(refusal([frame([frameOf(doc).id])], doc)).toBe('BAD_PROPS')
+    // Its own nodes are not "another frame".
+    expect(
+      refusal([{ op: 'update_node', id: frameOf(doc).id, props: { around: ['a', 'b'] } }], doc)
+    ).toBe('ok')
+  })
+
+  it('drops the id of a node deleted by hand on the next call, without an error', () => {
+    const hand = docWith([
+      { ...boxAt('f', 0, 0), shape: 'frame', props: { around: ['a', 'gone'] } },
+      boxAt('a', 0, 0)
+    ])
+    const doc = applied([{ op: 'update_node', id: 'f', label: 'Still here' }], hand)
+    expect(frameOf(doc).props?.around).toEqual(['a'])
   })
 })
