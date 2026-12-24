@@ -1373,7 +1373,7 @@ export async function queryMemory(
     contentOf: (page) => searched.get(page),
     graph,
     limit: opts.limit,
-    words: search.words
+    missingOf: search.missingOf
   })
   return {
     graph: !graph ? 'off' : index ? 'on' : 'unavailable',
