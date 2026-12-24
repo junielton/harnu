@@ -183,24 +183,34 @@ Two gotchas the C-5 brief named, and how the prototype avoids them:
   - Two contextual: an `Authorization:` header, and a `NAME=value` / `"name": "value"` whose name ends
     in a secret word.
   - One statistical: `high-entropy`, for unlabelled tokens.
-- **A value seen once is caught everywhere after.** Before any rule runs, the scrubber replaces every
-  value already in this session's vault by its placeholder. A contextual rule misses a value echoed in
-  a new context (`the password is …`); the literal match does not (test `a value seen once is caught
+- **A value that joins the literal match is caught everywhere after.** Before any rule runs, the
+  scrubber replaces every value in this session's literal match by its placeholder. A contextual rule
+  misses a value echoed in a new context (`the password is …`); the literal match does not (test `a value seen once is caught
 by its literal in a new context`).
-  - **Not every redacted value joins the literal match.** A provider-format match always does: its
-    shape is the proof. A value a contextual rule found (`url-credentials`, `auth-header`,
-    `secret-assignment`) joins only if it is at least 12 characters, mixes letters and digits, and is
+  - **Not every redacted value joins the literal match.** A provider-format, `jwt` or `private-key`
+    match always does: its shape is the proof. A value found by `url-credentials`, `auth-header`,
+    `secret-assignment` or `high-entropy` joins only if it is at least 12 characters, mixes letters and digits, and is
     not a placeholder word. Without that floor, `postgres://postgres:postgres@localhost/app` read once
     turns every later `postgres` into a placeholder, the person's own "restart postgres" included,
     and `redis://default:123@…` turns every `123`. The value is still redacted where its rule found
     it; only the match everywhere after is withheld. The trade: a short real password echoed bare in
-    a new context is not caught. The prototype (02 §2.4, `scrubText`) has no floor; W1 adds it.
+    a new context is not caught. The prototype (02 §2.4, `scrubText`) has no floor; W1 adds it. The
+    test above passes on it with a 10-character sample, so W1 lengthens the sample to 12 characters or
+    more, mixing letters and digits.
+  - **A value resolved into a call is matched in that call's output, whatever its length.** Every value
+    the mod resolves into an Edit, Write, NotebookEdit or Bash call is matched literally in that call's
+    own result record and errored deny text, in the same single pass, without joining the session-wide
+    match on that account. The gap that stays: a short value echoed by a **later** call (reading a log
+    the command wrote) is caught only if a rule matches it. Matching it for the whole session would bring
+    the `postgres` over-redaction back.
   - **One pass over the original text.** The prototype replaces vault literals one after another, so
     a later literal can cut into a placeholder an earlier one inserted. W1 matches every literal in
     a single pass over the original text, longest first, and never rescans what it inserted.
   - W1 tests: the `postgres` URL leaves a later `restart postgres` as typed; `redis://default:123@…`
     adds nothing to the literal match; a literal that also occurs inside a placeholder's text never
-    rewrites that placeholder.
+    rewrites that placeholder; a below-floor URL password resolved into a Bash call that echoes it bare
+    is stored as its placeholder, on success and on a non-zero exit, while a later prompt with the same
+    word stays as typed; a `jwt` and a `private-key` value seen once are caught bare in a new context.
 - **False positives are filtered by shape before entropy is measured.** Dropped before entropy is
   measured:
   - hex digests and git SHAs, UUIDs;
@@ -406,8 +416,10 @@ the table above and cannot be turned off: without resolution, an edit of a secre
 placeholder's text into it.
 
 **The round trip stays clean.** A command that echoes a resolved value back is scrubbed on its way in.
-The vault's literal match catches the value even when no rule would, such as a URL password echoed
-bare (test `a value seen once is caught by its literal in a new context`).
+In that call's own output every value resolved into it is matched literally, whatever the floor (§4),
+so even a URL password echoed bare is caught. A later call catches it only if it meets the floor or a
+rule matches it. The prototype has no floor, which is why its test (`a value seen once is caught by its
+literal in a new context`) passes.
 
 ### 6.3 The person pastes a key on purpose
 
@@ -870,14 +882,15 @@ tree (`npx prettier --check`, `npx vitest run tests/no-client-identifiers.test.t
 
 ### 16.4 PR review
 
-| Finding                                                                                       | Answer                                                                                                                                                |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every short contextual value joins the vault's literal match (`postgres`)                     | §4 (a floor before a value joins; one pass over the original text; three W1 tests).                                                                   |
-| `secret-assignment` is quadratic on a long unbroken token run                                 | 01 §2 and §5.3 (W1 starts the rule at the secret word: a bounded name would miss a 65+ character one; reproduced and re-measured on the regex alone). |
-| A placeholder in `file_path` is classified before it resolves                                 | §6.2 (a placeholder in the target path is refused).                                                                                                   |
-| The committed repo config is trusted as is                                                    | §6.3 ("The repo's file is untrusted"), 01 §4.                                                                                                         |
-| "Never into a tracked file" lacks the hard-link qualifier; the test count                     | §0 item 3, §3 (67 tests).                                                                                                                             |
-| The breaker never trips on `tool.call` failures: any success resets the shared count          | §9.2 (a count per hook; a W1 test with successful appends between the failures).                                                                      |
-| A `tool.call` hook that fails before `next` stores its result unscrubbed                      | §9.2 (`.catch` runs the call and withholds the result; a W1 test).                                                                                    |
-| Symbol passwords are redacted in part or not at all, and five common secret shapes are missed | 01 §2 (where a value ends; the new words and forms; what stays open; the W1 positives).                                                               |
-| The `public-pem` search is quadratic with `highEntropy` on                                    | 01 §5.3 (W1 indexes the PEM markers once per text, with a timing test).                                                                               |
+| Finding                                                                                       | Answer                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every short contextual value joins the vault's literal match (`postgres`)                     | §4 (a floor before a value joins; one pass over the original text; three W1 tests).                                                                     |
+| `secret-assignment` is quadratic on a long unbroken token run                                 | 01 §2 and §5.3 (W1 starts the rule at the secret word: a bounded name would miss a 65+ character one; reproduced and re-measured on the regex alone).   |
+| A placeholder in `file_path` is classified before it resolves                                 | §6.2 (a placeholder in the target path is refused).                                                                                                     |
+| The committed repo config is trusted as is                                                    | §6.3 ("The repo's file is untrusted"), 01 §4.                                                                                                           |
+| "Never into a tracked file" lacks the hard-link qualifier; the test count                     | §0 item 3, §3 (67 tests).                                                                                                                               |
+| The breaker never trips on `tool.call` failures: any success resets the shared count          | §9.2 (a count per hook; a W1 test with successful appends between the failures).                                                                        |
+| A `tool.call` hook that fails before `next` stores its result unscrubbed                      | §9.2 (`.catch` runs the call and withholds the result; a W1 test).                                                                                      |
+| Symbol passwords are redacted in part or not at all, and five common secret shapes are missed | 01 §2 (where a value ends; the new words and forms; what stays open; the W1 positives).                                                                 |
+| The `public-pem` search is quadratic with `highEntropy` on                                    | 01 §5.3 (W1 indexes the PEM markers once per text, with a timing test).                                                                                 |
+| The floor contradicts "caught everywhere after" and the round trip of a short resolved value  | §4 and §6.2 (the literal match covers values that meet the floor; a resolved value is matched in its own call's output; which shape rules join), 01 §1. |

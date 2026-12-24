@@ -9,10 +9,12 @@ Part of [`00-spec.md`](00-spec.md). The rule source is `hooks/detect.ts` in
 `detect(text, options)` returns `{ start, end, rule }` spans. It is a pure function: no `$`, no
 engine, so the same file runs under `claude plugin test` and under Node for the measurements.
 
-0. **The vault's literals first** (in the hooks module, `scrubText`). Every value this session already
-   redacted is replaced by its placeholder wherever it appears again, before any rule runs. A
-   contextual rule only sees a value in its context (`postgres://app:<pw>@`). Echoed bare (`the
-password is <pw>`) it would pass; the literal match catches it.
+0. **The literal match first** (in the hooks module, `scrubText`). Every value that qualifies for it
+   ([`00-spec.md`](00-spec.md) §4) is replaced by its placeholder wherever it appears again, before any
+   rule runs, and a value resolved into a call is also matched in that call's own output, whatever its
+   length. A contextual rule only sees a value in its context (`postgres://app:<pw>@`). Echoed bare
+   (`the password is <pw>`) it would pass; the literal match catches a qualifying one. The prototype
+   matches every redacted value.
 1. **Rules in order, most specific first.** Each rule is a global regex with match indices (the `d`
    flag). A span that overlaps one an earlier rule already took is skipped. So a GitHub token inside
    `GITHUB_TOKEN=…` is reported as `github-token`, not `secret-assignment`.

@@ -687,7 +687,8 @@ export const register: Register = (on, options) => {
 Known after PR review, kept as run (W1 fixes each, `00-spec.md` §16.4):
 
 - `scrubText` adds every redacted value to the literal match, however short, and replaces the
-  literals one after another. W1 adds a floor and one pass (`00-spec.md` §4).
+  literals one after another. W1 adds a floor and one pass, and matches a resolved value in its own
+  call's output (`00-spec.md` §4).
 - `tool.call` classifies `file_path` before `resolveDeep` rewrites it. W1 refuses a placeholder in
   the target path (`00-spec.md` §6.2).
 - `loadRepoConfig` obeys the committed file as is. W1 applies it only once the person accepts it
