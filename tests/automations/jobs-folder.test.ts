@@ -22,7 +22,9 @@ const h = vi.hoisted(() => ({
   engine: null as unknown,
   /** What reached a session's inbox. */
   sent: [] as { sessionId: string; body: string }[],
-  sendFails: false
+  sendFails: false,
+  /** What happens while a message is on its way. */
+  whileSending: null as null | (() => Promise<void>)
 }))
 
 vi.mock('electron', () => ({
@@ -75,6 +77,7 @@ vi.mock('../../src/main/messaging', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   peerAddressForSession: async () => ({ pid: 1, socket: 's' }),
   sendPeerMessage: async (sessionId: string, body: string) => {
+    await h.whileSending?.()
     if (h.sendFails) return { ok: false, code: 'PEER_SOCKET_DEAD' }
     h.sent.push({ sessionId, body })
     return { ok: true, pid: 1, socket: 's', bytes: body.length }
@@ -396,6 +399,7 @@ beforeEach(() => {
   h.denied = []
   h.sent = []
   h.sendFails = false
+  h.whileSending = null
   h.engine = null
 })
 
@@ -582,15 +586,118 @@ describe('foreign changes', () => {
     expect(paths(w.job().tree)).toEqual([])
   })
 
-  it('keeps its own file that a formatter rewrote just after it, in the same turn', async () => {
+  it('lets go of a file that changed again after its write, however soon', async () => {
     const w = await world()
     const sid = await started(w)
     await w.turn(sid, async () => {
       await w.edit(sid, 'app.ts', 'fixed\n')
-      await w.write('app.ts', 'fixed;\n')
+      await w.write('app.ts', 'saved in an editor a moment later\n')
     })
+    expect(paths(w.job().tree)).toEqual([])
     await w.red('k1')
-    expect(w.line()).toBe('[harnu-wake] check failed · PR #412 · k1')
+    expect(w.line()).toContain('· uncommitted changes · session')
+  })
+
+  it('takes nothing the operator changed between an Esc and their next prompt', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    await w.edit(sid, 'app.ts', 'fixed\n')
+    // Esc: no Stop hook. The operator edits the worker's file and another, then types.
+    await w.write('app.ts', 'the operator\n')
+    await w.write('lib.ts', 'the operator\n')
+    await w.hook(sid, 'UserPromptSubmit')
+    await w.shell(sid, () => w.write('new.ts', 'made\n'))
+    await w.hook(sid, 'Stop')
+    expect(paths(w.job().tree)).toEqual(['new.ts'])
+  })
+
+  it('reads the status again at a prompt although a shell call never finished', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    await w.shell(sid, async () => {}, false)
+    await w.write('lib.ts', 'the operator\n')
+    await w.hook(sid, 'UserPromptSubmit')
+    await w.edit(sid, 'lib.ts', 'the operator\nand the worker\n')
+    await w.hook(sid, 'Stop')
+    expect(paths(w.job().tree)).toEqual([])
+  })
+
+  it('claims no shell change while a session works anywhere in the same repository', async () => {
+    const w = await world()
+    await fs.mkdir(path.join(w.repo, 'sub'))
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    w.working = [{ sessionId: OTHER, folder: path.join(w.repo, 'sub') }]
+    await w.shell(sid, () => w.write('app.ts', 'from the subfolder\n'))
+    expect(paths(w.job().tree)).toEqual([])
+    w.working = [{ sessionId: OTHER, folder: await repository() }]
+    await w.shell(sid, () => w.write('lib.ts', 'the worker\n'))
+    expect(paths(w.job().tree)).toEqual(['lib.ts'])
+  })
+
+  it('claims no shell change in a subfolder while a session works at the repository root', async () => {
+    const w = await world()
+    const sub = path.join(w.repo, 'sub')
+    await fs.mkdir(sub)
+    const sid = await started(w, { folder: sub })
+    await w.hook(sid, 'UserPromptSubmit')
+    w.working = [{ sessionId: OTHER, folder: w.repo }]
+    await w.shell(sid, () => w.write('app.ts', 'from the root\n'))
+    expect(paths(w.job().tree)).toEqual([])
+  })
+
+  it('judges whether others work when the shell hook arrives, not when its turn in line comes', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    for (const event of ['PreToolUse', 'PostToolUse']) {
+      const body = { session_id: sid, tool_name: 'Bash', tool_use_id: 'tu-late' }
+      // Working when the hook arrives, gone before anything else runs.
+      w.working = event === 'PreToolUse' ? [{ sessionId: OTHER, folder: w.repo }] : []
+      const heard = handleRunToolHook(event, body)
+      w.working = []
+      await heard
+      await w.flush()
+      if (event === 'PreToolUse') await w.write('app.ts', 'somebody\n')
+    }
+    expect(paths(w.job().tree)).toEqual([])
+  })
+
+  it('never claims a file its shell call did not change, however recent the change', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    await w.write('lib.ts', 'saved just before the call\n')
+    await w.shell(sid, () => w.write('new.ts', 'made\n'))
+    await w.hook(sid, 'Stop')
+    expect(paths(w.job().tree)).toEqual(['new.ts'])
+  })
+
+  it('keeps as somebody else’s what it once saw unclaimed during a turn', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    await w.write('lib.ts', 'the operator\n')
+    await w.shell(sid, () => w.write('new.ts', 'made\n'))
+    await w.edit(sid, 'lib.ts', 'the operator\nand the worker\n')
+    await w.hook(sid, 'Stop')
+    expect(paths(w.job().tree)).toEqual(['new.ts'])
+  })
+
+  it('never claims a directory', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.turn(sid, () =>
+      w.shell(sid, async () => {
+        const nested = path.join(w.repo, 'vendor')
+        await fs.mkdir(nested)
+        git(nested, 'init', '-q')
+        await fs.writeFile(path.join(nested, 'a.ts'), 'one\n')
+      })
+    )
+    expect(paths(w.job().tree)).toEqual([])
   })
 
   it('takes nothing when the tool hooks of a session that is not its own arrive', async () => {
@@ -890,6 +997,92 @@ describe('reply and bounds', () => {
     expect(h.sent).toEqual([{ sessionId: sid, body: 'Done, all yours' }])
     expect(w.job().talk).toBeUndefined()
     expect(w.job().queue).toEqual([])
+  })
+
+  it('keeps the question open when the send fails, though the worker just began a turn', async () => {
+    const { w, sid } = await waiting()
+    await open(sid, w.repo)
+    h.sendFails = true
+    // Asleep when the call starts, working by the time it is taken.
+    const going = w.engine.apply(w.job().id, { type: 'turn-start' })
+    const ack = await message(sid, 'Done, all yours', { folder: w.repo })
+    await going
+    expect(ack.error).toBe('PEER_SOCKET_DEAD')
+    expect(w.job().talk).toMatchObject({ sessionId: SOURCE })
+    expect(w.job().queue).toEqual([])
+  })
+
+  it('does not deliver twice when the worker’s turn ends while the message is on its way', async () => {
+    const { w, sid } = await waiting()
+    await w.hook(sid, 'UserPromptSubmit')
+    await open(sid, w.repo)
+    expect(w.job().talk).toBeDefined()
+    h.whileSending = () => w.hook(sid, 'Stop')
+    const ack = await message(sid, 'Done, all yours', { folder: w.repo })
+    await w.flush()
+    expect(ack.ok, ack.error).toBe(true)
+    expect(h.sent).toEqual([{ sessionId: sid, body: 'Done, all yours' }])
+    expect(w.job().queue).toEqual([])
+    expect(w.job().talk).toBeUndefined()
+    expect(w.turns).toEqual([])
+  })
+
+  it('refuses a worker messaging itself, working or not', async () => {
+    const { w, sid, caller } = await waiting()
+    const before = w.job()
+    const asleepAck = await message(sid, 'me', { folder: w.repo, caller })
+    expect(asleepAck.error).toContain('RECIPIENT_IS_SELF')
+    await w.hook(sid, 'UserPromptSubmit')
+    await open(sid, w.repo)
+    expect((await message(sid, 'me', { folder: w.repo, caller })).error).toContain(
+      'RECIPIENT_IS_SELF'
+    )
+    expect(h.sent).toEqual([])
+    expect(w.job().queue).toEqual(before.queue)
+    expect(w.job().talk).toEqual(before.talk)
+  })
+
+  it('charges the recipient’s daily quota only for a message the worker may send', async () => {
+    const { caller } = await waiting()
+    const elsewhere = await repository()
+    const peer = '55555555-5555-4555-8555-555555555555'
+    await createPty({
+      cwd: elsewhere,
+      kind: 'claude-resume',
+      claudeSessionId: peer,
+      sessionKey: peer,
+      spawnedBy: 'agent'
+    })
+    // A question is open: none of these may be sent.
+    for (let i = 0; i < 200; i++) {
+      expect((await message(peer, 'again', { folder: elsewhere, caller })).error).toContain(
+        'TALK_OPEN'
+      )
+    }
+    expect((await message(peer, 'still open', { folder: elsewhere })).ok).toBe(true)
+  })
+
+  it('gives the wake’s message back when the recipient’s daily quota is spent', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    const elsewhere = await repository()
+    const peer = '66666666-6666-4666-8666-666666666666'
+    await createPty({
+      cwd: elsewhere,
+      kind: 'claude-resume',
+      claudeSessionId: peer,
+      sessionKey: peer,
+      spawnedBy: 'agent'
+    })
+    for (let i = 0; i < 200; i++) await message(peer, 'hi', { folder: elsewhere })
+    const ack = await message(peer, 'one more', {
+      folder: elsewhere,
+      caller: workerCaller(w, sid)
+    })
+    expect(ack.error).toContain('PEER_MESSAGE_RATE_LIMIT')
+    expect(w.job().talk).toBeUndefined()
+    expect(w.job().wakeSent ?? 0).toBe(0)
   })
 
   it('refuses a message over 4 KiB, also to a worker', async () => {

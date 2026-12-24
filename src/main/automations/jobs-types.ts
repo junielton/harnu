@@ -319,8 +319,10 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'talk'; sessionId: string; files?: TreeFile[] }
   /** The message of a `talk` never left: it is not counted and nothing was asked. */
   | { type: 'talk-failed'; sessionId: string; asked?: TreeFile[] }
-  /** `message_session` to this worker. */
-  | { type: 'message'; text: string }
+  /** `message_session` to this worker. `unsent`: a working worker has not been sent it yet. */
+  | { type: 'message'; text: string; unsent?: true }
+  /** A message sent straight to the working worker arrived; `askedAt` names the question it answers. */
+  | { type: 'message-sent'; askedAt: number }
   /** `update_worker`: the parts of the deal it may change. */
   | ({ type: 'update' } & DealPatch)
   /** End it. */
