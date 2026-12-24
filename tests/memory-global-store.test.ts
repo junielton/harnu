@@ -24,7 +24,12 @@ import { renderTypedPage, type TypedPageKind } from '../src/main/mcp/memory-page
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { mkRealTmpAsync } from './helpers/tmp'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
-import { appendMemoryEntry, queryMemory, readMemoryGraph } from '../src/main/mcp/memory-store'
+import {
+  appendMemoryEntry,
+  queryMemory,
+  readMemoryDefault,
+  readMemoryGraph
+} from '../src/main/mcp/memory-store'
 import { parseMemoryPromote, parseMemoryRead, parseMemoryQuery } from '../src/main/mcp/validate'
 import * as promptIndex from '../src/main/mcp/prompt-index'
 import {
@@ -537,8 +542,10 @@ describe('the verbs', () => {
       await fs.mkdir(repo.memoryDir, { recursive: true })
       await fs.writeFile(path.join(repo.memoryDir, 'hot.md'), 'left off here\n')
       const share = await titledPages(title)
-      const before = await call('memory_read', {})
       await share()
+      // The answer as it was before the global layer: no `global` field at all.
+      const before: Json = await readMemoryDefault(repo.memoryDir)
+      expect(before).not.toHaveProperty('global')
       const after = await call('memory_read', {})
       expect(after.global.pages).toHaveLength(5)
       expect(bytes(after) - bytes(before)).toBeLessThanOrEqual(1_024)
