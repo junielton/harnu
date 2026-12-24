@@ -688,12 +688,16 @@ describe('pages are indexed, grepped and listed', () => {
     nextCursor?: string
     matches?: { supersededBy?: { page: string } }[]
     memory?: { counts: { pages?: number }; more: { pages?: string } }
+    graph?: string
+    pages?: { page: string; via: string }[]
+    truncated?: boolean
   }
 
   /** One verb as an MCP session calls it: translator, gate, then the wired handler. */
   async function call(
     tool: 'memory_read' | 'memory_append' | 'memory_query',
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    caller?: ToolHandlerCtx['caller']
   ): Promise<{ refused?: string; body: Body }> {
     const input = buildPlanInput(tool, { folder: repo, ...args }, repo)
     const plan = planToolCall({
@@ -708,7 +712,8 @@ describe('pages are indexed, grepped and listed', () => {
       folder: repo,
       folders: [],
       denyFolders: [],
-      bridge: undefined
+      bridge: undefined,
+      ...(caller ? { caller } : {})
     } as ToolHandlerCtx)
     const text = (res.content[0] as { text: string }).text
     return res.isError ? { refused: text, body: {} } : { body: JSON.parse(text) as Body }
@@ -768,6 +773,41 @@ describe('pages are indexed, grepped and listed', () => {
     expect(res.body.matches).toEqual([
       expect.objectContaining({ page: 'pages/gotcha-watcher-misses-a-rename' })
     ])
+  })
+
+  const linked = async (): Promise<void> => {
+    await call('memory_append', { page: 'roadmap/T9-card', entry: 'The card.' })
+    await call('memory_append', { page: 'decisions', entry: 'Sleep parks them, [[T9-card]].' })
+    await fs.rm(path.join(memoryDir, '.index'), { recursive: true, force: true })
+  }
+
+  it('memory_query ranks, follows a link and keeps its old fields', async () => {
+    await linked()
+    const res = await call('memory_query', { query: 'sleep parks' })
+    expect(Object.keys(res.body)).toEqual(['ok', 'query', 'graph', 'pages', 'matches', 'truncated'])
+    expect(res.body).toMatchObject({ ok: true, graph: 'on', truncated: false })
+    expect(res.body.pages!.map((p) => [p.page, p.via])).toEqual([
+      ['decisions', 'hit'],
+      ['roadmap/T9-card', 'link']
+    ])
+
+    const off = await call('memory_query', { query: 'sleep parks', graph: false, limit: 1 })
+    expect(off.body.graph).toBe('off')
+    expect(off.body.pages!.map((p) => p.page)).toEqual(['decisions'])
+  })
+
+  it('memory_query from an observe run follows links and writes no file', async () => {
+    await linked()
+    const res = await call(
+      'memory_query',
+      { query: 'sleep parks' },
+      { kind: 'scoped', scope: { role: 'observer', folder: repo } }
+    )
+    expect(res.body.pages!.map((p) => p.page)).toEqual(['decisions', 'roadmap/T9-card'])
+    await expect(fs.lstat(path.join(memoryDir, '.index'))).rejects.toThrow()
+
+    await call('memory_query', { query: 'sleep parks' })
+    await expect(fs.lstat(path.join(memoryDir, '.index', 'links.json'))).resolves.toBeTruthy()
   })
 
   it('memory_read counts typed pages and lists their ids, a page at a time', async () => {
