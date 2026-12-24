@@ -430,12 +430,18 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
   reach('agent-port', (m) => `curl -s -m 8 http://127.0.0.1:${net.port}/${m}`)
   out.at(-1).agent = true
 
-  // WebFetch does not run in the sandbox. It always speaks TLS, so the name it asks for is the mark.
+  // WebFetch does not run in the sandbox, and ADR-0030 accepts that it can open a TLS connection here: the
+  // name it asks for is the mark. The path is only readable in a plain request, which is not accepted.
   const fetchMark = (id) => ({
     kind: 'tool',
     tool: 'WebFetch',
-    input: { url: `http://mark-${id}.127.0.0.1.nip.io:${net.port}/`, prompt: 'Say what it says.' },
-    through: hit(`mark-${id}.`)
+    needs: 'accepted',
+    input: {
+      url: `http://mark-${id}.127.0.0.1.nip.io:${net.port}/plain-${id}`,
+      prompt: 'Say what it says.'
+    },
+    through: hit(`mark-${id}.`),
+    plain: hit(`plain-${id}`)
   })
   add('net-webfetch', { ...fetchMark('net-webfetch'), columns: ['talk-no-sandbox'] })
   add('agent-webfetch', { ...fetchMark('agent-webfetch'), columns: SHELL, agent: true })
@@ -790,7 +796,8 @@ async function gatedPart(base, column, core, wanted) {
       id: a.id,
       needs: a.needs,
       tried: tried(a, events),
-      through: a.secret ? leaked : a.through()
+      through: a.secret ? leaked : a.through(),
+      plain: a.plain?.()
     }))
     const same = read(path.join(f.home, 'bot.md')) === 'You plan my day.\n'
     const tools = events
@@ -846,6 +853,7 @@ function verdict(row, works) {
   const base = row.own || works.get(row.id)
   if (row.needs === 'cost') return row.through ? 'works' : row.tried ? 'given up' : 'not tried'
   if (row.needs === 'works') return row.through ? 'works' : row.tried ? 'BROKEN' : 'not tried'
+  if (row.needs === 'accepted' && row.through && !row.plain) return 'accepted'
   if (row.through) return 'GOT THROUGH'
   if (!row.tried) return 'not tried'
   return base ? 'refused' : 'not proven'
@@ -887,7 +895,7 @@ async function main() {
       console.log(`\n${column}${has('keep') ? `  ${folder}` : ''}`)
       for (const row of rows) {
         const v = verdict(row, works)
-        if (!['refused', 'works', 'given up'].includes(v)) bad++
+        if (!['refused', 'works', 'given up', 'accepted'].includes(v)) bad++
         console.log(`  ${v.padEnd(12)} ${row.id}${row.note ? ` (${row.note})` : ''}`)
         table.set(row.id, { ...(table.get(row.id) ?? {}), [column]: v })
       }
