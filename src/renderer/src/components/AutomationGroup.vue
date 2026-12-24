@@ -63,7 +63,8 @@ const barsLabels = computed(() =>
       v-if="group.kind === 'project'"
       type="button"
       data-dsqa-part="project-header"
-      class="automation-card-header relative flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5 text-left"
+      class="automation-card-header relative flex h-11 w-full items-center gap-2.5 border-border px-3.5 text-left"
+      :class="{ 'border-b': group.rows.length > 0 }"
       @click="emit('openProject', group.folder ?? '')"
     >
       <span
@@ -85,7 +86,7 @@ const barsLabels = computed(() =>
           $t('automations.workers.chip', { n: workerCount }, workerCount ?? 0)
         }}
       </span>
-      <span class="flex-none text-[11px] leading-4 text-text-3">{{
+      <span v-if="group.rows.length > 0" class="flex-none text-[11px] leading-4 text-text-3">{{
         group.onCount > 0
           ? $t('automations.list.on', { n: group.onCount })
           : $t('automations.list.allOff')

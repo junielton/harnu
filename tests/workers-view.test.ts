@@ -30,6 +30,7 @@ import {
   nowLine,
   overviewCards,
   pathPoints,
+  projectEvents,
   resultOf,
   stripModel,
   WEEK_MS,
@@ -627,6 +628,87 @@ describe('find', () => {
     expect(w.find('[data-section="workers"]').exists()).toBe(false)
     expect(w.find('[data-section="automations"]').exists()).toBe(false)
     expect(w.text()).not.toContain('No job in progress')
+    w.unmount()
+  })
+})
+
+// ── A folder with workers only, and the project's "What happened here" (AC-29, PRD §7.13) ────
+
+describe('projects with workers', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+
+  const API = '/work/web-api'
+
+  it('gives a folder with workers and no automations its own project card and detail', async () => {
+    const w = await mountView([worker('one', { folder: API })])
+    const card = w.get(`[data-dsqa-part="card"][data-folder="${API}"]`)
+    expect(card.get('[data-dsqa-part="worker-chip"]').text()).toBe('1 worker')
+    expect(card.text()).not.toContain('off')
+    await card.get('[data-dsqa-part="project-header"]').trigger('click')
+    await settle()
+    const detail = w.get('[data-dsqa-part="project-detail"]')
+    expect(detail.get('[data-dsqa-part="title-block"] p').text()).toBe('1 worker')
+    expect(detail.findAll('[data-dsqa-part="worker-card"]')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('shows that card when there is no automation at all', async () => {
+    stubApi([worker('one', { folder: API })])
+    ;(window.api as unknown as Record<string, unknown>).automationsList = async () => ({
+      items: []
+    })
+    const header = document.createElement('div')
+    header.innerHTML = '<div id="takeover-shell-icon"></div><div id="takeover-shell-actions"></div>'
+    document.body.append(header)
+    const w = mount(AutomationsView, { attachTo: document.body, global: { plugins: [i18n] } })
+    await settle()
+    expect(w.find(`[data-dsqa-part="card"][data-folder="${API}"]`).exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('writes worker events among the project’s runs, newest first, for 7 days', () => {
+    const rows = projectEvents(
+      [
+        {
+          ...finished('done', NOW - MIN, { finish: { kind: 'pr', repo: 'o/r', number: 405 } }),
+          events: events([[NOW - MIN, 'finished', 'fact']]),
+          sessions: []
+        },
+        {
+          ...worker('a'),
+          events: events([
+            [NOW - 8 * DAY, 'woke', 'conflict'],
+            [NOW - DAY, 'woke', 'check failed · PR #412'],
+            [NOW - DAY + MIN, 'slept', '']
+          ]),
+          sessions: []
+        }
+      ],
+      NOW,
+      t
+    )
+    expect(rows.map((r) => r.text)).toEqual([
+      'Worker finished: #405 was merged',
+      'A worker on #412 · Woke: a check failed'
+    ])
+  })
+
+  it('draws them in "What happened here"', async () => {
+    const one = worker('one', { folder: PORTAL })
+    const w = await mountView([one])
+    ;(window.api as unknown as Record<string, unknown>).workersGet = async () => ({
+      ...one,
+      events: [{ at: Date.now() - MIN, kind: 'woke', text: 'check failed · PR #412' }],
+      sessions: []
+    })
+    useAutomationsStore().open('project', PORTAL)
+    await settle()
+    expect(w.get('[data-dsqa-part="runs"] [data-dsqa-part="worker-event-row"]').text()).toContain(
+      'A worker on #412 · Woke: a check failed'
+    )
     w.unmount()
   })
 })

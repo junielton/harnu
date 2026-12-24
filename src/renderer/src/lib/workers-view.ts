@@ -8,7 +8,16 @@
 
 import { APPROVAL_TEXT, PLAN_TEXT, QUESTION_TEXT } from '../../../shared/worker-texts'
 import type { WorkerDetailView, WorkerView } from '../../../preload'
-import { clockTime, sinceAgo, sinceShort, type Translate } from './automations-view'
+import { folderHue } from './folder-hue'
+import {
+  clockTime,
+  localDay,
+  sinceAgo,
+  sinceShort,
+  type AutomationGroupModel,
+  type RunDay,
+  type Translate
+} from './automations-view'
 
 export type { Translate }
 
@@ -121,6 +130,37 @@ export function filterWorkers(
   if (!needle) return [...workers]
   return workers.filter((w) =>
     [w.goal, nameOf(w.folder), w.branch ?? '', w.brief].some((s) => fold(s).includes(needle))
+  )
+}
+
+const byName = (a: string, b: string): number =>
+  a.localeCompare(b, undefined, { sensitivity: 'base' })
+
+/**
+ * By project, with a card for each folder that has workers in progress and no automation: the card
+ * carries the chip and opens the project (AC-29).
+ */
+export function withWorkerFolders(
+  groups: readonly AutomationGroupModel[],
+  workers: readonly WorkerView[],
+  nameOf: (folder: string) => string
+): AutomationGroupModel[] {
+  const known = new Set(groups.map((g) => g.folder))
+  const extra = [...new Set(workers.filter((w) => w.state !== 'finished').map((w) => w.folder))]
+    .filter((folder) => !known.has(folder))
+    .map((folder): AutomationGroupModel => ({
+      key: `project:${folder}`,
+      kind: 'project',
+      folder,
+      name: nameOf(folder),
+      hue: folderHue(folder),
+      onCount: 0,
+      usefulThisWeek: 0,
+      rows: []
+    }))
+  if (extra.length === 0) return [...groups]
+  return [...groups, ...extra].sort(
+    (x, y) => byName(x.name, y.name) || byName(x.folder ?? '', y.folder ?? '')
   )
 }
 
@@ -453,6 +493,98 @@ export function pathPoints(w: WorkerView, t: Translate, locale: string): PathPoi
     }
     return { id: p.id, label: p.label, mark, caption }
   })
+}
+
+// ── the project's "What happened here" ───────────────────────────────────────
+
+export interface ProjectEvent {
+  id: string
+  at: number
+  time: string
+  done: boolean
+  text: string
+}
+
+/** The workers' part of the project's list: the last 7 days, newest first (PRD §7.13). */
+export function projectEvents(
+  details: readonly WorkerDetailView[],
+  now: number,
+  t: Translate
+): ProjectEvent[] {
+  const out: ProjectEvent[] = []
+  for (const w of details) {
+    const number = w.finish.kind === 'pr' ? w.finish.number : w.pr?.number
+    w.events.forEach((e, i) => {
+      // Going back to sleep follows every wake: it says nothing here.
+      if (e.kind === 'slept' || e.at < now - WEEK_MS) return
+      let text: string
+      if (e.kind === 'finished') {
+        const how = e.text as 'fact'
+        text =
+          w.finish.kind === 'pr' && how !== ('you' as string)
+            ? t(`${D}.project.${how === ('closed-unmerged' as string) ? 'closed' : 'merged'}`, {
+                pr: w.finish.number
+              })
+            : t(`${D}.project.finished`, {
+                goal: w.goal,
+                result: resultOf({ ...w, ended: { at: e.at, how } }, t).result
+              })
+      } else {
+        const what = happened(w, e, t).text
+        text =
+          number === undefined
+            ? t(`${D}.project.goal`, { goal: w.goal, what })
+            : t(`${D}.project.pr`, { pr: number, what })
+      }
+      out.push({
+        id: `${w.id}-${i}`,
+        at: e.at,
+        time: clockTime(e.at),
+        done: e.kind === 'finished',
+        text
+      })
+    })
+  }
+  return out.sort((a, b) => b.at - a.at)
+}
+
+export type ProjectRow<R> = { at: number; run: R } | { at: number; worker: ProjectEvent }
+
+/** The runs' days with the workers' rows among them, newest first. */
+export function projectDays(
+  days: readonly RunDay[],
+  workerRows: readonly ProjectEvent[]
+): Array<{
+  date: string
+  start: number
+  quiet: number
+  rows: ProjectRow<RunDay['rows'][number]>[]
+}> {
+  const out = new Map(
+    days.map((d) => [
+      d.date,
+      {
+        date: d.date,
+        start: d.start,
+        quiet: d.quiet,
+        rows: d.rows.map((run): ProjectRow<RunDay['rows'][number]> => ({ at: run.startedAt, run }))
+      }
+    ])
+  )
+  for (const worker of workerRows) {
+    const date = localDay(worker.at)
+    const day = out.get(date) ?? {
+      date,
+      start: new Date(worker.at).setHours(0, 0, 0, 0),
+      quiet: 0,
+      rows: []
+    }
+    day.rows.push({ at: worker.at, worker })
+    out.set(date, day)
+  }
+  return [...out.values()]
+    .map((d) => ({ ...d, rows: d.rows.sort((a, b) => b.at - a.at) }))
+    .sort((a, b) => b.start - a.start)
 }
 
 // ── the detail ──────────────────────────────────────────────────────────────

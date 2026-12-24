@@ -12,11 +12,11 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Radio, Wrench } from '@lucide/vue'
-import type { AutomationRun, AutomationView } from '../../../preload'
+import { CircleCheck, Radio, Target, Wrench } from '@lucide/vue'
+import type { AutomationRun, AutomationView, WorkerDetailView } from '../../../preload'
 import { useAutomationsStore } from '../stores/automations'
 import { useWorkersStore } from '../stores/workers'
-import { folderWorkers, PROJECT_FINISHED_MS } from '../lib/workers-view'
+import { folderWorkers, projectDays, projectEvents, PROJECT_FINISHED_MS } from '../lib/workers-view'
 import {
   clockTime,
   dayBarsLabel,
@@ -51,13 +51,15 @@ const hue = computed(() => folderHue(props.folder))
 const mine = computed(() => props.automations.filter((a) => a.folders.includes(props.folder)))
 const here = computed(() => workers.items.filter((w) => w.folder === props.folder))
 const inProgress = computed(() => folderWorkers(workers.items, props.folder).length)
-/** "3 workers · 1 automation"; the workers part only when there is one. */
+/** "3 workers · 1 automation"; a part only when it has something, but one of them always. */
 const counts = computed(() =>
   [
     inProgress.value > 0
       ? t('automations.workers.chip', { n: inProgress.value }, inProgress.value)
       : '',
-    t('automations.project.count', { n: mine.value.length }, mine.value.length)
+    mine.value.length > 0 || inProgress.value === 0
+      ? t('automations.project.count', { n: mine.value.length }, mine.value.length)
+      : ''
   ]
     .filter(Boolean)
     .join(' · ')
@@ -96,8 +98,29 @@ watch(
 )
 
 const byId = computed(() => new Map(props.automations.map((a) => [a.id, a])))
+/** What each worker here did, read again when one of them changes. */
+const histories = ref<WorkerDetailView[]>([])
+let readingWorkers = 0
+watch(
+  () => here.value.map((w) => `${w.id} ${w.activeAt} ${w.state}`).join('\n'),
+  async () => {
+    const me = ++readingWorkers
+    const got = await Promise.all(
+      here.value.map((w) => window.api.workersGet(w.id).catch(() => null))
+    )
+    if (me === readingWorkers)
+      histories.value = got.filter((d) => !!d?.events) as WorkerDetailView[]
+  },
+  { immediate: true }
+)
+
 /** Runs of automations that still exist; a deleted one's history is gone with it. */
-const days = computed(() => runDays(runs.value.filter((r) => byId.value.has(r.workerId))))
+const days = computed(() =>
+  projectDays(
+    runDays(runs.value.filter((r) => byId.value.has(r.workerId))),
+    projectEvents(histories.value, props.now, tr)
+  )
+)
 
 const keyOf = (r: AutomationRun): string => `${r.workerId}\u0000${r.startedAt}`
 const automationOf = (r: AutomationRun): AutomationView | undefined => byId.value.get(r.workerId)
@@ -178,40 +201,73 @@ const iconOf = (a: AutomationView | undefined): typeof Wrench =>
           >
             {{ dayLabel(day, readAt, tr, locale) }}
           </div>
-          <div
-            v-for="r in day.rows"
-            :key="keyOf(r)"
-            data-dsqa-part="run-row"
-            :data-kind="r.status === 'ok' ? 'useful' : 'failed'"
-            class="flex min-h-[34px] min-w-0 items-center gap-2.5"
-          >
-            <span
-              data-dsqa-part="run-time"
-              class="w-10 flex-none font-mono text-[11px] leading-4 text-text-4 tabular-nums"
-              >{{ clockTime(r.startedAt) }}</span
+          <template v-for="row in day.rows" :key="'run' in row ? keyOf(row.run) : row.worker.id">
+            <div
+              v-if="'worker' in row"
+              data-dsqa-part="worker-event-row"
+              class="flex min-h-[34px] min-w-0 items-center gap-2.5"
             >
-            <span
-              aria-hidden="true"
-              class="mini-avatar flex size-[18px] flex-none items-center justify-center rounded-[var(--radius-xs)]"
-              :class="`fh-${SUBJECT_HUE[automationOf(r)?.subject ?? 'upkeep']}`"
+              <span
+                class="w-10 flex-none font-mono text-[11px] leading-4 text-text-4 tabular-nums"
+                >{{ row.worker.time }}</span
+              >
+              <component
+                :is="row.worker.done ? CircleCheck : Target"
+                :size="14"
+                :stroke-width="1.7"
+                class="flex-none"
+                :class="row.worker.done ? 'text-green' : 'text-text-3'"
+                aria-hidden="true"
+              />
+              <span
+                class="min-w-0 flex-1 truncate text-[12.5px] leading-[18px]"
+                :class="row.worker.done ? 'text-text' : 'text-text-2'"
+                :title="row.worker.text"
+                >{{ row.worker.text }}</span
+              >
+            </div>
+            <div
+              v-else
+              data-dsqa-part="run-row"
+              :data-kind="row.run.status === 'ok' ? 'useful' : 'failed'"
+              class="flex min-h-[34px] min-w-0 items-center gap-2.5"
             >
-              <component :is="iconOf(automationOf(r))" :size="11" :stroke-width="1.7" />
-            </span>
-            <span
-              data-dsqa-part="run-automation"
-              class="w-[84px] flex-none truncate text-[11px] leading-4 text-text-3 @max-[760px]:hidden"
-              :title="automationOf(r)?.name"
-              >{{ automationOf(r)?.name }}</span
-            >
-            <span
-              class="min-w-0 flex-1 truncate text-[12.5px] leading-[18px]"
-              :class="
-                r.status === 'ok' ? 'text-text-2' : isOwnRunSkip(r) ? 'text-text-3' : 'text-red'
-              "
-              :title="isOwnRunSkip(r) ? t('automations.detail.ownRunSkip') : runWhat(r)"
-              >{{ isOwnRunSkip(r) ? t('automations.detail.ownRunSkip') : runWhat(r) }}</span
-            >
-          </div>
+              <span
+                data-dsqa-part="run-time"
+                class="w-10 flex-none font-mono text-[11px] leading-4 text-text-4 tabular-nums"
+                >{{ clockTime(row.run.startedAt) }}</span
+              >
+              <span
+                aria-hidden="true"
+                class="mini-avatar flex size-[18px] flex-none items-center justify-center rounded-[var(--radius-xs)]"
+                :class="`fh-${SUBJECT_HUE[automationOf(row.run)?.subject ?? 'upkeep']}`"
+              >
+                <component :is="iconOf(automationOf(row.run))" :size="11" :stroke-width="1.7" />
+              </span>
+              <span
+                data-dsqa-part="run-automation"
+                class="w-[84px] flex-none truncate text-[11px] leading-4 text-text-3 @max-[760px]:hidden"
+                :title="automationOf(row.run)?.name"
+                >{{ automationOf(row.run)?.name }}</span
+              >
+              <span
+                class="min-w-0 flex-1 truncate text-[12.5px] leading-[18px]"
+                :class="
+                  row.run.status === 'ok'
+                    ? 'text-text-2'
+                    : isOwnRunSkip(row.run)
+                      ? 'text-text-3'
+                      : 'text-red'
+                "
+                :title="
+                  isOwnRunSkip(row.run) ? t('automations.detail.ownRunSkip') : runWhat(row.run)
+                "
+                >{{
+                  isOwnRunSkip(row.run) ? t('automations.detail.ownRunSkip') : runWhat(row.run)
+                }}</span
+              >
+            </div>
+          </template>
           <div
             v-if="day.quiet > 0"
             data-dsqa-part="quiet-line"
