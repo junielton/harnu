@@ -41,7 +41,8 @@ import {
   type NeedsActRequest,
   type NeedsInput,
   type NeedsRow,
-  type WatchdogNeed
+  type WatchdogNeed,
+  type WorkerNeedsOp
 } from './needs-core'
 import type { StoredAutomation } from './store'
 import type { Run as AutomationRun } from './types'
@@ -338,7 +339,7 @@ export interface WatchdogNeeds {
 export interface WorkerNeeds {
   list(): Promise<readonly WorkerJob[]>
   /** Resolves to the engine's refusal code, or nothing when it did it. */
-  act(id: string, op: 'extend' | 'tryAgain' | 'confirm', yes?: boolean): Promise<string | void>
+  act(id: string, op: WorkerNeedsOp, yes?: boolean): Promise<string | void>
 }
 
 /** What `automations:needsAct` answers. `command` is the one Copy command copied. */
@@ -496,6 +497,10 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
     let out: NeedsActResult = { ok: true }
     if ('tryAgain' in plan) {
       for (const id of plan.tryAgain) await tryAgain(id)
+      for (const id of plan.workers ?? []) {
+        const refused = await workerNeeds?.act(id, 'wakeNow')
+        if (refused) out = { ok: false, error: refused }
+      }
     } else if ('write' in plan) {
       // Decided again on the committed state, so a write that landed meanwhile is not undone.
       let written: string[] = []

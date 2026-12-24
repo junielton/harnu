@@ -373,8 +373,12 @@ function asleepLine(w: WorkerView, t: Translate): string {
   return when ? t(`${W}.now.withWakes`, { waits, when }) : waits
 }
 
+/** `HH:MM` within a day, else `YYYY-MM-DD HH:MM`, as the Needs you rows write a reset. */
+const retryTime = (at: number, now: number): string =>
+  at - now < DAY_MS ? clockTime(at) : `${localDay(at)} ${clockTime(at)}`
+
 /** The card's two lines: the first of these that applies (design.md "Now-lines"). */
-export function nowLine(w: WorkerView, t: Translate): NowLine {
+export function nowLine(w: WorkerView, t: Translate, now: number): NowLine {
   const plain = (text: string): NowLine => ({ text, strong: false })
   const strong = (text: string): NowLine => ({ text, strong: true })
   if (w.state === 'finished') return plain(resultOf(w, t).text)
@@ -388,6 +392,11 @@ export function nowLine(w: WorkerView, t: Translate): NowLine {
     return strong(askedText(w.ask.text, t))
   }
   if (w.waiting) return plain(t(`${W}.now.waiting.${w.waiting}`))
+  if (w.retry) {
+    const { at, why } = w.retry
+    const text = t(`${W}.now.retry.${why}`, { time: retryTime(at, now) })
+    return why === 'limit' ? plain(text) : strong(text)
+  }
   if (w.talking) return plain(t(`${W}.now.talk`))
   if (w.facts.prUnread) return plain(t(`${W}.now.prUnread`))
   if (w.facts.stepUnread) return plain(t(`${W}.now.stepUnread`))
@@ -648,7 +657,10 @@ export function stripModel(
   switch (detailState(w)) {
     case 'default': {
       const held = w.waiting || w.talking || w.facts.prUnread || w.facts.stepUnread
-      return held ? strip('wait', nowLine(w, t).text, []) : null
+      if (w.retry && !w.waiting) {
+        return strip(w.retry.why === 'limit' ? 'wait' : 'bad', nowLine(w, t, now).text, [])
+      }
+      return held ? strip('wait', nowLine(w, t, now).text, []) : null
     }
     case 'working': {
       const woke = events.findLast((e) => e.kind === 'woke')
@@ -671,7 +683,7 @@ export function stripModel(
       }
       return strip(
         'you',
-        nowLine(w, t).text,
+        nowLine(w, t, now).text,
         ['answer'],
         '',
         ask?.options?.slice(0, ANSWERS_SHOWN) ?? []

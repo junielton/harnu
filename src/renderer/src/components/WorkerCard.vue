@@ -68,7 +68,7 @@ const hue = computed(() => folderHue(props.worker.folder))
 const project = computed(() => props.nameOf(props.worker.folder))
 const where = computed(() => whereLine(props.worker, project.value))
 const points = computed(() => pathPoints(props.worker, tr, locale.value))
-const line = computed(() => nowLine(props.worker, tr))
+const line = computed(() => nowLine(props.worker, tr, props.now))
 const footer = computed(() => footerText(props.worker, props.now, tr))
 const result = computed(() => resultOf(props.worker, tr))
 const starter = computed(() =>

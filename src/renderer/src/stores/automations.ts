@@ -382,7 +382,7 @@ export const useAutomationsStore = defineStore('automations', () => {
    */
   async function needsAct(row: NeedsRow, action: NeedsAction): Promise<NeedsActResult | null> {
     // A worker's row changes `workers.json`, not the read-only automations.
-    if (readOnly.value && !row.worker) return null
+    if (readOnly.value && (row.subjects.length > 0 || !row.workers) && !row.worker) return null
     try {
       if (action === 'chooseFolder') {
         const { path } = await window.api.dialogOpenDirectory()

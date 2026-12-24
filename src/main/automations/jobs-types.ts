@@ -143,6 +143,8 @@ export interface QueueItem {
   interrupted?: true
   /** It does not wait for the join to close (Wake now, Try again, the first turn). */
   now?: true
+  /** The operator asked for one try past a known usage limit. */
+  force?: true
   /** Already counted (a retry), or never to be counted (the first turn). */
   counted?: true
 }
@@ -186,8 +188,14 @@ export interface WorkerJobRun {
   sending?: { key: string; at: number }
   /** The wake of the turn in progress, kept to be tried again if the turn fails. */
   current?: QueueItem
-  /** A failed delivery or a failed turn: nothing is delivered before `retryAt`. */
-  backoff?: { attempts: number; retryAt: number }
+  /**
+   * A failed delivery or a failed turn: nothing is delivered before `retryAt`. `since` is the first
+   * failure of the run of them, `resetAt` the reset time of a usage limit a turn met, and `turn`
+   * says the last one was a turn's, not a delivery's.
+   */
+  backoff?: { attempts: number; retryAt: number; since?: number; resetAt?: number; turn?: true }
+  /** While `waiting` is `usage-limit` and the reset is known: since when it waits, until when. */
+  limited?: { since: number; resetAt: number }
   /** Real failures in a row. */
   failureStreak?: number
   stoppedWhy?: 'failures' | 'folder-gone'
@@ -247,6 +255,8 @@ export interface WakeEnv {
   /** A Harnu window is open. */
   window: boolean
   usageLimited: boolean
+  /** When that limit resets, when it is known. */
+  usageResetsAt?: number
   /** The operator blocked the job's folder for agents. */
   blocked?: boolean
   /** Another session is working in the job's exact folder. */
@@ -338,7 +348,8 @@ export type JobInput = { env?: WakeEnv } & (
   | { type: 'extend' }
   /** Yes, end it / Not yet. */
   | { type: 'confirm'; yes: boolean }
-  | { type: 'wake-now' }
+  /** `force`: once past a known usage limit, whose reading may be old. */
+  | { type: 'wake-now'; force?: true }
   | { type: 'try-again' }
   /** Stop the turn in progress. */
   | { type: 'stop' }

@@ -105,6 +105,8 @@ export interface JobEngineDeps {
   newId(): string
   windowOpen(): boolean
   usageLimited(): boolean
+  /** When the usage limit that holds everything resets, when it is known. */
+  usageResetsAt?(): number | undefined
   /** The sessions working right now, each with the folder it runs in. */
   workingSessions(): ReadonlyArray<{ sessionId: string; folder: string }>
   folderExists(folder: string): boolean
@@ -195,7 +197,8 @@ export interface JobEngine {
   end(jobId: string): Promise<ActAnswer>
   /** Cut the turn in progress: its process ends, the worker stays and sleeps. */
   stop(jobId: string): Promise<ActAnswer>
-  wakeNow(jobId: string): Promise<ActAnswer>
+  /** `force`: once past a known usage limit (Try again on its Needs you row). */
+  wakeNow(jobId: string, force?: boolean): Promise<ActAnswer>
   /** Give it 5 more wakes. */
   extend(jobId: string): Promise<ActAnswer>
   tryAgain(jobId: string): Promise<ActAnswer>
@@ -535,9 +538,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
 
   function envFor(job: WorkerJob, jobs: readonly WorkerJob[]): WakeEnv {
     const others = jobs.filter((j) => j.id !== job.id && holdsSlot(j))
+    const resetsAt = deps.usageResetsAt?.()
     return {
       window: deps.windowOpen(),
       usageLimited: deps.usageLimited(),
+      ...(resetsAt !== undefined ? { usageResetsAt: resetsAt } : {}),
       blocked: blocked.has(job.folder),
       awake: others.length,
       folderBusy:
@@ -1191,7 +1196,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     handOffBrief: (req) => track(handOffBrief(req)),
     end: (id) => act(id, { type: 'end' }),
     stop: (id) => act(id, { type: 'stop' }),
-    wakeNow: (id) => act(id, { type: 'wake-now' }),
+    wakeNow: (id, force) => act(id, { type: 'wake-now', ...(force ? { force: true } : {}) }),
     extend: (id) => act(id, { type: 'extend' }),
     tryAgain: (id) => act(id, { type: 'try-again' }),
     confirm: (id, yes) => act(id, { type: 'confirm', yes }),

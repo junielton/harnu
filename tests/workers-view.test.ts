@@ -171,7 +171,7 @@ describe('overview', () => {
   })
 
   it('writes the now-line of each wait', () => {
-    const line = (extra: Partial<WorkerView>): string => nowLine(worker('a', extra), t).text
+    const line = (extra: Partial<WorkerView>): string => nowLine(worker('a', extra), t, NOW).text
     expect(line({ waiting: 'window' })).toBe("Waiting for Harnu's window")
     expect(line({ waiting: 'slot' })).toBe('Waiting for its turn')
     expect(line({ waiting: 'folder' })).toBe('Waiting for another session in this folder')
@@ -188,12 +188,28 @@ describe('overview', () => {
     )
   })
 
+  it('says a start or a wake failed and when it tries again, not that it waits for the merge', () => {
+    const at = new Date(NOW).setHours(23, 5, 0, 0)
+    const line = (why: string, when = at): ReturnType<typeof nowLine> =>
+      nowLine(worker('a', { retry: { at: when, since: NOW, why } } as never), t, NOW)
+    expect(line('start')).toEqual({
+      text: 'Could not start it. Tries again at 23:05.',
+      strong: true
+    })
+    expect(line('wake').text).toBe('Could not wake it. Tries again at 23:05.')
+    expect(line('turn').text).toBe('Its last turn failed. Tries again at 23:05.')
+    expect(line('limit').text).toBe('Usage limit reached. Tries again at 23:05.')
+    expect(line('limit', new Date(2026, 11, 28, 9, 0).getTime()).text).toBe(
+      'Usage limit reached. Tries again at 2026-12-28 09:00.'
+    )
+  })
+
   it('writes the question of a job that needs you, in bold', () => {
     const w = worker('a', {
       state: 'needs-you',
       ask: { kind: 'question', text: 'Keep the old endpoint, or remove it now?' }
     })
-    expect(nowLine(w, t)).toEqual({
+    expect(nowLine(w, t, NOW)).toEqual({
       text: 'Keep the old endpoint, or remove it now?',
       strong: true
     })
@@ -297,6 +313,16 @@ describe('detail states', () => {
       title: 'Waiting for another session in this folder',
       actions: []
     })
+  })
+
+  it('a wake that failed: a red strip with the retry, neutral for a usage limit', () => {
+    const retry = { at: new Date(NOW).setHours(23, 5, 0, 0), since: NOW, why: 'wake' as const }
+    expect(strip(worker('a', { retry }))).toMatchObject({
+      tone: 'bad',
+      title: 'Could not wake it. Tries again at 23:05.',
+      actions: []
+    })
+    expect(strip(worker('a', { retry: { ...retry, why: 'limit' } }))?.tone).toBe('wait')
   })
 
   it('says on the page, too, that a blocked folder holds it', () => {
@@ -882,6 +908,38 @@ describe('as drawn', () => {
 
 const shell = (): DOMWrapper<Element> =>
   new DOMWrapper(document.querySelector('#takeover-shell-actions') as Element)
+
+describe('the usage-limit row of several workers', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    document.body.innerHTML = ''
+  })
+
+  it('says where they are, and Open goes to the first of them', async () => {
+    const jobs = [worker('one'), worker('two', { folder: '/work/web-api' })]
+    const view = await mountView(jobs)
+    useAutomationsStore().needs = [
+      {
+        id: 'usage-limit',
+        kind: 'usage-limit',
+        tone: 'amber',
+        since: Date.now() - HOUR,
+        subjects: [],
+        actions: ['open', 'tryAgain'],
+        text: { key: 'automations.needs.usageLimitWorkers', params: { n: '2', time: '23:05' } },
+        ask: '',
+        workers: jobs.map((w) => ({ id: w.id, goal: w.goal, folder: w.folder }))
+      }
+    ] as never
+    await settle()
+    const row = view.get('[data-dsqa-part="needs-row"]')
+    expect(row.text()).toContain('Usage limit reached, so 2 workers wait until 23:05')
+    expect(row.text()).toContain('In 2 projects')
+    await row.get('[data-action="open"]').trigger('click')
+    expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'one' })
+    view.unmount()
+  })
+})
 
 describe('round trip and read-only', () => {
   beforeEach(() => {
