@@ -48,9 +48,33 @@ import {
 } from '../src/main/mcp/digest-import'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
 import { clearGitProbeCache } from '../src/main/git-probe'
+import { ownersOfRemovedFolders } from '../src/main/mcp/removed-folder-owner'
 import { createHandoffWriter } from '../src/main/memory-handoff'
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z')
+/** Every git command line the code under test ran, and what a test does to one of them. */
+const git$ = vi.hoisted(() => ({
+  calls: [] as string[][],
+  /** A command with this word in it times out. */
+  down: null as string | null,
+  onCall: null as ((args: readonly string[]) => void) | null
+}))
+vi.mock('../src/main/spawn-runner', async (original) => {
+  const real = await original<typeof import('../src/main/spawn-runner')>()
+  return {
+    ...real,
+    runFile: (...call: Parameters<typeof real.runFile>) => {
+      const args = call[1]
+      git$.calls.push([...args])
+      git$.onCall?.(args)
+      if (git$.down && args.includes(git$.down)) {
+        return Promise.reject(Object.assign(new Error('timed out'), { killed: true }))
+      }
+      return real.runFile(...call)
+    }
+  }
+})
+
 const MARCH = '2026-03-04T10:00:00.000Z'
 const APRIL = '2026-04-09T10:00:00.000Z'
 
@@ -107,6 +131,7 @@ beforeEach(() => {
   live = new Set()
   between = () => undefined
   beforeGit = () => undefined
+  Object.assign(git$, { calls: [], down: null, onCall: null })
   transcripts = new Map()
   engine = createDigestEngine({
     resolveSession: async (id) => {
@@ -1278,5 +1303,162 @@ describe('once everything has its digest', () => {
     const subject = importer()
     await run(subject)
     expect(await idleAfter(subject)).toEqual({ phase: 'idle' })
+  })
+})
+
+/** A removed worktree kept at `path`, with one session that ran in `below` of it. */
+function removedTree(path: string, n: number, below = ''): string {
+  git(repo, ['worktree', 'add', '-q', '-b', `feat/${n}`, path])
+  if (below) mkdirSync(join(path, below), { recursive: true })
+  transcript(sid(n), { folder: join(path, below), branch: `feat/${n}`, at: APRIL })
+  removeWorktree(path)
+  clearGitProbeCache()
+  return path
+}
+
+/** What the count of `folder` says it would import. */
+async function counted(folder = repo): Promise<ImportState> {
+  const subject = importer()
+  await subject.scan(folder)
+  return subject.state(folder)
+}
+
+/** A subfolder the history of the repository has, gone from disk, with one session. */
+function droppedSubfolder(name: string, n: number): string {
+  const dir = join(repo, name)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.ts'), 'export {}\n')
+  git(repo, ['add', '-A'])
+  git(repo, ['commit', '-q', '-m', `feat: ${n}`])
+  transcript(sid(n), { folder: dir })
+  rmSync(dir, { recursive: true })
+  return dir
+}
+
+describe('every possible owner of a removed folder is asked, in order', () => {
+  const beside = (...rest: string[]): string => join(tmp, 'proj-worktrees', ...rest)
+
+  it('asks the repository past a plain parent that ran a session of its own', async () => {
+    transcript(sid(1), { folder: tmp })
+    removedTree(beside('w'), 2)
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+    expect(pages()).toEqual([`${APRIL.slice(0, 10)}-aaaaaaa2.md`])
+  })
+
+  it('asks it past a parent that is a git checkout', async () => {
+    git(tmp, ['init', '-q', '-b', 'main'])
+    transcript(sid(1), { folder: tmp })
+    removedTree(beside('w'), 2)
+    clearGitProbeCache()
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('finds the -worktrees folder two levels up', async () => {
+    removedTree(beside('team', 'w'), 2)
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('takes a session started below the root of a removed sibling worktree', async () => {
+    removedTree(beside('w'), 2, join('packages', 'api'))
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('gives nobody a -worktrees folder whose repository is gone', async () => {
+    git(tmp, ['init', '-q', '-b', 'main'])
+    transcript(sid(1), { folder: tmp })
+    transcript(sid(2), { folder: join(tmp, 'gone-worktrees', 'w'), at: APRIL })
+    clearGitProbeCache()
+    expect(await counted(tmp)).toMatchObject({ phase: 'ready', count: 1, gone: 0 })
+    expect(await counted()).toMatchObject({ phase: 'nothing' })
+  })
+
+  it('gives nobody one whose <repo> is a plain folder', async () => {
+    const plain = join(tmp, 'plain')
+    mkdirSync(plain)
+    transcript(sid(1), { folder: plain })
+    transcript(sid(2), { folder: join(tmp, 'plain-worktrees', 'w'), at: APRIL })
+    expect(await counted(plain)).toMatchObject({ phase: 'ready', count: 1, gone: 0 })
+  })
+
+  it('leaves to another repository what stood in it, kept inside the -worktrees folder', async () => {
+    const other = beside('other')
+    mkdirSync(other, { recursive: true })
+    git(other, ['init', '-q', '-b', 'main'])
+    transcript(sid(2), { folder: join(other, 'gone'), at: APRIL })
+    expect(await counted()).toMatchObject({ phase: 'nothing' })
+  })
+
+  // A backslash is an ordinary letter in a name here, and an escape to a git pattern.
+  it.skipIf(process.platform === 'win32')(
+    'takes a removed subfolder whose name a git pattern would read otherwise',
+    async () => {
+      droppedSubfolder('lib\\[1]*', 1)
+      expect(await run()).toMatchObject({ counts: { written: 1 } })
+    }
+  )
+
+  it('asks the next checkout out when the nearest says no', async () => {
+    const tree = join(repo, 'tree-inside')
+    git(repo, ['worktree', 'add', '-q', '-b', 'feat/inside', tree])
+    // Never committed: the worktree's history has nothing there, but git lists the worktree.
+    transcript(sid(1), { folder: join(tree, 'scratch') })
+    clearGitProbeCache()
+    expect(await run()).toMatchObject({ counts: { written: 1 } })
+  })
+
+  it('looks through a repository’s history once for all its removed folders', async () => {
+    droppedSubfolder('one', 1)
+    droppedSubfolder('two', 2)
+    expect(await run()).toMatchObject({ counts: { written: 2 } })
+    expect(git$.calls.filter((args) => args.includes('--diff-filter=A'))).toHaveLength(1)
+  })
+})
+
+describe('a git look that gets no answer is not a no', () => {
+  for (const look of ['log', 'worktree']) {
+    it(`counts the session apart and keeps the line, when ${look} times out`, async () => {
+      droppedSubfolder('api', 1)
+      git$.down = look
+      const subject = importer()
+      await subject.scan(repo)
+      expect(await subject.state(repo)).toEqual({ phase: 'nothing', skipped: { unchecked: 1 } })
+      await subject.dismiss(repo)
+      expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+      git$.down = null
+      expect(await run(subject)).toMatchObject({ counts: { written: 1 } })
+    })
+  }
+})
+
+describe('Cancel while removed folders are placed', () => {
+  it('is read before the history is looked at', async () => {
+    droppedSubfolder('api', 1)
+    const subject = importer()
+    git$.onCall = (args) => {
+      if (args.includes('worktree')) void subject.stop(repo)
+    }
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+    expect(git$.calls.filter((args) => args.includes('--diff-filter=A'))).toEqual([])
+  })
+
+  it('is read between two folders', async () => {
+    let asked = 0
+    const found = await ownersOfRemovedFolders([join(tmp, 'a'), join(tmp, 'b')], {
+      cancelled: () => asked++ > 0
+    })
+    expect(found.size).toBe(1)
+  })
+})
+
+describe('a count that was put away', () => {
+  it('is not run by a start that comes late', async () => {
+    transcript(sid(1))
+    const subject = importer()
+    await subject.scan(repo)
+    await subject.dismiss(repo)
+    await subject.start(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+    expect(pages()).toEqual([])
   })
 })
