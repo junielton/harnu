@@ -636,6 +636,32 @@ describe('the switch file made unreadable', () => {
   )
 })
 
+describe('words about asking', () => {
+  const budget = 'where did the walrus budget go'
+  const button = 'o botão de salvar sumiu da tela de clientes, conserta'
+
+  beforeEach(async () => {
+    await session(repo, [typed(budget, 1), typed(button, 2)])
+  })
+
+  it('do not count, so asking about a subject finds it', async () => {
+    for (const [query, text] of [
+      ['what did I ask about the walrus budget last week', budget],
+      ['em qual sessão pedi para arrumar o botão de salvar', button]
+    ]) {
+      const hits = (await ask(query)).prompts ?? []
+      expect(hits.map((hit) => hit.text)).toEqual([text])
+      // Neither counted nor named as missing.
+      expect(hits[0].missing ?? []).toEqual(query.includes('sessão') ? ['arrumar'] : [])
+    }
+  })
+
+  it('count when the query has no other word that counts', async () => {
+    await session(repo, [typed('plan the work for last week', 3)], 'slug', 'sess-week')
+    expect(await found('what did I ask last week')).toEqual(['sess-week'])
+  })
+})
+
 // ---- AC-P5 ----------------------------------------------------------------------
 
 describe('AC-P5 — one repository only', () => {
