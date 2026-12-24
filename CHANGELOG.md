@@ -89,6 +89,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **Sessions can message each other on a Mac again.** Recent versions of Claude Code keep a session's inbox in a different place on macOS, so every message ended with "no socket". Harnu now looks there too, and only writes to an inbox that belongs to you.
+- **A memory proposal can no longer carry text you cannot see.** Characters that no screen draws could hold a whole sentence inside a proposed page and be read by later sessions. They are now left out of every proposal and of what you accept; emoji and the scripts that need them to shape a word stay as written.
 - A memory search for a lone accent mark no longer takes seconds on a page holding a very long run of marks.
 - **A memory location edited by hand no longer breaks memory.** A project record that says `central` and names no usable folder made reading that project's memory fail, and its location dialog with it. Harnu now treats it as stored inside the project, and the dialog opens with the folder empty so you can fill it in.
 - **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the secondary text colour on a box with no tone, and a quieter text colour on a muted one
