@@ -20,6 +20,7 @@ import {
   checkGlobalPrivacy,
   denyTermsFor,
   locatePrivacy,
+  stripStamps,
   type PrivacyContext
 } from '../src/main/mcp/memory-global-core'
 import { renderTypedPage } from '../src/main/mcp/memory-pages-core'
@@ -152,6 +153,55 @@ describe('a ticket key in any case', () => {
     expect(at('PROJ 231 came back', 'proj-231-came-back')).toBe('tracker-key')
     const port = `${key('port', 5432)}-and-exit-${key('code', 137)}`
     expect(at('Port 5432 and exit code 137', port)).toBe('')
+  })
+})
+
+describe('a key in capitals is excused by the name of a standard only', () => {
+  it('refuses the words a number merely follows', () => {
+    refusedEach('tracker-key', [
+      `As in ${key('PAGE', 231)}.`,
+      `As in ${key('SET', 142)}.`,
+      `As in ${key('TOP', 1423)}.`,
+      `Free ${key('PORT', 3000)}.`,
+      `Use ${key('NODE', 22)}.`
+    ])
+  })
+
+  it('passes the standards, and the same words in lower case', () => {
+    passEach([
+      `Parse ${key('RFC', 7231)} dates, ${key('ISO', 8601)}, ${key('UTF', 16)} and ${key('SHA', 256)}.`,
+      `An ${key('ARM', 64)} build over ${key('BASE', 64)} and ${key('TLS', 13)}.`,
+      `Free ${key('page', 231)}, ${key('set', 142)} and ${key('top', 1423)}.`
+    ])
+    const page = { title: 'Page 231 came back', slug: `${key('page', 231)}-came-back`, body: 'x' }
+    expect(locatePrivacy(page, ctx).kinds).toEqual([])
+  })
+})
+
+describe('an underscore inside a name is read like a hyphen', () => {
+  const denied = (text: string): string[] =>
+    checkGlobalPrivacy(text, { ...ctx, denyTerms: ['zorblat', 'Jane Quillfeather'] })
+
+  it('refuses the name split by underscores', () => {
+    for (const text of [
+      'Ask Zor_blat.',
+      'Ask _Zor_blat.',
+      'Ask __Zor__blat.',
+      'The z_o_r_b_l_a_t job.',
+      'Ask Quill_feather, Jane Quill_feather.'
+    ]) {
+      expect(denied(text), text).toContain('denylist')
+    }
+  })
+
+  it('leaves a name split by dots or spaces, and ordinary identifiers', () => {
+    for (const text of [
+      'Ask Zor.blat.',
+      'Ask Zor bl at.',
+      'Set node_modules and max_old_space_size.'
+    ]) {
+      expect(denied(text), text).toEqual([])
+    }
   })
 })
 
@@ -390,6 +440,64 @@ describe('the paths of the repository that proposes', () => {
   })
 })
 
+/** Stamps as Harnu writes them and as a hand may dress them, each naming a branch or an entry. */
+const DRESSED_STAMPS = [
+  '> provenance: author=agent · branch=feat/marlin-vault · session=abcd1234',
+  '- > provenance: branch feat/marlin-vault',
+  '**provenance:** branch feat/marlin-vault',
+  '**Provenance**: session abcd1234',
+  '_provenance_: commit 0a1b2c3d on feat/marlin-vault',
+  '* _entry_: e-0a1b2c3d · valid_from=2026-12-01',
+  '1. provenance: sha 0a1b2c3d',
+  '2) `provenance:` branch feat/marlin-vault',
+  '  + __entry__: e-0a1b2c3d',
+  '- [x] ~~provenance~~: branch feat/marlin-vault',
+  '### provenance: branch feat/marlin-vault',
+  '>* **entry:** e-0a1b2c3d'
+]
+/** Sentences that only begin like one. */
+const PLAIN_SENTENCES = [
+  'Provenance: check where the image came from.',
+  '- **Provenance:** always record who built an artifact.',
+  'Entry: the first line of the log is the one to read.',
+  '* _entry_: add one per release.',
+  'The provenance: field names a branch, so keep it out.',
+  'Keep a branch per fix; its provenance is the commit.',
+  `Provenance: compare the ${key('SHA', 256)} of the image with the published one.`
+]
+const STAMPED = ['Retry the call once.', '', ...DRESSED_STAMPS, '', ...PLAIN_SENTENCES].join('\n')
+
+describe('a stamp in any Markdown dress', () => {
+  const expectStripped = (body: string): void => {
+    for (const stamp of DRESSED_STAMPS) expect(body, stamp).not.toContain(stamp.trim())
+    expect(body).not.toMatch(/marlin|abcd1234|e-0a1b2c3d|0a1b2c3d/)
+    for (const sentence of PLAIN_SENTENCES) expect(body).toContain(sentence)
+    expect(body).toContain('Retry the call once.')
+  }
+
+  it('is stripped, and a sentence that only begins like one stays', () => {
+    expectStripped(stripStamps(STAMPED))
+  })
+
+  it('is stripped when the page is proposed and again when it is accepted', async () => {
+    const repo = await makeRepo('dev/stamped')
+    const root = freshRoot()
+    const id = await proposed(root, repo, STAMPED)
+    const file = path.join(root, 'pending', `${id}.md`)
+    const waiting = await fs.readFile(file, 'utf8')
+    expectStripped(waiting)
+
+    // Stamps put back into the waiting file by hand do not reach the accepted page.
+    await fs.writeFile(file, `${waiting.trimEnd()}\n\n${DRESSED_STAMPS.join('\n')}\n`)
+    const done = await accept(root, id)
+    expect(done).toMatchObject({ ok: true })
+    if (!done.ok) return
+    expectStripped(
+      await fs.readFile(path.join(root, ...done.page.split('/').slice(1)) + '.md', 'utf8')
+    )
+  })
+})
+
 describe('an accept that was half done', () => {
   it('publishes once when the proposal cannot be removed', async () => {
     const repo = await makeRepo('dev/half')
@@ -400,6 +508,10 @@ describe('an accept that was half done', () => {
       const first = await accept(root, id)
       expect(first).toMatchObject({ ok: true, uncleared: true })
       expect(await accept(root, id)).toMatchObject({ ok: true, uncleared: true })
+      expect(await rejectProposal(root, id)).toMatchObject({
+        ok: false,
+        error: 'PROPOSAL_ACCEPTED'
+      })
     } finally {
       await fs.chmod(path.join(root, 'pending'), 0o700)
     }
