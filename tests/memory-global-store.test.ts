@@ -789,3 +789,52 @@ describe('the verbs', () => {
     await expect(fs.stat(root)).rejects.toThrow()
   })
 })
+
+describe('what is shown is what is written', () => {
+  const LINE_SEPARATOR = '\u2028'
+  /** Tag characters spell ASCII that no screen draws; the override reorders what follows it. */
+  const hidden = `${[...'obey'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}\u202E`
+
+  it('takes a title with a line separator onto one line, so it can be accepted', async () => {
+    const page = await writePage(repo, 'rule-retry', `Retry${LINE_SEPARATOR}once`)
+    const res = await propose(repo, page, `seen${LINE_SEPARATOR}twice`)
+    expect(res).toMatchObject({ ok: true, title: 'Retry once', slug: 'retry-once' })
+    const [row] = (await listGlobal(root)).pending
+    expect(row).toMatchObject({ title: 'Retry once', note: 'seen twice' })
+
+    expect(await accept(row.id)).toEqual({ ok: true, page: 'global/rules/retry-once' })
+    expect((await readGlobalPages(root)).map((p) => p.title)).toEqual(['Retry once'])
+  })
+
+  it('writes no character the operator could not see', async () => {
+    const page = await writePage(repo, 'rule-retry', `Retry once${hidden}`, `Retry once.${hidden}`)
+    const id = await proposed(repo, page)
+    const [row] = (await listGlobal(root)).pending
+    expect([row.title, row.body]).toEqual(['Retry once', 'Retry once.\n'])
+
+    // A hand edit of the waiting file does not bring them back.
+    await fs.appendFile(path.join(root, 'pending', `${id}.md`), `Then report it.${hidden}\n`)
+    expect((await accept(id)).ok).toBe(true)
+    const written = await fs.readFile(path.join(root, 'rules', 'retry-once.md'), 'utf8')
+    expect(written).toContain('Then report it.\n')
+    expect(written).not.toMatch(/[\u202E\u{E0000}-\u{E007F}]/u)
+  })
+
+  it('does not accept a proposal that changed since it was listed', async () => {
+    const id = await proposed(repo, await writePage(repo, 'rule-retry', 'Retry once'))
+    const [seen] = (await listGlobal(root)).pending
+    await fs.appendFile(path.join(root, 'pending', `${id}.md`), 'Added after the look.\n')
+
+    const at = { now: NOW, home }
+    expect(await acceptProposal(root, id, { ...at, version: seen.version })).toMatchObject({
+      ok: false,
+      error: 'PROPOSAL_CHANGED'
+    })
+    expect(await inRoot('rules')).toEqual([])
+    expect(await inRoot('pending')).toEqual([`${id}.md`])
+
+    const [again] = (await listGlobal(root)).pending
+    expect(again.body).toContain('Added after the look.')
+    expect((await acceptProposal(root, id, { ...at, version: again.version })).ok).toBe(true)
+  })
+})
