@@ -663,6 +663,9 @@ describe('U4 S-5 delta 3 — only letters, digits and their marks make a word', 
     await write({ 'pages/rule-t': '# T\n\nDeploy to istanbul region.\n' })
     const answer = await queryMemory(dir, 'İstanbul region deploy')
     expect(missingOf(answer)).toEqual({ 'pages/rule-t': undefined })
+    // Capitals are found after the İ too: the dot it lower-cases to moves no letter.
+    const camel = await queryMemory(dir, 'İstanbulRegion deploy')
+    expect(missingOf(camel)).toEqual({ 'pages/rule-t': undefined })
   })
 
   it('drops the Latin accents only: a voiced kana and a vowel sign are other words', async () => {
@@ -763,5 +766,42 @@ describe('U4 S-5 delta 3 — what the verb says of itself', () => {
     expect(description).toContain('stands as written')
     expect(description).toContain('under one heading')
     expect(description).toContain('one when no page has two')
+  })
+})
+
+describe('U4 S-5 delta 3 — rules the verifier found untested', () => {
+  it('keeps a word written with capitals whole on the page too', async () => {
+    await write({ 'pages/rule-a': '# A\n\nset keepPages\nand the limit\n' })
+    const answer = await queryMemory(dir, 'keeppages limit')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-a': undefined })
+  })
+
+  it('asks for two words from four words on', async () => {
+    await write({ 'pages/rule-one': '# 1\n\nalpha\n', 'pages/rule-two': '# 2\n\nbravo charlie\n' })
+    expect(await listed(dir, 'alpha bravo charlie delta')).toEqual(['pages/rule-two'])
+  })
+
+  it('follows links only from the sections of the lines holding the most words', async () => {
+    await write({
+      'pages/decision-seed':
+        '# Seed\n\n## One\n\nalpha bravo [[pages/rule-near]]\n\n## Two\n\nalpha [[pages/rule-far]]\n',
+      'pages/rule-near': '# Near\n',
+      'pages/rule-far': '# Far\n'
+    })
+    expect(await listed(dir, 'alpha bravo')).toEqual(['pages/decision-seed', 'pages/rule-near'])
+  })
+
+  it('weighs a word lower on a long page than on a short one', async () => {
+    await write({
+      'pages/rule-a': `# Long\n\nalpha\n${'unrelated filler\n'.repeat(50)}`,
+      'pages/rule-z': '# Short\n\nalpha\n'
+    })
+    expect(await listed(dir, 'alpha')).toEqual(['pages/rule-z', 'pages/rule-a'])
+  })
+
+  it('does not count a lone letter of an identifier', async () => {
+    await write({ 'pages/rule-a': '# A\n\nvite here\n' })
+    const answer = await queryMemory(dir, 'vite e.g')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-a': undefined })
   })
 })
