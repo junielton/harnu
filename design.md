@@ -5744,6 +5744,14 @@ both the viewer AND the editor, deciding prose-vs-plain-text by extension) over
 and T80 cards — editing NEVER lives in the renderer; it's only called for
 `.md`/`.markdown`).
 
+**Read only (a memory page in central storage).** A page of a memory kept in central storage lies
+outside every known folder, so it opens for reading only (the reader answers `readOnly: true`;
+`design.md` "Memory pane", the graph tab, is one way there). The header has no view/edit toggle and
+no save, and shows a **Read only** chip in their place (the Badge _Default_ triple: `bg-surface`,
+`text-text-3`, `border --border`, `rounded-xs`, `px-1.5`, `text-eyebrow`, `title`
+`markdownPane.readOnlyHint`). Nothing switches the pane to edit mode. Nothing watches the file, so a
+change on disk shows after the header's reload, or when the pane is mounted again.
+
 **Admission (Cluster G; image fast-path).** Only two things still refuse a file: (1)
 **outside the known roots** (containment unchanged) and (2) **non-image binary** — a
 cheap sniff of the file's start (looks for a NUL byte in the first ~8000 bytes, the same
@@ -6494,12 +6502,49 @@ available** (every folder has memory: per-repo, or per-folder outside git, §3.1
 button (`rotate-ccw`, forces a bypass of the TTL cache → rereads disk); **close** button
 (`x`, `removeHelper`). Same 18×18 targets and `mousedown.stop` as the Markdown pane.
 
-**Tab strip (hot · decisions · timeline · Proposed).** Below the header, a `border-b --border`
+**Tab strip (hot · decisions · timeline · graph · Proposed).** Below the header, a `border-b --border`
 strip (`bg-bg`, `px-2`), `role=tablist`. Each tab: `padding 6px`, 11.5px; active in
 `--text` with a `1.5px --accent` underline (`absolute inset-x-1 bottom-0`), inactive in
 `--text-3` → `--text-2` on hover. Default = **hot** (the "where we left off"). Labels via
-`memoryPane.tab.*` (`hot`/`timeline` tech nouns left untranslated; `decisions` is
-translated in pt-BR).
+`memoryPane.tab.*` (`hot`/`timeline` tech nouns left untranslated; `decisions` and `graph` are
+translated in pt-BR). The strip stays on one line in a 320px pane, in both languages.
+
+**"graph" tab (memory U4).** A read-only picture of the pages that link to each other.
+Component: `MemoryGraphView.vue`, over the pure `lib/memory-graph.ts` (the data to a
+`CanvasDocument`) and the canvas host pieces of the Diagram pane (`createCanvasGraph` with
+`editable: false`, `renderCanvasDocument`, the palette, `fitCanvas`). The memory is read only
+while the tab is open; leaving the tab throws the picture away. The board fills the body with no
+padding, on the Diagram pane's dot grid. Dragging pans it, Ctrl/⌘ + wheel zooms (0.2 to 3).
+Nothing on it can be moved, drawn or edited. It is fitted to the pane when it is first drawn and
+after a reload; a resize or a theme switch keeps the view.
+
+- **Nodes.** One box (32px high, 12px label) per page that has at least one link, plus `hot` and
+  `decisions`. The label is the page's title cut to 40 characters with `…`; the box is as wide as
+  its label. The colour says what kind of page it is, from "kept up to date" to "history":
+
+  | Page                                                           | Node tone | What it reads as          |
+  | -------------------------------------------------------------- | --------- | ------------------------- |
+  | `decisions`, and `decision`, `gotcha`, `rule`, `concept` pages | `accent`  | knowledge kept up to date |
+  | `global-rule`, `global-gotcha`                                 | `amber`   | a lesson from every repo  |
+  | `hot`                                                          | `green`   | where you left off        |
+  | `card`, and any other page                                     | `default` | a work item, a plain page |
+  | `session`, `archive`, `learning`                               | `muted`   | history                   |
+
+- **Arrows.** One straight `muted` arrow per link, pointing at the linked page.
+- **Hover.** The app tooltip says the kind and the whole title (`Decision · …`), so colour is
+  never the only sign. The pointer is a hand over a node. No legend.
+- **Click.** Opens the page's file in a Markdown pane; a page already open shows its tab instead
+  of a second one. A page deleted since the graph was read says so in a `warning` toast
+  (`memoryPane.graph.pageGone`) and the graph is read again.
+- **Empty** (no page links to another): no board; centred title and body
+  (`memoryPane.graph.empty.*`), the same type as the memory-empty state.
+- **Truncated** (more than 300 pages qualify): a one-line note above the board (11px `--text-3`,
+  `border-b --border`, `padding 4px 10px`): "Showing 300 of 512 linked pages, the most linked
+  first." (`memoryPane.graph.truncated`).
+- **Loading and error:** one centred line (`memoryPane.graph.loading` / `memoryPane.graph.error`).
+  A large graph is laid out and drawn in slices, so the window keeps answering; the loading
+  line stays until the picture is whole.
+- **Reload** is the header's button. On this tab it reads every page again, redraws and fits.
 
 **Injection line (hot tab only, memory U2).** One line at the top of the hot tab body, above the note and also
 when there is no note: 11px `--text-3`, one line with `truncate` (the full text in the `title`), `10px` below it,
