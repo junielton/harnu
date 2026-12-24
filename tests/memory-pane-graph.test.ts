@@ -73,6 +73,8 @@ let proposals = false
 
 beforeEach(() => {
   installJsdomSvgShim()
+  // X6 asks what is under the pointer on release; jsdom has no layout to answer with.
+  document.elementFromPoint = () => null
   setActivePinia(createPinia())
   i18n.global.locale.value = 'en'
   graph = sample()
@@ -133,17 +135,25 @@ async function selectTab(w: VueWrapper, label: string): Promise<void> {
 const cell = (w: VueWrapper, id: string): Element | null =>
   w.element.querySelector(`[data-cell-id="${id}"]`)
 
+/** The whole picture is up: the loading line goes once the last arrow is in. */
+const drawn = (w: VueWrapper): boolean =>
+  !w.find('[data-testid="memory-graph-loading"]').exists() &&
+  w.element.querySelectorAll('.x6-edge').length === graph.edges.length
+
 async function openGraph(): Promise<VueWrapper> {
   const w = await open()
   await selectTab(w, 'graph')
-  await waitFor('the graph to be drawn', () => cell(w, 'roadmap/T1') !== null)
+  await waitFor('the graph to be drawn', () => cell(w, 'roadmap/T1') !== null && drawn(w))
   return w
 }
 
 async function click(el: Element): Promise<void> {
   const target = el.querySelector('rect')!
   down(target, [20, 20])
-  up([20, 20])
+  // Released over the node, as a real click is (it bubbles on to the document).
+  target.dispatchEvent(
+    new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 20, clientY: 20 })
+  )
   await flushPromises()
 }
 
@@ -157,7 +167,7 @@ describe('Memory pane — graph tab', () => {
     expect(api.memoryGraph).not.toHaveBeenCalled()
 
     await selectTab(w, 'graph')
-    await waitFor('the graph to be drawn', () => cell(w, 'roadmap/T1') !== null)
+    await waitFor('the graph to be drawn', () => cell(w, 'roadmap/T1') !== null && drawn(w))
 
     expect(api.memoryGraph).toHaveBeenCalledWith(WT, false)
     expect(cell(w, 'pages/parser')).not.toBeNull()
@@ -295,7 +305,7 @@ describe('Memory pane — graph tab', () => {
     root.setProperty('--color-accent', '#aaaaaa')
     root.setProperty('--color-text-3', '#bbbbbb')
     useThemeStore().set('default-light')
-    await waitFor('the new colours', () => stroke() === '#aaaaaa')
+    await waitFor('the new colours', () => stroke() === '#aaaaaa' && arrows().includes('#bbbbbb'))
 
     expect(arrows()).toContain('#bbbbbb')
     expect(arrows()).not.toContain('#222222')
