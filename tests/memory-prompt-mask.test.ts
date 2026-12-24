@@ -112,6 +112,8 @@ const MASKED: [string, string, string][] = [
   [`redis://:${V}@one.${HOST},redis://:${W}@two.${HOST}`, V, `@two.${HOST}`],
   [`postgres://u:${V}/x@one.${HOST},postgres://u:${W}/y@two.${HOST}`, V, `@one.${HOST}`],
   [`https://${V}@one.${HOST},postgres://u:ab#${W}@two.${HOST}`, W, `@two.${HOST}`],
+  // With no `,` or `;` between them, after one lone token comes the next.
+  [`https://${V}@one.${HOST}/?next=https://${W}@two.${HOST}`, W, `@two.${HOST}`],
   // A comma and a scheme inside a password do not cut it.
   [`postgres://bob:${V},x://y/z@${HOST}`, V, `@${HOST}`],
   // A URL password with no user, and two more commands that take one.
