@@ -19,12 +19,15 @@ import {
   XSquare,
   Smartphone,
   SquareTerminal,
+  Target,
   Trash2,
   X
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/ui'
 import { useSessionsStore } from '../stores/sessions'
+import { useWorkersStore } from '../stores/workers'
+import { isBlockedFolder } from '../lib/worker-form'
 import { useKeybindingsStore } from '../stores/keybindings'
 import { useSessionActions, type SessionAction } from '../composables/useSessionActions'
 import { useKeyboardReturn } from '../composables/useKeyboardReturn'
@@ -56,6 +59,7 @@ import { closeOtherTabsOf, closeTabOf, focusTabOf, splitTabOf } from '../lib/tab
 const ui = useUiStore()
 const tabsStore = useTabsStore()
 const sessions = useSessionsStore()
+const workers = useWorkersStore()
 const keybindings = useKeybindingsStore()
 // The menu items and their keyboard bindings (App.vue) run the same functions.
 const actions = useSessionActions()
@@ -320,6 +324,24 @@ const entries = computed<MenuEntry[]>(() => {
   )
 })
 
+/**
+ * "Hand off to a worker…" needs a transcript to write the brief from, so no synthetic row or
+ * terminal; never a worker's own session, nor one in a folder where agents are blocked.
+ */
+function canHandOff(sessionId: string): boolean {
+  const folder = sessions.folders.find((f) => f.sessions.some((s) => s.sessionId === sessionId))
+  const session = folder?.sessions.find((s) => s.sessionId === sessionId)
+  return (
+    !!folder &&
+    !!session &&
+    !session.synthetic &&
+    !session.isShellTerminal &&
+    !session.isSidechain &&
+    !sessions.isWorkerSession(sessionId) &&
+    !isBlockedFolder(folder.path, sessions.agentDeniedPaths, sessions.folders)
+  )
+}
+
 const sessionEntries = computed<MenuEntry[]>(() => {
   const id = menuState.value.sessionId
   if (!id) return []
@@ -360,6 +382,13 @@ const sessionEntries = computed<MenuEntry[]>(() => {
     item('fork', t('actions.fork'), Copy),
     item('restart', t('actions.restart'), RotateCcw),
     item('open-in-new-tab', t('actions.openInNewTab'), ExternalLink),
+    {
+      id: 'hand-off',
+      kind: 'item',
+      label: t('automations.worker.handOff'),
+      icon: Target,
+      onSelect: (sessionId) => workers.handOff(sessionId)
+    },
     { id: 'sep-copy', kind: 'separator' },
     item('copy-session-id', t('actions.copySessionId'), Hash),
     item('copy-transcript-path', t('actions.copyTranscriptPath'), FileText),
@@ -400,6 +429,7 @@ const sessionEntries = computed<MenuEntry[]>(() => {
     if (action) return actions.visible(action, id)
     if (e.id === 'sep-boot') return actions.visible('retryBoot', id)
     if (NEEDS_TRANSCRIPT.has(e.id)) return !isSynthetic
+    if (e.id === 'hand-off') return canHandOff(id)
     return true
   })
 })
