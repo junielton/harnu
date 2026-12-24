@@ -127,6 +127,30 @@ describe('buildMemoryGraphDocument', () => {
     expect(a.height).toBe(32)
   })
 
+  // Widths measured on 12px Noto Sans, with the CJK and emoji faces it falls back to.
+  it.each([
+    ['Chinese', '漢'.repeat(40), 480],
+    ['Japanese', 'あア'.repeat(20), 480],
+    ['fullwidth', 'Ａ'.repeat(40), 480],
+    ['emoji', '🚀'.repeat(40), 593],
+    ['wide capitals', 'WWWWWWWW MMMMMMMM WWWWWWWW MMMMMMMM WWW', 400],
+    ['round capitals', 'GOOGLE OAUTH QUOTA DOWNGRADED QUOTE GOOD', 312]
+  ])('gives a title in %s a box that holds it', (_, title, textWidth) => {
+    const [box] = buildMemoryGraphDocument(data([node('pages/a', 'gotcha', title)], [])).nodes
+    expect(box.width).toBeGreaterThanOrEqual(textWidth + 8)
+  })
+
+  it.each([
+    'the login form drops the session cookie',
+    'ROTATE THE API KEYS BEFORE THE RELEASE',
+    'memory window summary mismatch',
+    'Where we left off',
+    'pages/gotcha-empty'
+  ])('keeps the size of the box of an ordinary title: %s', (title) => {
+    const [box] = buildMemoryGraphDocument(data([node('pages/a', 'gotcha', title)], [])).nodes
+    expect(box.width).toBe(title.length * 7 + 24)
+  })
+
   it('draws every arrow straight and muted', () => {
     const doc = buildMemoryGraphDocument(data(nodes, edges))
     expect(doc.edges.every((e) => e.router === 'normal')).toBe(true)
