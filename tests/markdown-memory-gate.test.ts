@@ -12,7 +12,8 @@ const h = vi.hoisted(() => ({
   roots: [] as string[],
   userData: '',
   overrides: {} as Record<string, { mode: 'central'; root: string } | { mode: 'in-project' }>,
-  overrideReads: [] as string[]
+  overrideReads: [] as string[],
+  handlers: new Map<string, (e: unknown, args: unknown) => Promise<unknown>>()
 }))
 
 vi.mock('electron', () => ({
@@ -20,7 +21,12 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {},
   BrowserWindow: class {},
-  ipcMain: { handle: (): void => {}, on: (): void => {} }
+  ipcMain: {
+    handle: (channel: string, fn: (e: unknown, args: unknown) => Promise<unknown>): void => {
+      h.handlers.set(channel, fn)
+    },
+    on: (): void => {}
+  }
 }))
 vi.mock('../src/main/user-projects', async (original) => ({
   ...(await original<typeof import('../src/main/user-projects')>()),
@@ -42,6 +48,7 @@ import { writeMarkdownFile } from '../src/main/markdown-write'
 import { notifyMarkdownChanged } from '../src/main/markdown-watch'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import type { CommandBridge } from '../src/main/command-bridge'
+import { registerMemoryReadHandlers } from '../src/main/memory-ipc'
 import { writeGlobalMemoryConfig } from '../src/main/memory-location'
 import { centralMemoryFolderName } from '../src/main/mcp/memory-core'
 import { clearRootCache } from '../src/main/data-dir'
@@ -237,5 +244,34 @@ describe('a memory page in central storage', () => {
     expect(gitProbeCounters().spawns).toBe(spawns)
     // The settings are read for the one repo whose memory folder this is.
     expect(h.overrideReads).toEqual([repo])
+  })
+})
+
+describe('memory:graph', () => {
+  const graph = (folder: string): Promise<unknown> => {
+    registerMemoryReadHandlers()
+    return h.handlers.get('memory:graph')!({}, { folder })
+  }
+
+  it('gives a central memory whose node files open', async () => {
+    await write(path.join(memory, 'pages', 'a.md'), '# A\n\n[[b]]\n')
+    await write(path.join(memory, 'pages', 'b.md'), '# B\n')
+
+    const result = (await graph(repo)) as {
+      ok: true
+      data: { memoryDir: string; nodes: { id: string; file: string }[] }
+    }
+
+    expect(result.ok).toBe(true)
+    expect(result.data.memoryDir).toBe(memory)
+    const node = result.data.nodes.find((n) => n.id === 'pages/a')!
+    expect(await read(path.join(result.data.memoryDir, node.file))).toMatchObject({
+      ok: true,
+      readOnly: true
+    })
+  })
+
+  it('refuses a folder Harnu does not know', async () => {
+    expect(await graph(path.join(tmp, 'stranger'))).toEqual({ ok: false, error: 'outside-roots' })
   })
 })
