@@ -382,7 +382,12 @@ export function wordSearch(query: string): WordSearch {
 
       const text = scan.content.split(/\r?\n/)
       const matches: MemoryMatch[] = [...lines]
-        .sort((a, b) => holds.get(b)! - holds.get(a)! || a - b)
+        .sort(
+          (a, b) =>
+            Number(asWritten.has(b)) - Number(asWritten.has(a)) ||
+            holds.get(b)! - holds.get(a)! ||
+            a - b
+        )
         .slice(0, MEMORY_QUERY_PAGE_MATCHES)
         .map((line) => ({ page: scan.page, line, text: elideLine(text[line - 1].trim()) }))
 
