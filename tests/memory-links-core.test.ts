@@ -64,7 +64,7 @@ describe('AC-3 — parseLinks', () => {
       '~~~', // 19: too short
       '[[still-tilde]]', // 20
       '~~~~~', // 21
-      'A lone ` backtick keeps [[lone]] and `` [[unmatched]] ` here', // 22
+      'A lone ` backtick keeps [[lone]] and `` [[unmatched]] here', // 22
       '```inline``` [[not-a-fence]]', // 23
       'An escaped \\` opens nothing: [[escaped]] `', // 24
       '#nospace [[hashtag]]', // 25
