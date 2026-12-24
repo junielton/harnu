@@ -3,9 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { forgetDraft, setDraftDirty } from '../lib/unsaved-drafts'
 import { useI18n } from 'vue-i18n'
-import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from '@lucide/vue'
+import { Redo2, RotateCcw, Save, Shapes, Undo2 } from '@lucide/vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
+import CanvasViewControls from './canvas/CanvasViewControls.vue'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useThemeStore } from '../stores/theme'
@@ -1805,7 +1806,9 @@ async function save(): Promise<void> {
 }
 
 // ── Toolbar placement (design.md §6 "Diagram pane → Toolbar") ────────────
-const clusterEl = ref<HTMLElement | null>(null)
+const clusterRef = ref<InstanceType<typeof CanvasViewControls> | null>(null)
+const clusterEl = (): HTMLElement | null =>
+  (clusterRef.value?.$el as HTMLElement | undefined) ?? null
 const toolbarEl = ref<HTMLElement | null>(null)
 /** The pane is too narrow for bar and zoom cluster on one row. */
 const toolbarOwnRow = ref(false)
@@ -1819,7 +1822,7 @@ const toolbarOwnRow = ref(false)
 function measureToolbar(): void {
   try {
     const box = bodyEl.value
-    const cluster = clusterEl.value
+    const cluster = clusterEl()
     const bar = toolbarEl.value?.querySelector<HTMLElement>('[role="toolbar"]')
     if (!box || !cluster || !bar) return
     toolbarOwnRow.value = toolbarNeedsOwnRow(
@@ -1856,7 +1859,7 @@ function measureStylePanel(): void {
   const box = bodyEl.value
   if (box && box.clientWidth > 0) panelCollapsed.value = stylePanelCollapsed(box.clientWidth)
   void nextTick(() => {
-    const cluster = clusterEl.value
+    const cluster = clusterEl()
     if (!cluster) return
     const bar = toolbarEl.value
     panelTop.value = stylePanelTop(
@@ -2248,44 +2251,15 @@ useFocusRegion(props.pane.id, rootEl, {
 
       <!-- Floating control cluster: absolute to the VIEWPORT, so it neither
            pans nor scales — the anatomy PrStackCanvas established (design.md §6). -->
-      <div
+      <CanvasViewControls
         v-if="state.status === 'ready'"
-        ref="clusterEl"
-        class="absolute left-3 top-3 inline-flex items-center gap-0.5 rounded border border-border bg-surface p-1 shadow-pop"
-        @pointerdown.stop
-        @mousedown.stop
-      >
-        <button
-          class="grid h-[26px] w-[26px] place-items-center rounded-sm text-text-3 transition-colors hover:bg-surface-2 hover:text-text"
-          :title="$t('diagramPane.fit')"
-          :aria-label="$t('diagramPane.fit')"
-          @click="onFit"
-        >
-          <Scan :size="13" />
-        </button>
-        <button
-          class="grid h-[26px] w-[26px] place-items-center rounded-sm text-text-3 transition-colors hover:bg-surface-2 hover:text-text"
-          :title="$t('diagramPane.zoomOut')"
-          :aria-label="$t('diagramPane.zoomOut')"
-          @click="onZoom(1 / 1.2)"
-        >
-          <Minus :size="13" />
-        </button>
-        <span
-          data-testid="diagram-zoom"
-          class="grid h-[26px] min-w-[34px] place-items-center text-[11px] tabular-nums text-text-4"
-        >
-          {{ zoomPct }}%
-        </span>
-        <button
-          class="grid h-[26px] w-[26px] place-items-center rounded-sm text-text-3 transition-colors hover:bg-surface-2 hover:text-text"
-          :title="$t('diagramPane.zoomIn')"
-          :aria-label="$t('diagramPane.zoomIn')"
-          @click="onZoom(1.2)"
-        >
-          <Plus :size="13" />
-        </button>
-      </div>
+        ref="clusterRef"
+        :zoom-pct="zoomPct"
+        readout-testid="diagram-zoom"
+        @fit="onFit"
+        @zoom-out="onZoom(1 / 1.2)"
+        @zoom-in="onZoom(1.2)"
+      />
 
       <!-- Tool bar: top-centre of the VIEWPORT (neither pans nor zooms), or its
            own row under the zoom cluster when the pane is too narrow for both

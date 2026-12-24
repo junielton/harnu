@@ -6512,11 +6512,23 @@ translated in pt-BR). The strip stays on one line in a 320px pane, in both langu
 **"graph" tab (memory U4).** A read-only picture of the pages that link to each other.
 Component: `MemoryGraphView.vue`, over the pure `lib/memory-graph.ts` (the data to a
 `CanvasDocument`) and the canvas host pieces of the Diagram pane (`createCanvasGraph` with
-`editable: false`, `renderCanvasDocument`, the palette, `fitCanvas`). The memory is read only
-while the tab is open; leaving the tab throws the picture away. The board fills the body with no
-padding, on the Diagram pane's dot grid. Dragging pans it, Ctrl/⌘ + wheel zooms (0.2 to 3).
-Nothing on it can be moved, drawn or edited. It is fitted to the pane when it is first drawn and
-after a reload; a resize or a theme switch keeps the view.
+`editable: false`, the palette, `fitCanvas`, `zoomCanvasBy`, `CanvasViewControls`). The memory
+is read only while the tab is open; leaving the tab throws the picture away. The board fills the
+body with no padding, on the Diagram pane's dot grid. Nothing on it can be moved, drawn or edited.
+
+- **How the view opens** (first draw and after a reload). A label is 12px and cannot be read under
+  9px on screen, so the board **never opens below 75% zoom**. If the whole picture fits at 75% or
+  more, it is fitted (never above 100%). If not, it opens at 75% on the biggest group, showing no
+  more than the fit padding of nothing past the edge of the picture. A resize or a theme switch
+  keeps the view.
+- **Moving around** is what the Diagram pane does: drag to pan (`grab`, `grabbing` while
+  dragging), Ctrl/⌘ + wheel to zoom (0.2 to 3), and the same floating cluster at the top left —
+  Fit to view, zoom out, the percent, zoom in (`canvas/CanvasViewControls.vue`). Fit to view shows
+  the whole picture, however small its labels get. The keyboard reaches the cluster only: it can
+  zoom and fit, but not pan or open a page.
+- **Layout.** Each connected group of pages is laid out on its own. The groups are placed in rows,
+  the biggest first, 96px apart. Groups of two or three come last, in a grid of equal columns, the
+  page with most links on top and the others under it.
 
 - **Nodes.** One box (32px high, 12px label) per page that has at least one link, plus `hot` and
   `decisions`. The label is the page's title cut to 40 characters with `…`; the box is as wide as
@@ -6532,7 +6544,8 @@ after a reload; a resize or a theme switch keeps the view.
 
 - **Arrows.** One straight `muted` arrow per link, pointing at the linked page.
 - **Hover.** The app tooltip says the kind and the whole title (`Decision · …`), so colour is
-  never the only sign. The pointer is a hand over a node. No legend.
+  never the only sign. `hot` and `decisions` say their title alone: one of each, and the kind
+  would repeat it. The pointer is a hand over a node. No legend.
 - **Click.** Opens the page's file in a Markdown pane; a page already open shows its tab instead
   of a second one. A page deleted since the graph was read says so in a `warning` toast
   (`memoryPane.graph.pageGone`) and the graph is read again.

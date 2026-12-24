@@ -196,7 +196,7 @@ interface Box {
 function groupBoxes(doc: CanvasDocument): (Box & { size: number })[] {
   const out = new Map<string, Box & { size: number }>()
   for (const n of doc.nodes) {
-    const key = n.id.slice(0, 'pages/g00'.length)
+    const key = n.id.slice(0, n.id.lastIndexOf('-'))
     const b = out.get(key) ?? {
       left: Infinity,
       top: Infinity,

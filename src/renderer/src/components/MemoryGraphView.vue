@@ -7,14 +7,17 @@ import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import {
   applyCanvasPalette,
+  CANVAS_FIT_PADDING,
   createCanvasGraph,
   fitCanvas,
   restyleCanvasEdge,
-  restyleCanvasNode
+  restyleCanvasNode,
+  zoomCanvasBy
 } from './canvas/canvas-graph'
 import { toX6Cells } from './canvas/canvas-cells'
+import CanvasViewControls from './canvas/CanvasViewControls.vue'
 import { readCanvasPalette } from './canvas/canvas-theme'
-import { buildMemoryGraphDocumentInSlices } from '../lib/memory-graph'
+import { buildMemoryGraphDocumentInSlices, memoryGraphView } from '../lib/memory-graph'
 import type { CanvasDocument } from '../../../main/canvas-core'
 import type { MemoryGraph } from '../../../preload'
 
@@ -42,14 +45,12 @@ const DRAW_SLICE = 100
 const FALLBACK_SIZE = { width: 600, height: 400 }
 /** Page kinds with a name of their own; any other is just a page. */
 const NAMED_KINDS = new Set([
-  'decisions',
   'decision',
   'gotcha',
   'rule',
   'concept',
   'global-rule',
   'global-gotcha',
-  'hot',
   'card',
   'session',
   'archive',
@@ -65,7 +66,7 @@ let board: HTMLElement | null = null
 let graph: Graph | null = null
 let doc: CanvasDocument | null = null
 let observer: ResizeObserver | null = null
-/** The board has had no real size yet: fit as soon as it gets one. */
+/** The board has had no real size yet: frame the picture as soon as it gets one. */
 let needsFit = false
 let alive = true
 /** Every read or redraw takes a number; an older one stops at its next turn. */
@@ -91,10 +92,36 @@ function disposeGraph(): void {
   board = null
 }
 
+/** What the view shows, in percent. */
+const zoomPct = ref(100)
+
+/** Open the picture: whole when its labels can be read, else readable on the biggest group. */
+function frame(): void {
+  if (!graph || !doc) return
+  const measured = size()
+  needsFit = !measured
+  const view = memoryGraphView(doc, measured ?? FALLBACK_SIZE, CANVAS_FIT_PADDING)
+  if (view.fit) fitCanvas(graph)
+  else {
+    graph.zoomTo(view.zoom)
+    graph.centerPoint(view.x, view.y)
+  }
+}
+
+function onFit(): void {
+  if (graph) fitCanvas(graph)
+}
+
+function onZoom(factor: number): void {
+  if (graph) zoomCanvasBy(graph, factor)
+}
+
 /** The kind and the whole title: the colour of a box is never the only sign. */
 function hoverText(id: string): string | null {
   const node = data.value?.nodes.find((n) => n.id === id)
   if (!node) return null
+  // The two root pages are their own kind: saying it again says nothing.
+  if (node.kind === 'hot' || node.kind === 'decisions') return node.title
   const kind = NAMED_KINDS.has(node.kind) ? node.kind : 'page'
   return `${t(`memoryPane.graph.kind.${kind}`)} · ${node.title}`
 }
@@ -125,7 +152,6 @@ async function openPage(id: string): Promise<void> {
 function ensureGraph(): Graph {
   if (graph) return graph
   const measured = size()
-  needsFit = !measured
   board = document.createElement('div')
   hostEl.value!.appendChild(board)
   graph = createCanvasGraph({
@@ -139,6 +165,7 @@ function ensureGraph(): Graph {
     if (text) view.container.setAttribute('title', text)
   })
   graph.on('node:click', ({ node }) => void openPage(node.id))
+  graph.on('scale', ({ sx }) => (zoomPct.value = Math.round(sx * 100)))
   return graph
 }
 
@@ -198,8 +225,7 @@ async function load(rebuild: boolean): Promise<void> {
   await nextTick()
   const paintedIn = theme.current
   if (!(await draw(mine)) || !graph) return
-  if (size()) fitCanvas(graph)
-  else needsFit = true
+  frame()
   status.value = 'ready'
   // The theme changed while the slices went in: the first ones carry the old colours.
   if (theme.current !== paintedIn) await recolour(mine)
@@ -229,10 +255,7 @@ onMounted(() => {
       const measured = size()
       if (!graph || !measured) return
       graph.resize(measured.width, measured.height)
-      if (needsFit && status.value === 'ready') {
-        needsFit = false
-        fitCanvas(graph)
-      }
+      if (needsFit && status.value === 'ready') frame()
     })
     observer.observe(hostEl.value)
   }
@@ -263,6 +286,14 @@ onBeforeUnmount(() => {
     </p>
     <div class="relative min-h-0 flex-1">
       <div ref="hostEl" class="memory-graph absolute inset-0 overflow-hidden" />
+      <CanvasViewControls
+        v-if="status === 'ready'"
+        :zoom-pct="zoomPct"
+        readout-testid="memory-graph-zoom"
+        @fit="onFit"
+        @zoom-out="onZoom(1 / 1.2)"
+        @zoom-in="onZoom(1.2)"
+      />
       <div
         v-if="status === 'loading'"
         class="absolute inset-0 grid place-items-center bg-bg text-text-3"

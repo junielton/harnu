@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **See how your project memory connects.** The Memory pane has a new **graph** tab: one box for each page that links to another with `[[page-name]]` (plus `hot` and `decisions`), one arrow per link, coloured by the kind of page. Hover a box for its kind and full title, click it to open the page. It is read only, and shows the 300 most linked pages when there are more.
+- **See how your project memory connects.** The Memory pane has a new **graph** tab: one box for each page that links to another with `[[page-name]]` (plus `hot` and `decisions`), one arrow per link, coloured by the kind of page. Linked pages are drawn together, biggest group first, and it opens at a size where the titles can be read. Hover a box for its kind and full title, click it to open the page, drag to move, and use Ctrl/⌘ + wheel or the buttons to zoom. It is read only, and shows the 300 most linked pages when there are more.
 - **A memory page kept in central storage can be opened from the graph.** It opens for reading only, with a **Read only** chip in place of the edit button; reload shows changes made on disk. Only memory pages of folders you have in Harnu are opened this way, and nothing can write them through it.
 
 ### Changed
