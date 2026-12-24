@@ -85,4 +85,17 @@ describe('no direct child_process outside the spawn runner (AC-2)', () => {
     expect(index).toMatch(/startSpawnRunner\(/)
     expect(index).toMatch(/utilityProcess\.fork\(join\(__dirname, 'spawn-helper\.js'\)/)
   })
+
+  // Automations P8 S-3: `runFile` asks the git guard by itself; `spawnChild` starts at once and cannot.
+  it('git is started with spawnChild only after the guard answered', () => {
+    const found = walk(SRC).flatMap((f) =>
+      code(readFileSync(f, 'utf8'))
+        .filter((line) => /spawnChild\(\s*['"`]git['"`]/.test(line))
+        .map((line) => `${path.relative(SRC, f)}: ${line.trim()}`)
+    )
+    expect(found).toEqual([
+      "reaper/scanner-shell.ts: const a = spawnChild('git', from.args, { env: from.env, windowsHide: true })",
+      "reaper/scanner-shell.ts: const b = spawnChild('git', to.args, { env: to.env, windowsHide: true })"
+    ])
+  })
 })

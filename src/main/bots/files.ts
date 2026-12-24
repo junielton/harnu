@@ -461,3 +461,31 @@ export async function saveHome(
     return { ok: false, error: isBadHome(e) ? 'badHome' : 'homeFailed' }
   }
 }
+
+/** The real path of `p`; of its nearest folder that exists, plus the rest, when it is not there. */
+export async function nearestReal(p: string): Promise<string> {
+  const full = path.resolve(p)
+  try {
+    return await fs.realpath(full)
+  } catch (e) {
+    const up = path.dirname(full)
+    if (errorCode(e) !== 'ENOENT' || up === full) throw e
+    return path.join(await nearestReal(up), path.basename(full))
+  }
+}
+
+/** Whether `p` is where its name says inside `root`: no part of it below `root` is a link, not even a dead one. */
+export async function staysIn(root: string, p: string): Promise<boolean> {
+  const rel = path.relative(root, p)
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return false
+  let at = root
+  for (const part of rel.split(path.sep).filter(Boolean)) {
+    at = path.join(at, part)
+    try {
+      if ((await fs.lstat(at)).isSymbolicLink()) return false
+    } catch (e) {
+      return errorCode(e) === 'ENOENT'
+    }
+  }
+  return true
+}
