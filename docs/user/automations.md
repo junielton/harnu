@@ -87,12 +87,14 @@ The form asks for:
 - **Ends when**: the pull request merges or closes, its branch's checks pass a number of times in a row, a mission step is done, a card is done, or you confirm it. All but the last need a target, picked under it.
 - **Wakes when**: a check turns red, someone reviews or comments, the branch has a conflict (these three need a pull request or a checks finish), a mission step is done, or every morning at 09:00.
 - **Gives up**: after 7 days or 10 wakes unless you change it.
-- **Brief**: what it needs to know.
-- **Allowed to**: the same permission mode as your own sessions in that project, named under it. If the folder runs with permission checks off, the form says so in red: no approval will come to you.
+- **Brief**: what it needs to know. If you clear it, none is written for you.
+- **Allowed to**: the same permission mode as your own sessions in that project: the one Harnu is set to launch with, else the default in your Claude Code settings, with the project's own settings counted. The form names it and says what runs without asking. It says so in red when permission checks are off, when Claude Code decides by itself, or when the mode could not be read. When nothing sets a mode, it says the worker runs with Claude Code's own default.
 
-A pull request that already has a worker cannot get a second one: the form says so and links to it. **Start worker** opens the new worker's page.
+While Harnu looks for the branch's pull request, **Ends when** has nothing selected and **Start worker** waits. You can choose a finish yourself at any moment. If the pull request cannot be read, the form says so and you pick what ends the worker.
 
-**In the sidebar**, a worker's sessions are folded under **Show {n} workers** below the folder's other sessions, each with a **Worker** badge when shown. A worker that needs you does not unfold them: it reaches you through Needs you and Your move.
+A pull request that already has a worker cannot get a second one: the form says so and links to it, and keeps what you typed. **Start worker** opens the new worker's page.
+
+**In the sidebar**, a worker's sessions are folded under **Show {n} workers** below the folder's other sessions, each with a **Worker** badge when shown. They do not age out into the older sessions, and the sidebar filter shows one that matches. An archived one appears with the other archived sessions. A worker that needs you does not unfold them: it reaches you through Needs you and Your move.
 
 **The cards.** Each worker has a card with its goal, its project and branch, its state (**Asleep**, **Working**, **Needs you**, **Stopped**), how far it is, what it is waiting for, how often it woke and who started it. The progress line depends on what ends the job: for a pull request it reads **Opened · Checks · Review · Merged**, and it can go back a step when a check turns red. Cards that need you come first, then stopped, working and asleep ones; they keep their places while your pointer is over them. Past six cards, **Show all** opens the rest.
 
