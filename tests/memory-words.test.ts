@@ -7,6 +7,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { substringMatcher } from '../src/main/mcp/memory-rank-core'
 import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
+import { SIGNS_AS_THEY_ARE } from '../src/main/mcp/memory-words-core'
 import { realTmpdir } from './helpers/tmp'
 
 let root: string
@@ -568,5 +569,14 @@ describe('U4 S-5 delta 1 — at most 8 lines a page', () => {
     const answer = await queryMemory(dir, 'alpha')
     expect(answer.matches).toHaveLength(8)
     expect(answer.truncated).toBe(false)
+  })
+})
+
+describe('U4 S-5 delta 1 — the signs folding passes over', () => {
+  it('holds only signs that no Unicode form changes and that are no mark', () => {
+    for (const sign of SIGNS_AS_THEY_ARE) {
+      expect(sign.normalize('NFKD')).toBe(sign)
+      expect(sign).not.toMatch(/\p{M}/u)
+    }
   })
 })
