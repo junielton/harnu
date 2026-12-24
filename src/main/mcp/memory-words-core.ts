@@ -177,7 +177,8 @@ function runWords(run: string): Word[] {
   return cut.map(({ key, parts }) => ({ key, shown: cut.length === 1 ? written : key, parts }))
 }
 
-export function queryWords(query: string): QueryWords {
+/** `asking`: words that also do not count, unless no other word of the query does. */
+export function queryWords(query: string, asking?: ReadonlySet<string>): QueryWords {
   const words = new Map<string, Word>()
   const wholes = new Set<string>()
   for (const [chunk] of query.normalize('NFC').replace(CONTRACTION, '').matchAll(IDENTIFIER)) {
@@ -193,7 +194,11 @@ export function queryWords(query: string): QueryWords {
     }
   }
   const all = [...words.keys()]
-  const counted = all.filter((key) => !COMMON_WORDS.has(key))
+  let counted = all.filter((key) => !COMMON_WORDS.has(key))
+  if (asking) {
+    const about = counted.filter((key) => !asking.has(key))
+    if (about.length) counted = about
+  }
   const keys = (counted.length ? counted : all).slice(0, QUERY_WORDS_MAX)
   return {
     keys,
@@ -278,8 +283,8 @@ export interface Outline {
   headings: readonly number[]
 }
 
-export function wordSearch(query: string): WordSearch {
-  const { keys, shown, parts, wholes } = queryWords(query)
+export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSearch {
+  const { keys, shown, parts, wholes } = queryWords(query, asking)
   const terms = new Map(keys.map((key, at) => [key, at]))
   // The words written with capitals, which a line also holds by their parts in a row.
   const split = parts.flatMap((of, at) => (of ? [{ at, of }] : []))
