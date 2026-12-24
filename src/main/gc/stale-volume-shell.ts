@@ -12,15 +12,21 @@ export function staleLedgerFile(userDataDir: string): string {
   return path.join(userDataDir, STALE_LEDGER_FILE)
 }
 
+/**
+ * Only a missing file reads as empty. Anything else throws: an empty set would raise every warning
+ * again, and the next write would overwrite the ledger.
+ */
 export async function readStaleLedger(file: string): Promise<Set<string>> {
+  let raw: string
   try {
-    const keys = (JSON.parse(await fs.readFile(file, 'utf8')) as { keys?: unknown }).keys
-    return new Set(
-      Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : []
-    )
-  } catch {
-    return new Set()
+    raw = await fs.readFile(file, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return new Set()
+    throw err
   }
+  const keys = (JSON.parse(raw) as { keys?: unknown }).keys
+  if (!Array.isArray(keys)) throw new Error(`stale-volume ledger has no keys list: ${file}`)
+  return new Set(keys.filter((k): k is string => typeof k === 'string'))
 }
 
 /** Atomic: write `<file>.tmp`, then rename over the target. */

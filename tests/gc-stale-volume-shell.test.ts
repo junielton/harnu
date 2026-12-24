@@ -33,11 +33,23 @@ describe('the stale-volume ledger', () => {
     expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ version: 1, keys: ['a', 'b'] })
   })
 
-  it('a missing or corrupt file reads as empty', async () => {
+  it('a missing file reads as empty', async () => {
+    expect((await readStaleLedger(staleLedgerFile(dir))).size).toBe(0)
+  })
+
+  it('a file that cannot be read or parsed rejects instead of reading as empty', async () => {
     const file = staleLedgerFile(dir)
-    expect((await readStaleLedger(file)).size).toBe(0)
     await fs.writeFile(file, '{not json', 'utf8')
-    expect((await readStaleLedger(file)).size).toBe(0)
+    await expect(readStaleLedger(file)).rejects.toThrow()
+    await fs.writeFile(file, JSON.stringify({ version: 1, keys: 'a' }), 'utf8')
+    await expect(readStaleLedger(file)).rejects.toThrow('no keys list')
+    await fs.rm(file)
+    await fs.mkdir(file) // a read error that is not ENOENT
+    await expect(readStaleLedger(file)).rejects.toThrow()
+  })
+
+  it('drops entries that are not strings', async () => {
+    const file = staleLedgerFile(dir)
     await fs.writeFile(file, JSON.stringify({ version: 1, keys: [1, 'ok', null] }), 'utf8')
     expect([...(await readStaleLedger(file))]).toEqual(['ok'])
   })

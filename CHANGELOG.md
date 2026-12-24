@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-24
+
+### Fixed
+
+- **A damaged stale-volume record no longer repeats old warnings.** If Harnu cannot read the list of volumes it already warned about, it now skips the check and leaves the file alone, instead of treating the list as empty and overwriting it.
+
 ## 2026-11-07
 
 ### Added

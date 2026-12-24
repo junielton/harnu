@@ -94,6 +94,21 @@ function service(scan: (req: ScanRequest) => Promise<ContainersSnapshot>): {
 }
 
 describe('the stale-volume alert', () => {
+  it('a ledger it cannot read skips the check and is left as it was', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await fs.writeFile(staleLedgerFile(dir), '{not json', 'utf8')
+    const { svc, alerts } = service(async () => mounting())
+    await expect(svc.scan()).resolves.toMatchObject({ dockerAvailable: true })
+    expect(alerts).toEqual([])
+    expect(await fs.readFile(staleLedgerFile(dir), 'utf8')).toBe('{not json')
+    expect(error).toHaveBeenCalled()
+    // Repaired: the same service reads it on the next scan.
+    await fs.writeFile(staleLedgerFile(dir), JSON.stringify({ version: 1, keys: [] }), 'utf8')
+    await svc.scan()
+    expect(alerts).toHaveLength(1)
+    error.mockRestore()
+  })
+
   it('fires once, on the scan where a live project mounts a kept volume', async () => {
     const { svc, alerts } = service(async () => mounting())
     await svc.scan()
