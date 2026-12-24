@@ -19,6 +19,12 @@ import { substringMatcher, type Found } from './memory-rank-core'
 /** The most words of a query that count. One bit each in a line's mask. */
 export const QUERY_WORDS_MAX = 32
 
+/**
+ * From this many words on, one shared word is noise: a page holding only some of them needs two,
+ * or the one the memory has when it has no more.
+ */
+const TWO_WORDS_FROM = 4
+
 /** BM25. */
 const K1 = 1.2
 const B = 0.75
@@ -272,7 +278,10 @@ export function wordSearch(query: string): WordSearch {
   const found = (titleOf: (page: string, content: string) => string): PageFound[] => {
     // The words this memory has at all: a word nobody holds sets no page apart.
     const known = keys.filter((_, at) => df[at] > 0).length
-    return scans.map((scan) => {
+    const need = keys.length >= TWO_WORDS_FROM ? Math.min(2, known) : 1
+    // A page with the query as written holds every word, however its words are cut.
+    const enough = (scan: Scan): boolean => scan.asWritten.length > 0 || bits(scan.held) >= need
+    return scans.filter(enough).map((scan) => {
       const asWritten = new Set(scan.asWritten)
       const missing = asWritten.size ? [] : shown.filter((_, at) => !(scan.held & (1 << at)))
       // A line with the query as written holds every word.
