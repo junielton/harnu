@@ -13,6 +13,12 @@ const V = J('Zq9', 'xLm2', 'Ra7', 'vT4', 'bN8', 'kW3')
 const PASSWORD = J('PASS', 'WORD')
 const password = PASSWORD.toLowerCase()
 const mask = (text: string): string => maskPrompt(sanitizeQuoted(text))
+/** A key the shared list knows, and one of its access key ids. */
+const KNOWN = J('gh', 'p_', V, V)
+const KEY_ID = J('AK', 'IA', 'Z7QX9K2LMVB8TN6R')
+/** What is left of a value after the shared list masked its start. */
+const TAIL = 'Tail9q'
+const HOST = 'host.example.invalid'
 
 /** [what is typed, what must not stay, what must] */
 const MASKED: [string, string, string][] = [
@@ -69,6 +75,37 @@ const MASKED: [string, string, string][] = [
   [`--${password} '$${V}'`, V, `--${password} '`],
   [`--token "walrus"`, 'walrus', '--token "'],
   [`"login --token ${V}" then`, V, '" then'],
+  // The shared list masked a part of the value: the rest goes with it.
+  [`DB_${PASSWORD}=${V}!#${TAIL}`, TAIL, `DB_${PASSWORD}=`],
+  [`${password}="${V} ${TAIL}" next`, TAIL, '" next'],
+  [`client_secret=${V}$${TAIL}`, TAIL, 'client_secret='],
+  [`api_key=${V}:${TAIL}`, TAIL, 'api_key='],
+  [`DB_${PASSWORD}=Ab!${KNOWN}`, 'Ab!', `DB_${PASSWORD}=`],
+  [`DB_${PASSWORD}=Ab!${KNOWN}#${TAIL}`, TAIL, `DB_${PASSWORD}=`],
+  [`curl -u bob:${KNOWN}!${TAIL} https://${HOST}`, TAIL, 'bob:'],
+  [`curl -u "bob:${KNOWN} ${TAIL}" https://${HOST}`, TAIL, `https://${HOST}`],
+  [`curl -u ${KEY_ID}:${V} https://${HOST}`, V, `https://${HOST}`],
+  [`curl -u bob_${KNOWN}:${V} https://${HOST}`, V, `https://${HOST}`],
+  [`Authorization: Basic ${KNOWN}!${TAIL}`, TAIL, 'Authorization: Basic'],
+  [`mysql -p${KNOWN}!${TAIL} app`, TAIL, ' app'],
+  [`login --token ${KNOWN}!${TAIL}`, TAIL, 'login --token '],
+  [`the ${password} is ${KNOWN}!${TAIL}`, TAIL, `the ${password} is`],
+  [`redis://u:${KNOWN}_${TAIL}@${HOST}`, TAIL, `@${HOST}`],
+  [`redis://u:${KNOWN}/${TAIL}@${HOST}`, TAIL, `@${HOST}`],
+  [`https://${KNOWN}_${TAIL}@${HOST}/r.git`, TAIL, `@${HOST}/r.git`],
+  [`https://Head9q_${KNOWN}@${HOST}/r.git`, 'Head9q', `@${HOST}/r.git`],
+  // A URL password with no user, and two more commands that take one.
+  [`redis://:${V}@${HOST}:6379`, V, `@${HOST}:6379`],
+  [`redis://:ab/${V}@${HOST}`, V, `@${HOST}`],
+  [`redis://:12/${V}@${HOST}`, V, `@${HOST}`],
+  [`sshpass -p ${V} ssh deploy@${HOST}`, V, `ssh deploy@${HOST}`],
+  [`sshpass -p${V} ssh deploy@${HOST}`, V, 'sshpass -p'],
+  [`sshpass -p '${V} x' scp a b`, V, ' scp a b'],
+  [`sshpass -p ${V} ssh -p 2222 ${HOST}`, V, `ssh -p 2222 ${HOST}`],
+  [`sshpass -p ${V} a; sshpass -p 9${V} b`, V, ' b'],
+  [`redis-cli -a ${V} ping`, V, ' ping'],
+  [`redis-cli -h ${HOST} -a"${V}" ping`, V, ' ping'],
+  [`redis-cli -a${V}`, V, 'redis-cli -a'],
   // A token broken by one line break or one space.
   [J('gh', 'p_', V.slice(0, 14), '\n', V, V.slice(0, 4)), V, ''],
   [J('gh', 'p_', V.slice(0, 14), ' ', V, ' please'), V, ' please'],
@@ -122,8 +159,38 @@ const UNTOUCHED = [
   'deploy --token \\\n  --force',
   'finish with --token',
   'the --token\nabc123 is on the next line',
-  'ssh --author ana1 --verbose 12'
+  'ssh --author ana1 --verbose 12',
+  `${password}=[redacted:credential]`,
+  `curl -u bob:[redacted:anthropic-key] https://${HOST}`,
+  `https://[redacted]@${HOST}/r.git`,
+  `redis://u:[redacted:url-password]@${HOST}`,
+  `ssh -p 2222 deploy@${HOST}`,
+  `redis-cli -h ${HOST} -p 6379 ping`,
+  'sshpass -f pw.txt scp a b',
+  'open http://:3000/health'
 ]
+
+/** `unit` repeated to `size`. */
+function fill(unit: string): (size: number) => string {
+  return (size) => unit.repeat(Math.ceil(size / unit.length))
+}
+/**
+ * `start`, `unit` to `size`, then one character that ends the run: a pattern anchored at the end
+ * fails there, and tries again from every character of the run.
+ */
+function after(start: string, unit: string): (size: number) => string {
+  return (size) => start + fill(unit)(size) + 'y'
+}
+/** The better of two runs, so one pause of the machine is not read as growth. */
+function fastest(text: string): number {
+  let best = Infinity
+  for (let run = 0; run < 2; run++) {
+    const started = performance.now()
+    maskPrompt(text)
+    best = Math.min(best, performance.now() - started)
+  }
+  return best
+}
 
 describe('the prompt mask', () => {
   it.each(MASKED)('masks %j', (typed, secret, kept) => {
@@ -176,6 +243,68 @@ describe('the prompt mask', () => {
       expect(performance.now() - started, unit).toBeLessThan(1_500)
     }
   }, 60_000)
+
+  // Twice the text, at most about three times the time: a quadratic pattern takes four. The small
+  // pair goes first, so a slow one fails in seconds and not after minutes at 1 MiB.
+  const worst: [rule: string, near: ((size: number) => string)[]][] = [
+    ['a token cut in two', [fill('ghp_abc1ef '), fill('sk-'), after('sk-ant-abc1ef ', 'a')]],
+    [
+      'the rest of a masked token',
+      [fill('[redacted:github-token] '), after('[redacted:jwt] ', 'a')]
+    ],
+    [
+      'authorization',
+      [after('authorization:', ' '), fill('authorization: a '), after('authorization: a ', 'a.')]
+    ],
+    [
+      'a URL',
+      [fill('x://a:1/@'), after('x://', 'a'), fill('://'), fill('a://:'), after('a://u:', '[')]
+    ],
+    ['curl -u', [after('-u', ' '), fill(' -u a'), after('curl -u a:', '"'), after('-u ', 'a')]],
+    [
+      'a command that takes a password',
+      [fill('mysql -px '), fill('sshpass '), fill('redis-cli -a '), after('sshpass -p', ' ')]
+    ],
+    [
+      'a name and its value',
+      [fill(`${password}="`), fill(`${password}=`), after('token', ' '), fill("token='\\' ")]
+    ],
+    [
+      'a flag and its value',
+      [
+        after('--token x', '.'),
+        after(`--${password} x`, '['),
+        after('--token x', '"'),
+        after('--token ', '('),
+        fill('--token ')
+      ]
+    ],
+    [
+      'the password is',
+      [
+        after(`${password} is `, '.'),
+        after(`${password} is `, '['),
+        after(`${password} is x`, ')'),
+        after(`${password} is`, ' '),
+        fill(`${password} is `)
+      ]
+    ]
+  ]
+
+  it.each(worst)(
+    'grows with the text, not with its square: %s',
+    (_rule, near) => {
+      for (const [i, make] of near.entries()) {
+        for (const size of [16 << 10, 512 << 10]) {
+          const once = fastest(make(size))
+          expect(fastest(make(2 * size)), `near-match ${i} at ${size}`).toBeLessThan(
+            3 * Math.max(once, 20)
+          )
+        }
+      }
+    },
+    120_000
+  )
 
   it('runs again on what is answered, whatever the file holds', () => {
     const at = '2026-01-01T00:00:00.000Z'
