@@ -6502,12 +6502,14 @@ available** (every folder has memory: per-repo, or per-folder outside git, §3.1
 button (`rotate-ccw`, forces a bypass of the TTL cache → rereads disk); **close** button
 (`x`, `removeHelper`). Same 18×18 targets and `mousedown.stop` as the Markdown pane.
 
-**Tab strip (hot · decisions · timeline · graph · Proposed).** Below the header, a `border-b --border`
+**Tab strip (hot · decisions · timeline · graph · global · Proposed).** Below the header, a `border-b --border`
 strip (`bg-bg`, `px-2`), `role=tablist`. Each tab: `padding 6px`, 11.5px; active in
 `--text` with a `1.5px --accent` underline (`absolute inset-x-1 bottom-0`), inactive in
 `--text-3` → `--text-2` on hover. Default = **hot** (the "where we left off"). Labels via
 `memoryPane.tab.*` (`hot`/`timeline` tech nouns left untranslated; `decisions` and `graph` are
-translated in pt-BR). The strip stays on one line in a 320px pane, in both languages.
+translated in pt-BR; `global` is the same word in both). The tabs sit side by side with no gap
+between them (their own padding separates the labels), so the strip stays on one line in a 320px
+pane, in both languages.
 
 **"graph" tab (memory U4).** A read-only picture of the pages that link to each other.
 Component: `MemoryGraphView.vue`, over the pure `lib/memory-graph.ts` (the data to a
@@ -6549,8 +6551,8 @@ body with no padding, on the Diagram pane's dot grid. Nothing on it can be moved
 - **Hover.** The app tooltip says the kind and the whole title (`Decision · …`), so colour is
   never the only sign. `hot` and `decisions` say their title alone: one of each, and the kind
   would repeat it. The pointer is a hand over a node. No legend.
-- **Click.** Opens the page's file in a Markdown pane; a page already open shows its tab instead
-  of a second one. A page deleted since the graph was read says so in a `warning` toast
+- **Click.** Opens the page's file in a Markdown pane (a global page opens read only); a page
+  already open shows its tab instead of a second one. A page deleted since the graph was read says so in a `warning` toast
   (`memoryPane.graph.pageGone`) and the graph is read again.
 - **Empty** (no page links to another): no board; centred title and body
   (`memoryPane.graph.empty.*`), the same type as the memory-empty state.
@@ -6643,6 +6645,39 @@ counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
   body for a title input and a body textarea, with the focus in the title; the accept
   buttons then take the edited text, and **Cancel** restores the row and takes the focus
   back to **Edit**.
+
+**The proposal row (shared).** One component draws a row in this tab and in the global tab:
+`MemoryRow.vue` (the frame, the head line, the 18px indent), `MemoryRowBody.vue` (a model's text,
+plain), `MemoryRowButton.vue` (the small text buttons: `accent`, `plain`, `danger`) and
+`MemoryRowCell.vue` (a labelled 16px icon cell). The two tabs differ only in what they give it.
+
+**"global" tab (memory U4).** The memory shared by every project on this machine
+(`~/.harnu/global/`), in every Memory pane, with or without a memory in the pane's own project. It
+sits before "Proposed", which stays last. Component: `MemoryGlobalLane.vue`, over the shared row.
+The operator is the last check before a page reaches every project, so **everything that would
+travel is on screen before the Accept button**. Two lists with an eyebrow heading each, 10px apart:
+
+- **Waiting for you** (oldest first). A row that cannot be folded: no chevron, the **title wraps**
+  whole, the kind chip (**Rule** or **Gotcha**). Under the head, at the row's left edge: one fact
+  line (11px `--text-4`), "From {folder} · saves as global/rules/{slug}"; the proposer's note when
+  there is one (11.5px `--text-3`, "Note: …"), which stays on this machine; then the **whole body**
+  as plain text, never markdown, and **Accept** (accent) · **Reject** (danger).
+- **Accepted** (newest first). The title truncated (whole in `title`), the kind chip, and two 16px
+  cells, 4px apart: _open page_ (`file-text`, a Markdown pane, read only) and _retire_
+  (`archive`, red on hover). Under it, one fact line: "From {folder}".
+
+`{folder}` is the folder's name as this machine knows it, else "another repo". With nothing in
+either list, one line, 12px `--text-3`: "No global memory yet. A session proposes a rule or gotcha
+with memory_promote, and it waits here for you."
+
+**No confirm dialog**: a retired page stays on disk in `retired/`, and a rejected proposal can be
+proposed again. After Accept, Reject or Retire a `success` toast says what happened, with the
+file's path from `~` as its description. A refusal writes one sentence in a `role="status"` line
+above the lists (12px `--warning`), names the kinds of private text it found and never the text,
+says how to go on (edit the source page and propose it again), and the proposal stays. The list
+re-reads when the pane's reload is pressed and when the global memory changes. Focus moves as in
+the Proposed tab: to the next row's first control, or to the lane when none is left. Keys:
+`memoryPane.global.*`.
 
 **Page view.** _Open page_ and the source digest replace the lists with the page: a
 **Back to proposals** text button, the title (13px / 600) and `MarkdownRenderer` over the
