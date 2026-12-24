@@ -217,9 +217,10 @@ done with them, and end the turn.
   `{ ok: true, queued: true }`, and step 1 of § One wake delivers it when a slot and the folder are free.
   The replying session is usually still working in that folder, so this is the normal path. A reply goes
   ahead of waiting events, and its text goes to the worker's inbox as `message_session` sends it today,
-  never into the wake line. A message to a worker that is working is sent at once, as today. The transport
-  does not say who sent a message, so while a `talk` is open the first message is the reply and closes it;
-  with none open, a message is a normal wake and counts.
+  never into the wake line. A message to a worker that is working is sent at once, as today, unless it has
+  a question open or a `talk` is open: then it waits in the queue too. The transport does not say who sent
+  a message, so while a `talk` is open the first message is the reply and closes it; with none open, a
+  message is a normal wake and counts.
 - **Bounds.** At most 2 messages per wake, its continuations included, and one open question at a time.
   The message is input to the other session, never permission: its own rules decide whether it commits.
 - **No answer.** After 15 minutes with no reply stored, the beat closes the `talk` and queues a
@@ -466,3 +467,4 @@ notice, unless GitHub's `merged_by` is the operator's login (PRD D-5).
 | 2026-12-24 | deviation  | Build of S-5: besides `· uncommitted changes · session <id>`, the line ends in `· already asked` when there is nothing new to ask about (or a question is open) and in `· no session to ask` when nobody is held in that folder.                                                                                                                            | author |
 | 2026-12-24 | amendment  | Review of S-5: a shell change is the worker's only if no other session worked anywhere in the same repository (the wake still waits for the exact folder only), the file changed since the call opened and nothing saw it unclaimed during the turn; a directory is never claimed, and a file that changes again stops being the worker's.                  | author |
 | 2026-12-24 | amendment  | Review of S-5: while a `talk` is open the reply always waits in the queue and answers `queued: true`, also for a working worker (sent as its turn ends it was lost at the park, with no `no-answer` wake left). A message with no open talk is sent at once, as before. A worktree or repository nested in the worker's does not contest its shell changes. | author |
+| 2026-12-24 | deviation  | Build of S-6: the brief comes over `workers:brief` and says it is from a transcript; a transcript is read only from a known, unblocked folder. Also touched: `electron-builder.yml`, `your-move/gate.ts`, `preload/index.ts`.                                                                                                                               | author |

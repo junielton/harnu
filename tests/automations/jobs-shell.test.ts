@@ -200,6 +200,7 @@ async function world(seed: WorkerJob[] = [], over: Partial<JobEngineDeps> = {}):
       return lines ? JSON.stringify(lines).length : null
     },
     readTranscript: async (id) => w.transcripts.get(id) ?? null,
+    mayReadTranscript: async () => true,
     contextPercent: (id) => w.context.get(id),
     notify: (job, how) => void w.notices.push({ id: job.id, how }),
     schedule: (fn, ms) => void w.timers.push({ fn, at: w.now + ms }),

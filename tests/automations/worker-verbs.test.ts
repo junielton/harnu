@@ -246,6 +246,7 @@ async function engine(over: Options = {}): Promise<JobEngine> {
     onScreen: () => false,
     transcriptSize: async () => null,
     readTranscript: async () => null,
+    mayReadTranscript: async () => true,
     contextPercent: () => undefined,
     notify: () => {},
     schedule: () => {},

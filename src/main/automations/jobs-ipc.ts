@@ -1,8 +1,8 @@
 /**
  * Automations phase 6, S-3: the worker engine wired to the app. It opens `workers.json`, gives
  * `jobs-shell.ts` its real effects (a normal session through the command bridge, a user turn, the
- * session's inbox, the park), runs the sources and the 30 s beat, and serves the operator API the
- * screen calls (`workers:*`).
+ * session's inbox, the park, the summary), runs the sources and the 30 s beat, and serves the
+ * operator API the screen calls (`workers:*`).
  *
  * The API is registered at once; the store opens behind it, and every call waits for it.
  */
@@ -11,12 +11,17 @@ import { app, ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { sanitizeSpawnEnv } from '../appimage-env'
 import { deliverUserTurn } from '../browser/page-delivery'
+import { resolveClaudePath } from '../claude-cli'
+import { scanFolders } from '../claude-reader'
 import type { CommandBridge } from '../command-bridge'
 import { encodePathToSlug } from '../../shared/claude-slug'
 import { fleetTranscriptLocator } from '../fleet-index'
 import { fleetProjectsRoot } from '../fleet-model'
 import { addTaskEventObserver, getTaskStates } from '../hook-bridge'
+import { inFlightFolderFor } from '../mcp/agent-inflight-registry'
+import { listInflightSessions } from '../mcp/inflight-session-registry'
 import { spawnedSessionId } from '../mcp/session-boot'
 import { sendPeerMessage } from '../messaging'
 import { observeMissionsIn } from '../mission-ipc'
@@ -31,6 +36,7 @@ import {
   waitForSessionReady
 } from '../pty'
 import { getTelemetryPayload } from '../telemetry-store'
+import { readUserProjects } from '../user-projects'
 import { readFrom } from '../your-move/transcript'
 import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
@@ -39,12 +45,14 @@ import { chooseSession, readFolderChanges } from './jobs-folder'
 import {
   createJobEngine,
   type ActAnswer,
+  type HandOffBrief,
   type JobEngine,
   type JobEngineDeps,
   type StartWorkerInput
 } from './jobs-shell'
 import { createJobSources } from './jobs-sources'
 import { openJobsStore } from './jobs-store'
+import { createSummarizer, createTranscriptGate } from './jobs-summary'
 import type { Limits, WorkerJob } from './jobs-types'
 import { observeTools } from './run-ledger'
 import { isTickSession } from './tick-sessions'
@@ -60,6 +68,8 @@ const WAKE_READY_TIMEOUT_MS = 40_000
 const SOCKET_WINDOW_MS = 10_000
 const SOCKET_POLL_MS = 500
 const TRANSCRIPT_TAIL_BYTES = 128 * 1024
+
+export type { HandOffBrief } from './jobs-shell'
 
 // ---- what the window reads ------------------------------------------------------------------
 
@@ -184,6 +194,22 @@ function draftOf(raw: unknown): StartWorkerInput {
   }
 }
 
+/** What the dialog asks a brief for, taken field by field. `null` without a session. */
+function briefRequestOf(raw: unknown): HandOffBrief | null {
+  const d = isObject(raw) ? raw : {}
+  const pr = isObject(d.pr) ? d.pr : {}
+  const sessionId = text(d.sessionId)
+  if (!sessionId) return null
+  return {
+    sessionId,
+    ...(text(d.goal) ? { goal: d.goal as string } : {}),
+    ...(text(d.branch) ? { branch: d.branch as string } : {}),
+    ...(text(pr.repo) && count(pr.number)
+      ? { pr: { repo: pr.repo as string, number: pr.number } }
+      : {})
+  }
+}
+
 // ---- the engine's real effects --------------------------------------------------------------
 
 /** The session's transcript file, or `null` when there is none on disk. */
@@ -199,6 +225,29 @@ async function transcriptPath(sessionId: string): Promise<string | null> {
   const file = path.join(fleetProjectsRoot(), encodePathToSlug(folder), `${sessionId}.jsonl`)
   return existsSync(file) ? file : null
 }
+
+/** The folder a session runs in, as the scan or the two in-flight registries know it. */
+async function folderOfSession(sessionId: string): Promise<string | undefined> {
+  return (
+    (await scanFolders()).flatMap((f) => f.sessions).find((s) => s.sessionId === sessionId)
+      ?.projectPath ??
+    listInflightSessions().find((e) => e.syntheticId === sessionId)?.folderPath ??
+    inFlightFolderFor(sessionId)
+  )
+}
+
+/** Read from disk each time: the operator can block a folder while a worker runs. */
+const mayReadTranscript = createTranscriptGate({
+  folderOf: folderOfSession,
+  deniedFolders: async () =>
+    (await readUserProjects()).projects.filter((p) => p.agentDenied === true).map((p) => p.path)
+})
+
+/** A plain file beside the app (`claude --system-prompt-file` reads it), as Your move's are. */
+const summaryPromptPath = (): string =>
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'automations', 'worker-summary-v1.md')
+    : path.join(app.getAppPath(), 'resources', 'automations', 'worker-summary-v1.md')
 
 /**
  * The key Harnu holds a session's process under: its own id, or, until the row is re-keyed, the
@@ -306,6 +355,18 @@ export function registerWorkers(
     }
   }
 
+  const summarizer = createSummarizer({
+    binary: async () => {
+      const bin = await resolveClaudePath()
+      if (!bin) throw new Error('claude CLI not found')
+      return bin
+    },
+    promptPath: summaryPromptPath(),
+    emptyDir: path.join(app.getPath('userData'), 'worker-summary', 'empty'),
+    env: sanitizeSpawnEnv(process.env)
+  })
+  cleanups.push(() => summarizer.closeAll())
+
   const startSession = createWorkerStarter({
     dispatch: (folder, prompt) =>
       bridge.dispatch('session.dispatchCard', { folderPath: folder, prompt }),
@@ -357,6 +418,8 @@ export function registerWorkers(
       const { lines } = await readFrom(file, { tail: TRANSCRIPT_TAIL_BYTES })
       return lines
     },
+    mayReadTranscript,
+    summarize: (req) => summarizer.summarize(req),
     contextPercent: (sessionId) =>
       getTelemetryPayload().perSession.find((t) => t.sessionId === sessionId)?.contextPercent ??
       undefined,
@@ -517,6 +580,11 @@ export function registerWorkers(
   ipcMain.handle('workers:start', async (_e, draft: unknown): Promise<WorkerAnswer> => {
     const out = await (await opened).startWorker(draftOf(draft))
     return out.ok ? { ok: true, worker: workerView(out.job) } : out
+  })
+  // The dialog is already open: the brief fills in when this answers.
+  ipcMain.handle('workers:brief', async (_e, req: unknown): Promise<string> => {
+    const ask = briefRequestOf(req)
+    return ask ? (await opened).handOffBrief(ask) : ''
   })
   onJob('workers:end', (eng, id) => eng.end(id))
   onJob('workers:stop', (eng, id) => eng.stop(id))

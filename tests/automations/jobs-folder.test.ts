@@ -226,6 +226,7 @@ async function world(over: Partial<JobEngineDeps> = {}): Promise<World> {
     onScreen: () => false,
     transcriptSize: async () => null,
     readTranscript: async () => null,
+    mayReadTranscript: async () => true,
     contextPercent: () => undefined,
     notify: () => {},
     schedule: (fn, ms) => void w.timers.push({ fn, at: now() + ms }),
