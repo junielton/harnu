@@ -613,6 +613,22 @@ describe('end it writes nothing', () => {
     expect(processes.calls).toEqual([])
   })
 
+  it('Stop cuts the turn in progress, parks it and keeps the worker', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.hook('ses-1', 'UserPromptSubmit')
+    w.order.length = 0
+
+    const out = await w.engine.stop(job.id)
+    await w.flush()
+    expect(out.ok).toBe(true)
+    expect(w.job(job.id).state).toBe('asleep')
+    expect(w.parks).toEqual([{ sessionId: 'ses-1', force: true }])
+    expect([...w.alive]).toEqual([])
+    expect(w.order).toEqual([])
+    expect(processes.calls).toEqual([])
+  })
+
   it('parks a session that was still starting when it ended', async () => {
     const w = await world()
     let release = (): void => undefined

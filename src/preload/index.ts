@@ -3856,6 +3856,8 @@ const api = {
     ipcRenderer.invoke('workers:start', draft),
   /** End it: stops the process and writes nothing to git or GitHub. */
   workersEnd: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:end', id),
+  /** Stop: cuts the turn in progress; the worker stays and sleeps. */
+  workersStop: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:stop', id),
   workersWakeNow: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:wakeNow', id),
   /** Give it 5 more wakes. */
   workersExtend: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:extend', id),

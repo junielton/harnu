@@ -489,6 +489,7 @@ export function registerWorkers(
     return out.ok ? { ok: true, worker: workerView(out.job) } : out
   })
   onJob('workers:end', (eng, id) => eng.end(id))
+  onJob('workers:stop', (eng, id) => eng.stop(id))
   onJob('workers:wakeNow', (eng, id) => eng.wakeNow(id))
   onJob('workers:extend', (eng, id) => eng.extend(id))
   onJob('workers:tryAgain', (eng, id) => eng.tryAgain(id))
