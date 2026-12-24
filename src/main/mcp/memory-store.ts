@@ -1123,7 +1123,7 @@ async function updateLinkIndex(
   }
   const index = assembleIndex(entries, stored?.builtAt ?? builtAt)
   if (stored && renderLinkIndex(index) === text) {
-    await ignoreItself(dir).catch(warnLinkIndex)
+    if (persist) await ignoreItself(dir).catch(warnLinkIndex)
     return { index, rebuilt, parsed }
   }
   index.builtAt = builtAt
@@ -1246,9 +1246,11 @@ export async function queryMemory(
     searched.set(file.page, file.content)
     const found = match(file)
     if (!found) continue
+    // A page written since the refresh is not in the index yet, whatever its name.
     const { kind, title } =
-      index?.pages[file.page] ??
-      parsePage({ page: file.page, content: file.content, mtimeMs: 0, size: 0 })
+      index && Object.hasOwn(index.pages, file.page)
+        ? index.pages[file.page]
+        : parsePage({ page: file.page, content: file.content, mtimeMs: 0, size: 0 })
     hits.push({ page: file.page, kind, title, ...found })
   }
 
