@@ -26,7 +26,7 @@ import {
   X,
   Zap
 } from '@lucide/vue'
-import type { WorkerDetailView } from '../../../preload'
+import type { StartupMode, WorkerDetailView } from '../../../preload'
 import { useSessionsStore } from '../stores/sessions'
 import { useWorkersStore } from '../stores/workers'
 import { folderHue } from '../lib/folder-hue'
@@ -38,6 +38,8 @@ import {
   pathPoints,
   sessionText,
   stripModel,
+  workerAllowed,
+  type Allowed,
   type HappenedIcon,
   type StripAction,
   type Translate
@@ -105,6 +107,25 @@ const days = computed(() =>
     : []
 )
 const deal = computed(() => (worker.value ? dealModel(worker.value, props.now, tr) : null))
+/** The mode a session of this folder starts with now, read again at every wake. */
+const startup = ref<{ folder: string; mode: StartupMode } | null>(null)
+let startupReads = 0
+watch(
+  () => [worker.value?.folder, worker.value?.wakeCount, worker.value?.state] as const,
+  async ([folder]) => {
+    const me = ++startupReads
+    if (!folder) return
+    const mode = await window.api.claudeConfigStartupMode(folder).catch(() => null)
+    if (me === startupReads) startup.value = { folder, mode: mode ?? { kind: 'unknown' } }
+  },
+  { immediate: true }
+)
+const allowed = computed<Allowed>(() => {
+  const w = worker.value
+  if (!w) return { text: '' }
+  const read = startup.value?.folder === w.folder ? startup.value.mode : null
+  return workerAllowed(w, read, tr)
+})
 const context = computed(() => {
   const percent = worker.value?.contextPercent
   return percent === undefined ? null : Math.round(Math.min(100, Math.max(0, percent)))
@@ -368,7 +389,18 @@ const HAPPENED: Record<HappenedIcon, { icon: typeof Zap; ink: string }> = {
               <ShieldCheck :size="14" :stroke-width="1.7" class="kv-icon" aria-hidden="true" />
               <div class="min-w-0 flex-1">
                 <dt class="kv-caption">{{ $t('automations.worker.allowed') }}</dt>
-                <dd class="kv-value">{{ $t('automations.worker.allowedValue') }}</dd>
+                <dd data-dsqa-part="allowed" class="kv-value">
+                  <div
+                    v-if="allowed.warn"
+                    class="mt-1 rounded-[5px] border border-red-line bg-red-soft px-2.5 py-[9px] text-[11.5px] leading-[17px]"
+                  >
+                    {{ allowed.text }}
+                  </div>
+                  <template v-else>{{ allowed.text }}</template>
+                  <span v-if="allowed.mode" class="mt-1 block text-[11px] leading-4 text-text-3">{{
+                    $t('automations.worker.form.mode', { mode: allowed.mode })
+                  }}</span>
+                </dd>
               </div>
             </div>
           </dl>

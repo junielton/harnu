@@ -23,6 +23,7 @@ import { useAutomationsStore } from '../stores/automations'
 import { useUiStore } from '../stores/ui'
 import { useWorkersStore } from '../stores/workers'
 import { sessionTitle } from '../lib/session-label'
+import { allowedModel, type Allowed, type Translate } from '../lib/workers-view'
 import {
   applyBranchPr,
   applyBrief,
@@ -411,23 +412,11 @@ function toggleWake(key: WakeKey): void {
 }
 
 // ── Allowed to ───────────────────────────────────────────────────────────────────────────────
-/** What "Allowed to" says: the sentence, the mode's own name, and whether it is a warning. */
-const allowed = computed<{ text: string; mode?: string; warn?: boolean }>(() => {
-  const words = 'automations.worker.form.'
-  const read = startup.value
-  if (!form.value.folder) return { text: t(`${words}modeNoProject`) }
-  if (!read) return { text: t(`${words}modePending`) }
-  if (read.kind === 'unknown') return { text: t(`${words}modeUnknown`), warn: true }
-  const { mode } = read
-  if (mode === 'bypassPermissions') return { text: t(`${words}bypass`), warn: true }
-  if (mode === 'acceptEdits') return { text: t(`${words}modeAcceptEdits`), mode }
-  if (read.unset) return { text: t(`${words}modeUnset`), mode, warn: true }
-  if (mode === 'auto') return { text: t(`${words}modeAuto`), mode, warn: true }
-  if (mode === 'dontAsk') return { text: t(`${words}modeDontAsk`), mode }
-  // Only a mode that asks may say approvals come to the operator.
-  const asks = ['default', 'manual', 'plan'].includes(mode)
-  return { text: asks ? t('automations.worker.allowedValue') : '', mode }
-})
+const allowed = computed<Allowed>(() =>
+  form.value.folder
+    ? allowedModel(startup.value, t as Translate)
+    : { text: t('automations.worker.form.modeNoProject') }
+)
 
 // ── Start ────────────────────────────────────────────────────────────────────────────────────
 const taken = computed(() => takenBy(form.value, workers.items, prs.value))

@@ -7,7 +7,7 @@
  */
 
 import { APPROVAL_TEXT, PLAN_TEXT, QUESTION_TEXT } from '../../../shared/worker-texts'
-import type { WorkerDetailView, WorkerView } from '../../../preload'
+import type { StartupMode, WorkerDetailView, WorkerView } from '../../../preload'
 import { folderHue } from './folder-hue'
 import {
   clockTime,
@@ -755,6 +755,46 @@ export function dealModel(w: WorkerView, now: number, t: Translate): Deal {
     },
     note: w.facts.collaboratorsUnreadable ? t(`${D}.unreadable`) : null
   }
+}
+
+export interface Allowed {
+  text: string
+  /** The mode's own name, when it can be named beside the sentence. */
+  mode?: string
+  /** Something may run unasked: the red note. */
+  warn?: boolean
+}
+
+/**
+ * What "Allowed to" says, in the New worker dialog and on the detail, from the mode the folder's
+ * sessions start with. Anything not read yet (`null`) reads as unknown.
+ */
+export function allowedModel(read: StartupMode | null, t: Translate): Allowed {
+  const F = `${D}.form`
+  if (!read || read.kind === 'unknown') return { text: t(`${F}.modeUnknown`), warn: true }
+  const { mode } = read
+  if (mode === 'bypassPermissions') return { text: t(`${F}.bypass`), warn: true }
+  if (mode === 'acceptEdits') return { text: t(`${F}.modeAcceptEdits`), mode }
+  if (read.unset) return { text: t(`${F}.modeUnset`), mode, warn: true }
+  if (mode === 'auto') return { text: t(`${F}.modeAuto`), mode, warn: true }
+  if (mode === 'dontAsk') return { text: t(`${F}.modeDontAsk`), mode }
+  // Only a mode that asks may say approvals come to the operator.
+  const asks = ['default', 'manual', 'plan'].includes(mode)
+  return { text: asks ? t(`${D}.allowedValue`) : '', mode }
+}
+
+/**
+ * The same on the detail of `w`. The mode of a session already running is not known: it started
+ * with what the settings said then, so the sentence says only what the project starts with now.
+ */
+export function workerAllowed(w: WorkerView, read: StartupMode | null, t: Translate): Allowed {
+  const allowed = allowedModel(read, t)
+  const running =
+    cardState(w) === 'working' ||
+    (w.state === 'needs-you' && (w.ask?.kind === 'question' || w.ask?.kind === 'approval'))
+  if (!running) return allowed
+  const note = t(`${D}.allowedRunning`)
+  return { ...allowed, text: allowed.warn ? `${allowed.text} ${note}` : note }
 }
 
 /** What its session is doing, for the "Its session" panel. */
