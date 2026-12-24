@@ -2,7 +2,9 @@
 // in; the capacity state, the newest automatic actions and the Paused rows come out.
 
 import { describe, expect, it } from 'vitest'
-import { orphanReasonLine } from '../src/main/gc/docker-garbage-core'
+import { pauseReason } from '../src/main/containers/park-core'
+import { networkReasonLine, orphanReasonLine } from '../src/main/gc/docker-garbage-core'
+import { idleText } from '../src/main/gc/park-eligibility-core'
 import {
   automaticActionGroups,
   automaticActions,
@@ -130,6 +132,26 @@ describe('describeAction', () => {
       target: 'proj-12',
       idle: '120 h'
     })
+  })
+
+  it('parses what the real writers produce for a network, a pause and a bare idle reason', () => {
+    expect(describeAction({ reason: networkReasonLine('proj-12_default') })).toEqual({
+      kind: 'network',
+      target: 'proj-12_default'
+    })
+    const paused = pauseReason(
+      'proj-34',
+      idleText(3 * 3_600_000),
+      'docker compose -p proj-34 up -d'
+    )
+    expect(describeAction({ reason: paused })).toEqual({
+      kind: 'pause',
+      target: 'proj-34',
+      idle: '3 h'
+    })
+    expect(
+      describeAction({ kind: 'pause', target: 'proj-12', reason: idleText(40 * 60_000) })
+    ).toEqual({ kind: 'pause', target: 'proj-12', idle: '40 min' })
   })
 
   it('a sentence it does not know falls back to the raw text and never throws', () => {

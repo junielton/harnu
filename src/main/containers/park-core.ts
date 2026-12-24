@@ -265,7 +265,11 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /** "Paused `x` — idle 3 h · bring back: `cmd`": the line the digest and the Activity feed read. */
-function pauseReason(name: string, idle: string | undefined, restoreCommand: string): string {
+export function pauseReason(
+  name: string,
+  idle: string | undefined,
+  restoreCommand: string
+): string {
   return `Paused \`${name}\`${idle ? ` — ${idle}` : ''} · bring back: \`${restoreCommand}\``
 }
 
