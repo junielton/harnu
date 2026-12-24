@@ -49,7 +49,7 @@ Every folder writes session digests unless you say otherwise. To stop them, righ
 While they are off:
 
 - No digest is written for the folder's sessions, whatever would have written it: the end of a session, a compaction, 5 idle minutes, the catch-up of sessions no hook reached, or Cleanup recovering a removed worktree. A switch turned off while a digest is being built stops that one too.
-- Digests, notes and cards you already have are not touched, and a session can still write memory notes.
+- Digests, notes and cards you already have are kept as they are (a [weekly rollup](#weekly-rollups-of-old-digests) may still move old digests to the archive, unchanged), and a session can still write memory notes.
 - [Memory consolidation](#memory-consolidation) sends nothing from the folder: neither the transcripts nor the digests of its sessions.
 - `hot.md` is still written, from git, mission and board facts. It does not quote what those sessions said: no **Last session**, and no question or next action taken from their digests. **Recent decisions** still lists the decisions memory already holds, whoever wrote them.
 - The Memory pane says so above the hot note.
