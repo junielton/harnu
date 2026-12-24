@@ -8,11 +8,12 @@
  * the cards until the store lets it go.
  */
 import { computed, ref } from 'vue'
-import { ChevronDown, ChevronRight, Moon, Target } from '@lucide/vue'
+import { ChevronDown, ChevronRight, Moon, Plus, Target } from '@lucide/vue'
 import type { WorkerView } from '../../../preload'
 import { useWorkersStore } from '../stores/workers'
 import { finishedSince, overviewCards } from '../lib/workers-view'
 import WorkerCard from './WorkerCard.vue'
+import Button from './ui/Button.vue'
 
 const props = defineProps<{
   workers: readonly WorkerView[]
@@ -106,6 +107,16 @@ function release(): void {
     >
       <Moon :size="14" :stroke-width="1.7" class="flex-none" aria-hidden="true" />
       <span class="min-w-0 flex-1">{{ $t('automations.workers.none') }}</span>
+      <Button
+        variant="soft"
+        size="xs"
+        data-action="new-worker"
+        :disabled="!!store.readOnly"
+        :title="store.readOnly ? $t('automations.readOnly') : undefined"
+        @click="store.openNew()"
+      >
+        <Plus :size="12" :stroke-width="1.7" aria-hidden="true" />{{ $t('automations.worker.new') }}
+      </Button>
     </div>
     <button
       v-if="overview.hidden > 0"

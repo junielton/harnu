@@ -18,8 +18,10 @@ import RemoveWorktreeDialog from '../../src/renderer/src/components/RemoveWorktr
 import RenameRepoDialog from '../../src/renderer/src/components/RenameRepoDialog.vue'
 import SettingsDialog from '../../src/renderer/src/components/SettingsDialog.vue'
 import TrustedHostsDialog from '../../src/renderer/src/components/TrustedHostsDialog.vue'
+import WorkerDialog from '../../src/renderer/src/components/WorkerDialog.vue'
 import { useUiStore } from '../../src/renderer/src/stores/ui'
 import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
+import { useWorkersStore } from '../../src/renderer/src/stores/workers'
 import type { SurfaceSpec, OpenedSurface } from './harness'
 
 let wrapper: VueWrapper | null = null
@@ -320,6 +322,38 @@ const automationDialog: SurfaceSpec = {
   }
 }
 
+// ---- WorkerDialog (Automations P6 S-8): driven by the workers store's `dialog` ------------------
+
+const workerDialog: SurfaceSpec = {
+  file: 'WorkerDialog.vue',
+  async open(): Promise<OpenedSurface> {
+    setActivePinia(createPinia())
+    installApi({})
+    const workers = useWorkersStore()
+    workers.openNew()
+    wrapper = mount(WorkerDialog, { attachTo: document.body, global: { plugins: [i18n] } })
+    await flushPromises()
+    return {
+      card: cardOf,
+      scrim: () => q('[role="presentation"]'),
+      isClosed: () => workers.dialog === null,
+      closeSignal: () => `workers.dialog=${String(workers.dialog)}`,
+      teardown: () => {
+        wrapper?.unmount()
+        wrapper = null
+      },
+      named: {
+        input: () => q('#worker-goal'),
+        close: headerButton
+      },
+      capEvidence: () => {
+        const c = cardOf()
+        return `${c?.className ?? ''} ${c?.getAttribute('style') ?? ''}`
+      }
+    }
+  }
+}
+
 export const SURFACES_A: SurfaceSpec[] = [
   addFolder,
   automationDialog,
@@ -334,5 +368,6 @@ export const SURFACES_A: SurfaceSpec[] = [
   renameFolder,
   renameRepo,
   settings,
-  trustedHosts
+  trustedHosts,
+  workerDialog
 ]
