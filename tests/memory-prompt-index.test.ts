@@ -221,16 +221,9 @@ describe('AC-P1 — what was asked in a past session is found', () => {
       await session(repo, [typed(`Login copy change number ${i}.`, 4 + i)])
 
     const prompts = (await ask('login rate limit')).prompts!
-    expect(prompts).toHaveLength(5)
-    // The two with every word lead; the ones holding one word fill what is left.
-    expect(
-      prompts
-        .slice(0, 2)
-        .map((p) => p.sessionId)
-        .sort()
-    ).toEqual([best.sessionId, twice.sessionId].sort())
+    // The six holding one word of the three are not answered, though places are left.
+    expect(prompts.map((p) => p.sessionId).sort()).toEqual([best.sessionId, twice.sessionId].sort())
     expect(prompts[0].missing).toBeUndefined()
-    expect(prompts[2].missing).toEqual(['rate', 'limit'])
     expect(prompts.find((p) => p.sessionId === twice.sessionId)!.at).toBe(at(3))
 
     const one = (await ask('login')).prompts!
@@ -272,6 +265,30 @@ describe('AC-P1 — what was asked in a past session is found', () => {
     await session(repo, [typed('Rename the settings tab.', 1)])
     const answer = await ask('kubernetes')
     expect(answer).toEqual({})
+  })
+})
+
+// ---- Delta 1 --------------------------------------------------------------------
+
+describe('only a prompt close to the query is answered', () => {
+  it('lacks at most half of the words that count', async () => {
+    const all = await session(repo, [typed('cache route worker session', 1)])
+    const half = await session(repo, [typed('cache route only', 2)])
+    await session(repo, [typed('cache alone', 3)])
+    // Four words: at least two. The common ones do not count.
+    expect(await found('why is the cache route worker session')).toEqual([
+      all.sessionId,
+      half.sessionId
+    ])
+    // Five words: at least three.
+    expect(await found('cache route worker session branch')).toEqual([all.sessionId])
+  })
+
+  it('or holds the query as written, and leaves no field when none does either', async () => {
+    const inside = await session(repo, [typed('the reporting page', 1)])
+    await session(repo, [typed('cache alone', 2)])
+    expect(await found('port')).toEqual([inside.sessionId])
+    expect(await ask('cache route worker session')).toEqual({})
   })
 })
 
