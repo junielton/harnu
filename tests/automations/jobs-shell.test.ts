@@ -887,6 +887,50 @@ describe('question', () => {
     expect(w.turns).toEqual([])
   })
 
+  it('does not go back to work when Stop lands while its first turn is being noted', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    await w.engine.stop(job.id)
+    await w.engine.apply(job.id, { type: 'turn-start', sessionId: 'ses-1' })
+    expect(w.job(job.id).state).toBe('asleep')
+    expect(w.job(job.id).sessions).toEqual([])
+  })
+
+  it('does not take back a prompt that came up while it was looking', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    w.now += 35_000
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).ask?.kind).toBe('approval')
+    w.taskStates.set('ses-1', 'needs-input')
+    w.onSize = async () => {
+      w.onSize = undefined
+      w.transcripts.set('ses-1', [{ type: 'user' }])
+      await w.engine.apply(job.id, { type: 'turn-start' })
+      await w.engine.apply(job.id, { type: 'approval', text: 'npm publish' })
+    }
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).ask).toMatchObject({ kind: 'approval', text: 'npm publish' })
+  })
+
+  it('keeps a real permission prompt that follows, though the hook of its turn was lost', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.transcripts.delete('ses-1')
+    w.now += 35_000
+    await w.engine.beat()
+    await w.flush()
+    w.transcripts.set('ses-1', [{ type: 'user' }])
+    await w.hook('ses-1', 'PermissionRequest')
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('needs-you')
+  })
+
   it('keeps a session that wrote a transcript through Stop, whatever its hooks said', async () => {
     const w = await world()
     const job = await started(w)
@@ -978,6 +1022,26 @@ describe('closed while busy', () => {
     expect(JSON.stringify([w.turns, w.starts, w.messages])).toContain('Use v2.')
     expect(JSON.stringify([w.turns, w.starts])).not.toContain('Harnu was closed')
     expect(w.job('w-a').wakeCount).toBe(1)
+  })
+
+  it('gives a lost first session its message with the first prompt', async () => {
+    const cut: WorkerJob = {
+      ...sleeping('w-a', { finish: { kind: 'confirm' } }),
+      state: 'needs-you',
+      ask: { kind: 'approval', text: 'Trust?' },
+      sessions: [{ id: 'ses-old', startedAt: T0 }],
+      current: { key: 'start', kind: 'event', line: '', at: T0 },
+      queue: [{ key: 'm1', kind: 'message', line: 'message', at: T0, text: 'Use v2.' }],
+      pr: undefined
+    }
+    const w = await world([cut])
+    const g = github(w, 'sam', 'OPEN')
+    await g.sources.start()
+    await w.flush()
+    await afterJoin(w)
+    expect(w.starts).toHaveLength(1)
+    expect(w.starts[0].prompt).toContain('Start now.')
+    expect(w.starts[0].prompt).toContain('Use v2.')
   })
 
   it('keeps a session that wrote a transcript, though its first hook was lost', async () => {

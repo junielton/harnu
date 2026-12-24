@@ -420,10 +420,9 @@ function promptOf({ job, key, line, note, text, inbox, summary }: PromptParts): 
       ? '- When the goal is met, call finish_worker with your worker id and a short summary. The operator decides whether it is done.'
       : '- Harnu decides when the goal is met. You do not.'
   ]
+  const body = text ? (inbox ? 'The message is in your inbox.' : text) : ''
   const now =
-    key === 'start'
-      ? ['Start now.', note ? `${line}${note}` : '']
-      : [`${line}${note}`, text ? (inbox ? 'The message is in your inbox.' : text) : '']
+    key === 'start' ? ['Start now.', note ? `${line}${note}` : '', body] : [`${line}${note}`, body]
   return [
     'You are a Harnu worker: a session Harnu started to reach one goal. Harnu ends your process when your turn ends and wakes you with a line starting [harnu-wake] when something changes.',
     deal.filter(Boolean).join('\n'),
@@ -970,7 +969,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     if (ev.event === 'UserPromptSubmit') {
       // The turn is here, so its delivery is too.
       if (mine) await answer(job.id, flight, true, ev.sessionId)
-      await apply(job.id, { type: 'turn-start', foreign: await share.turnStart(job.id) })
+      const foreign = await share.turnStart(job.id)
+      await apply(job.id, { type: 'turn-start', sessionId: ev.sessionId, foreign })
       return
     }
     if (ev.event === 'Stop' || ev.event === 'StopFailure') {
@@ -1020,11 +1020,16 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const sessionId = currentSession(job)?.id
       if (!sessionId) continue
       if (isPrompt(job)) {
+        const size = await deps.transcriptSize(sessionId)
+        // Read again: a turn, and a prompt of its own, can have come up meanwhile.
+        const now = get(job.id)
+        const session = now && currentSession(now)
         // Raised before its first turn: any sign of life answers it, and the quiet rule goes on.
         if (
-          job.ask?.kind === 'approval' &&
-          !currentSession(job)?.begun &&
-          !silent(sessionId, await deps.transcriptSize(sessionId))
+          now?.ask?.kind === 'approval' &&
+          session?.id === sessionId &&
+          !session.begun &&
+          !silent(sessionId, size)
         ) {
           await apply(job.id, { type: 'answered' })
         } else {
