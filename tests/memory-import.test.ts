@@ -1464,25 +1464,6 @@ describe('a count that was put away', () => {
   })
 })
 
-describe('files that came in only through a merge commit', () => {
-  it('count as the repository’s history', async () => {
-    git(repo, ['checkout', '-q', '-b', 'side'])
-    commit(repo, 'chore: side', '2026-01-02T00:00:00.000Z')
-    git(repo, ['checkout', '-q', 'main'])
-    commit(repo, 'chore: main', '2026-01-03T00:00:00.000Z')
-    git(repo, ['merge', '-q', '--no-ff', '--no-commit', 'side'])
-    // As `git subtree add` leaves them: in the merge commit and in neither parent.
-    const api = join(repo, 'vendored')
-    mkdirSync(api)
-    writeFileSync(join(api, 'index.ts'), 'export {}\n')
-    git(repo, ['add', '-A'])
-    git(repo, ['commit', '-q', '-m', 'merge: bring the api in'])
-    transcript(sid(1), { folder: api })
-    rmSync(api, { recursive: true })
-    expect(await run()).toMatchObject({ counts: { written: 1 } })
-  })
-})
-
 describe('a history too long to read at once', () => {
   /** Removed folders of the repository, their owners asked with room for almost no output. */
   async function ask(
@@ -1501,8 +1482,6 @@ describe('a history too long to read at once', () => {
     mkdirSync(join(repo, 'lib'))
     writeFileSync(join(repo, 'lib', 'index.ts'), 'export {}\n')
     git(repo, ['add', '-A'])
-    const head = git(repo, ['rev-parse', 'HEAD']).trim()
-    git(repo, ['update-index', '--add', '--cacheinfo', `160000,${head},module`])
     git(repo, ['commit', '-q', '-m', 'feat: heavy and light'])
     rmSync(join(repo, 'heavy'), { recursive: true })
     rmSync(join(repo, 'lib'), { recursive: true })
@@ -1515,11 +1494,71 @@ describe('a history too long to read at once', () => {
     expect(found.get('lib')).toEqual(owner)
     expect(found.get('never-there')).toEqual({ kind: 'nobody' })
   })
+})
 
-  it('reads a name as a name when asking about one folder', async () => {
-    // `l?b` is not `lib`, and a submodule link is not files under a folder.
-    const found = await ask('heavy', 'l?b', 'module')
-    expect(found.get('l?b')).toEqual({ kind: 'nobody' })
-    expect(found.get('module')).toEqual({ kind: 'nobody' })
+// The two looks into a history must say the same of every folder. A limit of one byte sends each
+// question to the look at one folder.
+describe.each([
+  ['in one walk', undefined],
+  ['one folder at a time', 1]
+])('what a history knows, read %s', (_, maxOutput) => {
+  const save = (dir: string): void => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'index.ts'), 'export {}\n')
+    git(repo, ['add', '-A'])
+  }
+
+  /** Whose the removed `name` of the repository is said to be. */
+  async function whose(name: string): Promise<string> {
+    const folder = join(repo, name)
+    rmSync(folder, { recursive: true, force: true })
+    const found = await ownersOfRemovedFolders([folder], { maxOutput })
+    return found.get(folder)!.kind
+  }
+
+  afterEach(() => {
+    const oneLooks = git$.calls.filter((args) => args.includes('--format=%H'))
+    expect(oneLooks.length > 0).toBe(maxOutput !== undefined)
+  })
+
+  it('has a folder added and removed inside a branch since merged and deleted', async () => {
+    git(repo, ['checkout', '-q', '-b', 'side'])
+    save(join(repo, 'api'))
+    git(repo, ['commit', '-q', '-m', 'feat: api'])
+    git(repo, ['rm', '-q', '-r', 'api'])
+    git(repo, ['commit', '-q', '-m', 'chore: drop the api'])
+    git(repo, ['checkout', '-q', 'main'])
+    commit(repo, 'chore: main', '2026-01-03T00:00:00.000Z')
+    git(repo, ['merge', '-q', '--no-ff', '--no-edit', 'side'])
+    git(repo, ['branch', '-q', '-D', 'side'])
+    expect(await whose('api')).toBe('owner')
+  })
+
+  it('has files that came in only through a merge commit', async () => {
+    git(repo, ['checkout', '-q', '-b', 'side'])
+    commit(repo, 'chore: side', '2026-01-02T00:00:00.000Z')
+    git(repo, ['checkout', '-q', 'main'])
+    commit(repo, 'chore: main', '2026-01-03T00:00:00.000Z')
+    git(repo, ['merge', '-q', '--no-ff', '--no-commit', 'side'])
+    // As `git subtree add` leaves them: in the merge commit and in neither parent.
+    save(join(repo, 'vendored'))
+    git(repo, ['commit', '-q', '-m', 'merge: bring the api in'])
+    expect(await whose('vendored')).toBe('owner')
+  })
+
+  it('has nothing under a submodule link', async () => {
+    const head = git(repo, ['rev-parse', 'HEAD']).trim()
+    git(repo, ['update-index', '--add', '--cacheinfo', `160000,${head},module`])
+    git(repo, ['commit', '-q', '-m', 'chore: add the submodule'])
+    expect(await whose('module')).toBe('nobody')
+  })
+
+  // A backslash, a bracket and a star are letters in a name, and marks in a git pattern.
+  it.skipIf(process.platform === 'win32')('reads a name as a name', async () => {
+    save(join(repo, 'lib'))
+    save(join(repo, 'odd\\[1]*'))
+    git(repo, ['commit', '-q', '-m', 'feat: two'])
+    expect(await whose('odd\\[1]*')).toBe('owner')
+    expect(await whose('l?b')).toBe('nobody')
   })
 })
