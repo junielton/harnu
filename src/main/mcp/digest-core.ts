@@ -258,9 +258,11 @@ export type GitEvidence =
     }
   | { kind: 'not-a-repo' }
   | { kind: 'unavailable' } // the folder is gone (orphan); S-5
+  | { kind: 'branch-gone' } // an import: the session's branch no longer resolves
+  | { kind: 'not-found' } // an import: it ran git, and its branch holds no commit of its own
 
 /** Why a digest is being written; picks the header verb. */
-export type DigestReason = 'ended' | 'idle' | 'compact' | 'catch-up' | 'orphan'
+export type DigestReason = 'ended' | 'idle' | 'compact' | 'catch-up' | 'orphan' | 'import'
 
 /** The relevance gate: a commit, or enough operator turns (D-1). */
 export interface DigestGate {
@@ -380,7 +382,7 @@ function headWords(text: string, max: number): string {
 /** The content a section is replaced with when the digest is over {@link DIGEST_MAX_CHARS}. */
 export const CUT_TO_FIT = '_…cut to fit_'
 
-const REASON_VERB: Record<DigestReason, string> = {
+const REASON_VERB: Record<Exclude<DigestReason, 'import'>, string> = {
   ended: 'ended',
   idle: 'went idle',
   compact: 'compacted',
@@ -412,6 +414,17 @@ function evidenceContent(input: DigestRenderInput): string {
     lines.push('_Not a git repository: no git evidence._')
   } else if (plan.evidence === 'orphan' && !repo) {
     lines.push('_The folder was removed; git evidence is not available._')
+  } else if (git.kind === 'branch-gone') {
+    // Not "none": nobody can say what the session committed.
+    lines.push("_The session's branch is gone or unknown: no commits are claimed._")
+  } else if (git.kind === 'not-found') {
+    // A rebase, a squash or a reused branch name all look like this long after the session.
+    lines.push(
+      '_The session ran git, but no commit of its own is on its branch: none are claimed._'
+    )
+  } else if (plan.evidence === 'no-commits' && input.reason === 'import' && input.otherCommits) {
+    // Made by a script, or pulled in later: long after the session nobody can say "none".
+    lines.push("_No commit is known to be the session's own: none are claimed._")
   } else if (plan.evidence === 'no-commits') {
     lines.push('**Commits (0)** — none in this session')
     if (repo && repo.dirtyCount > 0) lines.push('', dirtyLine(repo.dirtyCount))
@@ -487,7 +500,10 @@ export function renderDigest(raw: DigestRenderInput): string {
   const title = cutText(input.title.trim() || `Session ${input.sessionShort}`, DIGEST_TITLE_MAX)
   const branchPart =
     input.branch && input.git.kind !== 'not-a-repo' ? ` · branch \`${input.branch}\`` : ''
-  const header = `_Session \`${input.sessionShort}\`${branchPart} · ${REASON_VERB[input.reason]} · auto-digest · evidence: ${input.plan.evidence}_`
+  // An imported page is read long after its session, so its heading says which day it is about.
+  const verb =
+    input.reason === 'import' ? `imported, last active ${input.date}` : REASON_VERB[input.reason]
+  const header = `_Session \`${input.sessionShort}\`${branchPart} · ${verb} · auto-digest · evidence: ${input.plan.evidence}_`
 
   // Sections 4 to 8 (index 0 to 4), each null when it has nothing to show.
   const { facts } = input
@@ -610,4 +626,9 @@ export interface DigestSource {
   ownerRepo?: string
   /** The session's last activity; null when the transcript does not say. */
   lastAt: string | null
+  /**
+   * The operator asked for this digest by name (the import of older sessions): a session from
+   * before the switch went back on is not refused. A switch that is off still refuses.
+   */
+  requested?: true
 }

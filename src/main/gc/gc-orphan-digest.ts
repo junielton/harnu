@@ -114,6 +114,7 @@ export interface OrphanDigestDeps {
     folder: string
     memoryFolder: string
     branch: string | null
+    mtimeMs: number
   }): Promise<void>
   /** Default {@link DIGEST_GATE}'s `minUserTurns`. */
   minUserTurns?: number
@@ -201,7 +202,8 @@ export async function digestOrphans(
           transcriptPath: p.file.transcriptPath,
           folder: rows[p.row]!.item.folder,
           memoryFolder: p.home,
-          branch: p.branch
+          branch: p.branch,
+          mtimeMs: p.file.mtimeMs
         })
       } catch (err) {
         console.warn('[gc] orphan digest failed', err instanceof Error ? err.message : err)

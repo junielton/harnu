@@ -49,7 +49,7 @@ async function knownRoots(): Promise<string[]> {
 }
 
 /** `rawFolder` as an absolute known folder, or the reason it is refused. */
-async function confine(
+export async function confine(
   rawFolder: string
 ): Promise<{ ok: true; folder: string } | { ok: false; code: MemoryDenyCode }> {
   if (typeof rawFolder !== 'string' || rawFolder.length === 0) {

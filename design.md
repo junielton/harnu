@@ -6548,6 +6548,26 @@ shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`, `fold
   `allSessions`). **Graceful degradation:** with no matching live session, a `warning`
   toast (`memoryPane.sessionNotFound`) instead of navigating nowhere.
 
+**Import strip (`MemoryImportStrip.vue`, "Import older sessions").** A foot **below** the scroll body, on the
+**timeline** tab and on the empty-memory state: `border-t --border`, `--surface`, `padding 6px 8px`, so nothing in
+the list moves as it changes. One row, at least 24px: the sentences on the left (11px `--text-3`, one per line,
+wrapping, `padding 4px 0`) and `Button size="xs"` controls on the right, always labelled. The row is aligned to its
+bottom (`items-end`) and it is the last thing in the strip, so the controls keep one height on screen while the
+sentences above grow and shrink. Until pressed it is one line ("Older sessions may have no
+digest.") and one ghost button (**Import older sessions**); after a run or a count that left nothing waiting, the
+button alone. No button of the strip takes the second click of a double-click, since **Import** and **Cancel** appear where the
+first one landed.
+Every count in these sentences has its plural forms. Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "No
+model is called and nothing is sent anywhere.", the removed-folder and before-turn-on counts when not zero, what is
+left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} of {total}…", **Stop** `ghost`,
+and above the row a 3px bar (`margin-bottom 4px`; below it, the bar would lift the controls): `--surface-2` track, `--accent` fill, `role="progressbar"`); _done_ (why it stopped
+if it did, written, failed, left out; **Close** `ghost`); _nothing to import_ (**Close**); _digests off_ (**Turn
+on** `soft`, **Close**); _error_ (**Close**). `data-testid="memory-import"`, `data-phase`. Keys:
+`memoryPane.import.*`. The run lives in the main process: closing the pane does not stop it.
+For a screen reader, a hidden `aria-live="polite"` line says each answer's sentences, and for the count and the run
+one line that holds still (never one per session); the bar is named. When a change of state replaces the buttons and
+the keyboard focus was in the strip, it lands on the last button, the one that writes nothing.
+
 **States.** `loading` (`memoryPane.loading`), `error` (read denied/failed →
 `memoryPane.error`, centered `--text-3`), and **memory empty** (`data.exists === false`
 → title + body `memoryPane.empty.*`, centered) — honest: a repo with no memory yet

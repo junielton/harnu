@@ -87,13 +87,16 @@ export interface DigestEngineDeps {
     sinceUnixSec: number,
     baselineHead: string | null,
     /** A rev other than `HEAD` (S-5's orphan branch, read in the owning repo). */
-    rev?: string
+    rev?: string,
+    /** The end of the window of an imported session. */
+    untilUnixSec?: number
   ): Promise<GitEvidence>
   writeDigest(
     folder: string,
     page: string,
     entry: string,
-    sessionId: string
+    sessionId: string,
+    imported?: ImportStamp
   ): Promise<{ ok: boolean; error?: string; detail?: string }>
   /** Why no digest of this session may be written (its folder's switch); null when it may. */
   captureRefusal(source: DigestSource): Promise<DigestRefusal | null>
@@ -137,6 +140,37 @@ export interface DigestEngineDeps {
   clearTimer(handle: unknown): void
 }
 
+/**
+ * What a page about a session that ended earlier (an import, an orphan recovery) is stamped with,
+ * in place of the moment and place it is written.
+ */
+export interface ImportStamp {
+  /** The session's last activity, epoch ms. */
+  at: number
+  /** The session's own branch; null stamps none, never the branch checked out today. */
+  branch: string | null
+}
+
+/** One older session the operator asked to digest. */
+export interface ImportArgs {
+  sessionId: string
+  transcriptPath: string
+  /** The folder the session ran in. */
+  folder: string
+  /** The checkout whose memory receives the digest. */
+  memoryFolder: string
+  /** Whether `folder` no longer exists: the orphan path. */
+  gone: boolean
+  branch: string | null
+  /** A title for a transcript that names none. */
+  title: string
+  mtimeMs: number
+  /** When a person or Claude last said something in it, where the transcript tells. */
+  lastMessageAt?: number
+}
+
+export type ImportOutcome = 'written' | 'busy' | 'has-digest' | 'off' | 'too-short' | 'failed'
+
 /** A session the catch-up sweep may digest, from the fleet model. */
 export interface CatchUpSession extends CatchUpCandidate {
   folder: string
@@ -164,6 +198,11 @@ export interface DigestEngine {
    * and keeps no state: the transcript is frozen, so "has a digest" is the dedup.
    */
   digestTranscriptInto(args: OrphanDigestArgs): Promise<void>
+  /**
+   * The operator's import of one older session: the same page, masking and write door as a live
+   * digest, dated by the session's last activity. Writes no `hot.md` and keeps no state.
+   */
+  importSession(args: ImportArgs): Promise<ImportOutcome>
   close(): void
 }
 
@@ -176,6 +215,8 @@ export interface OrphanDigestArgs {
   memoryFolder: string
   /** The transcript's `gitBranch`; read as a rev in the owning repo when it resolves. */
   branch: string | null
+  /** The transcript's file time; dates the page when no line of it says when. */
+  mtimeMs?: number
 }
 
 /**
@@ -249,20 +290,24 @@ export function createDigestEngine(
     page: string,
     entry: string,
     id: string,
-    source: DigestSource
-  ): Promise<boolean> {
+    source: DigestSource,
+    imported?: ImportStamp
+  ): Promise<'written' | 'failed' | DigestRefusal> {
     let res: Awaited<ReturnType<DigestEngineDeps['writeDigest']>>
     try {
-      if (await deps.captureRefusal(source)) return false
-      res = await deps.writeDigest(folder, page, entry, id)
+      const refused = await deps.captureRefusal(source)
+      if (refused) return refused
+      res = await (imported
+        ? deps.writeDigest(folder, page, entry, id, imported)
+        : deps.writeDigest(folder, page, entry, id))
     } catch (err) {
       notifyFailure(folder, err instanceof Error ? err.message : String(err))
       throw err
     }
-    if (res.ok) return true
+    if (res.ok) return 'written'
     console.warn(`[memory-digest] digest write refused (${res.error}): ${res.detail}`)
     notifyFailure(folder, [res.error, res.detail].filter(Boolean).join(': ') || 'write refused')
-    return false
+    return 'failed'
   }
 
   const stateFor = (id: string): SessionState => {
@@ -282,6 +327,20 @@ export function createDigestEngine(
     }
   }
 
+  /** The facts of the session's subagent transcripts. */
+  async function subagentFacts(id: string): Promise<TranscriptFacts[]> {
+    const out: TranscriptFacts[] = []
+    for (const path of (await deps.subagentTranscripts?.(id)) ?? []) {
+      out.push((await deps.readFacts(path)).facts)
+    }
+    return out
+  }
+
+  /** Whether the session, or a subagent of it, ran a git command that can change history. */
+  async function ranGit(id: string, facts: TranscriptFacts): Promise<boolean> {
+    return sessionWindows(facts, await subagentFacts(id), deps.now()).length > 0
+  }
+
   /**
    * Narrows `repo` evidence to the commits whose committer time falls inside one of the session's
    * git-call windows, its subagents' included (S-4, D-5). The rest are counted, not listed.
@@ -293,10 +352,7 @@ export function createDigestEngine(
     facts: TranscriptFacts
   ): Promise<{ git: GitEvidence; otherCommits: number }> {
     if (git.kind !== 'repo' || git.commits.length === 0) return { git, otherCommits: 0 }
-    const subagents: TranscriptFacts[] = []
-    for (const path of (await deps.subagentTranscripts?.(id)) ?? []) {
-      subagents.push((await deps.readFacts(path)).facts)
-    }
+    const subagents = await subagentFacts(id)
     const attributed = attributeEvidence(git, facts, sessionWindows(facts, subagents, deps.now()))
     let out = attributed.git
     if (attributed.narrowed && out.kind === 'repo' && out.commits.length > 0) {
@@ -373,7 +429,9 @@ export function createDigestEngine(
 
     const digestPage = `sessions/${digestSlug(date, id)}`
     const source = { folder: session.folder, lastAt: facts.lastAt }
-    if (!(await writeDigestNoticing(session.folder, digestPage, entry, id, source))) return
+    if ((await writeDigestNoticing(session.folder, digestPage, entry, id, source)) !== 'written') {
+      return
+    }
 
     const head = git.kind === 'repo' ? git.head : null
     st.kept = scan
@@ -446,13 +504,16 @@ export function createDigestEngine(
     const id = a.sessionId
     const { facts } = await deps.readFacts(a.transcriptPath)
 
+    // `HEAD` is what a detached checkout records, not a branch of the session's own.
+    const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
+
     // The folder is gone: its git is not reachable. When the transcript's branch still resolves
     // in the owning repo, that branch's commits are the evidence (D-10); otherwise none is claimed.
     let git: GitEvidence = { kind: 'unavailable' }
     let otherCommits = 0
-    if (a.branch && safeBranch(a.branch)) {
+    if (branch && safeBranch(branch)) {
       const since = unixSec(facts.firstAt) ?? Math.floor(deps.now() / 1000) - DAY_SEC
-      const probed = await deps.gatherGit(a.memoryFolder, since, null, a.branch)
+      const probed = await deps.gatherGit(a.memoryFolder, since, null, branch)
       if (probed.kind === 'repo' && probed.head !== null) {
         const own = await attribute(id, a.memoryFolder, probed, facts)
         git = own.git
@@ -472,8 +533,9 @@ export function createDigestEngine(
     const title = sanitizeQuoted(
       pickTitle(truth.titles) || truth.titles.taskSummary || `Session ${shortSessionId(id)}`
     )
-    const date = formatMemoryDate(deps.now())
-    const branch = a.branch || undefined
+    // Recovered long after it ran, so dated and stamped as the session, never as today.
+    const at = Date.parse(facts.lastAt ?? '') || (a.mtimeMs ?? deps.now())
+    const date = formatMemoryDate(at)
     const awaySummary = truth.awaySummary || undefined
     const lastPrompt = truth.titles.lastPrompt || undefined
     const entry = renderDigest({
@@ -491,11 +553,128 @@ export function createDigestEngine(
       ...(otherCommits > 0 ? { otherCommits } : {})
     })
     // No `hot.md`: a removed folder's last prompt is not where the project stands now.
-    await writeDigestNoticing(a.memoryFolder, `sessions/${digestSlug(date, id)}`, entry, id, {
-      folder: a.folder,
-      ownerRepo: a.memoryFolder,
-      lastAt: facts.lastAt
+    await writeDigestNoticing(
+      a.memoryFolder,
+      `sessions/${digestSlug(date, id)}`,
+      entry,
+      id,
+      { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt },
+      { at, branch: branch && sanitizeQuoted(branch) }
+    )
+  }
+
+  /**
+   * The git evidence of a session that ended: the commits of its own branch inside its own time,
+   * in the checkout that still has them. A branch that no longer resolves claims nothing.
+   */
+  async function pastEvidence(
+    a: ImportArgs,
+    facts: TranscriptFacts,
+    gone: boolean
+  ): Promise<{ git: GitEvidence; otherCommits: number }> {
+    const dir = gone ? a.memoryFolder : a.folder
+    const lastSec = unixSec(facts.lastAt) ?? Math.floor(a.mtimeMs / 1000)
+    const since = unixSec(facts.firstAt) ?? lastSec - DAY_SEC
+    const rev = a.branch && a.branch !== 'HEAD' && safeBranch(a.branch) ? a.branch : null
+    const probed = await deps.gatherGit(dir, since - 60, null, rev ?? 'HEAD', lastSec + 60)
+    if (probed.kind !== 'repo') {
+      return { git: gone ? { kind: 'unavailable' } : probed, otherCommits: 0 }
+    }
+    if (!rev || probed.head === null) {
+      return { git: { kind: gone ? 'unavailable' : 'branch-gone' }, otherCommits: 0 }
+    }
+    const own = await attribute(a.sessionId, dir, probed, facts)
+    let git = own.git
+    // History may have been rewritten since: "none" is only true of a session that ran no git.
+    if (git.kind === 'repo' && git.commits.length === 0 && (await ranGit(a.sessionId, facts))) {
+      return { git: { kind: 'not-found' }, otherCommits: own.otherCommits }
+    }
+    if (git.kind === 'repo' && git.commits.length > 0 && git.fileStats.length === 0) {
+      const hashes = git.commits.map((c) => c.hash)
+      const fileStats = deps.commitFileStats ? await deps.commitFileStats(dir, hashes) : []
+      git = { ...git, fileStats }
+    }
+    return { git, otherCommits: own.otherCommits }
+  }
+
+  async function runImport(a: ImportArgs): Promise<ImportOutcome> {
+    const id = a.sessionId
+    // Asked again here: a live digest may have landed since the sessions were counted.
+    if (await deps.hasDigest?.(a.memoryFolder, id)) return 'has-digest'
+    const read = (await deps.readFacts(a.transcriptPath)).facts
+    const at = a.lastMessageAt ?? (Date.parse(read.lastAt ?? '') || a.mtimeMs)
+    const facts = { ...read, lastAt: new Date(at).toISOString() }
+    // The live rule: a commit of its own, or three turns. A short session that ran no git has none.
+    if (facts.userTurns < DIGEST_GATE.minUserTurns && !(await ranGit(id, facts))) {
+      return 'too-short'
+    }
+
+    const truth = await deps.readTruth(a.transcriptPath)
+    let gone = a.gone
+    let evidence = await pastEvidence(a, facts, gone)
+    // Asked now, right before the write: the folder may have gone since the count, even while git
+    // was reading it, and then nothing read from it holds.
+    if (!gone && deps.folderExists && !(await deps.folderExists(a.folder))) {
+      gone = true
+      evidence = await pastEvidence(a, facts, gone)
+    }
+    const { git, otherCommits } = evidence
+    const plan = planDigest({ facts, git, last: null, ...(gone ? { orphan: true } : {}) })
+    if (plan.action === 'skip') return 'too-short'
+    const checkout = await deps.memoryCheckout(a.memoryFolder)
+    if (!digestTargetAllowed(checkout, homedir())) return 'failed'
+    // The memory's own folder may be what went: writing would create it again.
+    if (deps.folderExists && !(await deps.folderExists(a.memoryFolder))) return 'failed'
+    const title = sanitizeQuoted(
+      pickTitle(truth.titles) ||
+        truth.titles.taskSummary ||
+        a.title ||
+        `Session ${shortSessionId(id)}`
+    )
+    const date = formatMemoryDate(at)
+    const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
+    const awaySummary = truth.awaySummary || undefined
+    const lastPrompt = truth.titles.lastPrompt || undefined
+    const entry = renderDigest({
+      date,
+      title,
+      ...(branch ? { branch } : {}),
+      sessionShort: shortSessionId(id),
+      reason: 'import',
+      plan,
+      git,
+      facts,
+      ...(awaySummary ? { awaySummary } : {}),
+      ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
+      ...(lastPrompt ? { lastPrompt } : {}),
+      ...(otherCommits > 0 ? { otherCommits } : {})
     })
+    // Always into the memory's own folder, so nothing here can create the session's folder again.
+    const wrote = await writeDigestNoticing(
+      a.memoryFolder,
+      `sessions/${digestSlug(date, id)}`,
+      entry,
+      id,
+      // The repository answers for a folder that is gone by now and has no value of its own.
+      { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt, requested: true },
+      { at, branch: branch && sanitizeQuoted(branch) }
+    )
+    // 'before-on' cannot come back for a requested digest.
+    return wrote === 'written' || wrote === 'off' ? wrote : 'failed'
+  }
+
+  async function importSession(a: ImportArgs): Promise<ImportOutcome> {
+    if (closed) return 'failed'
+    if (inFlight.has(a.sessionId)) return 'busy'
+    let outcome: ImportOutcome = 'failed'
+    await exclusively(
+      a.sessionId,
+      async () => {
+        outcome = await runImport(a)
+      },
+      '[memory-digest] import failed'
+    )
+    return outcome
   }
 
   function digestTranscriptInto(a: OrphanDigestArgs): Promise<void> {
@@ -590,5 +769,5 @@ export function createDigestEngine(
     return done
   }
 
-  return { onTaskEdge, digestNow, catchUp, digestTranscriptInto, close }
+  return { onTaskEdge, digestNow, catchUp, digestTranscriptInto, importSession, close }
 }

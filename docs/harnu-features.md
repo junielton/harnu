@@ -1,4 +1,4 @@
-<!-- harnu-features v198 (2026-12-23) -->
+<!-- harnu-features v200 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -142,6 +142,10 @@ in its ACK — read it to see how many actions are left before the grant is spen
 On any confirm the user can also tick **"always allow this verb here"**, which makes
 that verb run free in that folder from then on (persisted to the folder's
 `.claude/settings.local.json`).
+
+**Older sessions have no digest until the operator imports them.** Digests start when capture
+does. If they ask about work from before, point them at the Memory pane's **Timeline** tab →
+**Import older sessions** (it calls no model); no verb runs it.
 
 **Project memory (when enabled).** This project may keep a Harnu memory at
 `.harnu/memory/` — one per repo, shared by every worktree/branch. Harnu reads and writes

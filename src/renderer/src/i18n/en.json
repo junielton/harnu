@@ -782,11 +782,49 @@
     "timelineEmpty": "No session digests yet — they appear here as sessions wrap up.",
     "openSession": "Open session",
     "sessionNotFound": "That session isn't loaded.",
+    "import": {
+      "idle": "Older sessions may have no digest.",
+      "open": "Import older sessions",
+      "counting": "Counting sessions…",
+      "countingOf": "Counting sessions, {done} of {total}…",
+      "ready": "{count} session to import, from {from}. | {count} sessions to import, from {from} to {to}.",
+      "local": "No model is called and nothing is sent anywhere.",
+      "gone": "{count} ran in a folder that was removed. | {count} ran in folders that were removed.",
+      "beforeOn": "{count} ran before digests were turned back on, including any from while they were off.",
+      "run": "Import",
+      "cancel": "Cancel",
+      "writing": "Writing {done} of {total}…",
+      "writingStarted": "Writing digests for {total} session… | Writing digests for {total} sessions…",
+      "stop": "Stop",
+      "written": "{count} digest written. | {count} digests written.",
+      "failed": "{count} failed.",
+      "leftOut": "Left out: {list}.",
+      "skip": {
+        "has-digest": "{count} already digested",
+        "running": "{count} running or active in the last 5 minutes",
+        "unchecked": "{count} git could not check",
+        "too-short": "{count} too short",
+        "off": "{count} with digests off",
+        "busy": "{count} being digested now"
+      },
+      "stopped": {
+        "operator": "Stopped. What was written stays.",
+        "off": "Stopped: session digests were turned off."
+      },
+      "nothing": "Nothing to import.",
+      "off": "Session digests are off for this folder.",
+      "turnOn": "Turn on",
+      "error": {
+        "unsafe-root": "This folder keeps no project memory.",
+        "failed": "Couldn't count the sessions."
+      },
+      "close": "Close"
+    },
     "evidence": {
       "noCommits": "No commits",
       "noGit": "No git",
       "orphan": "Recovered",
-      "noCommitsHint": "Written from the conversation alone: the session made no commits.",
+      "noCommitsHint": "Written from the conversation alone: no commit is attributed to the session.",
       "noGitHint": "This folder is not a git repository, so the digest has no git evidence.",
       "orphanHint": "Recovered from a removed folder's transcript before Cleanup could trash it."
     }

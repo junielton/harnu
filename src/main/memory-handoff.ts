@@ -32,6 +32,8 @@ import {
   handoffNotes,
   isTypedHandoff,
   lastConclusionFromDigest,
+  isImportedDigest,
+  isRecoveredDigest,
   lastSessionFromDigest,
   type HandoffLabels,
   type LastSession,
@@ -510,6 +512,16 @@ async function borrowedQuote(
   return undefined
 }
 
+/** The newest digests the handoff reads, imported ones left out. */
+async function capturedDigests(sessions: string, names: readonly string[]): Promise<string[]> {
+  const out: string[] = []
+  for (const name of names) {
+    if (out.length === DIGESTS_SCANNED) break
+    if (!isImportedDigest((await read(path.join(sessions, name))) ?? '')) out.push(name)
+  }
+  return out
+}
+
 // ---- The write ----------------------------------------------------------------
 
 const pending = new Map<string, Promise<void>>()
@@ -574,11 +586,12 @@ async function derive(
       return false
     }
   }
+  const captured = await capturedDigests(sessions, digests)
   const lastSession =
     (own && (await quotable(sessionId)) ? await ownQuote(sessions, own) : undefined) ??
     (await borrowedQuote(
       sessions,
-      digests.slice(0, DIGESTS_SCANNED).filter((n) => n !== own),
+      captured.filter((n) => n !== own),
       sameBranch,
       quotable
     ))
@@ -595,9 +608,10 @@ async function derive(
       }
     })
   const listed = new Set(inFlight.map((r) => r.branch))
-  for (const name of digests.slice(0, DIGESTS_SCANNED)) {
-    const stamp = parseProvenanceLine((await read(path.join(sessions, name))) ?? '').branch
-    if (!stamp) continue
+  for (const name of captured) {
+    const content = (await read(path.join(sessions, name))) ?? ''
+    const stamp = parseProvenanceLine(content).branch
+    if (!stamp || isRecoveredDigest(content)) continue
     const branch = clean(stamp)
     // Two branches can be masked to one label, so a masked label never merges two rows.
     const masked = branch.includes('[redacted:')

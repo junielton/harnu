@@ -175,6 +175,7 @@ import { registerCanvasWriteHandlers } from './canvas-write'
 import { registerCanvasWatchHandlers, closeAllCanvasWatchers } from './canvas-watch'
 import { registerWorktreeMdHandlers } from './worktree-md-ipc'
 import { registerMemoryReadHandlers } from './memory-ipc'
+import { registerMemoryImportHandlers } from './memory-import-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
@@ -808,6 +809,7 @@ app.whenReady().then(async () => {
   // Memory pane). Resolves a folder to the repo's shared `.harnu/memory/` and
   // returns hot/decisions/timeline, gated by the same known-folder containment.
   registerMemoryReadHandlers()
+  registerMemoryImportHandlers()
   // T198: PR Stack Canvas — the merge-chain graph of a repo's open PRs. Read
   // only: it shells `gh pr list` (adding `baseRefName`, the field the whole DAG
   // hangs on) plus a `git rev-list --count` per branch, and never writes to

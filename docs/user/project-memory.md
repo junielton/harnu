@@ -42,7 +42,7 @@ Harnu writes the session digests in `sessions/` on its own, from the hooks it al
 
 ## Turning digests off for a folder
 
-Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. Inside a git repository, a folder's subfolders follow it. Outside git each folder has its own switch, and so does a repository that sits inside another folder: turning that folder off does not turn the repository off. A worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it. A folder you rename or move is a new folder to Harnu: digests are on there until you turn them off.
+Every folder writes session digests unless you say otherwise. To stop them, right-click the folder and choose **Folder settings ▸ Stop writing session digests**; the row ends with **On** or **Off**, and the same entry turns them back on. Inside a git repository, a folder's subfolders follow it. Outside git each folder has its own switch, and so does a repository that sits inside another folder: turning that folder off does not turn the repository off. A worktree follows its main checkout unless you set it there, and a removed worktree keeps the value you gave it. A folder that you switched itself and then rename or move is a new folder to Harnu: your value does not go with it, so digests are on there unless its repository is off. A renamed subfolder or worktree of a repository that is off stays off, because the repository's own value still counts.
 
 While they are off:
 
@@ -53,7 +53,7 @@ While they are off:
 
 The switches are kept in one file, `session-digests.json`, in Harnu's settings folder. If Harnu cannot read it (a hand edit that broke it, for example), it cannot know which folders said no, so **no folder gets a digest** until it can. The failure notice and the Memory pane name the file, and a click on the menu entry says the same. Fix the file if you can; removing it turns digests on everywhere, for sessions of the last 7 days too. Cleanup can also digest older sessions of removed worktrees once the file is gone.
 
-Turning digests back on does not go back for the sessions that ran while they were off: a session is digested only if it was active after that moment. A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
+Turning digests back on does not go back by itself for the sessions that ran while they were off: on its own, Harnu digests a session only if it was active after that moment. You can still ask for them with [Import older sessions](#importing-older-sessions). A session still open at that moment is digested whole once it is active again, including what it did while digests were off.
 
 ## What a digest records
 
@@ -81,7 +81,7 @@ A digest written before these badges existed has no `evidence:` word and shows n
 
 ## Removed worktrees
 
-Removing a worktree takes its folder but leaves the Claude transcripts in `~/.claude/projects`, which [Cleanup](cleanup.md) can later move to the trash. So when Cleanup lists those transcripts (they must be at least 24 hours old), Harnu first writes a digest of each session with at least three of your messages into the memory of the repo the worktree belonged to: the longest known repo that contains the folder, else the repo above a `.claude/worktrees` folder, else the sibling a `<repo>-worktrees` folder names. Their header line ends with `evidence: orphan` and the Evidence section says the folder was removed, unless the session's branch still exists in that repo, in which case its own commits are listed. At most 20 sessions are digested per scan, oldest first, and a session that already has a digest is skipped. The removed folder is never recreated and `hot.md` is not touched. Cleanup shows a **Digested** or **N not digested** chip on each row, and a project with undigested sessions is only trashed after you tick **Trash without a digest**.
+Removing a worktree takes its folder but leaves the Claude transcripts in `~/.claude/projects`, which [Cleanup](cleanup.md) can later move to the trash. So when Cleanup lists those transcripts (they must be at least 24 hours old), Harnu first writes a digest of each session with at least three of your messages into the memory of the repo the worktree belonged to: the longest known repo that contains the folder, else the repo above a `.claude/worktrees` folder, else the sibling a `<repo>-worktrees` folder names. A recovered digest is dated by the session's last activity, not by the day it was recovered, and carries the session's own branch (or none), never the branch your repo is on now; pages recovered before this change keep the date they got. Their header line ends with `evidence: orphan` and the Evidence section says the folder was removed, unless the session's branch still exists in that repo, in which case its own commits are listed. At most 20 sessions are digested per scan, oldest first, and a session that already has a digest is skipped. The removed folder is never recreated, `hot.md` is not written by this step, and a recovered digest's branch is not listed under the handoff's branches in flight. Cleanup shows a **Digested** or **N not digested** chip on each row, and a project with undigested sessions is only trashed after you tick **Trash without a digest**.
 
 ## The handoff in `hot.md`
 
@@ -121,6 +121,20 @@ Nothing is given either when Harnu's per-session hooks are switched off (`inject
 ## When a digest can't be written
 
 If project memory refuses a digest or the write fails, the Activity bell shows one **Memory digest failed** notice with the folder and the reason, at most once an hour per folder. A session that is simply too short, has nothing new, or sits in a folder Harnu will not write to is not a failure and posts nothing.
+
+## Importing older sessions
+
+Harnu digests sessions as they end, and looks back 7 days for the ones it missed. For anything older, open the Memory pane on the **Timeline** tab (or on a folder that has no memory yet) and press **Import older sessions**. Nothing is written yet: the line at the foot of the pane says how many sessions would be digested, from which dates, how many ran in a folder that is gone or while digests may have been off, and what is left out and why. Reading the transcripts for that count shows how far it is, and **Cancel** ends it. **Import** then starts it, and **Cancel** puts it away.
+
+While it runs it shows how far it is, and **Stop** ends it after the session being written. What was written stays, and running it again picks up the rest. It ends with the count of digests written, left out and failed. Closing the pane does not stop it; quitting Harnu does.
+
+- **No model is called and nothing is sent anywhere.** It reads the transcripts and git on your machine, and masks secrets as any digest does.
+- **Which sessions.** Those of the folder and of its worktrees that share its memory, by the rule a live digest follows: at least three of your messages, or a commit of their own. Sessions running now or active in the last 5 minutes are left out, and so are automation runs and Harnu's own helper calls. A short session is counted when it ran `git`; if no commit of its own is found when it is written, it is left out as too short, so fewer can be written than were counted.
+- **Removed folders.** A session whose worktree was removed gets the removed-folder digest, in the repository's memory. It is imported only where git can tell the folder was the repository's: a worktree under `.claude/worktrees` or in a `<repo>-worktrees` folder, a worktree git still lists, or a subfolder its history has. There the place names the owner: a worktree of another repository put by hand into `<repo>-worktrees` is taken for `<repo>`'s once removed, even with digests off for that other repository. A plain folder does not import its removed subfolders, since each had a memory of its own. Left out without a word: a removed subfolder never committed, and a removed worktree kept inside the repository outside `.claude/worktrees` that git no longer lists. Where git does not answer in time, the strip counts the session as one git could not check, and a later import tries again.
+- **The session's own date and branch.** The file name, the heading ("imported, last active 2026-03-04") and the provenance line carry the day of the last message in the session, yours or Claude's, so old sessions do not pile up on today. `hot.md` is not written, and the handoff does not quote imported digests.
+- **Commits.** Only the session's own, from its own time, on its own branch. Where that branch is gone, the digest says no commits are claimed. The same when the session ran `git` but its branch no longer holds a commit of its own (a rebase, a squash, a branch name used again, or work done on a branch it switched to): the digest does not say there were none. It does not say so either when the session ran no `git` but commits landed while it did: none are claimed.
+- **Never twice.** A session with a digest under any date, in `sessions/` or `archive/`, is skipped.
+- **The folder's switch.** With digests off for the folder, the pane says so and offers to turn them on; nothing is imported behind the switch, and turning them off during a run stops it.
 
 ## The memory pane
 
