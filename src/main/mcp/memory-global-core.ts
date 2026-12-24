@@ -344,7 +344,9 @@ const SCP_REPO = /^[\w.-]+@[\w.-]+:.*\.git$/i
 const PUBLIC_FORGE =
   /^(?:(?:www|ssh)\.)?(?:github\.com|raw\.githubusercontent\.com|gitlab\.com|bitbucket\.org|codeberg\.org|dev\.azure\.com|git\.sr\.ht|gitee\.com|sourceforge\.net)$/
 /** Manuals on a host with `git` in its name. */
-const MANUALS = new Set(['git-scm.com', 'docs.github.com', 'docs.gitlab.com', 'github.blog'])
+const MANUALS = new Set(
+  'git-scm.com docs.github.com docs.gitlab.com cli.github.com github.blog'.split(' ')
+)
 /** First parts of a public host's path that are no one's account. */
 const NOT_AN_OWNER = new Set(['features', 'settings'])
 const FORGE_PATH = /\.git(?:\/|$)|\/-\/|\/(?:blob|tree|pull|merge_requests)\//
@@ -381,6 +383,9 @@ const CONVENTIONAL = new Set(
 const SYSTEM_ROOT = /^\/(?:bin|dev|etc|proc|sys|tmp|usr|var)(?:\/|$)/
 /** `:12`, `:12:3`, `:12-20` or `#L12` after a file name. */
 const LINE_REF = /(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?)$/
+
+/** A file name as the check reads a text, so an accent or a look-alike dash does not hide it. */
+export const foldedName = (name: string): string => seen(name)
 
 /** `..` taken out; null when the path leaves the folder it starts in. */
 function inside(path: string): string | null {
