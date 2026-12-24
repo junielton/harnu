@@ -478,6 +478,9 @@ describe('what a row says before Accept', () => {
     await input.setValue(`  ${title.toUpperCase()}. `)
     await textarea.setValue(`${body}\n\n> provenance: author=worker · at=2026-12-01`)
     expect(says()).toEqual([true, false])
+    // U+2028 ends a line there too, so the stamp under it is not part of the text.
+    await textarea.setValue(`${body}\u2028> provenance: author=worker · at=2026-12-01`)
+    expect(says()).toEqual([true, false])
 
     await textarea.setValue('Other words.')
     expect(says()).toEqual([false, true])
