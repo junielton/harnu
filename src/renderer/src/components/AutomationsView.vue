@@ -39,7 +39,8 @@ import {
   TriangleAlert,
   Workflow,
   X,
-  Zap
+  Zap,
+  CircleStop
 } from '@lucide/vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
@@ -53,6 +54,7 @@ import {
   type Translate
 } from '../lib/automations-view'
 import {
+  headerFit,
   filterWorkers,
   folderWorkers,
   headerActions,
@@ -86,6 +88,8 @@ const root = ref<HTMLElement | null>(null)
 const { width } = useElementSize(root)
 /** 760 and under: the header summary hides (the body's parts follow a container query). */
 const narrow = computed(() => width.value > 0 && width.value <= 760)
+/** A worker's header gives up words as W shrinks; its actions and close never leave. */
+const fit = computed(() => headerFit(store.nav.view === 'worker' ? width.value : 0))
 
 onMounted(() => {
   document.addEventListener('keydown', onEscCapture, true)
@@ -705,12 +709,16 @@ const detailName = computed(() => {
         <button
           type="button"
           data-action="back"
-          class="flex h-6 items-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-[12.5px] text-text-2 hover:bg-surface-2 hover:text-text"
+          :data-title-off="fit.title ? undefined : ''"
+          class="flex h-6 flex-none items-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-[12.5px] text-text-2 hover:bg-surface-2 hover:text-text"
+          :title="fit.crumb ? undefined : $t('automations.title')"
+          :aria-label="fit.crumb ? undefined : $t('automations.title')"
           @click="goBack"
         >
-          <ChevronLeft :size="13" :stroke-width="1.7" aria-hidden="true" />{{
-            $t('automations.title')
-          }}
+          <ChevronLeft :size="13" :stroke-width="1.7" aria-hidden="true" /><template
+            v-if="fit.crumb"
+            >{{ $t('automations.title') }}</template
+          >
         </button>
         <span class="text-text-4" aria-hidden="true">/</span>
         <span class="min-w-0 truncate text-[13px] font-medium text-text">{{ detailName }}</span>
@@ -766,11 +774,12 @@ const detailName = computed(() => {
             variant="ghost"
             size="xs"
             data-action="open-session"
+            :title="fit.buttons ? undefined : $t('automations.worker.openSession')"
+            :aria-label="fit.buttons ? undefined : $t('automations.worker.openSession')"
             @click="sessions.activateSession(detailWorker.sessionId!)"
           >
-            <ExternalLink :size="12" :stroke-width="1.7" aria-hidden="true" />{{
-              $t('automations.worker.openSession')
-            }}
+            <ExternalLink :size="12" :stroke-width="1.7" aria-hidden="true" />
+            <template v-if="fit.buttons">{{ $t('automations.worker.openSession') }}</template>
           </Button>
           <Button
             v-if="workerActions.wakeNow"
@@ -778,12 +787,14 @@ const detailName = computed(() => {
             size="xs"
             data-action="wake-now"
             :disabled="!!workers.readOnly"
-            :title="workerReadOnlyTip"
+            :title="
+              workerReadOnlyTip ?? (fit.buttons ? undefined : $t('automations.worker.wakeNow'))
+            "
+            :aria-label="fit.buttons ? undefined : $t('automations.worker.wakeNow')"
             @click="workers.wakeNow(detailWorker.id)"
           >
-            <Zap :size="12" :stroke-width="1.7" aria-hidden="true" />{{
-              $t('automations.worker.wakeNow')
-            }}
+            <Zap :size="12" :stroke-width="1.7" aria-hidden="true" />
+            <template v-if="fit.buttons">{{ $t('automations.worker.wakeNow') }}</template>
           </Button>
           <Button
             v-if="workerActions.end"
@@ -791,10 +802,13 @@ const detailName = computed(() => {
             size="xs"
             data-action="end-worker"
             :disabled="!!workers.readOnly"
-            :title="workerReadOnlyTip"
+            :title="workerReadOnlyTip ?? (fit.buttons ? undefined : $t('automations.worker.end'))"
+            :aria-label="fit.buttons ? undefined : $t('automations.worker.end')"
             @click="workers.askEnd(detailWorker.id)"
-            >{{ $t('automations.worker.end') }}</Button
           >
+            <template v-if="fit.buttons">{{ $t('automations.worker.end') }}</template>
+            <CircleStop v-else :size="12" :stroke-width="1.7" aria-hidden="true" />
+          </Button>
         </template>
         <Button
           v-else-if="store.nav.view === 'project'"
@@ -813,6 +827,11 @@ const detailName = computed(() => {
 </template>
 
 <style scoped>
+/* At its narrowest the shell's own title goes too: the back chevron says where it leads. The
+   header is the shell's, so the back button says when, and no other takeover matches. */
+:global([data-dsqa-part='header']:has([data-title-off]) > [data-dsqa-part='header-title']) {
+  display: none;
+}
 /* A classic scrollbar never narrows the content (design.md, Automations "Frame": Body
    scrollbar). The content is the takeover's width less the two 18 margins, measured on the
    takeover (`100cqw`), not on the scroller, so a 15 px scrollbar sits in the right margin. */

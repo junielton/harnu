@@ -17,6 +17,7 @@ import StatusFooter from '../src/renderer/src/components/StatusFooter.vue'
 import { useAutomationsStore } from '../src/renderer/src/stores/automations'
 import { FINISH_LINGER_MS, useWorkersStore } from '../src/renderer/src/stores/workers'
 import {
+  allowedModel,
   cardState,
   dealModel,
   detailState,
@@ -28,6 +29,7 @@ import {
   footerText,
   happenedDays,
   headerActions,
+  headerFit,
   nowLine,
   overviewCards,
   pathPoints,
@@ -337,7 +339,7 @@ describe('detail states', () => {
     expect(detailState(w)).toBe('working')
     expect(strip(w)).toMatchObject({
       tone: 'run',
-      title: 'Working for 2m.',
+      title: 'Working for 2 minutes.',
       sub: 'Woke: a check failed',
       actions: ['stop']
     })
@@ -404,9 +406,30 @@ describe('detail states', () => {
     const s = strip(w)
     expect(s?.tone).toBe('ok')
     expect(s?.title).toContain('#412')
-    expect(s?.sub).toBe('3 wakes in 2d.')
+    expect(s?.sub).toBe('3 wakes in 2 days.')
     expect(s?.actions).toEqual(['openPr'])
     expect(headerActions(w)).toEqual({ openSession: true, wakeNow: false, end: false })
+  })
+
+  it('writes how long it ran in words, two units at most', () => {
+    const sub = (ran: number) =>
+      strip(finished('a', NOW - HOUR, { startedAt: NOW - HOUR - ran }))?.sub
+    expect(sub(DAY + 20 * HOUR + 30 * MIN)).toBe('3 wakes in 1 day and 20 hours.')
+    expect(sub(2 * HOUR + MIN)).toBe('3 wakes in 2 hours and 1 minute.')
+    expect(sub(10_000)).toBe('3 wakes in 1 minute.')
+  })
+
+  it('says it is checking, without the red note, while the permission mode is not read', () => {
+    expect(allowedModel(null, t)).toEqual({ text: 'Checking…' })
+    expect(allowedModel({ kind: 'unknown' }, t)).toMatchObject({ warn: true })
+  })
+
+  it('gives up the header words by the width of the takeover', () => {
+    expect(headerFit(0)).toEqual({ crumb: true, buttons: true, title: true })
+    expect(headerFit(900)).toEqual({ crumb: true, buttons: true, title: true })
+    expect(headerFit(760)).toEqual({ crumb: false, buttons: true, title: true })
+    expect(headerFit(600)).toEqual({ crumb: false, buttons: false, title: true })
+    expect(headerFit(400)).toEqual({ crumb: false, buttons: false, title: false })
   })
 
   it('writes the deal and says why no comment wakes it', () => {
@@ -679,7 +702,6 @@ describe('what the detail discloses about permissions', () => {
   })
 
   it.each([
-    ['pending', () => new Promise(() => {})],
     ['failed', () => Promise.reject(new Error('nope'))],
     ['empty', () => Promise.resolve(null)],
     ['unknown', () => Promise.resolve({ kind: 'unknown' })]
@@ -688,6 +710,12 @@ describe('what the detail discloses about permissions', () => {
     expect(text).toContain('Could not read the permission mode')
     expect(text).not.toContain('Approvals still come to you')
     expect(red()).toBe(true)
+  })
+
+  it('a pending read says it is checking, with no red note', async () => {
+    const text = await openWith(() => new Promise(() => {}))
+    expect(text).toBe('Checking…')
+    expect(red()).toBe(false)
   })
 
   it.each<Partial<WorkerView>>([

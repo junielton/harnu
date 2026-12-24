@@ -5508,6 +5508,12 @@
       }
     },
     "worker": {
+      "duration": {
+        "days": "{n} day | {n} days",
+        "hours": "{n} hour | {n} hours",
+        "minutes": "{n} minute | {n} minutes",
+        "both": "{a} and {b}"
+      },
       "endsWhen": "Ends when",
       "wakesWhen": "Wakes when",
       "givesUpAfter": "Gives up after",
@@ -5666,6 +5672,7 @@
         "prLooking": "Looking for the branch's pull request…",
         "prFailed": "Could not read the branch's pull request. Pick what ends it.",
         "modeNoProject": "Pick a project to see its permission mode.",
+        "modeChecking": "Checking…",
         "modeUnknown": "Could not read the permission mode. The worker may act without asking you.",
         "modeAcceptEdits": "File edits are approved without asking. Other approvals still come to you.",
         "modeAuto": "Claude Code decides which actions run without asking you.",

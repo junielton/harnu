@@ -115,6 +115,8 @@ watch(
   async ([folder]) => {
     const me = ++startupReads
     if (!folder) return
+    // What the last read said is not what this one will say.
+    startup.value = null
     const mode = await window.api.claudeConfigStartupMode(folder).catch(() => null)
     if (me === startupReads) startup.value = { folder, mode: mode ?? { kind: 'unknown' } }
   },

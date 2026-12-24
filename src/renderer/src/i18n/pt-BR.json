@@ -5508,6 +5508,12 @@
       }
     },
     "worker": {
+      "duration": {
+        "days": "{n} dia | {n} dias",
+        "hours": "{n} hora | {n} horas",
+        "minutes": "{n} minuto | {n} minutos",
+        "both": "{a} e {b}"
+      },
       "endsWhen": "Termina quando",
       "wakesWhen": "Acorda quando",
       "givesUpAfter": "Desiste depois de",
@@ -5666,6 +5672,7 @@
         "prLooking": "Procurando o pull request do branch…",
         "prFailed": "Não foi possível ler o pull request do branch. Escolha o que encerra o worker.",
         "modeNoProject": "Escolha um projeto para ver o modo de permissão.",
+        "modeChecking": "Verificando…",
         "modeUnknown": "Não foi possível ler o modo de permissão. O worker pode agir sem perguntar a você.",
         "modeAcceptEdits": "Edições de arquivo são aprovadas sem perguntar. As outras aprovações ainda chegam a você.",
         "modeAuto": "O Claude Code decide quais ações rodam sem perguntar a você.",
