@@ -60,6 +60,7 @@ import type { FolderEntry } from '../folder-model'
 import type { TaskState, FailureReason } from '../hook-state'
 import { getTaskStates } from '../hook-bridge'
 import { gatherStepInputs } from '../missions/facts'
+import { resolveStepId } from '../missions/sessions'
 import { readBoardCached } from '../missions/board-cache'
 import { getTaskState } from '../detect/task-state-hub'
 import { findBaseCi, findMainCi, findPrsForWorktrees } from '../pr-stack'
@@ -5252,16 +5253,29 @@ function unknownProviderLinkRef(args: Record<string, unknown>): string | null {
   return null
 }
 
-/** A worker built the step that finishes it: its check of that step is a claim, as a step worker's is. */
-function buildsOwnFinish(args: Record<string, unknown>, ctx: ToolHandlerCtx): boolean {
+/**
+ * A worker built the step that finishes it: its check of that step is a claim, as a step worker's is.
+ * Both steps are resolved first: a converted mission answers to its old mission and step ids too.
+ */
+async function buildsOwnFinish(
+  folder: string,
+  args: Record<string, unknown>,
+  ctx: ToolHandlerCtx
+): Promise<boolean> {
   if (ctx.caller?.kind !== 'worker') return false
   const job = workerEngine()?.get(ctx.caller.scope.workerId)
-  // A worker Harnu cannot read gets no benefit of the doubt.
+  // A worker Harnu cannot read gets no benefit of the doubt, nor does a step it cannot place.
   if (!job) return true
   const { finish } = job
-  return (
-    finish.kind === 'step' && finish.missionId === args.missionId && finish.stepId === args.stepId
-  )
+  if (finish.kind !== 'step') return false
+  const stepAt = async (at: string, mission: unknown, step: unknown): Promise<string | null> => {
+    if (typeof mission !== 'string' || typeof step !== 'string') return null
+    const read = await readMissionRecord(repoRoot(at), mission)
+    const id = read.ok ? resolveStepId(read.record, step, mission) : null
+    return read.ok && id !== null ? `${read.record.id}#${id}` : null
+  }
+  const own = await stepAt(job.folder, finish.missionId, finish.stepId)
+  return own === null || own === (await stepAt(folder, args.missionId, args.stepId))
 }
 
 /** Run one v4 verb: the folder's gate, the caller from the transport, then S-24's `runV4`. */
@@ -5282,7 +5296,9 @@ async function runV4Call(
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
   const out = await runV4(op, folder, who.actor, args, v4Deps, {
     claimsOnly:
-      (ctx.caller?.kind === 'scoped' && claimsOnly(ctx.caller.scope)) || buildsOwnFinish(args, ctx)
+      (ctx.caller?.kind === 'scoped' && claimsOnly(ctx.caller.scope)) ||
+      // Only this verb tells a claim from a settlement.
+      (op === 'mission_settle_ac' && (await buildsOwnFinish(folder, args, ctx)))
   })
   return out.ok ? textResult(out) : errorResult(out.error)
 }
