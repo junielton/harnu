@@ -50,8 +50,7 @@ export interface SocketResolution {
   candidates: string[]
 }
 
-/** Does this path exist (as anything)? Never throws. */
-/** A socket at `p` that this user owns: `/tmp/cc-socks` carries no uid, so another user could make it. */
+/** A socket at `p` that this user owns: `/tmp/cc-socks` carries no uid, so another user could make it. Never throws. */
 async function ownSocket(p: string): Promise<boolean> {
   try {
     const st = await fs.stat(p)

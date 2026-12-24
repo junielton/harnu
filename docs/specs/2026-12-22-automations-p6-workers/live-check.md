@@ -42,3 +42,7 @@ Each of these is fixed in this branch, with a test that failed first; the spec's
 Items 2 to 4 were seen working after the fix, in one run at 22:28 to 22:43: a worker started in a folder the
 window did not know, asked for the operator while the trust prompt waited, started a new session after a quit and
 again after a forced stop, and finished once the prompt was answered.
+
+A review of these fixes then found that Stop at the prompt left the same unusable session behind. With that
+fixed too, at 23:03 a worker stopped at the prompt forgot the session, started a new one on **Wake now** and asked
+for the operator again.

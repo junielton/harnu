@@ -14,7 +14,7 @@ export interface WorkerStarterDeps {
   dispatch(folder: string, prompt: string): Promise<unknown>
   /** End the process held under this row, if there is one. */
   park(row: string): void
-  /** Add a folder the window does not know to the sidebar, as `create_session` does. */
+  /** Add a folder the window does not know to the sidebar; one already pinned is left as it is. */
   adopt(folder: string): Promise<unknown>
   timeoutMs: number
 }
@@ -46,7 +46,7 @@ export function createWorkerStarter(
     })
     const booted = async (): Promise<StartAnswer> => {
       let ack = (await deps.dispatch(folder, prompt)) as Ack
-      if (ack?.error === 'FOLDER_NOT_FOUND') {
+      if (ack?.error === 'FOLDER_NOT_FOUND' && !gaveUp) {
         await deps.adopt(folder)
         // The window learns of the folder a moment later; the start's own timeout ends the wait.
         while (ack?.error === 'FOLDER_NOT_FOUND' && !gaveUp) {

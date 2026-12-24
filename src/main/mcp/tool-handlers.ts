@@ -212,6 +212,7 @@ import {
 import { toWorktreeListing } from '../worktree-core'
 import { provisionErrorPayload, WorktreeProvisionError } from '../worktree-manifest'
 import {
+  isPinnedFolder,
   normalizePath as normalizeStoredPath,
   readUserProjects,
   terminalReadOptIns,
@@ -3407,12 +3408,6 @@ const badArgs = (error: {
   return errorResult(`BAD_ARGS: ${first ? `${first.path.join('.')}: ${first.message}` : ''}`)
 }
 
-/** Whether the operator already pinned this folder. */
-async function isPinned(folder: string): Promise<boolean> {
-  const wanted = await normalizeStoredPath(folder)
-  return (await readUserProjects()).projects.some((p) => p.path === wanted)
-}
-
 /**
  * Whether a session's transcript may be read into a worker's first prompt: Harnu knows its folder
  * (the scan, then the two in-flight registries, as the gate resolves a `sessionId`) and the operator
@@ -3482,7 +3477,8 @@ const startWorkerHandler: Handler = async (args, ctx) => {
   const scanned = await scanFolders()
   // The declared session is counted for its limit either way; only a readable one is a source.
   const source = sid && (await isReadableSource(sid, scanned)) ? sid : undefined
-  const known = scanned.some((f) => path.resolve(f.path) === folder) || (await isPinned(folder))
+  const known =
+    scanned.some((f) => path.resolve(f.path) === folder) || (await isPinnedFolder(folder))
   if (!known) {
     try {
       await adoptExistingFolder(folder)

@@ -395,6 +395,12 @@ export async function writeUserProjects(file: UserProjectsFile): Promise<void> {
   await fs.rename(tmpPath, filePath)
 }
 
+/** Whether the operator already pinned this folder. Pinning it again replaces its entry. */
+export async function isPinnedFolder(folder: string): Promise<boolean> {
+  const wanted = await normalizePath(folder)
+  return (await readUserProjects()).projects.some((p) => p.path === wanted)
+}
+
 /**
  * Append-or-replace a project by `path`. The incoming `entry.path` is
  * normalized first; if a project with the same normalized path already
