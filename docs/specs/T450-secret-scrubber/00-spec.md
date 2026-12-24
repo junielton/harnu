@@ -777,8 +777,8 @@ How the two relate:
    ids × 6 shapes (bare, `API_SECRET=`, `password:`, JSON `client_secret`, a URL's password, a bearer
    header). See 02 §3.3. So no Harnu write path will refuse a placeholder.
 4. **One rule list, later.** The two lists differ. `lintSecrets` has 8 patterns, and its `openai-key`
-   rule misses `sk-proj-…` and `sk-ant-…` keys, which have inner dashes. The scrubber's 18 rules are a
-   superset. Sharing one module is SCR-Q4; this spec does not merge them.
+   rule misses `sk-proj-…` and `sk-ant-…` keys, which have inner dashes. The two lists overlap; neither
+   contains the other. Sharing one module is SCR-Q4; this spec does not merge them.
 
 ## 12. Implementation outline (C-6)
 
