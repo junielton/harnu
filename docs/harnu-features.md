@@ -218,7 +218,7 @@ archive, so `score` compares only those. `missing` names the words nowhere on th
 none). **Check `missing` before you rely on a page**: a page lacking most words may be about something
 else. `matches` holds the matching lines page by page in that order (`{ page, line, text, via, scope }`,
 at most 50 and **at most 8 a page**, the lines with the most words first; every listed page keeps one;
-while some page holds every word in one passage, a page that does not gives one line; `hits` still
+while some page holds every word, a page with only some words gives one line, however its words lie; `hits` still
 counts every matching line and `truncated` says lines were left out: read the page for the rest). A
 `via: 'link'` page is one link away from a top hit (`from` names those) and need not hold your words:
 its one line is its `# ` heading, else its title or first line. `graph: false` follows no links; the
