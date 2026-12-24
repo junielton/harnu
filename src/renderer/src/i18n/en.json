@@ -1315,7 +1315,9 @@
     "copiedTranscriptPath": "Transcript path copied",
     "copiedResumeCommand": "Resume command copied",
     "copiedContextDigest": "Context digest copied",
-    "orchestrator": "Promote to orchestrator"
+    "orchestrator": "Promote to orchestrator",
+    "workerArchiveTitle": "This session belongs to a worker",
+    "workerArchiveBody": "End the worker before you archive its session."
   },
   "terminalPane": {
     "spawnFailed": "Failed to spawn terminal"
@@ -5375,10 +5377,6 @@
         "paused": "GitHub reads are paused, so no one is listed. Type a login.",
         "failed": "Could not read who can push. Type a login."
       }
-    },
-    "worker": {
-      "archiveRefusedTitle": "This session belongs to a worker",
-      "archiveRefusedBody": "End the worker before you archive its session."
     }
   },
   "scheduler": {

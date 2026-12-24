@@ -3866,8 +3866,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (workerSessionIds.has(sessionId)) {
       useUiStore().pushToast({
         kind: 'warning',
-        title: i18n.global.t('automations.worker.archiveRefusedTitle'),
-        description: i18n.global.t('automations.worker.archiveRefusedBody')
+        title: i18n.global.t('sessionMenu.workerArchiveTitle'),
+        description: i18n.global.t('sessionMenu.workerArchiveBody')
       })
       return
     }

@@ -1315,7 +1315,9 @@
     "copiedTranscriptPath": "Caminho do transcript copiado",
     "copiedResumeCommand": "Comando --resume copiado",
     "copiedContextDigest": "Digest de contexto copiado",
-    "orchestrator": "Promover a orquestrador"
+    "orchestrator": "Promover a orquestrador",
+    "workerArchiveTitle": "Esta sessão pertence a um worker",
+    "workerArchiveBody": "Encerre o worker antes de arquivar a sessão dele."
   },
   "terminalPane": {
     "spawnFailed": "Falha ao iniciar o terminal"
@@ -5375,10 +5377,6 @@
         "paused": "As leituras do GitHub estão pausadas, então ninguém aparece. Digite um login.",
         "failed": "Não foi possível ler quem pode fazer push. Digite um login."
       }
-    },
-    "worker": {
-      "archiveRefusedTitle": "Esta sessão pertence a um worker",
-      "archiveRefusedBody": "Encerre o worker antes de arquivar a sessão dele."
     }
   },
   "scheduler": {
