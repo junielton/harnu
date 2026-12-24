@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   buildMemoryGraphDocument,
   buildMemoryGraphDocumentInSlices,
+  memoryGraphView,
   type MemoryGraphData
 } from '../src/renderer/src/lib/memory-graph'
 import { validateCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
@@ -167,5 +168,146 @@ describe('buildMemoryGraphDocument', () => {
     const doc = await buildMemoryGraphDocumentInSlices(many(300, 1500), async () => ++pauses < 3)
     expect(doc).toBeNull()
     expect(pauses).toBe(3)
+  })
+})
+
+/** One connected chain per size; the ids do not say which group is the biggest. */
+function grouped(sizes: number[]): MemoryGraphData {
+  const nodes: Node[] = []
+  const edges: MemoryGraphData['edges'] = []
+  sizes.forEach((size, g) => {
+    for (let i = 0; i < size; i++) {
+      const id = `pages/g${String(g).padStart(2, '0')}-${String(i).padStart(2, '0')}`
+      nodes.push(node(id, 'gotcha', `A page of group ${g}, number ${i}`))
+      if (i > 0) edges.push({ from: id, to: nodes[nodes.length - 2].id })
+    }
+  })
+  return data(nodes, edges)
+}
+
+interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** The box around each group of a {@link grouped} document, with the group's size. */
+function groupBoxes(doc: CanvasDocument): (Box & { size: number })[] {
+  const out = new Map<string, Box & { size: number }>()
+  for (const n of doc.nodes) {
+    const key = n.id.slice(0, 'pages/g00'.length)
+    const b = out.get(key) ?? {
+      left: Infinity,
+      top: Infinity,
+      right: -Infinity,
+      bottom: -Infinity,
+      size: 0
+    }
+    out.set(key, {
+      left: Math.min(b.left, n.x),
+      top: Math.min(b.top, n.y),
+      right: Math.max(b.right, n.x + n.width!),
+      bottom: Math.max(b.bottom, n.y + n.height!),
+      size: b.size + 1
+    })
+  }
+  return [...out.values()]
+}
+
+const apart = (a: Box, b: Box, gap: number): boolean =>
+  a.right + gap <= b.left ||
+  b.right + gap <= a.left ||
+  a.bottom + gap <= b.top ||
+  b.bottom + gap <= a.top
+
+describe('groups of linked pages', () => {
+  const sizes = [2, 6, 3, 9, 2, 5, 2]
+
+  it('are placed apart, the biggest first and the small ones last', () => {
+    const boxesOf = groupBoxes(buildMemoryGraphDocument(grouped(sizes)))
+
+    for (let i = 0; i < boxesOf.length; i++) {
+      for (let j = i + 1; j < boxesOf.length; j++) {
+        expect(apart(boxesOf[i], boxesOf[j], 40)).toBe(true)
+      }
+    }
+    // Read row by row, left to right, the groups go from the biggest to the smallest.
+    const read = [...boxesOf].sort((a, b) => a.top - b.top || a.left - b.left)
+    expect(read.map((b) => b.size)).toEqual([9, 6, 5, 3, 2, 2, 2])
+    const big = boxesOf.filter((b) => b.size > 3)
+    const small = boxesOf.filter((b) => b.size <= 3)
+    const bigEnd = Math.max(...big.map((b) => b.bottom))
+    expect(small.every((b) => b.top >= bigEnd)).toBe(true)
+  })
+
+  it('keeps pairs in columns, one box above the other so the arrow shows', () => {
+    const doc = buildMemoryGraphDocument(grouped([8, ...Array.from({ length: 24 }, () => 2)]))
+    const pairs = doc.nodes.slice(8)
+    const centres = new Set<number>()
+    for (let i = 0; i < pairs.length; i += 2) {
+      const [a, b] = [pairs[i], pairs[i + 1]]
+      expect(Math.abs(a.x + a.width! / 2 - (b.x + b.width! / 2))).toBeLessThanOrEqual(1)
+      expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(32 + 24)
+      centres.add(Math.round(a.x + a.width! / 2))
+    }
+    expect(centres.size).toBeLessThan(12)
+  })
+
+  it('gives the same bytes whatever order the groups arrive in', () => {
+    const input = grouped(sizes)
+    const doc = buildMemoryGraphDocument(input)
+    const reversed = buildMemoryGraphDocument(
+      data([...input.nodes].reverse(), [...input.edges].reverse())
+    )
+    const at = (d: CanvasDocument): Record<string, string> =>
+      Object.fromEntries(d.nodes.map((n) => [n.id, `${n.x},${n.y}`]))
+    expect(at(reversed)).toEqual(at(doc))
+  })
+})
+
+describe('memoryGraphView', () => {
+  const around = (doc: CanvasDocument): Box => {
+    const all = groupBoxes(doc)
+    return {
+      left: Math.min(...all.map((b) => b.left)),
+      top: Math.min(...all.map((b) => b.top)),
+      right: Math.max(...all.map((b) => b.right)),
+      bottom: Math.max(...all.map((b) => b.bottom))
+    }
+  }
+  const biggest = (doc: CanvasDocument): Box => groupBoxes(doc).sort((a, b) => b.size - a.size)[0]
+
+  it('fits a picture whose labels stay readable', () => {
+    const doc = buildMemoryGraphDocument(grouped([4, 2]))
+    expect(memoryGraphView(doc, { width: 1000, height: 700 })).toEqual({ fit: true })
+  })
+
+  it('never opens below 9px labels: it centres on the biggest group', () => {
+    const doc = buildMemoryGraphDocument(grouped([2, 60, 2, 2]))
+    const view = memoryGraphView(doc, { width: 300, height: 200 })
+    const group = biggest(doc)
+    expect(view).toEqual({
+      fit: false,
+      zoom: 0.75,
+      x: Math.round((group.left + group.right) / 2),
+      y: Math.round((group.top + group.bottom) / 2)
+    })
+  })
+
+  it('does not waste the screen past the edge of the picture', () => {
+    const doc = buildMemoryGraphDocument(grouped([6, ...Array.from({ length: 150 }, () => 2)]))
+    const [width, height] = [1000, 700]
+    const view = memoryGraphView(doc, { width, height })
+    if (view.fit) throw new Error('expected a picture too big to fit')
+    const [all, group] = [around(doc), biggest(doc)]
+    const half = { x: width / view.zoom / 2, y: height / view.zoom / 2 }
+    expect(view.x - half.x).toBeGreaterThanOrEqual(all.left - 60)
+    expect(view.y - half.y).toBeGreaterThanOrEqual(all.top - 60)
+    // The biggest group is whole on the screen.
+    expect(group.left).toBeGreaterThanOrEqual(view.x - half.x)
+    expect(group.top).toBeGreaterThanOrEqual(view.y - half.y)
+    expect(group.right).toBeLessThanOrEqual(view.x + half.x)
+    expect(group.bottom).toBeLessThanOrEqual(view.y + half.y)
   })
 })
