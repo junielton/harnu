@@ -65,11 +65,12 @@ watch(tabs, (next) => {
 })
 
 /** The last beat in words: what a tick did, how it ended, or why it did not run. */
-/** The reasons that name where they were found: a worktree, or a folder that cannot be opened. */
+/** The reasons that name where they were found: a worktree, a folder or a file. */
 const IN_FOLDER: Record<string, string> = {
   'other-provider': 'memoryPane.sweep.otherProviderIn',
   'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn',
-  'transcripts-unreadable': 'memoryPane.sweep.transcriptsUnreadableIn'
+  'transcripts-unreadable': 'memoryPane.sweep.transcriptsUnreadableIn',
+  'digests-unreadable': 'memoryPane.injection.digestsUnreadable'
 }
 
 const runText = computed<string>(() => {
@@ -77,7 +78,7 @@ const runText = computed<string>(() => {
   if (!report) return t('memoryPane.sweep.never')
   if ('skipped' in report) {
     return report.folder
-      ? t(IN_FOLDER[report.skipped], { folder: report.folder })
+      ? t(IN_FOLDER[report.skipped], { folder: report.folder, file: report.folder })
       : t(`memoryPane.sweep.skipped.${report.skipped}`)
   }
   const session = report.sessionId.slice(0, 8)
