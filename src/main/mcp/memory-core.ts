@@ -172,6 +172,9 @@ export function centralMemoryFolderName(checkout: string): string {
   return `${name}--${hash8(checkout)}`
 }
 
+/** Whether a folder's name is one {@link centralMemoryFolderName} gives: a central memory's. */
+export const isCentralMemoryFolderName = (name: string): boolean => /--[0-9a-f]{8}$/.test(name)
+
 /**
  * Resolve the ACTUAL memory dir for a folder given the effective config (T89) —
  * the single seam every consumer already funnels through. `in-project` (default)
@@ -191,7 +194,8 @@ export function resolveMemoryDir(
   config: MemoryLocationConfig = DEFAULT_MEMORY_CONFIG
 ): string {
   const checkout = resolveMemoryCheckout(folder, repoId)
-  if (config.mode === 'central' && config.root?.trim()) {
+  // A record edited by hand may name no root, or one that is not a string.
+  if (config.mode === 'central' && typeof config.root === 'string' && config.root.trim()) {
     const root = stripTrailingSep(path.normalize(config.root))
     return path.join(root, centralMemoryFolderName(checkout))
   }
