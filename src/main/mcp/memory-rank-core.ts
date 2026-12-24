@@ -114,8 +114,8 @@ export interface RankInput {
   contentOf: (page: string) => string | undefined
   graph: boolean
   limit?: number
-  /** The words of the query that count: a page added by a link holds none of them. */
-  words?: readonly string[]
+  /** The words of the query nowhere on a page, for one a link added. */
+  missingOf?: (page: string) => string[]
 }
 
 export interface RankedAnswer {
@@ -255,6 +255,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     const { title, kind } = entry
     // A page with only some of the words brings no neighbour in ahead of a page with words.
     groups.set(page, from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0)
+    const missing = input.missingOf?.(page) ?? []
     all.push({
       page,
       title: clipTitle(title),
@@ -264,7 +265,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
       from,
       hits: 0,
       score: score(page, kind),
-      ...(input.words?.length ? { missing: [...input.words] } : {})
+      ...(missing.length ? { missing } : {})
     })
   }
   all.sort(
