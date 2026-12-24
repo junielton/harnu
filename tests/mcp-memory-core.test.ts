@@ -776,7 +776,9 @@ describe('pages are indexed, grepped and listed', () => {
   })
 
   const linked = async (): Promise<void> => {
-    await call('memory_append', { page: 'roadmap/T9-card', entry: 'The card.' })
+    // Written by hand: `memory_append` never creates a card.
+    await fs.mkdir(path.join(memoryDir, 'roadmap'), { recursive: true })
+    await fs.writeFile(path.join(memoryDir, 'roadmap', 'T9-card.md'), '# The card\n')
     await call('memory_append', { page: 'decisions', entry: 'Sleep parks them, [[T9-card]].' })
     await fs.rm(path.join(memoryDir, '.index'), { recursive: true, force: true })
   }

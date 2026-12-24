@@ -331,7 +331,7 @@ describe('AC-17 — stable, and old readers keep their fields', () => {
   const entry = (text: string, meta: string): string =>
     `${text}\n\n> entry: ${meta}\n> provenance: author=agent · at=2026-01-05 · branch=main\n\n`
   const typed = (id: string, title: string, extra = ''): string =>
-    `---\nid: ${id}\nkind: decision\ntitle: ${title}\nvalid_from: 2026-01-01\n${extra}---\n\n# ${title}\n\nPoll every minute.\n\n> provenance: author=agent · at=2026-01-05 · branch=main\n`
+    `---\nid: ${id}\nkind: decision\ntitle: ${title}\nvalid_from: 2026-01-01\nauthor: agent\n${extra}---\n\n# ${title}\n\nPoll every minute.\n\n> provenance: author=agent · at=2026-01-05 · branch=main\n`
 
   it('ranking is deterministic and keeps the old match fields', async () => {
     await write({
@@ -377,7 +377,7 @@ describe('pages that are out of search', () => {
     await write({
       decisions: '# Decisions\n\nneedle, see [[pages/rule-gone]].\n',
       'pages/rule-gone':
-        '---\nid: e-55555555\nkind: rule\ntitle: Gone\nvalid_from: 2026-01-01\nretracted: 2026-01-02\n---\n\n# Gone\n\nneedle\n'
+        '---\nid: e-55555555\nkind: rule\ntitle: Gone\nvalid_from: 2026-01-01\nauthor: agent\nretracted: 2026-01-02\n---\n\n# Gone\n\nneedle\n'
     })
     const answer = await queryMemory(dir, 'needle')
     expect(answer.graph).toBe('on')
