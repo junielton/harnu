@@ -82,7 +82,15 @@ import {
   type TypedPageFields,
   type TypedPageKind
 } from './memory-pages-core'
-import { buildLinkIndex, type LinkIndex } from './memory-links-core'
+import {
+  assembleIndex,
+  isGraphPage,
+  parseLinkIndex,
+  parsePage,
+  renderLinkIndex,
+  type LinkIndex,
+  type PageEntry
+} from './memory-links-core'
 import { dataDirReady, mkdirDataDir } from '../data-dir'
 import { atomicWriteFile } from './atomic-write'
 
@@ -657,9 +665,18 @@ export type AppendResult =
  * provenance (§3.3). Body-only: YAML frontmatter/`status` is never touched
  * (card frontmatter mutation is T80). `author` is derived from the authenticated
  * caller — NEVER from the entry content. Serialized through the main process, so
- * concurrent writers can't corrupt the file. Regenerates `index.md` on success.
+ * concurrent writers can't corrupt the file. Regenerates `index.md` and refreshes the link index on
+ * success.
  */
-export async function appendMemoryEntry(input: {
+export async function appendMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> {
+  const result = await writeMemoryEntry(input)
+  // Awaited, so it is over when the write is; it never turns a write that landed into a failure.
+  if (result.ok) await refreshLinkIndex(input.memoryDir, input.now).catch(warnLinkIndex)
+  return result
+}
+
+/** What a `memory_append` writes. */
+export interface MemoryEntryInput {
   memoryDir: string
   page: string
   entry: string
@@ -687,7 +704,9 @@ export async function appendMemoryEntry(input: {
   proposal?: string
   /** Memory U3, typed pages: set when Harnu computed taint. */
   taint?: 'tool-output'
-}): Promise<AppendResult> {
+}
+
+async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> {
   const parsed = parseMemoryPage(input.page)
   if (!parsed.ok) return { ok: false, error: 'BAD_PAGE', detail: parsed.detail }
   const check = validateEntry(parsed.value, input.entry)
@@ -883,10 +902,7 @@ export async function retractTypedPage(
  * named after the title, with `-2`, `-3` when taken, so no typed page is ever overwritten.
  * Typed writes are serialized per memory, which keeps both the names and the ids unique.
  */
-async function writeTypedPage(
-  input: Parameters<typeof appendMemoryEntry>[0],
-  kind: TypedPageKind
-): Promise<AppendResult> {
+async function writeTypedPage(input: MemoryEntryInput, kind: TypedPageKind): Promise<AppendResult> {
   const dir = path.join(input.memoryDir, 'pages')
   return withPageFileLock(dir, async (): Promise<AppendResult> => {
     const title = (input.title ?? '').trim()
@@ -989,45 +1005,138 @@ export async function writeHandoffPage(input: {
   })
 }
 
-// ---- Link index (memory U4) -------------------------------------------------
+// ---- The pages of a memory --------------------------------------------------
 
-/** Every page of a memory, sorted by page id. */
-export async function listMemoryPages(_memoryDir: string): Promise<string[]> {
-  return []
+/**
+ * Every page id of a memory, in the order a query reads them: the root pages, the typed pages
+ * (before the episodic folders, so the match cap never drops them for digests), then each folder;
+ * file-name order in each.
+ */
+async function listPagesInReadOrder(memoryDir: string): Promise<string[]> {
+  const ids = (dir: string, names: string[]): string[] =>
+    names.map((n) => `${dir}${n.replace(/\.md$/, '')}`)
+  const out = ids('', await listMd(memoryDir))
+  out.push(...ids('pages/', await listTypedPages(memoryDir)))
+  for (const dir of ['roadmap', 'sessions', 'archive', 'learning']) {
+    out.push(...ids(`${dir}/`, await listMd(path.join(memoryDir, dir))))
+  }
+  return out
 }
 
+/** Every page of a memory, sorted by page id. Another directory of pages is added here. */
+export async function listMemoryPages(memoryDir: string): Promise<string[]> {
+  return (await listPagesInReadOrder(memoryDir)).sort()
+}
+
+// ---- Link index (memory U4) -------------------------------------------------
+
+/** The derived `.index/links.json` and how this call got it. */
 export interface LinkIndexRefresh {
   index: LinkIndex
+  /** Nothing stored was used: the file was missing or unusable, or a rebuild was asked for. */
   rebuilt: boolean
+  /** Pages parsed by this call. */
   parsed: number
 }
 
-export async function refreshLinkIndex(_memoryDir: string, now: number): Promise<LinkIndexRefresh> {
-  return { index: buildLinkIndex([], now), rebuilt: false, parsed: 0 }
+/** Pages looked at together; the event loop turns between one lot and the next. */
+const LINK_READ_BATCH = 32
+
+const linkIndexLocks = new Map<string, Promise<unknown>>()
+
+/**
+ * Bring the link index up to the files: parse the pages that are new or whose time or size changed,
+ * drop the ones gone, resolve every link again. Writes only when the result differs from the file.
+ */
+export function refreshLinkIndex(memoryDir: string, now: number): Promise<LinkIndexRefresh> {
+  return serializeByKey(linkIndexLocks, path.resolve(memoryDir), () =>
+    updateLinkIndex(memoryDir, now, false)
+  )
 }
 
-export async function rebuildLinkIndex(memoryDir: string, now: number): Promise<LinkIndexRefresh> {
-  return refreshLinkIndex(memoryDir, now)
+/** Parse every page again and write the index. */
+export function rebuildLinkIndex(memoryDir: string, now: number): Promise<LinkIndexRefresh> {
+  return serializeByKey(linkIndexLocks, path.resolve(memoryDir), () =>
+    updateLinkIndex(memoryDir, now, true)
+  )
+}
+
+async function updateLinkIndex(
+  memoryDir: string,
+  now: number,
+  full: boolean
+): Promise<LinkIndexRefresh> {
+  const dir = path.join(memoryDir, '.index')
+  const file = path.join(dir, 'links.json')
+  // A link where the directory should be could point anywhere: nothing is read or written there.
+  const there = await fs.lstat(dir).catch(() => null)
+  const text =
+    full || !there?.isDirectory() ? null : await fs.readFile(file, 'utf8').catch(() => null)
+  const stored = text === null ? null : parseLinkIndex(text)
+
+  const ids = (await listMemoryPages(memoryDir)).filter(isGraphPage)
+  const entries = new Map<string, PageEntry>()
+  let parsed = 0
+  for (let i = 0; i < ids.length; i += LINK_READ_BATCH) {
+    await Promise.all(
+      ids.slice(i, i + LINK_READ_BATCH).map(async (page) => {
+        try {
+          const source = path.join(memoryDir, `${page}.md`)
+          const stat = await fs.stat(source)
+          if (!stat.isFile()) return
+          const known = stored?.pages[page]
+          if (known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
+            entries.set(page, known)
+            return
+          }
+          const content = await fs.readFile(source, 'utf8')
+          const { mtimeMs, size } = stat
+          entries.set(page, parsePage({ page, content, mtimeMs, size }))
+          parsed++
+        } catch {
+          // Gone between the listing and the read, or unreadable: left out of this pass.
+        }
+      })
+    )
+  }
+
+  const builtAt = new Date(now).toISOString()
+  const rebuilt = stored === null
+  if (entries.size === 0) {
+    if (there?.isDirectory()) await fs.rm(file, { force: true }).catch(warnLinkIndex)
+    return { index: assembleIndex(entries, builtAt), rebuilt, parsed }
+  }
+  const index = assembleIndex(entries, stored?.builtAt ?? builtAt)
+  if (stored && renderLinkIndex(index) === text) return { index, rebuilt, parsed }
+  index.builtAt = builtAt
+  await writeLinkIndex(dir, file, renderLinkIndex(index)).catch(warnLinkIndex)
+  return { index, rebuilt, parsed }
+}
+
+/** The index is a cache: losing a write loses nothing, so it is only said. */
+function warnLinkIndex(err: unknown): void {
+  console.warn('[memory] the link index was not updated:', (err as Error).message)
+}
+
+async function writeLinkIndex(dir: string, file: string, text: string): Promise<void> {
+  // Not recursive: a memory that is gone is not brought back for its index.
+  await fs.mkdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EEXIST') throw err
+  })
+  if (!(await fs.lstat(dir)).isDirectory()) throw new Error('.index is not a directory')
+  // The directory ignores itself in any repository; written before the file it hides.
+  await writeIfAbsent(path.join(dir, '.gitignore'), '*\n')
+  await atomicWriteFile(file, text, 0o644)
 }
 
 // ---- Query ------------------------------------------------------------------
 
-/** Read every `.md` under the memory dir into {@link MemoryFile}s for grep. */
+/** Read every page of the memory into {@link MemoryFile}s for grep. */
 async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
   const out: MemoryFile[] = []
-  const strip = (n: string): string => n.replace(/\.md$/, '')
-
-  for (const name of await listMd(memoryDir)) {
-    const content = await readMaybe(path.join(memoryDir, name))
-    if (content !== null) out.push({ page: strip(name), content })
-  }
-  // Typed pages before the episodic folders, so the match cap never drops them for digests.
-  out.push(...(await readTypedPages(memoryDir)))
-  for (const dir of ['roadmap', 'sessions', 'archive', 'learning']) {
-    for (const name of await listMd(path.join(memoryDir, dir))) {
-      const content = await readMaybe(path.join(memoryDir, dir, name))
-      if (content !== null) out.push({ page: `${dir}/${strip(name)}`, content })
-    }
+  for (const page of await listPagesInReadOrder(memoryDir)) {
+    const content = await readMaybe(path.join(memoryDir, `${page}.md`))
+    if (content !== null) out.push({ page, content })
   }
   return out
 }
