@@ -19,6 +19,7 @@ import {
   rebuildLinkIndex,
   refreshLinkIndex
 } from '../src/main/mcp/memory-store'
+import { assembleIndex, parsePage, renderLinkIndex } from '../src/main/mcp/memory-links-core'
 import { resolveMemoryDir } from '../src/main/mcp/memory-core'
 import { realTmpdir } from './helpers/tmp'
 
@@ -484,6 +485,50 @@ describe('the pages a query reads', () => {
 
     const { matches } = await queryMemory(dir, 'needle', { limit: 20 })
     expect(matches.map((m) => m.page).sort()).toEqual([...files].sort())
+  })
+})
+
+describe('dot-named and linked pages', () => {
+  const HIDDEN = ['.scratch', 'roadmap/.draft', 'roadmap/linked']
+
+  async function build(): Promise<void> {
+    await write({
+      'decisions.md': '# D\n',
+      'pages/gotcha-a.md': '[[decisions]]\n',
+      '.scratch.md': 'zebra [[decisions]]\n',
+      'roadmap/.draft.md': 'zebra [[decisions]]\n'
+    })
+    await write({ 'note.md': 'zebra [[decisions]]\n' }, path.join(root, 'outside'))
+    await fs.symlink(path.join(root, 'outside', 'note.md'), path.join(dir, 'roadmap', 'linked.md'))
+  }
+
+  it('are dropped from an index an earlier build stored', async () => {
+    await build()
+    // What the earlier build wrote: every page, read through `stat`, which follows a link.
+    const entries = new Map()
+    for (const page of await listMemoryPages(dir)) {
+      const source = path.join(dir, `${page}.md`)
+      const { mtimeMs, size } = await fs.stat(source)
+      const content = await fs.readFile(source, 'utf8')
+      entries.set(page, parsePage({ page, content, mtimeMs, size }))
+    }
+    await fs.mkdir(path.dirname(indexFile()), { recursive: true })
+    await fs.writeFile(indexFile(), renderLinkIndex(assembleIndex(entries, '2026-01-01T00:00:00Z')))
+
+    const { index, rebuilt } = await refreshLinkIndex(dir, NOW)
+
+    expect(rebuilt).toBe(false)
+    expect(Object.keys(index.pages)).toEqual(['decisions', 'pages/gotcha-a'])
+    for (const page of HIDDEN) expect(await readIndexFile()).not.toContain(page)
+  })
+
+  it('are still found by their words', async () => {
+    await build()
+
+    const { pages } = await queryMemory(dir, 'zebra', { limit: 20 })
+
+    const byWords = pages.filter((p) => p.via === 'hit').map((p) => p.page)
+    expect(byWords.sort()).toEqual(HIDDEN)
   })
 })
 
