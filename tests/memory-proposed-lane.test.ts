@@ -482,6 +482,10 @@ describe('what a row says before Accept', () => {
     await textarea.setValue(`${body}\u2028> provenance: author=worker · at=2026-12-01`)
     expect(says()).toEqual([true, false])
 
+    // A character nobody sees is stripped before the edit is compared.
+    await textarea.setValue(`${body}\u200B`)
+    expect(says()).toEqual([true, false])
+
     await textarea.setValue('Other words.')
     expect(says()).toEqual([false, true])
 
