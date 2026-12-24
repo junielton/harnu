@@ -16,6 +16,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
+## 2026-12-24
+
+### Fixed
+
+- **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the quiet text colour
+
 ## 2026-12-23
 
 ### Added

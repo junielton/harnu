@@ -65,6 +65,27 @@ describe('toX6Node — labels', () => {
   })
 })
 
+describe('toX6Node — the icon of a box', () => {
+  const colours = (tone?: string): { icon: unknown; outline: unknown } => {
+    const props = { icon: 'target', ...(tone ? { style: { tone } } : {}) }
+    const attrs = toX6Node(node({ props }), PALETTE).attrs as Record<
+      string,
+      Record<string, unknown>
+    >
+    return { icon: attrs.icon.stroke, outline: attrs.body.stroke }
+  }
+
+  it('draws in the quiet text colour where the outline is a border colour', () => {
+    expect(colours()).toEqual({ icon: PALETTE.text3, outline: PALETTE.border2 })
+    expect(colours('default')).toEqual({ icon: PALETTE.text3, outline: PALETTE.border2 })
+    expect(colours('muted')).toEqual({ icon: PALETTE.text3, outline: PALETTE.border })
+  })
+
+  it('takes the colour of a toned outline', () => {
+    expect(colours('green')).toEqual({ icon: PALETTE.green, outline: PALETTE.green })
+  })
+})
+
 describe('toX6Node — sizing and provenance', () => {
   it('falls back to the default box size when the document omits one', () => {
     const cell = toX6Node(node(), PALETTE)
