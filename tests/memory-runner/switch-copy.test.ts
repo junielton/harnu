@@ -76,7 +76,10 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     const translated = (ptBR.folderMenu as Menu).memoryConsolidationRollupDisclosure
     expect(translated).toMatch(/\b30\b/)
     // The paragraph above says another provider means it does not run; this part does.
-    expect(text).toMatch(/calls no model, so it happens with another provider too/i)
+    expect(text).toMatch(
+      /calls no model, so it also happens with another provider, except for digests still waiting to be read\.$/i
+    )
+    expect(translated).toMatch(/menos com os resumos que ainda esperam leitura\.$/)
     expect(translated).not.toBe(text)
     expect(`${text}${translated}`).not.toContain('`')
   })
