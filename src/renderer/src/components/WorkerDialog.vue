@@ -376,7 +376,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
 
 <template>
   <Dialog
-    :open="true"
+    :open="workers.dialog !== null"
     data-dsqa-part="worker-dialog"
     size="lg"
     :title="t('automations.worker.new')"

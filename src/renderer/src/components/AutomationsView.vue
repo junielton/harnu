@@ -64,6 +64,7 @@ import AutomationGroup from './AutomationGroup.vue'
 import AutomationDetail from './AutomationDetail.vue'
 import AutomationDialog from './AutomationDialog.vue'
 import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vue'
+import AutomationsNewMenu from './AutomationsNewMenu.vue'
 import AutomationsProject from './AutomationsProject.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import WorkerDetail from './WorkerDetail.vue'
@@ -143,6 +144,15 @@ const summary = computed(
     (anyWorker.value ? t('automations.summary.quiet') : '')
 )
 
+// ── New (S-8) ────────────────────────────────────────────────────────────────────────────────
+const newOpen = ref(false)
+const newMenu = ref<InstanceType<typeof AutomationsNewMenu> | null>(null)
+// The menu is the main screen's.
+watch(
+  () => store.nav.view,
+  () => (newOpen.value = false)
+)
+
 // ── Find ─────────────────────────────────────────────────────────────────────────────────────
 const findInput = ref<HTMLInputElement | null>(null)
 
@@ -178,6 +188,15 @@ function onFindEsc(e: KeyboardEvent): void {
 function onEscCapture(e: KeyboardEvent): void {
   if (e.key === '/') return onSlash(e)
   if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog || workers.endingId) return
+  // The worker dialog is a dialog too: it takes its own Esc.
+  if (workers.dialog) return
+  if (newOpen.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    newOpen.value = false
+    newMenu.value?.focusTrigger()
+    return
+  }
   if (store.nav.view !== 'main') {
     e.preventDefault()
     e.stopPropagation()
@@ -680,16 +699,7 @@ const detailName = computed(() => {
             <X :size="11" :stroke-width="1.7" />
           </button>
         </label>
-        <Button
-          variant="primary"
-          size="xs"
-          data-dsqa-part="new-button"
-          :disabled="!!store.readOnly"
-          :title="readOnlyTip"
-          @click="store.openNew()"
-        >
-          <Plus :size="13" :stroke-width="1.7" aria-hidden="true" />{{ $t('automations.new') }}
-        </Button>
+        <AutomationsNewMenu ref="newMenu" v-model:open="newOpen" />
       </template>
       <template v-else>
         <button
