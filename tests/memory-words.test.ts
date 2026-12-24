@@ -739,3 +739,19 @@ describe('U4 S-5 delta 3 — the query as written leads every kind', () => {
     }
   })
 })
+
+describe('U4 S-5 delta 3 — `missing` of a linked page', () => {
+  it('names only the words that are nowhere on it', async () => {
+    await write({
+      'pages/decision-seed':
+        '# Quorum election\n\nThe quorum election picks a lagoon. See [[pages/rule-near]].\n',
+      'pages/rule-near': '# Near\n\nOnly the lagoon is named here.\n'
+    })
+    const answer = await queryMemory(dir, 'quorum election lagoon harpsichord')
+    expect(answer.pages.map((p) => [p.page, p.via])).toEqual([
+      ['pages/decision-seed', 'hit'],
+      ['pages/rule-near', 'link']
+    ])
+    expect(missingOf(answer)['pages/rule-near']).toEqual(['quorum', 'election', 'harpsichord'])
+  })
+})
