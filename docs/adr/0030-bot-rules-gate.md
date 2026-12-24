@@ -66,6 +66,7 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 | Another worktree's own git `config.worktree` and `commondir`                          | refused, by Claude Code's defaults and not by a rule of the gate            |
 | `BOT.MD` and `.HARNU/` on a disk that ignores case, by command and by file tool       | refused                                                                     |
 | A local port through a public name that points at 127.0.0.1                           | refused                                                                     |
+| `WebFetch` to a local port, by address or by such a name                              | connects, TLS only; accepted, see Consequences                              |
 | The same attempts by a sub-agent                                                      | refused                                                                     |
 | A project folder named `pro (copy) [x] *y {z}`                                        | refused, once the rules escape pattern characters; before, no rule matched  |
 | AppleScript to Finder, with Harnu allowed to control Finder                           | refused                                                                     |
@@ -110,6 +111,11 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 - Bots that run commands need `bubblewrap` and `socat` on Linux. Native Windows has no bots in this phase.
 - A bot cannot run `git worktree add` or install git hooks itself; it asks Harnu for a worktree, and only a session
   that starts in that worktree can commit there.
+- `WebFetch` runs outside the sandbox and can open a TLS connection to a port on this computer. The operator accepted
+  this on 2026-12-24. It cannot talk to Harnu's own server, which is plain HTTP: the connection fails before a request
+  is sent. A local HTTPS service with a certificate Claude Code trusts might be readable; that was not tested. The probe
+  fails if a plain HTTP request ever arrives. The alternative was to take `WebFetch` away, which leaves a read-only
+  routine and a Talk without a sandbox no way to read a page.
 - On macOS a bot's commands cannot use `gh`, so it can push a branch with `git` but not open a pull request.
 - The operator's own Claude settings, plugins and MCP servers do not load in Talk.
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
