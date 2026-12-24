@@ -15,9 +15,11 @@ import { useWorkersStore } from '../src/renderer/src/stores/workers'
 import {
   applyBrief,
   applyBranchPr,
+  briefRequest,
   draftOf,
   newForm,
   pickPr,
+  PR_WAIT_MS,
   problems,
   repoOfPullsUrl,
   setFolder,
@@ -104,6 +106,29 @@ describe('hand-off prefill', () => {
     const cleared = { ...untouched, brief: '', touched: { ...untouched.touched, brief: true } }
     expect(draftOf(cleared, [PR])).toMatchObject({ noBrief: true, sourceSessionId: 's-1' })
     expect(draftOf(cleared, [PR])).not.toHaveProperty('brief')
+  })
+
+  it('fills an empty PR target picked before the PR arrived', () => {
+    const early = handOff()
+    const chosen = {
+      ...early,
+      finishKind: 'pr' as const,
+      touched: { ...early.touched, finish: true }
+    }
+    const form = applyBranchPr(chosen, PR, goalOf)
+    expect(form.pr).toEqual(PR)
+    expect(form.goal).toBe('Take #412 to merge')
+  })
+
+  it("drops the brief of the branch's PR once another PR is picked", () => {
+    const form = applyBranchPr(handOff(), PR, goalOf)
+    const other = { ...PR, number: 90, branch: 'feat/other' }
+    expect(applyBrief(pickPr(form, other, goalOf), 's-1', 'about 412', 412).brief).toBe('')
+    expect(applyBrief(form, 's-1', 'about 412', 412).brief).toBe('about 412')
+    expect(briefRequest(pickPr(form, other, goalOf))).toMatchObject({
+      branch: 'feat/other',
+      pr: { number: 90 }
+    })
   })
 
   it('reads owner/name from the pull requests address', () => {
@@ -226,9 +251,195 @@ describe('hand-off prefill', () => {
     expect(useWorkersStore().dialog).toBeNull()
     expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'wk-1' })
     expect(useUiStore().schedulerOpen).toBe(true)
-    // A brief that lands after the dialog is gone goes nowhere.
-    brief('late')
+  })
+
+  it('a brief that lands after the dialog is gone does not reach the next one', async () => {
+    await open()
+    const first = brief
+    useWorkersStore().closeDialog()
+    wrapper!.unmount()
+    wrapper = null
+    await open()
+    first('about the first dialog')
     await flushPromises()
+    expect(value('#worker-brief')).toBe('')
+    expect(body().find('[data-test=brief-loading]').exists()).toBe(true)
+  })
+
+  it('a double click on Start starts one worker', async () => {
+    const api = await open()
+    let answer: (v: unknown) => void = () => {}
+    api.workersStart.mockImplementation(() => new Promise((r) => (answer = r)) as never)
+    const start = body().get('[data-test=start]')
+    void start.trigger('click')
+    void start.trigger('click')
+    await flushPromises()
+    expect(api.workersStart).toHaveBeenCalledTimes(1)
+    answer({ ok: true, worker: worker() })
+    await flushPromises()
+  })
+
+  it('a refused Start keeps the form, and says why', async () => {
+    const api = await open()
+    api.workersStart.mockResolvedValue({
+      ok: false,
+      code: 'WORKER_LIMIT',
+      error: 'Too many workers.'
+    } as never)
+    await body().get('#worker-brief').setValue('Typed by hand.')
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    expect(useWorkersStore().dialog).not.toBeNull()
+    expect(value('#worker-brief')).toBe('Typed by hand.')
+    expect(body().text()).toContain('Too many workers.')
+  })
+
+  it('a PR that got a worker meanwhile is said in the dialog, which stays open', async () => {
+    const api = await open()
+    api.workersStart.mockResolvedValue({
+      ok: false,
+      code: 'WORKER_EXISTS',
+      workerId: 'wk-9'
+    } as never)
+    await body().get('#worker-brief').setValue('Typed by hand.')
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    expect(useWorkersStore().dialog).not.toBeNull()
+    expect(value('#worker-brief')).toBe('Typed by hand.')
+    expect(body().get('[data-test=exists]').text()).toContain('PR #412 already has a worker.')
+    await body().get('[data-test=open-worker]').trigger('click')
+    expect(useAutomationsStore().nav).toEqual({ view: 'worker', id: 'wk-9' })
+  })
+
+  describe("while the branch's PR is being read", () => {
+    const snapshot = {
+      graph: {
+        nodes: [{ pr: { number: 412, title: PR.title, branch: PR.branch, state: 'OPEN' } }]
+      },
+      ghFailure: null
+    }
+    const empty = { graph: { nodes: [] }, ghFailure: null }
+    let answer: (v: unknown) => void = () => {}
+    let fail: (e: Error) => void = () => {}
+
+    async function openReading(known: unknown = null) {
+      const api = stubApi()
+      api.prStackLast.mockResolvedValue(known as never)
+      api.prStackLoad.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            answer = resolve
+            fail = reject
+          }) as never
+      )
+      useSessionsStore().folders = [
+        {
+          path: FOLDER,
+          alias: 'portal',
+          gitBranch: 'feat/zip',
+          sessions: [{ sessionId: 's-1', gitBranch: 'feat/zip', firstPrompt: 'Fix the zip' }]
+        }
+      ] as never
+      useWorkersStore().handOff('s-1')
+      wrapper = mount(WorkerDialog, { global: { plugins: [i18n] }, attachTo: document.body })
+      await flushPromises()
+      return api
+    }
+    const start = () => body().get('[data-test=start]')
+    const checked = () => body().findAll('[data-test=finish] [aria-checked=true]')
+    const note = () => body().get('[data-test=pr-read]').text()
+
+    it('holds Start, picks no finish and shows the brief as loading', async () => {
+      const api = await openReading()
+      expect(note()).toContain('Looking for the branch')
+      expect(checked()).toHaveLength(0)
+      expect(start().attributes('disabled')).toBeDefined()
+      expect(body().find('[data-test=brief-loading]').exists()).toBe(true)
+      await start().trigger('click')
+      expect(api.workersStart).not.toHaveBeenCalled()
+      answer(snapshot)
+      await flushPromises()
+      expect(body().find('[data-test=pr-read]').exists()).toBe(false)
+      expect(body().get('[data-test=target-field]').text()).toContain('#412')
+      expect(start().attributes('disabled')).toBeUndefined()
+    })
+
+    it('a finish chosen meanwhile frees Start, and gets the PR when it arrives', async () => {
+      await openReading()
+      await body().findAll('[data-test=finish] [role=radio]')[0].trigger('click')
+      expect(start().attributes('disabled')).toBeUndefined()
+      answer(snapshot)
+      await flushPromises()
+      expect(body().get('[data-test=target-field]').text()).toContain('#412')
+    })
+
+    it.each([
+      ['rejects', () => fail(new Error('gh'))],
+      ['reports a gh failure', () => answer({ ...empty, ghFailure: { kind: 'auth' } })]
+    ])('says so when the read %s, and lets the user choose', async (_name, end) => {
+      const api = await openReading()
+      end()
+      await flushPromises()
+      expect(note()).toContain('Could not read')
+      expect(start().attributes('disabled')).toBeDefined()
+      await body().findAll('[data-test=finish] [role=radio]')[4].trigger('click')
+      expect(start().attributes('disabled')).toBeUndefined()
+      await start().trigger('click')
+      await flushPromises()
+      expect(api.workersStart).toHaveBeenCalledWith(
+        expect.objectContaining({ finish: { kind: 'confirm' } })
+      )
+    })
+
+    it('gives up on a read that hangs, and still takes a late answer', async () => {
+      vi.useFakeTimers()
+      try {
+        await openReading()
+        await vi.advanceTimersByTimeAsync(PR_WAIT_MS)
+        expect(note()).toContain('Could not read')
+        answer(snapshot)
+        await flushPromises()
+        expect(body().find('[data-test=pr-read]').exists()).toBe(false)
+        expect(body().get('[data-test=target-field]').text()).toContain('#412')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a late answer does not replace a finish chosen after the failure', async () => {
+      vi.useFakeTimers()
+      try {
+        await openReading()
+        await vi.advanceTimersByTimeAsync(PR_WAIT_MS)
+        await body().findAll('[data-test=finish] [role=radio]')[4].trigger('click')
+        answer(snapshot)
+        await flushPromises()
+        expect(checked().map((r) => r.text())).toEqual(['I confirm'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reads GitHub again when what is known has no PR for the branch', async () => {
+      const api = await openReading(empty)
+      expect(note()).toContain('Looking for the branch')
+      answer(empty)
+      await flushPromises()
+      expect(api.prStackLoad).toHaveBeenLastCalledWith(FOLDER)
+      answer(snapshot)
+      await flushPromises()
+      expect(body().get('[data-test=target-field]').text()).toContain('#412')
+    })
+
+    it('is done when the second read finds no PR either', async () => {
+      await openReading()
+      answer(empty)
+      await flushPromises()
+      answer(empty)
+      await flushPromises()
+      expect(body().find('[data-test=pr-read]').exists()).toBe(false)
+      expect(checked().map((r) => r.text())).toEqual(['I confirm'])
+    })
   })
 })
 

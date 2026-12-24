@@ -15,6 +15,8 @@ export const FINISH_KINDS: readonly FinishKind[] = ['pr', 'checks', 'step', 'car
 /** The goal is one line (PRD §5.2). */
 export const GOAL_MAX = 60
 export const BRIEF_MAX = 4_000
+/** How long the dialog waits for the branch's PR before it says it could not read it. */
+export const PR_WAIT_MS = 15_000
 /** When "Every morning" wakes it. */
 const MORNING = '09:00'
 
@@ -103,6 +105,9 @@ export function applyBranchPr(
   if (!form.touched.finish) {
     next.finishKind = pr ? 'pr' : 'confirm'
     next.pr = pr
+  } else if (form.finishKind === 'pr' && !form.pr) {
+    // "PR merges" was picked before the PR arrived.
+    next.pr = pr
   }
   // The goal names the PR that ends it, which the operator may have picked.
   const named = next.finishKind === 'pr' ? next.pr : pr
@@ -120,9 +125,19 @@ export function pickPr(form: WorkerForm, pr: FormPr, goalOf: (n: number) => stri
   }
 }
 
-/** The brief written from `source`; dropped when the form moved on or the operator typed. */
-export function applyBrief(form: WorkerForm, source: string, brief: string): WorkerForm {
+/**
+ * The brief written from `source`; dropped when the form moved on or the operator typed, and when it
+ * was asked about `forPr` and another PR ends the worker now.
+ */
+export function applyBrief(
+  form: WorkerForm,
+  source: string,
+  brief: string,
+  forPr?: number
+): WorkerForm {
   if (!brief || form.sourceSessionId !== source || form.touched.brief) return form
+  const ends = form.finishKind === 'pr' ? form.pr?.number : undefined
+  if (forPr !== undefined && ends !== undefined && ends !== forPr) return form
   return { ...form, brief: brief.slice(0, BRIEF_MAX) }
 }
 
@@ -264,11 +279,13 @@ export function draftOf(form: WorkerForm, prs: readonly FormPr[]): WorkerDraft |
 export function briefRequest(form: WorkerForm): HandOffBrief | null {
   if (!form.sourceSessionId) return null
   const goal = form.goal.trim()
-  const pr = form.knownPr
+  const picked = form.finishKind === 'pr' ? form.pr : null
+  const pr = picked ?? form.knownPr
+  const branch = picked?.branch ?? form.branch
   return {
     sessionId: form.sourceSessionId,
     ...(goal ? { goal } : {}),
-    ...(form.branch ? { branch: form.branch } : {}),
+    ...(branch ? { branch } : {}),
     ...(pr ? { pr: { repo: pr.repo, number: pr.number } } : {})
   }
 }

@@ -7,7 +7,8 @@
  * The dialog opens at once. The branch's PR (from what Harnu already knows, then a shared read) and
  * the brief arrive later and fill only what the operator has not touched (`lib/worker-form.ts`).
  * A brief that lands after the dialog closed, or for a session the form no longer hands off, is
- * dropped. **Start worker** never waits for it.
+ * dropped. **Start worker** never waits for it. It does wait for the branch's PR, which decides what
+ * ends the worker: until that is read, or a finish is chosen, no finish is selected.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -33,6 +34,7 @@ import {
   isBlockedFolder,
   newForm,
   pickPr,
+  PR_WAIT_MS,
   problems,
   repoOfPullsUrl,
   setFolder,
@@ -86,15 +88,22 @@ const steps = ref<(Target & { missionId: string; stepId: string })[]>([])
 const cards = ref<Target[]>([])
 const mode = ref('default')
 const loadingTargets = ref(false)
-const briefLoading = ref(false)
+// Loading from the opening: the brief is asked once the PR is known.
+const briefLoading = ref(!!form.value.sourceSessionId && !!form.value.folder)
+/** Whether the branch's PR is known; `done` also when there is none to know. */
+const branchRead = ref<'pending' | 'done' | 'failed'>('done')
+/** The worker the engine named when it refused a second one for this PR. */
+const existing = ref<{ id: string; pr: string; number: number } | null>(null)
 const listOpen = ref(false)
 const attempted = ref(false)
 const saving = ref(false)
 const startError = ref<string | null>(null)
 
 let alive = true
+let prTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => {
   alive = false
+  clearTimeout(prTimer)
 })
 
 const blocked = (folder: string): boolean =>
@@ -126,14 +135,18 @@ async function quietly<T>(read: () => Promise<T>): Promise<T | null> {
 let briefAsked = false
 
 async function askBrief(): Promise<void> {
+  if (briefAsked) return
   const request = briefRequest(form.value)
-  if (briefAsked || !request || blocked(form.value.folder)) return
+  if (!request || blocked(form.value.folder)) {
+    briefLoading.value = false
+    return
+  }
   briefAsked = true
   briefLoading.value = true
   const text = await quietly(() => window.api.workersBrief(request))
   if (!alive) return
   briefLoading.value = false
-  form.value = applyBrief(form.value, request.sessionId, text ?? '')
+  form.value = applyBrief(form.value, request.sessionId, text ?? '', request.pr?.number)
 }
 
 async function readProject(folder: string): Promise<void> {
@@ -172,12 +185,37 @@ async function readProject(folder: string): Promise<void> {
     }))
   })
 
-  const repo = repoOfPullsUrl(await quietly(() => window.api.githubPullsUrl(folder)))
+  const branch = form.value.branch
+  const settle = (read: 'done' | 'failed'): void => {
+    clearTimeout(prTimer)
+    // Only a branch can have a PR that could not be read.
+    branchRead.value = branch ? read : 'done'
+    void askBrief()
+  }
+  clearTimeout(prTimer)
+  branchRead.value = branch ? 'pending' : 'done'
+  if (branch) {
+    // A read that hangs must not hold the form; a late answer still applies.
+    prTimer = setTimeout(() => {
+      if (!current()) return
+      loadingTargets.value = false
+      settle('failed')
+    }, PR_WAIT_MS)
+  }
+
+  // `undefined` is a read that failed; `null`, a folder that is not on GitHub.
+  let url: string | null | undefined
+  try {
+    url = await window.api.githubPullsUrl(folder)
+  } catch (err) {
+    console.warn('[workers] the dialog could not read:', err)
+  }
   if (!current()) return
+  const repo = repoOfPullsUrl(url)
   if (!repo) {
     loadingTargets.value = false
     form.value = applyBranchPr(form.value, null, goalOf)
-    void askBrief()
+    settle(url === undefined ? 'failed' : 'done')
     return
   }
   form.value = { ...form.value, repo }
@@ -192,14 +230,24 @@ async function readProject(folder: string): Promise<void> {
   const known = await quietly(() => window.api.prStackLast(folder))
   if (!current()) return
   if (known) apply(known)
-  if (form.value.knownPr) void askBrief()
-  const read = await quietly(() => window.api.prStackLoad(folder, undefined, { opening: true }))
+  if (branchPr()) settle('done')
+  let read = await quietly(() => window.api.prStackLoad(folder, undefined, { opening: true }))
   if (!current()) return
+  const found = (snapshot: Snapshot): boolean =>
+    openPrs(snapshot, repo).some((p) => p.branch === branch)
+  // The shared read may be older than the PR: the session may have just opened it.
+  if (branch && read && !read.ghFailure && !found(read)) {
+    read = await quietly(() => window.api.prStackLoad(folder))
+    if (!current()) return
+  }
   loadingTargets.value = false
   // A failed read carries no PR: what is known stays.
-  if (read && !read.ghFailure) apply(read)
-  else if (!known) apply(null)
-  void askBrief()
+  if (read && !read.ghFailure) {
+    apply(read)
+    settle('done')
+  } else {
+    settle(branchPr() ? 'done' : 'failed')
+  }
 }
 
 watch(
@@ -250,8 +298,10 @@ function onBrief(e: Event): void {
 const finishOptions = computed(() =>
   FINISH_KINDS.map((value) => ({ value, label: t(`automations.worker.form.finish.${value}`) }))
 )
+/** No finish is selected while the branch's PR, which would pick it, is not known. */
+const unresolved = computed(() => branchRead.value !== 'done' && !form.value.touched.finish)
 const finishModel = computed({
-  get: () => form.value.finishKind,
+  get: () => (unresolved.value ? undefined : form.value.finishKind),
   set: (kind: string | number | boolean | undefined) => {
     const finishKind = kind as FinishKind
     form.value = {
@@ -342,6 +392,14 @@ const taken = computed(() => takenBy(form.value, workers.items, prs.value))
 const found = computed<Problem[]>(() =>
   problems(form.value, { workers: workers.items, blocked, prs: prs.value })
 )
+const prKey = (pr: { repo: string; number: number } | undefined): string =>
+  pr ? `${pr.repo}#${pr.number}` : ''
+/** The worker that has the form's PR: one already listed, or the one the engine just named. */
+const holder = computed(() => {
+  if (taken.value) return { id: taken.value.worker.id, number: taken.value.number }
+  const named = existing.value
+  return named && prKey(draftOf(form.value, prs.value)?.pr) === named.pr ? named : null
+})
 const refused = (problem: Problem): boolean => attempted.value && found.value.includes(problem)
 
 function show(id: string): void {
@@ -354,15 +412,17 @@ async function onStart(): Promise<void> {
   attempted.value = true
   startError.value = null
   const draft = draftOf(form.value, prs.value)
-  if (saving.value || found.value.length > 0 || !draft) return
+  if (saving.value || unresolved.value || found.value.length > 0 || !draft) return
   saving.value = true
   const answer = await workers.start(draft)
   saving.value = false
   // Closed while main answered: the operator moved on.
   if (!alive) return
   if (answer.ok) show(answer.worker.id)
-  else if (answer.code === 'WORKER_EXISTS' && answer.workerId) show(answer.workerId)
-  else startError.value = answer.error ?? answer.code
+  else if (answer.code === 'WORKER_EXISTS' && answer.workerId && draft.pr) {
+    // Said here, so what was typed is not lost.
+    existing.value = { id: answer.workerId, pr: prKey(draft.pr), number: draft.pr.number }
+  } else startError.value = answer.error ?? answer.code
 }
 
 const INPUT =
@@ -438,7 +498,29 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             :aria-label="t('automations.worker.endsWhen')"
           />
 
-          <div v-if="form.finishKind === 'checks'" class="flex flex-wrap items-center gap-2">
+          <p
+            v-if="branchRead === 'pending' && unresolved"
+            data-test="pr-read"
+            role="status"
+            :class="HINT"
+            class="mt-0"
+          >
+            {{ t('automations.worker.form.prLooking') }}
+          </p>
+          <p
+            v-else-if="branchRead === 'failed' && unresolved"
+            data-test="pr-read"
+            role="status"
+            :class="HINT"
+            class="mt-0"
+          >
+            {{ t('automations.worker.form.prFailed') }}
+          </p>
+
+          <div
+            v-if="!unresolved && form.finishKind === 'checks'"
+            class="flex flex-wrap items-center gap-2"
+          >
             <input
               type="text"
               data-test="checks-branch"
@@ -461,7 +543,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             <span class="text-[12px] text-text-3">{{ t('automations.worker.form.times') }}</span>
           </div>
 
-          <template v-else-if="form.finishKind !== 'confirm'">
+          <template v-else-if="!unresolved && form.finishKind !== 'confirm'">
             <button
               type="button"
               data-test="target-field"
@@ -515,7 +597,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
             {{ t('automations.worker.form.needTarget') }}
           </p>
           <div
-            v-if="taken"
+            v-if="holder"
             data-test="exists"
             role="status"
             class="flex flex-wrap items-center gap-2 text-[11.5px] leading-4 text-text-2"
@@ -526,17 +608,17 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
               class="flex-none text-warning"
               aria-hidden="true"
             />
-            {{ t('automations.worker.form.exists', { n: taken.number }) }}
+            {{ t('automations.worker.form.exists', { n: holder.number }) }}
             <button
               type="button"
               data-test="open-worker"
               class="font-medium text-accent hover:underline"
-              @click="show(taken.worker.id)"
+              @click="show(holder.id)"
             >
               {{ t('automations.worker.form.openWorker') }}
             </button>
           </div>
-          <span v-if="form.finishKind !== 'confirm'" :class="HINT" class="mt-0">{{
+          <span v-if="!unresolved && form.finishKind !== 'confirm'" :class="HINT" class="mt-0">{{
             t('automations.worker.endsHint')
           }}</span>
         </div>
@@ -657,7 +739,7 @@ const REFUSAL = 'mt-1.5 text-[11px] leading-4 text-red'
       <Button
         variant="primary"
         data-test="start"
-        :disabled="saving || !!workers.readOnly"
+        :disabled="saving || unresolved || !!workers.readOnly"
         @click="onStart"
         >{{ t('automations.worker.start') }}</Button
       >
