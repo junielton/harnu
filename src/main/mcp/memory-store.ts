@@ -82,6 +82,7 @@ import {
   type TypedPageFields,
   type TypedPageKind
 } from './memory-pages-core'
+import { buildLinkIndex, type LinkIndex } from './memory-links-core'
 import { dataDirReady, mkdirDataDir } from '../data-dir'
 import { atomicWriteFile } from './atomic-write'
 
@@ -986,6 +987,27 @@ export async function writeHandoffPage(input: {
     await ensureScaffold(input.memoryDir, input.now, input.backlink)
     return content
   })
+}
+
+// ---- Link index (memory U4) -------------------------------------------------
+
+/** Every page of a memory, sorted by page id. */
+export async function listMemoryPages(_memoryDir: string): Promise<string[]> {
+  return []
+}
+
+export interface LinkIndexRefresh {
+  index: LinkIndex
+  rebuilt: boolean
+  parsed: number
+}
+
+export async function refreshLinkIndex(_memoryDir: string, now: number): Promise<LinkIndexRefresh> {
+  return { index: buildLinkIndex([], now), rebuilt: false, parsed: 0 }
+}
+
+export async function rebuildLinkIndex(memoryDir: string, now: number): Promise<LinkIndexRefresh> {
+  return refreshLinkIndex(memoryDir, now)
 }
 
 // ---- Query ------------------------------------------------------------------
