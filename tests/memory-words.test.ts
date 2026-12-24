@@ -7,6 +7,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { substringMatcher } from '../src/main/mcp/memory-rank-core'
 import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { SIGNS_AS_THEY_ARE } from '../src/main/mcp/memory-words-core'
 import { realTmpdir } from './helpers/tmp'
 
@@ -753,5 +754,14 @@ describe('U4 S-5 delta 3 — `missing` of a linked page', () => {
       ['pages/rule-near', 'link']
     ])
     expect(missingOf(answer)['pages/rule-near']).toEqual(['quorum', 'election', 'harpsichord'])
+  })
+})
+
+describe('U4 S-5 delta 3 — what the verb says of itself', () => {
+  it('names the three rules a caller reads an answer by', () => {
+    const { description } = MCP_TOOLS.find((tool) => tool.name === 'memory_query')!
+    expect(description).toContain('stands as written')
+    expect(description).toContain('under one heading')
+    expect(description).toContain('one when no page has two')
   })
 })
