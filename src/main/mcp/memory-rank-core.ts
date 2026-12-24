@@ -3,14 +3,43 @@
  * lead, which pages one link away join them, and which lines of each are returned.
  *
  * The matcher is an input: {@link substringMatcher} finds the lines of a page and weighs it, and
- * nothing else here knows how a line matched.
+ * the ranking does not know how a line matched.
  */
 
-import type { MemoryFile, MemoryMatch } from './memory-core'
-import type { LinkIndex } from './memory-links-core'
+import {
+  grepMemory,
+  MEMORY_QUERY_MAX_MATCHES,
+  splitFrontmatter,
+  type MemoryFile,
+  type MemoryMatch
+} from './memory-core'
+import { neighbours, type LinkIndex } from './memory-links-core'
 
 export const QUERY_LIMIT_DEFAULT = 10
 export const QUERY_LIMIT_MAX = 20
+/** The pages, first in lexical order, whose links are followed. */
+const SEEDS_MAX = 10
+const NEIGHBOURS_PER_SEED_MAX = 5
+const NEIGHBOURS_MAX = 20
+/** The most seeds a page added by a link names. */
+const FROM_MAX = 3
+/** Reciprocal rank fusion's constant. */
+const RRF_K = 60
+
+/** A maintained page weighs more than a record of one session. It orders and never filters. */
+const TIERS: Readonly<Record<string, number>> = {
+  decisions: 1,
+  decision: 1,
+  gotcha: 1,
+  rule: 1,
+  concept: 1,
+  hot: 0.9,
+  card: 0.8,
+  learning: 0.7,
+  session: 0.6,
+  archive: 0.5
+}
+const OTHER_TIER = 0.6
 
 /** What the matcher found on one page. */
 export interface Found {
@@ -36,6 +65,7 @@ export interface RankedPage {
   kind: string
   scope: 'repo'
   via: 'hit' | 'link'
+  /** For a page a link added: the seeds that reached it. */
   from?: string[]
   hits: number
   score: number
@@ -63,10 +93,127 @@ export interface RankedAnswer {
   truncated: boolean
 }
 
-export function substringMatcher(_query: string): PageMatcher {
-  return () => null
+/** `memory_query`'s matching rule: the lines of a page that hold the query, and how many. */
+export function substringMatcher(query: string): PageMatcher {
+  return (file) => {
+    const { matches } = grepMemory([file], query, Infinity)
+    if (matches.length === 0) return null
+    return {
+      weight: matches.length,
+      lines: matches.map((m) => m.line),
+      matches: matches.slice(0, MEMORY_QUERY_MAX_MATCHES)
+    }
+  }
 }
 
-export function rankMemoryQuery(_input: RankInput): RankedAnswer {
-  return { pages: [], matches: [], truncated: false }
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+interface Linked {
+  /** 1-based place among the pages reached by a link. */
+  rank: number
+  from: string[]
+}
+
+/** The pages one link away from the seeds, in the order their links rank them. */
+function linkedPages(
+  lexical: readonly PageHits[],
+  index: LinkIndex,
+  searched: (page: string) => boolean
+): Map<string, Linked> {
+  const reached = new Map<string, { best: number; from: string[] }>()
+  lexical.slice(0, SEEDS_MAX).forEach((seed, at) => {
+    neighbours(index, seed.page, { lines: seed.lines })
+      .filter(searched)
+      .slice(0, NEIGHBOURS_PER_SEED_MAX)
+      .forEach((page) => {
+        const known = reached.get(page)
+        if (known) known.from.push(seed.page)
+        else reached.set(page, { best: at + 1, from: [seed.page] })
+      })
+  })
+  const ordered = [...reached].sort(
+    ([pageA, a], [pageB, b]) =>
+      a.best - b.best || b.from.length - a.from.length || byText(pageA, pageB)
+  )
+  return new Map(
+    ordered
+      .slice(0, NEIGHBOURS_MAX)
+      .map(([page, { from }], at) => [page, { rank: at + 1, from: from.slice(0, FROM_MAX) }])
+  )
+}
+
+/** The one line that stands for a page a link added: its first `# ` heading, else line 1. */
+function titleMatch(page: string, content: string): MemoryMatch {
+  const lines = content.split(/\r?\n/)
+  // A `# ` line in the frontmatter is a comment, not a heading.
+  const body = splitFrontmatter(content).frontmatter.split('\n').length - 1
+  const heading = lines.findIndex((l, i) => i >= body && l.startsWith('# '))
+  const at = Math.max(heading, 0)
+  // A line matches itself, so the matcher trims and cuts it as it does a hit.
+  const shown = grepMemory([{ page, content: lines[at] }], lines[at]).matches[0]?.text ?? ''
+  return { page, line: at + 1, text: shown }
+}
+
+export function rankMemoryQuery(input: RankInput): RankedAnswer {
+  const lexical = [...input.hits].sort((a, b) => b.weight - a.weight || byText(a.page, b.page))
+  const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
+  const linked =
+    input.graph && input.index
+      ? linkedPages(lexical, input.index, (page) => input.contentOf(page) !== undefined)
+      : new Map<string, Linked>()
+
+  const score = (page: string, kind: string): number => {
+    const lex = found.get(page)?.rank
+    const link = linked.get(page)?.rank
+    const sum = (lex ? 1 / (RRF_K + lex) : 0) + (link ? 1 / (RRF_K + link) : 0)
+    return Number(((TIERS[kind] ?? OTHER_TIER) * sum).toFixed(4))
+  }
+
+  const all: RankedPage[] = lexical.map(({ page, title, kind, lines }) => ({
+    page,
+    title,
+    kind,
+    scope: 'repo',
+    via: 'hit',
+    hits: lines.length,
+    score: score(page, kind)
+  }))
+  for (const [page, { from }] of linked) {
+    const entry = input.index?.pages[page]
+    if (found.has(page) || !entry) continue
+    const { title, kind } = entry
+    all.push({
+      page,
+      title,
+      kind,
+      scope: 'repo',
+      via: 'link',
+      from,
+      hits: 0,
+      score: score(page, kind)
+    })
+  }
+  all.sort((a, b) => b.score - a.score || byText(a.page, b.page))
+  const pages = all.slice(0, input.limit ?? QUERY_LIMIT_DEFAULT)
+
+  // Every listed page keeps one line, so none is listed without a match; the rest of the room goes
+  // to the pages in order.
+  let spare = MEMORY_QUERY_MAX_MATCHES - pages.length
+  const matches: RankedMatch[] = []
+  let returned = 0
+  for (const { page, via, from } of pages) {
+    if (via === 'link') {
+      const line = titleMatch(page, input.contentOf(page) ?? '')
+      matches.push({ ...line, via, from, scope: 'repo' })
+      continue
+    }
+    const own = found.get(page)!.hits.matches
+    const extra = Math.min(spare, own.length - 1)
+    spare -= extra
+    for (const match of own.slice(0, 1 + extra)) matches.push({ ...match, via, scope: 'repo' })
+    returned += 1 + extra
+  }
+  const total = lexical.reduce((sum, hits) => sum + hits.lines.length, 0)
+
+  return { pages, matches, truncated: returned < total }
 }
