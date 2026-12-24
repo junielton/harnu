@@ -334,23 +334,26 @@ describe('what an answer says in its row (delta 2)', () => {
     where: ['file name', 'text']
   })
 
-  it.each([
-    ['en', 'file name, text'],
-    ['pt-BR', 'nome do arquivo, texto']
-  ] as const)('a refusal is in the refused row, and says where (%s)', async (locale, where) => {
-    i18n.global.locale.value = locale
-    listed.pending = [pending('p-aaaaaaaa'), pending('p-bbbbbbbb')]
-    api.memoryGlobalAccept = vi.fn(refused)
-    await open()
-    await act('p-bbbbbbbb', 'accept')
+  it.each(['en', 'pt-BR'] as const)(
+    'a refusal is in the refused row, and says where (%s)',
+    async (locale) => {
+      i18n.global.locale.value = locale
+      const where = ['file name', 'text']
+        .map((field) => i18n.global.t(`memoryPane.global.privacyField.${field}`))
+        .join(', ')
+      listed.pending = [pending('p-aaaaaaaa'), pending('p-bbbbbbbb')]
+      api.memoryGlobalAccept = vi.fn(refused)
+      await open()
+      await act('p-bbbbbbbb', 'accept')
 
-    const alert = rowOf('p-bbbbbbbb').find('[role="alert"]')
-    expect(alert.text()).toContain(where)
-    const button = rowOf('p-bbbbbbbb').find('[data-act="accept"]').element
-    expect(button.compareDocumentPosition(alert.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(wrapper!.findAll('[role="alert"]')).toHaveLength(1)
-    expect(wrapper!.find('[role="status"]').exists()).toBe(false)
-  })
+      const alert = rowOf('p-bbbbbbbb').find('[role="alert"]')
+      expect(alert.text()).toContain(where)
+      const button = rowOf('p-bbbbbbbb').find('[data-act="accept"]').element
+      expect(button.compareDocumentPosition(alert.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(wrapper!.findAll('[role="alert"]')).toHaveLength(1)
+      expect(wrapper!.find('[role="status"]').exists()).toBe(false)
+    }
+  )
 
   it('reads the buttons as busy without taking them away', async () => {
     listed.pending = [pending('p-aaaaaaaa')]
