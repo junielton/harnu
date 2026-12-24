@@ -783,6 +783,7 @@
     },
     "sweep": {
       "never": "Nenhuma varredura ainda. A primeira roda quando o repositório estiver parado.",
+      "rollupStuck": "Não foi possível mover resumos antigos. Verifique {path}; o Harnu tenta de novo no dia seguinte.",
       "ok": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} esperando você",
       "okRefused": "Sessão {session} consolidada: {proposed} propostas, {applied} aplicadas, {parked} esperando você, {refused} recusadas",
       "error": "A sessão {session} não foi consolidada: a chamada falhou",

@@ -6516,7 +6516,9 @@ A settings file that cannot be read says that, not that another provider is used
 transcripts that cannot be opened is named by its path (from `~` where it is under the home directory),
 and the line says consolidation waits until it can be opened. When sessions were
 left out because Anthropic did not answer them directly, or their transcript could not be read, the line ends with their count,
-after a middle dot. No icon and no
+after a middle dot. When a weekly rollup could not move old digests, a second line inside the
+sweep line, under the first (12px `--warning`, `data-testid="memory-rollup-stuck"`), names the
+file or folder in the way; it goes when a later pass gets through. No icon and no
 button; the header's reload refreshes it, and opening the tab re-reads it.
 
 **The lane (`MemoryProposedLane.vue`), under the sweep line.** Two lists with an eyebrow
@@ -6577,7 +6579,8 @@ empty line. The tab stays, and the sweep line says the run is paused.
   `MarkdownRenderer`; missing page → an empty note per tab (`memoryPane.hotEmpty` /
   `memoryPane.decisionsEmpty`, `--text-3` 12px).
 - **timeline** (default view of the digests, §4.2): the `sessions/` list, **most recent
-  on top** (`buildTimeline`, pure). Each row: **date** (`YYYY-MM-DD`, mono
+  on top** (`buildTimeline`, pure), without the weekly rollup pages: a row opens a session, and
+  the pane has no way to open a page from here. Each row: **date** (`YYYY-MM-DD`, mono
   `tabular-nums` 10.5px `--text-4`) + **title** (digest's first `# `, 12px, truncated) +
   — when the digest references a session — the `arrow-up-right` icon (`--text-4`) on
   the right; below, on the provenance line after the branch (so the title keeps its width),

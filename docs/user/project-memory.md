@@ -103,7 +103,7 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 
 - **Hot** — renders `hot.md`.
 - **Decisions** — renders `decisions.md`.
-- **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)). [Weekly rollup pages](#weekly-rollups-of-old-digests) are listed at the end, without a date.
+- **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)). [Weekly rollup pages](#weekly-rollups-of-old-digests) are not listed: open them from `.harnu/memory/sessions/` in Explorer.
 
 - **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
@@ -195,7 +195,8 @@ With consolidation on, `sessions/` does not keep growing. Once a week of digests
 - **When.** At most once a day per repository, in the same quiet moments as consolidation: not while a session is working there or was active in the last 10 minutes. A pass moves at most 5,000 digests; the rest move the next day.
 - **Being told.** The first time digests move in a repository, one Activity notice says how many went into how many weekly pages, and where the originals are. Later moves are silent.
 - **What waits.** A week stays in `sessions/` while one of its digests is still due to be consolidated. A digest that gained text after consolidation read it also stays.
-- **Finding an old digest.** Open the week's rollup page and follow its line, or search project memory, which covers `archive/` too. A session that asks for `sessions/<name>` after the move still gets the digest, so older evidence links keep working.
+- **Finding an old digest.** Open the week's rollup page and follow its line, or search project memory, which covers `archive/` too. A session that asks for `sessions/<name>` after the move still gets the digest, so older evidence links keep working. If that name has more than one file, it gets them all, each under its page name.
+- **When a week cannot be moved.** A file Harnu cannot read or a folder it cannot write to holds back its own week only; the other weeks still move. The **Proposed** tab names the file or folder under the sweep line. Fix it, and Harnu moves that week at its next pass, the next day, and the line goes away.
 - **Turning it off.** Turning consolidation off, or blocking the folder for agents, stops rollups at once. What was already moved stays in `archive/`.
 - **If your repository commits `.harnu/memory/`.** A move shows in git as removed files under `sessions/` and new ones under `archive/`. Stage both (`git add -A .harnu/memory`): `git commit -a` records the removals and leaves the new files out.
 

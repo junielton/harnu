@@ -1,4 +1,4 @@
-<!-- harnu-features v199 (2026-12-23) -->
+<!-- harnu-features v200 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -161,7 +161,8 @@ With memory consolidation on for the repo, a week of digests more than 30 days o
 `sessions/rollup-<year>-W<week>` lists them one per line, and the digests move, unchanged, to
 `archive/`. `page: 'sessions'` and `counts.sessions` cover only the digests still in `sessions/`
 (rollup pages are in neither), while `memory_read` of `sessions/<id>` still returns a moved digest
-and `memory_query` searches both places.
+and `memory_query` searches both places. A name with more than one file (`archive/<id>`, `<id>-2`…)
+answers with every copy, each under its page name, split by `---`.
 `memory_query` to search it ("why did we choose X?");
 `memory_append` to record a dated decision (`page:decisions`) or to leave a note
 (`page:hot`). **`hot.md` is a typed handoff Harnu derives** (no model call): the branch, the
