@@ -151,6 +151,11 @@
       "railNeedsInput": "{branch}, precisa de você",
       "railCount": "{label}, {count} sessão | {label}, {count} sessões",
       "tabCount": "{n} aba aberta aqui | {n} abas abertas aqui"
+    },
+    "workers": {
+      "show": "Mostrar {n} worker | Mostrar {n} workers",
+      "hide": "Ocultar workers",
+      "badge": "Worker"
     }
   },
   "tabs": {
@@ -5595,7 +5600,63 @@
         "merged": "Worker concluído: #{pr} foi mesclado",
         "closed": "Worker concluído: #{pr} foi fechado sem merge",
         "finished": "Worker concluído: {goal} · {result}"
+      },
+      "new": "Novo worker",
+      "handOff": "Passar para um worker…",
+      "endsHint": "O Harnu confere isso sozinho. O worker não pode decidir que terminou.",
+      "givesUp": "despertares, e então pergunta a você",
+      "start": "Iniciar worker",
+      "form": {
+        "goal": "Meta",
+        "goalPr": "Levar o #{n} até o merge",
+        "project": "Projeto",
+        "projectPick": "Escolha um projeto",
+        "finish": {
+          "pr": "PR entra",
+          "checks": "Checks passam",
+          "step": "Passo concluído",
+          "card": "Card concluído",
+          "confirm": "Eu confirmo"
+        },
+        "pickPr": "Escolha um pull request",
+        "pickStep": "Escolha um passo de missão",
+        "pickCard": "Escolha um card",
+        "noPrs": "Nenhum pull request aberto encontrado neste projeto.",
+        "noSteps": "Nenhum passo de missão aberto neste projeto.",
+        "noCards": "Nenhum card em andamento ou revisão neste projeto.",
+        "loading": "Carregando…",
+        "branch": "Branch",
+        "times": "vezes seguidas",
+        "wake": {
+          "checkRed": "Um check fica vermelho",
+          "review": "Alguém revisa ou comenta",
+          "conflict": "O branch tem um conflito",
+          "daily": "Toda manhã às 09:00",
+          "stepDone": "Um passo de missão é concluído"
+        },
+        "after": "após",
+        "daysOr": "dias ou",
+        "days": "Dias",
+        "wakes": "Despertares",
+        "brief": "Resumo",
+        "briefLoading": "Escrevendo um resumo a partir da sessão…",
+        "mode": "Modo de permissão inicial: {mode}.",
+        "bypass": "Ele roda sem verificação de permissão (bypassPermissions): nenhuma aprovação chega a você.",
+        "caption": "Começa agora e depois dorme entre um despertar e outro",
+        "needGoal": "Dê a ele uma meta.",
+        "needProject": "Escolha um projeto.",
+        "blocked": "Agentes estão bloqueados neste projeto.",
+        "needTarget": "Escolha o que o encerra.",
+        "needLimits": "Dias e despertares precisam ser números inteiros acima de 0.",
+        "exists": "O PR #{n} já tem um worker.",
+        "openWorker": "Abrir o worker dele"
       }
+    },
+    "menu": {
+      "automationName": "Automação",
+      "automation": "Uma regra que roda de novo e de novo",
+      "workerName": "Worker",
+      "worker": "Um trabalho que termina quando a meta é cumprida"
     }
   },
   "scheduler": {

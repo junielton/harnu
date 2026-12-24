@@ -151,6 +151,11 @@
       "railNeedsInput": "{branch}, needs you",
       "railCount": "{label}, {count} session | {label}, {count} sessions",
       "tabCount": "{n} tab open here | {n} tabs open here"
+    },
+    "workers": {
+      "show": "Show {n} worker | Show {n} workers",
+      "hide": "Hide workers",
+      "badge": "Worker"
     }
   },
   "tabs": {
@@ -5595,7 +5600,63 @@
         "merged": "Worker finished: #{pr} was merged",
         "closed": "Worker finished: #{pr} was closed without merging",
         "finished": "Worker finished: {goal} · {result}"
+      },
+      "new": "New worker",
+      "handOff": "Hand off to a worker…",
+      "endsHint": "Harnu checks this by itself. The worker cannot decide that it is done.",
+      "givesUp": "wakes, then asks you",
+      "start": "Start worker",
+      "form": {
+        "goal": "Goal",
+        "goalPr": "Take #{n} to merge",
+        "project": "Project",
+        "projectPick": "Pick a project",
+        "finish": {
+          "pr": "PR merges",
+          "checks": "Checks pass",
+          "step": "Step is done",
+          "card": "Card is done",
+          "confirm": "I confirm"
+        },
+        "pickPr": "Pick a pull request",
+        "pickStep": "Pick a mission step",
+        "pickCard": "Pick a card",
+        "noPrs": "No open pull request found in this project.",
+        "noSteps": "No open mission step in this project.",
+        "noCards": "No card in progress or review in this project.",
+        "loading": "Loading…",
+        "branch": "Branch",
+        "times": "times in a row",
+        "wake": {
+          "checkRed": "A check turns red",
+          "review": "Someone reviews or comments",
+          "conflict": "The branch has a conflict",
+          "daily": "Every morning at 09:00",
+          "stepDone": "A mission step is done"
+        },
+        "after": "after",
+        "daysOr": "days or",
+        "days": "Days",
+        "wakes": "Wakes",
+        "brief": "Brief",
+        "briefLoading": "Writing a brief from the session…",
+        "mode": "Startup permission mode: {mode}.",
+        "bypass": "It runs with permission checks off (bypassPermissions): no approval comes to you.",
+        "caption": "Starts now, then sleeps between wakes",
+        "needGoal": "Give it a goal.",
+        "needProject": "Pick a project.",
+        "blocked": "Agents are blocked in this project.",
+        "needTarget": "Pick what ends it.",
+        "needLimits": "Days and wakes must be whole numbers above 0.",
+        "exists": "PR #{n} already has a worker.",
+        "openWorker": "Open its worker"
       }
+    },
+    "menu": {
+      "automationName": "Automation",
+      "automation": "A rule that runs again and again",
+      "workerName": "Worker",
+      "worker": "One job that ends when its goal is met"
     }
   },
   "scheduler": {

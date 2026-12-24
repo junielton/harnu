@@ -3435,6 +3435,17 @@ opening: the team-lead may be driving that teammate right now, and a manual
 that's `idle`/`stuck`/inactive opens directly, with no friction — the
 confirmation is only for the active case.
 
+### Worker rows (sidebar)
+
+A session that belongs to a worker (now or before a fresh start) is **folded away** under its folder.
+After the folder's session rows, one row 24 high (26 comfortable, the agent "done" fold's anatomy):
+`chevron-right` 11 (rotated 90 when open) and "Show {n} workers" (`--text-3`, 11.5), "Hide workers"
+when open; `aria-expanded`. Folded is the default and is not remembered across restarts. A worker that
+needs you does not open it: it reaches you through Needs you and Your move. The **selected** worker
+session stays visible as a row without opening the rest (as a selected teammate does). Each worker row
+is a normal session row with a **Worker** badge (the Default badge at the Unmanaged badge's compact
+size) before the trailing slot.
+
 ### Roadmap board (lifecycle kanban)
 
 A **wide, side-by-side-columns panel**, deliberately separate from the sidebar: the
@@ -7516,6 +7527,10 @@ list and only reappears under the **"Show {n} archived"** pseudo-row
 is the `archived` dot (6px, `--text-4` border, `opacity: 0.55`) and the label
 sits at `opacity: 0.62`, signaling the state and indicating where to
 right-click to Unarchive.
+
+**Hand off to a worker…** (`target`) sits after **Open in new tab** in a session's menu. It is left
+out for a session with no transcript yet, a terminal, a worker's own session and a session in a folder
+where agents are blocked. It opens the Worker dialog (§6 "Automations (takeover)") already filled.
 
 ### Boot light
 
@@ -14529,7 +14544,7 @@ without opening a session, and starts fresh each run. Phase 4 builds only what c
 automation dialog and the footer pill. Phase 6 adds **Workers** ("Workers section", "Worker card and
 progress path", "Worker detail" below; drawn in `overview.html` and `worker.html`). Ideas (phase 7)
 and Bots (phase 8) arrive later and **leave no gap**: no header, no empty slot, no disabled control stands for them. **New**
-opens the automation dialog directly (spec D-1); the New menu arrives with the second kind.
+opens the New menu ("New menu" below), which opens the automation or the worker dialog.
 
 **Files.** `AutomationsView.vue` (frame, sections, caption, search, states, width steps, detail
 navigation), `AutomationsNeedsYou.vue`, `AutomationGroup.vue` + `AutomationRow.vue`,
@@ -15259,6 +15274,44 @@ the primary signal: the pill has already said it.
 **Copy (§8):** automation names, project names, branch names, model ids and skill names stay
 untranslated; every state word, hint and button label goes through `$t()` from
 `automations.*` (PRD §7.15 lists every key and the phase that adds it).
+
+#### New menu
+
+**New** in the takeover's header opens a menu instead of a dialog: 300 wide, padding 4, radius 7,
+`--shadow-pop`, 2 under the button, right edges aligned, `role="menu"`. Items are 48 high,
+`role="menuitem"`: icon 16 · name (12.5) over its definition (caption).
+
+| Item       | Icon     | Definition                               | Opens             |
+| ---------- | -------- | ---------------------------------------- | ----------------- |
+| Automation | `repeat` | "A rule that runs again and again"       | Automation dialog |
+| Worker     | `target` | "One job that ends when its goal is met" | Worker dialog     |
+
+Opening focuses the first item; up and down move; Esc (one layer, before the takeover) and a press
+outside close it, and Esc returns focus to **New**. An item whose file is read-only is disabled with
+the reason as its title. The Workers section's empty line ends in a **New worker** button (`soft`,
+`xs`, `plus` 12).
+
+#### Worker dialog
+
+`WorkerDialog.vue` on the shared `Dialog`, `size="lg"`, title "New worker". Mounted once at the App
+level: **New → Worker**, the empty line and the session menu's **Hand off to a worker…** all open it,
+over whatever is on screen. Field anatomy, inputs and refusals are the Automation dialog's.
+
+| Part       | Spec                                                                                                                                                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Goal       | One input, at most 60 characters                                                                                                                                                                                                    |
+| Project    | `FolderCombobox`; blocked folders are not listed                                                                                                                                                                                    |
+| Ends when  | `SegmentedControl`: PR merges · Checks pass · Step is done · Card is done · I confirm, then its target                                                                                                                              |
+| Target     | A 32 high field button that opens a list under it (28 high rows, max 5, then it scrolls). Checks pass: a branch input and a "times in a row" number. Hint: "Harnu checks this by itself. The worker cannot decide that it is done." |
+| Wakes when | Tick rows 34 high. The three PR rows need a PR or a checks finish; "A mission step is done" shows for a step finish                                                                                                                 |
+| Gives up   | "after [days 56 wide] days or [wakes] wakes, then asks you"                                                                                                                                                                         |
+| Brief      | Text area 66. While it is written: a caption under it, `loader-circle` 11 spinning, "Writing a brief from the session…". A late brief never replaces typed text                                                                     |
+| Allowed to | Read only text: "The same as your sessions in this project. Approvals still come to you", then the folder's startup permission mode. With permission checks off, the red note replaces it                                           |
+| Footer     | "Starts now, then sleeps between wakes" (caption, left) · Cancel (`ghost`) · Start worker (`primary`)                                                                                                                               |
+
+A PR that already has a live worker shows a warning note under the target, "PR #{n} already has a
+worker.", with **Open its worker** (text button); Start is refused. **Start worker** closes the dialog
+and opens that worker's detail in the takeover.
 
 ### Old watchdogs review dialog (WatchdogReviewDialog.vue)
 
