@@ -24,7 +24,16 @@ import {
   type MemoryGraph,
   type MemoryPaneData
 } from './mcp/memory-store'
-import { globalRoot } from './mcp/memory-global-store'
+import {
+  acceptProposal as acceptGlobalProposal,
+  globalRoot,
+  listGlobal,
+  onGlobalChanged,
+  rejectProposal as rejectGlobalProposal,
+  retireGlobalPage,
+  type GlobalRefusal
+} from './mcp/memory-global-store'
+import { parseGlobalPage } from './mcp/memory-global-core'
 import {
   acceptProposal,
   laneCounts,
@@ -233,7 +242,64 @@ function onMemory<A extends { folder: string }, T>(
   })
 }
 
+// ---- The global memory (the operator's doors, IPC only) -----------------------
+
+const PROPOSAL_ID = /^p-[0-9a-f]{8}$/
+
+const badArgs = (detail: string): { ok: false; error: 'BAD_ARGS'; detail: string } => ({
+  ok: false,
+  error: 'BAD_ARGS',
+  detail
+})
+
+/** A store answer in the envelope the pane reads: its fields under `data`. */
+async function door<T extends object>(
+  work: () => Promise<({ ok: true } & T) | GlobalRefusal>
+): Promise<{ ok: true; data: Omit<T, 'ok'> } | GlobalRefusal> {
+  const answer = await work()
+  if (!answer.ok) return answer as GlobalRefusal
+  const { ok, ...data } = answer as { ok: true } & T
+  return { ok, data: data as Omit<T, 'ok'> }
+}
+
+/** The Accept and Reject doors take a proposal id and nothing else. */
+function onProposalDoor<T extends object>(
+  channel: string,
+  work: (root: string, id: string) => Promise<({ ok: true } & T) | GlobalRefusal>
+): void {
+  ipcMain.handle(channel, async (_e, args: { id?: unknown } | undefined) => {
+    const id = args?.id
+    if (typeof id !== 'string' || !PROPOSAL_ID.test(id)) return badArgs('not a proposal id')
+    return door(() => work(globalRoot(), id))
+  })
+}
+
+function registerGlobalMemoryHandlers(): void {
+  onGlobalChanged(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('memory:global:changed')
+    }
+  })
+  ipcMain.handle('memory:global:list', async () => {
+    try {
+      return { ok: true as const, data: await listGlobal(globalRoot()) }
+    } catch (err) {
+      return { ok: false as const, error: 'read-failed', detail: (err as Error).message }
+    }
+  })
+  onProposalDoor('memory:global:accept', (root, id) =>
+    acceptGlobalProposal(root, id, { now: new Date() })
+  )
+  onProposalDoor('memory:global:reject', (root, id) => rejectGlobalProposal(root, id))
+  ipcMain.handle('memory:global:retire', async (_e, args: { page?: unknown } | undefined) => {
+    const parsed = typeof args?.page === 'string' ? parseGlobalPage(args.page) : null
+    if (!parsed?.ok) return badArgs('not a global page id')
+    return door(() => retireGlobalPage(globalRoot(), parsed.value.page))
+  })
+}
+
 export function registerMemoryReadHandlers(): void {
+  registerGlobalMemoryHandlers()
   ipcMain.handle('memory:sessionDigests:get', (_e, args: { folder: string }) =>
     readSessionDigests(args?.folder ?? '')
   )

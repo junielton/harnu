@@ -63,6 +63,19 @@ const locks = new Map<string, Promise<unknown>>()
 const locked = <T>(root: string, fn: () => Promise<T>): Promise<T> =>
   serializeByKey(locks, path.resolve(root), fn)
 
+const listeners = new Set<() => void>()
+
+/** Hear that a proposal or a page changed. Returns the way to stop. */
+export function onGlobalChanged(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+function announce<T>(result: T): T {
+  for (const listener of listeners) listener()
+  return result
+}
+
 // ---- Files --------------------------------------------------------------------
 
 const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoException).code
@@ -430,7 +443,7 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
       ])
       await writeMap(root, 'origins.json', { ...origins, [origin]: path.basename(input.checkout) })
       await writeMap(root, 'sources.json', { ...sources, [id]: input.checkout })
-      return { ok: true, proposalId: id, kind, title, slug }
+      return announce({ ok: true as const, proposalId: id, kind, title, slug })
     })
   } catch (err) {
     return failure(err)
@@ -499,7 +512,7 @@ export async function acceptProposal(
       const name = await claimFree(root, dir, slug, page)
       await fs.unlink(path.join(root, 'pending', `${id}.md`))
       await forgetSource(root, id)
-      return { ok: true as const, page: `global/${dir}/${name}` }
+      return announce({ ok: true as const, page: `global/${dir}/${name}` })
     })
   } catch (err) {
     return failure(err)
@@ -519,7 +532,7 @@ export async function rejectProposal(
       const name = await claimFree(root, 'rejected', id, read.content)
       await fs.unlink(path.join(root, 'pending', `${id}.md`))
       await forgetSource(root, id)
-      return { ok: true as const, id, file: path.join(root, 'rejected', `${name}.md`) }
+      return announce({ ok: true as const, id, file: path.join(root, 'rejected', `${name}.md`) })
     })
   } catch (err) {
     return failure(err)
@@ -540,11 +553,11 @@ export async function retireGlobalPage(
       await prepare(root)
       const name = await claimFree(root, 'retired', parsed.value.slug, read.content)
       await fs.unlink(path.join(root, parsed.value.dir, `${parsed.value.slug}.md`))
-      return {
+      return announce({
         ok: true as const,
         page: parsed.value.page,
         file: path.join(root, 'retired', `${name}.md`)
-      }
+      })
     })
   } catch (err) {
     return failure(err)

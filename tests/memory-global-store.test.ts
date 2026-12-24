@@ -380,6 +380,19 @@ describe('the operator doors', () => {
   })
 })
 
+describe('a page written by hand', () => {
+  it('a date that is no date stays behind, and the proposal still accepts', async () => {
+    const page = await writePage(repo, 'rule-retry', 'Retry once')
+    const file = path.join(repo.memoryDir, `${page}.md`)
+    const text = await fs.readFile(file, 'utf8')
+    await fs.writeFile(file, text.replace('valid_from: 2026-12-01', 'valid_from: last week'))
+    const id = await proposed(repo, page)
+    expect(await acceptProposal(root, id, { now: NOW, home })).toMatchObject({ ok: true })
+    const accepted = await fs.readFile(path.join(root, 'rules', 'retry-once.md'), 'utf8')
+    expect(accepted).not.toContain('valid_from')
+  })
+})
+
 describe('one repository and another', () => {
   it('no repo writes another repo memory', async () => {
     const central = await makeRepo('code/portal', 'git@github.com:other-org/portal.git')
