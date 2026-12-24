@@ -78,6 +78,7 @@ import { skillsNotFound, withMissingSkills } from './automations/skills-core'
 import { AutomationRuleError, automationRuleRefusal } from './automations/rules-core'
 import { projectRefusal } from './automations/project-checks'
 import { applyRoutineRules } from './bots/bots-core'
+import { setBotStore } from './bots/bot-sessions'
 import {
   openDayCounts,
   summarizeDays,
@@ -2345,6 +2346,7 @@ export function registerScheduler(
   bridge: CommandBridge
 ): void {
   bridgeRef = bridge
+  setBotStore(readBots)
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
   // that lands while the store is still opening has nothing to write to and

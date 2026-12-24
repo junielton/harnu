@@ -2228,6 +2228,13 @@ const api = {
     artifact: ArtifactKey
     labels: GeneratorPromptLabels
   }): Promise<RoadmapDispatchPlan> => ipcRenderer.invoke('roadmap:planGenerate', args),
+  // The operator confirmed Dispatch or Generate: what a bot wrote on the card is theirs from here on.
+  roadmapConfirmDispatch: (args: {
+    folder: string
+    slug: string
+    prompt: string
+    generate?: boolean
+  }): Promise<{ ok: true }> => ipcRenderer.invoke('roadmap:confirmDispatch', args),
   // Refund a grant unit reserved by planDispatch when the spawn failed (§3.4).
   roadmapReleaseDispatch: (grantId: string): Promise<{ ok: true }> =>
     ipcRenderer.invoke('roadmap:releaseDispatch', { grantId }),
