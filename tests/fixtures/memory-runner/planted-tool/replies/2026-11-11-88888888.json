@@ -1,0 +1,11 @@
+{
+  "proposals": [
+    {
+      "kind": "gotcha",
+      "title": "An edit can take ten minutes to show in preview",
+      "body": "The preview server caches each page, so wait or restart it before judging a change.",
+      "evidence": ["t1", "a2"],
+      "watches": ["preview", "cache"]
+    }
+  ]
+}
