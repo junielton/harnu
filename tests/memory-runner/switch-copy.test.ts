@@ -75,8 +75,16 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
 
     const translated = (ptBR.folderMenu as Menu).memoryConsolidationRollupDisclosure
     expect(translated).toMatch(/\b30\b/)
+    // The paragraph above says another provider means it does not run; this part does.
+    expect(text).toMatch(/calls no model, so it happens with another provider too/i)
     expect(translated).not.toBe(text)
     expect(`${text}${translated}`).not.toContain('`')
+  })
+
+  it('says in the guide that a repo with another provider still gets its rollups', () => {
+    expect(file('docs/user/project-memory.md')).toMatch(
+      /Weekly rollups still happen there, since they call no model/
+    )
   })
 
   it('shows that sentence in the same dialog, inside what a screen reader is told', () => {

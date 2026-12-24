@@ -30,6 +30,7 @@ import { mkRealTmp } from '../helpers/tmp'
 
 const env = vi.hoisted(() => ({
   userData: '',
+  projects: '',
   handlers: new Map<string, (event: unknown, args: unknown) => unknown>()
 }))
 const fleet = vi.hoisted(() => ({ folders: [] as unknown[] }))
@@ -56,7 +57,10 @@ vi.mock('../../src/main/mcp/memory-core', async (original) => {
     }
   }
 })
-vi.mock('../../src/main/fleet-model', () => ({ getFleetFolders: async () => fleet.folders }))
+vi.mock('../../src/main/fleet-model', () => ({
+  fleetProjectsRoot: () => env.projects,
+  getFleetFolders: async () => fleet.folders
+}))
 vi.mock('../../src/main/claude-reader', async (original) => ({
   ...(await original<typeof import('../../src/main/claude-reader')>()),
   scanFolders: async () => []
@@ -297,6 +301,8 @@ beforeEach(() => {
   fs.mkdirSync(records)
   env.userData = path.join(root, 'userData')
   fs.mkdirSync(env.userData)
+  env.projects = path.join(root, 'projects')
+  fs.mkdirSync(env.projects)
   fleet.folders = []
   loop.parsed = []
   loop.turn = 0
@@ -775,5 +781,123 @@ describe('a rollup is not a session, and an archived digest is still found', () 
     })
     const found = await queryMemory(r.memoryDir, 'Search the notes')
     expect(found.matches.map((m) => m.page)).toContain(`archive/${OLD[1]}`)
+  })
+})
+
+/** A digest that names its session, as the digest writer stamps it. */
+const stamped = (r: Repo, name: string, id: string): string =>
+  write(
+    path.join(r.memoryDir, 'sessions', `${name}.md`),
+    digestText(name).replace('branch=main', `branch=main · session=${id}`)
+  )
+
+/** Dated after the turn-on, so it waits for its call until the runner passes it. */
+const LATER = '2026-11-11-5e5e5e5e'
+const LATER_ID = '5e5e5e5e-0000-4000-8000-000000000001'
+/** Far enough for the week of `LATER` to have closed more than 30 days ago. */
+const WEEKS_ON = 45 * DAY
+
+describe('a rollup calls nothing, so it goes on when the call cannot', () => {
+  it('moves old weeks in a repo set to use another provider, and still says why', async () => {
+    const r = await fixtureRepo()
+    write(
+      path.join(r.path, '.claude', 'settings.local.json'),
+      JSON.stringify({ apiKeyHelper: '/bin/true' })
+    )
+
+    expect(await started(r)).toMatchObject({ skipped: 'other-provider' })
+
+    expect(names(r, 'archive')).toEqual(OLD)
+    expect(names(r, 'sessions')).toEqual([RECENT, W37, W39])
+    expect(calls()).toBe(0)
+  })
+
+  it.skipIf(process.getuid?.() === 0)(
+    'moves old weeks while a transcripts folder cannot be entered, and still says why',
+    async () => {
+      const r = await fixtureRepo()
+      stamped(r, LATER, LATER_ID)
+      const closed = path.join(env.projects, '-somebody-elses')
+      fs.mkdirSync(closed)
+      fs.chmodSync(closed, 0o000)
+      try {
+        expect(await started(r)).toMatchObject({ skipped: 'transcripts-unreadable' })
+        expect(names(r, 'archive')).toEqual(OLD)
+        // Nothing was decided about the one that waits.
+        expect(names(r, 'sessions')).toContain(LATER)
+        expect(calls()).toBe(0)
+      } finally {
+        fs.chmodSync(closed, 0o700)
+      }
+    }
+  )
+
+  it('folds the week of a session left out for who answered it, with no call for it', async () => {
+    const r = await fixtureRepo()
+    await started(r)
+    stamped(r, LATER, LATER_ID)
+    write(
+      path.join(env.projects, '-tmp-example-web', `${LATER_ID}.jsonl`),
+      `${JSON.stringify({
+        type: 'assistant',
+        message: { id: 'msg_bdrk_01Fake', model: 'claude-haiku-4-5-20251001', content: [] }
+      })}\n`
+    )
+
+    await beat(r, HOUR)
+    await beat(r, WEEKS_ON)
+
+    expect(names(r, 'archive')).toContain(LATER)
+    expect(calls()).toBe(0)
+  })
+
+  it('folds a week whose digests are all in the proposal log, with no call', async () => {
+    const r = await fixtureRepo()
+    await started(r)
+    stamped(r, LATER, LATER_ID)
+    write(
+      path.join(r.memoryDir, 'proposals', '2026-11.jsonl'),
+      `${JSON.stringify({
+        id: 'p-1',
+        at: '2026-11-10T13:00:00.000Z',
+        actor: 'runner',
+        state: 'refused',
+        code: 'DUPLICATE',
+        digest: `sessions/${LATER}`
+      })}\n`
+    )
+
+    await beat(r, HOUR)
+    await beat(r, WEEKS_ON)
+
+    expect(names(r, 'archive')).toContain(LATER)
+    expect(calls()).toBe(0)
+  })
+})
+
+describe('the source of a proposal still opens after its week rolled up', () => {
+  const open = (r: Repo): Promise<{ ok: boolean; content?: string }> =>
+    invoke('memory:page:read', { folder: r.path, page: `sessions/${OLD[0]}` })
+
+  it('under its own name', async () => {
+    const r = await fixtureRepo()
+    const before = read(r, `sessions/${OLD[0]}`)
+    await started(r)
+
+    expect(await open(r)).toEqual({ ok: true, content: before })
+  })
+
+  it('beside the older copy that holds its first name, since no name says which was read', async () => {
+    const r = await fixtureRepo()
+    const before = read(r, `sessions/${OLD[0]}`)
+    const older = '# An older run of this session\n'
+    write(path.join(r.memoryDir, 'archive', `${OLD[0]}.md`), older)
+    await started(r)
+    expect(names(r, 'archive')).toContain(`${OLD[0]}-2`)
+
+    const res = await open(r)
+
+    expect(res.content).toContain(older)
+    expect(res.content).toContain(before)
   })
 })
