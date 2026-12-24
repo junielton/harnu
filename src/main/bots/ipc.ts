@@ -33,7 +33,7 @@ import {
   WHO_LIMIT,
   type TodayRow
 } from './bots-core'
-import { createHome, generalHome, readHome, readInHome, saveHome } from './files'
+import { createHome, generalHome, readBotHome, readInHome, saveHome } from './files'
 
 export type BotField = 'name' | 'home' | 'who' | 'routines' | 'connectors'
 /** `error` is a key of `automations.bot.*`; for `routines`, the sentence the automation save gives. */
@@ -90,7 +90,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
   const runs = new Map(
     await Promise.all(mine.map(async (a) => [a.id, (await loadRuns(a.id)) as Run[]] as const))
   )
-  const found = await readHome(home)
+  const found = await readBotHome(bot)
   const files = found.ok ? found : { notes: [], journal: [], proposals: [] }
   // One at a time: a bot can leave any number of files there. What is not read counts as unread.
   let unread = Math.max(files.proposals.length - PROPOSALS_READ, 0)
