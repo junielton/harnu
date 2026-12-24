@@ -14973,7 +14973,11 @@ copy is ready for both shapes.
 "{n} workers · {m} automations" as Body, the workers part only when there is one) · its **Workers**
 (the section header and card grid above, then its jobs finished in the last 90 days in the same fold)
 · its automations in **one** card (the rows above) · and on the right
-_What happened here_: the runs of all of them for the last 7 days, the same 34 px rows. **New here**
+_What happened here_: the runs of all of them for the last 7 days, the same 34 px rows, and among
+them by time what its workers did (time · `target` 14 in `--color-text-3` · "A worker on #{pr} ·
+{what}"; the end is `circle-check` in `--color-green` and `--color-text`: "Worker finished: #{pr} was
+merged"; going back to sleep is left out). A folder with workers and no automations has a By project
+card too (no "on" count, no rows), and its subtitle has the workers part only. **New here**
 (`xs`) opens the automation dialog with the project filled in. Back returns the scroll position and
 the focus to the card that opened the detail.
 

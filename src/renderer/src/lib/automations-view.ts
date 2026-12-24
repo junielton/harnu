@@ -677,7 +677,12 @@ export function runDays(runs: readonly AutomationRun[]): RunDay[] {
 }
 
 /** A day's eyebrow: Today, Yesterday, then the date in the app's language. */
-export function dayLabel(day: RunDay, now: number, t: Translate, locale: string): string {
+export function dayLabel(
+  day: Pick<RunDay, 'start'>,
+  now: number,
+  t: Translate,
+  locale: string
+): string {
   const today = midnight(now)
   if (day.start === today) return t('automations.detail.today')
   if (midnight(today - 1) === day.start) return t('automations.detail.yesterday')

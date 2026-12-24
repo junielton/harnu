@@ -5587,6 +5587,13 @@
         "events": "{n} evento | {n} eventos",
         "whileClosed": "{n} evento com o Harnu fechado | {n} eventos com o Harnu fechado",
         "by": "{why} por {who}"
+      },
+      "project": {
+        "pr": "Um worker no #{pr} · {what}",
+        "goal": "“{goal}” · {what}",
+        "merged": "Worker concluído: #{pr} foi mesclado",
+        "closed": "Worker concluído: #{pr} foi fechado sem merge",
+        "finished": "Worker concluído: {goal} · {result}"
       }
     }
   },

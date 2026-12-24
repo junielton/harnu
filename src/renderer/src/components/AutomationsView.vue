@@ -57,6 +57,7 @@ import {
   folderWorkers,
   headerActions,
   WEEK_MS,
+  withWorkerFolders,
   workingCount
 } from '../lib/workers-view'
 import AutomationGroup from './AutomationGroup.vue'
@@ -106,9 +107,13 @@ function nameOf(folder: string): string {
 }
 
 const visible = computed(() => filterAutomations(store.items, store.appliedQuery, nameOf))
-const groups = computed(() =>
-  groupAutomations(visible.value, store.grouping, nameOf, now.value.getTime())
-)
+const groups = computed(() => {
+  const found = groupAutomations(visible.value, store.grouping, nameOf, now.value.getTime())
+  // A search shows automations hits only, so a card with none of them stays out.
+  return store.grouping === 'project' && !store.appliedQuery.trim()
+    ? withWorkerFolders(found, workers.items, nameOf)
+    : found
+})
 const searching = computed(() => store.appliedQuery.trim() !== '')
 
 const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
@@ -122,7 +127,10 @@ const anyWorker = computed(() => workers.items.some(shows))
 const workerHits = computed(() => visibleWorkers.value.some(shows))
 /** A search shows only the sections with hits (PRD §7.10). */
 const showAutomations = computed(() =>
-  searching.value ? visible.value.length > 0 : store.items.length > 0
+  searching.value
+    ? visible.value.length > 0
+    : // By subject too, so the grouping switch stays at hand.
+      store.items.length > 0 || workers.items.some((w) => w.state !== 'finished')
 )
 /** First use: nothing at all to show. */
 const firstUse = computed(() => store.empty && !anyWorker.value)
