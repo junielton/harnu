@@ -17,13 +17,13 @@ import {
 } from './session-digests'
 import {
   readMemoryForFolder,
+  digestPagesOf,
   readMemoryPage,
   resolveMemoryLocation,
   type MemoryPaneData
 } from './mcp/memory-store'
 import {
   acceptProposal,
-  digestPagesOf,
   laneCounts,
   listLane,
   onProposalsChanged,
@@ -208,13 +208,12 @@ async function waitingRepos(): Promise<WaitingRepo[]> {
 /** A typed page or a digest of a repository's memory, and nothing else. */
 async function readEvidencePage(memoryDir: string, page: string): Promise<MemoryPageResult> {
   if (typeof page !== 'string' || !/^(pages|sessions)\/[^/\\]+$/.test(page)) return { ok: false }
-  const pages = page.startsWith('sessions/') ? await digestPagesOf(memoryDir, page) : [page]
-  const found: string[] = []
-  for (const at of pages) {
-    const read = await readMemoryPage(memoryDir, at)
-    if (read.ok) found.push(read.content)
+  // Only a file that is there: a link under a digest's name is not followed.
+  if (page.startsWith('sessions/') && (await digestPagesOf(memoryDir, page)).length === 0) {
+    return { ok: false }
   }
-  return found.length > 0 ? { ok: true, content: found.join('\n---\n\n') } : { ok: false }
+  const read = await readMemoryPage(memoryDir, page)
+  return read.ok ? { ok: true, content: read.content } : { ok: false }
 }
 
 /** One lane call: the folder confined, then the repository's memory. */
