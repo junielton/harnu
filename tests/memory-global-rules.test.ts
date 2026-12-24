@@ -454,6 +454,10 @@ describe('a date in a file name', () => {
     }
   })
 
+  it('is a date in the file name only: a text writes its dates with spaces around them', () => {
+    refusedEach('tracker-key', [`see ${key('zor', 2026)}-01 there`])
+  })
+
   it('leaves a key that is not followed by a month', () => {
     for (const slug of [
       `${key('zor', 1423)}-01-export`,
