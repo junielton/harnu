@@ -271,7 +271,7 @@ function onSelectTeammate(session: Session): void {
             : $t('sidebar.workers.show', { n: sessionRows.workerCount }, sessionRows.workerCount)
         }}</span>
       </button>
-      <template v-else v-for="{ session: s, mission } in [row]" :key="s.sessionId">
+      <template v-for="{ session: s, mission } in [row]" v-else :key="s.sessionId">
         <button
           data-session-row
           data-row-bar="session"

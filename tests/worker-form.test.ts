@@ -17,6 +17,7 @@ import {
   applyBranchPr,
   draftOf,
   newForm,
+  pickPr,
   problems,
   repoOfPullsUrl,
   setFolder,
@@ -80,6 +81,14 @@ describe('hand-off prefill', () => {
     expect(form.goal).toBe('Mine')
     form = { ...form, brief: 'typed', touched: { ...form.touched, brief: true } }
     expect(applyBrief(form, 's-1', 'late').brief).toBe('typed')
+  })
+
+  it('a later read of the branch keeps the goal of the PR the operator picked', () => {
+    const other = { ...PR, number: 90, branch: 'feat/other' }
+    const picked = pickPr(applyBranchPr(handOff(), PR, goalOf), other, goalOf)
+    const reread = applyBranchPr(picked, PR, goalOf)
+    expect(reread.pr).toEqual(other)
+    expect(reread.goal).toBe('Take #90 to merge')
   })
 
   it('drops a brief of a source the form no longer has', () => {

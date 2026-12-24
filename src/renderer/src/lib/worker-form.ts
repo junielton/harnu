@@ -104,7 +104,9 @@ export function applyBranchPr(
     next.finishKind = pr ? 'pr' : 'confirm'
     next.pr = pr
   }
-  if (pr && !form.touched.goal) next.goal = goalOf(pr.number)
+  // The goal names the PR that ends it, which the operator may have picked.
+  const named = next.finishKind === 'pr' ? next.pr : pr
+  if (named && !form.touched.goal) next.goal = goalOf(named.number)
   return next
 }
 

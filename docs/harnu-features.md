@@ -1,4 +1,4 @@
-<!-- harnu-features v194 (2026-12-24) -->
+<!-- harnu-features v195 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -476,7 +476,10 @@ that works toward `goal` until a fact ends it, usually a PR merging. Its process
 turn (asleep it costs nothing) and Harnu wakes it when what it watches changes. It runs free, and
 is STRONGER than a `create_session` child: it keeps the folder's startup permission mode (bypass
 included, where the folder is set so) and holds every Harnu verb, unattended. When the operator is
-about to sit and wait on a PR, offer to hand it off.
+about to sit and wait on a PR, offer to hand it off. The operator can do it without you: right-click
+a session → **Hand off to a worker…** (the form opens filled in, with a brief written from that
+session), or **New → Worker** on the Automations screen. Your worker's sessions sit folded in the
+sidebar under "Show {n} workers".
 
 - `finish` (Harnu judges it, never the worker): `{ kind: 'pr', repo: 'owner/name', number }`
   (merged or closed), `{ kind: 'checks', repo, branch, times }` (green that many times in a row),
