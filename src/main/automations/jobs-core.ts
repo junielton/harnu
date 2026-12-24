@@ -373,6 +373,11 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
     delete d.waiting
     return
   }
+  // A finish fact may be unread: it is judged before anything wakes.
+  if (d.facts.prUnread || d.facts.stepUnread) {
+    delete d.waiting
+    return
+  }
   if (d.sending) return
   if (d.backoff && now < d.backoff.retryAt) return
   if (!eligible(head, now)) return

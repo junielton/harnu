@@ -79,6 +79,16 @@ export interface JobFacts {
   greenSha?: string
   /** The repo's collaborators could not be read, so no comment wakes it. */
   collaboratorsUnreadable?: boolean
+  /** For a mission wake: the step states last seen, as a digest the next read is compared with. */
+  stepsSeen?: string
+  /** For a card wake: the card statuses last seen, the same way. */
+  cardsSeen?: string
+  /**
+   * Its PR, or the mission of its step finish, could not be read at boot: no wake is delivered until
+   * one read succeeds, so nothing spawns for a job that may already be over.
+   */
+  prUnread?: boolean
+  stepUnread?: boolean
   /** When a fact last changed. */
   at: number
 }
