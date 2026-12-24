@@ -203,7 +203,7 @@ describe('a proposal that waits', () => {
       await open()
       await act('p-aaaaaaaa', 'accept')
 
-      const said = wrapper!.find('[role="status"]').text()
+      const said = rowOf('p-aaaaaaaa').find('[role="alert"]').text()
       expect(said).toContain(i18n.global.t('memoryPane.global.privacyKind.denylist'))
       expect(said).toContain(i18n.global.t('memoryPane.global.privacyKind.remote-url'))
       expect(said).not.toContain('refused')
@@ -385,7 +385,7 @@ describe('what an answer says in its row (delta 2)', () => {
   it('warns that a proposal quotes a tool', async () => {
     listed.pending = [pending('p-aaaaaaaa', { tainted: true }), pending('p-bbbbbbbb')]
     await open()
-    const warning = i18n.global.t('memoryPane.proposed.tainted')
+    const warning = i18n.global.t('memoryPane.proposed.reason.tainted')
     expect(rowOf('p-aaaaaaaa').text()).toContain(warning)
     expect(rowOf('p-bbbbbbbb').text()).not.toContain(warning)
   })

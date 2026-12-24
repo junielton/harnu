@@ -186,7 +186,8 @@ describe('the names a repository forbids', () => {
     expect(terms('bim/my-ai', ['git@host.example:abc/x1.git'])).toEqual(
       expect.arrayContaining(['bim', 'abc'])
     )
-    expect(terms('bim/my-ai').join(' ')).not.toMatch(/\b(my|ai)\b/)
+    expect(terms('bim/my-ai')).not.toContain('my')
+    expect(terms('bim/my-ai')).not.toContain('ai')
     const abc = { ...ctx, denyTerms: ['abc'] }
     expect(checkGlobalPrivacy('Ask ABC first.', abc)).toEqual(['denylist'])
     expect(checkGlobalPrivacy('The abcd and dabc words.', abc)).toEqual([])

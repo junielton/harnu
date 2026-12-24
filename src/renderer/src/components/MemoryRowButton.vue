@@ -12,7 +12,7 @@ const TONES = {
 <template>
   <button
     type="button"
-    class="rounded-sm transition"
+    class="rounded-sm transition aria-disabled:cursor-default aria-disabled:opacity-50"
     :class="TONES[tone]"
     :style="{ fontSize: '11.5px', padding: tone === 'accent' ? '3px 8px' : '2px 8px' }"
   >
