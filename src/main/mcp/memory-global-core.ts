@@ -15,7 +15,7 @@
 import * as path from 'node:path'
 import { lintSecrets, splitFrontmatter } from './memory-core'
 import { stripControlChars } from './secret-patterns'
-import { isCountable, isOrdinaryName } from './memory-global-words'
+import { isCountable, isOrdinaryName, isStandard } from './memory-global-words'
 
 export type GlobalKind = 'rule' | 'gotcha'
 export type GlobalDir = 'rules' | 'gotchas'
@@ -232,8 +232,8 @@ export function denyTermsFor(input: {
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** A hyphen inside a word, also one that breaks a line. */
-const INNER = String.raw`(?:-[ \t]*(?:\r?\n[ \t]*)?)?`
+/** A hyphen inside a word, also one that breaks a line, or underscores. */
+const INNER = String.raw`(?:-[ \t]*(?:\r?\n[ \t]*)?|_+)?`
 
 /** A term as a whole word, however it is split. */
 function termPattern(term: string): RegExp | null {
@@ -323,12 +323,16 @@ const CARD_ID = /(?<![A-Za-z0-9])(?:T|BUG-)[0-9]{2,5}(?![0-9A-Za-z])/
 const ANY_ID = /(?<![A-Za-z0-9])(?:[A-Za-z]{2,6}-[0-9]{1,6}|[Tt][0-9]{1,5})(?![A-Za-z0-9])/g
 const WORKSPACE_DIR = /Workspace[/\\-][A-Za-z0-9_.-]+/
 
-/** Two digits are a key in capitals; in any other case it takes three. */
+/**
+ * Two digits are a key in capitals, and only the name of a standard excuses it; in any other case
+ * it takes three, and any word a number normally follows excuses it.
+ */
 function hasTrackerKey(text: string): boolean {
   for (const m of text.replace(UUID, ' ').matchAll(KEY_SHAPE)) {
     const [whole, word, number] = m
-    if (isCountable(word)) continue
-    if (word === word.toUpperCase()) return true
+    const capitals = word === word.toUpperCase()
+    if (capitals ? isStandard(word) : isCountable(word)) continue
+    if (capitals) return true
     const next = text[m.index + whole.length] ?? ''
     if (number.length >= 3 && !/[A-Za-z]/.test(next)) return true
   }
@@ -695,15 +699,30 @@ export const normalizedTitle = (title: string): string =>
 
 // ---- The files ------------------------------------------------------------------
 
-const STAMP_LINE = /^\s*(?:>\s*)+(?:provenance|entry)\s*:/
+/** A stamp as Harnu writes it: a quoted line. */
+const QUOTED_STAMP = /^\s*(?:>\s*)+(?:provenance|entry)\s*:/
+/** What a line can start with: list, quote and heading marks, a task box, emphasis and code. */
+const LINE_MARKS = /^(?:\s|>|#|[-+*_`~]|\d{1,9}[.)](?=\s)|\[[ xX]\])*/
+const DRESSED_STAMP = /^(provenance|entry)[*_`~]*\s*:/i
+/** What a stamp holds, so a sentence that only begins like one stays. */
+const STAMP_SIGN: Record<string, RegExp> = {
+  provenance: /(?<![A-Za-z])(?:branch|session|sha|commit)(?![A-Za-z-])/i,
+  entry: /(?<![A-Za-z0-9])e-[0-9a-f]{8}(?![0-9a-f])/i
+}
 const SUPERSEDED_MARK = /[ \t]*(?:·[ \t]*)?superseded_by\s*[=:]\s*e-[0-9a-f]{8}/g
+
+function isStamp(line: string): boolean {
+  if (QUOTED_STAMP.test(line)) return true
+  const word = DRESSED_STAMP.exec(line.replace(LINE_MARKS, ''))?.[1]
+  return word !== undefined && STAMP_SIGN[word.toLowerCase()].test(line)
+}
 
 /** A repository page's body without what names its branches, sessions and entry ids. */
 export function stripStamps(body: string): string {
   return (
     body
       .split(/\r?\n/)
-      .filter((line) => !STAMP_LINE.test(line.replace(UNSEEN, '')))
+      .filter((line) => !isStamp(line.replace(UNSEEN, '')))
       .map((line) => line.replace(SUPERSEDED_MARK, ''))
       .join('\n')
       .trim() + '\n'

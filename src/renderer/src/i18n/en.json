@@ -994,7 +994,7 @@
         "PAGE_NOT_FOUND": "That page is already gone.",
         "GLOBAL_WRITE_FAILED": "Harnu couldn't write to ~/.harnu/global. Try again.",
         "FAILED": "That didn't work. Try again.",
-        "PROPOSAL_ACCEPTED": "This one was already accepted. Retire its page under Accepted."
+        "PROPOSAL_ACCEPTED": "This one was already accepted. Press Accept again to clear this copy, or Retire to take its page away, under Accepted."
       }
     }
   },

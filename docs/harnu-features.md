@@ -278,8 +278,8 @@ say it is waiting there and never that it is in the global memory; no verb does 
 name no repository, client, person or path: `PROMOTE_PRIVACY` lists the `kinds` that matched and
 `where` (`title`, `file name`, `text`, `note`), never the text, so edit the source page and propose
 again. A path or a project name made of ordinary words (`/etc/docker/daemon.json`, `src/index.ts`)
-passes, and `port-3000` is no ticket key. A word, a dash and three digits in any case is one, and
-e-mail addresses, internal hosts and public repository addresses are refused. Also refused: `PROMOTE_NOT_PROMOTABLE`
+passes, and `port-3000` is no ticket key. A word, a dash and three digits in any case is one (two in capitals, where only a
+standard's name excuses the word), and e-mail addresses, internal hosts and public repository addresses are refused. Also refused: `PROMOTE_NOT_PROMOTABLE`
 (another kind, retracted or superseded), `PROMOTE_DUPLICATE` (`existing` names the page with that
 title), `PROMOTE_UNCHECKED` (git, the
 repository's files, its memory or the private denylist could not be read; nothing was filed).

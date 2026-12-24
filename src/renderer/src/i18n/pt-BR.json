@@ -994,7 +994,7 @@
         "PAGE_NOT_FOUND": "Essa página já não existe.",
         "GLOBAL_WRITE_FAILED": "O Harnu não conseguiu gravar em ~/.harnu/global. Tente de novo.",
         "FAILED": "Não funcionou. Tente de novo.",
-        "PROPOSAL_ACCEPTED": "Esta já foi aceita. Retire a página dela em Aceitas."
+        "PROPOSAL_ACCEPTED": "Esta já foi aceita. Use Aceitar de novo para limpar esta cópia, ou Retirar, em Aceitas, para tirar a página."
       }
     }
   },

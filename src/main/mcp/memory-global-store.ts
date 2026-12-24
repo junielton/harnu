@@ -818,7 +818,10 @@ export async function rejectProposal(
       if (pending && checkout) {
         const published = await publishedAs(root, id, pending.kind, pageBuilder(pending, checkout))
         if (published) {
-          return refuse('PROPOSAL_ACCEPTED', 'this proposal was already accepted; retire its page')
+          return refuse(
+            'PROPOSAL_ACCEPTED',
+            'this proposal was already accepted; accept it again to clear it, or retire its page'
+          )
         }
       }
       await prepare(root)
