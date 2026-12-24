@@ -50,7 +50,7 @@ export const ALLOWED_PATHS = [
   // The memory search's common words of both languages, and the test that asks in Portuguese.
   /^src\/main\/mcp\/memory-common-words\.ts$/,
   /^tests\/memory-words\.test\.ts$/,
-  // A Portuguese prompt, to prove a past session's is found with and without its accents.
+  // Portuguese prompts: found with and without their accents, and their secrets masked.
   /^tests\/memory-prompt-index\.test\.ts$/,
   /^tests\/memory-prompt-mask\.test\.ts$/,
   // This gate and its test.
