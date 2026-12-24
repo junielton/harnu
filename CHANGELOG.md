@@ -17,6 +17,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **See how your project memory connects.** The Memory pane has a new **graph** tab: one box for each page that links to another with `[[page-name]]` (plus `hot` and `decisions`), one arrow per link, coloured by the kind of page. Linked pages are drawn together, biggest group first, and it opens at a size where the titles can be read. Hover a box for its kind and full title, click it to open the page, drag to move, and use Ctrl/⌘ + wheel or the buttons to zoom. It is read only, and shows the 300 most linked pages when there are more.
 - **A memory page kept in central storage can be opened from the graph.** It opens for reading only, with a **Read only** chip in place of the edit button; reload shows changes made on disk. Only memory pages of folders you have in Harnu are opened this way, and nothing can write them through it.
 
+### Fixed
+
+- **A memory location edited by hand no longer breaks memory.** A project record that says `central` and names no folder made reading that project's memory fail, and its location dialog with it. Harnu now treats it as stored inside the project, and the dialog opens with the folder empty so you can fill it in.
+
 ### Changed
 
 - **A memory search now ranks its answer and follows links.** `memory_query` lists pages best first (decisions and typed pages above cards, session digests and archive) instead of the first 50 matching lines in file order, so a long digest no longer pushes out the decision that answers. It also adds the pages one `[[link]]` away from the best matches, marked as such; those take at most half of the list while a page with your words is left out. A session can ask for up to 20 pages, or turn links off with `graph: false`. A search also refreshes the link index in `.harnu/memory/.index/`; an automation that watches files is not started by that.
