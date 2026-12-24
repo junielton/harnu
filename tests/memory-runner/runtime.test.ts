@@ -1608,6 +1608,35 @@ describe('a log that cannot be read says it is the log', () => {
     expect(notices).toEqual([expect.objectContaining({ description: 'proposals' })])
   })
 
+  it.each(['memory:consolidation:view', 'memory:proposals:list'])(
+    'answers %s where it breaks between the check and the read',
+    async (channel) => {
+      const r = await repo('example-web')
+      await pin(r)
+      await turn(r, true)
+      const log = path.join(r.memoryDir, 'proposals')
+      fs.mkdirSync(log, { recursive: true })
+      // The folder lists once, for the check, and not after.
+      const readdir = fs.promises.readdir.bind(fs.promises)
+      let listed = 0
+      const spy = vi.spyOn(fs.promises, 'readdir').mockImplementation((async (
+        dir: string,
+        options?: never
+      ) => {
+        if (String(dir) === log && ++listed > 1) {
+          throw Object.assign(new Error('gone'), { code: 'ENOTDIR' })
+        }
+        return readdir(dir, options)
+      }) as typeof fs.promises.readdir)
+
+      const res = await invoke<{ ok: true; data: { unreadable?: string | null } }>(channel, {
+        folder: r.path
+      }).finally(() => spy.mockRestore())
+
+      expect(res.data.unreadable).toBe('proposals')
+    }
+  )
+
   it('pauses when it breaks while the model is answering, and keeps the digest', async () => {
     const r = await repo('example-web')
     await pin(r)
