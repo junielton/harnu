@@ -168,6 +168,13 @@ describe('what else the sweep line says', () => {
     expect(text).toMatch(/cannot be read/)
     expect(text).not.toMatch(/another provider/)
   })
+
+  it('names the digest switch file that cannot be read, as the injection line does', async () => {
+    const report = { kind: 'memory-sweep', at, skipped: 'digests-unreadable' }
+    const file = '/userData/session-digests.json'
+    const text = await line({ ...report, folder: file })
+    expect(text).toContain(en.memoryPane.injection.digestsUnreadable.replace('{file}', file))
+  })
 })
 
 describe('the disclosure dialog of the folder menu', () => {

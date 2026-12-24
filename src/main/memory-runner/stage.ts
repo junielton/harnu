@@ -191,6 +191,14 @@ async function listedTranscript(
   return null
 }
 
+/** The folders the sidebar lists a session in; none for one it does not know. */
+export async function foldersOfSession(sessionId: string): Promise<string[]> {
+  if (!sessionId) return []
+  return (await getFleetFolders())
+    .filter((folder) => folder.sessions.some((s) => s.sessionId === sessionId))
+    .map((folder) => folder.path)
+}
+
 /** The shape of a session id: an id comes from a page, and only one of this shape names a file. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
