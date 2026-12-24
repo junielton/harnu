@@ -3,7 +3,11 @@
 // once per (volume, removed worktree, mounting worktree).
 
 import { describe, expect, it } from 'vitest'
-import { findStaleVolumes, volumeRemovalTombstone } from '../src/main/gc/stale-volume-core'
+import {
+  findStaleVolumes,
+  isVolumeRemovalMarker,
+  volumeRemovalTombstone
+} from '../src/main/gc/stale-volume-core'
 import type { StackRow, Tombstone, TombstoneStack } from '../src/main/containers/containers-wire'
 import { stackRow, WT, WT2 } from './containers-fixtures'
 
@@ -102,6 +106,14 @@ describe('findStaleVolumes', () => {
     // Journals read newest first.
     const journal = [volumeRemoval('proj-12_mysql', 2000), orphanRemoval({ at: 1000 })]
     expect(find(journal, [live('proj-12', ['proj-12_mysql'])]).fresh).toEqual([])
+  })
+
+  it('tells the volume-removal line apart from a real removal', () => {
+    expect(isVolumeRemovalMarker(volumeRemovalTombstone(['proj-12_mysql'], 2000))).toBe(true)
+    expect(isVolumeRemovalMarker(orphanRemoval())).toBe(false)
+    const real = volumeRemovalTombstone(['proj-12_mysql'], 2000)
+    real.stacks[0]!.containerIds = ['c1'] // a real project that happens to have that name
+    expect(isVolumeRemovalMarker(real)).toBe(false)
   })
 
   it('a Cleanup volume removal journaled by volumeRemovalTombstone voids the owner', () => {

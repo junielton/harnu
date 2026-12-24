@@ -53,6 +53,23 @@ function ownersFrom(journal: readonly Tombstone[]): Map<string, Owner> {
   return owners
 }
 
+/** The stack name of the volume-removal line: no real stack, only a record for the detector. */
+const VOLUME_REMOVAL_STACK = 'cleanup-volumes'
+
+/**
+ * True for the line {@link volumeRemovalTombstone} writes. Every view that lists the journal leaves
+ * it out, so it never reads as a removed stack. A real project of that name has a folder or
+ * containers, so it is not matched.
+ */
+export function isVolumeRemovalMarker(line: Tombstone): boolean {
+  return (
+    line.stacks.length > 0 &&
+    line.stacks.every(
+      (s) => s.stack === VOLUME_REMOVAL_STACK && s.path === null && s.containerIds.length === 0
+    )
+  )
+}
+
 /**
  * The journal line for volumes the operator removed from Cleanup: it voids their owner claim, so a
  * volume compose recreates empty afterwards is not reported as stale.
@@ -64,8 +81,8 @@ export function volumeRemovalTombstone(names: readonly string[], at: number): To
     verb: 'remove',
     stacks: [
       {
-        stack: 'cleanup-volumes',
-        name: 'cleanup-volumes',
+        stack: VOLUME_REMOVAL_STACK,
+        name: VOLUME_REMOVAL_STACK,
         path: null,
         containerIds: [],
         freed: { ramBytes: 0, ports: [], volumes: [...names], volumeBytes: 0 }

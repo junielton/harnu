@@ -36,6 +36,7 @@ vi.mock('../src/main/pty', () => ({
 }))
 
 import { dockerActions, inspectAll, scanContainers } from '../src/main/containers/containers-shell'
+import { volumeRemovalTombstone } from '../src/main/gc/stale-volume-core'
 import type { ContainersSnapshotAvailable } from '../src/main/containers/containers-wire'
 import { DAY, HOUR, NOW } from './containers-fixtures'
 
@@ -320,6 +321,25 @@ describe.skipIf(process.platform === 'win32')('containers-shell (fake docker)', 
     }
     const snap = await scanContainers({ zombieAfterDays: 2, journal: [tomb], now: NOW })
     expect(snap.recent).toEqual([tomb])
+  })
+
+  it('keeps the volume-removal markers out of recent, before the row limit', async () => {
+    const real = {
+      at: NOW - HOUR,
+      actor: 'operator' as const,
+      verb: 'stop' as const,
+      stacks: [],
+      restoreHint: null
+    }
+    const markers = Array.from({ length: 60 }, (_, i) =>
+      volumeRemovalTombstone([`proj-${i}_pgdata`], NOW - i)
+    )
+    const snap = await scanContainers({
+      zombieAfterDays: 2,
+      journal: [...markers, real],
+      now: NOW
+    })
+    expect(snap.recent).toEqual([real])
   })
 
   it('reports a missing docker CLI as unavailable, not as an empty machine', async () => {

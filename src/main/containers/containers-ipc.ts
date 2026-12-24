@@ -26,7 +26,7 @@ import { unavailableSnapshot } from './containers-core'
 import { appendTombstone, journalFile, readJournal } from './containers-journal'
 import { normalizePrefs, prefsFile, readPrefs, writePrefs } from './containers-prefs'
 import { dockerActions, scanContainers, type ScanRequest } from './containers-shell'
-import { findStaleVolumes } from '../gc/stale-volume-core'
+import { findStaleVolumes, isVolumeRemovalMarker } from '../gc/stale-volume-core'
 import { readStaleLedger, staleLedgerFile, writeStaleLedger } from '../gc/stale-volume-shell'
 import { pauseRun, readRestoreFacts } from './park-shell'
 import { pauseStack, type PauseDecision, type PauseOutcome } from './park-core'
@@ -198,7 +198,8 @@ export function createContainersService(deps: ContainersServiceDeps): Containers
     } catch (err) {
       // Never an empty machine: an unexpected failure reads as "unavailable".
       const msg = err instanceof Error ? err.message : String(err)
-      snap = unavailableSnapshot(msg, now, prefs.zombieAfterDays, journal.slice(0, JOURNAL_LIMIT))
+      const recent = journal.filter((t) => !isVolumeRemovalMarker(t)).slice(0, JOURNAL_LIMIT)
+      snap = unavailableSnapshot(msg, now, prefs.zombieAfterDays, recent)
     }
     last = snap
     await noteNewZombies(snap).catch((err) =>

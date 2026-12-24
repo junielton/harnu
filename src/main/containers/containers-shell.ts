@@ -36,6 +36,7 @@ import {
   type KnownFolder
 } from './containers-core'
 import { bucketLookup } from '../gc/gc-buckets'
+import { isVolumeRemovalMarker } from '../gc/stale-volume-core'
 import type { EventsProcess } from './docker-facts-shell'
 import type { DockerBatchResult } from './containers-actions'
 import type { ContainersSnapshot, Tombstone } from './containers-wire'
@@ -283,7 +284,7 @@ export interface ScanRequest {
 
 /** One full scan. Never throws: a docker failure is an unavailable snapshot. */
 export async function scanContainers(req: ScanRequest): Promise<ContainersSnapshot> {
-  const recent = req.journal.slice(0, RECENT_LIMIT)
+  const recent = req.journal.filter((t) => !isVolumeRemovalMarker(t)).slice(0, RECENT_LIMIT)
   const dockerError = await probeDocker()
   if (dockerError) return unavailableSnapshot(dockerError, req.now, req.zombieAfterDays, recent)
 

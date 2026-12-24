@@ -44,6 +44,8 @@ import {
   type ContainersService
 } from '../src/main/containers/containers-ipc'
 import { defaultPrefs, prefsFile, writePrefs } from '../src/main/containers/containers-prefs'
+import { appendTombstone, journalFile } from '../src/main/containers/containers-journal'
+import { volumeRemovalTombstone } from '../src/main/gc/stale-volume-core'
 import type {
   ActResult,
   ContainersPrefs,
@@ -321,6 +323,18 @@ describe('the service', () => {
     expect(snap).toMatchObject({ dockerAvailable: false, dockerError: 'spawn EACCES' })
     expect('stacks' in snap).toBe(false)
     expect(pushes).toEqual([snap])
+  })
+
+  it('the scan-failure fallback leaves the volume-removal marker out of recent', async () => {
+    await appendTombstone(
+      journalFile(h.userDataDir),
+      volumeRemovalTombstone(['proj-12_pgdata'], 1000)
+    )
+    h.scan.mockImplementation(async () => {
+      throw new Error('spawn EACCES')
+    })
+    const { svc } = service()
+    expect((await svc.scan()).recent).toEqual([])
   })
 
   it('a new zombie threshold recomputes the verdicts right away', async () => {
