@@ -30,7 +30,7 @@ interface GraphData {
     kind: string
     title: string
     degree: number
-    scope: 'repo'
+    scope: 'repo' | 'global'
     file: string
   }[]
   edges: { from: string; to: string }[]
@@ -216,6 +216,7 @@ describe('Memory pane — graph tab', () => {
     graph = sample()
     graph.nodes.push({
       ...page('global/rules/close-the-file', 'global-rule', 'Close the file'),
+      scope: 'global',
       file
     })
     graph.edges.push({ from: 'decisions', to: 'global/rules/close-the-file' })
