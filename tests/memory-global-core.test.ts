@@ -340,6 +340,18 @@ describe('the page a promotion writes', () => {
 })
 
 describe('buildGlobalHandoffBlock', () => {
+  it('the block and the blank line that joins it stay within 600 characters', () => {
+    let longest = 0
+    for (let n = 1; n <= 80; n++) {
+      const pages = Array.from({ length: 40 }, (_, i) => ({
+        page: `global/rules/l-${i}`,
+        title: 'x'.repeat(n)
+      }))
+      longest = Math.max(longest, `\n\n${buildGlobalHandoffBlock(pages)}`.length)
+    }
+    expect(longest).toBe(600)
+  })
+
   it('the handoff block is bounded, labelled and titles-only', () => {
     expect(buildGlobalHandoffBlock([])).toBe('')
 
