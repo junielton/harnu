@@ -10,15 +10,18 @@ applied or parked proposals cover the three planted decisions, and one supersede
 decision.
 
 **The grade: met.** 2 of 3 runs good in the first measurement (commit `23906a360`), 3 of 3 in the
-second (commit `bd5dcacc0`). Every call below ran on 2026-12-24 with the default routing (haiku, low
-effort), model `claude-haiku-5-5`, Claude Code CLI 2.1.358.
+second (commit `bd5dcacc0`). Met as the bar is written, which counts applied or parked proposals: in
+no live run was a page actually replaced (see "What these runs do not show"). Every call below ran
+on 2026-12-24 with the default routing (haiku, low effort), model `claude-haiku-5-5`, Claude Code
+CLI 2.1.358.
 
-The script is `scripts/memory-runner-eval.mjs`. It grades by rule, from the spans a proposal cites and
-never from its wording. The commit ids in this file are those the runs were made at. The branch was rebased afterwards, so
-they are not on it; the rebase did not change the call (prompt, arguments, input).
+The script is `scripts/memory-runner-eval.mjs`. It grades by rule, from the spans a proposal cites
+and never from its wording. The commit ids in this file are those the runs were made at. The branch
+was rebased afterwards, so they are not on it; the rebase did not change the call (prompt,
+arguments, input).
 
-The one failed run of the first measurement parked all five proposals, so the
-first decision had no live page for the contradiction to supersede.
+The one failed run of the first measurement parked all five proposals, so the first decision had no
+live page for the contradiction to supersede.
 
 ### Every measurement
 
@@ -55,6 +58,14 @@ show another model, a session long enough to lose spans, or tool text written to
 The script starts at staging and retries nothing: the idle watch, the budgets and the origin check of
 a real sweep are not exercised by it (the fixture's transcripts name no model, so the origin check
 would leave them out).
+
+Nor do they show a page being replaced. In all 13 live runs of `planted` the proposal from the
+contradicting session was parked, so the page it contradicts stayed as it was. The bar counts a
+parked proposal; the replacement itself is shown only by the tests and the dry run.
+
+And the grade reads the spans a proposal cites, not what it says. A page that cites the right span
+and states the opposite would pass. So would a replacement that was matched to the old page only by
+the watched topics they share.
 
 ## The runs
 
