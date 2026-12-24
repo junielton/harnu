@@ -175,6 +175,9 @@ describe('overview', () => {
     expect(line({ waiting: 'window' })).toBe("Waiting for Harnu's window")
     expect(line({ waiting: 'slot' })).toBe('Waiting for its turn')
     expect(line({ waiting: 'folder' })).toBe('Waiting for another session in this folder')
+    expect(line({ waiting: 'blocked' })).toBe(
+      'Held: this folder is blocked for agents. It goes on when you unblock it.'
+    )
     expect(line({ talking: true })).toBe('Asked another session about its uncommitted changes')
     expect(line({ facts: { pr: 'OPEN', prUnread: true, at: NOW } })).toBe(
       'Waiting to read its pull request'
@@ -293,6 +296,13 @@ describe('detail states', () => {
       tone: 'wait',
       title: 'Waiting for another session in this folder',
       actions: []
+    })
+  })
+
+  it('says on the page, too, that a blocked folder holds it', () => {
+    expect(strip(worker('a', { waiting: 'blocked' }))).toMatchObject({
+      tone: 'wait',
+      title: 'Held: this folder is blocked for agents. It goes on when you unblock it.'
     })
   })
 

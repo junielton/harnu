@@ -325,6 +325,15 @@ describe('hand-off prefill', () => {
     await flushPromises()
   })
 
+  it('a Start refused for a folder blocked since says so', async () => {
+    const api = await open()
+    api.workersStart.mockResolvedValue({ ok: false, code: 'FOLDER_NOT_ALLOWED', error: 'x' })
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    expect(body().text()).toContain('Agents are blocked in this project.')
+    expect(useWorkersStore().dialog).not.toBeNull()
+  })
+
   it('a refused Start keeps the form, and says why', async () => {
     const api = await open()
     api.workersStart.mockResolvedValue({

@@ -108,6 +108,8 @@ export interface JobEngineDeps {
   /** The sessions working right now, each with the folder it runs in. */
   workingSessions(): ReadonlyArray<{ sessionId: string; folder: string }>
   folderExists(folder: string): boolean
+  /** Whether the operator blocked this folder for agents, read now. Absent: none is. */
+  folderBlocked?(folder: string): Promise<boolean>
   /**
    * Start a new session with this first prompt, unselected; answers with its real id. `signal` aborts
    * a start that is no longer wanted: no session of it may run.
@@ -160,7 +162,11 @@ export type StartWorkerInput = Omit<NewJob, 'id' | 'brief'> & { brief?: string }
 
 export type StartRefusal =
   | { ok: false; code: 'WORKER_EXISTS'; workerId: string }
-  | { ok: false; code: 'BAD_ARGS' | 'FOLDER_NOT_FOUND' | 'WORKERS_READ_ONLY'; error: string }
+  | {
+      ok: false
+      code: 'BAD_ARGS' | 'FOLDER_NOT_FOUND' | 'FOLDER_NOT_ALLOWED' | 'WORKERS_READ_ONLY'
+      error: string
+    }
 
 export type ActAnswer =
   | { ok: true; job: WorkerJob }
@@ -471,6 +477,8 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   /** Sessions that announced a start inside a turn (auto-compaction): their `idle` says nothing. */
   const restarted = new Set<string>()
   const joining = new Set<string>()
+  /** The folders blocked for agents, as last read. */
+  const blocked = new Set<string>()
   let starting = 0
   let chain: Promise<unknown> = Promise.resolve()
   let disposed = false
@@ -512,11 +520,25 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     ownSessions: () => new Set(all().flatMap((j) => j.sessions.map((s) => s.id)))
   })
 
+  /** Read the block again. One that cannot be read holds: the next beat reads it once more. */
+  async function isBlocked(folder: string): Promise<boolean> {
+    let is = true
+    try {
+      is = (await deps.folderBlocked?.(folder)) ?? false
+    } catch (err) {
+      log(`[workers] could not read whether ${folder} is blocked: ${String(err)}`)
+    }
+    if (is) blocked.add(folder)
+    else blocked.delete(folder)
+    return is
+  }
+
   function envFor(job: WorkerJob, jobs: readonly WorkerJob[]): WakeEnv {
     const others = jobs.filter((j) => j.id !== job.id && holdsSlot(j))
     return {
       window: deps.windowOpen(),
       usageLimited: deps.usageLimited(),
+      blocked: blocked.has(job.folder),
       awake: others.length,
       folderBusy:
         others.some((j) => sameFolder(j.folder, job.folder)) ||
@@ -726,8 +748,9 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       // The summary first: it can take a minute, and what is read after it must be fresh.
       const summary = await promptSummary(job, e.reason, flight.abort.signal)
       const note = await share.note(jobId)
+      const held = await isBlocked(job.folder)
       if (dropped(jobId, flight)) return forget(jobId, flight)
-      if (summary && folderTaken(jobId)) {
+      if (held || (summary && folderTaken(jobId))) {
         return await inOrder(() => answer(jobId, flight, false, undefined, true))
       }
       const prompt = promptOf({
@@ -783,8 +806,9 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       flight.size = (await deps.transcriptSize(e.sessionId)) ?? 0
       // Before anything is handed over: what is somebody else's in the folder right now.
       const note = await share.note(jobId)
+      const held = await isBlocked(job.folder)
       if (dropped(jobId, flight)) return forget(jobId, flight)
-      if (summary && folderTaken(jobId)) {
+      if (held || (summary && folderTaken(jobId))) {
         return await inOrder(() => answer(jobId, flight, false, undefined, true))
       }
       // The body first: with no inbox to take it, nothing has been typed and it all waits.
@@ -1031,6 +1055,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   }
 
   async function beat(): Promise<void> {
+    for (const folder of new Set(live().map((j) => j.folder))) await isBlocked(folder)
     for (const job of live().sort(byHead)) {
       await apply(
         job.id,
@@ -1066,6 +1091,10 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     if (wrong) return bad(wrong)
     if (!deps.folderExists(input.folder)) {
       return { ok: false, code: 'FOLDER_NOT_FOUND', error: 'the folder does not exist' }
+    }
+    if (await isBlocked(input.folder)) {
+      const error = 'the operator blocked this folder for agents'
+      return { ok: false, code: 'FOLDER_NOT_ALLOWED', error }
     }
     const pr = prOf(input)
     const newJob: NewJob = {

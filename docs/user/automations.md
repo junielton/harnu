@@ -102,6 +102,8 @@ A pull request that already has a worker cannot get a second one: the form says 
 
 **A worker's page.** Click a card to open it. The strip at the top says what is going on and offers the one thing to do: **Stop** while it works, **Answer in session**, **Give it 5 more wakes**, **Try again**, or **Open #412** once it is done. A question's ready answers are listed there, but you answer in the session. Below are its progress, **What happened**, **The deal** (what ends it, what wakes it, when it gives up, and the permission mode its sessions start with now, in the same words as the form) and **Its session**, with how much of its context is used. The header has **Open session**, **Wake now** (while it sleeps) and **End it**, which asks first. Ending a worker changes nothing on GitHub or in git, and its session stays.
 
+**In a blocked folder.** If you block a folder for agents while a worker is there, its next start or wake is held: nothing is lost, and nothing counts toward its wakes. Its card and page say so, and it goes on within half a minute of unblocking. A turn already running is not cut off (use **Stop** for that), the pull request can still end the job, and its days keep counting. A new worker cannot be started in a blocked folder.
+
 A project's page lists its workers above its automations, with the jobs finished in the last 90 days, and its card on the main screen says how many are in progress.
 
 ## Creating an automation

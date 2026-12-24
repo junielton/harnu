@@ -101,6 +101,8 @@ interface World {
   transcripts: Map<string, Lines>
   context: Map<string, number>
   missingFolders: Set<string>
+  /** The folders the operator blocked for agents. */
+  blocked: Set<string>
   turnOk: boolean
   messageOk: boolean
   startOk: boolean
@@ -163,6 +165,7 @@ async function world(seed: WorkerJob[] = [], over: Partial<JobEngineDeps> = {}):
     usageLimited: () => w.limited,
     workingSessions: () => w.working,
     folderExists: (f) => !w.missingFolders.has(f),
+    folderBlocked: async (f) => w.blocked.has(f),
     startSession: async (req) => {
       const sessionId = `ses-${++sessions}`
       w.order.push('start')
@@ -220,6 +223,7 @@ async function world(seed: WorkerJob[] = [], over: Partial<JobEngineDeps> = {}):
     transcripts: new Map(),
     context: new Map(),
     missingFolders: new Set(),
+    blocked: new Set(),
     turnOk: true,
     messageOk: true,
     startOk: true,
@@ -1299,5 +1303,98 @@ describe('a wake with the key of the start', () => {
     expect(w.turns).toHaveLength(1)
     expect(w.turns[0].text).toContain('Goal: Get PR 412 merged')
     expect(w.turns[0].text).toContain('Start now.')
+  })
+})
+
+describe('a folder blocked for agents', () => {
+  const FOLDER = '/org/proj/www'
+
+  it('holds the next wake, uncounted, and delivers it once after the unblock', async () => {
+    const w = await world([sleeping('w-1')])
+    w.blocked.add(FOLDER)
+    await w.engine.beat()
+    // Said at once, not only when something is due.
+    expect(w.job('w-1').waiting).toBe('blocked')
+    await w.send('w-1', red('r1'))
+    for (let i = 0; i < 3; i++) await afterJoin(w)
+    expect(w.order).toEqual([])
+    expect(w.job('w-1')).toMatchObject({ state: 'asleep', waiting: 'blocked', wakeCount: 0 })
+    expect(w.job('w-1').queue).toHaveLength(1)
+    expect(w.job('w-1').backoff).toBeUndefined()
+
+    w.blocked.clear()
+    await afterJoin(w)
+    expect(w.turns).toHaveLength(1)
+    expect(w.job('w-1')).toMatchObject({ state: 'working', wakeCount: 1 })
+    expect(w.job('w-1').waiting).toBeUndefined()
+  })
+
+  it('stops saying so once unblocked, with nothing to deliver', async () => {
+    const w = await world([sleeping('w-1')])
+    w.blocked.add(FOLDER)
+    await w.engine.beat()
+    w.blocked.clear()
+    await w.engine.beat()
+    expect(w.job('w-1').waiting).toBeUndefined()
+  })
+
+  it.each(['wakeNow', 'tryAgain'] as const)('holds %s too', async (act) => {
+    const seed = sleeping('w-1')
+    if (act === 'tryAgain') Object.assign(seed, { state: 'stopped', stoppedWhy: 'failures' })
+    const w = await world([seed])
+    w.blocked.add(FOLDER)
+    await w.engine[act]('w-1')
+    await w.flush()
+    expect(w.order).toEqual([])
+    expect(w.job('w-1')).toMatchObject({ state: 'asleep', waiting: 'blocked' })
+    expect(w.job('w-1').backoff).toBeUndefined()
+  })
+
+  it('stays held across a restart', async () => {
+    const first = await world([sleeping('w-1')])
+    first.blocked.add(FOLDER)
+    await first.send('w-1', red('r1'))
+    await afterJoin(first)
+    first.engine.dispose()
+
+    const w = await world(JSON.parse(await fs.readFile(first.file, 'utf8')).jobs)
+    w.blocked.add(FOLDER)
+    w.now = first.now + MIN
+    await w.send('w-1', { type: 'boot' })
+    await afterJoin(w)
+    expect(w.order).toEqual([])
+    expect(w.job('w-1').waiting).toBe('blocked')
+    w.blocked.clear()
+    await afterJoin(w)
+    expect(w.turns).toHaveLength(1)
+  })
+
+  it('does not end a turn already running, and lets a fact finish the job', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.hook('ses-1', 'UserPromptSubmit')
+    w.blocked.add(FOLDER)
+    await w.engine.beat()
+    await w.flush()
+    expect(w.job(job.id).state).toBe('working')
+    expect(w.job(job.id).waiting).toBeUndefined()
+    expect(w.parks).toEqual([])
+    await w.hook('ses-1', 'Stop')
+    await w.flush()
+    await w.engine.beat()
+    expect(w.job(job.id)).toMatchObject({ state: 'asleep', waiting: 'blocked' })
+    await w.send(job.id, { type: 'facts', finish: 'done' })
+    expect(w.job(job.id).state).toBe('finished')
+  })
+
+  it('refuses to start a worker there, and writes none', async () => {
+    const w = await world()
+    w.blocked.add(FOLDER)
+    expect(await w.engine.startWorker(deal())).toMatchObject({
+      ok: false,
+      code: 'FOLDER_NOT_ALLOWED'
+    })
+    expect(w.engine.list()).toEqual([])
+    expect(w.starts).toEqual([])
   })
 })
