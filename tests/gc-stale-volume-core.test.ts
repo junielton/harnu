@@ -19,15 +19,15 @@ function orphanRemoval(
   } = {}
 ): Tombstone {
   const stack: TombstoneStack = {
-    stack: 'ext-12',
-    name: 'ext-12',
+    stack: 'proj-12',
+    name: 'proj-12',
     path: REMOVED,
     containerIds: ['c1'],
     freed: { ramBytes: 0, ports: [], volumes: [], volumeBytes: 0 },
-    keptVolumes: over.volumes ?? ['ext-12_mysql'],
+    keptVolumes: over.volumes ?? ['proj-12_mysql'],
     keptVolumeOwner: {
       reason: 'worktree-removed',
-      project: over.project === undefined ? 'ext-12' : over.project,
+      project: over.project === undefined ? 'proj-12' : over.project,
       worktreePath: over.worktreePath === undefined ? REMOVED : over.worktreePath
     }
   }
@@ -37,7 +37,7 @@ function orphanRemoval(
     verb: 'remove',
     stacks: [stack],
     restoreHint: null,
-    reason: 'Removed orphan stack `ext-12` — worktree gone, volumes kept: ext-12_mysql'
+    reason: 'Removed orphan stack `proj-12` — worktree gone, volumes kept: proj-12_mysql'
   }
 }
 
@@ -73,54 +73,54 @@ const find = (
 
 describe('findStaleVolumes', () => {
   it('warns once when a live project mounts a volume kept for a removed worktree', () => {
-    const r = find([orphanRemoval()], [live('ext-12', ['ext-12_mysql'])])
+    const r = find([orphanRemoval()], [live('proj-12', ['proj-12_mysql'])])
     expect(r.fresh).toHaveLength(1)
     expect(r.fresh[0]).toMatchObject({
-      volume: 'ext-12_mysql',
-      project: 'ext-12',
+      volume: 'proj-12_mysql',
+      project: 'proj-12',
       worktree: 'feat-old'
     })
     // The same scan again, with the returned ledger, says nothing new.
-    expect(find([orphanRemoval()], [live('ext-12', ['ext-12_mysql'])], r.seen).fresh).toEqual([])
+    expect(find([orphanRemoval()], [live('proj-12', ['proj-12_mysql'])], r.seen).fresh).toEqual([])
   })
 
   it('a stack in an orphan or unknown verdict never warns', () => {
     for (const verdict of ['orphan', 'unknown'] as const) {
-      const r = find([orphanRemoval()], [live('ext-12', ['ext-12_mysql'], { verdict })])
+      const r = find([orphanRemoval()], [live('proj-12', ['proj-12_mysql'], { verdict })])
       expect(r.fresh).toEqual([])
     }
   })
 
   it('every other verdict is a live project', () => {
     for (const verdict of ['active', 'protected', 'pending', 'zombie'] as const) {
-      const r = find([orphanRemoval()], [live('ext-12', ['ext-12_mysql'], { verdict })])
+      const r = find([orphanRemoval()], [live('proj-12', ['proj-12_mysql'], { verdict })])
       expect(r.fresh).toHaveLength(1)
     }
   })
 
   it('a later removal of the volume voids the owner (fresh data, not stale)', () => {
     // Journals read newest first.
-    const journal = [volumeRemoval('ext-12_mysql', 2000), orphanRemoval({ at: 1000 })]
-    expect(find(journal, [live('ext-12', ['ext-12_mysql'])]).fresh).toEqual([])
+    const journal = [volumeRemoval('proj-12_mysql', 2000), orphanRemoval({ at: 1000 })]
+    expect(find(journal, [live('proj-12', ['proj-12_mysql'])]).fresh).toEqual([])
   })
 
   it('a Cleanup volume removal journaled by volumeRemovalTombstone voids the owner', () => {
-    const journal = [volumeRemovalTombstone(['ext-12_mysql'], 2000), orphanRemoval({ at: 1000 })]
-    expect(find(journal, [live('ext-12', ['ext-12_mysql'])]).fresh).toEqual([])
+    const journal = [volumeRemovalTombstone(['proj-12_mysql'], 2000), orphanRemoval({ at: 1000 })]
+    expect(find(journal, [live('proj-12', ['proj-12_mysql'])]).fresh).toEqual([])
   })
 
   it('a volume kept again after that removal is stale again', () => {
     const journal = [
       orphanRemoval({ at: 3000 }),
-      volumeRemoval('ext-12_mysql', 2000),
+      volumeRemoval('proj-12_mysql', 2000),
       orphanRemoval({ at: 1000 })
     ]
-    expect(find(journal, [live('ext-12', ['ext-12_mysql'])]).fresh).toHaveLength(1)
+    expect(find(journal, [live('proj-12', ['proj-12_mysql'])]).fresh).toHaveLength(1)
   })
 
   it('the same volume mounted by a different worktree warns again', () => {
-    const first = find([orphanRemoval()], [live('ext-12', ['ext-12_mysql'])])
-    const moved = live('ext-12', ['ext-12_mysql'], {
+    const first = find([orphanRemoval()], [live('proj-12', ['proj-12_mysql'])])
+    const moved = live('proj-12', ['proj-12_mysql'], {
       attribution: { rung: 'compose-label', path: WT2, folderPath: WT2, folderKind: 'worktree' }
     })
     const second = find([orphanRemoval()], [moved], first.seen)
@@ -129,7 +129,7 @@ describe('findStaleVolumes', () => {
   })
 
   it('the same volume, same mounting worktree, never warns twice', () => {
-    const stacks = [live('ext-12', ['ext-12_mysql'], { attribution: attr(WT) })]
+    const stacks = [live('proj-12', ['proj-12_mysql'], { attribution: attr(WT) })]
     const first = find([orphanRemoval()], stacks)
     expect(find([orphanRemoval()], stacks, first.seen).fresh).toEqual([])
   })
@@ -137,30 +137,30 @@ describe('findStaleVolumes', () => {
   it('a volume with no keptVolumeOwner never warns', () => {
     const plain = orphanRemoval()
     delete plain.stacks[0]!.keptVolumeOwner
-    expect(find([plain], [live('ext-12', ['ext-12_mysql'])]).fresh).toEqual([])
+    expect(find([plain], [live('proj-12', ['proj-12_mysql'])]).fresh).toEqual([])
   })
 
   it('a volume the project does not mount never warns', () => {
-    expect(find([orphanRemoval()], [live('ext-12', ['ext-12_redis'])]).fresh).toEqual([])
+    expect(find([orphanRemoval()], [live('proj-12', ['proj-12_redis'])]).fresh).toEqual([])
   })
 
   it('worktree is the folder name of the removed path, falling back to the owner project', () => {
-    const named = find([orphanRemoval()], [live('proj-34', ['ext-12_mysql'])]).fresh[0]!
+    const named = find([orphanRemoval()], [live('proj-34', ['proj-12_mysql'])]).fresh[0]!
     expect(named.worktree).toBe('feat-old')
     const noPath = find(
       [orphanRemoval({ worktreePath: null })],
-      [live('proj-34', ['ext-12_mysql'])]
+      [live('proj-34', ['proj-12_mysql'])]
     ).fresh[0]!
-    expect(noPath.worktree).toBe('ext-12')
+    expect(noPath.worktree).toBe('proj-12')
     const nothing = find(
       [orphanRemoval({ worktreePath: null, project: null })],
-      [live('proj-34', ['ext-12_mysql'])]
+      [live('proj-34', ['proj-12_mysql'])]
     ).fresh[0]!
     expect(nothing.worktree).toBe('')
   })
 
   it('the returned seen set keeps every key already seen', () => {
-    const r = find([orphanRemoval()], [live('ext-12', ['ext-12_mysql'])], new Set(['older-key']))
+    const r = find([orphanRemoval()], [live('proj-12', ['proj-12_mysql'])], new Set(['older-key']))
     expect(r.seen.has('older-key')).toBe(true)
     expect(r.seen.size).toBe(2)
   })
@@ -168,7 +168,7 @@ describe('findStaleVolumes', () => {
   it('a standalone container never warns', () => {
     const r = find(
       [orphanRemoval()],
-      [live('ext-12', ['ext-12_mysql'], { kind: 'container', project: null })]
+      [live('proj-12', ['proj-12_mysql'], { kind: 'container', project: null })]
     )
     expect(r.fresh).toEqual([])
   })

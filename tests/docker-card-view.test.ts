@@ -86,10 +86,10 @@ describe('slotsState', () => {
 describe('describeAction', () => {
   it('parses an empty-network removal', () => {
     expect(
-      describeAction({ reason: 'Removed empty network `ext-12_default` — no containers' })
+      describeAction({ reason: 'Removed empty network `proj-12_default` — no containers' })
     ).toEqual({
       kind: 'network',
-      target: 'ext-12_default'
+      target: 'proj-12_default'
     })
   })
 
@@ -97,16 +97,16 @@ describe('describeAction', () => {
     expect(
       describeAction({
         reason:
-          'Removed orphan stack `ext-03` — worktree gone, volumes kept: ext-03_data, ext-03_redis'
+          'Removed orphan stack `proj-03` — worktree gone, volumes kept: proj-03_data, proj-03_redis'
       })
-    ).toEqual({ kind: 'orphan', target: 'ext-03', volumes: ['ext-03_data', 'ext-03_redis'] })
+    ).toEqual({ kind: 'orphan', target: 'proj-03', volumes: ['proj-03_data', 'proj-03_redis'] })
     expect(
-      describeAction({ reason: 'Removed orphan stack `ext-03` — worktree gone, volumes kept' })
-    ).toEqual({ kind: 'orphan', target: 'ext-03', volumes: [] })
+      describeAction({ reason: 'Removed orphan stack `proj-03` — worktree gone, volumes kept' })
+    ).toEqual({ kind: 'orphan', target: 'proj-03', volumes: [] })
     // The writer spells an empty list `none`; that is not a volume name.
-    expect(describeAction({ reason: orphanReasonLine('ext-03', []) })).toEqual({
+    expect(describeAction({ reason: orphanReasonLine('proj-03', []) })).toEqual({
       kind: 'orphan',
-      target: 'ext-03',
+      target: 'proj-03',
       volumes: []
     })
   })
@@ -125,9 +125,9 @@ describe('describeAction', () => {
   })
 
   it('a report item gives the kind and target itself; a bare idle reason still parses', () => {
-    expect(describeAction({ kind: 'pause', target: 'ext-12', reason: 'idle 120 h' })).toEqual({
+    expect(describeAction({ kind: 'pause', target: 'proj-12', reason: 'idle 120 h' })).toEqual({
       kind: 'pause',
-      target: 'ext-12',
+      target: 'proj-12',
       idle: '120 h'
     })
   })
@@ -152,32 +152,32 @@ const line = (over: Partial<Tombstone> & { at: number }): Tombstone => ({
   restoreHint: null,
   ...over
 })
-const network = (at: number, name = 'ext-12_default'): Tombstone =>
+const network = (at: number, name = 'proj-12_default'): Tombstone =>
   line({ at, reason: `Removed empty network \`${name}\` — no containers` })
 const orphan = (at: number): Tombstone =>
   line({
     at,
-    reason: 'Removed orphan stack `ext-03` — worktree gone, volumes kept: ext-03_data',
+    reason: 'Removed orphan stack `proj-03` — worktree gone, volumes kept: proj-03_data',
     stacks: [
       {
-        stack: 'ext-03',
-        name: 'ext-03',
+        stack: 'proj-03',
+        name: 'proj-03',
         path: null,
         containerIds: [],
         freed: { ramBytes: 0, ports: [], volumes: [], volumeBytes: 0 },
-        keptVolumes: ['ext-03_data'],
-        keptVolumeOwner: { reason: 'worktree-removed', project: 'ext-03', worktreePath: null }
+        keptVolumes: ['proj-03_data'],
+        keptVolumeOwner: { reason: 'worktree-removed', project: 'proj-03', worktreePath: null }
       }
     ]
   })
 const orphanNoVolumes = (at: number): Tombstone =>
   line({
     at,
-    reason: orphanReasonLine('ext-04', []),
+    reason: orphanReasonLine('proj-04', []),
     stacks: [
       {
-        stack: 'ext-04',
-        name: 'ext-04',
+        stack: 'proj-04',
+        name: 'proj-04',
         path: null,
         containerIds: [],
         freed: { ramBytes: 0, ports: [], volumes: [], volumeBytes: 0 }
@@ -211,7 +211,7 @@ const pause = (at: number): Tombstone =>
     ]
   })
 const stopBeforeRemoval = (at: number): Tombstone =>
-  line({ at, verb: 'stop', reason: 'Stopped orphan stack `ext-03` before removing it' })
+  line({ at, verb: 'stop', reason: 'Stopped orphan stack `proj-03` before removing it' })
 const operatorStop = (at: number): Tombstone => ({ ...pause(at), actor: 'operator' })
 
 describe('automaticActions', () => {
@@ -240,13 +240,13 @@ describe('automaticActions', () => {
   it('skips operator lines and the stop that precedes an orphan removal', () => {
     const rows = automaticActions([stopBeforeRemoval(30), operatorStop(20), network(10)])
     expect(rows.map((r) => r.at)).toEqual([10])
-    expect(rows[0]).toMatchObject({ kind: 'network', target: 'ext-12_default' })
+    expect(rows[0]).toMatchObject({ kind: 'network', target: 'proj-12_default' })
   })
 
   it('reads the kind of an orphan removal and a pause', () => {
     const rows = automaticActions([pause(20), orphan(10)])
     expect(rows[0]).toMatchObject({ kind: 'pause', target: 'proj-34', idle: '3 h' })
-    expect(rows[1]).toMatchObject({ kind: 'orphan', target: 'ext-03', volumes: ['ext-03_data'] })
+    expect(rows[1]).toMatchObject({ kind: 'orphan', target: 'proj-03', volumes: ['proj-03_data'] })
   })
 
   it('an autopilot line with no reason (older journal) is skipped, not shown blank', () => {
@@ -258,17 +258,17 @@ describe('wouldHaveRows', () => {
   const items: DockerReportItem[] = [
     {
       kind: 'network',
-      target: 'ext-12_default',
-      reason: 'Removed empty network `ext-12_default` — no containers'
+      target: 'proj-12_default',
+      reason: 'Removed empty network `proj-12_default` — no containers'
     },
-    { kind: 'pause', target: 'ext-12', reason: 'idle 120 h' }
+    { kind: 'pause', target: 'proj-12', reason: 'idle 120 h' }
   ]
 
   it('marks every row as a would-have', () => {
     const rows = wouldHaveRows({ items, found: 2 })
     expect(rows).toHaveLength(2)
     expect(rows.every((r) => r.would)).toBe(true)
-    expect(rows[1]).toMatchObject({ kind: 'pause', target: 'ext-12', idle: '120 h' })
+    expect(rows[1]).toMatchObject({ kind: 'pause', target: 'proj-12', idle: '120 h' })
   })
 
   it('caps at five and reports how many more there are', () => {
@@ -320,7 +320,7 @@ describe('pausedRows', () => {
 const SEC = 1000
 const MIN = 60 * SEC
 
-/** An orphan removal naming its own stack and volumes (the shared builder fixes `ext-03`). */
+/** An orphan removal naming its own stack and volumes (the shared builder fixes `proj-03`). */
 const orphanOf = (at: number, name: string, volumes: string[]): Tombstone => {
   const t = orphan(at)
   const stack = t.stacks[0]!
@@ -345,7 +345,9 @@ describe('automaticActionGroups', () => {
   const T = 100 * MIN
 
   it('folds the removals of one pass into one row: "4 empty networks"', () => {
-    const recent = ['d', 'c', 'b', 'a'].map((n, i) => network(T - i * 10 * SEC, `ext-${n}_default`))
+    const recent = ['d', 'c', 'b', 'a'].map((n, i) =>
+      network(T - i * 10 * SEC, `proj-${n}_default`)
+    )
     const groups = automaticActionGroups(recent)
     expect(groups).toHaveLength(1)
     expect(groups[0]).toMatchObject({
@@ -353,10 +355,10 @@ describe('automaticActionGroups', () => {
       count: 4,
       at: T,
       would: false,
-      names: ['ext-d_default', 'ext-c_default', 'ext-b_default', 'ext-a_default']
+      names: ['proj-d_default', 'proj-c_default', 'proj-b_default', 'proj-a_default']
     })
     expect(groups[0]!.items).toHaveLength(4)
-    expect(groups[0]!.items[0]).toMatchObject({ kind: 'network', target: 'ext-d_default' })
+    expect(groups[0]!.items[0]).toMatchObject({ kind: 'network', target: 'proj-d_default' })
   })
 
   it('the same kind in another pass is another row', () => {
@@ -367,8 +369,8 @@ describe('automaticActionGroups', () => {
 
   it('one pass with three kinds is three rows, the newest kind first', () => {
     const recent = [
-      pauseOf(T, 'ext-12', 'idle 3 h'),
-      orphanOf(T - 5 * SEC, 'ext-03', ['ext-03_data']),
+      pauseOf(T, 'proj-12', 'idle 3 h'),
+      orphanOf(T - 5 * SEC, 'proj-03', ['proj-03_data']),
       network(T - 8 * SEC, 'a_default'),
       network(T - 9 * SEC, 'b_default')
     ]
@@ -382,8 +384,8 @@ describe('automaticActionGroups', () => {
 
   it('an orphan row counts the volumes its stacks kept', () => {
     const recent = [
-      orphanOf(T, 'ext-03', ['ext-03_data', 'ext-03_redis']),
-      orphanOf(T - 20 * SEC, 'ext-07', ['ext-07_data'])
+      orphanOf(T, 'proj-03', ['proj-03_data', 'proj-03_redis']),
+      orphanOf(T - 20 * SEC, 'proj-07', ['proj-07_data'])
     ]
     expect(automaticActionGroups(recent)[0]).toMatchObject({ kind: 'orphan', count: 2, volumes: 3 })
   })
@@ -435,11 +437,11 @@ describe('wouldHaveGroups', () => {
     },
     {
       kind: 'orphan',
-      target: 'ext-03',
-      reason: 'Removed orphan stack `ext-03` — worktree gone, volumes kept: v1, v2'
+      target: 'proj-03',
+      reason: 'Removed orphan stack `proj-03` — worktree gone, volumes kept: v1, v2'
     },
-    { kind: 'pause', target: 'ext-12', reason: 'idle 120 h' },
-    { kind: 'pause', target: 'ext-15', reason: 'idle 5 h' }
+    { kind: 'pause', target: 'proj-12', reason: 'idle 120 h' },
+    { kind: 'pause', target: 'proj-15', reason: 'idle 5 h' }
   ]
 
   it('folds the plan by kind into one row each, with no time', () => {

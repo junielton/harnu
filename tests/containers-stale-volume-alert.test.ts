@@ -41,25 +41,25 @@ const removal: Tombstone = {
   verb: 'remove',
   stacks: [
     {
-      stack: 'ext-12',
-      name: 'ext-12',
+      stack: 'proj-12',
+      name: 'proj-12',
       path: REMOVED,
       containerIds: ['c1'],
       freed: { ramBytes: 0, ports: [], volumes: [], volumeBytes: 0 },
-      keptVolumes: ['ext-12_mysql'],
-      keptVolumeOwner: { reason: 'worktree-removed', project: 'ext-12', worktreePath: REMOVED }
+      keptVolumes: ['proj-12_mysql'],
+      keptVolumeOwner: { reason: 'worktree-removed', project: 'proj-12', worktreePath: REMOVED }
     }
   ],
   restoreHint: null,
-  reason: 'Removed orphan stack `ext-12` — worktree gone, volumes kept: ext-12_mysql'
+  reason: 'Removed orphan stack `proj-12` — worktree gone, volumes kept: proj-12_mysql'
 }
 
 const mounting = (): ContainersSnapshot =>
   available([
     stackRow({
-      id: 'ext-12',
+      id: 'proj-12',
       verdict: 'active',
-      volumes: [{ name: 'ext-12_mysql', sizeBytes: 1, shared: false }]
+      volumes: [{ name: 'proj-12_mysql', sizeBytes: 1, shared: false }]
     })
   ])
 
@@ -98,7 +98,7 @@ describe('the stale-volume alert', () => {
     const { svc, alerts } = service(async () => mounting())
     await svc.scan()
     expect(alerts).toEqual([
-      { warnings: [{ volume: 'ext-12_mysql', project: 'ext-12', worktree: 'feat-old' }] }
+      { warnings: [{ volume: 'proj-12_mysql', project: 'proj-12', worktree: 'feat-old' }] }
     ])
     await svc.scan()
     await svc.scan()
@@ -117,7 +117,7 @@ describe('the stale-volume alert', () => {
 
   it('says nothing while no live project mounts the volume', async () => {
     const { svc, alerts } = service(async () =>
-      available([stackRow({ id: 'ext-12', verdict: 'active' })])
+      available([stackRow({ id: 'proj-12', verdict: 'active' })])
     )
     await svc.scan()
     expect(alerts).toEqual([])

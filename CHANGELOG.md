@@ -18,7 +18,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Cleanup tells you once how to give Docker more network slots.** When Docker is on its default address pools and the free slots have run low, the Docker card shows one callout, **See how to add more**, that opens a short guided dialog: a `default-address-pools` snippet for `/etc/docker/daemon.json` (a `10.200.0.0/16` pool of 256 `/24` networks, with a note to pick a range your VPN and LAN don't use) to copy, and the command to restart the Docker daemon. Harnu never edits that file. Dismiss it once and it does not come back unless the pools change.
 
-- **Activity warns when a project reuses a volume from a removed worktree.** If a live compose project mounts a volume Cleanup kept when it removed an orphan stack, an Activity entry says so ("Project `ext-12` mounts volume `ext-12_mysql` that belonged to a removed worktree (`feat-old`). Its data may be stale.") with an **Open Containers** button. Several projects in one scan fold into one entry. Each volume warns once, and again only if a different worktree later mounts it.
+- **Activity warns when a project reuses a volume from a removed worktree.** If a live compose project mounts a volume Cleanup kept when it removed an orphan stack, an Activity entry says so ("Project `proj-12` mounts volume `proj-12_mysql` that belonged to a removed worktree (`feat-old`). Its data may be stale.") with an **Open Containers** button. Several projects in one scan fold into one entry. Each volume warns once, and again only if a different worktree later mounts it.
 
 ### Fixed
 

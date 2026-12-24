@@ -17,7 +17,7 @@
 - UI word is **Paused** / **Pausada**, never "parked". "Rebuilds on restore" value reads **Yes** (design.md).
 - Snippet: `10.200.0.0/16`, size 24, with the VPN/LAN clash note. Harnu never edits `daemon.json`.
 - Stale-volume: one row per project, grouped when several in one scan; fires once per `(volume, removed worktree, mounting worktree)`.
-- Tokens only (Tailwind utilities backed by `themes.css`); every string through `$t` in BOTH `en.json` and `pt-BR.json`; English only in code, comments, docs, commits; neutral fixture names (`ext-12`, `feat-old`, `proj-34`).
+- Tokens only (Tailwind utilities backed by `themes.css`); every string through `$t` in BOTH `en.json` and `pt-BR.json`; English only in code, comments, docs, commits; neutral fixture names (`proj-12`, `feat-old`, `proj-34`).
 - No change to the watcher, garbage, pause executor or eligibility (U3.1–U3.6). No new MCP verb, so `docs/harnu-features.md` and its marker stay as they are.
 - CPU: `nice -n 19 npx vitest run <files> --maxWorkers=$(( $(nproc) / 2 )) --minWorkers=1`.
 - Commits: Conventional Commits, `(U3.7)` suffix, no attribution lines. Failing-test commit, then implementation commit, per task.
@@ -69,7 +69,7 @@
 
 - Consumes `StaleVolumesAlert` (Task 1). Produces `window.api.onContainersStaleVolumes(cb): () => void`.
 
-- [ ] **Step 1: Write the failing store test.** One project, one volume → one record: `kind: 'warning'`, `source: 'app'`, title `Data in this volume may be stale`, description `Project ext-12 mounts volume ext-12_mysql that belonged to a removed worktree (feat-old). Its data may be stale.`, `action: { label: 'Open Containers' }`, `target: { view: 'containers' }`. One project, two volumes → one record whose description names both. Two projects → ONE grouped record (`group: 'stale-volume'`, title `2 projects mount volumes that may be stale`, one `items[]` entry per project: id = project, title = its volumes, description `Used by ext-12 · from removed feat-old`). The same alert twice adds a second record only because it is a second call (main dedupes). pt-BR keys exist for all of it.
+- [ ] **Step 1: Write the failing store test.** One project, one volume → one record: `kind: 'warning'`, `source: 'app'`, title `Data in this volume may be stale`, description `Project proj-12 mounts volume proj-12_mysql that belonged to a removed worktree (feat-old). Its data may be stale.`, `action: { label: 'Open Containers' }`, `target: { view: 'containers' }`. One project, two volumes → one record whose description names both. Two projects → ONE grouped record (`group: 'stale-volume'`, title `2 projects mount volumes that may be stale`, one `items[]` entry per project: id = project, title = its volumes, description `Used by proj-12 · from removed feat-old`). The same alert twice adds a second record only because it is a second call (main dedupes). pt-BR keys exist for all of it.
 - [ ] **Step 2: Run, expect FAIL.**
 - [ ] **Step 3: Implement** `recordStaleVolumes(alert)` in `stores/containers.ts` (beside `recordNewZombies`), subscribed in the same place as `onContainersNewZombies`; add the preload subscription; add `containers.staleVolume.*` keys to both locales.
 - [ ] **Step 4: Run, expect PASS; commit** (red, then green).

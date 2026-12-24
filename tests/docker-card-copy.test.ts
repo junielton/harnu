@@ -19,35 +19,36 @@ function tIn(
 
 const network = {
   kind: 'network' as const,
-  target: 'ext-12_default',
-  reason: 'Removed empty network `ext-12_default` — no containers'
+  target: 'proj-12_default',
+  reason: 'Removed empty network `proj-12_default` — no containers'
 }
 const orphan = {
   kind: 'orphan' as const,
-  target: 'ext-03',
-  reason: 'Removed orphan stack `ext-03` — worktree gone, volumes kept: ext-03_data, ext-03_redis'
+  target: 'proj-03',
+  reason:
+    'Removed orphan stack `proj-03` — worktree gone, volumes kept: proj-03_data, proj-03_redis'
 }
-const pause = { kind: 'pause' as const, target: 'ext-12', reason: 'idle 120 h' }
+const pause = { kind: 'pause' as const, target: 'proj-12', reason: 'idle 120 h' }
 
 describe('wouldSentence (English)', () => {
   const t = tIn('en')
   it('rewrites the verb of each kind and keeps the reason', () => {
     expect(wouldSentence(network, t)).toBe(
-      'Would remove empty network ext-12_default — no containers'
+      'Would remove empty network proj-12_default — no containers'
     )
     expect(wouldSentence(orphan, t)).toBe(
-      'Would remove orphan stack ext-03 — worktree gone, volumes kept: ext-03_data, ext-03_redis'
+      'Would remove orphan stack proj-03 — worktree gone, volumes kept: proj-03_data, proj-03_redis'
     )
-    expect(wouldSentence(pause, t)).toBe('Would pause ext-12 — idle 120 h')
+    expect(wouldSentence(pause, t)).toBe('Would pause proj-12 — idle 120 h')
   })
 
   it('an orphan with no volume names still reads whole', () => {
     expect(
       wouldSentence(
-        { ...orphan, reason: 'Removed orphan stack `ext-03` — worktree gone, volumes kept' },
+        { ...orphan, reason: 'Removed orphan stack `proj-03` — worktree gone, volumes kept' },
         t
       )
-    ).toBe('Would remove orphan stack ext-03 — worktree gone, volumes kept')
+    ).toBe('Would remove orphan stack proj-03 — worktree gone, volumes kept')
   })
 
   it('a reason it does not know is shown as it is', () => {
@@ -59,12 +60,12 @@ describe('wouldSentence (pt-BR)', () => {
   const t = tIn('pt-BR')
   it('says the same in Portuguese', () => {
     expect(wouldSentence(network, t)).toBe(
-      'Removeria a rede vazia ext-12_default — nenhum container'
+      'Removeria a rede vazia proj-12_default — nenhum container'
     )
     expect(wouldSentence(orphan, t)).toBe(
-      'Removeria a stack órfã ext-03 — worktree removida, volumes mantidos: ext-03_data, ext-03_redis'
+      'Removeria a stack órfã proj-03 — worktree removida, volumes mantidos: proj-03_data, proj-03_redis'
     )
-    expect(wouldSentence(pause, t)).toBe('Pausaria ext-12 — ociosa há 120 h')
+    expect(wouldSentence(pause, t)).toBe('Pausaria proj-12 — ociosa há 120 h')
   })
 })
 

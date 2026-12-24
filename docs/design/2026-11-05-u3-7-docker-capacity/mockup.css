@@ -55,7 +55,7 @@ button {
   letter-spacing: 0.07em;
   text-transform: uppercase;
 } /* no token: text-eyebrow */
-.fw-500 {
+.fw-medium {
   font-weight: 500;
 }
 .c-text {

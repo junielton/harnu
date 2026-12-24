@@ -35,7 +35,7 @@ describe('the stale-volume Activity row', () => {
   it('one project, one volume: the approved sentence and the Open Containers action', async () => {
     const fire = install()
     await useContainersStore().init()
-    fire({ warnings: [{ volume: 'ext-12_mysql', project: 'ext-12', worktree: 'feat-old' }] })
+    fire({ warnings: [{ volume: 'proj-12_mysql', project: 'proj-12', worktree: 'feat-old' }] })
     const rows = useNotificationsStore().list
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
@@ -43,7 +43,7 @@ describe('the stale-volume Activity row', () => {
       kind: 'warning',
       title: 'Data in this volume may be stale',
       description:
-        'Project ext-12 mounts volume ext-12_mysql that belonged to a removed worktree (feat-old). Its data may be stale.',
+        'Project proj-12 mounts volume proj-12_mysql that belonged to a removed worktree (feat-old). Its data may be stale.',
       action: { label: 'Open Containers' },
       target: { view: 'containers' }
     })
@@ -55,14 +55,14 @@ describe('the stale-volume Activity row', () => {
     await useContainersStore().init()
     fire({
       warnings: [
-        { volume: 'ext-12_mysql', project: 'ext-12', worktree: 'feat-old' },
-        { volume: 'ext-12_redis', project: 'ext-12', worktree: 'feat-old' }
+        { volume: 'proj-12_mysql', project: 'proj-12', worktree: 'feat-old' },
+        { volume: 'proj-12_redis', project: 'proj-12', worktree: 'feat-old' }
       ]
     })
     const rows = useNotificationsStore().list
     expect(rows).toHaveLength(1)
     expect(rows[0]!.title).toBe('Data in these volumes may be stale')
-    expect(rows[0]!.description).toContain('ext-12_mysql, ext-12_redis')
+    expect(rows[0]!.description).toContain('proj-12_mysql, proj-12_redis')
     expect(rows[0]!.description).toContain('feat-old')
   })
 
@@ -71,9 +71,9 @@ describe('the stale-volume Activity row', () => {
     await useContainersStore().init()
     fire({
       warnings: [
-        { volume: 'ext-12_mysql', project: 'ext-12', worktree: 'feat-old' },
+        { volume: 'proj-12_mysql', project: 'proj-12', worktree: 'feat-old' },
         { volume: 'proj-34_redis', project: 'proj-34', worktree: 'feat-old-2' },
-        { volume: 'ext-12_redis', project: 'ext-12', worktree: 'feat-old' }
+        { volume: 'proj-12_redis', project: 'proj-12', worktree: 'feat-old' }
       ]
     })
     const rows = useNotificationsStore().list
@@ -86,9 +86,9 @@ describe('the stale-volume Activity row', () => {
     })
     expect(rows[0]!.items).toEqual([
       {
-        id: 'ext-12',
-        title: 'ext-12_mysql, ext-12_redis',
-        description: 'Used by ext-12 · from removed feat-old',
+        id: 'proj-12',
+        title: 'proj-12_mysql, proj-12_redis',
+        description: 'Used by proj-12 · from removed feat-old',
         target: { view: 'containers' }
       },
       {

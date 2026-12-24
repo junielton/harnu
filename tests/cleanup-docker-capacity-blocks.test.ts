@@ -158,21 +158,21 @@ describe('Paused stacks block', () => {
     const w = mountCard({
       paused: [
         paused('proj-34', 72),
-        paused('ext-12', 120),
-        paused('ext-15', 48),
-        paused('ext-16', 30),
-        paused('ext-17', 24)
+        paused('proj-12', 120),
+        paused('proj-15', 48),
+        paused('proj-16', 30),
+        paused('proj-17', 24)
       ]
     })
     expect(w.get('[data-testid="docker-paused-count"]').text()).toBe('5 paused')
     const rows = w.findAll('[data-testid="docker-paused-row"]')
     expect(rows).toHaveLength(3)
-    // Newest first: ext-17 (24 h), ext-16 (30 h), ext-15 (48 h).
-    expect(rows[0]!.text()).toContain('ext-17')
+    // Newest first: proj-17 (24 h), proj-16 (30 h), proj-15 (48 h).
+    expect(rows[0]!.text()).toContain('proj-17')
     expect(rows[0]!.text()).toContain('idle 1 d')
     expect(w.get('[data-testid="docker-paused-more"]').text()).toBe('+ 2 more in Inspect stacks')
     await rows[0]!.get('[data-testid="docker-paused-copy"]').trigger('click')
-    expect(writeText).toHaveBeenCalledWith('docker compose -p ext-17 up -d')
+    expect(writeText).toHaveBeenCalledWith('docker compose -p proj-17 up -d')
   })
 
   it('says "None paused" when nothing is paused', () => {
@@ -182,7 +182,7 @@ describe('Paused stacks block', () => {
   })
 
   it('never says "parked"', () => {
-    const w = mountCard({ paused: [paused('ext-12', 5)] })
+    const w = mountCard({ paused: [paused('proj-12', 5)] })
     expect(w.get('[data-testid="docker-paused"]').text().toLowerCase()).not.toContain('park')
   })
 })
@@ -226,14 +226,14 @@ describe('Automatic actions block', () => {
 
   it('lists the newest five FOLDED rows with their reasons, time and source, and offers Show all in Activity', async () => {
     // Seven passes ten minutes apart: seven rows, five shown.
-    const recent = Array.from({ length: 7 }, (_, i) => networkLine(i * 10 + 1, `ext-${i}_default`))
+    const recent = Array.from({ length: 7 }, (_, i) => networkLine(i * 10 + 1, `proj-${i}_default`))
     const w = mountCard({ recent })
     const rows = w.findAll('[data-testid="docker-action-row"]')
     expect(rows).toHaveLength(5)
     expect(rows[0]!.get('[data-testid="docker-action-title"]').text()).toBe(
       '1 empty network removed'
     )
-    expect(rows[0]!.get('[data-testid="docker-action-names"]').text()).toBe('ext-0_default')
+    expect(rows[0]!.get('[data-testid="docker-action-names"]').text()).toBe('proj-0_default')
     expect(rows[0]!.text()).toContain('No containers were attached')
     expect(rows[0]!.get('[data-testid="docker-action-when"]').text()).toBe('1 min ago · by Cleanup')
     // One action has nothing more to reveal.
@@ -246,7 +246,7 @@ describe('Automatic actions block', () => {
   it('folds one pass into one row per kind: "4 empty networks removed", names and an expander', async () => {
     const recent = [
       ...['d', 'c', 'b', 'a'].map((n, i) => ({
-        ...networkLine(60 + i, `ext-${n}_default`)
+        ...networkLine(60 + i, `proj-${n}_default`)
       })),
       networkLine(3600, 'old_default')
     ]
@@ -257,7 +257,7 @@ describe('Automatic actions block', () => {
       '4 empty networks removed'
     )
     expect(rows[0]!.get('[data-testid="docker-action-names"]').text()).toBe(
-      'ext-d_default, ext-c_default, ext-b_default +1 more'
+      'proj-d_default, proj-c_default, proj-b_default +1 more'
     )
     expect(rows[0]!.findAll('[data-testid="docker-action-item"]')).toHaveLength(0)
 
@@ -267,8 +267,8 @@ describe('Automatic actions block', () => {
     expect(toggle.attributes('aria-expanded')).toBe('true')
     const items = rows[0]!.findAll('[data-testid="docker-action-item"]')
     expect(items).toHaveLength(4)
-    expect(items[0]!.text()).toContain('Removed empty network ext-d_default')
-    expect(items[3]!.text()).toContain('Removed empty network ext-a_default')
+    expect(items[0]!.text()).toContain('Removed empty network proj-d_default')
+    expect(items[3]!.text()).toContain('Removed empty network proj-a_default')
     expect(items[0]!.text()).toContain('No containers were attached')
     await toggle.trigger('click')
     expect(rows[0]!.findAll('[data-testid="docker-action-item"]')).toHaveLength(0)
@@ -277,10 +277,14 @@ describe('Automatic actions block', () => {
   it('an orphan row counts its volumes; a pause row says how long they were idle', () => {
     const recent = [
       ...Array.from({ length: 6 }, (_, i) =>
-        orphanLine(120 + i, `ext-0${i}`, i < 3 ? [`ext-0${i}_a`, `ext-0${i}_b`] : [`ext-0${i}_a`])
+        orphanLine(
+          120 + i,
+          `proj-0${i}`,
+          i < 3 ? [`proj-0${i}_a`, `proj-0${i}_b`] : [`proj-0${i}_a`]
+        )
       ),
-      pauseLine(30, 'ext-12', 'idle 3 h'),
-      pauseLine(31, 'ext-15', 'idle 40 min')
+      pauseLine(30, 'proj-12', 'idle 3 h'),
+      pauseLine(31, 'proj-15', 'idle 40 min')
     ]
     const w = mountCard({ recent })
     const titles = w.findAll('[data-testid="docker-action-title"]').map((n) => n.text())
@@ -304,10 +308,10 @@ describe('the report-only first cycle', () => {
   const items: DockerReportItem[] = [
     {
       kind: 'network',
-      target: 'ext-12_default',
-      reason: 'Removed empty network `ext-12_default` — no containers'
+      target: 'proj-12_default',
+      reason: 'Removed empty network `proj-12_default` — no containers'
     },
-    { kind: 'pause', target: 'ext-12', reason: 'idle 120 h' }
+    { kind: 'pause', target: 'proj-12', reason: 'idle 120 h' }
   ]
 
   it('shows the badge, a link to Settings, and the list as Would have rows with the verb rewritten', async () => {
@@ -329,7 +333,7 @@ describe('the report-only first cycle', () => {
     expect(rows[0]!.get('[data-testid="docker-action-title"]').text()).toBe(
       'Would remove 1 empty network'
     )
-    expect(rows[0]!.get('[data-testid="docker-action-names"]').text()).toBe('ext-12_default')
+    expect(rows[0]!.get('[data-testid="docker-action-names"]').text()).toBe('proj-12_default')
     expect(rows[1]!.get('[data-testid="docker-action-title"]').text()).toBe('Would pause 1 stack')
     expect(rows[1]!.text()).toContain('Idle for 5 d.')
     // Nothing happened yet, so there is no time and no source.
@@ -352,7 +356,7 @@ describe('the report-only first cycle', () => {
     const w = mountCard({
       prefs,
       report: { items: [items[0]!], found: 1 },
-      paused: [paused('ext-15', 48), paused('ext-16', 30)]
+      paused: [paused('proj-15', 48), paused('proj-16', 30)]
     })
     expect(w.get('[data-testid="docker-paused-count"]').text()).toBe('2 paused')
     expect(w.findAll('[data-testid="docker-paused-row"]')).toHaveLength(2)
@@ -364,7 +368,7 @@ describe('the report-only first cycle', () => {
     const w = mountCard({
       prefs,
       report: { items, found: 2 },
-      paused: [paused('ext-15', 48)]
+      paused: [paused('proj-15', 48)]
     })
     expect(w.get('[data-testid="docker-paused-count"]').text()).toBe('Would pause 1')
     expect(w.findAll('[data-testid="docker-paused-row"]')).toHaveLength(1)

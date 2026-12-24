@@ -656,10 +656,10 @@ describe('CleanupSettingsPane — the Docker first-report list (U3.6 AC-5)', () 
     const real = [
       {
         kind: 'network' as const,
-        target: 'ext-12_default',
-        reason: 'Removed empty network `ext-12_default` — no containers'
+        target: 'proj-12_default',
+        reason: 'Removed empty network `proj-12_default` — no containers'
       },
-      { kind: 'pause' as const, target: 'ext-12', reason: 'idle 120 h' }
+      { kind: 'pause' as const, target: 'proj-12', reason: 'idle 120 h' }
     ]
     const prefs = docker({ enabled: true, firstReportAcknowledged: false })
     const w = await mountPane(prefs)
@@ -672,9 +672,9 @@ describe('CleanupSettingsPane — the Docker first-report list (U3.6 AC-5)', () 
     }
     await flushPromises()
     const rows = w.findAll('[data-testid="gc-docker-report-item"]')
-    expect(rows[0]!.text()).toContain('Would remove empty network ext-12_default — no containers')
+    expect(rows[0]!.text()).toContain('Would remove empty network proj-12_default — no containers')
     expect(rows[0]!.text()).not.toContain('Removed empty network')
-    expect(rows[1]!.text()).toContain('Would pause ext-12 — idle 120 h')
+    expect(rows[1]!.text()).toContain('Would pause proj-12 — idle 120 h')
   })
 
   it('shows no list once the first report is acknowledged, or when the switch is off', async () => {

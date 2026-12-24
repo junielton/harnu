@@ -36,7 +36,7 @@
     <section class="dk" data-dsqa="docker-card" data-testid="docker-card">
       <header class="dk-head">
         <mk-icon name="container" size="14"></mk-icon>
-        <span class="t-ui fw-500 c-text">Docker</span>
+        <span class="t-ui fw-medium c-text">Docker</span>
         <span class="t-caption c-4">runs each cycle · 1.6 GB</span>
         <span class="only" data-only="report-only"
           ><span class="badge badge--accent" data-dsqa-part="report-only-badge"
@@ -69,7 +69,7 @@
         <!-- NEW: network slots block -->
         <div class="blk" data-dsqa-part="slots-block">
           <div class="blk-row">
-            <span class="t-ui fw-500 c-text">Docker networks</span>
+            <span class="t-ui fw-medium c-text">Docker networks</span>
             <span class="only" data-only="capacity-low advice-offer"
               ><span class="badge badge--warning push">Low</span></span
             >
@@ -141,7 +141,7 @@
 
         <!-- NEW: paused stacks block -->
         <div class="blk" data-dsqa-part="paused-block">
-          <div class="blk-row"><span class="t-ui fw-500 c-text">Paused stacks</span></div>
+          <div class="blk-row"><span class="t-ui fw-medium c-text">Paused stacks</span></div>
           <div
             class="only"
             data-only="default capacity-zero unknown-desktop unknown-rootless unknown-remote"
@@ -174,25 +174,25 @@
                 </button>
               </li>
               <li>
-                <span class="name mono t-caption c-text">ext-12</span
+                <span class="name mono t-caption c-text">proj-12</span
                 ><span class="t-caption c-4 tnum">idle 5 d</span
                 ><button
                   type="button"
                   class="icon-btn"
                   title="Copy restore command"
-                  aria-label="Copy restore command for ext-12"
+                  aria-label="Copy restore command for proj-12"
                 >
                   <mk-icon name="copy" size="12"></mk-icon>
                 </button>
               </li>
               <li>
-                <span class="name mono t-caption c-text">ext-15</span
+                <span class="name mono t-caption c-text">proj-15</span
                 ><span class="t-caption c-4 tnum">idle 2 d</span
                 ><button
                   type="button"
                   class="icon-btn"
                   title="Copy restore command"
-                  aria-label="Copy restore command for ext-15"
+                  aria-label="Copy restore command for proj-15"
                 >
                   <mk-icon name="copy" size="12"></mk-icon>
                 </button>
@@ -211,7 +211,8 @@
         <!-- EXISTING blocks, unchanged (shown for context) -->
         <div class="blk blk--ready" data-dsqa-part="existing-cache">
           <div class="blk-row">
-            <span class="t-ui fw-500 c-text">Build cache</span><span class="sw sw--on push"></span>
+            <span class="t-ui fw-medium c-text">Build cache</span
+            ><span class="sw sw--on push"></span>
           </div>
           <div class="t-ui c-green">1.2 GB reclaimable</div>
           <div class="t-caption c-3">Last cycle reclaimed 640 MB</div>
@@ -219,7 +220,7 @@
         </div>
         <div class="blk blk--ready" data-dsqa-part="existing-images">
           <div class="blk-row">
-            <span class="t-ui fw-500 c-text">Dangling images</span
+            <span class="t-ui fw-medium c-text">Dangling images</span
             ><span class="sw sw--on push"></span>
           </div>
           <div class="t-ui c-green">4 images · 380 MB</div>
@@ -227,13 +228,13 @@
           <div class="t-caption c-3">Images with no tag and no container</div>
         </div>
         <div class="blk blk--review" data-dsqa-part="existing-volumes">
-          <div class="blk-row"><span class="t-ui fw-500 c-text">Orphan volumes</span></div>
+          <div class="blk-row"><span class="t-ui fw-medium c-text">Orphan volumes</span></div>
           <div class="t-ui c-warning">9 volumes · 2.1 GB</div>
           <div
             class="t-caption c-3"
             style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis"
           >
-            Projects: ext-03, ext-07, ext-09 +3 more
+            Projects: proj-03, proj-07, proj-09 +3 more
           </div>
           <span class="badge badge--warning">can't be restored</span>
           <div class="t-caption c-3">
@@ -244,7 +245,7 @@
         <!-- NEW: last automatic Docker actions -->
         <div class="blk span-all" data-dsqa-part="actions-block">
           <div class="blk-row">
-            <span class="t-ui fw-500 c-text">Automatic actions</span>
+            <span class="t-ui fw-medium c-text">Automatic actions</span>
             <span
               class="only"
               data-only="default capacity-low capacity-zero unknown-desktop unknown-rootless unknown-remote advice-offer"
@@ -290,7 +291,7 @@
                       ><span class="badge badge--accent would">Would have</span></span
                     >6 orphan stacks removed · 9 volumes kept</span
                   ><br />
-                  <span class="mono t-caption c-4">ext-03, ext-07, ext-09 +3 more</span><br />
+                  <span class="mono t-caption c-4">proj-03, proj-07, proj-09 +3 more</span><br />
                   <span class="t-caption c-3"
                     >Their worktrees were removed. The volumes stay under Orphan volumes.</span
                   >
@@ -311,11 +312,11 @@
                     ></span
                   ><br />
                   <span class="mono t-caption c-4"
-                    ><span class="only" data-only="capacity-low advice-offer">ext-12, ext-15</span
+                    ><span class="only" data-only="capacity-low advice-offer">proj-12, proj-15</span
                     ><span
                       class="only"
                       data-only="default capacity-zero unknown-desktop unknown-rootless unknown-remote report-only"
-                      >proj-34, ext-12, ext-15</span
+                      >proj-34, proj-12, proj-15</span
                     ></span
                   ><br />
                   <span class="t-caption c-3"
