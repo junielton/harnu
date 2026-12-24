@@ -119,6 +119,8 @@ export interface QueueItem {
   /** Events only: the enum words the joined line lists, what they are about, and why. */
   labels?: string[]
   about?: string
+  /** The lines of other wakes folded into this one at boot: kept at the end of its line. */
+  extra?: string[]
   /** Some of it happened while Harnu was closed; `interrupted`: it was busy when Harnu closed. */
   closed?: true
   interrupted?: true
@@ -164,13 +166,15 @@ export interface WorkerJobRun {
   sending?: { key: string; at: number }
   /** The wake of the turn in progress, kept to be tried again if the turn fails. */
   current?: QueueItem
-  /** A failed delivery or a transient failure: nothing is delivered before `retryAt`. */
+  /** A failed delivery or a failed turn: nothing is delivered before `retryAt`. */
   backoff?: { attempts: number; retryAt: number }
   /** Real failures in a row. */
   failureStreak?: number
   stoppedWhy?: 'failures' | 'folder-gone'
   /** Messages sent since the last counted wake. */
   wakeSent?: number
+  /** A `confirm` or `limit` ask set aside while a prompt is pending; it comes back after. */
+  heldAsk?: Ask
 }
 
 /** The stored job: PRD §8.1's `WorkerJob` with the two extensions above. */

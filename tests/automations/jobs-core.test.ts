@@ -215,18 +215,20 @@ describe('state transitions', () => {
 
   it('Working -> Stopped on the third real failure in a row, and Try again works', () => {
     const sim = new Sim().asleep()
-    const failing = (n: string): void => {
-      sim.send({ type: 'events', events: [event(n)] })
-      sim.beat({}, JOIN_MS)
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    sim.deliver()
+    const fail = (): JobEffect[] => sim.send({ type: 'turn-end', failure: { kind: 'real' } }, 1000)
+    // The same wake is tried again after 1 minute, then 5.
+    for (const delay of [60_000, 5 * 60_000]) {
+      expect(types(fail())).toContain('park')
+      expect(sim.job.state).toBe('asleep')
+      expect(sim.beat({}, delay - 1)).toEqual([])
+      expect(wakes(sim.beat({}, 1))).toHaveLength(1)
       sim.deliver()
-      sim.send({ type: 'turn-end', failure: { kind: 'real' } }, 1000)
     }
-    failing('a')
-    failing('b')
-    expect(sim.job.state).toBe('asleep')
-    failing('c')
-    expect(sim.job).toMatchObject({ state: 'stopped', stoppedWhy: 'failures' })
-    expect(types(sim.effects)).toContain('park')
+    expect(types(fail())).toContain('park')
+    expect(sim.job).toMatchObject({ state: 'stopped', stoppedWhy: 'failures', wakeCount: 1 })
     // Stopped takes no wake by itself.
     sim.send({ type: 'events', events: [event('d')] })
     expect(sim.beat({}, JOIN_MS)).toEqual([])
@@ -239,6 +241,21 @@ describe('state transitions', () => {
     expect(sim.job.stoppedWhy).toBeUndefined()
   })
 
+  it('a first turn that keeps failing is retried and reaches Stopped', () => {
+    const sim = new Sim()
+    sim.beat()
+    sim.deliver()
+    for (let i = 0; i < 2; i++) {
+      sim.send({ type: 'turn-end', failure: { kind: 'real' } })
+      expect(sim.job.queue).toEqual([expect.objectContaining({ key: 'start' })])
+      expect(wakes(sim.beat({}, 5 * 60_000))).toHaveLength(1)
+      sim.deliver()
+    }
+    sim.send({ type: 'turn-end', failure: { kind: 'real' } })
+    expect(sim.job).toMatchObject({ state: 'stopped', wakeCount: 0 })
+    expect(sim.job.queue).toEqual([expect.objectContaining({ key: 'start' })])
+  })
+
   it('an ok turn resets the failure streak', () => {
     const sim = new Sim().asleep()
     sim.send({ type: 'events', events: [event('a')] })
@@ -246,8 +263,37 @@ describe('state transitions', () => {
     sim.deliver()
     sim.send({ type: 'turn-end', failure: { kind: 'real' } })
     expect(sim.job.failureStreak).toBe(1)
-    sim.wake('b')
+    sim.beat({}, 60_000)
+    sim.deliver()
+    sim.endTurn()
     expect(sim.job.failureStreak).toBe(0)
+    expect(sim.job.backoff).toBeUndefined()
+  })
+
+  it('an ok turn the operator typed leaves the failure streak and the back-off', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    sim.deliver()
+    const resetAt = sim.now + 60 * 60_000
+    sim.send({ type: 'turn-end', failure: { kind: 'transient', resetAt } })
+    sim.job = { ...sim.job, failureStreak: 2 }
+    sim.send({ type: 'turn-start' })
+    sim.endTurn()
+    expect(sim.job.failureStreak).toBe(2)
+    expect(sim.job.backoff).toEqual({ attempts: 1, retryAt: resetAt })
+  })
+
+  it('a retried wake waits behind a reply', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    sim.deliver()
+    sim.send({ type: 'talk', sessionId: 'op-1' })
+    sim.send({ type: 'question', text: 'Which?' })
+    sim.send({ type: 'message', text: 'go ahead' })
+    sim.send({ type: 'turn-end', failure: { kind: 'transient' } })
+    expect(sim.job.queue.map((q) => q.kind)).toEqual(['reply', 'event'])
   })
 
   it('a transient failure of a turn keeps the wake, backs off and counts it once', () => {
@@ -476,6 +522,110 @@ describe('state transitions', () => {
     ])
   })
 
+  it('parks the session of a delivery that no longer matches a wake in flight', () => {
+    const gone = new Sim()
+    gone.beat()
+    const key = gone.job.sending!.key
+    gone.send({ type: 'folder-gone' })
+    expect(gone.send({ type: 'delivered', key, sessionId: 's-1' })).toEqual([
+      { type: 'park', sessionId: 's-1', force: true }
+    ])
+
+    const stopped = new Sim()
+    stopped.beat()
+    stopped.send({ type: 'turn-start' })
+    stopped.send({ type: 'stop' })
+    expect(stopped.send({ type: 'delivered', key, sessionId: 's-1' })).toEqual([
+      { type: 'park', sessionId: 's-1', force: true }
+    ])
+
+    // A second answer for the wake of the turn in progress parks nothing.
+    const twice = new Sim()
+    twice.beat()
+    twice.deliver()
+    expect(twice.send({ type: 'delivered', key, sessionId: 's-1' })).toEqual([])
+  })
+
+  it('parks the old session when a fresh one replaces it', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'turn-start' })
+    sim.send({ type: 'events', events: [event('a')] })
+    const ended = sim.endTurn({ contextPercent: CONTEXT_FRESH_PERCENT + 1 })
+    expect(types(ended)).not.toContain('park')
+    expect(sim.beat({}, JOIN_MS)[0]).toMatchObject({ type: 'start', reason: 'context' })
+    expect(sim.deliver('s-2')).toEqual([{ type: 'park', sessionId: 's-1' }])
+  })
+
+  describe('a prompt while the operator owes an answer', () => {
+    const confirming = (): Sim => {
+      const sim = new Sim(
+        createJob(
+          {
+            id: 'w-3',
+            goal: 'Tidy the notes',
+            brief: '',
+            folder: '/org/proj/www',
+            origin: { by: 'operator' },
+            finish: { kind: 'confirm' },
+            wakes: []
+          },
+          T0
+        )
+      )
+      sim.beat()
+      sim.deliver()
+      sim.send({ type: 'finish-requested', summary: 'Done.' })
+      return sim
+    }
+    const owed = { state: 'needs-you', ask: { kind: 'confirm', text: 'Done.' } }
+
+    it('keeps the confirm through the answer', () => {
+      const sim = confirming()
+      sim.send({ type: 'approval', text: 'npm publish' })
+      expect(sim.job.ask?.kind).toBe('approval')
+      sim.send({ type: 'answered' })
+      expect(sim.job.state).toBe('working')
+      sim.endTurn()
+      expect(sim.job).toMatchObject(owed)
+      expect(sim.job.heldAsk).toBeUndefined()
+    })
+
+    it('keeps the confirm when the turn ends on the prompt', () => {
+      const sim = confirming()
+      sim.send({ type: 'question', text: 'Which?' })
+      sim.endTurn()
+      expect(sim.job).toMatchObject(owed)
+    })
+
+    it('keeps the confirm filed while a prompt is pending, and parks nothing', () => {
+      const sim = confirming()
+      sim.send({ type: 'confirm', yes: false })
+      sim.send({ type: 'question', text: 'Which?' })
+      expect(sim.send({ type: 'finish-requested', summary: 'Done.' })).toEqual([])
+      expect(sim.job.ask?.kind).toBe('question')
+      sim.send({ type: 'answered' })
+      sim.endTurn()
+      expect(sim.job).toMatchObject(owed)
+    })
+
+    it('keeps the confirm through a boot', () => {
+      const sim = confirming()
+      sim.send({ type: 'question', text: 'Which?' })
+      sim.send({ type: 'boot' }, DAY)
+      expect(sim.job).toMatchObject(owed)
+    })
+
+    it('keeps the limit', () => {
+      const sim = new Sim().asleep()
+      sim.beat({}, 8 * DAY)
+      sim.send({ type: 'turn-start' })
+      sim.send({ type: 'approval', text: 'npm publish' })
+      sim.send({ type: 'answered' })
+      sim.endTurn()
+      expect(sim.job).toMatchObject({ state: 'needs-you', ask: { kind: 'limit', text: 'days' } })
+    })
+  })
+
   it('takes a turn the operator typed: Working, not counted, then asleep', () => {
     const sim = new Sim().asleep()
     sim.send({ type: 'turn-start', foreign: [{ path: 'a.ts', hash: '1' }] })
@@ -634,6 +784,85 @@ describe('state transitions', () => {
       expect(sim.job.queue.map((q) => q.line)).toEqual([
         'Harnu was closed while you were working · PR #412'
       ])
+    })
+
+    const talking = (): Sim => {
+      const sim = new Sim().asleep()
+      sim.send({ type: 'turn-start' })
+      sim.send({ type: 'talk', sessionId: 'op-1' })
+      return sim
+    }
+    const oneWake = (sim: Sim): JobEffect => {
+      expect(sim.job.queue).toHaveLength(1)
+      const out = wakes(sim.beat({}, JOIN_MS))
+      expect(out).toHaveLength(1)
+      sim.deliver()
+      expect(wakes(sim.endTurn())).toEqual([])
+      expect(sim.job.queue).toEqual([])
+      expect(wakes(sim.beat({}, JOIN_MS))).toEqual([])
+      return out[0]
+    }
+
+    it('an unanswered talk and the interrupted turn are one wake', () => {
+      const sim = talking()
+      sim.send({ type: 'boot' }, DAY)
+      expect(oneWake(sim)).toMatchObject({
+        line: '[harnu-wake] Harnu was closed while you were working · PR #412 · no answer · session op-1'
+      })
+      expect(sim.job.wakeCount).toBe(1)
+    })
+
+    it('an unanswered talk and an event are one wake', () => {
+      const sim = talking()
+      sim.endTurn()
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      expect(oneWake(sim)).toMatchObject({
+        line: '[harnu-wake] conflict · PR #412 · no answer · session op-1'
+      })
+      expect(sim.job.wakeCount).toBe(1)
+    })
+
+    it('a queued message keeps its body in the one wake', () => {
+      const sim = new Sim().asleep()
+      sim.send({ type: 'message', text: 'also update the docs' })
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      expect(oneWake(sim)).toMatchObject({
+        line: '[harnu-wake] conflict · PR #412 · message',
+        text: 'also update the docs'
+      })
+      expect(sim.job.wakeCount).toBe(1)
+    })
+
+    it('a queued retry is folded in too', () => {
+      const sim = new Sim().asleep()
+      sim.send({ type: 'events', events: [event('a')] })
+      sim.beat({}, JOIN_MS)
+      sim.deliver()
+      sim.send({ type: 'turn-end', failure: { kind: 'transient' } })
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      expect(oneWake(sim)).toMatchObject({ line: '[harnu-wake] conflict · PR #412 · a · PR #412' })
+      expect(sim.job.wakeCount).toBe(2)
+    })
+
+    it('a first turn not yet delivered takes what changed, and stays uncounted', () => {
+      const sim = new Sim()
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      expect(oneWake(sim)).toMatchObject({
+        type: 'start',
+        key: 'start',
+        line: '[harnu-wake] start · conflict · PR #412'
+      })
+      expect(sim.job.wakeCount).toBe(0)
+    })
+
+    it('a later event still joins the folded wake without losing its words', () => {
+      const sim = talking()
+      sim.endTurn()
+      sim.send({ type: 'boot', events: [event('conflict')] }, DAY)
+      sim.send({ type: 'events', events: [event('comment')] })
+      expect(oneWake(sim)).toMatchObject({
+        line: '[harnu-wake] 2 events while Harnu was closed · PR #412 · conflict, comment · no answer · session op-1'
+      })
     })
 
     it('judges the finish fact first', () => {
