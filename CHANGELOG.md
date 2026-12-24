@@ -27,6 +27,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A memory proposal can no longer carry text you cannot see.** Characters that no screen draws could hold a whole sentence inside a proposed page and be read by later sessions. They are now left out of every proposal and of what you accept; emoji and the scripts that need them to shape a word stay as written.
 - A memory search for a lone accent mark no longer takes seconds on a page holding a very long run of marks.
 - **A memory location edited by hand no longer breaks memory.** A project record that says `central` and names no usable folder made reading that project's memory fail, and its location dialog with it. Harnu now treats it as stored inside the project, and the dialog opens with the folder empty so you can fill it in.
 
