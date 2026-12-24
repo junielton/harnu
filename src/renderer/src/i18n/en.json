@@ -5649,7 +5649,9 @@
         "needTarget": "Pick what ends it.",
         "needLimits": "Days and wakes must be whole numbers above 0.",
         "exists": "PR #{n} already has a worker.",
-        "openWorker": "Open its worker"
+        "openWorker": "Open its worker",
+        "prLooking": "Looking for the branch's pull request…",
+        "prFailed": "Could not read the branch's pull request. Pick what ends it."
       }
     },
     "menu": {

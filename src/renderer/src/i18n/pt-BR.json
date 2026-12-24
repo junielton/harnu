@@ -5649,7 +5649,9 @@
         "needTarget": "Escolha o que o encerra.",
         "needLimits": "Dias e despertares precisam ser números inteiros acima de 0.",
         "exists": "O PR #{n} já tem um worker.",
-        "openWorker": "Abrir o worker dele"
+        "openWorker": "Abrir o worker dele",
+        "prLooking": "Procurando o pull request do branch…",
+        "prFailed": "Não foi possível ler o pull request do branch. Escolha o que encerra o worker."
       }
     },
     "menu": {
