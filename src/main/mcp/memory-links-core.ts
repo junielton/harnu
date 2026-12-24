@@ -67,8 +67,9 @@ export interface PageSource {
 /** The derived catalog and the central-mode backlink: never nodes, never parsed. */
 const NOT_NODES = new Set(['index', 'where'])
 
-/** Whether a page takes part in the graph. */
-export const isGraphPage = (page: string): boolean => !NOT_NODES.has(page)
+/** Whether a page takes part in the graph. A dot name is a hidden file: no click would open it. */
+export const isGraphPage = (page: string): boolean =>
+  !NOT_NODES.has(page) && !page.split('/').some((segment) => segment.startsWith('.'))
 
 // ---- Parsing ----------------------------------------------------------------
 
