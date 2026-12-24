@@ -114,10 +114,10 @@ describe('a memory page in central storage', () => {
     'learning/record-0001-intro.md',
     'notes.md',
     'my notes.md',
-    'decisão.md',
+    'résumé.md',
     'hot.md.md',
-    'roadmap/uma ideia.md',
-    'sessions/reunião.md'
+    'roadmap/one idea.md',
+    'sessions/réunion.md'
   ])('%s opens, read only', async (rel) => {
     const file = await write(path.join(memory, rel), '# page\n')
     expect(await read(file)).toMatchObject({ ok: true, content: '# page\n', readOnly: true })
@@ -310,11 +310,11 @@ describe('memory:graph', () => {
       'decisions.md',
       'notes.md',
       'my notes.md',
-      'decisão.md',
-      'roadmap/uma ideia.md',
-      'sessions/reunião.md',
+      'résumé.md',
+      'roadmap/one idea.md',
+      'sessions/réunion.md',
       'archive/old one.md',
-      'learning/ção.md',
+      'learning/naïve.md',
       'pages/gotcha-a.md'
     ]) {
       await write(path.join(memory, rel), rel === 'decisions.md' ? '# D\n' : `# ${rel}\n\n${link}`)
