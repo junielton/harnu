@@ -9,7 +9,10 @@ import * as path from 'node:path'
 import {
   buildLinkIndex,
   neighbours,
+  parseLinkIndex,
   parseLinks,
+  parsePage,
+  renderLinkIndex,
   type LinkIndex,
   type PageSource
 } from '../src/main/mcp/memory-links-core'
@@ -90,6 +93,94 @@ describe('AC-3 — parseLinks', () => {
 
   it('reads an unclosed leading --- as body, not frontmatter', () => {
     expect(parseLinks('---\n# A rule\n[[x]]')).toEqual([{ raw: 'x', line: 3, section: 1 }])
+  })
+})
+
+describe('a fence opened on a list line', () => {
+  const links = (lines: string[]): string[] => parseLinks(lines.join('\n')).map((l) => l.raw)
+
+  it('closes inside its item and hides nothing after it', () => {
+    for (const marker of ['-', '*', '+', '1.', '12)', '- -', '1. -']) {
+      const pad = ' '.repeat(marker.length + 1)
+      const content = [
+        '# Plan',
+        '',
+        `${marker} \`\`\`sh`,
+        `${pad}npm test [[inside]]`,
+        `${pad}\`\`\``,
+        '',
+        'The store is [[decisions]].',
+        '',
+        '## Later',
+        '',
+        'See [[T1]].'
+      ].join('\n')
+      expect(links([content]), marker).toEqual(['decisions', 'T1'])
+      expect(parsePage(src('hot', content)).headings, marker).toEqual([1, 9])
+    }
+  })
+
+  it('works in a nested list, whatever its indentation', () => {
+    expect(links(['- a', '  - ```sh', '    [[in]]', '    ```', '[[out]]'])).toEqual(['out'])
+    expect(links(['- a', '  - b', '    - ~~~', '      [[in]]', '      ~~~', '[[out]]'])).toEqual([
+      'out'
+    ])
+  })
+
+  it('takes a closing line up to three spaces past the item text, and no further', () => {
+    expect(links(['- ```', '     ```', '  [[out]]'])).toEqual(['out'])
+    expect(links(['- ```', '      ```', '  [[in]]', '  ```', '[[out]]'])).toEqual(['out'])
+    expect(links(['- ```', '', '  [[in]]', '  ```', '[[out]]'])).toEqual(['out'])
+  })
+
+  it('ends with its item when nothing closes it', () => {
+    expect(links(['- ```', '  [[in]]', 'Back [[out]].'])).toEqual(['out'])
+    expect(links(['- ```', '  [[in]]', '- next [[out]]'])).toEqual(['out'])
+    // A fence outside the item is a new one, as CommonMark reads it.
+    expect(links(['- ```', '```', '[[in]]'])).toEqual([])
+  })
+
+  it('leaves a line that only starts like a list as text', () => {
+    expect(
+      links([
+        '-``` [[a]]',
+        '      [[b]]',
+        '1.5 ``` [[c]]',
+        '      [[d]]',
+        '- see ``` [[e]]',
+        '      [[f]]',
+        '- ```x``` [[g]]',
+        '      [[h]]',
+        '**```** [[i]]',
+        '-     ```',
+        '      [[j]]',
+        '* * *',
+        '      [[k]]'
+      ])
+    ).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'])
+  })
+})
+
+describe('a page named like an object property', () => {
+  it('is kept like any other', () => {
+    const index = build({
+      ['__proto__']: '[[a]]',
+      constructor: '[[a]]',
+      a: '[[__proto__]] and [[constructor]]'
+    })
+
+    expect(Object.keys(index.pages)).toEqual(['__proto__', 'a', 'constructor'])
+    expect(index.unresolved).toEqual([])
+    expect(index.edges.map((e) => `${e.from} > ${e.to}`)).toEqual([
+      '__proto__ > a',
+      'a > __proto__',
+      'a > constructor',
+      'constructor > a'
+    ])
+    expect(neighbours(index, '__proto__')).toEqual(['a'])
+    expect(neighbours(index, 'toString')).toEqual([])
+    const stored = parseLinkIndex(renderLinkIndex(index))!
+    expect(Object.keys(stored.pages)).toEqual(Object.keys(index.pages))
   })
 })
 

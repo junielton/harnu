@@ -10,6 +10,7 @@ import * as path from 'node:path'
 import {
   appendMemoryEntry,
   listMemoryPages,
+  moveMemoryDir,
   queryMemory,
   readMemoryDefault,
   readMemoryList,
@@ -372,6 +373,82 @@ describe('AC-10 — a memory write', () => {
     const before = await readIndexFile()
     expect((await append(dir, '')).ok).toBe(false)
     expect(await readIndexFile()).toBe(before)
+  })
+})
+
+describe('moving a memory', () => {
+  const PAGES = { 'hot.md': '# Hot\n', 'roadmap/T1.md': '[[hot]]' }
+  const INDEX_ONLY = { '.index/links.json': '{}', '.index/.gitignore': '*\n' }
+
+  it('counts its pages and not the index, which still travels with them', async () => {
+    const from = path.join(root, 'from')
+    const to = path.join(root, 'to')
+    await write(PAGES, from)
+    await rebuildLinkIndex(from, NOW)
+
+    const res = await moveMemoryDir(from, to)
+
+    expect(res.code).toBe('moved')
+    expect([...res.movedFiles].sort()).toEqual(['hot.md', path.join('roadmap', 'T1.md')])
+    expect(JSON.parse(await readIndexFile(to)).schema).toBe(1)
+    expect(await exists(from)).toBe(false)
+  })
+
+  it('takes a memory that is only its index for no memory', async () => {
+    const empty = path.join(root, 'empty')
+    await write(INDEX_ONLY, empty)
+    expect((await moveMemoryDir(empty, path.join(root, 'nowhere'))).code).toBe('nothing-to-move')
+
+    // As a destination it is free.
+    const from = path.join(root, 'from')
+    await write(PAGES, from)
+    const res = await moveMemoryDir(from, empty)
+    expect(res.code).toBe('moved')
+    expect(res.movedFiles).toHaveLength(2)
+    expect(await fs.readFile(path.join(empty, 'hot.md'), 'utf8')).toBe('# Hot\n')
+  })
+
+  it('leaves alone a destination whose .index is not the index directory', async () => {
+    const from = path.join(root, 'from')
+    const to = path.join(root, 'to')
+    await write(PAGES, from)
+    await write({ '.index': 'mine' }, to)
+
+    expect((await moveMemoryDir(from, to)).code).toBe('target-exists')
+    expect(await fs.readFile(path.join(to, '.index'), 'utf8')).toBe('mine')
+  })
+})
+
+describe('the index directory ignores itself', () => {
+  const ignore = (): string => path.join(dir, '.index', '.gitignore')
+
+  it('writes an empty or missing .gitignore again, even when nothing else changed', async () => {
+    await fs.cp(FIXTURE, dir, { recursive: true })
+    await refreshLinkIndex(dir, NOW)
+    const written = await fs.stat(indexFile())
+
+    for (const damage of [() => fs.writeFile(ignore(), ''), () => fs.rm(ignore())]) {
+      await damage()
+      await refreshLinkIndex(dir, LATER)
+      expect(await fs.readFile(ignore(), 'utf8')).toBe('*\n')
+    }
+    expect((await fs.stat(indexFile())).ino).toBe(written.ino)
+
+    // A stop between creating the file and writing it, before any index.
+    await fs.rm(indexFile())
+    await fs.writeFile(ignore(), '')
+    await refreshLinkIndex(dir, LATER)
+    expect(await fs.readFile(ignore(), 'utf8')).toBe('*\n')
+  })
+
+  it('a page named __proto__.md is indexed once and not read again', async () => {
+    await write({ '__proto__.md': '[[hot]]', 'hot.md': '' })
+    const first = await refreshLinkIndex(dir, NOW)
+    expect(Object.keys(first.index.pages)).toEqual(['__proto__', 'hot'])
+
+    const again = await refreshLinkIndex(dir, LATER)
+    expect(again.parsed).toBe(0)
+    expect(Object.keys(again.index.pages)).toEqual(['__proto__', 'hot'])
   })
 })
 
