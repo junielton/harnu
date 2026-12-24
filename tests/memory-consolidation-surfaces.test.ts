@@ -252,6 +252,7 @@ describe('the disclosure dialog of the folder menu', () => {
   it('shows what is sent before anything is switched on, and Cancel leaves it off', async () => {
     const wrapper = await asked()
     expect(dialog()?.textContent).toContain(en.folderMenu.memoryConsolidationDisclosure)
+    expect(dialog()?.textContent).toContain(en.folderMenu.memoryConsolidationRollupDisclosure)
     expect(set).not.toHaveBeenCalled()
 
     await press('consolidation-cancel')
