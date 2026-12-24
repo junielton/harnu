@@ -24,6 +24,7 @@ import {
   type MemoryGraph,
   type MemoryPaneData
 } from './mcp/memory-store'
+import { globalRoot } from './mcp/memory-global-store'
 import {
   acceptProposal,
   laneCounts,
@@ -247,7 +248,8 @@ export function registerMemoryReadHandlers(): void {
       try {
         const { memoryDir } = await resolveMemoryLocation(at.folder)
         const rebuild = args.rebuild === true
-        return { ok: true, data: await readMemoryGraph(memoryDir, { now: Date.now(), rebuild }) }
+        const opts = { now: Date.now(), rebuild, globalRoot: globalRoot() }
+        return { ok: true, data: await readMemoryGraph(memoryDir, opts) }
       } catch {
         return { ok: false, error: 'read-failed' }
       }
