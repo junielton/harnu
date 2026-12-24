@@ -181,7 +181,7 @@ describe('in the app: events start runs', () => {
   it('a store this Harnu may not write does not keep an event: the bus answers false', async () => {
     await fs.writeFile(
       file(),
-      JSON.stringify({ version: 2, automations: [automation({ folders: [folder] })] })
+      JSON.stringify({ version: 3, automations: [automation({ folders: [folder] })] })
     )
     const app = await bootApp(T0)
     expect(await app.publish(prEv(folder, 418, '4be1c02'))).toBe(false)

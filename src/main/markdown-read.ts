@@ -1,7 +1,8 @@
 import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
 import { resolve } from 'node:path'
-import { isPathAllowed } from './settings'
+import { isPathAllowed, isPathWithinRoot } from './settings'
+import { linkedInHome } from './bots/files'
 import { keybindingsFilePath } from './keybindings'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
@@ -126,12 +127,20 @@ export async function isExactPathSymlink(
   }
 }
 
+let botHomes: () => Promise<string[]> = async () => []
+
+/** Automations P8: where the bots live. A general bot's home is under no known root. */
+export function setBotHomes(read: () => Promise<string[]>): void {
+  botHomes = read
+}
+
 /**
  * The full gate the renderer-facing read / write / watch channels share: known-roots
  * containment (plus the `allowExact` exception), widened to admit Quick-notes files
  * (`<main checkout>/.harnu/notes/YYYY-MM-DD.md`) when only a worktree of that repo
  * is a known root. Symlinks are refused (`allowExact` file; a note file or its
- * notes dir). Computed per call, nothing stored. The MCP `open_file` validator does
+ * notes dir). A bot's home is admitted too, and nothing in one is reached through a link, also when
+ * the home is inside a known root: the bot writes there. Computed per call, nothing stored. The MCP `open_file` validator does
  * NOT use this — it keeps calling `checkMarkdownReadAllowed` directly.
  */
 export async function markdownGate(
@@ -140,6 +149,10 @@ export async function markdownGate(
 ): Promise<
   { ok: true } | { ok: false; code: Extract<MarkdownDenyCode, 'outside-roots' | 'symlink'> }
 > {
+  const home = (await botHomes()).find((h) => isPathWithinRoot(resolved, h))
+  if (home) {
+    return (await linkedInHome(home, resolved)) ? { ok: false, code: 'symlink' } : { ok: true }
+  }
   const roots = await markdownKnownRoots()
   const notes = isNotesFilePath(resolved, roots)
   if (!checkMarkdownReadAllowed(resolved, roots, allowExact).ok && !notes) {

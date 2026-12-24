@@ -77,6 +77,7 @@ import type { LeftSteward } from './automations/migrate'
 import { skillsNotFound, withMissingSkills } from './automations/skills-core'
 import { AutomationRuleError, automationRuleRefusal } from './automations/rules-core'
 import { projectRefusal } from './automations/project-checks'
+import { applyRoutineRules } from './bots/bots-core'
 import {
   openDayCounts,
   summarizeDays,
@@ -104,6 +105,8 @@ import {
 } from './automations/engine-core'
 import type {
   Automation,
+  Bot,
+  BotProposal,
   Condition,
   FolderState,
   OwnProbe,
@@ -395,7 +398,10 @@ async function writeAutomations(decide: (s: AutomationsState) => AutomationsStat
   workersCache = project(store.state())
 }
 
-/** Every automation an edit touched, with its clocks settled (`settleEdit`). */
+/**
+ * Every automation an edit touched, with its clocks settled (`settleEdit`) and, for a bot's routine,
+ * its folders as the bot's rules say. Every save goes through here, whatever door it comes from.
+ */
 function settleEdits(prev: AutomationsState, next: AutomationsState): AutomationsState {
   if (next === prev) return next
   const before = new Map(prev.automations.map((a) => [a.id, a]))
@@ -403,7 +409,9 @@ function settleEdits(prev: AutomationsState, next: AutomationsState): Automation
   return {
     ...next,
     automations: next.automations.map((a) =>
-      before.get(a.id) === a ? a : settleEdit(before.get(a.id), a, now)
+      before.get(a.id) === a
+        ? a
+        : settleEdit(before.get(a.id), applyRoutineRules(a, next.bots ?? []), now)
     )
   }
 }
@@ -1847,6 +1855,33 @@ export async function readAutomations(): Promise<{
     automations: store.state().automations,
     ...(store.readOnly ? { readOnly: store.readOnly } : {})
   }
+}
+
+/** Automations P8: the bots with everything their rows need, and why saves are refused when they are. */
+export async function readBots(): Promise<{
+  bots: Bot[]
+  botProposals: BotProposal[]
+  automations: StoredAutomation[]
+  readOnly?: string
+}> {
+  await whenSchedulerLoaded()
+  const { bots = [], botProposals = [] } = (automationsStore as AutomationsStore).state()
+  return { bots, botProposals, ...(await readAutomations()) }
+}
+
+/** Automations P8: change bots and their routines in one write. */
+export async function transactBots<T>(
+  decide: (s: AutomationsState) => { next: AutomationsState; result: T }
+): Promise<T> {
+  await ready
+  const store = writableStore()
+  const result = await store.transact((s) => {
+    const decided = decide(s)
+    return { next: settleEdits(s, decided.next), result: decided.result }
+  })
+  workersCache = project(store.state())
+  emitChanged()
+  return result
 }
 
 /** A kept entry boot still needs: a retired steward, whose leftovers boot removes (stp-12 delta 1). */
