@@ -1,11 +1,16 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
-import type { WorkerAnswer, WorkersList, WorkerView } from '../../../preload'
+import type { WorkerAnswer, WorkerDraft, WorkersList, WorkerView } from '../../../preload'
 import { refusalText } from '../lib/automations-view'
 import { useAutomationsStore } from './automations'
 
 /** A card that just finished stays among the cards this long (PRD §7.16). */
 export const FINISH_LINGER_MS = 5_000
+
+/** What the worker dialog was opened from. `seq` makes each opening a new dialog. */
+export type WorkerDialogState =
+  | { seq: number; kind: 'new'; folder?: string }
+  | { seq: number; kind: 'handOff'; sessionId: string }
 
 /**
  * Automations phase 6, S-7 — the workers as main sends them (design.md §6 "Workers section"). Held
@@ -27,6 +32,10 @@ export const useWorkersStore = defineStore('workers', () => {
   /** The worker whose **End it** is waiting for its confirm. */
   const endingId = ref<string | null>(null)
 
+  /** The worker dialog (S-8), mounted once by the app. */
+  const dialog = ref<WorkerDialogState | null>(null)
+
+  let seq = 0
   let unsub: (() => void) | null = null
   let holders = 0
   let pushes = 0
@@ -120,6 +129,31 @@ export const useWorkersStore = defineStore('workers', () => {
   const confirm = (id: string, yes: boolean): Promise<void> =>
     ask(() => window.api.workersConfirm(id, yes))
 
+  /** **New → Worker** and the empty line's **New worker**. */
+  function openNew(folder?: string): void {
+    dialog.value = { seq: ++seq, kind: 'new', ...(folder ? { folder } : {}) }
+  }
+  /** **Hand off to a worker…** on a session. */
+  function handOff(sessionId: string): void {
+    dialog.value = { seq: ++seq, kind: 'handOff', sessionId }
+  }
+  function closeDialog(): void {
+    dialog.value = null
+  }
+
+  /** **Start worker**. A refusal goes back to the dialog, which stays open. */
+  async function start(draft: WorkerDraft): Promise<WorkerAnswer> {
+    try {
+      const answer = await window.api.workersStart(draft)
+      if (answer.ok && !items.value.some((w) => w.id === answer.worker.id)) {
+        apply([...items.value, answer.worker])
+      }
+      return answer
+    } catch (err) {
+      return { ok: false, code: 'IPC_FAILED', error: refusalText(err) }
+    }
+  }
+
   function fold(scope: string): { showAll: boolean; finishedOpen: boolean } {
     folds.value[scope] ??= { showAll: false, finishedOpen: false }
     return folds.value[scope]
@@ -147,6 +181,11 @@ export const useWorkersStore = defineStore('workers', () => {
     items,
     loaded,
     readOnly,
+    dialog,
+    openNew,
+    handOff,
+    closeDialog,
+    start,
     fold,
     resetFolds,
     lingering,
