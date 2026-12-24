@@ -56,9 +56,11 @@ const lacks = (found: Found): number => found.lacks ?? 0
 
 /**
  * Which pages come before which, whatever their kind and score: first those with the query as
- * written, so a page limit never drops one of a few for a page without it; then by {@link lacks}.
+ * written, so a page limit never drops one of a few for a page without it, and among them those
+ * where it stands as whole words; then by {@link lacks}.
  */
-const group = (found: Found): number => (found.asWritten ? -1 : lacks(found))
+const group = (found: Found): number =>
+  found.asWritten ? (found.asWritten === 'whole' ? -2 : -1) : lacks(found)
 
 /** What the matcher found on one page. */
 export interface Found {
@@ -68,8 +70,11 @@ export interface Found {
   lines: number[]
   /** The best of those lines with their text, no more than an answer can hold. */
   matches: MemoryMatch[]
-  /** The query stands on a line as written: the page comes before every page without it. */
-  asWritten?: boolean
+  /**
+   * The query stands on a line as written: the page comes before every page without it. `whole`:
+   * somewhere with no letter or digit at either side; `inside`: only inside other words.
+   */
+  asWritten?: 'whole' | 'inside'
   /** The words of the query nowhere on the page, when there are some. */
   missing?: string[]
   /** How many words of the query the page's best passage lacks; 0 when not said. */
