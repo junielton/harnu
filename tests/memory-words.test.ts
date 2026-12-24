@@ -588,3 +588,54 @@ describe('U4 S-5 delta 1 — the signs folding passes over', () => {
     }
   })
 })
+
+describe('U4 S-5 delta 3 — a word written with capitals inside is one word', () => {
+  const brands = {
+    'pages/rule-gh': '# Sign\n\nthe macos build of github actions\n',
+    'pages/rule-pg': '# Store\n\nwe run postgresql under javascript tests\n'
+  }
+
+  it('finds a page that writes it in lower case, however the query capitalises it', async () => {
+    await write(brands)
+    for (const query of ['macos signing on github', 'macOS signing on GitHub']) {
+      const answer = await queryMemory(dir, query)
+      expect(missingOf(answer), query).toEqual({ 'pages/rule-gh': ['signing'] })
+    }
+    const answer = await queryMemory(dir, 'PostgreSQL JavaScript runner choice')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-pg': ['runner', 'choice'] })
+  })
+
+  it('holds it when one line has all its parts, and names it whole when not', async () => {
+    await write({
+      'pages/rule-one': '# One\n\nGit Hub actions\n',
+      'pages/rule-two': '# Two\n\nGit actions\n\n\nHub\n'
+    })
+    const answer = await queryMemory(dir, 'GitHub actions')
+    expect(ids(answer.pages)).toEqual(['pages/rule-one', 'pages/rule-two'])
+    expect(missingOf(answer)).toEqual({
+      'pages/rule-one': undefined,
+      'pages/rule-two': ['github']
+    })
+  })
+
+  it('counts it as one word for the two-word rule', async () => {
+    await write({
+      'pages/rule-parts': '# Parts\n\nGit Hub\n',
+      'pages/rule-two': '# Two\n\nrelease notes\n'
+    })
+    expect(await listed(dir, 'GitHub release notes draft')).toEqual(['pages/rule-two'])
+  })
+
+  it('still finds a page that writes keepPages by a part or the whole', async () => {
+    await write({ 'pages/rule-keep': '# K\n\nset keepPages here\n', 'pages/rule-no': '# N\n' })
+    for (const query of ['keep', 'pages', 'keeppages', 'KeepPages limit']) {
+      expect(await listed(dir, query), query).toEqual(['pages/rule-keep'])
+    }
+  })
+
+  it('takes a run inside an identifier as one word too', async () => {
+    await write({ 'pages/rule-path': '# P\n\nthe file is src, keeppages, ts\n' })
+    const answer = await queryMemory(dir, 'src/keepPages.ts')
+    expect(missingOf(answer)).toEqual({ 'pages/rule-path': undefined })
+  })
+})
