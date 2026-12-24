@@ -463,9 +463,9 @@ describe('the index directory ignores itself', () => {
 })
 
 describe('the pages a query reads', () => {
-  it('are read directory by directory, each in file-name order', async () => {
-    // `a-2.md` sorts before `a.md`, while the id `a` sorts before `a-2`: the match cap makes the
-    // difference visible to a caller.
+  it('come from every directory, whatever order they are read in', async () => {
+    // `memory_query` ranks its answer (memory U4 S-2), so the order it reads in shows nowhere:
+    // what stays is that a page of every directory is searched.
     const files = [
       'a',
       'a-2',
@@ -481,19 +481,7 @@ describe('the pages a query reads', () => {
     ]
     await write(Object.fromEntries(files.map((f) => [`${f}.md`, 'needle\n'])))
 
-    const { matches } = await queryMemory(dir, 'needle')
-    expect(matches.map((m) => m.page)).toEqual([
-      'a-2',
-      'a',
-      'index',
-      'pages/gotcha-x-2',
-      'pages/gotcha-x',
-      'roadmap/T1-2',
-      'roadmap/T1',
-      'sessions/s',
-      'archive/x-2',
-      'archive/x',
-      'learning/l'
-    ])
+    const { matches } = await queryMemory(dir, 'needle', { limit: 20 })
+    expect(matches.map((m) => m.page).sort()).toEqual([...files].sort())
   })
 })

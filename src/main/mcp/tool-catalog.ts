@@ -1773,13 +1773,27 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_query',
     description:
-      "Search this project's Harnu memory (a server-side grep over `.harnu/memory/`). Returns matching lines with their page + line number — good for 'why did we choose X?' (decisions) or 'what's the status of T…?' (roadmap).",
+      "Search this project's Harnu memory (`.harnu/memory/`) — good for 'why did we choose X?' (decisions) or 'what's the status of T…?' (roadmap). Returns `pages`, ranked (decisions and typed pages above cards, digests and archive), with the pages one link away from them marked `via: 'link'` (at most half of `limit` while a matching page is left out), and `matches`: the matching lines, page by page in that order, with their line number. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
     inputSchema: z.object({
       folder: z
         .string()
         .min(1)
         .describe('Absolute path of the folder/worktree whose repo memory to search.'),
-      query: z.string().min(1).describe('Case-insensitive substring to grep for across the memory.')
+      query: z
+        .string()
+        .min(1)
+        .describe('Case-insensitive substring to grep for across the memory.'),
+      graph: z
+        .boolean()
+        .optional()
+        .describe('Also return the pages one link away from the best hits. Default true.'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(20)
+        .optional()
+        .describe('The most pages to return, 1 to 20. Default 10; 20 can nearly double the answer.')
     }),
     mutates: false,
     op: 'memory_query',

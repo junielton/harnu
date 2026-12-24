@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -12,10 +13,10 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
+  collectAnswers,
   computeScorecard,
   concurrencyLimit,
   findSection,
-  grepMemory,
   isOperatorTurn,
   listPageIds,
   mapLimit,
@@ -31,6 +32,7 @@ import {
   validateQuestions
 } from '../scripts/memory-bench-core.mjs'
 import { promises as fsp } from 'node:fs'
+import { grepMemory } from '../src/main/mcp/memory-core'
 import { queryMemory, readMemoryDefault } from '../src/main/mcp/memory-store'
 import { LARGE, SMALL, writeMemoryTree } from './fixtures/memory-read/fixture'
 import { realTmpdir } from './helpers/tmp'
@@ -390,25 +392,37 @@ describe('AC-4: the mirrors agree with the real memory_read and memory_query', (
     expect(memoryReadDefaultBytes({ hot: null, decisions: null, names: {}, cards: [] })).toBe(real)
   })
 
-  it('the grep mirror returns the same pages and lines as memory_query', async () => {
-    const mem = fixtureMemory()
-    const queries = [
-      'health',
-      'Why',
-      'session',
-      'provenance',
-      'cache layer',
-      'nothing-matches',
-      'E'
-    ]
-    for (const q of queries) {
-      const real = (await queryMemory(MEM, q)).matches.map((m) => `${m.page}:${m.line}`)
-      const mirror = grepMemory(mem.files, q).map(
-        (m: { page: string; line: number }) => `${m.page}:${m.line}`
+  it('recall is what memory_query itself returns, with and without links', async () => {
+    const questions = validateQuestions(
+      JSON.parse(readFileSync(join(FX, 'questions.fixture.json'), 'utf8'))
+    )
+    const dir = await fsp.mkdtemp(join(realTmpdir(), 'harnu-bench-query-'))
+    try {
+      // A copy: a search keeps a link cache beside the pages it reads.
+      cpSync(MEM, join(dir, 'memory'), { recursive: true })
+      const mem = fixtureMemory()
+      const blocks = new Map(
+        mem.files.map((f: { page: string; content: string }) => [f.page, parseBlocks(f.content)])
       )
-      expect(mirror, q).toEqual(real)
+      for (const graph of [true, false]) {
+        let page = 0
+        let strict = 0
+        for (const q of questions) {
+          const { matches } = await queryMemory(join(dir, 'memory'), q.query, { graph })
+          const hit = recallHit(matches, mem.files, blocks, q.expect)
+          if (hit.page) page++
+          if (hit.strict) strict++
+        }
+        const card = runJson(graph ? repoArgs : [...repoArgs, '--no-graph'])
+        const round = (n: number): number => Math.round((n / questions.length) * 1e4) / 1e4
+        expect(card.metrics.recall_hit_at_5, `graph ${graph}`).toBe(round(page))
+        expect(card.metrics.recall_hit_at_5_strict, `graph ${graph}`).toBe(round(strict))
+      }
+      expect(readdirSync(MEM)).not.toContain('.index')
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 
   it('the frozen question set has at least 40 valid questions whose queries are spans of the question', () => {
     const raw = JSON.parse(readFileSync(join(FX, 'questions.harnu.json'), 'utf8'))
@@ -545,27 +559,21 @@ describe('memory-bench core', () => {
     ]
     const blocks = new Map(files.map((f) => [f.page, parseBlocks(f.content)]))
     expect(findSection(files[0].content, 'two')).toEqual({ startLine: 3, endLine: 4 })
-    expect(recallHit(files, blocks, 'alpha', ['decisions#Two'])).toEqual({
-      page: true,
-      strict: true
-    })
-    expect(recallHit(files, blocks, 'One', ['decisions#Two'])).toEqual({
-      page: true,
-      strict: false
-    })
-    expect(recallHit(files, blocks, 'delta', ['sessions/e'])).toEqual({ page: true, strict: true })
-    expect(recallHit(files, blocks, 'delta', ['hot'])).toEqual({ page: false, strict: false })
-    expect(recallHit(files, blocks, 'gamma', ['decisions#Missing'])).toEqual({
-      page: false,
-      strict: false
-    })
+    const hit = (query: string, expected: string[]): { page: boolean; strict: boolean } =>
+      recallHit(grepMemory(files, query).matches, files, blocks, expected)
+    expect(hit('alpha', ['decisions#Two'])).toEqual({ page: true, strict: true })
+    expect(hit('One', ['decisions#Two'])).toEqual({ page: true, strict: false })
+    expect(hit('delta', ['sessions/e'])).toEqual({ page: true, strict: true })
+    expect(hit('delta', ['hot'])).toEqual({ page: false, strict: false })
+    expect(hit('gamma', ['decisions#Missing'])).toEqual({ page: false, strict: false })
     // The 50-match cap: the page past the cap is never returned.
     const flood = [
       { page: 'a', content: Array(60).fill('x').join('\n') },
       { page: 'b', content: 'x' }
     ]
-    expect(grepMemory(flood, 'X')).toHaveLength(50)
-    expect(recallHit(flood, new Map(), 'x', ['b'])).toEqual({ page: false, strict: false })
+    const capped = grepMemory(flood, 'X').matches
+    expect(capped).toHaveLength(50)
+    expect(recallHit(capped, flood, new Map(), ['b'])).toEqual({ page: false, strict: false })
   })
 
   it('metric boot_handoff_chars: the largest start source, in code points', () => {
@@ -719,4 +727,126 @@ describe('memory-bench core', () => {
     expect(md).toContain('| `capture_coverage` | M1 | 0 |')
     expect(md).toContain('No counted sessions in the window.')
   })
+})
+
+/** A memory and a question set under a tmp folder, for one CLI run. */
+async function benchOn(
+  pages: Record<string, string>,
+  questions: { question: string; query: string; expect: string[] }[],
+  run: (args: string[], memoryDir: string) => Promise<void> | void
+): Promise<void> {
+  const dir = await fsp.mkdtemp(join(realTmpdir(), 'harnu-bench-graph-'))
+  try {
+    const memoryDir = join(dir, 'memory')
+    for (const [page, content] of Object.entries(pages)) {
+      await fsp.mkdir(resolve(memoryDir, `${page}.md`, '..'), { recursive: true })
+      await fsp.writeFile(join(memoryDir, `${page}.md`), content)
+    }
+    await fsp.writeFile(join(dir, 'questions.json'), JSON.stringify(questions))
+    const args = ['--repo', dir, '--kind', 'non-git', '--memory', memoryDir, '--home', dir]
+    await run([...args, '--questions', join(dir, 'questions.json')], memoryDir)
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true })
+  }
+}
+
+describe('memory-bench and the ranked memory_query (memory U4)', () => {
+  const linked = {
+    decisions: '# Decisions\n\nThe poller stays, see [[T9-card]].\n',
+    'roadmap/T9-card': '# The card\n'
+  }
+  const onlyByLink = [{ question: 'Why the poller?', query: 'poller', expect: ['roadmap/T9-card'] }]
+
+  it('no-graph passes graph false to memory_query', async () => {
+    const questions = [
+      { question: 'Why the poller?', query: 'poller', expect: ['decisions'] },
+      { question: 'Where is the gauge?', query: 'gauge', expect: ['hot'] }
+    ]
+    const calls: [string, unknown][] = []
+    const search = async (query: string, opts: unknown): Promise<{ matches: [] }> => {
+      calls.push([query, opts])
+      return { matches: [] }
+    }
+
+    await collectAnswers(questions, search, { graph: false })
+    expect(calls.map(([query]) => query).sort()).toEqual(
+      ['Where is the gauge?', 'Why the poller?', 'gauge', 'poller'].sort()
+    )
+    for (const [query, opts] of calls) expect(opts, query).toEqual({ graph: false })
+
+    calls.length = 0
+    await collectAnswers(questions, search, { graph: true })
+    expect(calls).toHaveLength(4)
+    // Left at its default: nothing about the graph is passed.
+    for (const [query, opts] of calls) expect(opts, query).toEqual({})
+
+    // And through the command: a page only a link reaches is found, and not with --no-graph.
+    await benchOn(linked, onlyByLink, (args, memoryDir) => {
+      expect(runJson(args).metrics.recall_hit_at_5).toBe(1)
+      expect(runJson([...args, '--no-graph']).metrics.recall_hit_at_5).toBe(0)
+      expect(readdirSync(memoryDir)).not.toContain('.index')
+    })
+  }, 60_000)
+
+  it.skipIf(process.platform === 'win32')(
+    'removes its copy of the memory when it is interrupted',
+    async () => {
+      const pages: Record<string, string> = {}
+      for (let i = 0; i < 500; i++) pages[`sessions/2026-01-01-n${i}`] = '# d\n\nThe poller.\n'
+      const questions = [{ question: 'Why the poller?', query: 'poller', expect: ['decisions'] }]
+      await benchOn(pages, questions, async (args) => {
+        const tmp = await fsp.mkdtemp(join(realTmpdir(), 'harnu-bench-int-'))
+        const child = spawn(process.execPath, [CLI, ...args], {
+          cwd: ROOT,
+          env: { ...process.env, TMPDIR: tmp },
+          stdio: 'ignore',
+          // Its own group, so the signal reaches it and its children as Ctrl+C does.
+          detached: true
+        })
+        const exited = new Promise<NodeJS.Signals | number | null>((done) =>
+          child.on('exit', (code, signal) => done(signal ?? code))
+        )
+        const copies = (): string[] => readdirSync(tmp).filter((n) => n.startsWith('memory-bench-'))
+        try {
+          while (
+            child.exitCode === null &&
+            !copies().some((n) => existsSync(join(tmp, n, 'memory')))
+          )
+            await new Promise((next) => setTimeout(next, 2))
+          expect(child.exitCode, 'the run ended before it could be interrupted').toBeNull()
+          process.kill(-child.pid!, 'SIGINT')
+          // Not a success: it ends by the signal, or by the error of a child the signal took.
+          expect(await exited).not.toBe(0)
+          expect(copies()).toEqual([])
+        } finally {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+          await fsp.rm(tmp, { recursive: true, force: true })
+        }
+      })
+    },
+    60_000
+  )
+
+  it('counts typed pages and searches them', async () => {
+    const pages = {
+      decisions: '# Decisions\n',
+      'pages/gotcha-watcher': '# Watcher\n\nThe poller misses a rename.\n',
+      'pages/notes': '# Not a typed page name\n'
+    }
+    const questions = [
+      { question: 'Why the poller?', query: 'poller', expect: ['pages/gotcha-watcher'] }
+    ]
+    await benchOn(pages, questions, async (args, memoryDir) => {
+      const card = runJson(args)
+      expect(card.detail.recall_unresolved_gold).toEqual([])
+      expect(card.metrics.recall_hit_at_5).toBe(1)
+      expect(card.metrics.memory_read_default_bytes).toBe(
+        Buffer.byteLength(JSON.stringify(await readMemoryDefault(memoryDir)), 'utf8')
+      )
+    })
+    expect(listPageIds({ root: ['a.md'], pages: ['rule-x.md', 'notes.md'] })).toEqual([
+      'a',
+      'pages/rule-x'
+    ])
+  }, 60_000)
 })

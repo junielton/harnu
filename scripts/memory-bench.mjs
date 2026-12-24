@@ -5,15 +5,19 @@
 //
 //   npm run memory:bench -- --repo . [--json] [--since 2026-10-01] [--questions <file>]
 //
-// Read-only by construction: files are only opened for reading, and git is only asked
-// `rev-parse` and `worktree list`. Transcripts are streamed, at most half the CPUs at a time.
+// Read-only by construction: the repo's files are only opened for reading, and git is only asked
+// `rev-parse` and `worktree list`. Recall asks the app's own memory_query (bundled from src/ with
+// esbuild) on a throwaway copy of the pages, because a search keeps a link cache beside them.
+// Transcripts are streamed, at most half the CPUs at a time.
 
 import { execFileSync } from 'node:child_process'
-import { createReadStream, existsSync, promises as fs } from 'node:fs'
-import { availableParallelism, cpus, homedir } from 'node:os'
+import { createReadStream, existsSync, mkdtempSync, promises as fs, rmSync } from 'node:fs'
+import { availableParallelism, cpus, homedir, tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { createInterface } from 'node:readline'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  collectAnswers,
   computeScorecard,
   concurrencyLimit,
   createTranscriptFold,
@@ -32,15 +36,16 @@ import {
 
 const USAGE = `usage: memory-bench [--repo <path>] [--home <dir>] [--memory <dir>] [--kind git|non-git]
                     [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--questions <file>]
-                    [--boot <dir>] [--path-map <from>=<to>]... [--json]
+                    [--boot <dir>] [--path-map <from>=<to>]... [--no-graph] [--json]
 
 Without --questions the recall metrics print 0 with recall_questions: 0.
+--no-graph measures recall with memory_query following no links (graph: false).
 Without --boot the boot metrics print 0 with boot_handoff_measured: 0.`
 
 class ArgError extends Error {}
 
 function parseArgs(argv) {
-  const opts = { pathMaps: [], json: false }
+  const opts = { pathMaps: [], json: false, graph: true }
   const takes = new Set([
     '--repo',
     '--home',
@@ -55,6 +60,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--json') opts.json = true
+    else if (a === '--no-graph') opts.graph = false
     else if (a === '--help' || a === '-h') opts.help = true
     else if (takes.has(a)) {
       const v = argv[++i]
@@ -126,7 +132,7 @@ async function listMd(dir) {
 async function readMemory(memoryDir, wantFiles) {
   if (!existsSync(memoryDir)) return null
   const names = { root: await listMd(memoryDir) }
-  for (const dir of PAGE_DIRS) names[dir] = await listMd(path.join(memoryDir, dir))
+  for (const dir of ['pages', ...PAGE_DIRS]) names[dir] = await listMd(path.join(memoryDir, dir))
   const hotFile = path.join(memoryDir, 'hot.md')
   const hot = await readMaybe(hotFile)
   const hotMtimeMs = hot === null ? null : (await fs.stat(hotFile)).mtimeMs
@@ -150,6 +156,79 @@ async function readMemory(memoryDir, wantFiles) {
     }
   }
   return memory
+}
+
+/**
+ * The store's module graph reaches app code that a search never runs: `electron` becomes an empty
+ * module and a bundled text (`?raw`) an empty string, so plain Node can load it.
+ */
+const outsideTheApp = {
+  name: 'outside-the-app',
+  setup(b) {
+    b.onResolve({ filter: /^electron$|\?raw$/ }, (a) => ({ path: a.path, namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, (a) => ({
+      contents: a.path === 'electron' ? 'module.exports = {}' : 'export default ""',
+      loader: 'js'
+    }))
+  }
+}
+
+/** The app's `queryMemory`, the function behind the memory_query verb, bundled into `dir`. */
+async function loadQueryMemory(dir) {
+  const { build } = await import('esbuild')
+  const outfile = path.join(dir, 'memory-store.mjs')
+  await build({
+    entryPoints: [fileURLToPath(new URL('../src/main/mcp/memory-store.ts', import.meta.url))],
+    outfile,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'silent',
+    plugins: [outsideTheApp]
+  })
+  return (await import(pathToFileURL(outfile).href)).queryMemory
+}
+
+/** Run `work` on a new temporary folder, removed when it ends and when the run is interrupted. */
+async function withTempDir(prefix, work) {
+  let dir = null
+  const remove = () => {
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+  // `once` takes the handler off first, so raising the signal again ends the process as it would.
+  const interrupted = (signal) => {
+    remove()
+    process.kill(process.pid, signal)
+  }
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  for (const signal of signals) process.once(signal, interrupted)
+  try {
+    dir = mkdtempSync(path.join(tmpdir(), prefix))
+    return await work(dir)
+  } finally {
+    remove()
+    for (const signal of signals) process.off(signal, interrupted)
+  }
+}
+
+/** What memory_query answers for every question, asked on a copy of the pages read above. */
+async function askMemoryQuery(files, questions, graph) {
+  return withTempDir('memory-bench-', async (dir) => {
+    const copy = path.join(dir, 'memory')
+    for (const { page, content } of files) {
+      const file = path.join(copy, `${page}.md`)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, content)
+    }
+    const queryMemory = await loadQueryMemory(dir)
+    const search = async (query, opts) => {
+      // A benchmark waits for the index: a number measured without links would be another number.
+      const answer = await queryMemory(copy, query, { ...opts, indexBudgetMs: 120_000 })
+      if (answer.graph === 'unavailable') throw new Error('memory_query could not build the index')
+      return answer
+    }
+    return collectAnswers(questions, search, { graph })
+  })
 }
 
 async function foldFile(file) {
@@ -238,11 +317,15 @@ async function main() {
   }
   const cpuCount =
     typeof availableParallelism === 'function' ? availableParallelism() : cpus().length
+  const memory = await readMemory(memoryDir, questions !== null)
+  const answers =
+    questions && memory ? await askMemoryQuery(memory.files, questions, opts.graph) : null
   const card = computeScorecard({
     repo: { name: path.basename(checkout), kind },
     roots,
     window: { since: opts.since ?? null, until: opts.until ?? null },
-    memory: await readMemory(memoryDir, questions !== null),
+    memory,
+    answers,
     sessions: await readSessions(home, roots, opts.maps, concurrencyLimit(cpuCount)),
     questions,
     questionsName: opts.questions ? path.basename(opts.questions) : null,
