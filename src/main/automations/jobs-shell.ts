@@ -711,7 +711,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const own = currentSession(job)?.id
       return (await summaryOf(job, 'fresh', own, job.folder, signal)).text
     }
-    if (job.brief || !job.sourceSessionId) return ''
+    if (job.brief || job.noBrief || !job.sourceSessionId) return ''
     return (await summaryOf(job, 'brief', job.sourceSessionId, undefined, signal)).text
   }
 

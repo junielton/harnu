@@ -185,7 +185,7 @@ const text = (v: unknown): string | undefined => (typeof v === 'string' && v.tri
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
 
 /** A draft from the window, taken field by field. The engine judges the goal, folder and finish. */
-function draftOf(raw: unknown): StartWorkerInput {
+export function draftOf(raw: unknown): StartWorkerInput {
   const d = isObject(raw) ? raw : {}
   const limits = isObject(d.limits) ? d.limits : {}
   const pr = isObject(d.pr) ? d.pr : {}
@@ -205,7 +205,8 @@ function draftOf(raw: unknown): StartWorkerInput {
     ...(text(pr.repo) && count(pr.number)
       ? { pr: { repo: pr.repo as string, number: pr.number } }
       : {}),
-    ...(text(d.sourceSessionId) ? { sourceSessionId: d.sourceSessionId as string } : {})
+    ...(text(d.sourceSessionId) ? { sourceSessionId: d.sourceSessionId as string } : {}),
+    ...(d.noBrief === true ? { noBrief: true } : {})
   }
 }
 

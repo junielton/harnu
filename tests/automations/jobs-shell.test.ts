@@ -888,6 +888,36 @@ describe('start entry', () => {
     expect(prompt).toContain('AskUserQuestion')
   })
 
+  const saidSo = (w: World): void => {
+    w.transcripts.set('op-1', [
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'The login form posts twice.' }] }
+      }
+    ])
+  }
+
+  it('writes no summary for a deal that says "no brief"', async () => {
+    const w = await world()
+    saidSo(w)
+    const job = await started(w, { sourceSessionId: 'op-1', noBrief: true })
+    expect(w.starts[0].prompt).not.toContain('The login form posts twice.')
+    expect(job).toMatchObject({ noBrief: true, sourceSessionId: 'op-1' })
+  })
+
+  it('keeps "no brief" for a first session started after a restart', async () => {
+    const queued = createJob(
+      { id: 'w-new', brief: '', noBrief: true, ...deal({ sourceSessionId: 'op-1' }) },
+      T0
+    )
+    const w = await world([queued])
+    saidSo(w)
+    await w.engine.beat()
+    await w.flush()
+    expect(w.starts).toHaveLength(1)
+    expect(w.starts[0].prompt).not.toContain('The login form posts twice.')
+  })
+
   it('refuses a deal it cannot keep', async () => {
     const w = await world()
     expect(await w.engine.startWorker(deal({ goal: '  ' }))).toMatchObject({ code: 'BAD_ARGS' })
