@@ -55,24 +55,49 @@ const ORDINARY = new Set(
   `)
 )
 
+/**
+ * A word here excuses a key in capitals, so none is an everyday word or a likely tracker prefix
+ * (delta 4). The ones that are both a standard and that stay countable, in lower case only.
+ */
 const STANDARDS = new Set(
   list(`
-  aes ansi bcp cp css crc cve cwe des ecma es fips ghsa html http https iec ieee ipv iso jsr md nist
-  pci pep rfc rs rsa sha soc std tls usb utf wcag arm base cat rj ed
+  aes ansi bcp crc cve cwe ecma fips ghsa http https iec ieee ipv iso jsr nist pci pep rfc rsa sha
+  tls usb utf wcag
 
-  utc gmt brt est edt cst cdt mst pst pdt cet cest bst ist jst aest
+  jdk jre jep psr ndk esm gcc llvm cuda
 
-  jdk jre jep psr tc ndk abi esm gcc llvm cuda
+  hdmi ddr din nbr lgpd cpf cnpj covid
 
-  hdmi ddr din en nbr lgpd cpf cnpj cep covid aria
-
-  hmac dsa ecdsa ecdh pbkdf bcrypt scrypt chacha poly ssl quic
+  hmac dsa ecdsa ecdh pbkdf bcrypt scrypt ssl quic
 `)
 )
 
+/** A time zone is followed by its offset, never by a larger number. */
+const ZONES = new Set(list('utc gmt brt est edt cst cdt mst pst pdt cet cest bst ist jst aest'))
+
+/** Delta 4: the real uses of a word too common to excuse alone, by the numbers it takes. */
+const PAIRS: Record<string, string> = {
+  rj: '11 45',
+  base: '32 58 64',
+  ed: '448 25519',
+  arm: '32 64',
+  cp: '437 850 1252 65001',
+  rs: '232 422 485',
+  tc: '39',
+  en: '301549',
+  poly: '1305',
+  chacha: '20'
+}
+
 const COUNTABLE = new Set([
   ...STANDARDS,
+  ...ZONES,
   ...list(`
+  abi aria arm base cat cep chacha cp css des ed en es html md poly rj rs soc std tc
+
+  during within without around near past through between against off onto into desde durante sem sob
+  contra quando como porque pois mas nem ja so
+
   a an the and or of in on at to by as is be if it no not for with from into over under than then
   until after before since about above below max min top all any new old one two use uses used set
   get got run runs add put has have had was are can may per via exit code port error status line page
@@ -180,5 +205,14 @@ export function isOrdinaryName(name: string): boolean {
 /** True for a word that a number follows without naming a ticket. */
 export const isCountable = (word: string): boolean => COUNTABLE.has(word.toLowerCase())
 
-/** `UTF`, `RFC`, `SHA` before their number: the one kind of word that excuses a key in capitals. */
-export const isStandard = (word: string): boolean => STANDARDS.has(word.toLowerCase())
+/**
+ * True when `word-number` written in capitals is a standard and no ticket key: `UTF`, `RFC`, `SHA`
+ * before any number, a time zone before an offset, `ES` before a year, or one of the pairs.
+ */
+export function isStandard(word: string, number: string): boolean {
+  const name = word.toLowerCase()
+  if (STANDARDS.has(name)) return true
+  if (ZONES.has(name)) return number.length === 2 && Number(number) <= 14
+  if (name === 'es') return /^20\d\d$/.test(number)
+  return PAIRS[name]?.split(' ').includes(number) ?? false
+}
