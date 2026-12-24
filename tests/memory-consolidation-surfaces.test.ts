@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
@@ -110,15 +111,31 @@ describe('a sweep held by a folder that is not the one of the switch', () => {
 
 describe('what else the sweep line says', () => {
   const at = new Date().toISOString()
-  async function line(lastReport: object): Promise<string> {
+  async function line(lastReport: object, locale: 'en' | 'pt-BR' = 'en'): Promise<string> {
     consolidation({ lastReport })
     const wrapper = await pane()
-    await proposedTab(wrapper)[0].trigger('click')
+    const name = (locale === 'en' ? en : ptBR).memoryPane.tab.proposed
+    const [tab] = wrapper.findAll('button').filter((b) => b.text() === name)
+    await tab.trigger('click')
     await flushPromises()
     const text = wrapper.find('[data-testid="memory-sweep-line"]').text()
     wrapper.unmount()
     return text
   }
+
+  it.each([
+    ['en', /cannot open the folder “~\/transcripts\/x”.*waits until it can/],
+    ['pt-BR', /não consegue abrir a pasta “~\/transcripts\/x”.*aguarda até conseguir/]
+  ] as const)('says which folder Harnu cannot open, in %s', async (locale, words) => {
+    i18n.global.locale.value = locale
+    try {
+      const report = { kind: 'memory-sweep', at, skipped: 'transcripts-unreadable' }
+      const text = await line({ ...report, folder: '~/transcripts/x' }, locale)
+      expect(text).toMatch(words)
+    } finally {
+      i18n.global.locale.value = 'en'
+    }
+  })
 
   it.each([
     [1, '1 session left out'],
