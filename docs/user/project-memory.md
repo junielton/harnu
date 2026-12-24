@@ -195,7 +195,7 @@ A rule or a gotcha learned in one project often holds in the others. The global 
 - a workspace folder, or a path of files that exist in the source repository;
 - a repository address, or a link to a repository page;
 - the project's name, its folder names, or its remote's organisation and repository names;
-- any word you list in the source project's `.harnu/private-denylist.txt`, one per line (lines starting with `#` are comments). Put your client names there, in each project that works for one. The list is read from the project the page comes from, so it stops that project's names from leaving it.
+- any word you list in the source project's `.harnu/private-denylist.txt`, one per line (lines starting with `#` are comments). Put your client names there, in each project that works for one. The list is read from the project the page comes from, so it stops that project's names from leaving it. A line is matched whole: `Globex Corp` does not stop `Globex` on its own, so list each name you mean.
 
 The refusal names what kind of thing it found, never the text. Edit the source page and have it proposed again. If Harnu cannot ask git about the project or cannot read your denylist, it refuses the page. The check catches names it can know about; it cannot recognise a name you never told it, or a story that identifies a client without naming one. **Read the whole page before you accept it**: the tab shows all of it.
 
