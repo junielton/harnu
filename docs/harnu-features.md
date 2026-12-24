@@ -218,7 +218,7 @@ as written comes first**, whatever its kind, and among them those where it stand
 before those where it only sits inside other words (`port` before `report`), so when the old exact-text rule matched `limit` pages or
 fewer they are all listed; then by how many words a page's **best passage** (at most 8 lines in a row
 under one heading) lacks, so a long page with the words far apart does not pass in front of a page that
-answers in one place. On a query of four words or more a page needs two of them, or one when no page
+answers in one place. On a query of four counted words or more a page needs two of them, or one when no page
 has two. Among pages lacking as many, decisions and typed pages weigh more than `hot`, cards,
 learning, digests and archive, so `score` compares only those. `missing` names the words nowhere on
 the page (absent when none). **Check `missing` before you rely on a page**: a page lacking most words
