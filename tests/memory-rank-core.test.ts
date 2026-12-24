@@ -314,11 +314,12 @@ describe('AC-16 — bounds', () => {
     expect(rank(many, 'needle', { limit: 3 }).truncated).toBe(true)
     expect(rank(many, 'needle', { limit: 20 }).pages).toHaveLength(20)
 
-    // 10 seeds: the eleventh page in lexical order reaches nothing.
+    // 10 seeds: the eleventh page in lexical order reaches nothing. The second seed links nothing,
+    // so the links' half of the answer has room for an eleventh one.
     const seeds: Record<string, string> = {}
     for (let i = 0; i < 11; i++) {
       seeds[`sessions/s${pad(i)}`] =
-        `# s\n\n${'needle\n'.repeat(11 - i)}${links([`pages/rule-n${pad(i)}`])}\n`
+        `# s\n\n${'needle\n'.repeat(11 - i)}${i === 1 ? '' : links([`pages/rule-n${pad(i)}`])}\n`
       seeds[`pages/rule-n${pad(i)}`] = '# n\n'
     }
     const reached = ids(rank(seeds, 'needle', { limit: 20 }).pages)
