@@ -92,6 +92,7 @@ const MASKED: [string, string, string][] = [
   [`the ${password} is ${KNOWN}!${TAIL}`, TAIL, `the ${password} is`],
   [`redis://u:${KNOWN}_${TAIL}@${HOST}`, TAIL, `@${HOST}`],
   [`redis://u:${KNOWN}/${TAIL}@${HOST}`, TAIL, `@${HOST}`],
+  [`redis://u:${KNOWN}@${TAIL}@${HOST}`, TAIL, `@${HOST}`],
   [`https://${KNOWN}_${TAIL}@${HOST}/r.git`, TAIL, `@${HOST}/r.git`],
   [`https://Head9q_${KNOWN}@${HOST}/r.git`, 'Head9q', `@${HOST}/r.git`],
   // A URL password with no user, and two more commands that take one.
@@ -167,6 +168,9 @@ const UNTOUCHED = [
   `ssh -p 2222 deploy@${HOST}`,
   `redis-cli -h ${HOST} -p 6379 ping`,
   'sshpass -f pw.txt scp a b',
+  `sshpass -f pw.txt ssh -p 2222 ${HOST}`,
+  `sshpass -e ssh -p 2222 deploy@${HOST}`,
+  `postgres://u:[redacted:url-password]@${HOST}:5432/x?by=ana@b`,
   'open http://:3000/health'
 ]
 
@@ -202,6 +206,12 @@ describe('the prompt mask', () => {
 
   it.each(UNTOUCHED)('leaves %j', (typed) => {
     expect(maskPrompt(typed)).toBe(typed)
+  })
+
+  it('does not take a name and its colon for a command, so a second pass finds nothing', () => {
+    const once = mask('sshpass: -p a ssh -p 2222')
+    expect(once).toContain('ssh -p 2222')
+    expect(mask(once)).toBe(once)
   })
 
   it('leaves the tags of a paste alone, whatever stands before them', () => {
