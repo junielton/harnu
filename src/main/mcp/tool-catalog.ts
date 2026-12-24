@@ -1773,7 +1773,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'memory_query',
     description:
-      "Search this project's Harnu memory (`.harnu/memory/`). Ask in plain words, such as 'why did we choose X?' or 'what is the status of T…?'. Returns `pages`, best first: those holding every word within 8 lines first, then by how many words that best passage lacks (`missing` names the words nowhere on a page); among pages lacking as many, decisions and typed pages weigh more than cards, digests and archive; pages one link away join them as `via: 'link'` (at most half of `limit` while a matching page is left out). `matches` holds the matching lines with their number, page by page, at most 8 a page, the lines with the most words first. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
+      "Search this project's Harnu memory (`.harnu/memory/`). Ask in plain words, such as 'why did we choose X?' or 'what is the status of T…?'. Returns `pages`, best first: those where the query stands as written, then by how many words their best passage (8 lines in a row, under one heading) lacks; among pages lacking as many, decisions and typed pages weigh more than cards, digests and archive. A question of four words or more lists pages with two of them, or with one when no page has two. `missing` names the words nowhere on a page. Pages one link away join as `via: 'link'` (at most half of `limit` while a matching page is left out). `matches` holds the matching lines with their number, page by page, at most 8 a page: those with the query as written first, then those with the most words. `graph` in the answer is `on`, `off` or `unavailable` (no links followed).",
     inputSchema: z.object({
       folder: z
         .string()
@@ -1783,7 +1783,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .string()
         .min(1)
         .describe(
-          'A question, words or an identifier. Case and accents do not matter; common English and Portuguese words do not count; at most 32 words count.'
+          'A question, words or an identifier. Case and Latin accents do not matter; a word with capitals inside (GitHub) is one word; common English and Portuguese words do not count; at most 32 words count.'
         ),
       graph: z
         .boolean()
