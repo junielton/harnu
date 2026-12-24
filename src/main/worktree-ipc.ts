@@ -33,6 +33,7 @@
  * env-bound (`child_process` + electron IPC + `node:fs`) ⇒ e2e-only per ADR-0001.
  */
 
+import { staysIn } from './bots/files'
 import { basename, dirname, join, isAbsolute, resolve } from 'node:path'
 import { readFile, mkdir, symlink, access, lstat, rm, stat, cp } from 'node:fs/promises'
 import { platform } from 'node:os'
@@ -757,7 +758,7 @@ async function resolveWorktreePlan(
   repoPath: string,
   branch: string,
   baseRef?: string,
-  opts: { fetch?: boolean; noHooks?: boolean } = {}
+  opts: { fetch?: boolean; bare?: boolean } = {}
 ): Promise<WorktreePlan> {
   const repoRoot = await resolveRepoRoot(repoPath)
   const sources = await readManifestSources(repoRoot)
@@ -769,9 +770,11 @@ async function resolveWorktreePlan(
   // manifest; repoRoot === repoPath in the common main-worktree case). The agent
   // never supplies the path either way — it comes from the committed `dir` template
   // + the pre-validated branch.
-  const target = manifest.dirExplicit
-    ? resolveWorktreeDir(repoRoot, manifest.dir)
-    : deriveWorktreePath(repoRoot, branch)
+  // A bot's worktree always goes to the managed place: the bot may have written that `dir`.
+  const target =
+    manifest.dirExplicit && !opts.bare
+      ? resolveWorktreeDir(repoRoot, manifest.dir)
+      : deriveWorktreePath(repoRoot, branch)
 
   // Footgun guard on the resolved target (repo root / inside .git / an ancestor).
   // Always checked, not only for manifest dirs — cheap defense in depth.
@@ -788,7 +791,7 @@ async function resolveWorktreePlan(
   })
   const probes = await probeWorktreeBase(repoRoot, repoPath, plan, {
     fetch: opts.fetch === true,
-    noHooks: opts.noHooks === true
+    noHooks: opts.bare === true
   })
   const resolved = finalizeWorktreeBase(plan, probes)
   if (resolved.warning) warnings.push(resolved.warning)
@@ -1129,6 +1132,9 @@ async function repoHasCommits(repoRoot: string): Promise<boolean> {
   }
 }
 
+const linkedTarget = (target: string): Error =>
+  new Error(`BOT_LINKED_PLACE: ${target} is reached through a link, so no worktree was made there`)
+
 /**
  * Read-only dry-run for the New-worktree dialog (T32/AC5): resolve the plan the
  * exact way {@link createWorktree} does ({@link resolveWorktreePlan}) + the AC6
@@ -1254,7 +1260,7 @@ export async function createWorktree(
     repoPath,
     branch,
     baseRef,
-    { fetch: !ref?.trim(), noHooks: opts?.bare === true }
+    { fetch: !ref?.trim(), bare: opts?.bare === true }
   )
   const bare = opts?.bare === true
 
@@ -1334,6 +1340,8 @@ export async function createWorktree(
       noTrack
     })
     createdBranch = spec.kind === 'new-branch' ? branch : null
+    // Git makes the folders on the way, through a link too.
+    if (bare && !(await staysIn(repoRoot, target))) throw linkedTarget(target)
     try {
       await runFile(
         'git',
@@ -1341,11 +1349,16 @@ export async function createWorktree(
         {
           windowsHide: true,
           timeout: GIT_TIMEOUT_MS,
-          maxBuffer: 1 << 20
+          maxBuffer: 1 << 20,
+          hooks: !bare
         }
       )
     } catch (err) {
       throw gitError(err)
+    }
+    if (bare && !(await staysIn(repoRoot, target))) {
+      await rollbackWorktree(repoRoot, target, createdBranch, NO_HOOKS_DEPS)
+      throw linkedTarget(target)
     }
 
     // BUG-28: tracks which setup command (1-based) is in flight, so a failure's

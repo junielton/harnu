@@ -23,7 +23,7 @@ import { knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import * as path from 'node:path'
 import * as os from 'node:os'
-import { promises as fs, constants as fsConstants } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { noticeKeys } from '../notice-keys'
@@ -99,6 +99,7 @@ import { readAgentTerminalWrites } from './prefs'
 import { beginPaneVerb, runWithRevival, withRevivedFlag } from '../browser/verbs-core'
 import {
   browserRegistry,
+  SHOTS_DIR,
   makeBrowserActDeps,
   makeBrowserDeviceDeps,
   makeBrowserReadDeps,
@@ -255,7 +256,9 @@ import {
   type NarrowScope,
   type RunScope
 } from './scope'
-import { childRefusal, noteBotChild, refusalError } from '../bots/bot-sessions'
+import { readCardImage } from './card-image'
+import { childRefusal, expectStart, refusalError } from '../bots/bot-sessions'
+import { staysIn } from '../bots/files'
 import { pokeManifestDrain } from '../manifest-drain'
 import {
   dropRunSpawn,
@@ -288,6 +291,7 @@ import {
   planCardMove,
   planCardSet,
   resolveCardAssetDestination,
+  newCardProblem,
   resolveCardAssetSource,
   resolveUniqueSlug,
   shouldSeedTemplate,
@@ -620,7 +624,9 @@ const getApprovalHandler: Handler = async (args) => {
   return textResult(out)
 }
 
-const memoryReadHandler: Handler = async (args) => {
+const memoryReadHandler: Handler = async (args, ctx) => {
+  const linked = await linkedForBot(ctx, ['.'])
+  if (linked) return errorResult(linked)
   // T79: project-memory reads. Gated by the allowlist (like get_session — memory
   // discloses project content); the memory is resolved to the repo's main
   // checkout so every worktree reads the SAME spotlight.
@@ -644,7 +650,9 @@ const memoryReadHandler: Handler = async (args) => {
   return textResult({ ok: true, memory: overview })
 }
 
-const memoryQueryHandler: Handler = async (args) => {
+const memoryQueryHandler: Handler = async (args, ctx) => {
+  const linked = await linkedForBot(ctx, ['.'])
+  if (linked) return errorResult(linked)
   const folder = strField(args, 'folder') ?? ''
   const query = strField(args, 'query') ?? ''
   const { memoryDir } = await resolveMemoryLocation(folder)
@@ -868,7 +876,7 @@ async function attachCardAssets(
   if (rawImages.length > CARD_ASSET_MAX_PER_CALL) {
     return { ok: false, message: `BAD_ARGS: at most ${CARD_ASSET_MAX_PER_CALL} images per call.` }
   }
-  const resolved: { path: string; ext: string; raw: string }[] = []
+  const resolved: { bytes: Buffer; ext: string; raw: string }[] = []
   for (const raw of rawImages) {
     const src = resolveCardAssetSource(raw, os.homedir(), folder, claudeTmpRoot(os.tmpdir()))
     if (!src.ok) return { ok: false, message: cardAssetSourceErrorMessage(src.code, raw) }
@@ -881,21 +889,22 @@ async function attachCardAssets(
         return { ok: false, message: cardAssetSourceErrorMessage('SOURCE_NOT_ALLOWED', raw) }
       readPath = real
     }
-    let size: number
-    try {
-      const st = await fs.stat(readPath)
-      if (!st.isFile()) throw new Error('not a file')
-      size = st.size
-    } catch {
-      return { ok: false, message: `SOURCE_NOT_FOUND: image "${raw}" does not exist on disk.` }
+    const read = await readCardImage(
+      readPath,
+      src.tmpRoot ? [src.tmpRoot] : [folder, path.join(os.homedir(), '.claude', 'image-cache')]
+    )
+    if (!read.ok) {
+      const message =
+        read.why === 'missing'
+          ? `SOURCE_NOT_FOUND: image "${raw}" does not exist on disk.`
+          : read.why === 'too-large'
+            ? `IMAGE_TOO_LARGE: image "${raw}" is ${read.size} bytes — cap is ${CARD_ASSET_MAX_BYTES} bytes (~2 MB).`
+            : read.why === 'outside'
+              ? cardAssetSourceErrorMessage('SOURCE_NOT_ALLOWED', raw)
+              : `BAD_ARGS: image "${raw}" must be a plain file with one name, not a link or a folder.`
+      return { ok: false, message }
     }
-    if (size > CARD_ASSET_MAX_BYTES) {
-      return {
-        ok: false,
-        message: `IMAGE_TOO_LARGE: image "${raw}" is ${size} bytes — cap is ${CARD_ASSET_MAX_BYTES} bytes (~2 MB).`
-      }
-    }
-    resolved.push({ path: readPath, ext: src.ext, raw })
+    resolved.push({ bytes: read.bytes, ext: src.ext, raw })
   }
 
   const assetsDir = path.join(memoryDir, 'assets')
@@ -903,14 +912,14 @@ async function attachCardAssets(
 
   const filenames: string[] = []
   let cursor = 1
-  for (const { path: srcPath, ext, raw } of resolved) {
+  for (const { bytes, ext, raw } of resolved) {
     let copied = false
     for (let attempt = 0; attempt < 1000 && !copied; attempt++) {
       const filename = buildCardAssetFilename(slug, cursor, ext)
       const dest = resolveCardAssetDestination(assetsDir, filename)
       if (!dest) return { ok: false, message: `WRITE_FAILED: could not place image "${raw}".` }
       try {
-        await fs.copyFile(srcPath, dest, fsConstants.COPYFILE_EXCL)
+        await fs.writeFile(dest, bytes, { flag: 'wx' })
         filenames.push(filename)
         copied = true
       } catch (err) {
@@ -1223,15 +1232,16 @@ const createSessionHandler: Handler = async (args, ctx) => {
       // Automations P5 S-12 (R-7): a run's child. `pty:create` takes this note, withholds the config
       // and puts the id it mints in the run set before the process starts.
       if (run) noteRunSpawn({ run, folder, agentOnly: true })
-      const child = bot && noteBotChild({ botId: bot.botId, folder })
-      let result = await bridge.dispatch('session.create', p)
+      const start = expectStart(bot ? { botId: bot.botId } : undefined)
+      const asked = { ...p, startId: start.id }
+      let result = await bridge.dispatch('session.create', asked)
       if (asRecord(result).error === 'FOLDER_NOT_FOUND') {
-        result = await ensureFolderThenRetryCreate(folder, p, bridge)
+        result = await ensureFolderThenRetryCreate(folder, asked, bridge)
       }
       // A dispatch that throws (a slow window) may still spawn, so its note stays.
       const childRow = strField(asRecord(result), 'syntheticId')
-      if (childRow) child?.bind(childRow)
-      else child?.drop()
+      if (childRow) start.bind(childRow)
+      else start.drop()
       if (stepSpawn && !dispatchSucceeded(result)) dropPendingSpawn(folder)
       if (run && !dispatchSucceeded(result)) dropRunSpawn(folder)
       if (run && dispatchSucceeded(result)) {
@@ -1323,6 +1333,26 @@ const runOf = (ctx: ToolHandlerCtx): string | undefined => runOfCaller(ctx.calle
 /** The bot whose credential this call came with (Automations P8 S-3). */
 const botOf = (ctx: ToolHandlerCtx): BotScope | undefined =>
   ctx.caller?.kind === 'bot' ? ctx.caller.scope : undefined
+
+/**
+ * Why a bot's card cannot be written: its place in the project is behind a link, which a bot could have
+ * made, and Harnu would write outside the project for it. Null for any other caller.
+ */
+async function linkedForBot(
+  ctx: ToolHandlerCtx,
+  dirs = ['roadmap', 'assets']
+): Promise<string | null> {
+  if (!botOf(ctx)) return null
+  const { memoryDir, checkout, mode } = await resolveMemoryLocation(ctx.folder)
+  // The operator's own place, outside every project.
+  if (mode === 'central') return null
+  for (const dir of dirs) {
+    const at = path.join(memoryDir, dir)
+    if (!(await staysIn(checkout, at)))
+      return `BOT_LINKED_PLACE: ${at} is behind a link, so a bot cannot use it. Ask the operator with your_move.`
+  }
+  return null
+}
 
 /** The same of a caller. A bot's routine is a run too; its Talk is not. */
 export function runOfCaller(caller: HandlerCaller | undefined): string | undefined {
@@ -2355,6 +2385,16 @@ const createCardHandler: Handler = async (args, ctx) => {
   const images = Array.isArray(args.images)
     ? args.images.filter((i): i is string => typeof i === 'string')
     : undefined
+  const problem = newCardProblem({
+    title,
+    ...(parent ? { parent } : {}),
+    ...(priority ? { priority } : {}),
+    ...(spec ? { spec } : {}),
+    ...(deps ? { deps } : {})
+  })
+  if (problem) return errorResult(`BAD_ARGS: ${problem}`)
+  const linked = await linkedForBot(ctx)
+  if (linked) return errorResult(linked)
 
   const { repoKey } = await resolveRoadmap(folder)
 
@@ -2444,6 +2484,8 @@ const updateCardHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   const slug = strField(args, 'slug')
   if (!slug) return errorResult('BAD_ARGS: slug is required')
+  const linked = await linkedForBot(ctx)
+  if (linked) return errorResult(linked)
 
   const found = await readCard(folder, slug)
   if (!found.ok) {
@@ -2567,6 +2609,8 @@ const moveCardHandler: Handler = async (args, ctx) => {
   const slug = strField(args, 'slug')
   const to = strField(args, 'to') as CardMoveTarget | undefined
   if (!slug || !to) return errorResult('BAD_ARGS: slug and to are required')
+  const linked = await linkedForBot(ctx)
+  if (linked) return errorResult(linked)
 
   const found = await readCard(folder, slug)
   if (!found.ok) {
@@ -2816,6 +2860,8 @@ const submitManifestHandler: Handler = async (args, ctx) => {
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
   const caller = declaredCaller(args)
   if (!caller.ok) return errorResult(caller.error)
+  const linked = await linkedForBot(ctx)
+  if (linked) return errorResult(linked)
   // An entry that asks for a verifier is refused whole: its session would be started as the builder.
   const verifierEntry = (Array.isArray(args.cards) ? args.cards : [])
     .map(asRecord)
@@ -4547,6 +4593,12 @@ const browserSnapshotHandler: Handler = async (args, ctx) => {
 }
 
 const browserScreenshotHandler: Handler = async (args, ctx) => {
+  const paneFolder = browserRegistry.get(optStr(args, 'paneId') ?? '')?.folder
+  if (args.save === true && botOf(ctx) && paneFolder) {
+    const shots = path.join(paneFolder, SHOTS_DIR)
+    if (!(await staysIn(paneFolder, shots)))
+      return errorResult(`BOT_LINKED_PLACE: ${shots} is behind a link, so a bot cannot save there.`)
+  }
   const res = await screenshotVerb(
     {
       ...paneArgs(args),

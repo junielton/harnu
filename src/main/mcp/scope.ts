@@ -299,8 +299,11 @@ const samePath = (a: string, b: string): boolean => path.resolve(a) === path.res
 export interface ScopeLookups {
   paneFolder?: (paneId: string) => string | undefined
   terminalFolder?: (terminalId: string) => string | undefined
-  /** A bot's: whether a path is in its repository or a worktree of it, and which sessions are whose. */
-  inRepo?: (p: string) => boolean
+  /**
+   * A bot's: whether a path is in its repository or a worktree of it (`top`: is one of those itself), and
+   * which sessions are whose.
+   */
+  inRepo?: (p: string, top?: boolean) => boolean
   sessionFolder?: (sessionId: string) => string | undefined
   isChild?: (sessionId: string) => boolean
 }
@@ -452,7 +455,16 @@ function botCallRefusal(
 
   const keys = schemaKeys(op)
   const folder = given('folder')
-  if (folder !== undefined && !inside(folder)) return outside(folder)
+  // Git and Claude Code read the config of the folder they start in, and a bot can make any below the top.
+  if (
+    folder !== undefined &&
+    !samePath(folder, scope.folder) &&
+    !lookups.inRepo?.(path.resolve(folder), true)
+  )
+    return refuse(
+      'SCOPE_FOLDER',
+      `${folder} is not the top of the repository of ${scope.folder} or of a worktree of it, or Harnu cannot tell. Pass one of those as folder.`
+    )
   if (folder === undefined && keys.has('folder')) args.folder = scope.folder
   if (op === 'open_file') {
     const file = given('path')
