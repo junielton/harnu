@@ -480,6 +480,13 @@ describe('Q2 — never worse than the lexical answer', () => {
     expect(answer.graph).toBe('on')
     expect(ids(answer.pages ?? [])).toEqual(['decisions', 'roadmap/T9-card'])
     await expect(fs.lstat(path.join(dir, '.index'))).rejects.toThrow()
+
+    // Nor when an index is already there and still true: not even the file that hides it.
+    await refreshLinkIndex(dir, NOW)
+    const ignore = path.join(dir, '.index', '.gitignore')
+    await fs.rm(ignore)
+    await queryMemory(dir, 'needle', { persist: false })
+    await expect(fs.lstat(ignore)).rejects.toThrow()
   })
 
   it('an absent memory answers empty and creates nothing', async () => {
