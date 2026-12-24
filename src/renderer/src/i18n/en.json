@@ -765,6 +765,7 @@
       "decisions": "decisions",
       "timeline": "timeline",
       "graph": "graph",
+      "global": "global",
       "proposed": "Proposed"
     },
     "empty": {
@@ -945,6 +946,45 @@
         "archive": "Archive",
         "learning": "Lesson",
         "page": "Page"
+      }
+    },
+    "global": {
+      "waiting": "Waiting for you",
+      "accepted": "Accepted",
+      "empty": "No global memory yet. A session proposes a rule or gotcha with memory_promote, and it waits here for you.",
+      "unreadable": "The global memory in ~/.harnu/global could not be read.",
+      "from": "From {folder}",
+      "pendingFacts": "From {folder} · saves as {page}",
+      "note": "Note: {note}",
+      "anotherRepo": "another repo",
+      "accept": "Accept",
+      "reject": "Reject",
+      "retire": "Retire",
+      "openPage": "Open page",
+      "toast": {
+        "accepted": "Added to global memory",
+        "rejected": "Proposal rejected",
+        "retired": "Page retired"
+      },
+      "privacyKind": {
+        "secret": "a secret",
+        "absolute-path": "a full file path",
+        "tracker-key": "a ticket key",
+        "card-id": "a Harnu card id",
+        "workspace-dir": "a workspace folder",
+        "repo-path": "a path in the repository",
+        "remote-url": "a repository address",
+        "repo-link": "a link to a repository page",
+        "denylist": "a name from your denylist"
+      },
+      "refused": {
+        "PROMOTE_PRIVACY": "Not accepted: the page holds {kinds}. Edit the source page and propose it again, or reject this one.",
+        "PROMOTE_UNCHECKED": "Harnu could not check this page for private names, so nothing was written. Try again.",
+        "PROPOSAL_NOT_FOUND": "That proposal was already answered.",
+        "PROPOSAL_UNREADABLE": "This proposal's file no longer reads as one. Reject it, then propose the page again.",
+        "PAGE_NOT_FOUND": "That page is already gone.",
+        "GLOBAL_WRITE_FAILED": "Harnu couldn't write to ~/.harnu/global. Try again.",
+        "FAILED": "That didn't work. Try again."
       }
     }
   },

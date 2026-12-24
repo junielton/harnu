@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import path from 'node:path'
 import { basename, resolve } from 'node:path'
 import { isPathAllowed } from './settings'
 import {
@@ -251,8 +252,17 @@ export interface GlobalDoorError {
   detail: string
   kinds?: string[]
 }
+type Listed = Awaited<ReturnType<typeof listGlobal>>
 export type GlobalListResult =
-  { ok: true; data: Awaited<ReturnType<typeof listGlobal>> } | GlobalDoorError
+  | {
+      ok: true
+      /** An accepted row also names its file, for the pane that opens it. */
+      data: {
+        pending: Listed['pending']
+        accepted: (Listed['accepted'][number] & { file: string })[]
+      }
+    }
+  | GlobalDoorError
 export type GlobalAcceptResult = { ok: true; data: { page: string } } | GlobalDoorError
 export type GlobalRejectResult = { ok: true; data: { id: string; file: string } } | GlobalDoorError
 export type GlobalRetireResult =
@@ -296,7 +306,14 @@ function registerGlobalMemoryHandlers(): void {
   })
   ipcMain.handle('memory:global:list', async () => {
     try {
-      return { ok: true as const, data: await listGlobal(globalRoot()) }
+      const root = globalRoot()
+      const { accepted, pending } = await listGlobal(root)
+      const fileOf = (page: string): string =>
+        `${path.join(root, ...page.slice('global/'.length).split('/'))}.md`
+      return {
+        ok: true as const,
+        data: { pending, accepted: accepted.map((a) => ({ ...a, file: fileOf(a.page) })) }
+      }
     } catch (err) {
       return { ok: false as const, error: 'read-failed', detail: (err as Error).message }
     }

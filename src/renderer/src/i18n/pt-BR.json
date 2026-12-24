@@ -765,6 +765,7 @@
       "decisions": "decisões",
       "timeline": "timeline",
       "graph": "grafo",
+      "global": "global",
       "proposed": "Propostas"
     },
     "empty": {
@@ -945,6 +946,45 @@
         "archive": "Arquivo",
         "learning": "Lição",
         "page": "Página"
+      }
+    },
+    "global": {
+      "waiting": "Esperando você",
+      "accepted": "Aceitas",
+      "empty": "Ainda não há memória global. Uma sessão propõe uma regra ou gotcha com memory_promote, e ela espera aqui por você.",
+      "unreadable": "Não foi possível ler a memória global em ~/.harnu/global.",
+      "from": "De {folder}",
+      "pendingFacts": "De {folder} · salva como {page}",
+      "note": "Nota: {note}",
+      "anotherRepo": "outro repo",
+      "accept": "Aceitar",
+      "reject": "Rejeitar",
+      "retire": "Retirar",
+      "openPage": "Abrir página",
+      "toast": {
+        "accepted": "Adicionada à memória global",
+        "rejected": "Proposta rejeitada",
+        "retired": "Página retirada"
+      },
+      "privacyKind": {
+        "secret": "um segredo",
+        "absolute-path": "um caminho completo de arquivo",
+        "tracker-key": "um código de ticket",
+        "card-id": "um id de card do Harnu",
+        "workspace-dir": "uma pasta de workspace",
+        "repo-path": "um caminho do repositório",
+        "remote-url": "um endereço de repositório",
+        "repo-link": "um link para uma página de repositório",
+        "denylist": "um nome da sua denylist"
+      },
+      "refused": {
+        "PROMOTE_PRIVACY": "Não aceita: a página contém {kinds}. Edite a página de origem e proponha de novo, ou rejeite esta.",
+        "PROMOTE_UNCHECKED": "O Harnu não conseguiu verificar nomes privados nesta página, então nada foi gravado. Tente de novo.",
+        "PROPOSAL_NOT_FOUND": "Essa proposta já foi respondida.",
+        "PROPOSAL_UNREADABLE": "O arquivo desta proposta não é mais legível. Rejeite-a e proponha a página de novo.",
+        "PAGE_NOT_FOUND": "Essa página já não existe.",
+        "GLOBAL_WRITE_FAILED": "O Harnu não conseguiu gravar em ~/.harnu/global. Tente de novo.",
+        "FAILED": "Não funcionou. Tente de novo."
       }
     }
   },

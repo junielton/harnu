@@ -12,12 +12,13 @@ import MarkdownRenderer from './MarkdownRenderer.vue'
 import MemoryImportStrip from './MemoryImportStrip.vue'
 import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryProposedLane from './MemoryProposedLane.vue'
+import MemoryGlobalLane from './MemoryGlobalLane.vue'
 import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
  * Folder-backed project-memory viewer pane (T79 S3, design.md §6 — Memory pane).
  * The non-PTY twin of `MarkdownPane`: owns the pane chrome (header +
- * reload/close/resize) and a tab strip (**hot · decisions · timeline · graph**), reads
+ * reload/close/resize) and a tab strip (**hot · decisions · timeline · graph · global**), reads
  * the repo's memory through the confined `memory:read` IPC (via `useMemoryStore`,
  * shared with the folder-hover cue), and renders each page via the reusable
  * `MarkdownRenderer`. The timeline is the default view of the `sessions/` digests
@@ -52,7 +53,7 @@ function basename(p: string): string {
 }
 const folderName = computed<string>(() => basename(paneFolder.value))
 
-type Tab = 'hot' | 'decisions' | 'timeline' | 'graph' | 'proposed'
+type Tab = 'hot' | 'decisions' | 'timeline' | 'graph' | 'global' | 'proposed'
 const tab = ref<Tab>('hot')
 
 /**
@@ -60,11 +61,10 @@ const tab = ref<Tab>('hot')
  * proposal still waits or can be reverted.
  */
 const consolidation = computed(() => memory.consolidation(paneFolder.value))
-const tabs = computed<Tab[]>(() =>
-  memory.showsProposed(paneFolder.value)
-    ? ['hot', 'decisions', 'timeline', 'graph', 'proposed']
-    : ['hot', 'decisions', 'timeline', 'graph']
-)
+const tabs = computed<Tab[]>(() => {
+  const always: Tab[] = ['hot', 'decisions', 'timeline', 'graph', 'global']
+  return memory.showsProposed(paneFolder.value) ? [...always, 'proposed'] : always
+})
 watch(tabs, (next) => {
   if (next.includes(tab.value)) return
   tab.value = 'hot'
@@ -322,8 +322,12 @@ const graphRevision = ref(0)
 /** The graph tab draws its own board over the whole body: no padding, no scroll. */
 const boardShown = computed(() => tab.value === 'graph' && data.value?.exists === true)
 
+/** The global tab reads its own list: the pane's reload asks it to. */
+const globalRevision = ref(0)
+
 function reload(): void {
   if (boardShown.value) graphRevision.value++
+  if (tab.value === 'global') globalRevision.value++
   void load(true)
 }
 
@@ -380,8 +384,8 @@ useFocusRegion(props.pane.id, rootEl, {
       </button>
     </header>
 
-    <!-- Tab strip: hot · decisions · timeline · graph · Proposed (design.md §6 — Memory pane) -->
-    <div class="flex shrink-0 items-center gap-1 border-b border-border bg-bg px-2" role="tablist">
+    <!-- Tab strip: hot · decisions · timeline · graph · global · Proposed (design.md §6 — Memory pane) -->
+    <div class="flex shrink-0 items-center border-b border-border bg-bg px-2" role="tablist">
       <button
         v-for="tb in tabs"
         :key="tb"
@@ -438,6 +442,13 @@ useFocusRegion(props.pane.id, rootEl, {
         </div>
         <MemoryProposedLane :folder="paneFolder" />
       </template>
+
+      <!-- global: shared by every project, so it needs no memory of this one -->
+      <MemoryGlobalLane
+        v-else-if="tab === 'global'"
+        :worktree-path="worktreePath"
+        :revision="globalRevision"
+      />
 
       <div v-else-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.loading') }}
