@@ -268,18 +268,19 @@ while child B's rail says "Step 4 of 7". The host computes `k`; the mod prints w
 
 | #   | Condition                                               | Word         | Source of the wording                                                                              |
 | --- | ------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
-| 1   | state `verified`                                        | `✓ Verified` | `mission.visual.verified`; the pill's `✓`                                                          |
-| 2   | state `done`, proof `claimed` or `self-verified`        | `Claimed`    | `mission.proof.claimed`; "`self-verified` renders the same … 'Claimed'" (`design.md` §6 step rail) |
-| 3   | state `done`, any other proof (a `needs-human` verdict) | `Done`       | the counts line "{done} done"; the human part is a check the operator owes                         |
-| 4   | the step has an open blocker                            | `Blocked`    | `mission.visual.blocked`                                                                           |
+| 1   | the step has an open blocker                            | `Blocked`    | `mission.visual.blocked`                                                                           |
+| 2   | state `verified`                                        | `✓ Verified` | `mission.visual.verified`; the pill's `✓`                                                          |
+| 3   | state `done`, proof `claimed` or `self-verified`        | `Claimed`    | `mission.proof.claimed`; "`self-verified` renders the same … 'Claimed'" (`design.md` §6 step rail) |
+| 4   | state `done`, any other proof (a `needs-human` verdict) | `Done`       | the counts line "{done} done"; the human part is a check the operator owes                         |
 | 5   | state `running`                                         | `Running`    | `mission.visual.running`                                                                           |
 | 6   | state `waiting`                                         | `Waiting`    | `mission.visual.waiting`                                                                           |
 | 7   | otherwise (`todo`)                                      | `To do`      | `mission.visual.todo`                                                                              |
 
-Row 4 sits after the done rows and before `running` on purpose: the derive puts `running` before
-`blocked` (`mission-progress.ts:58-59`), so a step whose builder is working reads `running` even
-with a blocker open. The rail shows the blocker anyway, because it is the fact the person at this
-terminal can act on.
+Row 1 is first on purpose: an open blocker wins over every state, claimed, done and verified
+included, because it is the fact the person at this terminal can act on, and the reason and
+`u: Clear block` belong to it. The word under it comes back once the blocker is cleared. The derive
+ranks done and running above blocked (`mission-progress.ts:58-59`), so the rail's word can differ
+from the pill's for the same step.
 
 **Verification level**: `Existence check`, `Verifier`, `Human` (`mission.verification`). **Stale**:
 `mission stale {d}`, `{d}` in the popover's `formatDuration` form (`lib/mission-view.ts:281-289`),
@@ -792,7 +793,8 @@ does).
   (`resources/companion/tests/support/rig.ts`), plus: `ui.rail.set` applied and cleared, a
   lower `n` never overwriting a higher one, the slot-priority and handoff cases (05 §3.5), the
   status-line calls (05 §4.4), `ui.band.set` and `ui.rail.set` never touching each other's key, the
-  hot reload. Test 5 (F-1) and test 9 (every state
+  hot reload, and a claimed step and a `verified` step that each carry an open blocker, both reading
+  `Blocked` (§6.1). Test 5 (F-1) and test 9 (every state
   fits at three widths) are kept verbatim as the contract of §6 and §7.5.
 - **L4, live (`--with-cli`).** LV-T454-a: in Harnu's own xterm.js terminal (not tmux), in both
   layouts (`CLAUDE_CODE_NO_FLICKER` on and off, as LV-P4W2-a), the round-1 sequence and E1–E8,
@@ -976,3 +978,12 @@ arithmetic; no cited code was removed. The T389 documents' own line numbers (`01
 - The slot priority, the handoff and the status line are **specified, not run**: the mechanism is
   cited from `TYPES`, and the runs are W0 (A-12 to A-15) and the L3 tests of 05 §3.5.
 - Assumptions this amendment relies on, marked: A-12 to A-16 (§13).
+
+### 17.4 Changes from the PR review, and where the prototype now differs
+
+The prototype ([`01-prototype.md`](01-prototype.md), [`03-prototype-source.md`](03-prototype-source.md),
+[`04-prototype-tests.md`](04-prototype-tests.md)) is the record of what ran, so it is not edited.
+Where it differs from this spec, the spec wins and W1 ports with the change:
+
+- **Status word.** `statusWord` still reads `verified` and `done` before the blocker; §6.1 puts the
+  blocker first.
