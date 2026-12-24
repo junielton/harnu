@@ -196,8 +196,8 @@ describe('AC-P1 — what was asked in a past session is found', () => {
     expect(hit.sessionId).toBe(long.sessionId)
     expect(hit.at).toBe(at(3))
     expect(hit.text).toBe('Now make the invoice export skip cancelled orders.')
-    // The words of the question that the prompt lacks, named as they are for a page.
-    expect(hit.missing).toContain('asked')
+    // "session" and "asked" are about asking: not counted, so not named as missing.
+    expect(hit.missing).toBeUndefined()
     expect(middle.promptIndex).toBeUndefined()
 
     const one = await ask('footer flickering')
@@ -276,16 +276,16 @@ describe('AC-P1 — what was asked in a past session is found', () => {
 
 describe('only a prompt close to the query is answered', () => {
   it('lacks at most half of the words that count', async () => {
-    const all = await session(repo, [typed('cache route worker session', 1)])
+    const all = await session(repo, [typed('cache route worker queue', 1)])
     const half = await session(repo, [typed('cache route only', 2)])
     await session(repo, [typed('cache alone', 3)])
     // Four words: at least two. The common ones do not count.
-    expect(await found('why is the cache route worker session')).toEqual([
+    expect(await found('why is the cache route worker queue')).toEqual([
       all.sessionId,
       half.sessionId
     ])
     // Five words: at least three.
-    expect(await found('cache route worker session branch')).toEqual([all.sessionId])
+    expect(await found('cache route worker queue branch')).toEqual([all.sessionId])
   })
 
   it('or holds the query as written, and leaves no field when none does either', async () => {
