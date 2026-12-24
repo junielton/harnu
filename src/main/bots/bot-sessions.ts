@@ -21,6 +21,7 @@ import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
 import { runFile } from '../spawn-runner'
 import type { StoredAutomation } from '../automations/store'
 import type { Bot } from '../automations/types'
+import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
 import { installGitGuard, recordBotWork } from './git-guard'
@@ -616,6 +617,9 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       recordId: record.recordId,
       hooks: hooksOf(start.hookSettingsJson)
     })
+    // Before the folders count as a bot's: after that nothing old is copied.
+    for (const root of new Set([repo.mainCheckout ?? workFolder, workFolder]))
+      await dataDirReady(root)
     await recordBotWork({ ...repo, workFolder, home, worktrees: await realWorktrees(repo) })
     if (!start.resumes) {
       at = recordsRoot()

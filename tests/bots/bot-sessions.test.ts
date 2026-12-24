@@ -1212,6 +1212,34 @@ describe('a bot card stays gated', () => {
     expect(said.error).toMatch(/^BOT_LINKED_PLACE/)
   })
 
+  it('a legacy data folder a bot made is not copied into the one the gate keeps', async () => {
+    const { migrateDataDir } = await import('../../src/main/migrations/data-dir')
+    const { setLazyDataDirMigration } = await import('../../src/main/data-dir')
+    const other = path.join(root, 'work', 'other')
+    const legacy = (at: string, name: string): Promise<void> =>
+      fs
+        .mkdir(path.join(at, '.capy', 'memory', 'roadmap'), { recursive: true })
+        .then(() => fs.writeFile(path.join(at, '.capy', 'memory', 'roadmap', name), 'x'))
+    const cards = (at: string): Promise<string[]> =>
+      fs.readdir(path.join(at, '.harnu', 'memory', 'roadmap')).catch(() => [])
+    // One there before the bot's first start is copied before it.
+    const { home } = await bot({ home: 'general' })
+    await legacy(home, 'mine.md')
+    setLazyDataDirMigration(true)
+    await routineRun()
+    setLazyDataDirMigration(false)
+    expect(await cards(home)).toEqual(['mine.md'])
+    await fs.rm(path.join(home, '.harnu'), { recursive: true })
+    await legacy(home, 'planted.md')
+    await fs.mkdir(path.join(home, 'sub'))
+    await legacy(path.join(home, 'sub'), 'planted.md')
+    await legacy(other, 'theirs.md')
+    for (const at of [home, path.join(home, 'sub'), other]) await migrateDataDir(at)
+    expect(await cards(home)).toEqual([])
+    expect(await cards(path.join(home, 'sub'))).toEqual([])
+    expect(await cards(other)).toEqual(['theirs.md'])
+  }, 30_000)
+
   it('the folder of a call is the top of the repository or a real worktree of it', async () => {
     const other = path.join(root, 'work', 'other')
     const sub = path.join(repo, 'sub')

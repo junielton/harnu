@@ -30,6 +30,7 @@ import {
   writeFile
 } from 'node:fs/promises'
 import * as path from 'node:path'
+import { isBotFolder } from '../bots/git-guard'
 import { CANVAS_SUFFIX, LEGACY_CANVAS_SUFFIXES } from '../canvas-core'
 import {
   DATA_DIR,
@@ -100,6 +101,9 @@ async function migrate(
 ): Promise<DataDirOutcome> {
   const tmp = path.join(root, `${target}.migrating`)
   try {
+    // The operator's was copied before the first bot started here. One that appears later is a bot's, and the
+    // copy would put its cards where no bot can write.
+    if (await isBotFolder(root)) return { outcome: 'noop', reason: 'no-legacy' }
     let legacyName: string | null = null
     // Where the legacy content really lives: the dir itself, or what a symlinked one points to.
     let source = ''
