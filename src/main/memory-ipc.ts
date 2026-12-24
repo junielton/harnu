@@ -288,15 +288,20 @@ async function door<T extends object>(
   return { ok, data: data as Omit<T, 'ok'> }
 }
 
-/** The Accept and Reject doors take a proposal id and nothing else. */
+/** The Accept and Reject doors take a proposal id; Accept also the version that was on screen. */
 function onProposalDoor<T extends object>(
   channel: string,
-  work: (root: string, id: string) => Promise<({ ok: true } & T) | GlobalRefusal>
+  work: (
+    root: string,
+    id: string,
+    version: string | undefined
+  ) => Promise<({ ok: true } & T) | GlobalRefusal>
 ): void {
-  ipcMain.handle(channel, async (_e, args: { id?: unknown } | undefined) => {
+  ipcMain.handle(channel, async (_e, args: { id?: unknown; version?: unknown } | undefined) => {
     const id = args?.id
     if (typeof id !== 'string' || !PROPOSAL_ID.test(id)) return badArgs('not a proposal id')
-    return door(() => work(globalRoot(), id))
+    const version = typeof args?.version === 'string' ? args.version : undefined
+    return door(() => work(globalRoot(), id, version))
   })
 }
 
@@ -320,8 +325,8 @@ function registerGlobalMemoryHandlers(): void {
       return { ok: false as const, error: 'read-failed', detail: (err as Error).message }
     }
   })
-  onProposalDoor('memory:global:accept', (root, id) =>
-    acceptGlobalProposal(root, id, { now: new Date() })
+  onProposalDoor('memory:global:accept', (root, id, version) =>
+    acceptGlobalProposal(root, id, { now: new Date(), version })
   )
   onProposalDoor('memory:global:reject', (root, id) => rejectGlobalProposal(root, id))
   ipcMain.handle('memory:global:retire', async (_e, args: { page?: unknown } | undefined) => {
