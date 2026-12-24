@@ -31,7 +31,7 @@ const MASKED: [string, string, string][] = [
   [`{\\"${password}\\": \\"${V}\\"}`, V, password],
   [`['${password}' => '${V}']`, V, password],
   [`clientSecret: ${V}`, V, 'clientSecret:'],
-  [`apiKey:=${V}`, V, 'apiKey:='],
+  [`apiKey:=${V}`, V, 'apiKey:'],
   [`my API key: ${V}`, V, 'my API key:'],
   [`the private key = ${V}`, V, 'private key ='],
   [`access-key=${V}`, V, 'access-key='],
@@ -60,7 +60,7 @@ const MASKED: [string, string, string][] = [
   [`a senha é ${V}`, V, 'a senha é'],
   [`the passphrase is correct-horse!battery`, 'horse!battery', 'passphrase is'],
   // A token broken by one line break or one space.
-  [J('gh', 'p_', V.slice(0, 14), '\n', V, V.slice(0, 4)), V, 'gh'.slice(0, 0)],
+  [J('gh', 'p_', V.slice(0, 14), '\n', V, V.slice(0, 4)), V, ''],
   [J('gh', 'p_', V.slice(0, 14), ' ', V, ' please'), V, ' please'],
   [
     J('sk-', 'ant-', 'api03-', V, V.slice(0, 6), '\n', V, V.slice(0, 6)),
@@ -131,9 +131,11 @@ describe('the prompt mask', () => {
       'mysql -p ',
       ' -u a',
       'authorization: ',
+      '://a:1/@',
+      'mysql -px ',
+      'ghp_abc1ef ',
       `${password} is `,
       'sk-',
-      'ghp_abcdef ',
       'eyJabcdef.',
       'api key '
     ]
