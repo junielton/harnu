@@ -25,6 +25,10 @@ describe('english gate core', () => {
     expect(scan('src/renderer/src/i18n/en.json', '"a": "não"')).toHaveLength(1)
   })
 
+  it('gives a design mockup no exception: it is neither a locale file nor a fixture', () => {
+    expect(isAllowedPath('docs/design/2026-11-05-u3-7-docker-capacity/index.html')).toBe(false)
+  })
+
   it('ignores files it does not scan', () => {
     expect(scan('resources/icon.png', 'não')).toEqual([])
   })

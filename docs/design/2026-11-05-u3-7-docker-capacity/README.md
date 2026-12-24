@@ -20,7 +20,7 @@ Flow: `capacity-squeeze` — card (advice-offer) → dialog → Copy → Dismiss
 2. **Pool advice.** The standard 480px guided dialog: eyebrow, title, two numbered steps (daemon.json snippet with an inline Copy, then restart the daemon), a note "Harnu never edits this file. You'll only see this once.", and Dismiss. It is reached from a one-time callout on the card (state `advice-offer`).
 3. **Stale volume.** An Activity warning row (kind bar `--warning`) with the "Open Containers" action pill. Several affected projects fold into one grouped entry, same anatomy as the mission cue.
 
-Copy table (EN + pt-BR, "Paused"/"Pausada", never "parked") is in the index under Context.
+The English copy table ("Paused", never "parked") is in the index under Context; the translation lives in `src/renderer/src/i18n/pt-BR.json`.
 
 ## Open design questions
 
@@ -45,7 +45,7 @@ Copy table (EN + pt-BR, "Paused"/"Pausada", never "parked") is in the index unde
 ## Not covered
 
 - The Containers inspector (the "Open Containers" destination) and the existing Activity out-of-capacity notification.
-- Light theme, pt-BR rendering (copy table only), and narrow (< 800px) widths.
+- Light theme, pt-BR rendering, and narrow (< 800px) widths.
 
 ## Approved decisions (override the draft where they differ)
 
