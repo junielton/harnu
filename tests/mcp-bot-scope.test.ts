@@ -149,6 +149,24 @@ describe('refuses unlisted verbs', () => {
     for (const [op, args] of inside) expect(call(op, args).ok, op).toBe(true)
   })
 
+  it('a folder below the top of its repository is refused, a file there is not', () => {
+    const tops = ['/work/repo', '/work/repo-w1']
+    const at = (op: string, args: Record<string, unknown>): string | undefined =>
+      errorOf(
+        scopeCallRefusal({
+          op,
+          args,
+          scope: scope('make-changes'),
+          lookups: { ...lookups, inRepo: (p, top) => (top ? tops.includes(p) : inRepo(p)) }
+        })
+      )
+    const below = { folder: '/work/repo/sub' }
+    for (const op of ['create_worktree', 'list_worktrees', 'create_session', 'memory_read'])
+      expect(at(op, below), op).toBe('SCOPE_FOLDER')
+    expect(at('create_session', { folder: '/work/repo-w1' })).toBeUndefined()
+    expect(at('open_file', { path: '/work/repo/sub/a.md' })).toBeUndefined()
+  })
+
   it('a verb called without its folder uses the session’s own, and get_fleet lists as before', () => {
     for (const op of ['list_worktrees', 'browser_list', 'list_containers', 'mission_list'])
       expect(call(op), op).toEqual({ ok: true, args: { folder: '/work/repo' } })

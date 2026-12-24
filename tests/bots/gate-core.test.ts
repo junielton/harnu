@@ -109,6 +109,13 @@ const NOTES = ['memory', 'journal', 'proposals'].map((n) => `${HOME}/${n}`)
 const ALLOW_NOTES = NOTES.map((n) => `Edit(/${n}/**)`)
 
 describe('builds the gate settings', () => {
+  it('keeps the cards of a project that is in no repository', () => {
+    const { mainCheckout: _m, gitDir: _g, ...plain } = input('make-changes')
+    const s = settingsOf({ ...plain, workFolder: '/work/plain', otherWorktrees: [] })
+    expect(s.permissions.deny).toContain('Edit(//work/plain/.harnu/memory/**)')
+    expect(s.permissions.deny).toContain('Edit(//work/plain/.harnu/missions-v4/**)')
+  })
+
   const readOnly = ['Read', 'Grep', 'Glob', 'Skill']
   const shell = [...readOnly, 'Bash', 'WebFetch', 'WebSearch', 'Agent']
   const work = 'Edit(//work/repo/**)'
