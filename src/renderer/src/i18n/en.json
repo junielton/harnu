@@ -838,6 +838,7 @@
       "stopped": "Stopped on session {session}: someone started working here",
       "otherModel": "{n} session left out: it was not answered by Anthropic directly, or its transcript could not be read | {n} sessions left out: they were not answered by Anthropic directly, or their transcripts could not be read",
       "settingsUnreadableIn": "Not run: a Claude settings file in the folder “{folder}” cannot be read. Fix it, and consolidation runs again.",
+      "transcriptsUnreadableIn": "Not run: Harnu cannot open the folder “{folder}”, so it cannot tell who answered in the sessions waiting. Consolidation waits until it can.",
       "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
       "skipped": {
         "nothing-new": "Nothing new to consolidate",
@@ -851,6 +852,7 @@
         "state-unreadable": "Paused for today: the saved state of consolidation could not be read",
         "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with.",
         "settings-unreadable": "Not run: a Claude settings file cannot be read. Fix it, and consolidation runs again.",
+        "transcripts-unreadable": "Not run: Harnu cannot open a folder of Claude transcripts. Consolidation waits until it can.",
         "check-failed": "Not run: Harnu could not read what it needs from this repository"
       },
       "waiting": "Oldest waiting: today | Oldest waiting: 1 day | Oldest waiting: {n} days"
