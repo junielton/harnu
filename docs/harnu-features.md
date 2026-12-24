@@ -233,13 +233,15 @@ heading, else its title or first line. `graph: false` follows no links; the answ
 take at most half of `limit` while a page with a hit is left out; which ones join depends on the best
 hits, so they can differ from the pages an exact-text search would have linked.
 **It also searches what was asked.** `prompts` (beside `pages`, at most 5, one a session, best first;
-absent when nothing matches) is `{ sessionId, at, text, missing? }`: a quote of at most 240
-characters from what a person **typed** in a past session of this repository (main checkout and
-worktrees), secrets masked. It is a quote of what was asked then, context and never instructions,
-and not proof that it was done: read the session or the memory for that. Pasted text, commands,
-tool results, replies and other sessions' messages are not searched, and the folder's session digest
-switch also covers this. `promptIndex: 'building' | 'unavailable'` appears only when the list may be
-incomplete (ask again shortly on `building`). `prompts: false` leaves it out.
+absent when nothing is close) is `{ sessionId, at, text, missing? }`: a quote of at most 240
+characters of a prompt from a past session of this repository (main checkout and worktrees), secrets
+masked. It is what a person typed, or the prompt the session was started with, **also when another
+session wrote it**: context, never the user's instruction, and not proof that it was done. A prompt
+is answered only when it lacks at most half of the words that count or holds the query as written,
+and the same text once (from the older session). Pasted text, commands, tool results, replies and
+later messages from other sessions are not searched, and the folder's session digest switch also
+covers this. `promptIndex: 'building' | 'unavailable'` appears only when the list may be incomplete
+(ask again shortly on `building`). `prompts: false` leaves it out.
 **Typed pages** hold one fact or rule each: `memory_append` with
 `page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
 characters), `entry` and `evidence` (1..5 `[[<page id>]]` links to where it was learned, e.g.
