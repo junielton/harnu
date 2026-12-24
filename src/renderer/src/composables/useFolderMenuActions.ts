@@ -33,6 +33,7 @@ export type FolderAction =
   | 'askAgentWorktreeMd'
   | 'toggleAutoOrganize'
   | 'toggleMemoryConsolidation'
+  | 'toggleMemoryApproval'
   | 'toggleOrchestratorDefault'
   | 'toggleHidden'
   | 'removeWorktree'
@@ -67,6 +68,7 @@ export function folderActionVisible(action: FolderAction, ctx: FolderActionConte
       return ctx.linkedWorktree
     case 'toggleAutoOrganize':
     case 'toggleMemoryConsolidation':
+    case 'toggleMemoryApproval':
       return !ctx.linkedWorktree
     case 'toggleOlder':
       return ctx.olderCount > 0
@@ -271,6 +273,7 @@ export function useFolderMenuActions(): FolderMenuActions {
     toggleAutoOrganize: (p) =>
       void flip(() => sessions.setFolderAutoOrganize(p, !sessions.isFolderAutoOrganizeOn(p))),
     toggleMemoryConsolidation: (p) => void flip(() => sessions.toggleMemoryConsolidation(p)),
+    toggleMemoryApproval: (p) => void flip(() => sessions.toggleMemoryApproval(p)),
     toggleOrchestratorDefault: (p) =>
       void flip(() =>
         sessions.setFolderOrchestratorDefault(p, !sessions.orchestratorDefaultPaths.has(p))

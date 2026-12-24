@@ -160,10 +160,16 @@ import type { CanvasReadResult } from '../main/canvas-read'
 import type { CanvasWriteResult } from '../main/canvas-write'
 import type { WorktreeMdProbeResult, WorktreeMdCreateResult } from '../main/worktree-md-ipc'
 import type {
+  ApprovalSetResult,
   ConsolidationSetResult,
   ConsolidationViewResult,
-  MemoryReadResult
+  MemoryPageResult,
+  MemoryReadResult,
+  ProposalActionResult,
+  ProposalsResult,
+  WaitingRepo
 } from '../main/memory-ipc'
+import type { Accept } from '../main/memory-runner/proposals'
 import type {
   FolderMemoryLocationResult,
   SetGlobalResult,
@@ -374,6 +380,8 @@ export type {
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
 export type { MemoryReadResult } from '../main/memory-ipc'
 export type { ConsolidationView, TickReport } from '../main/memory-runner/runtime'
+export type { LaneRow, Lane, ActionCode } from '../main/memory-runner/proposals'
+export type { WaitingRepo } from '../main/memory-ipc'
 export type { MemoryPaneData } from '../main/mcp/memory-store'
 export type { DigestMeta } from '../main/mcp/memory-core'
 // T89 configurable memory location: the config union + the IPC envelopes the
@@ -2100,6 +2108,27 @@ const api = {
     ipcRenderer.invoke('memory:consolidation:set', { folder, on }),
   memoryConsolidationView: (folder: string): Promise<ConsolidationViewResult> =>
     ipcRenderer.invoke('memory:consolidation:view', { folder }),
+  // Memory U3: the approval switch, the proposals that wait and the ones that can be reverted.
+  memoryApprovalSet: (folder: string, on: boolean): Promise<ApprovalSetResult> =>
+    ipcRenderer.invoke('memory:approval:set', { folder, on }),
+  memoryProposals: (folder: string): Promise<ProposalsResult> =>
+    ipcRenderer.invoke('memory:proposals:list', { folder }),
+  memoryProposalAccept: (args: Accept & { folder: string }): Promise<ProposalActionResult> =>
+    ipcRenderer.invoke('memory:proposals:accept', args),
+  memoryProposalReject: (folder: string, id: string): Promise<ProposalActionResult> =>
+    ipcRenderer.invoke('memory:proposals:reject', { folder, id }),
+  memoryProposalRevert: (folder: string, id: string): Promise<ProposalActionResult> =>
+    ipcRenderer.invoke('memory:proposals:revert', { folder, id }),
+  memoryProposalsWaiting: (): Promise<{ ok: true; data: WaitingRepo[] }> =>
+    ipcRenderer.invoke('memory:proposals:waiting'),
+  onMemoryProposalsChanged: (cb: () => void): (() => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('memory:proposals:changed', handler)
+    return () => ipcRenderer.removeListener('memory:proposals:changed', handler)
+  },
+  /** A typed page or a digest of the repository's memory. */
+  memoryPageRead: (folder: string, page: string): Promise<MemoryPageResult> =>
+    ipcRenderer.invoke('memory:page:read', { folder, page }),
   // T89: configurable memory location. The GLOBAL default (Settings → Memory):
   memoryLocationGetGlobal: (): Promise<MemoryLocationConfig> =>
     ipcRenderer.invoke('memoryLocation:getGlobal'),

@@ -127,3 +127,37 @@ describe('consolidation view (memory U3)', () => {
     expect(memory.consolidation(WT)).toBeNull()
   })
 })
+
+describe('visibility of the Proposed tab', () => {
+  const off = {
+    enabled: false,
+    approval: false,
+    lastReport: null,
+    oldestPending: null,
+    pending: 0,
+    waiting: 0,
+    applied: 0
+  }
+  const view = vi.fn()
+
+  beforeEach(() => {
+    view.mockReset()
+    ;(window as unknown as { api: unknown }).api = { memoryConsolidationView: view }
+  })
+
+  it.each([
+    ['no tab: consolidation off, nothing waiting, nothing to revert', off, false],
+    ['a tab: consolidation on', { ...off, enabled: true }, true],
+    ['a tab: off, with a parked proposal', { ...off, waiting: 1 }, true],
+    ['a tab: off, with a log that cannot be read', { ...off, unreadable: 'proposals' }, true],
+    ['a tab: off, with only applied proposals', { ...off, applied: 3 }, true]
+  ])('%s', async (_, data, shows) => {
+    view.mockResolvedValue({ ok: true, data })
+    const memory = useMemoryStore()
+    expect(memory.showsProposed(WT)).toBe(false)
+
+    await memory.loadConsolidation(WT)
+
+    expect(memory.showsProposed(WT)).toBe(shows)
+  })
+})

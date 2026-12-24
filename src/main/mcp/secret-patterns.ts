@@ -295,11 +295,12 @@ export function redactSecrets(text: string): { text: string; kinds: string[] } {
 /**
  * C0 controls but tab and newline, DEL, C1 controls, the bidi embeddings, overrides and isolates
  * (U+202A–U+202E, U+2066–U+2069), and the zero-width space, word joiner and byte-order mark
- * (U+200B, U+2060, U+FEFF): what can hide, split or reorder text a digest quotes.
+ * (U+200B, U+2060, U+FEFF), and the tag characters (U+E0000–U+E007F): what can hide, split or
+ * reorder text a digest quotes.
  */
 const CONTROL_CHARS =
   // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g
+  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu
 
 /**
  * Whole terminal escape sequences, so colour codes do not leave `[32m` glued to a token: OSC

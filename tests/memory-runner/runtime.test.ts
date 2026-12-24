@@ -697,9 +697,13 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
 
     expect(await view(r)).toEqual({
       enabled: true,
+      approval: false,
+      waiting: 1,
+      applied: 1,
       lastReport: done,
       oldestPending: TODAY,
-      pending: 1
+      pending: 1,
+      unreadable: null
     })
 
     answer(reply([]))
@@ -761,7 +765,7 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
     digest(r, TODAY, 1)
     digest(r, TODAY, 2)
     // A proposal replaces the page it names only when both are about the same thing.
-    const about = { watches: ['notes-store'] }
+    const about = { watches: ['src/notes/store.ts'] }
     answer(reply([proposal('One file per note', about)]))
     await turn(r, true)
     await beat(r)
@@ -1572,5 +1576,84 @@ describe('a session Anthropic did not answer directly', () => {
 
     expect(await beat(r)).toMatchObject({ skipped: 'nothing-new', otherModel: 1 })
     expect(runs.spawned).toBe(0)
+  })
+})
+
+describe('a log that cannot be read says it is the log', () => {
+  const provider = (): void => {
+    write(
+      path.join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'),
+      JSON.stringify({ apiKeyHelper: '/bin/true' })
+    )
+  }
+
+  it.each<[string, () => void]>([
+    ['on its own', () => undefined],
+    ['with another provider configured', provider],
+    [
+      'with settings that do not parse',
+      () => void write(path.join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), '{ not json')
+    ]
+  ])('and names the file, not a check that failed, %s', async (_, configure) => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    write(path.join(r.memoryDir, 'proposals'), 'not a folder')
+    configure()
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'log-unreadable' })
+    expect(runs.spawned).toBe(0)
+    expect(notices).toEqual([expect.objectContaining({ description: 'proposals' })])
+  })
+
+  it('pauses when it breaks while the model is answering, and keeps the digest', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    digest(r, TODAY, 1)
+    await turn(r, true)
+    const log = path.join(r.memoryDir, 'proposals')
+    answer({ ...reply([proposal('One file per note')]), write: { file: log, content: 'x' } })
+
+    expect(await beat(r)).toMatchObject({ skipped: 'log-unreadable' })
+
+    expect(state().repos[r.memoryDir]).toMatchObject({ lastDigest: null, failures: null })
+    expect(state().spentAll.tokens).toBe(1000)
+    expect(pages(r)).toEqual([])
+    expect(notices).toEqual([expect.objectContaining({ description: 'proposals' })])
+  })
+})
+
+describe('a session left out and the proposal log', () => {
+  it('writes no line for it, only for the one that was sent', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    session(r, 1)
+    session(r, 2)
+    fs.appendFileSync(
+      path.join(root, 'transcripts', `${sessionId(1)}.jsonl`),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          model: 'glm-4.6',
+          content: [{ type: 'text', text: 'Local.' }]
+        }
+      }) + '\n'
+    )
+    const left = digest(r, TODAY, 1)
+    const sent = digest(r, TODAY, 2)
+    await turn(r, true)
+    answer(reply([proposal('One file per note')]))
+
+    expect(await beat(r)).toMatchObject({ digest: sent, otherModel: 1 })
+
+    const dir = path.join(r.memoryDir, 'proposals')
+    const lines = fs
+      .readdirSync(dir)
+      .flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean))
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.join()).not.toContain(left.slice(0, -3))
+    expect(lines.every((l) => l.includes(sent.slice(0, -3)))).toBe(true)
   })
 })

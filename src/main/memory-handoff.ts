@@ -31,6 +31,7 @@ import {
   type LastSession,
   pickNext,
   rankDecisions,
+  type DecisionEntry,
   type HandoffBranch,
   type HandoffInput,
   type HandoffPr,
@@ -44,7 +45,8 @@ import {
   splitFrontmatter,
   type Provenance
 } from './mcp/memory-core'
-import { resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
+import { entriesOf, parseEntries } from './mcp/memory-entries'
+import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
 import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
 import { cachedPrInputs } from './missions/facts'
 import { openEntry } from './missions/guard'
@@ -467,6 +469,36 @@ export function pendingHandoffWrite(memoryDir: string): Promise<void> | undefine
   return pending.get(path.resolve(memoryDir))
 }
 
+/** Pages parsed before the event loop gets a turn: thousands in one pass would hold it. */
+const PARSE_SLICE = 200
+
+/**
+ * The decisions of a memory, live or not: the typed pages of kind decision, then the entries of
+ * `decisions.md`, since `rankDecisions` breaks a tie of dates for the later one. `retracted`
+ * holds every retracted page, of any kind, since one of any kind may have replaced a decision.
+ */
+async function decisionsOf(
+  memoryDir: string
+): Promise<{ entries: DecisionEntry[]; retracted: Set<string> }> {
+  const written = parseEntries((await read(path.join(memoryDir, 'decisions.md'))) ?? '')
+  const entries: DecisionEntry[] = []
+  const retracted = new Set<string>()
+  const pages = await readTypedPages(memoryDir)
+  for (let i = 0; i < pages.length; i += PARSE_SLICE) {
+    await new Promise<void>((turn) => setImmediate(turn))
+    for (const file of pages.slice(i, i + PARSE_SLICE)) {
+      const decision = file.page.startsWith('pages/decision-')
+      // Another kind matters only when it is retracted, so most are never parsed.
+      if (!decision && !file.content.includes('\nretracted:')) continue
+      for (const e of entriesOf(file)) {
+        if (e.retracted) retracted.add(e.meta.id)
+        if (decision) entries.push({ ...e, page: file.page })
+      }
+    }
+  }
+  return { entries: [...entries, ...written.map((e) => ({ ...e, page: 'decisions' }))], retracted }
+}
+
 type MemoryLocation = Awaited<ReturnType<typeof resolveMemoryLocation>>
 
 async function derive(
@@ -543,7 +575,8 @@ async function derive(
     inFlight.push({ branch, card: '', title: '', ...(number !== undefined ? { pr: number } : {}) })
   }
 
-  const decisions = rankDecisions((await read(path.join(memoryDir, 'decisions.md'))) ?? '', {
+  const memory = await decisionsOf(memoryDir)
+  const decisions = rankDecisions(memory.entries, memory.retracted, {
     paths: state?.files.map((f) => f.path) ?? [],
     topics: branchWords(label)
   })

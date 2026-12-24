@@ -480,6 +480,8 @@ fleet-wide like the sidebar itself.
 | `file-text`                              | Markdown pane header / file row in the Explorer pane / "Copy transcript path" (§6)                                                                                                                                                                                     |
 | `notebook-text`                          | Memory pane header / "Project memory" item (FolderMenu)                                                                                                                                                                                                                |
 | `brain`                                  | Memory consolidation switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                              |
+| `user-check`                             | Memory approval switch (FolderMenu → Agent access ▸)                                                                                                                                                                                                                   |
+| `undo-2`                                 | Revert an applied memory proposal (Memory pane "Proposed" tab)                                                                                                                                                                                                         |
 | `notebook-pen`                           | Today's note in the `+` of a tab strip (§6 "Notes picker")                                                                                                                                                                                                             |
 | `arrow-up-right`                         | Open the source session of a digest (Memory pane timeline, T79)                                                                                                                                                                                                        |
 | `file-plus`                              | New markdown file (Explorer pane header — Cluster E, creates + opens in edit mode)                                                                                                                                                                                     |
@@ -6498,7 +6500,9 @@ strip (`bg-bg`, `px-2`), `role=tablist`. Each tab: `padding 6px`, 11.5px; active
 translated in pt-BR).
 
 **"Proposed" tab (memory U3).** The last tab, so showing it moves no other. It exists
-only where memory consolidation is on for the repo. Its first row is the **sweep
+where memory consolidation is on for the repo, and also while a proposal waits for the
+operator or an applied one can still be reverted, so nothing is left without a way out
+when consolidation is turned off. Its first row is the **sweep
 line** (`data-testid="memory-sweep-line"`): one `flex` row, `items-baseline`,
 `justify-between`, `gap 12px`, `flex-wrap`, `padding 7px 8px`, `rounded-sm`,
 `bg-surface`, `border --border`. Left, 12px `--text-2`: the last beat in words
@@ -6514,6 +6518,58 @@ and the line says consolidation waits until it can be opened. When sessions were
 left out because Anthropic did not answer them directly, or their transcript could not be read, the line ends with their count,
 after a middle dot. No icon and no
 button; the header's reload refreshes it, and opening the tab re-reads it.
+
+**The lane (`MemoryProposedLane.vue`), under the sweep line.** Two lists with an eyebrow
+heading each (`text-eyebrow`, `--text-4`), 10px above: **Waiting for you** (parked
+proposals, oldest first) and **Applied** (the last 50 that can be reverted, newest
+first). A list with no rows has no heading; both empty → one line, 12px `--text-3`. No
+counters, filters or bulk actions. One row anatomy for both lists, `rounded-sm`,
+`border --border`, `padding 7px 8px`, 4px between rows:
+
+- **Head line** (`flex`, `items-center`, gap 8px): a toggle button (`chevron-right`
+  12px `--text-4`, turned 90° when open; the **title**, 12px `--text`, truncated, full in
+  `title`; the **kind** chip, the Badge _Default_ triple, `text-eyebrow`). An applied row
+  ends with two **16px cells, 4px apart**: _open page_ (`file-text`) and _revert_
+  (`undo-2`), icon 12px, each with `title` and `aria-label`. A row a newer page replaced
+  keeps the revert cell empty, so nothing moves.
+- **Facts** (11px `--text-4`, indented 18px): "Replaces “…”" (parked: "Would replace",
+  a weak match: "May replace"), "Replaced by “…”".
+- **Why it waits** (parked only, 11.5px `--text-3`, indented 18px): one sentence for the
+  park reason, then what the buttons will do. A weak match that parked for another reason
+  says both sentences. A reason about replacing a page that is gone by now says instead
+  that what it would have replaced is gone. What the operator rejected or reverted before
+  says "You took this back before." Where the target is a line of `decisions.md`, the
+  second sentence says the entry stays in the file, marked as replaced. A row whose page
+  exists shows one sentence at a time: "edit it first" while the edited title and text are
+  still that page's, then, once they differ, that accepting writes it beside the existing
+  page.
+- **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`),
+  never markdown or HTML, since a model wrote it from transcripts; then the **source
+  digest** as a text button, or, when the file is gone, plain text saying it is missing.
+- **Actions** (parked only, gap 6px, small text buttons): **Accept** (accent) · **Edit** ·
+  **Reject** (`--red`). A weak match has **Replace** (accent) and **Keep both** instead of
+  Accept, whatever the row parked for. A row whose page already exists has Edit and Reject
+  only. **Edit** swaps the
+  body for a title input and a body textarea, with the focus in the title; the accept
+  buttons then take the edited text, and **Cancel** restores the row and takes the focus
+  back to **Edit**.
+
+**Page view.** _Open page_ and the source digest replace the lists with the page: a
+**Back to proposals** text button, the title (13px / 600) and `MarkdownRenderer` over the
+page without its frontmatter. The focus goes to **Back**, and Back returns it to the button
+that opened the page.
+
+**Refusals and focus.** An action that could not be done writes one sentence in a
+`role="status"` line above the lists (12px `--warning`) and re-reads the lane. After an
+accept, a reject or a revert the focus moves to the next row's toggle (the previous one
+on the last row, the lane itself when none is left, the pane's body when the tab goes
+with it). An edit under way on one row survives an answer to another. Accept retires only
+the text the row showed: if the target changed since, nothing is written and the sentence
+says so. A failed write names the file.
+
+**A log that cannot be used.** When a month of the proposal log, or its folder, cannot be
+read or written, one 12px `--warning` sentence names it and replaces both lists and the
+empty line. The tab stays, and the sweep line says the run is paused.
 
 **Body (scroll, `padding 14px 16px`).**
 
@@ -7433,6 +7489,11 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   (12.5px / 19px, `--text-2`): what is sent, that it goes to Anthropic, and that
   another provider means it does not run. Its footer is Cancel (ghost, initial focus)
   and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off.
+
+- **Toggle "Ask before writing memory"** (icon `user-check`, memory U3), right after the
+  consolidation switch and **only while consolidation is on**: every proposal then waits
+  in the "Proposed" tab. **Default OFF.** Alternates "Ask before writing memory" / "Write
+  memory without asking"; flips at once, no dialog. Per REPO, like consolidation.
 
 - **Toggle "New sessions start as Orchestrator"** (icon `crown`, T344), right
   after auto-organize — the per-FOLDER switch for whether every plain new
@@ -10347,6 +10408,10 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 - **Revealed from the Fleet:** a Fleet card's **Open in Needs you** opens the section (the `⌘⇧A` path),
   scrolls the session's row into view (`block: nearest`), runs the jump flash once (§7) and moves the
   focus to the question row. No new token.
+- **Memory proposals row (memory U3):** one per repo with parked proposals, after the
+  questions. Same anatomy as a question row (`NeedsYouRow`, which both use): the text is
+  "{n} memory proposals wait for you", the sub-line the repo's alias. A click selects the
+  folder and opens its Memory pane on the "Proposed" tab.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,

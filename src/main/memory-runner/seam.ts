@@ -28,12 +28,19 @@ import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
 import { readFrom, type ReadResult } from '../your-move/transcript'
 import {
+  getUserProjectMemoryApproval,
   getUserProjectMemoryConsolidation,
   readUserProjects,
   setUserProjectMemoryConsolidation,
   type UserProjectsFile
 } from '../user-projects'
 import { checkoutLabel } from '../../shared/checkout-label'
+import {
+  comparedBody,
+  normalizeBreaks,
+  normalizedTitle,
+  stripHidden
+} from '../../shared/memory-duplicate'
 
 type Exact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
@@ -70,6 +77,7 @@ type ResolveFolderRouting = (
   kind: string | undefined
 ) => Promise<ResolvedRouting>
 
+type TextRule = (text: string) => string
 type ReadFrom = (path: string, offset: number | { tail: number }) => Promise<ReadResult>
 type GetFleetFolders = () => Promise<FolderEntry[]>
 type FleetProjectsRoot = () => string
@@ -100,6 +108,10 @@ export const readMissionsDedupedPinned: Exact<typeof readMissionsDeduped, ReadMi
 export const parseCardPinned: Exact<typeof parseCard, ParseCard> = true
 export const rawRmPinned: Exact<typeof rawRm, RawRm> = true
 export const readUserProjectsPinned: Exact<typeof readUserProjects, ReadUserProjects> = true
+export const getUserProjectMemoryApprovalPinned: Exact<
+  typeof getUserProjectMemoryApproval,
+  GetConsolidation
+> = true
 export const getUserProjectMemoryConsolidationPinned: Exact<
   typeof getUserProjectMemoryConsolidation,
   GetConsolidation
@@ -118,6 +130,10 @@ export const headlessArgvPinned: Exact<typeof headlessArgv, HeadlessArgv> = true
 export const headlessFlagPinned: Exact<typeof headlessFlag, HeadlessFlag> = true
 export const claudeBootResolverPinned: Exact<typeof claudeBootResolver, ClaudeBootResolver> = true
 export const checkoutLabelPinned: Exact<typeof checkoutLabel, CheckoutLabel> = true
+export const comparedBodyPinned: Exact<typeof comparedBody, TextRule> = true
+export const normalizeBreaksPinned: Exact<typeof normalizeBreaks, TextRule> = true
+export const normalizedTitlePinned: Exact<typeof normalizedTitle, TextRule> = true
+export const stripHiddenPinned: Exact<typeof stripHidden, TextRule> = true
 export const resolveFolderRoutingPinned: Exact<typeof resolveFolderRouting, ResolveFolderRouting> =
   true
 export const isNoiseEntryPinned: Exact<typeof isNoiseEntry, IsNoiseEntry> = true
@@ -128,15 +144,19 @@ export {
   atomicWriteFile,
   checkoutLabel,
   claudeBootResolver,
+  comparedBody,
   fleetProjectsRoot,
   getFleetFolders,
   getTaskState,
+  getUserProjectMemoryApproval,
   getUserProjectMemoryConsolidation,
   headlessArgv,
   headlessFlag,
   isChainParticipant,
   isFolderDenied,
   isNoiseEntry,
+  normalizeBreaks,
+  normalizedTitle,
   readFrom,
   parseCard,
   rawRm,
@@ -146,5 +166,6 @@ export {
   resolveFolderRouting,
   sanitizeSpawnEnv,
   setUserProjectMemoryConsolidation,
-  spawnChild
+  spawnChild,
+  stripHidden
 }

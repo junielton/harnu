@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
@@ -8,6 +8,7 @@ import { useMemoryStore } from '../stores/memory'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import MemoryProposedLane from './MemoryProposedLane.vue'
 import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
@@ -50,16 +51,36 @@ const folderName = computed<string>(() => basename(paneFolder.value))
 type Tab = 'hot' | 'decisions' | 'timeline' | 'proposed'
 const tab = ref<Tab>('hot')
 
-/** Memory U3: the "Proposed" tab exists only where consolidation is on, and comes last. */
+/**
+ * Memory U3: the "Proposed" tab comes last. It exists where consolidation is on, and wherever a
+ * proposal still waits or can be reverted.
+ */
 const consolidation = computed(() => memory.consolidation(paneFolder.value))
 const tabs = computed<Tab[]>(() =>
-  consolidation.value?.enabled
+  memory.showsProposed(paneFolder.value)
     ? ['hot', 'decisions', 'timeline', 'proposed']
     : ['hot', 'decisions', 'timeline']
 )
 watch(tabs, (next) => {
-  if (!next.includes(tab.value)) tab.value = 'hot'
+  if (next.includes(tab.value)) return
+  tab.value = 'hot'
+  // Answering the last proposal can take the tab, and the focused row with it: stay in the pane.
+  const at = document.activeElement
+  if (at === document.body || rootEl.value?.contains(at)) {
+    void nextTick(() => bodyEl.value?.focus())
+  }
 })
+
+// "Needs you" asks this folder's pane for the tab, whether the pane is new or already open.
+watch(
+  () => memory.proposedAsked,
+  (asked) => {
+    if (!asked || asked !== paneFolder.value) return
+    memory.proposedAsked = null
+    selectTab('proposed')
+  },
+  { immediate: true }
+)
 
 /** The last beat in words: what a tick did, how it ended, or why it did not run. */
 /** The reasons that name where they were found: a worktree, or a folder that cannot be opened. */
@@ -128,6 +149,8 @@ async function load(force = false): Promise<void> {
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
   void memory.loadConsolidation(folder)
+  // The lane reads itself when it appears; the header's reload reads it again.
+  if (force) void memory.loadLane(folder)
   const data = await memory.load(folder, { force })
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
@@ -298,23 +321,25 @@ useFocusRegion(props.pane.id, rootEl, {
       <!-- Loading / error / empty-memory states -->
       <!-- Memory U3: the sweep line, the first row of the "Proposed" tab. Shown whether or not the
            repository has memory files yet: the sweep is what writes them. -->
-      <div
-        v-if="tab === 'proposed'"
-        class="flex flex-wrap items-baseline justify-between rounded-sm border border-border bg-surface"
-        style="gap: 12px; padding: 7px 8px"
-        data-testid="memory-sweep-line"
-      >
-        <span class="min-w-0 text-text-2" style="font-size: 12px" :title="sweepAt">{{
-          sweepText
-        }}</span>
-        <span
-          v-if="waitingDays !== null"
-          class="shrink-0 whitespace-nowrap tabular-nums text-text-4"
-          style="font-size: 10.5px"
-          data-testid="memory-sweep-waiting"
-          >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
+      <template v-if="tab === 'proposed'">
+        <div
+          class="flex flex-wrap items-baseline justify-between rounded-sm border border-border bg-surface"
+          style="gap: 12px; padding: 7px 8px"
+          data-testid="memory-sweep-line"
         >
-      </div>
+          <span class="min-w-0 text-text-2" style="font-size: 12px" :title="sweepAt">{{
+            sweepText
+          }}</span>
+          <span
+            v-if="waitingDays !== null"
+            class="shrink-0 whitespace-nowrap tabular-nums text-text-4"
+            style="font-size: 10.5px"
+            data-testid="memory-sweep-waiting"
+            >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
+          >
+        </div>
+        <MemoryProposedLane :folder="paneFolder" />
+      </template>
 
       <div v-else-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.loading') }}

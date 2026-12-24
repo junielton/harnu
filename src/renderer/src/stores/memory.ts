@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { ConsolidationView, MemoryPaneData } from '../../../preload'
+import type { ConsolidationView, Lane, MemoryPaneData, WaitingRepo } from '../../../preload'
 
 /**
  * Project-memory data cache (T79 S3). A thin shared cache over the confined
@@ -108,5 +108,52 @@ export const useMemoryStore = defineStore('memory', () => {
     views.value = next
   }
 
-  return { cache, peek, load, invalidate, consolidation, loadConsolidation }
+  /**
+   * Whether the pane has a "Proposed" tab: consolidation on, or something still waiting for the
+   * operator or still theirs to take back.
+   */
+  function showsProposed(folder: string): boolean {
+    const view = consolidation(folder)
+    return !!view && (view.enabled || view.waiting > 0 || view.applied > 0 || !!view.unreadable)
+  }
+
+  // Memory U3 S-5: folder → the proposals its lane lists.
+  const lanes = ref<Map<string, Lane>>(new Map())
+
+  function lane(folder: string): Lane | null {
+    return lanes.value.get(folder) ?? null
+  }
+
+  async function loadLane(folder: string): Promise<void> {
+    if (!folder) return
+    const res = await window.api.memoryProposals(folder).catch(() => null)
+    if (!res?.ok) return
+    lanes.value = new Map(lanes.value).set(folder, res.data)
+  }
+
+  /** Repositories with proposals waiting: one "Needs you" row each. */
+  const waiting = ref<WaitingRepo[]>([])
+
+  async function loadWaiting(): Promise<void> {
+    const res = await window.api.memoryProposalsWaiting?.().catch(() => null)
+    waiting.value = res?.ok ? res.data : []
+  }
+
+  /** The repository folder whose pane was asked to show "Proposed", until a pane takes it. */
+  const proposedAsked = ref<string | null>(null)
+
+  return {
+    cache,
+    peek,
+    load,
+    invalidate,
+    consolidation,
+    loadConsolidation,
+    showsProposed,
+    lane,
+    loadLane,
+    waiting,
+    loadWaiting,
+    proposedAsked
+  }
 })

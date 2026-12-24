@@ -39,6 +39,7 @@ beforeEach(() => {
     })),
     memoryConsolidationView: view,
     memoryConsolidationSet: set,
+    memoryProposals: vi.fn(async () => ({ ok: true, data: { parked: [], applied: [] } })),
     foldersLoad: vi.fn(async () => []),
     userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] }))
   }
@@ -84,6 +85,20 @@ describe('the Proposed tab of the memory pane', () => {
     const line = wrapper.find('[data-testid="memory-sweep-line"]')
     expect(line.text()).toContain(en.memoryPane.sweep.skipped['other-provider'])
     expect(wrapper.find('[data-testid="memory-sweep-waiting"]').text()).toMatch(/\d+ days/)
+    wrapper.unmount()
+  })
+})
+
+describe('the order of the Proposed tab', () => {
+  it('has the sweep line above the lane', async () => {
+    consolidation({ lastReport: null })
+    const wrapper = await pane()
+    await proposedTab(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const line = wrapper.find('[data-testid="memory-sweep-line"]').element
+    const empty = wrapper.findAll('p').find((p) => p.text() === en.memoryPane.proposed.empty)!
+    expect(line.compareDocumentPosition(empty.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     wrapper.unmount()
   })
 })
@@ -156,6 +171,17 @@ describe('what else the sweep line says', () => {
     expect(text).toContain(words)
     expect(text).toMatch(/answered by Anthropic directly/)
     expect(text).toMatch(/could not be read/)
+  })
+
+  it('says both that the proposal log is in the way and how many were left out', async () => {
+    const text = await line({
+      kind: 'memory-sweep',
+      at,
+      skipped: 'log-unreadable',
+      otherModel: 2
+    })
+    expect(text).toContain(en.memoryPane.sweep.skipped['log-unreadable'])
+    expect(text).toContain('2 sessions left out')
   })
 
   it('says which folder has a settings file that cannot be read', async () => {

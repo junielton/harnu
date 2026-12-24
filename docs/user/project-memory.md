@@ -83,7 +83,7 @@ Harnu writes `hot.md` itself, from facts it can read, without calling a model an
 | Last session       | What the last session concluded, quoted from its digest, in that conversation's language. A session that concluded nothing leaves the newest digest of the same branch quoted, with its age. Left out when there is none.                                                                           |
 | Open questions     | What the mission waits on, the spec's open decisions and the last session's open questions, at most five.                                                                                                                                                                                           |
 | Failed approaches  | Surprises recorded on the mission and reverted commits.                                                                                                                                                                                                                                             |
-| Recent decisions   | Decisions about the same files or words first, then the newest.                                                                                                                                                                                                                                     |
+| Recent decisions   | The live decisions, from `decisions.md` and decision pages: those about the same files or words first, then the newest.                                                                                                                                                                             |
 | Branches in flight | Other branches with work in progress, at most five.                                                                                                                                                                                                                                                 |
 | Notes              | Free text left by a session (see below). It is the only part Harnu keeps as written.                                                                                                                                                                                                                |
 
@@ -105,9 +105,9 @@ Right-click a folder and choose **Folder settings ▸ Project memory** to open a
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)).
 
-- **Proposed** — only with consolidation on. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is.
+- **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
-The pane itself doesn't have edit or save controls — it's a viewer. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
+The other tabs are a viewer, with no edit or save controls. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
 
 ## Decisions that replace each other
 
@@ -145,7 +145,7 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **What it sends.** Transcript excerpts and digests of that repository's sessions, the folder's name, and the titles of the decisions and pages it already has. They go to Anthropic through your own `claude` CLI, with its login, unless the environment Harnu itself was started with, or what your organization's managed settings set, points it elsewhere. The call has no tools and no access to your files. The model is the `scout` row of the folder's **Startup options…** (Haiku by default).
 
-**With another provider it does not run.** The call reads no settings file and none of your Startup options, so it cannot use a custom endpoint, another provider or another key. Consolidation reads the settings a new session would get, in the main folder and in any of its worktrees. Where one of them names another (an endpoint in **Startup options…**, or a base URL, an API key or token, a Bedrock, Vertex or Foundry switch, or `apiKeyHelper` in a `settings.json` it reads), consolidation does not run and the Proposed tab says so, naming the worktree when it is one. A settings file that cannot be read or does not parse holds it too, and the tab says that instead; an empty one is no settings. The settings are read when consolidation is about to run, so a digest from a worktree that has been removed since is treated like any other. Support for custom endpoints is not built yet.
+**With another provider it does not run.** The call reads no settings file and none of your Startup options, so it cannot use a custom endpoint, another provider or another key. Consolidation reads the settings a new session would get, in the main folder and in any of its worktrees. Where one of them names another (an endpoint in **Startup options…**, or a base URL, an API key or token, a Bedrock, Vertex or Foundry switch, or `apiKeyHelper` in a `settings.json` it reads), consolidation does not run and the Proposed tab says so, naming the worktree when it is one. A settings file that cannot be read or does not parse holds it too, and the tab says that instead; an empty one is no settings. The settings are read when consolidation is about to run, so a digest from a worktree that has been removed since is treated like any other. Only the call stops: what already waits can still be accepted, edited, rejected or reverted, since none of that sends anything. Support for custom endpoints is not built yet.
 
 **Sessions Anthropic did not answer directly are left out.** A provider picked for one session, or exported in a shell, is in no settings file, so consolidation also reads who answered in each session's whole transcript: the model's name and the message's id. A session that was not answered by Anthropic directly, or whose transcript could not be read, is never sent, and the Proposed tab counts it. That holds for sessions on Amazon Bedrock or Google Vertex AI too, even when Harnu itself was started on one. A gateway that passes on Anthropic's own names and ids, or a transcript that is gone, cannot be told apart. Nor can a session sent to Microsoft Foundry or Claude Platform on AWS by a variable set in a shell: they may answer with the same names and ids. If Harnu cannot open a folder of Claude Code's transcripts, consolidation waits, leaves nothing out for it, and the Proposed tab names the folder. The titles of decisions and pages are sent whichever session wrote them.
 
@@ -157,7 +157,30 @@ Consolidation reads your past sessions and writes what they decided into project
 
 **What it writes.** [Typed pages](#typed-pages) in `.harnu/memory/pages/`, with `author: worker`, each citing the session it came from. A newer page can mark an older one of its own as replaced. It never rewrites or retires a page or a decision that you or a session wrote.
 
-**What it does not do yet.** A finding that is not solid enough to write is only counted: there is no list to review and no undo button. To see what was written, look in `pages/`. To take a page back, add a `retracted: YYYY-MM-DD` line to the block at its top: what it had replaced is recalled again. Do not delete the file, which leaves the older one marked as replaced.
+### What waits for you
+
+Harnu writes a finding by itself only when nothing about it asks for a second pair of eyes. These wait in the **Proposed** tab instead, each with one sentence saying why:
+
+- every **rule**, because a rule changes what later sessions do;
+- text with a link, a command or a code block in it;
+- text that quotes tool output, which can carry instructions from outside;
+- one that would replace something a person or a session wrote;
+- a **weak match**: it shares only one subject with the page it would replace (a topic word, or a file that more than one page of that kind is about);
+- anything you **rejected or reverted before**: a later session that says the same (the same kind and title) waits instead of writing it again. Accepting it lifts that.
+
+[Needs you](approval-inbox.md#needs-you) shows one row per repository with proposals waiting; click it to open the tab.
+
+**A row** is the title, the kind and what it replaces. Click it to read the text and to open the session digest it came from; if that file is gone, the row says so.
+
+**Accept** writes the page under your name and retires the page it replaces, if there is one. **Edit** lets you change the title and text first. **Reject** writes nothing. Whenever the match is weak, whatever else the row waits for, Accept becomes **Replace** (write it and retire the old page) and **Keep both** (write it and leave the old one standing). A row whose page already exists can only be edited or rejected; once you change its title or text, accepting it writes it beside the existing page. For a line of `decisions.md`, replacing keeps the line in the file, marked as replaced. If the old text changed after you opened the tab, nothing is written and the row asks you to read it again. Invisible and text-direction characters are removed before you see a proposal.
+
+**Applied** lists the last 50 that can be taken back. **Open page** shows the page; **Revert** adds a `retracted: YYYY-MM-DD` line to the block at its top, so it no longer comes up in search or recall, and whatever it had replaced comes back. You can add that line by hand too. No file is deleted. A page that a newer one replaced has no revert: the row names the newer one, and reverting that one comes first. Do not delete a page file by hand: that leaves the older one marked as replaced.
+
+**Ask before writing memory.** With consolidation on, the same **Agent access** menu has this switch, off by default. On, every proposal waits for you. **Write memory without asking** turns it off; what is already waiting stays until you answer it.
+
+**The trail.** Every proposal and what became of it is logged in `.harnu/memory/proposals/`, one file per month. Search does not read it. A refused proposal keeps only the reason, never its text. Two machines writing the same committed log at once can give two proposals one id; Harnu then does nothing with either and says so, until you change one id in the file.
+
+**If the log cannot be read or written** (its permissions, or a folder where a month's file should be), consolidation pauses for that project, you are told once a day, and the Proposed tab names what is in the way instead of listing proposals. Fix or move it and everything comes back.
 
 **If you have automations watching `.harnu/memory/`**, a consolidation run that writes there starts them.
 

@@ -1,9 +1,30 @@
-import { ipcMain } from 'electron'
-import { resolve } from 'node:path'
+import { BrowserWindow, ipcMain } from 'electron'
+import { basename, resolve } from 'node:path'
 import { isPathAllowed } from './settings'
-import { readUserProjects } from './user-projects'
+import {
+  getUserProjectMemoryApproval,
+  readUserProjects,
+  setUserProjectMemoryApproval
+} from './user-projects'
 import { scanFolders } from './claude-reader'
-import { readMemoryForFolder, type MemoryPaneData } from './mcp/memory-store'
+import {
+  readMemoryForFolder,
+  readMemoryPage,
+  resolveMemoryLocation,
+  type MemoryPaneData
+} from './mcp/memory-store'
+import {
+  acceptProposal,
+  digestPageOf,
+  laneCounts,
+  listLane,
+  onProposalsChanged,
+  rejectProposal,
+  revertProposal,
+  type Accept,
+  type ActionResult,
+  type Lane
+} from './memory-runner/proposals'
 import {
   memoryConsolidationView,
   setMemoryConsolidation,
@@ -71,7 +92,93 @@ async function confine(raw: string): Promise<{ folder: string } | { code: Memory
   return isPathAllowed(folder, await knownRoots()) ? { folder } : { code: 'outside-roots' }
 }
 
+export type ApprovalSetResult = { ok: true; on: boolean } | { ok: false; code: MemoryDenyCode }
+export type ProposalsResult = { ok: true; data: Lane } | { ok: false; code: MemoryDenyCode }
+export type ProposalActionResult = ActionResult | { ok: false; code: MemoryDenyCode }
+export type MemoryPageResult = { ok: true; content: string } | { ok: false }
+
+/** A repository with proposals waiting: one "Needs you" row. */
+export interface WaitingRepo {
+  folder: string
+  alias: string
+  count: number
+  /** Epoch ms of the oldest one. */
+  since: number
+}
+
+/** Every pinned repository with a parked proposal, its switch on or off. */
+async function waitingRepos(): Promise<WaitingRepo[]> {
+  const { projects } = await readUserProjects()
+  const seen = new Map<string, WaitingRepo>()
+  for (const project of projects) {
+    try {
+      const { memoryDir, checkout } = await resolveMemoryLocation(project.path)
+      if (seen.has(memoryDir)) continue
+      const { waiting, since } = await laneCounts(memoryDir)
+      const alias = projects.find((p) => p.path === checkout)?.alias ?? basename(checkout)
+      seen.set(memoryDir, { folder: checkout, alias, count: waiting, since })
+    } catch (err) {
+      console.warn('[memory] could not count proposals:', (err as Error).message)
+    }
+  }
+  return [...seen.values()].filter((r) => r.count > 0)
+}
+
+/** A typed page or a digest of a repository's memory, and nothing else. */
+async function readEvidencePage(memoryDir: string, page: string): Promise<MemoryPageResult> {
+  if (typeof page !== 'string' || !/^(pages|sessions)\/[^/\\]+$/.test(page)) return { ok: false }
+  const at = page.startsWith('sessions/') ? await digestPageOf(memoryDir, page) : page
+  const read = at ? await readMemoryPage(memoryDir, at) : null
+  return read?.ok ? { ok: true, content: read.content } : { ok: false }
+}
+
+/** One lane call: the folder confined, then the repository's memory. */
+function onMemory<A extends { folder: string }, T>(
+  channel: string,
+  work: (memoryDir: string, args: A) => Promise<T>
+): void {
+  ipcMain.handle(channel, async (_e, args: A) => {
+    const at = await confine(args?.folder)
+    if ('code' in at) return { ok: false, code: at.code }
+    return work((await resolveMemoryLocation(at.folder)).memoryDir, args)
+  })
+}
+
 export function registerMemoryReadHandlers(): void {
+  onProposalsChanged(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('memory:proposals:changed')
+    }
+  })
+  onMemory('memory:proposals:list', async (memoryDir) => ({
+    ok: true,
+    data: await listLane(memoryDir)
+  }))
+  onMemory<Accept & { folder: string }, ActionResult>('memory:proposals:accept', (memoryDir, a) =>
+    acceptProposal(memoryDir, a)
+  )
+  onMemory<{ folder: string; id: string }, ActionResult>('memory:proposals:reject', (dir, a) =>
+    rejectProposal(dir, a.id)
+  )
+  onMemory<{ folder: string; id: string }, ActionResult>('memory:proposals:revert', (dir, a) =>
+    revertProposal(dir, a.id)
+  )
+  onMemory<{ folder: string; page: string }, MemoryPageResult>('memory:page:read', (dir, a) =>
+    readEvidencePage(dir, a.page)
+  )
+  ipcMain.handle('memory:proposals:waiting', async () => ({
+    ok: true,
+    data: await waitingRepos()
+  }))
+  ipcMain.handle(
+    'memory:approval:set',
+    async (_e, args: { folder: string; on: boolean }): Promise<ApprovalSetResult> => {
+      const at = await confine(args?.folder)
+      if ('code' in at) return { ok: false, code: at.code }
+      await setUserProjectMemoryApproval(at.folder, args.on === true)
+      return { ok: true, on: await getUserProjectMemoryApproval(at.folder) }
+    }
+  )
   ipcMain.handle(
     'memory:consolidation:set',
     async (_e, args: { folder: string; on: boolean }): Promise<ConsolidationSetResult> => {

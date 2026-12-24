@@ -272,11 +272,12 @@ function pathsOverlap(a: string, b: string): boolean {
   return x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)
 }
 
-function looksLikePath(watch: string): boolean {
+export function looksLikePath(watch: string): boolean {
   return watch.includes('/') || /\.[A-Za-z0-9]+$/.test(watch)
 }
 
-function entryMatches(watches: readonly string[], q: RecallQuery): boolean {
+/** Whether any of an entry's watches names a queried path or topic. */
+export function entryMatches(watches: readonly string[], q: RecallQuery): boolean {
   const haystack = q.topics.join('\n').toLowerCase()
   for (const w of watches) {
     if (looksLikePath(w)) {
@@ -286,6 +287,14 @@ function entryMatches(watches: readonly string[], q: RecallQuery): boolean {
     }
   }
   return false
+}
+
+/**
+ * Whether an entry is live: not retracted, and not replaced. A replacement that was retracted
+ * (`retracted`, from {@link retractedIds}) no longer holds.
+ */
+export function isLive(e: ParsedEntry, retracted: ReadonlySet<string>): boolean {
+  return !e.retracted && !(e.meta.supersededBy && !retracted.has(e.meta.supersededBy))
 }
 
 /**
@@ -303,7 +312,7 @@ export function recallEntries(
   const retracted = retractedIds(files)
   for (const f of files) {
     for (const e of entriesOf(f)) {
-      if (e.retracted || (e.meta.supersededBy && !retracted.has(e.meta.supersededBy))) continue
+      if (!isLive(e, retracted)) continue
       if (!e.meta.watches?.length || !entryMatches(e.meta.watches, query)) continue
       hits.push({ page: f.page, line: e.startLine, text: e.title })
       if (hits.length >= max) return hits

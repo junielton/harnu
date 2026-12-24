@@ -12,7 +12,7 @@
 import en from '../handoff-labels/en.json'
 import ptBR from '../handoff-labels/pt-BR.json'
 import { createHash } from 'node:crypto'
-import { parseEntries, recallEntries } from './memory-entries'
+import { entryMatches, isLive, type ParsedEntry } from './memory-entries'
 import { sanitizeQuoted } from './secret-patterns'
 
 export interface HandoffLabels {
@@ -77,7 +77,8 @@ export interface HandoffInput {
   lastSession?: LastSession
   questions: Array<{ id: string; text: string; origin: string }>
   failed: Array<{ text: string; ref: string }>
-  decisions: Array<{ id: string; text: string }>
+  /** `page` is where the decision is written; `decisions` when not set. */
+  decisions: Array<{ id: string; text: string; page?: string }>
   inFlight: Array<{ branch: string; card: string; title: string; pr?: number }>
   notes: string
 }
@@ -227,7 +228,7 @@ function render(input: HandoffInput, step: number): string {
       labels.recentDecisions,
       input.decisions
         .slice(0, DECISIONS_MAX)
-        .map((d) => `- ${d.id} · ${line(d.text)} ([[decisions]])`)
+        .map((d) => `- ${d.id} · ${line(d.text)} ([[${d.page ?? 'decisions'}]])`)
     )
   if (step < 1)
     add(
@@ -341,27 +342,33 @@ export function branchWords(name: string): string[] {
     .filter((w) => w.length > 2 && !/^\d+$/.test(w) && !BRANCH_STOPWORDS.has(w))
 }
 
+/** One decision of the memory: an entry of `decisions.md`, or a typed decision page. */
+export type DecisionEntry = ParsedEntry & { page: string }
+
 /**
- * The live entries of `decisions.md`, at most five: those whose `watches` overlap the files or
- * the branch words first, then the newest. A superseded entry never appears.
+ * The live decisions, at most five: those whose `watches` overlap the files or the branch words
+ * first, then the newest. A replaced entry appears again once its replacement is in `retracted`.
  */
 export function rankDecisions(
-  decisions: string,
+  decisions: readonly DecisionEntry[],
+  retracted: ReadonlySet<string>,
   query: { paths: string[]; topics: string[] }
 ): HandoffInput['decisions'] {
-  const matched = new Set(
-    recallEntries([{ page: 'decisions', content: decisions }], query, Infinity).map((h) => h.line)
-  )
-  return parseEntries(decisions)
-    .filter((e) => !e.meta.supersededBy)
+  return decisions
+    .map((e, at) => ({
+      e,
+      at,
+      matched: !!e.meta.watches && entryMatches(e.meta.watches, query)
+    }))
+    .filter(({ e }) => isLive(e, retracted))
     .sort(
       (a, b) =>
-        Number(matched.has(b.startLine)) - Number(matched.has(a.startLine)) ||
-        (b.meta.validFrom ?? '').localeCompare(a.meta.validFrom ?? '') ||
-        b.startLine - a.startLine
+        Number(b.matched) - Number(a.matched) ||
+        (b.e.meta.validFrom ?? '').localeCompare(a.e.meta.validFrom ?? '') ||
+        b.at - a.at
     )
     .slice(0, DECISIONS_MAX)
-    .map((e) => ({ id: e.meta.id, text: e.title }))
+    .map(({ e }) => ({ id: e.meta.id, text: e.title, page: e.page }))
 }
 
 /** The key a branch's snapshot is stored under; `_` with no branch. Never holds the name. */
