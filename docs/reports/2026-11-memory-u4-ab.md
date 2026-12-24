@@ -47,7 +47,7 @@ The frozen queries were chosen when the spec was written, each one a span of its
 | New, without links         | 34           | 30              | 35                        | 32                           | 496 to 649 |
 | New, with links            | 34           | 30              | 35                        | 32                           | 505 to 661 |
 
-**The holdout is kinder than it reads.** Its queries use the words of their entries: 142 of the 148 query words stand in the gold entry, and in 31 of the 40 queries every word does. So 34 of 40 is the score of someone who knows the entry's words.
+**The holdout is kinder than it reads.** Its queries use the words of their entries: 142 of the 148 query words stand in the gold entry, and in 34 of the 40 queries every word does. So 34 of 40 is the score of someone who knows the entry's words.
 
 "Page in first five" counts the whole `decisions.md` as the page for the 20 decision entries.
 
@@ -240,7 +240,7 @@ main().catch((err) => {
 
 ## The link index
 
-`rebuildLinkIndex` on a copy of this repository's memory at `7c30b46cb`, timed by the second session: 153, 122, 127, 123 and 126 ms (five runs). 3,569 pages in the index, `links.json` 1,296,130 bytes. The leader's timing script, not in the repository, bundles `src/main/mcp/memory-store.ts` with esbuild, with the stubs of `scripts/memory-bench.mjs`, and five times removes `<copy>/.index`, calls `rebuildLinkIndex(<copy>, Date.now())` and takes `performance.now()` around the call.
+`rebuildLinkIndex` on a copy of this repository's memory at `7c30b46cb`, timed by the second session: 153, 122, 127, 123 and 126 ms (five runs). 3,569 pages in the index, `links.json` 1,296,130 bytes. The script that timed it is not in the repository. It bundles `src/main/mcp/memory-store.ts` with esbuild, with the stubs of `scripts/memory-bench.mjs`, and then, five times on the benchmark's copy, removes `<copy>/.index` and takes `performance.now()` around `rebuildLinkIndex(<copy>, Date.now())`.
 
 ## What was tried and dropped
 
