@@ -467,16 +467,34 @@ async function storeSnapshot(
 
 // ---- Last session -------------------------------------------------------------
 
+/**
+ * The digests of a memory, newest name first, each as its file under the memory directory:
+ * `sessions/`, and `archive/`, where a weekly rollup moves the old ones.
+ */
+async function listDigestFiles(memoryDir: string): Promise<string[]> {
+  const found = await Promise.all(
+    ['sessions', 'archive'].map(async (dir) =>
+      (await listPages(path.join(memoryDir, dir)))
+        .filter(isDigestName)
+        .map((name) => ({ name, file: `${dir}/${name}` }))
+    )
+  )
+  return found
+    .flat()
+    .sort((a, b) => b.name.localeCompare(a.name))
+    .map((d) => d.file)
+}
+
 /** What one digest page concluded; undefined when it holds no conclusion and no question. */
-async function digestQuote(sessions: string, name: string): Promise<LastSession | undefined> {
-  const content = (await read(path.join(sessions, name))) ?? ''
-  return lastSessionFromDigest(content, `sessions/${name.replace(/\.md$/, '')}`)
+async function digestQuote(memoryDir: string, file: string): Promise<LastSession | undefined> {
+  const content = (await read(path.join(memoryDir, file))) ?? ''
+  return lastSessionFromDigest(content, file.replace(/\.md$/, ''))
 }
 
 /** The ending session's own page: its newest entry, else its newest one with a conclusion. */
-async function ownQuote(sessions: string, name: string): Promise<LastSession | undefined> {
-  const content = (await read(path.join(sessions, name))) ?? ''
-  const page = `sessions/${name.replace(/\.md$/, '')}`
+async function ownQuote(memoryDir: string, file: string): Promise<LastSession | undefined> {
+  const content = (await read(path.join(memoryDir, file))) ?? ''
+  const page = file.replace(/\.md$/, '')
   return lastSessionFromDigest(content, page) ?? lastConclusionFromDigest(content, page)
 }
 
@@ -487,27 +505,28 @@ async function ownQuote(sessions: string, name: string): Promise<LastSession | u
  * repeated.
  */
 async function borrowedQuote(
-  sessions: string,
-  names: readonly string[],
+  memoryDir: string,
+  files: readonly string[],
   sameBranch: (stamp: string | undefined) => boolean,
   quotable: (sessionId: string | undefined) => Promise<boolean>
 ): Promise<LastSession | undefined> {
   const dated = await Promise.all(
-    names.map(async (name) => ({
-      name,
-      at: await fs.stat(path.join(sessions, name)).then(
+    files.map(async (file) => ({
+      file,
+      day: path.basename(file).slice(0, 10),
+      at: await fs.stat(path.join(memoryDir, file)).then(
         (s) => s.mtimeMs,
         () => 0
       )
     }))
   )
-  dated.sort((a, b) => b.name.slice(0, 10).localeCompare(a.name.slice(0, 10)) || b.at - a.at)
-  for (const { name, at } of dated) {
-    const content = (await read(path.join(sessions, name))) ?? ''
+  dated.sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at)
+  for (const { file, at } of dated) {
+    const content = (await read(path.join(memoryDir, file))) ?? ''
     const newest = content.slice(Math.max(0, content.lastIndexOf('\n> provenance:')))
     const stamp = parseProvenanceLine(newest)
     if (!sameBranch(stamp.branch)) continue
-    const quote = await digestQuote(sessions, name)
+    const quote = await digestQuote(memoryDir, file)
     if (quote && (await quotable(stamp.sessionId))) {
       return { ...quote, at: new Date(at).toISOString() }
     }
@@ -516,11 +535,11 @@ async function borrowedQuote(
 }
 
 /** The newest digests the handoff reads, imported ones left out. */
-async function capturedDigests(sessions: string, names: readonly string[]): Promise<string[]> {
+async function capturedDigests(memoryDir: string, files: readonly string[]): Promise<string[]> {
   const out: string[] = []
-  for (const name of names) {
+  for (const file of files) {
     if (out.length === DIGESTS_SCANNED) break
-    if (!isImportedDigest((await read(path.join(sessions, name))) ?? '')) out.push(name)
+    if (!isImportedDigest((await read(path.join(memoryDir, file))) ?? '')) out.push(file)
   }
   return out
 }
@@ -604,9 +623,8 @@ async function derive(
   const prs = known?.prs ?? []
   const mission = await missionView(folder, sessionId, raw, found?.number, prs, labels)
 
-  const sessions = path.join(memoryDir, 'sessions')
-  const digests = (await listPages(sessions)).filter(isDigestName).sort().reverse()
-  const own = digests.find((n) => n.endsWith(`-${shortSessionId(sessionId)}.md`))
+  const digests = await listDigestFiles(memoryDir)
+  const own = digests.find((f) => f.endsWith(`-${shortSessionId(sessionId)}.md`))
   // On a detached HEAD, or under a masked label two branches share, nothing is borrowed.
   const sameBranch = (stamp: string | undefined): boolean =>
     state ? !!raw && !!stamp && !label.includes('[redacted:') && clean(stamp) === label : !stamp
@@ -619,12 +637,12 @@ async function derive(
       return false
     }
   }
-  const captured = await capturedDigests(sessions, digests)
+  const captured = await capturedDigests(memoryDir, digests)
   const lastSession =
-    (own && (await quotable(sessionId)) ? await ownQuote(sessions, own) : undefined) ??
+    (own && (await quotable(sessionId)) ? await ownQuote(memoryDir, own) : undefined) ??
     (await borrowedQuote(
-      sessions,
-      captured.filter((n) => n !== own),
+      memoryDir,
+      captured.filter((f) => f !== own),
       sameBranch,
       quotable
     ))
@@ -641,14 +659,14 @@ async function derive(
       }
     })
   const listed = new Set(inFlight.map((r) => r.branch))
-  for (const name of captured) {
-    const content = (await read(path.join(sessions, name))) ?? ''
+  for (const file of captured) {
+    const content = (await read(path.join(memoryDir, file))) ?? ''
     const stamp = parseProvenanceLine(content).branch
     if (!stamp || isRecoveredDigest(content)) continue
     const branch = clean(stamp)
     // Two branches can be masked to one label, so a masked label never merges two rows.
     const masked = branch.includes('[redacted:')
-    if (masked ? name === own : branch === label || listed.has(branch)) continue
+    if (masked ? file === own : branch === label || listed.has(branch)) continue
     listed.add(branch)
     const number = masked ? undefined : prOf(branch)?.number
     inFlight.push({ branch, card: '', title: '', ...(number !== undefined ? { pr: number } : {}) })
