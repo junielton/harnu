@@ -13,7 +13,6 @@ import {
   clockTime,
   localDay,
   sinceAgo,
-  sinceShort,
   type AutomationGroupModel,
   type RunDay,
   type Translate
@@ -284,6 +283,33 @@ function whenList(w: WorkerView, t: Translate): string {
 }
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+/**
+ * "1 day and 20 hours": how long, in words and at most two units, for the detail's strip. A card's
+ * "Woke 2m ago" stays in `sinceShort`'s form, as the automations are.
+ */
+function durationWords(then: number, now: number, t: Translate): string {
+  const total = Math.max(1, Math.floor((now - then) / 60_000))
+  const part = (unit: 'days' | 'hours' | 'minutes', n: number): string =>
+    n > 0 ? t(`${D}.duration.${unit}`, { n }, n) : ''
+  const [big, small] =
+    total >= 24 * 60
+      ? [
+          part('days', Math.floor(total / (24 * 60))),
+          part('hours', Math.floor((total % (24 * 60)) / 60))
+        ]
+      : [part('hours', Math.floor(total / 60)), part('minutes', total % 60)]
+  return big && small ? t(`${D}.duration.both`, { a: big, b: small }) : big || small
+}
+
+/**
+ * Which words the detail header keeps at a takeover width (0: not measured yet). The crumb's and
+ * the shell title's go before the name is squeezed out; then the buttons keep only their icons.
+ */
+export function headerFit(width: number): { crumb: boolean; buttons: boolean; title: boolean } {
+  const over = (limit: number): boolean => width === 0 || width > limit
+  return { crumb: over(760), buttons: over(620), title: over(420) }
+}
 
 /** Whole days left before its day limit. */
 function daysLeft(w: WorkerView, now: number, t: Translate): string {
@@ -669,7 +695,12 @@ export function stripModel(
       // Stop does nothing while the wake is still being sent, so it is not offered then.
       if (w.starting) return strip('run', t(`${W}.now.starting`), [], sub)
       const since = woke?.at ?? w.wokeAt ?? w.startedAt
-      return strip('run', t(`${S}.working`, { duration: sinceShort(since, now) }), ['stop'], sub)
+      return strip(
+        'run',
+        t(`${S}.working`, { duration: durationWords(since, now, t) }),
+        ['stop'],
+        sub
+      )
     }
     case 'needs-you': {
       const ask = w.ask
@@ -716,7 +747,7 @@ export function stripModel(
       const n = w.wakeCount
       const sub = t(`${S}.doneStats`, {
         wakes: t(`${W}.wakes`, { n }, n),
-        duration: sinceShort(w.startedAt, at)
+        duration: durationWords(w.startedAt, at, t)
       })
       return strip('ok', title, w.pr ? ['openPr'] : [], sub)
     }
@@ -779,11 +810,13 @@ export interface Allowed {
 
 /**
  * What "Allowed to" says, in the New worker dialog and on the detail, from the mode the folder's
- * sessions start with. Anything not read yet (`null`) reads as unknown.
+ * sessions start with. While it is being read (`null`) it says so and claims nothing; a read that
+ * failed or could not tell is `unknown`, with the red note.
  */
 export function allowedModel(read: StartupMode | null, t: Translate): Allowed {
   const F = `${D}.form`
-  if (!read || read.kind === 'unknown') return { text: t(`${F}.modeUnknown`), warn: true }
+  if (!read) return { text: t(`${F}.modeChecking`) }
+  if (read.kind === 'unknown') return { text: t(`${F}.modeUnknown`), warn: true }
   const { mode } = read
   if (mode === 'bypassPermissions') return { text: t(`${F}.bypass`), warn: true }
   if (mode === 'acceptEdits') return { text: t(`${F}.modeAcceptEdits`), mode }
@@ -804,7 +837,7 @@ export function workerAllowed(w: WorkerView, read: StartupMode | null, t: Transl
   const running =
     cardState(w) === 'working' ||
     (w.state === 'needs-you' && (w.ask?.kind === 'question' || w.ask?.kind === 'approval'))
-  if (!running) return allowed
+  if (!running || !read) return allowed
   const note = t(`${D}.allowedRunning`)
   return { ...allowed, text: allowed.warn ? `${allowed.text} ${note}` : note }
 }
