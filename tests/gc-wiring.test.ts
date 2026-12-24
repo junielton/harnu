@@ -44,6 +44,10 @@ describe('gc:clean returns before the job runs (M10)', () => {
     expect(handler).not.toMatch(/await|\.finished|\.then\(/)
   })
 
+  it('a volume removal goes through the journaling shell', () => {
+    expect(ipc).toMatch(/removeOrphanVolumes: \(names\) =>\s+removeVolumesAndJournal\(names, \{/)
+  })
+
   it('the service method is synchronous and never waits on the queue', () => {
     const method = between(ipc, '    clean: (rawIds, rawOpts) =>', '    keep: async')
     expect(method).not.toMatch(/await|\.finished|idle\(\)/)
