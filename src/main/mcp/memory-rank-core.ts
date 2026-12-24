@@ -51,11 +51,14 @@ const LINK_LAST = Number.MAX_SAFE_INTEGER
 /** The most matching lines one page gives. */
 export const MEMORY_QUERY_PAGE_MATCHES = 8
 
-/**
- * Which pages come before which, whatever their kind and score: those whose best passage lacks
- * fewer words of the query. 0 lacks none.
- */
+/** How many words of the query the page's best passage lacks; 0 lacks none. */
 const lacks = (found: Found): number => found.lacks ?? 0
+
+/**
+ * Which pages come before which, whatever their kind and score: first those with the query as
+ * written, so a page limit never drops one of a few for a page without it; then by {@link lacks}.
+ */
+const group = (found: Found): number => (found.asWritten ? -1 : lacks(found))
 
 /** What the matcher found on one page. */
 export interface Found {
@@ -65,7 +68,7 @@ export interface Found {
   lines: number[]
   /** The best of those lines with their text, no more than an answer can hold. */
   matches: MemoryMatch[]
-  /** The query stands on a line as written: the page leads its group. */
+  /** The query stands on a line as written: the page comes before every page without it. */
   asWritten?: boolean
   /** The words of the query nowhere on the page, when there are some. */
   missing?: string[]
@@ -220,11 +223,7 @@ function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): 
 
 export function rankMemoryQuery(input: RankInput): RankedAnswer {
   const lexical = [...input.hits].sort(
-    (a, b) =>
-      lacks(a) - lacks(b) ||
-      Number(b.asWritten ?? false) - Number(a.asWritten ?? false) ||
-      b.weight - a.weight ||
-      byText(a.page, b.page)
+    (a, b) => group(a) - group(b) || b.weight - a.weight || byText(a.page, b.page)
   )
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
@@ -249,7 +248,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     score: score(page, kind),
     ...(missing ? { missing } : {})
   }))
-  const groups = new Map(lexical.map((hits) => [hits.page, lacks(hits)]))
+  const groups = new Map(lexical.map((hits) => [hits.page, group(hits)]))
   for (const [page, { from }] of linked) {
     const entry = input.index?.pages[page]
     if (found.has(page) || !entry) continue
