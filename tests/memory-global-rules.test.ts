@@ -431,7 +431,8 @@ describe('the readings of a token', () => {
     ['dev server with a line', 'https://dev.example.com/src/a/b.ts:41:7', '/src/a/b.ts'],
     ['a shell variable', '$ROOT/src/a/b.ts', 'src/a/b.ts'],
     ['a Windows variable', '%APPDATA%/zorblat/b.ts', 'zorblat/b.ts'],
-    ['the #/ alias', '#/clients/brightwater', 'clients/brightwater']
+    ['the #/ alias', '#/clients/brightwater', 'clients/brightwater'],
+    ['a grep -C line', `src/a/b.${key('ts', 41)}-`, 'src/a/b.ts']
   ]
 
   it.each(TOKENS)('reads %s', (_form, token, path) => {
@@ -624,7 +625,8 @@ describe('a listed path inside other text', () => {
     (p) => `webpack-internal:///./${p}?1234`,
     (p) => `app://-/${p}#L3`,
     (p) => `http://localhost:5173/${p}?t=1`,
-    (p) => `https://dev.example.com/${p}:41:7`
+    (p) => `https://dev.example.com/${p}:41:7`,
+    (p) => `${p}-41-  return`
   ]
 
   it('is refused in every one of them', async () => {
@@ -638,6 +640,70 @@ describe('a listed path inside other text', () => {
     }
     expect(passed).toEqual([])
   }, 60_000)
+})
+
+/** Delta 6: the folder in front names the client, whatever the last part says. */
+describe('a path that ends in something no file carries', () => {
+  const FILES = [
+    'src/customers/vintervale/pricing.ts',
+    'src/vintervale/app.py',
+    'config/vintervale/app.php',
+    'src/main/index.ts',
+    '.github/workflows/ci.yml',
+    'packages/api/src/index.ts'
+  ]
+  const ENDS = [
+    '${name}',
+    '${name}.ts',
+    '$NAME',
+    '%s.json',
+    'invoice.ts',
+    'new/deeper/file.ts',
+    '**/*.ts',
+    '{pricing,tax}.ts',
+    '[slug].vue'
+  ]
+  let repo: Repo
+  beforeAll(async () => {
+    repo = await makeRepo('dev/folders', FILES)
+  })
+
+  it('is refused for the folder, in every one of them', async () => {
+    const passed: string[] = []
+    for (const file of FILES.slice(0, 3)) {
+      const folder = path.dirname(file)
+      const inner = folder.slice(folder.indexOf('/') + 1)
+      for (const end of ENDS) {
+        for (const written of [
+          `${folder}/${end}`,
+          `@/${folder}/${end}`,
+          `$ROOT/${folder}/${end}`
+        ]) {
+          const got = await tried(repo, `Look in ${written} for it`)
+          if (!got.includes('repo-path')) passed.push(`${written} -> ${got}`)
+        }
+      }
+      // From inside a package: two names are enough.
+      if (inner.includes('/')) {
+        const got = await tried(repo, `Look in ./${inner}/\${name} for it`)
+        if (!got.includes('repo-path')) passed.push(`./${inner}/\${name} -> ${got}`)
+      }
+    }
+    expect(passed).toEqual([])
+  }, 60_000)
+
+  it('passes a new file in folders of ordinary words, and a route', async () => {
+    for (const written of [
+      'src/main/index.ts',
+      'src/main/brightwater.ts',
+      '.github/workflows/deploy-x.yml',
+      'packages/api/src/new-file.ts',
+      '/customers/vintervale/{id}',
+      'http://zorblat.example/customers/vintervale/{id}'
+    ]) {
+      expect(await tried(repo, `Look in ${written} for it`), written).toBe('ok')
+    }
+  })
 })
 
 describe('a folder name with a space', () => {
