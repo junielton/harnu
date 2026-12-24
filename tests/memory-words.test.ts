@@ -8,7 +8,7 @@ import * as path from 'node:path'
 import { substringMatcher } from '../src/main/mcp/memory-rank-core'
 import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
-import { SIGNS_AS_THEY_ARE } from '../src/main/mcp/memory-words-core'
+import { QUERY_WORDS_MAX, queryWords, SIGNS_AS_THEY_ARE } from '../src/main/mcp/memory-words-core'
 import { realTmpdir } from './helpers/tmp'
 
 let root: string
@@ -401,6 +401,15 @@ describe('U4 S-5 — stable and bounded', () => {
     expect(ids(answer.pages)).toEqual(['pages/rule-a', 'pages/rule-b'])
     expect(missingOf(answer)['pages/rule-a']).toBeUndefined()
     expect(missingOf(answer)['pages/rule-b']).toHaveLength(30)
+  })
+})
+
+describe('U4 S-5 ship — no part of a query grows the work without end', () => {
+  it('weighs at most 32 of the identifiers it writes whole', () => {
+    const query = Array.from({ length: 500 }, (_, i) => `id${i}-x`).join(' ')
+    const { keys, wholes } = queryWords(query)
+    expect(keys).toHaveLength(QUERY_WORDS_MAX)
+    expect(wholes).toHaveLength(QUERY_WORDS_MAX)
   })
 })
 
