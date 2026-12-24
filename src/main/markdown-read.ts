@@ -17,6 +17,8 @@ import {
   resolveMemoryDir
 } from './mcp/memory-core'
 import { listGraphPages } from './mcp/memory-store'
+import { parseGlobalPage } from './mcp/memory-global-core'
+import { globalRoot } from './mcp/memory-global-store'
 import {
   isNotesAssetPath,
   isNotesAssetSymlink,
@@ -171,7 +173,8 @@ export async function markdownGate(
  * {@link markdownGate} for READS only: the same gate, plus the images pasted next to a
  * Quick note (`<main checkout>/.harnu/notes/assets/<image>`), so the preview can show them
  * when only a worktree of the repo is a known root, plus the pages of a memory kept in central
- * storage ({@link centralMemoryPageGate}). Never used by the writer or the watcher.
+ * storage ({@link centralMemoryPageGate}) and the accepted pages of the global memory
+ * ({@link globalMemoryPageGate}). Never used by the writer or the watcher.
  */
 export async function markdownReadGate(
   resolved: string,
@@ -182,10 +185,31 @@ export async function markdownReadGate(
 > {
   const gate = await markdownGate(resolved, allowExact)
   if (gate.ok || gate.code !== 'outside-roots') return gate
+  const global = await globalMemoryPageGate(resolved)
+  if (global) return global
   const roots = await markdownKnownRoots()
   if (!isNotesAssetPath(resolved, roots)) return centralMemoryPageGate(resolved, roots)
   if (await isNotesAssetSymlink(resolved)) return { ok: false, code: 'symlink' }
   return { ok: true }
+}
+
+/**
+ * Admits, read only, an accepted page of the global memory: `rules/<slug>.md` or
+ * `gotchas/<slug>.md` under its root, with no link from the root down. What waits, what was turned
+ * down and the two maps beside them are no page. Null for a path of another shape.
+ */
+async function globalMemoryPageGate(
+  resolved: string
+): Promise<{ ok: true; readOnly: true } | { ok: false; code: 'symlink' } | null> {
+  const root = globalRoot()
+  if (!resolved.endsWith('.md') || !resolved.startsWith(root + path.sep)) return null
+  const id = path.relative(root, resolved).split(path.sep).join('/').slice(0, -'.md'.length)
+  if (!parseGlobalPage(`global/${id}`).ok) return null
+  for (let at = resolved; at !== path.dirname(root); at = path.dirname(at)) {
+    const stat = await fs.lstat(at).catch(() => null)
+    if (stat?.isSymbolicLink()) return { ok: false, code: 'symlink' }
+  }
+  return { ok: true, readOnly: true }
 }
 
 /** The folders of a memory that hold pages. */

@@ -351,7 +351,8 @@ const ORIGIN = /^repo-[0-9a-f]{8}$/
 const headOf = (f: GlobalFields): string[] => [
   `kind: ${f.kind}`,
   `title: ${JSON.stringify(f.title)}`,
-  ...(f.validFrom ? [`valid_from: ${f.validFrom}`] : []),
+  // A hand-written page can say anything here; only a day travels.
+  ...(f.validFrom && DATE.test(f.validFrom) ? [`valid_from: ${f.validFrom}`] : []),
   `origin: ${f.origin}`
 ]
 
