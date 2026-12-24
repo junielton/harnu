@@ -14,7 +14,10 @@ second (commit `bd5dcacc0`). Every call below ran on 2026-12-24 with the default
 effort), model `claude-haiku-5-5`, Claude Code CLI 2.1.358.
 
 The script is `scripts/memory-runner-eval.mjs`. It grades by rule, from the spans a proposal cites and
-never from its wording. The one failed run of the first measurement parked all five proposals, so the
+never from its wording. The commit ids in this file are those the runs were made at. The branch was rebased afterwards, so
+they are not on it; the rebase did not change the call (prompt, arguments, input).
+
+The one failed run of the first measurement parked all five proposals, so the
 first decision had no live page for the contradiction to supersede.
 
 ### Every measurement
