@@ -6658,7 +6658,7 @@ The operator is the last check before a page reaches every project, so **everyth
 travel is on screen before the Accept button**. Two lists with an eyebrow heading each, 10px apart:
 
 - **Waiting for you** (oldest first). A row that cannot be folded: no chevron, the **title wraps**
-  whole, the kind chip (**Rule** or **Gotcha**). Under the head, at the row's left edge: one fact
+  whole, the kind chip (**Rule** or **Gotcha**) on the title's first line. Under the head, at the row's left edge: one fact
   line (11px `--text-4`), "From {folder} · saves as global/rules/{slug}"; the proposer's note when
   there is one (11.5px `--text-3`, "Note: …"), which stays on this machine; then the **whole body**
   as plain text, never markdown, and **Accept** (accent) · **Reject** (danger).
