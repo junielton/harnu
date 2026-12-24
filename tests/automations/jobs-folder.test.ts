@@ -7,7 +7,7 @@
  * is asserted is what would have reached a session.
  */
 import { execFileSync } from 'node:child_process'
-import { promises as fs } from 'node:fs'
+import { promises as fs, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
@@ -686,6 +686,56 @@ describe('foreign changes', () => {
     expect(paths(w.job().tree)).toEqual(['new.ts'])
   })
 
+  it('takes both of two writes 0 ms apart for its own', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    const wrote = (file: string): Promise<void> =>
+      handleRunToolHook('PostToolUse', {
+        session_id: sid,
+        tool_name: 'Edit',
+        tool_use_id: `tu-${file}`,
+        tool_input: { file_path: path.join(w.repo, file) }
+      })
+    writeFileSync(path.join(w.repo, 'app.ts'), 'edit A\n')
+    const first = wrote('app.ts')
+    // On disk while the status for the first is still being read.
+    writeFileSync(path.join(w.repo, 'lib.ts'), 'edit B\n')
+    const second = wrote('lib.ts')
+    await Promise.all([first, second])
+    await w.flush()
+    expect(paths(w.job().tree)).toEqual(['app.ts', 'lib.ts'])
+  })
+
+  it('takes what its shell call changed before the status at its open was read', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.turn(sid, () => w.edit(sid, 'app.ts', 'fixed\n'))
+    await w.hook(sid, 'UserPromptSubmit')
+    const body = { session_id: sid, tool_name: 'Bash', tool_use_id: 'tu-slow-status' }
+    const opened = handleRunToolHook('PreToolUse', body)
+    // The command is quick: it is done before git has answered.
+    await new Promise((r) => setTimeout(r, 2))
+    writeFileSync(path.join(w.repo, 'app.ts'), 'formatted\n')
+    writeFileSync(path.join(w.repo, 'new.ts'), 'made\n')
+    await opened
+    await w.flush()
+    await handleRunToolHook('PostToolUse', body)
+    await w.hook(sid, 'Stop')
+    expect(paths(w.job().tree)).toEqual(['app.ts', 'new.ts'])
+  })
+
+  it('is not contested by a session in a worktree nested inside its repository', async () => {
+    const w = await world()
+    const nested = path.join(w.repo, '.claude', 'worktrees', 'a')
+    git(w.repo, 'worktree', 'add', '-q', '-b', 'feat/y', nested)
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    w.working = [{ sessionId: OTHER, folder: nested }]
+    await w.shell(sid, () => w.write('app.ts', 'the worker\n'))
+    expect(paths(w.job().tree)).toEqual(['app.ts'])
+  })
+
   it('never claims a directory', async () => {
     const w = await world()
     const sid = await started(w)
@@ -948,11 +998,11 @@ describe('reply and bounds', () => {
     await w.hook(sid, 'UserPromptSubmit')
     expect((await ask()).ok).toBe(true)
     await open(sid, w.repo)
-    expect((await message(sid, 'Yes', { folder: w.repo })).ok).toBe(true)
+    expect((await message(sid, 'Yes', { folder: w.repo })).queued).toBe(true)
     const third = await ask()
     expect(third.isError).toBe(true)
     expect(third.error).toContain('WAKE_MESSAGE_LIMIT')
-    expect(h.sent).toHaveLength(2)
+    expect(h.sent).toHaveLength(1)
   })
 
   it('counts two calls made at once as two, never as one', async () => {
@@ -983,47 +1033,35 @@ describe('reply and bounds', () => {
     expect(w.job().asked ?? []).toEqual([])
   })
 
-  it('sends a message to a worker that is working at once, and closes the question', async () => {
+  it('keeps a reply sent while the worker writes its last words, and wakes it with it', async () => {
     const { w, sid } = await waiting()
-    await message(sid, 'I will commit it', { folder: w.repo })
-    await w.flush()
+    // Working again, its question still open.
     await w.hook(sid, 'UserPromptSubmit')
     await open(sid, w.repo)
-    await message(SOURCE, 'ok', { folder: w.repo, caller: workerCaller(w, sid) })
-    h.sent = []
-    const ack = await message(sid, 'Done, all yours', { folder: w.repo })
+    const ack = await message(sid, 'I will commit it', { folder: w.repo })
+    expect(ack).toMatchObject({ ok: true, queued: true, isError: false })
+    expect(h.sent).toEqual([])
+    expect(w.job().talk).toBeUndefined()
+
+    await w.hook(sid, 'Stop')
+    expect(w.inbox).toEqual([{ sessionId: sid, body: 'I will commit it' }])
+    expect(w.line()).toContain(`[harnu-wake] reply · session ${SOURCE}`)
+    expect(w.job().wakeCount).toBe(0)
+  })
+
+  it('sends at once to a working worker with no question open, and never queues it too', async () => {
+    const w = await world()
+    const sid = await started(w)
+    await w.hook(sid, 'UserPromptSubmit')
+    await open(sid, w.repo)
+    // The turn ends while the message is on its way.
+    h.whileSending = () => w.hook(sid, 'Stop')
+    const ack = await message(sid, 'FYI, main moved', { folder: w.repo })
+    await w.flush()
     expect(ack.ok, ack.error).toBe(true)
     expect(ack.queued).toBeUndefined()
-    expect(h.sent).toEqual([{ sessionId: sid, body: 'Done, all yours' }])
-    expect(w.job().talk).toBeUndefined()
+    expect(h.sent).toEqual([{ sessionId: sid, body: 'FYI, main moved' }])
     expect(w.job().queue).toEqual([])
-  })
-
-  it('keeps the question open when the send fails, though the worker just began a turn', async () => {
-    const { w, sid } = await waiting()
-    await open(sid, w.repo)
-    h.sendFails = true
-    // Asleep when the call starts, working by the time it is taken.
-    const going = w.engine.apply(w.job().id, { type: 'turn-start' })
-    const ack = await message(sid, 'Done, all yours', { folder: w.repo })
-    await going
-    expect(ack.error).toBe('PEER_SOCKET_DEAD')
-    expect(w.job().talk).toMatchObject({ sessionId: SOURCE })
-    expect(w.job().queue).toEqual([])
-  })
-
-  it('does not deliver twice when the worker’s turn ends while the message is on its way', async () => {
-    const { w, sid } = await waiting()
-    await w.hook(sid, 'UserPromptSubmit')
-    await open(sid, w.repo)
-    expect(w.job().talk).toBeDefined()
-    h.whileSending = () => w.hook(sid, 'Stop')
-    const ack = await message(sid, 'Done, all yours', { folder: w.repo })
-    await w.flush()
-    expect(ack.ok, ack.error).toBe(true)
-    expect(h.sent).toEqual([{ sessionId: sid, body: 'Done, all yours' }])
-    expect(w.job().queue).toEqual([])
-    expect(w.job().talk).toBeUndefined()
     expect(w.turns).toEqual([])
   })
 

@@ -26,6 +26,8 @@ const HASH_MAX_BYTES = 4 * 1024 * 1024
 const GIT_TIMEOUT_MS = 15_000
 const GIT_MAX_BUFFER = 16 * 1024 * 1024
 const GONE = 'gone'
+/** A filesystem may stamp a write this much earlier than the clock that timed the hook. */
+const STAMP_GRAIN_MS = 10
 /** A nested repository or a submodule: what is inside it is not told apart, so it is never claimed. */
 const DIRECTORY = 'dir'
 /** What may stand as a session id in a wake line. */
@@ -62,12 +64,12 @@ function repositoryRoot(folder: string): string {
   }
 }
 
-/** Whether `other` is anywhere in the repository of `folder`: its root or below. */
-export function inSameRepository(folder: string, other: string): boolean {
-  const root = repositoryRoot(folder)
-  const real = realFolder(other)
-  return real === root || real.startsWith(root + path.sep)
-}
+/**
+ * Whether `other` works on the same checkout as `folder`: anywhere in it, but not in a worktree or a
+ * repository nested inside, which has a status of its own.
+ */
+export const inSameRepository = (folder: string, other: string): boolean =>
+  repositoryRoot(folder) === repositoryRoot(other)
 
 async function describeFile(root: string, file: string): Promise<ChangedFile> {
   const abs = path.join(root, file)
@@ -239,12 +241,14 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
 
   /**
    * One read of the status during a turn: add to the tree what `claimable` says the worker just
-   * made, and keep as somebody else's whatever is then changed and not in it.
+   * made, and keep as somebody else's whatever is then changed and not in it. `at` is when what is
+   * being heard of happened: what changed after it is for its own hook to claim.
    */
   async function settle(
     job: WorkerJob,
     turn: Turn,
     changes: FolderChanges,
+    at: number,
     claimable: (file: ChangedFile) => boolean
   ): Promise<void> {
     const foreign = pathsOf(foreignOf(job, turn))
@@ -256,7 +260,12 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
       (f) => !taken.has(f.path) && !foreign.has(f.path)
     )
     const tree = [...kept, ...mine.map(plain)]
-    for (const f of notOwn(changes.files, tree)) turn.seen.set(f.path, f)
+    for (const f of changes.files) {
+      if (tree.some((t) => sameFile(t, f))) continue
+      // A read is not instant: a write that landed after the hook is not yet anybody's.
+      if (f.stamp !== undefined && f.stamp > at - STAMP_GRAIN_MS) continue
+      turn.seen.set(f.path, plain(f))
+    }
     await save(job, tree)
   }
 
@@ -298,7 +307,8 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
         const changes = await now
         const current = deps.job(jobId)
         if (!changes) turn.shells.delete(use.id)
-        else if (current && claims(current, turn)) await settle(current, turn, changes, () => false)
+        else if (current && claims(current, turn))
+          await settle(current, turn, changes, at, () => false)
       }
     }
 
@@ -310,10 +320,13 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
         const [changes, opened] = await Promise.all([now, shell?.atOpen])
         const current = deps.job(jobId)
         if (!changes || !current || !claims(current, turn)) return
-        const before = new Map(opened?.files.map((f) => [f.path, f.hash]))
-        await settle(current, turn, changes, (f) => {
+        const before = new Map(opened?.files.map((f) => [f.path, f]))
+        await settle(current, turn, changes, at, (f) => {
           if (contested || !shell || !opened) return false
-          if (before.get(f.path) === f.hash) return false
+          // Left as the call found it. A status read late may already show the call's own work,
+          // which its time tells apart; a deletion has none, so it counts as found.
+          const was = before.get(f.path)
+          if (was?.hash === f.hash && Math.floor(was.stamp ?? 0) <= shell.from) return false
           return (
             f.stamp === undefined ||
             (f.stamp >= shell.from - SHELL_SLACK_MS && f.stamp <= at + SHELL_SLACK_MS)
@@ -329,7 +342,7 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
       const abs = path.resolve(current.folder, use.file)
       const real = path.join(realFolder(path.dirname(abs)), path.basename(abs))
       const written = path.relative(changes.root, real).split(path.sep).join('/')
-      await settle(current, turn, changes, (f) => f.path === written)
+      await settle(current, turn, changes, at, (f) => f.path === written)
     }
   }
 
@@ -376,10 +389,11 @@ export function createFolderShare(deps: FolderShareDeps): FolderShare {
   async function foreignNow(jobId: string): Promise<TreeFile[]> {
     const job = deps.job(jobId)
     if (!job || !deps.read) return []
+    const at = Date.now()
     const changes = await read(job)
     if (!changes) return []
     const turn = turns.get(jobId)
-    if (turn && claims(job, turn)) await settle(job, turn, changes, () => false)
+    if (turn && claims(job, turn)) await settle(job, turn, changes, at, () => false)
     const known = pathsOf(foreignOf(job, turns.get(jobId)))
     const tree = job.tree ?? []
     return changes.files
