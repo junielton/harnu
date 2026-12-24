@@ -46,18 +46,72 @@ const unmarked = (text: string): string =>
 const fromCode = (whole: string, code: number): string =>
   code <= 0x10ffff ? String.fromCodePoint(code) : whole
 
+const GREEK_NAMES = (
+  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho ' +
+  'sigmaf sigma tau upsilon phi chi psi omega'
+).split(' ')
+
+/** The named references that change how a word reads. */
+const ENTITIES = new Map<string, string>([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', ' '],
+  ['shy', '\u00AD'],
+  ['zwj', '\u200D'],
+  ['zwnj', '\u200C'],
+  ['lrm', '\u200E'],
+  ['rlm', '\u200F'],
+  ['ZeroWidthSpace', '\u200B'],
+  ['NoBreak', '\u2060'],
+  ...GREEK_NAMES.flatMap((name, i): [string, string][] => {
+    const lower: [string, string] = [name, String.fromCodePoint(0x3b1 + i)]
+    // There is no capital final sigma.
+    if (name === 'sigmaf') return [lower]
+    return [lower, [name[0].toUpperCase() + name.slice(1), String.fromCodePoint(0x391 + i)]]
+  })
+])
+
+/** `[text](url)` and `[text][ref]` read as `text`, joined to whatever touches them. */
+const LINK = /!?\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/g
+
 /**
- * What a Markdown reader would show: numeric character references and ASCII percent escapes read,
- * tags gone. Only ever one more view of a text, so it can add a find and never hide one.
+ * What a Markdown reader would show: character references and ASCII percent escapes read, tags
+ * gone, a link reduced to its text. Only ever one more view of a text, so it can add a find and
+ * never hide one.
  */
 const rendered = (text: string): string =>
   text
+    .replace(/&([A-Za-z]+);/g, (m, name: string) => ENTITIES.get(name) ?? m)
     .replace(/&#x([0-9a-f]+);/gi, (m, hex: string) => fromCode(m, Number.parseInt(hex, 16)))
     .replace(/&#([0-9]+);/g, (m, dec: string) => fromCode(m, Number(dec)))
     .replace(/%([0-7][0-9a-f])/gi, (_, hex: string) =>
       String.fromCharCode(Number.parseInt(hex, 16))
     )
     .replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(LINK, '$1')
+
+/** Greek and Cyrillic letters that look like Latin ones. */
+const LOOK_ALIKE = new Map<string, string>(
+  [
+    // Cyrillic
+    ['\u0430\u0432\u0435\u043A\u043C\u043D\u043E\u0440\u0441\u0442\u0443\u0445', 'abekmhopctyx'],
+    ['\u0456\u0458\u0455\u0501', 'ijsd'],
+    ['\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0423\u0425', 'ABEKMHOPCTYX'],
+    ['\u0406\u0408\u0405', 'IJS'],
+    // Greek
+    [
+      '\u0391\u0392\u0395\u0396\u0397\u0399\u039A\u039C\u039D\u039F\u03A1\u03A4\u03A5\u03A7',
+      'ABEZHIKMNOPTYX'
+    ],
+    ['\u03B1\u03B9\u03BA\u03BD\u03BF\u03C1\u03C5\u03C7', 'aikvopux']
+  ].flatMap(([from, to]) => [...from].map((c, i): [string, string] => [c, to[i]]))
+)
+
+const latin = (text: string): string =>
+  text.replace(/[\u0370-\u052F]/g, (c) => LOOK_ALIKE.get(c) ?? c)
 
 /** `AcmeWeb` → `Acme Web`, so a name joined to another is still a word. */
 const camelSplit = (text: string): string =>
@@ -65,7 +119,7 @@ const camelSplit = (text: string): string =>
 
 // ---- Deny terms -------------------------------------------------------------
 
-/** Words that name no one. A part of a name, or a folder above a checkout, is skipped when it is one. */
+/** Words that name no one. One on its own is never a deny term; inside a longer name it stays. */
 const GENERIC_WORDS = new Set(
   (
     'admin agency api apis app apps backend bitbucket claude client clients cloud code common ' +
@@ -77,7 +131,12 @@ const GENERIC_WORDS = new Set(
     'sandbox server service services shared shop site sites software solutions source sources ' +
     'src store studio studios stuff systems team teams tech technologies temp template ' +
     'templates test tests tool tools trunk user users utils volumes work works workspace ' +
-    'workspaces worktree worktrees'
+    'workspaces worktree worktrees web www ' +
+    // Technologies and the everyday words repositories are named with.
+    'angular backup bash browser build cache cli customer database debug deploy docker electron ' +
+    'eslint express flutter images jest kotlin laravel linux monorepo mysql native nginx next ' +
+    'node nuxt plugin postgres python react redis runner rust script shell swift tailwind ' +
+    'testing typescript vite vitest vue webpack windows'
   ).split(' ')
 )
 
@@ -135,7 +194,7 @@ export function denyTermsFor(input: {
 }): string[] {
   const terms = new Set<string>()
   const name = (value: string): void => {
-    if (longEnough(value)) terms.add(value)
+    if (longEnough(value) && !GENERIC_WORDS.has(value.toLowerCase())) terms.add(value)
     for (const part of camelSplit(value).split(/[-_.\s]+/)) {
       if (longEnough(part) && !GENERIC_WORDS.has(part.toLowerCase())) terms.add(part)
     }
@@ -199,59 +258,294 @@ export interface PrivacyContext {
   /** Every URL `git remote -v` prints for it. */
   remotes: string[]
   denyTerms: string[]
+  /** Those of {@link pageNeeds}'s paths that name a file or a folder of the checkout. */
+  ownPaths: ReadonlySet<string>
+  /** The ids of the repository's cards, in lower case. */
+  cardIds: ReadonlySet<string>
+  /** Every name a link reaches a page of its memory by, in lower case. */
+  memoryPages: ReadonlySet<string>
 }
 
-const ABSOLUTE_PATH =
-  /(?<![\w.~-])\/{1,3}(?:home|Users|root|mnt|media|opt|srv|var|tmp|private|Volumes)\/\S|(?<![\w.-])~\/|(?<![A-Za-z])[A-Za-z]:(?:\\|\/(?:Users|home)\/)/
-/** Names with a number that are a standard's, not a tracker's. */
-const STANDARDS = new Set('UTF ISO SHA RFC CVE HTTP TLS IPV ES ECMA'.split(' '))
-const TRACKER_KEY = /(?<![A-Za-z0-9])([A-Z]{2,6})-[0-9]{2,6}(?![0-9])/g
-/** A slug is all lowercase, so a key in it is judged without case. */
-const SLUG_KEY = /(?<![a-z0-9])([a-z]{2,6})-[0-9]{3,6}(?![0-9])/g
-const CARD_ID = /(?<![A-Za-z0-9])(?:T|BUG-)[0-9]{2,5}(?![0-9A-Za-z])/
-const WORKSPACE_DIR = /Workspace[/\\-][A-Za-z0-9_.-]+/
-const REMOTE_SHAPE =
-  /git@[\w.-]+:[\w.-]+\/[\w.-]+|https?:\/\/(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)\/[\w.-]+\/[\w.-]+/i
-const REPO_LINK = /\[\[(?!global\/)/
+// Full paths. A path is one only where a path can begin: not inside `src/app/x`, not after `$(pwd)`.
+const ROOTS =
+  'app|workspaces?|srv|opt|var|mnt|media|data|home|Users|root|Volumes|private|builds|code|repo|' +
+  'projects?|tmp|usr/src'
+/** A folder where projects live with something in it, or `/etc` below its first level. */
+const ROOTED = new RegExp(
+  String.raw`(?<![\w.~)}-])\/{1,3}(?:(?:${ROOTS})\/[^\s/"'\`)\]]|etc\/[^\s/]+\/[^\s/])`,
+  'g'
+)
+/** Places every machine has, by their whole path. They name no one. */
+const SYSTEM_PLACES = new Set(
+  (
+    '/var/run /var/run/docker.sock /var/log /var/log/syslog /var/lib /var/lib/docker ' +
+    '/var/lib/mysql /var/lib/postgresql/data /var/tmp /etc/apt/sources.list ' +
+    '/etc/docker/daemon.json /etc/nginx/nginx.conf /etc/ssh/sshd_config'
+  ).split(' ')
+)
+const DRIVE = /(?<![A-Za-z])[A-Za-z]:[\\/]/
+const SHARE = /(?<![\\\w])\\\\[\w.-]{2,}\\[\w.$-]{2,}/
+const FILE_URL = /file:\/\//i
+/** A path under the home folder whose first name does not start with a dot. */
+const UNDER_HOME =
+  /(?:(?<![\w.-])~|\$HOME|\$\{HOME\}|%USERPROFILE%)[/\\]+(?!\.[^./\\\s])[^\s"'`)\]/\\]/
 
-function hasTrackerKey(text: string, pattern: RegExp): boolean {
-  for (const m of text.matchAll(pattern)) if (!STANDARDS.has(m[1].toUpperCase())) return true
+function hasFullPath(view: string): boolean {
+  if (DRIVE.test(view) || SHARE.test(view) || FILE_URL.test(view) || UNDER_HOME.test(view)) {
+    return true
+  }
+  for (const m of view.matchAll(ROOTED)) {
+    // A system place is short; a longer path is not one of them.
+    const place = /^\/+([^\s"'`()<>[\]{},;:|]*)/.exec(view.slice(m.index, m.index + 64))
+    if (!SYSTEM_PLACES.has(`/${trimmed(place?.[1] ?? '', './')}`)) return true
+  }
   return false
+}
+
+// Ids.
+
+/** Names with a number that are a standard's, not a tracker's. */
+const STANDARDS = new Set(
+  (
+    'AES ANSI BCP CP CSS CVE CWE DES ECMA ES FIPS GHSA HTML HTTP IEC IEEE IPV ISO JSR NIST PCI ' +
+    'PEP RFC RSA SHA SOC STD TLS USB UTF WCAG'
+  ).split(' ')
+)
+const TRACKER_KEY = /(?<![A-Za-z0-9])([A-Z]{2,6})-[0-9]{2,6}(?![0-9])/g
+const CARD_ID = /(?<![A-Za-z0-9])(?:T|BUG-)[0-9]{2,5}(?![0-9A-Za-z])/
+/** What a card id looks like in any case. It is one only when the repository has the card. */
+const ANY_ID = /(?<![A-Za-z0-9])(?:[A-Za-z]{2,6}-[0-9]{1,6}|[Tt][0-9]{1,5})(?![A-Za-z0-9])/g
+const WORKSPACE_DIR = /Workspace[/\\-][A-Za-z0-9_.-]+/
+
+function hasTrackerKey(text: string): boolean {
+  for (const m of text.matchAll(TRACKER_KEY)) if (!STANDARDS.has(m[1].toUpperCase())) return true
+  return false
+}
+
+const idsIn = (view: string): string[] => [...view.matchAll(ANY_ID)].map((m) => m[0].toLowerCase())
+
+// Tokens: what a path or an address is read from.
+
+const TOKEN_BREAK = /[\s"'`()<>[\]{},;|=*]+/
+const tokensOf = (view: string): string[] => view.split(TOKEN_BREAK).filter((t) => t !== '')
+
+/** `text` without the characters of `drop` at its end. No pattern, so a long run costs nothing. */
+function trimmed(text: string, drop: string): string {
+  let end = text.length
+  while (end > 0 && drop.includes(text[end - 1])) end--
+  return text.slice(0, end)
+}
+
+// Addresses of a repository.
+
+const SHAPED_HOST =
+  /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^/@]*@)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(\/.*)?$/i
+const SCP_REPO = /^[\w.-]+@[\w.-]+:.*\.git$/i
+const PUBLIC_FORGE =
+  /^(?:(?:www|ssh)\.)?(?:github\.com|raw\.githubusercontent\.com|gitlab\.com|bitbucket\.org|codeberg\.org|dev\.azure\.com|git\.sr\.ht|gitee\.com|sourceforge\.net)$/
+/** Manuals on a host with `git` in its name. */
+const MANUALS = new Set(['git-scm.com', 'docs.github.com', 'docs.gitlab.com', 'github.blog'])
+/** First parts of a public host's path that are no one's account. */
+const NOT_AN_OWNER = new Set(['features', 'settings'])
+const FORGE_PATH = /\.git(?:\/|$)|\/-\/|\/(?:blob|tree|pull|merge_requests)\//
+const GIT_REMOTE = /git@[\w.-]+:[\w.-]+\/[\w.-]+/i
+
+function isRepoAddress(token: string): boolean {
+  const word = trimmed(token, '.:!?/')
+  if (SCP_REPO.test(word)) return true
+  const m = SHAPED_HOST.exec(word)
+  if (!m) return false
+  const [, scheme = '', rawHost, path = ''] = m
+  const host = rawHost.toLowerCase()
+  const segments = path.split(/[?#]/)[0].split('/').filter(Boolean)
+  if (/^(?:ssh|git|git\+ssh|git\+https)$/i.test(scheme) && segments.length > 0) return true
+  if (MANUALS.has(host)) return false
+  if (PUBLIC_FORGE.test(host)) return segments.length >= 2 && !NOT_AN_OWNER.has(segments[0])
+  if (FORGE_PATH.test(path.split(/[?#]/)[0])) return true
+  return segments.length >= 2 && host.split('.').some((label) => label.startsWith('git'))
+}
+
+// Paths of the source repository.
+
+/** Places nearly every repository has. They pass when nothing follows them. */
+const CONVENTIONAL = new Set(
+  (
+    '.claude .git .git/hooks .github .github/workflows .harnu .harnu/memory ' +
+    '.harnu/private-denylist.txt .husky .vscode app apps bin build config database ' +
+    'database/migrations dist docs lib migrations node_modules node_modules/.bin out packages ' +
+    'public resources scripts src src/components src/lib src/main src/preload src/renderer ' +
+    'src/test storage storage/logs test tests vendor vendor/bin'
+  ).split(' ')
+)
+/** A path from the root of the machine that no repository is meant by. */
+const SYSTEM_ROOT = /^\/(?:bin|dev|etc|proc|sys|tmp|usr|var)(?:\/|$)/
+/** `:12`, `:12:3`, `:12-20` or `#L12` after a file name. */
+const LINE_REF = /(?::\d+(?:[:-]\d+)?|#L\d+(?:-L?\d+)?)$/
+
+/** `..` taken out; null when the path leaves the folder it starts in. */
+function inside(path: string): string | null {
+  const out: string[] = []
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part !== '..') out.push(part)
+    else if (out.pop() === undefined) return null
+  }
+  return out.length > 0 ? out.join('/') : null
+}
+
+/**
+ * The path a token names inside a repository, or null. One written from `/` keeps the `/`: it
+ * counts only when it names a file, since a route looks the same.
+ */
+function pathOf(token: string): string | null {
+  if (!/[/\\]/.test(token) || token.includes('://') || /^[~$%]/.test(token)) return null
+  let path = token.replace(/\\/g, '/').replace(/^@/, '')
+  if (/^[A-Za-z]:|^\/\//.test(path)) return null
+  path = trimmed(path, '.:!?')
+  const tail = path.slice(-24)
+  const ref = LINE_REF.exec(tail)
+  if (ref) path = path.slice(0, path.length - ref[0].length)
+  const rooted = path.startsWith('/')
+  if (rooted && SYSTEM_ROOT.test(path)) return null
+  const local = inside(path)
+  if (local === null || CONVENTIONAL.has(local)) return null
+  return rooted ? `/${local}` : local
+}
+
+// Links to pages of the source repository.
+
+/** A page id: no space, nothing a shell test or a table of a config file would hold. */
+const PAGE_TARGET = /^[\p{L}\p{N}._/-]+$/u
+const WIKI = /\[\[([^[\]\n]*)\]\]/g
+
+/** Markdown in two halves: the prose, and what is in a fence or a code span. */
+function splitCode(text: string): { prose: string; code: string } {
+  const prose: string[] = []
+  const code: string[] = []
+  let fence = ''
+  for (const line of text.split('\n')) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (fence) {
+      if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = ''
+      else code.push(line)
+    } else if (mark) fence = mark
+    else prose.push(line)
+  }
+
+  const flat = prose.join('\n')
+  const runs = [...flat.matchAll(/`+/g)].map((m) => ({ at: m.index, size: m[0].length }))
+  const nextOfSize = new Map<number, number>()
+  const closer = new Array<number | undefined>(runs.length)
+  for (let i = runs.length - 1; i >= 0; i--) {
+    closer[i] = nextOfSize.get(runs[i].size)
+    nextOfSize.set(runs[i].size, i)
+  }
+  let outside = ''
+  let from = 0
+  for (let i = 0; i < runs.length; i++) {
+    const end = closer[i]
+    if (end === undefined) continue
+    outside += flat.slice(from, runs[i].at)
+    code.push(flat.slice(runs[i].at + runs[i].size, runs[end].at))
+    from = runs[end].at + runs[end].size
+    i = end
+  }
+  return { prose: outside + flat.slice(from), code: code.join('\n') }
+}
+
+function linkTargets(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(WIKI)) {
+    const target = m[1].split(/[|#]/)[0].trim().replace(/\.md$/i, '')
+    if (PAGE_TARGET.test(target) && !target.startsWith('global/')) out.push(target)
+  }
+  return out
+}
+
+function hasRepoLink(views: readonly string[], pages: ReadonlySet<string>): boolean {
+  return views.some((view) => {
+    const { prose, code } = splitCode(view)
+    if (linkTargets(prose).length > 0) return true
+    return linkTargets(code).some((target) => {
+      const low = target.toLowerCase()
+      return pages.has(low) || pages.has(low.slice(low.lastIndexOf('/') + 1))
+    })
+  })
+}
+
+// The check.
+
+/**
+ * Every way a text is read: as written, without the marks that do not show, as a renderer shows it,
+ * and with look-alike letters as the Latin ones they pass for.
+ */
+function viewsOf(text: string): { plain: string; shown: string; all: string[] } {
+  const plain = seen(text)
+  const shown = seen(rendered(plain))
+  const read = unmarked(shown)
+  return { plain, shown, all: [...new Set([plain, unmarked(plain), read, latin(read)])] }
+}
+
+export interface PageText {
+  title: string
+  slug: string
+  body: string
+  note?: string
+}
+
+/** What the check of a page has to be told about its repository, each thing asked for once. */
+export function pageNeeds(page: PageText): { paths: string[]; ids: string[]; links: boolean } {
+  const paths = new Set<string>()
+  const ids = new Set<string>()
+  let links = false
+  const tokens = new Set<string>()
+  for (const text of [page.title, page.slug, page.body, page.note ?? '']) {
+    const { all } = viewsOf(text)
+    for (const view of all) {
+      for (const token of tokensOf(view)) tokens.add(token)
+      for (const id of idsIn(view)) ids.add(id)
+      links ||= view.includes('[[')
+    }
+  }
+  for (const token of tokens) {
+    const path = pathOf(token)
+    if (path !== null) paths.add(path)
+  }
+  return { paths: [...paths], ids: [...ids], links }
 }
 
 /**
  * The kinds of identifying text in `text`, empty when it may leave its repository. Only the kinds
  * come back: the matched text is what must not travel.
  */
-export function checkGlobalPrivacy(
-  text: string,
-  ctx: PrivacyContext,
-  opts: { slug?: boolean } = {}
-): PrivacyKind[] {
-  const plain = seen(text)
+export function checkGlobalPrivacy(text: string, ctx: PrivacyContext): PrivacyKind[] {
+  const { plain, shown, all } = viewsOf(text)
   const found = new Set<PrivacyKind>()
   if (!lintSecrets(text).ok || !lintSecrets(plain).ok) found.add('secret')
 
-  const read = unmarked(seen(rendered(plain)))
-  for (const view of [plain, unmarked(plain), read]) {
+  for (const view of all) {
     const low = view.toLowerCase()
-    if (ABSOLUTE_PATH.test(view)) found.add('absolute-path')
-    if (hasTrackerKey(view, TRACKER_KEY)) found.add('tracker-key')
-    if (opts.slug && hasTrackerKey(view, SLUG_KEY)) found.add('tracker-key')
+    if (hasFullPath(view)) found.add('absolute-path')
+    if (hasTrackerKey(view)) found.add('tracker-key')
     if (CARD_ID.test(view)) found.add('card-id')
+    for (const id of idsIn(view)) {
+      if (ctx.cardIds.has(id)) found.add(/^(?:t|bug-)\d+$/.test(id) ? 'card-id' : 'tracker-key')
+    }
     if (WORKSPACE_DIR.test(view)) found.add('workspace-dir')
     const holds = (value: string): boolean =>
       value !== '' && low.includes(seen(value).toLowerCase())
     if (holds(ctx.checkout) || holds(ctx.centralFolderName)) found.add('repo-path')
-    if (ctx.remotes.some(holds) || REMOTE_SHAPE.test(view)) found.add('remote-url')
-    if (REPO_LINK.test(view)) found.add('repo-link')
+    const tokens = tokensOf(view)
+    if (tokens.some((t) => ctx.ownPaths.has(pathOf(t) ?? ''))) found.add('repo-path')
+    if (ctx.remotes.some(holds) || GIT_REMOTE.test(view) || tokens.some(isRepoAddress)) {
+      found.add('remote-url')
+    }
   }
+  if (hasRepoLink([plain, shown], ctx.memoryPages)) found.add('repo-link')
 
-  const views = [plain, unmarked(plain), camelSplit(unmarked(plain)), read, camelSplit(read)].map(
-    (v) => v.toLowerCase()
-  )
+  const views = all.flatMap((v) => [v, camelSplit(v)]).map((v) => latin(v).toLowerCase())
   for (const term of ctx.denyTerms) {
-    const pattern = termPattern(term)
+    const pattern = termPattern(latin(term))
     if (pattern && views.some((v) => pattern.test(v))) {
       found.add('denylist')
       break
@@ -261,13 +555,10 @@ export function checkGlobalPrivacy(
 }
 
 /** {@link checkGlobalPrivacy} over everything of a page that would be written. */
-export function checkPagePrivacy(
-  page: { title: string; slug: string; body: string; note?: string },
-  ctx: PrivacyContext
-): PrivacyKind[] {
+export function checkPagePrivacy(page: PageText, ctx: PrivacyContext): PrivacyKind[] {
   const found = new Set<PrivacyKind>([
     ...checkGlobalPrivacy(page.title, ctx),
-    ...checkGlobalPrivacy(page.slug, ctx, { slug: true }),
+    ...checkGlobalPrivacy(page.slug, ctx),
     ...checkGlobalPrivacy(page.body, ctx),
     ...checkGlobalPrivacy(page.note ?? '', ctx)
   ])
