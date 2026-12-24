@@ -299,6 +299,32 @@ describe('builds the context', () => {
     expect(notes[200]).toBe(`[cut: the rest is in ${BOT.folder}/memory/]`)
   })
 
+  it('stays under what one argument may hold on Linux, whatever is in the notes and the routines', () => {
+    const said = buildBotContext({
+      bot: BOT,
+      who: '漢'.repeat(20_000),
+      memory: Array.from({ length: 300 }, (_, i) => ({
+        name: `${String(i).padStart(3, '0')}${'漢'.repeat(80)}.md`,
+        firstLine: '漢'.repeat(500),
+        at: i
+      })),
+      journal: '漢'.repeat(20_000),
+      today: '2026-12-24',
+      routines: Array.from({ length: 40 }, (_, i) => ({
+        ...routine,
+        id: `r-${i}`,
+        prompt: '漢'.repeat(9_000)
+      }))
+    })
+    // MAX_ARG_STRLEN is 128 KiB; Harnu adds a little after the context.
+    expect(Buffer.byteLength(said)).toBeLessThan(124 * 1024)
+    expect(said).not.toContain('\uFFFD')
+    // The newest notes are the ones kept, and every routine can still be named in a suggestion.
+    expect(said).toContain('\n299漢')
+    expect(said).toContain(`\n[cut: the rest is in ${BOT.folder}/memory/]`)
+    for (let i = 0; i < 40; i++) expect(said).toContain(`\nr-${i} · Day plan · at 08:00 · 漢`)
+  })
+
   it('a note cannot fill the prompt with one long line, or add lines of its own', () => {
     const said = buildBotContext({
       bot: BOT,

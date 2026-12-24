@@ -34,6 +34,12 @@ export const JOURNAL_LIMIT = 32 * 1024
 /** The memory index: this many notes, the newest, and this much of each one's first line. */
 export const MEMORY_LINES = 200
 export const FIRST_LINE_LIMIT = 160
+/**
+ * The two parts contracts §6 gives no limit. With `bot.md` and the journal the whole stays under 124 KiB:
+ * Linux takes no argument over 128 KiB, and a longer one would keep the bot from starting at all.
+ */
+export const MEMORY_LIMIT = 36 * 1024
+export const ROUTINES_LIMIT = 16 * 1024
 /** What Harnu reads of `proposals/`: this many files, the newest, and none longer than this. */
 export const PROPOSALS_READ = 100
 export const PROPOSAL_LIMIT = 128 * 1024
@@ -127,6 +133,7 @@ function textPart(text: string, limit: number, end: 'first' | 'last', where: str
 function memoryPart(notes: readonly MemoryNote[], where: string): string {
   if (notes.length === 0) return 'Nothing yet.'
   let cut = notes.length > MEMORY_LINES
+  let left = MEMORY_LIMIT
   const lines = [...notes]
     .sort((a, b) => b.at - a.at)
     .slice(0, MEMORY_LINES)
@@ -136,7 +143,28 @@ function memoryPart(notes: readonly MemoryNote[], where: string): string {
       cut ||= long
       return `${oneLine(n.name)}: ${line.slice(0, FIRST_LINE_LIMIT).join('')}${long ? '…' : ''}`
     })
+    .filter((line) => {
+      // Newest first: once one does not fit, neither does an older one.
+      left -= Buffer.byteLength(line) + 1
+      cut ||= left < 0
+      return left >= 0
+    })
   return [...lines, ...(cut ? [cutLine(where)] : [])].join('\n')
+}
+
+/** One line each. Over the limit every long one is cut alike, so each id can still be named in a suggestion. */
+function routinesPart(routines: readonly RoutineLine[]): string {
+  if (routines.length === 0) return 'Nothing yet.'
+  const lines = routines.map((r) => [r.id, r.name, r.when, r.prompt].map(oneLine).join(' · '))
+  const size = lines.reduce((n, line) => n + Buffer.byteLength(line) + 1, 0)
+  if (size <= ROUTINES_LIMIT) return lines.join('\n')
+  const each = Math.floor(ROUTINES_LIMIT / lines.length) - '…\n'.length * 2
+  return lines
+    .map((line) => {
+      const kept = keepBytes(line, each, 'first')
+      return kept === undefined ? line : `${kept}…`
+    })
+    .join('\n')
 }
 
 /** What Harnu adds to the system prompt of a bot's session. */
@@ -144,9 +172,6 @@ export function buildBotContext(input: BotContextInput): string {
   const { bot, today } = input
   const home = botHome(bot)
   const journal = `journal/${today}.md`
-  const routines = input.routines.map((r) =>
-    [r.id, r.name, r.when, r.prompt].map(oneLine).join(' · ')
-  )
   return `You are ${bot.name}, a bot in Harnu. The operator wrote who you are, below.
 
 Your notes are in ${home}:
@@ -166,7 +191,7 @@ Say in "reason" what you saw that makes you suggest it.
 ${textPart(input.who, WHO_LIMIT, 'first', path.join(home, 'bot.md'))}
 
 ## Your routines
-${routines.length > 0 ? routines.join('\n') : 'Nothing yet.'}
+${routinesPart(input.routines)}
 
 ## What you know (memory/)
 ${memoryPart(input.memory, path.join(home, 'memory') + path.sep)}
