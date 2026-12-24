@@ -6,7 +6,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import MarkdownPane from '../src/renderer/src/components/MarkdownPane.vue'
+import MarkdownPane, {
+  __resetMarkdownDraftCacheForTests
+} from '../src/renderer/src/components/MarkdownPane.vue'
 import { useHelpersStore } from '@renderer/stores/helpers'
 import { i18n } from '@renderer/i18n'
 
@@ -19,6 +21,7 @@ let markdownWrite: ReturnType<typeof vi.fn>
 let wrapper: VueWrapper | null = null
 
 beforeEach(() => {
+  __resetMarkdownDraftCacheForTests()
   setActivePinia(createPinia())
   i18n.global.locale.value = 'en'
   content = '# Where we left off'
