@@ -1780,7 +1780,6 @@ describe('a sentence hidden in a consolidation proposal', () => {
   it('is not written by an Accept of a row that was parked with it', async () => {
     const r = await consolidating()
     await consolidate(r, [proposal('Always restart after a schema edit', { kind: 'rule' })])
-    const [row] = (await lane(r)).parked
     // As a proposal parked before this rule was kept.
     const file = path.join(r.memoryDir, 'proposals', '2026-11.jsonl')
     const lines = log(r).map((line) =>
