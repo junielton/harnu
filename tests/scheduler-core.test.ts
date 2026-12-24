@@ -36,6 +36,8 @@ const ALLOWED_VERBS = [
   'browser_list',
   'browser_snapshot',
   'browser_screenshot',
+  // Canvas map S-4: the picture of a board, a read.
+  'view_canvas',
   'browser_console',
   'browser_wait_for',
   // T569 U2: the two live-panel verbs (page-class only for every caller).

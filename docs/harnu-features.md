@@ -1,4 +1,4 @@
-<!-- harnu-features v192 (2026-12-23) -->
+<!-- harnu-features v193 (2026-12-23) -->
 
 # You are running inside Harnu
 
@@ -41,7 +41,7 @@ same verbs, old name; call the `mcp__harnu__` one). The core verbs are available
 `browser_navigate`, `browser_close`, `browser_set_data`, `browser_patch`, `browser_snapshot`, `browser_screenshot`,
 `browser_console`, `browser_network`, `browser_wait_for`, `browser_eval`, `browser_click`,
 `browser_type`, `browser_fill`, `browser_press`, `browser_emulate`, `browser_upload`, `browser_download`, `adopt_folder`, `remove_folder`, `memory_append`, `create_card`, `update_card`,
-`move_card`, `archive_card`, `delete_card`, `submit_manifest`, `draw_canvas`,
+`move_card`, `archive_card`, `delete_card`, `submit_manifest`, `draw_canvas`, `view_canvas`,
 `notify`, `speak`, `your_move`, `message_session`, `create_worker`, `list_workers`,
 `list_containers`, `stop_containers`, `start_containers`, `remove_containers`,
 `list_cleanup`, `release_worktree`, `archive_session`, `hide_folder`, `github_budget`, `update_worker`, `delete_worker`, `create_automation`, `list_automations`, `update_automation`, `delete_automation`, `orchestrator_arm`, `orchestrator_disarm`,
@@ -220,10 +220,30 @@ end in `.harnucanvas.json` and live under `.harnu/out/canvas/` or `docs/canvas/`
 `PATH_NOT_ALLOWED`. `open` defaults to true and opens the pane in the background —
 normally the only way the operator sees the board, so leave it on.
 
+**Look before you hand it over.** Every `draw_canvas` answer carries the PNG of the board as just
+written (an image block after the JSON), `picture: { width, height, scale }` (image pixels, and image
+pixels per board unit, at most 2) and `problems: [{ kind, ids }]`. Kinds: `label-cut`, `overlap`,
+`text-collision`, `arrow-crosses-node`, `stranger-in-frame`, `shared-end`, `arrows-overlap`,
+`arrow-crosses-label`, `backwards`, `small-text`. `label-cut` is also a card too small for its text
+(give it more height). Look at the picture and the list; zoom with
+`view_canvas` where the text is too small to read (likely under `scale` 0.7); fix the structure first
+(shorter names, fewer steps in a frame, a frame split in two, `layout` again) and place by hand only
+a single node, never so a row reads right to left; never delete an arrow or invent a step to clear a
+problem. An empty `problems` is not a pass: the picture decides. After at most three calls made to fix
+the drawing, hand it over and name every problem still there. With `picture: null` + `pictureError`
+(no window could draw it; the file IS written and `ok` is true), say the drawing was not checked.
+
+**`view_canvas({ folder, path?, ids? })`** is the same picture without drawing: a board you want
+closer, or one the operator changed. `ids` zooms on those nodes (an arrow id means its two ends) and
+keeps the problems that name one. It reads the SAVED file, opens no pane, takes no focus, runs free and
+is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `height`, `scale`,
+`problems`; refused with `ok: false` and `NO_WINDOW` (none, or still loading), `PICTURE_TIMEOUT` (10 s),
+`PICTURE_FAILED`, `EMPTY_BOARD`, `UNKNOWN_ID`, or a missing/invalid file's code.
+
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
 ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it
-assigned), `add_edge{source,target,label?,router?,style?}`, `update_node{id, any of
-x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,router,style}`,
+assigned), `add_edge{source,target,label?,style?}`, `update_node{id, any of
+x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,style}`,
 `remove_node{id}` — which CASCADES to every edge touching it — `remove_edge{id}`, and
 `clear{}`. If any op is invalid, NOTHING is written and the file is byte-identical to
 what it was: you never have to reason about how far a rejected batch got. Reference an

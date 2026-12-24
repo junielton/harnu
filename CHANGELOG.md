@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **A session looks at what it drew.** Every drawing call now answers with a picture of the board, made off screen with the canvas's own drawing code, and a list of what is wrong with it: cut labels, boxes or arrows on top of each other, an arrow that reads backwards, and so on. A new read, `view_canvas`, zooms in on part of a large board or looks at one you changed. No pane is opened for it, nothing outside the canvas is in the picture and no image file is written
 - **Harnu places what a session draws.** A session now sends boxes and arrows without any positions, and Harnu sizes each box from its text and lays the board out: left to right for a short flow, top to bottom or in rows for a long one, with each framed phase in its own lane. A step added later is slotted in next to what it connects to, and the rest of the board stays where it was
 - **Canvas boards can look like a map.** A box can carry an icon and a one-line subtitle, a named dashed frame can group the steps of a phase, shapes and arrows gain blue and purple, and an arrow can move to mark the path in progress (it stands still if your system asks for reduced motion). A session draws these; by hand you can select, rename, recolour and delete a frame
 

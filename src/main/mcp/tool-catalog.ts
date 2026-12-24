@@ -125,6 +125,8 @@ export const MCP_OPS = [
   // could not already write with its ordinary tools. A rendering verb, not an
   // actuator.
   'draw_canvas',
+  // Canvas map S-4: the picture and the problem list of a board, a read.
+  'view_canvas',
   // T96: the agent-owned board verbs — direct writes, no confirm, no grant (§2:
   // same risk class as memory_append). Not members of SAFE_GRANT_VERBS (a grant is
   // unnecessary — they carry `silentAllowInAgentFolder`, so they run free like
@@ -1782,7 +1784,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'draw_canvas',
     description:
-      'Draw on a Harnu canvas — an infinite whiteboard the operator sees live in a pane and can edit back. NEVER work out coordinates: send nodes without x/y/width/height, connect them by `key` in the same call, and Harnu sizes and places them (a node added later is given room and the rest stays put; `layout` places the whole board again). Applies INCREMENTAL ops (add_node, add_edge, update_node, update_edge, remove_node, remove_edge, clear) to a `*.harnucanvas.json` document, IN ORDER and ALL-OR-NOTHING: if any op is invalid nothing is written and the file is byte-identical to what it was. Defaults to the folder\'s board at .harnu/out/canvas/board.harnucanvas.json (gitignored, per-worktree) and opens the pane so the drawing is visible without a second call. Everything this verb creates is stamped origin "agent" server-side — supplying your own `origin` is REFUSED, and `clear` removes only YOUR elements, never the operator\'s. `remove_node` cascades to every edge touching it. The ACK carries `keys`, `moved` (nodes that were on the board and moved) and `overlaps` (pairs of nodes that cover one another, empty when none), and `shapes`, the full registered-shape catalog, so one call teaches you the vocabulary; an unknown shape is refused listing the valid set. Nodes take an optional `style` (tone, stroke, corners, font size, alignment, opacity) that merges per key, and an optional `zIndex` (integer >= 1, higher draws on top; arrows always draw under nodes; when adding onto a board the operator may have restacked, pass one above the highest in the file). Arrows take an optional `style` too (tone, stroke, motion; allowed values are in the `edgeStyle` field of the ACK). A box takes `props.icon` (one of the `icons` on its catalog entry) and `props.subtitle`. A `frame` node groups the nodes named in `props.around`: Harnu sizes it, so it takes no position or size. Do not give arrows a `router`: Harnu routes them. Read a canvas back with your ordinary file tools — it is plain JSON in the working tree.',
+      'Draw on a Harnu canvas — an infinite whiteboard the operator sees live in a pane and can edit back. NEVER work out coordinates: send nodes without x/y/width/height, connect them by `key` in the same call, and Harnu sizes and places them (a node added later is given room and the rest stays put; `layout` places the whole board again). Applies INCREMENTAL ops (add_node, add_edge, update_node, update_edge, remove_node, remove_edge, clear) to a `*.harnucanvas.json` document, IN ORDER and ALL-OR-NOTHING: if any op is invalid nothing is written and the file is byte-identical to what it was. Defaults to the folder\'s board at .harnu/out/canvas/board.harnucanvas.json (gitignored, per-worktree) and opens the pane so the drawing is visible without a second call. Everything this verb creates is stamped origin "agent" server-side — supplying your own `origin` is REFUSED, and `clear` removes only YOUR elements, never the operator\'s. `remove_node` cascades to every edge touching it. The answer carries a PNG of the board as just written and `problems` (see `view_canvas`; `picture: null` and `pictureError` when no window could draw it, the file written all the same). The ACK carries `keys`, `moved` (nodes that were on the board and moved) and `overlaps` (pairs of nodes that cover one another, empty when none), and `shapes`, the full registered-shape catalog, so one call teaches you the vocabulary; an unknown shape is refused listing the valid set. Nodes take an optional `style` (tone, stroke, corners, font size, alignment, opacity) that merges per key, and an optional `zIndex` (integer >= 1, higher draws on top; arrows always draw under nodes; when adding onto a board the operator may have restacked, pass one above the highest in the file). Arrows take an optional `style` too (tone, stroke, motion; allowed values are in the `edgeStyle` field of the ACK). A box takes `props.icon` (one of the `icons` on its catalog entry) and `props.subtitle`. A `frame` node groups the nodes named in `props.around`: Harnu sizes it, so it takes no position or size. Do not give arrows a `router`: Harnu routes them. Read a canvas back with your ordinary file tools — it is plain JSON in the working tree. Never hand over a board you have not looked at. After drawing, look at the picture and at `problems`; zoom in with `view_canvas` where the text is too small to read, which is likely when `picture.scale` is under 0.7; fix the structure first (shorter names, fewer steps in a frame, a frame split in two, `layout` again) and place by hand only a single node, never so that a row reads right to left; never delete an arrow or invent a step to clear a problem; then draw again. An empty `problems` is not a pass: the picture decides. After at most three calls made to fix the drawing, or sooner when it is clean, hand it over and name every problem still there, including one that no new `layout` and no moved node can clear. With no picture (`pictureError`), say that the drawing was not checked.',
     inputSchema: z.object({
       folder: z
         .string()
@@ -1800,7 +1802,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .max(MAX_CANVAS_OPS_PER_CALL)
         .optional()
         .describe(
-          "Ops applied in order, all-or-nothing; at least one unless `layout` is given. add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?} -> assigns an id; leave x and y out (both or neither) and Harnu places the node, leave width and height out and it sizes the node from its label. `key` is a name you pick: `source`, `target` and `around` in the same call accept it, it is never saved, and the answer's `keys` maps it to the id; a `frame` is add_node{shape:'frame',label?,props:{around:[nodeId,...]},style?} with no x/y/width/height/zIndex; add_edge{source,target,label?,router?,style?}; update_node{id, any of x,y,width,height,label,props,style,zIndex}; update_edge{id, any of label,router,style}; remove_node{id} (cascades its edges); remove_edge{id}; clear{} (agent-origin elements only). `style` merges per key (null removes); allowed keys and values per shape are in the ACK's `shapes[].style`. Arrows take `style` too (tone, stroke, motion); their allowed values are in the ACK's `edgeStyle`. `zIndex` (integer >= 1, higher on top; null removes it on update_node) sets stacking; nodes without one stack at 1 in file order (pass one above the file's highest when adding) and arrows always draw under nodes."
+          "Ops applied in order, all-or-nothing; at least one unless `layout` is given. add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?} -> assigns an id; leave x and y out (both or neither) and Harnu places the node, leave width and height out and it sizes the node from its label. `key` is a name you pick: `source`, `target` and `around` in the same call accept it, it is never saved, and the answer's `keys` maps it to the id; a `frame` is add_node{shape:'frame',label?,props:{around:[nodeId,...]},style?} with no x/y/width/height/zIndex; add_edge{source,target,label?,style?}; update_node{id, any of x,y,width,height,label,props,style,zIndex}; update_edge{id, any of label,style}; remove_node{id} (cascades its edges); remove_edge{id}; clear{} (agent-origin elements only). `style` merges per key (null removes); allowed keys and values per shape are in the ACK's `shapes[].style`. Arrows take `style` too (tone, stroke, motion); their allowed values are in the ACK's `edgeStyle`. `zIndex` (integer >= 1, higher on top; null removes it on update_node) sets stacking; nodes without one stack at 1 in file order (pass one above the file's highest when adding) and arrows always draw under nodes."
         ),
       layout: z
         .enum(['auto', 'rows', 'down'])
@@ -1828,6 +1830,33 @@ export const MCP_TOOLS: McpToolDef[] = [
     grantable: isSafeGrantVerb('draw_canvas'),
     alwaysAllowable: true,
     silentAllowInAgentFolder: true
+  },
+  {
+    name: 'view_canvas',
+    description:
+      'Look at a Harnu canvas board without drawing on it: the answer is a PNG of the board as the pane draws it, in the current theme, and `problems`. Use it to zoom in on part of a large board (`ids`), or to see a board the operator changed. It reads the saved file, not unsaved edits in a pane, opens no pane and takes no focus. `problems` lists {kind, ids}: label-cut, overlap, text-collision, arrow-crosses-node, stranger-in-frame, shared-end, arrows-overlap, arrow-crosses-label, backwards, small-text (the whole board is shown below its own size). The answer also carries `width`, `height` and `scale` (image pixels per board unit). With no picture it answers `ok: false` and one of: NO_WINDOW, PICTURE_TIMEOUT, PICTURE_FAILED, EMPTY_BOARD, UNKNOWN_ID, or the code of a missing or invalid file.',
+    inputSchema: z.object({
+      folder: z
+        .string()
+        .min(1)
+        .describe('Absolute path of the known repo/folder the canvas belongs to (gate anchor).'),
+      path: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          'Canvas file, with the rules of draw_canvas. Defaults to .harnu/out/canvas/board.harnucanvas.json.'
+        ),
+      ids: z
+        .array(z.string().min(1))
+        .min(1)
+        .optional()
+        .describe(
+          'Zoom: the picture covers the area of these nodes, with whatever else is in it, and `problems` keeps those that name one of them. An arrow id stands for its two ends.'
+        )
+    }),
+    mutates: false,
+    op: 'view_canvas'
   },
   {
     name: 'notify',

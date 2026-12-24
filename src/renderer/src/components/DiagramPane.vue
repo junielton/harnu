@@ -29,12 +29,8 @@ import {
   zoomCanvasBy
 } from './canvas/canvas-graph'
 import { setCanvasFileOrder } from './canvas/canvas-routing'
-import {
-  canvasImageSources,
-  FRAME_SHAPE,
-  toX6Node,
-  type ResolvedImages
-} from './canvas/canvas-cells'
+import { FRAME_SHAPE, toX6Node, type ResolvedImages } from './canvas/canvas-cells'
+import { resolveImages } from './canvas/canvas-images'
 import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from './canvas/canvas-text'
 import { arrowEdgeEnds, pointInRect, topmostNodeId } from './canvas/canvas-arrow'
 import {
@@ -1519,30 +1515,6 @@ function onDrop(ev: DragEvent): void {
   const g = graph.value
   const at = g ? g.clientToLocal(ev.clientX, ev.clientY) : viewportCentre()
   void attachImageFiles(files, { x: at.x, y: at.y })
-}
-
-/**
- * Resolve every image node's relative `props.src` through the SAME confined
- * reader the Markdown pane's image fast-path uses: it returns a base64 `data:`
- * URL, which the CSP allows (`img-src data:`) where a `file://` reference would
- * be blocked outright. An asset that cannot be read is simply absent from the
- * map, and `canvas-cells.ts` draws a labelled placeholder — the honest state
- * for a node whose bytes are missing, rather than a broken-image glyph.
- */
-async function resolveImages(document_: CanvasDocument, dir: string): Promise<ResolvedImages> {
-  const sources = canvasImageSources(document_)
-  if (sources.length === 0) return {}
-  const entries = await Promise.all(
-    sources.map(async (src) => {
-      try {
-        const res = await window.api.markdownRead(src, dir)
-        return res.ok && res.kind === 'image' ? ([src, res.content] as const) : null
-      } catch {
-        return null
-      }
-    })
-  )
-  return Object.fromEntries(entries.filter((e): e is readonly [string, string] => e !== null))
 }
 
 /**

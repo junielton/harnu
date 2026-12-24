@@ -9,6 +9,7 @@ import {
   CANVAS_DERIVED_CHANGE,
   edgeLabelSpec,
   FRAME_CELL_SHAPE,
+  FRAME_SHAPE,
   toX6Cells,
   toX6Node,
   type ResolvedImages
@@ -95,6 +96,11 @@ export interface CreateCanvasGraphOptions {
    * read-only graph, where nothing is interactive anyway.
    */
   nodesInteractive?: () => boolean
+  /**
+   * Render every change at once instead of a frame at a time (canvas map S-4): the off-screen
+   * graph of a picture must not wait for a window that is hidden.
+   */
+  drawNow?: boolean
 }
 
 /**
@@ -216,6 +222,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   let self: Graph | null = null
   const graph = new Graph({
     container,
+    ...(opts.drawNow ? { async: false } : {}),
     ...(opts.width ? { width: opts.width } : {}),
     ...(opts.height ? { height: opts.height } : {}),
     background: { color: palette.bg },
@@ -591,7 +598,21 @@ export function renderCanvasDocument(
   images: ResolvedImages = {}
 ): void {
   graph.clearCells()
-  graph.fromJSON(toX6Cells(doc, palette, images))
+  const json = toX6Cells(doc, palette, images)
+  // The arrows `routeRenderedCanvas` (below) will replace come in unrouted: a graph that draws as
+  // the cells arrive would run the library's search for each, several times over, and throw the
+  // result away. A loop, or an arrow to a frame, is not routed there and keeps the search.
+  const ends = new Set(doc.nodes.filter((n) => n.shape !== FRAME_SHAPE).map((n) => n.id))
+  const replaced = new Set(
+    doc.edges
+      .filter((e) => e.router === undefined && e.source !== e.target)
+      .filter((e) => ends.has(e.source) && ends.has(e.target))
+      .map((e) => e.id)
+  )
+  for (const cell of json.cells) {
+    if (replaced.has(cell.id as string)) cell.router = { name: 'normal' }
+  }
+  graph.fromJSON(json)
   // Now and not on the next tick: a fit that follows has to see where the arrows go.
   routeRenderedCanvas(graph, doc, palette.fontSans)
 }

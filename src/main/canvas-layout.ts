@@ -207,7 +207,10 @@ export function overlapsOf(nodes: readonly LayoutNode[]): [string, string][] {
  * The arrows that close a loop: walk depth-first, in file order, from each node no arrow enters
  * (a group with none starts at its first node). One that reaches a node still on the path closes it.
  */
-function loopArrows(ids: readonly string[], arrows: readonly LayoutArrow[]): Set<LayoutArrow> {
+export function loopArrows(
+  ids: readonly string[],
+  arrows: readonly LayoutArrow[]
+): Set<LayoutArrow> {
   const out = new Map<string, LayoutArrow[]>(ids.map((id) => [id, []]))
   const entered = new Set<string>()
   for (const a of arrows) {
