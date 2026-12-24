@@ -9,6 +9,7 @@
  */
 
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { parseProvenanceLine, resolveMemoryCheckout, type MemoryAuthor } from '../mcp/memory-core'
 import { parseEntries } from '../mcp/memory-entries'
@@ -209,39 +210,62 @@ async function projectFolders(): Promise<string[] | null> {
   }
 }
 
-/** Whether this file, when there is one, holds its session back. */
-async function holdsBack(file: string): Promise<boolean> {
+/**
+ * What one file says of its session: nothing against it (none is there, or Anthropic answered
+ * it), to be left out, or that nobody could look, because its folder cannot be entered.
+ */
+async function lookAt(file: string): Promise<'clear' | 'held' | 'closed'> {
   try {
     await fs.lstat(file)
-    // A link, a directory or a bot home's is not read, so nobody can say who answered in it.
-    if (path.basename(path.dirname(file)).includes(BOT_SLUG) || !(await isPlain(file))) return true
-    return await answeredElsewhere(file)
   } catch (err) {
-    return !isGone(err)
+    return isGone(err) ? 'clear' : 'closed'
+  }
+  try {
+    // A link, a directory or a bot home's is not read, so nobody can say who answered in it.
+    if (path.basename(path.dirname(file)).includes(BOT_SLUG) || !(await isPlain(file)))
+      return 'held'
+    return (await answeredElsewhere(file)) ? 'held' : 'clear'
+  } catch (err) {
+    return isGone(err) ? 'clear' : 'held'
   }
 }
 
+/** A path as a shell takes it, from the home directory where it is under it. */
+function fromHome(p: string): string {
+  const home = os.homedir()
+  return p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
+}
+
 /**
- * A check, for one tick, of whether a session is left out: an answer in it was not given by
- * Anthropic directly, or a transcript of it could not be read. The fleet model lists no file it
- * cannot open, no link and no `claude -p` session, so every `<session id>.jsonl` under the
- * transcripts root is judged, and the file it does list. A session with no file anywhere says
- * nothing. This reads to hold a digest back, never to stage one. The root is listed once.
+ * `direct`: nothing on disk says otherwise. `elsewhere`: the session is left out and done with.
+ * `closed`: nobody could look in this folder, so nothing is decided and it is asked again.
  */
-export function originCheck(): (sessionId: string) => Promise<boolean> {
+export type Origin = 'direct' | 'elsewhere' | { closed: string }
+
+/**
+ * A check, for one tick, of who answered a session. The fleet model lists no file it cannot open,
+ * no link and no `claude -p` session, so every `<session id>.jsonl` under the transcripts root is
+ * judged, and the file it does list. One file that holds the session back decides it, whatever
+ * else could not be looked in. This reads to hold a digest back, never to stage one. The root is
+ * listed once.
+ */
+export function originCheck(): (sessionId: string) => Promise<Origin> {
   let folders: Promise<string[] | null> | undefined
   return async (sessionId) => {
     const listed = await listedTranscript(sessionId, () => true)
     const files = new Set(listed ? [listed] : [])
+    let closed: string | undefined
     if (SESSION_ID.test(sessionId)) {
       const found = await (folders ??= projectFolders())
-      if (!found) return true
-      for (const folder of found) files.add(path.join(folder, `${sessionId}.jsonl`))
+      if (!found) closed = fleetProjectsRoot()
+      for (const folder of found ?? []) files.add(path.join(folder, `${sessionId}.jsonl`))
     }
     for (const file of files) {
-      if (await holdsBack(file)) return true
+      const seen = await lookAt(file)
+      if (seen === 'held') return 'elsewhere'
+      if (seen === 'closed') closed ??= path.dirname(file)
     }
-    return false
+    return closed ? { closed: fromHome(closed) } : 'direct'
   }
 }
 
