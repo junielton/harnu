@@ -1271,6 +1271,28 @@ const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve)
 /** How long a search waits for the link index before it answers without links. */
 const INDEX_BUDGET_MS = 2_000
 
+/**
+ * The prompts, or `unavailable` when they fail or take longer than the link index may: a switch,
+ * `git` or `stat` that hangs never holds a search.
+ */
+async function promptsInTime(ask: MemoryQueryOptions['prompts']): Promise<PromptAnswer> {
+  if (!ask) return {}
+  const unavailable: PromptAnswer = { promptIndex: 'unavailable' }
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<PromptAnswer>((resolve) => {
+    timer = setTimeout(() => resolve(unavailable), INDEX_BUDGET_MS)
+    timer.unref()
+  })
+  const answer = Promise.resolve()
+    .then(ask)
+    .catch(() => unavailable)
+  try {
+    return await Promise.race([answer, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 type QueryMatch = RankedMatch & Pick<AnnotatedMatch, 'supersededBy'>
 
 /** The answer `memory_query` gives, without its `ok` and `query`. */
@@ -1325,10 +1347,8 @@ export async function queryMemory(
   opts: MemoryQueryOptions = {}
 ): Promise<MemoryQueryAnswer> {
   const graph = opts.graph ?? true
-  // Alongside the pages, and never able to fail them.
-  const asked: Promise<PromptAnswer> = Promise.resolve()
-    .then(() => opts.prompts?.() ?? {})
-    .catch((): PromptAnswer => ({ promptIndex: 'unavailable' }))
+  // Alongside the pages, never able to fail them, and on a clock that starts now.
+  const asked = promptsInTime(opts.prompts)
   const index = await indexForQuery(
     memoryDir,
     opts.persist ?? true,
