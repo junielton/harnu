@@ -42,8 +42,8 @@ Eight decisions shape it:
 4. **Four actions, all agent-level writes, each with provenance.** Claim
    (`mission_update_step` with `proof: 'claimed'`), block (`mission_set_blocker`), clear block
    (`mission_clear_blocker`), log (`mission_log`). The host applies each with the verb's own pure
-   mutation and a Log entry in one locked write, with a header only the rail writes (`mission_log` neutralises heading lookalikes) and a
-   `via: 'rail'` mark on the record ([`02-host.md`](02-host.md) §3). Verify, request close, end, checks
+   mutation and a Log entry in one locked write, with a header only the rail writes (`mission_log`
+   will neutralise heading lookalikes, W2) and a `via: 'rail'` mark on the record ([`02-host.md`](02-host.md) §3). Verify, request close, end, checks
    and re-scope are deliberately absent (§7.2).
 5. **The person ends what the person started.** An open confirm or text field is never removed by
    a push, an expiry or a width change, and it pins the revision and step number it opened on;

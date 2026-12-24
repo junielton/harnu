@@ -52,8 +52,8 @@ can live, how a press reaches a mission, and what may aim it:
 4. **A press is an edge event carrying the action and the revision the person saw.** Harnu main
    checks it, takes the mission and step from its own record of that revision (which must still be
    the current target, else `RAIL_STALE`), and applies the verb's own pure mutation together
-   with a Log entry in one locked write, under a `· rail ·` header (`mission_log` neutralises
-   heading lookalikes) and with a `via: 'rail'` mark on the record, which no verb can set and
+   with a Log entry in one locked write, under a `· rail ·` header (`mission_log` will neutralise
+   heading lookalikes, W2) and with a `via: 'rail'` mark on the record, which no verb can set and
    every verb clears. It never reaches an operator door
    (verify, checks, re-scope, end).
 5. **What the person started, the person ends.** An open confirm or text field is never removed by
@@ -112,8 +112,8 @@ can live, how a press reaches a mission, and what may aim it:
   to whatever step the host resolves when Enter is pressed. A press names the revision the person
   saw.
 - **Trust the Log header as provenance.** Rejected: `mission_log`, `mission_verify_step` and
-  `mission_set_end` insert caller text raw. `via` and `claimedVia` are the marks; one shared helper
-  neutralises heading lookalikes in every free-text path to the Log.
+  `mission_set_end` insert caller text raw. `via` and `claimedVia` are the marks; one shared helper (W2)
+  will neutralise heading lookalikes in every free-text path to the Log.
 - **Trust no companion-reported id.** Rejected after the round-4 grading: in companion mode
   `active` a fresh executor reaches its real id through a `companion` migration, so the rail would
   work in the legacy modes only. The spawn claim is trusted under S1–S5, rebounds never.
