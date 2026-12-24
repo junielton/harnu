@@ -241,7 +241,7 @@ is answered only when it lacks at most half of the words that count or holds the
 and the same text once (from the older session). Words about asking and time (ask, session, last
 week, yesterday, also in Portuguese) do not count unless nothing else does. Pasted text, commands, tool results, replies and
 later messages from other sessions are not searched, and the folder's session digest switch also
-covers this. `promptIndex: 'building' | 'unavailable'` (the second also when they took over 2 s) appears only when the list may be incomplete
+covers this. `promptIndex: 'building' | 'unavailable'` (the second also when they took over 2 s or the index could not be written) appears only when the list may be incomplete
 (ask again shortly on `building`). `prompts: false` leaves it out.
 **Typed pages** hold one fact or rule each: `memory_append` with
 `page: 'pages/<decision|gotcha|rule|concept>-<any-slug>'`, `title` (one line, at most 120
