@@ -41,6 +41,28 @@ export interface MissionSteps {
   states: Readonly<Record<string, string>>
 }
 
+/**
+ * Derive each of `ids`, leaving out the ones that fail, so one bad mission holds no other job. Rejects
+ * when `also`, a job's finish mission, is the one that failed or its file is among `unreadable`.
+ */
+export async function settleMissionSteps(
+  ids: readonly string[],
+  derive: (missionId: string) => Promise<MissionSteps['states']>,
+  also?: string,
+  unreadable: readonly string[] = []
+): Promise<MissionSteps[]> {
+  if (also && unreadable.some((n) => n.startsWith(`${also}-`) || n.startsWith(`${also}.`))) {
+    throw new Error(`the record of ${also} cannot be read`)
+  }
+  const settled = await Promise.allSettled(ids.map((id) => derive(id)))
+  return settled.flatMap((r, i) => {
+    if (r.status === 'fulfilled') return [{ missionId: ids[i], states: r.value }]
+    if (ids[i] === also) throw r.reason
+    console.warn(`[workers] could not derive the steps of ${ids[i]}:`, r.reason)
+    return []
+  })
+}
+
 export interface JobSourceDeps {
   /** The reader as a consumer of its own (`shareDemand`): its demand and stop touch no one else's. */
   reader: Pick<GithubReader, 'setDemand' | 'onRead' | 'stop' | 'prs' | 'rest'>
@@ -59,7 +81,8 @@ export interface JobSourceDeps {
   readCards(folder: string): Promise<CardLite[]>
   /**
    * The open missions of `root` (and mission `also`, open or not) as they derive now, for the boot
-   * read. Rejects when they cannot be read.
+   * read and a held job's retry. A mission that cannot be read is left out; rejects when `also` is
+   * that one, or when none can be read.
    */
   readSteps(root: string, also?: string): Promise<MissionSteps[]>
   now(): number
@@ -76,7 +99,10 @@ export interface JobSources {
   start(): Promise<void>
   /** Set the demand and the watches from the stored jobs, on every change of the store. */
   reconcile(): void
-  /** The times of day. Call on the engine's 30 s beat. */
+  /**
+   * The times of day, and another read for every held job. Call on the engine's 30 s beat; it
+   * resolves when those reads do, so the beat need not wait for it.
+   */
   beat(): Promise<void>
   /** Resolves once every read in flight was applied. */
   idle(): Promise<void>
@@ -680,56 +706,68 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
 
   // ---- boot and the beat -------------------------------------------------------------------
 
+  async function attempt(job: WorkerJob, what: string, source: () => Promise<void>): Promise<void> {
+    try {
+      await source()
+    } catch (err) {
+      log(`[workers] could not read ${what} of ${job.id}: ${String(err)}`)
+    }
+  }
+
+  /**
+   * A job's PR, read now rather than waited for: at boot, and for a held job on the beat. A numbered
+   * PR has to be found; for a branch the list is the answer. Unanswered, it may be merged: hold.
+   */
+  async function prNow(job: WorkerJob): Promise<Reading> {
+    const reading = empty()
+    let listed = false
+    await attempt(job, 'the PR', async () => {
+      const list = await deps.reader.prs(repoKey(job)).catch(() => null)
+      const prs = list?.status === 'ok' && list.current ? list.current.prs : null
+      listed = prs !== null
+      // With no list, a numbered PR is still asked for by number.
+      if (prs || target(job)?.number !== undefined) {
+        merge(reading, await githubReading(job, prs ?? []))
+      }
+    })
+    const answered = target(job)?.number === undefined ? listed : reading.facts.pr !== undefined
+    if (!answered) reading.facts.prUnread = true
+    return reading
+  }
+
+  /** A job's missions, read now. An unreadable step finish holds its wakes. */
+  async function stepsNow(job: WorkerJob): Promise<Reading> {
+    const reading = empty()
+    const finishing = job.finish.kind === 'step' ? job.finish.missionId : undefined
+    try {
+      let seen = job
+      for (const m of await deps.readSteps(deps.missionRoot(job.folder), finishing)) {
+        const one = stepReading(seen, m.missionId, m.states, deps.now())
+        merge(reading, one)
+        seen = { ...seen, facts: { ...seen.facts, ...one.facts } }
+      }
+      if (job.facts.stepUnread) reading.facts.stepUnread = false
+    } catch (err) {
+      log(`[workers] could not read the missions of ${job.id}: ${String(err)}`)
+      if (finishing !== undefined) reading.facts.stepUnread = true
+    }
+    return reading
+  }
+
   /** The one `boot` input of a job: finish facts and what changed, from every source that answers. */
   async function boot(job: WorkerJob): Promise<void> {
     const reading = empty()
-    const read = async (what: string, source: () => Promise<void>): Promise<void> => {
-      try {
-        await source()
-      } catch (err) {
-        log(`[workers] could not read ${what} of ${job.id} at boot: ${String(err)}`)
-      }
-    }
-    if (needsPr(job)) {
-      let listed = false
-      await read('the PR', async () => {
-        const list = await deps.reader.prs(repoKey(job)).catch(() => null)
-        const prs = list?.status === 'ok' && list.current ? list.current.prs : null
-        listed = prs !== null
-        // With no list, a numbered PR is still asked for by number.
-        if (prs || target(job)?.number !== undefined) {
-          merge(reading, await githubReading(job, prs ?? []))
-        }
-      })
-      // A numbered PR has to be found; for a branch the list is the answer. Unanswered, it may be
-      // merged: hold the wakes.
-      const answered = target(job)?.number === undefined ? listed : reading.facts.pr !== undefined
-      if (!answered) reading.facts.prUnread = true
-    }
-    if (needsSteps(job)) {
-      const finishing = job.finish.kind === 'step' ? job.finish.missionId : undefined
-      try {
-        let seen = job
-        for (const m of await deps.readSteps(deps.missionRoot(job.folder), finishing)) {
-          const one = stepReading(seen, m.missionId, m.states, deps.now())
-          merge(reading, one)
-          seen = { ...seen, facts: { ...seen.facts, ...one.facts } }
-        }
-        if (job.facts.stepUnread) reading.facts.stepUnread = false
-      } catch (err) {
-        log(`[workers] could not read the missions of ${job.id} at boot: ${String(err)}`)
-        if (finishing !== undefined) reading.facts.stepUnread = true
-      }
-    }
+    if (needsPr(job)) merge(reading, await prNow(job))
+    if (needsSteps(job)) merge(reading, await stepsNow(job))
     const f = job.finish
     if (f.kind === 'card') {
-      await read('the card', async () => {
+      await attempt(job, 'the card', async () => {
         const cards = await deps.readCards(f.folder)
         if (cards.some((c) => c.slug === f.slug && c.status === 'done')) reading.finish = 'done'
       })
     }
     if (hearsCards(job)) {
-      await read('the board', async () => {
+      await attempt(job, 'the board', async () => {
         merge(reading, cardReading(job, await deps.readCards(job.folder), deps.now()))
       })
     }
@@ -757,10 +795,20 @@ export function createJobSources(deps: JobSourceDeps): JobSources {
     reconcile,
 
     async beat() {
-      const due = liveJobs().filter((job) => job.wakes.some((w) => w.kind === 'times'))
+      const due = liveJobs().filter(
+        (job) =>
+          job.facts.prUnread || job.facts.stepUnread || job.wakes.some((w) => w.kind === 'times')
+      )
       await Promise.all(
         due.map((job) =>
-          enqueue(job.id, (j) => feed(j, { events: timeEvents(j, deps.now(), deps.timeZone()) }))
+          enqueue(job.id, async (j) => {
+            const reading = empty()
+            // A held job is read again here: no poll or pass may ever come for it.
+            if (j.facts.prUnread && needsPr(j)) merge(reading, await prNow(j))
+            if (j.facts.stepUnread) merge(reading, await stepsNow(j))
+            reading.events.push(...timeEvents(j, deps.now(), deps.timeZone()))
+            await feed(j, reading)
+          })
         )
       )
     },

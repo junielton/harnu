@@ -17,7 +17,11 @@ import type { ReaderPr } from '../../src/main/automations/github-reader-core'
 import { createGithubSources, shareDemand } from '../../src/main/automations/github-sources'
 import { createJob, step } from '../../src/main/automations/jobs-core'
 import { parseJobsFile } from '../../src/main/automations/jobs-store'
-import { createJobSources, type JobSourceDeps } from '../../src/main/automations/jobs-sources'
+import {
+  createJobSources,
+  settleMissionSteps,
+  type JobSourceDeps
+} from '../../src/main/automations/jobs-sources'
 import type {
   Finish,
   JobEffect,
@@ -847,6 +851,83 @@ describe('a PR unread at boot', () => {
     await w.sources.start()
     w.beat()
     expect(spawned(w)).toEqual([])
+  })
+})
+
+describe('a held job is retried on the beat', () => {
+  const finish: Finish = { kind: 'step', missionId: 'mnt-1', stepId: 'stp-2' }
+  const PULL = 'repos/org/repo/pulls/412'
+
+  async function held(): Promise<World> {
+    const w = world([busy({ finish, pr: undefined, wakes: [] })])
+    w.missions = 'unreadable'
+    await w.sources.start()
+    await w.sources.beat()
+    w.beat()
+    expect(spawned(w)).toEqual([])
+    return w
+  }
+
+  it('releases a step worker with no observer pass', async () => {
+    const w = await held()
+    w.missions = { 'mnt-1': { 'stp-2': 'doing' } }
+    await w.sources.beat()
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+
+  it('ends a step worker when the retried read says done', async () => {
+    const w = await held()
+    w.missions = { 'mnt-1': { 'stp-2': 'done' } }
+    await w.sources.beat()
+    w.beat()
+    expect(w.job().state).toBe('finished')
+    expect(spawned(w)).toEqual([])
+  })
+
+  it('releases a PR read by number while the list stays down', async () => {
+    const w = world([busy()])
+    w.list_ = 'paused'
+    await w.sources.start()
+    await w.sources.beat()
+    w.beat()
+    expect(spawned(w)).toEqual([])
+    w.pages.set(PULL, ok({ number: 412, state: 'open', head: { sha: SHA_A } }))
+    await w.sources.beat()
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+
+  it('releases a PR from the list, with no poll of the reader', async () => {
+    const w = world([busy()])
+    w.list_ = 'paused'
+    await w.sources.start()
+    w.list_ = 'ok'
+    await w.sources.beat()
+    w.beat()
+    expect(spawned(w)).toHaveLength(1)
+  })
+})
+
+describe('mission reads', () => {
+  const derive = async (id: string): Promise<Record<string, string>> => {
+    if (id === 'mnt-bad') throw new Error('broken')
+    return { 'stp-1': 'done' }
+  }
+
+  it('leaves out one mission that cannot be read, and answers the others', async () => {
+    const read = await settleMissionSteps(['mnt-1', 'mnt-bad'], derive, 'mnt-1')
+    expect(read).toEqual([{ missionId: 'mnt-1', states: { 'stp-1': 'done' } }])
+  })
+
+  it('fails when the finish mission cannot be derived or its file cannot be read', async () => {
+    await expect(settleMissionSteps(['mnt-1', 'mnt-bad'], derive, 'mnt-bad')).rejects.toThrow()
+    await expect(
+      settleMissionSteps(['mnt-1'], derive, 'mnt-2', ['mnt-2-ship-it.md'])
+    ).rejects.toThrow()
+    await expect(
+      settleMissionSteps(['mnt-1'], derive, 'mnt-2', ['mnt-2b-other.md'])
+    ).resolves.toHaveLength(1)
   })
 })
 
