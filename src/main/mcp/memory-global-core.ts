@@ -15,6 +15,7 @@
 import * as path from 'node:path'
 import { cutGlobalTitle, lintSecrets, splitFrontmatter } from './memory-core'
 import { stripControlChars } from './secret-patterns'
+import { stripHidden } from '../../shared/memory-duplicate'
 import { isCountable, isOrdinaryName, isStandard } from './memory-global-words'
 
 export type GlobalKind = 'rule' | 'gotcha'
@@ -145,6 +146,18 @@ const latin = (text: string): string =>
 /** `AcmeWeb` → `Acme Web`, so a name joined to another is still a word. */
 const camelSplit = (text: string): string =>
   text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+
+/**
+ * `text` with what no screen shows taken out, so the page the operator reads is the page that is
+ * written. It takes nothing the check reads: {@link seen} drops the same characters.
+ */
+export const asShown = (text: string): string => stripHidden(stripControlChars(text))
+
+/**
+ * A title or a note as one line. A line separator would otherwise end the frontmatter line that
+ * holds it, and the file would no longer read.
+ */
+export const oneLine = (text: string): string => asShown(text).replace(/\s+/g, ' ').trim()
 
 // ---- Deny terms -------------------------------------------------------------
 
