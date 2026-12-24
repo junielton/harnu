@@ -66,7 +66,10 @@ beforeEach(() => {
       content: `---\nid: e-00000001\ntitle: x\n---\n\n# The page at ${page}`
     })),
     onMemoryProposalsChanged: vi.fn(() => () => undefined),
-    memoryConsolidationView: vi.fn(async () => ({ ok: false }))
+    memoryConsolidationView: vi.fn(async () => ({ ok: false })),
+    // The import strip under the Timeline asks for its state as the pane mounts.
+    memoryImport: vi.fn(async () => ({ ok: true, checkout: WT, state: { phase: 'idle' } })),
+    onMemoryImportChanged: vi.fn(() => () => undefined)
   }
   ;(window as unknown as { api: unknown }).api = api
 })
