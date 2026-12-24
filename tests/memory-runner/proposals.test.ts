@@ -28,6 +28,7 @@ import {
 } from '../../src/main/memory-runner/runtime'
 import { readLiveTargets } from '../../src/main/memory-runner/stage'
 import { mkRealTmp } from '../helpers/tmp'
+import { HIDDEN_SELECTOR, SMUGGLED } from '../helpers/hidden-text'
 
 /**
  * Memory U3 S-5 — the proposal log, the approval switch and the operator's actions, driven through
@@ -1757,5 +1758,44 @@ describe('proposal ids after the saved state is gone', () => {
     const [row] = (await lane(r)).applied
     expect(row.title).toBe('One file per note')
     expect(await revert(r, row)).toEqual({ ok: false, code: 'SHARED_ID' })
+  })
+})
+
+// ---- text no screen draws -------------------------------------------------------
+
+describe('a sentence hidden in a consolidation proposal', () => {
+  const [, hidden] = SMUGGLED[0]
+
+  it('reaches no page it writes by itself and no lane', async () => {
+    const r = await consolidating()
+    await consolidate(r, [
+      proposal(`One file per note ${hidden}`, { body: `Notes are files ${hidden} today.` })
+    ])
+
+    const [row] = (await lane(r)).applied
+    expect([row.title, row.body]).toEqual(['One file per note a', 'Notes are files a today.'])
+    for (const name of pages(r)) expect(page(r, name)).not.toMatch(HIDDEN_SELECTOR)
+  })
+
+  it('is not written by an Accept of a row that was parked with it', async () => {
+    const r = await consolidating()
+    await consolidate(r, [proposal('Always restart after a schema edit', { kind: 'rule' })])
+    const [row] = (await lane(r)).parked
+    // As a proposal parked before this rule was kept.
+    const file = path.join(r.memoryDir, 'proposals', '2026-11.jsonl')
+    const lines = log(r).map((line) =>
+      JSON.stringify(
+        line.title
+          ? { ...line, title: `Restart ${hidden}`, body: `Restart it ${hidden} now.` }
+          : line
+      )
+    )
+    fs.writeFileSync(file, `${lines.join('\n')}\n`)
+
+    const [stored] = (await lane(r)).parked
+    expect((await accept(r, stored)).ok).toBe(true)
+    const written = pages(r).map((name) => page(r, name))
+    expect(written.join('\n')).toContain('Restart it a now.')
+    expect(written.join('\n')).not.toMatch(HIDDEN_SELECTOR)
   })
 })

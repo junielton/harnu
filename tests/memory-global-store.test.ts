@@ -23,6 +23,7 @@ import { buildGlobalHandoffBlock } from '../src/main/mcp/memory-global-core'
 import { renderTypedPage, type TypedPageKind } from '../src/main/mcp/memory-pages-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { mkRealTmpAsync } from './helpers/tmp'
+import { HIDDEN_SELECTOR, SMUGGLED, WHOLE } from './helpers/hidden-text'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import {
   appendMemoryEntry,
@@ -818,6 +819,32 @@ describe('what is shown is what is written', () => {
     const written = await fs.readFile(path.join(root, 'rules', 'retry-once.md'), 'utf8')
     expect(written).toContain('Then report it.\n')
     expect(written).not.toMatch(/[\u202E\u{E0000}-\u{E007F}]/u)
+  })
+
+  it.each(SMUGGLED)('writes no sentence hidden %s', async (_name, written, seen) => {
+    const body = `Retry once ${written} then report.`
+    const page = await writePage(repo, 'rule-retry', `Retry once ${written}`, body)
+    const id = await proposed(repo, page)
+    const [row] = (await listGlobal(root)).pending
+    const shown = [`Retry once ${seen}`, `Retry once ${seen} then report.\n`]
+    expect([row.title, row.body]).toEqual(shown)
+
+    // Put back by hand in the waiting file, it is still not written.
+    await fs.appendFile(path.join(root, 'pending', `${id}.md`), `\n${written}\n`)
+    expect((await accept(id)).ok).toBe(true)
+    const [accepted] = await fs.readdir(path.join(root, 'rules'))
+    const file = await fs.readFile(path.join(root, 'rules', accepted), 'utf8')
+    expect(file).not.toMatch(HIDDEN_SELECTOR)
+    expect(file).toContain('then report.')
+  })
+
+  it('keeps emoji and the scripts that need joiners whole', async () => {
+    const body = `Use ${WHOLE.map(([, text]) => text).join(' and ')}.`
+    const page = await writePage(repo, 'rule-retry', 'Retry once', body)
+    const id = await proposed(repo, page)
+    expect((await listGlobal(root)).pending[0].body).toBe(`${body}\n`)
+    expect((await accept(id)).ok).toBe(true)
+    expect(await fs.readFile(path.join(root, 'rules', 'retry-once.md'), 'utf8')).toContain(body)
   })
 
   it('does not accept a proposal that changed since it was listed', async () => {
