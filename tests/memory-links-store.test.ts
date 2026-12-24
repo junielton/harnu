@@ -408,6 +408,16 @@ describe('moving a memory', () => {
     expect(await fs.readFile(path.join(empty, 'hot.md'), 'utf8')).toBe('# Hot\n')
   })
 
+  it('leaves alone a destination that holds pages beside its index', async () => {
+    const from = path.join(root, 'from')
+    const to = path.join(root, 'to')
+    await write(PAGES, from)
+    await write({ 'decisions.md': '# Theirs\n', ...INDEX_ONLY }, to)
+
+    expect((await moveMemoryDir(from, to)).code).toBe('target-exists')
+    expect(await fs.readFile(path.join(to, 'decisions.md'), 'utf8')).toBe('# Theirs\n')
+  })
+
   it('leaves alone a destination whose .index is not the index directory', async () => {
     const from = path.join(root, 'from')
     const to = path.join(root, 'to')
