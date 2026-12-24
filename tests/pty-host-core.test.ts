@@ -77,6 +77,7 @@ import {
   type HostToMain,
   type MainToHost
 } from '../src/main/pty-host/protocol'
+import { ptyOutput } from './helpers/pty-output'
 
 const KIB = 1024
 const MIB = 1024 * 1024
@@ -466,7 +467,7 @@ describe("the core keeps node-pty's contract for pty.ts", () => {
   })
 
   describe('the unacknowledged output copy', () => {
-    const CHUNK = 'x'.repeat(64 * KIB)
+    const CHUNK = ptyOutput(64 * KIB)
     /** 9 MiB, one coalesced batch and one data chunk (spec, the copy cap). */
     const CEILING = 9 * MIB + 256 * KIB + 64 * KIB
 

@@ -12,6 +12,8 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { Terminal } from '@xterm/headless'
 import { realTmpdir } from './helpers/tmp'
+import { ptyOutput } from './helpers/pty-output'
+import type { ScreenHost } from '../src/main/pty-host/screen-host'
 
 interface FakeProc {
   write: ReturnType<typeof vi.fn>
@@ -27,8 +29,19 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   listeners: new Map<string, (...args: unknown[]) => void>(),
   appListeners: new Map<string, (...args: unknown[]) => void>(),
-  procs: [] as unknown[]
+  procs: [] as unknown[],
+  /** The screen models of the PTY host, which runs in this process under vitest. */
+  hostScreens: undefined as ScreenHost | undefined
 }))
+
+vi.mock('../src/main/pty-host/screen-host', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/pty-host/screen-host')>()
+  return {
+    ...real,
+    createScreenHost: (...args: Parameters<typeof real.createScreenHost>): ScreenHost =>
+      (h.hostScreens = real.createScreenHost(...args))
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -309,9 +322,13 @@ describe('AC-B3-9: backpressure pauses and resumes the PTY', () => {
     const { ptyId, proc } = await spawnTerminal()
     h.listeners.get('pty:flow:pause')!({}, ptyId)
     expect(proc.pause).toHaveBeenCalledTimes(1)
-    const chunk = 'a'.repeat(64 * 1024)
+    const chunk = ptyOutput(64 * 1024)
     for (let i = 0; i < 80; i++) proc.emitData(chunk) // model over its mark too
+    expect(h.hostScreens!.behind(ptyId)).toBe(true)
     await settle()
+    // The host's own model holds it too, and may still be parsing when main's is done: until it
+    // catches up, its backlog and not the renderer is what keeps the PTY paused.
+    await vi.waitFor(() => expect(h.hostScreens!.behind(ptyId)).toBe(false), { timeout: 10_000 })
     expect(proc.resume).not.toHaveBeenCalled() // the renderer's pause still holds
     h.listeners.get('pty:flow:resume')!({}, ptyId)
     expect(proc.resume).toHaveBeenCalledTimes(1)
