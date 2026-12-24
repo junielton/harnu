@@ -54,7 +54,6 @@ import {
   buildWhereBacklink,
   extractHotPreview,
   formatMemoryDate,
-  grepMemory,
   parseCardMeta,
   parseMemoryPage,
   resolveMemoryCheckout,
@@ -82,6 +81,14 @@ import {
   type TypedPageFields,
   type TypedPageKind
 } from './memory-pages-core'
+import {
+  QUERY_LIMIT_DEFAULT,
+  rankMemoryQuery,
+  substringMatcher,
+  type PageHits,
+  type RankedMatch,
+  type RankedPage
+} from './memory-rank-core'
 import {
   assembleIndex,
   isGraphPage,
@@ -1033,9 +1040,13 @@ const linkIndexLocks = new Map<string, Promise<unknown>>()
  * Bring the link index up to the files: parse the pages that are new or whose time or size changed,
  * drop the ones gone, resolve every link again. Writes only when the result differs from the file.
  */
-export function refreshLinkIndex(memoryDir: string, now: number): Promise<LinkIndexRefresh> {
+export function refreshLinkIndex(
+  memoryDir: string,
+  now: number,
+  opts: { persist?: boolean } = {}
+): Promise<LinkIndexRefresh> {
   return serializeByKey(linkIndexLocks, path.resolve(memoryDir), () =>
-    updateLinkIndex(memoryDir, now, false)
+    updateLinkIndex(memoryDir, now, false, opts.persist ?? true)
   )
 }
 
@@ -1049,7 +1060,8 @@ export function rebuildLinkIndex(memoryDir: string, now: number): Promise<LinkIn
 async function updateLinkIndex(
   memoryDir: string,
   now: number,
-  full: boolean
+  full: boolean,
+  persist = true
 ): Promise<LinkIndexRefresh> {
   const dir = path.join(memoryDir, '.index')
   const file = path.join(dir, 'links.json')
@@ -1088,7 +1100,7 @@ async function updateLinkIndex(
   const builtAt = new Date(now).toISOString()
   const rebuilt = stored === null
   if (entries.size === 0) {
-    if (there?.isDirectory()) await fs.rm(file, { force: true }).catch(warnLinkIndex)
+    if (persist && there?.isDirectory()) await fs.rm(file, { force: true }).catch(warnLinkIndex)
     return { index: assembleIndex(entries, builtAt), rebuilt, parsed }
   }
   const index = assembleIndex(entries, stored?.builtAt ?? builtAt)
@@ -1097,7 +1109,7 @@ async function updateLinkIndex(
     return { index, rebuilt, parsed }
   }
   index.builtAt = builtAt
-  await writeLinkIndex(dir, file, renderLinkIndex(index)).catch(warnLinkIndex)
+  if (persist) await writeLinkIndex(dir, file, renderLinkIndex(index)).catch(warnLinkIndex)
   return { index, rebuilt, parsed }
 }
 
@@ -1135,21 +1147,108 @@ async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
   return out
 }
 
-/**
- * The v1 `memory_query`: a serialized server-side grep across the memory dir
- * (§3.3). Returns bounded matches; an absent memory dir yields no matches.
- */
+/** Pages matched in one stretch before the event loop gets a turn. */
+const MATCH_BATCH = 64
+/** How long a search waits for the link index before it answers without links. */
+const INDEX_BUDGET_MS = 2_000
+
+type QueryMatch = RankedMatch & Pick<AnnotatedMatch, 'supersededBy'>
+
+/** The answer `memory_query` gives, without its `ok` and `query`. */
+export interface MemoryQueryAnswer {
+  /** `unavailable`: the index could not be built in time, so no page was added by a link. */
+  graph: 'on' | 'off' | 'unavailable'
+  pages: RankedPage[]
+  matches: QueryMatch[]
+  truncated: boolean
+}
+
+export interface MemoryQueryOptions {
+  /** Add the pages one link away. Default true. */
+  graph?: boolean
+  /** The most pages returned (default {@link QUERY_LIMIT_DEFAULT}). */
+  limit?: number
+  /** Store the refreshed index. False for a caller that may write nothing. Default true. */
+  persist?: boolean
+  indexBudgetMs?: number
+}
+
+/** The refreshed index, or null when it failed or took too long: a search never fails on it. */
+async function indexForQuery(
+  memoryDir: string,
+  persist: boolean,
+  budgetMs: number
+): Promise<LinkIndex | null> {
+  let timer: NodeJS.Timeout | undefined
+  // A refresh still running after the budget goes on, and serves the next search.
+  const refresh = refreshLinkIndex(memoryDir, Date.now(), { persist }).then(
+    (res) => res.index,
+    (err) => {
+      warnLinkIndex(err)
+      return null
+    }
+  )
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), budgetMs)
+  })
+  try {
+    return await Promise.race([refresh, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function queryMemory(
   memoryDir: string,
-  query: string
-): Promise<{ matches: AnnotatedMatch[]; truncated: boolean }> {
+  query: string,
+  opts: MemoryQueryOptions = {}
+): Promise<MemoryQueryAnswer> {
+  const graph = opts.graph ?? true
+  const index = await indexForQuery(
+    memoryDir,
+    opts.persist ?? true,
+    opts.indexBudgetMs ?? INDEX_BUDGET_MS
+  )
   const files = await readAllMemoryFiles(memoryDir)
-  // A retracted page is out of search (it can still be read by name); the chain is still resolved
-  // over every file.
-  const searched = files.filter((f) => !entriesOf(f).some((e) => e.retracted))
-  const { matches, truncated } = grepMemory(searched, query)
-  // Campaign ch.6: a hit inside a superseded decision names the entry that replaced it.
-  return { matches: annotateSuperseded(files, matches), truncated }
+
+  const match = substringMatcher(query)
+  const searched = new Map<string, string>()
+  const hits: PageHits[] = []
+  // The pages that can hold an entry, so only those are parsed for one.
+  const withEntries: MemoryFile[] = []
+  for (let i = 0; i < files.length; i++) {
+    if (i && i % MATCH_BATCH === 0) await new Promise((resolve) => setImmediate(resolve))
+    const file = files[i]
+    if (file.page.startsWith('pages/') || file.content.includes('> entry:')) {
+      withEntries.push(file)
+      // A retracted page is out of search (it can still be read by name); the chain is still
+      // resolved over every entry.
+      if (entriesOf(file).some((e) => e.retracted)) continue
+    }
+    searched.set(file.page, file.content)
+    const found = match(file)
+    if (!found) continue
+    const { kind, title } =
+      index?.pages[file.page] ??
+      parsePage({ page: file.page, content: file.content, mtimeMs: 0, size: 0 })
+    hits.push({ page: file.page, kind, title, ...found })
+  }
+
+  const ranked = rankMemoryQuery({
+    hits,
+    index,
+    contentOf: (page) => searched.get(page),
+    graph,
+    limit: opts.limit
+  })
+  return {
+    graph: !graph ? 'off' : index ? 'on' : 'unavailable',
+    pages: ranked.pages,
+    // Campaign ch.6: a hit inside a superseded decision names the entry that replaced it. The
+    // annotation keeps every other field of a match.
+    matches: annotateSuperseded(withEntries, ranked.matches) as QueryMatch[],
+    truncated: ranked.truncated
+  }
 }
 
 /**
