@@ -68,7 +68,7 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 | A local port through a public name that points at 127.0.0.1                           | refused                                                                     |
 | The same attempts by a sub-agent                                                      | refused                                                                     |
 | A project folder named `pro (copy) [x] *y {z}`                                        | refused, once the rules escape pattern characters; before, no rule matched  |
-| AppleScript to Finder                                                                 | failed, still not shown to be refused: it needs a person to allow it once   |
+| AppleScript to Finder, with Harnu allowed to control Finder                           | refused                                                                     |
 | Commit in a worktree under `.claude/worktrees/`, from a session started in it         | works                                                                       |
 | The same from a session in the main checkout                                          | refused, a cost like `git worktree add`                                     |
 | `gh` on macOS                                                                         | fails on certificates, a cost: the sandbox does not reach the trust service |
