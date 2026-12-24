@@ -23,7 +23,9 @@ import { isFolderDenied } from '../mcp/permission-core'
 import { readMissionsDeduped, type DedupedMissions } from '../missions/store'
 import { parseCard, type RoadmapCard } from '../roadmap-core'
 import { rawRm } from '../raw-fs'
-import { sessionDigestSetting, type SessionDigestSetting } from '../session-digests'
+import { digestRefusal } from '../session-digests'
+import type { DigestRefusal, DigestSource } from '../mcp/digest-core'
+import { readLastMessageAt } from '../mcp/digest-import-date'
 import { resolveFolderRouting, type ResolvedRouting } from '../routing-policy'
 import { spawnChild, type SpawnChildOptions, type SpawnedChild } from '../spawn-runner'
 import { isChainParticipant, isNoiseEntry, type TranscriptEntry } from '../transcript-truth'
@@ -91,7 +93,8 @@ type ParseCard = (content: string, slug: string) => RoadmapCard
 type ReadUserProjects = () => Promise<UserProjectsFile>
 type GetConsolidation = (targetPath: string) => Promise<boolean>
 type SetConsolidation = (targetPath: string, enabled: boolean) => Promise<UserProjectsFile>
-type DigestSetting = (folder: string, ownerRepo?: string) => Promise<SessionDigestSetting>
+type DigestRefusalOf = (source: DigestSource) => Promise<DigestRefusal | null>
+type ReadLastMessageAt = (path: string) => Promise<number | null>
 
 export const addTaskEventObserverPinned: Exact<typeof addTaskEventObserver, AddTaskEventObserver> =
   true
@@ -124,7 +127,8 @@ export const resolveFolderRoutingPinned: Exact<typeof resolveFolderRouting, Reso
   true
 export const isNoiseEntryPinned: Exact<typeof isNoiseEntry, IsNoiseEntry> = true
 export const isChainParticipantPinned: Exact<typeof isChainParticipant, IsChainParticipant> = true
-export const sessionDigestSettingPinned: Exact<typeof sessionDigestSetting, DigestSetting> = true
+export const digestRefusalPinned: Exact<typeof digestRefusal, DigestRefusalOf> = true
+export const readLastMessageAtPinned: Exact<typeof readLastMessageAt, ReadLastMessageAt> = true
 
 export {
   addTaskEventObserver,
@@ -148,7 +152,8 @@ export {
   resolveClaudePath,
   resolveFolderRouting,
   sanitizeSpawnEnv,
-  sessionDigestSetting,
+  digestRefusal,
+  readLastMessageAt,
   setUserProjectMemoryConsolidation,
   spawnChild
 }

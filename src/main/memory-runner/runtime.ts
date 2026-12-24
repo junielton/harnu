@@ -43,7 +43,7 @@ import {
   closedCallEnv,
   closedCallRouting
 } from './policy'
-import { usesAnotherProvider, type OtherProvider } from './provider'
+import { nameOf, usesAnotherProvider, type OtherProvider } from './provider'
 import { parseReply } from './reply'
 import {
   addTaskEventObserver,
@@ -53,7 +53,8 @@ import {
   parseCard,
   readMissionsDeduped,
   readUserProjects,
-  sessionDigestSetting,
+  getFleetFolders,
+  digestRefusal,
   resolveClaudePath,
   setUserProjectMemoryConsolidation,
   spawnChild,
@@ -64,6 +65,7 @@ import {
   readLiveTargets,
   sessionOf,
   foldersOfSession,
+  lastMessageOfSession,
   stageDigest,
   originCheck
 } from './stage'
@@ -193,6 +195,7 @@ export interface NoticeBridge {
 
 interface Pending {
   name: string
+  alone: boolean
   signals: TickSignals
 }
 
@@ -203,6 +206,10 @@ interface Job {
   sessionId: string
   staged: StagedInput
   binary: string
+  /** Staged without a word of the transcript. */
+  alone: boolean
+  /** The digests this look found kept back by the digest switch. */
+  kept: string[]
 }
 
 let notices: NoticeBridge | null = null
@@ -355,7 +362,12 @@ function updateState<T>(
 
 // ---- which digest ------------------------------------------------------------
 
+/** A held digest the 30-day window has passed: never sent, and no longer waited for. */
+const isLetGo = (name: string, repo: RepoState): boolean =>
+  !!repo.held?.includes(name) && name.slice(0, 10) < daysBefore(Date.now(), BACKFILL_DAYS)
+
 function isPending(name: string, repo: RepoState): boolean {
+  if (isLetGo(name, repo)) return false
   if (!repo.lastDigest || repo.held?.includes(name)) return true
   const date = name.slice(0, 10)
   const watermark = repo.lastDigest.slice(0, 10)
@@ -472,6 +484,21 @@ async function sortDigests(
   return { pending, leave }
 }
 
+/**
+ * The window counts for a held digest too: past it, it is let go like any digest outside the
+ * window. The watermark passes one only while nothing older still waits.
+ */
+async function letGoHeld(at: Location): Promise<void> {
+  if (!(await readState()).repos[at.memoryDir]?.held?.length) return
+  const names = await listDigests(at.memoryDir)
+  await updateState(at.memoryDir, (repo) => {
+    for (const name of names) {
+      if (isLetGo(name, repo)) advance(repo, name)
+      else if (isPending(name, repo)) break
+    }
+  })
+}
+
 // ---- half-done supersedes ----------------------------------------------------
 
 /**
@@ -542,18 +569,40 @@ async function pausedSkip(
 // ---- the digest switch -------------------------------------------------------
 
 /** Why the digest switch keeps a session back: off where it ran, or nobody can read it. */
-type DigestHold = { why: 'digests-off' } | { why: 'digests-unreadable'; where: { folder: string } }
+type DigestHold =
+  | { why: 'digests-off'; where?: { folder: string } }
+  | { why: 'digests-unreadable'; where: { folder: string } }
 
 /**
- * The digest switch of the folder a session ran in, asked as every digest write asks it: a
- * removed worktree keeps its own value, and a session no folder lists goes by the repository's.
+ * The digest switch of the folder a session ran in, asked as a digest write asks it. Held where it
+ * is off: a removed worktree keeps its own value, and a session no folder lists goes by the
+ * repository's. `alone` where the session was last talked in before digests were turned on again,
+ * so only its digest may be sent.
  */
-async function digestHold(sessionId: string, checkout: string): Promise<DigestHold | null> {
+async function digestGate(
+  sessionId: string,
+  checkout: string
+): Promise<DigestHold | 'alone' | null> {
   const known = await foldersOfSession(sessionId)
+  const folders = known.length > 0 ? known : [checkout]
+  const ask = (folder: string, lastAt: string | null): ReturnType<typeof digestRefusal> =>
+    digestRefusal({ folder, ownerRepo: checkout, lastAt })
   try {
-    for (const folder of known.length > 0 ? known : [checkout]) {
-      if (!(await sessionDigestSetting(folder, checkout)).enabled) return { why: 'digests-off' }
+    let turnedOnAgain = false
+    for (const folder of folders) {
+      const refused = await ask(folder, null)
+      if (refused === 'off') {
+        // With the repository itself off the line names no folder.
+        if ((await ask(checkout, null)) === 'off') return { why: 'digests-off' }
+        const name = await nameOf(folder, await getFleetFolders())
+        return { why: 'digests-off', where: { folder: name } }
+      }
+      turnedOnAgain ||= refused === 'before-on'
     }
+    if (!turnedOnAgain) return null
+    const said = await lastMessageOfSession(sessionId, checkout)
+    const lastAt = said === null ? null : new Date(said).toISOString()
+    for (const folder of folders) if (await ask(folder, lastAt)) return 'alone'
     return null
   } catch (err) {
     // The switch names its file when it cannot be read; anything else is a failed check.
@@ -577,6 +626,8 @@ type NotSent =
   | 'settings-unreadable'
   | 'digests-off'
   | 'digests-unreadable'
+  /** Turned on again since it was staged: the next look stages it anew. */
+  | 'digests-switched'
   | 'check-failed'
 
 /** The skip a held repository reports. */
@@ -627,17 +678,21 @@ async function closedCall(
   }
   let other: OtherProvider | null
   let no: Refusal | null
-  let held: DigestHold | null
+  let gate: DigestHold | 'alone' | null
   try {
     other = await usesAnotherProvider(job.repo, checkout)
-    held = await digestHold(job.sessionId, checkout)
+    gate = await digestGate(job.sessionId, checkout)
     no = await refusal(job.repo)
   } catch {
     return notSent('check-failed')
   }
   const stopped = asked ?? no
   if (stopped) return notSent(stopped)
-  if (held) return notSent(held.why, held.why === 'digests-unreadable' ? held.where : undefined)
+  if (gate === 'alone') {
+    if (!job.alone) return notSent('digests-switched')
+  } else if (gate) {
+    return notSent(gate.why, gate.where)
+  }
   if (other) {
     const held = heldAs(other)
     return notSent(held.why, held.where)
@@ -771,16 +826,17 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
 
   const ended = await closedCall(job, onStop).catch(() => NOT_STARTED)
   if (ended.how === 'not-sent') {
-    // Nothing was spent, and the digest waits. A quit leaves the last report as it is.
+    // Nothing was spent, and the digest waits. A quit, or digests turned on again since it was
+    // staged, leaves the last report as it is.
     await updateState(memoryDir, (repo, all) => {
       repo.spent = charged(repo.spent, started, -RESERVE_TOKENS)
       all.spentAll = charged(all.spentAll, started, -RESERVE_TOKENS)
       const why = ended.why as NotSent
-      if (why === 'quit') return
+      if (why === 'quit' || why === 'digests-switched') return
       const now = new Date().toISOString()
       repo.lastReport = { kind: 'memory-sweep', at: now, skipped: why, ...ended.where }
     })
-    return BEAT_MS
+    return ended.why === 'digests-switched' ? DRAIN_MS : BEAT_MS
   }
   // The app is quitting: the charge stays, and the report is still the last tick's.
   if (ended.why === 'quit') return BEAT_MS
@@ -822,8 +878,8 @@ async function tick(job: Job, onStop: (stop: (why: StopReason) => void) => void)
   const more =
     ran &&
     (await sortDigests(job.location, ahead, boardOf(job.location))
-      // One that is kept back is no reason to look again soon.
-      .then(({ pending }) => pending.some((name) => !ahead.held?.includes(name)))
+      // One found kept back just now is no reason to look again soon.
+      .then(({ pending }) => pending.some((name) => !job.kept.includes(name)))
       .catch(() => false))
 
   await updateState(memoryDir, (repo, all) => {
@@ -857,6 +913,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     await skip(at, no)
     return null
   }
+  await letGoHeld(at)
   const other = await usesAnotherProvider(folder, at.checkout)
   if (other) {
     const held = heldAs(other)
@@ -883,6 +940,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   let next: Pending | undefined
   const elsewhere: string[] = []
   const held: string[] = []
+  let offIn: { folder: string } | undefined
   let switchDown: Extract<DigestHold, { why: 'digests-unreadable' }> | undefined
   const originOf = originCheck()
   let closed: string | undefined
@@ -892,12 +950,13 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
       // One Anthropic did not answer directly, or that cannot be read, is done with and never sent.
       const session = sessionOf(text)
       // Asked first: a transcript of a folder that is off is not even read.
-      const hold = await digestHold(session, at.checkout)
-      if (hold?.why === 'digests-unreadable') {
-        switchDown = hold
-        break
-      }
-      if (hold) {
+      const gate = await digestGate(session, at.checkout)
+      if (gate && gate !== 'alone') {
+        if (gate.why === 'digests-unreadable') {
+          switchDown = gate
+          break
+        }
+        if (held.length === 0) offIn = gate.where
         held.push(name)
         continue
       }
@@ -908,7 +967,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
         break
       }
       if (origin === 'direct') {
-        next = { name, signals: signalsOf(text, await board()) }
+        next = { name, alone: gate === 'alone', signals: signalsOf(text, await board()) }
         break
       }
       elsewhere.push(session)
@@ -934,7 +993,7 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     return null
   }
   if (!next) {
-    await skip(at, held.length > 0 ? 'digests-off' : 'nothing-new')
+    await skip(at, held.length > 0 ? 'digests-off' : 'nothing-new', offIn)
     return null
   }
 
@@ -955,7 +1014,8 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     memoryDir: at.memoryDir,
     checkout: at.checkout,
     digest: next.name,
-    signals: next.signals
+    signals: next.signals,
+    alone: next.alone
   })
   if (!staged || !binary) {
     await updateState(at.memoryDir, (repo) => {
@@ -990,7 +1050,9 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
     digest: next.name,
     sessionId: staged.sessionId,
     staged: staged.input,
-    binary
+    binary,
+    alone: next.alone,
+    kept: held
   }
 }
 

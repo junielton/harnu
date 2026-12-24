@@ -1608,7 +1608,10 @@ describe('a folder with session digests off sends nothing', () => {
 
     await turn(r, true)
 
-    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    const report = await beat(r)
+    expect(report).toMatchObject({ skipped: 'digests-off' })
+    // The folder of the switch itself: the line needs no name.
+    expect(report).not.toHaveProperty('folder')
     untouched()
     expect((await view(r)).pending).toBe(1)
   })
@@ -1627,7 +1630,7 @@ describe('a folder with session digests off sends nothing', () => {
     await turn(r, true)
     await beat(r)
     await beat(r, HOUR)
-    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'digests-off' })
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'digests-off', folder: 'off' })
     expect(sent()).toEqual([2, 3])
     expect((await view(r)).pending).toBe(1)
 
@@ -1724,5 +1727,254 @@ describe('a folder with session digests off sends nothing', () => {
 
     expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
     untouched()
+  })
+
+  /** A session whose last message, holding words no digest has, was said at `at`. */
+  function spoke(r: Repo, n: number, at: number, where = r.path): void {
+    session(r, n, HOUR, where)
+    write(
+      path.join(root, 'transcripts', `${sessionId(n)}.jsonl`),
+      JSON.stringify({
+        type: 'user',
+        uuid: `u-${n}`,
+        timestamp: new Date(at).toISOString(),
+        message: { role: 'user', content: 'The launch word is heron.' }
+      }) + '\n'
+    )
+  }
+  const DAY = 24 * HOUR
+  const heldNames = (): unknown => Object.values(state().repos)[0].held ?? []
+  /** Lets `ms` pass where no new report is expected. */
+  const pass = async (ms: number): Promise<void> => {
+    await advance(ms)
+    await settle()
+  }
+
+  it('names no folder for a worktree that is off because its repository is', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, worktree(r, 'follows'))
+    await setSessionDigests(r.path, false)
+
+    await turn(r, true)
+    const report = await beat(r)
+
+    expect(report).toMatchObject({ skipped: 'digests-off' })
+    expect(report).not.toHaveProperty('folder')
+  })
+
+  it('names the first of two worktrees that are off', async () => {
+    const r = await ready()
+    for (const [n, name] of [
+      [1, 'alpha'],
+      [2, 'beta']
+    ] as const) {
+      const off = worktree(r, name)
+      digest(r, TODAY, n)
+      session(r, n, HOUR, off)
+      await setSessionDigests(off, false)
+    }
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off', folder: 'alpha' })
+  })
+
+  it('names the worktree switched off right before the call', async () => {
+    const r = await ready()
+    const off = worktree(r, 'late')
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, off)
+    runs.onRoute = () => {
+      write(switchFile(), JSON.stringify({ version: 1, folders: { [off]: { enabled: false } } }))
+    }
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off', folder: 'late' })
+    untouched()
+  })
+
+  it('takes the held ones at the usual pace once digests are back on', async () => {
+    const r = await ready()
+    const off = worktree(r, 'off')
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, off)
+    digest(r, TODAY, 2)
+    session(r, 2, HOUR, off)
+    await setSessionDigests(off, false)
+    await turn(r, true)
+    await beat(r)
+
+    await setSessionDigests(off, true)
+    await beat(r, HOUR)
+    await pass(2 * MINUTE)
+
+    expect(sent()).toEqual([1, 2])
+  })
+
+  it('does not look again soon for one it has just found kept back', async () => {
+    const r = await ready()
+    const off = worktree(r, 'off')
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, off)
+    digest(r, TODAY, 2)
+    session(r, 2)
+    await setSessionDigests(off, false)
+    await turn(r, true)
+    const first = await beat(r)
+
+    await pass(2 * MINUTE)
+
+    expect((await view(r)).lastReport).toEqual(first)
+    expect(sent()).toEqual([2])
+  })
+
+  it('sends the digest alone of a session not talked in since digests were turned on', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    spoke(r, 1, START - 2 * HOUR)
+    await setSessionDigests(r.path, false, START - DAY)
+    await setSessionDigests(r.path, true, START - HOUR)
+
+    await turn(r, true)
+    await beat(r)
+
+    expect(calls()[0].stdin).toContain('the notes store writes one file per note')
+    expect(calls()[0].stdin).not.toContain('heron')
+  })
+
+  it('stages a session talked in after digests were turned on as any other', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    spoke(r, 1, START - 2 * HOUR)
+    await setSessionDigests(r.path, false, START - 2 * DAY)
+    await setSessionDigests(r.path, true, START - DAY)
+
+    await turn(r, true)
+    await beat(r)
+
+    expect(calls()[0].stdin).toContain('heron')
+  })
+
+  it('goes by the moment the folder of the session was turned on, not the repository', async () => {
+    const r = await ready()
+    const back = worktree(r, 'back')
+    digest(r, TODAY, 1)
+    spoke(r, 1, START - 2 * HOUR, back)
+    await setSessionDigests(back, false, START - DAY)
+    await setSessionDigests(back, true, START - HOUR)
+
+    await turn(r, true)
+    await beat(r)
+
+    expect(calls()[0].stdin).not.toContain('heron')
+  })
+
+  it('sends no words of a session when digests go off and on between staging and the call', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    spoke(r, 1, START - 2 * HOUR)
+    let switched = false
+    runs.onRoute = () => {
+      switched = true
+      const since = new Date(Date.now()).toISOString()
+      write(
+        switchFile(),
+        JSON.stringify({ version: 1, folders: { [r.path]: { enabled: true, since } } })
+      )
+    }
+
+    await turn(r, true)
+    await pass(5_000)
+    await until(() => switched, 'the call to be planned')
+    await settle()
+    untouched()
+
+    await pass(2 * MINUTE)
+    await until(() => calls().length === 1, 'the digest to be sent alone')
+    expect(calls()[0].stdin).not.toContain('heron')
+  })
+
+  it('lets a held digest go once it is older than 30 days, and never sends it', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    await setSessionDigests(r.path, false)
+    await turn(r, true)
+    await beat(r)
+
+    await beat(r, 29 * DAY)
+    expect(heldNames()).toHaveLength(1)
+
+    expect(await beat(r, 2 * DAY)).toMatchObject({ skipped: 'nothing-new' })
+    expect(heldNames()).toEqual([])
+    await setSessionDigests(r.path, true)
+    await beat(r, HOUR)
+    expect(calls()).toEqual([])
+    expect((await view(r)).pending).toBe(0)
+  })
+
+  it('does not count one as waiting once it is older than 30 days, behind one that still is', async () => {
+    const r = await ready()
+    const off = worktree(r, 'off')
+    digest(r, TODAY, 1)
+    session(r, 1)
+    digest(r, NEXT_DAY, 2)
+    session(r, 2, HOUR, off)
+    const provider = path.join(r.path, '.claude', 'settings.json')
+    await setSessionDigests(off, false)
+    await turn(r, true)
+    // The free one goes first; the next look finds the second one kept back.
+    await beat(r)
+    await beat(r, 2 * MINUTE)
+    digest(r, TODAY, 3)
+    session(r, 3)
+    write(provider, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } }))
+
+    await beat(r, 33 * DAY)
+
+    expect((await view(r)).pending).toBe(1)
+  })
+
+  it('lets one go while the repository is held back for another provider too', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    await setSessionDigests(r.path, false)
+    await turn(r, true)
+    await beat(r)
+
+    write(
+      path.join(r.path, '.claude', 'settings.json'),
+      JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } })
+    )
+    expect(await beat(r, 31 * DAY)).toMatchObject({ skipped: 'other-provider' })
+
+    expect(heldNames()).toEqual([])
+  })
+
+  it('holds a session listed in two folders when the second one is off', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    session(r, 1, HOUR, worktree(r, 'second'))
+    await setSessionDigests(path.join(r.path, '.claude', 'worktrees', 'second'), false)
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    untouched()
+  })
+})
+
+describe('the consolidation switch', () => {
+  it('is refused for a folder outside the known roots', async () => {
+    const res = await invoke<{ ok: boolean; code?: string }>('memory:consolidation:set', {
+      folder: path.join(root, 'elsewhere'),
+      on: true
+    })
+
+    expect(res).toMatchObject({ ok: false, code: 'outside-roots' })
   })
 })

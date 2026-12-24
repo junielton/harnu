@@ -6,6 +6,7 @@ import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
+import MemoryImportStrip from '../src/renderer/src/components/MemoryImportStrip.vue'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import type { AnyHelperPane } from '../src/renderer/src/stores/helpers'
@@ -65,6 +66,20 @@ async function pane(): Promise<ReturnType<typeof mount>> {
 }
 const proposedTab = (wrapper: ReturnType<typeof mount>): ReturnType<typeof wrapper.findAll> =>
   wrapper.findAll('button').filter((b) => b.text() === en.memoryPane.tab.proposed)
+
+describe('the Timeline tab of the memory pane', () => {
+  it('holds the strip that imports older sessions', async () => {
+    const wrapper = await pane()
+    const [timeline] = wrapper
+      .findAll('button')
+      .filter((b) => b.text() === en.memoryPane.tab.timeline)
+    await timeline.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findComponent(MemoryImportStrip).exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
 
 describe('the Proposed tab of the memory pane', () => {
   it('is not there where consolidation is off', async () => {
@@ -138,6 +153,22 @@ describe('what else the sweep line says', () => {
       const words = messages.memoryPane.sweep.transcriptsUnreadableIn
       expect(words).toContain('{folder}')
       expect(text).toContain(words.replace('{folder}', '~/transcripts/x'))
+    } finally {
+      i18n.global.locale.value = 'en'
+    }
+  })
+
+  it.each([
+    ['en', en],
+    ['pt-BR', ptBR]
+  ] as const)('names the folder whose digests are off, in %s', async (locale, messages) => {
+    i18n.global.locale.value = locale
+    try {
+      const report = { kind: 'memory-sweep', at, skipped: 'digests-off' }
+      const text = await line({ ...report, folder: 'feat/search' }, locale)
+      const words = messages.memoryPane.sweep.digestsOffIn
+      expect(words).toContain('{folder}')
+      expect(text).toContain(words.replace('{folder}', 'feat/search'))
     } finally {
       i18n.global.locale.value = 'en'
     }
