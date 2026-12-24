@@ -37,6 +37,8 @@ const TIERS: Readonly<Record<string, number>> = {
   gotcha: 1,
   rule: 1,
   concept: 1,
+  'global-rule': 1,
+  'global-gotcha': 1,
   hot: 0.9,
   card: 0.8,
   learning: 0.7,
@@ -95,11 +97,16 @@ export interface PageHits extends Found {
 
 export type PageMatcher = (file: MemoryFile) => Found | null
 
+/** Which memory a page is in: the repository's own, or the global layer. */
+export type PageScope = 'repo' | 'global'
+
+const scopeOf = (page: string): PageScope => (page.startsWith('global/') ? 'global' : 'repo')
+
 export interface RankedPage {
   page: string
   title: string
   kind: string
-  scope: 'repo'
+  scope: PageScope
   via: 'hit' | 'link'
   /** For a page a link added: the seeds that reached it. */
   from?: string[]
@@ -112,7 +119,7 @@ export interface RankedPage {
 export interface RankedMatch extends MemoryMatch {
   via: 'hit' | 'link'
   from?: string[]
-  scope: 'repo'
+  scope: PageScope
 }
 
 export interface RankInput {
@@ -249,7 +256,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     page,
     title: clipTitle(title),
     kind,
-    scope: 'repo',
+    scope: scopeOf(page),
     via: 'hit',
     hits: lines.length,
     score: score(page, kind),
@@ -268,7 +275,7 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
       page,
       title: clipTitle(title),
       kind,
-      scope: 'repo',
+      scope: scopeOf(page),
       via: 'link',
       from,
       hits: 0,
@@ -293,14 +300,15 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
   for (const { page, via, from, missing } of pages) {
     if (via === 'link') {
       const line = titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])
-      matches.push({ ...line, via, from, scope: 'repo' })
+      matches.push({ ...line, via, from, scope: scopeOf(page) })
       continue
     }
     const own = found.get(page)!.hits.matches
     const wanted = Math.min(own.length, MEMORY_QUERY_PAGE_MATCHES) - 1
     const extra = whole && missing ? 0 : Math.min(spare, wanted)
     spare -= extra
-    for (const match of own.slice(0, 1 + extra)) matches.push({ ...match, via, scope: 'repo' })
+    const scope = scopeOf(page)
+    for (const match of own.slice(0, 1 + extra)) matches.push({ ...match, via, scope })
     returned += 1 + extra
   }
   const total = lexical.reduce((sum, hits) => sum + hits.lines.length, 0)

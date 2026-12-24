@@ -376,6 +376,8 @@ export interface MemoryQueryArgs {
   folder: string
   /** Case-insensitive substring to grep for. */
   query: string
+  /** Which memories are searched; absent means `all`. */
+  scope?: 'repo' | 'global' | 'all'
 }
 
 const MemoryReadSchema = z.object({
@@ -402,7 +404,8 @@ export function parseMemoryRead(input: unknown): ParseResult<MemoryReadArgs> {
   if (!parsed.success) return fromZod(parsed.error)
   const { folder, page, status, limit, cursor } = parsed.data
   const listView = page !== undefined && MEMORY_LIST_VIEWS.has(page)
-  if (page !== undefined && !listView) {
+  // A `global/…` id has its own gate, which the handler runs and answers BAD_PAGE with.
+  if (page !== undefined && !listView && !page.startsWith('global/')) {
     const pageResult = parseMemoryPage(page)
     if (!pageResult.ok) return { ok: false, error: 'BAD_ARGS', detail: pageResult.detail }
   }
@@ -510,14 +513,36 @@ export function parseMemoryAppend(input: unknown): ParseResult<MemoryAppendArgs>
 
 const MemoryQuerySchema = z.object({
   folder: absolutePathSchema,
-  query: z.string().min(1).max(500)
+  query: z.string().min(1).max(500),
+  scope: z.enum(['repo', 'global', 'all']).optional()
 })
 
 /** Validate `memory_query` args. Requires an absolute `folder` and a non-empty query. */
 export function parseMemoryQuery(input: unknown): ParseResult<MemoryQueryArgs> {
   const parsed = MemoryQuerySchema.safeParse(input)
   if (!parsed.success) return fromZod(parsed.error)
-  return { ok: true, value: { folder: parsed.data.folder, query: parsed.data.query } }
+  const { folder, query, scope } = parsed.data
+  return { ok: true, value: { folder, query, ...(scope ? { scope } : {}) } }
+}
+
+/** Validated args for `memory_promote`. */
+export interface MemoryPromoteArgs {
+  folder: string
+  page: string
+  note?: string
+}
+
+const MemoryPromoteSchema = z.object({
+  folder: absolutePathSchema,
+  page: z.string().min(1).max(200),
+  note: z.string().max(500).optional()
+})
+
+/** Validate `memory_promote` args. The store reads the page and judges it. */
+export function parseMemoryPromote(input: unknown): ParseResult<MemoryPromoteArgs> {
+  const parsed = MemoryPromoteSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: parsed.data }
 }
 
 /** Validated args for the `open_file` mutation tool (T74 S4; broadened by
@@ -2387,6 +2412,7 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   memory_read: parseMemoryRead,
   memory_append: parseMemoryAppend,
   memory_query: parseMemoryQuery,
+  memory_promote: parseMemoryPromote,
   open_file: parseOpenFile,
   draw_canvas: parseDrawCanvas,
   notify: parseNotify,

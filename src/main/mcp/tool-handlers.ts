@@ -224,6 +224,14 @@ import {
   recallForScope,
   resolveMemoryLocation
 } from './memory-store'
+import {
+  globalRoot,
+  newestFirst,
+  proposeGlobalPage,
+  readGlobalPage,
+  readGlobalPages
+} from './memory-global-store'
+import { summarizeGlobalPages, type GlobalSummary } from './memory-core'
 import { searchPromptIndex } from './prompt-index'
 import type { RecallHit, RecallQuery } from './memory-entries'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
@@ -617,6 +625,16 @@ const getApprovalHandler: Handler = async (args) => {
   return textResult(out)
 }
 
+/** The accepted global pages for a page-less read; none when the global memory cannot be read. */
+async function summarizeGlobal(): Promise<GlobalSummary> {
+  try {
+    return summarizeGlobalPages(newestFirst(await readGlobalPages(globalRoot())))
+  } catch (err) {
+    console.warn('[memory] the global memory was not read:', (err as Error).message)
+    return summarizeGlobalPages([])
+  }
+}
+
 const memoryReadHandler: Handler = async (args) => {
   // T79: project-memory reads. Gated by the allowlist (like get_session — memory
   // discloses project content); the memory is resolved to the repo's main
@@ -624,6 +642,12 @@ const memoryReadHandler: Handler = async (args) => {
   const folder = strField(args, 'folder') ?? ''
   const { memoryDir } = await resolveMemoryLocation(folder)
   const page = strField(args, 'page')
+  // The global layer is its own root, read through its own gate, whatever the folder.
+  if (page?.startsWith('global/')) {
+    const read = await readGlobalPage(globalRoot(), page)
+    if (!read.ok) return textResult({ ok: false, error: read.error, detail: read.detail })
+    return textResult({ ok: true, page: read.page, content: read.content })
+  }
   // U2: `cards`, `sessions`, `learning` and `pages` are reserved list views, handled before the
   // page gate (they never collide with a page file: the gate accepts only hot | decisions | index
   // at the root, and a `learning/<name>` or `pages/<name>` page has its directory prefix).
@@ -642,13 +666,15 @@ const memoryReadHandler: Handler = async (args) => {
     if (!read.ok) return textResult({ ok: false, error: read.error, detail: read.detail })
     return textResult({ ok: true, page: read.page, content: read.content })
   }
-  const answer = await readMemoryDefault(memoryDir)
+  const global = await summarizeGlobal()
+  const answer = await readMemoryDefault(memoryDir, global)
   if (!answer) {
     return textResult({
       ok: true,
       memory: null,
       message:
-        'No project memory yet for this repo. The first memory_append (e.g. page:decisions or page:hot) scaffolds `.harnu/memory/`.'
+        'No project memory yet for this repo. The first memory_append (e.g. page:decisions or page:hot) scaffolds `.harnu/memory/`.',
+      global
     })
   }
   return textResult(answer)
@@ -659,7 +685,12 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
   const query = strField(args, 'query') ?? ''
   const { memoryDir, checkout } = await resolveMemoryLocation(folder)
   // `graph`, `limit` and `prompts` are already what the tool's schema takes.
-  const { graph, limit, prompts } = args as { graph?: boolean; limit?: number; prompts?: boolean }
+  const { graph, limit, prompts, scope } = args as {
+    graph?: boolean
+    limit?: number
+    prompts?: boolean
+    scope?: 'repo' | 'global' | 'all'
+  }
   // An observe run may write nothing, so its search does not store the index it refreshes.
   const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
   const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
@@ -667,7 +698,10 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     graph,
     limit,
     persist,
-    ...(prompts === false
+    scope,
+    globalRoot: globalRoot(),
+    // Prompts belong to one repository, so a search of the global memory alone has none.
+    ...(prompts === false || scope === 'global'
       ? {}
       : { prompts: () => searchPromptIndex(checkout, query, { build: persist, denied }) })
   })
@@ -2059,6 +2093,25 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
     bytes: res.bytes,
     ...(res.entryId ? { entryId: res.entryId } : {})
   })
+}
+
+const memoryPromoteHandler: Handler = async (args, ctx) => {
+  // Memory U4: a proposal and nothing else. Only the operator's doors write a global page.
+  const page = strField(args, 'page')
+  if (!page) return errorResult('BAD_ARGS: page is required')
+  const { memoryDir, checkout } = await resolveMemoryLocation(ctx.folder)
+  const note = strField(args, 'note')
+  const res = await proposeGlobalPage(globalRoot(), {
+    memoryDir,
+    checkout,
+    page,
+    ...(note ? { note } : {}),
+    // Who asked, from the transport the caller came in by, never from an argument.
+    proposedBy: ctx.caller?.kind === 'run' || ctx.caller?.kind === 'scoped' ? 'worker' : 'agent',
+    now: new Date()
+  })
+  // A refusal keeps its fields (`kinds`, `existing`), so the caller can act on them.
+  return res.ok ? textResult(res) : { ...textResult(res), isError: true }
 }
 
 const openFileHandler: Handler = async (args, ctx) => {
@@ -4885,6 +4938,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   plan_mission: planMissionHandler,
   memory_read: memoryReadHandler,
   memory_append: memoryAppendHandler,
+  memory_promote: memoryPromoteHandler,
   memory_query: memoryQueryHandler,
   open_file: openFileHandler,
   draw_canvas: drawCanvasHandler,

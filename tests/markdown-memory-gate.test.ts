@@ -55,6 +55,9 @@ import { centralMemoryFolderName } from '../src/main/mcp/memory-core'
 import { clearRootCache } from '../src/main/data-dir'
 import { clearGitProbeCache, gitProbeCounters } from '../src/main/git-probe'
 import { realTmpdir } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
 
 let tmp: string
 let repo: string

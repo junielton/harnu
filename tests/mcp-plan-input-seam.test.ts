@@ -119,6 +119,7 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
   memory_read: { folder: ALLOWED, page: 'hot' },
   memory_append: { folder: ALLOWED, page: 'decisions', entry: 'chose grep over embeddings for v1' },
   memory_query: { folder: ALLOWED, query: 'retomada' },
+  memory_promote: { folder: ALLOWED, page: 'pages/rule-retry-once', note: 'seen twice' },
   open_file: { folder: ALLOWED, path: `${ALLOWED}/report.md` },
   draw_canvas: {
     folder: ALLOWED,

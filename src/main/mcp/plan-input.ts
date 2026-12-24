@@ -177,11 +177,21 @@ const translateMemoryAppend: Translator = (args, gateFolder) => {
   return input
 }
 
+const translateMemoryPromote: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = {}
+  if (gateFolder) input.folder = gateFolder
+  const page = strField(args, 'page')
+  if (page) input.page = page
+  if (args.note !== undefined) input.note = args.note
+  return input
+}
+
 const translateMemoryQuery: Translator = (args, gateFolder) => {
   const input: Record<string, unknown> = {}
   if (gateFolder) input.folder = gateFolder
   const query = strField(args, 'query')
   if (query) input.query = query
+  if (args.scope !== undefined) input.scope = args.scope
   return input
 }
 
@@ -553,6 +563,7 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   memory_read: translateMemoryRead,
   memory_append: translateMemoryAppend,
   memory_query: translateMemoryQuery,
+  memory_promote: translateMemoryPromote,
   open_file: translateOpenFile,
   draw_canvas: translateDrawCanvas,
   notify: translateNotify,

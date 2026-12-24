@@ -236,6 +236,7 @@ function kindOfId(page: string): string {
   if (slash === -1) return page === 'hot' || page === 'decisions' ? page : 'other'
   const dir = page.slice(0, slash)
   if (dir === 'pages') return typedPageKind(page.slice(slash + 1)) ?? 'other'
+  if (dir === 'global') return page.startsWith('global/rules/') ? 'global-rule' : 'global-gotcha'
   return DIRECTORY_KINDS[dir] ?? 'other'
 }
 
@@ -264,7 +265,11 @@ export function parsePage(source: PageSource): PageEntry {
   return {
     mtimeMs: source.mtimeMs,
     size: source.size,
-    kind: DECLARED_KINDS.has(declared) ? declared : kindOfId(source.page),
+    // A global page's kind is its folder's: `global-rule`, `global-gotcha`.
+    kind:
+      DECLARED_KINDS.has(declared) && !source.page.startsWith('global/')
+        ? declared
+        : kindOfId(source.page),
     title: frontmatterValue(frontmatter, 'title') || firstHeading || source.page,
     links,
     headings
@@ -280,8 +285,12 @@ const CARD_ID = /^(T\d+|BUG-\d+)$/
 const stemOf = (page: string): string => page.slice(page.lastIndexOf('/') + 1)
 
 /** The pages a target may name, rule by rule: the first rule that finds any decides. */
-function resolver(pages: readonly string[]): (target: string) => string[] {
+function resolver(
+  pages: readonly string[],
+  globalPages: readonly string[]
+): (target: string) => string[] {
   const ids = new Set(pages)
+  const globals = new Set(globalPages)
   const stems = new Map<string, string[]>()
   const cards = new Map<string, string[]>()
   const add = (map: Map<string, string[]>, key: string, page: string): void => {
@@ -297,8 +306,8 @@ function resolver(pages: readonly string[]): (target: string) => string[] {
   }
 
   return (target) => {
-    // The global layer has its own page list; until it is read, its links resolve to nothing.
-    if (target.startsWith('global/')) return []
+    // The global layer has its own page list, and a link to it names the page exactly.
+    if (target.startsWith('global/')) return globals.has(target) ? [target] : []
     if (ids.has(target)) return [target]
     const slash = target.indexOf('/')
     const inMemory = slash === -1 || PAGE_DIRECTORIES.has(target.slice(0, slash))
@@ -311,10 +320,11 @@ function resolver(pages: readonly string[]): (target: string) => string[] {
 
 /** Every stored link of every page, resolved against the pages there are now. */
 export function resolveLinks(
-  pages: Record<string, PageEntry>
+  pages: Record<string, PageEntry>,
+  globalPages: readonly string[] = []
 ): Pick<LinkIndex, 'edges' | 'unresolved'> {
   const ids = Object.keys(pages).sort(byText)
-  const candidatesFor = resolver(ids)
+  const candidatesFor = resolver(ids, globalPages)
   const edges: LinkEdge[] = []
   const unresolved: UnresolvedLink[] = []
 
@@ -346,12 +356,16 @@ export function resolveLinks(
 // ---- The index --------------------------------------------------------------
 
 /** The index over pages already parsed: keys sorted, links resolved. */
-export function assembleIndex(entries: ReadonlyMap<string, PageEntry>, builtAt: string): LinkIndex {
+export function assembleIndex(
+  entries: ReadonlyMap<string, PageEntry>,
+  builtAt: string,
+  globalPages: readonly string[] = []
+): LinkIndex {
   // `fromEntries` makes a page named `__proto__` a key; assigning it would set the prototype.
   const pages: Record<string, PageEntry> = Object.fromEntries(
     [...entries.keys()].sort(byText).map((id) => [id, entries.get(id)!])
   )
-  return { schema: LINK_INDEX_SCHEMA, builtAt, pages, ...resolveLinks(pages) }
+  return { schema: LINK_INDEX_SCHEMA, builtAt, pages, ...resolveLinks(pages, globalPages) }
 }
 
 /** A full build from page contents; `now` stamps `builtAt`. */
