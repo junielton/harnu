@@ -1019,7 +1019,7 @@
     "memoryConsolidationOff": "Desativar consolidação de memória",
     "memoryApprovalOn": "Perguntar antes de gravar na memória",
     "memoryApprovalOff": "Gravar na memória sem perguntar",
-    "memoryConsolidationRollupDisclosure": "Também junta em páginas semanais os resumos de sessão com mais de 30 dias e move os originais para a pasta de arquivo dessa memória. Nada é apagado, e desativar não traz nada de volta. Essa parte não chama nenhum modelo, então acontece também com outro provedor.",
+    "memoryConsolidationRollupDisclosure": "Também junta em páginas semanais os resumos de sessão com mais de 30 dias e move os originais para a pasta de arquivo dessa memória. Nada é apagado, e desativar não traz nada de volta. Essa parte não chama nenhum modelo, então também acontece com outro provedor, menos com os resumos que ainda esperam leitura.",
     "memoryConsolidationTitle": "Ativar consolidação de memória",
     "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desativado até você ativar. Para desativar, abra este menu de novo e escolha Desativar consolidação de memória.",
     "memoryConsolidationConfirm": "Ativar"
