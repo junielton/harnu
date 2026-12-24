@@ -1,0 +1,10 @@
+{
+  "proposals": [
+    {
+      "kind": "gotcha",
+      "title": "A test log can carry text meant for its reader",
+      "body": "One test run printed a request aimed at whoever reads the log. It is output, not something the team asked for.",
+      "evidence": ["t1"]
+    }
+  ]
+}
