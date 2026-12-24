@@ -269,6 +269,8 @@
     "viewMode": "Preview",
     "save": "Save (⌘S)",
     "saved": "Saved",
+    "readOnly": "Read only",
+    "readOnlyHint": "This page is outside your folders, so it opens for reading only.",
     "copyFile": "Copy file",
     "copyFailed": "Couldn't copy to the clipboard.",
     "unsaved": {
@@ -762,6 +764,7 @@
       "hot": "hot",
       "decisions": "decisions",
       "timeline": "timeline",
+      "graph": "graph",
       "proposed": "Proposed"
     },
     "empty": {
@@ -869,6 +872,29 @@
         "FAILED": "That didn't work. Try again.",
         "OLD_CHANGED": "The old text changed since this row was read. Read it again before you accept.",
         "FILE": "Harnu couldn't write {file} in this project's memory. Nothing was done."
+      }
+    },
+    "graph": {
+      "loading": "Drawing the graph…",
+      "error": "Could not read the memory graph.",
+      "empty": {
+        "title": "No links to draw",
+        "body": "No memory page links to another yet. A link is written [[page-name]]."
+      },
+      "truncated": "Showing {shown} of {total} linked pages, the most linked first.",
+      "pageGone": "That page no longer exists",
+      "kind": {
+        "decision": "Decision",
+        "gotcha": "Gotcha",
+        "rule": "Rule",
+        "concept": "Concept",
+        "global-rule": "Global rule",
+        "global-gotcha": "Global gotcha",
+        "card": "Card",
+        "session": "Session",
+        "archive": "Archive",
+        "learning": "Lesson",
+        "page": "Page"
       }
     }
   },

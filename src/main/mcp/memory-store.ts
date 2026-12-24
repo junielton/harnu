@@ -69,7 +69,8 @@ import {
   type MemoryFile,
   type MemoryLocationConfig,
   type MemoryStorageMode,
-  type Provenance
+  type Provenance,
+  isCentralMemoryFolderName
 } from './memory-core'
 import {
   markPageRetracted,
@@ -1019,6 +1020,14 @@ export async function listMemoryPages(memoryDir: string): Promise<string[]> {
   return (await listPagesInReadOrder(memoryDir)).sort()
 }
 
+/**
+ * The pages the graph is drawn from, and so the only ones a node can name: every page of a memory
+ * but the catalog and the backlink. The read exception of central storage admits the same list.
+ */
+export async function listGraphPages(memoryDir: string): Promise<string[]> {
+  return (await listMemoryPages(memoryDir)).filter(isGraphPage)
+}
+
 // ---- Link index (memory U4) -------------------------------------------------
 
 /** The derived `.index/links.json` and how this call got it. */
@@ -1070,7 +1079,7 @@ async function updateLinkIndex(
     full || !there?.isDirectory() ? null : await fs.readFile(file, 'utf8').catch(() => null)
   const stored = text === null ? null : parseLinkIndex(text)
 
-  const ids = (await listMemoryPages(memoryDir)).filter(isGraphPage)
+  const ids = await listGraphPages(memoryDir)
   const entries = new Map<string, PageEntry>()
   let parsed = 0
   for (let i = 0; i < ids.length; i += LINK_READ_BATCH) {
@@ -1078,7 +1087,8 @@ async function updateLinkIndex(
       ids.slice(i, i + LINK_READ_BATCH).map(async (page) => {
         try {
           const source = path.join(memoryDir, `${page}.md`)
-          const stat = await fs.stat(source)
+          // `lstat`: a link is not a page of the graph, and what it points to is never read.
+          const stat = await fs.lstat(source)
           if (!stat.isFile()) return
           const known = stored && Object.hasOwn(stored.pages, page) ? stored.pages[page] : null
           if (known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
@@ -1132,6 +1142,96 @@ async function writeLinkIndex(dir: string, file: string, text: string): Promise<
   // Written before the file it hides.
   await ignoreItself(dir)
   await atomicWriteFile(file, text, 0o644)
+}
+
+// ---- The graph read (memory U4) ---------------------------------------------
+
+/** One page of the graph. `file` is relative to the memory dir. */
+export interface MemoryGraphNode {
+  id: string
+  kind: string
+  title: string
+  /** Links with this page at one end, counted as unique `{ from, to }` pairs. */
+  degree: number
+  scope: 'repo'
+  file: string
+}
+
+export interface MemoryGraph {
+  memoryDir: string
+  nodes: MemoryGraphNode[]
+  edges: { from: string; to: string }[]
+  /** Pages that qualified, kept or not. */
+  totalNodes: number
+  truncated: boolean
+  unresolved: number
+}
+
+export const MEMORY_GRAPH_CAP = 300
+
+/** Pages drawn with or without a link. */
+const ALWAYS_IN_GRAPH = new Set(['decisions', 'hot'])
+
+/** The folder of a page id, `''` for the memory folder itself. */
+const folderOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('/')))
+
+/**
+ * The folders of pages a central memory holds through a link. The read exception follows no link
+ * under the central root, so a click on their pages would be refused. In a project it opens.
+ */
+async function linkedFolders(memoryDir: string, ids: string[]): Promise<Set<string>> {
+  if (!isCentralMemoryFolderName(path.basename(memoryDir))) return new Set()
+  const linked = await Promise.all(
+    [...new Set(['', ...ids.map(folderOf)])].map(async (folder) =>
+      (await lstatMaybe(path.join(memoryDir, folder)))?.isSymbolicLink() ? folder : null
+    )
+  )
+  return new Set(linked.filter((folder) => folder !== null))
+}
+
+/**
+ * The pages that link to each other: every page with a link, plus `hot` and `decisions`, at most
+ * {@link MEMORY_GRAPH_CAP} of them, the most linked first and then by id. Only pages a click opens.
+ */
+export async function readMemoryGraph(
+  memoryDir: string,
+  opts: { now: number; rebuild?: boolean }
+): Promise<MemoryGraph> {
+  const refresh = opts.rebuild ? rebuildLinkIndex : refreshLinkIndex
+  const { index } = await refresh(memoryDir, opts.now)
+
+  const linked = await linkedFolders(memoryDir, Object.keys(index.pages))
+  // A linked memory folder holds every page.
+  const drawn = (id: string): boolean => !linked.has('') && !linked.has(folderOf(id))
+
+  const pairs = new Map<string, { from: string; to: string }>()
+  for (const { from, to } of index.edges) {
+    if (from !== to && drawn(from) && drawn(to)) pairs.set(`${from}\n${to}`, { from, to })
+  }
+  const degree = new Map<string, number>()
+  for (const { from, to } of pairs.values()) {
+    degree.set(from, (degree.get(from) ?? 0) + 1)
+    degree.set(to, (degree.get(to) ?? 0) + 1)
+  }
+
+  const qualified = Object.keys(index.pages)
+    .filter((id) => drawn(id) && (degree.has(id) || ALWAYS_IN_GRAPH.has(id)))
+    .map((id) => ({ id, degree: degree.get(id) ?? 0 }))
+    .sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : 1))
+  const nodes = qualified.slice(0, MEMORY_GRAPH_CAP).map(({ id, degree }): MemoryGraphNode => {
+    const { kind, title } = index.pages[id]
+    return { id, kind, title, degree, scope: 'repo', file: `${id}.md` }
+  })
+  const kept = new Set(nodes.map((n) => n.id))
+
+  return {
+    memoryDir,
+    nodes,
+    edges: [...pairs.values()].filter((e) => kept.has(e.from) && kept.has(e.to)),
+    totalNodes: qualified.length,
+    truncated: qualified.length > nodes.length,
+    unresolved: index.unresolved.length
+  }
 }
 
 // ---- Query ------------------------------------------------------------------

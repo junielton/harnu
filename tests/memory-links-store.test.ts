@@ -13,11 +13,13 @@ import {
   moveMemoryDir,
   queryMemory,
   readMemoryDefault,
+  readMemoryGraph,
   readMemoryList,
   readMemoryPage,
   rebuildLinkIndex,
   refreshLinkIndex
 } from '../src/main/mcp/memory-store'
+import { assembleIndex, parsePage, renderLinkIndex } from '../src/main/mcp/memory-links-core'
 import { resolveMemoryDir } from '../src/main/mcp/memory-core'
 import { realTmpdir } from './helpers/tmp'
 
@@ -483,5 +485,136 @@ describe('the pages a query reads', () => {
 
     const { matches } = await queryMemory(dir, 'needle', { limit: 20 })
     expect(matches.map((m) => m.page).sort()).toEqual([...files].sort())
+  })
+})
+
+describe('dot-named and linked pages', () => {
+  const HIDDEN = ['.scratch', 'roadmap/.draft', 'roadmap/linked']
+
+  async function build(): Promise<void> {
+    await write({
+      'decisions.md': '# D\n',
+      'pages/gotcha-a.md': '[[decisions]]\n',
+      '.scratch.md': 'zebra [[decisions]]\n',
+      'roadmap/.draft.md': 'zebra [[decisions]]\n'
+    })
+    await write({ 'note.md': 'zebra [[decisions]]\n' }, path.join(root, 'outside'))
+    await fs.symlink(path.join(root, 'outside', 'note.md'), path.join(dir, 'roadmap', 'linked.md'))
+  }
+
+  it('are dropped from an index an earlier build stored', async () => {
+    await build()
+    // What the earlier build wrote: every page, read through `stat`, which follows a link.
+    const entries = new Map()
+    for (const page of await listMemoryPages(dir)) {
+      const source = path.join(dir, `${page}.md`)
+      const { mtimeMs, size } = await fs.stat(source)
+      const content = await fs.readFile(source, 'utf8')
+      entries.set(page, parsePage({ page, content, mtimeMs, size }))
+    }
+    await fs.mkdir(path.dirname(indexFile()), { recursive: true })
+    await fs.writeFile(indexFile(), renderLinkIndex(assembleIndex(entries, '2026-01-01T00:00:00Z')))
+
+    const { index, rebuilt } = await refreshLinkIndex(dir, NOW)
+
+    expect(rebuilt).toBe(false)
+    expect(Object.keys(index.pages)).toEqual(['decisions', 'pages/gotcha-a'])
+    for (const page of HIDDEN) expect(await readIndexFile()).not.toContain(page)
+  })
+
+  it('are still found by their words', async () => {
+    await build()
+
+    const { pages } = await queryMemory(dir, 'zebra', { limit: 20 })
+
+    const byWords = pages.filter((p) => p.via === 'hit').map((p) => p.page)
+    expect(byWords.sort()).toEqual(HIDDEN)
+  })
+})
+
+// ---- The graph read (memory U4, slice S-3) ----------------------------------
+
+describe('readMemoryGraph', () => {
+  const page = (n: number): string => `gotcha-p${String(n).padStart(3, '0')}`
+
+  it('the graph read caps nodes and reports what it dropped', async () => {
+    // A hub linking nine pages (its first link twice, and linked back once), then 155 linked pairs:
+    // 320 linked pages, plus `hot` and `decisions`, which have no link at all.
+    const files: Record<string, string> = {
+      'hot.md': '# Where we left off\n',
+      'decisions.md': '# Decisions\n',
+      'pages/gotcha-alone.md': '# Linked to nothing\n'
+    }
+    const hubLinks = Array.from({ length: 9 }, (_, i) => `[[${page(i + 1)}]]`).join(' ')
+    files['pages/gotcha-p000.md'] =
+      `# Hub\n\n${hubLinks}\n\n## Again\n\n[[gotcha-p001]] [[nowhere-at-all]]\n`
+    for (let n = 1; n <= 9; n++) files[`pages/${page(n)}.md`] = `# Leaf ${n}\n`
+    files['pages/gotcha-p001.md'] = '# Leaf 1\n\nBack to [[gotcha-p000]].\n'
+    for (let n = 10; n < 320; n += 2) {
+      files[`pages/${page(n)}.md`] = `# Left ${n}\n\n[[${page(n + 1)}]]\n`
+      files[`pages/${page(n + 1)}.md`] = `# Right ${n + 1}\n`
+    }
+    await write(files)
+
+    const graph = await readMemoryGraph(dir, { now: NOW })
+
+    expect(graph.memoryDir).toBe(dir)
+    expect(graph.totalNodes).toBe(322)
+    expect(graph.truncated).toBe(true)
+    expect(graph.unresolved).toBe(1)
+    expect(graph.nodes).toHaveLength(300)
+    // By degree first, then by id. The hub has the pairs to p001..p009 and the one back.
+    expect(graph.nodes[0]).toEqual({
+      id: 'pages/gotcha-p000',
+      kind: expect.any(String),
+      title: 'Hub',
+      degree: 10,
+      scope: 'repo',
+      file: 'pages/gotcha-p000.md'
+    })
+    expect(graph.nodes[1]).toMatchObject({ id: 'pages/gotcha-p001', degree: 2 })
+    const rest = graph.nodes.slice(2)
+    expect(rest.every((n) => n.degree === 1)).toBe(true)
+    expect(rest.map((n) => n.id)).toEqual(
+      Array.from({ length: 298 }, (_, i) => `pages/${page(i + 2)}`)
+    )
+    // Unique pairs, between kept pages only: nine from the hub, the one back, and the pairs
+    // whose two ends both made it (p010..p299).
+    const kept = new Set(graph.nodes.map((n) => n.id))
+    expect(graph.edges.every((e) => kept.has(e.from) && kept.has(e.to))).toBe(true)
+    expect(new Set(graph.edges.map((e) => `${e.from} ${e.to}`)).size).toBe(graph.edges.length)
+    expect(graph.edges).toHaveLength(9 + 1 + 145)
+    expect(Object.keys(graph.edges[0]).sort()).toEqual(['from', 'to'])
+  })
+
+  it('keeps hot and decisions, leaves an unlinked page out and says nothing was dropped', async () => {
+    await write({
+      'hot.md': '# Where we left off\n',
+      'decisions.md': '# Decisions\n',
+      'pages/gotcha-alone.md': '# Linked to nothing\n',
+      'pages/gotcha-self.md': '# Only links itself\n\n[[gotcha-self]]\n'
+    })
+
+    const graph = await readMemoryGraph(dir, { now: NOW })
+
+    expect(graph.nodes.map((n) => [n.id, n.degree])).toEqual([
+      ['decisions', 0],
+      ['hot', 0]
+    ])
+    expect(graph.edges).toEqual([])
+    expect(graph.totalNodes).toBe(2)
+    expect(graph.truncated).toBe(false)
+  })
+
+  it('parses every page again only when a rebuild is asked for', async () => {
+    await write({ 'pages/gotcha-a.md': '# A\n\n[[gotcha-b]]\n', 'pages/gotcha-b.md': '# B\n' })
+    await readMemoryGraph(dir, { now: NOW })
+
+    parses.count = 0
+    await readMemoryGraph(dir, { now: LATER })
+    expect(parses.count).toBe(0)
+
+    await readMemoryGraph(dir, { now: LATER, rebuild: true })
+    expect(parses.count).toBe(2)
   })
 })

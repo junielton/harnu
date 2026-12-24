@@ -1,10 +1,22 @@
 import { ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
-import { resolve } from 'node:path'
+import * as path from 'node:path'
 import { isPathAllowed } from './settings'
 import { keybindingsFilePath } from './keybindings'
 import { readUserProjects } from './user-projects'
 import { scanFolders } from './claude-reader'
+import { probeGitMetaBatch } from './git-probe'
+import {
+  readGlobalMemoryConfig,
+  resolveEffectiveMemoryConfig,
+  sanitizeMemoryConfig
+} from './memory-location'
+import {
+  isCentralMemoryFolderName,
+  resolveMemoryCheckout,
+  resolveMemoryDir
+} from './mcp/memory-core'
+import { listGraphPages } from './mcp/memory-store'
 import {
   isNotesAssetPath,
   isNotesAssetSymlink,
@@ -72,6 +84,11 @@ export interface MarkdownReadOk {
   kind: 'text' | 'image'
   /** Full UTF-8 file contents (`kind: 'text'`) or a data: URL (`kind: 'image'`). */
   content: string
+  /**
+   * The file opens for reading only: nothing can write it, and nothing watches it. Set for a memory
+   * page in central storage, which lies outside every known root (memory U4).
+   */
+  readOnly?: true
 }
 export interface MarkdownReadErr {
   ok: false
@@ -100,7 +117,7 @@ export function checkMarkdownReadAllowed(
   roots: string[],
   allowExact?: string | null
 ): { ok: true } | { ok: false; code: Extract<MarkdownDenyCode, 'outside-roots'> } {
-  if (allowExact && resolve(allowExact) === resolvedPath) return { ok: true }
+  if (allowExact && path.resolve(allowExact) === resolvedPath) return { ok: true }
   if (!isPathAllowed(resolvedPath, roots)) return { ok: false, code: 'outside-roots' }
   return { ok: true }
 }
@@ -118,7 +135,7 @@ export async function isExactPathSymlink(
   resolvedPath: string,
   allowExact?: string | null
 ): Promise<boolean> {
-  if (!allowExact || resolve(allowExact) !== resolvedPath) return false
+  if (!allowExact || path.resolve(allowExact) !== resolvedPath) return false
   try {
     return (await fs.lstat(resolvedPath)).isSymbolicLink()
   } catch {
@@ -153,17 +170,96 @@ export async function markdownGate(
 /**
  * {@link markdownGate} for READS only: the same gate, plus the images pasted next to a
  * Quick note (`<main checkout>/.harnu/notes/assets/<image>`), so the preview can show them
- * when only a worktree of the repo is a known root. Never used by the writer or the watcher.
+ * when only a worktree of the repo is a known root, plus the pages of a memory kept in central
+ * storage ({@link centralMemoryPageGate}). Never used by the writer or the watcher.
  */
 export async function markdownReadGate(
   resolved: string,
   allowExact?: string | null
-): ReturnType<typeof markdownGate> {
+): Promise<
+  | { ok: true; readOnly?: true }
+  | { ok: false; code: Extract<MarkdownDenyCode, 'outside-roots' | 'symlink'> }
+> {
   const gate = await markdownGate(resolved, allowExact)
   if (gate.ok || gate.code !== 'outside-roots') return gate
-  if (!isNotesAssetPath(resolved, await markdownKnownRoots())) return gate
+  const roots = await markdownKnownRoots()
+  if (!isNotesAssetPath(resolved, roots)) return centralMemoryPageGate(resolved, roots)
   if (await isNotesAssetSymlink(resolved)) return { ok: false, code: 'symlink' }
   return { ok: true }
+}
+
+/** The folders of a memory that hold pages. */
+const PAGE_FOLDERS = new Set(['pages', 'roadmap', 'sessions', 'archive', 'learning'])
+
+/** The central memory folder and page id `resolved` would be, judged by its shape alone. */
+function centralPage(resolved: string): { dir: string; id: string } | null {
+  if (!resolved.endsWith('.md') || resolved.includes('\0')) return null
+  // A page is one or two segments deep: `hot.md`, `pages/<slug>.md`.
+  for (const dir of [path.dirname(resolved), path.dirname(path.dirname(resolved))]) {
+    if (!isCentralMemoryFolderName(path.basename(dir))) continue
+    const segments = path.relative(dir, resolved).split(path.sep)
+    if (segments.some((s) => s.startsWith('.'))) continue
+    if (segments.length === 2 && !PAGE_FOLDERS.has(segments[0])) continue
+    return { dir, id: segments.join('/').slice(0, -'.md'.length) }
+  }
+  return null
+}
+
+/**
+ * Admits, read only, exactly what the memory graph draws in the central memory folder of a folder
+ * Harnu knows: a page in {@link listGraphPages}, whatever its name, so no node is drawn and then
+ * refused. The same text is already readable through `memory_read` and the Memory pane. No link is
+ * followed from the central root down. A path of the shape of a page where nothing is there passes,
+ * so that the reader can say the page is gone. A path of another shape, or under no configured
+ * central root, costs no more than a refusal did.
+ */
+async function centralMemoryPageGate(
+  resolved: string,
+  roots: string[]
+): Promise<{ ok: true; readOnly: true } | { ok: false; code: 'outside-roots' | 'symlink' }> {
+  const refused = { ok: false, code: 'outside-roots' } as const
+  const page = centralPage(resolved)
+  if (!page) return refused
+  const { dir, id } = page
+  const centralRoot = path.dirname(dir)
+  const [globalConfig, { projects }] = await Promise.all([
+    readGlobalMemoryConfig(),
+    readUserProjects()
+  ])
+  // A record edited by hand may say `central` and name no root: it configures nothing.
+  const configured = [globalConfig, ...projects.map((p) => p.memoryOverride)]
+    .map(sanitizeMemoryConfig)
+    .some(
+      (c) =>
+        c.mode === 'central' && path.join(c.root, path.sep) === path.join(centralRoot, path.sep)
+    )
+  if (!configured) return refused
+
+  // The same resolution the memory store does, read from each repo's `.git`: no git per folder.
+  const metas = await probeGitMetaBatch(roots)
+  const seen = new Set<string>()
+  for (const root of roots) {
+    const repoId = metas.get(root)?.repoId
+    const checkout = resolveMemoryCheckout(root, repoId)
+    // The folder's name carries the checkout's hash, so most repos end here.
+    const named = resolveMemoryDir(root, repoId, { mode: 'central', root: centralRoot })
+    if (named !== dir || seen.has(checkout)) continue
+    seen.add(checkout)
+    const config = await resolveEffectiveMemoryConfig(checkout)
+    if (resolveMemoryDir(root, repoId, config) !== dir) continue
+    for (let at = resolved; at !== centralRoot; at = path.dirname(at)) {
+      const stat = await fs.lstat(at).catch(() => null)
+      if (stat?.isSymbolicLink()) return { ok: false, code: 'symlink' }
+    }
+    const there = await fs.lstat(resolved).then(
+      () => true,
+      (err: NodeJS.ErrnoException) => err.code !== 'ENOENT'
+    )
+    // Listed last: it is the one step that costs with the size of the memory.
+    if (there && !(await listGraphPages(dir).catch((): string[] => [])).includes(id)) return refused
+    return { ok: true, readOnly: true }
+  }
+  return refused
 }
 
 /** English fallbacks — the renderer keys its own localized copy off `code`. */
@@ -213,7 +309,9 @@ export async function readMarkdownFile(
 ): Promise<MarkdownReadResult> {
   if (typeof rawPath !== 'string' || rawPath.length === 0) return deny('invalid-path')
   const resolved =
-    typeof base === 'string' && base.length > 0 ? resolve(base, rawPath) : resolve(rawPath)
+    typeof base === 'string' && base.length > 0
+      ? path.resolve(base, rawPath)
+      : path.resolve(rawPath)
 
   const gate = await markdownReadGate(resolved, allowExact)
   if (!gate.ok) return deny(gate.code)
@@ -253,17 +351,24 @@ export async function readMarkdownFile(
   // its document through the confined `canvas:read` gate — so a canvas path
   // that does arrive here (an explicit text read) still reads as text rather
   // than being refused.
-  return { ok: true, path: resolved, kind: 'text', content: buf.toString('utf8') }
+  const content = buf.toString('utf8')
+  return {
+    ok: true,
+    path: resolved,
+    kind: 'text',
+    content,
+    ...(gate.readOnly && { readOnly: true })
+  }
 }
 
 export function registerMarkdownReadHandlers(): void {
   ipcMain.handle(
     'markdown:read',
     (_e, args: { path: string; base?: string }): Promise<MarkdownReadResult> => {
-      const { path, base } = args ?? ({} as { path: string; base?: string })
+      const { path: raw, base } = args ?? ({} as { path: string; base?: string })
       // T1 P5: the editor pane reads `keybindings.json` through this channel; it
       // lives outside every known root, so pass it as the exact-path exception.
-      return readMarkdownFile(path, base, keybindingsFilePath())
+      return readMarkdownFile(raw, base, keybindingsFilePath())
     }
   )
 }
