@@ -6785,6 +6785,14 @@ buttons. It holds **Fit** (`scan`), **zoom −** (`minus`), the current percenta
 **0.2–3**; the wheel zooms with `ctrl`/`meta` held and the canvas pans on drag, so a
 plain scroll gesture never fights the pane's own scrolling.
 
+**Fit to view (canvas map S-1).** Runs on first open and on the Fit button. A board that opens
+behind another tab has no size yet: its first fit runs when the tab is first shown, once. It leaves **40px**
+on every side, and at the top 40px below the lowest edge of the toolbar and its hint line, as
+measured on screen, so no node is born under either. The board is centred in the viewport and
+moved down only as far as that top margin asks, so one that already clears the toolbar does not
+move. It never zooms past 100%. A board too large to fit at the minimum zoom (20%) is centred
+in the viewport at that zoom.
+
 **Toolbar (T536 U1).** A floating bar of explicit tool modes, **top-centre of the
 viewport**, absolute to the viewport so it neither pans nor zooms. Component:
 `CanvasToolbar.vue`, over the pure `canvas/canvas-tools.ts` state module. Same surface as
@@ -6876,7 +6884,7 @@ existing token pair.
 | `strokeWidth` | `thin` `regular` `bold`                          | `regular` | 1 / 1.5 / 2.5 px                                                   |
 | `corners`     | `sharp` `round` (box only)                       | `round`   | `rx`/`ry` 0 / 7 (`--radius`)                                       |
 | `fontSize`    | `s` `m` `l` `xl`                                 | `m`       | 11 / 12 / 15 / 20 px (Caption, today's canvas 12, Subtitle, Title) |
-| `align`       | `left` `center` `right`                          | `center`  | `textAnchor` start / middle / end, 8px inset from the frame's edge |
+| `align`       | `left` `center` `right`                          | `center`  | `textAnchor` start / middle / end, on the edge of the text area    |
 | `opacity`     | `25` `50` `75` `100` (JSON numbers)              | `100`     | `opacity` 0.25 … 1 on body, label and image; ports unchanged       |
 
 | Tone      | Stroke       | Fill             | Label      |
@@ -6892,9 +6900,32 @@ A `text` node has no frame, so its tone colours the **label** with the stroke co
 `default` keeps `--text-2`, `muted` is `--text-3`, and the other four use `--accent`,
 `--green`, `--warning` and `--red`.
 
-A `diamond` narrows to a point at its bounding box's left and right edges, so its
-`left`/`right` label aligns to the diamond's inscribed box instead of the 8px inset: a
-quarter of its width in (`refX` 25% / 75%), where the frame is still half its height tall.
+`left`/`right` follow the edges of the shape's **text area** ("Label wrapping" below), not
+of its bounding box: an ellipse and a diamond are narrower than that box away from their
+middle. A `text` node has no frame and keeps an 8px inset.
+
+**Label wrapping (canvas map S-1).** The label of a `box`, `ellipse` or `diamond` (and of an
+unknown kind, which draws as a box) never leaves its shape. Wrapping is **drawing only**: the
+label, the size and the position in the file are what they were, and a Save writes the label
+as typed. Component: `canvas/canvas-text.ts` (the pure rules) and `canvas/canvas-label.ts`
+(the X6 `text` attribute that draws them).
+
+| Shape     | Text area, centred in the shape |
+| --------- | ------------------------------- |
+| `box`     | 12px in from each side          |
+| `ellipse` | 70% of its width and height     |
+| `diamond` | 50% of its width and height     |
+
+- Line height 1.4. As many lines as fit the area's height, and **at least one**, however
+  small the shape.
+- A line break in the label is kept. Words wrap at spaces; a word wider than the area breaks.
+- Text that still does not fit ends in `…`, and the whole label shows in the app tooltip
+  (§6 "Tooltip") on hover anywhere on the node. A label that fits has no tooltip.
+- Lines are worked out again whenever the node is drawn: after a resize, a rename, a style
+  change, and their undo and redo.
+- The label draws with `text-rendering: geometricPrecision`, so its lines measure the same at
+  every zoom.
+- `text` nodes, image captions and `harnu/mockup-card` do not wrap.
 
 Which shapes take which keys: `box` all seven; `ellipse` and `diamond` all but `corners`;
 `text` `tone`, `fontSize`, `align` and `opacity`; `image` `opacity` only;

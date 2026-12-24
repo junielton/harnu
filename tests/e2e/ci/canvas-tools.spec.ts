@@ -1074,10 +1074,528 @@ test.describe('canvas tools in the built app (T536 U1 + U2 + U3 + U4, spec §9.3
   })
 })
 
+// ── Labels stay inside their shapes (canvas map S-1) ──────────────────────────
+
+/** `n` boxes in one tall column: a board that Fit to view fits by its height. */
+function column(n: number, name = 'Step'): Record<string, unknown>[] {
+  return Array.from({ length: n }, (_, i) => ({
+    op: 'add_node',
+    shape: 'box',
+    x: 0,
+    y: i * 180,
+    width: 132,
+    height: 52,
+    label: `${name} ${i + 1}`
+  }))
+}
+
+/** Each box's drawn outline in `pane`; the `<g>` around it also holds the invisible ports. */
+function outlinesOf(pane: Locator): Promise<Box[]> {
+  return pane.locator('g.x6-node > rect').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    })
+  )
+}
+
+type Margins = Record<'top' | 'left' | 'right' | 'bottom', number>
+
+/** The room left around the board's boxes; `top` is measured from the toolbar and its hint. */
+async function fitMargins(pane: Locator): Promise<Margins> {
+  const bar = (await pane.getByTestId('canvas-toolbar').boundingBox()) as Box
+  const body = (await pane.getByTestId('diagram-canvas-host').boundingBox()) as Box
+  const boxes = await outlinesOf(pane)
+  return {
+    top: Math.min(...boxes.map((b) => b.y)) - (bar.y + bar.height),
+    left: Math.min(...boxes.map((b) => b.x)) - body.x,
+    right: body.x + body.width - Math.max(...boxes.map((b) => b.x + b.width)),
+    bottom: body.y + body.height - Math.max(...boxes.map((b) => b.y + b.height))
+  }
+}
+
+/** Room enough to wrap in full. */
+const ROOMY = {
+  box: { width: 220, height: 110 },
+  ellipse: { width: 240, height: 130 },
+  diamond: { width: 300, height: 170 }
+} as const
+const CRAMPED = {
+  box: { width: 72, height: 36 },
+  ellipse: { width: 100, height: 60 },
+  diamond: { width: 100, height: 64 }
+} as const
+type Kind = keyof typeof ROOMY
+type Align = 'left' | 'center' | 'right'
+const KINDS: Kind[] = ['box', 'ellipse', 'diamond']
+const ALIGNS: Align[] = ['left', 'center', 'right']
+
+interface LabelCase {
+  kind: Kind
+  align: Align
+  label: string
+  width: number
+  height: number
+  /** Whether the whole label fits, or ends in an ellipsis. */
+  fits: boolean
+}
+
+const LONG = 'Review the findings with the operator before any file changes'
+const HUGE =
+  'Collect every failing check, rerun it alone, read the log, and only then decide whether the change or the check is wrong'
+
+const CASES: LabelCase[] = [
+  ...KINDS.flatMap((kind) =>
+    ALIGNS.map((align) => ({
+      kind,
+      align,
+      label: `${align} ${kind}: ${LONG}`,
+      ...ROOMY[kind],
+      fits: true
+    }))
+  ),
+  ...KINDS.map((kind) => ({
+    kind,
+    align: 'center' as Align,
+    label: `${kind}: ${HUGE}`,
+    ...CRAMPED[kind],
+    fits: false
+  })),
+  // A line break already in the label is kept; a word wider than the area breaks.
+  {
+    kind: 'box',
+    align: 'left',
+    label: 'First line\nSecond line',
+    width: 220,
+    height: 110,
+    fits: true
+  },
+  {
+    kind: 'box',
+    align: 'center',
+    label: 'a_very_long_identifier_without_any_space_in_it_at_all',
+    width: 180,
+    height: 100,
+    fits: true
+  },
+  // Too small for even one line of its own: one line still draws.
+  { kind: 'box', align: 'center', label: 'Extra large text', width: 48, height: 32, fits: false }
+]
+
+/** The cases laid out on a grid, four to a row. */
+function caseOps(cases: LabelCase[]): Record<string, unknown>[] {
+  return cases.map((c, i) => ({
+    op: 'add_node',
+    shape: c.kind,
+    x: (i % 4) * 330,
+    y: Math.floor(i / 4) * 200,
+    width: c.width,
+    height: c.height,
+    label: c.label,
+    ...(c.align === 'center' ? {} : { style: { align: c.align } })
+  }))
+}
+
+interface Drawn {
+  lines: string[]
+  rects: Box[]
+  body: Box
+  title: string | null
+}
+
+/** What is really painted for node `id`: each drawn line with its screen box, and the outline's. */
+async function drawnLabel(id: string): Promise<Drawn> {
+  return page.evaluate((id) => {
+    const g = document.querySelector(
+      `[data-testid="diagram-pane"] g.x6-node[data-cell-id="${id}"]`
+    )!
+    const box = (el: Element): { x: number; y: number; width: number; height: number } => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    }
+    const text = g.querySelector(':scope > text')!
+    const spans = Array.from(text.querySelectorAll('tspan.v-line')).filter(
+      (t) => !t.classList.contains('v-empty-line')
+    )
+    return {
+      lines: spans.map((t) => (t.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\n$/, '')),
+      rects: spans.map(box),
+      body: box(g.querySelector(':scope > rect, :scope > ellipse, :scope > polygon')!),
+      title: g.getAttribute('title') ?? g.getAttribute('data-harnu-title')
+    }
+  }, id)
+}
+
+const squeeze = (s: string): string => s.replace(/\s+/g, '')
+
+/** Every corner of every drawn line is inside the outline, and inside the usable area. */
+function geometryProblems(c: LabelCase, d: Drawn, zoom: number): string[] {
+  const out: string[] = []
+  const { x, y, width: w, height: h } = d.body
+  const cx = x + w / 2
+  const cy = y + h / 2
+  const slack = 1
+  const area =
+    c.kind === 'box'
+      ? { l: x + 12 * zoom, r: x + w - 12 * zoom }
+      : c.kind === 'ellipse'
+        ? { l: cx - 0.35 * w, r: cx + 0.35 * w }
+        : { l: cx - 0.25 * w, r: cx + 0.25 * w }
+  // A shape smaller than one line still draws it, so only the outline's width binds there.
+  const tiny = c.width <= 48
+  d.rects.forEach((r, i) => {
+    const line = `line ${i + 1} "${d.lines[i]}"`
+    for (const [px, py] of [
+      [r.x + slack, r.y + slack],
+      [r.x + r.width - slack, r.y + slack],
+      [r.x + slack, r.y + r.height - slack],
+      [r.x + r.width - slack, r.y + r.height - slack]
+    ]) {
+      const dx = Math.abs(px - cx) / (w / 2)
+      const dy = Math.abs(py - cy) / (h / 2)
+      const inside =
+        c.kind === 'ellipse'
+          ? dx * dx + dy * dy <= 1
+          : c.kind === 'diamond'
+            ? dx + dy <= 1
+            : dx <= 1 && dy <= 1
+      if (!inside) {
+        out.push(`${line} leaves the outline`)
+        break
+      }
+    }
+    if (tiny) return
+    if (r.x < area.l - slack || r.x + r.width > area.r + slack)
+      out.push(`${line} leaves the usable area`)
+    if (c.align === 'center' && Math.abs(r.x + r.width / 2 - cx) > 2)
+      out.push(`${line} is not centred`)
+  })
+  if (c.align === 'left' && Math.abs(Math.min(...d.rects.map((r) => r.x)) - area.l) > 2)
+    out.push('left-aligned text is not on the area’s left edge')
+  if (c.align === 'right' && Math.abs(Math.max(...d.rects.map((r) => r.x + r.width)) - area.r) > 2)
+    out.push('right-aligned text is not on the area’s right edge')
+  return out
+}
+
+/** Everything wrong with how `c` is drawn on node `id`; empty when it is right. */
+async function labelProblems(id: string, c: LabelCase): Promise<string[]> {
+  const d = await drawnLabel(id)
+  if (d.lines.length === 0) return ['nothing is drawn']
+  const out = geometryProblems(c, d, await viewScale())
+  const shown = squeeze(d.lines.join(''))
+  const whole = squeeze(c.label)
+  if (c.fits) {
+    if (shown !== whole) out.push(`draws "${d.lines.join(' / ')}", not the whole label`)
+    if (d.title !== null) out.push('has a tooltip though nothing is cut')
+  } else {
+    if (!d.lines.at(-1)!.endsWith('…')) out.push('cut without an ellipsis')
+    if (!whole.startsWith(shown.replace(/…$/, ''))) out.push(`draws "${d.lines.join(' / ')}"`)
+    if (d.title !== c.label) out.push(`tooltip is ${JSON.stringify(d.title)}, not the whole label`)
+  }
+  return out
+}
+
+async function expectLabelRight(id: string, c: LabelCase, when: string): Promise<void> {
+  await expect
+    .poll(() => labelProblems(id, c), `${when}: ${c.kind} ${c.align} "${c.label.slice(0, 40)}"`)
+    .toEqual([])
+}
+
+test.describe('canvas boards: labels and fit (canvas map S-1)', () => {
+  test.beforeEach(async () => {
+    userData = mkdtempSync(join(realTmpdir(), 'harnu-ci-canvas-'))
+    folder = mkdtempSync(join(realTmpdir(), 'harnu-ci-board-'))
+    seedTranscript(userData, folder)
+    app = await launchApp({ userData })
+    page = await app.firstWindow()
+  })
+
+  test.afterEach(async () => {
+    // `exit`, not `close`: a board left with unsaved edits would raise the quit confirmation.
+    // `close` on the process fires once it and every helper holding its pipes have ended, so
+    // nothing is still writing into the folders removed below.
+    const child = app?.process()
+    if (child && child.exitCode === null) {
+      const ended = new Promise<void>((resolve) => child.once('close', () => resolve()))
+      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+      await ended
+    }
+    if (userData) rmSync(userData, { recursive: true, force: true })
+    if (folder) rmSync(folder, { recursive: true, force: true })
+  })
+
+  test('labels stay inside every shape', async () => {
+    test.setTimeout(120_000)
+    // A far-left marker keeps the first column out from under the properties panel.
+    const marker = { op: 'add_node', shape: 'box', x: -600, y: 0, width: 48, height: 32 }
+    const ids = await openSeededBoard([...caseOps(CASES), marker])
+    const pane = page.getByTestId('diagram-pane')
+    const rename = pane.getByTestId('diagram-rename-input')
+    await resizeWindow(1600, 900)
+    await pane.getByRole('button', { name: 'Fit to view' }).click()
+    await expectStableGeometry(ids[0])
+
+    await test.step('as drawn: every shape, every alignment', async () => {
+      for (const [i, c] of CASES.entries()) await expectLabelRight(ids[i], c, 'as drawn')
+      // The long ones really wrapped, rather than happening to fit on one line.
+      for (let i = 0; i < 9; i++) expect((await drawnLabel(ids[i])).lines.length).toBeGreaterThan(1)
+      expect((await drawnLabel(ids[12])).lines).toEqual(['First line', 'Second line'])
+    })
+
+    await test.step('the app tooltip shows the whole text of a cut label', async () => {
+      const at = await ownPoint(ids[9])
+      await page.mouse.move(at.x, at.y)
+      await expect(page.getByTestId('app-tooltip')).toHaveText(CASES[9].label)
+      await page.mouse.move(0, 0)
+      await expect(page.getByTestId('app-tooltip')).toHaveCount(0)
+    })
+
+    for (const index of [0, 3, 6]) {
+      const c = CASES[index]
+      const id = ids[index]
+      await test.step(`${c.kind}: resize, rename and undo wrap again`, async () => {
+        const zoom = await viewScale()
+        const at = await ownPoint(id)
+        await page.mouse.click(at.x, at.y)
+        const handle = pane.locator('.x6-widget-transform-resize[data-position="bottom-right"]')
+        await expect(handle).toBeVisible()
+        const h = centre((await handle.boundingBox()) as Box)
+        await drag(h, { x: h.x - (c.width - 100) * zoom, y: h.y - (c.height - 64) * zoom })
+        const before = (await drawnLabel(id)).body.width
+        expect(before, 'the node shrank').toBeLessThan((c.width - 40) * zoom)
+        await expectLabelRight(id, { ...c, width: 100, height: 64, fits: false }, 'resized smaller')
+
+        await page.keyboard.press('Control+z')
+        await expectLabelRight(id, c, 'resize undone')
+
+        const p = await ownPoint(id)
+        await page.mouse.dblclick(p.x, p.y)
+        await expect(rename).toBeFocused()
+        await expect(rename, 'the name field holds the label, not the wrapped lines').toHaveValue(
+          c.label
+        )
+        const renamed = { ...c, label: `renamed ${c.kind}: ${HUGE} ${HUGE} ${HUGE}`, fits: false }
+        await rename.fill(renamed.label)
+        await rename.press('Enter')
+        await expectLabelRight(id, renamed, 'renamed')
+
+        await page.keyboard.press('Control+z')
+        await expectLabelRight(id, c, 'rename undone')
+        // Clear the selection so the next shape starts with no handles on screen.
+        await page.keyboard.press('Escape')
+      })
+    }
+  })
+
+  test('a board first shown from behind a tab is fitted then, and only then', async () => {
+    await openSeededBoard(column(6))
+    const drawBoard = (name: string, ops: Record<string, unknown>[]): Promise<unknown> =>
+      mcp.call('draw_canvas', { folder, path: `.harnu/out/canvas/${name}.harnucanvas.json`, ops })
+    // Two boards in a row: the second joins behind the first, which its group goes on showing.
+    await drawBoard('front', column(6, 'Front'))
+    await drawBoard('behind', column(6, 'Behind'))
+
+    const tab = (name: string): Locator => page.getByRole('tab', { name: `${name}.harnucanvas` })
+    const behind = page.getByTestId('diagram-pane').filter({
+      has: page.locator('g.x6-node', { hasText: 'Behind 1' })
+    })
+    await expect(tab('behind'), 'the second board is behind a tab').toHaveAttribute(
+      'aria-selected',
+      'false'
+    )
+    await expect(behind.locator('g.x6-node')).toHaveCount(6)
+    // An agent writes to it before anyone has looked: the first fit must take that in.
+    await drawBoard('behind', [
+      { op: 'add_node', shape: 'box', x: 0, y: 1080, width: 132, height: 52, label: 'Behind 7' }
+    ])
+    await expect(behind.locator('g.x6-node')).toHaveCount(7)
+
+    const nodeRects = (): Promise<Box[]> => outlinesOf(behind)
+    const expectInView = async (when: string): Promise<void> => {
+      await expect
+        .poll(async () => Math.min(...Object.values(await fitMargins(behind))), when)
+        .toBeGreaterThanOrEqual(39)
+    }
+
+    await test.step('shown for the first time: every node in view, below the toolbar', async () => {
+      await tab('behind').click()
+      await expect(behind).toBeVisible()
+      await expectInView('first shown')
+    })
+
+    await test.step('a board the operator zoomed is not fitted again', async () => {
+      await behind.getByRole('button', { name: /zoom in/i }).click()
+      const zoomed = await nodeRects()
+      await tab('front').click()
+      await expect(behind).toBeHidden()
+      await tab('behind').click()
+      await expect(behind).toBeVisible()
+      await expect.poll(nodeRects).toEqual(zoomed)
+    })
+
+    await test.step('an agent’s write while it is behind keeps the viewport', async () => {
+      const [first] = await nodeRects()
+      await tab('front').click()
+      await drawBoard('behind', [
+        { op: 'add_node', shape: 'box', x: 300, y: 0, width: 132, height: 52, label: 'Behind 8' }
+      ])
+      await tab('behind').click()
+      await expect(behind.locator('g.x6-node')).toHaveCount(8)
+      await expect.poll(async () => (await nodeRects())[0]).toEqual(first)
+    })
+  })
+
+  test('wrapping never reaches the file', async () => {
+    const cases = CASES.filter((c) => c.align !== 'center' || !c.fits).slice(0, 8)
+    const ops = [
+      ...caseOps(cases),
+      { op: 'add_node', shape: 'box', x: 1320, y: 420, width: 132, height: 52, label: 'Move me' }
+    ]
+    const ids = await openSeededBoard(ops)
+    // The board on screen is wrapped: without that, an unchanged file would prove nothing.
+    for (const [i, c] of cases.entries()) await expectLabelRight(ids[i], c, 'opened')
+    expect((await drawnLabel(ids[0])).lines.length).toBeGreaterThan(1)
+
+    const before = readFileSync(boardPath, 'utf8')
+    const mover = ids[ids.length - 1]
+    const at = await ownPoint(mover)
+    await drag(at, { x: at.x - 40, y: at.y + 24 })
+    await saveAndRead()
+    const after = readFileSync(boardPath, 'utf8')
+
+    const moved = (JSON.parse(after) as SavedDoc).nodes.find((n) => n.id === mover)!
+    const expected = JSON.parse(before) as SavedDoc & { meta: { updatedAt?: string } }
+    const node = expected.nodes.find((n) => n.id === mover)!
+    expect([moved.x, moved.y], 'the node moved').not.toEqual([node.x, node.y])
+    node.x = moved.x
+    node.y = moved.y
+    expected.meta.updatedAt = (JSON.parse(after) as typeof expected).meta.updatedAt
+    expect(JSON.parse(after), 'only the position and the update time changed').toEqual(expected)
+    const changed = after.split('\n').filter((line, i) => line !== before.split('\n')[i])
+    expect(after.split('\n')).toHaveLength(before.split('\n').length)
+    for (const line of changed) expect(line).toMatch(/"(x|y|updatedAt)":/)
+  })
+
+  test('fit clears the toolbar', async () => {
+    const ids = await openSeededBoard(column(6))
+    const pane = page.getByTestId('diagram-pane')
+    const fit = pane.getByRole('button', { name: 'Fit to view' })
+
+    const margins = (): Promise<Margins> => fitMargins(pane)
+    const expectClear = async (when: string): Promise<void> => {
+      await expect
+        .poll(async () => Math.min(...Object.values(await margins())), `${when}: 40px all round`)
+        .toBeGreaterThanOrEqual(39)
+      const m = await margins()
+      // A tall board is fitted by its height, so it sits tight against both margins.
+      expect(Math.abs(m.top - 40), `${when}: top margin ${m.top}`).toBeLessThanOrEqual(2)
+      expect(Math.abs(m.bottom - 40), `${when}: bottom margin ${m.bottom}`).toBeLessThanOrEqual(2)
+    }
+    /** Whether the toolbar sits under the zoom cluster rather than beside it. */
+    const ownRow = async (): Promise<boolean> => {
+      const bar = (await pane.getByTestId('canvas-toolbar').boundingBox()) as Box
+      const zoom = (await pane.getByTestId('diagram-zoom').boundingBox()) as Box
+      return bar.y >= zoom.y + zoom.height
+    }
+
+    await test.step('on first open', async () => {
+      await expect(pane.getByTestId('canvas-tool-hint')).toBeVisible()
+      await expectClear('first open')
+    })
+
+    await test.step('narrow pane: the toolbar has its own row', async () => {
+      // 800px is the narrowest the window goes.
+      await resizeWindow(800, 758)
+      await expect.poll(ownRow).toBe(true)
+      await fit.click()
+      await expectClear('narrow')
+    })
+
+    await test.step('first open in a narrow pane', async () => {
+      await page.getByRole('button', { name: /close/i }).first().click()
+      await expect(pane).toHaveCount(0)
+      const redrawn = await mcp.call('draw_canvas', {
+        folder,
+        ops: [{ op: 'update_node', id: ids[0], label: 'Step one' }]
+      })
+      expect(redrawn.opened).toBe(true)
+      // It joins the folder's tabs behind the Folder View; the folder row brings it on screen.
+      await page.getByText(basename(folder), { exact: true }).first().click()
+      await expect(pane).toBeVisible()
+      await expect(pane.locator('g.x6-node')).toHaveCount(6)
+      expect(await ownRow()).toBe(true)
+      await expectClear('narrow, first open')
+    })
+
+    await test.step('wide pane: the toolbar shares the row with the zoom cluster', async () => {
+      await resizeWindow(1600, 758)
+      await expect.poll(ownRow).toBe(false)
+      await fit.click()
+      await expectClear('wide')
+    })
+
+    await test.step('a board too large for the minimum zoom is centred at 20%', async () => {
+      await mcp.call('draw_canvas', {
+        folder,
+        ops: [
+          { op: 'clear' },
+          { op: 'add_node', shape: 'box', x: 0, y: 0, width: 132, height: 52, label: 'One' },
+          {
+            op: 'add_node',
+            shape: 'box',
+            x: 20000,
+            y: 12000,
+            width: 132,
+            height: 52,
+            label: 'Far'
+          }
+        ]
+      })
+      await expect(pane.locator('g.x6-node')).toHaveCount(2)
+      await fit.click()
+      await expect(pane.getByTestId('diagram-zoom')).toHaveText('20%')
+      const body = (await pane.getByTestId('diagram-canvas-host').boundingBox()) as Box
+      await expect
+        .poll(async () => {
+          const boxes = Object.values(await allNodeBoxes())
+          const midX =
+            (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.width))) / 2
+          const midY =
+            (Math.min(...boxes.map((b) => b.y)) + Math.max(...boxes.map((b) => b.y + b.height))) / 2
+          return Math.max(Math.abs(midX - centre(body).x), Math.abs(midY - centre(body).y))
+        })
+        .toBeLessThanOrEqual(2)
+    })
+  })
+})
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/** Wait for the window, seed the board through MCP, and bring its pane on screen. */
-async function openSeededBoard(): Promise<void> {
+/** The four boxes the tool steps run on, as `draw_canvas` ops. */
+const SEED_OPS: Record<string, unknown>[] = SEED.map((s) => ({
+  op: 'add_node',
+  shape: 'box',
+  x: s.x,
+  y: s.y,
+  width: BOX_W,
+  height: BOX_H,
+  label: s.key
+}))
+
+/** Resize the window's content and wait for the page to have it. */
+async function resizeWindow(width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
+    [width, height]
+  )
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+}
+
+/**
+ * Wait for the window, seed the board through MCP, and bring its pane on screen. Returns the
+ * node ids in the order of `ops` (the file keeps that order).
+ */
+async function openSeededBoard(ops = SEED_OPS): Promise<string[]> {
   // The window is created hidden and shows itself on `ready-to-show`. A hidden window
   // produces no frames, and Playwright's actionability checks wait on frames, so nothing
   // is touched before the app has shown it at its default 1280×800.
@@ -1141,25 +1659,18 @@ async function openSeededBoard(): Promise<void> {
       timeout: STARTUP_TIMEOUT
     })
     .toContain(`"folderAlias":"${basename(folder)}"`)
-  const drawn = await mcp.call('draw_canvas', {
-    folder,
-    ops: SEED.map((s) => ({
-      op: 'add_node',
-      shape: 'box',
-      x: s.x,
-      y: s.y,
-      width: BOX_W,
-      height: BOX_H,
-      label: s.key
-    }))
-  })
+  const drawn = await mcp.call('draw_canvas', { folder, ops })
   expect(drawn.ok).toBe(true)
-  expect(drawn.nodeCount).toBe(SEED.length)
+  expect(drawn.nodeCount).toBe(ops.length)
   expect(drawn.opened, 'draw_canvas opened the pane').toBe(true)
   boardPath = String(drawn.path)
   const seeded = JSON.parse(readFileSync(boardPath, 'utf8')) as SavedDoc
+  expect(
+    seeded.nodes.map((n) => n.label ?? ''),
+    'the saved labels are the seeded ones, in order'
+  ).toEqual(ops.map((o) => o.label ?? ''))
   for (const n of seeded.nodes) idOf[n.label ?? ''] = n.id
-  expect(Object.keys(idOf).sort()).toEqual(SEED.map((s) => s.key).sort())
+  const ids = seeded.nodes.map((n) => n.id)
 
   // `draw_canvas` opened the pane in the folder's stack without selecting the folder;
   // selecting it (a real click on its sidebar row) puts the stack on screen.
@@ -1167,7 +1678,7 @@ async function openSeededBoard(): Promise<void> {
   const pane = page.getByTestId('diagram-pane')
   await expect(pane).toBeVisible({ timeout: STARTUP_TIMEOUT })
   await expect(pane.getByTestId('canvas-toolbar')).toBeVisible({ timeout: STARTUP_TIMEOUT })
-  await expect(pane.locator('g.x6-node')).toHaveCount(SEED.length, { timeout: STARTUP_TIMEOUT })
+  await expect(pane.locator('g.x6-node')).toHaveCount(ops.length, { timeout: STARTUP_TIMEOUT })
   await dismissToasts()
   // Toasts stack bottom-right. That corner used to be the Fleet rail; it is the canvas pane now,
   // so each later "Canvas saved" would swallow a gesture. Nothing below reads a toast.
@@ -1175,7 +1686,8 @@ async function openSeededBoard(): Promise<void> {
     content: '[role="region"][aria-live="polite"] { display: none !important; }'
   })
   // The pane settles (first-open fit) before any geometry is measured.
-  await expectStableGeometry(idOf.A)
+  await expectStableGeometry(ids[0])
+  return ids
 }
 
 /**
