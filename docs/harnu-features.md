@@ -1,4 +1,4 @@
-<!-- harnu-features v190 (2026-12-22) -->
+<!-- harnu-features v191 (2026-12-24) -->
 
 # You are running inside Harnu
 
@@ -600,11 +600,22 @@ born enabled.
 `triggers`, `conditions`, `ifMissed`, last run and `projects`: one per folder with
 `folderAlias`, `agentControllable`, `nextRunAt` (epoch ms; `0` = the next beat; absent =
 nothing scheduled — never compute it yourself), `running`, and when set `paused` (`why` may
-be `folder-gone`), `pending` (a clock run waiting for a free slot), `queued` (event runs
+be `folder-gone`, or `no-sandbox`: a bot's routine, and this computer cannot protect the bot's rules
+while it runs commands; the operator's Needs you row says what to install), `pending` (a clock run waiting for a free slot), `queued` (event runs
 waiting, one per PR or other subject) and `manyEvents: { since, held }` (the queue went over 20:
 only the 5 newest start, `held` wait on the operator). `lastRun.trigger` is the `Trigger:` line
 of the event that started the last run. `readOnly` is set when `automations.json` is from a
-newer Harnu.
+newer Harnu. A row with `ownerBot` is a routine of a **bot**, the one with that id.
+
+**If you are a bot** (your prompt says so and names your notes folder), your verbs are a closed list and
+reach only the repository you work in. A `folder` you leave out is your own. `BOT_VERB_NOT_ALLOWED` names
+the verbs you have; `SCOPE_FOLDER` means the folder, file, session, pane or terminal is outside your
+repository; `BOT_NOT_ITS_CHILD` means `message_session` reaches only sessions you started. Your `bot.md` and
+your routines are the operator's: every way to write them is refused, so do not look for one. Write a
+suggestion in `proposals/`, or ask with `your_move`. A session you start, and a card you wrote that starts
+without the operator's confirm, gets the same protection and no Harnu verbs, and a worktree you cut runs no setup, no seed and no git hook, so install what
+you need yourself. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
+`BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_STORE_UNREAD`, `BOT_GONE`.
 
 **Many events at once.** Over 20 queued event runs in one project raise ONE Needs you row per
 automation, "{n} PRs at once. Run all, or only the newest 5?", also filed as a Your move `decide`

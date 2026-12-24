@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-24
+
+### Added
+
+- **A bot can never change its own rules (groundwork; the bot screens come later).** Every session of a bot, whether a routine, a session it starts, or one that is resumed or forked, now starts behind the same protection: `bot.md`, Harnu's data, other bots, cards, missions, git hooks and Claude settings cannot be written from it. If any part of that protection is missing, nothing starts and the routine's row or the terminal says why. A routine that makes changes is paused on a computer without a sandbox, and **Needs you** shows how to install one. Sessions and automations that belong to no bot start exactly as before.
+
 ## 2026-12-23
 
 ### Fixed
