@@ -536,6 +536,14 @@ function written(
     .slice(0, APPLIED_MAX)
 }
 
+/** The log can stop being readable between its check and a read: the answer is the check's. */
+const unreadableAs =
+  <T>(answer: (file: string) => T) =>
+  (err: unknown): T => {
+    if (err instanceof LogUnreadable) return answer(err.file)
+    throw err
+  }
+
 export function listLane(memoryDir: string): Promise<Lane> {
   return locked(memoryDir, async () => {
     const unreadable = await logProblem(memoryDir)
@@ -604,15 +612,15 @@ export function listLane(memoryDir: string): Promise<Lane> {
       })
     }
     return { parked, applied }
-  })
+  }).catch(unreadableAs((unreadable): Lane => ({ parked: [], applied: [], unreadable })))
 }
 
 /** What waits for the operator (`since`: the oldest of it), and what they can still take back. */
 export function laneCounts(
   memoryDir: string
 ): Promise<{ waiting: number; applied: number; since: number; unreadable: string | null }> {
+  const none = { waiting: 0, applied: 0, since: 0, unreadable: null }
   return locked(memoryDir, async () => {
-    const none = { waiting: 0, applied: 0, since: 0, unreadable: null }
     const unreadable = await logProblem(memoryDir)
     if (unreadable) return { ...none, unreadable }
     const read = await reconcile(memoryDir)
@@ -626,7 +634,7 @@ export function laneCounts(
       applied: written(proposals, of).length,
       since: parked.length ? Math.min(...parked.map((p) => Date.parse(p.content.at))) : 0
     }
-  })
+  }).catch(unreadableAs((unreadable) => ({ ...none, unreadable })))
 }
 
 // ---- what the operator does ---------------------------------------------------------
