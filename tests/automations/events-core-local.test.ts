@@ -232,6 +232,24 @@ describe('fileChangedEvent and fileTriggerMatches', () => {
     expect(fileTriggerMatches('web', 'web/node_modules/x/index.js')).toBe(false)
     expect(fileTriggerMatches('./docs/', 'docs/a.md')).toBe(true)
   })
+
+  it('never matches the memory link cache a search writes, and only that', () => {
+    for (const changed of [
+      '.harnu/memory/.index',
+      '.harnu/memory/.index/links.json',
+      '.harnu/memory/.index/.gitignore',
+      'repo/.harnu/memory/.index/links.json'
+    ]) {
+      for (const trigger of ['.', '.harnu', '.harnu/memory', '.harnu/memory/.index']) {
+        expect(fileTriggerMatches(trigger, changed), `${trigger} ${changed}`).toBe(false)
+      }
+    }
+    expect(fileTriggerMatches('.harnu/memory', '.harnu/memory/decisions.md')).toBe(true)
+    expect(fileTriggerMatches('.harnu/memory', '.harnu/memory/.indexes/a.md')).toBe(true)
+    expect(fileTriggerMatches('.', '.harnu/memory/sessions/.index.md')).toBe(true)
+    expect(fileTriggerMatches('.', 'docs/.index/a.json')).toBe(true)
+    expect(fileTriggerMatches('.', 'memory/.index/a.json')).toBe(true)
+  })
 })
 
 describe('safeToken', () => {
