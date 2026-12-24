@@ -913,7 +913,8 @@ describe('docker unavailable (PRD §5)', () => {
       dockerAvailable: false,
       dockerError: 'Cannot connect to the Docker daemon',
       zombieAfterDays: 2,
-      recent: []
+      recent: [],
+      automatic: []
     })
     expect('stacks' in snap).toBe(false)
     expect('totals' in snap).toBe(false)

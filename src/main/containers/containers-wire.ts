@@ -390,6 +390,8 @@ interface SnapshotBase {
   zombieAfterDays: number
   /** Journal tombstones, newest first. */
   recent: Tombstone[]
+  /** Cleanup's own journal lines, newest first, in a window of their own (the Docker card). */
+  automatic: Tombstone[]
 }
 
 /**

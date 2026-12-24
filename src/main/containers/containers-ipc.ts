@@ -22,7 +22,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { runContainersAction, type ActionDeps } from './containers-actions'
-import { unavailableSnapshot } from './containers-core'
+import { automaticLines, unavailableSnapshot } from './containers-core'
 import { appendTombstone, journalFile, readJournal } from './containers-journal'
 import { normalizePrefs, prefsFile, readPrefs, writePrefs } from './containers-prefs'
 import { dockerActions, scanContainers, type ScanRequest } from './containers-shell'
@@ -199,7 +199,8 @@ export function createContainersService(deps: ContainersServiceDeps): Containers
       // Never an empty machine: an unexpected failure reads as "unavailable".
       const msg = err instanceof Error ? err.message : String(err)
       const recent = journal.filter((t) => !isVolumeRemovalMarker(t)).slice(0, JOURNAL_LIMIT)
-      snap = unavailableSnapshot(msg, now, prefs.zombieAfterDays, recent)
+      const automatic = automaticLines(journal)
+      snap = unavailableSnapshot(msg, now, prefs.zombieAfterDays, recent, automatic)
     }
     last = snap
     await noteNewZombies(snap).catch((err) =>

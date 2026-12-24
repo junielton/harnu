@@ -31,6 +31,7 @@ import {
   statProvesGone,
   summarizeDockerError,
   unavailableSnapshot,
+  automaticLines,
   type GitCheckout,
   type InspectedContainer,
   type KnownFolder
@@ -285,14 +286,17 @@ export interface ScanRequest {
 /** One full scan. Never throws: a docker failure is an unavailable snapshot. */
 export async function scanContainers(req: ScanRequest): Promise<ContainersSnapshot> {
   const recent = req.journal.filter((t) => !isVolumeRemovalMarker(t)).slice(0, RECENT_LIMIT)
+  const automatic = automaticLines(req.journal)
+  const unavailable = (error: string): ContainersSnapshot =>
+    unavailableSnapshot(error, req.now, req.zombieAfterDays, recent, automatic)
   const dockerError = await probeDocker()
-  if (dockerError) return unavailableSnapshot(dockerError, req.now, req.zombieAfterDays, recent)
+  if (dockerError) return unavailable(dockerError)
 
   let containers: InspectedContainer[]
   try {
     containers = await inspectAll()
   } catch (err) {
-    return unavailableSnapshot(summarizeDockerError(err), req.now, req.zombieAfterDays, recent)
+    return unavailable(summarizeDockerError(err))
   }
   const [memById, volumes, folders] = await Promise.all([
     memoryById(),

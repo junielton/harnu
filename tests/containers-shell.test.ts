@@ -342,6 +342,27 @@ describe.skipIf(process.platform === 'win32')('containers-shell (fake docker)', 
     expect(snap.recent).toEqual([real])
   })
 
+  it('gives Cleanup’s own lines a window of their own, Docker up or down', async () => {
+    const line = (i: number, actor: 'autopilot' | 'operator') => ({
+      at: NOW - i,
+      actor,
+      verb: 'remove' as const,
+      stacks: [],
+      restoreHint: null,
+      ...(actor === 'autopilot' ? { reason: `Removed empty network \`proj-${i}\`` } : {})
+    })
+    const journal = Array.from({ length: 120 }, (_, i) =>
+      line(i, i % 2 === 0 ? 'autopilot' : 'operator')
+    )
+    const own = journal.filter((t) => t.actor === 'autopilot')
+    const up = await scanContainers({ zombieAfterDays: 2, journal, now: NOW })
+    expect(up.recent).toHaveLength(50)
+    expect(up.automatic).toEqual(own)
+    h.env = { ...h.env, FAKE_DOCKER_MODE: 'down' }
+    const down = await scanContainers({ zombieAfterDays: 2, journal, now: NOW })
+    expect(down.automatic).toEqual(own)
+  })
+
   it('reports a missing docker CLI as unavailable, not as an empty machine', async () => {
     h.env = { ...h.env, PATH: path.join(root, 'empty-bin') }
     const snap = await scanContainers({ zombieAfterDays: 2, journal: [], now: NOW })
@@ -361,7 +382,8 @@ describe.skipIf(process.platform === 'win32')('containers-shell (fake docker)', 
       dockerError:
         'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
       zombieAfterDays: 2,
-      recent: []
+      recent: [],
+      automatic: []
     })
   })
 

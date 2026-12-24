@@ -41,7 +41,7 @@ const props = defineProps<{
   dockerWatch?: DockerWatchRecord | null
   /** Stacks Cleanup brought down and that have not come back (U3.4). */
   paused?: readonly PausedStack[]
-  /** The Containers journal, newest first; the automatic lines are the card's "Automatic actions". */
+  /** Cleanup's own journal lines, newest first: the card's "Automatic actions". */
   recent?: readonly Tombstone[]
   /** What "Acknowledge first report" will do (U3.6); null once acknowledged or when nothing is planned. */
   report?: { items: DockerReportItem[]; found: number } | null

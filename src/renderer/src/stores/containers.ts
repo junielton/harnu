@@ -183,6 +183,8 @@ export const useContainersStore = defineStore('containers', () => {
   const needsYou = computed(() => stacks.value.filter((s) => isNeedsYou(s.verdict)))
   const leaveAlone = computed(() => stacks.value.filter((s) => !isNeedsYou(s.verdict)))
   const recent = computed<ContainersTombstone[]>(() => snapshot.value?.recent ?? [])
+  /** Cleanup's own journal lines, in a longer window than `recent`. */
+  const automatic = computed<ContainersTombstone[]>(() => snapshot.value?.automatic ?? [])
   /** Stacks Cleanup brought down and that have not come back ("Paused"); never a stack row. */
   const paused = computed<ContainersPausedStack[]>(() => available.value?.paused ?? [])
   /** The footer pill's count: zombie + orphan stacks. 0 before the first scan. */
@@ -365,6 +367,7 @@ export const useContainersStore = defineStore('containers', () => {
     needsYou,
     leaveAlone,
     recent,
+    automatic,
     paused,
     needsYouCount,
     stackById,

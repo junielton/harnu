@@ -1259,7 +1259,7 @@ async function confirmExhaust(): Promise<void> {
             :leftovers="stackLeftovers"
             :docker-watch="gc.dockerWatch"
             :paused="containers.paused"
-            :recent="containers.recent"
+            :recent="containers.automatic"
             :report="gc.dockerReport"
             :pool-advice="gc.poolAdviceOffer"
             @open-advice="adviceOpen = true"

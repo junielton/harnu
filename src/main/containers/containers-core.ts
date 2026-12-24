@@ -780,8 +780,20 @@ export function buildSnapshot(input: ScanInput): ContainersSnapshotAvailable {
     totals: computeTotals(stacks),
     stacks,
     paused: derivePaused(input.journal ?? [], new Set(stacks.map((s) => s.id))),
-    recent: input.recent
+    recent: input.recent,
+    automatic: automaticLines(input.journal ?? [])
   }
+}
+
+/** The most automatic lines a snapshot carries. */
+const AUTOMATIC_LIMIT = 500
+
+/**
+ * The lines Cleanup wrote on its own. Cut from the whole journal, not from `recent`: other actors'
+ * lines there would make the card's counts come out low.
+ */
+export function automaticLines(journal: readonly Tombstone[]): Tombstone[] {
+  return journal.filter((t) => t.actor === 'autopilot' && !!t.reason).slice(0, AUTOMATIC_LIMIT)
 }
 
 /** Docker is missing or its daemon is down: say so, never report an empty machine. */
@@ -789,14 +801,16 @@ export function unavailableSnapshot(
   dockerError: string,
   now: number,
   zombieAfterDays: number,
-  recent: Tombstone[]
+  recent: Tombstone[],
+  automatic: Tombstone[] = []
 ): ContainersSnapshotUnavailable {
   return {
     scannedAt: now,
     dockerAvailable: false,
     dockerError: dockerError.trim() || 'docker is unavailable',
     zombieAfterDays,
-    recent
+    recent,
+    automatic
   }
 }
 
