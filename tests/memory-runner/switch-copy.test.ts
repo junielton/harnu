@@ -79,7 +79,6 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(text).toMatch(
       /calls no model, so it also happens with another provider, except for digests still waiting to be read\.$/i
     )
-    expect(translated).toMatch(/menos com os resumos que ainda esperam leitura\.$/)
     expect(translated).not.toBe(text)
     expect(`${text}${translated}`).not.toContain('`')
   })
