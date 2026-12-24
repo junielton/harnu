@@ -1,0 +1,241 @@
+/**
+ * T624 S-3 — the one read-only exception of the Markdown read gate: a memory page of a known
+ * folder's CENTRAL memory, so a node of the memory graph can open its page. Real git repos under a
+ * tmp dir; only the list of known folders is stood in for.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+
+const h = vi.hoisted(() => ({
+  roots: [] as string[],
+  userData: '',
+  overrides: {} as Record<string, { mode: 'central'; root: string } | { mode: 'in-project' }>,
+  overrideReads: [] as string[]
+}))
+
+vi.mock('electron', () => ({
+  app: { getPath: (): string => h.userData, isPackaged: false, getAppPath: () => process.cwd() },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+vi.mock('../src/main/user-projects', async (original) => ({
+  ...(await original<typeof import('../src/main/user-projects')>()),
+  readUserProjects: async (): Promise<{ projects: { path: string }[] }> => ({
+    projects: h.roots.map((p) => ({ path: p }))
+  }),
+  getUserProjectMemoryOverride: async (checkout: string) => {
+    h.overrideReads.push(checkout)
+    return h.overrides[checkout]
+  }
+}))
+vi.mock('../src/main/claude-reader', async (original) => ({
+  ...(await original<typeof import('../src/main/claude-reader')>()),
+  scanFolders: async (): Promise<unknown[]> => []
+}))
+
+import { readMarkdownFile, markdownGate } from '../src/main/markdown-read'
+import { writeMarkdownFile } from '../src/main/markdown-write'
+import { notifyMarkdownChanged } from '../src/main/markdown-watch'
+import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import type { CommandBridge } from '../src/main/command-bridge'
+import { writeGlobalMemoryConfig } from '../src/main/memory-location'
+import { centralMemoryFolderName } from '../src/main/mcp/memory-core'
+import { clearRootCache } from '../src/main/data-dir'
+import { clearGitProbeCache, gitProbeCounters } from '../src/main/git-probe'
+import { realTmpdir } from './helpers/tmp'
+
+let tmp: string
+let repo: string
+let central: string
+let memory: string
+
+const git = (cwd: string, ...args: string[]): void => {
+  execFileSync('git', args, { cwd, stdio: 'ignore' })
+}
+
+async function write(file: string, content: string): Promise<string> {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, content)
+  return file
+}
+
+async function makeRepo(name: string): Promise<string> {
+  const dir = path.join(tmp, name)
+  await fs.mkdir(dir)
+  git(dir, 'init', '-q')
+  git(dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-qm', 'i')
+  return dir
+}
+
+beforeEach(async () => {
+  clearRootCache()
+  clearGitProbeCache()
+  tmp = await fs.realpath(await fs.mkdtemp(path.join(realTmpdir(), 'harnu-memgate-')))
+  h.userData = path.join(tmp, 'userData')
+  h.overrides = {}
+  h.overrideReads = []
+  repo = await makeRepo('example-web')
+  central = path.join(tmp, 'vault')
+  memory = path.join(central, centralMemoryFolderName(repo))
+  h.roots = [repo]
+  await writeGlobalMemoryConfig({ mode: 'central', root: central })
+  await write(path.join(memory, 'hot.md'), '# hot\n')
+})
+afterEach(async () => {
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+const read = (file: string): ReturnType<typeof readMarkdownFile> => readMarkdownFile(file)
+const refusal = async (file: string): Promise<string> => {
+  const result = await read(file)
+  return result.ok ? 'admitted' : result.code
+}
+
+describe('a memory page in central storage', () => {
+  it.each([
+    'hot.md',
+    'decisions.md',
+    'pages/gotcha-x.md',
+    'roadmap/T1-a.md',
+    'sessions/2026-01-05-ab12cd34.md',
+    'archive/old.md',
+    'learning/record-0001-intro.md'
+  ])('%s opens, read only', async (rel) => {
+    const file = await write(path.join(memory, rel), '# page\n')
+    expect(await read(file)).toMatchObject({ ok: true, content: '# page\n', readOnly: true })
+  })
+
+  it('opens when the folder Harnu knows is a worktree of the repo', async () => {
+    const worktree = path.join(tmp, 'wt')
+    git(repo, 'worktree', 'add', '-q', worktree, '-b', 'wt')
+    h.roots = [worktree]
+    expect(await read(path.join(memory, 'hot.md'))).toMatchObject({ ok: true, readOnly: true })
+  })
+
+  it('opens under a per-project central root', async () => {
+    const own = path.join(tmp, 'own-vault')
+    h.overrides[repo] = { mode: 'central', root: own }
+    const file = await write(path.join(own, centralMemoryFolderName(repo), 'hot.md'), '# own\n')
+    expect(await read(file)).toMatchObject({ ok: true, readOnly: true })
+    // The global root is no longer this repo's.
+    expect(await refusal(path.join(memory, 'hot.md'))).toBe('outside-roots')
+  })
+
+  it('stops opening once the central root is changed in the settings', async () => {
+    await writeGlobalMemoryConfig({ mode: 'central', root: path.join(tmp, 'other-vault') })
+    expect(await refusal(path.join(memory, 'hot.md'))).toBe('outside-roots')
+  })
+
+  it.each([
+    '.index/links.md',
+    'proposals/x.md',
+    'pages/.index.md',
+    'where.md',
+    'hot.md.md',
+    'notes.md',
+    'hot.txt',
+    'pages/a/b.md',
+    'other/x.md'
+  ])('refuses %s, which is not a memory page', async (rel) => {
+    const file = await write(path.join(memory, rel), 'x\n')
+    expect(await refusal(file)).toBe('outside-roots')
+  })
+
+  it('refuses the memory of a folder Harnu does not know', async () => {
+    const stranger = await makeRepo('stranger')
+    const file = await write(
+      path.join(central, centralMemoryFolderName(stranger), 'hot.md'),
+      '# x\n'
+    )
+    expect(await refusal(file)).toBe('outside-roots')
+  })
+
+  it('compares whole path segments, never a prefix of one', async () => {
+    const longer = await write(path.join(`${memory}-copy`, 'hot.md'), 'x\n')
+    const sibling = await write(
+      path.join(`${central}-x`, centralMemoryFolderName(repo), 'hot.md'),
+      'x\n'
+    )
+    const deeper = await write(
+      path.join(central, 'more', centralMemoryFolderName(repo), 'hot.md'),
+      'x\n'
+    )
+    for (const file of [longer, sibling, deeper]) expect(await refusal(file)).toBe('outside-roots')
+  })
+
+  it('judges a path with ".." by where it ends', async () => {
+    await write(path.join(central, 'secret.md'), 's\n')
+    await write(path.join(memory, '.index', 'x.md'), 's\n')
+    expect(await refusal(`${memory}/pages/../../secret.md`)).toBe('outside-roots')
+    expect(await refusal(`${memory}/pages/../.index/x.md`)).toBe('outside-roots')
+    expect(await read(`${memory}/pages/../hot.md`)).toMatchObject({ ok: true, readOnly: true })
+  })
+
+  it('follows no link: not the page, not a directory under the central root', async () => {
+    const outside = path.join(tmp, 'outside')
+    await write(path.join(outside, 'gotcha-x.md'), 'secret\n')
+    await fs.symlink(path.join(outside, 'gotcha-x.md'), path.join(memory, 'decisions.md'))
+    expect(await refusal(path.join(memory, 'decisions.md'))).toBe('symlink')
+
+    await fs.symlink(outside, path.join(memory, 'pages'))
+    expect(await refusal(path.join(memory, 'pages', 'gotcha-x.md'))).toBe('symlink')
+
+    await fs.rm(memory, { recursive: true, force: true })
+    await write(path.join(outside, 'hot.md'), 'secret\n')
+    await fs.symlink(outside, memory)
+    expect(await refusal(path.join(memory, 'hot.md'))).toBe('symlink')
+  })
+
+  it('is refused by the writer, the watcher and open_file, as before', async () => {
+    const file = path.join(memory, 'hot.md')
+    expect(await markdownGate(file)).toEqual({ ok: false, code: 'outside-roots' })
+    expect(await writeMarkdownFile(file, 'changed\n')).toMatchObject({
+      ok: false,
+      code: 'outside-roots'
+    })
+    expect(await fs.readFile(file, 'utf8')).toBe('# hot\n')
+    expect(await notifyMarkdownChanged(file)).toBe('outside-roots')
+
+    const openFile = WIRED_TOOLS.find((t) => t.op === 'open_file')!.handler!
+    const dispatch = vi.fn(async () => ({ ok: true }))
+    const result = await openFile({ folder: repo, path: file }, {
+      folder: repo,
+      folders: [{ path: repo }],
+      denyFolders: [],
+      bridge: { dispatch } as unknown as CommandBridge
+    } as unknown as Parameters<typeof openFile>[1])
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result)).toContain('MARKDOWN_OUTSIDE_ROOTS')
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('leaves an in-project memory to the usual way, editable', async () => {
+    await writeGlobalMemoryConfig({ mode: 'in-project' })
+    const file = await write(path.join(repo, '.harnu', 'memory', 'hot.md'), '# in repo\n')
+    const result = await read(file)
+    expect(result).toMatchObject({ ok: true })
+    expect(result).not.toHaveProperty('readOnly')
+    expect(await writeMarkdownFile(file, 'changed\n')).toMatchObject({ ok: true })
+  })
+
+  it('costs a file that is not shaped like a central page nothing, and one that is no git', async () => {
+    const others = await Promise.all(['a', 'b', 'c', 'd'].map((n) => makeRepo(n)))
+    h.roots = [...others, repo]
+    h.overrideReads = []
+    await write(path.join(tmp, 'elsewhere', 'hot.md'), 'x\n')
+    expect(await refusal(path.join(tmp, 'elsewhere', 'hot.md'))).toBe('outside-roots')
+    expect(await refusal(path.join(memory, 'notes.md'))).toBe('outside-roots')
+    expect(await read(await write(path.join(repo, 'README.md'), 'r\n'))).toMatchObject({ ok: true })
+    expect(h.overrideReads).toEqual([])
+
+    const spawns = gitProbeCounters().spawns
+    expect(await read(path.join(memory, 'hot.md'))).toMatchObject({ ok: true })
+    expect(gitProbeCounters().spawns).toBe(spawns)
+    // The settings are read for the one repo whose memory folder this is.
+    expect(h.overrideReads).toEqual([repo])
+  })
+})
