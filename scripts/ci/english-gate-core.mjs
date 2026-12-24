@@ -32,6 +32,10 @@ export const ALLOWED_PATHS = [
   /^tests\/handoff-core\.test\.ts$/,
   // Ordinary lessons in Portuguese that the global memory's privacy check must let through.
   /^tests\/memory-global-accidents\.test\.ts$/,
+  // The same check's word lists are bilingual (lessons are written in English and Portuguese),
+  // and its rules test names the Portuguese function words one by one.
+  /^src\/main\/mcp\/memory-global-words\.ts$/,
+  /^tests\/memory-global-rules\.test\.ts$/,
   // Asserts the pt-BR name of the review bucket (D2): a locale fixture.
   /^tests\/cleanup-gc-i18n\.test\.ts$/,
   /^tests\/branch-slug\.test\.ts$/,
