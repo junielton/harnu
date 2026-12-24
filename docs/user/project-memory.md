@@ -142,16 +142,17 @@ While it runs it shows how far it is, and **Stop** ends it after the session bei
 
 ## The memory pane
 
-Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with four tabs, and a fifth where [memory consolidation](#memory-consolidation) is on:
+Right-click a folder and choose **Folder settings ▸ Project memory** to open a read-only pane (as a [tab](sessions.md#side-panes-as-tabs), so it sits alongside whatever you're working on) with five tabs, and a sixth where [memory consolidation](#memory-consolidation) is on:
 
 - **Hot** — renders `hot.md`, under one line saying what a session was last given: the time, how it started, the size and the session (plus the branch when that branch's own page was used, and `+ prompts` after a compaction), or that nothing was given yet, or that it is off for this folder.
 - **Decisions** — renders `decisions.md`.
 - **Timeline** — lists session digests newest-first, each with its date, title, author, and branch, so you can scan what's happened recently across every session that touched this repo. A digest written without commits, outside git, or recovered from a removed worktree carries a badge saying so (see [What a digest records](#what-a-digest-records)). [Weekly rollup pages](#weekly-rollups-of-old-digests) are not listed: open them from `.harnu/memory/sessions/` in Explorer.
 - **Graph** — a picture of the pages that link to each other (see [The graph tab](#the-graph-tab)).
+- **Global** — the rules and gotchas every project shares, and the proposals waiting for your yes (see [Global memory](#global-memory)).
 
 - **Proposed** — with consolidation on, and afterwards while a proposal still waits or a written one can still be reverted. Its first line says what the last run did (or why it did not run) and how old the oldest session still waiting is. Under it are [the proposals that wait for you and the ones that were applied](#what-waits-for-you).
 
-The other tabs are a viewer, with no edit or save controls. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
+Apart from **Proposed** and **Global**, the tabs are a viewer, with no edit or save controls. Writing happens either by hand-editing the files directly, or through a session using its memory-writing capability (see below). The session digests and the `hot.md` handoff are written by Harnu itself, without asking. So are the typed pages of memory consolidation, once you turn it on.
 
 ### The graph tab
 
@@ -160,6 +161,7 @@ A memory page points at another by writing `[[page-name]]`. The graph tab draws 
 | Colour of the box | Page                                                              |
 | ----------------- | ----------------------------------------------------------------- |
 | Accent colour     | `decisions`, and the typed pages: decision, gotcha, rule, concept |
+| Amber             | a [global](#global-memory) rule or gotcha this project links to   |
 | Green             | `hot`, where you left off                                         |
 | Plain             | a card                                                            |
 | Grey              | history: session digests, archive and learning pages              |
@@ -180,9 +182,34 @@ Pages that link to each other are drawn together, the biggest group first; group
 - **Fit to view** on a large memory shows its shape; the titles are then too small to read.
 - With [central storage](#where-it-lives-and-the-move-from-capy), a page opened from the graph is read only, because it lives outside your folders.
 
+## Global memory
+
+A rule or a gotcha learned in one project often holds in the others. The global memory is where such a page lives, in `~/.harnu/global/` on your machine, once **you** have accepted it. From then on every project can find it in a memory search, read it, and see its title when a session starts.
+
+**Nothing gets there without you.** A session can only propose: it names a `rule` or `gotcha` [typed page](#typed-pages) of its own project, with an optional note for you. The proposal waits on the **Global** tab of the Memory pane until you answer it. No session, automation or background job can accept, reject or retire a page; only the buttons on that tab do. Proposals come from sessions only: [memory consolidation](#memory-consolidation) writes pages in its own project and never proposes one globally.
+
+**Nothing in it may say where it came from.** Harnu checks the title, the text, the note and the file name, when the page is proposed and again when you accept it. It refuses a page that holds:
+
+- a secret, or a full file path;
+- a ticket key (`PROJ-231`) or a Harnu card id;
+- a workspace folder, or a path of files that exist in the source repository;
+- a repository address, or a link to a repository page;
+- the project's name, its folder names, or its remote's organisation and repository names;
+- any word you list in the source project's `.harnu/private-denylist.txt`, one per line (lines starting with `#` are comments). Put your client names there, in each project that works for one. The list is read from the project the page comes from, so it stops that project's names from leaving it.
+
+The refusal names what kind of thing it found, never the text. Edit the source page and have it proposed again. If Harnu cannot ask git about the project or cannot read your denylist, it refuses the page. The check catches names it can know about; it cannot recognise a name you never told it, or a story that identifies a client without naming one. **Read the whole page before you accept it**: the tab shows all of it.
+
+**The tab.** Under **Waiting for you**, each proposal shows its whole title and text, the project it came from, the id it will be read by, and **Accept** and **Reject**. Under **Accepted**, each page can be opened (read only) or retired. Nothing is deleted: a rejected proposal moves to `~/.harnu/global/rejected/` and a retired page to `~/.harnu/global/retired/`.
+
+The project a page came from is stored in the page as a code (`repo-` and eight characters). The folder's name is kept only in a file beside the pages, which the tab reads to show it to you; no session ever sees it.
+
+**What a session gets.** At the start it is told how many global lessons there are and the titles of the newest ones, at most 600 characters, as context and not instructions; the text of a page is read only when the session asks for it. This follows the same folder switch as the [handoff](#what-a-new-session-is-given). A memory search covers this project and the global pages together, and a project page can link to one with `[[global/rules/<name>]]`.
+
 ## Searching memory
 
 A session searches project memory with a question in plain words ("why did we pick electron-vite"), with a few words, or with an identifier.
+
+A search covers this project's memory and the [global memory](#global-memory) together; a session can ask for only one of the two. Past prompts belong to this project, so a global-only search quotes none.
 
 **What counts as a word.** Letters and digits in any language, whatever their case. Latin, Greek and Cyrillic accents do not matter ("resume" finds "résumé"); marks such as Japanese voicing marks and Hindi vowel signs do. A name written as one run with capitals, such as `GitHub` or `keepPages`, is one word: it is found in any case, or written as its parts side by side, in order ("Git Hub" or "git-hub"; typing it all in lower case finds only the joined form). A page that writes `keepPages` is also found by "keep" or "pages". An identifier joined by signs, such as `memory_query`, `electron-vite`, `src/main/pty.ts` or `BUG-363`, is found by its parts. There is no stemming: "returns" does not find "return". The very common words of English and Portuguese ("why", "the", "por que") are left out, unless the query has nothing else, and at most 32 words of a long query count. What you type also still matches as written, so half a word, one letter or a sign finds what it found before.
 
