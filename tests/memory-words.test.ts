@@ -609,7 +609,7 @@ describe('U4 S-5 delta 3 — a word written with capitals inside is one word', (
     expect(missingOf(answer)).toEqual({ 'pages/rule-pg': ['runner', 'choice'] })
   })
 
-  it('holds it when one line has all its parts, and names it whole when not', async () => {
+  it('holds it when a line has its parts in a row, and names it whole when not', async () => {
     await write({
       'pages/rule-one': '# One\n\nGit Hub actions\n',
       'pages/rule-two': '# Two\n\nGit actions\n\n\nHub\n'
@@ -668,8 +668,12 @@ describe('U4 S-5 delta 3 — only letters, digits and their marks make a word', 
     expect(missingOf(camel)).toEqual({ 'pages/rule-t': undefined })
   })
 
-  it('drops the Latin accents only: a voiced kana and a vowel sign are other words', async () => {
+  it('drops Latin, Greek and Cyrillic accents only: a voiced kana and a vowel sign stay', async () => {
     await write({ 'pages/rule-k': '# K\n\nかき です\nका खा\n' })
+    const accents = await another({ 'pages/rule-a': '# A\n\nмои καφε\n' })
+    for (const query of ['мой', 'καφέ']) {
+      expect(await listed(accents, query), query).toEqual(['pages/rule-a'])
+    }
     expect(await listed(dir, 'がぎ')).toEqual([])
     expect(await listed(dir, 'की खी')).toEqual([])
     expect(await listed(dir, 'かき')).toEqual(['pages/rule-k'])
@@ -818,6 +822,121 @@ describe('U4 S-5 delta 3 — no stretch grows with the memory', () => {
       expect(turns.mock.calls.length).toBeGreaterThanOrEqual(6)
     } finally {
       turns.mockRestore()
+    }
+  })
+})
+
+describe('U4 S-5 ship — the query as whole words before the query inside other words', () => {
+  it('puts the page saying the word above a heavier page that only holds it inside another', async () => {
+    await write({
+      'pages/decision-report': '# Weekly\n\nThe report of the reports.\n',
+      'roadmap/T1-port': '# Card\n\nThe dev server takes a port of its own.\n'
+    })
+    for (const graph of [false, true]) {
+      const answer = await queryMemory(dir, 'port', { graph })
+      expect(ids(answer.pages)).toEqual(['roadmap/T1-port', 'pages/decision-report'])
+    }
+  })
+
+  it('keeps both above a page without the query as written', async () => {
+    await write({
+      'pages/decision-apart': '# Apart\n\nThe panel of one port.\n',
+      'pages/decision-inside': '# Inside\n\nThe report panels.\n',
+      'roadmap/T1-whole': '# Card\n\nOpen the port panel.\n'
+    })
+    expect(await listed(dir, 'port panel')).toEqual([
+      'roadmap/T1-whole',
+      'pages/decision-inside',
+      'pages/decision-apart'
+    ])
+  })
+
+  it.each([
+    ['at the start of a line', 'Port 80 is taken.'],
+    ['at the end of a line', 'it listens on a port'],
+    ['between signs', 'the `port` of it'],
+    ['joined by an underscore', 'set port_3 here'],
+    ['after the word inside another', 'the report names the port'],
+    ['on a later line than the word inside another', 'the report\nthe port']
+  ])('counts a whole word %s', async (_, line) => {
+    await write({
+      'pages/decision-report': '# Weekly\n\nThe report.\n',
+      'roadmap/T1-port': `# Card\n\n${line}\n`
+    })
+    expect((await listed(dir, 'port'))[0]).toBe('roadmap/T1-port')
+  })
+
+  it.each([
+    ['a letter after it', 'the ports'],
+    ['a letter before it', 'sport'],
+    ['a digit at its side', 'port8080']
+  ])('does not count one with %s', async (_, line) => {
+    await write({
+      'pages/decision-inside': `# Inside\n\n${line}\n`,
+      'roadmap/T1-port': '# Card\n\na port\n'
+    })
+    expect((await listed(dir, 'port'))[0]).toBe('roadmap/T1-port')
+  })
+
+  it('looks through a mark before an identifier to what it sits on', async () => {
+    // A vowel sign on a letter: the identifier is inside a word.
+    await write({
+      'pages/decision-marked': '# Marked\n\nकाmemory_query\n',
+      'roadmap/T1-plain': '# Card\n\nmemory_query\n'
+    })
+    expect(await listed(dir, 'memory_query')).toEqual(['roadmap/T1-plain', 'pages/decision-marked'])
+    // A variation mark on an emoji: it is not.
+    const emoji = await another({
+      'pages/decision-marked': '# Marked\n\n⚠️memory_query\n',
+      'roadmap/T1-plain': '# Card\n\nmemory_query\n'
+    })
+    expect(await listed(emoji, 'memory_query')).toEqual([
+      'pages/decision-marked',
+      'roadmap/T1-plain'
+    ])
+  })
+})
+
+describe('U4 S-5 ship — the parts of a capitalised word stand in a row', () => {
+  it.each(['Git Hub', 'git-hub', 'git_hub', 'the git git hub'])(
+    'holds the word on %j',
+    async (line) => {
+      await write({ 'pages/rule-a': `# A\n\n${line}\n` })
+      expect(await listed(dir, 'GitHub')).toEqual(['pages/rule-a'])
+    }
+  )
+
+  it.each(['our git server has a usb hub', 'git and hub', 'hub git', 'git\nhub'])(
+    'does not hold it on %j',
+    async (line) => {
+      await write({ 'pages/rule-a': `# A\n\n${line}\n` })
+      expect(await listed(dir, 'GitHub')).toEqual([])
+    }
+  )
+
+  it('wants every part in its place for a word cut in three', async () => {
+    await write({
+      'pages/rule-row': '# A\n\nkeep pages alive\n',
+      'pages/rule-apart': '# B\n\nkeep the pages alive\n'
+    })
+    expect(await listed(dir, 'keepPagesAlive')).toEqual(['pages/rule-row'])
+  })
+
+  it('reads the parts of a last line with no newline', async () => {
+    await write({ 'pages/rule-a': '# A\n\nGit Hub' })
+    expect(await listed(dir, 'GitHub')).toEqual(['pages/rule-a'])
+  })
+
+  it('keeps the parts when the query also writes the word without capitals', async () => {
+    await write({
+      'pages/rule-joined': '# A\n\ngithub\n',
+      'pages/rule-spaced': '# B\n\nGit Hub\n'
+    })
+    for (const query of ['GitHub github', 'github GitHub']) {
+      expect((await listed(dir, query)).sort(), query).toEqual([
+        'pages/rule-joined',
+        'pages/rule-spaced'
+      ])
     }
   })
 })
