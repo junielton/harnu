@@ -76,6 +76,26 @@ export const holdsSlot = (job: WorkerJob): boolean =>
 export const keepsProcess = (job: WorkerJob): boolean =>
   holdsSlot(job) || (job.state === 'needs-you' && isPrompt(job.ask))
 
+/** What a worker that is not healthy waits for: its next try, and what failed. */
+export interface Retry {
+  at: number
+  since: number
+  /** It could not be started, or woken; its turn failed; its turn met the usage limit. */
+  why: 'start' | 'wake' | 'turn' | 'limit'
+}
+
+/** The next try of a sleeping job whose last start, wake or turn failed. */
+export function retryOf(job: WorkerJob): Retry | undefined {
+  const b = job.backoff
+  if (!b || job.state !== 'asleep' || job.sending) return undefined
+  const delivery = job.sessions.length > 0 ? 'wake' : 'start'
+  return {
+    at: b.retryAt,
+    since: b.since ?? b.retryAt,
+    why: b.resetAt !== undefined ? 'limit' : b.turn ? 'turn' : delivery
+  }
+}
+
 /** Whether a message to it waits in the queue, whether or not a question of its is open. */
 export const messageWaits = (job: WorkerJob): boolean =>
   job.state !== 'finished' && job.state !== 'working'
@@ -98,6 +118,7 @@ export function step(job: WorkerJob, input: JobInput, now: number): JobStep {
   const effects: JobEffect[] = []
   apply(d, input, now, effects)
   if (input.env && d.state !== 'finished') pump(d, input.env, now, effects)
+  if (d.waiting !== 'usage-limit') delete d.limited
   return { job: JSON.stringify(d) === JSON.stringify(job) ? job : d, effects }
 }
 
@@ -124,7 +145,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       if (d.sending?.key !== input.key) return
       delete d.sending
       // A busy folder is not a failure: it waits its turn, with no delay of its own.
-      if (!input.busy) backOff(d, now)
+      if (!input.busy) backOff(d, now, {})
       park(d, effects)
       return
     case 'turn-start':
@@ -207,6 +228,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       if (d.state !== 'asleep') return
       delete d.backoff
       wakeAtOnce(d, 'wake now', now)
+      if (input.force) d.queue[0].force = true
       return
     case 'try-again':
       if (d.state !== 'stopped') return
@@ -222,6 +244,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       takeSent(d, now)
       delete d.turn
       delete d.current
+      delete d.backoff
       park(d, effects, true)
       settle(d, now, effects)
       return
@@ -386,6 +409,7 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
     d.waiting = 'blocked'
     return
   }
+  if (d.waiting === 'blocked') delete d.waiting
   if (d.state !== 'asleep' || !head) {
     delete d.waiting
     return
@@ -400,7 +424,7 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
   if (!eligible(head, now)) return
   const why: WaitingFor | undefined = !env.window
     ? 'window'
-    : env.usageLimited
+    : env.usageLimited && !head.force
       ? 'usage-limit'
       : env.awake >= MAX_AWAKE
         ? 'slot'
@@ -410,6 +434,9 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
   if (why) {
     if (!d.waiting) park(d, effects)
     d.waiting = why
+    if (why === 'usage-limit' && env.usageResetsAt !== undefined) {
+      d.limited = { since: d.limited?.since ?? now, resetAt: env.usageResetsAt }
+    }
     return
   }
   delete d.waiting
@@ -418,6 +445,7 @@ function pump(d: WorkerJob, env: WakeEnv, now: number, effects: JobEffect[]): vo
     return
   }
   d.sending = { key: head.key, at: now }
+  delete head.force
   const delivery = {
     key: head.key,
     kind: head.kind,
@@ -479,9 +507,16 @@ function delivered(
 }
 
 /** Phase 1's transient back-off: 1, 5, 15, then 60 minutes, or the reset time of a usage limit. */
-function backOff(d: WorkerJob, now: number, resetAt?: number): void {
+function backOff(d: WorkerJob, now: number, met: { turn?: true; resetAt?: number }): void {
   const attempts = (d.backoff?.attempts ?? 0) + 1
-  d.backoff = { attempts, retryAt: resetAt ?? now + transientDelayMs(attempts) }
+  const resetAt = met.resetAt !== undefined && met.resetAt > now ? met.resetAt : undefined
+  d.backoff = {
+    attempts,
+    retryAt: resetAt ?? now + transientDelayMs(attempts),
+    since: d.backoff?.since ?? now,
+    ...(resetAt !== undefined ? { resetAt } : {}),
+    ...(met.turn ? { turn: true as const } : {})
+  }
 }
 
 // ── states ──────────────────────────────────────────────────────────────────
@@ -585,13 +620,20 @@ function turnEnd(
         return
       }
     }
-    backOff(d, now, failure.kind === 'transient' ? failure.resetAt : undefined)
+    backOff(d, now, {
+      ...(unstarted ? {} : { turn: true as const }),
+      ...(failure.kind === 'transient' ? { resetAt: failure.resetAt } : {})
+    })
   } else if (current && (failure?.kind !== 'inert' || input.ran)) {
     if (d.failureStreak) d.failureStreak = 0
     delete d.backoff
   }
   settle(d, now, effects)
-  if (d.queue.length === 0) park(d, effects)
+  if (d.queue.length === 0) {
+    // Nothing left to try again (a retried turn was dismissed).
+    delete d.backoff
+    park(d, effects)
+  }
 }
 
 function begun(d: WorkerJob): void {

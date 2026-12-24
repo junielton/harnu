@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   needsRows,
+  nextNeedsChangeAt,
   planNeedsAct,
   type NeedsInput,
   type NeedsRow
@@ -520,5 +521,158 @@ describe('worker rows', () => {
       'automations.needs.workerDays',
       'Ran for 7 days, #412 is still open'
     ])
+  })
+})
+
+// ── Workers that cannot work: PRD §5.1 (24 hours) and §10 (a usage limit over 5 hours away) ──
+
+describe('a worker that cannot be started or woken', () => {
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+  const QUEUE: WorkerJob['queue'] = [{ key: 'k', kind: 'event', line: 'check failed', at: T }]
+  const failing = (extra: Partial<WorkerJob> = {}): WorkerJob =>
+    job({
+      state: 'asleep',
+      queue: QUEUE,
+      backoff: { attempts: 20, retryAt: T + DAY + HOUR, since: T },
+      ...extra
+    })
+  const held = (id: string, resetAt: number, extra: Partial<WorkerJob> = {}): WorkerJob =>
+    job({
+      id,
+      goal: `Goal ${id}`,
+      state: 'asleep',
+      queue: QUEUE,
+      waiting: 'usage-limit',
+      limited: { since: T, resetAt },
+      ...extra
+    })
+  let seq = 0
+  const ctx = { lane: 'live' as const, folderOff: () => false, mintId: () => `d${++seq}`, now: T }
+  const openCards = (s: YourMoveState): YourMoveState['cards'] =>
+    s.cards.filter((c) => c.closedAt === undefined)
+  const at = (workers: WorkerJob[], now: number, automations: Automation[] = []): NeedsRow[] =>
+    rows({ automations, workers, now })
+
+  it('is a row and a card after 24 hours, both gone once a wake works', () => {
+    expect(at([failing()], T + DAY)).toEqual([])
+    const found = at([failing()], T + DAY + MIN)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      id: 'worker-transient:wk-1',
+      kind: 'worker-transient',
+      tone: 'amber',
+      since: T,
+      actions: ['open', 'tryAgain'],
+      text: { key: 'automations.needs.workerTransient', params: {} },
+      ask: 'Every start and wake has failed for 24 hours',
+      worker: { id: 'wk-1', folder: PORTAL }
+    })
+    const filed = syncAutomationCards(emptyState(), found, ctx)
+    expect(openCards(filed)).toEqual([
+      expect.objectContaining({
+        kind: 'check',
+        needs: expect.objectContaining({ rowId: 'worker-transient:wk-1', action: 'tryAgain' })
+      })
+    ])
+    // Each hourly retry is the same occurrence, not a new card.
+    const trying = at([failing({ sending: { key: 'k', at: T + DAY } })], T + DAY + HOUR)
+    expect(openCards(syncAutomationCards(filed, trying, ctx))).toHaveLength(1)
+    const after = at([failing({ queue: [], backoff: undefined })], T + DAY + HOUR)
+    expect(openCards(syncAutomationCards(filed, after, ctx))).toEqual([])
+  })
+
+  it('is no row while its folder is blocked, nor with another cause of its own', () => {
+    const now = T + 2 * DAY
+    expect(at([failing({ waiting: 'blocked' })], now)).toEqual([])
+    const stopped = at([failing({ state: 'stopped', stoppedWhy: 'failures' })], now)
+    expect(stopped.map((r) => r.kind)).toEqual(['worker-stopped'])
+  })
+
+  it.each([
+    ['known before the wake', (resetAt: number) => held('a', resetAt)],
+    [
+      'met by its turn',
+      (resetAt: number) =>
+        job({
+          id: 'a',
+          goal: 'Goal a',
+          state: 'asleep',
+          queue: QUEUE,
+          backoff: { attempts: 1, retryAt: resetAt, since: T, resetAt }
+        })
+    ]
+  ])('a usage limit %s is a row only while its reset is over 5 hours away', (_name, make) => {
+    const resetAt = T + 8 * HOUR
+    const found = at([make(resetAt)], T)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      id: 'usage-limit',
+      since: T,
+      resetAt,
+      actions: ['open', 'tryAgain'],
+      text: {
+        key: 'automations.needs.usageLimitWorker',
+        params: { name: 'Goal a', time: expect.stringMatching(/^\d\d:\d\d$/) }
+      },
+      worker: { id: 'a' }
+    })
+    const filed = syncAutomationCards(emptyState(), found, ctx)
+    expect(openCards(filed)).toHaveLength(1)
+    const later = at([make(resetAt)], T + 3 * HOUR)
+    expect(later).toEqual([])
+    expect(openCards(syncAutomationCards(filed, later, ctx))).toEqual([])
+  })
+
+  it('is one row and one card for everything the limit holds', () => {
+    const resetAt = T + 8 * HOUR
+    const two = at([held('b', resetAt), held('a', resetAt)], T)
+    expect(two).toHaveLength(1)
+    expect(two[0].text).toMatchObject({
+      key: 'automations.needs.usageLimitWorkers',
+      params: { n: '2' }
+    })
+    expect(two[0].worker).toBeUndefined()
+    expect(two[0].workers?.map((w) => w.id)).toEqual(['a', 'b'])
+
+    const limited = pause(auto('auto', ['/w/x']), {
+      '/w/x': { why: 'transient', since: T, retryAt: resetAt, attempts: 1, resetAt }
+    })
+    const both = at([held('a', resetAt)], T, [limited])
+    expect(both).toHaveLength(1)
+    expect(both[0]).toMatchObject({
+      text: { key: 'automations.needs.usageLimitBoth', params: { n: '2' } },
+      ask: expect.stringContaining('2 automations and workers wait until')
+    })
+    expect(openCards(syncAutomationCards(emptyState(), both, ctx))).toHaveLength(1)
+    expect(
+      planNeedsAct(
+        { automations: [limited], workers: [held('a', resetAt)], now: T },
+        { rowId: 'usage-limit', action: 'tryAgain' }
+      )
+    ).toEqual({ tryAgain: ['auto'], workers: ['a'] })
+  })
+
+  it('Try again wakes the worker', () => {
+    expect(
+      planNeedsAct(
+        { automations: [], workers: [failing()], now: T + 2 * DAY },
+        { rowId: 'worker-transient:wk-1', action: 'tryAgain' }
+      )
+    ).toEqual({ worker: { id: 'wk-1', op: 'wakeNow' } })
+    expect(
+      planNeedsAct(
+        { automations: [], workers: [held('a', T + 8 * HOUR)], now: T },
+        { rowId: 'usage-limit', action: 'tryAgain' }
+      )
+    ).toEqual({ tryAgain: [], workers: ['a'] })
+  })
+
+  it('knows when its rows appear and leave', () => {
+    const next = (workers: WorkerJob[]): number | undefined =>
+      nextNeedsChangeAt({ automations: [], workers }, T)
+    expect(next([failing()])).toBe(T + DAY + 1)
+    expect(next([held('a', T + 8 * HOUR)])).toBe(T + 3 * HOUR)
+    expect(next([job({ state: 'asleep' })])).toBeUndefined()
   })
 })

@@ -1398,3 +1398,24 @@ describe('a folder blocked for agents', () => {
     expect(w.starts).toEqual([])
   })
 })
+
+describe('a worker that cannot be woken', () => {
+  it('Try again from its row tries at once, past the back-off and a known limit', async () => {
+    const w = await world([sleeping('w-1')])
+    w.turnOk = false
+    await w.send('w-1', red('r1'))
+    await afterJoin(w)
+    expect(w.job('w-1').backoff).toMatchObject({ attempts: 1, since: expect.any(Number) })
+    expect(w.job('w-1').state).toBe('asleep')
+
+    w.turnOk = true
+    w.limited = true
+    await w.engine.wakeNow('w-1')
+    await w.flush()
+    expect(w.turns).toEqual([])
+    await w.engine.wakeNow('w-1', true)
+    await w.flush()
+    expect(w.turns).toHaveLength(1)
+    expect(w.job('w-1').state).toBe('working')
+  })
+})

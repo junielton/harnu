@@ -5076,6 +5076,9 @@
       "transientMany": "{name} está com erros de rede ou de serviço há 24 horas em {n} projetos",
       "usageLimit": "Limite de uso atingido, então {name} espera até {time}",
       "usageLimitMany": "Limite de uso atingido, então {n} automações esperam até {time}",
+      "usageLimitWorker": "Limite de uso atingido, então o worker “{name}” espera até {time}",
+      "usageLimitWorkers": "Limite de uso atingido, então {n} workers esperam até {time}",
+      "usageLimitBoth": "Limite de uso atingido, então {n} automações e workers esperam até {time}",
       "unmigrated": "{n} entrada antiga não pôde ser movida para Automações | {n} entradas antigas não puderam ser movidas para Automações",
       "unmigratedWhy": "Guardadas como estavam; nada roda a partir delas",
       "manyEvents": "{n} PRs de uma vez. Rodar todos ou só os 5 mais novos?",
@@ -5084,6 +5087,7 @@
       "showFile": "Mostrar arquivo",
       "remove": "Remover",
       "source": "Automação em 1 projeto · {ago} | Automação em {n} projetos · {ago}",
+      "sourceWorkers": "Em {n} projeto · {ago} | Em {n} projetos · {ago}",
       "more": "Mostrar mais {n}",
       "open": "Abrir",
       "copyCommand": "Copiar comando",
@@ -5105,6 +5109,7 @@
       "workerDaysNoPr": "Rodou por {n} dia e a meta não foi cumprida | Rodou por {n} dias e a meta não foi cumprida",
       "workerStopped": "Parou depois de {n} falhas seguidas",
       "workerFolderGone": "A pasta dele não existe mais",
+      "workerTransient": "Toda tentativa de iniciar ou acordar falhou por 24 horas",
       "workerConfirm": "Está pronto? {text}",
       "workerSource": "Worker “{goal}” em {project} · {ago}"
     },
@@ -5482,6 +5487,12 @@
           "folder": "Esperando outra sessão nesta pasta",
           "usage-limit": "Esperando o limite de uso renovar",
           "blocked": "Suspenso: esta pasta está bloqueada para agentes. Continua quando você a desbloquear."
+        },
+        "retry": {
+          "start": "Não foi possível iniciá-lo. Tenta de novo às {time}.",
+          "wake": "Não foi possível acordá-lo. Tenta de novo às {time}.",
+          "turn": "O último turno dele falhou. Tenta de novo às {time}.",
+          "limit": "Limite de uso atingido. Tenta de novo às {time}."
         },
         "talk": "Perguntou a outra sessão sobre as mudanças não commitadas",
         "prUnread": "Esperando para ler o pull request",

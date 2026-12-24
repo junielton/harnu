@@ -16,6 +16,7 @@ import {
   keepsProcess,
   messageRefusal,
   messageWaits,
+  retryOf,
   step
 } from '../../src/main/automations/jobs-core'
 import {
@@ -281,7 +282,7 @@ describe('state transitions', () => {
     sim.send({ type: 'turn-start' })
     sim.endTurn()
     expect(sim.job.failureStreak).toBe(2)
-    expect(sim.job.backoff).toEqual({ attempts: 1, retryAt: resetAt })
+    expect(sim.job.backoff).toMatchObject({ attempts: 1, retryAt: resetAt, resetAt })
   })
 
   it('a retried wake waits behind a reply', () => {
@@ -1210,5 +1211,105 @@ describe('joins events', () => {
     sim.endTurn()
     sim.send({ type: 'events', events: [event('a')] })
     expect(sim.job.queue).toEqual([])
+  })
+})
+
+describe('a start or a wake that keeps failing', () => {
+  const HOUR = 60 * 60_000
+  /** The wake in flight could not be handed over. */
+  const fail = (sim: Sim): JobEffect[] =>
+    sim.send({ type: 'delivery-failed', key: sim.job.sending!.key })
+
+  it('says since when, when it tries again, and what failed', () => {
+    const sim = new Sim()
+    sim.beat()
+    const since = sim.now
+    fail(sim)
+    expect(retryOf(sim.job)).toEqual({ at: since + 60_000, since, why: 'start' })
+    sim.beat({}, 60_000)
+    // On its way again: it is waking up, not waiting.
+    expect(retryOf(sim.job)).toBeUndefined()
+    fail(sim)
+    expect(retryOf(sim.job)).toEqual({ at: sim.now + 5 * 60_000, since, why: 'start' })
+  })
+
+  it('keeps the first failure through a turn that fails too, and forgets it after a good one', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    const since = sim.now
+    fail(sim)
+    expect(retryOf(sim.job)?.why).toBe('wake')
+    sim.beat({}, HOUR)
+    sim.deliver()
+    sim.send({ type: 'turn-start' })
+    sim.send({ type: 'turn-end', failure: { kind: 'sign-in', service: 'claude' } })
+    expect(retryOf(sim.job)).toMatchObject({ since, why: 'turn' })
+    sim.beat({}, HOUR)
+    sim.deliver()
+    sim.endTurn()
+    expect(sim.job.backoff).toBeUndefined()
+    expect(retryOf(sim.job)).toBeUndefined()
+  })
+
+  it('keeps the reset time of a usage limit, and ignores one already past', () => {
+    const limit = (resetAt: number): WorkerJob => {
+      const sim = new Sim()
+      sim.beat()
+      sim.deliver()
+      sim.send({ type: 'turn-start' })
+      sim.send({ type: 'turn-end', failure: { kind: 'transient', resetAt } })
+      return sim.job
+    }
+    expect(retryOf(limit(T0 + 8 * HOUR))).toEqual({ at: T0 + 8 * HOUR, since: T0, why: 'limit' })
+    expect(retryOf(limit(T0 - HOUR))).toEqual({ at: T0 + 60_000, since: T0, why: 'turn' })
+  })
+
+  it('has nothing to retry once the operator stopped the turn', () => {
+    const sim = new Sim().asleep()
+    sim.send({ type: 'events', events: [event('a')] })
+    sim.beat({}, JOIN_MS)
+    fail(sim)
+    sim.beat({}, HOUR)
+    sim.deliver()
+    sim.send({ type: 'stop' })
+    expect(sim.job.backoff).toBeUndefined()
+  })
+
+  it('stops saying blocked once unblocked, also while it waits to try again', () => {
+    const sim = new Sim()
+    sim.beat()
+    fail(sim)
+    sim.beat({ blocked: true })
+    expect(sim.job.waiting).toBe('blocked')
+    sim.beat()
+    expect(sim.job.waiting).toBeUndefined()
+    expect(retryOf(sim.job)?.why).toBe('start')
+  })
+
+  it('remembers since when, and until when, a known usage limit holds it', () => {
+    const sim = new Sim()
+    const resetsAt = T0 + 8 * HOUR
+    sim.beat({ usageLimited: true, usageResetsAt: resetsAt })
+    sim.beat({ usageLimited: true, usageResetsAt: resetsAt }, HOUR)
+    expect(sim.job).toMatchObject({
+      waiting: 'usage-limit',
+      limited: { since: T0, resetAt: resetsAt }
+    })
+    sim.beat()
+    expect(sim.job.limited).toBeUndefined()
+  })
+
+  it('tries once past a known limit when the operator asks for it from Needs you', () => {
+    const sim = new Sim()
+    const limited = { usageLimited: true, usageResetsAt: T0 + 8 * HOUR }
+    sim.beat(limited)
+    // Wake now alone keeps to the limit.
+    sim.send({ type: 'wake-now', env: { ...ENV, ...limited } })
+    expect(sim.job.sending).toBeUndefined()
+    expect(sim.send({ type: 'wake-now', force: true, env: { ...ENV, ...limited } })).toHaveLength(1)
+    fail(sim)
+    sim.beat(limited, HOUR)
+    expect(sim.job.sending).toBeUndefined()
   })
 })

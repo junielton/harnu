@@ -24,7 +24,9 @@
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
  *
  * Automations P6 S-7 adds one row per worker cause (PRD §5.4): `worker-question:<id>`,
- * `worker-approval:<id>`, `worker-limit:<id>`, `worker-stopped:<id>` and `worker-confirm:<id>`. A
+ * `worker-approval:<id>`, `worker-limit:<id>`, `worker-stopped:<id>` and `worker-confirm:<id>`, and
+ * `worker-transient:<id>` once every start and wake has failed for 24 hours. A worker a usage limit
+ * holds joins the one `usage-limit` row. A
  * question and a permission prompt are answered in the worker's session, so their buttons are the
  * window's own; the others plan an operation of the worker engine.
  */
@@ -56,6 +58,7 @@ export type NeedsKind =
   | 'worker-limit'
   | 'worker-stopped'
   | 'worker-confirm'
+  | 'worker-transient'
 export type NeedsTone = 'red' | 'amber'
 /**
  * A row's buttons. `open`, `review`, `answer` and `reviewPrompt` are the window's own; main acts on
@@ -85,6 +88,16 @@ export interface NeedsSubject {
   name: string
   folders: string[]
 }
+
+export interface NeedsWorker {
+  id: string
+  goal: string
+  folder: string
+  sessionId?: string
+}
+
+/** What a row's button asks of the worker engine. */
+export type WorkerNeedsOp = 'extend' | 'tryAgain' | 'confirm' | 'wakeNow'
 
 export interface NeedsRow {
   /** Stable, from the cause: the same problem keeps the same id. */
@@ -116,8 +129,10 @@ export interface NeedsRow {
    * label.
    */
   cardFolders?: string[]
-  /** Worker rows only. `subjects` is empty on them. */
-  worker?: { id: string; goal: string; folder: string; sessionId?: string }
+  /** Rows of one worker. `subjects` is empty on them. */
+  worker?: NeedsWorker
+  /** Usage-limit only: every worker it holds, by goal, then id. */
+  workers?: NeedsWorker[]
 }
 
 /** The entries kept in `unmigrated` that Needs you owes a row for (retired stewards left out). */
@@ -154,13 +169,14 @@ export interface NeedsActRequest {
 
 /** What a button asks of main. `write` holds only the automations that change. */
 export type NeedsPlan<A extends Automation = Automation> =
-  | { tryAgain: string[] }
+  /** Automations to try again, and workers to wake. */
+  | { tryAgain: string[]; workers?: string[] }
   | { write: A[] }
   | { copy: string }
   | { keepWatchdogs: true }
   | { showFile: true }
   | { removeUnmigrated: true }
-  | { worker: { id: string; op: 'extend' | 'tryAgain' | 'confirm'; yes?: boolean } }
+  | { worker: { id: string; op: WorkerNeedsOp; yes?: boolean } }
   | { error: 'ROW_NOT_FOUND' | 'NOT_AN_ACTION' | 'BAD_FOLDER' }
 
 const SERVICE_NAME: Readonly<Record<SignInService, string>> = { gh: 'GitHub', claude: 'Claude' }
@@ -189,6 +205,11 @@ const ENGLISH: Readonly<Record<string, string>> = {
     '{name} has hit network or service errors for 24 hours in {n} projects',
   'automations.needs.usageLimit': 'Usage limit reached, so {name} waits until {time}',
   'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
+  'automations.needs.usageLimitWorker':
+    'Usage limit reached, so the worker “{name}” waits until {time}',
+  'automations.needs.usageLimitWorkers': 'Usage limit reached, so {n} workers wait until {time}',
+  'automations.needs.usageLimitBoth':
+    'Usage limit reached, so {n} automations and workers wait until {time}',
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed',
@@ -202,6 +223,7 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.workerDaysNoPr': 'Ran for {n} days and the goal is not met',
   'automations.needs.workerStopped': 'Stopped after {n} failures in a row',
   'automations.needs.workerFolderGone': 'Its folder is gone',
+  'automations.needs.workerTransient': 'Every start and wake has failed for 24 hours',
   'automations.needs.workerConfirm': 'Is it done? {text}'
 }
 
@@ -273,6 +295,28 @@ function add(
 
 const subjectsOf = (b: Bucket): NeedsSubject[] => [...b.subjects.values()].sort(bySubject)
 
+const workerOf = (job: WorkerJob): NeedsWorker => {
+  const sessionId = currentSession(job)?.id
+  return { id: job.id, goal: job.goal, folder: job.folder, ...(sessionId ? { sessionId } : {}) }
+}
+
+/**
+ * The clock cause of a worker, as {@link clockCause} judges an automation's pause: a usage limit
+ * that holds it, or its run of failures. A retry under way is still the same run of them. A blocked
+ * folder is a wait the operator chose.
+ */
+function workerClock(job: WorkerJob, now: number): (ClockCause & { since: number }) | undefined {
+  if ((job.state !== 'asleep' && job.state !== 'working') || job.waiting === 'blocked') return
+  const held = job.limited ?? job.backoff
+  if (held?.since === undefined) return
+  const { since, resetAt } = held
+  const cause = clockCause(
+    { why: 'transient', since, ...(resetAt !== undefined ? { resetAt } : {}) },
+    now
+  )
+  return cause && { ...cause, since }
+}
+
 /** When its cause began: the last line of What happened that says so. */
 function causeAt(job: WorkerJob, kind: WorkerJob['events'][number]['kind']): number {
   return job.events.findLast((e) => e.kind === kind)?.at ?? job.startedAt
@@ -286,9 +330,8 @@ function questionCopy(asked: string): Pick<NeedsRow, 'text' | 'ask'> {
   return text('automations.needs.workerQuestion', { text: asked })
 }
 
-/** The one row a worker owes, or none. */
-function workerRow(job: WorkerJob): NeedsRow | null {
-  const sessionId = currentSession(job)?.id
+/** The one row a worker owes by itself, or none. */
+function workerRow(job: WorkerJob, now: number): NeedsRow | null {
   const row = (
     kind: NeedsKind,
     since: number,
@@ -303,13 +346,17 @@ function workerRow(job: WorkerJob): NeedsRow | null {
     actions,
     ...copy,
     cardFolders: [job.folder],
-    worker: {
-      id: job.id,
-      goal: job.goal,
-      folder: job.folder,
-      ...(sessionId ? { sessionId } : {})
-    }
+    worker: workerOf(job)
   })
+  const clock = workerClock(job, now)
+  if (clock?.row === 'transient') {
+    return row(
+      'worker-transient',
+      clock.since,
+      ['open', 'tryAgain'],
+      text('automations.needs.workerTransient', {})
+    )
+  }
   if (job.state === 'stopped') {
     return row(
       'worker-stopped',
@@ -481,20 +528,41 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
           }))
     })
   }
-  for (const b of limited.values()) {
-    const subjects = subjectsOf(b)
-    const time = resetLabel(resetAt, now)
+  const heldWorkers: WorkerJob[] = []
+  let limitedSince = Infinity
+  for (const job of input.workers ?? []) {
+    const clock = workerClock(job, now)
+    if (clock?.row !== 'usage-limit') continue
+    heldWorkers.push(job)
+    limitedSince = Math.min(limitedSince, clock.since)
+    resetAt = Math.max(resetAt, clock.resetAt ?? 0)
+  }
+  const heldAutomations = limited.get('usage-limit')
+  if (heldAutomations || heldWorkers.length > 0) {
+    const subjects = heldAutomations ? subjectsOf(heldAutomations) : []
+    const workers = heldWorkers
+      .map(workerOf)
+      .sort((x, y) => x.goal.localeCompare(y.goal) || x.id.localeCompare(y.id))
+    const [n, w] = [subjects.length, workers.length]
+    const one = n + w === 1
+    const key = w === 0 ? '' : n > 0 ? 'Both' : one ? 'Worker' : 'Workers'
+    const params: Record<string, string> = one
+      ? { name: subjects[0]?.name ?? workers[0].goal }
+      : { n: String(n + w) }
     rows.push({
       id: 'usage-limit',
       kind: 'usage-limit',
       tone: 'amber',
-      since: b.since,
+      since: Math.min(heldAutomations?.since ?? Infinity, limitedSince),
       subjects,
       actions: ['open', 'tryAgain'],
-      ...(subjects.length === 1
-        ? text('automations.needs.usageLimit', { name: subjects[0].name, time })
-        : text('automations.needs.usageLimitMany', { n: String(subjects.length), time })),
-      resetAt
+      ...text(`automations.needs.usageLimit${key || (one ? '' : 'Many')}`, {
+        ...params,
+        time: resetLabel(resetAt, now)
+      }),
+      resetAt,
+      ...(w > 0 ? { workers, cardFolders: workers.map((x) => x.folder) } : {}),
+      ...(w === 1 && n === 0 ? { worker: workers[0] } : {})
     })
   }
   for (const [id, b] of many) {
@@ -544,7 +612,7 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
     })
   }
   for (const job of input.workers ?? []) {
-    const row = workerRow(job)
+    const row = workerRow(job, now)
     if (row) rows.push(row)
   }
   return rows.sort(
@@ -558,17 +626,18 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
  * when no pause waits on the clock, so a screen with nothing to show schedules nothing.
  */
 export function nextNeedsChangeAt(
-  input: Pick<NeedsInput, 'automations'>,
+  input: Pick<NeedsInput, 'automations' | 'workers'>,
   now: number
 ): number | undefined {
   let next: number | undefined
+  const look = (at: number | undefined): void => {
+    if (at !== undefined && at > now && (next === undefined || at < next)) next = at
+  }
   for (const a of input.automations) {
     if (!a.enabled) continue
-    for (const folder of a.folders) {
-      const at = clockCause(a.perFolder[folder]?.paused, now)?.changesAt
-      if (at !== undefined && at > now && (next === undefined || at < next)) next = at
-    }
+    for (const folder of a.folders) look(clockCause(a.perFolder[folder]?.paused, now)?.changesAt)
   }
+  for (const job of input.workers ?? []) look(workerClock(job, now)?.changesAt)
   return next
 }
 
@@ -630,8 +699,14 @@ export function planNeedsAct<A extends Automation>(
       return next === a ? [] : [next]
     })
   })
+  if (row.kind === 'usage-limit' && row.workers && req.action === 'tryAgain') {
+    return { tryAgain: [...named], workers: row.workers.map((w) => w.id) }
+  }
   if (row.worker) {
     const id = row.worker.id
+    if (row.kind === 'worker-transient' && req.action === 'tryAgain') {
+      return { worker: { id, op: 'wakeNow' } }
+    }
     if (req.action === 'extend') return { worker: { id, op: 'extend' } }
     if (req.action === 'tryAgain') return { worker: { id, op: 'tryAgain' } }
     if (req.action === 'confirmYes' || req.action === 'confirmNo') {

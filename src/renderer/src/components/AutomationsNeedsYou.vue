@@ -90,7 +90,8 @@ const LOOKS: readonly NeedsAction[] = ['open', 'answer', 'reviewPrompt']
 
 /** A worker's row answers to `workers.json`, every other row to `automations.json`. */
 function blocked(row: NeedsRow, action: NeedsAction): boolean {
-  if (!row.worker) return !!store.readOnly
+  if (!row.worker && !row.workers) return !!store.readOnly
+  if (row.subjects.length > 0 && store.readOnly) return true
   return !!workers.readOnly && !LOOKS.includes(action)
 }
 
@@ -109,9 +110,13 @@ function source(row: NeedsRow): string {
       ago: sinceAgo(row.since, now.value.getTime(), t as Translate)
     })
   }
-  const n = new Set(row.subjects.flatMap((s) => s.folders)).size
+  const folders = [
+    ...row.subjects.flatMap((s) => s.folders),
+    ...(row.workers ?? []).map((w) => w.folder)
+  ]
+  const n = new Set(folders).size
   const ago = sinceAgo(row.since, now.value.getTime(), t as Translate)
-  return t('automations.needs.source', { n, ago }, n)
+  return t(`automations.needs.${row.workers ? 'sourceWorkers' : 'source'}`, { n, ago }, n)
 }
 
 /** The subject of the first automation the row stops; the watchdogs offer reads as upkeep. */
@@ -122,7 +127,7 @@ function subjectOf(row: NeedsRow): Subject {
 
 /** The avatar: a worker's finish icon in its folder's colour, else the automation's subject. */
 function avatarOf(row: NeedsRow): { icon: typeof Wrench; hue: string } {
-  const worker = row.worker
+  const worker = row.worker ?? (row.subjects.length === 0 ? row.workers?.[0] : undefined)
   if (worker) {
     const finish = workers.items.find((w) => w.id === worker.id)?.finish.kind ?? 'pr'
     return { icon: FINISH_ICON[finish], hue: folderHue(worker.folder) }
@@ -152,8 +157,9 @@ const LABEL: Record<NeedsAction, string> = {
 
 async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
   // Opening a screen or a session changes nothing, so a read-only store does not stop it.
-  if (row.worker && action === 'open') {
-    store.open('worker', row.worker.id)
+  const worker = row.subjects.length === 0 ? row.workers?.[0] : undefined
+  if (action === 'open' && (row.worker ?? worker)) {
+    store.open('worker', (row.worker ?? worker)!.id)
     return
   }
   if (action === 'answer' || action === 'reviewPrompt') {

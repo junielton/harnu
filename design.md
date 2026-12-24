@@ -14707,13 +14707,20 @@ leaves with them.
 card. The avatar is the worker's finish icon in its folder's colour; the source line is
 `automations.needs.workerSource` ("Worker “{goal}” in {project} · {ago}"):
 
-| Cause          | Dot               | Question (key, under `automations.needs.`)                          | Buttons                         |
-| -------------- | ----------------- | ------------------------------------------------------------------- | ------------------------------- |
-| Question       | `--color-warning` | the question itself (`workerQuestion`; `workerPlan`, `workerAsked`) | Open · **Answer**               |
-| Approval       | `--color-warning` | `workerApproval`                                                    | Open · **Review**               |
-| Limit reached  | `--color-warning` | `workerLimit`, `workerDays` (`…NoPr` without a PR)                  | Open · **Give it 5 more wakes** |
-| Stopped        | `--color-red`     | `workerStopped`, `workerFolderGone`                                 | Open · **Try again**            |
-| Says it's done | `--color-warning` | `workerConfirm` ("Is it done? …")                                   | Not yet · **Yes, end it**       |
+| Cause                 | Dot               | Question (key, under `automations.needs.`)                          | Buttons                         |
+| --------------------- | ----------------- | ------------------------------------------------------------------- | ------------------------------- |
+| Question              | `--color-warning` | the question itself (`workerQuestion`; `workerPlan`, `workerAsked`) | Open · **Answer**               |
+| Approval              | `--color-warning` | `workerApproval`                                                    | Open · **Review**               |
+| Limit reached         | `--color-warning` | `workerLimit`, `workerDays` (`…NoPr` without a PR)                  | Open · **Give it 5 more wakes** |
+| Stopped               | `--color-red`     | `workerStopped`, `workerFolderGone`                                 | Open · **Try again**            |
+| Cannot work, 24 hours | `--color-warning` | `workerTransient`                                                   | Open · **Try again**            |
+| Says it's done        | `--color-warning` | `workerConfirm` ("Is it done? …")                                   | Not yet · **Yes, end it**       |
+
+**Cannot work** is a run of starts, wakes or turns that all failed; a retry under way keeps the row. A
+blocked folder gives no row: the wait is the operator's choice. A worker that a usage limit holds joins
+the one usage-limit row above, by the same 5 hour rule (`usageLimitWorker`, `usageLimitWorkers`, and
+`usageLimitBoth` with automations; source `sourceWorkers` for more than one). **Try again** tries at
+once, once also past a known limit.
 
 **Open** shows the worker detail. **Answer** and **Review** open its session, where the question or
 the permission prompt is waiting; the answer is given there.
@@ -14784,6 +14791,8 @@ three green points, the last three when more are asked for.
 applies: the question or problem (needs you, stopped) · "Held: this folder is blocked for agents. It
 goes on when you unblock it." · "Waiting for Harnu's window" · "Waiting for
 its turn" · "Waiting for another session in this folder" · "Waiting for the usage limit to reset" ·
+a failed try, in full ink (`now.retry.*`: "Could not start it.", "Could not wake it.", "Its last turn
+failed.", each with "Tries again at {time}."; "Usage limit reached. Tries again at {time}." stays plain) ·
 "Asked another session about its uncommitted changes" · "Waiting to read its pull request" (or its
 mission step) · "Waking up" · "Woke: {why}" · what an asleep job waits for, by how it ends
 (`automations.workers.now.*`).
@@ -14805,14 +14814,15 @@ States: `default` (asleep), `working`, `needs-you`, `limit`, `stopped`, `done`.
 **Strip** (min 44, radius `--radius`, padding 7 / 8 / 7 / 14, gap 10; a bold line, a second line in
 `--color-text-3`, buttons at the right):
 
-| State     | Box                                                  | Says                                             | Buttons                                                           |
-| --------- | ---------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
-| Working   | `--color-green-soft` on `--color-green-line`         | "Working for {duration}." / "Woke: {why}"        | **Stop** (not while the wake is still being sent)                 |
-| Needs you | `--color-warning-soft` on `--color-warning-line`     | the question, its ready answers as text          | **Answer in session**; for "I confirm": Not yet · **Yes, end it** |
-| Limit     | same amber                                           | "It used its {n} wakes and the goal is not met." | **Give it 5 more wakes**                                          |
-| Stopped   | `--color-red-soft` on `--color-red-line`             | why it stopped                                   | **Try again**                                                     |
-| Done      | `--color-sidebar` on `--color-border`                | "Finished. #{pr} was merged …" / wakes and time  | **Open #{pr}**                                                    |
-| Waiting   | `--color-sidebar` on `--color-border` (asleep, held) | the waiting now-line                             | none                                                              |
+| State     | Box                                                                           | Says                                             | Buttons                                                           |
+| --------- | ----------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
+| Working   | `--color-green-soft` on `--color-green-line`                                  | "Working for {duration}." / "Woke: {why}"        | **Stop** (not while the wake is still being sent)                 |
+| Needs you | `--color-warning-soft` on `--color-warning-line`                              | the question, its ready answers as text          | **Answer in session**; for "I confirm": Not yet · **Yes, end it** |
+| Limit     | same amber                                                                    | "It used its {n} wakes and the goal is not met." | **Give it 5 more wakes**                                          |
+| Stopped   | `--color-red-soft` on `--color-red-line`                                      | why it stopped                                   | **Try again**                                                     |
+| Done      | `--color-sidebar` on `--color-border`                                         | "Finished. #{pr} was merged …" / wakes and time  | **Open #{pr}**                                                    |
+| Retrying  | `--color-red-soft` on `--color-red-line`; a usage limit takes the Waiting box | the failed-try now-line                          | none (**Wake now** is in the header)                              |
+| Waiting   | `--color-sidebar` on `--color-border` (asleep, held)                          | the waiting now-line                             | none                                                              |
 
 The **ready answers** (at most 2) are quoted text in `--color-text-2`, 11 px, with no fill or border
 so they do not look pressable, each cut to one line with its full text on hover: the question is

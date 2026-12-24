@@ -59,7 +59,8 @@ const KIND: Readonly<Record<string, CardKind>> = {
   'worker-approval': 'go_no_go',
   'worker-limit': 'go_no_go',
   'worker-stopped': 'check',
-  'worker-confirm': 'go_no_go'
+  'worker-confirm': 'go_no_go',
+  'worker-transient': 'check'
 }
 
 const SOLVES: ReadonlySet<NeedsAction> = new Set([

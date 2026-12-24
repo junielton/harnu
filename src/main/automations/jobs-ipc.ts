@@ -41,7 +41,7 @@ import { readFrom } from '../your-move/transcript'
 import { workerLocalDeps } from './event-sources-wiring'
 import { workerGithubDeps } from './github-sources-wiring'
 import { refreshNeeds, setWorkerNeeds } from './ipc'
-import { currentSession } from './jobs-core'
+import { currentSession, retryOf, type Retry } from './jobs-core'
 import { chooseSession, readFolderChanges } from './jobs-folder'
 import {
   createJobEngine,
@@ -106,6 +106,8 @@ export interface WorkerView extends Pick<
   queued: number
   /** A wake is on its way to its session: show it as working. */
   starting: boolean
+  /** Its last start, wake or turn failed: when it tries again. */
+  retry?: Retry
   /** A message to another session has no answer yet. */
   talking: boolean
   /** When anything last happened to it: the screen's "latest activity". */
@@ -173,6 +175,7 @@ export function workerView(job: WorkerJob): WorkerView {
     sessionIds: job.sessions.map((s) => s.id),
     queued: job.queue.length,
     starting: job.sending !== undefined,
+    retry: retryOf(job),
     talking: job.talk !== undefined,
     activeAt: job.events.at(-1)?.at ?? job.startedAt,
     ...(woke ? { wokeAt: woke.at, wokeLine: woke.text } : {})
@@ -311,12 +314,13 @@ async function sendMessage(
   }
 }
 
-/** The account's usage windows, from the live statusline readings. */
-function usageLimited(): boolean {
+/** When the usage window that is spent resets, from the live statusline readings. */
+function usageResetsAt(): number | undefined {
   const { fiveHour, sevenDay } = getTelemetryPayload().fleet
-  return [fiveHour, sevenDay].some(
-    (w) => w !== null && w.usedPercent >= 100 && (w.resetsAtMs ?? 0) > Date.now()
+  const resets = [fiveHour, sevenDay].flatMap((w) =>
+    w !== null && w.usedPercent >= 100 && (w.resetsAtMs ?? 0) > Date.now() ? [w.resetsAtMs!] : []
   )
+  return resets.length > 0 ? Math.max(...resets) : undefined
 }
 
 // ---- registration ---------------------------------------------------------------------------
@@ -396,7 +400,8 @@ export function registerWorkers(
     now: Date.now,
     newId: () => `wk-${randomUUID().slice(0, 8)}`,
     windowOpen: () => booted && windowOpen(),
-    usageLimited,
+    usageLimited: () => usageResetsAt() !== undefined,
+    usageResetsAt,
     workingSessions() {
       const where = new Map(folders)
       for (const s of liveSessionFolders()) {
@@ -585,7 +590,9 @@ export function registerWorkers(
           ? await eng.extend(id)
           : op === 'tryAgain'
             ? await eng.tryAgain(id)
-            : await eng.confirm(id, yes === true)
+            : op === 'wakeNow'
+              ? await eng.wakeNow(id, true)
+              : await eng.confirm(id, yes === true)
       return out.ok ? undefined : out.code
     }
   })
