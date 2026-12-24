@@ -1,0 +1,455 @@
+/**
+ * Memory U4 S-4, deltas 1b and 2: one list of ordinary words decides which paths and names count,
+ * and a refusal says where. Every name is invented; everything shaped like a ticket key is assembled
+ * at run time. Real files and real git under a fake home.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import {
+  acceptProposal,
+  globalRoot,
+  listGlobal,
+  proposeGlobalPage,
+  readGlobalPages,
+  rejectProposal,
+  type ProposeResult
+} from '../src/main/mcp/memory-global-store'
+import {
+  checkGlobalPrivacy,
+  denyTermsFor,
+  locatePrivacy,
+  type PrivacyContext
+} from '../src/main/mcp/memory-global-core'
+import { renderTypedPage } from '../src/main/mcp/memory-pages-core'
+import { mkRealTmpAsync } from './helpers/tmp'
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => process.env.HOME!,
+    getAppPath: (): string => process.cwd()
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+
+const NOW = new Date('2026-12-24T10:00:00.000Z')
+const key = (letters: string, digits: number): string => `${letters}-${digits}`
+
+const ctx: PrivacyContext = {
+  checkout: '/home/dev/code/vandelay/web-api',
+  centralFolderName: 'web-api--0a1b2c3d',
+  remotes: [],
+  denyTerms: [],
+  ownPaths: new Set(),
+  cardIds: new Set(),
+  memoryPages: new Set()
+}
+const kinds = (text: string): string => checkGlobalPrivacy(text, ctx).join('+')
+
+function refusedEach(kind: string, samples: string[]): void {
+  for (const sample of samples) expect(kinds(sample), sample).toContain(kind)
+}
+function passEach(samples: string[]): void {
+  for (const sample of samples) expect(kinds(sample), sample).toBe('')
+}
+
+describe('a full path counts when one of its words is a name', () => {
+  it('passes places made of ordinary words', () => {
+    passEach([
+      'Set the log driver in /etc/docker/daemon.json.',
+      'Mount the volume on /var/lib/postgresql/data.',
+      'Keep an anonymous volume on /app/node_modules.',
+      'Electron keeps its data in ~/Library/Application Support on macOS.',
+      'Delete C:\\Windows\\Temp before the build.',
+      'Read /var/log/nginx/error.log and /usr/src/app/src/index.ts.',
+      'Look in ~/projects/app or $HOME/code/web/src.',
+      'Set OUT=/tmp/build/out and /home/$USER/.cache here.'
+    ])
+  })
+
+  it('refuses a path with a word that is not ordinary', () => {
+    refusedEach('absolute-path', [
+      'Edit /etc/nginx/sites-enabled/zorblat.conf.',
+      'Read /app/clients/bluefin/config.yml.',
+      'Set OUT=/tmp/zorblat/out.',
+      'D:/bluefin/build holds it.',
+      'It is in ~/clients/bluefin or ~/../bluefin.',
+      'The share is \\\\fileserver\\bluefin\\build.'
+    ])
+  })
+})
+
+describe('an address is a forge by its host or its shape', () => {
+  it('refuses them, public projects included', () => {
+    refusedEach('remote-url', [
+      `Mirror https://dev.azure.com/bluefin-co/payments/_git/core first.`,
+      'See bluefin.visualstudio.com/payments/core.',
+      'See https://code.bluefin.example/payments/_git/core.',
+      'See gitea.bluefin.example/payments/core.',
+      'See https://forgejo.bluefin.example/payments/core.',
+      'See gerrit.bluefin.example/c/core.',
+      'Call https://api.github.com/repos/bluefin-co/core.',
+      'See https://github.com/nodejs/node/issues/1.'
+    ])
+  })
+
+  it('passes hosts that only look like one, and the manuals', () => {
+    passEach([
+      'Read https://git-scm.com/docs/git-rebase and https://docs.github.com/en/actions.',
+      'Read https://docs.gitlab.com/ee/ci/yaml.',
+      'Get https://gitforwindows.org/download/latest.',
+      'Get https://gitleaks.example/docs/install.'
+    ])
+  })
+})
+
+describe('entities are read before a page is checked', () => {
+  it('decodes the plain signs and the invisible ones', () => {
+    refusedEach('remote-url', ['Mirror github&period;com&sol;bluefin&hyphen;co&sol;core.'])
+    refusedEach('absolute-path', ['Read &sol;app&sol;clients&sol;bluefin&period;yml.'])
+    refusedEach('tracker-key', [`As in ${'ZOR'}&dash;${142}.`])
+    refusedEach('absolute-path', ['Read D&colon;&bsol;bluefin&lowbar;co.'])
+  })
+})
+
+describe('a ticket key in any case', () => {
+  it('is refused with three digits, or two in capitals', () => {
+    refusedEach('tracker-key', [
+      `The branch feat/${key('zor', 1423)}-export broke.`,
+      `As in ${key('Zor', 142)}.`,
+      `As in ${key('ZOR', 14)}.`,
+      // A tracker prefix may be a folder word; a number is not expected after it.
+      `As in ${key('APP', 231)} and ${key('web', 1423)}.`
+    ])
+  })
+
+  it('passes a word a number follows', () => {
+    passEach([
+      `Free ${key('port', 3000)}, ${key('exit', 137)}, ${key('code', 137)}, ${key('http', 404)}.`,
+      `Use ${key('UTF', 16)}, ${key('sha', 256)}, ${key('iso', 8601)}, ${key('AES', 256)}.`,
+      `Use text-gray-500 and bg-blue-600, ${key('chmod', 600)} too.`,
+      `${key('porta', 5432)} e ${key('erro', 500)}.`,
+      `${key('zor', 14)} is two digits in lower case.`,
+      'A run is 550e8400-e29b-41d4-dead-446655440000.'
+    ])
+  })
+
+  it('reads two digits in the file name when the title writes the word in capitals', () => {
+    const at = (title: string, slug: string): string =>
+      locatePrivacy({ title, slug, body: 'Retry.' }, ctx).kinds.join('+')
+    expect(at('ZOR 14 came back', 'zor-14-came-back')).toBe('tracker-key')
+    expect(at('Zor 14 came back', 'zor-14-came-back')).toBe('')
+    expect(at('Node 22 came back', 'node-22-came-back')).toBe('')
+    expect(at('HTTP 404 came back', 'http-404-came-back')).toBe('')
+    expect(at('PROJ 231 came back', 'proj-231-came-back')).toBe('tracker-key')
+    expect(at('Port 5432 and exit code 137', 'port-5432-and-exit-code-137')).toBe('')
+  })
+})
+
+describe('a refusal says where', () => {
+  it('names the fields, and nothing of what matched', () => {
+    const found = locatePrivacy(
+      {
+        title: 'PROJ 231 came back',
+        slug: 'proj-231-came-back',
+        body: 'Read /app/clients/bluefin/config.yml.',
+        note: `As in ${key('ZOR', 142)}.`
+      },
+      ctx
+    )
+    expect(found.where).toEqual(['file name', 'text', 'note'])
+    expect(found.kinds).toEqual(['absolute-path', 'tracker-key'])
+    expect(JSON.stringify(found)).not.toMatch(/bluefin|ZOR|231/i)
+  })
+})
+
+describe('the names a repository forbids', () => {
+  const terms = (checkout: string, remotes: string[] = [], denylist: string[] = []): string[] =>
+    denyTermsFor({ checkout: `/home/dev/${checkout}`, home: '/home/dev', remotes, denylist })
+
+  it('leaves out a name made of ordinary words only', () => {
+    for (const name of ['web-api', 'electron-shell', 'postgres-backup', 'react-dashboard']) {
+      expect(terms(`code/${name}`, [`git@github.com:vandelay/${name}.git`]), name).toEqual([
+        'vandelay'
+      ])
+    }
+    expect(terms('code/acme-monorepo')).toEqual(['acme-monorepo', 'acme'])
+    expect(terms('code/web-api', [], ['web-api'])).toEqual(['web-api'])
+  })
+
+  it('counts three letters as a whole word, and never one or two', () => {
+    expect(terms('bim/my-ai', ['git@host.example:abc/x1.git'])).toEqual(
+      expect.arrayContaining(['bim', 'abc'])
+    )
+    expect(terms('bim/my-ai').join(' ')).not.toMatch(/\b(my|ai)\b/)
+    const abc = { ...ctx, denyTerms: ['abc'] }
+    expect(checkGlobalPrivacy('Ask ABC first.', abc)).toEqual(['denylist'])
+    expect(checkGlobalPrivacy('The abcd and dabc words.', abc)).toEqual([])
+  })
+
+  it('takes the parent folder of a local or bundle remote', () => {
+    for (const remote of [
+      '/home/dev/mirrors/vandelay/ledger.git',
+      '../bundles/vandelay/ledger.bundle',
+      'file:///srv/mirrors/vandelay/ledger.git'
+    ]) {
+      expect(terms('code/x', [remote]), remote).toEqual(
+        expect.arrayContaining(['vandelay', 'ledger'])
+      )
+    }
+    expect(terms('code/x', ['/home/dev/mirrors/ledger.git'])).not.toContain('mirrors')
+  })
+})
+
+describe('mail addresses and hosts of an inside network', () => {
+  it('refuses them', () => {
+    refusedEach('email', ['Write to jane@vandelay.io.', 'Ask j.doe+x@mail.vandelay.co.uk.'])
+    refusedEach('internal-host', [
+      'Query jenkins.vandelay.corp first.',
+      'The db is db-prod.zorblat.internal:5432.',
+      'Open http://grafana.lan/d/1.',
+      'Use printer.zorblat.local.',
+      'See wiki.zorblat.intranet.'
+    ])
+  })
+
+  it('passes the ordinary ones', () => {
+    passEach([
+      'Use user@example.com or bot@example.org, and root@localhost.',
+      'Run ssh -T git@github.com first.',
+      'Ship icon@2x.png and enable getty@tty1.service.',
+      'Install lodash@4.17.21 and actions/checkout@v4.',
+      'Reach the host at host.docker.internal.',
+      'Put secrets in .env.local, settings.local.json and CLAUDE.local.md.',
+      'Python keeps per-thread state in threading.local.',
+      'Binaries in ~/.local/bin, and api.example.local is fake.'
+    ])
+  })
+})
+
+// ---- On disk --------------------------------------------------------------------
+
+interface Repo {
+  checkout: string
+  memoryDir: string
+}
+
+let home: string
+let count = 0
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync(
+    'git',
+    ['-C', cwd, '-c', 'user.name=p', '-c', 'user.email=p@example.invalid', ...args],
+    {
+      stdio: 'ignore'
+    }
+  )
+}
+
+async function put(file: string, content = 'x\n'): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, content)
+}
+
+async function makeRepo(rel: string, files: string[] = [], init = true): Promise<Repo> {
+  const checkout = path.join(home, rel)
+  await fs.mkdir(checkout, { recursive: true })
+  for (const file of files) await put(path.join(checkout, file))
+  if (init) {
+    git(checkout, 'init', '-q')
+    git(checkout, 'add', '-A')
+    git(checkout, 'commit', '-qm', 'init', '--allow-empty')
+  }
+  return { checkout, memoryDir: path.join(checkout, '.harnu', 'memory') }
+}
+
+async function typed(
+  repo: Repo,
+  body: string,
+  title = `Lesson ${++count}`,
+  extra: { taint?: 'tool-output' } = {}
+): Promise<string> {
+  const name = `gotcha-${++count}`
+  await put(
+    path.join(repo.memoryDir, 'pages', `${name}.md`),
+    renderTypedPage(
+      {
+        id: 'e-0a1b2c3d',
+        kind: 'gotcha',
+        title,
+        valid_from: '2026-12-01',
+        author: 'agent',
+        evidence: ['[[sessions/2026-12-01-abcd1234]]'],
+        ...extra
+      },
+      `${body}\n`
+    )
+  )
+  return `pages/${name}`
+}
+
+const freshRoot = (): string => globalRoot(path.join(home, 'roots', String(++count)))
+
+const propose = async (
+  root: string,
+  repo: Repo,
+  body: string,
+  over: { folder?: string; title?: string; taint?: 'tool-output' } = {}
+): Promise<ProposeResult> =>
+  proposeGlobalPage(root, {
+    ...repo,
+    ...(over.folder ? { folder: over.folder } : {}),
+    page: await typed(repo, body, over.title, over.taint ? { taint: over.taint } : {}),
+    proposedBy: 'agent',
+    now: NOW,
+    home
+  })
+
+const tried = async (repo: Repo, body: string, folder?: string): Promise<string> => {
+  const res = await propose(freshRoot(), repo, body, { folder })
+  return res.ok ? 'ok' : (res.kinds?.join('+') ?? res.error)
+}
+
+const accept = (root: string, id: string): ReturnType<typeof acceptProposal> =>
+  acceptProposal(root, id, { now: NOW, home })
+
+async function proposed(root: string, repo: Repo, body = 'Retry the call once.'): Promise<string> {
+  const res = await propose(root, repo, body)
+  if (!res.ok) throw new Error(`not proposed: ${res.error} ${res.detail}`)
+  return res.proposalId
+}
+
+beforeAll(async () => {
+  home = await mkRealTmpAsync('harnu-rules-')
+})
+afterAll(async () => {
+  await fs.rm(home, { recursive: true, force: true })
+})
+
+describe('the paths of the repository that proposes', () => {
+  it('asks git, in the proposing folder and in the main checkout', async () => {
+    const repo = await makeRepo('dev/shop', [
+      'src/main/index.ts',
+      'packages/storefront/src/billing/invoice-export.ts'
+    ])
+    await put(path.join(repo.checkout, '.gitignore'), 'ignored/\n')
+    await put(path.join(repo.checkout, 'ignored', 'zorblat.ts'))
+    const tree = path.join(home, 'dev/shop-wt')
+    git(repo.checkout, 'worktree', 'add', '-q', '-b', 'topic', tree)
+    await put(path.join(tree, 'docs/clients/brightwater/notes.md'))
+
+    expect(await tried(repo, 'The bug is in billing/invoice-export.ts of that package.')).toBe(
+      'repo-path'
+    )
+    expect(await tried(repo, 'See docs/clients/brightwater/notes.md.', tree)).toBe('repo-path')
+    // A file git ignores is not one of the repository's.
+    expect(await tried(repo, 'Read ignored/zorblat.ts.')).toBe('ok')
+    // Ordinary words name no one, though the folder is there.
+    expect(await tried(repo, 'Start from src/main/index.ts.')).toBe('ok')
+
+    const root = freshRoot()
+    const res = await propose(root, repo, 'Keep later/brightwater.md short.', { folder: tree })
+    if (!res.ok) throw new Error(res.detail)
+    await put(path.join(tree, 'later', 'brightwater.md'))
+    expect(await accept(root, res.proposalId)).toMatchObject({
+      ok: false,
+      kinds: ['repo-path'],
+      where: ['text']
+    })
+    // With the worktree gone, the main checkout alone answers.
+    git(repo.checkout, 'worktree', 'remove', '--force', tree)
+    expect(await accept(root, res.proposalId)).toMatchObject({ ok: true })
+  })
+
+  it('reads the disk of a folder with no git', async () => {
+    const repo = await makeRepo(
+      'dev/loose',
+      ['docs/zorblat/plan.md', 'node_modules/zorblat/a.js'],
+      false
+    )
+    expect(await tried(repo, 'Read docs/zorblat/plan.md.')).toBe('repo-path')
+    expect(await tried(repo, 'Read node_modules/zorblat/a.js.')).toBe('ok')
+  })
+})
+
+describe('an accept that was half done', () => {
+  it('publishes once when the proposal cannot be removed', async () => {
+    const repo = await makeRepo('dev/half')
+    const root = freshRoot()
+    const id = await proposed(root, repo)
+    await fs.chmod(path.join(root, 'pending'), 0o500)
+    try {
+      const first = await accept(root, id)
+      expect(first).toMatchObject({ ok: true, uncleared: true })
+      expect(await accept(root, id)).toMatchObject({ ok: true, uncleared: true })
+    } finally {
+      await fs.chmod(path.join(root, 'pending'), 0o700)
+    }
+    const last = await accept(root, id)
+    expect(last).toMatchObject({ ok: true })
+    expect(last).not.toHaveProperty('uncleared')
+    expect(await readGlobalPages(root)).toHaveLength(1)
+    expect((await listGlobal(root)).pending).toEqual([])
+  })
+
+  it('writes nothing new when the proposal outlived its page', async () => {
+    const repo = await makeRepo('dev/crash')
+    const root = freshRoot()
+    const id = await proposed(root, repo)
+    const file = path.join(root, 'pending', `${id}.md`)
+    const kept = await fs.readFile(file, 'utf8')
+    const sources = await fs.readFile(path.join(root, 'sources.json'), 'utf8')
+    const first = await accept(root, id)
+    await fs.writeFile(file, kept)
+    await fs.writeFile(path.join(root, 'sources.json'), sources)
+    expect(await accept(root, id)).toEqual(first)
+    expect(await readGlobalPages(root)).toHaveLength(1)
+    expect(await rejectProposal(root, id)).toMatchObject({ error: 'PROPOSAL_NOT_FOUND' })
+  })
+})
+
+describe('one file that cannot be read', () => {
+  it('does not hide the others, and is said once', async () => {
+    const repo = await makeRepo('dev/broken')
+    const root = freshRoot()
+    await accept(root, await proposed(root, repo))
+    await proposed(root, repo)
+    const bad = path.join(root, 'rules', 'bad.md')
+    const waiting = path.join(root, 'pending', 'p-0000bad0.md')
+    for (const file of [bad, waiting]) {
+      await put(file)
+      await fs.chmod(file, 0o000)
+    }
+    if (process.getuid?.() === 0) return
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(await readGlobalPages(root)).toHaveLength(1)
+      expect((await listGlobal(root)).accepted).toHaveLength(1)
+      expect((await listGlobal(root)).pending).toHaveLength(1)
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes('bad.md'))).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+      await fs.chmod(bad, 0o600)
+      await fs.chmod(waiting, 0o600)
+    }
+  })
+})
+
+describe('a page that quotes a tool', () => {
+  it('says so while it waits, and not once it is accepted', async () => {
+    const repo = await makeRepo('dev/quoting')
+    const root = freshRoot()
+    const res = await propose(root, repo, 'Retry the call once.', { taint: 'tool-output' })
+    if (!res.ok) throw new Error(res.detail)
+    expect((await listGlobal(root)).pending[0]).toMatchObject({ tainted: true })
+    await accept(root, res.proposalId)
+    const [file] = await fs.readdir(path.join(root, 'gotchas'))
+    expect(await fs.readFile(path.join(root, 'gotchas', file), 'utf8')).not.toContain('taint')
+  })
+})
