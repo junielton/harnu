@@ -7487,7 +7487,7 @@ Walks, Pull requests on GitHub and Open WORKTREE.md are no longer in this menu (
   confirm (title "Turn on memory consolidation", subtitle = folder basename)
   whose body is two paragraphs 8px apart, `folderMenu.memoryConsolidationDisclosure`
   (what is sent, that it goes to Anthropic, and that another provider means it does
-  not run) and `folderMenu.memoryConsolidationRollupDisclosure` (what moves on disk, with any provider)
+  not run) and `folderMenu.memoryConsolidationRollupDisclosure` (what moves on disk, with another provider too, except digests still waiting to be read)
   (12.5px / 19px, `--text-2`). Its footer is Cancel (ghost, initial focus)
   and "Turn on" (primary). Esc, the scrim and ✕ cancel: the switch stays off.
 
