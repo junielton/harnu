@@ -837,6 +837,7 @@
       "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
       "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
       "otherModel": "{n} sessão ficou de fora: a Anthropic não a respondeu diretamente, ou não foi possível ler o transcript | {n} sessões ficaram de fora: a Anthropic não as respondeu diretamente, ou não foi possível ler os transcripts",
+      "digestsOffIn": "Não rodou: os digests de sessão estão desligados na pasta “{folder}”.",
       "settingsUnreadableIn": "Não rodou: não foi possível ler um arquivo de configurações do Claude na pasta “{folder}”. Corrija o arquivo para a consolidação voltar a rodar.",
       "transcriptsUnreadableIn": "Não rodou: o Harnu não consegue abrir a pasta “{folder}”, então não dá para saber quem respondeu nas sessões em espera. A consolidação aguarda até conseguir.",
       "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",

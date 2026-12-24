@@ -6535,7 +6535,8 @@ worktree (as its sidebar row does) when it is not the repo's own folder.
 A settings file that cannot be read says that, not that another provider is used. A folder of
 transcripts that cannot be opened is named by its path (from `~` where it is under the home directory),
 and the line says consolidation waits until it can be opened. Where every session still waiting ran in a
-folder with session digests off, it says that; where the digest switch file cannot be read, it shows the
+folder with session digests off, it says that, naming the folder (`memoryPane.sweep.digestsOffIn`, the
+first of them) where the repository's own switch is on; where the digest switch file cannot be read, it shows the
 injection line's message (`memoryPane.injection.digestsUnreadable`), naming the file. When sessions were
 left out because Anthropic did not answer them directly, or their transcript could not be read, the line ends with their count,
 after a middle dot. No icon and no

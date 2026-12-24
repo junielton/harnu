@@ -67,6 +67,7 @@ watch(tabs, (next) => {
 /** The last beat in words: what a tick did, how it ended, or why it did not run. */
 /** The reasons that name where they were found: a worktree, a folder or a file. */
 const IN_FOLDER: Record<string, string> = {
+  'digests-off': 'memoryPane.sweep.digestsOffIn',
   'other-provider': 'memoryPane.sweep.otherProviderIn',
   'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn',
   'transcripts-unreadable': 'memoryPane.sweep.transcriptsUnreadableIn',

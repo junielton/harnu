@@ -837,6 +837,7 @@
       "timeout": "Session {session} was not consolidated: the call took too long",
       "stopped": "Stopped on session {session}: someone started working here",
       "otherModel": "{n} session left out: it was not answered by Anthropic directly, or its transcript could not be read | {n} sessions left out: they were not answered by Anthropic directly, or their transcripts could not be read",
+      "digestsOffIn": "Not run: session digests are off in the folder “{folder}”.",
       "settingsUnreadableIn": "Not run: a Claude settings file in the folder “{folder}” cannot be read. Fix it, and consolidation runs again.",
       "transcriptsUnreadableIn": "Not run: Harnu cannot open the folder “{folder}”, so it cannot tell who answered in the sessions waiting. Consolidation waits until it can.",
       "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
