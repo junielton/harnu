@@ -681,6 +681,8 @@ describe('foreign changes', () => {
     const sid = await started(w)
     await w.hook(sid, 'UserPromptSubmit')
     await w.write('lib.ts', 'the operator\n')
+    // A change under 10 ms old is not yet anybody's (`STAMP_GRAIN_MS`), and a fast machine gets here sooner.
+    await new Promise((done) => setTimeout(done, 50))
     await w.shell(sid, () => w.write('new.ts', 'made\n'))
     await w.edit(sid, 'lib.ts', 'the operator\nand the worker\n')
     await w.hook(sid, 'Stop')
