@@ -144,6 +144,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   const owners = new Map<string, string>()
   const answers = new Map<string, DigestRefusal | null>()
   let answersOf = ''
+  /** A build that could not finish, and when: a search asks for no other until this is old. */
+  const failed = new Map<string, number>()
   let closed = false
 
   /** The switch's answer, remembered until the switch changes: asking can cost a git process. */
@@ -161,7 +163,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     let answer = answers.get(key)
     if (answer === undefined) {
       answer = await deps.refusal({ folder, ownerRepo: checkout, lastAt })
-      answers.set(key, answer)
+      // The switch may have changed while this was asked: an answer from before is not kept.
+      if (stamp === answersOf) answers.set(key, answer)
     }
     return answer
   }
@@ -199,7 +202,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         continue
       }
       const probe = await probeGitIdentity(folder)
-      // Git did not answer: the folder is placed nowhere, and what is indexed of it stays.
+      // Git did not answer: the folder is placed nowhere this time, and a build of one repository
+      // keeps what it holds of it.
       if (probe.state === 'unknown') {
         unplaced.set(folder, only ? [only] : [])
         continue
@@ -316,6 +320,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       await atomicWriteFile(file, text, 0o600)
     }
     looked.set(checkout, { at: now(), stamp, dirs })
+    failed.delete(checkout)
   }
 
   /** The files of repositories with no session left, and what an interrupted write left behind. */
@@ -337,6 +342,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       try {
         await buildRepository(checkout, repo)
       } catch (err) {
+        failed.set(checkout, now())
         console.warn('[prompt-index] not built', (err as Error).message)
       }
     }
@@ -401,9 +407,12 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     await refusal(checkout, checkout, null)
     const raw = await readOrNull(join(deps.dir(), fileName(checkout)))
     const sessions = raw === null ? null : await parseIndex(raw, checkout, pause)
+    // On a disk that takes no write, each search would read every transcript again for nothing.
+    const failing = now() - (failed.get(checkout) ?? -Infinity) < OLD_AFTER_MS
+    const ask = mayBuild && !failing
     if (!sessions) {
-      if (mayBuild) void refresh(checkout)
-      return { promptIndex: mayBuild ? 'building' : 'unavailable' }
+      if (ask) void refresh(checkout)
+      return { promptIndex: ask ? 'building' : 'unavailable' }
     }
     let old = await isOld(checkout, sessions)
     const allowed: IndexedSession[] = []
@@ -431,11 +440,12 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         break
       }
     }
-    if (old && mayBuild) void refresh(checkout)
+    if (old && ask) void refresh(checkout)
     const building = pending.has(checkout) || pending.has(EVERY)
+    const incomplete = building ? 'building' : old && failing ? 'unavailable' : null
     return {
       ...(prompts.length ? { prompts } : {}),
-      ...(building ? { promptIndex: 'building' as const } : {})
+      ...(incomplete ? { promptIndex: incomplete } : {})
     }
   }
 
