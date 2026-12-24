@@ -244,6 +244,50 @@ describe('Memory pane — graph tab', () => {
     expect(resolveAnchor(rect)?.text).toBe(`Armadilha · ${TITLE}`)
   })
 
+  it('says a root page by its title alone on hover', async () => {
+    graph = sample()
+    graph.nodes.push(page('hot', 'hot', 'Where we left off'))
+    graph.edges.push({ from: 'hot', to: 'decisions' })
+    const w = await openGraph()
+    const text = (id: string): string | undefined =>
+      resolveAnchor(cell(w, id)!.querySelector('rect'))?.text
+
+    expect(text('decisions')).toBe('Decisions')
+    expect(text('hot')).toBe('Where we left off')
+    expect(text('roadmap/T1')).toBe('Card · Read the links')
+  })
+
+  it('opens a large graph where it can be read, with the canvas zoom controls', async () => {
+    const nodes = Array.from({ length: 80 }, (_, i) => page(`pages/n${i}`, 'card', `Page ${i}`))
+    graph = {
+      ...sample(),
+      nodes,
+      edges: Array.from({ length: 40 }, (_, i) => ({
+        from: nodes[i * 2].id,
+        to: nodes[i * 2 + 1].id
+      })),
+      totalNodes: nodes.length
+    }
+    const w = await open()
+    await selectTab(w, 'graph')
+    await waitFor('the graph to be drawn', () => cell(w, 'pages/n0') !== null && drawn(w))
+    const zoom = (): number =>
+      Number(
+        /matrix\(([^,]+)/.exec(
+          w.element.querySelector('.x6-graph-svg-viewport')!.getAttribute('transform')!
+        )![1]
+      )
+
+    expect(zoom()).toBe(0.75)
+    expect(w.find('[data-testid="memory-graph-zoom"]').text()).toBe('75%')
+
+    await w.find('button[aria-label="Fit to view"]').trigger('click')
+    expect(zoom()).toBeLessThan(0.75)
+    await w.find('button[aria-label="Zoom in"]').trigger('click')
+    await w.find('button[aria-label="Zoom out"]').trigger('click')
+    expect(w.find('[data-testid="memory-graph-zoom"]').text()).toMatch(/%$/)
+  })
+
   it('says there is nothing to draw when no page links to another', async () => {
     graph = { ...sample(), nodes: sample().nodes.slice(0, 1), edges: [] }
     const w = await open()
@@ -304,7 +348,7 @@ describe('Memory pane — graph tab', () => {
 
     root.setProperty('--color-accent', '#aaaaaa')
     root.setProperty('--color-text-3', '#bbbbbb')
-    useThemeStore().set('default-light')
+    useThemeStore().set('light')
     await waitFor('the new colours', () => stroke() === '#aaaaaa' && arrows().includes('#bbbbbb'))
 
     expect(arrows()).toContain('#bbbbbb')
