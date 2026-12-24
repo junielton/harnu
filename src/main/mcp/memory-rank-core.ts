@@ -45,7 +45,7 @@ const TIERS: Readonly<Record<string, number>> = {
 }
 const OTHER_TIER = 0.6
 
-/** A page added by a link whose seeds all lack words stands after every page with a hit. */
+/** A page added by a link, one of whose seeds lacks words, stands after every page with a hit. */
 const LINK_LAST = Number.MAX_SAFE_INTEGER
 
 /** The most matching lines one page gives. */
@@ -258,7 +258,8 @@ export function rankMemoryQuery(input: RankInput): RankedAnswer {
     const entry = input.index?.pages[page]
     if (found.has(page) || !entry) continue
     const { title, kind } = entry
-    // A page with only some of the words brings no neighbour in ahead of a page with words.
+    // A page with only some of the words brings no neighbour in ahead of a page with words, even
+    // one that a page with them all reaches too.
     groups.set(page, from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0)
     const missing = input.missingOf?.(page) ?? []
     all.push({
