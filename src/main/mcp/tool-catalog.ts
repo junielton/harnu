@@ -548,11 +548,6 @@ export interface McpToolDef {
   handler?: (input: Record<string, unknown>, ctx: ToolHandlerCtx) => Promise<CallToolResult>
 }
 
-/**
- * The M1 tool catalog. Reads (`get_*`/`list_*`) are `mutates:false` and skip
- * the approval gate; the mutating tools are `mutates:true` and require it (per
- * their gate fields above). No destructive worktree op is present by design.
- */
 // ---- Automations P6 S-4: the shape of a worker's deal -------------------------------------------
 
 const WORKER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -687,6 +682,11 @@ const TAB_ID_ACT =
 const tabIdField = (describe: string): z.ZodOptional<z.ZodString> =>
   z.string().min(1).max(40).optional().describe(describe)
 
+/**
+ * The M1 tool catalog. Reads (`get_*`/`list_*`) are `mutates:false` and skip
+ * the approval gate; the mutating tools are `mutates:true` and require it (per
+ * their gate fields above). No destructive worktree op is present by design.
+ */
 export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'get_fleet',
@@ -2300,7 +2300,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'start_worker',
     description:
-      "Start a worker: a session Harnu runs toward one goal until a fact ends it (usually a PR merging). Its process ends whenever its turn does; Harnu wakes it when something it watches changes (a red check, a conflict, a collaborator's review), and it gives up and asks the operator after `limits`. Runs free, like create_session: it has the same power. ACK: `{ ok, workerId, state, waiting? }` (`waiting` says why it has not started: `window`, `slot`, `folder` or `usage-limit`). Refusals: WORKER_LIMIT (5 live per starting session, 20 in all), WORKER_EXISTS with the `workerId` that already has that PR, WORKER_CANNOT_START_WORKER (you are a worker), RUN_CANNOT_START_WORKER (you are an automation's run). Not create_worker, which makes a recurring automation.",
+      "Start a worker: a session Harnu runs toward one goal until a fact ends it (usually a PR merging). Its process ends whenever its turn does; Harnu wakes it when something it watches changes (a red check, a conflict, a collaborator's review), and it gives up and asks the operator after `limits`. Runs free, and the worker is stronger than a create_session child: it keeps the folder's startup permission mode (bypass included, where the folder is set so) and holds every Harnu verb, unattended. A worker finished by a mission step only claims that step's criteria, never settles them. ACK: `{ ok, workerId, state, waiting? }` (`waiting` says why it has not started: `window`, `slot`, `folder` or `usage-limit`). Refusals: WORKER_LIMIT (5 live per starting session, 20 in all), WORKER_EXISTS with the `workerId` that already has that PR, WORKER_CANNOT_START_WORKER (you are a worker), RUN_CANNOT_START_WORKER (you are an automation's run). Not create_worker, which makes a recurring automation.",
     inputSchema: StartWorkerSchema,
     mutates: true,
     op: 'start_worker',

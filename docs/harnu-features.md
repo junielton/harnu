@@ -465,8 +465,10 @@ them something, point them at it rather than improvising the method.
 **Workers — hand one goal to a session and leave.**
 `start_worker({ folder, goal, finish, brief?, wakes?, limits?, sessionId? })` starts a session
 that works toward `goal` until a fact ends it, usually a PR merging. Its process ends with each
-turn (asleep it costs nothing) and Harnu wakes it when what it watches changes. Runs free, as
-`create_session` does. When the operator is about to sit and wait on a PR, offer to hand it off.
+turn (asleep it costs nothing) and Harnu wakes it when what it watches changes. It runs free, and
+is STRONGER than a `create_session` child: it keeps the folder's startup permission mode (bypass
+included, where the folder is set so) and holds every Harnu verb, unattended. When the operator is
+about to sit and wait on a PR, offer to hand it off.
 
 - `finish` (Harnu judges it, never the worker): `{ kind: 'pr', repo: 'owner/name', number }`
   (merged or closed), `{ kind: 'checks', repo, branch, times }` (green that many times in a row),
@@ -479,7 +481,8 @@ turn (asleep it costs nothing) and Harnu wakes it when what it watches changes. 
   comment wakes it, and nothing under the operator's GitHub login does.
 - `limits: { days?, wakes? }`: 7 days or 10 wakes by default (at most 30 and 50), then it asks the
   operator. Put in `brief` (4,000 characters) what it will not find alone, and pass your own
-  `sessionId`.
+  `sessionId`: with no `brief`, its first prompt gets a summary of your session, unless your folder
+  is blocked for agents.
 - ACK `{ ok, workerId, state, waiting? }`; `waiting` is `window` (no Harnu window open), `slot`
   (2 workers are awake), `folder` (another session is working there) or `usage-limit`.
 - `WORKER_LIMIT` (5 live per starting session, 20 in all), `WORKER_EXISTS` with the `workerId`
@@ -496,7 +499,8 @@ turn (asleep it costs nothing) and Harnu wakes it when what it watches changes. 
 **When you are the worker** (your first prompt says so and gives your worker id): do what you can,
 commit and push, and end your turn; never wait or poll. Ask with `AskUserQuestion`, never in prose.
 `finish_worker({ workerId, summary })` is only for a `confirm` finish: it files "Is it done?" for
-the operator and ends nothing; any other caller or finish gets `NOT_A_CONFIRM_WORKER`. A session
+the operator and ends nothing; any other caller or finish gets `NOT_A_CONFIRM_WORKER`. With a
+`step` finish, `mission_settle_ac` on that step only records your claim, never settles. A session
 you start (`create_session`, or a card your `submit_manifest` stamps) gets no Harnu verbs, now or
 on resume.
 
@@ -552,11 +556,9 @@ you write a worker's prompt, report findings with `notify` and a `key`, not ever
 **List workers — `list_workers({ folder? })`.** An automation row (`kind: 'automation'`) has id, name, a
 redacted `folderAlias`, `mode`, `everyMinutes`, `enabled`, the last run outcome, and
 `agentControllable`. Omit `folder` for every folder. Only interval automations are listed, each
-under its first folder
-(a `folder` scope matches that first folder only); `list_automations` shows the rest and every
-project. `create_worker`, `list_workers`, `update_worker` and
-`delete_worker` are all absent from the `observe` allowlist — a tick can never mint,
-enumerate, change or delete heartbeats.
+under its first folder (a `folder` scope
+matches that first folder only); `list_automations` shows the rest and every project. An `observe` tick may only `list_workers`: `create_worker`, `update_worker`,
+`delete_worker`, `start_worker` and `finish_worker` are absent from its allowlist.
 
 **Fix an automation — `update_worker({ id, set })`.** `id` comes from `create_worker`'s ACK or
 `list_workers`; `set` takes any subset of

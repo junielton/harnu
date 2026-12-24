@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Hand a goal to a worker and stop watching it.** Ask a session to hand work off and Harnu runs a worker: a session with one goal, usually getting a pull request merged. Between events it has no process and uses no tokens. A failed check, a conflict with the base branch or a review from a collaborator wakes it, and it ends by itself when the pull request merges or closes (or when a card or mission step is done, or when you confirm it). After 7 days or 10 wakes it stops and asks you, and at most 2 work at once. A worker can't start other workers, changing or ending one through a session asks you first, and other sessions can't archive a live worker's session. There is no screen for workers yet: sessions start and list them.
+- **Hand a goal to a worker and stop watching it.** Ask a session to hand work off and Harnu runs a worker: a session with one goal, usually getting a pull request merged. Between events it has no process and uses no tokens. A failed check, a conflict with the base branch or a review from a collaborator wakes it, and it ends by itself when the pull request merges or closes (or when a card or mission step is done, or when you confirm it). After 7 days or 10 wakes it stops and asks you, and at most 2 work at once. A worker runs unattended with its folder's permission setting (bypass included, if the folder is set that way) and every Harnu tool. It can't start other workers, changing or ending one through a session asks you first, and other sessions can't archive a live worker's session. There is no screen for workers yet: sessions start and list them.
 
 ## 2026-12-23
 

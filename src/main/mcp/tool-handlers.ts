@@ -394,7 +394,6 @@ export type HandlerCaller =
    * the verbs that start or end work read it.
    */
   | { kind: 'worker'; scope: JobScope }
-  | { kind: 'worker'; scope: JobScope }
 
 /** Everything a handler may need beyond its own validated `input`. */
 export interface ToolHandlerCtx {
@@ -3295,6 +3294,37 @@ async function isPinned(folder: string): Promise<boolean> {
   return (await readUserProjects()).projects.some((p) => p.path === wanted)
 }
 
+/**
+ * Whether a session's transcript may be read into a worker's first prompt: Harnu knows its folder
+ * (the scan, then the two in-flight registries, as the gate resolves a `sessionId`) and the operator
+ * has not blocked it. Read from disk, not from `ctx`: a call the operator confirmed carries none.
+ */
+async function isReadableSource(
+  sessionId: string,
+  folders: readonly FolderEntry[]
+): Promise<boolean> {
+  const folder =
+    folders.flatMap((f) => f.sessions).find((s) => s.sessionId === sessionId)?.projectPath ??
+    listInflightSessions().find((e) => e.syntheticId === sessionId)?.folderPath ??
+    inFlightFolderFor(sessionId)
+  if (!folder) return false
+  const denied = (await readUserProjects()).projects
+    .filter((p) => p.agentDenied === true)
+    .map((p) => p.path)
+  const home = os.homedir()
+  const real = await realPathLookup([folder, ...denied], home)
+  return !isFolderDenied(real(folder), denied.map(real), home)
+}
+
+const workerExists = (workerId: string): CallToolResult => ({
+  ...textResult({
+    error: 'WORKER_EXISTS',
+    workerId,
+    message: 'That PR already has a worker: this one.'
+  }),
+  isError: true
+})
+
 const startWorkerHandler: Handler = async (args, ctx) => {
   if (ctx.caller?.kind === 'run') {
     return errorResult(
@@ -3319,9 +3349,21 @@ const startWorkerHandler: Handler = async (args, ctx) => {
   const wakes = parsed.data.wakes ?? defaultWakes(finish)
   const wrong = pointlessWake(wakes, finish.kind === 'pr' || finish.kind === 'checks')
   if (wrong) return errorResult(wrong)
+  // Refused before anything is written, since adoption pins the folder. The engine judges both again,
+  // inside the store's own write.
+  const taken = finish.kind === 'pr' ? engine.workerForPr(finish) : undefined
+  if (taken) return workerExists(taken.id)
+  const full = workerLimit(
+    engine.list().filter((j) => j.state !== 'finished'),
+    sid
+  )
+  if (full) return errorResult(`${full.code}: ${full.error}`)
   // The window starts a session only in a folder it knows. A pinned one with no session yet is not
   // in the scan, and adopting it again would replace the operator's entry (alias, trust flags).
-  const known = ctx.folders.some((f) => path.resolve(f.path) === folder) || (await isPinned(folder))
+  const scanned = await scanFolders()
+  // The declared session is counted for its limit either way; only a readable one is a source.
+  const source = sid && (await isReadableSource(sid, scanned)) ? sid : undefined
+  const known = scanned.some((f) => path.resolve(f.path) === folder) || (await isPinned(folder))
   if (!known) {
     try {
       await adoptExistingFolder(folder)
@@ -3339,20 +3381,13 @@ const startWorkerHandler: Handler = async (args, ctx) => {
       wakes,
       limits: { ...DEFAULT_LIMITS, ...limits },
       origin: { by: 'session', ...(sid ? { sessionId: sid } : {}) },
-      ...(sid ? { sourceSessionId: sid } : {})
+      ...(source ? { sourceSessionId: source } : {})
     },
     (live) => workerLimit(live, sid)
   )
   if (!started.ok) {
     if (started.code !== 'WORKER_EXISTS') return errorResult(`${started.code}: ${started.error}`)
-    return {
-      ...textResult({
-        error: 'WORKER_EXISTS',
-        workerId: started.workerId,
-        message: 'That PR already has a worker: this one.'
-      }),
-      isError: true
-    }
+    return workerExists(started.workerId)
   }
   const { job } = started
   return textResult({
@@ -3361,6 +3396,49 @@ const startWorkerHandler: Handler = async (args, ctx) => {
     state: job.state,
     ...(job.waiting ? { waiting: job.waiting } : {})
   })
+}
+
+/** The folder's own startup permission mode: a worker's session is not downgraded. */
+async function startupPermissionMode(folder: string): Promise<string> {
+  const config = await getResolvedConfig(folder)
+  return config.dangerouslySkipPermissions
+    ? 'bypassPermissions'
+    : (config.permissionMode ?? 'default')
+}
+
+/** What the operator reads under "Ask before agent actions", before a worker verb runs. */
+export async function workerConfirm(
+  op: 'start_worker' | 'finish_worker',
+  args: Record<string, unknown>,
+  folder: string
+): Promise<{ prompt: string; permissionMode: string }> {
+  const raw = JSON.stringify(args, null, 2)
+  if (op === 'finish_worker') {
+    const parsed = FinishWorkerSchema.safeParse(args)
+    const job = parsed.success ? workerEngine()?.get(parsed.data.workerId) : undefined
+    const prompt =
+      parsed.success && job
+        ? `Worker ${job.id} says its goal is done. Allowing this files "Is it done?" for you, and ends nothing.\n\nGoal:\n${job.goal}\n\nSummary:\n${parsed.data.summary}`
+        : `An agent asks to finish a worker in:\n  ${folder}\n\n${raw}`
+    return { prompt, permissionMode: 'default' }
+  }
+  const permissionMode = await startupPermissionMode(folder)
+  const parsed = StartWorkerSchema.safeParse(args)
+  if (!parsed.success) {
+    return { prompt: `Start a worker in:\n  ${folder}\n\n${raw}`, permissionMode }
+  }
+  const { goal, finish, brief, wakes, limits } = parsed.data
+  const { days, wakes: most } = { ...DEFAULT_LIMITS, ...limits }
+  const prompt = [
+    `Hand a goal to a worker in:\n  ${folder}`,
+    `It runs unattended in this folder's startup permission mode (${permissionMode}), with every Harnu verb.`,
+    `Goal:\n${goal}`,
+    `Brief:\n${brief || 'None given. Harnu may summarize the starting session instead.'}`,
+    `Finish: ${JSON.stringify(finish)}`,
+    `Wakes: ${JSON.stringify(wakes ?? defaultWakes(finish))}`,
+    `Limits: ${days} days, ${most} wakes`
+  ].join('\n\n')
+  return { prompt, permissionMode }
 }
 
 const finishWorkerHandler: Handler = async (args, ctx) => {
@@ -5044,6 +5122,18 @@ function unknownProviderLinkRef(args: Record<string, unknown>): string | null {
   return null
 }
 
+/** A worker built the step that finishes it: its check of that step is a claim, as a step worker's is. */
+function buildsOwnFinish(args: Record<string, unknown>, ctx: ToolHandlerCtx): boolean {
+  if (ctx.caller?.kind !== 'worker') return false
+  const job = workerEngine()?.get(ctx.caller.scope.workerId)
+  // A worker Harnu cannot read gets no benefit of the doubt.
+  if (!job) return true
+  const { finish } = job
+  return (
+    finish.kind === 'step' && finish.missionId === args.missionId && finish.stepId === args.stepId
+  )
+}
+
 /** Run one v4 verb: the folder's gate, the caller from the transport, then S-24's `runV4`. */
 async function runV4Call(
   op: V4Op,
@@ -5061,7 +5151,8 @@ async function runV4Call(
   // BUG-33 AC5: the response already went out as TOOL_TIMEOUT — abort before writing.
   if (ctx.deadlineFlag?.fired) return errorResult('DEADLINE_FIRED')
   const out = await runV4(op, folder, who.actor, args, v4Deps, {
-    claimsOnly: ctx.caller?.kind === 'scoped' && claimsOnly(ctx.caller.scope)
+    claimsOnly:
+      (ctx.caller?.kind === 'scoped' && claimsOnly(ctx.caller.scope)) || buildsOwnFinish(args, ctx)
   })
   return out.ok ? textResult(out) : errorResult(out.error)
 }

@@ -43,7 +43,9 @@ const ALLOWED_VERBS = [
   'browser_patch',
   'create_card',
   'update_card',
-  'notify'
+  'notify',
+  // Automations P6: an observe run may list workers, and nothing more of them.
+  'list_workers'
 ]
 
 const DENIED_VERBS = [
@@ -74,7 +76,6 @@ const DENIED_VERBS = [
   'memory_append',
   'draw_canvas',
   'create_worker',
-  'list_workers',
   'orchestrator_arm',
   'orchestrator_disarm',
   'stop_containers',

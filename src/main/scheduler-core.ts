@@ -379,6 +379,8 @@ const OBSERVE_ALLOW_VERBS: readonly string[] = [
   // T445: read-only, so a delivery-watchdog can report how many items are ready to clean. Its sibling
   // `release_worktree` writes a mark and belongs on the deny list below.
   'list_cleanup',
+  // Automations P6: an observe run may only list workers; every verb that acts on one stays denied.
+  'list_workers',
   // T614 (T611 U3): the GitHub budget snapshot, read from Harnu's in-memory tracker (no `gh` call), so a
   // watcher can slow its own polling.
   'github_budget',

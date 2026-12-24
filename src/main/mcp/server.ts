@@ -57,7 +57,12 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { parseMcpRequest, BODY_MAX } from './http-guard'
 import { type McpOp, type McpToolDef } from './tool-catalog'
-import { WIRED_TOOLS, type HandlerCaller, type ToolHandlerCtx } from './tool-handlers'
+import {
+  WIRED_TOOLS,
+  workerConfirm,
+  type HandlerCaller,
+  type ToolHandlerCtx
+} from './tool-handlers'
 import { getContainersService } from '../containers/containers-ipc'
 import { containersConfirmPrompt } from './containers-listing'
 import { updateAutomationConfirmPrompt } from './automation-confirm'
@@ -895,6 +900,9 @@ async function buildConfirmDisclosure(
         `This removes its definition and its run history in every project for good, and stops any run going — there is no undo. Disable it instead (update_automation) if you might want it back.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    case 'start_worker':
+    case 'finish_worker':
+      return { ...(await workerConfirm(op, args, folder)), nonDefaultFlags: [], commands: [] }
     case 'delete_worker': {
       // T316: unlike update_worker (silent-allowed), this verb ALWAYS reaches
       // this confirm — the only safety net before an irreversible delete that
@@ -969,6 +977,15 @@ async function folderSettingsAllowsVerb(folder: string, op: McpOp): Promise<bool
  * then disclose / actuate / deny accordingly. Every exit is audited.
  */
 
+/** Whether the worker a `start_worker` answer names is over, so replaying the answer starts nothing. */
+function startedWorkerEnded(result: CallToolResult | undefined): boolean {
+  const first = result?.content[0]
+  const engine = workerEngine()
+  if (!engine || first?.type !== 'text') return false
+  const { workerId } = JSON.parse(first.text) as { workerId?: string }
+  return !!workerId && (engine.get(workerId)?.state ?? 'finished') === 'finished'
+}
+
 /**
  * T120: the ONE call site that runs a tool's actuation — `def.handler`, wired
  * onto every entry of {@link WIRED_TOOLS} by `tool-handlers.ts`. Replaces the
@@ -1030,7 +1047,16 @@ export async function actuate(
     // 'in-flight' as a side effect, so the "this is a retry-after-failure"
     // signal only exists to read right now.
     const retriedAfterFailure = wasRecentlyFailed(callId)
-    const existing = beginCall(callId)
+    let existing = beginCall(callId)
+    // Automations P6: once the worker it started has finished, the same words start another one.
+    if (
+      def.op === 'start_worker' &&
+      existing?.status === 'applied' &&
+      startedWorkerEnded(existing.result)
+    ) {
+      completeCall(callId, 'failed', existing.result!)
+      existing = beginCall(callId)
+    }
     if (existing) {
       // Only 'in-flight' and 'applied' land here now — 'failed' never blocks.
       appendAudit({

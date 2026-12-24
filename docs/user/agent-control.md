@@ -360,7 +360,9 @@ A **worker** is a session Harnu runs toward one goal, usually getting a pull req
 
 **A fact ends it, not the worker's opinion:** the pull request is merged or closed, the branch's checks pass a number of times in a row, a mission step or a roadmap card is done, or you say so. In that last case the worker asks "Is it done?" and ends nothing itself. After 7 days or 10 wakes (unless the session set other limits) it stops and asks you instead of going on. One session can have 5 workers, and there can be 20 in all.
 
-**What it may do.** A worker has the same reach as any new session in that folder. It can't start another worker, and the sessions it starts get no Harnu tools. An automation's run can't start a worker either.
+**What it may do.** A worker keeps the folder's startup permission mode, including bypass if that is how the folder is set, and has every Harnu tool. That is more than a session another session starts, which is never given bypass or the Harnu tools. It runs unattended, so hand off work in a folder you would trust that way. It can't start another worker, the sessions it starts get no Harnu tools, and if a mission step is what finishes it, it can't settle that step's checks, only report them as done. An automation's run can't start a worker either, though a read-only one may list them.
+
+If you turned on "Ask before agent actions", starting a worker shows you its goal, brief, finish, wake events, limits and permission mode before anything runs.
 
 **Changing or ending one.** A session can change a worker's goal, brief, wake events or limits, or end it. Each of those stops to ask you first. Ending a worker changes nothing on GitHub or in git, and its session and transcript stay.
 

@@ -19,6 +19,10 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   denied: [] as string[],
   pinned: [] as string[],
+  /** What the folder scan sees. */
+  scanned: [] as Array<{ path: string; sessions: Array<Record<string, string>> }>,
+  /** The folder's resolved boot config, for what a confirm discloses. */
+  config: {} as Record<string, unknown>,
   /** The engine `workerEngine()` answers with: each test builds its own. */
   engine: null as unknown,
   adopted: [] as string[]
@@ -90,11 +94,11 @@ vi.mock('../../src/main/claude-config', async (importOriginal) => ({
     _cwd: string | undefined,
     base: string[]
   ): Promise<{ args: string[]; env: Record<string, string> }> => ({ args: [...base], env: {} }),
-  getResolvedConfig: async (): Promise<Record<string, unknown>> => ({})
+  getResolvedConfig: async (): Promise<Record<string, unknown>> => h.config
 }))
 vi.mock('../../src/main/claude-reader', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  scanFolders: async (): Promise<unknown[]> => []
+  scanFolders: async (): Promise<unknown[]> => h.scanned
 }))
 vi.mock('../../src/main/user-projects', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -122,7 +126,15 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 
-import { handleToolCall, callerOfScope, type McpCaller } from '../../src/main/mcp/server'
+import {
+  handleToolCall,
+  callerOfScope,
+  registerMcpServer,
+  type McpCaller
+} from '../../src/main/mcp/server'
+import { writeMcpAsk, writeMcpEnabled } from '../../src/main/mcp/prefs'
+import { writeMission } from '../../src/main/missions/write'
+import { appendWorked } from '../../src/main/missions/sessions'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../../src/main/mcp/tool-handlers'
 import { planToolCall } from '../../src/main/mcp/plan-tool-call'
 import {
@@ -189,6 +201,8 @@ beforeEach(async () => {
   h.denied = []
   h.adopted = []
   h.pinned = []
+  h.scanned = []
+  h.config = {}
   h.engine = null
   scopes.length = 0
   repo = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-worker-verbs-repo-'))
@@ -351,6 +365,7 @@ async function engineThatSpawns(): Promise<JobEngine> {
 describe('start_worker', () => {
   it('starts a worker on its PR with the default deal, and answers its id and state', async () => {
     const e = await engine()
+    h.scanned = [{ path: repo, sessions: [{ sessionId: SID, projectPath: repo }] }]
     const args = deal({ sessionId: `claude:${SID}`, brief: 'Keep the diff small.' })
     const ack = await call('start_worker', args)
 
@@ -652,6 +667,142 @@ describe('start_worker', () => {
   })
 })
 
+describe('start_worker, after review', () => {
+  const SRC = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const temp = (name: string): Promise<string> => fs.mkdtemp(path.join(realTmpdir(), name))
+  const scan = (folder: string): void => {
+    h.scanned = [{ path: folder, sessions: [{ sessionId: SRC, projectPath: folder }] }]
+  }
+
+  it('reads no transcript of a session in a blocked folder, and still counts it for the limit', async () => {
+    const e = await engine({ window: false })
+    const blocked = await temp('harnu-worker-verbs-blocked-')
+    scan(blocked)
+    h.denied = [blocked]
+    const made = await call('start_worker', deal({ sessionId: SRC }))
+    const job = e.get(made.workerId as string)!
+    expect(job.sourceSessionId).toBeUndefined()
+    expect(job.origin).toEqual({ by: 'session', sessionId: SRC })
+  })
+
+  it('reads no transcript of a session it cannot place', async () => {
+    const e = await engine({ window: false })
+    const made = await call('start_worker', deal({ sessionId: SRC }))
+    expect(e.get(made.workerId as string)!.sourceSessionId).toBeUndefined()
+  })
+
+  it('takes a session of a folder that is not blocked as the source of its first prompt', async () => {
+    const e = await engine({ window: false })
+    scan(repo)
+    const made = await call('start_worker', deal({ sessionId: SRC }))
+    expect(e.get(made.workerId as string)!.sourceSessionId).toBe(SRC)
+  })
+
+  it('adopts no folder for a start it refuses', async () => {
+    const e = await engine({ window: false })
+    for (let i = 0; i < 5; i++) await call('start_worker', deal({ sessionId: SID }))
+    const elsewhere = await temp('harnu-worker-verbs-other-')
+    h.adopted = []
+    const sixth = await call('start_worker', deal({ folder: elsewhere, sessionId: SID }))
+    expect(sixth.error).toMatch(/^WORKER_LIMIT/)
+    const first = e.list()[0]!
+    const twin = await call('start_worker', {
+      folder: elsewhere,
+      goal: 'The same PR again',
+      finish: first.finish
+    })
+    expect(twin.error).toBe('WORKER_EXISTS')
+    expect(h.adopted).toEqual([])
+  })
+
+  it('answers a retry with the same worker while it lives, and starts afresh once it has finished', async () => {
+    const e = await engine({ window: false })
+    const args = { folder: repo, goal: 'Check the numbers', finish: { kind: 'confirm' } }
+    const first = await call('start_worker', args)
+    const retry = await call('start_worker', args)
+    expect(retry.workerId).toBe(first.workerId)
+    expect(e.list()).toHaveLength(1)
+    await e.end(first.workerId as string)
+    const again = await call('start_worker', args)
+    expect(again.ok, String(again.error)).toBe(true)
+    expect(again.workerId).not.toBe(first.workerId)
+  })
+
+  it("says that a worker keeps the folder's permission mode, bypass included, and every Harnu verb", () => {
+    const description = MCP_TOOLS.find((t) => t.op === 'start_worker')!.description
+    expect(description).toMatch(/permission mode/)
+    expect(description).toMatch(/bypass/)
+    expect(description).toMatch(/every Harnu verb/)
+  })
+
+  it('claims, and never settles, the criteria of the mission step that finishes it', async () => {
+    await engine({ window: false })
+    const mission = await call('mission_create', {
+      folder: repo,
+      title: 'Export the report',
+      doneWhen: 'The export is merged',
+      sessionId: SID,
+      steps: [
+        { title: 'Add the exporter', criteria: [{ text: 'It writes valid CSV' }] },
+        { title: 'Document it', criteria: [{ text: 'The README says how' }] }
+      ]
+    })
+    expect(mission.isError, String(mission.error)).toBe(false)
+    const missionId = mission.id as string
+    const ack = await call('start_worker', {
+      folder: repo,
+      goal: 'Finish the exporter step',
+      finish: { kind: 'step', missionId, stepId: 'stp-1' }
+    })
+    // The operator let the worker's session join, with no link on a step: nothing else marks it a builder.
+    const joined = await writeMission(
+      repo,
+      missionId,
+      { kind: 'harnu' },
+      'operator',
+      (record, log) => ({
+        record: {
+          ...record,
+          sessions: appendWorked(record.sessions, WORKER_SID, new Date().toISOString())
+        },
+        log
+      })
+    )
+    expect(joined.ok).toBe(true)
+    const got = await call('mission_get', { folder: repo, missionId, sessionId: SID })
+    const steps = got.steps as Array<{ id: string; criteria: Array<{ id: string }> }>
+    const settle = (stepId: string): Promise<Record<string, unknown>> =>
+      call(
+        'mission_settle_ac',
+        {
+          folder: repo,
+          missionId,
+          stepId,
+          criterionId: steps.find((s) => s.id === stepId)!.criteria[0]!.id,
+          evidence: 'Ran it on the sample file'
+        },
+        workerCaller(ack.workerId as string)
+      )
+    const own = await settle('stp-1')
+    expect(own.outcome, JSON.stringify(own)).toBe('claimed')
+    const other = await settle('stp-2')
+    expect(other.outcome, JSON.stringify(other)).toBe('settled')
+  })
+
+  it('lets an observe run list workers, in its own folder, and start nothing', () => {
+    expect(SCOPED_VERBS.observer).toContain('list_workers')
+    expect(SCOPED_VERBS.observer).not.toContain('start_worker')
+    expect(SCOPED_VERBS.observer).not.toContain('finish_worker')
+    const scoped = scopeCallRefusal({
+      op: 'list_workers',
+      args: {},
+      scope: { role: 'observer', folder: repo } as Scope,
+      lookups: {}
+    })
+    expect(scoped).toEqual({ ok: true, args: { folder: repo } })
+  })
+})
+
 describe('finish_worker', () => {
   async function confirmWorker(): Promise<{ e: JobEngine; id: string }> {
     const e = await engine({ window: false })
@@ -843,5 +994,88 @@ describe('old verbs keep their meaning', () => {
       expect(String(res.error)).toContain('FOLDER_NOT_ALLOWED')
     }
     expect(e.get(id)!.state).not.toBe('finished')
+  })
+})
+
+// Last in the file: registering the server replaces the credential providers the spawn tests fake.
+describe('under "Ask before agent actions"', () => {
+  const asked: Array<{ prompt: string; permissionMode: string }> = []
+
+  beforeAll(async () => {
+    // Registered while off, so no listener is opened; the gate reads the switch on each call.
+    await writeMcpEnabled(false)
+    await registerMcpServer(() => null, {
+      bridge: {} as never,
+      confirm: {
+        park: (d: { prompt: string; permissionMode: string }) => {
+          asked.push(d)
+          return {
+            kind: 'parked',
+            id: `confirm-${asked.length}`,
+            settled: Promise.resolve({ verdict: 'allow' })
+          }
+        }
+      } as never
+    })
+    await writeMcpEnabled(true)
+    await writeMcpAsk(true)
+  })
+
+  afterAll(async () => {
+    await writeMcpAsk(false)
+  })
+
+  beforeEach(() => {
+    asked.length = 0
+    // Guarded mode reaches only folders Harnu knows.
+    h.scanned = [{ path: repo, sessions: [] }]
+  })
+
+  it('shows the whole deal before a worker starts, and the mode it will run in', async () => {
+    const e = await engine({ window: false })
+    h.config = { permissionMode: 'bypassPermissions' }
+    const made = await call(
+      'start_worker',
+      deal({ goal: 'Ship the exporter', brief: 'Keep the diff small.', limits: { wakes: 3 } })
+    )
+    expect(made.ok, String(made.error)).toBe(true)
+    const { prompt, permissionMode } = asked[0]!
+    expect(prompt).toContain('Ship the exporter')
+    expect(prompt).toContain('Keep the diff small.')
+    expect(prompt).toContain('"kind":"pr","repo":"org/repo"')
+    expect(prompt).toContain('check-red')
+    expect(prompt).toContain('7 days, 3 wakes')
+    expect(prompt).toContain('every Harnu verb')
+    expect(permissionMode).toBe('bypassPermissions')
+    expect(e.list()).toHaveLength(1)
+    // The allowed call is run with no scan in hand: it still knows the folder.
+    expect(h.adopted).toEqual([])
+  })
+
+  it('still reads no blocked transcript on the confirmed path', async () => {
+    const e = await engine({ window: false })
+    const source = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+    const blocked = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-worker-verbs-blocked-'))
+    h.scanned.push({ path: blocked, sessions: [{ sessionId: source, projectPath: blocked }] })
+    h.denied = [blocked]
+    const made = await call('start_worker', deal({ sessionId: source }))
+    expect(e.get(made.workerId as string)!.sourceSessionId).toBeUndefined()
+  })
+
+  it('shows the goal and the summary before "Is it done?" is filed', async () => {
+    await engine({ window: false })
+    const made = await call('start_worker', {
+      folder: repo,
+      goal: 'Check the numbers',
+      finish: { kind: 'confirm' }
+    })
+    asked.length = 0
+    await call(
+      'finish_worker',
+      { workerId: made.workerId, summary: 'All three totals match.' },
+      workerCaller(made.workerId as string)
+    )
+    expect(asked[0]!.prompt).toContain('Check the numbers')
+    expect(asked[0]!.prompt).toContain('All three totals match.')
   })
 })
