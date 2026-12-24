@@ -133,8 +133,12 @@ let nextSession = 0
 const sessionId = (): string =>
   `${(++nextSession).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
 
-async function session(folder: string, records: Rec[], slug = 'slug'): Promise<PromptSession> {
-  const id = sessionId()
+async function session(
+  folder: string,
+  records: Rec[],
+  slug = 'slug',
+  id = sessionId()
+): Promise<PromptSession> {
   const transcriptPath = path.join(tmp, 'projects', slug, `${id}.jsonl`)
   await fs.mkdir(path.dirname(transcriptPath), { recursive: true })
   await fs.writeFile(transcriptPath, lines(records))
@@ -289,6 +293,54 @@ describe('only a prompt close to the query is answered', () => {
     await session(repo, [typed('cache alone', 2)])
     expect(await found('port')).toEqual([inside.sessionId])
     expect(await ask('cache route worker session')).toEqual({})
+  })
+})
+
+describe('the same text is answered once', () => {
+  /** A moment apart, so two files have two creation times. */
+  const later = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 40))
+  /** An id that sorts before every other, so no order of ids can pass for the order of age. */
+  const FIRST_ID = '00000000-0000-4000-8000-000000000000'
+
+  it('from the session a fork was made of, and from the fork once that one is gone', async () => {
+    const copied = [typed('rotate the walrus certificate', 1), said('ok', 2)]
+    const parent = await session(repo, copied)
+    await later()
+    // A fork copies its parent's records as they are, then goes on.
+    const own = typed('renew the walrus certificate', 9)
+    const fork = await session(repo, [...copied, own], 'slug', FIRST_ID)
+
+    const both = (await ask('walrus certificate')).prompts!
+    expect(both.map((p) => [p.sessionId, p.text])).toEqual(
+      expect.arrayContaining([
+        [parent.sessionId, 'rotate the walrus certificate'],
+        [fork.sessionId, 'renew the walrus certificate']
+      ])
+    )
+    expect(both).toHaveLength(2)
+    expect(await found('rotate the walrus certificate')).toEqual([parent.sessionId, fork.sessionId])
+
+    await fs.rm(parent.transcriptPath)
+    const answer = await index.search(repo, 'rotate walrus certificate', { build: false })
+    expect(answer.prompts).toMatchObject([
+      { sessionId: fork.sessionId, text: 'rotate the walrus certificate' }
+    ])
+  })
+
+  it('from the session that began first, whenever each typed it', async () => {
+    const young = await session(
+      repo,
+      [typed('rotate the walrus certificate', 20)],
+      'slug',
+      FIRST_ID
+    )
+    const old = await session(repo, [
+      typed('something else', 5),
+      typed('rotate the walrus certificate', 50)
+    ])
+    expect(await found('rotate walrus certificate')).toEqual([old.sessionId])
+    expect(young.sessionId).toBe(FIRST_ID)
+    expect(await onDisk()).toBe(await freshBuild())
   })
 })
 
