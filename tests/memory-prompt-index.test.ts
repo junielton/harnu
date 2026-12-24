@@ -273,7 +273,7 @@ describe('AC-P1 — what was asked in a past session is found', () => {
   })
 })
 
-// ---- Delta 1 --------------------------------------------------------------------
+// ---- Which prompts are answered ------------------------------------------------
 
 describe('only a prompt close to the query is answered', () => {
   it('lacks at most half of the words that count', async () => {
@@ -611,6 +611,43 @@ describe('AC-P4 — the digest switch decides', () => {
     expect(await onDisk()).toBe(await freshBuild())
   })
 
+  it('does not keep an answer the switch gave before it changed', async () => {
+    let off = false
+    let stamp = 'on'
+    let hold: Promise<void> | null = null
+    let asked = (): void => {}
+    index = newIndex(indexDir(), {
+      switchStamp: async () => stamp,
+      refusal: async () => {
+        const answer = off ? 'off' : null
+        const held = hold
+        hold = null
+        if (held) {
+          asked()
+          await held
+        }
+        return answer
+      }
+    })
+    await session(repo, [typed('walrus indexed before', 1)])
+    await index.refresh(repo)
+
+    // A build has asked and waits for its answer when the switch goes off and a search asks too.
+    let release = (): void => {}
+    hold = new Promise((resolve) => (release = resolve))
+    const reached = new Promise<void>((resolve) => (asked = resolve))
+    stamp = 'on again'
+    const building = index.refresh(repo)
+    await reached
+    off = true
+    stamp = 'off'
+    expect((await index.search(repo, 'walrus', { build: false })).prompts).toBeUndefined()
+    release()
+    await building
+
+    expect((await index.search(repo, 'walrus', { build: false })).prompts).toBeUndefined()
+  })
+
   it('stops everything when the switch file cannot be read', async () => {
     await session(repo, [typed('walrus indexed before', 1)])
     await index.refresh(repo)
@@ -836,6 +873,50 @@ describe('AC-P6 — the index ends equal to a fresh build', () => {
     expect((await index.search(repo, 'ibex', { build: true })).prompts).toHaveLength(1)
   })
 
+  it('says unavailable, not building, after a build that could not write', async () => {
+    const file = path.join(tmp, 'a-file')
+    await fs.writeFile(file, '')
+    const listed = vi.fn(async () => sessions)
+    // A folder under a file can never be made, as on a disk that takes no write.
+    const stuck = newIndex(path.join(file, 'prompt-index'), { sessions: listed })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(await stuck.search(repo, 'walrus')).toEqual({ promptIndex: 'building' })
+      await stuck.settled()
+      expect(await stuck.search(repo, 'walrus')).toEqual({ promptIndex: 'unavailable' })
+      await stuck.settled()
+      expect(listed).toHaveBeenCalledTimes(1)
+      // Later it is tried again.
+      clock += 6 * 60_000
+      expect(await stuck.search(repo, 'walrus')).toEqual({ promptIndex: 'building' })
+      await stuck.settled()
+      expect(listed).toHaveBeenCalledTimes(2)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('answers from the index that is there when a newer one cannot be written', async () => {
+    await append(first, [typed('walrus ibex', 5)])
+    const names = await fs.readdir(indexDir())
+    await fs.chmod(indexDir(), 0o500)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await index.search(repo, 'walrus', { build: true })
+      await index.settled()
+      const answer = await index.search(repo, 'walrus', { build: true })
+      // Root writes there all the same, and Windows has no such mode.
+      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        expect(answer.promptIndex).toBe('unavailable')
+        expect(answer.prompts!.map((p) => p.sessionId)).toEqual([first.sessionId])
+        expect(await fs.readdir(indexDir())).toEqual(names)
+      }
+    } finally {
+      warn.mockRestore()
+      await fs.chmod(indexDir(), 0o700)
+    }
+  })
+
   it('says it is building when a repository has no index yet', async () => {
     const other = await makeRepo('api-gateway')
     await session(other, [typed('walrus there', 1)])
@@ -850,7 +931,7 @@ describe('AC-P6 — the index ends equal to a fresh build', () => {
   })
 })
 
-// ---- AC-P7 ----------------------------------------------------------------------
+// ---- The verb -------------------------------------------------------------------
 
 describe('the verb', () => {
   async function call(
