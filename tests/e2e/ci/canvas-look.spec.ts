@@ -291,6 +291,51 @@ const MOTION_BOARD: BoardFixture = {
   }))
 }
 
+/** A box with an icon and no colour, above it and beside it, next to a muted and a toned one. */
+const ICON_BOARD: BoardFixture = {
+  nodes: [
+    {
+      key: 'tall',
+      x: 0,
+      y: 0,
+      width: 170,
+      height: 136,
+      label: 'No colour',
+      props: { icon: 'target', subtitle: 'icon above' }
+    },
+    {
+      key: 'short',
+      x: 210,
+      y: 32,
+      width: 190,
+      height: 72,
+      label: 'No colour',
+      props: { icon: 'code', subtitle: 'icon beside' }
+    },
+    {
+      key: 'muted',
+      x: 440,
+      y: 32,
+      width: 190,
+      height: 72,
+      label: 'Muted',
+      props: { icon: 'clock', subtitle: 'as before' },
+      tone: 'muted'
+    },
+    {
+      key: 'green',
+      x: 670,
+      y: 32,
+      width: 190,
+      height: 72,
+      label: 'Green',
+      props: { icon: 'rocket', subtitle: 'as before' },
+      tone: 'green'
+    }
+  ],
+  edges: [{ key: 'e1', from: 'tall', to: 'short' }]
+}
+
 /** AC-26: two framed boxes and one outside them. */
 const HAND_BOARD: BoardFixture = {
   nodes: [plain('a', 0, 0), plain('b', 0, 200), plain('out', 420, 100)],
@@ -380,6 +425,49 @@ test.describe('canvas boards: the look (canvas map S-2)', () => {
 
       await capture(testInfo, `look-${theme === 'light' ? 'light' : 'default'}`)
     }
+    await setTheme('default-dark')
+  })
+
+  test('an icon on a box with no tone draws in the secondary text colour', async () => {
+    const testInfo = test.info()
+    const { ids } = await showBoard(ICON_BOARD)
+    const pictures: string[] = []
+
+    for (const theme of ['default-dark', 'light']) {
+      await setTheme(theme)
+      const name = theme === 'light' ? 'light' : 'default'
+      const colors = await tokens(['text-2', 'border', 'border-2', 'green'])
+      const strokes = async (key: string): Promise<(string | null)[]> => [
+        await page
+          .locator(`[data-testid="diagram-pane"] g[data-cell-id="${ids[key]}"] [data-canvas-icon]`)
+          .getAttribute('stroke'),
+        (await bodyPaint(ids[key])).stroke
+      ]
+
+      // [icon, outline]
+      for (const key of ['tall', 'short']) {
+        expect(await strokes(key), `${theme}: ${key}`).toEqual([
+          colors['text-2'],
+          colors['border-2']
+        ])
+      }
+      expect(await strokes('muted'), `${theme}: muted`).toEqual([colors.border, colors.border])
+      expect(await strokes('green'), `${theme}: green`).toEqual([colors.green, colors.green])
+
+      await capture(testInfo, `icons-${name}`)
+      // The picture a session gets back, after a change that moves nothing. The two calls differ
+      // on purpose: an identical one is answered with the first call's picture.
+      const same = theme === 'light' ? { y: 0 } : { x: 0 }
+      const drawn = await mcp.send('draw_canvas', {
+        folder,
+        ops: [{ op: 'update_node', id: ids.tall, ...same }]
+      })
+      const picture = drawn.content.find((c) => c.type === 'image')
+      expect(picture?.data, `${theme}: no picture, ${drawn.text}`).toBeTruthy()
+      await keep(testInfo, `icons-${name}-picture`, Buffer.from(picture!.data!, 'base64'))
+      pictures.push(picture!.data!)
+    }
+    expect(pictures[1], 'the light theme picture').not.toBe(pictures[0])
     await setTheme('default-dark')
   })
 
@@ -998,8 +1086,12 @@ async function setTheme(name: string): Promise<void> {
 }
 
 async function capture(testInfo: TestInfo, name: string): Promise<void> {
+  await keep(testInfo, name, await page.getByTestId('diagram-pane').screenshot())
+}
+
+/** Attach a PNG to the report, and write it to the captures directory when one is named. */
+async function keep(testInfo: TestInfo, name: string, shot: Buffer): Promise<void> {
   const file = `${name}.png`
-  const shot = await page.getByTestId('diagram-pane').screenshot()
   await testInfo.attach(file, { body: shot, contentType: 'image/png' })
   if (CAPTURES) {
     mkdirSync(CAPTURES, { recursive: true })
