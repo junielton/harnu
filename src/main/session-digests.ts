@@ -72,7 +72,8 @@ function isSwitchFile(value: unknown): value is SwitchFile {
 export async function sessionDigestsStamp(): Promise<string> {
   try {
     const stat = await fs.stat(filePath())
-    return `${stat.mtimeMs}:${stat.size}:${stat.ino}`
+    // `ctime` too: a change of mode (the file made unreadable) moves neither of the others.
+    return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`
   } catch (err) {
     return (err as NodeJS.ErrnoException).code ?? 'unreadable'
   }
