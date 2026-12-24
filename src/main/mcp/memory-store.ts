@@ -122,15 +122,20 @@ export async function resolveMemoryLocation(folder: string): Promise<MemoryLocat
 
 // ---- Small fs helpers -------------------------------------------------------
 
-/** Read a UTF-8 file, or `null` when it does not exist (other errors rethrow). */
-async function readMaybe(file: string): Promise<string | null> {
+/** Read a UTF-8 file as it was saved, or `null` when it does not exist (other errors rethrow). */
+async function readAsSaved(file: string): Promise<string | null> {
   try {
-    // An editor may save a page behind a byte order mark, which would hide its front matter.
-    return (await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, '')
+    return await fs.readFile(file, 'utf8')
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
   }
+}
+
+/** {@link readAsSaved} without the byte order mark. */
+async function readMaybe(file: string): Promise<string | null> {
+  // An editor may save a page behind a byte order mark, which would hide its front matter.
+  return (await readAsSaved(file))?.replace(/^\uFEFF/, '') ?? null
 }
 
 /** `.md` filenames directly inside `dir` (sorted); `[]` when the dir is absent. */
@@ -656,12 +661,15 @@ async function createSuperseding<T>(
   ]
   for (const target of targets) {
     const done = await withPageFileLock(target.file, async () => {
-      const marked = target.mark((await readMaybe(target.file)) ?? '')
+      // Marking a page rewrites it: a byte order mark it was saved with stays.
+      const saved = (await readAsSaved(target.file)) ?? ''
+      const bom = saved.startsWith('\uFEFF') ? '\uFEFF' : ''
+      const marked = target.mark(saved.slice(bom.length))
       if (marked === null) return null
       // The new page first: a crash between the two leaves both live, never pointing nowhere.
       const out = await create()
       try {
-        await writeCardPage(target.file, marked)
+        await writeCardPage(target.file, bom + marked)
       } catch (err) {
         await undo(out).catch(() => {})
         throw err
