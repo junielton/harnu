@@ -54,6 +54,7 @@ const MUTATE_TOOLS = [
   'spawn_terminal',
   'remove_folder',
   'memory_append',
+  'memory_promote',
   'open_file',
   'draw_canvas',
   'create_card',
@@ -252,6 +253,8 @@ describe('T120 declarative gate fields — the def is the single source of truth
     'adopt_folder',
     'remove_folder',
     'memory_append',
+    // Memory U4: files a pending proposal, the same class as memory_append.
+    'memory_promote',
     'open_file',
     'notify',
     'draw_canvas',
@@ -304,6 +307,7 @@ describe('T120 declarative gate fields — the def is the single source of truth
     'adopt_folder',
     'remove_folder',
     'memory_append',
+    'memory_promote',
     'open_file',
     'notify',
     // T445: release_worktree deletes nothing, so it runs free like the board verbs.

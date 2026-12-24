@@ -739,6 +739,18 @@ async function buildConfirmDisclosure(
         `Entry:\n\n${entry}`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    case 'memory_promote': {
+      // Memory U4: what is filed, and where it can go from there. The page itself is read in the
+      // Global tab, before Accept.
+      const page = escapeForConfirm(strField(args, 'page') ?? '(unnamed)')
+      const note = strField(args, 'note')
+      const prompt =
+        `Propose a page for the GLOBAL memory from repo:\n  ${folder}\n\n` +
+        `Page: ${page}\n` +
+        (note ? `Note: "${escapeForConfirm(note)}"\n` : '') +
+        `\nThis files a proposal only. No project reads it until you accept it in the Global tab.`
+      return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
+    }
     case 'open_file': {
       // T74 S4: the disclosure MUST show the (containment-checked) file path — the
       // whole point of the verb is "can I interrupt you with THIS?". It only opens a
@@ -1258,6 +1270,7 @@ const RUN_LEDGER_VERBS: ReadonlySet<string> = new Set([
   'move_card',
   'archive_card',
   'memory_append',
+  'memory_promote',
   'submit_manifest'
 ])
 

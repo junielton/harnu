@@ -787,6 +787,28 @@ export function cutToBytes(text: string, maxBytes: number): { text: string; cut:
   return { text: kept.join('\n'), cut: true }
 }
 
+/** The accepted global pages as `memory_read` names them: how many, and the newest few. */
+export interface GlobalSummary {
+  count: number
+  pages: { page: string; kind: string; title: string }[]
+}
+
+export const GLOBAL_SUMMARY_PAGES_MAX = 5
+
+/** `pages` come newest first. */
+export function summarizeGlobalPages(
+  pages: readonly { page: string; kind: string; title: string }[]
+): GlobalSummary {
+  return {
+    count: pages.length,
+    pages: pages.slice(0, GLOBAL_SUMMARY_PAGES_MAX).map(({ page, kind, title }) => ({
+      page,
+      kind: `global-${kind}`,
+      title: clipChars(title, READ_TITLE_MAX_CHARS)
+    }))
+  }
+}
+
 /** What the shell feeds {@link buildMemoryReadAnswer} after scanning the directory. */
 export interface MemoryReadInput {
   /** `hot.md` as stored, or `null` when absent. */
@@ -800,6 +822,8 @@ export interface MemoryReadInput {
   learning: number
   /** Typed pages (memory U3); counted only when there is one. */
   pages?: number
+  /** The global memory, when the caller reads it: it counts against the answer's size. */
+  global?: GlobalSummary
 }
 
 interface CardRow {
@@ -833,6 +857,7 @@ function cardRow(c: IndexCard, withBranch: boolean): CardRow {
 export function buildMemoryReadAnswer(input: MemoryReadInput): {
   ok: true
   memory: Record<string, unknown>
+  global?: GlobalSummary
 } {
   const hotCut = cutToBytes(hotForRead(input.hot ?? ''), READ_HOT_MAX_BYTES)
   const inProgressAll = byPage(input.cards, 'in-progress')
@@ -858,7 +883,7 @@ export function buildMemoryReadAnswer(input: MemoryReadInput): {
     ? { ...READ_MORE, pages: "memory_read({ folder, page: 'pages', limit?, cursor? })" }
     : READ_MORE
 
-  const assemble = (bytes: number): { ok: true; memory: Record<string, unknown> } => {
+  const assemble = (bytes: number): ReturnType<typeof buildMemoryReadAnswer> => {
     const omitted = inProgressAll.length - inProgress.length + (readyAll.length - ready.length)
     const memory: Record<string, unknown> = {
       hot: hotCut.text,
@@ -869,7 +894,7 @@ export function buildMemoryReadAnswer(input: MemoryReadInput): {
     }
     if (omitted > 0) memory.cardsOmitted = omitted
     memory.bytes = bytes
-    return { ok: true, memory }
+    return { ok: true, memory, ...(input.global ? { global: input.global } : {}) }
   }
 
   // Size with the widest `bytes` the cap allows, then drop rows until it fits.
