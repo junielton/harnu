@@ -20,6 +20,8 @@ import {
   checkGlobalPrivacy,
   denyTermsFor,
   locatePrivacy,
+  pathsOf,
+  spacedPathsIn,
   stripStamps,
   type PrivacyContext
 } from '../src/main/mcp/memory-global-core'
@@ -409,6 +411,93 @@ describe('a standard that is also an everyday word or a tracker prefix', () => {
   })
 })
 
+/** Delta 5: a token gives every reading it can be cut into; one that is listed is enough. */
+describe('the readings of a token', () => {
+  const TOKENS: [string, string, string][] = [
+    ['grep -n', 'src/a/b.ts:41:export', 'src/a/b.ts'],
+    ['a Ruby backtrace', 'app/m/v.rb:12:in', 'app/m/v.rb'],
+    ['module:name', 'src/v/app:create_app', 'src/v/app'],
+    ['unit file:Key', 'deploy/v.service:ExecStart', 'deploy/v.service'],
+    ['a revision', 'main:src/a/b.ts', 'src/a/b.ts'],
+    ['a revision with a line', 'HEAD~1:src/a/b.ts:41', 'src/a/b.ts'],
+    ['a test name', 'tests/a/test_b.py::test_c', 'tests/a/test_b.py'],
+    ['webpack', 'webpack:///src/a/b.ts:41', 'src/a/b.ts'],
+    ['webpack with ./', 'webpack:///./src/a/b.ts:41:7', 'src/a/b.ts'],
+    ['webpack with a name', 'webpack://app/src/a/b.ts', 'src/a/b.ts'],
+    ['webpack-internal', 'webpack-internal:///./src/a/b.ts?12ab', 'src/a/b.ts'],
+    ['file address', 'file://./src/a/b.ts', 'src/a/b.ts'],
+    ['editor address', 'vscode://file/src/a/b.ts:12', 'src/a/b.ts'],
+    ['dev server', 'http://localhost:5173/src/a/b.ts?t=1', '/src/a/b.ts'],
+    ['dev server with a line', 'https://dev.example.com/src/a/b.ts:41:7', '/src/a/b.ts'],
+    ['a shell variable', '$ROOT/src/a/b.ts', 'src/a/b.ts'],
+    ['a Windows variable', '%APPDATA%/zorblat/b.ts', 'zorblat/b.ts'],
+    ['the #/ alias', '#/clients/brightwater', 'clients/brightwater']
+  ]
+
+  it.each(TOKENS)('reads %s', (_form, token, path) => {
+    expect(pathsOf(token)).toContain(path)
+  })
+
+  it('takes a page of a site for no file', () => {
+    expect(pathsOf('http://zorblat.example/clients/brightwater')).toEqual([])
+    expect(pathsOf('https://zorblat.example/clients/brightwater?file=a.ts#b.ts')).toEqual([])
+  })
+})
+
+describe('a date in a file name', () => {
+  const inName = (slug: string): string =>
+    locatePrivacy({ title: 'A lesson', slug, body: 'Retry once.' }, ctx).kinds.join('+')
+
+  it('is no ticket key: a word, a year, two digits', () => {
+    for (const slug of [`dates-like-${key('zor', 2026)}-01-01`, `since-${key('zor', 1999)}-12`]) {
+      expect(inName(slug), slug).toBe('')
+    }
+  })
+
+  it('leaves a key that is not followed by a month', () => {
+    for (const slug of [
+      `${key('zor', 1423)}-01-export`,
+      `${key('zor', 2026)}-export`,
+      `${key('zor', 2026)}-1`,
+      `${key('zor', 2100)}-01`
+    ]) {
+      expect(inName(slug), slug).toBe('tracker-key')
+    }
+  })
+})
+
+it('passes the folders a system tool keeps under its own', () => {
+  passEach([
+    'Certbot renews into /etc/letsencrypt/live, so mount that folder read only.',
+    'Hooks are in /etc/letsencrypt/renewal-hooks/deploy and certs in /etc/letsencrypt/archive.'
+  ])
+})
+
+describe('listed names with a space', () => {
+  const listed = (path: string): { parts: string[]; isFile: boolean } => ({
+    parts: path.split('/'),
+    isFile: true
+  })
+
+  it('are found from two names up, unless the words are ordinary', () => {
+    const files = [listed('docs/brightwater notes/plan.md'), listed('docs/test data/index.md')]
+    const found = spacedPathsIn(files, 'see brightwater notes/plan and docs/test data/index.md')
+    expect(found).toEqual(['brightwater notes/plan'])
+  })
+
+  it('takes a long page and 10,000 such files in one pass', () => {
+    const files = Array.from({ length: 10_000 }, (_, i) =>
+      listed(`docs/my notes ${i % 100}/weekly plan/page ${i}.md`)
+    )
+    const line = 'write it in my notes 3/weekly plan and page 3 , then close it. '
+    const said = line.repeat(3300).slice(0, 200_000)
+    const start = performance.now()
+    expect(spacedPathsIn(files, said)).toContain('my notes 3/weekly plan')
+    // Loose on purpose: a looser machine must not fail it, one pass per file must.
+    expect(performance.now() - start).toBeLessThan(1500)
+  })
+})
+
 // ---- On disk --------------------------------------------------------------------
 
 interface Repo {
@@ -508,6 +597,43 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await fs.rm(home, { recursive: true, force: true })
+})
+
+/** Delta 5: every listed path, wrapped in twelve ways. */
+describe('a listed path inside other text', () => {
+  const FILES = [
+    'src/customers/vintervale/pricing.ts',
+    'spec/models/vintervale_spec.rb',
+    'app/models/vintervale.rb',
+    'src/vintervale/app.py',
+    'deploy/vintervale.service'
+  ]
+  const WRAPS: ((path: string) => string)[] = [
+    (p) => `${p}:41:export`,
+    (p) => `${p}:12:in`,
+    (p) => `${p.replace(/\.[^./]+$/, '')}:create_app`,
+    (p) => `${p}:ExecStart`,
+    (p) => `main:${p}:41`,
+    (p) => `(webpack:///${p}:41)`,
+    (p) => `webpack:///./${p}:41:7`,
+    (p) => `webpack://app/${p}`,
+    (p) => `webpack-internal:///./${p}?1234`,
+    (p) => `app://-/${p}#L3`,
+    (p) => `http://localhost:5173/${p}?t=1`,
+    (p) => `https://dev.example.com/${p}:41:7`
+  ]
+
+  it('is refused in every one of them', async () => {
+    const repo = await makeRepo('dev/wrapped', FILES)
+    const passed: string[] = []
+    for (const file of FILES) {
+      for (const wrap of WRAPS) {
+        const got = await tried(repo, `At ${wrap(file)} it fails`)
+        if (!got.includes('repo-path')) passed.push(`${wrap(file)} -> ${got}`)
+      }
+    }
+    expect(passed).toEqual([])
+  }, 60_000)
 })
 
 describe('a folder name with a space', () => {
