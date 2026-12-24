@@ -24,6 +24,7 @@ import {
   type EventSourceDeps
 } from './event-sources'
 import { fileTriggerMatches } from './events-core'
+import type { JobSourceDeps } from './jobs-sources'
 import { heldByMessagedTurn, tickSessions } from './tick-sessions'
 
 /** A card rewrite (temp + rename) settles inside this. */
@@ -232,6 +233,22 @@ export const realEventSourceDeps: EventSourceDeps = {
   watchCards,
   watchPath,
   absPath
+}
+
+/** The local half of the worker sources' real effects (P6): the board and the mission pass. */
+export const workerLocalDeps: Pick<
+  JobSourceDeps,
+  'missionRoot' | 'observeSteps' | 'watchCards' | 'readCards' | 'now' | 'timeZone'
+> = {
+  missionRoot,
+  observeSteps: addStepStatesObserver,
+  watchCards,
+  readCards: async (folder) => {
+    const { roadmapDir } = await resolveRoadmap(folder)
+    return (await scanRoadmapDir(roadmapDir)).map(lite)
+  },
+  now: () => Date.now(),
+  timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
 /**
