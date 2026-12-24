@@ -348,7 +348,10 @@ export function registerDigestEngine(): DigestEngineHandle {
   unsubscribe = addTaskEventObserver((ev) => {
     void e.onTaskEdge(ev)
     const trigger = digestTriggerFor({ event: ev.event, taskState: ev.taskState })
-    if (trigger !== 'none' && trigger !== 'cancel-idle') void indexPromptsOf(index, ev.sessionId)
+    if (trigger === 'none' || trigger === 'cancel-idle') return
+    indexPromptsOf(index, ev.sessionId).catch((err) => {
+      console.warn('[memory-digest] prompts not indexed', err)
+    })
   })
   const pass = (): void => {
     void sweep(e)
