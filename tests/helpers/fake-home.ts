@@ -1,7 +1,5 @@
-import { mkdtempSync } from 'node:fs'
-import * as os from 'node:os'
-import * as path from 'node:path'
 import { afterAll, beforeAll } from 'vitest'
+import { mkRealTmp } from './tmp'
 
 /**
  * Point the home directory at an empty temp folder for one test file. The memory handlers read the
@@ -10,7 +8,7 @@ import { afterAll, beforeAll } from 'vitest'
 export function useFakeHome(): void {
   const real = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
   beforeAll(() => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'home-'))
+    const home = mkRealTmp('home-')
     process.env.HOME = home
     process.env.USERPROFILE = home
   })
