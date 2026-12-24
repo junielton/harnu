@@ -94,6 +94,7 @@ export type SkipReason =
   | 'state-unreadable'
   | 'other-provider'
   | 'settings-unreadable'
+  | 'transcripts-unreadable'
   | 'check-failed'
 
 export type TickStatus = 'ok' | 'error' | 'timeout' | 'stopped'
@@ -121,7 +122,10 @@ export type TickReport = {
       kind: 'memory-sweep'
       at: string
       skipped: SkipReason
-      /** With `other-provider` or `settings-unreadable`: the worktree, as the sidebar names it. */
+      /**
+       * With `other-provider` or `settings-unreadable`: the worktree, as the sidebar names it.
+       * With `transcripts-unreadable`: the path of the folder that cannot be opened.
+       */
       folder?: string
     }
 )
@@ -827,13 +831,20 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
   const { pending, leave } = await sortDigests(at, before, board)
   let next: Pending | undefined
   const elsewhere: string[] = []
-  const isFromElsewhere = originCheck()
+  const originOf = originCheck()
+  let closed: string | undefined
   for (const name of pending) {
     const text = await readOrNull(digestFile(at, name))
     if (text !== null) {
       // One Anthropic did not answer directly, or that cannot be read, is done with and never sent.
       const session = sessionOf(text)
-      if (!(await isFromElsewhere(session))) {
+      const origin = await originOf(session)
+      // Nobody could look: this one and what follows it wait, with the watermark behind them.
+      if (typeof origin === 'object') {
+        closed = origin.closed
+        break
+      }
+      if (origin === 'direct') {
         next = { name, signals: signalsOf(text, await board()) }
         break
       }
@@ -848,6 +859,10 @@ async function prepare(folder: string, at: Location): Promise<Job | null> {
         repo.otherModel = [...new Set([...(repo.otherModel ?? []), ...elsewhere])]
       }
     })
+  }
+  if (closed) {
+    await skip(at, 'transcripts-unreadable', { folder: closed })
+    return null
   }
   if (!next) {
     await skip(at, 'nothing-new')
