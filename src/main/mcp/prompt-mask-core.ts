@@ -242,9 +242,8 @@ const commandPasswords = PASSWORD_FLAGS.map(
       let from = 0
       for (const line of text.split('\n')) {
         commands.lastIndex = 0
-        let found: RegExpExecArray | null
         // Both searches only move on, so a line is read once by each.
-        while ((found = commands.exec(line)) !== null) {
+        while (commands.exec(line) !== null) {
           flags.lastIndex = commands.lastIndex
           let flagged = flags.exec(line) !== null
           // No flag after this command, so none after a later one: stop, or each reads the rest.
