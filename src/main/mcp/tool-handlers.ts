@@ -224,6 +224,7 @@ import {
   recallForScope,
   resolveMemoryLocation
 } from './memory-store'
+import { searchPromptIndex } from './prompt-index'
 import type { RecallHit, RecallQuery } from './memory-entries'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
 import { readAgentSpeechPrefs } from '../speech'
@@ -656,12 +657,20 @@ const memoryReadHandler: Handler = async (args) => {
 const memoryQueryHandler: Handler = async (args, ctx) => {
   const folder = strField(args, 'folder') ?? ''
   const query = strField(args, 'query') ?? ''
-  const { memoryDir } = await resolveMemoryLocation(folder)
-  // `graph` and `limit` are already what the tool's schema takes (boolean, 1..20).
-  const { graph, limit } = args as { graph?: boolean; limit?: number }
+  const { memoryDir, checkout } = await resolveMemoryLocation(folder)
+  // `graph`, `limit` and `prompts` are already what the tool's schema takes.
+  const { graph, limit, prompts } = args as { graph?: boolean; limit?: number; prompts?: boolean }
   // An observe run may write nothing, so its search does not store the index it refreshes.
   const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
-  const answer = await queryMemory(memoryDir, query, { graph, limit, persist })
+  const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
+  const answer = await queryMemory(memoryDir, query, {
+    graph,
+    limit,
+    persist,
+    ...(prompts === false
+      ? {}
+      : { prompts: () => searchPromptIndex(checkout, query, { build: persist, denied }) })
+  })
   return textResult({ ok: true, query, ...answer })
 }
 

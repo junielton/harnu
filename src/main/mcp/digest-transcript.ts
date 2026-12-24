@@ -74,7 +74,7 @@ const INLINE_CODE = /`+[^`]*`+/g
  * (the regex backtracks quadratically on a long run with no terminator); a test pins the two equal.
  */
 export const QUESTION = /[^.!?\n]*\?(?=\s|$)/g
-const NOT_A_TURN = ['<local-command-', '<command-', '[Request interrupted']
+export const NOT_A_TURN = ['<local-command-', '<command-', '[Request interrupted']
 const FENCE = /^\s*(```|~~~)/
 
 // ---- Small helpers -----------------------------------------------------------
