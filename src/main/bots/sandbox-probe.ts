@@ -4,9 +4,9 @@
  * Windows has none.
  */
 
-import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import * as path from 'node:path'
+import { runFile } from '../spawn-runner'
 
 export type SandboxCheck =
   { ok: true } | { ok: false; why: 'missing' | 'cannot-start' | 'windows'; command?: string }
@@ -43,9 +43,10 @@ const REAL_DEPS: SandboxProbeDeps = {
   platform: process.platform,
   has: hasExecutable,
   runs: (cmd, args) =>
-    new Promise((resolve) => {
-      execFile(cmd, args, { timeout: RUN_TIMEOUT_MS }, (err) => resolve(!err))
-    })
+    runFile(cmd, args, { timeout: RUN_TIMEOUT_MS }).then(
+      () => true,
+      () => false
+    )
 }
 
 /** The install command per package manager, tried in this order (contracts §4). */

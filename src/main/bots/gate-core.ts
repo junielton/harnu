@@ -14,6 +14,7 @@
 import * as path from 'node:path'
 import { splitOptionArgs } from '../claude-args'
 import { SCOPED_MCP_DIR, credentialPaths, type CredentialPath } from '../mcp/credential-files'
+import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 
 export type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox' | 'child'
 
@@ -280,12 +281,12 @@ const PLAIN_FLAGS: readonly string[] = [
   '--no-session-persistence'
 ]
 const VALUE_FLAGS: readonly string[] = [
-  '--model',
-  '--effort',
+  CLAUDE_HEADLESS_FLAG.model,
+  CLAUDE_HEADLESS_FLAG.effort,
   '--name',
   '--session-id',
   '--resume',
-  '--output-format',
+  CLAUDE_HEADLESS_FLAG.outputFormat,
   '--disallowedTools'
 ]
 /** Free text: the value may start with a dash. */
