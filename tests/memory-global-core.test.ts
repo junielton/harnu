@@ -146,6 +146,18 @@ describe('checkGlobalPrivacy', () => {
     expect(kinds(`${TOKEN.slice(0, 6)}\u200D${TOKEN.slice(6)}`)).toContain('secret')
   })
 
+  it('sees what a Markdown reader would show: references, escapes and tags', () => {
+    for (const form of ['Ac&#109;e', 'Ac&#x6D;e', '%41cme', 'Ac%6de', '<b>Ac</b>me', 'Ac<br>me']) {
+      expect(kinds(`before ${form} after`), JSON.stringify(form)).toContain('denylist')
+    }
+    expect(kinds('PROJ&#45;231')).toContain('tracker-key')
+    expect(kinds('see %2Fhome%2Fdev%2Fnotes.md')).toContain('absolute-path')
+    // Text that only looks like a reference or a tag is left as it is.
+    for (const clean of ['100% sure', 'a <T> parameter', '&#zz; &#999999999;', 'a < b > c']) {
+      expect(kinds(clean), clean).toEqual([])
+    }
+  })
+
   it('catches a Windows path into a Workspace and a CamelCase remote name written apart', () => {
     expect(kinds('under Workspace\\org\\www')).toContain('workspace-dir')
     const terms = denyTermsFor({
