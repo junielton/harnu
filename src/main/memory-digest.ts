@@ -29,7 +29,7 @@ import { app } from 'electron'
 import { scanFolders } from './claude-reader'
 import { addTaskEventObserver } from './hook-bridge'
 import { sanitizeQuoted } from './mcp/secret-patterns'
-import { appendMemoryEntry, resolveMemoryLocation } from './mcp/memory-store'
+import { appendMemoryEntry, resolveMemoryLocation, refreshLinkIndex } from './mcp/memory-store'
 import { appLocale } from './app-locale'
 import { createHandoffWriter } from './memory-handoff'
 import { lastPrsOf } from './pr-stack'
@@ -116,7 +116,8 @@ export async function writeDigest(
     ...(branch ? { branch: sanitizeQuoted(branch) } : {}),
     sessionId,
     ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
-    ...(imported ? { stampAt: imported.at } : {}),
+    // Once a run (`indexImported`): the refresh lists every page, and a run writes hundreds.
+    ...(imported ? { stampAt: imported.at, linkIndex: 'later' as const } : {}),
     now: Date.now()
   })
   if (res.ok && imported) {
@@ -127,6 +128,12 @@ export async function writeDigest(
     })
   }
   return res
+}
+
+/** Brings the link index up to date with the pages an import wrote. */
+export async function indexImported(folder: string): Promise<void> {
+  const { memoryDir } = await resolveMemoryLocation(folder)
+  await refreshLinkIndex(memoryDir, Date.now())
 }
 
 /**

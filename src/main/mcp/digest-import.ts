@@ -100,6 +100,8 @@ export interface ImporterDeps {
   /** The folder's digest switch; throws when the switch file cannot be read. */
   setting(folder: string, ownerRepo?: string): Promise<{ enabled: boolean; since?: string }>
   importSession(args: ImportArgs): Promise<ImportOutcome>
+  /** Brings up to date what the writes of a run left for its end: the memory's link index. */
+  indexImported(checkout: string): Promise<void>
   now(): number
   /** Gives the rest of the app its turn between two sessions. */
   turn(): Promise<void>
@@ -362,6 +364,12 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       set(checkout, { phase: 'running', done: i + 1, total })
     }
 
+    if (counts.written > 0) {
+      await deps.indexImported(checkout).catch((err) => {
+        // The index is a cache the next read brings up to date: the run is not failed for it.
+        console.warn('[memory-digest] link index not updated after the import', err)
+      })
+    }
     job.plan = []
     job.complete = !stopped && counts.failed === 0 && nothingLeft(counts.skipped)
     set(checkout, {
