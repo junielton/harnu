@@ -110,6 +110,9 @@ const props = withDefaults(
     noMatchLabel: string
     chooseAnotherLabel: string
     id?: string
+    /** The owner refused the value: `aria-invalid`, tied to its message by `describedby`. */
+    invalid?: boolean
+    describedby?: string
   }>(),
   {}
 )
@@ -270,6 +273,8 @@ onBeforeUnmount(() => {
   <button
     :id="id"
     ref="triggerRef"
+    :aria-invalid="invalid ? 'true' : undefined"
+    :aria-describedby="invalid ? describedby : undefined"
     type="button"
     class="flex w-full items-center border border-border-2 bg-surface text-text transition focus:border-accent-line"
     style="border-radius: 5px; padding: 0 8px 0 10px; height: 32px; gap: 7px"

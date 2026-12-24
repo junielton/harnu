@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent, h, type Component } from 'vue'
 import WorkerDialog from '../src/renderer/src/components/WorkerDialog.vue'
 import { i18n } from '../src/renderer/src/i18n'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
@@ -165,7 +166,15 @@ describe('hand-off prefill', () => {
     return api
   }
 
-  async function open(): Promise<ReturnType<typeof stubApi>> {
+  /** As `App.vue` mounts it: gone from the tree the moment the store's `dialog` is cleared. */
+  const AsInApp = defineComponent({
+    setup() {
+      const store = useWorkersStore()
+      return () => (store.dialog ? h(WorkerDialog) : null)
+    }
+  })
+
+  async function open(component: Component = WorkerDialog): Promise<ReturnType<typeof stubApi>> {
     const api = stubApi()
     const sessions = useSessionsStore()
     sessions.folders = [
@@ -181,7 +190,7 @@ describe('hand-off prefill', () => {
       }
     ] as never
     useWorkersStore().handOff('s-1')
-    wrapper = mount(WorkerDialog, { global: { plugins: [i18n] }, attachTo: document.body })
+    wrapper = mount(component, { global: { plugins: [i18n] }, attachTo: document.body })
     await flushPromises()
     return api
   }
@@ -194,6 +203,56 @@ describe('hand-off prefill', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+  })
+
+  const esc = (el: Element): void => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  }
+
+  it('Esc closes only the open target list, and keeps what was typed', async () => {
+    await open()
+    await body().get('#worker-goal').setValue('Mine')
+    await body().get('[data-test=target-field]').trigger('click')
+    esc(body().get('[data-test=target-list] button').element)
+    await flushPromises()
+    expect(body().find('[data-test=target-list]').exists()).toBe(false)
+    expect(useWorkersStore().dialog).not.toBeNull()
+    expect(value('#worker-goal')).toBe('Mine')
+    expect(document.activeElement).toBe(body().get('[data-test=target-field]').element)
+    esc(document.activeElement!)
+    expect(useWorkersStore().dialog).toBeNull()
+  })
+
+  it.each([
+    ['Esc', async () => esc(document.activeElement!)],
+    ['Cancel', async () => void (await body().get('[data-test=cancel]').trigger('click'))]
+  ])('gives the focus back to the opener on %s', async (_name, close) => {
+    const opener = document.body.appendChild(document.createElement('button'))
+    opener.focus()
+    await open(AsInApp)
+    await close()
+    await flushPromises()
+    expect(useWorkersStore().dialog).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('Start with missing fields moves to the first bad one, tied to its message', async () => {
+    await open()
+    await body().get('#worker-goal').setValue('')
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    const goal = body().get('#worker-goal').element
+    expect(document.activeElement).toBe(goal)
+    const id = goal.getAttribute('aria-describedby')!
+    expect(document.getElementById(id)?.getAttribute('data-refusal')).toBe('goal')
+
+    await body().get('#worker-goal').setValue('Mine')
+    await body().get('[data-field=limits] input').setValue('0')
+    await body().get('[data-test=start]').trigger('click')
+    await flushPromises()
+    const days = body().get('[data-field=limits] input').element
+    expect(document.activeElement).toBe(days)
+    expect(document.getElementById(days.getAttribute('aria-describedby')!)).not.toBeNull()
   })
 
   it('opens with goal and PR at once, and the brief when it arrives', async () => {
@@ -276,8 +335,13 @@ describe('hand-off prefill', () => {
       expect(allowed()).not.toContain('Approvals still come to you')
     })
 
+    it('says it is checking while the read is pending, with no red note', async () => {
+      await openWith(() => new Promise(() => {}))
+      expect(allowed()).toBe('Checking…')
+      expect(body().find('[data-test=allowed] > div').exists()).toBe(false)
+    })
+
     it.each([
-      ['the read is pending', () => new Promise(() => {}), 'may act without asking'],
       ['the read fails', () => Promise.reject(new Error('nope')), 'may act without asking'],
       ['a file is unreadable', () => Promise.resolve({ kind: 'unknown' }), 'may act without asking']
     ])('claims no approvals when %s', async (_name, read, words) => {
