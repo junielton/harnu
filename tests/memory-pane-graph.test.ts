@@ -338,13 +338,37 @@ describe('Memory pane — graph tab', () => {
     const w = await open()
     await selectTab(w, 'graph')
     await selectTab(w, 'hot')
-    const fromJSON = vi.spyOn(Graph.prototype, 'fromJSON')
+    const addNodes = vi.spyOn(Graph.prototype, 'addNodes')
+    const appended = vi.spyOn(HTMLElement.prototype, 'appendChild')
 
     answer({ ok: true, data: graph })
-    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5))
+    for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 5))
     await flushPromises()
 
-    expect(fromJSON).not.toHaveBeenCalled()
+    expect(addNodes).not.toHaveBeenCalled()
+    expect(appended).not.toHaveBeenCalled()
     expect(w.element.querySelector('.x6-graph')).toBeNull()
+  })
+
+  it('stops adding cells when the tab is left while the board is being drawn', async () => {
+    const nodes = Array.from({ length: 250 }, (_, i) => page(`pages/n${i}`, 'card', `Page ${i}`))
+    graph = {
+      ...sample(),
+      nodes,
+      edges: nodes.slice(1).map((n) => ({ from: n.id, to: nodes[0].id })),
+      totalNodes: nodes.length
+    }
+    const addEdges = vi.spyOn(Graph.prototype, 'addEdges')
+    const addNodes = vi.spyOn(Graph.prototype, 'addNodes')
+    const w = await open()
+    await selectTab(w, 'graph')
+    await waitFor('the first slice', () => addNodes.mock.calls.length > 0)
+
+    await selectTab(w, 'hot')
+    const added = addNodes.mock.calls.length
+    for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 5))
+
+    expect(addNodes).toHaveBeenCalledTimes(added)
+    expect(addEdges).not.toHaveBeenCalled()
   })
 })
