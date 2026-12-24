@@ -125,6 +125,7 @@ function apply(d: WorkerJob, input: JobInput, now: number, effects: JobEffect[])
       return
     case 'turn-start':
       d.turn = { startedAt: now, foreign: input.foreign ?? [] }
+      begun(d)
       delete d.waiting
       if (d.state === 'stopped') return
       dropPrompt(d)
@@ -449,6 +450,7 @@ function delivered(
   if (last?.id !== sessionId) {
     if (last) {
       last.endedAt = now
+      if (d.contextPercent !== undefined) last.contextPercent = d.contextPercent
       log(d, 'new-session', sessionId, now)
       // The session it replaces may still have a process.
       effects.push({ type: 'park', sessionId: last.id })
@@ -538,7 +540,8 @@ function turnEnd(
 ): void {
   if (input.contextPercent !== undefined) d.contextPercent = input.contextPercent
   const current = d.current
-  const turned = d.turn !== undefined
+  // A turn that started, or one the transcript shows.
+  const turned = d.turn !== undefined || input.ran === true
   delete d.current
   delete d.turn
   if (d.state === 'stopped') {
@@ -549,10 +552,16 @@ function turnEnd(
   // Only a wake's own turn says anything about the worker: a turn the operator typed neither counts
   // a failure nor clears one.
   const failure = input.failure
-  if (current && failure && failure.kind !== 'ok' && failure.kind !== 'inert') {
+  // The wake was handed over and no turn of it ever began: it is still to be done.
+  const unstarted = current !== undefined && failure?.kind === 'inert' && !turned
+  if (!unstarted) begun(d)
+  if (current && failure && failure.kind !== 'ok' && (failure.kind !== 'inert' || unstarted)) {
     requeue(d, current)
-    park(d, effects)
-    if (failure.kind === 'real') {
+    // A first turn that never wrote anything leaves a session that cannot be resumed.
+    const drop = unstarted && input.noTranscript === true && !currentSession(d)?.begun
+    park(d, effects, drop ? true : undefined)
+    if (drop) dropSession(d)
+    if (failure.kind === 'real' || unstarted) {
       d.failureStreak = (d.failureStreak ?? 0) + 1
       // The wake stays queued for Try again.
       if (d.failureStreak >= FAILURE_STREAK_LIMIT) {
@@ -561,12 +570,7 @@ function turnEnd(
       }
     }
     backOff(d, now, failure.kind === 'transient' ? failure.resetAt : undefined)
-  } else if (current && failure?.kind === 'inert' && !turned) {
-    // The wake was handed over and no turn of it ever began: it is still to be done.
-    requeue(d, current)
-    backOff(d, now)
-    park(d, effects)
-  } else if (current && failure?.kind !== 'inert') {
+  } else if (current && (failure?.kind !== 'inert' || input.ran)) {
     if (d.failureStreak) d.failureStreak = 0
     delete d.backoff
   }
@@ -574,11 +578,28 @@ function turnEnd(
   if (d.queue.length === 0) park(d, effects)
 }
 
+function begun(d: WorkerJob): void {
+  const session = currentSession(d)
+  if (session) session.begun = true
+}
+
+/** Forget the newest session, so the next delivery starts one. */
+function dropSession(d: WorkerJob): void {
+  d.sessions.pop()
+  delete d.contextPercent
+  const before = currentSession(d)
+  if (!before) return
+  // It was replaced for its context: the retry replaces it again.
+  delete before.endedAt
+  if (before.contextPercent !== undefined) d.contextPercent = before.contextPercent
+}
+
 /** A pending question or permission prompt. It keeps its process and holds no slot. */
 function asks(d: WorkerJob, ask: Ask, now: number): void {
   if (d.state === 'stopped') return
   if (d.state === 'needs-you' && !isPrompt(d.ask)) return
   if (d.state === 'needs-you' && JSON.stringify(d.ask) === JSON.stringify(ask)) return
+  begun(d)
   if (d.ask && !isPrompt(d.ask)) d.heldAsk = d.ask
   d.state = 'needs-you'
   d.ask = ask

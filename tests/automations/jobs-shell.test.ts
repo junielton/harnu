@@ -193,6 +193,7 @@ async function world(seed: WorkerJob[] = [], over: Partial<JobEngineDeps> = {}):
       return 'parked'
     },
     processAlive: (id) => w.alive.has(id),
+    onScreen: (id) => w.onScreen.has(id),
     taskState: (id) => w.taskStates.get(id),
     transcriptSize: async (id) => {
       const lines = w.transcripts.get(id)
@@ -963,6 +964,22 @@ describe('late start', () => {
     expect(boot('no answer', 'synthetic-unknown', 'ses-z')).toBe('refused')
   })
 
+  it('parks a spawn that landed before the dispatch failed', async () => {
+    const parked: string[] = []
+    let fail: (err: Error) => void = () => undefined
+    const start = createWorkerStarter({
+      dispatch: () => new Promise((_resolve, reject) => (fail = reject)),
+      park: (row) => void parked.push(row),
+      timeoutMs: 2_000
+    })
+    const answer = start(req('landed first'))
+    expect(boot('landed first', 'synthetic-landed', 'ses-l')).toBe(true)
+    fail(new Error('the window did not answer'))
+    await expect(answer).resolves.toMatchObject({ ok: false })
+    expect(parked).toEqual(['synthetic-landed'])
+    expect(takeWorkerSpawn(undefined, 'synthetic-landed')).toBe('refused')
+  })
+
   it('a second attempt with the same prompt does not let the first row boot', async () => {
     const win = window_('retry', 25)
     await win.start(req('same prompt'))
@@ -993,34 +1010,80 @@ describe('late start', () => {
   })
 })
 
+/** A line of the transcript the session's own turn wrote. */
+const said = (n: number): Lines =>
+  Array.from({ length: n }, (_, i) => ({
+    type: 'assistant',
+    message: { content: [{ type: 'text', text: `step ${i}` }] }
+  }))
+
+const prompt = (): Record<string, unknown> => ({ type: 'user', message: { content: 'go' } })
+
+const bashCall = (id: string): Record<string, unknown> => ({
+  type: 'assistant',
+  message: {
+    content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'npm test' } }]
+  }
+})
+
+/** `n` beats, 30 s apart as the app runs them. */
+async function beats(w: World, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    w.now += MIN / 2
+    await w.engine.beat()
+    await w.flush()
+  }
+}
+
+/** A started worker whose first turn began, a minute ago. */
+async function working(w: World): Promise<WorkerJob> {
+  const job = await started(w)
+  w.transcripts.set('ses-1', [prompt()])
+  await w.hook('ses-1', 'UserPromptSubmit')
+  w.now += MIN
+  return job
+}
+
 describe('a turn with no Stop hook', () => {
-  const idle = (w: World, sessionId: string): Promise<void> =>
-    w.hook(sessionId, 'Notification', { taskState: 'idle' })
+  const idle = async (w: World, sessionId: string): Promise<void> => {
+    await w.hook(sessionId, 'Notification', { taskState: 'idle' })
+    await w.flush()
+  }
 
   it('ends on the idle notification, and parks it', async () => {
     const w = await world()
-    const job = await started(w)
-    await w.hook('ses-1', 'UserPromptSubmit')
+    const job = await working(w)
     await idle(w, 'ses-1')
-    await w.flush()
     expect(w.job(job.id).state).toBe('asleep')
     expect(w.job(job.id).queue).toEqual([])
     expect([...w.alive]).toEqual([])
     expect(holdsSlot(w.job(job.id))).toBe(false)
   })
 
+  it('ignores an idle notification that lands right after the delivery', async () => {
+    const w = await world([sleeping('w-a')])
+    w.transcripts.set('old-w-a', said(1))
+    await w.send('w-a', red('r1'))
+    await afterJoin(w)
+    w.now += 2_000
+    await idle(w, 'old-w-a')
+    expect(w.job('w-a').state).toBe('working')
+  })
+
   it('sends a wake again when its turn never started', async () => {
     const w = await world([sleeping('w-a')])
+    w.transcripts.set('old-w-a', said(1))
     await w.send('w-a', red('r1'))
     await afterJoin(w)
     expect(w.turns).toHaveLength(1)
     expect(w.job('w-a').state).toBe('working')
 
+    w.now += MIN
     await idle(w, 'old-w-a')
-    await w.flush()
     expect(w.job('w-a').state).toBe('asleep')
     expect(w.job('w-a').queue).toHaveLength(1)
     expect(w.job('w-a').wakeCount).toBe(1)
+    expect(w.job('w-a').sessions).toHaveLength(1)
 
     await afterJoin(w)
     expect(w.turns).toHaveLength(2)
@@ -1028,51 +1091,139 @@ describe('a turn with no Stop hook', () => {
     expect(w.job('w-a').wakeCount).toBe(1)
   })
 
+  it('takes a transcript that grew since the delivery as proof the wake ran', async () => {
+    const w = await world([sleeping('w-a')])
+    w.transcripts.set('old-w-a', said(1))
+    await w.send('w-a', red('r1'))
+    await afterJoin(w)
+    // No hook at all: only the transcript shows the turn.
+    w.transcripts.set('old-w-a', said(4))
+    await beats(w, 8)
+    expect(w.job('w-a').state).toBe('asleep')
+    expect(w.job('w-a').queue).toEqual([])
+    expect(w.turns).toHaveLength(1)
+    expect(w.job('w-a').failureStreak ?? 0).toBe(0)
+  })
+
+  it('stops the worker after three deliveries that never started', async () => {
+    const w = await world([sleeping('w-a')])
+    w.transcripts.set('old-w-a', said(1))
+    await w.send('w-a', red('r1'))
+    for (let attempt = 0; attempt < 3; attempt++) {
+      // Past the back-off of the attempt before.
+      w.now += 20 * MIN
+      await w.engine.beat()
+      await w.flush()
+      await beats(w, 4)
+    }
+    expect(w.job('w-a').state).toBe('stopped')
+    expect(w.job('w-a').stoppedWhy).toBe('failures')
+    expect(w.turns).toHaveLength(3)
+    expect(w.job('w-a').wakeCount).toBe(1)
+  })
+
   it('ends on the beat once the hub has not seen it work for a while', async () => {
     const w = await world()
-    const job = await started(w)
-    await w.engine.beat()
-    await w.engine.beat()
+    const job = await working(w)
+    w.taskStates.delete('ses-1')
+    await beats(w, 2)
     expect(w.job(job.id).state).toBe('working')
-    await w.engine.beat()
-    await w.flush()
+    await beats(w, 1)
     expect(w.job(job.id).state).toBe('asleep')
   })
 
   it('keeps a turn the hub reads as working, or whose transcript grows', async () => {
     const w = await world()
-    const job = await started(w)
+    const job = await working(w)
     w.taskStates.set('ses-1', 'working')
-    for (let i = 0; i < 6; i++) await w.engine.beat()
+    await beats(w, 6)
     expect(w.job(job.id).state).toBe('working')
 
     w.taskStates.delete('ses-1')
     for (let i = 0; i < 6; i++) {
-      w.transcripts.set(
-        'ses-1',
-        Array.from({ length: i + 1 }, () => ({ type: 'user' }))
-      )
-      await w.engine.beat()
+      w.transcripts.set('ses-1', said(i + 2))
+      await beats(w, 1)
     }
     expect(w.job(job.id).state).toBe('working')
+  })
+
+  it('keeps a turn whose tool call has not answered, whatever the hub says', async () => {
+    const w = await world()
+    const job = await working(w)
+    w.transcripts.set('ses-1', [prompt(), bashCall('tool-1')])
+    w.taskStates.set('ses-1', 'idle')
+    await beats(w, 6)
+    await idle(w, 'ses-1')
+    expect(w.job(job.id).state).toBe('working')
+    expect([...w.alive]).toEqual(['ses-1'])
+
+    w.transcripts.set('ses-1', [prompt(), bashCall('tool-1'), ...answeredLines('tool-1')])
+    await beats(w, 4)
+    expect(w.job(job.id).state).toBe('asleep')
+  })
+
+  it('does not take the idle of a session that restarted inside its turn', async () => {
+    const w = await world()
+    const job = await working(w)
+    // Auto-compaction: SessionStart folds to idle and nothing says working again.
+    await w.hook('ses-1', 'SessionStart', { taskState: 'idle' })
+    await beats(w, 8)
+    expect(w.job(job.id).state).toBe('working')
+    expect([...w.alive]).toEqual(['ses-1'])
   })
 
   it('does not end a turn when a resumed session announces itself', async () => {
     const w = await world()
     const job = await started(w)
+    w.now += MIN
     await w.hook('ses-1', 'SessionStart', { taskState: 'idle' })
     expect(w.job(job.id).state).toBe('working')
   })
 
   it('keeps a pending question over an idle notification', async () => {
     const w = await world()
-    const job = await started(w)
-    await w.hook('ses-1', 'UserPromptSubmit')
+    const job = await working(w)
     w.transcripts.set('ses-1', askLines('tool-1', 'Which port?', ['3000', '4000']))
     await idle(w, 'ses-1')
-    await w.flush()
     expect(w.job(job.id).state).toBe('needs-you')
     expect([...w.alive]).toEqual(['ses-1'])
+  })
+})
+
+describe('a first session slow to start its turn', () => {
+  it('is given the start timeout before it is judged', async () => {
+    const w = await world()
+    const job = await started(w)
+    await w.hook('ses-1', 'SessionStart', { taskState: 'idle' })
+    await beats(w, 3)
+    expect(w.job(job.id).state).toBe('working')
+    expect([...w.alive]).toEqual(['ses-1'])
+  })
+
+  it('is left alone while the operator has it on screen', async () => {
+    const w = await world()
+    const job = await started(w)
+    w.onScreen.add('ses-1')
+    await beats(w, 12)
+    expect(w.job(job.id).state).toBe('working')
+    expect([...w.alive]).toEqual(['ses-1'])
+  })
+
+  it('with no transcript is dropped, and the retry is a fresh start', async () => {
+    const w = await world()
+    const job = await started(w)
+    await beats(w, 7)
+    expect(w.job(job.id).sessions).toEqual([])
+    expect(w.parks).toEqual([{ sessionId: 'ses-1', force: true }])
+    expect([...w.alive]).toEqual([])
+
+    w.now += 5 * MIN
+    await w.engine.beat()
+    await w.flush()
+    expect(w.starts).toHaveLength(2)
+    expect(w.turns).toEqual([])
+    expect(w.starts[1].prompt).toContain('Start now.')
+    expect(w.job(job.id).sessions.map((s) => s.id)).toEqual(['ses-2'])
   })
 })
 

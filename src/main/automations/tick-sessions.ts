@@ -326,6 +326,8 @@ export interface WorkerSpawnClaim {
 export interface WorkerSpawnNote {
   /** The session's id once its process exists; `null` once refused. */
   readonly spawned: Promise<string | null>
+  /** The synthetic row of this start: what the window answered, or what spawned first. */
+  readonly row: string | undefined
   /** The synthetic row the window answered the dispatch with. */
   bind(row: string): void
   /** No spawn of this start may happen from now on. */
@@ -370,6 +372,9 @@ export function noteWorkerSpawn(prompt: string, now = Date.now()): WorkerSpawnNo
   workerSpawns = [...workerSpawns.filter((n) => n.expires > now), note]
   return {
     spawned,
+    get row() {
+      return note.row
+    },
     bind(row) {
       note.row = row
       if (note.refused) refuseRow(row)
@@ -399,6 +404,8 @@ export function takeWorkerSpawn(
   const mine = same.filter((n) => !n.row || n.row === row)
   const note = [...mine].reverse().find((n) => !n.refused)
   if (!note) return 'refused'
+  // The spawn may land before the dispatch answers, or without it ever answering.
+  note.row ??= row
   return {
     spawned(sessionId) {
       if (note.refused) return false

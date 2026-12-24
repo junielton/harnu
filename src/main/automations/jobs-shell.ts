@@ -39,6 +39,10 @@ const PROMPT_BODY_MAX = 12_000
 const DEAD_BEATS = 2
 /** Beats in a row the hub has not seen it work, its transcript still, before a turn is taken for over. */
 const QUIET_BEATS = 3
+/** An idle this soon after a delivery is from before the turn. */
+const IDLE_SETTLE_MS = 10_000
+/** A session's first turn can sit behind a slow boot, or a trust or login dialog. */
+const FIRST_TURN_MIN_MS = 120_000
 const BRIEF_MAX = 4_000
 const GOAL_MAX = 200
 const LAST_MESSAGE_MAX = 2_000
@@ -95,6 +99,8 @@ export interface JobEngineDeps {
   processAlive(sessionId: string): boolean
   /** What the hooks last said of the session (`working`, `needs-input`, `idle`, ...). */
   taskState(sessionId: string): string | undefined
+  /** Whether the operator is looking at the session. */
+  onScreen(sessionId: string): boolean
   transcriptSize(sessionId: string): Promise<number | null>
   /** The transcript's last lines, or `null` when it cannot be read. */
   readTranscript(sessionId: string): Promise<ReadonlyArray<Record<string, unknown>> | null>
@@ -230,6 +236,32 @@ function wakeLine(t: WorkerTrigger): string {
   return t.kind
 }
 
+interface Block {
+  type?: unknown
+  id?: unknown
+  tool_use_id?: unknown
+}
+
+/** Whether a tool call of the turn at the end of the transcript has not answered: it is still on. */
+function toolPending(lines: ReadonlyArray<Record<string, unknown>>): boolean {
+  const answered = new Set<unknown>()
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const e = lines[i]
+    if (e.isSidechain === true) continue
+    const content = (e.message as { content?: unknown } | undefined)?.content
+    const blocks: Block[] = Array.isArray(content) ? content : []
+    if (e.type === 'user') {
+      const results = blocks.filter((b) => b?.type === 'tool_result')
+      for (const r of results) answered.add(r.tool_use_id)
+      // The prompt that opened the turn: what is before it belongs to an earlier one.
+      if (results.length === 0 && e.isMeta !== true && e.isCompactSummary !== true) return false
+    } else if (e.type === 'assistant') {
+      if (blocks.some((b) => b?.type === 'tool_use' && !answered.has(b.id))) return true
+    }
+  }
+  return false
+}
+
 /** The text of the newest message the session's own assistant wrote. */
 function lastAssistantText(lines: ReadonlyArray<Record<string, unknown>>): string {
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -332,6 +364,8 @@ interface Flight {
   answered: boolean
   /** A start's: cancels it when the job no longer wants it. */
   abort?: AbortController
+  /** A wake's: the transcript size before anything of it was handed over. */
+  size?: number
 }
 
 type EngineInput = JobInput | { type: 'beat' }
@@ -347,6 +381,10 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
   const looked = new Map<string, number>()
   const dead = new Map<string, number>()
   const quiet = new Map<string, { beats: number; size: number | null }>()
+  /** When each session was last handed something, and its transcript size before that. */
+  const handed = new Map<string, { at: number; size: number }>()
+  /** Sessions that announced a start inside a turn (auto-compaction): their `idle` says nothing. */
+  const restarted = new Set<string>()
   const joining = new Set<string>()
   let starting = 0
   let chain: Promise<unknown> = Promise.resolve()
@@ -466,6 +504,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     if (flight.answered) return
     flight.answered = true
     if (inflight.get(jobId) === flight) inflight.delete(jobId)
+    if (ok && sessionId) handed.set(sessionId, { at: deps.now(), size: flight.size ?? 0 })
     await apply(
       jobId,
       ok && sessionId
@@ -565,6 +604,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
       const job = get(jobId)
       if (!job) return
       deps.noteWake?.(e.sessionId)
+      flight.size = (await deps.transcriptSize(e.sessionId)) ?? 0
       // The body first: with no inbox to take it, nothing has been typed and it all waits.
       if (e.text !== undefined) {
         sent = await send(e.sessionId, e.text)
@@ -645,18 +685,49 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     if (answered) await apply(jobId, { type: 'answered' })
   }
 
+  /** A turn that will have no Stop hook: its process is gone, or it went quiet. */
+  async function inertEnd(jobId: string): Promise<void> {
+    const job = get(jobId)
+    const sessionId = job && currentSession(job)?.id
+    if (!sessionId) return
+    const size = await deps.transcriptSize(sessionId)
+    const before = handed.get(sessionId)?.size
+    restarted.delete(sessionId)
+    await apply(jobId, {
+      type: 'turn-end',
+      failure: { kind: 'inert' },
+      ...(size !== null && before !== undefined && size > before ? { ran: true } : {}),
+      ...(size === null ? { noTranscript: true } : {})
+    })
+  }
+
+  /** Too early to call a session quiet: it may not have begun its turn yet. */
+  function mayBeStarting(job: WorkerJob, sessionId: string): boolean {
+    const at = handed.get(sessionId)?.at
+    if (at !== undefined && deps.now() - at < IDLE_SETTLE_MS) return true
+    const session = currentSession(job)
+    if (!session || session.begun) return false
+    return deps.now() - session.startedAt < FIRST_TURN_MIN_MS || deps.onScreen(sessionId)
+  }
+
   /**
    * A turn that is over without a Stop hook: Esc, a question dismissed, a wake whose turn never
-   * began. A question still pending is not over.
+   * began. Ending a live turn is worse than holding a slot, so anything that says it may still be on
+   * keeps it: a pending question, a tool call with no result, a session that may still be starting.
    */
   async function quietEnd(jobId: string): Promise<void> {
     const busy = (): boolean => {
       const job = get(jobId)
       return job?.state === 'working' && !job.sending && !inflight.has(jobId)
     }
-    if (!busy()) return
+    const job = get(jobId)
+    const sessionId = job && currentSession(job)?.id
+    if (!job || !sessionId || !busy() || mayBeStarting(job, sessionId)) return
     await readPrompt(jobId, false)
-    if (busy()) await apply(jobId, { type: 'turn-end', failure: { kind: 'inert' } })
+    if (!busy()) return
+    const lines = await deps.readTranscript(sessionId)
+    if (lines && toolPending(lines)) return
+    if (busy()) await inertEnd(jobId)
   }
 
   async function handle(ev: EngineTaskEvent): Promise<void> {
@@ -672,6 +743,11 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
     const flight = inflight.get(job.id)
     const mine = flight !== undefined && flight.sessionId === ev.sessionId
+    if (ev.event === 'SessionStart') {
+      if (job.turn) restarted.add(ev.sessionId)
+    } else if (ended || ev.taskState === 'working') {
+      restarted.delete(ev.sessionId)
+    }
     if (ev.event === 'UserPromptSubmit') {
       // The turn is here, so its delivery is too.
       if (mine) await answer(job.id, flight, true, ev.sessionId)
@@ -691,7 +767,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
     }
     if (ev.event === 'SessionEnd') {
       if (ev.taskState === 'completed' && job.state === 'working' && !flight) {
-        await apply(job.id, { type: 'turn-end', failure: { kind: 'inert' } })
+        await inertEnd(job.id)
       }
       return
     }
@@ -745,7 +821,7 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         continue
       }
       dead.delete(job.id)
-      await apply(job.id, { type: 'turn-end', failure: { kind: 'inert' } })
+      await inertEnd(job.id)
     }
   }
 
@@ -760,7 +836,9 @@ export function createJobEngine(deps: JobEngineDeps): JobEngine {
         !job.sending &&
         !inflight.has(job.id) &&
         state !== 'working' &&
-        state !== 'needs-input'
+        state !== 'needs-input' &&
+        !restarted.has(sessionId) &&
+        !mayBeStarting(job, sessionId)
       if (!idle) {
         quiet.delete(job.id)
         continue
