@@ -62,10 +62,11 @@ watch(tabs, (next) => {
 })
 
 /** The last beat in words: what a tick did, how it ended, or why it did not run. */
-/** The reasons that name the worktree they were found in. */
+/** The reasons that name where they were found: a worktree, or a folder that cannot be opened. */
 const IN_FOLDER: Record<string, string> = {
   'other-provider': 'memoryPane.sweep.otherProviderIn',
-  'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn'
+  'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn',
+  'transcripts-unreadable': 'memoryPane.sweep.transcriptsUnreadableIn'
 }
 
 const runText = computed<string>(() => {

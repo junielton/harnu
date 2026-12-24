@@ -6508,7 +6508,9 @@ skipped; "No sweep yet" before the first), its full time in `title`. Right, 10.5
 consolidate ("Oldest waiting: 3 days"), absent when none waits. Where the repo
 uses another provider, the line says it was not run, and why, naming the
 worktree (as its sidebar row does) when it is not the repo's own folder.
-A settings file that cannot be read says that, not that another provider is used. When sessions were
+A settings file that cannot be read says that, not that another provider is used. A folder of
+transcripts that cannot be opened is named by its path (from `~` where it is under the home directory),
+and the line says consolidation waits until it can be opened. When sessions were
 left out because Anthropic did not answer them directly, or their transcript could not be read, the line ends with their count,
 after a middle dot. No icon and no
 button; the header's reload refreshes it, and opening the tab re-reads it.
