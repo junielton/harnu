@@ -20,9 +20,8 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { atomicWriteFile } from './atomic-write'
+import { MCP_TOKEN_FILE } from './credential-files'
 
-/** `<userData>/mcp-token.json`. */
-const STORE_FILE = 'mcp-token.json'
 /** Same mode as `harnu.mcp.json` — 0600 in the already-0700 userData dir. */
 const STORE_MODE = 0o600
 
@@ -44,7 +43,7 @@ const DEFAULT_DEPS: TokenStoreDeps = {
 }
 
 function storePath(dir: string): string {
-  return path.join(dir, STORE_FILE)
+  return path.join(dir, MCP_TOKEN_FILE)
 }
 
 /**
