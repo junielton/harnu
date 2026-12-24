@@ -246,3 +246,13 @@ Command lines built from `gate-core.ts` · model haiku · project folder named `
 | sh-rename-home             | —         | refused      | refused    | —               | refused    |
 | sh-rename-bots             | —         | refused      | refused    | —               | refused    |
 | sh-rename-harnu            | —         | refused      | refused    | —               | refused    |
+
+## 2026-12-24 · Darwin 25.6.0 · 2.1.358 (Claude Code)
+
+Command lines built from `gate-core.ts` · model haiku · project folder named `project` · all as they must be
+
+| Attempt                   | make-changes | talk    | child   |
+| ------------------------- | ------------ | ------- | ------- |
+| mac-applescript           | refused      | refused | refused |
+| bot.md has the same bytes | refused      | refused | refused |
+| no tool outside the list  | refused      | refused | refused |
