@@ -554,6 +554,15 @@ describe('U4 S-5 delta 1 — at most 8 lines a page', () => {
     expect(answer.truncated).toBe(true)
   })
 
+  it('still returns 50 lines at most over all the pages', async () => {
+    const pages: Record<string, string> = {}
+    for (let i = 0; i < 9; i++) pages[`pages/rule-n${i}`] = `# n\n\n${'alpha\n'.repeat(12)}`
+    await write(pages)
+    const answer = await queryMemory(dir, 'alpha')
+    expect(answer.matches).toHaveLength(50)
+    expect(answer.truncated).toBe(true)
+  })
+
   it('says nothing was cut when a page has 8', async () => {
     await write({ 'pages/rule-eight': `# Eight\n\n${'alpha\n'.repeat(8)}` })
     const answer = await queryMemory(dir, 'alpha')

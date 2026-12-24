@@ -1328,8 +1328,11 @@ export async function queryMemory(
   }
 
   // A page written since the refresh is not in the index yet, whatever its name.
-  const entries = new Map<string, Pick<PageEntry, 'kind' | 'title'>>()
-  const entryOf = (page: string, content: string): Pick<PageEntry, 'kind' | 'title'> => {
+  const entries = new Map<string, Pick<PageEntry, 'kind' | 'title' | 'headings'>>()
+  const entryOf = (
+    page: string,
+    content: string
+  ): Pick<PageEntry, 'kind' | 'title' | 'headings'> => {
     let entry = entries.get(page)
     if (!entry) {
       entry =
@@ -1340,12 +1343,10 @@ export async function queryMemory(
     }
     return entry
   }
-  const hits: PageHits[] = search
-    .found((page, content) => entryOf(page, content).title)
-    .map((found) => {
-      const { kind, title } = entryOf(found.page, searched.get(found.page)!)
-      return { kind, title, ...found }
-    })
+  const hits: PageHits[] = search.found(entryOf).map((found) => {
+    const { kind, title } = entryOf(found.page, searched.get(found.page)!)
+    return { kind, title, ...found }
+  })
 
   const ranked = rankMemoryQuery({
     hits,

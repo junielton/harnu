@@ -136,7 +136,8 @@ describe('AC-13 — tiers', () => {
     expect(ids(answer.pages)).toEqual(['pages/decision-poller', 'sessions/rollup-2026-W01'])
     expect(answer.matches[0].page).toBe('pages/decision-poller')
     expect(distinct(answer.matches)).toEqual(ids(answer.pages))
-    expect(answer.matches).toHaveLength(50)
+    // The two lines of the decision and the 8 a page gives.
+    expect(answer.matches).toHaveLength(10)
     expect(answer.truncated).toBe(true)
   })
 })
