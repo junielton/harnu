@@ -210,6 +210,23 @@ describe('Memory pane — graph tab', () => {
     expect(markdownPanes()).toHaveLength(1)
   })
 
+  it('clicking a global node opens the file in the global memory', async () => {
+    // A global page is outside the project's memory: its node carries the whole path.
+    const file = '/home/user/.harnu/global/rules/close-the-file.md'
+    graph = sample()
+    graph.nodes.push({
+      ...page('global/rules/close-the-file', 'global-rule', 'Close the file'),
+      file
+    })
+    graph.edges.push({ from: 'decisions', to: 'global/rules/close-the-file' })
+    const w = await openGraph()
+
+    await click(cell(w, 'global/rules/close-the-file')!)
+
+    expect(api.markdownRead).toHaveBeenCalledWith(file)
+    expect(markdownPanes()).toEqual([expect.objectContaining({ filePath: file, cwd: WT })])
+  })
+
   it('says a page deleted since the read is gone, and reads the graph again', async () => {
     const w = await openGraph()
     api.markdownRead.mockResolvedValue({ ok: false, code: 'not-found', error: 'file not found' })
