@@ -141,10 +141,10 @@ watch(
 const send = (action: 'scan' | 'start' | 'stop' | 'dismiss'): void =>
   void imports.send(props.folder, action)
 
-// Import appears where "Import older sessions" was: the second click of a double-click on that
-// one must not start a run whose count was never read.
-function start(event: MouseEvent): void {
-  if (event.detail <= 1) send('start')
+// Import and Cancel appear where "Import older sessions" was: the second click of a double-click
+// on that one must press neither, so none of the strip's buttons takes it.
+function dropSecondClick(event: MouseEvent): void {
+  if (event.detail > 1) event.stopPropagation()
 }
 
 async function turnOn(): Promise<void> {
@@ -160,6 +160,7 @@ async function turnOn(): Promise<void> {
     style="padding: 6px 8px"
     data-testid="memory-import"
     :data-phase="state.phase"
+    @click.capture="dropSecondClick"
   >
     <span class="sr-only" aria-live="polite">{{ announcement }}</span>
     <div
@@ -185,7 +186,7 @@ async function turnOn(): Promise<void> {
         {{ $t('memoryPane.import.open') }}
       </Button>
       <template v-else-if="state.phase === 'ready'">
-        <Button size="xs" variant="primary" @click="start">
+        <Button size="xs" variant="primary" @click="send('start')">
           {{ $t('memoryPane.import.run') }}
         </Button>
         <Button size="xs" variant="ghost" @click="send('dismiss')">
