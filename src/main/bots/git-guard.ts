@@ -112,6 +112,12 @@ export async function recordBotWork(work: BotWork): Promise<void> {
 const kept = (all: readonly Entry[], at: string, what: 'git' | 'cards'): boolean =>
   all.some((e) => e.at === at && e[what]) && !all.some((e) => e.at !== at && within(e.at, at))
 
+/** Whether a bot has worked in `folder` or above it, so that what stands there may be its own. */
+export async function isBotFolder(folder: string): Promise<boolean> {
+  const all = await known()
+  return all.length > 0 && under(all, await nearestReal(folder))
+}
+
 /** Whether a bot can write card files in `memoryDir` by itself, with no mark that it did. */
 export async function botCanWriteCards(memoryDir: string): Promise<boolean> {
   const all = await known()
