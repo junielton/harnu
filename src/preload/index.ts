@@ -78,6 +78,7 @@ import type {
   WorkerAnswer,
   WorkerDetailView,
   WorkerDraft,
+  HandOffBrief,
   WorkersList
 } from '../main/automations/jobs-ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
@@ -616,6 +617,7 @@ export type {
   WorkerAnswer,
   WorkerDetailView,
   WorkerDraft,
+  HandOffBrief,
   WorkersList,
   WorkerView
 } from '../main/automations/jobs-ipc'
@@ -3854,6 +3856,8 @@ const api = {
   /** New → Worker. Refused with `WORKER_EXISTS` and the first worker's id for a PR that has one. */
   workersStart: (draft: WorkerDraft): Promise<WorkerAnswer> =>
     ipcRenderer.invoke('workers:start', draft),
+  // Haiku over the session's transcript: up to 60 s, so ask after the form is open.
+  workersBrief: (req: HandOffBrief): Promise<string> => ipcRenderer.invoke('workers:brief', req),
   /** End it: stops the process and writes nothing to git or GitHub. */
   workersEnd: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:end', id),
   /** Stop: cuts the turn in progress; the worker stays and sleeps. */
