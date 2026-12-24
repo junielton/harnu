@@ -163,7 +163,7 @@ const markdownPanes = (): { filePath?: string; cwd: string }[] =>
 describe('Memory pane — graph tab', () => {
   it('the graph tab renders read-only', async () => {
     const w = await open()
-    expect(tabs(w)).toEqual(['hot', 'decisions', 'timeline', 'graph'])
+    expect(tabs(w)).toEqual(['hot', 'decisions', 'timeline', 'graph', 'global'])
     expect(api.memoryGraph).not.toHaveBeenCalled()
 
     await selectTab(w, 'graph')
@@ -190,7 +190,7 @@ describe('Memory pane — graph tab', () => {
   it('keeps Proposed last, and nothing before it moves when it appears', async () => {
     proposals = true
     const w = await open()
-    expect(tabs(w)).toEqual(['hot', 'decisions', 'timeline', 'graph', 'Proposed'])
+    expect(tabs(w)).toEqual(['hot', 'decisions', 'timeline', 'graph', 'global', 'Proposed'])
   })
 
   it.each([
