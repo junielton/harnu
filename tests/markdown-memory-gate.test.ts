@@ -30,8 +30,9 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/user-projects', async (original) => ({
   ...(await original<typeof import('../src/main/user-projects')>()),
-  readUserProjects: async (): Promise<{ projects: { path: string }[] }> => ({
-    projects: h.roots.map((p) => ({ path: p }))
+  // A per-project override lives in the folder's record, as in `projects.json`.
+  readUserProjects: async () => ({
+    projects: h.roots.map((p) => ({ path: p, memoryOverride: h.overrides[p] }))
   }),
   getUserProjectMemoryOverride: async (checkout: string) => {
     h.overrideReads.push(checkout)
@@ -254,8 +255,8 @@ describe('memory:graph', () => {
   }
 
   it('gives a central memory whose node files open', async () => {
-    await write(path.join(memory, 'pages', 'a.md'), '# A\n\n[[b]]\n')
-    await write(path.join(memory, 'pages', 'b.md'), '# B\n')
+    await write(path.join(memory, 'pages', 'gotcha-a.md'), '# A\n\n[[gotcha-b]]\n')
+    await write(path.join(memory, 'pages', 'gotcha-b.md'), '# B\n')
 
     const result = (await graph(repo)) as {
       ok: true
@@ -264,7 +265,7 @@ describe('memory:graph', () => {
 
     expect(result.ok).toBe(true)
     expect(result.data.memoryDir).toBe(memory)
-    const node = result.data.nodes.find((n) => n.id === 'pages/a')!
+    const node = result.data.nodes.find((n) => n.id === 'pages/gotcha-a')!
     expect(await read(path.join(result.data.memoryDir, node.file))).toMatchObject({
       ok: true,
       readOnly: true
