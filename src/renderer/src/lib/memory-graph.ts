@@ -57,7 +57,7 @@ const SMALL_GAP = 56
 /** Room between the boxes of a small group, for the arrow. */
 const PAIR_GAP = 40
 /** The rows of groups aim at a picture this much wider than tall. */
-const ASPECT = 1.6
+const ASPECT = 1.8
 
 /** A label is 12px: under this zoom it is under 9px on screen and cannot be read. */
 export const MEMORY_GRAPH_MIN_ZOOM = 0.75

@@ -6524,7 +6524,8 @@ body with no padding, on the Diagram pane's dot grid. Nothing on it can be moved
 - **Moving around** is what the Diagram pane does: drag to pan (`grab`, `grabbing` while
   dragging), Ctrl/⌘ + wheel to zoom (0.2 to 3), and the same floating cluster at the top left —
   Fit to view, zoom out, the percent, zoom in (`canvas/CanvasViewControls.vue`). Fit to view shows
-  the whole picture, however small its labels get. The keyboard reaches the cluster only: it can
+  the whole picture, however small its labels get, down to the canvas's 20% floor: a bigger picture,
+  or a narrow pane, is centred and still has to be dragged. The keyboard reaches the cluster only: it can
   zoom and fit, but not pan or open a page.
 - **Layout.** Each connected group of pages is laid out on its own. The groups are placed in rows,
   the biggest first, 96px apart. Groups of two or three come last, in a grid of equal columns, the
