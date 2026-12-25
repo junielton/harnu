@@ -271,6 +271,21 @@ async function goBack(): Promise<void> {
   opener?.focus({ preventScroll: true })
 }
 
+/** The way back, in the header of a detail. */
+const backButton = ref<HTMLButtonElement | null>(null)
+// What opened a bot or a routine is gone with its screen: the focus goes to the way back, unless the bot's own
+// screen puts it on its suggestions (Review).
+watch(
+  () => store.nav,
+  async (nav, before) => {
+    const review = bots.reviewing !== null
+    if ((nav.view !== 'bot' && nav.view !== 'automation') || before.view === 'automation' || review)
+      return
+    await nextTick()
+    backButton.value?.focus({ preventScroll: true })
+  }
+)
+
 const detailBot = computed(() => {
   const nav = store.nav
   return nav.view === 'bot' ? bots.rows.find((r) => r.bot.id === nav.id) : undefined
@@ -718,6 +733,7 @@ const detailName = computed(() => {
       </template>
       <template v-else>
         <button
+          ref="backButton"
           type="button"
           data-action="back"
           class="flex h-6 items-center gap-1 rounded-[var(--radius-sm)] px-1.5 text-[12.5px] text-text-2 hover:bg-surface-2 hover:text-text"
