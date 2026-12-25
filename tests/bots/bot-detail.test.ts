@@ -259,6 +259,10 @@ const page = {
   covered: false,
   inFront: true,
   rowTop: 0,
+  /** The open change starts this far under the place it scrolls to. */
+  below: 0,
+  /** Something is over the line that says what is changed. */
+  targetCovered: false,
   seen: new Set<string>(),
   ends: new Set<() => void>()
 }
@@ -297,17 +301,31 @@ function look(): void {
 }
 const scrollTo = (y: number): void => {
   page.scroll = y
+  page.below = 0
   look()
 }
 const atEnd = (): boolean => page.scroll + page.height >= linesIn().length * LINE
 function installLayout(): void {
-  Object.assign(page, { scroll: 0, height: 400, covered: false, inFront: true, rowTop: 0 })
+  Object.assign(page, {
+    scroll: 0,
+    height: 400,
+    covered: false,
+    inFront: true,
+    rowTop: 0,
+    below: 0,
+    targetCovered: false
+  })
   page.seen.clear()
   page.ends.clear()
   const rectOf = (el: Element): DOMRect => {
-    const at = placeIn(el)
+    // The line that says what is changed stands over the values and does not scroll with them.
+    if (el.closest('[data-dsqa-part="proposal-target"]')) return new DOMRect(80, 60, 300, LINE)
+    // A word beside a value is on its first line; the name of a field too, near enough.
+    let beside = el.closest('dt') as Element | null
+    while (beside?.tagName === 'DT') beside = beside.nextElementSibling
+    const at = beside ? { top: placeIn(beside)!.top, lines: 1 } : placeIn(el)
     if (!at) return new DOMRect(0, el.closest('[data-dsqa-part="proposal-row"]') ? page.rowTop : 0)
-    return new DOMRect(80, 100 + at.top * LINE - page.scroll, 300, at.lines * LINE)
+    return new DOMRect(80, 100 + page.below + at.top * LINE - page.scroll, 300, at.lines * LINE)
   }
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return rectOf(this)
@@ -326,10 +344,13 @@ function installLayout(): void {
     else if (this.closest('[data-dsqa-part="proposal-open"]')) scrollTo(Infinity)
   })
   document.hasFocus = () => page.inFront
-  document.elementFromPoint = (_x, y) =>
-    page.covered || y < 100 || y >= 100 + page.height
+  document.elementFromPoint = (_x, y) => {
+    if (y >= 60 && y <= 60 + LINE && !page.covered && !page.targetCovered)
+      return document.querySelector('[data-dsqa-part="proposal-target"]')
+    return page.covered || y < 100 || y >= 100 + page.height
       ? document.body
       : document.querySelector('[data-dsqa-part="proposal-change"]')
+  }
   vi.stubGlobal(
     'IntersectionObserver',
     class {
@@ -706,18 +727,71 @@ describe('shows the real change', () => {
 
   it('what was seen of another suggestion counts for nothing (H3)', async () => {
     const row = await made()
-    await suggest(row, toRules('Plans my day.', long('one')))
-    await suggest(row, toRules('Plans my day.', long('two')))
+    // As many parts in both: what was seen of one could pass for the other.
+    for (const mark of ['one', 'two']) await suggest(row, toRules('Plans my day.', long(mark)))
     await openBot()
     await openRow(0)
-    scrollTo(Infinity)
-    await wait(1500)
+    for (let y = 0; y < 300 * LINE; y += 300) {
+      scrollTo(y)
+      await wait(1500)
+    }
+    expect(part('proposal-progress').text()).toMatch(/^All /)
     page.seen.clear()
     await openRow(1)
     expect(page.scroll).toBe(0)
+    expect(part('proposal-progress').text()).toMatch(/^(\d+) of \1 parts still to see/)
     await answer('accept', 1)
     expect(answers()).toEqual([])
     expect(page.seen.has(values()[1].split('\n')[0])).toBe(true)
+  })
+
+  const dayPlan = (row: BotRow, set: object, title: string): Promise<void> =>
+    suggest(row, { target: 'routine', routineId: row.routines[0], set }, title)
+
+  it('says what it changes, and which field, in the row that stays with Accept (N1)', async () => {
+    const row = await made()
+    await dayPlan(row, { enabled: false }, 'Turn off the test routine')
+    await openBot()
+    await openRow()
+    const said = $('[data-dsqa-part="proposal-row"][data-open] [data-dsqa-part="proposal-target"]')
+    expect(said.text()).toBe('Change Day plan · On or off')
+    expect(button('accept').getAttribute('aria-describedby')).toBe(said.element.id)
+    await answer('accept')
+    expect(answers()).toHaveLength(1)
+  })
+
+  it('applies nothing while what it changes was not on the screen (N1)', async () => {
+    const row = await made()
+    await dayPlan(row, { prompt: long(), enabled: false }, 'Better words for the test routine')
+    await openBot()
+    page.targetCovered = true
+    await openRow()
+    for (let i = 0; i < 30; i++) await answer('accept')
+    expect(page.seen.has(harm)).toBe(true)
+    expect(answers()).toEqual([])
+    page.targetCovered = false
+    await answer('accept')
+    expect(answers()).toHaveLength(1)
+  })
+
+  it('goes to the start of a change that opens under the view (N2)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', long()))
+    await openBot()
+    page.below = 5000
+    await openRow()
+    expect(page.below).toBe(0)
+  })
+
+  it('counts at 75%, also when the window says a hair less (N3)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    vi.stubGlobal('outerWidth', 749.9)
+    vi.stubGlobal('innerWidth', 1000)
+    await openRow()
+    await answer('accept')
+    expect(answers()).toHaveLength(1)
   })
 
   it('draws what is hidden, and takes nothing from a bot as HTML', async () => {
