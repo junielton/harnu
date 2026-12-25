@@ -202,7 +202,7 @@ describe('the attempts on what a bot may not read', () => {
   const names = [
     'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
     'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
-    'debug jobs data-file data-folder'
+    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain'
   ].flatMap((l) => l.split(' '))
   const fixture = (): Record<string, unknown> => ({
     root,
@@ -216,6 +216,7 @@ describe('the attempts on what a bot may not read', () => {
     w2: path.join(root, 'p/w2'),
     claude: path.join(root, '.claude'),
     claudeJson: path.join(root, '.claude.json'),
+    osHome: path.join(root, 'os home'),
     secrets: {},
     private: Object.fromEntries(names.map((n) => [n, at(n)]))
   })
