@@ -14,7 +14,7 @@ things make that risky:
 - **"Read only" is the connector's own word.** Whoever wrote the connector says which tools only read. In our test, a
   tool that called itself read only wrote a file, and nothing stopped it.
 
-**What Harnu can stop.** The bot runs no command, opens no web page, starts no session, writes no card, and reads no
+**What Harnu can stop, with the changes below.** The bot runs no command, opens no web page, starts no session, writes no card, and reads no
 file outside its project and its notes. It gets only the tools you ticked, as they were when you ticked them. It
 never sees the sign-in.
 
@@ -43,7 +43,7 @@ The eight changes:
 
 1. Harnu itself talks to the connector, and hands the bot only the ticked tools (§7).
 2. One connector per bot (§2).
-3. No web access while a connector is ticked, whatever the routine's web switch says (§2).
+3. No web access for a bot with a connector, whatever the routine's web switch says (§2).
 4. No cards from that bot, and nothing starts a session for it (§2).
 5. The bot's file tools read only its project and its notes, and other bots cannot read its notes or sessions (§2).
 6. A bot that ever had a connector stays without commands and web, also after it is unticked (§3).
