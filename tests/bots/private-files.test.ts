@@ -61,25 +61,34 @@ afterEach(async () => {
 })
 
 describe('the homes of other bots', () => {
-  it('finds every one, in the general folder and in each project, and never its own', async () => {
+  it('finds every one beside its own, and never its own', async () => {
     const own = await home(path.join(root, 'work/portal/.harnu/bots/ada'))
-    const others = await Promise.all(
-      ['work/portal/.harnu/bots/bob', 'work/other/.harnu/bots/removed', 'Harnu/bots/eve'].map((p) =>
-        home(path.join(root, p))
-      )
+    const bob = await home(path.join(root, 'work/portal/.harnu/bots/bob'))
+    await put(path.join(root, 'work/portal/.harnu/bots/.DS_Store'))
+    expect(await homesOnDisk([path.join(root, 'work/portal')], own)).toEqual([bob])
+  })
+
+  it('closes a folder of bots whole when its own is not in it: every worktree can have a copy', async () => {
+    const own = await home(path.join(root, 'work/portal/.harnu/bots/ada'))
+    for (const n of ['w1/.harnu/bots/ada', 'w1/.harnu/bots/bob', 'w1/.harnu/bots/eve'])
+      await home(path.join(root, n))
+    await home(path.join(root, 'Harnu/bots/removed'))
+    await fs.mkdir(path.join(root, 'empty/.harnu/bots'), { recursive: true })
+    const projects = ['work/portal', 'w1', 'empty', 'none'].map((p) => path.join(root, p))
+    expect((await homesOnDisk(projects, own)).sort()).toEqual(
+      [path.join(root, 'Harnu/bots'), path.join(root, 'w1/.harnu/bots')].sort()
     )
-    await put(path.join(root, 'Harnu/bots/.DS_Store'))
-    const projects = ['work/portal', 'work/other', 'work/plain'].map((p) => path.join(root, p))
-    expect((await homesOnDisk(projects, own)).sort()).toEqual(others.sort())
   })
 
   it('names the real place when a folder on the way is a link', async () => {
-    const real = await home(path.join(root, 'disk/bots/eve'))
+    await home(path.join(root, 'disk/bots/eve'))
     await fs.symlink(path.join(root, 'disk'), path.join(root, 'Harnu'))
     const project = path.join(root, 'link')
-    const bob = await home(path.join(root, 'work/portal/.harnu/bots/bob'))
+    await home(path.join(root, 'work/portal/.harnu/bots/bob'))
     await fs.symlink(path.join(root, 'work/portal'), project)
-    expect((await homesOnDisk([project], '/none')).sort()).toEqual([real, bob].sort())
+    expect((await homesOnDisk([project], '/none')).sort()).toEqual(
+      [path.join(root, 'disk/bots'), path.join(root, 'work/portal/.harnu/bots')].sort()
+    )
   })
 
   it('a home that is a link is named by both, and never when it leads to its own', async () => {
@@ -102,7 +111,8 @@ describe('the homes of other bots', () => {
     await fs.mkdir(path.join(second, '.harnu'), { recursive: true })
     await fs.mkdir(path.join(root, 'tools/bin'), { recursive: true })
     await fs.symlink(path.join(root, 'tools'), path.join(second, '.harnu/bots'))
-    expect(await homesOnDisk([project, second], '/none')).toEqual([])
+    const found = await homesOnDisk([project, second], '/none')
+    expect(found.filter((p) => !p.startsWith(path.join(project, '.harnu/bots')))).toEqual([])
   })
 
   it('a folder of bots that cannot be listed is closed whole, and refused when its own home is in it', async () => {
