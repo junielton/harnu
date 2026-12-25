@@ -6,12 +6,23 @@ import { expect } from '@playwright/test'
  * token from `harnu.mcp.json`, then `connectMcp(port, token)`.
  */
 
+/** One block of a verb's answer: text, or an image (a canvas picture). */
+export interface McpContent {
+  type: string
+  text?: string
+  data?: string
+  mimeType?: string
+}
+
 export interface McpClient {
   call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>
   /** A call the server is expected to REFUSE: returns the refusal text (`CODE: message`). */
   callRefused(name: string, args: Record<string, unknown>): Promise<string>
   /** A call whose answer may be a refusal: returns it either way, without an assertion. */
-  send(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }>
+  send(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{ isError: boolean; text: string; content: McpContent[] }>
 }
 
 /** A streamable-HTTP response is either plain JSON or an SSE stream of `data:` lines. */
@@ -61,7 +72,7 @@ export async function connectMcp(port: number, token: string): Promise<McpClient
   const send = async (
     name: string,
     args: Record<string, unknown>
-  ): Promise<{ isError: boolean; text: string }> => {
+  ): Promise<{ isError: boolean; text: string; content: McpContent[] }> => {
     id += 1
     const res = await fetch(url, {
       method: 'POST',
@@ -74,11 +85,12 @@ export async function connectMcp(port: number, token: string): Promise<McpClient
       })
     })
     const rpc = parseRpc(await res.text()) as {
-      result?: { isError?: boolean; content?: { type: string; text: string }[] }
+      result?: { isError?: boolean; content?: McpContent[] }
       error?: unknown
     }
     expect(rpc.error, `${name} RPC error`).toBeUndefined()
-    return { isError: !!rpc.result?.isError, text: rpc.result?.content?.[0]?.text ?? '' }
+    const content = rpc.result?.content ?? []
+    return { isError: !!rpc.result?.isError, text: content[0]?.text ?? '', content }
   }
   return {
     send,

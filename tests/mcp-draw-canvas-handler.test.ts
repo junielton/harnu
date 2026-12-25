@@ -19,7 +19,9 @@ vi.mock('../src/main/markdown-read', async (importOriginal) => {
 })
 
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import type { CommandBridge } from '../src/main/command-bridge'
+import { CommandBridgeError, type CommandBridge } from '../src/main/command-bridge'
+import { actuate } from '../src/main/mcp/server'
+import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { serializeCanvasDocument, type CanvasDocument } from '../src/main/canvas-core'
 import { __resetCanvasWatchStateForTests } from '../src/main/canvas-watch'
@@ -427,7 +429,8 @@ describe('drawCanvasHandler — opening the pane', () => {
       { folder, open: false, ops: [{ op: 'add_node', shape: 'box', x: 0, y: 0 }] },
       knownFolderCtx(dispatch)
     )
-    expect(dispatch).not.toHaveBeenCalled()
+    // The window is still asked for the board's picture (S-4); no pane is opened.
+    expect(dispatch).not.toHaveBeenCalledWith('pane.openMarkdown', expect.anything())
     expect(payload(res).opened).toBe(false)
   })
 
@@ -729,8 +732,9 @@ describe('drawCanvasHandler — T536 U5: arrow style', () => {
     )
     expect(res.isError).toBeFalsy()
     expect(payload(res).edgeStyle).toEqual({
-      tone: ['default', 'green', 'amber', 'red', 'muted'],
-      stroke: ['solid', 'dashed', 'dotted']
+      tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
+      stroke: ['solid', 'dashed', 'dotted'],
+      motion: ['none', 'flow']
     })
   })
 
@@ -758,5 +762,157 @@ describe('drawCanvasHandler — T536 U5: arrow style', () => {
     expect(onDisk.edges.find((e) => e.id === edgeId)?.props).toEqual({
       style: { tone: 'red', stroke: 'dashed' }
     })
+  })
+})
+
+describe('drawCanvasHandler — canvas map S-3: Harnu places the nodes', () => {
+  it('answers with keys, moved and overlaps, and writes the positions it chose', async () => {
+    const res = await drawCanvasHandler(
+      {
+        folder,
+        ops: [
+          { op: 'add_node', shape: 'box', label: 'Plan', key: 'plan' },
+          { op: 'add_node', shape: 'box', label: 'Build', key: 'build' },
+          { op: 'add_edge', source: 'plan', target: 'build' }
+        ]
+      },
+      ctxFor()
+    )
+    expect(res.isError).toBeFalsy()
+    const ack = payload(res)
+    const keys = ack.keys as Record<string, string>
+    expect(Object.keys(keys)).toEqual(['plan', 'build'])
+    expect(ack.moved).toEqual([])
+    expect(ack.overlaps).toEqual([])
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    const plan = onDisk.nodes.find((n) => n.id === keys.plan)!
+    const build = onDisk.nodes.find((n) => n.id === keys.build)!
+    expect([plan.width, plan.height]).toEqual([132, 52])
+    // beside the operator's node, so nothing covers it
+    expect(Number.isInteger(build.x) && Number.isInteger(build.y)).toBe(true)
+    expect(build.x).toBe(plan.x + 132 + 60)
+  })
+
+  it('takes `layout` with no ops and places the board again', async () => {
+    const res = await drawCanvasHandler({ folder, ops: [], layout: 'down' }, ctxFor())
+    expect(res.isError).toBeFalsy()
+    expect(payload(res).moved).toEqual([])
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    expect(onDisk.meta.layout).toBe('down')
+  })
+
+  // A handler receives the caller's own arguments, so an omitted `ops` is not there at all.
+  it('takes `layout` when `ops` is left out altogether', async () => {
+    const res = await drawCanvasHandler({ folder, layout: 'rows' }, ctxFor())
+    expect(res.isError).toBeFalsy()
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    expect(onDisk.meta.layout).toBe('rows')
+  })
+
+  it('refuses `layout` together with a position and writes nothing', async () => {
+    const before = readFileSync(canvasPath)
+    const res = await drawCanvasHandler(
+      { folder, ops: [{ op: 'add_node', shape: 'box', x: 0, y: 0 }], layout: 'rows' },
+      ctxFor()
+    )
+    expect(errorText(res)).toContain('BAD_ARGS')
+    expect(readFileSync(canvasPath).equals(before)).toBe(true)
+  })
+})
+
+// ── Canvas map S-4: every answer shows the board ──────────────────────────────
+
+/** A bridge whose window opens the pane, and draws the picture or fails to with `code`. */
+function pictureBridge(failure?: string): { bridge: CommandBridge; commands: string[] } {
+  const commands: string[] = []
+  const bridge = {
+    dispatch: async (command: string, sent: { doc?: CanvasDocument }) => {
+      commands.push(command)
+      if (command !== 'canvas.picture') return { paneId: 'pane-1' }
+      if (failure) throw new CommandBridgeError(failure)
+      return {
+        ok: true,
+        data: 'UE5H',
+        width: 320,
+        height: 120,
+        scale: 2,
+        problems: sent.doc!.nodes.map((n) => ({ kind: 'label-cut', ids: [n.id] })),
+        lines: {},
+        routes: {}
+      }
+    }
+  } as unknown as CommandBridge
+  return { bridge, commands }
+}
+
+const ADD = [{ op: 'add_node', shape: 'box', x: 300, y: 0, label: 'mine too' }]
+
+describe('drawCanvasHandler — canvas map S-4: the picture in the answer', () => {
+  it('draws without a window', async () => {
+    const res = await drawCanvasHandler({ folder, ops: ADD, open: false }, ctxFor())
+
+    expect(res.isError).toBeFalsy()
+    expect(payload(res)).toMatchObject({
+      ok: true,
+      picture: null,
+      pictureError: 'NO_WINDOW',
+      nodeCount: 2
+    })
+    expect(payload(res)).not.toHaveProperty('problems')
+    expect(res.content).toHaveLength(1)
+    const onDisk = JSON.parse(readFileSync(canvasPath, 'utf8')) as CanvasDocument
+    expect(onDisk.nodes.map((n) => n.label)).toEqual(['mine', 'mine too'])
+  })
+
+  it.each([
+    ['NO_WINDOW', 'NO_WINDOW'],
+    ['TIMEOUT', 'PICTURE_TIMEOUT'],
+    ['renderer-reload', 'NO_WINDOW'],
+    ['shutdown', 'PICTURE_FAILED']
+  ])('keeps the drawing when the bridge rejects with %s', async (failure, code) => {
+    const { bridge } = pictureBridge(failure)
+    const res = await drawCanvasHandler({ folder, ops: ADD }, ctxFor({ bridge }))
+    expect(payload(res)).toMatchObject({ ok: true, picture: null, pictureError: code })
+  })
+
+  it('says EMPTY_BOARD when the call leaves nothing to draw', async () => {
+    const { bridge, commands } = pictureBridge()
+    const ops = [{ op: 'remove_node', id: 'human-1' }]
+    const res = await drawCanvasHandler({ folder, ops }, ctxFor({ bridge }))
+    expect(payload(res)).toMatchObject({ ok: true, picture: null, pictureError: 'EMPTY_BOARD' })
+    expect(commands).not.toContain('canvas.picture')
+  })
+
+  it('answers the picture of the board as just written and its problems', async () => {
+    const { bridge, commands } = pictureBridge()
+    const res = await drawCanvasHandler(
+      { folder, ops: ADD },
+      ctxFor({ bridge, folders: [{ path: folder, sessions: [] }] })
+    )
+
+    const body = payload(res)
+    expect(body.picture).toEqual({ width: 320, height: 120, scale: 2 })
+    // The picture is asked for the board AFTER the ops, the added node included.
+    expect((body.problems as { ids: string[] }[]).map((p) => p.ids[0])).toHaveLength(2)
+    expect(body).not.toHaveProperty('pictureError')
+    expect(body).not.toHaveProperty('lines')
+    expect(res.content[1]).toEqual({ type: 'image', data: 'UE5H', mimeType: 'image/png' })
+    expect(commands).toEqual(['pane.openMarkdown', 'canvas.picture'])
+  })
+
+  it('a replayed call answers with the same picture and draws nothing again', async () => {
+    const def = WIRED_TOOLS.find((t) => t.op === 'draw_canvas')!
+    const { bridge, commands } = pictureBridge()
+    const args = { folder, ops: ADD }
+    _resetIdempotencyRegistry()
+
+    const first = await actuate(def, args, ctxFor({ bridge }))
+    const bytes = readFileSync(canvasPath)
+    const again = await actuate(def, args, ctxFor({ bridge }))
+
+    expect(again).toEqual(first)
+    expect(again.content[1]).toMatchObject({ type: 'image' })
+    expect(commands.filter((c) => c === 'canvas.picture')).toHaveLength(1)
+    expect(readFileSync(canvasPath).equals(bytes)).toBe(true)
   })
 })

@@ -4,10 +4,26 @@ import { renderStackZ } from './canvas-layers'
 import {
   DASH_BY_STROKE,
   edgeLineAttrs,
+  edgeToneStroke,
   readCanvasStyle,
   toneColors,
+  EDGE_STYLE_KIND,
   type CanvasStyle
 } from './canvas-style'
+import {
+  areaEdgeRef,
+  FRAME_NAME_SIZE,
+  FRAME_NAME_X,
+  FRAME_NAME_Y,
+  ICON_SIZE,
+  LABEL_LINE_HEIGHT,
+  SUB_FONT_SIZE,
+  PILL_FONT_SIZE,
+  type BoxAlign,
+  type BoxPart,
+  type WrapKind
+} from './canvas-text'
+import { CANVAS_ICON_PATHS } from './canvas-icons'
 import {
   LEGACY_MOCKUP_CARD_SHAPE,
   MOCKUP_CARD_DEFAULT_SIZE,
@@ -58,6 +74,28 @@ export const DEFAULT_IMAGE_SIZE = { width: 240, height: 160 } as const
  *  box so its label clears the slanted edges (T536 U2). */
 export const DEFAULT_ELLIPSE_SIZE = { width: 132, height: 64 } as const
 export const DEFAULT_DIAMOND_SIZE = { width: 132, height: 80 } as const
+/** A frame's size only until it has a node: `draw_canvas` computes it from its nodes. */
+export const DEFAULT_FRAME_SIZE = { width: 200, height: 120 } as const
+
+/** The document shape of a frame (canvas map S-2) and the X6 shape it is drawn with. */
+export const FRAME_SHAPE = 'frame'
+/**
+ * The option a write carries when it is DERIVED state, not an edit (T536 U3): colours and
+ * sizes computed from a cell's `data`, and the routes of arrows. It never enters the undo
+ * history ({@link createCanvasGraph} in `canvas-graph.ts`) and never dirties a board.
+ */
+export const CANVAS_DERIVED_CHANGE = 'harnuDerived'
+export const FRAME_CELL_SHAPE = 'harnu-frame'
+/**
+ * The X6 shape of a box with an icon or a subtitle. Its own, not `rect`: the `rect` class
+ * styles every `<rect>` of a cell white, which would put a white square under an icon.
+ */
+export const BOX_CELL_SHAPE = 'harnu-box'
+/** Under every arrow (z 0) and node (z 1 and up). */
+export const FRAME_Z = -1
+/** Width of the invisible stroke that makes a frame's outline easy to hit. */
+const FRAME_HIT_WIDTH = 12
+const FRAME_RADIUS = 14
 
 /**
  * Per-shape size fallbacks, keyed by DOCUMENT shape. Anything absent from this
@@ -80,12 +118,13 @@ export const DEFAULT_SIZE_BY_SHAPE: Readonly<
   image: DEFAULT_IMAGE_SIZE,
   ellipse: DEFAULT_ELLIPSE_SIZE,
   diamond: DEFAULT_DIAMOND_SIZE,
+  [FRAME_SHAPE]: DEFAULT_FRAME_SIZE,
   [MOCKUP_CARD_SHAPE]: MOCKUP_CARD_DEFAULT_SIZE,
   [LEGACY_MOCKUP_CARD_SHAPE]: MOCKUP_CARD_DEFAULT_SIZE
 }
 
 /** The §5.1 kinds this unit draws. Anything else falls back to a box (below). */
-const BUILTIN_KINDS = new Set(['box', 'text', 'image', 'ellipse', 'diamond'])
+const BUILTIN_KINDS = new Set(['box', 'text', 'image', 'ellipse', 'diamond', FRAME_SHAPE])
 
 /**
  * The registered HTML components this build knows (§5.2, T218 U7) — the shape
@@ -173,15 +212,17 @@ const WIDTH_BY_STROKE_WIDTH: Readonly<Record<string, number>> = { thin: 1, regul
 const FONT_PX: Readonly<Record<string, number>> = { s: 11, m: 12, l: 15, xl: 20 }
 /** Corner radius of a rounded box, and so of `corners: "round"` (`--radius`). */
 const BOX_RADIUS = 7
-/** How far `align: left | right` sits from the frame's edge, in world units. */
+/** How far `align: left | right` sits from a `text` node's edge, in world units. A shape
+ *  with a wrapped label aligns to its text area instead ({@link areaEdgeRef}). */
 const ALIGN_INSET = 8
-/**
- * A diamond is a point at its bounding box's left and right edges, so an 8px inset
- * there would put a left/right label past the slanted frame. It aligns to its
- * inscribed box instead: a quarter of the width in, where the frame is half its
- * height tall (`design.md` §6 "Node styles").
- */
-const DIAMOND_ALIGN_REF = { left: '25%', right: '75%' } as const
+
+/** The text area a shape's label wraps in, or `undefined` for a kind that does not wrap.
+ *  An unknown kind draws as a box, so it wraps as one. */
+function wrapKindFor(shape: string): WrapKind | undefined {
+  if (shape === 'text' || shape === 'image' || shape === FRAME_SHAPE) return undefined
+  if (REGISTERED_HTML_SHAPES.has(shape)) return undefined
+  return shape === 'ellipse' || shape === 'diamond' ? shape : 'box'
+}
 
 /**
  * A node's {@link CanvasStyle} as X6 attributes — the ONE place a style value
@@ -221,21 +262,202 @@ function styledAttrs(
     body.ry = radius
   }
   if (typeof style.fontSize === 'string') label.fontSize = FONT_PX[style.fontSize]
-  if (kind === 'diamond' && (style.align === 'left' || style.align === 'right')) {
+  if (style.align === 'left' || style.align === 'right') {
+    const area = wrapKindFor(kind)
+    const inset =
+      style.align === 'left'
+        ? { refX: '0%', refX2: ALIGN_INSET }
+        : { refX: '100%', refX2: -ALIGN_INSET }
     Object.assign(label, {
       textAnchor: style.align === 'left' ? 'start' : 'end',
-      refX: DIAMOND_ALIGN_REF[style.align]
+      ...(area ? areaEdgeRef(area, style.align) : inset)
     })
-  } else if (style.align === 'left') {
-    Object.assign(label, { textAnchor: 'start', refX: '0%', refX2: ALIGN_INSET })
-  } else if (style.align === 'right') {
-    Object.assign(label, { textAnchor: 'end', refX: '100%', refX2: -ALIGN_INSET })
   }
   if (typeof style.opacity === 'number' && style.opacity !== 100) {
     body.opacity = style.opacity / 100
     label.opacity = style.opacity / 100
   }
   return { body, label }
+}
+
+/** A box's `subtitle` and `icon` props, as far as this build can draw them. */
+function boxContent(node: CanvasNode): { subtitle: string; icon: string | null } {
+  // An unknown shape reads as a plain box: it does not get a box's own props.
+  if (node.shape !== 'box') return { subtitle: '', icon: null }
+  const { subtitle, icon } = node.props ?? {}
+  return {
+    subtitle: typeof subtitle === 'string' ? subtitle : '',
+    icon: typeof icon === 'string' && Object.hasOwn(CANVAS_ICON_PATHS, icon) ? icon : null
+  }
+}
+
+/**
+ * A box with an icon or a subtitle: its own markup, with the name, the subtitle and the icon
+ * as three parts that `canvas-label.ts` lays out from the box's size. The name keeps the
+ * `text` selector, so a rename and the read-back are the same as for a plain box.
+ */
+function contentBox(
+  node: CanvasNode,
+  content: { subtitle: string; icon: string | null },
+  label: string,
+  body: Record<string, unknown>,
+  styled: Record<string, unknown>,
+  palette: CanvasPalette
+): X6CellSpec {
+  const { subtitle, icon } = content
+  const style = readCanvasStyle(node.props, node.shape)
+  const align = style.align as BoxAlign | undefined
+  // A box with no tone outlines itself in a border colour, too faint for a thin glyph.
+  const faintOutline = !style.tone || style.tone === 'default' || style.tone === 'muted'
+  const part = (name: BoxPart['part']): BoxPart => ({
+    part: name,
+    icon: icon !== null,
+    subtitle,
+    ...(align ? { align } : {})
+  })
+  // Where the text hangs is the layout's call, so the plain box's align attributes go.
+  const { textAnchor: _a, ref: _b, refX: _c, refX2: _d, ...textStyle } = styled
+  const line = {
+    fontFamily: palette.fontSans,
+    lineHeight: `${LABEL_LINE_HEIGHT}em`,
+    textRendering: 'geometricPrecision',
+    textVerticalAnchor: 'middle'
+  }
+  const opacity = textStyle.opacity === undefined ? {} : { opacity: textStyle.opacity }
+  const iconMarkup = icon
+    ? [
+        {
+          tagName: 'g',
+          selector: 'icon',
+          children: [
+            {
+              tagName: 'rect',
+              attrs: {
+                width: ICON_SIZE,
+                height: ICON_SIZE,
+                fill: 'none',
+                stroke: 'none',
+                'data-canvas-icon-frame': ''
+              }
+            },
+            ...CANVAS_ICON_PATHS[icon].map(([tagName, attrs]) => ({ tagName, attrs: { ...attrs } }))
+          ]
+        }
+      ]
+    : []
+  return {
+    shape: BOX_CELL_SHAPE,
+    markup: [
+      { tagName: 'rect', selector: 'body' },
+      ...iconMarkup,
+      { tagName: 'text', selector: 'text' },
+      ...(subtitle ? [{ tagName: 'text', selector: 'sub' }] : [])
+    ],
+    attrs: {
+      body: {
+        refWidth: '100%',
+        refHeight: '100%',
+        rx: BOX_RADIUS,
+        ry: BOX_RADIUS,
+        ...body
+      },
+      text: {
+        text: label,
+        fill: palette.text,
+        fontSize: 12,
+        fontWeight: 600,
+        harnuWrap: 'content',
+        harnuBox: part('name'),
+        ...line,
+        ...textStyle
+      },
+      // Not drawn: the second path a rename writes and a reader may pick (§4.5).
+      label: { text: label },
+      ...(subtitle
+        ? {
+            sub: {
+              text: subtitle,
+              fill: palette.text3,
+              fontSize: SUB_FONT_SIZE,
+              harnuWrap: 'sub',
+              harnuBox: part('sub'),
+              ...line,
+              ...opacity
+            }
+          }
+        : {}),
+      ...(icon
+        ? {
+            icon: {
+              harnuBox: part('icon'),
+              fill: 'none',
+              stroke: faintOutline ? palette.text3 : body.stroke,
+              strokeWidth: 2,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+              'data-canvas-icon': icon,
+              ...opacity
+            }
+          }
+        : {})
+    }
+  }
+}
+
+/**
+ * A frame (canvas map S-2): a dashed outline with its name at the top. Only the outline and
+ * the name take the pointer, so a press inside goes to whatever is under it. The outline is
+ * drawn once to be seen and once, invisible and wide, to be hit.
+ */
+function frameCell(
+  node: CanvasNode,
+  label: string,
+  palette: CanvasPalette
+): { shape: string; attrs: Record<string, unknown> } {
+  const style = readCanvasStyle(node.props, node.shape)
+  const tone = style.tone === undefined ? null : toneColors(style.tone, FRAME_SHAPE, palette)
+  const stroke = tone?.stroke ?? palette.border2
+  const fill = tone?.fill ?? palette.surface
+  const outline = { refWidth: '100%', refHeight: '100%', rx: FRAME_RADIUS, ry: FRAME_RADIUS }
+  return {
+    shape: FRAME_CELL_SHAPE,
+    attrs: {
+      body: {
+        ...outline,
+        fill,
+        fillOpacity: 0.4,
+        stroke,
+        strokeWidth: 1.5,
+        strokeDasharray: '6 5',
+        pointerEvents: 'none'
+      },
+      hit: {
+        ...outline,
+        fill: 'none',
+        stroke: 'transparent',
+        strokeWidth: FRAME_HIT_WIDTH,
+        pointerEvents: 'stroke'
+      },
+      text: {
+        text: label,
+        fill: tone?.label ?? palette.text2,
+        fontSize: FRAME_NAME_SIZE,
+        fontWeight: 600,
+        fontFamily: palette.fontSans,
+        harnuWrap: 'frame',
+        textRendering: 'geometricPrecision',
+        textAnchor: 'start',
+        textVerticalAnchor: 'middle',
+        refX: 0,
+        refX2: FRAME_NAME_X,
+        refY: 0,
+        refY2: FRAME_NAME_Y,
+        pointerEvents: 'bounding-box',
+        'data-canvas-frame-name': ''
+      },
+      label: { text: label }
+    }
+  }
 }
 
 /**
@@ -262,10 +484,14 @@ export function toX6Node(
     y: node.y,
     width,
     height,
-    ...(typeof node.zIndex === 'number' ? { zIndex: node.zIndex } : {}),
+    ...(node.shape === FRAME_SHAPE
+      ? { zIndex: FRAME_Z }
+      : typeof node.zIndex === 'number'
+        ? { zIndex: node.zIndex }
+        : {}),
     // Connection ports (U3) — on everything with a frame, never on a bare
     // `text` annotation. See {@link CANVAS_PORT_IDS}.
-    ...(node.shape === 'text' ? {} : { ports: portsFor(palette) }),
+    ...(node.shape === 'text' || node.shape === FRAME_SHAPE ? {} : { ports: portsFor(palette) }),
     // The origin stamp (§4.4) rides along in `data` so it survives into the
     // graph and back out again in U3 — it is creation provenance, and losing it
     // on a round-trip through the pane would erase the "what did the human
@@ -283,6 +509,8 @@ export function toX6Node(
       ...(node.props ? { props: node.props } : {})
     }
   }
+
+  if (node.shape === FRAME_SHAPE) return { ...common, ...frameCell(node, label, palette) }
 
   if (node.shape === 'text') {
     // No frame, no fill — a bare label. `--text-2` rather than `--text`: with no
@@ -419,11 +647,21 @@ export function toX6Node(
   // this build does not know would take the whole pane down instead of
   // rendering as an unremarkable box.
   const known = BUILTIN_KINDS.has(node.shape)
+  // Drawn wrapped inside the shape (`canvas-label.ts`); the label itself stays as written.
+  const wrapped = {
+    harnuWrap: wrapKindFor(node.shape),
+    lineHeight: `${LABEL_LINE_HEIGHT}em`,
+    textRendering: 'geometricPrecision'
+  }
   const bodyAttrs = {
     fill: palette.surface,
     stroke: palette.border2,
     strokeWidth: 1.5,
     ...styled.body
+  }
+  const content = boxContent(node)
+  if (content.icon !== null || content.subtitle !== '') {
+    return { ...common, ...contentBox(node, content, label, bodyAttrs, styled.label, palette) }
   }
   const labelled = {
     text: {
@@ -431,6 +669,7 @@ export function toX6Node(
       fill: palette.text,
       fontSize: 12,
       fontFamily: palette.fontSans,
+      ...wrapped,
       ...styled.label
     },
     label: {
@@ -438,6 +677,7 @@ export function toX6Node(
       fill: palette.text,
       fontSize: 12,
       fontFamily: palette.fontSans,
+      ...wrapped,
       ...styled.label
     }
   }
@@ -508,27 +748,46 @@ export function toX6Edge(edge: CanvasEdge, palette: CanvasPalette): X6CellSpec {
     },
     router: { name: edge.router ?? 'manhattan' },
     connector: { name: 'rounded', args: { radius: 8 } },
-    // Tone and stroke come from `props.style` (T536 U5); an unstyled arrow draws as before.
+    // Tone, stroke and motion come from `props.style` (T536 U5, canvas map S-2).
     attrs: { line: edgeLineAttrs(edge.props, palette) },
-    ...(edge.label
-      ? {
-          labels: [
-            {
-              attrs: {
-                text: {
-                  text: edge.label,
-                  fill: palette.text3,
-                  fontSize: 11,
-                  fontFamily: palette.fontSans
-                },
-                // A plate in `--bg` keeps the label readable where it crosses
-                // its own line; no new token, the board colour is already there.
-                rect: { fill: palette.bg }
-              }
-            }
-          ]
-        }
-      : {})
+    ...(edge.label ? { labels: [edgeLabelSpec(edge.label, edge.props, palette)] } : {})
+  }
+}
+
+/**
+ * An arrow's label: a pill in `--bg` whose outline and text take the arrow's colour (canvas
+ * map S-2). `distance` is where along the arrow it sits, which the router chooses.
+ */
+export function edgeLabelSpec(
+  text: string,
+  props: unknown,
+  palette: CanvasPalette,
+  distance = 0.5
+): X6CellSpec {
+  const color = edgeToneStroke(readCanvasStyle(props, EDGE_STYLE_KIND).tone, palette)
+  return {
+    markup: [
+      { tagName: 'path', selector: 'pill' },
+      { tagName: 'text', selector: 'text' }
+    ],
+    attrs: {
+      pill: {
+        harnuPill: { text, fontFamily: palette.fontSans },
+        fill: palette.bg,
+        stroke: color,
+        strokeWidth: 1,
+        'data-canvas-pill': ''
+      },
+      text: {
+        text,
+        fill: color,
+        fontSize: PILL_FONT_SIZE,
+        fontFamily: palette.fontSans,
+        textAnchor: 'middle',
+        textVerticalAnchor: 'middle'
+      }
+    },
+    position: { distance }
   }
 }
 
@@ -543,7 +802,8 @@ export function toX6Cells(
   palette: CanvasPalette,
   images: ResolvedImages = {}
 ): { cells: X6CellSpec[] } {
-  const z = renderStackZ(doc.nodes)
+  // Frames are not part of the stacking order: they always sit under everything.
+  const z = renderStackZ(doc.nodes.filter((n) => n.shape !== FRAME_SHAPE))
   return {
     cells: [
       ...doc.nodes.map((n) => toX6Node({ ...n, zIndex: z.get(n.id) }, palette, images)),

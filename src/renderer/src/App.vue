@@ -43,6 +43,7 @@ import { tabShortcutBindings } from './composables/useTabShortcuts'
 import { isPaneTab } from './lib/pane-tabs'
 import { installViewTabs, isViewTab } from './lib/view-tabs'
 import { installMissionAnchor } from './lib/mission-anchor'
+import type { BoardPictureRequest } from './lib/canvas-picture'
 import Onboarding from './components/Onboarding.vue'
 import AddFolderDialog from './components/AddFolderDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -125,6 +126,17 @@ import {
 import { startFleetArrival } from './lib/fleet-arrival'
 import type { Session } from './stores/sessions'
 import type { UserProject } from '../../preload'
+
+// Canvas map S-4: the e2e suite calls the function `view_canvas` draws with, to compare what it
+// drew with the pane (`tests/e2e/ci/canvas-picture.spec.ts`). It only draws the board it is given.
+// Compiled in only by a build with `VITE_HARNU_E2E=1`, which the e2e job makes.
+if (import.meta.env.VITE_HARNU_E2E === '1') {
+  Object.assign(window, {
+    // Imported when asked for, so the picture code stays out of the start-up bundle.
+    __harnuCanvasPicture: (request: BoardPictureRequest) =>
+      import('./lib/canvas-picture').then((m) => m.drawBoardPicture(request))
+  })
+}
 
 const { t } = useI18n()
 

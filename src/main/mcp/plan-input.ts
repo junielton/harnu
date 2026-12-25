@@ -192,7 +192,7 @@ const translateOpenFile: Translator = (args, gateFolder) => {
 }
 
 // T218 U5: the gate folder IS the catalog `folder` arg (like open_file/memory_*
-// — no resolution). `path`/`ops`/`images`/`open` pass through untouched so the
+// — no resolution). `path`/`ops`/`layout`/`images`/`open` pass through untouched so the
 // gate validator (parseDrawCanvas) does the full structural check, and the
 // per-op semantic rules stay with the pure applier that owns them.
 const translateDrawCanvas: Translator = (args, gateFolder) => {
@@ -201,8 +201,19 @@ const translateDrawCanvas: Translator = (args, gateFolder) => {
   const p = strField(args, 'path')
   if (p) input.path = p
   if (Array.isArray(args.ops)) input.ops = args.ops
+  if (args.layout !== undefined) input.layout = args.layout
   if (Array.isArray(args.images)) input.images = args.images
   if (typeof args.open === 'boolean') input.open = args.open
+  return input
+}
+
+// Canvas map S-4: the same anchor as `draw_canvas`; `path` and `ids` pass through.
+const translateViewCanvas: Translator = (args, gateFolder) => {
+  const input: Record<string, unknown> = {}
+  if (gateFolder) input.folder = gateFolder
+  const p = strField(args, 'path')
+  if (p) input.path = p
+  if (args.ids !== undefined) input.ids = args.ids
   return input
 }
 
@@ -549,6 +560,7 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   memory_query: translateMemoryQuery,
   open_file: translateOpenFile,
   draw_canvas: translateDrawCanvas,
+  view_canvas: translateViewCanvas,
   notify: translateNotify,
   create_card: translateCreateCard,
   update_card: translateUpdateCard,

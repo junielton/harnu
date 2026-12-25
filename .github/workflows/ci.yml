@@ -445,8 +445,11 @@ jobs:
 
       # Needs out/main/index.js + out/renderer (served file://). No
       # --remote-debugging-port at launch, so the packaged renderer loads locally.
+      # VITE_HARNU_E2E compiles in the window hook canvas-picture.spec.ts calls.
       - name: Build
         run: npm run build
+        env:
+          VITE_HARNU_E2E: '1'
 
       # tests/e2e/ci/fleet-arrival.spec.ts types and clicks through the OS (a native browser page only
       # gets keys the OS routes to it): xdotool drives the xvfb display.

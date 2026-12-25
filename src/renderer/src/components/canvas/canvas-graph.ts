@@ -4,7 +4,18 @@ import { History } from '@antv/x6-plugin-history'
 import { Transform } from '@antv/x6-plugin-transform'
 import { Snapline } from '@antv/x6-plugin-snapline'
 import type { CanvasDocument, CanvasNode } from '../../../../main/canvas-core'
-import { toX6Cells, toX6Node, type ResolvedImages } from './canvas-cells'
+import {
+  BOX_CELL_SHAPE,
+  CANVAS_DERIVED_CHANGE,
+  edgeLabelSpec,
+  FRAME_CELL_SHAPE,
+  FRAME_SHAPE,
+  toX6Cells,
+  toX6Node,
+  type ResolvedImages
+} from './canvas-cells'
+import { registerCanvasLabelAttrs } from './canvas-label'
+import { installCanvasRouting, routeRenderedCanvas } from './canvas-routing'
 import { edgeLineAttrs } from './canvas-style'
 import { nodeDraftFromCell, operatorEdgeData } from './canvas-edit'
 import type { CanvasPalette } from './canvas-theme'
@@ -62,7 +73,7 @@ export const CANVAS_GRID_SIZE = 16
  * Verified in the real app: at 74% a 1px dot was invisible against `--bg`.
  */
 export const CANVAS_GRID_DOT = 2
-/** Inset `zoomToFit` leaves so a node can never be born under the control cluster. */
+/** Inset Fit to view leaves on every side, and below whatever floats over the top edge. */
 export const CANVAS_FIT_PADDING = 40
 
 export interface CreateCanvasGraphOptions {
@@ -85,6 +96,11 @@ export interface CreateCanvasGraphOptions {
    * read-only graph, where nothing is interactive anyway.
    */
   nodesInteractive?: () => boolean
+  /**
+   * Render every change at once instead of a frame at a time (canvas map S-4): the off-screen
+   * graph of a picture must not wait for a window that is hidden.
+   */
+  drawNow?: boolean
 }
 
 /**
@@ -150,6 +166,39 @@ export function registerCanvasHtmlShapes(): void {
 }
 
 /**
+ * Register the two X6 shapes of canvas map S-2: the box with an icon or a subtitle, whose
+ * markup each cell carries, and the frame (a `rect` outline to see, a wide invisible one to
+ * hit, and its name). Neither inherits `rect`, whose class attributes would paint every
+ * `<rect>` inside them white.
+ *
+ * A frame follows the nodes it names, so nothing by hand moves it: it is not draggable
+ * (`interacting`), and a drag of a selection that holds it leaves it where it is.
+ */
+export function registerCanvasLookShapes(): void {
+  Graph.registerNode(BOX_CELL_SHAPE, { markup: [{ tagName: 'rect', selector: 'body' }] }, true)
+  const frame = Graph.registerNode(
+    FRAME_CELL_SHAPE,
+    {
+      markup: [
+        { tagName: 'rect', selector: 'body' },
+        { tagName: 'rect', selector: 'hit' },
+        { tagName: 'text', selector: 'text' }
+      ]
+    },
+    true
+  )
+  const translate = frame.prototype.translate
+  frame.prototype.translate = function (this: Node, tx, ty, options) {
+    // The Selection plugin marks the moves it makes on the other selected cells.
+    return options?.selection ? this : translate.call(this, tx, ty, options)
+  }
+}
+
+export function isCanvasFrame(cell: { shape: string } | null | undefined): boolean {
+  return cell?.shape === FRAME_CELL_SHAPE
+}
+
+/**
  * Graphs built with `editable: true`. {@link setCanvasRubberband} consults it
  * before ARMING the rubberband: X6 cannot tell a viewer from an editor on its
  * own (see the guard's comment). A WeakSet, so a disposed graph is not kept
@@ -164,12 +213,16 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
   // Before the graph exists, and therefore before anything can `fromJSON` a
   // document holding one: an unregistered `harnu/<name>` THROWS on add.
   registerCanvasHtmlShapes()
+  registerCanvasLookShapes()
+  // The wrapping `text` attribute, before any cell is drawn with it.
+  registerCanvasLabelAttrs()
   // Forward reference so `connecting.createEdge` can mint through the graph it
   // is being installed on. X6 calls the hook mid-gesture, long after this
   // assignment, so the closure is always resolved by the time it fires.
   let self: Graph | null = null
   const graph = new Graph({
     container,
+    ...(opts.drawNow ? { async: false } : {}),
     ...(opts.width ? { width: opts.width } : {}),
     ...(opts.height ? { height: opts.height } : {}),
     background: { color: palette.bg },
@@ -206,8 +259,8 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
     // can`), so `nodesInteractive()` is read live and a tool switch takes
     // effect on the next press without rebuilding the graph.
     interacting: editable
-      ? () => ({
-          nodeMovable: nodesInteractive(),
+      ? (view) => ({
+          nodeMovable: nodesInteractive() && !isCanvasFrame(view.cell),
           magnetConnectable: nodesInteractive(),
           edgeMovable: false,
           edgeLabelMovable: false,
@@ -229,6 +282,9 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
             allowMulti: false,
             allowNode: true,
             highlight: true,
+            // An arrow neither starts nor ends on a frame.
+            validateConnection: ({ sourceCell, targetCell }) =>
+              !isCanvasFrame(sourceCell) && !isCanvasFrame(targetCell),
             router: { name: 'manhattan' },
             connector: { name: 'rounded', args: { radius: 8 } },
             // THE operator-edge creation path (AC U3-3). X6 mints the edge
@@ -290,7 +346,7 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
             // Read per node click, like `interacting`: a node clicked in any
             // tool but Select gets no handles (T536 U1). Handles already open
             // when the tool changes are closed by `hideCanvasResizeHandles`.
-            enabled: () => nodesInteractive(),
+            enabled: (node: Node) => nodesInteractive() && !isCanvasFrame(node),
             minWidth: CANVAS_MIN_NODE_SIZE.width,
             minHeight: CANVAS_MIN_NODE_SIZE.height,
             orthogonal: false,
@@ -301,20 +357,12 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
     })
   )
   graph.use(new Snapline({ enabled: true, sharp: true }))
+  installCanvasRouting(graph)
 
   return graph
 }
 
-/**
- * The option a write carries when it is DERIVED state, not an edit (T536 U3).
- * Node styles live in `data` (`props.style`); the colours, dasharray and sizes
- * they turn into are attrs computed from it with the current palette. Only the
- * `data` write may enter the undo history: if the attrs did too, an undo after a
- * theme switch would restore colours resolved for the theme before it (U3
- * Review Focus 1). The History plugin installed by {@link createCanvasGraph}
- * drops any change whose options carry this key.
- */
-export const CANVAS_DERIVED_CHANGE = 'harnuDerived'
+export { CANVAS_DERIVED_CHANGE }
 
 function isDerivedChange(args: unknown): boolean {
   if (typeof args !== 'object' || args === null) return false
@@ -374,7 +422,14 @@ export function restyleCanvasNode(
  * wide transparent `wrap` path goes, which is what makes a 1.5px arrow clickable.
  */
 export function restyleCanvasEdge(edge: Edge, palette: CanvasPalette): void {
-  const data = edge.getData() as { props?: unknown } | undefined
+  const data = edge.getData() as { label?: unknown; props?: unknown } | undefined
+  // The pill takes the arrow's colour, and keeps the place the router gave it.
+  if (typeof data?.label === 'string' && data.label) {
+    const distance = (edge.getLabelAt(0)?.position as { distance?: number } | undefined)?.distance
+    edge.setLabels([edgeLabelSpec(data.label, data.props, palette, distance) as Edge.Label], {
+      [CANVAS_DERIVED_CHANGE]: true
+    })
+  }
   const defaults = (edge.constructor as typeof Edge).getDefaults().attrs ?? {}
   const attrs = ObjectExt.merge({}, defaults, { line: edgeLineAttrs(data?.props, palette) })
   edge.setAttrs(attrs as Edge.Properties['attrs'], {
@@ -543,7 +598,23 @@ export function renderCanvasDocument(
   images: ResolvedImages = {}
 ): void {
   graph.clearCells()
-  graph.fromJSON(toX6Cells(doc, palette, images))
+  const json = toX6Cells(doc, palette, images)
+  // The arrows `routeRenderedCanvas` (below) will replace come in unrouted: a graph that draws as
+  // the cells arrive would run the library's search for each, several times over, and throw the
+  // result away. A loop, or an arrow to a frame, is not routed there and keeps the search.
+  const ends = new Set(doc.nodes.filter((n) => n.shape !== FRAME_SHAPE).map((n) => n.id))
+  const replaced = new Set(
+    doc.edges
+      .filter((e) => e.router === undefined && e.source !== e.target)
+      .filter((e) => ends.has(e.source) && ends.has(e.target))
+      .map((e) => e.id)
+  )
+  for (const cell of json.cells) {
+    if (replaced.has(cell.id as string)) cell.router = { name: 'normal' }
+  }
+  graph.fromJSON(json)
+  // Now and not on the next tick: a fit that follows has to see where the arrows go.
+  routeRenderedCanvas(graph, doc, palette.fontSans)
 }
 
 /**
@@ -569,10 +640,35 @@ export function zoomCanvasBy(graph: Graph, factor: number): number {
 }
 
 /**
- * Fit the document into view. A no-op on an empty document — `zoomToFit` with
- * no cells has no bounding box to fit and would jump the viewport to nowhere.
+ * Fit the document into view (`design.md` §6 "Fit to view"): {@link CANVAS_FIT_PADDING} on every
+ * side, and at the top that much below `topInset` — the lowest edge, in px from the top of the
+ * board, of whatever floats over it. The board stays centred in the viewport, and moves down only
+ * as far as that top margin asks. One too large for the minimum zoom is simply centred. A no-op on an empty document — a fit with no cells has no bounding
+ * box and would jump the viewport to nowhere.
+ *
+ * The maths is here and not `zoomToFit`'s: that one takes an uneven padding into the scale but
+ * then centres in the whole viewport whatever the padding, which puts a tall board back under the
+ * toolbar.
  */
-export function fitCanvas(graph: Graph): void {
+export function fitCanvas(graph: Graph, topInset = 0): void {
   if (graph.getCellCount() === 0) return
-  graph.zoomToFit({ padding: CANVAS_FIT_PADDING, maxScale: 1, minScale: CANVAS_MIN_SCALE })
+  const content = graph.getContentArea()
+  if (!content.width || !content.height) return
+  const view = graph.transform.getComputedSize()
+  const pad = CANVAS_FIT_PADDING
+  const top = topInset + pad
+  const width = view.width - 2 * pad
+  const height = view.height - top - pad
+  const fitting = Math.min(width / content.width, height / content.height, 1)
+  const scale = Math.max(CANVAS_MIN_SCALE, fitting)
+  const half = (content.height * scale) / 2
+  const cy =
+    fitting < CANVAS_MIN_SCALE
+      ? view.height / 2
+      : Math.min(Math.max(view.height / 2, top + half), view.height - pad - half)
+  graph.zoomTo(scale)
+  graph.translate(
+    view.width / 2 - (content.x + content.width / 2) * scale,
+    cy - (content.y + content.height / 2) * scale
+  )
 }

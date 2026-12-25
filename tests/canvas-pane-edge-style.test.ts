@@ -224,12 +224,12 @@ async function switchTheme(w: VueWrapper, vars: Record<string, string>): Promise
 
 // ── the panel for a selected arrow ──────────────────────────────────────────
 describe('DiagramPane arrow styles — the panel for a selected arrow (T536 U5)', () => {
-  it('an arrow alone shows Color (five options, line glyphs) and Stroke, and no Layers', async () => {
+  it('an arrow alone shows Color (seven options, line glyphs) and Stroke, and no Layers', async () => {
     const w = await mountPaneReady(BOARD)
     await select(w, 'e-1')
     expect(selectedIds(w)).toEqual(['e-1'])
     expect(panel(w)).toBe(true)
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
     expect(layersShown(w)).toBe(false)
 
     const tones = w.findAll('[data-testid^="canvas-prop-tone-"]')
@@ -238,13 +238,15 @@ describe('DiagramPane arrow styles — the panel for a selected arrow (T536 U5)'
       'canvas-prop-tone-green',
       'canvas-prop-tone-amber',
       'canvas-prop-tone-red',
+      'canvas-prop-tone-blue',
+      'canvas-prop-tone-purple',
       'canvas-prop-tone-muted'
     ])
     expect(has(w, 'canvas-prop-tone-accent')).toBe(false)
     // Line glyphs, not the node swatches.
     expect(
       w.findAll('[data-testid="canvas-prop-group-tone"] [data-testid="canvas-prop-glyph"]')
-    ).toHaveLength(5)
+    ).toHaveLength(7)
     expect(has(w, 'canvas-prop-swatch')).toBe(false)
     expect(has(w, 'canvas-prop-strokeWidth-thin')).toBe(false)
     expect(has(w, 'canvas-prop-corners-sharp')).toBe(false)
@@ -532,5 +534,38 @@ describe('DiagramPane arrow styles — hardening (T536 U5)', () => {
         weight: 2
       })
     })
+  })
+})
+
+describe('DiagramPane — which arrows move (canvas map S-2)', () => {
+  const FLOWS = Array.from({ length: 10 }, (_, i) => `f-${i + 1}`)
+  const board: CanvasDocument = {
+    ...DOC,
+    nodes: DOC.nodes.slice(0, 2),
+    edges: FLOWS.map((id) => ({
+      id,
+      source: 'n-a',
+      target: 'n-b',
+      origin: 'agent',
+      props: { style: { motion: 'flow' } }
+    }))
+  }
+  const moving = (w: VueWrapper): string[] =>
+    FLOWS.filter((id) => nodeEl(w, id)?.classList.contains('canvas-flow'))
+
+  it('keeps counting the first eight in file order after a delete and its undo', async () => {
+    canvasRead.mockImplementation(async (p: string) => ({ ok: true, path: p, doc: board }))
+    const w = await mountPaneReady(['n-a', 'n-b', ...FLOWS])
+    await settleUntil(() => moving(w).length === 8, 1200)
+    expect(moving(w)).toEqual(FLOWS.slice(0, 8))
+
+    const g = graphOf(w)
+    g.removeCells([g.getCellById('f-1')!])
+    await settleUntil(() => moving(w).includes('f-9'), 1200)
+    expect(moving(w), 'the ninth moves once the first is gone').toEqual(FLOWS.slice(1, 9))
+
+    await undo(w)
+    await settleUntil(() => moving(w).includes('f-1'), 1200)
+    expect(moving(w)).toEqual(FLOWS.slice(0, 8))
   })
 })

@@ -386,7 +386,8 @@
         "corners": "Corners",
         "fontSize": "Text size",
         "align": "Align",
-        "opacity": "Opacity"
+        "opacity": "Opacity",
+        "motion": "Motion"
       },
       "value": {
         "tone": {
@@ -395,6 +396,8 @@
           "green": "Green",
           "amber": "Amber",
           "red": "Red",
+          "blue": "Blue",
+          "purple": "Purple",
           "muted": "Muted"
         },
         "stroke": {
@@ -427,6 +430,10 @@
           "50": "50%",
           "75": "75%",
           "100": "100%"
+        },
+        "motion": {
+          "none": "None",
+          "flow": "Flowing"
         }
       }
     }
@@ -2491,7 +2498,7 @@
   },
   "bundledSkills": {
     "title": "Bundled skills",
-    "hint": "Skills Harnu ships. All off by default — turn on what you want this project’s sessions to be able to use. A skill that is on is copied into Harnu’s own folder and handed to the session; a skill that is off is never copied, so the session cannot see it.",
+    "hint": "Skills Harnu ships. Most are off until you turn them on for the sessions that should use them. A skill that is on is copied into Harnu’s own folder and handed to the session; a skill that is off is never copied, so the session cannot see it.",
     "empty": "No bundled skills shipped with this build.",
     "on": "On",
     "off": "Off",

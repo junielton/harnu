@@ -21,6 +21,7 @@
 
 import { ipcMain, type BrowserWindow } from 'electron'
 import { CommandBridge, type CommandMessage } from './command-bridge'
+import { CANVAS_PICTURE_COMMAND } from './mcp/canvas-picture'
 import type { SpawnFailureListener } from './pty'
 import { evictInflightSessionById, holdInflightSession } from './mcp/inflight-session-registry'
 import { releaseResolvedInflightReservations } from './mcp/tool-handlers'
@@ -56,6 +57,9 @@ export function registerCommandBridge(
       if (!ready) return false
       const win = getWindow()
       if (!win || win.isDestroyed()) return false
+      // A picture of a board is asked of a window that can answer now: one that is loading is
+      // none (`NO_WINDOW`), not a silent one to wait ten seconds for.
+      if (message.command === CANVAS_PICTURE_COMMAND && win.webContents.isLoading()) return false
       win.webContents.send('renderer:command', message)
       return true
     },

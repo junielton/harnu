@@ -10,10 +10,36 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
-## 2026-12-23
+## 2026-12-24
+
+### Changed
+
+- **Dragging a shape on a big canvas board is smoother.** While you drag, the shape's arrows follow as straight lines and the board is routed once, when you let go
 
 ### Fixed
 
+- **Icons on canvas boxes are easy to see again.** On a box with no tone, or a muted one, the icon was drawn in the faint outline colour and nearly disappeared. It now uses the quiet text colour
+
+## 2026-12-23
+
+### Added
+
+- **Sessions know how to draw a good board.** A new bundled skill, `canvas`, teaches when a drawing beats text, which kind of board fits, one idea per board, one meaning per colour and how to judge the picture that comes back. It is on by default, like `walk`; switch it off in Settings → Skills, for everyone or for one project
+- **A session looks at what it drew.** Every drawing call now answers with a picture of the board, made off screen with the canvas's own drawing code, and a list of what is wrong with it: cut labels, boxes or arrows on top of each other, an arrow that reads backwards, and so on. A new read, `view_canvas`, zooms in on part of a large board or looks at one you changed. No pane is opened for it, nothing outside the canvas is in the picture and no image file is written
+- **Harnu places what a session draws.** A session now sends boxes and arrows without any positions, and Harnu sizes each box from its text and lays the board out: left to right for a short flow, top to bottom or in rows for a long one, with each framed phase in its own lane. A step added later is slotted in next to what it connects to, and the rest of the board stays where it was
+- **Canvas boards can look like a map.** A box can carry an icon and a one-line subtitle, a named dashed frame can group the steps of a phase, shapes and arrows gain blue and purple, and an arrow can move to mark the path in progress (it stands still if your system asks for reduced motion). A session draws these; by hand you can select, rename, recolour and delete a frame
+
+### Changed
+
+- **Arrows find their own way.** They curve between neighbouring steps and go around other shapes and frame names, keep unrelated arrows apart when there is room, and their labels sit in a rounded tag where they cover the least. Boards drawn earlier are re-routed on screen; their files do not change
+
+- **Labels stay inside their shape on the canvas.** A long label in a box, ellipse or diamond now wraps onto several lines. What still does not fit ends in “…”, and hovering the shape shows all of it. Left and right alignment follow the room inside the shape. Only the drawing changes: the board file keeps the label as typed
+
+### Fixed
+
+- **Settings → Skills no longer says every bundled skill is off by default.** Two of them, `walk` and `canvas`, start switched on
+- **Fit to view no longer puts shapes under the canvas toolbar.** It leaves a margin below the toolbar and its hint, both when a board first opens and when you press the button
+- **A board that opens behind another tab is no longer blank when you switch to it.** It is now fitted to view the first time it is shown
 - **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
 
 ## 2026-12-22
