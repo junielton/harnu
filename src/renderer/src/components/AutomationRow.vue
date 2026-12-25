@@ -61,7 +61,6 @@ import { useBotsStore } from '../stores/bots'
 import { vBars } from './ui/DayBars.vue'
 
 const { t } = useI18n()
-const bots = useBotsStore()
 
 defineProps<{
   rows: AutomationRowModel[]
@@ -75,8 +74,8 @@ defineProps<{
 defineEmits<{ open: [id: string] }>()
 
 /** Automations P8: the bot this routine belongs to, while that bot is there. */
-const ownerOf = (row: AutomationRowModel): ReturnType<typeof bots.owners.get> =>
-  row.automation.ownerBot ? bots.owners.get(row.automation.ownerBot) : undefined
+const ownerOf = (row: AutomationRowModel): { name: string; hue: string } | undefined =>
+  row.automation.ownerBot ? useBotsStore().owners.get(row.automation.ownerBot) : undefined
 
 /** Automations P8: why this routine of a bot does not start. */
 function blockedText(row: AutomationRowModel): string {
