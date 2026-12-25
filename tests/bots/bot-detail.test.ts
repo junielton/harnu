@@ -561,6 +561,8 @@ describe('answers proposals', () => {
     await until(() => has('[data-dsqa-part="proposal-note"]'))
     expect(part('proposal-note').text()).toBe('This no longer fits what is there now.')
     expect(part('proposal-row').find('[data-action="accept"]').exists()).toBe(false)
+    // `bot.md` is read again a moment after the answer.
+    await until(() => values()[0] === 'One')
     expect(values()).toEqual(['One', 'Uno'])
     await answer('refuse')
     await until(() => !has('[data-dsqa-part="proposals"]'))
