@@ -78,7 +78,7 @@ const ENGLISH: Record<BotRefusalKey, string> = {
   noResume:
     'Sessions here cannot be resumed: a session record of {bot} cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.',
   recordLost:
-    "This session was {bot}'s, and Harnu's record of it is gone, so it cannot open with the protection of the bot's rules. Start a new one.",
+    "This session was {bot}'s, and Harnu's record of it cannot be read or is gone, so it cannot open with the bot's rules protected. Start a new one.",
   noSandbox:
     '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands'
 }
@@ -320,7 +320,7 @@ interface BrokenBot {
 
 interface Records {
   owner?: OwnedSession
-  /** The bot whose session it was, when a record seen earlier named it and none does now. */
+  /** The bot whose session it was, when a record seen earlier, or one that is damaged, names it. */
   was?: { botId: string; name?: string }
   /** Bots, each once, with a record that was seen earlier and is gone, or names fewer sessions than it did. */
   lost: BrokenBot[]
@@ -330,16 +330,19 @@ interface Records {
 
 const KINDS: readonly string[] = ['routine', 'talk', 'child']
 
+const isPath = (p: unknown): p is string => typeof p === 'string' && path.isAbsolute(p)
+
 function parseRecord(text: string, recordId: string): SessionRecord | null {
   try {
     const raw = JSON.parse(text) as Partial<SessionRecord> | null
-    if (!raw || raw.recordId !== recordId || typeof raw.home !== 'string') return null
+    if (!raw || raw.recordId !== recordId || !isPath(raw.home)) return null
+    if (raw.folder !== undefined && !isPath(raw.folder)) return null
     if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) return null
     return {
       recordId,
       home: raw.home,
-      ...(typeof raw.folder === 'string' ? { folder: raw.folder } : {}),
-      ...(typeof raw.name === 'string' ? { name: raw.name } : {}),
+      ...(raw.folder !== undefined ? { folder: raw.folder } : {}),
+      ...(typeof raw.name === 'string' && raw.name.trim() !== '' ? { name: raw.name } : {}),
       kind: raw.kind,
       ...(typeof raw.parent === 'string' ? { parent: raw.parent } : {})
     }
@@ -455,6 +458,8 @@ async function readRecords(sessionId: string): Promise<Records> {
     return { broken: errorCode(e) === 'ENOENT' ? [] : null, ...missed() }
   }
   const broken: BrokenBot[] = []
+  /** The bot of a damaged record that names it, read in this look for the first time. */
+  let damaged: Records['was']
   let owner: (OwnedSession & { at: number }) | undefined
   for (const entry of dirs.filter((d) => !d.name.startsWith('.'))) {
     const botId = entry.name
@@ -486,6 +491,7 @@ async function readRecords(sessionId: string): Promise<Records> {
         whole = false
         // What an earlier look read is not asked: after a restart the answer would be another.
         if (record?.folder === undefined) sure = false
+        if (starts?.includes(id)) damaged = seen.get(base)
         continue
       }
       if (!starts.includes(id)) continue
@@ -504,6 +510,7 @@ async function readRecords(sessionId: string): Promise<Records> {
   return {
     ...(owner ? { owner: { botId: owner.botId, record: owner.record } } : {}),
     broken,
+    ...(damaged ? { was: damaged } : {}),
     ...missed()
   }
 }
@@ -524,9 +531,14 @@ async function covers(
   gitDirOf: GitDirOf
 ): Promise<boolean> {
   const bot = store?.bots.find((b) => b.id === bad.botId)
-  // The store says where a bot works. For one it does not have, only its records do: any session may be
-  // its own when one of them does not say.
-  if (!bot && !bad.sure) return true
+  // When a record does not say where its session worked, only a repo bot's project still tells: the bot
+  // never works outside that repository. Not once the project is gone, or is a link, which may have led to
+  // another. A general bot's routine can have moved, and a removed bot is not in the store: any session
+  // may be its own.
+  if (!bad.sure) {
+    const project = bot?.home === 'repo' ? bot.folder : undefined
+    if (!project || (await fs.realpath(project).catch(() => null)) !== project) return true
+  }
   const places = new Set([
     ...bad.places,
     ...(bot ? [botHome(bot), ...(bot.home === 'repo' ? [bot.folder] : [])] : []),

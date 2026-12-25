@@ -1883,6 +1883,117 @@ describe('a damaged or lost record protects where its session worked', () => {
     }
   )
 
+  type Damaged = [string, (rex: Made) => Promise<unknown>]
+  const jsonDamaged = async (rex: Made): Promise<void> => {
+    for (const { base } of await records(rex.id)) {
+      await fs.writeFile(`${base}.json`, '')
+      await fs.writeFile(`${base}.starts`, '')
+    }
+  }
+  const emptied = async (rex: Made): Promise<void> => {
+    await fs.rm(recordsOf(rex.id), { recursive: true })
+    await fs.mkdir(recordsOf(rex.id))
+  }
+
+  it.each<Damaged>([
+    ['its records damaged', jsonDamaged],
+    ['its folder of records emptied', emptied]
+  ])('with %s, a general bot covers a project its routine has left', async (_n, damage) => {
+    const rex = await bot({ home: 'general', folder: undefined })
+    const run = { botId: rex.id, kind: 'routine', folder: plain, sessionId: uuid(5) } as const
+    expect((await sessions.prepareBotSession({ ...run, hookSettingsJson: null })).ok).toBe(true)
+    await child(rex, uuid(1), plain)
+    await damage(rex)
+    for (const restarted of [false, true]) {
+      if (restarted) await boot()
+      expectRefused(await resume(uuid(1), { cwd: plain }), said('Rex'))
+      expectRefused(await resume(uuid(9), { cwd: elsewhere }), said('Rex'))
+    }
+  })
+
+  /** Where the project of a repo bot no longer tells which folders were its own. */
+  const changes: [string, () => Promise<{ project: string; at: string; change: () => unknown }>][] =
+    [
+      [
+        'its project was a worktree that is gone',
+        async () => ({
+          project: worktree,
+          at: repo,
+          change: () => git(repo, 'worktree', 'remove', '--force', worktree)
+        })
+      ],
+      [
+        'its project was a link that leads elsewhere now',
+        async () => {
+          const project = path.join(root, 'link')
+          await fs.symlink(repo, project)
+          return {
+            project,
+            at: repo,
+            change: () => fs.rm(project).then(() => fs.symlink(elsewhere, project))
+          }
+        }
+      ],
+      [
+        'its project has lost its repository',
+        async () => ({
+          project: repo,
+          at: worktree,
+          change: () => fs.rm(path.join(repo, '.git'), { recursive: true })
+        })
+      ]
+    ]
+  it.each(changes)(
+    'with its records damaged, a repo bot covers its child when %s',
+    async (_n, make) => {
+      const { project, at, change } = await make()
+      const rex = await bot({ folder: project })
+      await child(rex, uuid(1), at)
+      await jsonDamaged(rex)
+      await change()
+      await boot()
+      expectRefused(await resume(uuid(1), { cwd: at }), said('Rex'))
+    }
+  )
+
+  it.each([
+    ['an empty folder', { folder: '' }],
+    ['a relative folder', { folder: 'work/plain' }],
+    ['a folder that is no text', { folder: null }],
+    ['a relative home', { home: 'plain/.harnu/bots/rex' }]
+  ])('a record with %s is a damaged one', async (_n, over) => {
+    const rex = await talkInPlain()
+    const [{ base, json }] = await records(rex.id)
+    await fs.writeFile(`${base}.json`, JSON.stringify({ ...json, ...over }))
+    await boot()
+    expectRefused(await resume(rex.talk, { cwd: plain }), said('Rex'))
+    await fs.writeFile(`${base}.starts`, '')
+    await call('bots:remove', rex.id)
+    await boot()
+    for (const cwd of [plain, elsewhere])
+      expectRefused(await resume(rex.talk, { cwd }), 'cannot be read or is gone')
+  })
+
+  it.each(['', '  '])('a record with the name “%s” has none', async (name) => {
+    const rex = await talkInPlain()
+    const [{ base, json }] = await records(rex.id)
+    await fs.writeFile(`${base}.json`, JSON.stringify({ ...json, name }))
+    await fs.writeFile(`${base}.starts`, '')
+    await call('bots:remove', rex.id)
+    await boot()
+    expectRefused(await resume(rex.talk, { cwd: plain }), said('a bot'))
+  })
+
+  it('an id that only a damaged record names is refused at the first look, in any folder', async () => {
+    const rex = await bot()
+    const s = await child(rex, uuid(1))
+    const [{ base }] = await records(rex.id)
+    startsNoted(s.args, uuid(2), 'clear')
+    await fs.writeFile(`${base}.json`, '{')
+    expectRefused(await resume(uuid(2), { cwd: elsewhere }), "This session was Rex's")
+    await ordinary(elsewhere)
+  })
+
   it('many lost records of a bot are looked up in git once', async () => {
     const rex = await bot()
     const lookups = async (): Promise<number> => {

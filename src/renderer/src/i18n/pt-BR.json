@@ -5067,7 +5067,7 @@
       "gateLost": "{bot} não iniciou, porque a proteção das regras não estava ativa. Reinicie o Harnu e avise se acontecer de novo.",
       "gone": "O bot desta rotina foi removido, por isso ela não executa.",
       "noResume": "As sessões daqui não podem ser retomadas: um registro de sessão de {bot} não pôde ser lido ou sumiu, e o Harnu não sabe quais são dele. Inicie uma nova.",
-      "recordLost": "Esta sessão era de {bot}, e o registro que o Harnu tinha dela sumiu, então ela não pode abrir com a proteção das regras do bot. Inicie uma nova."
+      "recordLost": "Esta sessão era de {bot}, e o registro que o Harnu tinha dela não pôde ser lido ou sumiu, então ela não pode abrir com a proteção das regras do bot. Inicie uma nova."
     },
     "needs": {
       "title": "Precisa de você",
