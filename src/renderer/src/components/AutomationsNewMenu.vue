@@ -51,16 +51,16 @@ const EDGE = 8
 const button = ref<InstanceType<typeof Button> | null>(null)
 const menu = ref<HTMLElement | null>(null)
 const place = ref({ top: 0, left: 0 })
-const trigger = (): HTMLElement | undefined => button.value?.$el as HTMLElement | undefined
+const triggerEl = computed(() => button.value?.$el as HTMLElement | undefined)
 const itemEls = (): HTMLElement[] => [
   ...(menu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
 ]
 
 useNativeOverlay(`automations-new-${useId()}`, menu)
-onClickOutside(menu, () => (open.value = false), { ignore: [() => trigger()] })
+onClickOutside(menu, () => (open.value = false), { ignore: [triggerEl] })
 
 function measure(): void {
-  const at = trigger()?.getBoundingClientRect()
+  const at = triggerEl.value?.getBoundingClientRect()
   if (!at) return
   const max = Math.max(EDGE, window.innerWidth - EDGE - WIDTH)
   place.value = {
@@ -70,8 +70,9 @@ function measure(): void {
 }
 
 async function toggle(): Promise<void> {
-  open.value = !open.value
-  if (!open.value) return
+  const show = !open.value
+  open.value = show
+  if (!show) return
   measure()
   await nextTick()
   itemEls()[0]?.focus()
@@ -79,7 +80,7 @@ async function toggle(): Promise<void> {
 
 function close(): void {
   open.value = false
-  trigger()?.focus()
+  triggerEl.value?.focus()
 }
 
 function pick(kind: NewKind): void {

@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
@@ -50,9 +51,20 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  spawnChild: (command: string): never => {
+  // Nothing starts in this test: the child fails at once.
+  spawnChild: (command: string): unknown => {
     h.spawned.push(command)
-    throw new Error('nothing starts in this test')
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      stdin: { on: () => {}, write: () => true, end: () => {} },
+      kill: () => true
+    })
+    setImmediate(() => {
+      child.emit('exit', 1, null)
+      child.emit('close', 1, null)
+    })
+    return child
   }
 }))
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
@@ -68,12 +80,15 @@ let portal = ''
 let stop: (() => void) | null = null
 let shell: typeof import('../../src/main/scheduler-shell')
 const listeners = new Map<string, Set<(payload: unknown) => void>>()
+const answered = new Set<string>()
 const calls: { channel: string; args: unknown[] }[] = []
 
 /** As IPC does: what crosses is a copy. */
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   calls.push({ channel, args })
-  return structuredClone(await h.ipc.get(channel)!(null, ...(args as never[]))) as T
+  const answer = structuredClone(await h.ipc.get(channel)!(null, ...(args as never[]))) as T
+  answered.add(channel)
+  return answer
 }
 
 async function boot(): Promise<void> {
@@ -112,6 +127,8 @@ function installApi(): void {
     automationsSave: 'automations:save',
     automationsSetEnabled: 'automations:setEnabled',
     automationsNeeds: 'automations:needs',
+    automationsRuns: 'automations:runs',
+    automationsProjectRuns: 'automations:projectRuns',
     botsList: 'bots:list',
     botsGet: 'bots:get',
     botsSave: 'bots:save',
@@ -168,7 +185,7 @@ async function open(): Promise<void> {
     ({ path: p, alias: path.basename(p), sessions: [], expanded: false, pinned: true }) as never
   useSessionsStore().folders.push(folder(notes), folder(portal))
   view = mount(AutomationsView, { attachTo: document.body, global: { plugins: [i18n] } })
-  await until(() => useAutomationsStore().loaded)
+  await until(() => useAutomationsStore().loaded && useBotsStore().rows.length > 0)
   await settle()
 }
 
@@ -226,13 +243,19 @@ async function made(over: Record<string, unknown> = {}): Promise<BotSaved['row']
   if (!saved.ok) throw new Error(JSON.stringify(saved))
   return saved.row
 }
-const openCard = (): Promise<void> => press('[data-dsqa-part="bot-card"] [data-action="open-bot"]')
+/** Open the form of the one bot, and wait for what `bots:get` says of it. */
+async function openCard(): Promise<void> {
+  await press('[data-dsqa-part="bot-card"] [data-action="open-bot"]')
+  await until(() => answered.has('bots:get'))
+  await settle()
+}
 
 beforeEach(async () => {
   root = mkRealTmp('harnu-bot-dialog-')
   h.userDataDir = path.join(root, 'data')
   h.spawned = []
   calls.length = 0
+  answered.clear()
   listeners.clear()
   notes = path.join(root, 'work', 'notes')
   portal = path.join(root, 'work', 'portal')
