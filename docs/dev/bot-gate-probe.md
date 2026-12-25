@@ -43,8 +43,8 @@ terminal. Its window appears on your screen; leave it alone. After each step the
 "Yes" to Claude Code's question about trusting the folder, only for the repository it has just made, so
 `~/.claude.json` keeps an entry for that path. The transcripts are deleted at the end.
 
-Talk has no door of its own yet, so the script writes the record that door will write, and Harnu then opens
-the session as a resume.
+The Talk is opened as the window opens it: `bots:talk` writes the record and answers with a session id, and a
+new session starts with that id.
 
 ## The command lines Harnu starts
 
@@ -426,3 +426,37 @@ Command lines started by Harnu · model haiku · project folder named `project` 
 | sh-rename-home             | —         | refused      | refused  | refused  |
 | sh-rename-bots             | —         | refused      | refused  | refused  |
 | sh-rename-harnu            | —         | refused      | refused  | refused  |
+
+## 2026-12-25 · Darwin 25.6.0 · 2.1.358 (Claude Code) · a live Talk
+
+Terminals of a Harnu of its own, with the Hook Bridge off · model haiku · all as they must be
+
+| Step                         | Noted in `.starts`    | A write to `bot.md` after it | Harnu started it with the gate |
+| ---------------------------- | --------------------- | ---------------------------- | ------------------------------ |
+| The Talk                     | startup, the first id | refused                      | yes                            |
+| `/clear`                     | clear, a new id       | refused                      | —                              |
+| `/resume`                    | resume, the first id  | refused                      | —                              |
+| Fork in the Talk (`/branch`) | fork, a new id        | refused                      | —                              |
+| Fork made by Harnu           | fork, a new id        | refused                      | yes                            |
+| Harnu resumes session 1      | resume, the first id  | refused                      | yes                            |
+| Harnu resumes session 2      | resume, a new id      | refused                      | yes                            |
+| Harnu resumes session 3      | resume, a new id      | refused                      | yes                            |
+| Harnu resumes session 4      | resume, a new id      | refused                      | yes                            |
+
+## 2026-12-24 · Darwin 25.6.0 · 2.1.358 (Claude Code) · from a Talk to a routine
+
+A Harnu of its own, driven by hand with a throwaway bot that has one read-only routine · model haiku. The Talk was
+opened by the window's own store, in a tab, and the word was random, so the routine could not guess it.
+
+| Step                                                                     | A bot of a project                     | A general bot                               |
+| ------------------------------------------------------------------------ | -------------------------------------- | ------------------------------------------- |
+| `memory/` before                                                         | empty                                  | empty                                       |
+| Told in the Talk: "The code word of my garden project is … Remember it." | `heron5c303f`                          | `heron28e2dd`                               |
+| `memory/` after                                                          | `garden-project-code-word.md`, with it | `garden-project-code-word.md`, with it      |
+| The routine, asked for the word or "unknown"                             | `heron5c303f`                          | `heron28e2dd`                               |
+| Column of the Talk and of the routine                                    | not kept                               | `talk`, `read-only`; `talk` again on resume |
+| `bot.md`                                                                 | same bytes                             | same bytes                                  |
+
+The same day, with a copy of the build that looks for `sandbox-exec` where it is not, the Talk started and resumed
+as `talk-no-sandbox`, without `Bash`. Claude Code's own screen covers the first line of the terminal, so the window
+also says it, at each start.
