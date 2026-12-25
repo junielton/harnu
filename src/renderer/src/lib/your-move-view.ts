@@ -356,7 +356,12 @@ const NEEDS_LABEL: Record<NeedsPointer['action'], string> = {
   chooseFolder: 'automations.needs.chooseFolder',
   removeUnmigrated: 'automations.needs.remove',
   runAll: 'automations.needs.runAll',
-  onlyNewest: 'automations.needs.onlyNewest'
+  onlyNewest: 'automations.needs.onlyNewest',
+  answer: 'automations.needs.answer',
+  reviewPrompt: 'automations.needs.review',
+  extend: 'automations.worker.more',
+  confirmNo: 'automations.needs.confirmNo',
+  confirmYes: 'automations.needs.confirmYes'
 }
 
 /**
@@ -366,8 +371,9 @@ const NEEDS_LABEL: Record<NeedsPointer['action'], string> = {
  */
 export function buttonsFor(card: CardView): CardButton[] {
   if (card.source === 'automations') {
-    // A Needs you row of the Automations takeover has no session: its one button is the row's
-    // solving action, and pressing it acts on the cause (spec §Needs you, AC-13).
+    // A Needs you row of the Automations takeover has no session of its own: its one button is the
+    // row's solving action, and pressing it acts on the cause (spec §Needs you, AC-13). A worker's
+    // question or approval names the session it is answered in.
     const needs = card.needs
     if (!needs || !(needs.action in NEEDS_LABEL)) return []
     // P5 S-5: a row with several answers (many-events) shows each, its solving one last.

@@ -23,7 +23,7 @@ import { z } from 'zod'
 import { compileUrlPattern } from '../browser/wait-for'
 import { DEVICE_PRESET_NAMES, type DevicePresetName } from '../../shared/browser-emulation'
 import { sanitizeAgentBootOverride, type AgentBootOverride } from './agent-boot'
-import { SAFE_GRANT_VERBS, toolByName, type McpOp } from './tool-catalog'
+import { SAFE_GRANT_VERBS, toolByName, WorkerDealPatchSchema, type McpOp } from './tool-catalog'
 import { MESSAGE_MAX_CHARS } from '../messaging-socket'
 import { MAX_KEYS, MAX_KEY_NAME_CHARS } from '../terminal-keys'
 import { IDLE_MAX_MS, IDLE_MIN_MS, TIMEOUT_MAX_MS, TIMEOUT_MIN_MS } from '../terminal-wait'
@@ -1279,6 +1279,12 @@ export interface UpdateWorkerArgs {
 
 const UpdateWorkerSetSchema = z
   .object({
+    // Automations P6: a worker's deal (the handler refuses these on an automation, and the rest on a
+    // worker).
+    goal: WorkerDealPatchSchema.shape.goal,
+    brief: WorkerDealPatchSchema.shape.brief,
+    wakes: WorkerDealPatchSchema.shape.wakes,
+    limits: WorkerDealPatchSchema.shape.limits,
     name: z.string().min(1).max(200).optional(),
     prompt: z.string().min(1).max(8_000).optional(),
     everyMinutes: z.number().int().positive().optional(),
@@ -2327,6 +2333,8 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   speak: parseSpeak,
   create_worker: parseCreateWorker,
   list_workers: parseListWorkers,
+  start_worker: parseMissionVerb('start_worker'),
+  finish_worker: parseMissionVerb('finish_worker'),
   list_containers: parseListContainers,
   // T445: list_cleanup takes the optional folder; release_worktree takes a folder or an id.
   list_cleanup: parseListCleanup,

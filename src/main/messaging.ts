@@ -50,11 +50,11 @@ export interface SocketResolution {
   candidates: string[]
 }
 
-/** Does this path exist (as anything)? Never throws. */
-async function pathExists(p: string): Promise<boolean> {
+/** A socket at `p` that this user owns: `/tmp/cc-socks` carries no uid, so another user could make it. Never throws. */
+async function ownSocket(p: string): Promise<boolean> {
   try {
-    await fs.stat(p)
-    return true
+    const st = await fs.stat(p)
+    return st.isSocket() && st.uid === (process.getuid?.() ?? st.uid)
   } catch {
     return false
   }
@@ -119,7 +119,7 @@ export async function resolvePeerSocket(sessionKey: string): Promise<SocketResol
   )
   let socketFound = false
   for (const candidate of candidates) {
-    if (!(await pathExists(candidate))) continue
+    if (!(await ownSocket(candidate))) continue
     socketFound = true
     const sock = await connectUnix(candidate)
     if (!sock) continue

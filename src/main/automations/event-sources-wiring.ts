@@ -12,7 +12,11 @@ import * as path from 'node:path'
 import chokidar from 'chokidar'
 import { companionHost } from '../companion/host'
 import { addTaskEventObserver } from '../hook-bridge'
+import { realFactsDeps } from '../mcp/tool-handlers'
 import { addStepStatesObserver } from '../mission-ipc'
+import { gatherStepInputs } from '../missions/facts'
+import { listMissionRecords } from '../missions/record-store'
+import { deriveStepState } from '../missions/state'
 import { missionRoot } from '../missions/store'
 import { resolveRoadmap } from '../roadmap-ipc'
 import { readCardFile, scanRoadmapDir } from '../roadmap-watcher'
@@ -24,6 +28,7 @@ import {
   type EventSourceDeps
 } from './event-sources'
 import { fileTriggerMatches } from './events-core'
+import { settleMissionSteps, type JobSourceDeps } from './jobs-sources'
 import { heldByMessagedTurn, tickSessions } from './tick-sessions'
 
 /** A card rewrite (temp + rename) settles inside this. */
@@ -232,6 +237,45 @@ export const realEventSourceDeps: EventSourceDeps = {
   watchCards,
   watchPath,
   absPath
+}
+
+/** The local half of the worker sources' real effects (P6): the board and the mission pass. */
+export const workerLocalDeps: Pick<
+  JobSourceDeps,
+  'missionRoot' | 'observeSteps' | 'watchCards' | 'readCards' | 'readSteps' | 'now' | 'timeZone'
+> = {
+  missionRoot,
+  observeSteps: addStepStatesObserver,
+  watchCards,
+  readCards: async (folder) => {
+    const { roadmapDir } = await resolveRoadmap(folder)
+    return (await scanRoadmapDir(roadmapDir)).map(lite)
+  },
+  // Read only: unlike the observer's pass it records nothing, and it needs no pinned folder.
+  readSteps: async (root, also) => {
+    const { records, unreadable } = await listMissionRecords(root)
+    const facts = await realFactsDeps(root)
+    const wanted = new Map(
+      records
+        .map((v) => v.record)
+        .filter((r) => r.status === 'open' || r.id === also)
+        .map((r) => [r.id, r])
+    )
+    return settleMissionSteps(
+      [...wanted.keys()],
+      async (id) => {
+        const record = wanted.get(id)!
+        const inputs = await gatherStepInputs(root, record, facts)
+        return Object.fromEntries(
+          record.steps.map((s) => [s.id, deriveStepState(s, inputs[s.id]).state])
+        )
+      },
+      also,
+      unreadable
+    )
+  },
+  now: () => Date.now(),
+  timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
 /**

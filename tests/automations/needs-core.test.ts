@@ -8,11 +8,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   needsRows,
+  nextNeedsChangeAt,
   planNeedsAct,
   type NeedsInput,
   type NeedsRow
 } from '../../src/main/automations/needs-core'
+import { createJob, step } from '../../src/main/automations/jobs-core'
+import type { JobInput, WorkerJob } from '../../src/main/automations/jobs-types'
 import type { Automation, FolderState } from '../../src/main/automations/types'
+import { emptyState, type YourMoveState } from '../../src/main/your-move/core'
+import { syncAutomationCards } from '../../src/main/your-move/source-automations'
+import { APPROVAL_TEXT, PLAN_TEXT, QUESTION_TEXT } from '../../src/shared/worker-texts'
 
 const T = Date.UTC(2026, 11, 9, 9, 0, 0)
 const MIN = 60_000
@@ -305,5 +311,368 @@ describe('rows and actions', () => {
         folder: '/w/gone'
       })
     ).toEqual({ error: 'BAD_FOLDER' })
+  })
+})
+
+// ── Automations phase 6, S-7: the five worker causes (AC-28, PRD §5.4) ───────────────────────
+
+const PORTAL = '/w/portal'
+
+function job(extra: Partial<WorkerJob> = {}): WorkerJob {
+  const base = createJob(
+    {
+      id: 'wk-1',
+      goal: 'Take #412 to merge',
+      brief: '',
+      folder: PORTAL,
+      origin: { by: 'operator' },
+      finish: { kind: 'pr', repo: 'org/portal', number: 412 },
+      wakes: [{ kind: 'pr', on: 'check-red' }],
+      pr: { repo: 'org/portal', number: 412 }
+    },
+    T
+  )
+  return {
+    ...base,
+    queue: [],
+    sessions: [{ id: 'sess-1', startedAt: T }],
+    wakeCount: 10,
+    ...extra
+  }
+}
+
+const CAUSES: ReadonlyArray<{
+  name: string
+  job: WorkerJob
+  row: Pick<NeedsRow, 'id' | 'kind' | 'tone' | 'actions' | 'text'>
+  card: { kind: string; action: string }
+  /** What the operator does, and what that makes of the job. */
+  clears: JobInput
+}> = [
+  {
+    name: 'asks a question',
+    job: job({
+      state: 'needs-you',
+      ask: { kind: 'question', text: 'Split the PR?' },
+      events: [{ at: T + MIN, kind: 'asked', text: 'question' }]
+    }),
+    row: {
+      id: 'worker-question:wk-1',
+      kind: 'worker-question',
+      tone: 'amber',
+      actions: ['open', 'answer'],
+      text: { key: 'automations.needs.workerQuestion', params: { text: 'Split the PR?' } }
+    },
+    card: { kind: 'decide', action: 'answer' },
+    clears: { type: 'answered' }
+  },
+  {
+    name: 'needs an approval',
+    job: job({
+      state: 'needs-you',
+      ask: { kind: 'approval', text: APPROVAL_TEXT },
+      events: [{ at: T + MIN, kind: 'asked', text: 'approval' }]
+    }),
+    row: {
+      id: 'worker-approval:wk-1',
+      kind: 'worker-approval',
+      tone: 'amber',
+      actions: ['open', 'reviewPrompt'],
+      text: { key: 'automations.needs.workerApproval', params: {} }
+    },
+    card: { kind: 'go_no_go', action: 'reviewPrompt' },
+    clears: { type: 'answered' }
+  },
+  {
+    name: 'hit its limit',
+    job: job({
+      state: 'needs-you',
+      ask: { kind: 'limit', text: 'wakes' },
+      events: [{ at: T + MIN, kind: 'limit', text: 'wakes' }]
+    }),
+    row: {
+      id: 'worker-limit:wk-1',
+      kind: 'worker-limit',
+      tone: 'amber',
+      actions: ['open', 'extend'],
+      text: { key: 'automations.needs.workerLimit', params: { n: '10', pr: '412' } }
+    },
+    card: { kind: 'go_no_go', action: 'extend' },
+    clears: { type: 'extend' }
+  },
+  {
+    name: 'stopped',
+    job: job({
+      state: 'stopped',
+      stoppedWhy: 'folder-gone',
+      events: [{ at: T + MIN, kind: 'stopped', text: 'folder-gone' }]
+    }),
+    row: {
+      id: 'worker-stopped:wk-1',
+      kind: 'worker-stopped',
+      tone: 'red',
+      actions: ['open', 'tryAgain'],
+      text: { key: 'automations.needs.workerFolderGone', params: {} }
+    },
+    card: { kind: 'check', action: 'tryAgain' },
+    clears: { type: 'try-again' }
+  },
+  {
+    name: 'says it is done, for you to confirm',
+    job: job({
+      finish: { kind: 'confirm' },
+      pr: undefined,
+      state: 'needs-you',
+      ask: { kind: 'confirm', text: 'The docs are updated.' },
+      events: [{ at: T + MIN, kind: 'confirm', text: '' }]
+    }),
+    row: {
+      id: 'worker-confirm:wk-1',
+      kind: 'worker-confirm',
+      tone: 'amber',
+      actions: ['confirmNo', 'confirmYes'],
+      text: { key: 'automations.needs.workerConfirm', params: { text: 'The docs are updated.' } }
+    },
+    card: { kind: 'go_no_go', action: 'confirmYes' },
+    clears: { type: 'confirm', yes: true }
+  }
+]
+
+describe('worker rows', () => {
+  let seq = 0
+  const ctx = { lane: 'live' as const, folderOff: () => false, mintId: () => `c${++seq}`, now: T }
+  const openCards = (s: YourMoveState): YourMoveState['cards'] =>
+    s.cards.filter((c) => c.closedAt === undefined)
+
+  it.each(CAUSES)('one row and one card when a worker $name, both cleared together', (c) => {
+    const found = rows({ automations: [], workers: [c.job] })
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      ...c.row,
+      since: T + MIN,
+      subjects: [],
+      worker: { id: 'wk-1', goal: 'Take #412 to merge', folder: PORTAL, sessionId: 'sess-1' }
+    })
+
+    const filed = syncAutomationCards(emptyState(), found, ctx)
+    expect(openCards(filed)).toEqual([
+      expect.objectContaining({
+        folder: PORTAL,
+        kind: c.card.kind,
+        sessionId: '',
+        needs: expect.objectContaining({ rowId: c.row.id, action: c.card.action })
+      })
+    ])
+    // Answer and Review open the session the prompt waits in.
+    if (c.card.action === 'answer' || c.card.action === 'reviewPrompt') {
+      expect(openCards(filed)[0].needs?.sessionId).toBe('sess-1')
+    }
+    // The same rows again file nothing new.
+    expect(openCards(syncAutomationCards(filed, found, ctx))).toHaveLength(1)
+
+    const after = step(c.job, c.clears, T + 2 * MIN).job
+    const left = rows({ automations: [], workers: [after] })
+    expect(left).toEqual([])
+    expect(openCards(syncAutomationCards(filed, left, ctx))).toEqual([])
+  })
+
+  it('plans what each button asks of the engine', () => {
+    const plan = (c: (typeof CAUSES)[number], action: NeedsRow['actions'][number]): unknown =>
+      planNeedsAct({ automations: [], workers: [c.job] }, { rowId: c.row.id, action })
+    const [question, approval, limit, stopped, confirm] = CAUSES
+    expect(plan(limit, 'extend')).toEqual({ worker: { id: 'wk-1', op: 'extend' } })
+    expect(plan(stopped, 'tryAgain')).toEqual({ worker: { id: 'wk-1', op: 'tryAgain' } })
+    expect(plan(confirm, 'confirmYes')).toEqual({
+      worker: { id: 'wk-1', op: 'confirm', yes: true }
+    })
+    expect(plan(confirm, 'confirmNo')).toEqual({
+      worker: { id: 'wk-1', op: 'confirm', yes: false }
+    })
+    // Open, Answer and Review are the window's own.
+    expect(plan(question, 'answer')).toEqual({ error: 'NOT_AN_ACTION' })
+    expect(plan(approval, 'reviewPrompt')).toEqual({ error: 'NOT_AN_ACTION' })
+  })
+
+  it('has no row for a job that works, sleeps or is over', () => {
+    const quiet: WorkerJob[] = [
+      job({ state: 'working', ask: { kind: 'confirm', text: 'Done.' } }),
+      job({ id: 'wk-2', state: 'asleep' }),
+      job({ id: 'wk-3', state: 'finished', ended: { at: T, how: 'fact' } })
+    ]
+    expect(rows({ automations: [], workers: quiet })).toEqual([])
+  })
+
+  it('writes the English of the engine’s own prompts and of each limit', () => {
+    const ask = (extra: Partial<WorkerJob>): [string, string] => {
+      const [row] = rows({ automations: [], workers: [job({ state: 'needs-you', ...extra })] })
+      return [row.text.key, row.ask]
+    }
+    expect(ask({ ask: { kind: 'question', text: PLAN_TEXT } })[0]).toBe(
+      'automations.needs.workerPlan'
+    )
+    expect(ask({ ask: { kind: 'question', text: QUESTION_TEXT } })[0]).toBe(
+      'automations.needs.workerAsked'
+    )
+    expect(ask({ ask: { kind: 'limit', text: 'wakes' }, pr: undefined })).toEqual([
+      'automations.needs.workerLimitNoPr',
+      'Used its 10 wakes and the goal is not met'
+    ])
+    expect(ask({ ask: { kind: 'limit', text: 'days' } })).toEqual([
+      'automations.needs.workerDays',
+      'Ran for 7 days, #412 is still open'
+    ])
+  })
+})
+
+// ── Workers that cannot work: PRD §5.1 (24 hours) and §10 (a usage limit over 5 hours away) ──
+
+describe('a worker that cannot be started or woken', () => {
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+  const QUEUE: WorkerJob['queue'] = [{ key: 'k', kind: 'event', line: 'check failed', at: T }]
+  const failing = (extra: Partial<WorkerJob> = {}): WorkerJob =>
+    job({
+      state: 'asleep',
+      queue: QUEUE,
+      backoff: { attempts: 20, retryAt: T + DAY + HOUR, since: T },
+      ...extra
+    })
+  const held = (id: string, resetAt: number, extra: Partial<WorkerJob> = {}): WorkerJob =>
+    job({
+      id,
+      goal: `Goal ${id}`,
+      state: 'asleep',
+      queue: QUEUE,
+      waiting: 'usage-limit',
+      limited: { since: T, resetAt },
+      ...extra
+    })
+  let seq = 0
+  const ctx = { lane: 'live' as const, folderOff: () => false, mintId: () => `d${++seq}`, now: T }
+  const openCards = (s: YourMoveState): YourMoveState['cards'] =>
+    s.cards.filter((c) => c.closedAt === undefined)
+  const at = (workers: WorkerJob[], now: number, automations: Automation[] = []): NeedsRow[] =>
+    rows({ automations, workers, now })
+
+  it('is a row and a card after 24 hours, both gone once a wake works', () => {
+    expect(at([failing()], T + DAY)).toEqual([])
+    const found = at([failing()], T + DAY + MIN)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      id: 'worker-transient:wk-1',
+      kind: 'worker-transient',
+      tone: 'amber',
+      since: T,
+      actions: ['open', 'tryAgain'],
+      text: { key: 'automations.needs.workerTransient', params: {} },
+      ask: 'Every start and wake has failed for 24 hours',
+      worker: { id: 'wk-1', folder: PORTAL }
+    })
+    const filed = syncAutomationCards(emptyState(), found, ctx)
+    expect(openCards(filed)).toEqual([
+      expect.objectContaining({
+        kind: 'check',
+        needs: expect.objectContaining({ rowId: 'worker-transient:wk-1', action: 'tryAgain' })
+      })
+    ])
+    // Each hourly retry is the same occurrence, not a new card.
+    const trying = at([failing({ sending: { key: 'k', at: T + DAY } })], T + DAY + HOUR)
+    expect(openCards(syncAutomationCards(filed, trying, ctx))).toHaveLength(1)
+    const after = at([failing({ queue: [], backoff: undefined })], T + DAY + HOUR)
+    expect(openCards(syncAutomationCards(filed, after, ctx))).toEqual([])
+  })
+
+  it('is no row while its folder is blocked, nor with another cause of its own', () => {
+    const now = T + 2 * DAY
+    expect(at([failing({ waiting: 'blocked' })], now)).toEqual([])
+    const stopped = at([failing({ state: 'stopped', stoppedWhy: 'failures' })], now)
+    expect(stopped.map((r) => r.kind)).toEqual(['worker-stopped'])
+  })
+
+  it.each([
+    ['known before the wake', (resetAt: number) => held('a', resetAt)],
+    [
+      'met by its turn',
+      (resetAt: number) =>
+        job({
+          id: 'a',
+          goal: 'Goal a',
+          state: 'asleep',
+          queue: QUEUE,
+          backoff: { attempts: 1, retryAt: resetAt, since: T, resetAt }
+        })
+    ]
+  ])('a usage limit %s is a row only while its reset is over 5 hours away', (_name, make) => {
+    const resetAt = T + 8 * HOUR
+    const found = at([make(resetAt)], T)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      id: 'usage-limit',
+      since: T,
+      resetAt,
+      actions: ['open', 'tryAgain'],
+      text: {
+        key: 'automations.needs.usageLimitWorker',
+        params: { name: 'Goal a', time: expect.stringMatching(/^\d\d:\d\d$/) }
+      },
+      worker: { id: 'a' }
+    })
+    const filed = syncAutomationCards(emptyState(), found, ctx)
+    expect(openCards(filed)).toHaveLength(1)
+    const later = at([make(resetAt)], T + 3 * HOUR)
+    expect(later).toEqual([])
+    expect(openCards(syncAutomationCards(filed, later, ctx))).toEqual([])
+  })
+
+  it('is one row and one card for everything the limit holds', () => {
+    const resetAt = T + 8 * HOUR
+    const two = at([held('b', resetAt), held('a', resetAt)], T)
+    expect(two).toHaveLength(1)
+    expect(two[0].text).toMatchObject({
+      key: 'automations.needs.usageLimitWorkers',
+      params: { n: '2' }
+    })
+    expect(two[0].worker).toBeUndefined()
+    expect(two[0].workers?.map((w) => w.id)).toEqual(['a', 'b'])
+
+    const limited = pause(auto('auto', ['/w/x']), {
+      '/w/x': { why: 'transient', since: T, retryAt: resetAt, attempts: 1, resetAt }
+    })
+    const both = at([held('a', resetAt)], T, [limited])
+    expect(both).toHaveLength(1)
+    expect(both[0]).toMatchObject({
+      text: { key: 'automations.needs.usageLimitBoth', params: { n: '2' } },
+      ask: expect.stringContaining('2 automations and workers wait until')
+    })
+    expect(openCards(syncAutomationCards(emptyState(), both, ctx))).toHaveLength(1)
+    expect(
+      planNeedsAct(
+        { automations: [limited], workers: [held('a', resetAt)], now: T },
+        { rowId: 'usage-limit', action: 'tryAgain' }
+      )
+    ).toEqual({ tryAgain: ['auto'], workers: ['a'] })
+  })
+
+  it('Try again wakes the worker', () => {
+    expect(
+      planNeedsAct(
+        { automations: [], workers: [failing()], now: T + 2 * DAY },
+        { rowId: 'worker-transient:wk-1', action: 'tryAgain' }
+      )
+    ).toEqual({ worker: { id: 'wk-1', op: 'wakeNow' } })
+    expect(
+      planNeedsAct(
+        { automations: [], workers: [held('a', T + 8 * HOUR)], now: T },
+        { rowId: 'usage-limit', action: 'tryAgain' }
+      )
+    ).toEqual({ tryAgain: [], workers: ['a'] })
+  })
+
+  it('knows when its rows appear and leave', () => {
+    const next = (workers: WorkerJob[]): number | undefined =>
+      nextNeedsChangeAt({ automations: [], workers }, T)
+    expect(next([failing()])).toBe(T + DAY + 1)
+    expect(next([held('a', T + 8 * HOUR)])).toBe(T + 3 * HOUR)
+    expect(next([job({ state: 'asleep' })])).toBeUndefined()
   })
 })

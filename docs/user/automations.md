@@ -2,7 +2,7 @@
 
 An automation is a prompt that runs itself on the clock, in one or more of your projects, without you opening a session. Point it at a repo and tell it what to do ("check if there's a new PR and review it", "look for anything stale in the roadmap") and it runs every few minutes or hours, or on the days and times you pick, for as long as Harnu is open.
 
-> **Knew the Scheduler?** This screen replaces it, and what it called a _worker_ is now an **automation**: same prompt, same schedule, same history, nothing to redo. The word "worker" will mean something else in a later version, so this page avoids it.
+> **Knew the Scheduler?** This screen replaces it, and what it called a _worker_ is now an **automation**: same prompt, same schedule, same history, nothing to redo. A [worker](agent-control.md#handing-work-to-a-worker) is now something else (a session that sleeps until something happens to its goal), so this page doesn't use the word for automations.
 
 ## What an automation actually is
 
@@ -12,11 +12,11 @@ Nothing carries over from one run to the next. An automation has no memory of it
 
 ## Opening it
 
-The footer pill on the right says **Automations** when nothing is happening, **{n} running** in green while runs are in progress, and **{n} need you** in amber when something needs you (that one wins over running). Click it from any state to open the screen, and click it again to close it. The shortcut is listed under **Toggle Automations** in Settings → Keyboard Shortcuts. The × in the header, Esc, or selecting a session in the sidebar closes it too.
+The footer pill on the right says **Automations** when nothing is happening, **{n} running** in green while runs are in progress, **{n} working** in green while a [worker](#workers) is working (that one wins over running), and **{n} need you** in amber when something needs you (that one wins over both). Click it from any state to open the screen, and click it again to close it. The shortcut is listed under **Toggle Automations** in Settings → Keyboard Shortcuts. The × in the header, Esc, or selecting a session in the sidebar closes it too.
 
-The header has the screen's name, a short summary ("2 running · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are two sections, each shown only when it has something in it: **Needs you**, then **Automations**. The line at the bottom reminds you that these run on the clock.
+The header has the screen's name, a short summary ("2 running · 1 working · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are up to three sections: **Needs you**, shown only when it has a row, then **Workers**, then **Automations**. The line at the bottom reminds you that these run on the clock. **Find** looks through names, projects, branches, prompts, briefs and goals, and shows only the sections with a hit.
 
-**The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each card header and each automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
+**The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each worker card, card header and automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
 
 ### Needs you
 
@@ -31,14 +31,21 @@ One row per problem, even when the problem touches several projects or automatio
 | Network or service errors for 24 hours | Open · **Try again**               |
 | A usage limit that resets in over 5 h  | Open · **Try again**               |
 | Old entries that could not be moved    | Show file · **Remove**             |
+| A worker asks a question               | Open · **Answer**                  |
+| A worker waits for your approval       | Open · **Review**                  |
+| A worker reached its limit             | Open · **Give it 5 more wakes**    |
+| A worker stopped                       | Open · **Try again**               |
+| A worker says its goal is met          | Not yet · **Yes, end it**          |
+
+For a worker's row, **Open** shows the worker's page, and **Answer** and **Review** open its session, where you give the answer. Each of these rows is also one card in Your move, and clearing either clears both.
 
 There is no dismiss button: a row leaves by itself when its cause is gone. A new row is read out once by a screen reader.
 
 **Old entries that could not be moved.** When Harnu moved your Scheduler workers to Automations, an entry it could not read was kept aside instead of being dropped, and so is an automation entry Harnu cannot read later on. Nothing runs from them. They show as one red row, "{n} old entries could not be moved to Automations". **Show file** opens the folder of the old `schedulers.json`, so you can see what they held (Harnu never changes that file). **Remove** asks you to confirm, then deletes them from Harnu's list, and the row goes away. Old delivery stewards, which Harnu retired and cleaned up when it started, are not part of this row.
 
-**Network or service errors for 24 hours.** A run that fails on the network, a GitHub 5xx or an overloaded API is retried by Harnu on its own, so it is no row at first. After 24 hours of it, the automation gets a row ("has hit network or service errors for 24 hours in {project}"); **Try again** runs it right away. The row leaves as soon as a run gets through.
+**Network or service errors for 24 hours.** A run that fails on the network, a GitHub 5xx or an overloaded API is retried by Harnu on its own, so it is no row at first. After 24 hours of it, the automation gets a row ("has hit network or service errors for 24 hours in {project}"); **Try again** runs it right away. The row leaves as soon as a run gets through. A worker that could not be started or woken for 24 hours gets a row of its own in the same way ("Every start and wake has failed for 24 hours").
 
-**A usage limit far from its reset.** When a usage limit says when it resets, automations wait until then. Most resets are a few hours away, so a reset 5 hours away or less shows nothing. A further one (a weekly limit, say) gives one row for every automation it holds: "Usage limit reached, so {name} waits until 17:00", with the date when the reset is more than a day away. The row leaves once the reset is less than 5 hours away. **Try again** runs them now, which helps only if your limit has already been raised.
+**A usage limit far from its reset.** When a usage limit says when it resets, automations wait until then. Most resets are a few hours away, so a reset 5 hours away or less shows nothing. A further one (a weekly limit, say) gives one row for everything it holds, automations and workers: "Usage limit reached, so {name} waits until 17:00", with the date when the reset is more than a day away. The row leaves once the reset is less than 5 hours away. **Try again** runs them now, which helps only if your limit has already been raised.
 
 ### Your automations
 
@@ -65,9 +72,47 @@ The header gets a **‹ Automations** crumb to go back, and the actions **Run no
 
 Clicking a project's card header opens that **project**: its automations in one card, what happened there in the last 7 days, and **New here**, which opens the dialog with that project already filled in. Going back returns you to where you were.
 
+## Workers
+
+A [worker](agent-control.md#handing-work-to-a-worker) is one job: a session that works toward a goal, sleeps between events and goes away when the goal is met. You can start one, or a session can hand one off.
+
+**Starting one.** Two ways, both opening the **New worker** form:
+
+- Right-click a session and choose **Hand off to a worker…**. The form is already filled in: the goal ("Take #412 to merge" when the branch has a pull request, else the session's title), the project, how it ends and, a little later, a brief written from the session by Claude Haiku. You can press **Start worker** without waiting for the brief; Harnu then writes one when the worker first starts. Whatever you type is never replaced. The session you hand off stays open. The entry is missing on a terminal, on a session with nothing on disk yet, on a worker's own session and in a folder where agents are blocked.
+- **New → Worker** in this screen's header, or **New worker** on the empty Workers line.
+
+The form asks for:
+
+- **Goal** (one line) and **Project**.
+- **Ends when**: the pull request merges or closes, its branch's checks pass a number of times in a row, a mission step is done, a card is done, or you confirm it. All but the last need a target, picked under it.
+- **Wakes when**: a check turns red, someone reviews or comments, the branch has a conflict (these three need a pull request or a checks finish), a mission step is done, or every morning at 09:00.
+- **Gives up**: after 7 days or 10 wakes unless you change it.
+- **Brief**: what it needs to know. If you clear it, none is written for you.
+- **Allowed to**: the same permission mode as your own sessions in that project: the one Harnu is set to launch with, else the default in your Claude Code settings, counting the project's own settings and, in a worktree or a subfolder, the main checkout's local ones (`bypassPermissions` and `auto` are not taken from a project's files, as Claude Code ignores them there). The form names it and says what runs without asking. It says so in red when permission checks are off, when Claude Code decides by itself, or when the mode could not be read or told for sure: Harnu launches with an agent, `--bare` or `--safe-mode`, or a settings file names an agent, which can bring a mode of its own. When nothing sets a mode, Claude Code starts in auto, and the form says so in red. A policy your organization pushes from a server or a device manager is not read. While the mode is being read, the row says **Checking…**.
+
+While Harnu looks for the branch's pull request, **Ends when** has nothing selected and **Start worker** waits. You can choose a finish yourself at any moment. If the pull request cannot be read, the form says so and you pick what ends the worker. If a pull request Harnu already knew turns out to be closed or merged, the form says so and takes it back out. A brief you have not edited follows the pull request you pick.
+
+**Start worker** with a field missing moves you to the first one. Esc closes the open target list first, then the form.
+
+A pull request that already has a worker cannot get a second one: the form says so and links to it, and keeps what you typed. **Start worker** opens the new worker's page.
+
+**In the sidebar**, a worker's sessions are folded under **Show {n} workers** below the folder's other sessions, each with a **Worker** badge when shown. They do not age out into the older sessions, and the sidebar filter shows one that matches. An archived one appears with the other archived sessions. A worker that needs you does not unfold them: it reaches you through Needs you and Your move.
+
+**The cards.** Each worker has a card with its goal, its project and branch, its state (**Asleep**, **Working**, **Needs you**, **Stopped**), how far it is, what it is waiting for, how often it woke and who started it. The progress line depends on what ends the job: for a pull request it reads **Opened · Checks · Review · Merged**, and it can go back a step when a check turns red. Cards that need you come first, then stopped, working and asleep ones; they keep their places while your pointer is over them. Past six cards, **Show all** opens the rest.
+
+**When it cannot start or wake.** The card and the page say what failed and when Harnu tries again ("Could not wake it. Tries again at 14:05."): after 1 minute, then 5, then 15, then every hour, or when the usage limit resets. **Wake now** on its page tries at once. After 24 hours without one that worked you get a Needs you row.
+
+**Finished this week.** A job that finishes stays among the cards for a few seconds, then moves to this fold under them, with how it ended ("Merged · 2 wakes", "Closed, not merged · 3 wakes").
+
+**A worker's page.** Click a card to open it. The strip at the top says what is going on and offers the one thing to do: **Stop** while it works, **Answer in session**, **Give it 5 more wakes**, **Try again**, or **Open #412** once it is done. A question's ready answers are listed there, but you answer in the session. Below are its progress, **What happened**, **The deal** (what ends it, what wakes it, when it gives up, and the permission mode its sessions start with now, in the same words as the form) and **Its session**, with how much of its context is used. The header has **Open session**, **Wake now** (while it sleeps) and **End it**, which asks first. In a narrow window these three become icons; hover one to see its name. Ending a worker changes nothing on GitHub or in git, and its session stays.
+
+**In a blocked folder.** If you block a folder for agents while a worker is there, its next start or wake is held: nothing is lost, and nothing counts toward its wakes. Its card and page say so, and it goes on within half a minute of unblocking. A turn already running is not cut off (use **Stop** for that), the pull request can still end the job, and its days keep counting. A new worker cannot be started in a blocked folder.
+
+A project's page lists its workers above its automations, with the jobs finished in the last 90 days, and its card on the main screen says how many are in progress.
+
 ## Creating an automation
 
-**New** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
+**New** opens a menu: **Automation** or [**Worker**](#workers). **Automation** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
 
 **A new automation is on as soon as you create it.** An interval starts on its next beat rather than waiting out a whole cadence; an automation on days and times waits for its next time, so creating one, or changing its times, never runs a time that has already passed today.
 

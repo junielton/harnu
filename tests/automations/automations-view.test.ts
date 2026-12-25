@@ -13,6 +13,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import AutomationsView from '../../src/renderer/src/components/AutomationsView.vue'
 import { i18n } from '../../src/renderer/src/i18n'
 import { GROUPING_KEY, useAutomationsStore } from '../../src/renderer/src/stores/automations'
+import { useWorkersStore } from '../../src/renderer/src/stores/workers'
 import {
   groupAutomations,
   headerSummary,
@@ -190,9 +191,10 @@ describe('sections', () => {
     const strip = w.get('[data-dsqa-part=read-only-strip]')
     expect(strip.text()).toContain('Automations are read-only.')
     expect(strip.text()).toContain('automations.json was written by a newer Harnu.')
-    const newButton = actions().get('[data-dsqa-part=new-button]')
-    expect(newButton.attributes('disabled')).toBeDefined()
-    expect(newButton.attributes('title')).toBe('Automations are read-only.')
+    await actions().get('[data-dsqa-part=new-button]').trigger('click')
+    const automation = actions().get('[data-new=automation]')
+    expect(automation.attributes('disabled')).toBeDefined()
+    expect(automation.attributes('title')).toBe('Automations are read-only.')
     // Grouping changes the view, not an automation: it stays usable.
     expect(w.get('[data-group=subject]').attributes('disabled')).toBeUndefined()
   })
@@ -359,5 +361,54 @@ describe('grouping', () => {
     expect(byProject[0].rows.map((r) => r.automation.id)).toEqual(['a', 'b'])
     const bySubject = groupAutomations(list, 'subject', name, NOW)
     expect(bySubject.map((g) => g.subject)).toEqual(['upkeep'])
+  })
+})
+
+describe('New menu', () => {
+  const trigger = () => actions().get('[data-dsqa-part=new-button]')
+  const menu = () => actions().find('[role=menu]')
+
+  it('offers Automation and Worker, and each opens its dialog', async () => {
+    const w = await open({ items: [auto({ id: 'a' })], needs: [] })
+    expect(menu().exists()).toBe(false)
+    await trigger().trigger('click')
+    const items = actions().findAll('[role=menuitem]')
+    expect(items.map((i) => i.text())).toEqual([
+      'AutomationA rule that runs again and again',
+      'WorkerOne job that ends when its goal is met'
+    ])
+    await items[0].trigger('click')
+    expect(useAutomationsStore().dialog).toEqual({ kind: 'new' })
+    expect(menu().exists()).toBe(false)
+    await trigger().trigger('click')
+    await actions().findAll('[role=menuitem]')[1].trigger('click')
+    expect(useWorkersStore().dialog).toMatchObject({ kind: 'new' })
+    expect(w.exists()).toBe(true)
+  })
+
+  it('Esc closes the menu only, before the takeover', async () => {
+    await open({ items: [auto({ id: 'a' })], needs: [] })
+    await trigger().trigger('click')
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(esc)
+    await flushPromises()
+    expect(esc.defaultPrevented).toBe(true)
+    expect(menu().exists()).toBe(false)
+  })
+
+  it('a read-only automations file still offers a worker', async () => {
+    await open({ items: [auto({ id: 'a' })], needs: [], readOnly: 'newer Harnu' })
+    await trigger().trigger('click')
+    const [automation, worker] = actions().findAll('[role=menuitem]')
+    expect(automation.attributes('disabled')).toBeDefined()
+    expect(worker.attributes('disabled')).toBeUndefined()
+  })
+
+  it('the empty Workers line ends in New worker', async () => {
+    const w = await open({ items: [auto({ id: 'a' })], needs: [] })
+    useWorkersStore().loaded = true
+    await flushPromises()
+    await w.get('[data-dsqa-part=workers-empty] [data-action=new-worker]').trigger('click')
+    expect(useWorkersStore().dialog).toMatchObject({ kind: 'new' })
   })
 })

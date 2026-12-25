@@ -57,7 +57,12 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { parseMcpRequest, BODY_MAX } from './http-guard'
 import { type McpOp, type McpToolDef } from './tool-catalog'
-import { WIRED_TOOLS, type HandlerCaller, type ToolHandlerCtx } from './tool-handlers'
+import {
+  WIRED_TOOLS,
+  workerConfirm,
+  type HandlerCaller,
+  type ToolHandlerCtx
+} from './tool-handlers'
 import { getContainersService } from '../containers/containers-ipc'
 import { containersConfirmPrompt } from './containers-listing'
 import { updateAutomationConfirmPrompt } from './automation-confirm'
@@ -128,12 +133,14 @@ import {
   SCOPED_VERBS,
   scopeCallRefusal,
   isRunScope,
+  isJobScope,
   scopedAllowedTools,
   scopeKey,
   verifyScopedBearer,
   type Scope
 } from './scope'
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
+import { workerEngine } from '../automations/jobs-ipc'
 import { inFlightFolderFor } from './agent-inflight-registry'
 import { snapshotInheritOnce, addInheritOnce, closeInheritOnce } from './inherit-once-registry'
 import type { CommandBridge } from '../command-bridge'
@@ -358,8 +365,8 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
     const name =
       scope.role === 'observer'
         ? `observer-${createHash('sha256').update(scope.folder).digest('hex').slice(0, 16)}`
-        : scope.role === 'run'
-          ? `run-${scope.sessionId}`
+        : scope.role === 'run' || scope.role === 'job'
+          ? `${scope.role}-${scope.sessionId}`
           : `${scope.sessionId}`
     const doc = buildHarnuMcpConfig({ port: listeningPort, token: mintScopedBearer(token, scope) })
     await fs.mkdir(scopedDir(), { recursive: true, mode: 0o700 })
@@ -808,6 +815,15 @@ async function buildConfirmDisclosure(
     case 'update_worker': {
       const id = strField(args, 'id') ?? '(unknown)'
       const set = asRecord(args.set)
+      const job = workerEngine()?.get(id)
+      if (job) {
+        return {
+          prompt: updateWorkerJobPrompt(job.goal, id, folder, set),
+          permissionMode: 'default',
+          nonDefaultFlags: [],
+          commands: []
+        }
+      }
       const changing = Object.keys(set)
       const mode = strField(set, 'mode')
       const prompt = strField(set, 'prompt')
@@ -884,11 +900,23 @@ async function buildConfirmDisclosure(
         `This removes its definition and its run history in every project for good, and stops any run going — there is no undo. Disable it instead (update_automation) if you might want it back.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
+    case 'start_worker':
+    case 'finish_worker':
+      return { ...(await workerConfirm(op, args, folder)), nonDefaultFlags: [], commands: [] }
     case 'delete_worker': {
       // T316: unlike update_worker (silent-allowed), this verb ALWAYS reaches
       // this confirm — the only safety net before an irreversible delete that
       // also drops the worker's run history and kills a live tick.
       const id = strField(args, 'id') ?? '(unknown)'
+      const job = workerEngine()?.get(id)
+      if (job) {
+        return {
+          prompt: `End worker ${id} ("${job.goal}") in:\n  ${folder}\n\nIt is not woken again, and this cannot be undone. Its session and transcript stay, and nothing on GitHub or in git changes.`,
+          permissionMode: 'default',
+          nonDefaultFlags: [],
+          commands: []
+        }
+      }
       const prompt =
         `Permanently delete automation ${id} in:\n  ${folder}\n\n` +
         `This removes its definition and run history for good, and stops a live tick if one is running — there is no undo. Disable it instead (update_worker) if you might want it back.`
@@ -948,6 +976,15 @@ async function folderSettingsAllowsVerb(folder: string, op: McpOp): Promise<bool
  * the mandated order (audit → permission → confirm-for-mutations → actuate),
  * then disclose / actuate / deny accordingly. Every exit is audited.
  */
+
+/** Whether the worker a `start_worker` answer names is over, so replaying the answer starts nothing. */
+function startedWorkerEnded(result: CallToolResult | undefined): boolean {
+  const first = result?.content[0]
+  const engine = workerEngine()
+  if (!engine || first?.type !== 'text') return false
+  const { workerId } = JSON.parse(first.text) as { workerId?: string }
+  return !!workerId && (engine.get(workerId)?.state ?? 'finished') === 'finished'
+}
 
 /**
  * T120: the ONE call site that runs a tool's actuation — `def.handler`, wired
@@ -1010,7 +1047,16 @@ export async function actuate(
     // 'in-flight' as a side effect, so the "this is a retry-after-failure"
     // signal only exists to read right now.
     const retriedAfterFailure = wasRecentlyFailed(callId)
-    const existing = beginCall(callId)
+    let existing = beginCall(callId)
+    // Automations P6: once the worker it started has finished, the same words start another one.
+    if (
+      def.op === 'start_worker' &&
+      existing?.status === 'applied' &&
+      startedWorkerEnded(existing.result)
+    ) {
+      completeCall(callId, 'failed', existing.result!)
+      existing = beginCall(callId)
+    }
     if (existing) {
       // Only 'in-flight' and 'applied' land here now — 'failed' never blocks.
       appendAudit({
@@ -1121,6 +1167,26 @@ const QUEUED_BROWSER_OPS: ReadonlySet<string> = new Set([
   'browser_download'
 ])
 
+/** `update_worker` on a worker: everything it changes, verbatim. */
+function updateWorkerJobPrompt(
+  goal: string,
+  id: string,
+  folder: string | undefined,
+  set: Record<string, unknown>
+): string {
+  const next = strField(set, 'goal')
+  const brief = strField(set, 'brief')
+  return [
+    `Change worker ${id} ("${goal}") in:\n  ${folder}\n\nIt works on its own until it ends. Fields changing: ${Object.keys(set).join(', ')}.`,
+    next !== undefined ? `New goal: ${next}` : '',
+    brief !== undefined ? `New brief:\n\n${brief}` : '',
+    set.wakes !== undefined ? `New wakes: ${JSON.stringify(set.wakes)}` : '',
+    set.limits !== undefined ? `New limits: ${JSON.stringify(set.limits)}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /** The verbs whose gate judges every project of an automation (Automations P3 S-6). */
 const AUTOMATION_GATED_OPS: ReadonlySet<McpOp> = new Set<McpOp>([
   'update_worker',
@@ -1141,6 +1207,11 @@ function automationGateFolders(op: McpOp, args: Record<string, unknown>): string
   if (op === 'create_automation') {
     const folders = strings(args.folders)
     return folders.length > 0 ? folders : undefined
+  }
+  // Automations P6: the two verbs that also take a worker's id are judged on the worker's folder.
+  if (op === 'update_worker' || op === 'delete_worker') {
+    const job = workerEngine()?.get(strField(args, 'id') ?? '')
+    if (job) return [job.folder]
   }
   const existing = foldersForAutomationId(strField(args, 'id') ?? '')
   if (!existing) return undefined
@@ -1304,6 +1375,13 @@ async function runToolCall(
     )
     if (def.op !== 'browser_open' && def.op !== 'browser_list') gateFolder = resolved.folder
     browser = resolved.input
+  } else if (def.op === 'finish_worker') {
+    // Automations P6: the call names only its worker, so the gate anchor is the job's folder. An
+    // unknown id leaves the caller's own, so the handler can answer NOT_A_CONFIRM_WORKER.
+    const caller = callerOfCall.getStore()
+    gateFolder =
+      workerEngine()?.get(strField(args, 'workerId') ?? '')?.folder ??
+      (caller?.kind === 'worker' ? caller.scope.folder : undefined)
   } else if (AUTOMATION_GATED_OPS.has(def.op)) {
     // T316: same reasoning as the block above, applied to a worker instead of
     // a session — the verb carries only `id`, so the gate anchor is the
@@ -1976,6 +2054,18 @@ function readBody(
   })
 }
 
+/**
+ * Who a verified credential says is calling. A run's (Automations P5 S-12) and a worker's (P6) are
+ * their own kinds, which no step or observer check narrows: they hold every verb, and the verbs that
+ * start or reach a session read them.
+ */
+export function callerOfScope(scope: Scope | null): McpCaller | undefined {
+  if (!scope) return undefined
+  if (isRunScope(scope)) return { kind: 'run', scope }
+  if (isJobScope(scope)) return { kind: 'worker', scope }
+  return { kind: 'scoped', scope }
+}
+
 /** The loopback request handler: guard → route to a (new or existing) transport. */
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const auth = req.headers.authorization
@@ -1984,13 +2074,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   // secret and checked the same way. What it proves is WHO is calling (the session id inside it) and
   // what that caller is bound to; both are enforced per call, not trusted from the arguments.
   const scope = presented ? verifyScopedBearer(token, presented) : null
-  // Automations P5 S-12: a run's credential is its own kind of caller, which no step or observer check
-  // narrows: it holds every verb, and the verbs that start or reach a session read it.
-  const caller: McpCaller | undefined = !scope
-    ? undefined
-    : isRunScope(scope)
-      ? { kind: 'run', scope }
-      : { kind: 'scoped', scope }
+  const caller = callerOfScope(scope)
   const guard = parseMcpRequest({
     method: req.method,
     url: req.url,

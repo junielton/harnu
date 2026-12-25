@@ -15,6 +15,7 @@ import * as path from 'node:path'
 import { sanitizeSpawnEnv } from '../appimage-env'
 import { classifyTranscriptLines } from '../claude-watcher'
 import { addTaskEventObserver, getTaskStates } from '../detect/task-state-hub'
+import { workerOfSession } from '../automations/worker-holds'
 import { resolveClaudePath } from '../claude-cli'
 import { isFolderDenied } from '../mcp/permission-core'
 import { setMissionListObserver } from '../mission-ipc'
@@ -234,6 +235,8 @@ export function registerYourMove(getWindow: () => BrowserWindow | null): void {
 
   const mode = (): YourMoveMode => (prefs ? effectiveMode(prefs) : 'off')
   const eligible = async (sessionId: string, folder: string): Promise<boolean> => {
+    // A worker's session: its Needs you row is its one card (Automations P6, AC-28).
+    if (workerOfSession(sessionId)) return false
     await refreshDeny()
     // A folder that is gone files nothing (BUG-308): its card could not be acted on.
     if ((await presence(folder)) === 'missing') return false

@@ -43,7 +43,9 @@ const ALLOWED_VERBS = [
   'browser_patch',
   'create_card',
   'update_card',
-  'notify'
+  'notify',
+  // Automations P6: an observe run may list workers, and nothing more of them.
+  'list_workers'
 ]
 
 const DENIED_VERBS = [
@@ -58,6 +60,9 @@ const DENIED_VERBS = [
   'browser_navigate',
   'browser_close',
   'create_session',
+  // Automations P6: a tick neither hands work to a worker nor answers for one.
+  'start_worker',
+  'finish_worker',
   'create_worktree',
   'spawn_terminal',
   // T482 (B4 carry-in): typing into a terminal is never an observe tick's.
@@ -71,7 +76,6 @@ const DENIED_VERBS = [
   'memory_append',
   'draw_canvas',
   'create_worker',
-  'list_workers',
   'orchestrator_arm',
   'orchestrator_disarm',
   'stop_containers',

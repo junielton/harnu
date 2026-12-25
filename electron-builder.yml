@@ -50,6 +50,9 @@ extraResources:
   # --system-prompt-file`, so it ships as a plain file, not bundled into the JS.
   - from: 'resources/your-move'
     to: 'your-move'
+  # Workers: the summary's prompt, read the same way at runtime, so it ships as a plain file too.
+  - from: 'resources/automations'
+    to: 'automations'
   # T389: the companion mod's plugin tree (staged into <userData> at spawn time, never loaded
   # from here). Tests, fixtures, api-surface.json and generated files are never shipped (MOD-9).
   - from: 'resources/companion'

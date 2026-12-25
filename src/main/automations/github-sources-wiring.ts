@@ -15,13 +15,26 @@ import { onAutomationsChange, readAutomations } from '../scheduler-shell'
 import { publishAutomationEvent } from './event-sources'
 import { readGithubState, writeGithubState } from './github-cursor-file'
 import { githubReader } from './github-reader'
-import { createGithubSources, type GithubSourceDeps } from './github-sources'
+import { createGithubSources, shareDemand, type GithubSourceDeps } from './github-sources'
+import type { JobSourceDeps } from './jobs-sources'
 import { repoName } from './project-checks'
+
+/** The app's one reader, shared by the automations and the workers. */
+const readerFor = shareDemand(githubReader)
+
+/** The GitHub half of the worker sources' real effects (P6); the engine adds the rest. */
+export function workerGithubDeps(): Pick<JobSourceDeps, 'reader' | 'viewer' | 'mainCheckout'> {
+  return {
+    reader: readerFor('workers'),
+    viewer: () => githubBudget.snapshot().login,
+    mainCheckout: repoRoot
+  }
+}
 
 function realDeps(): GithubSourceDeps {
   const cursorFile = join(app.getPath('userData'), 'automations-github.json')
   return {
-    reader: githubReader,
+    reader: readerFor('automations'),
     emit: publishAutomationEvent,
     now: () => Date.now(),
     mainCheckout: repoRoot,

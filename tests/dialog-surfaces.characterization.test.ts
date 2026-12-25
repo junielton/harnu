@@ -2,7 +2,7 @@
 /**
  * T460 batch 0 — the dialog characterization net (spec §6.2.4).
  *
- * Table-driven over the 31 dialog components that can be mounted headlessly. For each one the
+ * Table-driven over the 32 dialog components that can be mounted headlessly. For each one the
  * test MOUNTS the real component (`tests/dialog-surfaces/*`), MEASURES what it does — dispatches
  * Esc from `<body>` and from inside the card, `mousedown` and a bare `click` on the scrim,
  * `mousedown` inside the card, Tab on the last focusable; reads which element holds focus after
@@ -94,7 +94,7 @@ const ui = (f: string, init: string, name: Row['accessibleName'] = 'labelledby')
 })
 const STORE = 'ui.dialog=null'
 
-/** The 31 mountable components — spec §1.2 "Surface" rows, current behaviour. */
+/** The 32 mountable components — spec §1.2 "Surface" rows, current behaviour. */
 const TABLE: Record<string, Row> = {
   'AddFolderDialog.vue': ui(STORE, 'input'),
   'AutomationDialog.vue': ui('automations.dialog=null', 'input'),
@@ -128,7 +128,8 @@ const TABLE: Record<string, Row> = {
   // Save (the primary, non-destructive action) takes the initial focus, so no deviation.
   'UnsavedChangesDialog.vue': ui('cancel[]', 'confirm'),
   // The first row's checkbox takes the initial focus; Remove is never the default.
-  'WatchdogReviewDialog.vue': ui('close[]', 'check')
+  'WatchdogReviewDialog.vue': ui('close[]', 'check'),
+  'WorkerDialog.vue': ui('workers.dialog=null', 'input')
 }
 
 // KNOWN_DEVIATIONS:BEGIN — one entry per line, keyed by component filename, sorted.
@@ -200,7 +201,7 @@ describe('characterization table — coverage (AC-2)', () => {
       .sort()
     // `ui/` primitives live in a subfolder and are not listed by this top-level read.
     expect(Object.keys(TABLE).sort()).toEqual(onDisk)
-    expect(Object.keys(TABLE)).toHaveLength(31)
+    expect(Object.keys(TABLE)).toHaveLength(32)
   })
 
   it('lists the two inline overlays with a reason instead of mounting them', () => {

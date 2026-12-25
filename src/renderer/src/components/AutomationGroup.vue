@@ -7,7 +7,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight } from '@lucide/vue'
+import { ChevronRight, Target } from '@lucide/vue'
 import type { AutomationGroupModel, Grouping, Translate } from '../lib/automations-view'
 import { dayBarsLabel, rowCaption, skillsNotFoundOf } from '../lib/automations-view'
 import { folderInitial } from '../lib/folder-hue'
@@ -17,6 +17,8 @@ const props = defineProps<{
   group: AutomationGroupModel
   grouping: Grouping
   nameOf: (folder: string) => string
+  /** By project: the workers in progress in this folder. */
+  workerCount?: number
 }>()
 const emit = defineEmits<{ openAutomation: [id: string]; openProject: [folder: string] }>()
 
@@ -61,7 +63,8 @@ const barsLabels = computed(() =>
       v-if="group.kind === 'project'"
       type="button"
       data-dsqa-part="project-header"
-      class="automation-card-header relative flex h-11 w-full items-center gap-2.5 border-b border-border px-3.5 text-left"
+      class="automation-card-header relative flex h-11 w-full items-center gap-2.5 border-border px-3.5 text-left"
+      :class="{ 'border-b': group.rows.length > 0 }"
       @click="emit('openProject', group.folder ?? '')"
     >
       <span
@@ -74,7 +77,16 @@ const barsLabels = computed(() =>
         group.name
       }}</span>
       <span class="flex-1" />
-      <span class="flex-none text-[11px] leading-4 text-text-3">{{
+      <span
+        v-if="workerCount"
+        data-dsqa-part="worker-chip"
+        class="inline-flex h-5 flex-none items-center gap-[5px] rounded-[var(--radius-sm)] bg-surface px-[7px] text-[11px] leading-4 whitespace-nowrap text-text-2"
+      >
+        <Target :size="11" :stroke-width="1.7" aria-hidden="true" />{{
+          $t('automations.workers.chip', { n: workerCount }, workerCount ?? 0)
+        }}
+      </span>
+      <span v-if="group.rows.length > 0" class="flex-none text-[11px] leading-4 text-text-3">{{
         group.onCount > 0
           ? $t('automations.list.on', { n: group.onCount })
           : $t('automations.list.allOff')

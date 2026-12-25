@@ -14,6 +14,9 @@
  *   leaves only when its transcript is gone (checked when the store loads), since nothing can resume
  *   that session any more.
  *
+ * - **Worker sessions** (P6): a worker's own session is a withheld record that also names its job, so
+ *   every spawn of it, resumes included, is given the credential of that job instead of nothing.
+ *
  * Beside the set: the note `pty:create` takes to know a spawn is a run's ({@link noteRunSpawn}), and the
  * mark a run's `message_session` leaves on its recipient's next turn ({@link markMessagedTurn}).
  *
@@ -38,6 +41,8 @@ const STORE_MODE = 0o600
 
 const runIds = new Set<string>()
 const withheld = new Map<string, number>()
+/** Which job a worker's own session belongs to. Always a subset of `withheld`. */
+const workers = new Map<string, WorkerSessionRecord>()
 /** The union of both records: what the session source reads. */
 const all = new Set<string>()
 
@@ -49,7 +54,15 @@ function persist(): Promise<void> {
   const dir = storeDir
   if (!dir) return Promise.resolve()
   const body =
-    JSON.stringify({ runIds: [...runIds], withheld: Object.fromEntries(withheld) }, null, 2) + '\n'
+    JSON.stringify(
+      {
+        runIds: [...runIds],
+        withheld: Object.fromEntries(withheld),
+        workers: Object.fromEntries(workers)
+      },
+      null,
+      2
+    ) + '\n'
   writing = writing
     .then(async () => {
       await fs.mkdir(dir, { recursive: true, mode: 0o700 })
@@ -91,6 +104,35 @@ export async function noteRunSpawnedSession(sid: string, now = Date.now()): Prom
   await persist()
 }
 
+/** What a worker session's credential is minted from. */
+export interface WorkerSessionRecord {
+  workerId: string
+  /** The job's folder. */
+  folder: string
+}
+
+/**
+ * A worker's own session: withheld like a run's child, and recorded with its job so every spawn of it
+ * holds that job's credential. Resolves once the record is on disk.
+ */
+export async function noteWorkerSession(
+  sid: string,
+  record: WorkerSessionRecord,
+  now = Date.now()
+): Promise<void> {
+  if (!sid) return
+  await (loaded ?? Promise.resolve())
+  workers.set(sid, { workerId: record.workerId, folder: record.folder })
+  if (!withheld.has(sid)) withheld.set(sid, now)
+  all.add(sid)
+  await persist()
+}
+
+/** The job `sid` is a worker session of, whether or not the job is still live. */
+export function workerSessionOf(sid: string): WorkerSessionRecord | undefined {
+  return workers.get(sid)
+}
+
 /** Resolves once what an earlier run of the app left in the store is read back. */
 export function tickSessionsReady(): Promise<void> {
   return loaded ?? Promise.resolve()
@@ -122,7 +164,7 @@ async function load(dir: string, deps: TickSessionStoreDeps): Promise<void> {
   } catch {
     return
   }
-  let parsed: { runIds?: unknown; withheld?: unknown }
+  let parsed: { runIds?: unknown; withheld?: unknown; workers?: unknown }
   try {
     parsed = JSON.parse(raw) as typeof parsed
   } catch {
@@ -141,6 +183,16 @@ async function load(dir: string, deps: TickSessionStoreDeps): Promise<void> {
       }
       withheld.set(sid, typeof at === 'number' && Number.isFinite(at) ? at : 0)
       all.add(sid)
+    }
+  }
+  if (parsed.workers && typeof parsed.workers === 'object') {
+    for (const [sid, v] of Object.entries(parsed.workers as Record<string, unknown>)) {
+      // Only beside its withheld record: that one is what says the transcript still exists.
+      if (!withheld.has(sid) || !v || typeof v !== 'object') continue
+      const { workerId, folder } = v as Record<string, unknown>
+      if (typeof workerId === 'string' && workerId && typeof folder === 'string' && folder) {
+        workers.set(sid, { workerId, folder })
+      }
     }
   }
   if (dropped) void persist()
@@ -293,6 +345,7 @@ export function heldByMessagedTurn(ev: TurnEvent, now = Date.now()): boolean {
 export function resetTickSessionsForTests(): void {
   runIds.clear()
   withheld.clear()
+  workers.clear()
   all.clear()
   marks.clear()
   notes = []
@@ -312,4 +365,115 @@ export function watchTickSessions(
   }
   const offs = [host.bus.on('hello', note), host.onBindingChange(note)]
   return () => offs.forEach((off) => off())
+}
+
+// ---- A worker's own session (Automations P6) ----------------------------------------------------
+
+/** What `pty:create` holds while it starts a worker's session. */
+export interface WorkerSpawnClaim {
+  /** The job this session is for, when the start named it. */
+  job?: WorkerSessionRecord
+  /** The process exists under this id. `false`: the start was given up meanwhile, so end it. */
+  spawned(sessionId: string): boolean
+}
+
+/** What the start holds of the note it left. */
+export interface WorkerSpawnNote {
+  /** The session's id once its process exists; `null` once refused. */
+  readonly spawned: Promise<string | null>
+  /** The synthetic row of this start: what the window answered, or what spawned first. */
+  readonly row: string | undefined
+  /** The synthetic row the window answered the dispatch with. */
+  bind(row: string): void
+  /** No spawn of this start may happen from now on. */
+  refuse(): void
+}
+
+interface WorkerNote {
+  job?: WorkerSessionRecord
+  prompt: string
+  expires: number
+  row?: string
+  refused: boolean
+  resolve: (sessionId: string | null) => void
+}
+
+/** A boot can queue behind others before its spawn. A refused note stays until it expires. */
+let workerSpawns: WorkerNote[] = []
+/** Rows whose start was given up: refused by name for as long as Harnu runs. */
+const refusedRows = new Set<string>()
+const REFUSED_ROWS_MAX = 200
+
+function refuseRow(row: string): void {
+  refusedRows.add(row)
+  if (refusedRows.size > REFUSED_ROWS_MAX) {
+    refusedRows.delete(refusedRows.values().next().value as string)
+  }
+}
+
+/**
+ * Leave the note `pty:create` takes for a new worker session, keyed by its first prompt. The session
+ * it takes is then recorded with {@link noteWorkerSession}: in the set for good, so it never fires a
+ * session trigger, and with the credential of `job` instead of `harnu.mcp.json` at every spawn.
+ */
+export function noteWorkerSpawn(
+  prompt: string,
+  now = Date.now(),
+  job?: WorkerSessionRecord
+): WorkerSpawnNote {
+  let resolve: WorkerNote['resolve'] = () => undefined
+  const spawned = new Promise<string | null>((r) => (resolve = r))
+  const note: WorkerNote = {
+    ...(job ? { job } : {}),
+    prompt: prompt.trim(),
+    expires: now + CARD_NOTE_TTL_MS,
+    refused: false,
+    resolve
+  }
+  workerSpawns = [...workerSpawns.filter((n) => n.expires > now), note]
+  return {
+    spawned,
+    get row() {
+      return note.row
+    },
+    bind(row) {
+      note.row = row
+      if (note.refused) refuseRow(row)
+    },
+    refuse() {
+      note.refused = true
+      if (note.row) refuseRow(note.row)
+      note.resolve(null)
+    }
+  }
+}
+
+/**
+ * What a spawn under `row` with this first prompt is: a worker's (a claim), one that must not happen
+ * (`'refused'`), or neither.
+ */
+export function takeWorkerSpawn(
+  prompt: string | undefined,
+  row: string | undefined,
+  now = Date.now()
+): WorkerSpawnClaim | 'refused' | undefined {
+  if (row && refusedRows.has(row)) return 'refused'
+  const key = prompt?.trim()
+  if (!key) return undefined
+  const same = workerSpawns.filter((n) => n.expires > now && n.prompt === key)
+  if (same.length === 0) return undefined
+  const mine = same.filter((n) => !n.row || n.row === row)
+  const note = [...mine].reverse().find((n) => !n.refused)
+  if (!note) return 'refused'
+  // The spawn may land before the dispatch answers, or without it ever answering.
+  note.row ??= row
+  return {
+    ...(note.job ? { job: note.job } : {}),
+    spawned(sessionId) {
+      if (note.refused) return false
+      workerSpawns = workerSpawns.filter((n) => n !== note)
+      note.resolve(sessionId)
+      return true
+    }
+  }
 }

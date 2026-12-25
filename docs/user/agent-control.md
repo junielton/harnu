@@ -43,6 +43,7 @@ If a session tells you it was refused, it hit #2 or #3 — those are the only th
 - Draw on a canvas — an infinite whiteboard that opens in a pane beside the session and that you can edit back. See "Drawing on a canvas" below
 - Send a message to another Harnu session — see "Sessions talking to each other" below
 - Open a browser pane on your dev server or a site, navigate it, read what is on the page, click, type, fill forms and run scripts in it, list and close its panes — see "Browser panes a session opens" below
+- Hand a goal to a worker — see "Handing work to a worker" below
 - Create a read-only (`observe`) automation — see "Creating an automation" below
 - Keep track of a larger piece of work as a **Mission** — see "Tracking a mission's progress" below
 
@@ -351,6 +352,26 @@ Either way, once a card is marked cleared to run it dispatches itself in the dec
 
 Which model and effort level a card actually launches with is controlled by a routing table you configure yourself (per card kind — scout, bug, feature, chore, review) in a folder's launch settings, not by whatever the session suggests when it drafts the card — a session's suggestion is shown to you as a hint, but the table decides.
 
+## Handing work to a worker
+
+A **worker** is a session Harnu runs toward one goal, usually getting a pull request merged, so you can stop watching it. Ask a session to hand the work off and it starts one with `start_worker`: the folder, the goal, what ends it, and a brief. This runs without asking, like starting any other session. You can also [start one yourself](automations.md#workers), from a session's right-click menu or from **New** on the Automations screen.
+
+**It sleeps between events.** When its turn ends, its process ends: a sleeping worker uses no memory and no tokens. A check that turns red, a conflict with the base branch, or a review or comment from someone with push access to the repository wakes it. Its own pushes and comments don't, and neither does anything else posted under your GitHub sign-in. At most 2 workers work at once; the others wait, as does one whose folder has another session working in it. Waking one needs a Harnu window open. The first time Claude Code opens a folder it asks whether you trust it; a worker started there needs you until you answer in its session. In a folder you block for agents its wakes are held until you unblock it.
+
+**A long job moves to a fresh session.** When a worker's session has used more than 60% of its context, the next wake starts a new session in the same folder. Its first message holds the goal and the deal, what was done, what is still open and what woke it. Claude Haiku writes the done and open lists from the end of the old transcript, with no tools and none of your settings; the new session is told they are context, not orders. If that takes more than a minute or fails, Harnu passes the plain facts instead: the pull request, the branch, the last wakes and the last reply. The old session stays where it was. The same summary stands in for the brief when a session hands work off without one. Harnu never reads a transcript of a folder you have blocked for agents.
+
+**A fact ends it, not the worker's opinion:** the pull request is merged or closed, the branch's checks pass a number of times in a row, a mission step or a roadmap card is done, or you say so. In that last case the worker asks "Is it done?" and ends nothing itself. After 7 days or 10 wakes (unless the session set other limits) it stops and asks you instead of going on. One session can have 5 workers, and there can be 20 in all.
+
+**What it may do.** A worker keeps the folder's startup permission mode, including bypass if that is how the folder is set, and has every Harnu tool. That is more than a session another session starts, which is never given bypass or the Harnu tools. It runs unattended, so hand off work in a folder you would trust that way. It can't start another worker, the sessions it starts get no Harnu tools, and if a mission step is what finishes it, it can't settle that step's checks, only report them as done. An automation's run can't start a worker either, though a read-only one may list them.
+
+If you turned on "Ask before agent actions", starting a worker shows you its goal, brief, finish, wake events, limits and permission mode before anything runs.
+
+**Changing or ending one.** A session can change a worker's goal, brief, wake events or limits, or end it. Each of those stops to ask you first. Ending a worker changes nothing on GitHub or in git, and its session and transcript stay.
+
+**Sharing a folder with you.** A worker waits while another session is working in its folder. If the folder holds uncommitted changes it did not make, its wake line says so and names a session to ask: the one that handed the work off, or else the most recently active one there. It sends that session one message, asking whether it will commit them, wants them left alone or is done with them. It never stages, stashes or reverts them, and commits only files it changed itself. If nobody answers in 15 minutes, or there is nobody to ask, it works around those files and only asks you when its fix needs them. These are instructions to a session that runs with your folder's permissions, not a lock on the files.
+
+You watch them on the [Automations screen](automations.md#workers), under **Workers**; a session can list them too (`list_workers`).
+
 ## Creating an automation
 
 A session can create an [automation](automations.md): a prompt that keeps running on its own schedule after the session that made it is gone. This matters most for a session that's coordinating other work: it's the backstop that keeps checking in even if the coordinating session itself ends, instead of that heartbeat only existing when you remember to build one by hand. The commands that do it are still called `create_worker`, `list_workers`, `update_worker` and `delete_worker` (from before the rename), next to the newer automation commands described below; both make the same thing, an automation on the Automations screen.
@@ -410,7 +431,7 @@ A session can archive other sessions for you, the same as choosing **Archive** f
 
 Harnu keeps the archived list itself now, not the window, so a session can archive while Harnu's window is closed and the same sessions show as archived the next time you open it. When it happens while the window is open, the sidebar updates on the spot. The first time you start a version with this change, the sessions you had already archived are carried over automatically; nothing is lost, and the old copy is left in place so going back to an older version still finds it.
 
-Each session is judged on its own, and the answer lists one result per session: archived, already archived, restored, already active, not found, or refused. A session is refused when its folder is one you blocked for agents, when it is working right now, when it is waiting on an approval from you, or when it still has a [Your move](settings.md#your-move) card open in your queue (only you can close a card); those stay as they are until you or the agent come back to them. The call is recorded in the audit log like the other actions that run without asking.
+Each session is judged on its own, and the answer lists one result per session: archived, already archived, restored, already active, not found, or refused. A session is refused when its folder is one you blocked for agents, when it is working right now, when it is waiting on an approval from you, when it belongs to a worker that is not finished (end the worker first; choosing **Archive** yourself is refused for the same reason), or when it still has a [Your move](settings.md#your-move) card open in your queue (only you can close a card); those stay as they are until you or the agent come back to them. The call is recorded in the audit log like the other actions that run without asking.
 
 ## Hiding finished folders
 
@@ -445,6 +466,10 @@ Claude Code has its own cross-session inbox — one session can send another a m
 **Why bother, when the sessions could already do this themselves?** Two reasons, and they're the honest limits too. Harnu knows _exactly_ which process a session id maps to, so there's no name-guessing; and every message sent **through Harnu** lands in the audit log and posts a row in your Activity history, so you can see it. What Harnu cannot do is see traffic that doesn't go through it — sessions can reach each other directly, with or without Harnu, and nothing in Harnu can close that. Harnu is one recorded door, not the only door.
 
 **Who a session can message.** Only sessions Harnu started _for an agent_ — one a session launched itself, or one dispatched from the board — and only in a folder you haven't blocked. Everything else is refused: a session **you** opened in Harnu, a `claude` you're running in your own terminal, a teammate pane, and an old transcript with nothing running. The refusal names the reason — `RECIPIENT_NOT_HARNU_SPAWNED` when Harnu holds no process for that session, `RECIPIENT_OPERATOR_OWNED` when it is one you opened yourself. (Before the Harnu rename the first code was spelled with `CAPY` in place of `HARNU`; the spelling was changed with no alias, because it is a status code an agent reads, not a saved setting.) So an agent can't put words in front of you in your own session; if it needs your attention it has to use the Activity notice instead, which waits for you to read it rather than landing in a live turn.
+
+**The one exception is a [worker](#handing-work-to-a-worker).** A live worker can message a session you opened, but only one in the worker's own folder (not a subfolder, not a parent), and never in a blocked folder. This is how it asks about uncommitted changes it did not make. The message says which worker it is, what its goal is, and that it is not you. A parked session is woken to receive it and stays yours: no other agent gains the right to message it.
+
+**Messaging a worker.** A worker that is not working is not woken on the spot, and one that asked a question and has no answer yet is not interrupted: the message waits and the sender is told it was queued.
 
 **What the sender is told.** That the message was _queued_ — not that it was read, agreed to, or acted on. Harnu has no way to hear back what the recipient did with it, and it says so rather than implying more. Every refusal is specific enough for the sending session to know what to do next instead of retrying blindly.
 

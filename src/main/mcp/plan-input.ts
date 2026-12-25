@@ -560,6 +560,10 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   speak: translateSpeak,
   create_worker: translateCreateWorker,
   list_workers: translateListWorkers,
+  // Automations P6 S-4: every field passes through. `finish_worker` names no folder: its gate
+  // folder is the job's, resolved by `server.ts`.
+  start_worker: translateMission,
+  finish_worker: translateMission,
   // T328: the same optional `{ folder }` shape as list_workers.
   list_containers: translateListWorkers,
   // T445: both gate on the `folder` arg, like list_containers / adopt_folder.

@@ -96,7 +96,7 @@ function stripUndefined<T extends object>(o: T): T {
 }
 
 /** Read the CLI's `--output-format json` envelope and the JSON object inside its `result`. */
-function readEnvelope(
+export function readEnvelope(
   stdout: string
 ): { ok: true; body: unknown; costUsd: number } | { ok: false; reason: string } {
   let envelope: z.infer<typeof envelopeSchema>

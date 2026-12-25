@@ -124,6 +124,11 @@ async function run(action: CardAction): Promise<void> {
       useUiStore().openScheduler()
       return
     case 'needs-act': {
+      // A worker's question or approval is answered in its session (Automations P6).
+      if (action.needs.action === 'answer' || action.needs.action === 'reviewPrompt') {
+        if (action.needs.sessionId) sessions.activateSession(action.needs.sessionId)
+        return
+      }
       // The same call as the row's button: Choose folder asks for the folder first, and a
       // cancelled pick does nothing. A refused or failed act says so like a failed exit. Remove's
       // confirm lives in the Automations takeover, so the takeover opens first (stp-12 delta 1).

@@ -131,12 +131,13 @@ describe('tickArgv — observe mode', () => {
   })
 
   // T308 AC-3: named explicitly (not just covered by the `it.each` loop above) —
-  // an observe tick that could mint or enumerate workers could escape its own
-  // allowlist by minting an unattended `act` worker.
-  it('denies create_worker and list_workers by name', () => {
+  // an observe tick that could mint workers could escape its own allowlist by
+  // minting an unattended `act` one. It may list them (Automations P6).
+  it('denies create_worker and start_worker by name, and allows only the listing', () => {
     for (const prefix of ['mcp__harnu__', 'mcp__capy__']) {
       expect(OBSERVE_MCP_DENY).toContain(`${prefix}create_worker`)
-      expect(OBSERVE_MCP_DENY).toContain(`${prefix}list_workers`)
+      expect(OBSERVE_MCP_DENY).toContain(`${prefix}start_worker`)
+      expect(OBSERVE_MCP_DENY).not.toContain(`${prefix}list_workers`)
     }
   })
 

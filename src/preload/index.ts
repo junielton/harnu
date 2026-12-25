@@ -67,6 +67,8 @@ import type { KokoroInstallPlan, KokoroProgress, KokoroStatus } from '../main/sp
 import type { AgentSpeechPrefs } from '../main/speech-gate-core'
 import type { ClaudeChangelogState } from '../main/claude-changelog-state'
 import type { ClaudeStatusSnapshot } from '../main/claude-status-parse'
+import type { StartupMode } from '../main/startup-mode'
+export type { StartupMode }
 import type { ClaudeBootConfig, EndpointProfile } from '../main/claude-args'
 import type {
   AutomationList,
@@ -74,6 +76,13 @@ import type {
   AutomationView,
   NeedsActResult
 } from '../main/automations/ipc'
+import type {
+  WorkerAnswer,
+  WorkerDetailView,
+  WorkerDraft,
+  HandOffBrief,
+  WorkersList
+} from '../main/automations/jobs-ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
 import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
@@ -605,6 +614,15 @@ export type {
   NeedsActResult
 } from '../main/automations/ipc'
 export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
+/** Automations P6: the workers, as the screen reads and drives them. */
+export type {
+  WorkerAnswer,
+  WorkerDetailView,
+  WorkerDraft,
+  HandOffBrief,
+  WorkersList,
+  WorkerView
+} from '../main/automations/jobs-ipc'
 /** Automations P4: one run as a run file holds it, with its project and what it counted as. */
 export type { Run as AutomationRun } from '../main/automations/types'
 export type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -2791,6 +2809,9 @@ const api = {
    */
   claudeConfigGetResolved: (folderPath?: string): Promise<ClaudeBootConfig> =>
     ipcRenderer.invoke('claudeConfig:getResolved', folderPath),
+  /** The permission mode a new session of the folder would start with. */
+  claudeConfigStartupMode: (folderPath: string): Promise<StartupMode> =>
+    ipcRenderer.invoke('claudeConfig:startupMode', folderPath),
   claudeConfigSetFolder: (folderPath: string, cfg: ClaudeBootConfig): Promise<ClaudeBootConfig> =>
     ipcRenderer.invoke('claudeConfig:setFolder', folderPath, cfg),
 
@@ -3832,6 +3853,31 @@ const api = {
   /** At most one every 250 ms, with every row, when they changed. */
   onAutomationsNeedsChanged: (cb: (rows: NeedsRow[]) => void): (() => void) =>
     subscribe('automations:needsChanged', cb),
+  // Automations P6: the workers. Every argument must be a plain object (no reactive proxy).
+  workersList: (): Promise<WorkersList> => ipcRenderer.invoke('workers:list'),
+  /** One worker with its history and sessions, or `null`. */
+  workersGet: (id: string): Promise<WorkerDetailView | null> =>
+    ipcRenderer.invoke('workers:get', id),
+  /** New → Worker. Refused with `WORKER_EXISTS` and the first worker's id for a PR that has one. */
+  workersStart: (draft: WorkerDraft): Promise<WorkerAnswer> =>
+    ipcRenderer.invoke('workers:start', draft),
+  // Haiku over the session's transcript: up to 60 s, so ask after the form is open.
+  workersBrief: (req: HandOffBrief): Promise<string> => ipcRenderer.invoke('workers:brief', req),
+  /** End it: stops the process and writes nothing to git or GitHub. */
+  workersEnd: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:end', id),
+  /** Stop: cuts the turn in progress; the worker stays and sleeps. */
+  workersStop: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:stop', id),
+  workersWakeNow: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:wakeNow', id),
+  /** Give it 5 more wakes. */
+  workersExtend: (id: string): Promise<WorkerAnswer> => ipcRenderer.invoke('workers:extend', id),
+  workersTryAgain: (id: string): Promise<WorkerAnswer> =>
+    ipcRenderer.invoke('workers:tryAgain', id),
+  /** "Is it done?": Yes, end it / Not yet. */
+  workersConfirm: (id: string, yes: boolean): Promise<WorkerAnswer> =>
+    ipcRenderer.invoke('workers:confirm', id, yes),
+  /** At most one every 250 ms, with every worker, when one changed. */
+  onWorkersChanged: (cb: (list: WorkersList) => void): (() => void) =>
+    subscribe('workers:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
     ipcRenderer.invoke('companion:diagnostics'),

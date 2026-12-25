@@ -115,27 +115,14 @@ const BUILT_FROM_DECK = [
   'footer.automations.needYou'
 ]
 
-/** Parts phase 4 does not build (NG-1, D-1): their keys arrive with their phase. */
+/** Parts no phase has built yet (phase 4 NG-1, D-1): their keys arrive with their phase. */
 const LATER_PREFIXES = [
-  'automations.menu',
+  'automations.menu.bot',
   'automations.bots',
-  'automations.workers',
-  'automations.worker',
   'automations.bot',
   'automations.ideas',
   'automations.ownedBy',
-  'automations.needs.answer',
-  'automations.needs.proposals',
-  'automations.needs.confirmEnd',
-  'automations.needs.confirmYes',
-  'automations.needs.confirmNo',
-  'automations.state.asleep',
-  'automations.state.working',
-  'automations.state.needsYou',
-  'automations.state.stopped',
-  'automations.state.finished',
-  'automations.summary.working',
-  'footer.automations.working'
+  'automations.needs.proposals'
 ]
 
 type Dict = Record<string, unknown>

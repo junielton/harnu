@@ -487,6 +487,28 @@ describe('the sessions on screen reach main (AC-7)', () => {
   })
 })
 
+describe('a background wake keeps the origin of the session (automations P6)', () => {
+  it('message reach: says no origin for a session that has none, never agent: main decides', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    sessions.enqueueSessionWake('s2')
+    await settle(50)
+    expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
+    const [opts] = env.api.ptyCreate.mock.calls[0] as unknown as [Record<string, unknown>]
+    expect(opts).toMatchObject({ sessionKey: 's2', wakeGesture: 'peer-message' })
+    expect(opts.spawnedBy).toBeUndefined()
+  })
+
+  it('message reach: keeps the origin the session entry carries', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    sessions.folders[0]!.sessions[1]!.spawnedBy = 'agent'
+    sessions.enqueueSessionWake('s2')
+    await settle(50)
+    expect(env.api.ptyCreate.mock.calls[0]).toMatchObject([{ spawnedBy: 'agent' }])
+  })
+})
+
 describe('leaving a terminal (BUG-337)', () => {
   it('takes it off the page before dropping WebGL, however it leaves', async () => {
     const { host } = await load()

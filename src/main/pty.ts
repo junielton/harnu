@@ -47,11 +47,16 @@ import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
 import {
   isWithheldSession,
   noteRunSpawnedSession,
+  noteWorkerSession,
   takeRunSpawn,
-  tickSessionsReady
+  takeWorkerSpawn,
+  tickSessionsReady,
+  workerSessionOf,
+  type WorkerSessionRecord
 } from './automations/tick-sessions'
+import { takeWorkerWake, workerPrompting } from './automations/worker-holds'
 import { linkRunSession } from './automations/run-ledger'
-import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
+import { noteSessionRekey, noteSpawnedSessionId, spawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
 import {
@@ -862,6 +867,9 @@ const sessionIndex = new PtySessionIndex()
  */
 const sessionSpawnOrigins = new Map<string, SpawnOrigin>()
 
+/** Where each parked Claude session ran and when it last did anything, for as long as it is parked. */
+const parkedSessions = new Map<string, { folder: string; activeAt: number }>()
+
 /**
  * session key -> epoch ms the operator last selected it (T119). The renderer is the only
  * thing that knows about focus, so it pushes over `pty:touchFocus`.
@@ -876,7 +884,50 @@ const lastFocusedAt = new Map<string, number>()
  * The sessions on screen in the renderer (tabs shell S-2), pushed over `pty:setOnScreen`.
  * Never hibernation victims.
  */
+/** Drop what the hub holds of a session: under its key, and under the id minted for that row. */
+function forgetTaskState(sessionKey: string): void {
+  pruneTaskState(sessionKey)
+  const minted = spawnedSessionId(sessionKey)
+  if (minted) pruneTaskState(minted)
+}
+
 const onScreen = new OnScreenSessions()
+const onScreenListeners = new Set<() => void>()
+
+/** Whether the operator has this session on screen right now. */
+export function isSessionOnScreen(sessionKey: string): boolean {
+  return onScreen.has(sessionKey)
+}
+
+/** Told every time the set of sessions on screen changes. Returns the unsubscribe. */
+export function onScreenSessionsChanged(fn: () => void): () => void {
+  onScreenListeners.add(fn)
+  return () => void onScreenListeners.delete(fn)
+}
+
+/** Each live PTY that runs a session, with the folder it runs in. */
+export function liveSessionFolders(): { sessionKey: string; cwd: string }[] {
+  const out: { sessionKey: string; cwd: string }[] = []
+  for (const rec of ptys.values()) {
+    if (rec.sessionKey) out.push({ sessionKey: rec.sessionKey, cwd: rec.cwd })
+  }
+  return out
+}
+
+/**
+ * Automations P6: every Claude session Harnu holds, live or parked, with the folder its process runs
+ * (or ran) in: who `message_session` can reach, and who a worker may ask about a shared folder.
+ */
+export function heldClaudeSessions(): { sessionId: string; folder: string; activeAt: number }[] {
+  const out = [...parkedSessions]
+    .filter(([sessionKey]) => isHibernated(sessionKey))
+    .map(([sessionId, parked]) => ({ sessionId, ...parked }))
+  for (const rec of ptys.values()) {
+    if (!rec.sessionKey || !rec.kind.startsWith('claude')) continue
+    out.push({ sessionId: rec.sessionKey, folder: rec.cwd, activeAt: rec.lastActivityAt })
+  }
+  return out
+}
 
 const SWEEP_INTERVAL_MS = 60_000
 let sweepTimer: ReturnType<typeof setInterval> | null = null
@@ -926,7 +977,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // `needs-input` in the hook FSM, which is NOT in the immunity list — parking it
         // is safe (the confirm is re-raised on resume). Wired as `false` deliberately,
         // not forgotten; revisit if a confirm is ever found to be lost on wake.
-        hasPendingApproval: false
+        // A worker's pending question or prompt is the exception: ending its process discards it.
+        hasPendingApproval: workerPrompting(rec.sessionKey)
       })
     }
     // T363: never park an active mission's owner while one of its children is live.
@@ -966,9 +1018,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     ptys.delete(ptyId)
     rec.endedKey = sessionKey
     sessionIndex.removeByPtyId(ptyId)
-    pruneTaskState(sessionKey)
+    forgetTaskState(sessionKey)
     lastFocusedAt.delete(sessionKey)
     markHibernated(sessionKey, rec.stageFolder)
+    if (rec.kind.startsWith('claude')) {
+      parkedSessions.set(sessionKey, { folder: rec.cwd, activeAt: rec.lastActivityAt })
+    }
     recordPark(sessionKey, Date.now())
     // `ptyId`: the terminal this park ended, so a pane already showing a woken one is left alone.
     getWindow()?.webContents.send('pty:hibernated', { sessionKey, ptyId })
@@ -1177,6 +1232,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.on('pty:setOnScreen', (_e, keys: unknown) => {
     if (!Array.isArray(keys)) return
     onScreen.set(keys.filter((k): k is string => typeof k === 'string'))
+    for (const fn of onScreenListeners) fn()
   })
 
   // Enumerate live PTYs that carry a logical session key, so a freshly-mounted
@@ -1281,7 +1337,7 @@ export async function quitPtys(): Promise<void> {
   } finally {
     for (const id of ended) {
       const key = sessionIndex.getSessionKey(id)
-      if (key) pruneTaskState(key)
+      if (key) forgetTaskState(key)
     }
     ptys.clear()
   }
@@ -1291,7 +1347,7 @@ export function killAllPtys(): void {
   killAll()
   for (const id of ptys.keys()) {
     const key = sessionIndex.getSessionKey(id)
-    if (key) pruneTaskState(key)
+    if (key) forgetTaskState(key)
   }
   ptys.clear()
 }
@@ -1518,7 +1574,7 @@ function destroyPty(id: string): string | undefined {
   }
   ptys.delete(id)
   const destroyedKey = sessionIndex.getSessionKey(id)
-  if (destroyedKey) pruneTaskState(destroyedKey)
+  if (destroyedKey) forgetTaskState(destroyedKey)
   // T545 C4: `onExit` runs after the index entry below is gone; it routes `session.ended` by this.
   rec.endedKey = destroyedKey
   sessionIndex.removeByPtyId(id)
@@ -1904,6 +1960,8 @@ async function createPtyUnguarded(
   // T389: the companion mod's plan for THIS spawn (null → exactly as before), and the plugin
   // dirs Harnu itself put on the argv (what the sideload retry may take off again).
   let companionPlan: CompanionSpawnPlan | null = null
+  // Automations P6: tells a worker's start that its process exists; `false` when it was given up.
+  let workerSpawned: (() => boolean) | undefined
   let injectedDirs: string[] = []
   if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -1940,15 +1998,32 @@ async function createPtyUnguarded(
      * cannot start a third; a step card keeps its step credential (no verb of it starts a session).
      */
     let runWithheld = false
+    /** Automations P6: this is a worker's own session, so it holds the credential of its job. */
+    let workerJob: WorkerSessionRecord | undefined
     if (kind === 'claude-new') {
+      // A worker's start that was given up spawns nothing, however late its row boots.
+      const claimed = takeWorkerSpawn(
+        opts.spawnedBy === 'agent' ? opts.bootOverride?.prePrompt : undefined,
+        opts.sessionKey
+      )
+      if (claimed === 'refused') {
+        throw new Error('This worker start was cancelled, so its session is not started.')
+      }
+      const workerStart = claimed
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
+      let run: string | undefined
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
-        scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), {
+        const claim = {
           agentControlled: !!opts.agentControlled,
           prompt: opts.bootOverride?.prePrompt
-        })
+        }
+        scopedSpawn = takePendingSpawn(opts.cwd ?? '', Date.now(), claim)
+        run = takeRunSpawn(opts.cwd ?? '', Date.now(), claim)
       }
+      // Automations P6: a session a worker started holds no Harnu verbs at all, a step card included,
+      // so it can neither start a worker nor write as one.
+      if (run?.startsWith('worker:')) scopedSpawn = undefined
       if (scopedSpawn) {
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
@@ -1960,19 +2035,26 @@ async function createPtyUnguarded(
       // S-12: a spawn a run asked for left a note (`create_session` by folder, a drained card by its
       // boot prompt). Its id is minted here and in the run set before the process starts, so not even
       // its first event can trigger an automation.
-      if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
-        const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
-          agentControlled: !!opts.agentControlled,
-          prompt: opts.bootOverride?.prePrompt
-        })
-        if (run) {
-          runWithheld = true
-          effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
-          if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
-          await noteRunSpawnedSession(effectiveClaudeSessionId)
-          // T90: its writes are the run's own.
-          linkRunSession(effectiveClaudeSessionId, run)
-        }
+      // Automations P6: a worker's own session is in the run set too (no session trigger) and is never
+      // given `harnu.mcp.json`; it holds the credential of its job instead. Its id is minted here for
+      // the same reason a run's is.
+      if (workerStart) {
+        runWithheld = true
+        const minted = effectiveClaudeSessionId ?? randomUUID()
+        effectiveClaudeSessionId = minted
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, minted)
+        workerJob = workerStart.job
+        if (workerJob) await noteWorkerSession(minted, workerJob)
+        else await noteRunSpawnedSession(minted)
+        workerSpawned = () => workerStart.spawned(minted)
+      }
+      if (run) {
+        runWithheld = true
+        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+        await noteRunSpawnedSession(effectiveClaudeSessionId)
+        // T90: its writes are the run's own.
+        linkRunSession(effectiveClaudeSessionId, run)
       }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
       // BUG-6: a session Harnu started for a step comes back as a plain resume, whoever resumes it. It
@@ -1983,6 +2065,8 @@ async function createPtyUnguarded(
       scopedFolder = known?.folder
       await tickSessionsReady()
       runWithheld = isWithheldSession(opts.claudeSessionId)
+      // Automations P6: a worker's session comes back with the credential of its job, minted afresh.
+      workerJob = workerSessionOf(opts.claudeSessionId)
     }
     if (kind === 'claude-new') {
       // A caller-minted uuid (T245) is emitted as `--session-id`; without one
@@ -2101,6 +2185,22 @@ async function createPtyUnguarded(
           : readOnlyCfg,
         harnuPreamble
       )
+    } else if (workerJob && effectiveClaudeSessionId) {
+      // Automations P6: the credential that names its job, never the shared config. `agentControlled`
+      // stays downgraded, as for any agent spawn.
+      const jobArgs = await scopedMcpArgsProvider({
+        role: 'job',
+        workerId: workerJob.workerId,
+        folder: workerJob.folder,
+        sessionId: effectiveClaudeSessionId
+      })
+      let bootArgs = spawnCfg.args
+      if (opts.agentControlled) {
+        const baseCfg = await getResolvedConfig(opts.cwd)
+        const merged = opts.bootOverride ? mergeBootConfig(baseCfg, opts.bootOverride) : baseCfg
+        bootArgs = buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
+      }
+      args = orderMcpArgs(jobArgs, bootArgs)
     } else if (scopedSpawn && !opts.agentControlled) {
       // Missions v4 S-26: a card the drain or the board dispatches for a step. It is the operator's own
       // dispatch, so its boot config stands as it is, but it holds the scoped verbs of its step and not
@@ -2157,7 +2257,8 @@ async function createPtyUnguarded(
       trust: trustFor({
         readOnly: opts.readOnly,
         agentControlled: opts.agentControlled,
-        spawnedBy: opts.spawnedBy
+        // A background wake with no origin of its own is an agent's doing, for what it may trust.
+        spawnedBy: opts.spawnedBy ?? (opts.wakeGesture === 'peer-message' ? 'agent' : undefined)
       })
     })
     args = await withOptionArgs(args, async (optionArgs) => {
@@ -2273,8 +2374,12 @@ async function createPtyUnguarded(
     rows: opts.rows,
     startedAt: spawnedAt,
     lastActivityAt: spawnedAt,
-    // T215: fail closed — an unstamped spawn is treated as the operator's.
-    spawnedBy: opts.spawnedBy === 'agent' ? 'agent' : 'operator',
+    // T215: fail closed — an unstamped spawn is treated as the operator's. A background wake keeps
+    // the origin already recorded, so one agent's message opens nobody's session to the others.
+    spawnedBy:
+      (opts.wakeGesture === 'peer-message' && opts.sessionKey
+        ? sessionSpawnOrigins.get(opts.sessionKey)
+        : undefined) ?? (opts.spawnedBy === 'agent' ? 'agent' : 'operator'),
     cwd: runCwd,
     stageFolder: opts.cwd ?? '',
     applied: { cols: opts.cols, rows: opts.rows },
@@ -2310,10 +2415,16 @@ async function createPtyUnguarded(
     // Waking clears the parked flag, so a session with a live PTY can never stay
     // flagged as hibernated (T119, spec §5.1 — self-healing by construction).
     clearHibernated(opts.sessionKey)
+    parkedSessions.delete(opts.sessionKey)
     // BUG-70 §4: record the wake against the ledger instead of letting the
     // clear above erase the only trace a park happened. A no-op when this
     // key has no open park entry (the common "brand-new session" case).
-    recordWake(opts.sessionKey, spawnedAt, opts.wakeGesture ?? 'unknown')
+    const workerWake = opts.claudeSessionId !== undefined && takeWorkerWake(opts.claudeSessionId)
+    recordWake(
+      opts.sessionKey,
+      spawnedAt,
+      workerWake ? 'worker-event' : (opts.wakeGesture ?? 'unknown')
+    )
     // Seed focus so a just-spawned session is never instantly the coldest victim.
     lastFocusedAt.set(opts.sessionKey, spawnedAt)
     sessionIndex.register(opts.sessionKey, id)
@@ -2425,7 +2536,7 @@ async function createPtyUnguarded(
           console.error('[pty] exit observer threw', err)
         }
       }
-      pruneTaskState(exitedKey)
+      forgetTaskState(exitedKey)
     }
     // T545 C4: the PTY host is Harnu's, so the router says the session ended and why
     // (ADR-0028 §3 `session.ended`): a parked request of it is cancelled, for one. A close or a
@@ -2552,6 +2663,11 @@ async function createPtyUnguarded(
   // What it has said so far arrives now, its exit included. The window may hear it before the
   // create is answered; the preload keeps it for the pane (F-293).
   pty.start()
+
+  // Given up while the process was being made: nothing would track it.
+  if (workerSpawned && !workerSpawned()) {
+    rec.pty.kill()
+  }
 
   return id
 }

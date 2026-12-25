@@ -84,7 +84,9 @@ import {
 import { sortSessions, type SessionSortMode } from '../components/session-sort'
 import { sortFolders, sortTopLevelByLabel, type FolderSortMode } from '../components/folder-sort'
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
-import { buildSessionRows, teamHex } from '../components/teammate-grouping'
+import { buildSessionRows, teamHex, type SessionRows } from '../components/teammate-grouping'
+import { useWorkersStore } from './workers'
+import { workerSessionIds as sessionsOfWorkers } from '../lib/worker-form'
 import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
@@ -513,6 +515,16 @@ export interface Folder extends Omit<FolderEntry, 'sessions'> {
    * it always lists (with or without sessions). Set by `mergeFolders`.
    */
   gitListed?: boolean
+}
+
+/** A folder's sidebar rows, with what its "Show {n} workers" row says. */
+type FolderRows = SessionRows<Session> & {
+  workerCount: number
+  /** The workers the closed fold is not already showing: what "Show {n} workers" counts. */
+  hiddenWorkerCount: number
+  workersOpen: boolean
+  /** How many of `rows` come before the fold. */
+  foldAt: number
 }
 
 /** Result of {@link dispatchCardSession} (BUG-40 §3.2) — a named reason on failure. */
@@ -1303,6 +1315,15 @@ export const useSessionsStore = defineStore('sessions', () => {
   /** Replace the archived set (new identity, so Vue tracks it). */
   function setArchivedIds(next: Iterable<string>): void {
     archivedIds.value = new Set(next)
+  }
+
+  /** The current session of every worker that is not finished: those cannot be archived. */
+  let workerSessionIds: ReadonlySet<string> = new Set()
+
+  function setWorkerSessions(workers: ReadonlyArray<{ state: string; sessionId?: string }>): void {
+    workerSessionIds = new Set(
+      workers.flatMap((w) => (w.state !== 'finished' && w.sessionId ? [w.sessionId] : []))
+    )
   }
 
   /** Write an archive / restore through the main-process store. Best-effort: never throws. */
@@ -2490,6 +2511,15 @@ export const useSessionsStore = defineStore('sessions', () => {
     return s.toLowerCase().includes(q.toLowerCase())
   }
 
+  function sessionMatches(s: Session, q: string): boolean {
+    return (
+      matchesFilter(s.summary, q) ||
+      matchesFilter(s.firstPrompt, q) ||
+      // BUG-78: also the name the row shows (Haiku title, fork label, teammate).
+      matchesFilter(sessionTitle(s, allSessions.value, i18n.global.t), q)
+    )
+  }
+
   /** Build the zone-classification context fresh from current state. */
   function buildClassifyCtx(): ClassifyCtx {
     return {
@@ -2562,13 +2592,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       if (matchesFilter(f.alias, q)) return true
       if (f.gitBranch && matchesFilter(f.gitBranch, q)) return true
       if (matchesFilter(f.path, q)) return true
-      for (const s of f.sessions) {
-        if (matchesFilter(s.summary, q)) return true
-        if (matchesFilter(s.firstPrompt, q)) return true
-        // BUG-78: also the name the row shows (Haiku title, fork label, teammate).
-        if (matchesFilter(sessionTitle(s, allSessions.value, i18n.global.t), q)) return true
-      }
-      return false
+      return f.sessions.some((s) => sessionMatches(s, q))
     })
     // A query that matches only a shelved worktree still needs its repo group to show it: borrow the
     // repo's main worktree (else its first folder) as the host, so the match is not silently lost.
@@ -2655,19 +2679,58 @@ export const useSessionsStore = defineStore('sessions', () => {
   // recomputes that folder alone. The tree and the header ring read only
   // primitives from these, so a transcript append that changes no verdict wakes
   // neither.
-  function buildFolderRows(folder: Folder): ReturnType<typeof buildSessionRows<Session>> {
-    return buildSessionRows(
+  /** A worker session listed in the fold; an archived one follows the archived reveal instead. */
+  function isFoldedWorker(sessionId: string): boolean {
+    return isWorkerSession(sessionId) && !archivedIds.value.has(sessionId)
+  }
+
+  /**
+   * The folder's rows. Worker sessions come last, and only when the folder's "Show {n} workers" is
+   * open. One is drawn either way when it, or a teammate of it, is selected (an open session never
+   * loses its row) or matches the text filter.
+   */
+  function buildFolderRows(folder: Folder): FolderRows {
+    const built = buildSessionRows(
       sessionsForDisplay(folder),
       teammateLeadCandidates(folder),
       selectedId.value
     )
+    const workers = built.rows.filter((r) => isFoldedWorker(r.session.sessionId))
+    const others = built.rows.filter((r) => !isFoldedWorker(r.session.sessionId))
+    const workersOpen = revealedWorkerPaths.value.has(folder.path)
+    const query = filterQuery.value.trim()
+    const wanted = (s: Session): boolean =>
+      s.sessionId === selectedId.value || (!!query && sessionMatches(s, query))
+    const shown = workersOpen
+      ? workers
+      : workers.filter(
+          ({ session }) =>
+            wanted(session) || !!built.teammatesByLeader.get(session.sessionId)?.some(wanted)
+        )
+    return {
+      rows: [...others, ...shown],
+      teammatesByLeader: built.teammatesByLeader,
+      workerCount: workers.length,
+      hiddenWorkerCount: workers.length - shown.length,
+      workersOpen,
+      foldAt: others.length
+    }
   }
-  const folderRows = createKeyedComputeds<ReturnType<typeof buildSessionRows<Session>>>((path) => {
+  const folderRows = createKeyedComputeds<FolderRows>((path) => {
     const folder = findFolderByPath(path)
-    return folder ? buildFolderRows(folder) : { rows: [], teammatesByLeader: new Map() }
+    return folder
+      ? buildFolderRows(folder)
+      : {
+          rows: [],
+          teammatesByLeader: new Map(),
+          workerCount: 0,
+          hiddenWorkerCount: 0,
+          workersOpen: false,
+          foldAt: 0
+        }
   })
 
-  function sidebarSessionRows(folder: Folder): ReturnType<typeof buildSessionRows<Session>> {
+  function sidebarSessionRows(folder: Folder): FolderRows {
     // A folder object the model does not hold (a detached copy) is computed on the spot.
     return findFolderByPath(folder.path) === folder
       ? folderRows.get(folder.path)
@@ -2678,7 +2741,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     const folder = findFolderByPath(path)
     return (
       !!folder &&
-      (sidebarSessionRows(folder).rows.length > 0 || terminalsForFolder(folder).length > 0)
+      (sidebarSessionRows(folder).rows.length > 0 ||
+        sidebarSessionRows(folder).workerCount > 0 ||
+        terminalsForFolder(folder).length > 0)
     )
   })
 
@@ -2690,7 +2755,9 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Which states a checkout's sessions are in, as the `STATE_*` bits of
    * `lib/worktree-group.ts`: working (stuck included), failed, needs input.
    * Only sessions the tree can list count, so the ring never points at a row
-   * that is not there; the age filter already keeps every live one. A folder
+   * that is not there; the age filter already keeps every live one. Folded worker
+   * sessions count on purpose: the ring says one needs the user although the fold
+   * stays closed (design.md §6 "Worker rows (sidebar)"). A folder
    * terminal counts only for the state its own row shows (an idle shell is not
    * "working").
    */
@@ -3446,6 +3513,24 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
+  // ── Worker sessions (Automations P6 S-8) ───────────────────────────────────
+  // Folded away under their folder, like archived ones; `workersOpen` is not persisted.
+  const workersStore = useWorkersStore()
+  const revealedWorkerPaths = ref<ReadonlySet<string>>(new Set())
+  // A string first, so a push that changes no session id wakes no folder's rows.
+  const workerSessionKey = computed(() => sessionsOfWorkers(workersStore.items).sort().join(' '))
+  const workerSessions = computed(() => new Set(workerSessionKey.value.split(' ').filter(Boolean)))
+
+  function isWorkerSession(sessionId: string): boolean {
+    return workerSessions.value.has(sessionId)
+  }
+
+  function toggleRevealWorkers(path: string): void {
+    const next = new Set(revealedWorkerPaths.value)
+    if (!next.delete(path)) next.add(path)
+    revealedWorkerPaths.value = next
+  }
+
   /**
    * Sessions within a folder, age-filtered then ordered by the current sort
    * preference (display only — never mutates `folder.sessions`).
@@ -3460,7 +3545,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // Archived sessions are pulled out of the normal flow entirely — shown
       // only when the folder's archived peek is open, regardless of age.
       if (archivedIds.value.has(s.sessionId)) return archivedRevealed
-      return keepSession(s, ctx)
+      // A worker session never ages out: its fold lists it whatever its age.
+      return isWorkerSession(s.sessionId) || keepSession(s, ctx)
     })
     return sortSessions(visible, sessionSort.value)
   }
@@ -3498,7 +3584,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     // "older" — they live in their own sub-group, not the age-filtered list.
     return folder.sessions.reduce(
       (n, s) =>
-        s.isShellTerminal || archivedIds.value.has(s.sessionId) || keepSession(s, ctx) ? n : n + 1,
+        s.isShellTerminal ||
+        archivedIds.value.has(s.sessionId) ||
+        isWorkerSession(s.sessionId) ||
+        keepSession(s, ctx)
+          ? n
+          : n + 1,
       0
     )
   }
@@ -3851,11 +3942,22 @@ export const useSessionsStore = defineStore('sessions', () => {
    * as it was. Reversible, so no `window.confirm`. No-op for synthetics (they
    * have no JSONL yet) and already-archived ids.
    */
-  function archiveSession(sessionId: string): void {
-    if (archivedIds.value.has(sessionId)) return
+  /** Whether it archived: `false` when it already was, or a live worker holds it. */
+  function archiveSession(sessionId: string): boolean {
+    if (archivedIds.value.has(sessionId)) return false
+    // Automations P6: a live worker's session is not put away from under it.
+    if (workerSessionIds.has(sessionId)) {
+      useUiStore().pushToast({
+        kind: 'warning',
+        title: i18n.global.t('sessionMenu.workerArchiveTitle'),
+        description: i18n.global.t('sessionMenu.workerArchiveBody')
+      })
+      return false
+    }
     putAway(sessionId)
     setArchivedIds([...archivedIds.value, sessionId])
     writeArchive([sessionId], true)
+    return true
   }
 
   /**
@@ -7004,6 +7106,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     // T655: the archived set is main-owned; load it (importing the old localStorage ids
     // once) BEFORE the first model load so no archived row flashes into the list.
     await hydrateArchivedIds()
+    if (typeof window.api.onWorkersChanged === 'function') {
+      cleanupFns.push(window.api.onWorkersChanged(({ workers }) => setWorkerSessions(workers)))
+      // Not awaited: the session list does not wait for the workers.
+      void window.api
+        .workersList?.()
+        .then(({ workers }) => setWorkerSessions(workers))
+        .catch(() => undefined)
+    }
     if (typeof window.api.onSessionArchiveChanged === 'function') {
       cleanupFns.push(window.api.onSessionArchiveChanged(({ ids }) => applyArchivedFromMain(ids)))
     }
@@ -7461,6 +7571,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     focusedTree,
     focusElsewhere,
     sidebarSessionRows,
+    isWorkerSession,
+    toggleRevealWorkers,
     folderRingLevel,
     sidebarCursorRows,
     checkoutHasRows,

@@ -537,8 +537,9 @@ async function buildLiveTerminal(
       agentControlled: spec.agentControlled,
       // T123: the mode this session was born in.
       mode: spec.mode,
-      // T215: who caused this spawn. The entry's own origin wins; else the gesture decides.
-      spawnedBy: spec.spawnedBy ?? (wakeGesture === 'peer-message' ? 'agent' : 'operator'),
+      // T215: who caused this spawn. The entry's own origin wins. A background wake of a session
+      // with none says nothing: main keeps the origin it recorded, so a wake opens nothing.
+      spawnedBy: spec.spawnedBy ?? (wakeGesture === 'peer-message' ? undefined : 'operator'),
       // BUG-70 §4: stamp the park ledger with the real gesture.
       ...(wakeGesture ? { wakeGesture } : {})
     })
