@@ -44,6 +44,20 @@ interface RoutineSet {
   prompt?: string
   enabled?: boolean
 }
+
+// New optional fields. Both are written for every automation, not only for routines.
+interface Automation {
+  createdAt?: number // epoch ms of its first save; absent on one from before this field
+}
+interface Run {
+  startedBy?: StartedBy // absent on a skip, and on a run from before this field
+}
+type StartedBy =
+  | { by: 'time'; at: number } // the planned time it is for, also when it was made up later
+  | { by: 'interval' }
+  | { by: 'event' }
+  | { by: 'boot' } // Run when Harnu starts, when it makes up no planned time
+  | { by: 'now'; at: number } // Run now or Try again, and when it was pressed
 ```
 
 - **Slug.** From the name when the bot is created, and never changed: lower case, accents removed, every run
@@ -71,7 +85,7 @@ type BotRefusal = { ok: false; field?: BotField; error: string } // error: a key
 
 interface TodayRow {
   automationId: string
-  at: number // the planned time, or the end of the run for a routine without times
+  at: number // the planned time, when Run now was pressed, or the end of any other run
   state: 'done' | 'running' | 'missed' | 'next' | 'later'
   line?: string
   result?: string
@@ -87,7 +101,7 @@ interface BotRow {
   journalDays: number
   proposals: BotProposal[] // open, moved and unfit
   unread: number // proposal files that break a rule
-  blocked?: string // a key of automations.bot.*: badHome, storeUnread
+  blocked?: string // a key of automations.bot.*: badHome, homeGone, homeFailed, storeUnread
 }
 
 'bots:list': () => BotRow[]
@@ -107,6 +121,22 @@ interface BotRow {
   routine that is off or paused gives rows only for runs it had. A routine every few minutes or on events: one
   `done` row per useful run or failure, and no row for the future. With several projects, one row per time, with
   the result of the last run to end.
+- **Which run a row takes** comes from `startedBy`. A planned time takes only the runs that were for it, a run
+  made up later and a retry of a failed one included. In a routine that also has an interval or events, those
+  runs get rows by the rule for a routine without times. A run without `startedBy` is for the last time before it
+  started.
+- **Run now** gives one row at the time it was pressed, in any routine: `running`, then `done` with its line, also
+  when the run found nothing. It never changes the row of a planned time, and a planned time that is waiting still
+  has its own run. So has one that is due and has not started yet.
+- **Try again** starts one run. When a planned time is owed, it is the run for that time; else it counts as Run now.
+- **Before the routine was created** (`createdAt`) a planned time gives no row. A routine without `createdAt` shows
+  every time of the day.
+- **Blocked by its files.** `homeGone`: the home or its `bot.md` is missing. Only a save that sends `who` makes them
+  again; any other save is refused and creates nothing. `homeFailed`: the home, a folder of notes in it or `bot.md`
+  cannot be read, and no save writes over it. An empty `bot.md` is a bot without instructions, and is not blocked.
+  A `bot.md` that is not a plain file is `homeFailed` too, and so is a repo bot whose project folder is gone, because
+  a save cannot bring that back. `bots:get` answers with the row and its `blocked`; `who` is empty only when `bot.md`
+  is missing or cannot be read.
 - **`error` keys** also cover the limits: the form's fields stop at 40 characters and 32 KiB, and a routine that
   main refuses returns `field: 'routines'` with the sentence the automation save gives today.
 - `RoutineDraft` is what the automation dialog sends today to create an automation, without folder and owner.
@@ -196,14 +226,16 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Refusals.** `pty:create` prints the text in the terminal and starts nothing, as it does for a missing
   directory (`buildMissingDirNotice`). A routine shows it in its row, and in Needs you for the sandbox.
 
-| Cause                                          | String (`automations.bot.*`)    | Where                                                      |
-| ---------------------------------------------- | ------------------------------- | ---------------------------------------------------------- |
-| The home, `bot.md` or a notes folder is a link | `badHome`                       | row, terminal                                              |
-| The store cannot be read                       | `storeUnread`                   | row, terminal                                              |
-| `gateProblems` is not empty                    | `gateLost`                      | row, terminal                                              |
-| The bot is gone                                | `gone`                          | row, terminal                                              |
-| The record cannot be read                      | `noResume`                      | terminal                                                   |
-| No sandbox                                     | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast and Talk's first line |
+| Cause                                               | String (`automations.bot.*`)    | Where                                                      |
+| --------------------------------------------------- | ------------------------------- | ---------------------------------------------------------- |
+| The home, `bot.md` or a notes folder is a link      | `badHome`                       | row, terminal                                              |
+| The home or `bot.md` is missing                     | `homeGone`                      | row, terminal                                              |
+| The home, a notes folder or `bot.md` cannot be read | `homeFailed`                    | row, terminal                                              |
+| The store cannot be read                            | `storeUnread`                   | row, terminal                                              |
+| `gateProblems` is not empty                         | `gateLost`                      | row, terminal                                              |
+| The bot is gone                                     | `gone`                          | row, terminal                                              |
+| The record cannot be read                           | `noResume`                      | terminal                                                   |
+| No sandbox                                          | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast and Talk's first line |
 
 - **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
   package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,
