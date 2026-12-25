@@ -162,7 +162,8 @@ interface GateInput {
   column: BotColumn
   bot: { id: string }
   home: string // real path
-  otherHomes: string[] // real paths of every other bot
+  otherHomes: string[] // real paths of every other bot's home, removed ones too; or of a folder of such homes
+  privatePaths: readonly CredentialPath[] // S-10: Claude Code's private files and Harnu's data folder
   workFolder: string // real path the session starts in
   mainCheckout?: string // absent outside a repository
   otherWorktrees: string[] // real paths of the linked worktrees at start, without workFolder
@@ -203,6 +204,23 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
   there that contains the token is not in the list. The companion has a token of its own, so AC-1 names its file.
+- **What no bot may read (S-10)**, in every column, from its first start: `Read(//abs)` rules, and the same paths in the
+  sandbox's `denyRead` in columns with a shell. `buildGate` stays pure; `src/main/bots/private-files.ts` lists the disk, and
+  `prepareBotSession` asks it again at every start, resume and fork:
+  - **other bots' homes** (`homesOnDisk`): in `~/Harnu/bots/` and in `.harnu/bots/` of every project Harnu knows (pinned,
+    hidden, with sessions of Claude Code, of a bot or an automation, and the worktrees of this repository), and the homes in the store and in the
+    session records. A folder of bots its own home is not in is one entry, whole. They are protected from writing too. A
+    link in a `bots` folder counts only when it leads to a home, because a bot can plant one;
+  - **Claude Code's files** (`privateFiles`): `.claude.json` in the home folder and in `CLAUDE_CONFIG_DIR`; and in
+    `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `history.jsonl`, `.config.json`, `projects/`,
+    `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/` and
+    `daemon/`; named whether they exist or not, and with every copy of the files that lies beside them;
+  - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
+- **Links:** each path is also named by its real place. The file tools and the sandbox compare real places, so other
+  capitals and `/System/Volumes/Data` do not get round a rule (measured, `docs/dev/bot-gate-probe.md`).
+- **When the list cannot be worked out**, the session does not start: `homeFailed`, with the place that could not be
+  listed. One exception: the `bots` folder of another project, which may be on a disk that is away. It is closed whole
+  instead, which is wider and not shorter.
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
 
