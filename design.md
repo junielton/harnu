@@ -14697,7 +14697,8 @@ search reads a bot's name, its place and its last line). Section icon `user-roun
 | Day track | "Path" below, 360 wide, `aria-label` "Today". With nothing today: "Nothing planned today." (Caption, centred)                                       |
 | Talk      | `Button` `sm` (28) `soft`, `message-circle` 13                                                                                                      |
 
-The place is the project's name, or `~/Harnu/bots/<slug>` for a general bot. A **blocked** bot (its home or
+The place is the project's name, or `~/Harnu/bots/<slug>` for a general bot. A blocked bot's reason takes the
+place of the last useful line and wraps instead of being cut, and its caption promises no next time. A **blocked** bot (its home or
 `bot.md` is missing, a link, or cannot be read) says why in the middle line, in `--color-warning`, whole in its
 tooltip, and its border is `--color-warning-line`. The whole card opens the bot, Talk does not; the card is one
 tab stop (its name is the button, the focus ring is the card's), then Talk. Until the bot's own screen exists,
