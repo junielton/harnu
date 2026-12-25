@@ -188,7 +188,7 @@ describe('the files of Claude Code', () => {
   })
 
   it('the copies of its settings and of its sign-in', async () => {
-    const names = ['settings.json.bak', 'settings.json.bak-1791', '.credentials.json.tmp']
+    const names = ['settings.json.bak', 'settings.json.bak.1791', '.credentials.json.tmp']
     for (const n of names) await put(path.join(claude, n))
     const list = await privateFiles({ userData: data })
     for (const n of names) expect(covers(list, path.join(claude, n)), n).toBe(true)
