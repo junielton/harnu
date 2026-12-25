@@ -425,7 +425,7 @@ describe('reads a bounded number of suggestions', () => {
     const { path: home } = await save()
     const dir = path.join(home, 'proposals')
     const good = (title: string): string =>
-      JSON.stringify({ target: 'bot.md', title, reason: 'r', find: 'a', replace: 'b' })
+      JSON.stringify({ target: 'bot.md', title, reason: 'r', find: 'Plans', replace: 'b' })
     const unread = async (): Promise<number> => (await call<BotRow[]>('bots:list'))[0].unread
     await fs.writeFile(path.join(dir, 'fits.json'), good('t').padEnd(PROPOSAL_LIMIT))
     expect(await unread()).toBe(0)

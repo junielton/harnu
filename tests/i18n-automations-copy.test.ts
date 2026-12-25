@@ -125,7 +125,6 @@ const LATER_PREFIXES = [
   'automations.ideas',
   'automations.ownedBy',
   'automations.needs.answer',
-  'automations.needs.proposals',
   'automations.needs.confirmEnd',
   'automations.needs.confirmYes',
   'automations.needs.confirmNo',
@@ -641,10 +640,20 @@ describe('bots', () => {
     for (const key of used) {
       const row = DECK.get(key)
       expect(row, `PRD §7.15 row ${key}`).toBeDefined()
-      expect(lookup(en, key), `en.json ${key}`).toBe(row!.english)
+      const value = lookup(en, key)
       const pt = lookup(ptBR, key)
       expect(typeof pt, `pt-BR.json ${key}`).toBe('string')
-      expect(placeholders(pt as string), `pt-BR.json ${key}`).toEqual(placeholders(row!.english))
+      // Only a string that counts may have a singular: "singular | plural", the deck writes the plural.
+      const counts = row!.english.includes('{n}')
+      const counted = counts && [value, pt].some((m) => String(m).includes(' | '))
+      expect(counted ? lastBranch(String(value)) : value, `en.json ${key}`).toBe(row!.english)
+      for (const [file, message] of Object.entries({ 'en.json': value, 'pt-BR.json': pt })) {
+        const branches = String(message).split(' | ')
+        expect(branches, `${file} ${key}`).toHaveLength(counted ? 2 : 1)
+        for (const branch of branches) {
+          expect(placeholders(branch), `${file} ${key}`).toEqual(placeholders(row!.english))
+        }
+      }
     }
   })
 
