@@ -466,6 +466,57 @@ describe('creates and edits', () => {
     expect(await fs.readFile(path.join(ada.path, 'bot.md'), 'utf8')).toBe('Edited by hand.')
   })
 
+  it('two quick presses of the main button make one bot', async () => {
+    await made({ name: 'First', folder: portal })
+    await open()
+    await menu('bot')
+    await $('#bot-name').setValue('Rex')
+    await $('#bot-who').setValue('Reviews.')
+    calls.length = 0
+    const button = $('[data-test="bot-save"]').element as HTMLButtonElement
+    // Before the window draws the button as disabled.
+    button.click()
+    button.click()
+    await until(() => !has('[role="dialog"]'))
+    expect(calls.filter((c) => c.channel === 'bots:save')).toHaveLength(1)
+    expect((await stored()).bots!.map((b) => b.name)).toEqual(['First', 'Rex'])
+  })
+
+  it('a save that cannot be written says so, with the cause and no file of ours', async () => {
+    await made()
+    await open()
+    await menu('bot')
+    await $('#bot-name').setValue('Rex')
+    await $('#bot-who').setValue('Reviews.')
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.botsSave = async () => {
+      throw new Error(
+        "Error invoking remote method 'bots:save': Error: EACCES: permission denied, open '/data/.automations.json.7.ab.tmp'"
+      )
+    }
+    await save()
+    expect($('[data-test="bot-error"]').text()).toBe('Not saved. EACCES: permission denied')
+    expect(($('#bot-who').element as HTMLTextAreaElement).value).toBe('Reviews.')
+  })
+
+  it('keeps the focus in the form when a routine not saved yet is removed', async () => {
+    await made()
+    await open()
+    await menu('bot')
+    await addRoutine('One', 'One.')
+    await addRoutine('Two', 'Two.')
+    const removeFirst = async (): Promise<void> => {
+      const x = $('[data-action="remove-routine"]').element as HTMLElement
+      x.focus()
+      x.click()
+      await settle()
+    }
+    await removeFirst()
+    expect(document.activeElement?.textContent).toContain('Two')
+    await removeFirst()
+    expect(document.activeElement).toBe($('[data-test="add-routine"]').element)
+  })
+
   it('says what is missing under its field, and what main refuses', async () => {
     await made()
     await open()
@@ -552,6 +603,20 @@ describe('creates and edits', () => {
     expect(automations.map((a) => a.enabled)).toEqual([false])
     expect(await fs.readFile(path.join(ada.path, 'bot.md'), 'utf8')).toBe('Plans my day.')
     expect(has('[data-dsqa-part="bot-card"]')).toBe(false)
+    expect(document.activeElement).toBe($('[data-dsqa-part="new-button"]').element)
+  })
+
+  it('after Remove bot the focus is on the next card', async () => {
+    await made()
+    await made({ name: 'Bea' })
+    await open()
+    await openCard()
+    await press('[data-test="bot-remove"]')
+    await press('[data-test="bot-remove-confirm"]')
+    await until(() => !has('[role="dialog"]'))
+    await settle()
+    expect(document.activeElement).toBe($('[data-action="open-bot"]').element)
+    expect(document.activeElement?.textContent?.trim()).toBe('Bea')
   })
 })
 

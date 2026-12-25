@@ -5424,9 +5424,11 @@
       "def": "Keep a memory and own routines",
       "talk": "Talk",
       "nextAt": "next at {time}",
+      "failed": "Failed",
       "done": "Done",
       "next": "Next",
       "later": "Later",
+      "earlier": "{n} earlier today",
       "more": "{n} more today"
     },
     "ownedBy": "Owned by {bot}"

@@ -14714,22 +14714,26 @@ track is its second row, full width.
 `<ol>` of equal columns; each point is a node over its label over its time, centred, gap 4. The caller sets the
 folder's colour (`fh-*`).
 
-| State   | Node (10, round, border 2)                                      | Time line     |
-| ------- | --------------------------------------------------------------- | ------------- |
-| Passed  | Filled in the folder's colour; the line to it is 55% of it      | The time      |
-| Current | Ring in the folder's colour, 18% fill. The label is 500, `text` | The time      |
-| Later   | Ring in `--color-border-2`                                      | The time      |
-| Asks    | Ring in `--color-warning`, `--color-warning-soft` fill          | The time      |
-| Stopped | Ring in `--color-red`, `--color-red-soft` fill                  | A word for it |
+| State   | Node (10, round, border 2)                                            | Time line     |
+| ------- | --------------------------------------------------------------------- | ------------- |
+| Passed  | Filled in the folder's colour; the line to it is 55% of it            | The time      |
+| Failed  | Filled in `--color-red`                                               | A word for it |
+| Running | As Current, with the halo of `.anim-pulse-halo`. The label as Current | A word for it |
+| Current | Ring in the folder's colour, 18% fill. The label is 500, `text`       | The time      |
+| Later   | Ring in `--color-border-2`                                            | The time      |
+| Asks    | Ring in `--color-warning`, `--color-warning-soft` fill                | The time      |
+| Stopped | Ring in `--color-red`, `--color-red-soft` fill                        | A word for it |
 
 Line 2 thick, `--color-border-2`, between the nodes. Label 11 / 16 `--color-text-2`, one line, ellipsis; time
 10.5 / 14 mono, tabular, `--color-text-4`. The current point has `aria-current="step"`. Every point says its
-state as a word too, in its tooltip and for a screen reader. Points that do not fit become "+{n}" at the end
-(Number role, tooltip "{n} more today"). Colour changes in `--dur-slow`; nothing moves.
+state as a word too, in its tooltip and for a screen reader; where the word stands under the point, the time is
+there instead. Points that do not fit become "+{n}" (Number role): at the start those that are past (tooltip
+"{n} earlier today"), at the end those still to come ("{n} more today"). Colour changes in `--dur-slow`; only the
+running halo moves, and with reduced motion it does not: the word "Running" stays.
 
-A bot's day track shows today's rows: done is passed, running and next are current (`aria-current` is on the
-running one, else the next), later is later, and a time that passed without a run is stopped, with "Did not run"
-in place of its time. With more than five: the two before the next one, the next one and the two after it, and
+A bot's day track shows today's rows: done is passed, a run that failed is failed ("Failed"), running is running
+("Running"), next is current (`aria-current` is on the running one, else the next), later is later, and a time that
+passed without a run is stopped ("Did not run"). A blocked bot runs nothing: its next one is drawn as later. With more than five: the two before the next one, the next one and the two after it, and
 "+{n}". With more than five and nothing next: the last five, and "+{n}".
 
 #### Automations section
@@ -15048,7 +15052,8 @@ and refusals as the automation dialog (label 92, gap 12, 16 between). In order:
 | Routines  | Rows 34 high, 1 px `--color-border` between: subject icon 14 `--color-text-3` · "{name} · {when}" (a button that opens the automation dialog) · switch. A routine not saved yet also has a remove 22 after the switch. Hint `routinesHint`, then **Add** (`xs`, `ghost`) |
 
 Footer: **Remove bot** at the left (Edit only, `ghost`, `--color-red` text) · Cancel (`ghost`) · Create bot / Save
-(`primary`). A switch or an edit of a routine that exists is saved at once, as anywhere else; new routines are
+(`primary`). A save that cannot be written says "Not saved." and the cause in the strip under the fields, without
+the name of a temporary file. A switch or an edit of a routine that exists is saved at once, as anywhere else; new routines are
 saved with the bot. Name and Who it is are required. Main's refusal shows under its field.
 
 **A blocked bot** says why in a strip on top of the fields (radius 5, padding 9 / 10, 11.5 / 17,
@@ -15057,7 +15062,8 @@ empty and saving with it makes the files again; saving without it is refused. Wi
 help: Who it is and Save are disabled, and Remove bot still works.
 
 **Remove bot** asks first, in a second `md` dialog on top: "Remove {bot}?", `removeBody`, Cancel (focus starts
-here) and Remove bot (`danger`).
+here) and Remove bot (`danger`). The focus is never lost: after Remove bot it goes to the next card, or to New; after
+removing a routine not saved yet, to the next such row, or to Add.
 
 #### Trigger list
 

@@ -5424,9 +5424,11 @@
       "def": "Guardam memória e têm rotinas próprias",
       "talk": "Conversar",
       "nextAt": "próxima às {time}",
+      "failed": "Falhou",
       "done": "Feita",
       "next": "Próxima",
       "later": "Mais tarde",
+      "earlier": "{n} mais cedo hoje",
       "more": "mais {n} hoje"
     },
     "ownedBy": "Do bot {bot}"
