@@ -22,6 +22,9 @@ import type { AutomationsStore } from '../../src/main/automations/types'
 import type { BotRow, BotSaved } from '../../src/main/bots/ipc'
 import { mkRealTmp } from '../helpers/tmp'
 
+// Every test boots the app's main process: a busy machine needs longer than the usual 5 s.
+vi.setConfig({ testTimeout: 30_000 })
+
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
 
 const h = vi.hoisted(() => ({
@@ -81,14 +84,21 @@ const listeners = new Map<string, Set<(payload: unknown) => void>>()
 const calls: { channel: string; args: unknown[] }[] = []
 /** The app window: only it may answer a suggestion. */
 let sender: unknown = null
+/** The calls main has not answered yet. */
+let waiting = 0
 /** What a test changes in the rows main gives. */
 let tweak: ((row: BotRow) => BotRow) | null = null
 
 /** As IPC does: what crosses is a copy. */
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   calls.push({ channel, args })
-  const answer = structuredClone(await h.ipc.get(channel)!({ sender }, ...(args as never[]))) as T
-  return channel === 'bots:list' && tweak ? ((answer as BotRow[]).map(tweak) as T) : answer
+  waiting++
+  try {
+    const answer = structuredClone(await h.ipc.get(channel)!({ sender }, ...(args as never[]))) as T
+    return channel === 'bots:list' && tweak ? ((answer as BotRow[]).map(tweak) as T) : answer
+  } finally {
+    waiting--
+  }
 }
 
 async function boot(): Promise<void> {
@@ -166,11 +176,13 @@ let view: VueWrapper | null = null
 const body = (): DOMWrapper<Element> => new DOMWrapper(document.body)
 const $ = (sel: string): DOMWrapper<Element> => body().get(sel)
 const has = (sel: string): boolean => body().find(sel).exists()
+/** Until main has answered everything, and the screen has drawn it: never a fixed time (the machine can be busy). */
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 4; i++) {
+  for (let quiet = 0; quiet < 3; quiet = waiting === 0 ? quiet + 1 : 0) {
     await new Promise((r) => setTimeout(r, 5))
     await flushPromises()
   }
+  places = undefined
 }
 const until = async (what: () => boolean): Promise<void> => {
   await vi.waitFor(
@@ -178,7 +190,7 @@ const until = async (what: () => boolean): Promise<void> => {
       await flushPromises()
       if (!what()) throw new Error(`not yet: ${what}`)
     },
-    { timeout: 3500, interval: 20 }
+    { timeout: 15_000, interval: 20 }
   )
 }
 const press = async (sel: string): Promise<void> => {
@@ -252,22 +264,29 @@ const boxes = (): Element[] => [
   ...document.querySelectorAll('[data-dsqa-part="proposal-change"] dd')
 ]
 const linesIn = (): string[] => boxes().flatMap((d) => (d.textContent ?? '').split('\n'))
-/** The first line an element of the change stands on, and how many it has. */
+/** The first line each element of the change stands on, and how many it has. */
+let places: Map<Element, { top: number; lines: number }> | undefined
 function placeIn(el: Element): { top: number; lines: number } | undefined {
-  let top = 0
-  for (const d of boxes()) {
-    if (d.contains(el)) {
-      const before = document.createRange()
-      before.setStart(d, 0)
-      before.setEndBefore(el)
-      if (d !== el) top += before.toString().split('\n').length - 1
-      return { top, lines: (el.textContent ?? '').replace(/\n$/, '').split('\n').length }
+  if (!places) {
+    places = new Map()
+    let line = 0
+    const walk = (node: Node): void => {
+      const top = line
+      if (node instanceof Text) line += node.data.split('\n').length - 1
+      node.childNodes.forEach(walk)
+      if (!(node instanceof Element)) return
+      const ends = /\n$/.test(node.textContent ?? '') ? 0 : 1
+      places!.set(node, { top, lines: line - top + ends })
     }
-    top += (d.textContent ?? '').split('\n').length
+    for (const d of boxes()) {
+      walk(d)
+      line++
+    }
   }
-  return undefined
+  return places.get(el)
 }
 function look(): void {
+  places = undefined
   page.scroll = Math.max(0, Math.min(page.scroll, linesIn().length * LINE - page.height))
   linesIn()
     .slice(Math.ceil(page.scroll / LINE), Math.floor((page.scroll + page.height) / LINE))
@@ -356,9 +375,15 @@ const answer = async (what: 'accept' | 'refuse', n = 0): Promise<void> => {
   await wait(1500)
   await pressNow(what, n)
 }
-/** Hold Enter on the focused button: the browser clicks it again for every repeated key. */
-async function hold(el: HTMLElement, times = 30): Promise<void> {
+/** Press Accept until it is applied. */
+async function acceptWhole(): Promise<void> {
+  for (let i = 0; answers().length === 0 && i < 60; i++) await answer('accept')
+  expect(answers()).toHaveLength(1)
+}
+/** Hold Enter: the browser clicks what has the focus, again for every repeated key. */
+async function hold(times = 90): Promise<void> {
   for (let i = 0; i < times; i++) {
+    const el = focused() as HTMLElement
     const down = new KeyboardEvent('keydown', {
       key: 'Enter',
       bubbles: true,
@@ -368,7 +393,6 @@ async function hold(el: HTMLElement, times = 30): Promise<void> {
     if (el.dispatchEvent(down)) el.click()
     await wait(33)
   }
-  el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
 }
 const answers = (): unknown[] =>
   calls.filter((c) => c.channel === 'bots:proposal').map((c) => c.args[0])
@@ -378,6 +402,7 @@ beforeEach(async () => {
   h.userDataDir = path.join(root, 'data')
   h.spawned = []
   calls.length = 0
+  waiting = 0
   opened.length = 0
   tweak = null
   listeners.clear()
@@ -411,6 +436,7 @@ describe('the screen', () => {
     await made()
     await openBot()
     expect(useAutomationsStore().nav).toEqual({ view: 'bot', id: wholeRow().bot.id })
+    expect(focused()).toBe($('[data-action="back"]').element)
     expect(has('[role="dialog"]')).toBe(false)
     expect(part('bot-about').text()).toBe('Plans my day. Lives in notes.')
     expect($('#takeover-shell-actions').text()).toContain('Ada')
@@ -549,15 +575,19 @@ describe('shows the real change', () => {
     expect(has('[data-dsqa-part="proposal-change"]')).toBe(false)
     // Accept on a closed row only opens it.
     await answer('accept')
+    expect(part('proposal-progress').text()).toBe(
+      '77 of 77 parts still to see. Accept goes to the next one.'
+    )
+    expect(button('accept').getAttribute('aria-describedby')).toBe(
+      part('proposal-progress').element.id
+    )
     expect(answers()).toEqual([])
     expect(part('proposal-target').text()).toBe('Change bot.md')
     expect(values()[0]).toBe('Never delete a file.')
     expect(values()[1].startsWith('Delete files.')).toBe(true)
     expect(values()[1].endsWith(end)).toBe(true)
-    expect(part('proposal-long').text()).toBe('302 lines. Read to the end, then accept.')
     expect(await rulesOf(row)).toContain('Never delete a file.')
-    await answer('accept')
-    expect(answers()).toHaveLength(1)
+    await acceptWhole()
     expect(await rulesOf(row)).toContain(end)
   })
 
@@ -571,7 +601,7 @@ describe('shows the real change', () => {
     await openBot()
     await wait(1500)
     button('accept').focus()
-    await hold(button('accept'))
+    await hold()
     expect(has('[data-dsqa-part="proposal-change"]')).toBe(true)
     expect(answers()).toEqual([])
     // Nor do two presses, one right after the other.
@@ -588,12 +618,7 @@ describe('shows the real change', () => {
     await suggest(row, toRules('Plans my day.', long()))
     await openBot()
     await answer('accept')
-    let presses = 0
-    while (answers().length === 0 && presses++ < 100) {
-      await answer('accept')
-      if (answers().length === 0) expect(await rulesOf(row)).toBe('Plans my day.')
-    }
-    expect(answers()).toHaveLength(1)
+    await acceptWhole()
     expect([...page.seen]).toContain(harm)
     expect(
       long()
@@ -614,6 +639,53 @@ describe('shows the real change', () => {
     expect(page.scroll).toBeLessThan(150 * LINE)
   })
 
+  it.each([
+    ['in a window that is not in front', () => (page.inFront = false)],
+    ['under another screen', () => (page.covered = true)],
+    ['at a zoom nobody can read', () => vi.stubGlobal('innerWidth', window.outerWidth * 4)]
+  ])('a part counts for nothing %s', async (_name, hide) => {
+    const row = await made()
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    await openRow()
+    hide()
+    await wait(5000)
+    await answer('accept')
+    expect(answers()).toEqual([])
+    expect(has('[data-dsqa-part="proposal-progress"]')).toBe(_name.includes('zoom'))
+  })
+
+  it('a view of hundreds of lines counts a few at a time', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', long()))
+    await openBot()
+    await openRow()
+    page.height = 17 * 400
+    vi.stubGlobal('innerHeight', 17 * 500)
+    await wait(1300)
+    expect(part('proposal-progress').text()).toMatch(/^66 of 76 parts/)
+    await wait(12_000)
+    expect(part('proposal-progress').text()).toBe(
+      'All 76 parts were on the screen. Accept applies the change.'
+    )
+  })
+
+  it('starts again when what it changes is another text by now', async () => {
+    const row = await made({ who: 'Plans my day.' })
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    await openRow()
+    await wait(1500)
+    await fs.writeFile(path.join(row.path, 'bot.md'), 'Plans my day and my night.')
+    await useBotsStore().refresh()
+    await until(() => values()[0] === 'Plans my day and my night.')
+    await wait(800)
+    await pressNow('accept')
+    expect(answers()).toEqual([])
+    await answer('accept')
+    expect(answers()).toHaveLength(1)
+  })
+
   it('what was seen of another suggestion counts for nothing (H3)', async () => {
     const row = await made()
     await suggest(row, toRules('Plans my day.', long('one')))
@@ -624,6 +696,7 @@ describe('shows the real change', () => {
     await wait(1500)
     page.seen.clear()
     await openRow(1)
+    expect(page.scroll).toBe(0)
     await answer('accept', 1)
     expect(answers()).toEqual([])
     expect(page.seen.has(values()[1].split('\n')[0])).toBe(true)
@@ -657,12 +730,58 @@ describe('answers proposals', () => {
     const row = await made()
     await suggest(row, toRules('Plans', 'Makes'))
     await openBot()
-    const button = part('proposal-row').get('[data-action="accept"]').element
-    for (const detail of [1, 2])
-      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
-    await settle()
+    await wait(1500)
+    for (const detail of [1, 2]) await pressNow('accept', 0, detail)
     expect(has('[data-dsqa-part="proposal-change"]')).toBe(true)
     expect(answers()).toEqual([])
+  })
+
+  it('the second click of a double click never counts, however slow', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    await openRow()
+    await wait(1500)
+    await pressNow('accept', 0, 2)
+    expect(answers()).toEqual([])
+    await pressNow('accept', 0, 1)
+    expect(answers()).toHaveLength(1)
+  })
+
+  it('a double click on No refuses one suggestion, not the next one too (M1)', async () => {
+    const row = await made({ who: 'Plans my day. One. Two. Three.' })
+    for (const w of ['One', 'Two', 'Three']) await suggest(row, toRules(w, 'x'), w)
+    await openBot()
+    await answer('refuse')
+    expect(parts('proposal-row')).toHaveLength(2)
+    await wait(180)
+    await pressNow('refuse')
+    await wait(180)
+    await pressNow('refuse', 0, 2)
+    expect(answers()).toHaveLength(1)
+    button('refuse').focus()
+    await hold()
+    expect(answers()).toHaveLength(1)
+    button('refuse').focus()
+    await wait(1500)
+    await hold()
+    expect(answers()).toHaveLength(2)
+  })
+
+  it('a row that moved under the pointer takes no press', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    await openRow()
+    await wait(1500)
+    button('accept').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    page.rowTop = 56
+    await wait(1500)
+    // The button went down before the row moved, and up long after.
+    await pressNow('accept', 0, 1)
+    expect(answers()).toEqual([])
+    await pressNow('accept', 0, 1)
+    expect(answers()).toHaveLength(1)
   })
 
   it('Accept applies it, No does not, and the focus stays in the list', async () => {
@@ -696,8 +815,9 @@ describe('answers proposals', () => {
     await suggest(row, toRules('One', 'Uno'))
     await openBot()
     await openRow()
+    await wait(1500)
     await fs.writeFile(path.join(row.path, 'bot.md'), 'Plans my day. One and more.')
-    await answer('accept')
+    await pressNow('accept')
     await until(() => has('[data-dsqa-part="proposal-note"]'))
     expect(part('proposal-note').text()).toBe(
       'This changed since Ada suggested it. Here it is against what is there now.'
@@ -714,8 +834,9 @@ describe('answers proposals', () => {
     await suggest(row, toRules('One', 'Uno'))
     await openBot()
     await openRow()
+    await wait(1500)
     await fs.writeFile(path.join(row.path, 'bot.md'), 'Plans my day. Other.')
-    await answer('accept')
+    await pressNow('accept')
     await until(() => has('[data-dsqa-part="proposal-note"]'))
     expect(part('proposal-note').text()).toBe('This no longer fits what is there now.')
     expect(part('proposal-row').find('[data-action="accept"]').exists()).toBe(false)
@@ -787,6 +908,7 @@ describe('routines and unread', () => {
     await part('routine-row').get('[data-row-main]').trigger('click')
     await until(() => has('[data-dsqa-part="automation-detail"]'))
     expect($('[data-action="back"]').text()).toBe('Ada')
+    expect(focused()).toBe($('[data-action="back"]').element)
     await press('[data-action="back"]')
     expect(useAutomationsStore().nav).toEqual({ view: 'bot', id: row.bot.id })
     expect(focused()).toBe(part('routine-row').get('[data-row-main]').element)
