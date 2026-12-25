@@ -30,7 +30,7 @@ const blocked = computed(() => blockedText(props.row, translate))
 const line = computed(() => blocked.value || props.row.lastUseful?.line)
 const caption = computed(() => {
   const place = placeOf(props.row, props.nameOf)
-  const at = nextAt(props.row)
+  const at = props.row.blocked ? undefined : nextAt(props.row)
   return at === undefined
     ? place
     : t('automations.rule.row', {
@@ -67,8 +67,8 @@ const track = computed(() => dayTrack(props.row.today, props.routineName, transl
         v-if="line"
         data-dsqa-part="bot-line"
         :data-warn="blocked ? '' : undefined"
-        class="truncate text-[12.5px] leading-[18px]"
-        :class="blocked ? 'text-warning' : 'text-text-2'"
+        class="text-[12.5px] leading-[18px]"
+        :class="blocked ? 'text-warning [overflow-wrap:anywhere]' : 'truncate text-text-2'"
         :title="line"
         >{{ line }}</span
       >
