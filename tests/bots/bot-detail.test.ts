@@ -263,6 +263,8 @@ const page = {
   below: 0,
   /** Something is over the line that says what is changed. */
   targetCovered: false,
+  /** A part starts with an empty box at the end of the line before it, as text with no space can. */
+  emptyFirst: false,
   seen: new Set<string>(),
   ends: new Set<() => void>()
 }
@@ -313,7 +315,8 @@ function installLayout(): void {
     inFront: true,
     rowTop: 0,
     below: 0,
-    targetCovered: false
+    targetCovered: false,
+    emptyFirst: false
   })
   page.seen.clear()
   page.ends.clear()
@@ -332,10 +335,12 @@ function installLayout(): void {
   })
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
     const { x, y, width, height } = rectOf(this)
-    return Array.from(
+    const lines = Array.from(
       { length: height / LINE },
       (_, i) => new DOMRect(x, y + i * LINE, width, LINE)
-    ) as unknown as DOMRectList
+    )
+    if (page.emptyFirst && lines.length > 1) lines.unshift(new DOMRect(x, y - LINE, 0, LINE))
+    return lines as unknown as DOMRectList
   })
   Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
     const at = placeIn(this)
@@ -605,10 +610,10 @@ describe('shows the real change', () => {
     // Accept on a closed row only opens it.
     await answer('accept')
     expect(part('proposal-progress').text()).toBe(
-      '77 of 77 parts still to see. Accept goes to the next one.'
+      '78 of 78 parts still to see. Accept goes to the next one.'
     )
     expect(button('accept').getAttribute('aria-describedby')).toBe(
-      part('proposal-progress').element.id
+      `${part('proposal-target').element.id} ${part('proposal-progress').element.id}`
     )
     expect(answers()).toEqual([])
     expect(part('proposal-target').text()).toBe('Change bot.md')
@@ -666,6 +671,17 @@ describe('shows the real change', () => {
     expect(['one', 'two', 'three', 'four', 'five', 'six'].every((l) => page.seen.has(l))).toBe(true)
   })
 
+  it('an empty box before a part does not hold it back (N3)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', long()))
+    await openBot()
+    await openRow()
+    page.emptyFirst = true
+    page.height = LINE * 6
+    for (let i = 0; answers().length === 0 && i < 150; i++) await answer('accept')
+    expect(answers()).toHaveLength(1)
+  })
+
   it('the end alone is not enough (AC-46)', async () => {
     const row = await made()
     await suggest(row, toRules('Plans my day.', long()))
@@ -702,10 +718,10 @@ describe('shows the real change', () => {
     page.height = 17 * 400
     vi.stubGlobal('innerHeight', 17 * 500)
     await wait(1300)
-    expect(part('proposal-progress').text()).toMatch(/^66 of 76 parts/)
+    expect(part('proposal-progress').text()).toMatch(/^66 of 77 parts/)
     await wait(12_000)
     expect(part('proposal-progress').text()).toBe(
-      'All 76 parts were on the screen. Accept applies the change.'
+      'All 77 parts were on the screen. Accept applies the change.'
     )
   })
 
@@ -890,7 +906,7 @@ describe('answers proposals', () => {
     expect(part('proposals').get('h3').text()).toBe('Suggested changes 2')
     const at = parts('proposal-row').findIndex((r) => r.text().includes('Second'))
     await openRow(at)
-    expect(part('proposal-target').text()).toBe('Change Day plan')
+    expect(part('proposal-target').text()).toBe('Change Day plan · When')
     expect(values()).toEqual(['Every day at 08:30', 'Every day at 17:00'])
     await answer('accept', at)
     await until(() => parts('proposal-row').length === 1)

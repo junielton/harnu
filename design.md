@@ -14762,34 +14762,42 @@ routine puts the focus on the back crumb. Header: back crumb · name · Edit (`g
 last useful line is not from today, it stands under the rows with its age (Caption).
 
 **An open suggestion.** The row's text opens it; one at a time. Accept on a closed row opens it too and applies
-nothing. Under the row: a caption that names the target ("Change bot.md", "Change Day plan"), then **Now** and
-**Suggested** (72 · 1fr, gap 6 / 10, padding 10 / 12, `--color-surface-2`, radius `--radius-sm`, mono 11.5 / 17).
-Harnu writes both from the real change; the bot's title and reason are only its words. For `bot.md` they are the
-whole lines the change touches; for a routine, one pair for each field it changes. Values are never shortened and
-never scroll on their own. The part that differs has `--color-accent-soft` behind it.
+nothing. The row gets a second line that names what is changed and which fields of it, "Change bot.md" or "Change Day
+plan · On or off" (11 / 16, `--color-text`; a name longer than 3 lines scrolls there; in a window under 420 high it
+shows 1 line at a time). Under the row: **Now** and **Suggested** (72 · 1fr, one column in a pane under 420 wide, gap
+6 / 10, padding 10 / 12, `--color-surface-2`, radius `--radius-sm`, mono 11.5 / 17). Harnu writes both from the real
+change; the bot's title and reason are only its words. For `bot.md` they are the whole lines the change touches; for a
+routine, one pair for each field it changes. Values are never shortened and never scroll on their own. The part that
+differs has `--color-accent-soft` behind it.
 
+- **What is changed is a part too.** That line is the first part, and each field name over a pair is one. It is in the
+  row that stays at the top, so it is there with the change whenever Accept is, and it also describes Accept. The
+  bot's title can say anything; this line cannot.
 - **Every part, then Accept.** The change is cut into parts of at most 4 lines and about 160 characters, Now and
   Suggested alike. Accept applies only when every part has been on the screen since the suggestion was opened. A part
   counts when each of its lines was in view for 1 second without a break, at most 40 lines at a time, and only while
-  the window is in front, nothing covers the line, and the zoom is 75% or more. What the operator scrolls to counts too,
+  the window is in front, nothing covers the line, and the zoom is 75% or more (0.5% less is still 75%, for the
+  window rounds its width). What the operator scrolls to counts too,
   in any order. Opening goes to the start of the change and counts from nothing; so does any change of either side.
-- **While parts are left**, Accept goes to the first one that was not shown, never past it. With more than 4 parts a
-  caption under the row says how many are left, "38 of 40 parts still to see. Accept goes to the next one.", then "All
+- **While parts are left**, Accept goes to the first one that was not shown, never past it. With more than 5 parts a
+  caption in the row says how many are left, "38 of 40 parts still to see. Accept goes to the next one.", then "All
   40 parts were on the screen. Accept applies the change." (role `status`; it also describes Accept, as "Check N of M"
-  does in a walk). The row and the caption stay at the top of the view. Under 75% the caption asks to zoom in.
+  does in a walk). The row stays at the top of the view with both lines. Under 75% the caption asks to zoom in.
 - **A press must be a new one.** Accept and No ignore a repeated key, the second click of a double click, and a press
   that began within 0.7 seconds of a change on the screen: the list drawn, a suggestion opened or changed, a part
   gone to, a row moved. It is the same for Enter, Space, mouse, touch and assistive technology.
 - **What this cannot see.** Harnu looks 5 times a second, so it knows what was on the screen, not what was read. A
   window of another app that covers a part, or a layer that lets clicks through, is not noticed.
+- **Where it cannot be reached.** In the smallest window (800 × 500) at 200% too little of the change fits under the
+  row. Settings stops at 150%, where it works.
 - **White space.** In the part that differs, a tab shows as `→`, and spaces at an edge or in a row and a line end at
   the end as `·` and `↵`. When only white space differs, every one has its sign.
 - **Hidden characters** in a title, a reason or a value (controls, joiners and selectors outside an emoji, direction
   marks, blanks that are not a space, unassigned ones, marks piled on a letter) are drawn as their code, "U+200B", in a
   chip: mono 10, `--color-warning` on `--color-warning-soft`, with a tooltip. So is a letter of Cyrillic, Greek,
   Armenian, Cherokee, Coptic or Lisu in a word with Latin letters. A word wholly in another alphabet has no sign.
-- **One direction.** Values run left to right. Words written right to left are isolated, each run on its own, so
-  they never move the text or the numbers beside them. No text of a bot is ever HTML.
+- **One direction.** Values run left to right. Whatever Unicode keeps for writing from right to left is isolated, each
+  run on its own: letters, digits, punctuation and signs. So it never moves the text or the numbers beside it. No text of a bot is ever HTML.
 - **Not applied.** When the target changed, a caption in `--color-warning` says so and the values show what is there
   now. One that no longer fits offers only No.
 - **Could not be read.** "{n} suggestions could not be read." (Caption) at the end of the card.

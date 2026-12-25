@@ -162,7 +162,7 @@ const BotText: FunctionalComponent<{ value: string | TextPart[] }> = ({ value })
 BotText.props = ['value']
 
 /** A change with more parts than this says how many are left. */
-const FEW = 4
+const FEW = 5
 
 const openId = ref<string | null>(null)
 /** Those main gave back without applying them. */
@@ -176,13 +176,14 @@ const shownOf = (p: Proposal): ReturnType<typeof changeOf> =>
   changeOf(p.change, who.value, automations.items, translate)
 const open = computed(() => props.row.proposals.find((p) => p.id === openId.value))
 const shown = computed(() => (open.value ? shownOf(open.value) : undefined))
-const target = computed(() =>
-  shown.value?.routine === undefined
-    ? t('automations.bot.changeRules')
-    : t('automations.bot.changeRoutine', {
-        routine: shown.value.routine || t('automations.bot.routines')
-      })
-)
+/** What is changed, and which field of it, as Harnu found it: never the bot's own words. */
+const target = computed(() => {
+  if (shown.value?.routine === undefined) return t('automations.bot.changeRules')
+  const routine = shown.value.routine || t('automations.bot.routines')
+  return [t('automations.bot.changeRoutine', { routine }), ...(shown.value.fields ?? [])].join(
+    ' · '
+  )
+})
 const unfit = (p: Proposal): boolean => p.state === 'unfit' || shownOf(p).fits === false
 const noteOf = (p: Proposal): string =>
   unfit(p)
@@ -211,7 +212,13 @@ const pairs = computed(() => {
     }
   })
 })
-const count = computed(() => pairs.value.flatMap((p) => p.sides.flatMap((s) => s.parts)).length)
+/** What is changed is a part too, and so is the name of each field. */
+const count = computed(() =>
+  pairs.value.reduce(
+    (n, p) => n + (p.label ? 1 : 0) + p.sides.reduce((m, s) => m + s.parts.length, 0),
+    1
+  )
+)
 const review = useChangeReview(list, face, count)
 const { left, tooSmall } = review
 const progress = computed(() => {
@@ -592,25 +599,40 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                   variant="soft"
                   size="xs"
                   data-action="accept"
-                  :aria-describedby="openId === p.id && progress ? 'proposal-progress' : undefined"
+                  :aria-describedby="
+                    openId !== p.id
+                      ? undefined
+                      : progress
+                        ? 'proposal-target proposal-progress'
+                        : 'proposal-target'
+                  "
                   :disabled="locked"
                   :title="lockedWhy"
                   @click="accept(p, $event)"
                   >{{ $t('automations.bot.accept') }}</Button
                 >
+                <div v-if="openId === p.id && shown" class="basis-full pb-1.5">
+                  <p
+                    id="proposal-target"
+                    data-target
+                    data-dsqa-part="proposal-target"
+                    class="target text-[11px] leading-4 text-text"
+                  >
+                    <span data-part><BotText :value="target" /></span>
+                  </p>
+                  <p
+                    v-if="progress"
+                    id="proposal-progress"
+                    data-dsqa-part="proposal-progress"
+                    role="status"
+                    class="mt-1 tabular-nums"
+                    :class="CAPTION"
+                  >
+                    {{ progress }}
+                  </p>
+                </div>
               </div>
               <div v-if="openId === p.id && shown" data-dsqa-part="proposal-open" class="pb-2.5">
-                <p
-                  v-if="progress"
-                  id="proposal-progress"
-                  data-over
-                  data-dsqa-part="proposal-progress"
-                  role="status"
-                  class="progress pb-1.5 tabular-nums"
-                  :class="CAPTION"
-                >
-                  {{ progress }}
-                </p>
                 <p
                   v-if="noteOf(p)"
                   data-dsqa-part="proposal-note"
@@ -619,13 +641,10 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                 >
                   {{ noteOf(p) }}
                 </p>
-                <p data-dsqa-part="proposal-target" class="mb-1.5" :class="CAPTION">
-                  {{ target }}
-                </p>
                 <dl data-dsqa-part="proposal-change" data-change class="change">
                   <template v-for="(pair, i) in pairs" :key="i">
                     <dt v-if="pair.label" class="col-span-2 font-medium text-text-2">
-                      {{ pair.label }}
+                      <span data-part>{{ pair.label }}</span>
                     </dt>
                     <template v-for="side in pair.sides" :key="side.word">
                       <dt>{{ side.word }}</dt>
@@ -796,19 +815,30 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
 [data-dsqa-part='proposal-open'] + .line-row {
   border-top: 1px solid var(--color-border);
 }
-/* Accept stays in view while a long change is read. */
+/* Accept, what it changes and how much is left stay in view while a long change is read. */
 .line-row[data-open] {
+  flex-wrap: wrap;
+  row-gap: 0;
   position: sticky;
   z-index: 1;
   top: -18px;
   background: var(--color-sidebar);
 }
-/* How much is left stays in view with it. */
-.progress {
-  position: sticky;
-  z-index: 1;
-  top: 38px;
-  background: var(--color-sidebar);
+.line-row[data-open] > [data-row-main] {
+  min-height: 56px;
+  justify-content: center;
+}
+/* A long name scrolls after 3 lines; each of them counts. */
+.target {
+  max-height: 48px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+/* In a low window the lines of the change need the room. */
+@media (max-height: 420px) {
+  .target {
+    max-height: 16px;
+  }
 }
 .change {
   display: grid;
@@ -837,6 +867,15 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
 .change dd.empty {
   color: var(--color-text-3);
   font-family: inherit;
+}
+/* In a narrow pane a value goes under its word, for more of it to fit on a line. */
+@container (max-width: 420px) {
+  .change {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .change dt {
+    grid-column: 1;
+  }
 }
 .differs {
   border-radius: 3px;
