@@ -228,6 +228,12 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   When it does not say its folder, its `.json` being the damaged file for one, it covers every folder. Only a repo bot
   whose project is still there, and is no link, covers just its repository then. A refusal names the bot, or "a bot",
   never an id.
+- **How long the lock lasts, and how it ends.** What is remembered of a record that is gone lasts until Harnu
+  restarts; from then on nothing names its sessions as a bot's, and they resume without the gate. A damaged record is
+  read again at every look, so its lock outlives a restart: it ends when every file of that record (`.json`, `.starts`
+  and `.turns`), and the bot's folder when no other record is in it, is deleted by hand **and** Harnu restarts. Its
+  sessions then resume without the gate too. No button does this in this phase. New sessions and new Talks start
+  throughout.
 - **An operator's session opened with `/resume` in a Talk** is noted in `.starts` like any other, so it is the
   bot's from then on. Nothing removes an id.
 - **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
