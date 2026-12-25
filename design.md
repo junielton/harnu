@@ -14529,7 +14529,7 @@ control stands for them.
 **Files.** `AutomationsView.vue` (frame, sections, caption, search, states, width steps, detail
 navigation), `AutomationsNeedsYou.vue`, `AutomationGroup.vue` + `AutomationRow.vue`,
 `AutomationDetail.vue`, `AutomationsProject.vue`, `AutomationDialog.vue` + `TriggerPicker.vue`,
-`ui/DayBars.vue`, `AutomationsNewMenu.vue`, `BotCard.vue`, `BotDialog.vue`, `ui/FinishPath.vue`; state in
+`ui/DayBars.vue`, `AutomationsNewMenu.vue`, `BotCard.vue`, `BotDetail.vue`, `BotDialog.vue`, `ui/FinishPath.vue`; state in
 `stores/automations.ts` and `stores/bots.ts`, pure logic in `lib/bots-view.ts` (the bots' own part) and in `lib/automations-view.ts` (sections,
 grouping, order, summary, right slot, search, the rule's sentences) and `lib/automation-form.ts`.
 
@@ -14661,7 +14661,7 @@ leaves with them.
 
 **No dismiss, ever**: a row leaves when its cause is gone. The section has no accent button (New is
 the only accent of the screen, and the position already says "first"). It is a **polite live
-region**: a new row is announced once. **Review** opens the existing `WatchdogReviewDialog.vue`
+region**: a new row is announced once. **Review** on a bot's suggestions opens the bot's screen at Suggested changes; on the old watchdogs it opens the existing `WatchdogReviewDialog.vue`
 ("Old watchdogs review dialog" below) over this takeover.
 
 #### New menu
@@ -14701,8 +14701,9 @@ The place is the project's name, or `~/Harnu/bots/<slug>` for a general bot. A b
 place of the last useful line and wraps instead of being cut, and its caption promises no next time. A **blocked** bot (its home or
 `bot.md` is missing, a link, or cannot be read) says why in the middle line, in `--color-warning`, whole in its
 tooltip, and its border is `--color-warning-line`. The whole card opens the bot, Talk does not; the card is one
-tab stop (its name is the button, the focus ring is the card's), then Talk. Until the bot's own screen exists,
-opening a bot opens its form. At 1000 and under the grid is 44 · 1fr · auto with a row gap of 14, and the day
+tab stop (its name is the button, the focus ring is the card's), then Talk. Opening a bot
+opens its screen ("Bot detail" below). A last useful line that is not from today has its age after it (Caption,
+`automations.ago`), which is never cut. At 1000 and under the grid is 44 · 1fr · auto with a row gap of 14, and the day
 track is its second row, full width.
 
 **A routine's row** in the Automations section has its bot's avatar after the name: 18 round, the initial
@@ -14714,15 +14715,15 @@ track is its second row, full width.
 `<ol>` of equal columns; each point is a node over its label over its time, centred, gap 4. The caller sets the
 folder's colour (`fh-*`).
 
-| State   | Node (10, round, border 2)                                            | Time line     |
-| ------- | --------------------------------------------------------------------- | ------------- |
-| Passed  | Filled in the folder's colour; the line to it is 55% of it            | The time      |
-| Failed  | Filled in `--color-red`                                               | A word for it |
-| Running | As Current, with the halo of `.anim-pulse-halo`. The label as Current | A word for it |
-| Current | Ring in the folder's colour, 18% fill. The label is 500, `text`       | The time      |
-| Later   | Ring in `--color-border-2`                                            | The time      |
-| Asks    | Ring in `--color-warning`, `--color-warning-soft` fill                | The time      |
-| Stopped | Ring in `--color-red`, `--color-red-soft` fill                        | A word for it |
+| State   | Node (10, round, border 2)                                                                                                            | Time line     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Passed  | Filled in the folder's colour; the line to it is 55% of it                                                                            | The time      |
+| Failed  | Filled in `--color-red`                                                                                                               | A word for it |
+| Running | As Current, with a halo in the folder's colour (55%) that passes the ring by 4 and never tints it or its inside. The label as Current | A word for it |
+| Current | Ring in the folder's colour, 18% fill. The label is 500, `text`                                                                       | The time      |
+| Later   | Ring in `--color-border-2`                                                                                                            | The time      |
+| Asks    | Ring in `--color-warning`, `--color-warning-soft` fill                                                                                | The time      |
+| Stopped | Ring in `--color-red`, `--color-red-soft` fill                                                                                        | A word for it |
 
 Line 2 thick, `--color-border-2`, between the nodes. Label 11 / 16 `--color-text-2`, one line, ellipsis; time
 10.5 / 14 mono, tabular, `--color-text-4`. The current point has `aria-current="step"`. Every point says its
@@ -14735,6 +14736,49 @@ A bot's day track shows today's rows: done is passed, a run that failed is faile
 ("Running"), next is current (`aria-current` is on the running one, else the next), later is later, and a time that
 passed without a run is stopped ("Did not run"). A blocked bot runs nothing: its next one is drawn as later. With more than five: the two before the next one, the next one and the two after it, and
 "+{n}". With more than five and nothing next: the last five, and "+{n}".
+
+#### Bot detail
+
+`BotDetail.vue`, inside the takeover's own state (`{ view: 'bot', id }`), opened by a bot's card and by **Review**
+in Needs you. Header: back crumb · name · Edit (`ghost` `xs`, `pencil`, opens "Bot form") · Talk (`primary` `xs`,
+`message-circle`) · close. States drawn: `default`, `first-day`, `proposal-open`. The caption at the bottom is
+`automations.bot.caption`.
+
+| Part              | Spec                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title block       | Avatar 44 round · name (Title) over the first line of `bot.md` (Body, `text-2`, ellipsis) and "Lives in {place}.", which is never cut                           |
+| Strip             | Only when it is blocked: the reason, whole, on `--color-warning-soft` / `--color-warning-line`                                                                  |
+| Columns           | As "Automation detail": 1fr / 340, gap 16; one at 1000 and under                                                                                                |
+| Today             | Rows 48: time (mono) · icon 14 · routine (Body, 500) over one line (Caption) · **Read** (`ghost` `xs`, `file-text`) when there is a result                      |
+| Suggested changes | Only when some wait or could not be read. Border `--color-warning-line`. Rows 56: the bot's title (Body, 500) over its reason (Caption) · No (`ghost`) · Accept |
+| Routines          | **Add** (`ghost` `xs`). Rows 44: subject icon · name over its times · `ToggleSwitch`. The name opens the automation; back returns here                          |
+| Memory            | **Open folder** (`ghost` `xs`). Three pairs as in "The rule": Who it is, What it learned, Journal                                                               |
+
+**Today.** Done: `check` in `--color-green` and what it said. Failed: `triangle-alert` in `--color-red`, "Failed ·
+{why}". Did not run: `circle-slash` in `--color-red`. Running: the green dot with its halo. Next and later: `clock` in
+`text-3`, "in 4 hours", and "its first time" for a routine made in the last 14 days that never ran. Of a blocked bot,
+"Later". Read opens the whole result under its row, in the block of "Automation detail"; one at a time. When the
+last useful line is not from today, it stands under the rows with its age (Caption).
+
+**An open suggestion.** The row's text opens it; one at a time. Accept on a closed row opens it too and applies
+nothing. Under the row: a caption that names the target ("Change bot.md", "Change Day plan"), then **Now** and
+**Suggested** (72 · 1fr, gap 6 / 10, padding 10 / 12, `--color-surface-2`, radius `--radius-sm`, mono 11.5 / 17).
+Harnu writes both from the real change; the bot's title and reason are only its words. For `bot.md` they are the
+whole lines the change touches; for a routine, one pair for each field it changes. Values are never shortened and
+never scroll on their own. The part that differs has `--color-accent-soft` behind it.
+
+- **A long change.** While its end has not been on screen, Accept scrolls to it instead, and a caption says how many
+  lines there are. The row with Accept stays at the top of the view meanwhile.
+- **Hidden characters** in a title, a reason or a value (controls, joiners and selectors outside an emoji, direction
+  marks, blanks that are not a space, unassigned ones, marks piled on a letter) are drawn as their code, "U+200B", in a
+  chip: mono 10, `--color-warning` on `--color-warning-soft`, with a tooltip. A change of white space only shows `↵`,
+  `→` and `·`. No text of a bot is ever HTML.
+- **Not applied.** When the target changed, a caption in `--color-warning` says so and the values show what is there
+  now. One that no longer fits offers only No.
+- **Could not be read.** "{n} suggestions could not be read." (Caption) at the end of the card.
+
+After an answer the focus goes to the next suggestion, else to the name. Going back from a bot returns to its card
+or to the Needs you row. After Remove bot the list shows, with the focus on the next card, or on New.
 
 #### Automations section
 

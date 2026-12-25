@@ -25,6 +25,8 @@ export interface SessionLike {
   agentName?: string
   synthetic?: boolean
   forkSourceId?: string
+  /** The bot a Talk that has no name of its own yet is with. */
+  talkWith?: string
 }
 
 export type Translate = (key: string, params?: Record<string, unknown>) => string
@@ -61,7 +63,7 @@ function teammateName(s: SessionLike): string {
  * 1. teammate (`teamName` + `agentName`) → `agentName`;
  * 2. fork synthetic → "Fork of <source's own name>" — depth 1: the source is
  *    named by rule 1/4 only, never by its own fork branch — else "Untitled";
- * 3. plain synthetic → "New session" (returned here, not '', so a surface can
+ * 3. a Talk that just opened → "Talk with <bot>"; plain synthetic → "New session" (returned here, not '', so a surface can
  *    tell a fresh synthetic from a real but nameless session);
  * 4. `summary` → `aiSummary.title` → `firstPrompt`, each trimmed.
  *
@@ -80,6 +82,9 @@ export function sessionTitle(
     const summary = (source && ownName(source)) || t('session.unnamed')
     return t('session.forkPlaceholder', { summary })
   }
-  if (s.synthetic === true) return t('session.newPlaceholder')
+  if (s.synthetic === true) {
+    const bot = clean(s.talkWith)
+    return bot ? t('automations.bot.talkWith', { bot }) : t('session.newPlaceholder')
+  }
   return ownName(s)
 }
