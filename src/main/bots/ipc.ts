@@ -2,21 +2,25 @@
  * Automations P8 S-2: the window's `bots:*` requests and their push (contracts §2).
  *
  * A bot and its routines change in one write of the automations store (`transactBots`).
- * `bots:proposal` comes with its own slice.
+ * The suggestions of a bot are read here at four moments: when its routine's run ends, when a turn of Talk
+ * ends, when a screen asks for the bot, and at start.
  */
 
-import { ipcMain, type BrowserWindow } from 'electron'
+import { app, ipcMain, type BrowserWindow } from 'electron'
+import chokidar from 'chokidar'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { mergeAutomation, stampOff } from '../automations/ipc'
 import type { StoredAutomation } from '../automations/store'
 import type { Bot, BotProposal, Run } from '../automations/types'
+import { isFromAppWindow } from '../browser/folder-flag-ipc'
 import { setBotHomes } from '../markdown-read'
 import {
   liveStarts,
   isAutomationsReadOnly,
   onAutomationsChange,
+  onBotRunEnd,
   readBots,
   transactBots
 } from '../scheduler-shell'
@@ -33,14 +37,12 @@ import {
   botHome,
   lastUseful,
   NAME_LIMIT,
-  parseProposal,
-  PROPOSAL_LIMIT,
-  PROPOSALS_READ,
   slugOf,
   todayRows,
   WHO_LIMIT,
   type TodayRow
 } from './bots-core'
+import { answerProposal, isWaiting, readProposals } from './proposals'
 import { createHome, generalHome, readBotHome, readInHome, saveHome } from './files'
 
 export type BotField = 'name' | 'home' | 'who' | 'routines' | 'connectors'
@@ -73,7 +75,7 @@ export interface BotRow {
   journalDays: number
   /** Open, moved and unfit. */
   proposals: BotProposal[]
-  /** Proposal files that break a rule. */
+  /** Proposal files that break a rule, or are more than Harnu reads. */
   unread: number
   blocked?: 'badHome' | 'homeGone' | 'homeFailed' | 'storeUnread'
 }
@@ -93,6 +95,7 @@ export interface BotDraft {
 }
 
 export type BotSaved = { ok: true; row: BotRow }
+export type BotAnswered = { ok: true; proposal: BotProposal }
 
 const refuse = (error: string, field?: BotField): BotRefusal => ({
   ok: false,
@@ -113,14 +116,9 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     await Promise.all(mine.map(async (a) => [a.id, (await loadRuns(a.id)) as Run[]] as const))
   )
   const found = await readBotHome(bot)
-  const files = found.ok ? found : { notes: [], journal: [], proposals: [] }
-  // One at a time: a bot can leave any number of files there. What is not read counts as unread.
-  let unread = Math.max(files.proposals.length - PROPOSALS_READ, 0)
-  for (const f of files.proposals.slice(0, PROPOSALS_READ)) {
-    const file = path.join(home, 'proposals', f)
-    const text = (await readInHome(home, file, PROPOSAL_LIMIT + 1).catch(() => null)) ?? ''
-    if (Buffer.byteLength(text) > PROPOSAL_LIMIT || parseProposal(text) === null) unread++
-  }
+  const files = found.ok ? found : { notes: [], journal: [] }
+  const unread = await readProposals(bot)
+  const { botProposals } = await readBots()
   const useful = lastUseful([...runs.values()].flat())
   const blocked = stored.readOnly ? 'storeUnread' : found.ok ? undefined : found.error
   return {
@@ -137,9 +135,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     ...(useful ? { lastUseful: useful } : {}),
     notes: files.notes.length,
     journalDays: files.journal.length,
-    proposals: stored.botProposals.filter(
-      (p) => p.botId === bot.id && ['open', 'moved', 'unfit'].includes(p.state)
-    ),
+    proposals: botProposals.filter((p) => p.botId === bot.id && isWaiting(p)),
     unread,
     ...(blocked ? { blocked } : {})
   }
@@ -280,6 +276,7 @@ async function talk(id: unknown): Promise<BotTalk | BotRefusal> {
     const more = opened.sandbox && sandboxLine(opened.sandbox.why, opened.sandbox.command)
     return { ok: false, error: opened.key, params: opened.params, ...(more ? { more } : {}) }
   }
+  void watchTurns()
   const { folder, sessionId, ready } = opened
   return { ok: true, folder, sessionId, ...talkNotice(ready) }
 }
@@ -292,6 +289,36 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
   return run
 }
 
+/** Read what a bot suggests, or every bot. A failure waits for the next moment. */
+async function readSuggested(botId?: string): Promise<void> {
+  try {
+    const { bots } = await readBots()
+    for (const b of bots) if (botId === undefined || b.id === botId) await readProposals(b)
+  } catch (e) {
+    console.error('[bots] suggestions could not be read', e)
+  }
+}
+
+let watching = false
+/**
+ * The end of a turn is a new line in `<bot id>/<record id>.turns`, which the gate's own `Stop` hook writes.
+ * A routine and a child have the file too: reading once more does no harm. The folder is there from the
+ * first session of a bot on, so this is called at start and for each Talk.
+ */
+async function watchTurns(): Promise<void> {
+  const root = path.join(app.getPath('userData'), 'bot-sessions')
+  if (watching || !(await isFolder(root)) || watching) return
+  watching = true
+  const ended = (file: string): void => {
+    if (file.endsWith('.turns')) void readSuggested(path.basename(path.dirname(file)))
+  }
+  chokidar
+    .watch(root, { ignoreInitial: true, persistent: false, depth: 1, followSymlinks: false })
+    .on('add', ended)
+    .on('change', ended)
+    .on('error', (e) => console.error('[bots] the ends of turns are not watched', e))
+}
+
 /** Call once at boot, after `registerScheduler`. */
 export function registerBotsIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('bots:list', () => list())
@@ -300,6 +327,17 @@ export function registerBotsIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('bots:remove', (_e, id: unknown) => inTurn(() => remove(id)))
   ipcMain.handle('bots:talk', (_e, id: unknown) => talk(id))
   void seeRecords().catch((e) => console.warn('[bots] the session records could not be read', e))
+  ipcMain.handle('bots:proposal', async (e, d: unknown): Promise<BotAnswered | BotRefusal> => {
+    // Only the operator answers: a page in a browser pane is another sender.
+    if (!isFromAppWindow(e?.sender, getWindow())) {
+      throw new Error('bots:proposal: refused, not sent by the app window')
+    }
+    // Not during a save, which writes the same `bot.md`.
+    return inTurn(() => answerProposal(d))
+  })
+  onBotRunEnd((botId) => void readSuggested(botId))
+  void watchTurns()
+  void readSuggested()
   // The home of a general bot is no folder Harnu knows: the file viewer asks here.
   setBotHomes(async () => (await readBots()).bots.map(botHome))
 
