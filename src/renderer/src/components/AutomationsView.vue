@@ -6,14 +6,17 @@
  * close button; this view's icon, summary, Find and **New** reach it through the two deferred
  * `<Teleport>`s at the end of the template.
  *
- * The main screen is Needs you (when it has rows), Workers (phase 6, `WorkersSection.vue`) then
- * Automations, and nothing for Bots or Ideas until they ship: no header, no empty slot. The Automations section groups By project
+ * The main screen is Needs you (when it has rows), Bots (when there are any), Workers (phase 6,
+ * `WorkersSection.vue`), then Automations, and nothing for Ideas until they ship: no header, no
+ * empty slot. The Automations section groups By project
  * (the default) or By subject. Opening reads `automations:list` and `automations:needs` only: the
  * 14-day bars and the right slot come with the list, never from a run file (R-13).
  *
  * `TakeoverHost.vue` mounts it for view id `scheduler` (slice S-8). Needs you and the old watchdogs
- * dialog its Review opens are S-5's. **New**, **Edit**, **Delete** and **New here** set the store's
- * one `dialog` state, and `AutomationDialog.vue` (S-7), mounted here, draws it.
+ * dialog its Review opens are S-5's. **Edit**, **Delete** and the Automation item of the New menu
+ * (`AutomationsNewMenu.vue`: **New** and **New here**) set the store's one `dialog` state, and
+ * `AutomationDialog.vue` (S-7), mounted here, draws it. The Bot item and a bot's card set the bots
+ * store's, which `BotDialog.vue` draws.
  *
  * Slice S-6 adds the two detail screens, `AutomationDetail.vue` and `AutomationsProject.vue`,
  * inside the takeover's own state (`store.nav`). Their header actions teleport with the back
@@ -31,18 +34,19 @@ import {
   ExternalLink,
   Pencil,
   Play,
-  Plus,
   Radio,
   Repeat,
   Search,
   Trash2,
   TriangleAlert,
+  UserRound,
   Workflow,
   X,
   Zap,
   CircleStop
 } from '@lucide/vue'
 import { useAutomationsStore } from '../stores/automations'
+import { useBotsStore } from '../stores/bots'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import { useWorkersStore } from '../stores/workers'
@@ -62,12 +66,15 @@ import {
   withWorkerFolders,
   workingCount
 } from '../lib/workers-view'
+import { filterBots } from '../lib/bots-view'
 import AutomationGroup from './AutomationGroup.vue'
 import AutomationDetail from './AutomationDetail.vue'
 import AutomationDialog from './AutomationDialog.vue'
 import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vue'
-import AutomationsNewMenu from './AutomationsNewMenu.vue'
+import AutomationsNewMenu, { type NewKind } from './AutomationsNewMenu.vue'
 import AutomationsProject from './AutomationsProject.vue'
+import BotCard from './BotCard.vue'
+import BotDialog from './BotDialog.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import WorkerDetail from './WorkerDetail.vue'
 import WorkersSection from './WorkersSection.vue'
@@ -77,6 +84,7 @@ import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 const store = useAutomationsStore()
 const workers = useWorkersStore()
+const bots = useBotsStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const { t } = useI18n()
@@ -91,7 +99,9 @@ const narrow = computed(() => width.value > 0 && width.value <= 760)
 /** A worker's header gives up words as W shrinks; its actions and close never leave. */
 const fit = computed(() => headerFit(store.nav.view === 'worker' ? width.value : 0))
 
+let releaseBots: (() => void) | null = null
 onMounted(() => {
+  releaseBots = bots.wire()
   document.addEventListener('keydown', onEscCapture, true)
   void store.init().catch(() => {})
   void workers.init().catch(() => {})
@@ -104,13 +114,20 @@ onBeforeUnmount(() => {
   workers.cancelEnd()
   workers.resetFolds()
   workers.dispose()
+  bots.closeDialog()
+  releaseBots?.()
 })
+watch(now, (at) => bots.tick(at.getTime()))
 
 /** A project's name: the sidebar's alias, or the folder's last segment. */
 function nameOf(folder: string): string {
   const known = sessions.folders.find((f) => f.path === folder)
   return known?.alias || folder.split('/').filter(Boolean).pop() || folder
 }
+
+const shownBots = computed(() => filterBots(bots.rows, store.appliedQuery, nameOf))
+const routineNames = computed(() => new Map(store.items.map((a) => [a.id, a.name])))
+const routineName = (id: string): string => routineNames.value.get(id) ?? ''
 
 const visible = computed(() => filterAutomations(store.items, store.appliedQuery, nameOf))
 const groups = computed(() => {
@@ -140,7 +157,7 @@ const showAutomations = computed(() =>
       store.items.length > 0 || workers.items.some((w) => w.state !== 'finished')
 )
 /** First use: nothing at all to show. */
-const firstUse = computed(() => store.empty && !anyWorker.value)
+const firstUse = computed(() => store.empty && bots.rows.length === 0 && !anyWorker.value)
 const summary = computed(
   () =>
     headerSummary(store.items, store.needs.length, t as Translate, workingCount(workers.items)) ||
@@ -148,14 +165,33 @@ const summary = computed(
     (anyWorker.value ? t('automations.summary.quiet') : '')
 )
 
-// ── New (S-8) ────────────────────────────────────────────────────────────────────────────────
+// ── New and New here ─────────────────────────────────────────────────────────────────────────
 const newOpen = ref(false)
-const newMenu = ref<InstanceType<typeof AutomationsNewMenu> | null>(null)
-// The menu is the main screen's.
+// A menu belongs to the screen it was opened on.
 watch(
   () => store.nav.view,
   () => (newOpen.value = false)
 )
+/** What cannot be made now, with why: automations and bots share a file, workers have their own. */
+const refusedNew = computed<Partial<Record<NewKind, string>>>(() => ({
+  ...(readOnlyTip.value ? { automation: readOnlyTip.value, bot: readOnlyTip.value } : {}),
+  ...(workerReadOnlyTip.value ? { worker: workerReadOnlyTip.value } : {})
+}))
+function onNew(kind: NewKind, folder?: string): void {
+  if (kind === 'automation') return store.openNew(folder)
+  if (kind === 'worker') return workers.openNew(folder)
+  // A project of the screen can be a general bot's home: another bot does not live in it.
+  bots.openNew(folder !== undefined && bots.homes.has(folder) ? undefined : folder)
+}
+/** Something on top of this screen has the keys. */
+const covered = (): boolean =>
+  ui.anyPopoverOpen ||
+  newOpen.value ||
+  store.dialog !== null ||
+  bots.dialog !== null ||
+  // The worker dialog and "End it" are dialogs too: they take their own Esc.
+  workers.dialog !== null ||
+  !!workers.endingId
 
 // ── Find ─────────────────────────────────────────────────────────────────────────────────────
 const findInput = ref<HTMLInputElement | null>(null)
@@ -191,16 +227,7 @@ function onFindEsc(e: KeyboardEvent): void {
  */
 function onEscCapture(e: KeyboardEvent): void {
   if (e.key === '/') return onSlash(e)
-  if (e.key !== 'Escape' || ui.anyPopoverOpen || store.dialog || workers.endingId) return
-  // The worker dialog is a dialog too: it takes its own Esc.
-  if (workers.dialog) return
-  if (newOpen.value) {
-    e.preventDefault()
-    e.stopPropagation()
-    newOpen.value = false
-    newMenu.value?.focusTrigger()
-    return
-  }
+  if (e.key !== 'Escape' || covered()) return
   if (store.nav.view !== 'main') {
     e.preventDefault()
     e.stopPropagation()
@@ -222,7 +249,7 @@ function takesText(el: EventTarget | null): boolean {
 /** `/` focuses the search on the main screen (PRD §7.17), unless something else has the keys. */
 function onSlash(e: KeyboardEvent): void {
   if (e.ctrlKey || e.metaKey || e.altKey || takesText(e.target)) return
-  if (ui.anyPopoverOpen || store.dialog || store.nav.view !== 'main' || !findInput.value) return
+  if (covered() || store.nav.view !== 'main' || !findInput.value) return
   e.preventDefault()
   findInput.value.focus()
 }
@@ -480,6 +507,50 @@ const detailName = computed(() => {
         <!-- Nothing is set up for it until a row exists: opening with none costs nothing (AC-12). -->
         <AutomationsNeedsYou v-if="store.needs.length > 0 && !searching" />
 
+        <section
+          v-if="shownBots.length > 0"
+          data-dsqa-part="section"
+          data-section="bots"
+          class="flex min-w-0 flex-col gap-2.5"
+          :aria-label="$t('automations.bots.title')"
+        >
+          <div data-dsqa-part="section-header" class="flex h-6 min-w-0 items-center gap-2">
+            <UserRound
+              :size="14"
+              :stroke-width="1.7"
+              class="flex-none text-text-3"
+              aria-hidden="true"
+            />
+            <h2
+              data-dsqa-part="section-name"
+              class="text-[13px] leading-[18px] font-semibold whitespace-nowrap text-text"
+            >
+              {{ $t('automations.bots.title') }}
+            </h2>
+            <span
+              data-dsqa-part="section-count"
+              class="font-mono text-[11px] leading-4 text-text-3"
+              >{{ shownBots.length }}</span
+            >
+            <span
+              data-dsqa-part="section-definition"
+              class="min-w-0 truncate text-[11px] leading-4 text-text-3 @max-[760px]:hidden"
+              >{{ $t('automations.bots.def') }}</span
+            >
+          </div>
+          <div class="flex min-w-0 flex-col gap-3">
+            <BotCard
+              v-for="row in shownBots"
+              :key="row.bot.id"
+              :row="row"
+              :name-of="nameOf"
+              :routine-name="routineName"
+              @open="bots.openEdit(row.bot.id)"
+              @talk="bots.talk(row.bot.id)"
+            />
+          </div>
+        </section>
+
         <WorkersSection
           v-if="workers.loaded && (!searching || workerHits)"
           :workers="visibleWorkers"
@@ -493,7 +564,7 @@ const detailName = computed(() => {
         />
 
         <div
-          v-if="searching && visible.length === 0 && !workerHits"
+          v-if="searching && visible.length === 0 && !workerHits && shownBots.length === 0"
           data-dsqa-part="no-hits"
           class="flex min-h-14 items-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-border px-3.5 text-[12.5px] text-text-3"
         >
@@ -639,6 +710,7 @@ const detailName = computed(() => {
     />
     <!-- New, Edit, Delete and New here only set the store's one `dialog` state; this draws it.
          Mounted only while that state is set, for the same reason (AC-12). -->
+    <BotDialog v-if="bots.dialog" />
     <AutomationDialog v-if="store.dialog" />
     <Dialog
       v-if="workers.endingId"
@@ -703,7 +775,13 @@ const detailName = computed(() => {
             <X :size="11" :stroke-width="1.7" />
           </button>
         </label>
-        <AutomationsNewMenu ref="newMenu" v-model:open="newOpen" />
+        <AutomationsNewMenu
+          v-model:open="newOpen"
+          data-dsqa-part="new-button"
+          :label="$t('automations.new')"
+          :refused="refusedNew"
+          @pick="(kind) => onNew(kind)"
+        />
       </template>
       <template v-else>
         <button
@@ -810,17 +888,14 @@ const detailName = computed(() => {
             <CircleStop v-else :size="12" :stroke-width="1.7" aria-hidden="true" />
           </Button>
         </template>
-        <Button
+        <AutomationsNewMenu
           v-else-if="store.nav.view === 'project'"
-          variant="primary"
-          size="xs"
+          v-model:open="newOpen"
           data-action="new-here"
-          :disabled="!!store.readOnly"
-          :title="readOnlyTip"
-          @click="store.openNew(store.nav.id)"
-        >
-          <Plus :size="13" :stroke-width="1.7" aria-hidden="true" />{{ $t('automations.newHere') }}
-        </Button>
+          :label="$t('automations.newHere')"
+          :refused="refusedNew"
+          @pick="(kind) => store.nav.view === 'project' && onNew(kind, store.nav.id)"
+        />
       </template>
     </Teleport>
   </div>
