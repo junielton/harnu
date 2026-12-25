@@ -536,13 +536,10 @@ async function covers(
   try {
     const at = await nearestReal(cwd)
     const gitDir = await gitDirOf(at)
-    for (const p of places) {
-      const root = await nearestReal(p)
-      if (within(root, at)) return true
-      // The same repository, whichever worktree of it.
-      if (gitDir && (await gitDirOf(root)) === gitDir) return true
-    }
-    return false
+    const roots = await Promise.all([...places].map(nearestReal))
+    if (roots.some((root) => within(root, at))) return true
+    // The same repository, whichever worktree of it.
+    return !!gitDir && (await Promise.all(roots.map(gitDirOf))).includes(gitDir)
   } catch {
     return true
   }
