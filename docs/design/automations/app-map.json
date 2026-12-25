@@ -89,169 +89,370 @@
     ".day": "[data-dsqa-part=bot-card] [data-dsqa-part=path]",
     ".day .nd": "[data-dsqa-part=bot-card] [data-dsqa-part=path-node]",
     ".day .tm": "[data-dsqa-part=bot-card] [data-dsqa-part=path-note]",
-    ".ar .av.xs": "[data-dsqa-part=automation-row] [data-dsqa-part=owner]"
+    ".ar .av.xs": "[data-dsqa-part=automation-row] [data-dsqa-part=owner]",
+    "[data-dsqa-part=today] .tl": "[data-dsqa-part=bot-detail] [data-dsqa-part=today-row]",
+    "[data-dsqa-part=proposals] .tl": "[data-dsqa-part=bot-detail] [data-dsqa-part=proposal-row]",
+    "[data-dsqa-part=routines] .tl": "[data-dsqa-part=bot-detail] [data-dsqa-part=routine-row]",
+    "[data-dsqa-part=proposals]": "[data-dsqa-part=bot-detail] [data-dsqa-part=proposals]",
+    "[data-dsqa-part=proposal-change] dd": "[data-dsqa-part=bot-detail] [data-dsqa-part=proposal-change] dd"
   },
   "states": {
     "overview:p4": {
       "fixture": "tests/e2e/ci/fixtures/automations/p4",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "wait": "[data-dsqa-part=needs-row]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "wait": "[data-dsqa-part=needs-row]"
+        }
       ]
     },
     "overview:by-subject": {
       "fixture": "tests/e2e/ci/fixtures/automations/by-subject",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=group-toggle] [data-group=subject]" },
-        { "wait": "[data-dsqa-part=group-header]" },
-        { "wait": "[data-dsqa-part=owner]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=group-toggle] [data-group=subject]"
+        },
+        {
+          "wait": "[data-dsqa-part=group-header]"
+        },
+        {
+          "wait": "[data-dsqa-part=owner]"
+        }
       ]
     },
     "overview:p4-quiet": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "wait": "[data-dsqa-part=automation-row]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "wait": "[data-dsqa-part=automation-row]"
+        }
       ]
     },
     "overview:p4-empty": {
       "fixture": "tests/e2e/ci/fixtures/automations/empty",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "wait": "[data-dsqa-part=first-use]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "wait": "[data-dsqa-part=first-use]"
+        }
       ]
     },
     "overview:p4-search": {
       "fixture": "tests/e2e/ci/fixtures/automations/p4",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "fill": ["[data-dsqa-part=find] input", "dependency"], "settleMs": 200 },
-        { "wait": "[data-dsqa-part=automation-row]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "fill": ["[data-dsqa-part=find] input", "dependency"],
+          "settleMs": 200
+        },
+        {
+          "wait": "[data-dsqa-part=automation-row]"
+        }
       ]
     },
     "overview:p4-new-automation": {
       "fixture": "tests/e2e/ci/fixtures/automations/p4",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=new-button]" },
-        { "click": "[data-dsqa-part=new-menu] [data-menu-item=automation]" },
-        { "wait": "[role=dialog]", "settleMs": 300 },
-        { "click": "[data-dsqa-part=choices] [role=radio][data-tone=red]" },
-        { "wait": "[data-dsqa-part=red-note]", "settleMs": 200 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=new-button]"
+        },
+        {
+          "click": "[data-dsqa-part=new-menu] [data-menu-item=automation]"
+        },
+        {
+          "wait": "[role=dialog]",
+          "settleMs": 300
+        },
+        {
+          "click": "[data-dsqa-part=choices] [role=radio][data-tone=red]"
+        },
+        {
+          "wait": "[data-dsqa-part=red-note]",
+          "settleMs": 200
+        }
       ]
     },
     "overview:after-update-review": {
       "fixture": "tests/e2e/ci/fixtures/automations/after-update",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=needs-row][data-row-id=watchdogs] [data-action=review]" },
-        { "wait": "[role=dialog]", "settleMs": 300 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=needs-row][data-row-id=watchdogs] [data-action=review]"
+        },
+        {
+          "wait": "[role=dialog]",
+          "settleMs": 300
+        }
       ]
     },
     "automation:default": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "wait": "[data-dsqa-part=runs]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "wait": "[data-dsqa-part=runs]"
+        }
       ]
     },
     "automation:run-open": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-dsqa-part=runs] [data-dsqa-part=run-row]:nth-of-type(2)" },
-        { "wait": "[data-dsqa-part=run-result]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-dsqa-part=runs] [data-dsqa-part=run-row]:nth-of-type(2)"
+        },
+        {
+          "wait": "[data-dsqa-part=run-result]"
+        }
       ]
     },
     "automation:failing": {
       "fixture": "tests/e2e/ci/fixtures/automations/p4",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "wait": "[data-dsqa-part=strip]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "wait": "[data-dsqa-part=strip]"
+        }
       ]
     },
     "automation:off": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-dsqa-part=switch]" },
-        { "wait": "[data-dsqa-part=strip]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-dsqa-part=switch]"
+        },
+        {
+          "wait": "[data-dsqa-part=strip]"
+        }
       ]
     },
     "automation:p4-edit-trigger": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-action=edit]" },
-        { "click": "[role=dialog] [data-test=add-trigger]" },
-        { "wait": "[data-dsqa-part=trigger-picker]", "settleMs": 200 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-action=edit]"
+        },
+        {
+          "click": "[role=dialog] [data-test=add-trigger]"
+        },
+        {
+          "wait": "[data-dsqa-part=trigger-picker]",
+          "settleMs": 200
+        }
       ]
     },
     "automation:p4-edit-interval": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-action=edit]" },
-        { "click": "[role=dialog] [data-test=trigger-edit]" },
-        { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=minutes-field]", "settleMs": 200 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-action=edit]"
+        },
+        {
+          "click": "[role=dialog] [data-test=trigger-edit]"
+        },
+        {
+          "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=minutes-field]",
+          "settleMs": 200
+        }
       ]
     },
     "automation:p4-edit-times": {
       "fixture": "tests/e2e/ci/fixtures/automations/edit-times",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-action=edit]" },
-        { "click": "[role=dialog] [data-test=trigger-edit]" },
-        { "click": "[data-dsqa-part=when-editor] .seg button:nth-of-type(2)" },
-        { "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=time-list]", "settleMs": 200 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-action=edit]"
+        },
+        {
+          "click": "[role=dialog] [data-test=trigger-edit]"
+        },
+        {
+          "click": "[data-dsqa-part=when-editor] .seg button:nth-of-type(2)"
+        },
+        {
+          "wait": "[data-dsqa-part=when-editor] [data-dsqa-part=time-list]",
+          "settleMs": 200
+        }
       ]
     },
     "automation:p4-edit-more": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-action=edit]" },
-        { "click": "[role=dialog] [data-test=more]" },
-        { "wait": "[role=dialog]", "settleMs": 300 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-action=edit]"
+        },
+        {
+          "click": "[role=dialog] [data-test=more]"
+        },
+        {
+          "wait": "[role=dialog]",
+          "settleMs": 300
+        }
       ]
     },
     "automation:delete": {
       "fixture": "tests/e2e/ci/fixtures/automations/quiet",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]" },
-        { "click": "[data-action=delete]" },
-        { "wait": "[role=dialog]", "settleMs": 300 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=automation-row][data-automation-id=pr-review]"
+        },
+        {
+          "click": "[data-action=delete]"
+        },
+        {
+          "wait": "[role=dialog]",
+          "settleMs": 300
+        }
       ]
     },
     "footer-pill:needs-you": {
       "fixture": "tests/e2e/ci/fixtures/automations/p4",
       "frame": "body",
-      "steps": [{ "wait": "[data-dsqa=automations-footer-pill]" }]
+      "steps": [
+        {
+          "wait": "[data-dsqa=automations-footer-pill]"
+        }
+      ]
     },
     "overview:default": {
       "fixture": "tests/e2e/ci/fixtures/automations/bots",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "wait": "[data-dsqa-part=bot-card]" }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "wait": "[data-dsqa-part=bot-card]"
+        }
       ]
     },
     "overview:new-bot": {
       "fixture": "tests/e2e/ci/fixtures/automations/bots",
       "steps": [
-        { "click": "[data-dsqa=automations-footer-pill]" },
-        { "click": "[data-dsqa-part=new-button]" },
-        { "click": "[data-dsqa-part=new-menu] [data-menu-item=bot]" },
-        { "wait": "[role=dialog]", "settleMs": 300 }
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=new-button]"
+        },
+        {
+          "click": "[data-dsqa-part=new-menu] [data-menu-item=bot]"
+        },
+        {
+          "wait": "[role=dialog]",
+          "settleMs": 300
+        }
+      ]
+    },
+    "bot:default": {
+      "fixture": "tests/e2e/ci/fixtures/automations/bot",
+      "steps": [
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=bot-card] [data-action=open-bot]"
+        },
+        {
+          "wait": "[data-dsqa-part=proposal-row]"
+        }
+      ]
+    },
+    "bot:first-day": {
+      "fixture": "tests/e2e/ci/fixtures/automations/bot-first-day",
+      "steps": [
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=bot-card] [data-action=open-bot]"
+        },
+        {
+          "wait": "[data-dsqa-part=today-row]"
+        }
+      ]
+    },
+    "bot:proposal-open": {
+      "fixture": "tests/e2e/ci/fixtures/automations/bot",
+      "steps": [
+        {
+          "click": "[data-dsqa=automations-footer-pill]"
+        },
+        {
+          "click": "[data-dsqa-part=bot-card] [data-action=open-bot]"
+        },
+        {
+          "wait": "[data-dsqa-part=proposal-row]"
+        },
+        {
+          "click": "[data-dsqa-part=proposal-row]:nth-of-type(2) [data-row-main]"
+        },
+        {
+          "wait": "[data-dsqa-part=proposal-change]"
+        }
       ]
     }
   }
