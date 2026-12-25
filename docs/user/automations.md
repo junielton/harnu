@@ -143,7 +143,7 @@ In a project, a bot's folder is `.harnu/bots/<name>`; a general bot's is `~/Harn
 
 ### Its card
 
-Each bot has a card with the last useful thing it did, where it lives and when it runs next. The line of points is its day: a full point ran, the ring in the bot's colour is next, a grey ring is later, and a red one did not run at its time. At most five points show; **+3** at the end means three more today. A bot with nothing planned says so.
+Each bot has a card with the last useful thing it did, where it lives and when it runs next. The line of points is its day: a full point ran, a full red point with **Failed** ran and failed, a pulsing ring with **Running** runs now, the ring in the bot's colour is next, a grey ring is later, and a red ring with **Did not run** did not run at its time. At most five points show. **+3** at the end means three more to come today; **+3** at the start means three earlier ones. A bot with nothing planned says so.
 
 - **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, the bot can only read there, and Harnu tells you.
 - **Click the card** to change its name, who it is or its routines. Switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**.

@@ -192,6 +192,12 @@ describe('the card', () => {
     const [card] = cards()
     expect(card.get('[data-dsqa-part="bot-caption"]').text()).toBe('notes')
     expect(card.get('[data-dsqa-part="bot-line"]').classes()).not.toContain('truncate')
+    // Nor does its track: what is to come is later, and no point is the current one.
+    expect(card.findAll('li[data-state]').map((li) => li.attributes('data-state'))).toEqual([
+      'passed',
+      'later'
+    ])
+    expect(card.find('[aria-current]').exists()).toBe(false)
     await open([bot()])
     expect(cards()[0].get('[data-dsqa-part="bot-caption"]').text()).toMatch(/^notes · next at /)
     expect(cards()[0].get('[data-dsqa-part="bot-line"]').classes()).toContain('truncate')

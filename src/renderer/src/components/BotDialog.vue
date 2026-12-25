@@ -15,6 +15,7 @@ import type { AutomationDraft } from '../lib/automation-form'
 import { describeAutomation, refusalText, type Translate } from '../lib/automations-view'
 import {
   blockedText,
+  causeOf,
   BOT_NAME_LIMIT,
   BOT_WHO_LIMIT,
   clampBytes,
@@ -60,10 +61,10 @@ const refused = ref<BotRefusal | null>(null)
 const failed = ref('')
 
 // The form is mounted open, so the dialog never sees itself close: it gives the focus back here.
-const opener = document.activeElement
+let back = document.activeElement
 onBeforeUnmount(async () => {
   await nextTick()
-  if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+  if (back instanceof HTMLElement && back.isConnected) back.focus()
 })
 
 onMounted(async () => {
@@ -77,7 +78,7 @@ onMounted(async () => {
     row.value = got.row
     who.value = whoWas.value = got.who
   } catch (err) {
-    failed.value = refusalText(err)
+    failed.value = causeOf(err)
   }
 })
 
@@ -151,6 +152,16 @@ function onRoutine(draft: AutomationDraft): void {
   else added.value[index] = draft
   editingRoutine.value = null
 }
+const addButton = ref<InstanceType<typeof Button>>()
+const addedList = ref<HTMLElement>()
+/** The button goes with its row: the next row not saved yet has the focus then, or Add. */
+async function dropRoutine(index: number): Promise<void> {
+  added.value.splice(index, 1)
+  await nextTick()
+  const rows = addedList.value?.querySelectorAll<HTMLElement>('[data-added]')
+  const next = rows?.[index]?.querySelector<HTMLElement>('[data-action="edit-routine"]')
+  ;(next ?? (addButton.value?.$el as HTMLElement | undefined))?.focus()
+}
 const routineText = (r: Pick<AutomationDraft, 'name' | 'triggers'>): string =>
   t('automations.rule.row', { when: r.name.trim(), where: describeAutomation(r, translate, 'row') })
 
@@ -193,7 +204,7 @@ async function act(what: () => Promise<BotRefusal | null>): Promise<void> {
     refused.value = await what()
     if (!refused.value) bots.closeDialog()
   } catch (err) {
-    failed.value = refusalText(err)
+    failed.value = `${t('automations.notSaved')} ${causeOf(err)}`
   } finally {
     busy.value = false
   }
@@ -220,9 +231,20 @@ function onSave(): Promise<void> | void {
 
 // ── Remove ───────────────────────────────────────────────────────────────────────────────────────
 const removing = ref(false)
+/** Where the focus goes when this bot's card is gone: the next card, or New. */
+function besideCard(): Element | null {
+  const cards = [...document.querySelectorAll('[data-dsqa-part="bot-card"]')]
+  const at = cards.findIndex((c) => c.getAttribute('data-bot-id') === id)
+  return (
+    cards[at + 1]?.querySelector('[data-action="open-bot"]') ??
+    document.querySelector('[data-dsqa-part="new-button"]')
+  )
+}
 async function onRemove(): Promise<void> {
   if (id === undefined) return
+  const after = besideCard()
   await act(() => bots.remove(id))
+  if (bots.dialog === null) back = after
   // Refused: the form says why.
   removing.value = false
 }
@@ -341,7 +363,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
       <div :class="FIELD" data-field="routines">
         <span :class="LABEL">{{ $t('automations.bot.routines') }}</span>
         <div class="min-w-0">
-          <ul v-if="own.length + added.length > 0" class="bot-routines">
+          <ul v-if="own.length + added.length > 0" ref="addedList" class="bot-routines">
             <li v-for="a in own" :key="a.id" data-test="routine-row">
               <component
                 :is="SUBJECT_ICON[a.subject]"
@@ -367,7 +389,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
                 @update:model-value="(on) => automations.setEnabled(a.id, on)"
               />
             </li>
-            <li v-for="(a, i) in added" :key="i" data-test="routine-row">
+            <li v-for="(a, i) in added" :key="i" data-test="routine-row" data-added>
               <component
                 :is="SUBJECT_ICON[a.subject]"
                 :size="14"
@@ -390,7 +412,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
                 class="flex size-[22px] flex-none items-center justify-center rounded text-text-3 transition-colors duration-(--dur-fast) ease-(--ease) hover:bg-surface-2 hover:text-text"
                 :title="$t('automations.form.removeProject', { name: a.name })"
                 :aria-label="$t('automations.form.removeProject', { name: a.name })"
-                @click="added.splice(i, 1)"
+                @click="dropRoutine(i)"
               >
                 <X :size="13" :stroke-width="1.7" aria-hidden="true" />
               </button>
@@ -400,6 +422,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
           <div class="flex items-start gap-3">
             <p class="min-w-0 flex-1" :class="HINT">{{ $t('automations.bot.routinesHint') }}</p>
             <Button
+              ref="addButton"
               variant="ghost"
               size="xs"
               class="mt-1"

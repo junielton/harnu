@@ -8,7 +8,11 @@ import type { PathPoint } from '../../lib/bots-view'
 
 defineProps<{
   points: readonly PathPoint[]
-  /** How many points are left out: "+{n}" after the last one. */
+  /** How many points that are past are left out: "+{n}" before the first one. */
+  earlier?: number
+  /** The tooltip of that "+{n}". */
+  earlierLabel?: string
+  /** How many points still to come are left out: "+{n}" after the last one. */
   more?: number
   /** The tooltip of "+{n}". */
   moreLabel?: string
@@ -20,13 +24,27 @@ defineProps<{
 <template>
   <ol class="finish-path" data-size="md" data-dsqa-part="path" :aria-label="label">
     <li
+      v-if="earlier"
+      class="path-more path-earlier"
+      data-dsqa-part="path-earlier"
+      :title="earlierLabel"
+      :aria-label="earlierLabel"
+    >
+      +{{ earlier }}
+    </li>
+    <li
       v-for="p in points"
       :key="p.key"
       :data-state="p.state"
       :aria-current="p.now ? 'step' : undefined"
       :title="[p.label, p.note, p.word].filter(Boolean).join(' · ')"
     >
-      <span class="path-node" data-dsqa-part="path-node" aria-hidden="true" />
+      <span
+        class="path-node"
+        :class="p.state === 'running' ? 'anim-pulse-halo' : undefined"
+        data-dsqa-part="path-node"
+        aria-hidden="true"
+      />
       <span class="path-label">{{ p.label }}</span>
       <span
         v-if="p.note"
@@ -93,6 +111,10 @@ li[data-state] + li[data-state='passed']::before {
   border-color: var(--fh);
   background: var(--fh);
 }
+[data-state='running'] .path-node {
+  --pulse-from: 0.56;
+}
+[data-state='running'] .path-node,
 [data-state='current'] .path-node {
   border-color: var(--fh);
   background: color-mix(in srgb, var(--fh) 18%, transparent);
@@ -104,6 +126,10 @@ li[data-state] + li[data-state='passed']::before {
 [data-state='stopped'] .path-node {
   border-color: var(--color-red);
   background: var(--color-red-soft);
+}
+[data-state='failed'] .path-node {
+  border-color: var(--color-red);
+  background: var(--color-red);
 }
 .path-label,
 .path-note {
@@ -118,6 +144,7 @@ li[data-state] + li[data-state='passed']::before {
   font-size: 11px;
   line-height: 16px;
 }
+[data-state='running'] .path-label,
 [data-state='current'] .path-label {
   color: var(--color-text);
   font-weight: 500;
@@ -140,5 +167,8 @@ li[data-state] + li[data-state='passed']::before {
   color: var(--color-text-3);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+.path-earlier {
+  padding: 0 8px 0 0;
 }
 </style>
