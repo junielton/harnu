@@ -68,6 +68,8 @@ type StartedBy =
   operator chose another. A repo bot's routine has `folders: [the project]`. A general bot's has its home, or
   one or more projects. Main enforces it on every save, whichever dialog it comes from; the automation dialog
   shows the project field of a repo bot's routine as fixed.
+- **A removed bot** leaves `{ id, home }` in `removedBots` of `automations.json`, in the write that removes it. Its files stay, and
+  this is how every later gate knows to close them. An entry that cannot be read makes the store read-only, as a damaged bot does.
 - **Answered proposals** are dropped from the store after 30 days.
 - **Writing.** `scheduler-shell.ts` exports `transactBots(decide)`, over `writableStore().transact` and
   `settleEdits`, so a bot and its routines change in one write. Every save of an automation passes
@@ -199,8 +201,9 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   other `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, `--allowedTools`, `--permission-mode` or
   bypass flag is a problem.
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
-  for a file and `Edit(//abs/path/**)` for a folder, with `\`, `*`, `?`, `[` and `]` in the path escaped by a `\`. A tool is allowed by its name, a verb by
-  `mcp__harnu__<verb>`.
+  for a file and `Edit(//abs/path/**)` for a folder, with `*`, `[` and `]` in the path escaped by a `\`. `?` and `\` cannot be escaped that way: such a rule matches nothing
+  (measured). A deny rule writes both as `?`, which also closes a neighbour that differs in that one character. An allow rule writes
+  them as `\x3f` and `\x5c`, which open that folder alone. A tool is allowed by its name, a verb by `mcp__harnu__<verb>`.
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
   there that contains the token is not in the list. The companion has a token of its own, so AC-1 names its file.
@@ -208,18 +211,20 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   sandbox's `denyRead` in columns with a shell. `buildGate` stays pure; `src/main/bots/private-files.ts` lists the disk, and
   `prepareBotSession` asks it again at every start, resume and fork:
   - **other bots' homes** (`homesOnDisk`): in `~/Harnu/bots/` and in `.harnu/bots/` of every project Harnu knows (pinned,
-    hidden, with sessions of Claude Code, of a bot or an automation, and the worktrees of this repository), and the homes in the store and in the
-    session records. A folder of bots its own home is not in is one entry, whole. They are protected from writing too. A
+    hidden, with sessions of Claude Code, of a bot or an automation, and the worktrees of this repository), and the homes in the store,
+    those of removed bots too (`removedBots`), and in the session records. A home that cannot be looked at stays closed, by its
+    name; only one that is gone is left out. A folder of bots its own home is not in is one entry, whole. They are protected from writing too. A
     link in a `bots` folder counts only when it leads to a home, because a bot can plant one;
   - **Claude Code's files** (`privateFiles`): `.claude.json` in the home folder and in `CLAUDE_CONFIG_DIR`; and in
-    `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `history.jsonl`, `.config.json`, `projects/`,
-    `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/` and
-    `daemon/`; named whether they exist or not, and with every copy of the files that lies beside them;
+    `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
+    `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
+    `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
 - **Links:** each path is also named by its real place. The file tools and the sandbox compare real places, so other
   capitals and `/System/Volumes/Data` do not get round a rule (measured, `docs/dev/bot-gate-probe.md`).
 - **When the list cannot be worked out**, the session does not start: `homeFailed`, with the place that could not be
-  listed. One exception: the `bots` folder of another project, which may be on a disk that is away. It is closed whole
+  listed. That is also so when a session record is damaged and its bot is in neither `bots` nor `removedBots`: the record is then the
+  only thing that knew where a home is. One exception: the `bots` folder of another project, which may be on a disk that is away. It is closed whole
   instead, which is wider and not shorter.
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
