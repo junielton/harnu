@@ -58,7 +58,7 @@ const track = computed(() => dayTrack(props.row.today, props.routineName, transl
         type="button"
         data-action="open-bot"
         data-dsqa-part="bot-name"
-        class="no-default-ring block max-w-full truncate self-start text-left text-[13px] leading-[18px] font-semibold text-text"
+        class="no-default-ring block max-w-full outline-none truncate self-start text-left text-[13px] leading-[18px] font-semibold text-text"
         :title="row.bot.name"
       >
         {{ row.bot.name }}
