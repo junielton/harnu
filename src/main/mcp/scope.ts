@@ -19,6 +19,7 @@
  * | `verifier` | the same; its `mission_settle_ac` settles a step it did not build        | one session, mission, step |
  * | `observer` | the observe allowlist's read verbs (`OBSERVE_MCP_ALLOW`), `mission_get`, `mission_list` | one folder |
  * | `run`      | every catalog verb (what an act tick held on the shared config)          | one automation run         |
+ * | `bot`      | the closed list of its column ({@link botVerbs})                        | one bot's session, its repository |
  *
  * Automations P5 S-12 (R-7): a `run` credential is minted per _Make changes_ run. It narrows nothing; it
  * names the run, so the sessions it starts, the cards it stamps and the turns its messages cause can be
@@ -43,7 +44,8 @@ import { isBareSessionUuid } from '../../shared/session-id'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import * as path from 'node:path'
 import { mcpToolName } from './config-file'
-import { OBSERVE_MCP_ALLOW } from '../scheduler-core'
+import { OBSERVE_ALLOW_VERBS, OBSERVE_MCP_ALLOW } from '../scheduler-core'
+import type { BotColumn } from '../bots/gate-core'
 import { MCP_TOOLS } from './tool-catalog'
 
 // ---- Roles and what each holds ---------------------------------------------------------
@@ -64,6 +66,7 @@ export type Scope =
   | { role: 'observer'; folder: string }
   | RunScope
   | JobScope
+  | BotScope
 
 /** Automations P5 S-12: one _Make changes_ run of one automation in one project. */
 export interface RunScope {
@@ -87,8 +90,21 @@ export interface JobScope {
   sessionId: string
 }
 
-/** A step or observer credential: the roles the server narrows. */
-export type NarrowScope = Exclude<Scope, RunScope | JobScope>
+/** Automations P8 S-3: one session of a bot. Its column decides its verbs; its folder, its repository. */
+export interface BotScope {
+  role: 'bot'
+  botId: string
+  /** A child has no verbs, so no credential is minted for one. */
+  column: Exclude<BotColumn, 'child'>
+  /** The folder the session works in. */
+  folder: string
+  sessionId: string
+  /** The routine, when the session is a run of one. */
+  automationId?: string
+}
+
+/** A step or observer credential: the roles the server narrows to one step or one folder. */
+export type NarrowScope = Exclude<Scope, RunScope | JobScope | BotScope>
 
 /**
  * What an observe tick may call, by name: the allowlist the Scheduler's tick already uses
@@ -122,6 +138,39 @@ export const SCOPED_VERBS: Readonly<Record<ScopedRole, readonly string[]>> = {
   job: MCP_TOOLS.map((t) => t.op)
 }
 
+/** The read-only list: an observe tick's, without the two that write into a page, plus two that tell. */
+const BOT_READ_VERBS: readonly string[] = [
+  ...OBSERVE_ALLOW_VERBS.filter((v) => v !== 'browser_set_data' && v !== 'browser_patch'),
+  'open_file',
+  'your_move'
+]
+const BOT_WORK_VERBS: readonly string[] = [
+  ...BOT_READ_VERBS,
+  'create_session',
+  'submit_manifest',
+  'move_card',
+  'create_worktree',
+  'message_session'
+]
+
+/** What a bot's session may call: a closed list per column, so a verb added later is refused. */
+export function botVerbs(column: BotColumn): readonly string[] {
+  switch (column) {
+    case 'read-only':
+    case 'talk-no-sandbox':
+      return BOT_READ_VERBS
+    case 'make-changes':
+    case 'talk':
+      return BOT_WORK_VERBS
+    case 'child':
+      return []
+  }
+}
+
+/** The verbs a credential's session is offered. */
+export const verbsOf = (scope: Scope): readonly string[] =>
+  scope.role === 'bot' ? botVerbs(scope.column) : SCOPED_VERBS[scope.role]
+
 /**
  * A worker built its step by definition, so its `mission_settle_ac` records a claim and never settles,
  * whether or not the dispatch managed to put a `session` link on the step.
@@ -130,6 +179,7 @@ export const claimsOnly = (scope: Scope): boolean => scope.role === 'worker'
 
 /** Whether a scope is a run's (S-12), which the server leaves unnarrowed. */
 export const isRunScope = (scope: Scope): scope is RunScope => scope.role === 'run'
+export const isBotScope = (scope: Scope): scope is BotScope => scope.role === 'bot'
 
 /** Whether a scope is a worker job's (P6), which the server leaves unnarrowed too. */
 export const isJobScope = (scope: Scope): scope is JobScope => scope.role === 'job'
@@ -144,7 +194,7 @@ const STEP_VERBS: ReadonlySet<string> = new Set([
 
 /** `mcp__harnu__<verb>` for each verb of the role: the `--allowedTools` rules of the spawned session. */
 export function scopedAllowedTools(scope: Scope): string[] {
-  return SCOPED_VERBS[scope.role].map((verb) => mcpToolName(verb))
+  return verbsOf(scope).map((verb) => mcpToolName(verb))
 }
 
 // ---- The credential --------------------------------------------------------------------
@@ -155,27 +205,36 @@ function canonical(scope: Scope): string {
   return JSON.stringify(
     scope.role === 'observer'
       ? { role: scope.role, folder: scope.folder }
-      : scope.role === 'run'
+      : scope.role === 'bot'
         ? {
             role: scope.role,
-            automationId: scope.automationId,
+            botId: scope.botId,
+            column: scope.column,
             folder: scope.folder,
-            sessionId: scope.sessionId
+            sessionId: scope.sessionId,
+            ...(scope.automationId ? { automationId: scope.automationId } : {})
           }
-        : scope.role === 'job'
+        : scope.role === 'run'
           ? {
               role: scope.role,
-              workerId: scope.workerId,
+              automationId: scope.automationId,
               folder: scope.folder,
               sessionId: scope.sessionId
             }
-          : {
-              role: scope.role,
-              sessionId: scope.sessionId,
-              folder: scope.folder,
-              missionId: scope.missionId,
-              stepId: scope.stepId
-            }
+          : scope.role === 'job'
+            ? {
+                role: scope.role,
+                workerId: scope.workerId,
+                folder: scope.folder,
+                sessionId: scope.sessionId
+              }
+            : {
+                role: scope.role,
+                sessionId: scope.sessionId,
+                folder: scope.folder,
+                missionId: scope.missionId,
+                stepId: scope.stepId
+              }
   )
 }
 
@@ -189,6 +248,13 @@ export function mintScopedBearer(secret: string, scope: Scope): string {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined)
+
+const BOT_COLUMNS: readonly BotScope['column'][] = [
+  'read-only',
+  'make-changes',
+  'talk',
+  'talk-no-sandbox'
+]
 
 /** The scope a bearer was minted for, or `null` for anything else (the main secret, a forgery, garbage). */
 export function verifyScopedBearer(secret: string, presented: string): Scope | null {
@@ -220,6 +286,20 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
     if (!workerId || !sessionId || !isBareSessionUuid(sessionId)) return null
     return { role: 'job', workerId, folder, sessionId }
   }
+  if (raw.role === 'bot') {
+    const botId = str(raw.botId)
+    const column = BOT_COLUMNS.find((c) => c === raw.column)
+    const automationId = str(raw.automationId)
+    if (!botId || !column || !sessionId || !isBareSessionUuid(sessionId)) return null
+    return {
+      role: 'bot',
+      botId,
+      column,
+      folder,
+      sessionId,
+      ...(automationId ? { automationId } : {})
+    }
+  }
   const missionId = str(raw.missionId)
   const stepId = str(raw.stepId)
   if ((raw.role !== 'worker' && raw.role !== 'verifier') || !sessionId || !missionId || !stepId) {
@@ -233,6 +313,7 @@ export function verifyScopedBearer(secret: string, presented: string): Scope | n
 export function scopeKey(scope: Scope): string {
   if (scope.role === 'run') return `scoped:run:${scope.sessionId}`
   if (scope.role === 'job') return `scoped:job:${scope.sessionId}`
+  if (scope.role === 'bot') return `scoped:bot:${scope.botId}:${scope.sessionId}:${scope.column}`
   return scope.role === 'observer'
     ? `scoped:observer:${scope.folder}`
     : `scoped:${scope.role}:${scope.sessionId}:${scope.missionId}:${scope.stepId}`
@@ -249,6 +330,13 @@ const samePath = (a: string, b: string): boolean => path.resolve(a) === path.res
 export interface ScopeLookups {
   paneFolder?: (paneId: string) => string | undefined
   terminalFolder?: (terminalId: string) => string | undefined
+  /**
+   * A bot's: whether a path is in its repository or a worktree of it (`top`: is one of those itself), and
+   * which sessions are whose.
+   */
+  inRepo?: (p: string, top?: boolean) => boolean
+  sessionFolder?: (sessionId: string) => string | undefined
+  isChild?: (sessionId: string) => boolean
 }
 
 /** The keys a verb's catalog schema takes (looking through a refine), so "addresses a pane" is read, not listed. */
@@ -293,6 +381,7 @@ export function scopeCallRefusal(input: {
   // A run or a worker holds every verb and is bound to nothing it calls: what it may do is what an act
   // tick, or any new session of the project, could.
   if (scope.role === 'run' || scope.role === 'job') return { ok: true, args: input.args }
+  if (scope.role === 'bot') return botCallRefusal(op, { ...input.args }, scope, input.lookups)
   const args = { ...input.args }
   const allowed = SCOPED_VERBS[scope.role]
   if (!allowed.includes(op)) {
@@ -366,6 +455,72 @@ export function scopeCallRefusal(input: {
       )
     }
     args.stepId = scope.stepId
+  }
+  return { ok: true, args }
+}
+
+/**
+ * A bot's call. Everything it names (a folder, a file, a session, a pane, a terminal) must be in the
+ * repository of the folder it works in; what cannot be placed is refused. `get_fleet` lists as it does
+ * for an observe tick.
+ */
+function botCallRefusal(
+  op: string,
+  args: Record<string, unknown>,
+  scope: BotScope,
+  lookups: ScopeLookups
+): ScopeCall {
+  const allowed = botVerbs(scope.column)
+  if (!allowed.includes(op)) {
+    return refuse(
+      'BOT_VERB_NOT_ALLOWED',
+      `a bot may call only ${allowed.join(', ')} here; ${op} is outside that. To change a routine or bot.md, write a file in proposals/. For anything else, ask the operator with your_move.`
+    )
+  }
+  const inside = (p: string | undefined): boolean =>
+    p !== undefined && (samePath(p, scope.folder) || lookups.inRepo?.(path.resolve(p)) === true)
+  const outside = (what: string): ScopeCall =>
+    refuse(
+      'SCOPE_FOLDER',
+      `${what} is outside the repository of ${scope.folder}, or Harnu cannot tell where it is. This session reaches only that repository and its worktrees.`
+    )
+  const given = (key: string): string | undefined => str(args[key])
+
+  const keys = schemaKeys(op)
+  const folder = given('folder')
+  // Git and Claude Code read the config of the folder they start in, and a bot can make any below the top.
+  if (
+    folder !== undefined &&
+    !samePath(folder, scope.folder) &&
+    !lookups.inRepo?.(path.resolve(folder), true)
+  )
+    return refuse(
+      'SCOPE_FOLDER',
+      `${folder} is not the top of the repository of ${scope.folder} or of a worktree of it, or Harnu cannot tell. Pass one of those as folder.`
+    )
+  if (folder === undefined && keys.has('folder')) args.folder = scope.folder
+  if (op === 'open_file') {
+    const file = given('path')
+    if (file !== undefined && !inside(file)) return outside(file)
+  }
+  if (op === 'message_session') {
+    const to = given('sessionId') ?? ''
+    if (!lookups.isChild?.(to)) {
+      return refuse(
+        'BOT_NOT_ITS_CHILD',
+        `${to} is not a session this bot started, so it cannot message it. Use your_move to reach the operator.`
+      )
+    }
+  }
+  for (const [key, lookup] of [
+    ['sessionId', lookups.sessionFolder],
+    ['ownerSessionId', lookups.sessionFolder],
+    ['paneId', lookups.paneFolder],
+    ['terminalId', lookups.terminalFolder]
+  ] as const) {
+    const id = given(key)
+    if (id === undefined || id === scope.sessionId) continue
+    if (!inside(lookup?.(id))) return outside(`${key} ${id}`)
   }
   return { ok: true, args }
 }

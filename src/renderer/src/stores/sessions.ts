@@ -409,6 +409,8 @@ export interface Session {
    * supplies the gesture fallback and main fails closed to `'operator'`.
    */
   spawnedBy?: SpawnOrigin
+  /** The id main gave this start; `pty:create` must name it, or main may refuse the session. */
+  startId?: string
   /**
    * Nested parallel agents (Task-tool subagents) hard-linked to this session
    * via `<sessionId>/subagents/agent-*.jsonl` (issue #9). Seeded by the reader
@@ -4207,7 +4209,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     folderPath: string,
     prePrompt: string,
     bootOverride?: ClaudeBootConfig,
-    opts?: { select?: boolean }
+    opts?: { select?: boolean; startId?: string }
   ): DispatchCardSessionResult {
     const folder = findFolderByPath(folderPath)
     if (!folder) return { ok: false, reason: `FOLDER_NOT_FOUND: ${folderPath}` }
@@ -4235,6 +4237,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       // does not set — using that marker instead would have left every
       // manifest-dispatched session unreachable.
       spawnedBy: 'agent',
+      ...(opts?.startId ? { startId: opts.startId } : {}),
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
     }
     folder.sessions.unshift(synthetic)
@@ -4330,6 +4333,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       // T215: an agent brought this session into being, so it is in
       // `message_session`'s recipient scope from its first turn.
       spawnedBy: 'agent',
+      ...(agent.startId ? { startId: agent.startId } : {}),
       // T33-A′: the allowlisted capacity knobs (model/effort) the spawn applies.
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {})
     }
@@ -5685,6 +5689,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     'bootOverride', // New session dialog + remoteControl toggle
     'agentControlled', // MCP agent-created session (withhold mcp-config + downgrade)
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
+    'startId', // the id main gave this start
     'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
     'resumeAnyway' // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
   ])

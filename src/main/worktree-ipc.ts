@@ -33,6 +33,7 @@
  * env-bound (`child_process` + electron IPC + `node:fs`) ⇒ e2e-only per ADR-0001.
  */
 
+import { staysIn } from './bots/files'
 import { basename, dirname, join, isAbsolute, resolve } from 'node:path'
 import { readFile, mkdir, symlink, access, lstat, rm, stat, cp } from 'node:fs/promises'
 import { platform } from 'node:os'
@@ -590,6 +591,13 @@ export interface RollbackDeps {
 
 const defaultRollbackDeps: RollbackDeps = { runFile }
 
+/** Automations P8 S-3: git with every hook off, wherever the repository says its hooks are. */
+const NO_HOOKS: readonly string[] = ['-c', 'core.hooksPath=/dev/null']
+/** Roll back a worktree cut for a bot the way it was cut. */
+export const NO_HOOKS_DEPS: RollbackDeps = {
+  runFile: (file, args, opts) => runFile(file, [...NO_HOOKS, ...args], opts)
+}
+
 /**
  * Best-effort rollback of a half-provisioned worktree. `git worktree remove
  * --force` deletes the checkout but NOT the branch that `add -b` created, so a
@@ -750,7 +758,7 @@ async function resolveWorktreePlan(
   repoPath: string,
   branch: string,
   baseRef?: string,
-  opts: { fetch?: boolean } = {}
+  opts: { fetch?: boolean; bare?: boolean } = {}
 ): Promise<WorktreePlan> {
   const repoRoot = await resolveRepoRoot(repoPath)
   const sources = await readManifestSources(repoRoot)
@@ -762,9 +770,11 @@ async function resolveWorktreePlan(
   // manifest; repoRoot === repoPath in the common main-worktree case). The agent
   // never supplies the path either way — it comes from the committed `dir` template
   // + the pre-validated branch.
-  const target = manifest.dirExplicit
-    ? resolveWorktreeDir(repoRoot, manifest.dir)
-    : deriveWorktreePath(repoRoot, branch)
+  // A bot's worktree always goes to the managed place: the bot may have written that `dir`.
+  const target =
+    manifest.dirExplicit && !opts.bare
+      ? resolveWorktreeDir(repoRoot, manifest.dir)
+      : deriveWorktreePath(repoRoot, branch)
 
   // Footgun guard on the resolved target (repo root / inside .git / an ancestor).
   // Always checked, not only for manifest dirs — cheap defense in depth.
@@ -779,7 +789,10 @@ async function resolveWorktreePlan(
   const plan = planWorktreeBase(baseRef, manifest.from || 'HEAD', {
     folderIsPrimaryWorktree: await isPrimaryWorktree(repoPath)
   })
-  const probes = await probeWorktreeBase(repoRoot, repoPath, plan, { fetch: opts.fetch === true })
+  const probes = await probeWorktreeBase(repoRoot, repoPath, plan, {
+    fetch: opts.fetch === true,
+    noHooks: opts.bare === true
+  })
   const resolved = finalizeWorktreeBase(plan, probes)
   if (resolved.warning) warnings.push(resolved.warning)
   const base = resolved.base
@@ -843,7 +856,7 @@ async function probeWorktreeBase(
   repoRoot: string,
   folderPath: string,
   plan: WorktreeBasePlan,
-  opts: { fetch: boolean }
+  opts: { fetch: boolean; noHooks: boolean }
 ): Promise<WorktreeBaseProbes> {
   if (plan.kind === 'explicit') {
     // Reject an argv-injection-shaped base (leading `-`, unsafe chars) BEFORE it
@@ -875,7 +888,7 @@ async function probeWorktreeBase(
 
   let remoteRef: string | null = null
   if (target) {
-    if (opts.fetch) await fetchRemoteBranch(repoRoot, target)
+    if (opts.fetch) await fetchRemoteBranch(repoRoot, target, opts.noHooks)
     remoteRef = (await verifyRef(repoRoot, target.trackingRef)) ? target.trackingRef : null
   }
 
@@ -959,11 +972,16 @@ async function remoteDefaultBranchName(
  * askpass dialog the operator never asked for. A create must never stall on a network
  * nicety, so every prompt path is disabled and a failure just degrades to the on-disk ref.
  */
-async function fetchRemoteBranch(repoRoot: string, target: RemoteTrackingTarget): Promise<void> {
+async function fetchRemoteBranch(
+  repoRoot: string,
+  target: RemoteTrackingTarget,
+  noHooks: boolean
+): Promise<void> {
   try {
     await runFile(
       'git',
       [
+        ...(noHooks ? NO_HOOKS : []),
         '-C',
         repoRoot,
         'fetch',
@@ -1114,6 +1132,9 @@ async function repoHasCommits(repoRoot: string): Promise<boolean> {
   }
 }
 
+const linkedTarget = (target: string): Error =>
+  new Error(`BOT_LINKED_PLACE: ${target} is reached through a link, so no worktree was made there`)
+
 /**
  * Read-only dry-run for the New-worktree dialog (T32/AC5): resolve the plan the
  * exact way {@link createWorktree} does ({@link resolveWorktreePlan}) + the AC6
@@ -1211,6 +1232,11 @@ export async function createWorktree(
      * nothing — a human-cut worktree is deliberately motherless.
      */
     origin?: string
+    /**
+     * Automations P8 S-3: cut for a bot. Nothing the repository holds may run outside the gate, so no
+     * `create:`, `seed` or `setup` of its `WORKTREE.md` and no git hook.
+     */
+    bare?: boolean
   }
 ): Promise<CreateWorktreeResult> {
   // Emit a stage boundary; a misbehaving listener must never break a create.
@@ -1234,14 +1260,15 @@ export async function createWorktree(
     repoPath,
     branch,
     baseRef,
-    { fetch: !ref?.trim() }
+    { fetch: !ref?.trim(), bare: opts?.bare === true }
   )
+  const bare = opts?.bare === true
 
   // BUG-29/ADR-0005 D3: fail loudly on Windows BEFORE any mutation, when this
   // manifest will actually run a shell command (setup steps or a delegated
   // create) and no POSIX shell is resolvable — never a bare `spawn sh ENOENT`
   // after `git worktree add` already ran.
-  await assertPosixShellAvailable(manifestNeedsPosixShell(manifest))
+  if (!bare) await assertPosixShellAvailable(manifestNeedsPosixShell(manifest))
 
   // BUG-40 §3.5 / BUG-50 absorbed: cheap, non-blocking pre-flight — before the
   // target exists on disk (so it can never self-match), does ANOTHER branch or
@@ -1260,7 +1287,7 @@ export async function createWorktree(
   // here), and a `ref` checkout created nothing to delete.
   let createdBranch: string | null = null
 
-  if (manifest.create) {
+  if (manifest.create && !bare) {
     // Delegation escape hatch: the project's own script OWNS create + provision
     // (spec §create/remove); we run neither worktree-add nor seed/setup. On
     // failure, hand back to the companion `remove:` (best-effort) so a partially
@@ -1313,44 +1340,57 @@ export async function createWorktree(
       noTrack
     })
     createdBranch = spec.kind === 'new-branch' ? branch : null
+    // Git makes the folders on the way, through a link too.
+    if (bare && !(await staysIn(repoRoot, target))) throw linkedTarget(target)
     try {
-      await runFile('git', ['-C', repoRoot, ...buildWorktreeAddArgs(spec)], {
-        windowsHide: true,
-        timeout: GIT_TIMEOUT_MS,
-        maxBuffer: 1 << 20
-      })
+      await runFile(
+        'git',
+        [...(bare ? NO_HOOKS : []), '-C', repoRoot, ...buildWorktreeAddArgs(spec)],
+        {
+          windowsHide: true,
+          timeout: GIT_TIMEOUT_MS,
+          maxBuffer: 1 << 20,
+          hooks: !bare
+        }
+      )
     } catch (err) {
       throw gitError(err)
+    }
+    if (bare && !(await staysIn(repoRoot, target))) {
+      await rollbackWorktree(repoRoot, target, createdBranch, NO_HOOKS_DEPS)
+      throw linkedTarget(target)
     }
 
     // BUG-28: tracks which setup command (1-based) is in flight, so a failure's
     // catch can report the exact failing step. `0` means the failure happened
     // during `seed` (before any setup command ran).
     let setupStepIndex = 0
-    try {
-      emit('seed')
-      await applySeedPlan(
-        buildSeedPlan(manifest.seed, { repoRoot, worktreePath: target }),
-        warnings
-      )
-      if (manifest.setup.length > 0) emit('setup')
-      for (let i = 0; i < manifest.setup.length; i++) {
-        setupStepIndex = i + 1
-        emit('setup', `${i + 1}/${manifest.setup.length}`)
-        await runManifestCommand(manifest.setup[i], target)
+    if (!bare) {
+      try {
+        emit('seed')
+        await applySeedPlan(
+          buildSeedPlan(manifest.seed, { repoRoot, worktreePath: target }),
+          warnings
+        )
+        if (manifest.setup.length > 0) emit('setup')
+        for (let i = 0; i < manifest.setup.length; i++) {
+          setupStepIndex = i + 1
+          emit('setup', `${i + 1}/${manifest.setup.length}`)
+          await runManifestCommand(manifest.setup[i], target)
+        }
+      } catch (err) {
+        // Only delete a branch we created (`new-branch`); a ref checkout created none.
+        const rollback = await rollbackWorktree(repoRoot, target, createdBranch)
+        const stageInfo =
+          setupStepIndex > 0
+            ? {
+                stage: 'setup' as const,
+                step: { index: setupStepIndex, total: manifest.setup.length },
+                command: manifest.setup[setupStepIndex - 1]
+              }
+            : { stage: 'seed' as const, command: 'seed (copy/link dependencies into the worktree)' }
+        throw await buildProvisionError(err, stageInfo, rollback)
       }
-    } catch (err) {
-      // Only delete a branch we created (`new-branch`); a ref checkout created none.
-      const rollback = await rollbackWorktree(repoRoot, target, createdBranch)
-      const stageInfo =
-        setupStepIndex > 0
-          ? {
-              stage: 'setup' as const,
-              step: { index: setupStepIndex, total: manifest.setup.length },
-              command: manifest.setup[setupStepIndex - 1]
-            }
-          : { stage: 'seed' as const, command: 'seed (copy/link dependencies into the worktree)' }
-      throw await buildProvisionError(err, stageInfo, rollback)
     }
   }
 
@@ -1382,7 +1422,7 @@ export async function createWorktree(
       ...(opts?.origin ? { origin: opts.origin } : {})
     })
   } catch (err) {
-    await rollbackWorktree(repoRoot, target, createdBranch)
+    await rollbackWorktree(repoRoot, target, createdBranch, bare ? NO_HOOKS_DEPS : undefined)
     throw err
   }
   onProgress?.({ stage: 'adopt', done: true })

@@ -45,6 +45,7 @@ import {
 } from '../roadmap-core'
 import { registerCardSpawn, type Scope } from '../mcp/scope'
 import { noteRunSpawn } from '../automations/tick-sessions'
+import { expectStart, type ExpectedStart } from '../bots/bot-sessions'
 import { awaitSessionBoot, spawnedSessionId, type BootedSession } from '../mcp/session-boot'
 import { findStepCard, planStepCard, type CardFile } from './cards'
 import type { StepV4 } from './model'
@@ -696,6 +697,14 @@ async function noteSpawnOfCard(at: CardSpawn, boardArg?: BoardIo): Promise<(() =
   }
 }
 
+/**
+ * Automations P8 S-3: the start of a card's session, a child of `bot` when its mark was on the card the
+ * prompt was read from. Its id goes to the window with the prompt.
+ */
+export function noteCardChild(bot: string | undefined): ExpectedStart {
+  return expectStart(bot ? { botId: bot } : undefined)
+}
+
 async function noteStepOfCard(
   at: CardSpawn,
   card: { mission?: string; step?: string }
@@ -797,20 +806,41 @@ export async function noteBoardCardSpawn(
  * the bind. A card with no step is untouched by all of it.
  */
 export function createDrainBinder(): {
-  planned(folder: string, slug: string): void
+  planned(folder: string, slug: string, botWrote?: string): void
+  /** The bot whose mark the planned card has. */
+  botOf(folder: string, slug: string): string | undefined
+  /** The same, of the card waiting for `spawnFolder`. */
+  botAt(spawnFolder: string): string | undefined
   cut(worktreePath: string, home: string, slug: string): void
   /** Take the card waiting for `spawnFolder` and leave its note. The returned function undoes the note. */
-  beforeSpawn(spawnFolder: string, prompt?: string): Promise<() => void>
+  beforeSpawn(spawnFolder: string, prompt?: string): Promise<(() => void) & { startId: string }>
 } {
-  const dispatching = new Map<string, { home: string; slug: string }>()
+  const dispatching = new Map<string, { home: string; slug: string; botWrote?: string }>()
+  const botOf = (folder: string, slug: string): string | undefined => {
+    const at = dispatching.get(folder)
+    return at?.slug === slug ? at.botWrote : undefined
+  }
   return {
-    planned: (folder, slug) => void dispatching.set(folder, { home: folder, slug }),
-    cut: (worktreePath, home, slug) => void dispatching.set(worktreePath, { home, slug }),
+    planned: (folder, slug, botWrote) =>
+      void dispatching.set(folder, { home: folder, slug, ...(botWrote ? { botWrote } : {}) }),
+    botOf,
+    botAt: (spawnFolder) => dispatching.get(spawnFolder)?.botWrote,
+    cut: (worktreePath, home, slug) => {
+      const botWrote = botOf(home, slug)
+      dispatching.set(worktreePath, { home, slug, ...(botWrote ? { botWrote } : {}) })
+    },
     async beforeSpawn(spawnFolder, prompt) {
       const card = dispatching.get(spawnFolder)
       dispatching.delete(spawnFolder)
-      const undo = card ? await noteSpawnOfCard({ ...card, spawnFolder, prompt }) : null
-      return () => undo?.()
+      const undo = card
+        ? await noteSpawnOfCard({ home: card.home, slug: card.slug, spawnFolder, prompt })
+        : null
+      const start = noteCardChild(card?.botWrote)
+      const undoBoth = (): void => {
+        undo?.()
+        start.drop()
+      }
+      return Object.assign(undoBoth, { startId: start.id })
     }
   }
 }

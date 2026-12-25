@@ -47,14 +47,18 @@ function subjectIcon(subject: Subject): Node {
  * The automation rows of one card (design.md §6 "Automations (takeover)" → "Row"). Each row is 48
  * high, the whole row one button that opens the automation: avatar 24 with the subject's icon ·
  * the name (one line, ellipsis, the full name in its tooltip) over "{when} · {where}" (or, in
- * the warning colour, "Skill not found: /name" when the prompt names a skill that did not stage) · the
+ * the warning colour, "Skill not found: /name" when the prompt names a skill that did not stage, or why a
+ * bot's routine does not run) · the
  * 14-day bars · a 58 px right slot. An off row sits at 55%, everything except the word.
  *
  * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
  * and a component instance per row was a sixth of the open's time (AC-12).
  */
 import type { AutomationRowModel } from '../lib/automations-view'
+import { useI18n } from 'vue-i18n'
 import { vBars } from './ui/DayBars.vue'
+
+const { t } = useI18n()
 
 defineProps<{
   rows: AutomationRowModel[]
@@ -66,6 +70,12 @@ defineProps<{
   barsLabels: string[]
 }>()
 defineEmits<{ open: [id: string] }>()
+
+/** Automations P8: why this routine of a bot does not start. */
+function blockedText(row: AutomationRowModel): string {
+  const why = row.automation.blocked
+  return why ? t(`automations.bot.${why.key}`, why.params) : ''
+}
 
 function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
   return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
@@ -99,7 +109,15 @@ function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
         >{{ row.automation.name }}</span
       >
       <span
-        v-if="warns?.[i]"
+        v-if="row.automation.blocked"
+        data-dsqa-part="automation-caption"
+        data-warn=""
+        class="truncate text-[11px] leading-4 text-warning"
+        :title="blockedText(row)"
+        >{{ blockedText(row) }}</span
+      >
+      <span
+        v-else-if="warns?.[i]"
         data-dsqa-part="automation-caption"
         data-warn=""
         class="truncate text-[11px] leading-4 text-warning"

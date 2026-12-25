@@ -12,7 +12,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
 import { runGh } from '../gh-runner'
-import { runFile as spawnRun, spawnChild, type RunFileOptions } from '../spawn-runner'
+import { runFile as spawnRun, guardCommand, spawnChild, type RunFileOptions } from '../spawn-runner'
 import { githubReadsPaused } from '../github-budget-tracker'
 import {
   buildRepoItems,
@@ -513,6 +513,12 @@ async function runGitPipe(
   timeoutMs: number
 ): Promise<string | null> {
   const env = await spawnEnvOnce()
+  const both = await Promise.all([
+    guardCommand('git', head, env),
+    guardCommand('git', tail, env)
+  ]).catch(() => null)
+  if (!both) return null
+  const [from, to] = both
   return new Promise((resolve) => {
     let settled = false
     const finish = (value: string | null): void => {
@@ -527,8 +533,8 @@ async function runGitPipe(
       }
       resolve(value)
     }
-    const a = spawnChild('git', head, { env, windowsHide: true })
-    const b = spawnChild('git', tail, { env, windowsHide: true })
+    const a = spawnChild('git', from.args, { env: from.env, windowsHide: true })
+    const b = spawnChild('git', to.args, { env: to.env, windowsHide: true })
     const timer = setTimeout(() => finish(null), timeoutMs)
     let out = ''
     // An early `patch-id` exit closes its stdin, so the producer's writes EPIPE.
