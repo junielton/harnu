@@ -4,7 +4,16 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { AutomationView, BotRow } from '../../src/preload'
-import { changeOf, comesIn, firstTime, visibleParts } from '../../src/renderer/src/lib/bot-changes'
+import {
+  changeOf,
+  comesIn,
+  drawPair,
+  firstTime,
+  visibleParts,
+  visibleText,
+  type ChangePart,
+  type Marked
+} from '../../src/renderer/src/lib/bot-changes'
 import { i18n } from '../../src/renderer/src/i18n'
 import type { Translate } from '../../src/renderer/src/lib/automations-view'
 
@@ -36,6 +45,70 @@ describe('visibleParts', () => {
   it('leaves ordinary text, lines, tabs and whole emoji alone', () => {
     for (const s of ['Café, déjà vu?\n\tfim', '👩‍💻 ❤️ 1️⃣ 🇧🇷 👍🏽', 'שלום', '日本語', 'line\r\nline'])
       expect(visibleParts(s).some((p) => p.hidden)).toBe(false)
+  })
+})
+
+describe('text of another direction, and look-alike letters', () => {
+  const alone = (s: string): [string, string][] =>
+    visibleParts(s).flatMap((p) => (p.alone ? [[p.text, p.alone] as [string, string]] : []))
+  it('keeps words that run from right to left apart from the numbers beside them', () => {
+    expect(alone('Pay \u05d0 10 - 5000 dollars')).toEqual([['\u05d0', 'rtl']])
+    expect(alone('\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd, 5')).toEqual([
+      ['\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd', 'rtl']
+    ])
+    // Arabic digits would change places around a sign.
+    expect(alone('\u0661\u0660 - \u0665\u0660')).toEqual([
+      ['\u0661\u0660', 'ltr'],
+      ['\u0665\u0660', 'ltr']
+    ])
+    expect(visibleText('a \u05d0 1')).toBe('a \u2067\u05d0\u2069 1')
+    expect(alone('Plain, 10 - 5000')).toEqual([])
+  })
+  it('gives a letter of another alphabet its code, only in a word with Latin ones', () => {
+    const alike = (s: string): string =>
+      visibleParts(s)
+        .map((p) => (p.alike ? `<${p.text}>` : p.text))
+        .join('')
+    expect(alike('p\u0430y the bill')).toBe('p<U+0430>y the bill')
+    expect(alike('\u03bfpen')).toBe('<U+03BF>pen')
+    expect(alike('\u043f\u0440\u0438\u0432\u0435\u0442 world')).toBe(
+      '\u043f\u0440\u0438\u0432\u0435\u0442 world'
+    )
+    expect(alike('\u65e5\u672cabc')).toBe('\u65e5\u672cabc')
+  })
+})
+
+describe('drawPair', () => {
+  const text = (parts: ChangePart[]): string =>
+    parts.map((p) => p.map((x) => x.text).join('')).join('')
+  const draw = (before: Marked, after: Marked): [string, string] => {
+    const d = drawPair({ before, after })
+    return [text(d.before), text(d.after)]
+  }
+  it.each<[string, Marked, Marked, string, string]>([
+    ['a line end', ['One ', 'day.', ''], ['One ', 'day.\n', ''], 'One day.', 'One day.↵\n'],
+    ['a space at the end', ['', 'day.', ''], ['', 'day. ', ''], 'day.', 'day.·'],
+    ['a tab', ['', 'a b', ''], ['', 'a\tb', ''], 'a·b', 'a→\tb'],
+    ['two spaces', ['', 'a b', ''], ['', 'a  b', ''], 'a·b', 'a··b'],
+    ['another kind of line end', ['', 'a\nb', ''], ['', 'a\r\nb', ''], 'a↵\nb', 'aU+000D↵\nb'],
+    ['white space beside new words', ['', 'a', ''], ['', 'b  c \td\n', ''], 'a', 'b··c·→\td↵\n']
+  ])('shows %s', (_name, before, after, was, now) =>
+    expect(draw(before, after)).toEqual([was, now])
+  )
+  it('leaves the spaces between words alone when words differ', () => {
+    expect(draw(['', 'a b\nc', ''], ['', 'x y\nz', ''])).toEqual(['a b\nc', 'x y\nz'])
+  })
+  it('cuts a value in parts that fit on a screen, and loses nothing', () => {
+    const value =
+      'word '.repeat(500) + '\n'.repeat(9) + 'x'.repeat(900) + '👩‍💻'.repeat(200) + '\t'.repeat(90)
+    const { after } = drawPair({ before: ['', '', ''], after: ['', 'A' + value, ''] })
+    expect(text(after).replace(/[·→↵]/g, '')).toBe(('A' + value).replace(/ (?=\n)/g, ''))
+    for (const p of after) {
+      const s = p.map((x) => x.text).join('')
+      expect(s.length).toBeLessThanOrEqual(700)
+      expect(s.split('\n').length).toBeLessThanOrEqual(5)
+      expect(s.startsWith('\u200d')).toBe(false)
+    }
   })
 })
 

@@ -7,16 +7,7 @@
  * change itself (`lib/bot-changes.ts`) and shown whole, with nothing hidden, before Accept can apply it; the
  * bot's own title and reason are only its words.
  */
-import {
-  computed,
-  h,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-  type FunctionalComponent
-} from 'vue'
+import { computed, h, nextTick, onMounted, ref, watch, type FunctionalComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Brain,
@@ -37,11 +28,12 @@ import {
   changeOf,
   comesIn,
   firstTime,
-  linesOf,
-  showSpaces,
+  drawPair,
   visibleParts,
-  visibleText
+  visibleText,
+  type TextPart
 } from '../lib/bot-changes'
+import { useChangeReview } from '../lib/change-review'
 import { blockedText, causeOf, placeOf, routineToSave, usefulAge } from '../lib/bots-view'
 import { folderHue, folderInitial } from '../lib/folder-hue'
 import { useAutomationsStore } from '../stores/automations'
@@ -154,25 +146,23 @@ const readKey = ref<string | null>(null)
 const age = computed(() => usefulAge(props.row, props.now, translate))
 
 // ── Suggested changes ────────────────────────────────────────────────────────────────────────────
-/** Text a bot wrote, with every character that hides drawn as its code. Text nodes only, never HTML. */
-const BotText: FunctionalComponent<{ value: string }> = ({ value }) =>
-  visibleParts(value).map((p) =>
-    p.hidden
-      ? h(
-          'span',
-          {
-            class: 'hidden-char',
-            'data-hidden': '',
-            title: t('automations.bot.hidden', { code: p.text })
-          },
-          p.text
-        )
-      : p.text
-  )
+/**
+ * Text a bot wrote, with every character that hides drawn as its code, and words that run from right to left kept
+ * apart from the rest. Text nodes only, never HTML.
+ */
+const BotText: FunctionalComponent<{ value: string | TextPart[] }> = ({ value }) =>
+  (typeof value === 'string' ? visibleParts(value) : value).map((p) => {
+    if (p.alone) return h('bdi', { dir: p.alone }, p.text)
+    if (!p.hidden && !p.alike) return p.text
+    const title = p.hidden
+      ? t('automations.bot.hidden', { code: p.text })
+      : t('automations.bot.lookAlike', { code: p.text })
+    return h('span', { class: 'hidden-char', 'data-hidden': '', title }, p.text)
+  })
 BotText.props = ['value']
 
-/** A change with more lines than this says how many there are. */
-const LONG = 12
+/** A change with more parts than this says how many are left. */
+const FEW = 4
 
 const openId = ref<string | null>(null)
 /** Those main gave back without applying them. */
@@ -200,52 +190,59 @@ const noteOf = (p: Proposal): string =>
     : p.state === 'moved' || notApplied.value.has(p.id)
       ? t('automations.bot.moved', { bot: props.row.bot.name })
       : ''
-const lines = computed(() => (shown.value ? linesOf(shown.value) : 0))
-
 /** What stands on the screen now, to see whether it is still the same later. */
-const face = computed(() => JSON.stringify([open.value?.targetHash, shown.value]))
-
-// The end of a change must have been on the screen before Accept applies it.
-const end = ref<HTMLElement[]>([])
-const seenEnd = ref(false)
-let observer: IntersectionObserver | undefined
-watch(
-  [() => end.value[0], face],
-  ([el]) => {
-    observer?.disconnect()
-    observer = undefined
-    seenEnd.value = typeof IntersectionObserver === 'undefined'
-    if (!el || seenEnd.value) return
-    observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) seenEnd.value = true
-    })
-    observer.observe(el)
-  },
-  { flush: 'post' }
+const face = computed(() =>
+  open.value && shown.value ? JSON.stringify([open.value.targetHash, shown.value]) : undefined
 )
-onBeforeUnmount(() => observer?.disconnect())
+
+/** The open change as it is drawn: each value in parts, numbered over the whole change. */
+const pairs = computed(() => {
+  let n = 0
+  return (shown.value?.pairs ?? []).map((pair) => {
+    const drawn = drawPair(pair)
+    const numbered = (parts: typeof drawn.before): { n: number; texts: (typeof parts)[number] }[] =>
+      parts.map((texts) => ({ n: n++, texts }))
+    return {
+      label: pair.label,
+      sides: [
+        { word: t('automations.bot.before'), parts: numbered(drawn.before) },
+        { word: t('automations.bot.after'), parts: numbered(drawn.after) }
+      ]
+    }
+  })
+})
+const count = computed(() => pairs.value.flatMap((p) => p.sides.flatMap((s) => s.parts)).length)
+const review = useChangeReview(list, face, count)
+const { left, tooSmall } = review
+const progress = computed(() => {
+  if (tooSmall.value) return t('automations.bot.tooSmall')
+  if (count.value <= FEW) return ''
+  return left.value > 0
+    ? t('automations.bot.left', { left: left.value, n: count.value })
+    : t('automations.bot.allShown', { n: count.value })
+})
 
 const toggle = (p: Proposal): void => {
   openId.value = openId.value === p.id ? null : p.id
 }
 
 async function accept(p: Proposal, e: MouseEvent): Promise<void> {
-  // The second click of a double click was made before there was anything to read.
-  if (e.detail > 1 || busy.value) return
+  if (!review.isNewPress(e) || busy.value) return
   if (openId.value !== p.id) {
     openId.value = p.id
     return
   }
-  if (!seenEnd.value) {
-    end.value[0]?.scrollIntoView({ block: 'end' })
-    return
-  }
+  if (left.value > 0) return review.showNext()
   // Only what is on the screen is accepted: `bot.md` may be being read again right now.
   const before = face.value
   await reading
   await nextTick()
-  if (face.value !== before || openId.value !== p.id) return
+  if (face.value !== before || openId.value !== p.id || left.value > 0) return
   await answer(p, 'accept')
+}
+
+async function refuse(p: Proposal, e: MouseEvent): Promise<void> {
+  if (review.isNewPress(e)) await answer(p, 'refuse')
 }
 
 async function answer(p: Proposal, what: 'accept' | 'refuse'): Promise<void> {
@@ -262,6 +259,7 @@ async function answer(p: Proposal, what: 'accept' | 'refuse'): Promise<void> {
     busy.value = false
   }
   await nextTick()
+  review.changed()
   const still = props.row.proposals.findIndex((x) => x.id === p.id)
   // Its button can be gone: one that no longer fits has no Accept.
   if (still >= 0 && list.value?.contains(document.activeElement)) return
@@ -559,7 +557,7 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
           <p v-if="row.proposals.length > 0" class="mb-1" :class="CAPTION">
             {{ $t('automations.bot.nothingChanges') }}
           </p>
-          <div ref="list">
+          <div ref="list" @keydown.capture="review.onDown" @pointerdown.capture="review.onDown">
             <template v-for="p in row.proposals" :key="p.id">
               <div
                 data-dsqa-part="proposal-row"
@@ -585,7 +583,7 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                   data-action="refuse"
                   :disabled="locked"
                   :title="lockedWhy"
-                  @click="answer(p, 'refuse')"
+                  @click="refuse(p, $event)"
                   >{{ $t('automations.bot.no') }}</Button
                 >
                 <Button
@@ -593,6 +591,7 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                   variant="soft"
                   size="xs"
                   data-action="accept"
+                  :aria-describedby="openId === p.id && progress ? 'proposal-progress' : undefined"
                   :disabled="locked"
                   :title="lockedWhy"
                   @click="accept(p, $event)"
@@ -600,6 +599,16 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                 >
               </div>
               <div v-if="openId === p.id && shown" data-dsqa-part="proposal-open" class="pb-2.5">
+                <p
+                  v-if="progress"
+                  id="proposal-progress"
+                  data-dsqa-part="proposal-progress"
+                  role="status"
+                  class="progress pb-1.5 tabular-nums"
+                  :class="CAPTION"
+                >
+                  {{ progress }}
+                </p>
                 <p
                   v-if="noteOf(p)"
                   data-dsqa-part="proposal-note"
@@ -611,39 +620,28 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                 <p data-dsqa-part="proposal-target" class="mb-1.5" :class="CAPTION">
                   {{ target }}
                 </p>
-                <p
-                  v-if="lines > LONG"
-                  data-dsqa-part="proposal-long"
-                  class="mb-1.5"
-                  :class="CAPTION"
-                >
-                  {{ $t('automations.bot.long', { n: lines }) }}
-                </p>
-                <dl data-dsqa-part="proposal-change" class="change">
-                  <template v-for="(pair, i) in shown.pairs" :key="i">
+                <dl data-dsqa-part="proposal-change" data-change class="change">
+                  <template v-for="(pair, i) in pairs" :key="i">
                     <dt v-if="pair.label" class="col-span-2 font-medium text-text-2">
                       {{ pair.label }}
                     </dt>
-                    <template
-                      v-for="side in [
-                        { word: $t('automations.bot.before'), value: pair.before },
-                        { word: $t('automations.bot.after'), value: pair.after }
-                      ]"
-                      :key="side.word"
-                    >
+                    <template v-for="side in pair.sides" :key="side.word">
                       <dt>{{ side.word }}</dt>
-                      <dd v-if="side.value.join('') === ''" class="empty">
+                      <dd v-if="side.parts.length === 0" class="empty">
                         {{ $t('automations.bot.nothingLeft') }}
                       </dd>
                       <dd v-else dir="ltr">
-                        <BotText :value="side.value[0]" /><span v-if="side.value[1]" class="differs"
-                          ><BotText :value="showSpaces(side.value[1])" /></span
-                        ><BotText :value="side.value[2]" />
+                        <span v-for="part in side.parts" :key="part.n" data-part class="part"
+                          ><span
+                            v-for="(text, k) in part.texts"
+                            :key="k"
+                            :class="{ differs: text.differs }"
+                            ><BotText :value="[text]" /></span
+                        ></span>
                       </dd>
                     </template>
                   </template>
                 </dl>
-                <span ref="end" class="block h-px" aria-hidden="true" />
               </div>
             </template>
           </div>
@@ -802,6 +800,17 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
   z-index: 1;
   top: -18px;
   background: var(--color-sidebar);
+}
+/* How much is left stays in view with it. */
+.progress {
+  position: sticky;
+  z-index: 1;
+  top: 38px;
+  background: var(--color-sidebar);
+}
+/* A part that is gone to stands under both. */
+.part {
+  scroll-margin-top: 88px;
 }
 .change {
   display: grid;
