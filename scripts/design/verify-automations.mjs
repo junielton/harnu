@@ -324,6 +324,8 @@ async function measureApp(electron, runs, appMap, shots = null) {
     })
     try {
       const page = await app.firstWindow()
+      // The window may still be on its way to the app's page: an evaluate would die with the old one.
+      await page.locator('[data-dsqa=automations-footer-pill]').waitFor({ timeout: 120_000 })
       await page.evaluate(
         ([k, v]) => localStorage.setItem(k, v),
         [appMap.themeStorageKey, MOCKUP_THEME]
