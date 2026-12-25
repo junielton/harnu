@@ -5,7 +5,8 @@
  *   node scripts/design/verify-automations.mjs          the mockup, every row
  *   node scripts/design/verify-automations.mjs --app    the built app, phase 4 rows only
  *   … --plan                                            print what would run, launch nothing
- *   … --only overview:p4                                one screen:state
+ *   … --app --phase 8                                   the rows of another phase
+ *   … --only overview:p4                                one screen:state, or several with commas
  *   … --app --shots <dir>                               also save a screenshot of each page
  *   node scripts/design/verify-automations.mjs --time   AC-12 in the built app: open time
  *
@@ -22,12 +23,14 @@
  * launch, the same one the CI e2e job uses, so no `playwright install` is needed. In mockup
  * mode Electron runs THIS file as its main script (a host that only keeps the app alive),
  * and every page is a hidden window whose content box is the row's width. In `--app` mode it
- * launches `out/main/index.js` (build first: `npm run build:unpack`), seeds a throwaway
+ * launches `out/main/index.js` (build first: `npm run build`), seeds a throwaway
  * userData from `docs/design/automations/app-map.json`, navigates there, sizes the window so
  * the takeover itself is the row's width, and measures the app's selectors.
  *
  * Every decision (what a row expects, tokens, tolerance, which rows run) is in the pure
- * `verify-automations-core.mjs`. Exit code: 0 all pass, 1 a row failed, 2 cannot run.
+ * `verify-automations-core.mjs`. Rows that wait for a later slice (`WAITING` there) are named, not
+ * measured. Exit code: 0 all pass, 1 a row failed, 2 cannot run, which includes a run without a row
+ * and a build older than the code (`verify-automations-build.mjs`).
  */
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, cpSync, rmSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
@@ -36,13 +39,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   APP_PHASE,
   MOCKUP_THEME,
+  PHASES,
   compare,
+  onlyStates,
   parseAppendixA,
   phaseProblems,
   planRun,
   resolveTokens,
-  skippedLine
+  skippedLine,
+  waitingLines
 } from './verify-automations-core.mjs'
+import { staleBuild } from './verify-automations-build.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
@@ -135,7 +142,18 @@ async function main(argv) {
   if (argv.includes('--time')) return timeOpen()
   const app = argv.includes('--app')
   const planOnly = argv.includes('--plan')
-  const onlyAt = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null
+  const option = (name) => (argv.includes(name) ? (argv[argv.indexOf(name) + 1] ?? '') : null)
+  const onlyAt = option('--only')
+  const phaseAt = option('--phase')
+  const phase = phaseAt === null ? APP_PHASE : Number(phaseAt)
+  if (!PHASES.includes(phase)) {
+    console.error(`verify-automations: --phase wants one of ${PHASES.join(', ')}`)
+    return 2
+  }
+  if (onlyAt !== null && onlyStates(onlyAt).length === 0) {
+    console.error('verify-automations: --only wants a screen:state, or several with commas')
+    return 2
+  }
   const shots = argv.includes('--shots') ? resolve(argv[argv.indexOf('--shots') + 1]) : null
   if (shots) mkdirSync(shots, { recursive: true })
 
@@ -152,23 +170,39 @@ async function main(argv) {
     console.error('verify-automations: no Appendix A rows found in docs/prds/automations.md')
     return 2
   }
-  const problems = phaseProblems(rows, appMap)
+  const plan = planRun(rows, { app, only: onlyAt, phase })
+  const asked = app ? plan.runs.flatMap((run) => run.rows) : undefined
+  const problems = phaseProblems(rows, appMap, asked)
   if (problems.length) {
     for (const p of problems) console.error(`  ${p}`)
     console.error(`verify-automations: Appendix A and app-map.json disagree (${problems.length})`)
     return 2
   }
 
-  const plan = planRun(rows, { app, only: onlyAt })
-  const target = app ? `the built app (phase ${APP_PHASE} rows)` : 'the mockup'
+  const target = app ? `the built app (phase ${phase} rows)` : 'the mockup'
   console.log(
     `Measuring ${plan.rowCount} rows of Appendix A on ${target}, in ${plan.runs.length} pages.`
   )
-  if (app) console.log(skippedLine(plan.skipped))
+  if (app) console.log(skippedLine(plan.skipped, phase))
+  for (const line of waitingLines(plan.waiting)) console.log(line)
+  const ran = new Set(plan.runs.map((run) => `${run.screen}:${run.state}`))
+  const idle = onlyStates(onlyAt).filter((state) => !ran.has(state))
+  if (plan.rowCount === 0 || idle.length) {
+    console.error(
+      `verify-automations: no row to measure${idle.length ? ` for ${idle.join(', ')}` : ''}`
+    )
+    return 2
+  }
   if (planOnly) {
     for (const run of plan.runs)
       console.log(`  ${run.screen}:${run.state}@${run.width}  ${run.rows.length} rows`)
     return 0
+  }
+
+  const stale = app ? staleBuild(ROOT) : null
+  if (stale) {
+    console.error(`verify-automations: ${stale}`)
+    return 2
   }
 
   const { _electron } = await import('playwright-core')
@@ -270,12 +304,6 @@ async function measureMockup(electron, runs) {
  */
 async function measureApp(electron, runs, appMap, shots = null) {
   const mainJs = join(ROOT, 'out/main/index.js')
-  if (!existsSync(mainJs)) {
-    console.error(
-      'verify-automations: out/main/index.js is missing; run `npm run build:unpack` first'
-    )
-    process.exit(2)
-  }
   const byState = new Map()
   for (const run of runs) {
     const key = `${run.screen}:${run.state}`
@@ -298,6 +326,8 @@ async function measureApp(electron, runs, appMap, shots = null) {
     })
     try {
       const page = await app.firstWindow()
+      // The window may still be on its way to the app's page: an evaluate would die with the old one.
+      await page.locator('[data-dsqa=automations-footer-pill]').waitFor({ timeout: 120_000 })
       await page.evaluate(
         ([k, v]) => localStorage.setItem(k, v),
         [appMap.themeStorageKey, MOCKUP_THEME]
@@ -397,8 +427,9 @@ function openInPage({ pill, row, expected }) {
 /** `--time`: AC-12 in the built app (see the header). */
 async function timeOpen() {
   const mainJs = join(ROOT, 'out/main/index.js')
-  if (!existsSync(mainJs)) {
-    console.error('verify-automations: out/main/index.js is missing; run `npm run build` first')
+  const stale = staleBuild(ROOT)
+  if (stale) {
+    console.error(`verify-automations: ${stale}`)
     return 2
   }
   const { _electron } = await import('playwright-core')

@@ -7,6 +7,7 @@ import { i18n } from '@renderer/i18n'
 import RenameFolderDialog from '../../src/renderer/src/components/RenameFolderDialog.vue'
 import AddFolderDialog from '../../src/renderer/src/components/AddFolderDialog.vue'
 import AutomationDialog from '../../src/renderer/src/components/AutomationDialog.vue'
+import BotDialog from '../../src/renderer/src/components/BotDialog.vue'
 import ClaudeBootDialog from '../../src/renderer/src/components/ClaudeBootDialog.vue'
 import MemoryLocationDialog from '../../src/renderer/src/components/MemoryLocationDialog.vue'
 import NewFolderDialog from '../../src/renderer/src/components/NewFolderDialog.vue'
@@ -20,6 +21,7 @@ import SettingsDialog from '../../src/renderer/src/components/SettingsDialog.vue
 import TrustedHostsDialog from '../../src/renderer/src/components/TrustedHostsDialog.vue'
 import { useUiStore } from '../../src/renderer/src/stores/ui'
 import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
+import { useBotsStore } from '../../src/renderer/src/stores/bots'
 import type { SurfaceSpec, OpenedSurface } from './harness'
 
 let wrapper: VueWrapper | null = null
@@ -320,9 +322,42 @@ const automationDialog: SurfaceSpec = {
   }
 }
 
+// ---- BotDialog (Automations P8 S-6): mounted while the bots store's `dialog` is set -------------
+
+const botDialog: SurfaceSpec = {
+  file: 'BotDialog.vue',
+  async open(): Promise<OpenedSurface> {
+    setActivePinia(createPinia())
+    installApi({})
+    const bots = useBotsStore()
+    bots.openNew()
+    wrapper = mount(BotDialog, { attachTo: document.body, global: { plugins: [i18n] } })
+    await flushPromises()
+    return {
+      card: cardOf,
+      scrim: () => q('[role="presentation"]'),
+      isClosed: () => bots.dialog === null,
+      closeSignal: () => `bots.dialog=${String(bots.dialog)}`,
+      teardown: () => {
+        wrapper?.unmount()
+        wrapper = null
+      },
+      named: {
+        input: () => q('#bot-name'),
+        close: headerButton
+      },
+      capEvidence: () => {
+        const c = cardOf()
+        return `${c?.className ?? ''} ${c?.getAttribute('style') ?? ''}`
+      }
+    }
+  }
+}
+
 export const SURFACES_A: SurfaceSpec[] = [
   addFolder,
   automationDialog,
+  botDialog,
   claudeBoot,
   memoryLocation,
   newFolder,

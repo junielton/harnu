@@ -5067,7 +5067,30 @@
       "gateLost": "{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.",
       "gone": "Its bot was removed, so it does not run.",
       "noResume": "Sessions here cannot be resumed: a session record of {bot} cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.",
-      "recordLost": "This session was {bot}'s, and Harnu's record of it cannot be read or is gone, so it cannot open with the bot's rules protected. Start a new one."
+      "recordLost": "This session was {bot}'s, and Harnu's record of it cannot be read or is gone, so it cannot open with the bot's rules protected. Start a new one.",
+      "remove": "Remove bot",
+      "removeTitle": "Remove {bot}?",
+      "removeBody": "Its routines turn off and it leaves this list. Its folder and notes stay on disk.",
+      "new": "New bot",
+      "edit": "Edit bot",
+      "create": "Create bot",
+      "save": "Save",
+      "cancel": "Cancel",
+      "name": "Name",
+      "livesIn": "Lives in",
+      "livesInHint": "The bot reads and writes its notes here. You can open and edit them like any file.",
+      "general": "General, in {path}",
+      "who": "Who it is",
+      "whoHint": "Plans my day from my notes. Short sentences. Warns me about what is late, once.",
+      "routines": "Routines",
+      "routinesHint": "Each routine is an automation that belongs to this bot.",
+      "addRoutine": "Add",
+      "needName": "Give it a name.",
+      "needWho": "Say who it is.",
+      "nameTaken": "There is already a bot with this name here.",
+      "homeTaken": "There is already a folder with this name, and it is not empty.",
+      "missed": "Did not run",
+      "nothingToday": "Nothing planned today."
     },
     "needs": {
       "title": "Needs you",
@@ -5390,7 +5413,25 @@
         "paused": "GitHub reads are paused, so no one is listed. Type a login.",
         "failed": "Could not read who can push. Type a login."
       }
-    }
+    },
+    "menu": {
+      "automation": "A rule that runs again and again",
+      "bot": "A helper with a memory and routines"
+    },
+    "bots": {
+      "title": "Bots",
+      "one": "Bot",
+      "def": "Keep a memory and own routines",
+      "talk": "Talk",
+      "nextAt": "next at {time}",
+      "failed": "Failed",
+      "done": "Done",
+      "next": "Next",
+      "later": "Later",
+      "earlier": "{n} earlier today",
+      "more": "{n} more today"
+    },
+    "ownedBy": "Owned by {bot}"
   },
   "scheduler": {
     "settings": {

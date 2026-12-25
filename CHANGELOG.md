@@ -10,11 +10,18 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
-## 2026-12-24
+## 2026-12-25
 
 ### Added
 
-- **A bot can never change its own rules (groundwork; the bot screens come later).** Every session of a bot, whether a routine, a session it starts, or one that is resumed or forked, now starts behind the same protection: `bot.md`, Harnu's data, other bots, cards, missions, git hooks and Claude settings cannot be written from it. If any part of that protection is missing, nothing starts and the routine's row or the terminal says why. That includes a bot's session whose record was emptied, cut short or deleted while Harnu runs: it is not resumed or forked as an ordinary one. A routine that makes changes is paused on a computer without a sandbox, and **Needs you** shows how to install one. Sessions and automations that belong to no bot start exactly as before.
+- **Bots: helpers with a memory and routines of their own.** On the Automations screen, **New** now offers **Automation** and **Bot**. Give a bot a name, say who it is in your own words, choose where it lives (one of your projects, or `~/Harnu/bots`), and add its routines, which are ordinary automations that belong to it. It keeps notes in plain files you can open and edit.
+- **A card for each bot, with its day on it.** The new **Bots** section shows the last useful thing each bot did, when it runs next, and today's routines as a line of points: done, failed, running, next, later, or did not run. **Talk** opens a session with the bot. Click the card to change the bot or remove it; removing turns its routines off and leaves its files on disk.
+- **You can see which automations belong to a bot.** Their rows carry the bot's initial, with "Owned by" and its name when you point at it. A routine you add to a bot starts under **Personal**.
+- **A bot can never change its own rules.** Whatever a bot runs starts behind the same protection: it cannot write its instructions (`bot.md`), Harnu's data, other bots, your cards and missions, git hooks or Claude settings. If part of that protection is missing, nothing starts, and Harnu says why. A routine that makes changes is paused on a computer without a sandbox, and **Needs you** shows how to install one. Bots do not run on Windows yet. Your other sessions and automations start as before.
+- **A bot whose files are gone can be repaired.** Its card says what is missing. Open it, write who it is again and save: Harnu makes the files again.
+- **Three limits of bots to know about.** What to do about them is in [Automations](docs/user/automations.md#limits-to-know-about). A repository inside a project where a bot has worked shows no branch, status or diff in Harnu, even after the bot is deleted. If Harnu's record of a bot's session is gone, that old session can be resumed without the protection once Harnu restarts. And if a record is damaged, old sessions cannot be resumed until you delete the damaged files by hand and restart Harnu.
+
+## 2026-12-24
 
 ### Changed
 

@@ -18,6 +18,10 @@
  * and a GitHub trigger refuses Save. _Only if_ adds the event conditions and the people picker
  * (`AutomationConditions.vue`), and Save is refused for Make changes on a trigger others can cause
  * without people (R-10), naming why.
+ *
+ * P8 S-6: with `routine`, the bot form asks for a new routine. The store's `dialog` is not read, there is no _In_
+ * field (the bot's place decides it), and the main button gives the draft back instead of saving it. The project of
+ * a repo bot's routine that exists is fixed.
  */
 import { computed, ref, watch, type WritableComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -30,6 +34,7 @@ import SchedulerPromptField from './SchedulerPromptField.vue'
 import TriggerPicker from './TriggerPicker.vue'
 import AutomationConditions from './AutomationConditions.vue'
 import { useAutomationsStore } from '../stores/automations'
+import { useBotsStore } from '../stores/bots'
 import { useSessionsStore } from '../stores/sessions'
 import {
   CARD_COLUMNS,
@@ -70,10 +75,22 @@ import {
   type IntervalTrigger,
   type TimesTrigger
 } from '../lib/automations-view'
+import { pickProject } from '../lib/pick-project'
 import type { AvailableSkill, Effort, NotifyOn } from '../../../preload'
 
 const { t } = useI18n()
+const props = defineProps<{
+  /** A routine of a bot that is being made: its draft so far, its project (none: general) and the place's name. */
+  routine?: { draft?: AutomationDraft; folder?: string; place: string }
+}>()
+const emit = defineEmits<{ routine: [draft: AutomationDraft]; close: [] }>()
 const store = useAutomationsStore()
+const bots = useBotsStore()
+const asked = computed(() => (props.routine ? null : store.dialog))
+function close(): void {
+  if (props.routine) emit('close')
+  else store.closeDialog()
+}
 const sessions = useSessionsStore()
 
 const draft = ref<AutomationDraft | null>(null)
@@ -91,15 +108,18 @@ const hoursDraft = ref({ from: '', to: '' })
 const deleting = ref(false)
 
 const editing = computed(() => {
-  const d = store.dialog
+  const d = asked.value
   return d?.kind === 'edit' ? (store.items.find((a) => a.id === d.id) ?? null) : null
 })
 const formOpen = computed(
-  () => store.dialog?.kind === 'new' || (store.dialog?.kind === 'edit' && editing.value !== null)
+  () =>
+    props.routine !== undefined ||
+    asked.value?.kind === 'new' ||
+    (asked.value?.kind === 'edit' && editing.value !== null)
 )
 /** stp-12 delta 1: how many old entries the Remove confirm is about, while it is open. */
 const unmigratedCount = computed(() =>
-  store.dialog?.kind === 'removeUnmigrated' ? store.dialog.n : null
+  asked.value?.kind === 'removeUnmigrated' ? asked.value.n : null
 )
 const removingOld = ref(false)
 
@@ -116,7 +136,7 @@ async function onConfirmRemoveOld(): Promise<void> {
 }
 
 const deleteTarget = computed(() => {
-  const d = store.dialog
+  const d = asked.value
   return d?.kind === 'delete' ? (store.items.find((a) => a.id === d.id) ?? null) : null
 })
 
@@ -134,8 +154,11 @@ const pending = computed(() => ({
   badHours: !!hours.value && hoursProblem.value !== null,
   notOnGithub: notOnGithub.value
 }))
+/** A new routine names no project: the bot's place is its own. */
+const wrong = (d: AutomationDraft): Refusal[] =>
+  refusals(d, pending.value).filter((r) => !props.routine || r !== 'project')
 const shownRefusals = computed<Refusal[]>(() =>
-  attempted.value && draft.value ? refusals(draft.value, pending.value) : []
+  attempted.value && draft.value ? wrong(draft.value) : []
 )
 const refused = (field: Refusal): boolean => shownRefusals.value.includes(field)
 
@@ -245,11 +268,17 @@ watch(
   { immediate: true }
 )
 const notOnGithub = computed(() =>
-  (draft.value?.folders ?? []).filter((f) => onGithub.value[f] === false)
+  // A general bot's home is no repository.
+  props.routine && !props.routine.folder
+    ? [props.routine.place]
+    : (draft.value?.folders ?? []).filter((f) => onGithub.value[f] === false)
+)
+const notGithubName = computed(() =>
+  props.routine ? props.routine.place : folderAlias(notOnGithub.value[0] ?? '')
 )
 const githubBlocked = computed(() =>
   notOnGithub.value.length > 0
-    ? t('automations.trigger.notOnGithub', { name: folderAlias(notOnGithub.value[0]) })
+    ? t('automations.trigger.notOnGithub', { name: notGithubName.value })
     : null
 )
 /** Make changes on a trigger other people can cause: the red note says people are required. */
@@ -410,6 +439,12 @@ function folderAlias(path: string): string {
   return known?.alias || path.split(/[/\\]/).filter(Boolean).pop() || path
 }
 
+/** The routine of a bot that lives in a project works in that project (main holds it to that too). */
+const placeFixed = computed(() => {
+  const owner = editing.value?.ownerBot
+  return bots.rows.some((r) => r.bot.id === owner && r.bot.home === 'repo')
+})
+
 const atProjectLimit = computed(() => (draft.value?.folders.length ?? 0) >= MAX_PROJECTS)
 const addableFolders = computed(() =>
   sessions.folders.filter((f) => !draft.value?.folders.includes(f.path))
@@ -425,27 +460,9 @@ function removeProject(path: string): void {
   draft.value.folders = draft.value.folders.filter((f) => f !== path)
 }
 
-/** "Choose another folder…": the native picker, then the sidebar pin, as phase 3's form does. */
 async function onChooseFolder(): Promise<void> {
-  const { path } = await window.api.dialogOpenDirectory()
-  if (!path) return
-  const alias =
-    path
-      .replace(/[/\\]+$/, '')
-      .split(/[/\\]/)
-      .pop() ?? path
-  try {
-    await window.api.userProjectsAdd({
-      path,
-      alias,
-      addedAt: new Date().toISOString(),
-      worktrees: []
-    })
-    await sessions.reloadModel()
-  } catch {
-    // Best effort: the automation still gets the folder if the sidebar pin failed.
-  }
-  addProject(path)
+  const path = await pickProject()
+  if (path) addProject(path)
 }
 
 // ── Choices ──────────────────────────────────────────────────────────────
@@ -518,12 +535,16 @@ const estimate = computed(() => {
 async function onSave(): Promise<void> {
   if (!draft.value || saving.value || store.readOnly) return
   attempted.value = true
-  if (refusals(draft.value, pending.value).length > 0) return
+  if (wrong(draft.value).length > 0) return
+  if (props.routine) {
+    emit('routine', draft.value)
+    return
+  }
   saving.value = true
   saveError.value = null
   try {
     await store.save(draftToSave(draft.value))
-    store.closeDialog()
+    close()
   } catch (err) {
     saveError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -546,7 +567,7 @@ async function onConfirmDelete(): Promise<void> {
 // Every dialog that opens starts from a fresh draft (declared last: the immediate run reads the
 // helpers above).
 watch(
-  () => store.dialog,
+  asked,
   (d) => {
     attempted.value = false
     saving.value = false
@@ -557,7 +578,13 @@ watch(
     deleting.value = false
     remembered.clear()
     openRow.value = null
-    if (d?.kind === 'new') draft.value = draftFrom(null, d.folder)
+    const routine = props.routine
+    if (routine) {
+      // A copy: Cancel leaves the form's own. A bot's routine is personal unless the operator says otherwise.
+      draft.value = routine.draft
+        ? (JSON.parse(JSON.stringify(routine.draft)) as AutomationDraft)
+        : { ...draftFrom(null, routine.folder), subject: 'personal' }
+    } else if (d?.kind === 'new') draft.value = draftFrom(null, d.folder)
     else if (d?.kind === 'edit') draft.value = editing.value ? draftFrom(editing.value) : null
     else draft.value = null
     syncHours()
@@ -584,7 +611,7 @@ const SMALL_BUTTON =
     size="lg"
     :title="title"
     initial-focus="#automation-name"
-    @close="store.closeDialog()"
+    @close="close()"
   >
     <div v-if="draft" class="flex flex-col gap-4" data-dsqa-part="dialog-fields">
       <!-- Name -->
@@ -927,7 +954,7 @@ const SMALL_BUTTON =
             {{ t('automations.trigger.pathBad') }}
           </p>
           <p v-if="refused('github')" data-refusal="github" :class="REFUSAL">
-            {{ t('automations.form.needGithub', { name: folderAlias(notOnGithub[0] ?? '') }) }}
+            {{ t('automations.form.needGithub', { name: notGithubName }) }}
           </p>
         </div>
       </div>
@@ -1029,6 +1056,7 @@ const SMALL_BUTTON =
 
       <!-- In -->
       <div
+        v-if="!routine"
         data-dsqa-part="field"
         class="grid grid-cols-[92px_minmax(0,1fr)] gap-3"
         data-field="project"
@@ -1045,6 +1073,7 @@ const SMALL_BUTTON =
             >
               {{ folderAlias(path) }}
               <button
+                v-if="!placeFixed"
                 type="button"
                 class="flex size-4 items-center justify-center rounded text-text-3 hover:bg-surface-2 hover:text-text"
                 :title="t('automations.form.removeProject', { name: folderAlias(path) })"
@@ -1055,7 +1084,10 @@ const SMALL_BUTTON =
               </button>
             </span>
           </div>
-          <p v-if="atProjectLimit" :class="HINT">{{ t('scheduler.settings.projectsLimit') }}</p>
+          <template v-if="placeFixed" />
+          <p v-else-if="atProjectLimit" :class="HINT">
+            {{ t('scheduler.settings.projectsLimit') }}
+          </p>
           <FolderCombobox
             v-else
             model-value=""
@@ -1229,7 +1261,7 @@ const SMALL_BUTTON =
       >
     </template>
     <template #footer>
-      <Button variant="ghost" size="sm" data-test="cancel" @click="store.closeDialog()">
+      <Button variant="ghost" size="sm" data-test="cancel" @click="close()">
         {{ t('automations.form.cancel') }}
       </Button>
       <span :title="store.readOnly ? t('automations.readOnly') : undefined" class="inline-flex">
@@ -1240,7 +1272,9 @@ const SMALL_BUTTON =
           :disabled="saving || store.readOnly !== null"
           @click="onSave"
         >
-          {{ editing ? t('automations.form.save') : t('automations.form.create') }}
+          {{
+            editing || routine?.draft ? t('automations.form.save') : t('automations.form.create')
+          }}
         </Button>
       </span>
     </template>
