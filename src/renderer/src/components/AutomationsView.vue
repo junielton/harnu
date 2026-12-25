@@ -17,7 +17,7 @@
  * `AutomationDialog.vue` (S-7), mounted here, draws it. The Bot item and a bot's card set the bots
  * store's, which `BotDialog.vue` draws.
  *
- * Slice S-6 adds the two detail screens, `AutomationDetail.vue` and `AutomationsProject.vue`,
+ * The detail screens, `AutomationDetail.vue`, `AutomationsProject.vue` and `BotDetail.vue`, sit
  * inside the takeover's own state (`store.nav`). Their header actions teleport with the back
  * crumb. Going back (the crumb, or Esc) returns the scroll position and the focus to the card or
  * row that opened the detail (PRD §7.17).
@@ -27,6 +27,7 @@ import { useI18n } from 'vue-i18n'
 import { useElementSize, useNow } from '@vueuse/core'
 import {
   ChevronLeft,
+  MessageCircle,
   Pencil,
   Play,
   Radio,
@@ -57,6 +58,7 @@ import AutomationsNeedsYou, { useNeedsAnnouncer } from './AutomationsNeedsYou.vu
 import AutomationsNewMenu, { type NewKind } from './AutomationsNewMenu.vue'
 import AutomationsProject from './AutomationsProject.vue'
 import BotCard from './BotCard.vue'
+import BotDetail from './BotDetail.vue'
 import BotDialog from './BotDialog.vue'
 import WatchdogReviewDialog, { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
 import Button from './ui/Button.vue'
@@ -88,6 +90,7 @@ onBeforeUnmount(() => {
   store.closeDialog()
   store.dispose()
   bots.closeDialog()
+  bots.reviewing = null
   releaseBots?.()
 })
 watch(now, (at) => bots.tick(at.getTime()))
@@ -125,9 +128,15 @@ function onNew(kind: NewKind, folder?: string): void {
   // A project of the screen can be a general bot's home: another bot does not live in it.
   bots.openNew(folder !== undefined && bots.homes.has(folder) ? undefined : folder)
 }
+/** The dialog for a new routine is open over a bot's screen. */
+const addingRoutine = ref(false)
 /** Something on top of this screen has the keys. */
 const covered = (): boolean =>
-  ui.anyPopoverOpen || newOpen.value || store.dialog !== null || bots.dialog !== null
+  ui.anyPopoverOpen ||
+  newOpen.value ||
+  store.dialog !== null ||
+  bots.dialog !== null ||
+  addingRoutine.value
 
 // ── Find ─────────────────────────────────────────────────────────────────────────────────────
 const findInput = ref<HTMLInputElement | null>(null)
@@ -209,10 +218,11 @@ function onListKey(e: KeyboardEvent): void {
 // ── The detail screens (slice S-6) ──────────────────────────────────────────────────────────
 /** The main screen's body: its scroll position is kept across a detail. */
 const mainBody = ref<HTMLElement | null>(null)
-/** What opens a detail on the main screen: a project card's header, or an automation row. */
-const OPENERS = '[data-dsqa-part=project-header], [data-dsqa-part=automation-row]'
+/** What opens a detail on the main screen: a project's header, an automation row, a bot's card, a Review. */
+const OPENERS =
+  '[data-dsqa-part=project-header], [data-dsqa-part=automation-row], [data-dsqa-part=bot-card], [data-action=review]'
 /** Where the main screen was when a detail opened: its scroll and the opener's place. */
-let returnTo: { scrollTop: number; opener: number } | null = null
+let returnTo: { scrollTop: number; opener: number; review: boolean } | null = null
 
 /** Note the opener before its click opens the detail (capture phase, so it runs first). */
 function noteOpener(e: Event): void {
@@ -221,22 +231,64 @@ function noteOpener(e: Event): void {
   if (!body || !opener) return
   returnTo = {
     scrollTop: body.scrollTop,
-    opener: [...body.querySelectorAll(OPENERS)].indexOf(opener)
+    opener: [...body.querySelectorAll(OPENERS)].indexOf(opener),
+    review: opener.matches('[data-action=review]')
   }
 }
 
-/** Back to the main screen, at the scroll it had, with the focus on what opened the detail. */
+/** The control in the element whose `attr` is `value`, if it is drawn. */
+function within(attr: string, value: string, control: string): HTMLElement | null | undefined {
+  return [...(root.value?.querySelectorAll(`[${attr}]`) ?? [])]
+    .find((el) => el.getAttribute(attr) === value)
+    ?.querySelector<HTMLElement>(control)
+}
+
+/**
+ * Back to the main screen, at the scroll it had, with the focus on what opened the detail. From a routine that
+ * a bot's screen opened, back to that screen, with the focus on the routine.
+ */
 async function goBack(): Promise<void> {
+  const from = store.nav
+  store.back()
+  if (store.nav.view === 'bot' && from.view === 'automation') {
+    await nextTick()
+    within('data-routine-id', from.id, '[data-row-main]')?.focus()
+    return
+  }
   const back = returnTo
   returnTo = null
-  store.back()
   await nextTick()
   const body = mainBody.value
   if (!body || !back) return
   body.scrollTop = back.scrollTop
-  const opener = body.querySelectorAll<HTMLElement>(OPENERS)[back.opener]
+  // A bot's rows can be other ones by now: its Review when that is what opened it, else its card.
+  const opener =
+    from.view === 'bot'
+      ? ((back.review
+          ? within('data-row-id', `proposals:${from.id}`, '[data-action=review]')
+          : undefined) ?? within('data-bot-id', from.id, '[data-action=open-bot]'))
+      : body.querySelectorAll<HTMLElement>(OPENERS)[back.opener]
   opener?.focus({ preventScroll: true })
 }
+
+const detailBot = computed(() => {
+  const nav = store.nav
+  return nav.view === 'bot' ? bots.rows.find((r) => r.bot.id === nav.id) : undefined
+})
+/** The bot whose screen the routine on show was opened from. */
+const backToBot = computed(() => {
+  const nav = store.nav
+  return nav.view === 'automation' && nav.bot !== undefined
+    ? bots.rows.find((r) => r.bot.id === nav.bot)?.bot.name
+    : undefined
+})
+// A bot removed while its screen is open.
+watch(
+  () => store.nav.view === 'bot' && bots.loaded && !detailBot.value,
+  (gone) => {
+    if (gone) void goBack()
+  }
+)
 
 const detailAutomation = computed(() => {
   const nav = store.nav
@@ -290,6 +342,7 @@ const detailName = computed(() => {
   const nav = store.nav
   if (nav.view === 'automation') return store.items.find((a) => a.id === nav.id)?.name ?? ''
   if (nav.view === 'project') return nameOf(nav.id)
+  if (nav.view === 'bot') return detailBot.value?.bot.name ?? ''
   return ''
 })
 </script>
@@ -458,7 +511,8 @@ const detailName = computed(() => {
               :row="row"
               :name-of="nameOf"
               :routine-name="routineName"
-              @open="bots.openEdit(row.bot.id)"
+              :now="now.getTime()"
+              @open="store.open('bot', row.bot.id)"
               @talk="bots.talk(row.bot.id)"
             />
           </div>
@@ -561,6 +615,7 @@ const detailName = computed(() => {
 
     <div
       v-else
+      :key="`${store.nav.view} ${store.nav.id}`"
       data-dsqa-part="body"
       class="flex min-h-0 flex-1 flex-col gap-4 takeover-body overflow-auto pl-[18px] pt-[18px] pb-3"
     >
@@ -579,6 +634,23 @@ const detailName = computed(() => {
         :now="now.getTime()"
         @open-automation="(id) => store.open('automation', id)"
       />
+      <BotDetail
+        v-else-if="detailBot"
+        v-model:adding="addingRoutine"
+        :row="detailBot"
+        :name-of="nameOf"
+        :routine-name="routineName"
+        :now="now.getTime()"
+      />
+    </div>
+    <div
+      v-if="store.nav.view === 'bot' && detailBot"
+      data-dsqa-part="caption"
+      class="flex h-[30px] flex-none items-center gap-1.5 px-[18px] text-[11px] leading-4 text-text-3"
+      :title="$t('automations.bot.caption')"
+    >
+      <Radio :size="12" :stroke-width="1.7" class="flex-none" aria-hidden="true" />
+      <span class="min-w-0 truncate">{{ $t('automations.bot.caption') }}</span>
     </div>
 
     <div data-dsqa-part="needs-live" aria-live="polite" aria-atomic="true" class="sr-only">
@@ -652,7 +724,7 @@ const detailName = computed(() => {
           @click="goBack"
         >
           <ChevronLeft :size="13" :stroke-width="1.7" aria-hidden="true" />{{
-            $t('automations.title')
+            backToBot ?? $t('automations.title')
           }}
         </button>
         <span class="text-text-4" aria-hidden="true">/</span>
@@ -702,6 +774,28 @@ const detailName = computed(() => {
             :aria-label="$t('automations.detail.enabled')"
             @update:model-value="onSwitch"
           />
+        </template>
+        <template v-else-if="detailBot">
+          <Button
+            variant="ghost"
+            size="xs"
+            data-action="edit-bot"
+            @click="bots.openEdit(detailBot.bot.id)"
+          >
+            <Pencil :size="12" :stroke-width="1.7" aria-hidden="true" />{{
+              $t('automations.detail.edit')
+            }}
+          </Button>
+          <Button
+            variant="primary"
+            size="xs"
+            data-action="talk"
+            @click="bots.talk(detailBot.bot.id)"
+          >
+            <MessageCircle :size="12" :stroke-width="1.7" aria-hidden="true" />{{
+              $t('automations.bots.talk')
+            }}
+          </Button>
         </template>
         <AutomationsNewMenu
           v-else-if="store.nav.view === 'project'"

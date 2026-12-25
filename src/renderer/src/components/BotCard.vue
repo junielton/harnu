@@ -9,7 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { MessageCircle } from '@lucide/vue'
 import type { BotRow } from '../../../preload'
 import { clockTime, type Translate } from '../lib/automations-view'
-import { blockedText, dayTrack, nextAt, placeOf } from '../lib/bots-view'
+import { blockedText, dayTrack, nextAt, placeOf, usefulAge } from '../lib/bots-view'
 import { folderHue, folderInitial } from '../lib/folder-hue'
 import Button from './ui/Button.vue'
 import FinishPath from './ui/FinishPath.vue'
@@ -20,6 +20,7 @@ const props = defineProps<{
   nameOf: (folder: string) => string
   /** A routine's name. */
   routineName: (automationId: string) => string
+  now: number
 }>()
 defineEmits<{ open: []; talk: [] }>()
 
@@ -28,6 +29,7 @@ const translate = t as Translate
 
 const blocked = computed(() => blockedText(props.row, translate))
 const line = computed(() => blocked.value || props.row.lastUseful?.line)
+const age = computed(() => (blocked.value ? '' : usefulAge(props.row, props.now, translate)))
 const caption = computed(() => {
   const place = placeOf(props.row, props.nameOf)
   const at = props.row.blocked ? undefined : nextAt(props.row)
@@ -65,15 +67,22 @@ const track = computed(() =>
       >
         {{ row.bot.name }}
       </button>
-      <span
-        v-if="line"
-        data-dsqa-part="bot-line"
-        :data-warn="blocked ? '' : undefined"
-        class="text-[12.5px] leading-[18px]"
-        :class="blocked ? 'text-warning [overflow-wrap:anywhere]' : 'truncate text-text-2'"
-        :title="line"
-        >{{ line }}</span
-      >
+      <span v-if="line" class="flex min-w-0 items-baseline gap-1.5">
+        <span
+          data-dsqa-part="bot-line"
+          :data-warn="blocked ? '' : undefined"
+          class="min-w-0 text-[12.5px] leading-[18px]"
+          :class="blocked ? 'text-warning [overflow-wrap:anywhere]' : 'truncate text-text-2'"
+          :title="line"
+          >{{ line }}</span
+        >
+        <span
+          v-if="age"
+          data-dsqa-part="bot-line-age"
+          class="flex-none text-[11px] leading-4 text-text-3"
+          >{{ age }}</span
+        >
+      </span>
       <span
         data-dsqa-part="bot-caption"
         class="truncate text-[11px] leading-4 text-text-3"

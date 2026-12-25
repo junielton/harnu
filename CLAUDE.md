@@ -393,6 +393,7 @@ Theme tokens are read from CSS variables at terminal-construction time, but a `w
 | Automation dialog — Only if (P5 S-6)                | `AutomationConditions.vue` + `lib/automation-form.ts`                            |
 | Automations New menu (P8 S-6)                       | `src/renderer/src/components/AutomationsNewMenu.vue`                             |
 | Bot card and form (P8 S-6)                          | `BotCard.vue` + `BotDialog.vue` + `stores/bots.ts` + `lib/bots-view.ts`          |
+| Bot detail (P8 S-7)                                 | `src/renderer/src/components/BotDetail.vue` + `lib/bot-changes.ts`               |
 | Path of points, a bot's day track (P8 S-6)          | `src/renderer/src/components/ui/FinishPath.vue`                                  |
 | Automation prompt field (skill mentions, T305)      | `src/renderer/src/components/SchedulerPromptField.vue` + `scheduler-mentions.ts` |
 | Roadmap WIP chip + limit stepper (§6 — BUG-197)     | `src/renderer/src/components/RoadmapWipChip.vue`                                 |
