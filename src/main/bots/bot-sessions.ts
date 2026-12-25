@@ -48,6 +48,7 @@ export type BotRefusalKey =
   | 'gateLost'
   | 'gone'
   | 'noResume'
+  | 'recordLost'
   | 'noSandbox'
 
 /** `key` is a key of `automations.bot.*`, `params` what fills it. */
@@ -75,7 +76,9 @@ const ENGLISH: Record<BotRefusalKey, string> = {
     '{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.',
   gone: 'Its bot was removed, so it does not run.',
   noResume:
-    'Sessions here cannot be resumed: a session record of {bot} cannot be read, so Harnu cannot tell which are its own. Start a new one.',
+    'Sessions here cannot be resumed: a session record of {bot} cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.',
+  recordLost:
+    "This session was {bot}'s, and Harnu's record of it is gone, so it cannot open with the protection of the bot's rules. Start a new one.",
   noSandbox:
     '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands'
 }
@@ -151,6 +154,7 @@ const CODES: Record<BotRefusalKey, string> = {
   gateLost: 'BOT_GATE_LOST',
   gone: 'BOT_GONE',
   noResume: 'BOT_RECORD_UNREAD',
+  recordLost: 'BOT_RECORD_LOST',
   noSandbox: 'NO_SANDBOX'
 }
 
@@ -291,6 +295,9 @@ export interface SessionRecord {
   recordId: string
   /** Real path of the bot's home. */
   home: string
+  /** Real path of the folder it works in, and the bot's name then. An earlier build wrote neither. */
+  folder?: string
+  name?: string
   kind: 'routine' | 'talk' | 'child'
   /** The record of the session it was started or forked from. */
   parent?: string
@@ -301,17 +308,21 @@ export interface OwnedSession {
   record: SessionRecord
 }
 
-/** Bots with a record that cannot be read, and the homes their other records name. */
+/** A bot with records that cannot be read, or are gone. */
 interface BrokenBot {
   botId: string
-  homes: string[]
+  /** The homes and the work folders its records name. */
+  places: string[]
+  /** Whether each of those records says where its session worked. */
+  sure: boolean
+  name?: string
 }
 
 interface Records {
   owner?: OwnedSession
   /** The bot whose session it was, when a record seen earlier named it and none does now. */
-  was?: string
-  /** Bots with a record that was seen earlier and is gone, or names fewer sessions than it did. */
+  was?: { botId: string; name?: string }
+  /** Bots, each once, with a record that was seen earlier and is gone, or names fewer sessions than it did. */
   lost: BrokenBot[]
   /** `null`: the folder of records itself cannot be read, so nothing is known. */
   broken: BrokenBot[] | null
@@ -327,6 +338,8 @@ function parseRecord(text: string, recordId: string): SessionRecord | null {
     return {
       recordId,
       home: raw.home,
+      ...(typeof raw.folder === 'string' ? { folder: raw.folder } : {}),
+      ...(typeof raw.name === 'string' ? { name: raw.name } : {}),
       kind: raw.kind,
       ...(typeof raw.parent === 'string' ? { parent: raw.parent } : {})
     }
@@ -372,24 +385,40 @@ async function readCached<T>(file: string, parse: (text: string) => T): Promise<
   return value
 }
 
-interface SeenRecord {
+type Said = Pick<SessionRecord, 'folder' | 'name'> & { home?: string }
+
+interface SeenRecord extends Said {
   botId: string
-  home?: string
   ids: readonly string[]
 }
 
 /**
- * Every record seen since Harnu started, by its path, so one that is deleted or cut short is missed.
- * Nothing is dropped. It holds each session of a bot once, which is what the files hold.
+ * Every record seen since Harnu started, by its path, so one that is deleted or cut short is missed; one
+ * that could not be read too, with no ids, and a bot's folder that had no record. Nothing is dropped. It
+ * holds each session of a bot once, which is what the files hold.
  */
 const seen = new Map<string, SeenRecord>()
+/** Records whose start failed and took them away: a look that read one in between does not remember it. */
+const undone = new Set<string>()
+/** The records being written now, and all since Harnu started. */
+let writing = 0
+let begun = 0
 
-function see(base: string, botId: string, ids: readonly string[], home?: string): void {
+function see(base: string, botId: string, ids: readonly string[], said?: Said): void {
+  if (undone.has(base)) return
   const had = seen.get(base)
-  const added = ids.filter((i) => !had?.ids.includes(i))
-  if (had && added.length === 0 && (home === undefined || home === had.home)) return
-  seen.set(base, { botId, home: home ?? had?.home, ids: had ? [...had.ids, ...added] : ids })
+  const known = new Set(had?.ids)
+  const added = ids.filter((i) => !known.has(i))
+  seen.set(base, {
+    botId,
+    home: said?.home ?? had?.home,
+    folder: said?.folder ?? had?.folder,
+    name: said?.name ?? had?.name,
+    ids: had ? (added.length > 0 ? [...had.ids, ...added] : had.ids) : ids
+  })
 }
+
+const placesIn = (r: Said): string[] => [r.home, r.folder].filter((p) => p !== undefined)
 
 /** Read the records once when Harnu starts, so that what is lost after that is missed. */
 export const seeRecords = async (): Promise<void> => void (await readRecords(''))
@@ -400,13 +429,24 @@ async function readRecords(sessionId: string): Promise<Records> {
   const id = sessionId.toLowerCase()
   // Taken before the look: a record written during it is not one that is gone.
   const before = [...seen]
+  const quiet = writing === 0 ? begun : -1
   const now = new Map<string, readonly string[]>()
   const missed = (): Pick<Records, 'was' | 'lost'> => {
-    const was = before.find(([, r]) => r.ids.includes(id))?.[1].botId
-    const lost = before
-      .filter(([base, r]) => r.ids.some((i) => !now.get(base)?.includes(i)))
-      .map(([, r]) => ({ botId: r.botId, homes: r.home === undefined ? [] : [r.home] }))
-    return { ...(was === undefined ? {} : { was }), lost }
+    const records = before.filter(([base]) => !undone.has(base))
+    const was = records.find(([, r]) => r.ids.includes(id))?.[1]
+    const lost = new Map<string, BrokenBot>()
+    for (const [base, r] of records) {
+      const ids = now.get(base)
+      if (ids && (ids === r.ids || r.ids.every((i) => ids.includes(i)))) continue
+      const bad = lost.get(r.botId)
+      lost.set(r.botId, {
+        botId: r.botId,
+        places: [...new Set([...(bad?.places ?? []), ...placesIn(r)])],
+        sure: bad?.sure !== false && r.folder !== undefined,
+        name: r.name ?? bad?.name
+      })
+    }
+    return { ...(was ? { was } : {}), lost: [...lost.values()] }
   }
   let dirs: Dirent[]
   try {
@@ -419,26 +459,33 @@ async function readRecords(sessionId: string): Promise<Records> {
   for (const entry of dirs.filter((d) => !d.name.startsWith('.'))) {
     const botId = entry.name
     const dir = path.join(root, botId)
-    const homes = new Set<string>()
+    const places = new Set<string>()
+    let name: string | undefined
     const names = entry.isDirectory() ? await fs.readdir(dir).catch(() => null) : null
     const ids = new Set(
       (names ?? []).flatMap((n) => /^([^.].*)\.(?:json|starts|turns)$/.exec(n)?.[1] ?? [])
     )
     // Harnu makes the folder with its first record in it, so one with none has lost them.
     let whole = ids.size > 0
+    let sure = whole
+    now.set(dir, [])
+    if (whole) seen.delete(dir)
+    // Not while Harnu makes one: that folder is empty for a moment.
+    else if (writing === 0 && begun === quiet) see(dir, botId, [])
     for (const recordId of ids) {
       const base = path.join(dir, recordId)
       const record = await readCached(`${base}.json`, (t) => parseRecord(t, recordId)).catch(
         () => null
       )
-      if (record) homes.add(record.home)
+      if (record) for (const p of placesIn(record)) places.add(p)
+      name = record?.name ?? name
       const starts = await readCached(`${base}.starts`, parseStarts).catch(() => null)
-      if (starts) {
-        now.set(base, starts)
-        see(base, botId, starts, record?.home)
-      }
+      now.set(base, starts ?? [])
+      see(base, botId, starts ?? [], record ?? undefined)
       if (!record || !starts) {
         whole = false
+        // What an earlier look read is not asked: after a restart the answer would be another.
+        if (record?.folder === undefined) sure = false
         continue
       }
       if (!starts.includes(id)) continue
@@ -449,7 +496,10 @@ async function readRecords(sessionId: string): Promise<Records> {
       )
       if (!owner || at >= owner.at) owner = { botId, record, at }
     }
-    if (!whole) broken.push({ botId, homes: [...homes] })
+    if (!whole) {
+      name ??= [...seen.values()].find((r) => r.botId === botId && r.name)?.name
+      broken.push({ botId, places: [...places], sure, name })
+    }
   }
   return {
     ...(owner ? { owner: { botId: owner.botId, record: owner.record } } : {}),
@@ -463,24 +513,34 @@ export async function ownerOf(sessionId: string): Promise<OwnedSession | undefin
   return (await readRecords(sessionId)).owner
 }
 
-/** Whether `cwd` is a place where the unreadable record of `bad` may be about the session there. */
-async function covers(bad: BrokenBot, cwd: string, store: BotStore | null): Promise<boolean> {
+/** What `mayBeOf` asks of git, each folder once. */
+type GitDirOf = (folder: string) => Promise<string | undefined>
+
+/** Whether the unreadable or lost records of `bad` may be about the session in `cwd`. */
+async function covers(
+  bad: BrokenBot,
+  cwd: string,
+  store: BotStore | null,
+  gitDirOf: GitDirOf
+): Promise<boolean> {
   const bot = store?.bots.find((b) => b.id === bad.botId)
-  const places = [
-    ...bad.homes,
+  // The store says where a bot works. For one it does not have, only its records do: any session may be
+  // its own when one of them does not say.
+  if (!bot && !bad.sure) return true
+  const places = new Set([
+    ...bad.places,
     ...(bot ? [botHome(bot), ...(bot.home === 'repo' ? [bot.folder] : [])] : []),
     ...(store?.automations ?? []).filter((a) => a.ownerBot === bad.botId).flatMap((a) => a.folders)
-  ]
-  // Nothing says where it worked: any session may be its own.
-  if (places.length === 0) return true
+  ])
+  if (places.size === 0) return true
   try {
     const at = await nearestReal(cwd)
-    const { gitDir } = await repoFacts(await nearestFolder(at))
+    const gitDir = await gitDirOf(at)
     for (const p of places) {
       const root = await nearestReal(p)
       if (within(root, at)) return true
       // The same repository, whichever worktree of it.
-      if (gitDir && (await repoFacts(await nearestFolder(root))).gitDir === gitDir) return true
+      if (gitDir && (await gitDirOf(root)) === gitDir) return true
     }
     return false
   } catch {
@@ -488,23 +548,26 @@ async function covers(bad: BrokenBot, cwd: string, store: BotStore | null): Prom
   }
 }
 
+/** The bot's name now, else the one its record kept. Never an id. */
+const nameFor = (store: BotStore | null, bot: { botId: string; name?: string }): string =>
+  store?.bots.find((b) => b.id === bot.botId)?.name ?? bot.name ?? 'a bot'
+
 /** The refusal when the unreadable or lost record of one of `bots` may be about the session in `cwd`. */
 async function mayBeOf(bots: readonly BrokenBot[], cwd: string): Promise<BotRefusal | null> {
   if (bots.length === 0) return null
   const store = await storeNow()
+  const asked = new Map<string, Promise<string | undefined>>()
+  const gitDirOf: GitDirOf = async (folder) => {
+    const at = await nearestFolder(folder)
+    const answer = asked.get(at) ?? repoFacts(at).then((r) => r.gitDir)
+    asked.set(at, answer)
+    return answer
+  }
   for (const bad of bots) {
-    if (await covers(bad, cwd, store)) {
-      const name = store?.bots.find((b) => b.id === bad.botId)?.name
-      return refuse('noResume', { bot: name ?? bad.botId })
-    }
+    if (await covers(bad, cwd, store, gitDirOf))
+      return refuse('noResume', { bot: nameFor(store, bad) })
   }
   return null
-}
-
-/** Why a session that was `botId`'s, and that no record names now, does not start. */
-async function lostSession(botId: string): Promise<BotRefusal> {
-  const name = (await storeNow())?.bots.find((b) => b.id === botId)?.name
-  return refuse('gateLost', { bot: name ?? botId })
 }
 
 /**
@@ -520,7 +583,7 @@ export async function resumeOwner(
   const unread = await mayBeOf(broken, cwd)
   if (unread) return unread
   if (owner) return owner
-  return was === undefined ? mayBeOf(lost, cwd) : lostSession(was)
+  return was ? refuse('recordLost', { bot: nameFor(await storeNow(), was) }) : mayBeOf(lost, cwd)
 }
 
 /** Put a file or a folder on the disk, so that a power cut does not take it back. */
@@ -542,8 +605,11 @@ async function writeRecord(
 ): Promise<void> {
   const base = recordBase(userData, botId, record.recordId)
   const dir = path.dirname(base)
-  await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+  const key = path.join(recordsRoot(), botId, record.recordId)
+  writing++
+  begun++
   try {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
     await fs.writeFile(
       `${base}.starts`,
       `${JSON.stringify({ session_id: sessionId, source: 'harnu' })}\n`,
@@ -556,19 +622,18 @@ async function writeRecord(
     await flush(dir)
     await flush(path.dirname(dir))
   } catch (e) {
+    undone.add(key)
+    seen.delete(key)
     await Promise.all(
       ['.starts', '.json'].map((s) => fs.rm(base + s, { force: true }).catch(() => {}))
     )
     // Goes only when it is empty: a folder without a record counts as one that lost them.
     await fs.rmdir(dir).catch(() => {})
     throw e
+  } finally {
+    writing--
   }
-  see(
-    path.join(recordsRoot(), botId, record.recordId),
-    botId,
-    [sessionId.toLowerCase()],
-    record.home
-  )
+  see(key, botId, [sessionId.toLowerCase()], record)
 }
 
 // ---- Starting one ----------------------------------------------------------------------------
@@ -724,6 +789,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const record: SessionRecord = start.resumes ?? {
       recordId: randomUUID(),
       home,
+      folder: workFolder,
+      name: bot.name,
       kind: start.kind,
       ...(start.parent ? { parent: start.parent } : {})
     }
@@ -858,7 +925,7 @@ export async function newSessionOwner(
 ): Promise<OwnedSession | BotRefusal | null> {
   const { owner, was } = await readRecords(sessionId)
   if (owner) return owner
-  return was === undefined ? null : lostSession(was)
+  return was ? refuse('gateLost', { bot: nameFor(await storeNow(), was) }) : null
 }
 
 // ---- A child on its way ------------------------------------------------------------------------
@@ -979,6 +1046,7 @@ export async function isBotChild(botId: string, sessionId: string): Promise<bool
 
 export function resetBotSessionsForTests(): void {
   seen.clear()
+  undone.clear()
   starts.clear()
   awaited.clear()
   bound.clear()
