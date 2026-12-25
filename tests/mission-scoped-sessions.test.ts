@@ -52,7 +52,8 @@ import {
   SCOPED_VERBS,
   takePendingSpawn,
   verifyScopedBearer,
-  type Scope
+  type Scope,
+  botVerbs
 } from '../src/main/mcp/scope'
 import { readMissionRecord } from '../src/main/missions/record-store'
 import { writeMission } from '../src/main/missions/write'
@@ -1041,6 +1042,24 @@ describe('the observer reaches the panes and terminals of its own folder only (d
       expect(left.ok && left.args.folder, op).toBe('/work/a')
       const other = scopeCallRefusal({ op, args: { folder: '/work/b' }, scope, lookups })
       expect(other.ok, op).toBe(false)
+    }
+  })
+})
+
+describe('a bot’s credential over the wire (automations P8 S-3)', () => {
+  it('is offered the closed list of its column, and may leave its folder out', async () => {
+    for (const column of ['read-only', 'talk'] as const) {
+      const bot = await connectAs(
+        bearerFor({ role: 'bot', botId: 'b1', column, folder: repo, sessionId: WORKER })
+      )
+      const { tools } = await bot.listTools()
+      expect(tools.map((t) => t.name).sort()).toEqual([...botVerbs(column)].sort())
+      for (const t of tools) expect(t.inputSchema.required ?? [], t.name).not.toContain('folder')
+
+      const here = await callOn(bot, 'mission_list', {})
+      expect(here.isError, here.text).toBeFalsy()
+      const there = await callOn(bot, 'mission_list', { folder: otherRepo })
+      expect(there.text).toMatch(/SCOPE_FOLDER/)
     }
   })
 })

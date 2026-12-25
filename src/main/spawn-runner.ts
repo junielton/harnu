@@ -52,11 +52,43 @@ export interface RunFileOptions {
   stdin?: string
   /** Concurrency lane. Defaults to the binary's own lane (`gh`), else the shared one. */
   lane?: string
+  /** In a folder a bot can write to: let the project's own hooks run (`bots/git-guard.ts`). */
+  hooks?: boolean
+  /** The guard's own git, which reads one named config file. */
+  unguarded?: boolean
 }
 
 export interface RunResult {
   stdout: string
   stderr: string
+}
+
+/** What runs instead of the command a caller gave. */
+export interface GuardedCommand {
+  args: string[]
+  env: NodeJS.ProcessEnv
+}
+/** Judges a command before it starts: null leaves it as it is, a throw refuses it. */
+type CommandGuard = (
+  file: string,
+  args: readonly string[],
+  opts: Pick<RunFileOptions, 'cwd' | 'env' | 'hooks'>
+) => Promise<GuardedCommand | null>
+
+let commandGuard: CommandGuard | null = null
+
+/** Automations P8 S-3: every git Harnu runs passes here first. */
+export function setCommandGuard(guard: CommandGuard | null): void {
+  commandGuard = guard
+}
+
+/** The same, for a caller that streams (`spawnChild` starts at once, so it cannot ask by itself). */
+export async function guardCommand(
+  file: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv
+): Promise<GuardedCommand> {
+  return (await commandGuard?.(file, args, { env })) ?? { args: [...args], env }
 }
 
 /** The promise {@link runFile} returns; `kill()` stops the child (or drops it from the queue). */
@@ -376,6 +408,12 @@ export function runFile(
   let killed = false
   let killer: ((signal?: NodeJS.Signals) => boolean) | null = null
   const promise = (async (): Promise<RunResult> => {
+    // Before the slot: the guard may run a git of its own.
+    const guarded = commandGuard && !opts.unguarded ? await commandGuard(file, args, opts) : null
+    if (guarded) {
+      args = guarded.args
+      opts = { ...opts, env: guarded.env }
+    }
     const release = await takeSlot(laneFor(file, opts.lane))
     try {
       // BUG-262: give input and timers a turn between two starts.

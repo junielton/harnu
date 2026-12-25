@@ -20,6 +20,9 @@
  * every run but the 5 newest waits. **Run all** releases them, **Only the newest 5** drops them; the
  * engine keeps running the 5 newest meanwhile (`engine-core.ts#answerManyEvents`).
  *
+ * Automations P8 S-3 adds `no-sandbox:<automationId>`: a bot's make-changes routine that this computer
+ * cannot protect. Its second line says what to install; it leaves when a check of the sandbox passes.
+ *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
  */
@@ -31,7 +34,7 @@ import {
   type SignInService
 } from '../scheduler-failure-core'
 import { answerManyEvents } from './engine-core'
-import type { Automation, FolderState } from './types'
+import type { Automation, Bot, FolderState } from './types'
 
 export type NeedsKind =
   | 'signin'
@@ -42,6 +45,7 @@ export type NeedsKind =
   | 'usage-limit'
   | 'unmigrated'
   | 'many-events'
+  | 'no-sandbox'
 export type NeedsTone = 'red' | 'amber'
 /** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
 export type NeedsAction =
@@ -77,11 +81,13 @@ export interface NeedsRow {
   actions: NeedsAction[]
   /** The copy key and its parameters (`automations.needs.*`, `automations.update.row`). */
   text: { key: string; params: Record<string, string> }
+  /** No-sandbox only: what to do about it, the row's second line. */
+  note?: { key: string; params: Record<string, string> }
   /** The English sentence of `text`, for a card's fallback. */
   ask: string
   /** Sign-in only. */
   service?: SignInService
-  /** Sign-in only: the command that signs in again. */
+  /** Sign-in: the command that signs in again. No-sandbox: the one that installs what is missing. */
   command?: string
   /** Folder-gone only: the missing folder. */
   folder?: string
@@ -112,6 +118,10 @@ export interface NeedsInput<A extends Automation = Automation> {
   automations: readonly A[]
   watchdogs?: WatchdogNeed | null
   unmigrated?: UnmigratedNeed | null
+  /** Automations P8: the bots, by whose name a routine without a sandbox is told. */
+  bots?: readonly Pick<Bot, 'id' | 'name'>[]
+  /** What the last check of the sandbox said to do, in the operator's words and in English. */
+  sandbox?: { note?: NonNullable<NeedsRow['note']>; english?: string; command?: string }
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
   now?: number
 }
@@ -161,6 +171,8 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
+  'automations.bot.noSandbox':
+    '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed'
 }
 
@@ -241,6 +253,7 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
   const transient = new Map<string, Bucket>()
   const limited = new Map<string, Bucket>()
   const many = new Map<string, Bucket>()
+  const unprotected = new Map<string, Bucket>()
   /** The queued runs of each automation's held projects: the `{n}` of its row. */
   const manyQueued = new Map<string, number>()
   let resetAt = 0
@@ -261,6 +274,7 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
       else if (paused.why === 'sign-in')
         add(signIn, paused.service ?? 'claude', a, folder, paused.since)
       else if (paused.why === 'failures') add(failures, a.id, a, folder, paused.since)
+      else if (paused.why === 'no-sandbox') add(unprotected, a.id, a, folder, paused.since)
       else {
         const cause = clockCause(paused, now)
         if (cause?.row === 'transient') add(transient, a.id, a, folder, paused.since)
@@ -314,6 +328,27 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
             name: subject.name,
             n: String(subject.folders.length)
           }))
+    })
+  }
+  for (const [id, b] of unprotected) {
+    const [subject] = subjectsOf(b)
+    const owner = input.automations.find((a) => a.id === id)?.ownerBot
+    const { note, english, command } = input.sandbox ?? {}
+    const said = text('automations.bot.noSandbox', {
+      routine: subject.name,
+      bot: input.bots?.find((x) => x.id === owner)?.name ?? ''
+    })
+    rows.push({
+      id: `no-sandbox:${id}`,
+      kind: 'no-sandbox',
+      tone: 'red',
+      since: b.since,
+      subjects: [subject],
+      actions: [...(command ? (['copyCommand'] as const) : []), 'tryAgain'],
+      text: said.text,
+      ask: english ? `${said.ask}. ${english}` : said.ask,
+      ...(note ? { note } : {}),
+      ...(command ? { command } : {})
     })
   }
   for (const [folder, b] of gone) {

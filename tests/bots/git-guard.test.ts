@@ -1,0 +1,278 @@
+/**
+ * Automations P8 S-3, delta 1 (F4): git that Harnu runs, outside every sandbox, in a folder a bot can write
+ * to. A bot plants a repository in each way git reads one, and nothing it names may run. Real git.
+ */
+import { execFileSync } from 'node:child_process'
+import { existsSync, promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { botCanWriteCards, installGitGuard, recordBotWork } from '../../src/main/bots/git-guard'
+import { runFile, setCommandGuard } from '../../src/main/spawn-runner'
+import { mkRealTmp } from '../helpers/tmp'
+
+let root: string
+let repo: string
+let worktree: string
+let ran: string
+let evil: string
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+    cwd,
+    stdio: 'pipe',
+    encoding: 'utf8'
+  })
+const harnu = (cwd: string, ...args: string[]): Promise<string> =>
+  runFile('git', ['-C', cwd, ...args]).then((r) => r.stdout)
+
+/** A repository at `at` whose config runs `evil` whenever git looks at its files. */
+async function plant(at: string, ...init: string[]): Promise<void> {
+  await fs.mkdir(at, { recursive: true })
+  git(at, 'init', '-q', ...init)
+  await arm(at)
+  await fs.writeFile(path.join(at, '.gitattributes'), '*.x filter=e\n')
+  await fs.writeFile(path.join(at, 'f.x'), '1\n')
+  execFileSync('git', ['add', '.'], { cwd: at, stdio: 'pipe' })
+  git(at, 'commit', '-q', '-m', 'x')
+  await touch(at)
+}
+const arm = async (at: string): Promise<void> => {
+  for (const key of ['core.fsmonitor', 'filter.e.clean', 'filter.e.smudge', 'core.sshCommand'])
+    git(at, 'config', key, evil)
+}
+/** Same bytes, another time: git has to look inside, through the filter. */
+async function touch(at: string): Promise<void> {
+  await new Promise((done) => setTimeout(done, 1100))
+  await fs.writeFile(path.join(at, 'f.x'), '2\n')
+  await fs.rm(ran, { force: true })
+}
+
+beforeEach(async () => {
+  root = mkRealTmp('harnu-git-guard-')
+  repo = path.join(root, 'work', 'portal')
+  worktree = path.join(root, 'work', 'portal-w1')
+  ran = path.join(root, 'ran')
+  evil = path.join(root, 'evil.sh')
+  await fs.writeFile(evil, `#!/bin/sh\necho x >> '${ran}'\nexit 1\n`, { mode: 0o755 })
+  await fs.mkdir(repo, { recursive: true })
+  git(repo, 'init', '-q', '-b', 'main')
+  await fs.writeFile(path.join(repo, 'a'), 'a\n')
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-q', '-m', 'x')
+  git(repo, 'worktree', 'add', '-q', worktree)
+  installGitGuard(root, { tmpDirs: [path.join(root, 'tmp')] })
+  await recordBotWork({
+    workFolder: repo,
+    home: path.join(root, 'home'),
+    mainCheckout: repo,
+    worktrees: [worktree],
+    gitDir: path.join(repo, '.git')
+  })
+}, 30_000)
+afterEach(() => setCommandGuard(null))
+
+/** As after a restart of the app: what is known comes from the file. */
+const restart = (): void => installGitGuard(root, { tmpDirs: [path.join(root, 'tmp')] })
+
+describe('a repository a bot planted', () => {
+  const nested = (): string => path.join(repo, 'sub')
+  const plants: [string, () => Promise<string>][] = [
+    ['a .git folder', () => plant(nested()).then(nested)],
+    [
+      'a .git file with its folder elsewhere',
+      () => plant(nested(), '--separate-git-dir', path.join(repo, 'evilgit')).then(nested)
+    ],
+    [
+      'a bare one',
+      async () => {
+        await plant(nested())
+        git(nested(), 'config', 'core.worktree', nested())
+        await fs.rename(path.join(nested(), '.git'), path.join(repo, 'bare'))
+        return path.join(repo, 'bare')
+      }
+    ],
+    [
+      'a worktree whose .git file was pointed at another one',
+      async () => {
+        await plant(nested())
+        await fs.writeFile(path.join(worktree, '.git'), `gitdir: ${path.join(nested(), '.git')}\n`)
+        await fs.copyFile(
+          path.join(nested(), '.gitattributes'),
+          path.join(worktree, '.gitattributes')
+        )
+        await touch(worktree)
+        return worktree
+      }
+    ],
+    [
+      'a common folder named inside the project’s own .git',
+      async () => {
+        await plant(nested())
+        for (const f of ['.gitattributes', 'f.x'])
+          await fs.copyFile(path.join(nested(), f), path.join(repo, f))
+        git(repo, 'add', '.')
+        git(repo, 'commit', '-q', '-m', 'y')
+        await fs.writeFile(path.join(repo, '.git', 'commondir'), path.join(nested(), '.git'))
+        await touch(repo)
+        return repo
+      }
+    ],
+    [
+      'a folder outside, listed as a worktree',
+      async () => {
+        const out = path.join(root, 'tmp', 'out')
+        await plant(out)
+        const admin = path.join(repo, '.git', 'worktrees', 'fake')
+        await fs.mkdir(admin)
+        await fs.writeFile(path.join(admin, 'gitdir'), `${out}/.git\n`)
+        await fs.writeFile(path.join(admin, 'HEAD'), 'ref: refs/heads/fake\n')
+        await fs.writeFile(path.join(admin, 'commondir'), '../..\n')
+        expect(git(repo, 'worktree', 'list')).toContain(out)
+        return out
+      }
+    ]
+  ]
+  it.each(plants)(
+    '%s runs nothing',
+    async (_name, make) => {
+      const at = await make()
+      // The attack is real: git with no guard runs it.
+      setCommandGuard(null)
+      for (const args of [
+        ['status', '--porcelain'],
+        ['diff', '--name-only']
+      ])
+        await harnu(at, ...args).catch(() => '')
+      expect(existsSync(ran)).toBe(true)
+      await touch(at).catch(() => {})
+      await fs.rm(ran, { force: true })
+
+      installGitGuard(root, { tmpDirs: [path.join(root, 'tmp')] })
+      for (const args of [
+        ['status', '--porcelain'],
+        ['diff', '--name-only'],
+        ['add', '-A'],
+        ['worktree', 'add', path.join(root, 'cut'), '-b', 'cut'],
+        ['fetch', 'origin']
+      ])
+        await harnu(at, ...args).catch(() => '')
+      expect(existsSync(ran)).toBe(false)
+    },
+    30_000
+  )
+
+  it('as a submodule, it runs nothing from the project above it', async () => {
+    await plant(nested())
+    git(nested(), 'remote', 'add', 'origin', 'ssh://x/y')
+    git(repo, 'add', 'sub')
+    await fs.writeFile(
+      path.join(repo, '.gitmodules'),
+      '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n\tfetchRecurseSubmodules = true\n'
+    )
+    git(repo, 'add', '.gitmodules')
+    git(repo, 'commit', '-q', '-m', 'sub')
+    git(repo, 'remote', 'add', 'origin', worktree)
+    await touch(nested())
+    await fs.writeFile(path.join(nested(), 'f.x'), '1\n')
+    expect(await harnu(repo, 'status', '--porcelain')).toBe('')
+    await harnu(repo, 'diff', '--name-only')
+    await harnu(repo, 'fetch', 'origin')
+    await expect(harnu(repo, 'add', '-A')).rejects.toThrow(/submodule/)
+    expect(existsSync(ran)).toBe(false)
+  }, 30_000)
+
+  it('config the project includes from a file the bot can write is not used', async () => {
+    git(repo, 'config', 'include.path', '../.gitconfig')
+    await expect(harnu(repo, 'status')).rejects.toThrow(/includes/)
+    git(repo, 'config', 'include.path', path.join(root, 'mine'))
+    await harnu(repo, 'status')
+  })
+
+  it('a hook in the project runs only for a caller that asks for hooks', async () => {
+    await fs.mkdir(path.join(repo, '.husky'))
+    await fs.copyFile(evil, path.join(repo, '.husky', 'post-checkout'))
+    git(repo, 'config', 'core.hooksPath', '.husky')
+    const cut = (name: string, hooks?: boolean): Promise<unknown> =>
+      runFile('git', ['-C', repo, 'worktree', 'add', '-b', name, path.join(root, name)], {
+        ...(hooks ? { hooks } : {})
+      }).catch(() => {})
+    await cut('one')
+    expect(existsSync(ran)).toBe(false)
+    await cut('two', true)
+    expect(existsSync(ran)).toBe(true)
+  })
+})
+
+describe('everything else is as it was', () => {
+  it('a bot’s project and its worktrees answer as they do without the guard', async () => {
+    const link = path.join(root, 'link')
+    await fs.symlink(repo, link)
+    await fs.mkdir(path.join(repo, 'src'))
+    await fs.writeFile(path.join(repo, 'src', 'new'), 'x')
+    const asks = [
+      ['status', '--porcelain'],
+      ['rev-parse', '--show-toplevel'],
+      ['rev-parse', '--abbrev-ref', 'HEAD'],
+      ['worktree', 'list', '--porcelain'],
+      ['log', '-1', '--format=%s']
+    ]
+    const ask = async (): Promise<string[]> => {
+      const said: string[] = []
+      for (const at of [repo, worktree, link, path.join(repo, 'src')])
+        for (const args of asks) said.push(await harnu(at, ...args))
+      for (const at of [repo, worktree, link]) {
+        const pair = (await harnu(at, 'rev-parse', '--git-dir', '--git-common-dir')).split('\n')
+        const [own, common] = pair.map((p) => path.resolve(at, p))
+        said.push(String(own === common))
+      }
+      return said
+    }
+    const guarded = await ask()
+    setCommandGuard(null)
+    expect(guarded).toEqual(await ask())
+  }, 30_000)
+
+  it('a repository no bot works in keeps its own config, fsmonitor and all', async () => {
+    const other = path.join(root, 'work', 'other')
+    await plant(other)
+    await harnu(other, 'status', '--porcelain').catch(() => '')
+    expect(existsSync(ran)).toBe(true)
+  }, 30_000)
+
+  it('the folders are known again after a restart, and an unreadable list stops git', async () => {
+    const file = path.join(root, 'bot-folders')
+    await plant(path.join(repo, 'sub'))
+    restart()
+    await expect(harnu(path.join(repo, 'sub'), 'status')).rejects.toThrow(/bot/)
+    await fs.rm(file)
+    await fs.mkdir(file)
+    restart()
+    await expect(harnu(repo, 'status')).rejects.toThrow()
+  }, 30_000)
+
+  it('a repository made where a bot already worked is not used, though the bot’s next start names it', async () => {
+    const plain = path.join(root, 'work', 'plain')
+    await fs.mkdir(plain)
+    const work = { workFolder: plain, home: plain, worktrees: [] }
+    await recordBotWork(work)
+    await plant(plain)
+    await recordBotWork({ ...work, mainCheckout: plain, gitDir: path.join(plain, '.git') })
+    await expect(harnu(plain, 'status')).rejects.toThrow(/bot/)
+    expect(existsSync(ran)).toBe(false)
+    // One inside a project that was fine loses its place when a bot gets the folder above it.
+    await harnu(repo, 'status')
+    const above = path.join(root, 'work')
+    await recordBotWork({ workFolder: above, home: above, worktrees: [] })
+    await expect(harnu(repo, 'status')).rejects.toThrow(/bot/)
+  }, 30_000)
+
+  it('cards count as a bot’s wherever a bot can write them itself', async () => {
+    const memory = (at: string): string => path.join(at, '.harnu', 'memory')
+    expect(await botCanWriteCards(memory(repo))).toBe(false)
+    expect(await botCanWriteCards(memory(path.join(root, 'work', 'other')))).toBe(false)
+    expect(await botCanWriteCards(memory(worktree))).toBe(true)
+    expect(await botCanWriteCards(memory(path.join(repo, 'sub')))).toBe(true)
+    await fs.symlink(path.join(repo, 'sub'), path.join(repo, '.harnu'))
+    expect(await botCanWriteCards(memory(repo))).toBe(true)
+  })
+})
