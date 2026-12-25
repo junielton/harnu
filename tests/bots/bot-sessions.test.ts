@@ -1693,6 +1693,95 @@ describe('a session that was a bot’s never comes back without the gate', () =>
   })
 })
 
+describe('no session of a bot can read what is private', () => {
+  const put = async (p: string): Promise<string> => {
+    await fs.mkdir(path.dirname(p), { recursive: true })
+    await fs.writeFile(p, 'x')
+    return p
+  }
+  /** Whether the file tools, and the sandbox where there is one, are kept from reading `p`. */
+  function closed(argv: string[], p: string): boolean {
+    const { permissions, sandbox } = JSON.parse(value(argv, '--settings')!) as {
+      permissions: { deny: string[] }
+      sandbox?: { filesystem: { denyRead: string[] } }
+    }
+    const byRule = permissions.deny.some(
+      (r) => r === `Read(/${p})` || (r.endsWith('/**)') && `Read(/${p}`.startsWith(r.slice(0, -3)))
+    )
+    const { denyRead } = sandbox?.filesystem ?? { denyRead: [p] }
+    return byRule && denyRead.some((d) => d === p || p.startsWith(d + path.sep))
+  }
+  /** One of each group. */
+  const planted = (): Promise<string[]> =>
+    Promise.all(
+      [
+        'work/other/.harnu/bots/removed/bot.md',
+        'Harnu/bots/eve/memory/fact.md',
+        '.claude.json',
+        '.claude/projects/p/a.jsonl',
+        '.claude/settings.json.bak',
+        'data/a-new-store.json',
+        'data/a-new-folder/x.json'
+      ].map((n) => put(path.join(root, n)))
+    )
+  /** The operator has the other project in the sidebar. */
+  const pinned = (...folders: string[]): Promise<void> =>
+    fs.writeFile(
+      path.join(h.userDataDir, 'projects.json'),
+      JSON.stringify({ version: 1, projects: folders.map((f) => ({ path: f })) })
+    )
+  const other = (): string => path.join(root, 'work', 'other')
+
+  it('a routine, a Talk with and without a sandbox, and a child', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    await pinned(other())
+    const secrets = await planted()
+    const { sessionId } = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const lines = [await routineRun(120), await terminal({ claudeSessionId: sessionId })]
+    lines.push(await child(rex, uuid(1)))
+    h.sandbox = { ok: false, why: 'missing' }
+    const again = (await call('bots:talk', rex.id)) as { sessionId: string }
+    lines.push(await terminal({ claudeSessionId: again.sessionId }))
+    for (const { args } of lines) {
+      expect(secrets.filter((p) => !closed(args, p))).toEqual([])
+      expect(closed(args, path.join(rex.home, 'memory/fact.md'))).toBe(false)
+      const open = (await fs.readdir(h.userDataDir)).filter(
+        (n) => ![n, `${n}/any`].some((p) => closed(args, path.join(h.userDataDir, p)))
+      )
+      expect(open.filter((n) => n !== 'skills')).toEqual([])
+    }
+  }, 30_000)
+
+  it('the list is made again at a resume and a fork', async () => {
+    const rex = await bot()
+    await pinned(other())
+    await child(rex, uuid(1))
+    const secrets = await planted()
+    expect(secrets.filter((p) => !closed(h.terminals.at(-1)!.args, p))).not.toEqual([])
+    for (const s of [await resume(uuid(1)), await fork(uuid(1))])
+      expect(secrets.filter((p) => !closed(s.args, p))).toEqual([])
+  })
+
+  it('a removed bot of a project Harnu no longer knows, from its session records', async () => {
+    const max = await bot({ name: 'Max', folder: other(), newRoutines: [] })
+    await call('bots:talk', max.id)
+    await call('bots:remove', max.id)
+    const rex = await bot()
+    const s = await child(rex, uuid(1))
+    expect(closed(s.args, path.join(max.home, 'memory/fact.md'))).toBe(true)
+  })
+
+  it('nothing starts when the list cannot be worked out, and it says which place', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    const file = path.join(h.userDataDir, 'projects.json')
+    await fs.writeFile(file, '{')
+    const text = `Harnu cannot read or create ${file}, so Rex does not run.`
+    for (const s of [await terminal(startOf(rex)), await resume(uuid(1)), await fork(uuid(1))])
+      expectRefused(s, text)
+  })
+})
+
 describe('a damaged or lost record protects where its session worked', () => {
   const said = (bot: string): string =>
     `Sessions here cannot be resumed: a session record of ${bot} cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.`
