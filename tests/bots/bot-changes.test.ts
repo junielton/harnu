@@ -34,7 +34,7 @@ describe('visibleParts', () => {
   ])('shows %s', (_name, text, want) => expect(shown(text)).toBe(want))
 
   it('leaves ordinary text, lines, tabs and whole emoji alone', () => {
-    for (const s of ['Olá, não é?\n\tfim', '👩‍💻 ❤️ 1️⃣ 🇧🇷 👍🏽', 'שלום', '日本語', 'line\r\nline'])
+    for (const s of ['Café, déjà vu?\n\tfim', '👩‍💻 ❤️ 1️⃣ 🇧🇷 👍🏽', 'שלום', '日本語', 'line\r\nline'])
       expect(visibleParts(s).some((p) => p.hidden)).toBe(false)
   })
 })
