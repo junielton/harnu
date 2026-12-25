@@ -320,6 +320,25 @@ describe('the New menu', () => {
     expect(useAutomationsStore().nav).toEqual({ view: 'project', id: notes })
   })
 
+  it('gives the focus back to what opened the form, when it closes', async () => {
+    await made()
+    await open()
+    const button = $('[data-dsqa-part="new-button"]').element as HTMLElement
+    await menu('bot')
+    expect(document.activeElement).not.toBe(button)
+    await $('[data-test="bot-cancel"]').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe(button)
+    const card = $('[data-action="open-bot"]').element as HTMLElement
+    card.focus()
+    card.click()
+    await settle()
+    expect(title()).toBe('Edit bot')
+    await $('[data-test="bot-cancel"]').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe(card)
+  })
+
   it('New here opens the bot form with the project as its home', async () => {
     await made()
     await open()
