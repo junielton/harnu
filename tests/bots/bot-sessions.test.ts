@@ -1502,7 +1502,7 @@ describe('a session that belongs to no bot', () => {
   })
 })
 
-const GATE_LOST = "This session was Rex's, and Harnu's record of it is gone"
+const GATE_LOST = "This session was Rex's, and Harnu's record of it cannot be read or is gone"
 
 describe('a session that was a bot’s never comes back without the gate', () => {
   /** Each leaves a record that a crash, a full disk or a hand in the folder could leave. */
@@ -1697,7 +1697,7 @@ describe('a damaged or lost record protects where its session worked', () => {
   const said = (bot: string): string =>
     `Sessions here cannot be resumed: a session record of ${bot} cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.`
   const LOST =
-    "This session was Rex's, and Harnu's record of it is gone, so it cannot open with the protection of the bot's rules. Start a new one."
+    "This session was Rex's, and Harnu's record of it cannot be read or is gone, so it cannot open with the bot's rules protected. Start a new one."
   let plain = ''
   let elsewhere = ''
   beforeEach(async () => {
