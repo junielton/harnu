@@ -246,6 +246,7 @@ async function made(over: Record<string, unknown> = {}): Promise<BotSaved['row']
 /** Open the form of the one bot, and wait for what `bots:get` says of it. */
 async function openCard(): Promise<void> {
   await press('[data-dsqa-part="bot-card"] [data-action="open-bot"]')
+  await press('[data-action="edit-bot"]')
   await until(() => answered.has('bots:get'))
   await settle()
 }
@@ -329,14 +330,15 @@ describe('the New menu', () => {
     await $('[data-test="bot-cancel"]').trigger('click')
     await settle()
     expect(document.activeElement).toBe(button)
-    const card = $('[data-action="open-bot"]').element as HTMLElement
-    card.focus()
-    card.click()
+    await press('[data-dsqa-part="bot-card"] [data-action="open-bot"]')
+    const edit = $('[data-action="edit-bot"]').element as HTMLElement
+    edit.focus()
+    edit.click()
     await settle()
     expect(title()).toBe('Edit bot')
     await $('[data-test="bot-cancel"]').trigger('click')
     await settle()
-    expect(document.activeElement).toBe(card)
+    expect(document.activeElement).toBe(edit)
   })
 
   it('New here opens the bot form with the project as its home', async () => {
