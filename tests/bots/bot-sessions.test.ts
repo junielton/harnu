@@ -1492,3 +1492,194 @@ describe('a session that belongs to no bot', () => {
     expect(before.every((argv) => !argv.includes('--strict-mcp-config'))).toBe(true)
   })
 })
+
+const GATE_LOST = 'Rex did not start, because the protection of its rules was not in place.'
+
+describe('a session that was a bot’s never comes back without the gate', () => {
+  /** Each leaves a record that a crash, a full disk or a hand in the folder could leave. */
+  const damages: [string, (dir: string, base: string) => Promise<unknown>][] = [
+    ['.starts empty', (_d, b) => fs.writeFile(`${b}.starts`, '')],
+    ['.starts of blank lines', (_d, b) => fs.writeFile(`${b}.starts`, '\n \n')],
+    ['.starts of zero bytes', (_d, b) => fs.writeFile(`${b}.starts`, '\0'.repeat(64))],
+    ['.starts cut inside an id', (_d, b) => fs.writeFile(`${b}.starts`, '{"session_id":"1111')],
+    [
+      '.starts cut after an id',
+      (_d, b) => fs.writeFile(`${b}.starts`, `{"session_id":"${uuid(4)}","sou`)
+    ],
+    [
+      'a cut line with a whole one after it',
+      (_d, b) =>
+        fs.writeFile(`${b}.starts`, `{"session_id":"1111{"session_id":"${uuid(4)}","source":"x"}\n`)
+    ],
+    ['.starts missing', (_d, b) => fs.rm(`${b}.starts`)],
+    ['.starts a folder', (_d, b) => fs.rm(`${b}.starts`).then(() => fs.mkdir(`${b}.starts`))],
+    ['.json empty', (_d, b) => fs.writeFile(`${b}.json`, '')],
+    ['.json cut', (_d, b) => fs.writeFile(`${b}.json`, '{"recordId":"')],
+    ['.json missing', (_d, b) => fs.rm(`${b}.json`)],
+    [
+      'only .turns left',
+      async (_d, b) => {
+        await fs.writeFile(`${b}.turns`, '{}\n')
+        await Promise.all([fs.rm(`${b}.json`), fs.rm(`${b}.starts`)])
+      }
+    ],
+    ['the folder emptied', (d) => fs.rm(d, { recursive: true }).then(() => fs.mkdir(d))],
+    ['the folder a file', (d) => fs.rm(d, { recursive: true }).then(() => fs.writeFile(d, ''))],
+    [
+      'the folder a link',
+      async (d) => {
+        await fs.rm(d, { recursive: true })
+        await fs.symlink(path.join(root, 'work', 'other'), d)
+      }
+    ]
+  ]
+
+  it.each(damages)(
+    'with %s, nothing resumes or forks where it worked, after a restart too',
+    async (_name, damage) => {
+      const rex = await bot()
+      await child(rex, uuid(1))
+      const dir = recordsOf(rex.id)
+      const record = (await fs.readdir(dir)).find((f) => f.endsWith('.json'))!
+      await damage(dir, path.join(dir, record.replace('.json', '')))
+      for (const restarted of [false, true]) {
+        if (restarted) await boot()
+        for (const id of [uuid(1), uuid(9)]) {
+          expectRefused(await resume(id), RESUME_BLOCKED)
+          expectRefused(await fork(id), RESUME_BLOCKED)
+        }
+        // Another project, and a new session here, are as they were.
+        const elsewhere = { cwd: path.join(root, 'work', 'other') }
+        expect((await resume(uuid(9), elsewhere)).command).toBe('/usr/bin/claude')
+        expect((await terminal({})).command).toBe('/usr/bin/claude')
+      }
+    },
+    30_000
+  )
+
+  it('two starts written over each other on one line are both the bot’s', async () => {
+    const rex = await bot()
+    const s = await child(rex, uuid(1))
+    const [starts] = (await fs.readdir(recordsOf(rex.id))).filter((f) => f.endsWith('.starts'))
+    const line = (n: number): string => JSON.stringify({ session_id: uuid(n), cwd: '/a}{b' })
+    await fs.appendFile(path.join(recordsOf(rex.id), starts), `${line(2)}${line(3)}\n\n`)
+    expect(s.command).toBe('/usr/bin/claude')
+    for (const n of [1, 2, 3]) expectGate(await resume(uuid(n)), 'child', rex.home)
+  })
+
+  it('with every record deleted while Harnu runs, each session it has seen is refused', async () => {
+    const rex = await bot()
+    const talk = (await call('bots:talk', rex.id)) as { sessionId: string }
+    const routine = value((await routineRun()).args, '--session-id')!
+    await runEnds()
+    const s = await child(rex, uuid(1))
+    const minted = value(s.args, '--session-id')!
+    startsNoted(s.args, uuid(2), 'clear')
+    startsNoted(s.args, uuid(3), 'resume')
+    const forked = value((await fork(uuid(1))).args, '--session-id')!
+    startsNoted(s.args, uuid(4), 'clear') // nothing has read the records since
+
+    const elsewhere = path.join(root, 'work', 'other')
+    for (const gone of [recordsOf(rex.id), path.dirname(recordsOf(rex.id))]) {
+      await fs.rm(gone, { recursive: true })
+      for (const id of [talk.sessionId, routine, minted, uuid(1), uuid(2), uuid(3), forked]) {
+        expectRefused(await resume(id), GATE_LOST)
+        expectRefused(await resume(id.toUpperCase(), { cwd: elsewhere }), GATE_LOST)
+        expectRefused(await fork(id), GATE_LOST)
+      }
+      // Any other may be one that was noted after the last look.
+      for (const id of [uuid(4), uuid(9)]) {
+        expectRefused(await resume(id), RESUME_BLOCKED)
+        expectRefused(await fork(id), RESUME_BLOCKED)
+      }
+      expect((await resume(uuid(9), { cwd: elsewhere })).command).toBe('/usr/bin/claude')
+      expect((await terminal({})).command).toBe('/usr/bin/claude')
+    }
+  }, 30_000)
+
+  it('with one record of two deleted, or its ids cut out, its sessions are refused and the other’s are not', async () => {
+    const rex = await bot()
+    const s = await child(rex, uuid(1))
+    const [file] = (await fs.readdir(recordsOf(rex.id))).filter((f) => f.endsWith('.starts'))
+    startsNoted(s.args, uuid(2), 'clear')
+    await child(rex, uuid(3))
+    expectGate(await resume(uuid(2)), 'child', rex.home)
+    const starts = path.join(recordsOf(rex.id), file)
+    const lines = (await fs.readFile(starts, 'utf8')).split('\n').filter(Boolean)
+    // Cut at the end of a line: the file still reads well.
+    await fs.writeFile(starts, `${lines[0]}\n`)
+    expectRefused(await resume(uuid(2)), GATE_LOST)
+    expectRefused(await resume(uuid(9)), RESUME_BLOCKED)
+    expectGate(await resume(uuid(3)), 'child', rex.home)
+    await Promise.all([fs.rm(starts), fs.rm(starts.replace('.starts', '.json'))])
+    expectRefused(await fork(uuid(1)), GATE_LOST)
+    expectGate(await resume(uuid(3)), 'child', rex.home)
+  })
+
+  it('the records are read when Harnu starts, so one deleted after that is missed', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    await boot()
+    await sessions.seeRecords()
+    await fs.rm(recordsOf(rex.id), { recursive: true })
+    expectRefused(await resume(uuid(1)), GATE_LOST)
+    expectRefused(await fork(uuid(1)), GATE_LOST)
+  })
+
+  it('a record under the id of a bot Harnu does not know starts nothing', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    await fs.rename(recordsOf(rex.id), recordsOf('nobody'))
+    await boot()
+    const s = await resume(uuid(1))
+    expect(s.command).not.toBe('/usr/bin/claude')
+    // Broken, it does not say where it worked, so no session anywhere is sure to be an ordinary one.
+    for (const f of await fs.readdir(recordsOf('nobody')))
+      await fs.writeFile(path.join(recordsOf('nobody'), f), '')
+    const elsewhere = { cwd: path.join(root, 'work', 'other') }
+    expectRefused(await resume(uuid(1), elsewhere), 'a session record of nobody cannot be read')
+  })
+
+  it('a start whose record cannot be put on the disk starts nothing, and holds back no other session', async () => {
+    const rex = await bot()
+    const open = fs.open.bind(fs)
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (...a) => {
+      if (String(a[0]).endsWith('.starts')) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+      return open(...a)
+    })
+    try {
+      expect(((await call('bots:talk', rex.id)) as { ok: boolean }).ok).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await resume(uuid(9))).command).toBe('/usr/bin/claude')
+  })
+
+  it('the id is on the disk before the session starts', async () => {
+    const rex = await bot()
+    const flushed: string[] = []
+    const open = fs.open.bind(fs)
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (...a) => {
+      const handle = await open(...a)
+      const sync = handle.sync.bind(handle)
+      handle.sync = async () => {
+        await sync()
+        flushed.push(path.relative(h.userDataDir, String(a[0])))
+      }
+      return handle
+    })
+    try {
+      expect(((await call('bots:talk', rex.id)) as { ok: boolean }).ok).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+    const [json] = (await fs.readdir(recordsOf(rex.id))).filter((f) => f.endsWith('.json'))
+    const of = path.join('bot-sessions', rex.id)
+    expect(flushed).toEqual([
+      path.join(of, json.replace('.json', '.starts')),
+      path.join(of, json),
+      of,
+      'bot-sessions'
+    ])
+  })
+})

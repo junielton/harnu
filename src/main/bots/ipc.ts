@@ -21,7 +21,14 @@ import {
   transactBots
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
-import { openTalk, sandboxLine, talkNotice, type BotLine, type TalkNotice } from './bot-sessions'
+import {
+  openTalk,
+  sandboxLine,
+  seeRecords,
+  talkNotice,
+  type BotLine,
+  type TalkNotice
+} from './bot-sessions'
 import {
   botHome,
   lastUseful,
@@ -292,6 +299,7 @@ export function registerBotsIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('bots:save', (_e, draft: unknown) => inTurn(() => save(draft)))
   ipcMain.handle('bots:remove', (_e, id: unknown) => inTurn(() => remove(id)))
   ipcMain.handle('bots:talk', (_e, id: unknown) => talk(id))
+  void seeRecords().catch((e) => console.warn('[bots] the session records could not be read', e))
   // The home of a general bot is no folder Harnu knows: the file viewer asks here.
   setBotHomes(async () => (await readBots()).bots.map(botHome))
 
