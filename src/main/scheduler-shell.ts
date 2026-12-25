@@ -77,6 +77,7 @@ import type { LeftSteward } from './automations/migrate'
 import { skillsNotFound, withMissingSkills } from './automations/skills-core'
 import { AutomationRuleError, automationRuleRefusal } from './automations/rules-core'
 import { projectRefusal } from './automations/project-checks'
+import { applyRoutineRules } from './bots/bots-core'
 import {
   openDayCounts,
   summarizeDays,
@@ -97,6 +98,8 @@ import {
   projectKey,
   runKey,
   settleEdit,
+  causeOf,
+  owedTime,
   type Plan,
   type PlanReason,
   type ProjectRef,
@@ -104,11 +107,14 @@ import {
 } from './automations/engine-core'
 import type {
   Automation,
+  Bot,
+  BotProposal,
   Condition,
   FolderState,
   OwnProbe,
   Run as ProjectRun,
   SkipReason,
+  StartedBy,
   Trigger,
   UnmigratedEntry
 } from './automations/types'
@@ -249,6 +255,7 @@ interface LiveTick {
   key: string
   /** Automations P5 S-4: the event that started it, written on its run line (R-6). */
   trigger?: RunTrigger
+  startedBy?: StartedBy
   child: SpawnedChild
   startedAt: number
   stdout: string
@@ -303,8 +310,8 @@ let workersCache: Worker[] = []
 let leftStewards: LeftSteward[] = []
 /** Keyed by automation and project, plus the subject for an event run (`runKey`). */
 const liveTicks = new Map<string, LiveTick>()
-/** Runs between "start it" and their process, by the same key: they hold a slot too. */
-const starting = new Set<string>()
+/** Runs between "start it" and their process, by the same key, with what started them: they hold a slot too. */
+const starting = new Map<string, StartedBy | undefined>()
 let bridgeRef: CommandBridge | null = null
 let tickerHandle: ReturnType<typeof setInterval> | null = null
 /**
@@ -395,7 +402,10 @@ async function writeAutomations(decide: (s: AutomationsState) => AutomationsStat
   workersCache = project(store.state())
 }
 
-/** Every automation an edit touched, with its clocks settled (`settleEdit`). */
+/**
+ * Every automation an edit touched, with its clocks settled (`settleEdit`) and, for a bot's routine,
+ * its folders as the bot's rules say. Every save goes through here, whatever door it comes from.
+ */
 function settleEdits(prev: AutomationsState, next: AutomationsState): AutomationsState {
   if (next === prev) return next
   const before = new Map(prev.automations.map((a) => [a.id, a]))
@@ -403,7 +413,13 @@ function settleEdits(prev: AutomationsState, next: AutomationsState): Automation
   return {
     ...next,
     automations: next.automations.map((a) =>
-      before.get(a.id) === a ? a : settleEdit(before.get(a.id), a, now)
+      before.get(a.id) === a
+        ? a
+        : settleEdit(
+            before.get(a.id),
+            applyRoutineRules(before.has(a.id) ? a : { ...a, createdAt: now }, next.bots ?? []),
+            now
+          )
     )
   }
 }
@@ -664,10 +680,10 @@ async function openAutomationDays(store: AutomationsStore): Promise<DayCountsSto
   )
 }
 
-/** The project's most recent recorded result, for `carryLastResult`. A skip said nothing. */
-async function lastResultFor(worker: Worker): Promise<string | undefined> {
+/** The project's most recent recorded run. A skip is none. */
+async function lastRunFor(worker: Worker): Promise<ProjectRun | undefined> {
   const runs = runsOfProject(await loadRuns(worker.id), worker.folder, firstFolderOf(worker.id))
-  return runs.filter((r) => r.status !== 'skipped').at(-1)?.result
+  return runs.filter((r) => r.status !== 'skipped').at(-1)
 }
 
 /**
@@ -685,7 +701,7 @@ async function lastResultFor(worker: Worker): Promise<string | undefined> {
 async function completeTick(
   worker: Worker,
   run: ProjectRun,
-  tick: { key: string; trigger?: RunTrigger },
+  tick: { key: string } & StartOf,
   skillRejections: readonly string[] = [],
   rawOutput?: string
 ): Promise<void> {
@@ -707,7 +723,8 @@ async function completeTick(
   const line: ProjectRun = {
     ...run,
     folder: worker.folder,
-    ...(tick.trigger ? { trigger: tick.trigger } : {})
+    ...(tick.trigger ? { trigger: tick.trigger } : {}),
+    ...(tick.startedBy ? { startedBy: tick.startedBy } : {})
   }
   await recordRunLine(line)
 
@@ -779,42 +796,57 @@ function finishLiveTick(key: string, exitCode: number | null): void {
  * Start one tick for `worker` (one project of an automation). Never called for a project already
  * running or starting — the callers check, so this function can stay a straight line.
  */
-async function startTick(worker: Worker, run: EventRun = {}): Promise<void> {
+async function startTick(worker: Worker, run: PlannedRun = {}): Promise<void> {
   // A store this Harnu may not write could not record the outcome, so nothing runs from it.
   if (automationsStore?.readOnly) return
   const key = runKey(worker.id, worker.folder, run.subject)
-  starting.add(key)
+  starting.set(key, run.startedBy)
   try {
-    await spawnTick(worker, key, run.trigger)
+    // A retry is for what the run it tries again was for.
+    const startedBy = run.startedBy ?? (await lastRunFor(worker))?.startedBy
+    await spawnTick(worker, key, {
+      ...(run.trigger ? { trigger: run.trigger } : {}),
+      ...(startedBy ? { startedBy } : {})
+    })
   } finally {
     starting.delete(key)
   }
 }
 
-/** What an event run adds to a start: its subject (its slot) and its trigger (R-6). */
-interface EventRun {
-  subject?: string
+/** What a run is for: an event run's trigger (R-6), and what started it. */
+interface StartOf {
   trigger?: RunTrigger
+  startedBy?: StartedBy
+}
+
+/** What the engine adds to a start: also an event run's subject, its slot. */
+type PlannedRun = StartOf & { subject?: string }
+
+/** The planned time `folder` still has to run, if there is one (`owedTime`). */
+function owedNow(id: string, folder: string, now: number): FolderState['pending'] {
+  const a = findAutomation(id)
+  return a && owedTime(a, a.perFolder[folder] ?? emptyFolderState(), now, timeZone())
 }
 
 /**
- * Start a run the engine did not plan (Run now, Try again): it consumes what was due, as a planned
- * one does when it is planned.
+ * Start a run the engine did not plan, pressed at `at`. It serves what waited and an interval counts
+ * from it, but a planned time that is owed is not used up: after Run now it has a run of its own.
+ * Try again (`again`) starts one run only, so there it is the run for that time.
  */
-async function startManual(worker: Worker): Promise<void> {
-  const key = projectKey(worker.id, worker.folder)
-  starting.add(key)
-  const now = Date.now()
-  // It serves whatever was waiting for this project.
+async function startManual(worker: Worker, at: number, again = false): Promise<void> {
+  const owed = owedNow(worker.id, worker.folder, at)
+  const startedBy: StartedBy = again && owed ? causeOf(owed) : { by: 'now', at }
+  starting.set(projectKey(worker.id, worker.folder), startedBy)
   await writeProject(worker.id, worker.folder, (s) => {
-    const next = { ...s, lastRunAt: Math.max(now, s.lastRunAt ?? 0) }
+    const next = { ...s, lastRunAt: Math.max(at, s.lastRunAt ?? 0) }
     delete next.pending
-    return next
+    return owed && !again ? { ...next, pending: owed } : next
   }).catch((err) => console.warn('[automations] could not record the run', err))
-  await startTick(worker)
+  await startTick(worker, { startedBy })
 }
 
-async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Promise<void> {
+async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<void> {
+  const { trigger } = start
   // The vanished-folder rule: check BEFORE spawning, never spawn into a dead cwd. That project
   // waits for its folder; the others keep running.
   if (!(await folderExists(worker.folder))) {
@@ -841,7 +873,7 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
         'error',
         'Could not find the `claude` CLI on PATH.'
       ),
-      { key, ...(trigger ? { trigger } : {}) }
+      { key, ...start }
     )
     return
   }
@@ -872,7 +904,7 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
         .catch(() => {})
     }
   }
-  const lastResult = worker.carryLastResult ? await lastResultFor(worker) : undefined
+  const lastResult = worker.carryLastResult ? (await lastRunFor(worker))?.result : undefined
 
   // Automations P5 S-2 (R-7): the run's session id is chosen here and noted before the spawn, so
   // its own Stop can never trigger an automation, with or without the companion. The companion
@@ -934,7 +966,7 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
   const live: LiveTick = {
     worker,
     key,
-    ...(trigger ? { trigger } : {}),
+    ...start,
     child,
     startedAt,
     stdout: '',
@@ -1083,7 +1115,7 @@ async function engineStep(
   // A run ending or an event is no look at the clock: after a wake it must not hide the sleep.
   if (reason !== 'tick-end' && reason !== 'event') lookedAt = now
   const look = (s: AutomationsState): Plan =>
-    plan(s.automations, engine, now, zone, [...liveTicks.keys(), ...starting])
+    plan(s.automations, engine, now, zone, [...liveTicks.keys(), ...starting.keys()])
   // Decided and written in one step: a slot is on disk as consumed before its run starts. A store
   // this Harnu may not write could not consume one, and its plan is empty.
   const planned = readOnly
@@ -1110,8 +1142,7 @@ async function engineStep(
     }),
     ...planned.start.map((p, i) => {
       const worker = workerFor(p)
-      const run: EventRun = { subject: p.subject, trigger: p.trigger }
-      return worker && (reason === 'boot' ? startStaggered(worker, i, run) : startTick(worker, run))
+      return worker && (reason === 'boot' ? startStaggered(worker, i, p) : startTick(worker, p))
     })
   ])
   if (planned.update.length > 0 || planned.skip.length > 0) emitChanged()
@@ -1177,9 +1208,9 @@ function scheduleJoinClose(s: AutomationsState, now: number): void {
 /** §4.6: what starts at boot is staggered, so no two runs land in the same second. */
 const bootTimers = new Set<ReturnType<typeof setTimeout>>()
 
-function startStaggered(worker: Worker, index: number, run: EventRun = {}): Promise<void> {
+function startStaggered(worker: Worker, index: number, run: PlannedRun = {}): Promise<void> {
   // It holds its slot from the decision on, not from the moment its timer fires.
-  starting.add(runKey(worker.id, worker.folder, run.subject))
+  starting.set(runKey(worker.id, worker.folder, run.subject), run.startedBy)
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       bootTimers.delete(timer)
@@ -1849,6 +1880,33 @@ export async function readAutomations(): Promise<{
   }
 }
 
+/** Automations P8: the bots with everything their rows need, and why saves are refused when they are. */
+export async function readBots(): Promise<{
+  bots: Bot[]
+  botProposals: BotProposal[]
+  automations: StoredAutomation[]
+  readOnly?: string
+}> {
+  await whenSchedulerLoaded()
+  const { bots = [], botProposals = [] } = (automationsStore as AutomationsStore).state()
+  return { bots, botProposals, ...(await readAutomations()) }
+}
+
+/** Automations P8: change bots and their routines in one write. */
+export async function transactBots<T>(
+  decide: (s: AutomationsState) => { next: AutomationsState; result: T }
+): Promise<T> {
+  await ready
+  const store = writableStore()
+  const result = await store.transact((s) => {
+    const decided = decide(s)
+    return { next: settleEdits(s, decided.next), result: decided.result }
+  })
+  workersCache = project(store.state())
+  emitChanged()
+  return result
+}
+
 /** A kept entry boot still needs: a retired steward, whose leftovers boot removes (stp-12 delta 1). */
 const isRetiredSteward = (e: UnmigratedEntry): boolean => e.reason === 'steward-retired'
 
@@ -1898,6 +1956,12 @@ export function automationProjectState(
     )
   }
 }
+
+/** Automations P8: what started each run of `id` that is live or starting now. */
+export const liveStarts = (id: string): (StartedBy | undefined)[] => [
+  ...[...starting].flatMap(([key, by]) => (key.startsWith(`${id}\n`) ? [by] : [])),
+  ...liveTicksOf(id).map((l) => l.startedBy)
+]
 
 /** Replace or append one automation with what `build` makes of the stored one. */
 export async function putAutomation(
@@ -1957,12 +2021,15 @@ export async function runAutomationNow(id: string, folder?: string): Promise<str
   )
   const free = Math.max(MAX_CONCURRENT_TICKS - liveTicks.size - starting.size, 0)
   const now = workers.length === 1 ? workers : workers.slice(0, free)
-  for (const worker of now) void startManual(worker)
   const at = Date.now()
+  for (const worker of now) void startManual(worker, at)
   for (const worker of workers.slice(now.length)) {
+    // One run waits per project, and a planned time that is owed comes first.
+    const owed = owedNow(id, worker.folder, at)
     await writeProject(id, worker.folder, (s) => ({
       ...s,
-      pending: { key: 'manual', line: 'manual', at }
+      ...(owed ? { lastRunAt: Math.max(owed.at, s.lastRunAt ?? 0) } : {}),
+      pending: owed ?? { key: 'manual', line: 'manual', at }
     }))
   }
   return workers.map((w) => w.folder)
@@ -2335,9 +2402,10 @@ export async function tryAgain(id: string): Promise<Worker[]> {
   emitChanged()
   const a = findAutomation(id)
   if (a?.enabled) {
+    const at = Date.now()
     // The projects that were held back; with none, it is a Run now.
     for (const worker of idleProjects(a, paused.length > 0 ? paused : a.folders)) {
-      void startManual(worker)
+      void startManual(worker, at, true)
     }
   }
   return workersCache

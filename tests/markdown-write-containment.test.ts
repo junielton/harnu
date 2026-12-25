@@ -75,7 +75,24 @@ describe('writeMarkdownFile — happy path (inside a known root)', () => {
     expect(res.ok).toBe(true)
     expect(await fs.readFile(target, 'utf8')).toBe('new content')
     // The temp sibling used for the atomic rename must not linger.
-    expect(await absent(`${path.resolve(target)}.harnu-tmp`)).toBe(true)
+    expect(await fs.readdir(h.root)).toEqual(['notes.md'])
+  })
+
+  it('two saves of one file at once both land, and leave nothing behind', async () => {
+    const target = path.join(h.root, 'notes.md')
+    for (let i = 0; i < 50; i++) {
+      const both = await Promise.all(['a', 'b'].map((c) => writeMarkdownFile(target, c)))
+      expect(both.map((r) => r.ok)).toEqual([true, true])
+      expect(['a', 'b']).toContain(await fs.readFile(target, 'utf8'))
+    }
+    expect(await fs.readdir(h.root)).toEqual(['notes.md'])
+  })
+
+  it("leaves another program's file at the old temporary name alone", async () => {
+    const target = path.join(h.root, 'notes.md')
+    await fs.writeFile(`${target}.harnu-tmp`, 'mine')
+    expect((await writeMarkdownFile(target, 'x')).ok).toBe(true)
+    expect(await fs.readFile(`${target}.harnu-tmp`, 'utf8')).toBe('mine')
   })
 
   it('accepts empty content (the "New markdown" flow creates a 0-byte file)', async () => {

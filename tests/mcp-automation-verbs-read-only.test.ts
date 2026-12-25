@@ -2,7 +2,7 @@
  * Automations P3 (T25-2, T25-3): what the automation verbs answer by name, driven through the
  * handlers with a booted Scheduler.
  *
- * `automations.json` here is from a newer Harnu (version 2), so the store opens read-only and every
+ * `automations.json` here is from a newer Harnu (version 3), so the store opens read-only and every
  * save must be refused `AUTOMATIONS_READ_ONLY`, with the file left as it was. The event-trigger
  * refusal is asserted on the handler itself: the plan step shares `automationKindRefusal` with it,
  * so a test through the whole pipeline would still pass if the handler dropped its own check.
@@ -73,7 +73,7 @@ let before = ''
 beforeAll(async () => {
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-autoverbs-ro-ud-'))
   folder = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-autoverbs-ro-'))
-  before = JSON.stringify({ version: 2, automations: [existing] }, null, 2) + '\n'
+  before = JSON.stringify({ version: 3, automations: [existing] }, null, 2) + '\n'
   await fs.writeFile(file(), before, 'utf8')
   registerScheduler(() => null, {} as unknown as Parameters<typeof registerScheduler>[1])
 })
@@ -89,7 +89,7 @@ describe('automation verbs on a read-only store (T25-2)', () => {
     )
     expect(created.isError).toBe(true)
     expect(text(created)).toContain('AUTOMATIONS_READ_ONLY')
-    expect(text(created)).toContain('version 2')
+    expect(text(created)).toContain('version 3')
 
     const updated = await drive(
       'update_automation',
@@ -112,7 +112,7 @@ describe('automation verbs on a read-only store (T25-2)', () => {
       readOnly?: string
     }
     expect(listed.automations.map((a) => a.id)).toEqual([existing.id])
-    expect(listed.readOnly).toContain('version 2')
+    expect(listed.readOnly).toContain('version 3')
   })
 })
 
