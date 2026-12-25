@@ -280,6 +280,8 @@ export interface TodayRow {
   /** The planned time, when Run now was pressed, or the end of any other run. */
   at: number
   state: 'done' | 'running' | 'missed' | 'next' | 'later'
+  /** With `done`: the run failed. */
+  failed?: true
   line?: string
   result?: string
 }
@@ -338,6 +340,7 @@ function doneRow(automationId: string, at: number, r: Run): TodayRow {
     automationId,
     at,
     state: 'done',
+    ...(runKind(r) === 'failed' ? { failed: true as const } : {}),
     ...(line ? { line } : {}),
     ...(r.result ? { result: r.result } : {})
   }

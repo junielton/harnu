@@ -87,6 +87,7 @@ interface TodayRow {
   automationId: string
   at: number // the planned time, when Run now was pressed, or the end of any other run
   state: 'done' | 'running' | 'missed' | 'next' | 'later'
+  failed?: true // with done: the run failed
   line?: string
   result?: string
 }
@@ -122,7 +123,7 @@ interface BotRow {
   them, and `more` is the second line, on Linux only.
 
 - **Rows of today**, local day, by time. A routine with times: one row per time. It is `done` when a run for it
-  ended, whatever the outcome, with the failure as its line; `running`; `missed` when the time passed and no run
+  ended, whatever the outcome, with the failure as its line and `failed`; `running`; `missed` when the time passed and no run
   started, shown as "Did not run"; `next` for the first one to come in the whole bot; `later` for the others. A
   routine that is off or paused gives rows only for runs it had. A routine every few minutes or on events: one
   `done` row per useful run or failure, and no row for the future. With several projects, one row per time, with
