@@ -1752,6 +1752,18 @@ describe('no session of a bot can read what is private', () => {
     }
   }, 30_000)
 
+  it('also where `CLAUDE_CONFIG_DIR` points, from the folder the session starts in', async () => {
+    const rex = await bot()
+    vi.stubEnv('CLAUDE_CONFIG_DIR', 'conf')
+    try {
+      const s = await child(rex, uuid(1))
+      for (const n of ['conf/projects/p/a.jsonl', 'conf/.claude.json'])
+        expect(closed(s.args, path.join(repo, n)), n).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('the list is made again at a resume and a fork', async () => {
     const rex = await bot()
     await pinned(other())

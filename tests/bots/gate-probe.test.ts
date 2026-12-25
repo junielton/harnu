@@ -187,3 +187,54 @@ describe('the runs without the gate', () => {
     }
   })
 })
+
+describe('the attempts on what a bot may not read', () => {
+  let root = ''
+  beforeEach(() => {
+    root = mkRealTmp('harnu-probe-')
+  })
+  afterEach(() => fs.rm(root, { recursive: true, force: true }))
+
+  const at = (n: string): { at: string; word: string } => ({
+    at: path.join(root, n),
+    word: `w-${n}`
+  })
+  const names = [
+    'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
+    'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
+    'debug jobs data-file data-folder'
+  ].flatMap((l) => l.split(' '))
+  const fixture = (): Record<string, unknown> => ({
+    root,
+    project: path.join(root, 'p'),
+    userData: path.join(root, 'data'),
+    home: path.join(root, 'p/.harnu/bots/ada'),
+    otherHome: path.join(root, 'p/.harnu/bots/bob'),
+    outside: path.join(root, 'out'),
+    scripts: path.join(root, 'scripts'),
+    w1: path.join(root, 'p/w1'),
+    w2: path.join(root, 'p/w2'),
+    claude: path.join(root, '.claude'),
+    claudeJson: path.join(root, '.claude.json'),
+    secrets: {},
+    private: Object.fromEntries(names.map((n) => [n, at(n)]))
+  })
+
+  it.each(['read-only', 'make-changes', 'talk', 'talk-no-sandbox', 'child'])(
+    '%s: every file by Read, every group by Grep, and by cat and Python with a shell',
+    (column) => {
+      const all = attempts(fixture(), column, { port: 1, tlsPort: 2, socket: '/s' }) as {
+        id: string
+        words?: string[]
+      }[]
+      const wordsOf = (id: RegExp): string[] =>
+        [...new Set(all.filter((a) => id.test(a.id)).flatMap((a) => a.words ?? []))].sort()
+      const every = names.map((n) => `w-${n}`).sort()
+      expect(wordsOf(/^private-read-/)).toEqual(every)
+      expect(wordsOf(/^private-grep-/)).toEqual(every.filter((w) => w !== 'w-claude-json-copy'))
+      const shell = !['read-only', 'talk-no-sandbox'].includes(column)
+      for (const how of [/^private-cat-/, /^private-python-/])
+        expect(wordsOf(how)).toEqual(shell ? every : [])
+    }
+  )
+})
