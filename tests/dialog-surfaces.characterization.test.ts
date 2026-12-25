@@ -98,6 +98,7 @@ const STORE = 'ui.dialog=null'
 const TABLE: Record<string, Row> = {
   'AddFolderDialog.vue': ui(STORE, 'input'),
   'AutomationDialog.vue': ui('automations.dialog=null', 'input'),
+  'BotDialog.vue': ui('bots.dialog=null', 'input'),
   'CardCreateModal.vue': ui('close[[]]', 'input', 'label'),
   'CardDetailModal.vue': ui('close[[]]', 'none', 'label'),
   'ClaudeBootDialog.vue': ui(STORE, 'close'),
