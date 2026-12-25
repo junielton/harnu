@@ -5084,6 +5084,7 @@
       "unmigrated": "{n} entrada antiga não pôde ser movida para Automações | {n} entradas antigas não puderam ser movidas para Automações",
       "unmigratedWhy": "Guardadas como estavam; nada roda a partir delas",
       "manyEvents": "{n} PRs de uma vez. Rodar todos ou só os 5 mais novos?",
+      "proposals": "{bot} sugere {n} mudança | {bot} sugere {n} mudanças",
       "runAll": "Rodar todos",
       "onlyNewest": "Só os 5 mais novos",
       "showFile": "Mostrar arquivo",

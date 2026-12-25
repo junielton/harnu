@@ -394,12 +394,20 @@ function sandboxAdvice(): NeedsInput['sandbox'] {
 }
 
 async function needsInput(): Promise<NeedsInput<StoredAutomation> & { now: number }> {
-  const { automations, bots } = await readBots()
+  const { automations, bots, botProposals } = await readBots()
   const watchdogs = watchdogNeeds ? await watchdogNeeds.need().catch(() => null) : null
   const owed = await unmigratedNeed()
   // The old file's time orders the row; read only when there is a row to order.
   const unmigrated = owed ? { ...owed, since: await oldFileTime() } : null
-  return { automations, bots, sandbox: sandboxAdvice(), watchdogs, unmigrated, now: Date.now() }
+  return {
+    automations,
+    bots,
+    proposals: botProposals,
+    sandbox: sandboxAdvice(),
+    watchdogs,
+    unmigrated,
+    now: Date.now()
+  }
 }
 
 /**
