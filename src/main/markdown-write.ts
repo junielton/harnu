@@ -1,6 +1,8 @@
 import { ipcMain } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { inHomeFolder, isBadHome, saveNote } from './bots/files'
 import { MAX_MARKDOWN_BYTES, type MarkdownDenyCode } from './markdown-core'
 import { markdownGate } from './markdown-read'
 import { keybindingsFilePath } from './keybindings'
@@ -25,8 +27,10 @@ import { suppressNextChange } from './markdown-watch'
  *    (the binary sniff only applies to READS of pre-existing files).
  *  - **Size cap** — refuse to persist more than {@link MAX_MARKDOWN_BYTES} so the
  *    viewer stays reproducible and a runaway buffer can't fill the disk.
- *  - **Atomic** — write to a `.tmp` sibling then `rename` (like `helpers-store`),
- *    so a crash mid-write never truncates the operator's file.
+ *  - **Atomic** — write to a `.tmp` sibling of this save's own then `rename` (like
+ *    `helpers-store`), so a crash mid-write never truncates the operator's file and two
+ *    saves at once never touch each other's. A note in a bot's home is the one exception:
+ *    `saveNote` (`bots/files.ts`) writes into the file itself, and says why.
  *
  * The writer is INTENTIONALLY narrow: it takes a single absolute path + the full
  * new UTF-8 content and replaces the file. It creates a NEW file (used by the
@@ -89,15 +93,34 @@ export async function writeMarkdownFile(
 
   // Atomic replace: write a sibling temp, then rename over the target. A crash
   // between the two leaves the original intact (never a half-written file).
-  const tmp = `${resolved}.harnu-tmp`
+  const replaceIn = async (folder: string): Promise<void> => {
+    const tmp = join(folder, `.harnu-${randomUUID()}.tmp`)
+    // `wx`: never through a link. It throws before the `try`, so only a file of this save is removed.
+    const handle = await fs.open(tmp, 'wx')
+    try {
+      try {
+        await handle.writeFile(content, 'utf8')
+      } finally {
+        await handle.close()
+      }
+      suppressNextChange(resolved)
+      await fs.rename(tmp, join(folder, basename(gate.bot?.file ?? resolved)))
+    } catch (e) {
+      await fs.unlink(tmp).catch(() => {})
+      throw e
+    }
+  }
   try {
-    await fs.writeFile(tmp, content, 'utf8')
-    suppressNextChange(resolved)
-    await fs.rename(tmp, resolved)
+    if (!gate.bot) await replaceIn(dirname(resolved))
+    // `bot.md` is never half-written: no bot can swap the home itself.
+    else if (dirname(gate.bot.file) === gate.bot.home) {
+      await inHomeFolder(gate.bot.home, gate.bot.home, replaceIn)
+    } else {
+      await saveNote(gate.bot, content, () => suppressNextChange(resolved))
+    }
     return { ok: true, path: resolved, bytes }
-  } catch {
-    await fs.unlink(tmp).catch(() => {})
-    return deny('write-failed')
+  } catch (e) {
+    return deny(isBadHome(e) ? 'symlink' : 'write-failed')
   }
 }
 

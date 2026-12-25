@@ -188,6 +188,7 @@ import { registerSessionArchive } from './session-archive-ipc'
 import { registerYourMove, closeYourMove } from './your-move/ipc'
 import { registerWatchdogReview } from './scheduler-ipc'
 import { registerAutomationsIpc } from './automations/ipc'
+import { registerBotsIpc } from './bots/ipc'
 import { startAutomationEventSources } from './automations/event-sources-wiring'
 import { configureTickSessionStore } from './automations/tick-sessions'
 import { handleRunToolHook } from './automations/run-ledger'
@@ -1014,6 +1015,7 @@ app.whenReady().then(async () => {
   // through the ordinary notify.push path — no new transport.
   registerScheduler(() => mainWindow, cmdBridge.bridge)
   registerAutomationsIpc(() => mainWindow)
+  registerBotsIpc(() => mainWindow)
   // Automations P5 S-2: session, mission, card and file events, live only while a trigger needs them.
   stopAutomationEvents = startAutomationEventSources()
   // Automations P5 S-3: PR and issue events from the shared GitHub reader, polled only for live triggers.

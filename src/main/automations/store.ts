@@ -8,13 +8,16 @@
  */
 
 import { promises as fs } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
+import { generalHome } from '../bots/files'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { normalizePause } from '../scheduler-failure-core'
 import type { NetworkLossNotice } from '../scheduler-store'
 import type {
   Automation,
   AutomationsFile,
+  Bot,
+  BotProposal,
   FolderState,
   OwnProbe,
   QueuedRun,
@@ -187,6 +190,7 @@ function readAutomation(raw: unknown): StoredAutomation | string {
     perFolder
   }
   if (!(typeof out.pinnedAt === 'number' && Number.isFinite(out.pinnedAt))) delete out.pinnedAt
+  if (!Number.isFinite(out.createdAt)) delete out.createdAt
   return out
 }
 
@@ -198,6 +202,32 @@ function readNotices(raw: unknown): NetworkLossNotice[] {
       : []
   )
 }
+
+const isBot = (v: unknown): v is Bot =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  v.id.length > 0 &&
+  typeof v.name === 'string' &&
+  (v.home === 'general' || v.home === 'repo') &&
+  typeof v.folder === 'string' &&
+  isAbsolute(v.folder) &&
+  typeof v.slug === 'string' &&
+  // It names a folder.
+  /^[a-z0-9-]+$/.test(v.slug) &&
+  // The file viewer opens everything in it.
+  (v.home === 'repo' || v.folder === generalHome(v.slug)) &&
+  isStrings(v.connectors)
+
+const isBotProposal = (v: unknown): v is BotProposal =>
+  isObject(v) &&
+  [v.id, v.botId, v.file, v.title, v.reason, v.targetHash, v.state].every(
+    (x) => typeof x === 'string'
+  ) &&
+  isObject(v.change)
+
+/** Whether every bot of the file reads. One that does not would be left out of the others' gates. */
+const botsRead = (doc: Record<string, unknown>): boolean =>
+  doc.bots === undefined || (Array.isArray(doc.bots) && doc.bots.every(isBot))
 
 /** The entries that read, and the ones that do not (kept as they were, never dropped). */
 function readContents(doc: Record<string, unknown>): AutomationsState {
@@ -213,9 +243,13 @@ function readContents(doc: Record<string, unknown>): AutomationsState {
   }
   const kept = [...unmigrated, ...unreadable]
   const notices = readNotices(doc.pendingNetworkNotice)
+  const bots = Array.isArray(doc.bots) ? doc.bots.filter(isBot) : []
+  const proposals = Array.isArray(doc.botProposals) ? doc.botProposals.filter(isBotProposal) : []
   return {
-    version: 1,
+    version: doc.version === 2 ? 2 : 1,
     automations,
+    ...(bots.length > 0 ? { bots } : {}),
+    ...(proposals.length > 0 ? { botProposals: proposals } : {}),
     ...(kept.length > 0 ? { unmigrated: kept } : {}),
     ...(notices.length > 0 ? { pendingNetworkNotice: notices } : {})
   }
@@ -233,7 +267,7 @@ export function parseAutomationsFile(text: string): { state: AutomationsState; r
   if (!isObject(doc)) {
     return { state: empty(), readOnly: `automations.json has an unexpected shape. ${UNTOUCHED}` }
   }
-  if (doc.version !== 1) {
+  if (doc.version !== 1 && doc.version !== 2) {
     return {
       state: readContents(doc),
       readOnly:
@@ -244,7 +278,19 @@ export function parseAutomationsFile(text: string): { state: AutomationsState; r
   if (!Array.isArray(doc.automations)) {
     return { state: empty(), readOnly: `automations.json has no list of automations. ${UNTOUCHED}` }
   }
+  if (!botsRead(doc)) {
+    return {
+      state: readContents(doc),
+      readOnly: `automations.json has a bot that could not be read. ${UNTOUCHED}`
+    }
+  }
   return { state: readContents(doc) }
+}
+
+/** Version 2 from the first bot on, and never back: an older Harnu would drop the bots on a save. */
+const versioned = (prev: AutomationsState, next: AutomationsState): AutomationsState => {
+  const version = prev.version === 2 || (next.bots ?? []).length > 0 ? 2 : next.version
+  return version === next.version ? next : { ...next, version }
 }
 
 const serialize = (s: AutomationsState): string => JSON.stringify(s, null, 2) + '\n'
@@ -297,7 +343,8 @@ export async function openAutomationsStore(
     transact: (decide) => {
       const job = async (): Promise<ReturnType<typeof decide>['result']> => {
         if (readOnly) throw new AutomationsReadOnlyError(readOnly)
-        const { next, result } = decide(state)
+        const { next: decided, result } = decide(state)
+        const next = versioned(state, decided)
         if (next !== state) {
           const body = serialize(next)
           if (body !== serialize(state)) {

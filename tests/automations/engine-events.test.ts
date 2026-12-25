@@ -238,7 +238,8 @@ describe('R-4 join', () => {
         automationId: 'a1',
         folder: WWW,
         subject: 'pr:org/repo#418',
-        trigger: { key: c.key, line: c.line, also: [a.key, b.key] }
+        trigger: { key: c.key, line: c.line, also: [a.key, b.key] },
+        startedBy: { by: 'event' }
       }
     ])
     expect(w.of().queue ?? []).toEqual([])
@@ -327,7 +328,9 @@ describe('R-5 conditions, then queue', () => {
         conditions: [{ kind: 'people', logins: ['teammate'] }]
       })
     )
-    expect(w.look(T0).start).toEqual([{ automationId: 'a1', folder: WWW }])
+    expect(w.look(T0).start).toEqual([
+      { automationId: 'a1', folder: WWW, startedBy: { by: 'interval' } }
+    ])
   })
 
   it('an event look evaluates no clock trigger', () => {
