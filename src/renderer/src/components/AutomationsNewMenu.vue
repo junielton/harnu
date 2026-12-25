@@ -110,9 +110,13 @@ function onKey(e: KeyboardEvent): void {
 }
 
 function listen(on: boolean): void {
-  const act = on ? window.addEventListener : window.removeEventListener
-  act('keydown', onKey as EventListener, true)
-  act('resize', measure)
+  if (on) {
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('resize', measure)
+  } else {
+    window.removeEventListener('keydown', onKey, true)
+    window.removeEventListener('resize', measure)
+  }
 }
 watch(open, listen)
 onBeforeUnmount(() => listen(false))
