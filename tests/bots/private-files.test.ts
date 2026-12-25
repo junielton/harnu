@@ -12,7 +12,8 @@ import { mkRealTmp } from '../helpers/tmp'
 const h = vi.hoisted(() => ({ folders: [] as string[], scanOk: true }))
 vi.mock('../../src/main/fleet-model', () => ({
   getFleetFolders: async (): Promise<unknown[]> => h.folders.map((path) => ({ path })),
-  lastScanOk: (): boolean => h.scanOk
+  lastScanOk: (): boolean => h.scanOk,
+  fleetProjectsRoot: (): string => `${process.env.HOME}/.claude/projects`
 }))
 
 import { homesOnDisk, knownFolders, privateFiles } from '../../src/main/bots/private-files'
@@ -168,6 +169,9 @@ describe('the files of Claude Code', () => {
     'sessions/1.key',
     'daemon/control.key',
     'jobs/a/state.json',
+    // Beyond it too: the keys of the editor connections, and the operator's own settings.
+    'ide/1.lock',
+    'settings.local.json',
     // An older name of `.claude.json`.
     '.config.json'
   ]
@@ -185,6 +189,12 @@ describe('the files of Claude Code', () => {
 
   it.each(inConfig)('%s, also before it exists', async (name) => {
     expect(covers(await privateFiles({ userData: data }), path.join(claude, name))).toBe(true)
+  })
+
+  it('the keychain of macOS, where its sign-in is, there or not', async () => {
+    const list = await privateFiles({ userData: data })
+    expect(covers(list, path.join(root, 'Library/Keychains/login.keychain-db'))).toBe(true)
+    expect(covers(list, path.join(root, 'Library/Preferences/a.plist'))).toBe(false)
   })
 
   it('the copies of its settings and of its sign-in', async () => {

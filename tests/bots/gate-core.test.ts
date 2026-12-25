@@ -236,20 +236,41 @@ describe('builds the gate settings', () => {
     }
   })
 
-  it('a folder name with pattern characters is matched as itself', () => {
-    const { permissions } = settingsOf(input('talk', { home: '/w/a [x] *b? \\c (d)/ada' }))
-    expect(permissions.deny).toContain('Edit(//w/a \\[x\\] \\*b\\? \\\\c (d)/ada/bot.md)')
-  })
-
-  it('so are the places it may not read, and its own home is never one', () => {
+  // What each rule does in a real `claude` is the probe's job: these were measured there (2.1.358).
+  it('a rule that refuses holds for a folder name with pattern characters', () => {
     const { permissions } = settingsOf(
       input('talk', {
-        otherHomes: ['/w/a [x]/bob'],
+        home: '/w/a [x] *b? \\c (d)/ada',
+        otherHomes: ['/w/a [x]?/bob', '/w/a\\*b/bob'],
         privatePaths: [{ path: '/u/*/.claude.json', kind: 'file' }]
       })
     )
-    expect(permissions.deny).toContain('Read(//w/a \\[x\\]/bob/**)')
-    expect(permissions.deny).toContain('Read(//u/\\*/.claude.json)')
+    // `\?` and `\\` match nothing there, and a rule that matches nothing refuses nothing.
+    for (const rule of [
+      'Edit(//w/a \\[x\\] \\*b? ?c (d)/ada/bot.md)',
+      'Edit(//w/a \\[x\\]?/bob/**)',
+      'Read(//w/a \\[x\\]?/bob/**)',
+      'Read(//w/a?\\*b/bob/**)',
+      'Read(//u/\\*/.claude.json)'
+    ])
+      expect(permissions.deny).toContain(rule)
+  })
+
+  it('a rule that allows names that folder alone: a `?` there would open its neighbours', () => {
+    const { permissions } = settingsOf(
+      input('talk', { home: '/w/a [x] *b? \\c (d)/ada', workFolder: '/w/what now?' })
+    )
+    const edits = permissions.allow.filter((r) => r.startsWith('Edit('))
+    expect(edits).toEqual([
+      ...['memory', 'journal', 'proposals'].map(
+        (n) => `Edit(//w/a \\[x\\] \\*b\\x3f \\x5cc (d)/ada/${n}/**)`
+      ),
+      'Edit(//w/what now\\x3f/**)'
+    ])
+  })
+
+  it('its own home is never a place it may not read', () => {
+    const { permissions } = settingsOf(input('talk', { otherHomes: ['/w/a/bob'] }))
     expect(permissions.deny.filter((r) => r.startsWith(`Read(/${HOME}`))).toEqual([])
   })
 

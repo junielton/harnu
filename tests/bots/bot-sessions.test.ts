@@ -1783,6 +1783,100 @@ describe('no session of a bot can read what is private', () => {
     expect(closed(s.args, path.join(max.home, 'memory/fact.md'))).toBe(true)
   })
 
+  describe('a removed bot that only a damaged record names', () => {
+    /** Max is removed, its project is unknown, and its one record is damaged by `damage`. */
+    async function removed(damage: (dir: string) => Promise<unknown>): Promise<Made> {
+      const max = await bot({ name: 'Max', folder: other(), newRoutines: [] })
+      await call('bots:talk', max.id)
+      await call('bots:remove', max.id)
+      await damage(recordsOf(max.id))
+      await boot()
+      return max
+    }
+    const each = async (dir: string, change: (file: string) => Promise<unknown>): Promise<void> => {
+      for (const n of await fs.readdir(dir)) await change(path.join(dir, n))
+    }
+
+    it.each<[string, (dir: string) => Promise<unknown>]>([
+      ['cut short', (dir) => each(dir, (f) => fs.writeFile(f, '{'))],
+      ['not readable', (dir) => each(dir, (f) => fs.chmod(f, 0))],
+      ['in a folder that cannot be listed', (dir) => fs.chmod(dir, 0)],
+      ['gone', (dir) => fs.rm(dir, { recursive: true })]
+    ])('stays closed, because the store kept its home: %s', async (_what, damage) => {
+      const max = await removed(damage)
+      const s = await child(await bot(), uuid(1))
+      await fs.chmod(recordsOf(max.id), 0o700).catch(() => {})
+      expect(closed(s.args, path.join(max.home, 'memory/fact.md'))).toBe(true)
+    })
+
+    it('stops the start, and names it, when the store does not know that bot either', async () => {
+      const max = await removed((dir) => each(dir, (f) => fs.writeFile(f, '{')))
+      const strange = recordsOf(uuid(7))
+      await fs.rename(recordsOf(max.id), strange)
+      const rex = await bot()
+      expectRefused(
+        await terminal(startOf(rex)),
+        `Harnu cannot read or create ${strange}, so Rex does not run.`
+      )
+    })
+  })
+
+  it.each(['from its record', 'from the store'])(
+    'a home that cannot be looked at stays closed: %s',
+    async (from) => {
+      const max = await bot({ name: 'Max', folder: other(), newRoutines: [] })
+      await call('bots:talk', max.id)
+      await call('bots:remove', max.id)
+      if (from === 'from the store') await fs.rm(recordsOf(max.id), { recursive: true })
+      await boot()
+      const rex = await bot()
+      const dot = path.join(other(), '.harnu')
+      await fs.chmod(dot, 0)
+      try {
+        const s = await child(rex, uuid(1))
+        expect(closed(s.args, path.join(max.home, 'memory/fact.md'))).toBe(true)
+      } finally {
+        await fs.chmod(dot, 0o755)
+      }
+    }
+  )
+
+  it('nothing starts when the records cannot be listed', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    const records = path.dirname(recordsOf(rex.id))
+    await fs.chmod(records, 0)
+    try {
+      expectRefused(
+        await terminal(startOf(rex)),
+        `Harnu cannot read or create ${records}, so Rex does not run.`
+      )
+    } finally {
+      await fs.chmod(records, 0o700)
+    }
+  })
+
+  it('the other worktrees of the repository, and the folders of the automations, are looked at too', async () => {
+    const rex = await bot()
+    const tree = path.join(root, 'work', 'portal-w2')
+    git(repo, 'worktree', 'add', '-q', tree)
+    // Only an automation names this one: it is not pinned, and no bot lives there.
+    const far = path.join(root, 'work', 'far')
+    await fs.mkdir(far, { recursive: true })
+    await call('automations:save', {
+      name: 'Sweep',
+      enabled: false,
+      folders: [far],
+      triggers: [{ kind: 'interval', everyMinutes: 60 }],
+      do: { kind: 'prompt', prompt: 'sweep' }
+    })
+    const secrets = await Promise.all(
+      [tree, far].map((d) => put(path.join(d, '.harnu/bots/old/memory/fact.md')))
+    )
+    const s = await child(rex, uuid(1))
+    expect(secrets.filter((p) => !closed(s.args, p))).toEqual([])
+  })
+
   it('nothing starts when the list cannot be worked out, and it says which place', async () => {
     const rex = await bot()
     await child(rex, uuid(1))
