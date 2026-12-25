@@ -20,7 +20,7 @@ import { atomicWriteFile } from '../mcp/atomic-write'
 import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
 import { runFile } from '../spawn-runner'
 import type { StoredAutomation } from '../automations/store'
-import type { Bot } from '../automations/types'
+import type { Bot, RemovedBot } from '../automations/types'
 import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
@@ -35,7 +35,7 @@ import {
   type BotColumn,
   type Gate
 } from './gate-core'
-import { homesOnDisk, knownFolders, privateFiles, Unlisted } from './private-files'
+import { ABSENT, homesOnDisk, knownFolders, privateFiles, Unlisted } from './private-files'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
@@ -166,6 +166,7 @@ export const refusalError = (r: BotRefusal): string => `${CODES[r.key]}: ${refus
 
 export interface BotStore {
   bots: Bot[]
+  removedBots: RemovedBot[]
   automations: StoredAutomation[]
   readOnly?: string
 }
@@ -517,14 +518,31 @@ async function readRecords(sessionId: string): Promise<Records> {
 }
 
 /**
- * The homes the session records name, of removed bots too: one can be in a project Harnu no longer knows.
- * Throws when the records cannot be listed.
+ * Where the homes of removed bots are. The store keeps them; the session records are a second source, and
+ * so a damaged one matters only when nothing else says where the home of its bot is: then this throws.
  */
-async function recordedHomes(): Promise<string[]> {
-  if ((await readRecords('')).broken === null) throw new Unlisted(recordsRoot())
-  const homes = new Set([...seen.values()].flatMap((r) => (r.home ? [r.home] : [])))
-  const there = await Promise.all([...homes].map((p) => fs.lstat(p).catch(() => null)))
-  return [...homes].filter((_h, i) => there[i])
+async function removedHomes(store: BotStore): Promise<string[]> {
+  const { broken } = await readRecords('')
+  if (broken === null) throw new Unlisted(recordsRoot())
+  const recorded = [...seen.values()].flatMap((r) =>
+    r.home ? [{ id: r.botId, home: r.home }] : []
+  )
+  const told = new Set([...store.bots, ...store.removedBots, ...recorded].map((b) => b.id))
+  const unknown = broken.find((b) => !told.has(b.botId))
+  if (unknown) throw new Unlisted(path.join(recordsRoot(), unknown.botId))
+
+  const homes = [...new Set([...store.removedBots, ...recorded].map((b) => b.home))]
+  const places = await Promise.all(
+    homes.map(async (home) => {
+      const gone = await fs.lstat(home).then(
+        () => false,
+        (e) => ABSENT.includes(errorCode(e))
+      )
+      // One that cannot be looked at is closed by its name.
+      return gone ? [] : placesOf(home).catch(() => [home])
+    })
+  )
+  return places.flat()
 }
 
 /** The bot a session is of, or undefined. For who is asking and who may be messaged, never to start one. */
@@ -761,10 +779,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       if (errorCode(e) === 'BOT_CAN_WRITE') return { worktrees: [] }
       throw e
     })
-    const named = [
-      ...store.bots.filter((b) => b.id !== bot.id).map(botHome),
-      ...(await recordedHomes())
-    ]
+    const named = store.bots.filter((b) => b.id !== bot.id).map(botHome)
     const projects = [
       ...(await knownFolders(userData)),
       ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
@@ -782,6 +797,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
           })
         )
       ).flat(),
+      ...(await removedHomes(store)),
       ...(await homesOnDisk(projects, home))
     ].filter((p) => !within(p, home))
     const configDir = process.env.CLAUDE_CONFIG_DIR

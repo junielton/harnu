@@ -226,12 +226,20 @@ export interface BotProposal {
   answeredAt?: number
 }
 
+export interface RemovedBot {
+  id: string
+  /** Real path of its home, when that could be asked. */
+  home: string
+}
+
 /** `<userData>/automations.json`. */
 export interface AutomationsFile {
   /** 2 from the save that adds the first bot, and never 1 again: an older Harnu opens it read-only. */
   version: 1 | 2
   automations: Automation[]
   bots?: Bot[]
+  /** Each bot that was removed: its folder and its notes stay, and no other bot may read them. */
+  removedBots?: RemovedBot[]
   botProposals?: BotProposal[]
   unmigrated?: UnmigratedEntry[]
   /** The notice owed by the BUG-166 heal, carried over from `schedulers.json`. */
