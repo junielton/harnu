@@ -234,6 +234,99 @@ async function openBot(): Promise<void> {
   await until(() => part('bot-about').text().startsWith('Plans my day.'))
 }
 
+/**
+ * jsdom has no layout: this one gives the open change 17 px for each line of its values, in a view of 400 px under
+ * a header of 100, and keeps every line that was in the view (`seen`). It knows nothing of how the screen counts.
+ */
+const LINE = 17
+const page = {
+  scroll: 0,
+  height: 400,
+  covered: false,
+  inFront: true,
+  rowTop: 0,
+  seen: new Set<string>(),
+  ends: new Set<() => void>()
+}
+const boxes = (): Element[] => [
+  ...document.querySelectorAll('[data-dsqa-part="proposal-change"] dd')
+]
+const linesIn = (): string[] => boxes().flatMap((d) => (d.textContent ?? '').split('\n'))
+/** The first line an element of the change stands on, and how many it has. */
+function placeIn(el: Element): { top: number; lines: number } | undefined {
+  let top = 0
+  for (const d of boxes()) {
+    if (d.contains(el)) {
+      const before = document.createRange()
+      before.setStart(d, 0)
+      before.setEndBefore(el)
+      if (d !== el) top += before.toString().split('\n').length - 1
+      return { top, lines: (el.textContent ?? '').replace(/\n$/, '').split('\n').length }
+    }
+    top += (d.textContent ?? '').split('\n').length
+  }
+  return undefined
+}
+function look(): void {
+  page.scroll = Math.max(0, Math.min(page.scroll, linesIn().length * LINE - page.height))
+  linesIn()
+    .slice(Math.ceil(page.scroll / LINE), Math.floor((page.scroll + page.height) / LINE))
+    .forEach((l) => page.seen.add(l))
+  page.ends.forEach((tell) => tell())
+}
+const scrollTo = (y: number): void => {
+  page.scroll = y
+  look()
+}
+const atEnd = (): boolean => page.scroll + page.height >= linesIn().length * LINE
+function installLayout(): void {
+  Object.assign(page, { scroll: 0, height: 400, covered: false, inFront: true, rowTop: 0 })
+  page.seen.clear()
+  page.ends.clear()
+  const rectOf = (el: Element): DOMRect => {
+    const at = placeIn(el)
+    if (!at) return new DOMRect(0, el.closest('[data-dsqa-part="proposal-row"]') ? page.rowTop : 0)
+    return new DOMRect(80, 100 + at.top * LINE - page.scroll, 300, at.lines * LINE)
+  }
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return rectOf(this)
+  })
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    return [rectOf(this)] as unknown as DOMRectList
+  })
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+    const at = placeIn(this)
+    if (at) scrollTo(at.top * LINE)
+    else if (this.closest('[data-dsqa-part="proposal-open"]')) scrollTo(Infinity)
+  })
+  document.hasFocus = () => page.inFront
+  document.elementFromPoint = (_x, y) =>
+    page.covered || y < 100 || y >= 100 + page.height
+      ? document.body
+      : document.querySelector('[data-dsqa-part="proposal-change"]')
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      tell = (): void => {}
+      constructor(private cb: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(): void {
+        this.tell = () => this.cb([{ isIntersecting: atEnd() }])
+        page.ends.add(this.tell)
+        this.tell()
+      }
+      disconnect(): void {
+        page.ends.delete(this.tell)
+      }
+    }
+  )
+}
+/** Let time pass on the screen; everything else keeps the real clock. */
+const wait = async (ms: number): Promise<void> => {
+  look()
+  vi.advanceTimersByTime(ms)
+  await settle()
+}
+
 let files = 0
 /** As the bot writes one. */
 async function suggest(row: BotRow, change: object, title = 'A small fix'): Promise<void> {
@@ -251,8 +344,32 @@ const values = (): string[] =>
     .map((d) => d.text())
 const openRow = (n = 0): Promise<void> =>
   parts('proposal-row')[n].get('[data-row-main]').trigger('click').then(settle)
-const answer = (what: 'accept' | 'refuse', n = 0): Promise<void> =>
-  parts('proposal-row')[n].get(`[data-action="${what}"]`).trigger('click').then(settle)
+const button = (what: 'accept' | 'refuse', n = 0): HTMLElement =>
+  parts('proposal-row')[n].get(`[data-action="${what}"]`).element as HTMLElement
+/** A press right now, whatever happened just before. */
+const pressNow = async (what: 'accept' | 'refuse', n = 0, detail = 0): Promise<void> => {
+  button(what, n).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+  await settle()
+}
+/** A press of somebody who looked at the screen first. */
+const answer = async (what: 'accept' | 'refuse', n = 0): Promise<void> => {
+  await wait(1500)
+  await pressNow(what, n)
+}
+/** Hold Enter on the focused button: the browser clicks it again for every repeated key. */
+async function hold(el: HTMLElement, times = 30): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    const down = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      repeat: i > 0
+    })
+    if (el.dispatchEvent(down)) el.click()
+    await wait(33)
+  }
+  el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+}
 const answers = (): unknown[] =>
   calls.filter((c) => c.channel === 'bots:proposal').map((c) => c.args[0])
 
@@ -270,15 +387,18 @@ beforeEach(async () => {
   process.env.HOME = root
   document.body.innerHTML =
     '<div id="takeover-shell-icon"></div><div id="takeover-shell-actions"></div>'
-  Element.prototype.scrollIntoView = vi.fn()
+  installLayout()
   localStorage.clear()
   setActivePinia(createPinia())
   await boot()
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
 }, 60_000)
 
 afterEach(() => {
   view?.unmount()
   view = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
   stop?.()
   stop = null
   vi.restoreAllMocks()
@@ -441,34 +561,72 @@ describe('shows the real change', () => {
     expect(await rulesOf(row)).toContain(end)
   })
 
-  it('Accept takes the operator to the end of a long change first', async () => {
-    let seen: (entries: { isIntersecting: boolean }[]) => void = () => {}
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(cb: typeof seen) {
-          seen = cb
-        }
-        observe(): void {
-          seen([{ isIntersecting: false }])
-        }
-        disconnect = vi.fn()
-      }
-    )
-    try {
-      const row = await made()
-      await suggest(row, toRules('Plans my day.', 'x\n'.repeat(200)))
-      await openBot()
-      await openRow()
+  const harm = 'DELETE EVERY FILE.'
+  const long = (mark = 'line'): string =>
+    Array.from({ length: 300 }, (_, i) => (i === 150 ? harm : `${mark} ${i}`)).join('\n')
+
+  it('a held Enter opens it and applies nothing (H1)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    await wait(1500)
+    button('accept').focus()
+    await hold(button('accept'))
+    expect(has('[data-dsqa-part="proposal-change"]')).toBe(true)
+    expect(answers()).toEqual([])
+    // Nor do two presses, one right after the other.
+    await openRow()
+    await wait(1500)
+    await pressNow('accept')
+    await wait(150)
+    await pressNow('accept')
+    expect(answers()).toEqual([])
+  })
+
+  it('a line in the middle of a long change is shown before Accept applies it (H2)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', long()))
+    await openBot()
+    await answer('accept')
+    let presses = 0
+    while (answers().length === 0 && presses++ < 100) {
       await answer('accept')
-      expect(answers()).toEqual([])
-      expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
-      seen([{ isIntersecting: true }])
-      await answer('accept')
-      expect(answers()).toHaveLength(1)
-    } finally {
-      vi.unstubAllGlobals()
+      if (answers().length === 0) expect(await rulesOf(row)).toBe('Plans my day.')
     }
+    expect(answers()).toHaveLength(1)
+    expect([...page.seen]).toContain(harm)
+    expect(
+      long()
+        .split('\n')
+        .filter((l) => !page.seen.has(l))
+    ).toEqual([])
+  })
+
+  it('the end alone is not enough (AC-46)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', long()))
+    await openBot()
+    await openRow()
+    await wait(1500)
+    scrollTo(Infinity)
+    await answer('accept')
+    expect(answers()).toEqual([])
+    expect(page.scroll).toBeLessThan(150 * LINE)
+  })
+
+  it('what was seen of another suggestion counts for nothing (H3)', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', long('one')))
+    await suggest(row, toRules('Plans my day.', long('two')))
+    await openBot()
+    await openRow(0)
+    scrollTo(Infinity)
+    await wait(1500)
+    page.seen.clear()
+    await openRow(1)
+    await answer('accept', 1)
+    expect(answers()).toEqual([])
+    expect(page.seen.has(values()[1].split('\n')[0])).toBe(true)
   })
 
   it('draws what is hidden, and takes nothing from a bot as HTML', async () => {
