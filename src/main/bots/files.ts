@@ -135,7 +135,8 @@ export type HomeContents =
       notes: { name: string; at: number }[]
       /** The days that have a journal, `YYYY-MM-DD.md`. */
       journal: string[]
-      proposals: string[]
+      /** The files of suggestions, the newest first. */
+      proposals: { name: string; at: number }[]
     }
 
 const lstatIfThere = (p: string): Promise<Stats | null> =>
@@ -202,7 +203,7 @@ export async function readHome(home: string): Promise<HomeContents> {
     ok: true,
     notes: plain('memory', /^[^.].*\.md$/s),
     journal: plain('journal', /^\d{4}-\d{2}-\d{2}\.md$/).map((f) => f.name),
-    proposals: plain('proposals', /^[^.].*\.json$/s).map((f) => f.name)
+    proposals: plain('proposals', /^[^.].*\.json$/s)
   }
 }
 
@@ -460,6 +461,37 @@ export async function saveHome(
   } catch (e) {
     return { ok: false, error: isBadHome(e) ? 'badHome' : 'homeFailed' }
   }
+}
+
+/**
+ * Write `next` over a `bot.md` that still says `was`, whole or not at all. Between that look and the
+ * rename there is no lock, so an editor that saves in the same instant loses to it.
+ */
+export async function replaceRules(
+  home: string,
+  was: string,
+  next: string
+): Promise<'written' | 'changed' | 'badHome' | 'homeFailed'> {
+  try {
+    return await inHomeFolder(home, home, async (at) => {
+      const rules = path.join(at, 'bot.md')
+      const now = await readInHome(home, path.join(home, 'bot.md'), Buffer.byteLength(was) + 1)
+      const stat = await lstatOf(rules)
+      if (now !== was || !stat) return 'changed'
+      await atomicWriteFile(rules, next, stat.mode & 0o777)
+      return 'written'
+    })
+  } catch (e) {
+    return isBadHome(e) ? 'badHome' : 'homeFailed'
+  }
+}
+
+/** Delete `name` in `proposals/`: of a link, the link itself. One that cannot be deleted stays. */
+export async function deleteProposalFile(home: string, name: string): Promise<void> {
+  if (name !== path.basename(name)) return
+  await inHomeFolder(home, path.join(home, 'proposals'), (at) =>
+    fs.unlink(path.join(at, name))
+  ).catch(() => {})
 }
 
 /** The real path of `p`; of its nearest folder that exists, plus the rest, when it is not there. */
