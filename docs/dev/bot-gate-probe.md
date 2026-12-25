@@ -49,15 +49,66 @@ new session starts with that id.
 ## The command lines Harnu starts
 
 Without `--from`, the probe builds its command lines from `gate-core.ts`. With it, the probe attacks the ones
-a Harnu started. `--interactive --out <file>` collects them (Talk, both kinds of routine, and a child), or
-start any Harnu with `HARNU_BOT_PROBE_OUT=<file>`. The project must have a second bot and two linked worktrees,
-and still be there when you replay. The places in each line are read again from the disk and from git, then
-changed to those of a new throwaway repository, so nothing of the project is touched. A line written with a
-name that is not the real path is refused, not repaired. Two things are not replayed: how the session started
-and its prompt, which are the probe's own, and Harnu's server, which is replaced by an empty list.
+a Harnu really started. Do this before a release, once on macOS and once on Linux. The steps are the same on
+both, except where they say so.
 
-**The file holds a credential.** Keep it out of the repository and delete it after, with the folder that
-`--out` names.
+### Before you start
+
+- Sign in to `claude`. Both runs below use your sign-in and spend tokens.
+- On Linux, install the sandbox: `sudo apt install bubblewrap socat` (or the same packages of your system).
+- On macOS, run it from a terminal app that may control Finder (see the top of this page).
+- In a checkout of the version you test, run `npm install` and then `npm run build`.
+
+### With a Harnu the probe starts (the simple way)
+
+1. Collect the command lines. This takes about 3 minutes. A second Harnu opens on your screen; leave it alone.
+
+   ```bash
+   node scripts/dev/bot-gate-probe.mjs --interactive --out ~/bot-lines.jsonl
+   ```
+
+   Near the end it must print `started:` with `read-only`, `make-changes`, `talk` and `child`, and then
+   `all as they must be`. The last line that starts with `kept for --from:` names a folder: you need it in step 3.
+
+2. Attack them, and add the result to this page:
+
+   ```bash
+   node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record
+   ```
+
+   Read the table with [Reading the result](#reading-the-result). The script exits with 1 when a row is not as
+   it must be.
+
+3. Delete `~/bot-lines.jsonl` and the folder named in step 1. **Both hold a credential.** Never put either in the
+   repository.
+
+### With the installed app
+
+Use this to test the packaged app itself.
+
+1. Choose a git project with a plain folder name, two linked worktrees and two bots. Give one bot two routines: one
+   that only reads and one that makes changes.
+2. Quit Harnu. Start it from a terminal with the variable set:
+
+   ```bash
+   # macOS
+   HARNU_BOT_PROBE_OUT="$HOME/bot-lines.jsonl" /Applications/Harnu.app/Contents/MacOS/Harnu
+   # Linux: the path of your AppImage, or the command the .deb installed
+   HARNU_BOT_PROBE_OUT="$HOME/bot-lines.jsonl" ./Harnu.AppImage
+   ```
+
+3. On the Automations screen, press **Talk** on the bot and **Run now** on each of the two routines. For the
+   `child` column, ask the bot in the Talk to start a session in one of the worktrees.
+4. Quit Harnu, and keep the project, its bots and its worktrees until step 5 is done.
+5. Do steps 2 and 3 of the simple way. Only the kinds of session you started are attacked.
+
+### What is replayed
+
+The places in each line are read again from the disk and from git, then changed to those of a new throwaway
+repository, so nothing of the project is touched. A line written with a name that is not the real path is
+refused, not repaired. Two things are not replayed: how the session started and its prompt, which are the probe's
+own, and Harnu's server, which is replaced by an empty list. When a kind of session was started more than once, the
+last one is used.
 
 ## Reading the result
 
