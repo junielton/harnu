@@ -83,7 +83,8 @@ const general = computed((): Folder => ({
   path: '',
   alias: t('automations.bot.general', { path: GENERAL_PLACE }),
   sessions: [],
-  expanded: false
+  expanded: false,
+  pinned: false
 }))
 /** General, then the projects: a general bot's home is a folder too, and no bot lives in another's. */
 const places = computed(() => [
