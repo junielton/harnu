@@ -12,6 +12,10 @@ export interface TextPart {
   text: string
   /** `text` is the code of a character that shows as nothing, or as something else than it is. */
   hidden?: true
+  /** One letter of another alphabet inside a word of Latin ones; `text` is its code. */
+  alike?: true
+  /** Words that run from right to left, or digits that would move with them: they stand alone. */
+  alone?: 'rtl' | 'ltr'
 }
 
 /**
@@ -26,6 +30,48 @@ const PIECES = new RegExp(
 const codeOf = (c: string): string =>
   `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`
 
+const WORD = /[\p{L}\p{M}]+/gu
+const LATIN = /\p{Script=Latin}/u
+/** The alphabets with letters that look like Latin ones. */
+const ALIKE =
+  /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]/gu
+/** Letters that run from right to left, with the spaces between them; and Arabic digits, which are no such letters. */
+const RTL = String.raw`(?:(?![\p{Nd}\p{P}\p{S}])[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe\u{10800}-\u{10fff}\u{1e800}-\u{1efff}])`
+const ALONE = new RegExp(
+  String.raw`(?<rtl>${RTL}(?:[${'\\p{M}'} ]*${RTL})*)|[\u0660-\u0669\u06f0-\u06f9\u{10d30}-\u{10d39}\u{1e950}-\u{1e959}]+`,
+  'gu'
+)
+
+/** Text with no hidden character: what stands alone in it, and what only looks like a Latin letter. */
+function plainParts(text: string): TextPart[] {
+  const marks: { at: number; length: number; part: TextPart }[] = []
+  for (const w of text.matchAll(WORD)) {
+    if (!LATIN.test(w[0])) continue
+    for (const m of w[0].matchAll(ALIKE))
+      marks.push({
+        at: w.index + m.index,
+        length: m[0].length,
+        part: { text: codeOf(m[0]), alike: true }
+      })
+  }
+  for (const m of text.matchAll(ALONE))
+    marks.push({
+      at: m.index,
+      length: m[0].length,
+      part: { text: m[0], alone: m.groups?.rtl ? 'rtl' : 'ltr' }
+    })
+  marks.sort((a, b) => a.at - b.at)
+  const parts: TextPart[] = []
+  let from = 0
+  for (const { at, length, part } of marks) {
+    if (at > from) parts.push({ text: text.slice(from, at) })
+    parts.push(part)
+    from = at + length
+  }
+  if (from < text.length) parts.push({ text: text.slice(from) })
+  return parts
+}
+
 export function visibleParts(text: string): TextPart[] {
   const parts: TextPart[] = []
   let plain = 0
@@ -33,7 +79,7 @@ export function visibleParts(text: string): TextPart[] {
   for (const m of text.matchAll(PIECES)) {
     const bad = m.groups?.bad
     if (!bad) continue
-    if (m.index > plain) parts.push({ text: text.slice(plain, m.index) })
+    if (m.index > plain) parts.push(...plainParts(text.slice(plain, m.index)))
     plain = m.index + bad.length
     const code = codeOf(bad)
     if (run && run.end === m.index && run.code === code) {
@@ -46,19 +92,15 @@ export function visibleParts(text: string): TextPart[] {
     run = { part, code, n: 1, end: plain }
     parts.push(part)
   }
-  if (plain < text.length) parts.push({ text: text.slice(plain) })
+  if (plain < text.length) parts.push(...plainParts(text.slice(plain)))
   return parts
 }
 
-/** The same as plain text, for a tooltip. */
+/** The same as plain text, for a tooltip: there a pair of marks keeps the words that stand alone apart. */
 export const visibleText = (text: string): string =>
   visibleParts(text)
-    .map((p) => p.text)
+    .map((p) => (p.alone ? `${p.alone === 'rtl' ? '\u2067' : '\u2066'}${p.text}\u2069` : p.text))
     .join('')
-
-/** White space that a change adds or takes away, with a sign for each one. */
-export const showSpaces = (s: string): string =>
-  s.trim() === '' ? s.replace(/ /g, '·').replace(/\t/g, '→\t').replace(/\r?\n/g, '↵\n') : s
 
 // ── What a suggestion changes ────────────────────────────────────────────────────────────────────
 
@@ -165,12 +207,94 @@ export function changeOf(
   }
 }
 
-/** The lines of the longest value. */
-export const linesOf = (change: ShownChange): number =>
-  Math.max(
-    0,
-    ...change.pairs.flatMap((p) => [p.before, p.after]).map((v) => v.join('').split('\n').length)
-  )
+// ── The change as it is drawn ────────────────────────────────────────────────────────────────────
+
+/** A sign for white space: for each one, or only for what would not be noticed in a text. */
+function showSpaces(s: string, every: boolean, ends: boolean): string {
+  const dots = (run: string): string => '·'.repeat(run.length)
+  let out = s
+  if (every) out = out.replace(/ /g, '·')
+  else out = out.replace(/ {2,}|(?<=^|[\n\t]) | (?=[\r\n\t])/g, dots)
+  if (!every && ends) out = out.replace(/ $/, '·')
+  out = out.replace(/\t/g, '→\t')
+  // A carriage return before the line end gets its code, for it stands alone then.
+  if (every) return out.replace(/\n/g, '↵\n')
+  return ends ? out.replace(/(?:\r?\n)+$/, (run) => run.replace(/\n/g, '↵\n')) : out
+}
+
+const bare = (s: string): string => s.replace(/\s/g, '')
+
+/** A run of text that is drawn in one way. */
+export interface DrawnText extends TextPart {
+  differs?: true
+}
+/** A stretch of a value that is small enough to be whole on the screen. */
+export type ChangePart = DrawnText[]
+
+const PART_LINES = 4
+const PART_LENGTH = 160
+/** With no space to stop at, a part ends here. */
+const PART_MOST = 200
+const LETTERS = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+/** About how many columns it takes. */
+const widthOf = (letter: string): number =>
+  letter === '\t' ? 8 : letter.charCodeAt(0) < 0x1100 ? 1 : 2
+
+function cutInParts(texts: readonly DrawnText[]): ChangePart[] {
+  const parts: ChangePart[] = []
+  let part: ChangePart = []
+  let lines = 0
+  let length = 0
+  const close = (): void => {
+    if (part.length > 0) parts.push(part)
+    part = []
+    lines = 0
+    length = 0
+  }
+  for (const whole of texts) {
+    if (whole.hidden || whole.alike) {
+      part.push(whole)
+      length += whole.text.length + 1
+      if (length >= PART_MOST) close()
+      continue
+    }
+    let text = ''
+    const flush = (): void => {
+      if (text) part.push({ ...whole, text })
+      text = ''
+    }
+    for (const { segment } of LETTERS.segment(whole.text)) {
+      text += segment
+      length += widthOf(segment)
+      if (segment.endsWith('\n')) lines++
+      const stop = length >= PART_LENGTH && /\s$/.test(segment)
+      if (lines < PART_LINES && !stop && length < PART_MOST) continue
+      flush()
+      close()
+    }
+    flush()
+  }
+  close()
+  return parts
+}
+
+/** Both values as they are drawn, cut in parts. A value with nothing in it has none. */
+export function drawPair({ before, after }: ChangePair): {
+  before: ChangePart[]
+  after: ChangePart[]
+} {
+  const every = bare(before[1]) === bare(after[1])
+  const draw = ([start, differs, end]: Marked): ChangePart[] =>
+    cutInParts([
+      ...visibleParts(start),
+      ...visibleParts(showSpaces(differs, every, end === '')).map((p) => ({
+        ...p,
+        differs: true as const
+      })),
+      ...visibleParts(end)
+    ])
+  return { before: draw(before), after: draw(after) }
+}
 
 // ── Today ────────────────────────────────────────────────────────────────────────────────────────
 
