@@ -113,7 +113,13 @@ interface BotRow {
 'bots:proposal': (d: { id: string; answer: 'accept' | 'refuse'; seenHash: string }) =>
   { ok: true; proposal: BotProposal } | BotRefusal
 'bots:changed': push, no payload
+'bots:readOnly': push, { notice: 'talkReadOnly'; params: { bot: string };
+  more?: { key: 'noSandboxLinux' | 'cannotStart'; params: Record<string, string> } }
 ```
+
+- **`bots:readOnly`** fires each time `pty:create` starts a Talk as `talk-no-sandbox`: a new one, a resume or a
+  fork. The window shows it as a toast. `notice` and `more.key` are keys of `automations.bot.*`, `params` fill
+  them, and `more` is the second line, on Linux only.
 
 - **Rows of today**, local day, by time. A routine with times: one row per time. It is `done` when a run for it
   ended, whatever the outcome, with the failure as its line; `running`; `missed` when the time passed and no run
@@ -226,16 +232,16 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Refusals.** `pty:create` prints the text in the terminal and starts nothing, as it does for a missing
   directory (`buildMissingDirNotice`). A routine shows it in its row, and in Needs you for the sandbox.
 
-| Cause                                               | String (`automations.bot.*`)    | Where                                                      |
-| --------------------------------------------------- | ------------------------------- | ---------------------------------------------------------- |
-| The home, `bot.md` or a notes folder is a link      | `badHome`                       | row, terminal                                              |
-| The home or `bot.md` is missing                     | `homeGone`                      | row, terminal                                              |
-| The home, a notes folder or `bot.md` cannot be read | `homeFailed`                    | row, terminal                                              |
-| The store cannot be read                            | `storeUnread`                   | row, terminal                                              |
-| `gateProblems` is not empty                         | `gateLost`                      | row, terminal                                              |
-| The bot is gone                                     | `gone`                          | row, terminal                                              |
-| The record cannot be read                           | `noResume`                      | terminal                                                   |
-| No sandbox                                          | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast and Talk's first line |
+| Cause                                               | String (`automations.bot.*`)    | Where                                                                                                                                                     |
+| --------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The home, `bot.md` or a notes folder is a link      | `badHome`                       | row, terminal                                                                                                                                             |
+| The home or `bot.md` is missing                     | `homeGone`                      | row, terminal                                                                                                                                             |
+| The home, a notes folder or `bot.md` cannot be read | `homeFailed`                    | row, terminal                                                                                                                                             |
+| The store cannot be read                            | `storeUnread`                   | row, terminal                                                                                                                                             |
+| `gateProblems` is not empty                         | `gateLost`                      | row, terminal                                                                                                                                             |
+| The bot is gone                                     | `gone`                          | row, terminal                                                                                                                                             |
+| The record cannot be read                           | `noResume`                      | terminal                                                                                                                                                  |
+| No sandbox                                          | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast at each start and resume (`bots:readOnly`); the terminal's first line has it too, but Claude Code's screen covers it |
 
 - **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
   package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,
