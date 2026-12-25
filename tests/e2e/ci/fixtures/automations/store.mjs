@@ -265,6 +265,10 @@ function writeRuns(userData, automations, now) {
   automations.forEach((a, n) => {
     const lines = a.folders.flatMap((folder, i) => runsFor(a.id, folder, now, n + i))
     lines.sort((x, y) => x.startedAt - y.startedAt)
+    // A bot's card shows the `result:` line of its last useful run.
+    if (a.ownerBot)
+      for (const l of lines)
+        if (l.useful) l.summary = 'Your plan is ready, 3 items moved to tomorrow'
     writeFileSync(
       join(userData, 'scheduler-runs', `${a.id}.jsonl`),
       lines.map((l) => JSON.stringify(l)).join('\n') + (lines.length ? '\n' : '')
