@@ -671,7 +671,7 @@ describe('carries the gate', () => {
     expectRefused(await resume(talk.sessionId), blocked)
     expectRefused(await fork(talk.sessionId), blocked)
     await fs.rm(recordsOf(rex.id), { recursive: true })
-    const lost = "This session was Rex's, and Harnu's record of it is gone"
+    const lost = "This session was Rex's, and Harnu's record of it cannot be read or is gone"
     expectRefused(await resume(talk.sessionId), lost)
     expectRefused(await fork(talk.sessionId), lost)
   })
