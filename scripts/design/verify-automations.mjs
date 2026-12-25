@@ -23,13 +23,14 @@
  * launch, the same one the CI e2e job uses, so no `playwright install` is needed. In mockup
  * mode Electron runs THIS file as its main script (a host that only keeps the app alive),
  * and every page is a hidden window whose content box is the row's width. In `--app` mode it
- * launches `out/main/index.js` (build first: `npm run build:unpack`), seeds a throwaway
+ * launches `out/main/index.js` (build first: `npm run build`), seeds a throwaway
  * userData from `docs/design/automations/app-map.json`, navigates there, sizes the window so
  * the takeover itself is the row's width, and measures the app's selectors.
  *
  * Every decision (what a row expects, tokens, tolerance, which rows run) is in the pure
  * `verify-automations-core.mjs`. Rows that wait for a later slice (`WAITING` there) are named, not
- * measured. Exit code: 0 all pass, 1 a row failed, 2 cannot run, which includes a run without a row.
+ * measured. Exit code: 0 all pass, 1 a row failed, 2 cannot run, which includes a run without a row
+ * and a build older than the code (`verify-automations-build.mjs`).
  */
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, cpSync, rmSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
@@ -48,6 +49,7 @@ import {
   skippedLine,
   waitingLines
 } from './verify-automations-core.mjs'
+import { staleBuild } from './verify-automations-build.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '../..')
@@ -197,6 +199,12 @@ async function main(argv) {
     return 0
   }
 
+  const stale = app ? staleBuild(ROOT) : null
+  if (stale) {
+    console.error(`verify-automations: ${stale}`)
+    return 2
+  }
+
   const { _electron } = await import('playwright-core')
   const results = app
     ? await measureApp(_electron, plan.runs, appMap, shots)
@@ -296,12 +304,6 @@ async function measureMockup(electron, runs) {
  */
 async function measureApp(electron, runs, appMap, shots = null) {
   const mainJs = join(ROOT, 'out/main/index.js')
-  if (!existsSync(mainJs)) {
-    console.error(
-      'verify-automations: out/main/index.js is missing; run `npm run build:unpack` first'
-    )
-    process.exit(2)
-  }
   const byState = new Map()
   for (const run of runs) {
     const key = `${run.screen}:${run.state}`
@@ -425,8 +427,9 @@ function openInPage({ pill, row, expected }) {
 /** `--time`: AC-12 in the built app (see the header). */
 async function timeOpen() {
   const mainJs = join(ROOT, 'out/main/index.js')
-  if (!existsSync(mainJs)) {
-    console.error('verify-automations: out/main/index.js is missing; run `npm run build` first')
+  const stale = staleBuild(ROOT)
+  if (stale) {
+    console.error(`verify-automations: ${stale}`)
     return 2
   }
   const { _electron } = await import('playwright-core')
