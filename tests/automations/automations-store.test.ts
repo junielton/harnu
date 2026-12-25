@@ -381,6 +381,38 @@ describe('keeps bots', () => {
     expect(Object.keys(doc)).toEqual(['version', 'automations'])
   })
 
+  it('keeps a suggestion it cannot read as it was, and does not show it', async () => {
+    const odd = [
+      { ...proposal, id: 'p-2', state: 'later' },
+      { ...proposal, id: 'p-3', change: { ...proposal.change, set: { mode: 'act' } } },
+      { ...proposal, id: 'p-4', readAt: 'now' },
+      { ...proposal, id: 'p-5', state: 'refused' },
+      { from: 'a newer Harnu', nested: { a: [1, null] } },
+      'text',
+      null
+    ]
+    const doc = { version: 2, automations: [one], bots: [bot], botProposals: [...odd, proposal] }
+    await fs.writeFile(file, JSON.stringify(doc))
+    const store = await openAutomationsStore(file)
+    expect(store.readOnly).toBeUndefined()
+    expect(store.state().botProposals).toEqual([proposal])
+    // Nor as an old entry of Needs you.
+    expect(store.state().unmigrated).toBeUndefined()
+
+    const saved = async (): Promise<unknown[]> => (await onDisk()).botProposals as unknown[]
+    for (const name of ['once', 'twice']) {
+      await store.transact((s) => ({
+        next: { ...s, automations: [{ ...one, name }] },
+        result: null
+      }))
+      expect(await saved()).toHaveLength(odd.length + 1)
+      expect(await saved()).toEqual(expect.arrayContaining([...odd, proposal]))
+    }
+    await change((s) => ({ ...s, botProposals: [] }))
+    expect(await saved()).toEqual(odd)
+    expect(Object.keys(await onDisk())).toEqual(['version', 'automations', 'bots', 'botProposals'])
+  })
+
   it('the first bot makes it version 2, and every later save keeps the bots', async () => {
     await change((s) => ({ ...s, automations: [one] }))
     expect((await onDisk()).version).toBe(1)
