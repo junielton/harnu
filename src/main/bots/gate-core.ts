@@ -5,6 +5,8 @@
  * (Harnu's data folder), or a file that later runs outside its sandbox. This module is the ONLY place
  * that protection is built, `--settings` and tool flags included, and it is pure: paths in, flags out.
  *
+ * It may not read other bots' notes, Claude Code's private files or Harnu's data either.
+ *
  * Three layers, each for what the others do not cover:
  *  - path rules (`Edit(...)`, `Read(...)`) hold the file tools;
  *  - the sandbox holds commands, enforced by the operating system whatever a script does;
@@ -24,8 +26,10 @@ export interface GateInput {
   bot: { id: string }
   /** Real path of its home. */
   home: string
-  /** Real paths of every other bot. */
+  /** Real paths of the homes of every other bot, removed ones too. */
   otherHomes: string[]
+  /** Claude Code's private files and Harnu's data folder, as `private-files.ts` lists them at this start. */
+  privatePaths: readonly CredentialPath[]
   /** Real path the session starts in. */
   workFolder: string
   /** Absent outside a repository. */
@@ -115,10 +119,16 @@ function worktreeSetupFiles(root: string): RulePath[] {
   ]
 }
 
+/** Each path once. */
+function once(all: readonly RulePath[]): RulePath[] {
+  const seen = new Set<string>()
+  return all.filter((p) => !seen.has(p.path) && seen.add(p.path))
+}
+
 function protectedFromWriting(input: GateInput): RulePath[] {
   const { home, otherHomes, workFolder, mainCheckout, otherWorktrees, gitDir, userData } = input
   const roots = mainCheckout ? [workFolder, mainCheckout] : [workFolder]
-  const all = [
+  return once([
     input.column === 'child' ? folder(home) : file(home, 'bot.md'),
     ...otherHomes.map((h) => folder(h)),
     folder(userData),
@@ -128,20 +138,35 @@ function protectedFromWriting(input: GateInput): RulePath[] {
     ...(gitDir
       ? [file(gitDir, 'config'), file(gitDir, 'config.worktree'), folder(gitDir, 'hooks')]
       : [])
-  ]
-  const seen = new Set<string>()
-  return all.filter((p) => !seen.has(p.path) && seen.add(p.path))
+  ])
+}
+
+/** For every column, from a bot's first start. The credential files are named here too, there or not. */
+function protectedFromReading(input: GateInput): RulePath[] {
+  return once([
+    ...input.otherHomes.map((h) => folder(h)),
+    ...credentialPaths(input.userData),
+    ...input.privatePaths
+  ])
 }
 
 /**
  * `Edit(//abs/file)` or `Edit(//abs/folder/**)`: the leading `//` is what makes a rule absolute. A rule is a
- * pattern, so the characters that mean something in one are escaped: unescaped, a rule for `/a/[x]/bot.md`
- * never matches that file, and a deny rule that matches nothing protects nothing (measured, 2.1.358).
+ * pattern, so the characters that mean something in one are escaped, or a rule for `/a/[x]/bot.md` would
+ * never match that file. `\?` and `\\` match nothing at all in Claude Code (measured, 2.1.358), and there
+ * the two kinds of rule go opposite ways, each to the side that keeps a bot out.
  */
-function pathRule(tool: 'Edit' | 'Read', p: RulePath): string {
-  const literal = p.path.replace(/[\\*?[\]]/g, '\\$&')
-  return `${tool}(/${literal}${p.kind === 'folder' ? '/**' : ''})`
-}
+const pathRule =
+  (written: Record<string, string>) =>
+  (tool: 'Edit' | 'Read', p: RulePath): string => {
+    const literal = p.path.replace(/[\\?*[\]]/g, (c) => written[c] ?? `\\${c}`)
+    return `${tool}(/${literal}${p.kind === 'folder' ? '/**' : ''})`
+  }
+
+/** A deny rule that matches nothing refuses nothing: `?` is any one character, the real one included. */
+const denyRule = pathRule({ '?': '?', '\\': '?' })
+/** An allow rule must open that folder and no neighbour: these two are the character itself. */
+const allowRule = pathRule({ '?': '\\x3f', '\\': '\\x5c' })
 
 /** Quote for `sh`: the data folder of macOS has a space in it. */
 function shQuote(s: string): string {
@@ -179,18 +204,18 @@ export function buildGate(input: GateInput): Gate {
   const verbs = child ? [] : input.verbs
   const notes = child ? [] : NOTES.map((n) => folder(home, n))
   const denyWrite = protectedFromWriting(input)
-  const denyRead = credentialPaths(input.userData)
+  const denyRead = protectedFromReading(input)
 
   const settings: Record<string, unknown> = {
     permissions: {
       allow: [
-        ...[...notes, ...(shell ? [folder(workFolder)] : [])].map((p) => pathRule('Edit', p)),
+        ...[...notes, ...(shell ? [folder(workFolder)] : [])].map((p) => allowRule('Edit', p)),
         ...tools.filter((t) => !WRITES_FILES.includes(t)),
         ...verbs.map((v) => `mcp__harnu__${v}`)
       ],
       deny: [
-        ...denyWrite.map((p) => pathRule('Edit', p)),
-        ...denyRead.map((p) => pathRule('Read', p))
+        ...denyWrite.map((p) => denyRule('Edit', p)),
+        ...denyRead.map((p) => denyRule('Read', p))
       ],
       disableBypassPermissionsMode: 'disable'
     },

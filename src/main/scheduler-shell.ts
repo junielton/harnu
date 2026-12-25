@@ -119,6 +119,7 @@ import type {
   Automation,
   Bot,
   BotProposal,
+  RemovedBot,
   Condition,
   FolderState,
   OwnProbe,
@@ -2019,13 +2020,18 @@ export async function readAutomations(): Promise<{
 /** Automations P8: the bots with everything their rows need, and why saves are refused when they are. */
 export async function readBots(): Promise<{
   bots: Bot[]
+  removedBots: RemovedBot[]
   botProposals: BotProposal[]
   automations: StoredAutomation[]
   readOnly?: string
 }> {
   await whenSchedulerLoaded()
-  const { bots = [], botProposals = [] } = (automationsStore as AutomationsStore).state()
-  return { bots, botProposals, ...(await readAutomations()) }
+  const {
+    bots = [],
+    removedBots = [],
+    botProposals = []
+  } = (automationsStore as AutomationsStore).state()
+  return { bots, removedBots, botProposals, ...(await readAutomations()) }
 }
 
 /** Automations P8: change bots and their routines in one write. */

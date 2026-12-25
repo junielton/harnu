@@ -20,7 +20,7 @@ import { atomicWriteFile } from '../mcp/atomic-write'
 import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
 import { runFile } from '../spawn-runner'
 import type { StoredAutomation } from '../automations/store'
-import type { Bot } from '../automations/types'
+import type { Bot, RemovedBot } from '../automations/types'
 import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
@@ -35,6 +35,7 @@ import {
   type BotColumn,
   type Gate
 } from './gate-core'
+import { ABSENT, homesOnDisk, knownFolders, privateFiles, Unlisted } from './private-files'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
@@ -165,6 +166,7 @@ export const refusalError = (r: BotRefusal): string => `${CODES[r.key]}: ${refus
 
 export interface BotStore {
   bots: Bot[]
+  removedBots: RemovedBot[]
   automations: StoredAutomation[]
   readOnly?: string
 }
@@ -515,6 +517,34 @@ async function readRecords(sessionId: string): Promise<Records> {
   }
 }
 
+/**
+ * Where the homes of removed bots are. The store keeps them; the session records are a second source, and
+ * so a damaged one matters only when nothing else says where the home of its bot is: then this throws.
+ */
+async function removedHomes(store: BotStore): Promise<string[]> {
+  const { broken } = await readRecords('')
+  if (broken === null) throw new Unlisted(recordsRoot())
+  const recorded = [...seen.values()].flatMap((r) =>
+    r.home ? [{ id: r.botId, home: r.home }] : []
+  )
+  const told = new Set([...store.bots, ...store.removedBots, ...recorded].map((b) => b.id))
+  const unknown = broken.find((b) => !told.has(b.botId))
+  if (unknown) throw new Unlisted(path.join(recordsRoot(), unknown.botId))
+
+  const homes = [...new Set([...store.removedBots, ...recorded].map((b) => b.home))]
+  const places = await Promise.all(
+    homes.map(async (home) => {
+      const gone = await fs.lstat(home).then(
+        () => false,
+        (e) => ABSENT.includes(errorCode(e))
+      )
+      // One that cannot be looked at is closed by its name.
+      return gone ? [] : placesOf(home).catch(() => [home])
+    })
+  )
+  return places.flat()
+}
+
 /** The bot a session is of, or undefined. For who is asking and who may be messaged, never to start one. */
 export async function ownerOf(sessionId: string): Promise<OwnedSession | undefined> {
   return (await readRecords(sessionId)).owner
@@ -749,16 +779,32 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       if (errorCode(e) === 'BOT_CAN_WRITE') return { worktrees: [] }
       throw e
     })
-    const otherHomes = (
-      await Promise.all(
-        store.bots
-          .filter((b) => b.id !== bot.id)
-          .map((b) => {
-            at = botHome(b)
-            return placesOf(at)
+    const named = store.bots.filter((b) => b.id !== bot.id).map(botHome)
+    const projects = [
+      ...(await knownFolders(userData)),
+      ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
+      ...store.automations.flatMap((a) => a.folders),
+      ...repo.worktrees,
+      ...(repo.mainCheckout ? [repo.mainCheckout] : []),
+      workFolder
+    ]
+    const otherHomes = [
+      ...(
+        await Promise.all(
+          named.map((p) => {
+            at = p
+            return placesOf(p)
           })
-      )
-    ).flat()
+        )
+      ).flat(),
+      ...(await removedHomes(store)),
+      ...(await homesOnDisk(projects, home))
+    ].filter((p) => !within(p, home))
+    const configDir = process.env.CLAUDE_CONFIG_DIR
+    const privatePaths = await privateFiles({
+      userData,
+      ...(configDir ? { configDir: path.resolve(workFolder, configDir) } : {})
+    })
 
     let context: string | undefined
     if (column !== 'child') {
@@ -807,7 +853,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       column,
       bot,
       home,
-      otherHomes,
+      otherHomes: [...new Set(otherHomes)],
+      privatePaths,
       workFolder,
       ...(repo.mainCheckout ? { mainCheckout: repo.mainCheckout } : {}),
       otherWorktrees: repo.worktrees.filter((w) => w !== workFolder),
@@ -837,7 +884,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     }
   } catch (e) {
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
-    return no('homeFailed', at)
+    return no('homeFailed', e instanceof Unlisted ? e.path : at)
   }
 }
 

@@ -9,7 +9,7 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import chokidar from 'chokidar'
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { mergeAutomation, stampOff } from '../automations/ipc'
 import type { StoredAutomation } from '../automations/store'
@@ -250,7 +250,11 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
 
 /** Take a bot off the list: its routines turn off and stay its own, and its folder stays. */
 async function remove(id: unknown): Promise<{ ok: true } | BotRefusal> {
-  if ((await readBots()).readOnly) return refuse('storeUnread')
+  const now = await readBots()
+  if (now.readOnly) return refuse('storeUnread')
+  const bot = now.bots.find((b) => b.id === id)
+  if (!bot) return refuse('gone')
+  const home = await realpath(botHome(bot)).catch(() => botHome(bot))
   const found = await transactBots((s) => {
     const bots = s.bots ?? []
     if (!bots.some((b) => b.id === id)) return { next: s, result: false }
@@ -258,6 +262,7 @@ async function remove(id: unknown): Promise<{ ok: true } | BotRefusal> {
       next: {
         ...s,
         bots: bots.filter((b) => b.id !== id),
+        removedBots: [...(s.removedBots ?? []), { id: bot.id, home }],
         ...(s.botProposals ? { botProposals: s.botProposals.filter((p) => p.botId !== id) } : {}),
         automations: s.automations.map((a) =>
           a.ownerBot === id && a.enabled ? stampOff(a, { ...a, enabled: false }) : a

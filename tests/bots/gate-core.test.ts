@@ -45,6 +45,12 @@ const input = (column: BotColumn, over: Partial<GateInput> = {}): GateInput => (
   bot: { id: 'b1' },
   home: HOME,
   otherHomes: ['/work/repo/.harnu/bots/bob'],
+  privatePaths: [
+    { path: '/u/.claude.json', kind: 'file' },
+    { path: '/u/.claude/projects', kind: 'folder' },
+    // Listed in the data folder, and named by the gate itself.
+    { path: '/data/Harnu App/mcp-token.json', kind: 'file' }
+  ],
   workFolder: '/work/repo',
   mainCheckout: '/work/repo',
   otherWorktrees: ['/work/repo/.claude/worktrees/w1'],
@@ -99,6 +105,9 @@ const COMMON_DENY = [
   'Edit(//work/repo/.git/config)',
   'Edit(//work/repo/.git/config.worktree)',
   'Edit(//work/repo/.git/hooks/**)',
+  'Read(//work/repo/.harnu/bots/bob/**)',
+  'Read(//u/.claude.json)',
+  'Read(//u/.claude/projects/**)',
   'Read(//data/Harnu App/harnu.mcp.json)',
   'Read(//data/Harnu App/capy.mcp.json)',
   'Read(//data/Harnu App/scoped-mcp/**)',
@@ -227,9 +236,42 @@ describe('builds the gate settings', () => {
     }
   })
 
-  it('a folder name with pattern characters is matched as itself', () => {
-    const { permissions } = settingsOf(input('talk', { home: '/w/a [x] *b? \\c (d)/ada' }))
-    expect(permissions.deny).toContain('Edit(//w/a \\[x\\] \\*b\\? \\\\c (d)/ada/bot.md)')
+  // What each rule does in a real `claude` is the probe's job: these were measured there (2.1.358).
+  it('a rule that refuses holds for a folder name with pattern characters', () => {
+    const { permissions } = settingsOf(
+      input('talk', {
+        home: '/w/a [x] *b? \\c (d)/ada',
+        otherHomes: ['/w/a [x]?/bob', '/w/a\\*b/bob'],
+        privatePaths: [{ path: '/u/*/.claude.json', kind: 'file' }]
+      })
+    )
+    // `\?` and `\\` match nothing there, and a rule that matches nothing refuses nothing.
+    for (const rule of [
+      'Edit(//w/a \\[x\\] \\*b? ?c (d)/ada/bot.md)',
+      'Edit(//w/a \\[x\\]?/bob/**)',
+      'Read(//w/a \\[x\\]?/bob/**)',
+      'Read(//w/a?\\*b/bob/**)',
+      'Read(//u/\\*/.claude.json)'
+    ])
+      expect(permissions.deny).toContain(rule)
+  })
+
+  it('a rule that allows names that folder alone: a `?` there would open its neighbours', () => {
+    const { permissions } = settingsOf(
+      input('talk', { home: '/w/a [x] *b? \\c (d)/ada', workFolder: '/w/what now?' })
+    )
+    const edits = permissions.allow.filter((r) => r.startsWith('Edit('))
+    expect(edits).toEqual([
+      ...['memory', 'journal', 'proposals'].map(
+        (n) => `Edit(//w/a \\[x\\] \\*b\\x3f \\x5cc (d)/ada/${n}/**)`
+      ),
+      'Edit(//w/what now\\x3f/**)'
+    ])
+  })
+
+  it('its own home is never a place it may not read', () => {
+    const { permissions } = settingsOf(input('talk', { otherHomes: ['/w/a/bob'] }))
+    expect(permissions.deny.filter((r) => r.startsWith(`Read(/${HOME}`))).toEqual([])
   })
 
   it("adds its own hooks after the bridge's, and they write what they are given", async () => {
