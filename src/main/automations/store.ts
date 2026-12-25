@@ -9,6 +9,7 @@
 
 import { promises as fs } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
+import { parseProposal } from '../bots/bots-core'
 import { generalHome } from '../bots/files'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { normalizePause } from '../scheduler-failure-core'
@@ -30,6 +31,8 @@ export type StoredAutomation = Automation & { extraReadCommands?: string[] }
 
 export type AutomationsState = Omit<AutomationsFile, 'automations'> & {
   automations: StoredAutomation[]
+  /** Entries of `botProposals` that do not read: written back as they were, and shown nowhere. */
+  unreadProposals?: unknown[]
 }
 
 export class AutomationsReadOnlyError extends Error {
@@ -220,10 +223,13 @@ const isBot = (v: unknown): v is Bot =>
 
 const isBotProposal = (v: unknown): v is BotProposal =>
   isObject(v) &&
-  [v.id, v.botId, v.file, v.title, v.reason, v.targetHash, v.state].every(
-    (x) => typeof x === 'string'
-  ) &&
-  isObject(v.change)
+  [v.id, v.botId, v.file, v.targetHash].every((x) => typeof x === 'string') &&
+  Number.isFinite(v.readAt) &&
+  (['open', 'moved', 'unfit'].includes(v.state as string) ||
+    (['accepted', 'refused'].includes(v.state as string) && Number.isFinite(v.answeredAt))) &&
+  isObject(v.change) &&
+  // The rules its file had to keep.
+  parseProposal(JSON.stringify({ ...v.change, title: v.title, reason: v.reason })) !== null
 
 /** Whether every bot of the file reads. One that does not would be left out of the others' gates. */
 const botsRead = (doc: Record<string, unknown>): boolean =>
@@ -244,12 +250,15 @@ function readContents(doc: Record<string, unknown>): AutomationsState {
   const kept = [...unmigrated, ...unreadable]
   const notices = readNotices(doc.pendingNetworkNotice)
   const bots = Array.isArray(doc.bots) ? doc.bots.filter(isBot) : []
-  const proposals = Array.isArray(doc.botProposals) ? doc.botProposals.filter(isBotProposal) : []
+  const stored: unknown[] = Array.isArray(doc.botProposals) ? doc.botProposals : []
+  const proposals = stored.filter(isBotProposal)
+  const unreadProposals = stored.filter((p) => !isBotProposal(p))
   return {
     version: doc.version === 2 ? 2 : 1,
     automations,
     ...(bots.length > 0 ? { bots } : {}),
     ...(proposals.length > 0 ? { botProposals: proposals } : {}),
+    ...(unreadProposals.length > 0 ? { unreadProposals } : {}),
     ...(kept.length > 0 ? { unmigrated: kept } : {}),
     ...(notices.length > 0 ? { pendingNetworkNotice: notices } : {})
   }
@@ -293,7 +302,12 @@ const versioned = (prev: AutomationsState, next: AutomationsState): AutomationsS
   return version === next.version ? next : { ...next, version }
 }
 
-const serialize = (s: AutomationsState): string => JSON.stringify(s, null, 2) + '\n'
+function serialize({ unreadProposals, ...s }: AutomationsState): string {
+  const file = unreadProposals
+    ? { ...s, botProposals: [...(s.botProposals ?? []), ...unreadProposals] }
+    : s
+  return JSON.stringify(file, null, 2) + '\n'
+}
 
 async function write(filePath: string, body: string): Promise<void> {
   await fs.mkdir(dirname(filePath), { recursive: true })

@@ -83,6 +83,8 @@ const question = (row: NeedsRow): string => questionOf(row, t as Translate)
 /** Who, where, since when: the projects it stops and how long ago it began. */
 function source(row: NeedsRow): string {
   if (row.kind === 'watchdogs') return t('automations.update.why')
+  // A bot's suggestions stop nothing: only since when they wait.
+  if (row.kind === 'proposals') return sinceAgo(row.since, now.value.getTime(), t as Translate)
   if (row.kind === 'unmigrated') return t('automations.needs.unmigratedWhy')
   // Automations P8: what to install, or why the sandbox does not start.
   if (row.note) return t(row.note.key, row.note.params)
@@ -93,6 +95,7 @@ function source(row: NeedsRow): string {
 
 /** The subject of the first automation the row stops; the watchdogs offer reads as upkeep. */
 function subjectOf(row: NeedsRow): Subject {
+  if (row.kind === 'proposals') return 'personal'
   const id = row.subjects[0]?.automationId
   return store.items.find((a) => a.id === id)?.subject ?? 'upkeep'
 }
@@ -119,6 +122,8 @@ async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
     return
   }
   if (action === 'review') {
+    // The review of a bot's suggestions is on the bot's screen, which comes with its own slice.
+    if (row.kind !== 'watchdogs') return
     // The takeover mounts the dialog and opens it on this request (and on the Your move card's).
     watchdogReviewRequested.value = true
     return

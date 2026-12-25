@@ -75,7 +75,15 @@ import type {
   NeedsActResult
 } from '../main/automations/ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
-import type { BotDraft, BotRefusal, BotRow, BotSaved, BotTalk, TalkNotice } from '../main/bots/ipc'
+import type {
+  BotAnswered,
+  BotDraft,
+  BotRefusal,
+  BotRow,
+  BotSaved,
+  BotTalk,
+  TalkNotice
+} from '../main/bots/ipc'
 import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -607,6 +615,7 @@ export type {
 } from '../main/automations/ipc'
 export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
 export type {
+  BotAnswered,
   BotDraft,
   BotField,
   BotRefusal,
@@ -3866,6 +3875,15 @@ const api = {
     ipcRenderer.invoke('bots:remove', id),
   /** Open a session with a bot: the window then starts a new one with the id this answers. */
   botsTalk: (id: string): Promise<BotTalk | BotRefusal> => ipcRenderer.invoke('bots:talk', id),
+  /**
+   * The operator's answer to a suggestion. `seenHash` is the `targetHash` of the one on the screen: when it
+   * is no longer the current one nothing is applied, and the suggestion comes back as it is now.
+   */
+  botsProposal: (d: {
+    id: string
+    answer: 'accept' | 'refuse'
+    seenHash: string
+  }): Promise<BotAnswered | BotRefusal> => ipcRenderer.invoke('bots:proposal', d),
   /** A Talk has started, or was resumed, read only: this computer has no sandbox for it. */
   onBotReadOnly: (cb: (n: TalkNotice) => void): (() => void) => subscribe('bots:readOnly', cb),
   onBotsChanged: (cb: () => void): (() => void) => subscribe('bots:changed', cb),

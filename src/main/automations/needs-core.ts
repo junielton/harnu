@@ -23,6 +23,8 @@
  * Automations P8 S-3 adds `no-sandbox:<automationId>`: a bot's make-changes routine that this computer
  * cannot protect. Its second line says what to install; it leaves when a check of the sandbox passes.
  *
+ * S-5 adds `proposals:<botId>`: one row per bot whose suggestions wait for an answer, with their number.
+ *
  * {@link planNeedsAct} turns a row's button into what main must do. Choose folder and Remove it
  * here are planned here as the rewritten automations, so the shell only writes what was decided.
  */
@@ -34,7 +36,7 @@ import {
   type SignInService
 } from '../scheduler-failure-core'
 import { answerManyEvents } from './engine-core'
-import type { Automation, Bot, FolderState } from './types'
+import type { Automation, Bot, BotProposal, FolderState } from './types'
 
 export type NeedsKind =
   | 'signin'
@@ -46,6 +48,7 @@ export type NeedsKind =
   | 'unmigrated'
   | 'many-events'
   | 'no-sandbox'
+  | 'proposals'
 export type NeedsTone = 'red' | 'amber'
 /** A row's buttons. `open` and `review` are the window's own; main acts on the others. */
 export type NeedsAction =
@@ -120,6 +123,8 @@ export interface NeedsInput<A extends Automation = Automation> {
   unmigrated?: UnmigratedNeed | null
   /** Automations P8: the bots, by whose name a routine without a sandbox is told. */
   bots?: readonly Pick<Bot, 'id' | 'name'>[]
+  /** Automations P8: every stored suggestion of a bot, answered ones too. */
+  proposals?: readonly BotProposal[]
   /** What the last check of the sandbox said to do, in the operator's words and in English. */
   sandbox?: { note?: NonNullable<NeedsRow['note']>; english?: string; command?: string }
   /** Epoch-ms the rows are judged at: the transient and usage-limit rows depend on it. Default now. */
@@ -171,6 +176,7 @@ const ENGLISH: Readonly<Record<string, string>> = {
   'automations.needs.usageLimitMany': 'Usage limit reached, so {n} automations wait until {time}',
   'automations.needs.unmigrated': '{n} old entries could not be moved to Automations',
   'automations.needs.manyEvents': '{n} PRs at once. Run all, or only the newest 5?',
+  'automations.needs.proposals': '{bot} suggests {n} changes',
   'automations.bot.noSandbox':
     '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands',
   'automations.update.row': '{n} old delivery watchdogs are no longer needed'
@@ -440,6 +446,23 @@ export function needsRows<A extends Automation>(input: NeedsInput<A>): NeedsRow[
           ? '1 old entry could not be moved to Automations'
           : fill(ENGLISH['automations.needs.unmigrated'], { n }),
       ...(folders.length > 0 ? { cardFolders: folders } : {})
+    })
+  }
+  for (const bot of input.bots ?? []) {
+    const waiting = (input.proposals ?? []).filter(
+      (p) => p.botId === bot.id && ['open', 'moved', 'unfit'].includes(p.state)
+    )
+    if (waiting.length === 0) continue
+    const said = text('automations.needs.proposals', { bot: bot.name, n: String(waiting.length) })
+    rows.push({
+      id: `proposals:${bot.id}`,
+      kind: 'proposals',
+      tone: 'amber',
+      since: Math.min(...waiting.map((p) => p.readAt)),
+      subjects: [],
+      actions: ['review'],
+      ...said,
+      ...(waiting.length === 1 ? { ask: `${bot.name} suggests 1 change` } : {})
     })
   }
   if (input.watchdogs) {
