@@ -140,6 +140,14 @@ export function clampBytes(text: string, limit: number): string {
   return new TextDecoder().decode(bytes.subarray(0, to))
 }
 
+/** What the form says of a field: found by the form itself, or the refusals of `bots:save` that are its own. */
+export const FIELD_WORDS: Readonly<Record<string, string>> = {
+  needName: 'automations.bot.needName',
+  needWho: 'automations.bot.needWho',
+  nameTaken: 'automations.bot.nameTaken',
+  homeTaken: 'automations.bot.homeTaken'
+}
+
 /** What `bots:save` gets for a new routine: the dialog's draft without folder and owner. */
 export function routineToSave(draft: AutomationDraft): RoutineDraft {
   const { id: _id, folders: _folders, ...rest } = draftToSave(draft)

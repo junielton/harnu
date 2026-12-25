@@ -18,6 +18,7 @@ import {
   BOT_NAME_LIMIT,
   BOT_WHO_LIMIT,
   clampBytes,
+  FIELD_WORDS,
   GENERAL_PLACE,
   placeOf,
   routineToSave
@@ -157,7 +158,7 @@ const missing = computed<Partial<Record<Field, string>>>(() =>
 )
 /** A refusal's words: a key of ours, or what main says of a routine. */
 function words(error: string): string {
-  const key = `automations.bot.${error}`
+  const key = FIELD_WORDS[error] ?? `automations.bot.${error}`
   if (!te(key, 'en')) return refusalText(error)
   return t(key, {
     bot: name.value.trim() || (row.value?.bot.name ?? ''),
@@ -231,7 +232,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
   <Dialog
     open
     size="md"
-    data-dsqa-part="bot-form"
+    data-dsqa-part="dialog"
     :title="id === undefined ? $t('automations.bot.new') : $t('automations.bot.edit')"
     initial-focus="#bot-name"
     @close="bots.closeDialog()"
@@ -462,7 +463,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
     v-if="removing && row"
     open
     size="md"
-    data-dsqa-part="bot-remove"
+    data-dsqa-part="dialog"
     :title="$t('automations.bot.removeTitle', { bot: row.bot.name })"
     describedby="bot-remove-body"
     initial-focus='[data-test="bot-remove-cancel"]'
