@@ -7,7 +7,7 @@
  * A blocked bot says why on top. When its files are missing, saving its instructions makes them again; with any
  * other reason a save would be refused, so the form offers none, and Remove bot still works.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus, TriangleAlert, X } from '@lucide/vue'
 import type { BotRefusal, BotRow } from '../../../preload'
@@ -58,6 +58,13 @@ const attempted = ref(false)
 const busy = ref(false)
 const refused = ref<BotRefusal | null>(null)
 const failed = ref('')
+
+// The form is mounted open, so the dialog never sees itself close: it gives the focus back here.
+const opener = document.activeElement
+onBeforeUnmount(async () => {
+  await nextTick()
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+})
 
 onMounted(async () => {
   if (id === undefined) return
@@ -426,7 +433,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
       <Button
         variant="ghost"
         size="sm"
-        class="text-red"
+        class="text-red!"
         data-test="bot-remove"
         :disabled="busy || !!automations.readOnly"
         :title="automations.readOnly ? $t('automations.readOnly') : undefined"

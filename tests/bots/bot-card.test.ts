@@ -187,6 +187,16 @@ describe('the card', () => {
     expect(line.attributes('data-warn')).toBeDefined()
   })
 
+  it('a blocked bot does not promise its next time, and its reason is not cut', async () => {
+    await open([bot({ blocked: 'homeGone' })])
+    const [card] = cards()
+    expect(card.get('[data-dsqa-part="bot-caption"]').text()).toBe('notes')
+    expect(card.get('[data-dsqa-part="bot-line"]').classes()).not.toContain('truncate')
+    await open([bot()])
+    expect(cards()[0].get('[data-dsqa-part="bot-caption"]').text()).toMatch(/^notes · next at /)
+    expect(cards()[0].get('[data-dsqa-part="bot-line"]').classes()).toContain('truncate')
+  })
+
   it('the whole card opens the bot, Talk only talks', async () => {
     await open([bot()])
     await cards()[0].get('[data-action="talk"]').trigger('click')
