@@ -14740,7 +14740,8 @@ passed without a run is stopped ("Did not run"). A blocked bot runs nothing: its
 #### Bot detail
 
 `BotDetail.vue`, inside the takeover's own state (`{ view: 'bot', id }`), opened by a bot's card and by **Review**
-in Needs you. Header: back crumb · name · Edit (`ghost` `xs`, `pencil`, opens "Bot form") · Talk (`primary` `xs`,
+in Needs you. Opening a bot or a
+routine puts the focus on the back crumb. Header: back crumb · name · Edit (`ghost` `xs`, `pencil`, opens "Bot form") · Talk (`primary` `xs`,
 `message-circle`) · close. States drawn: `default`, `first-day`, `proposal-open`. The caption at the bottom is
 `automations.bot.caption`.
 
@@ -14767,12 +14768,28 @@ Harnu writes both from the real change; the bot's title and reason are only its 
 whole lines the change touches; for a routine, one pair for each field it changes. Values are never shortened and
 never scroll on their own. The part that differs has `--color-accent-soft` behind it.
 
-- **A long change.** While its end has not been on screen, Accept scrolls to it instead, and a caption says how many
-  lines there are. The row with Accept stays at the top of the view meanwhile.
+- **Every part, then Accept.** The change is cut into parts of at most 4 lines and about 160 characters, Now and
+  Suggested alike. Accept applies only when every part has been on the screen since the suggestion was opened. A part
+  counts when it was whole in view for 1 second without a break, at most 10 parts at a time, and only while the
+  window is in front, nothing covers the part, and the zoom is 75% or more. What the operator scrolls to counts too,
+  in any order. Opening goes to the start of the change and counts from nothing; so does any change of either side.
+- **While parts are left**, Accept goes to the first one that was not shown, never past it. With more than 4 parts a
+  caption under the row says how many are left, "38 of 40 parts still to see. Accept goes to the next one.", then "All
+  40 parts were on the screen. Accept applies the change." (role `status`; it also describes Accept, as "Check N of M"
+  does in a walk). The row and the caption stay at the top of the view. Under 75% the caption asks to zoom in.
+- **A press must be a new one.** Accept and No ignore a repeated key, the second click of a double click, and a press
+  that began within 0.7 seconds of a change on the screen: the list drawn, a suggestion opened or changed, a part
+  gone to, a row moved. It is the same for Enter, Space, mouse, touch and assistive technology.
+- **What this cannot see.** Harnu looks 5 times a second, so it knows what was on the screen, not what was read. A
+  window of another app that covers a part, or a layer that lets clicks through, is not noticed.
+- **White space.** In the part that differs, a tab shows as `→`, and spaces at an edge or in a row and a line end at
+  the end as `·` and `↵`. When only white space differs, every one has its sign.
 - **Hidden characters** in a title, a reason or a value (controls, joiners and selectors outside an emoji, direction
   marks, blanks that are not a space, unassigned ones, marks piled on a letter) are drawn as their code, "U+200B", in a
-  chip: mono 10, `--color-warning` on `--color-warning-soft`, with a tooltip. A change of white space only shows `↵`,
-  `→` and `·`. No text of a bot is ever HTML.
+  chip: mono 10, `--color-warning` on `--color-warning-soft`, with a tooltip. So is a letter of Cyrillic, Greek,
+  Armenian, Cherokee, Coptic or Lisu in a word with Latin letters. A word wholly in another alphabet has no sign.
+- **One direction.** Values run left to right. Words written right to left are isolated, each run on its own, so
+  they never move the text or the numbers beside them. No text of a bot is ever HTML.
 - **Not applied.** When the target changed, a caption in `--color-warning` says so and the values show what is there
   now. One that no longer fits offers only No.
 - **Could not be read.** "{n} suggestions could not be read." (Caption) at the end of the card.
