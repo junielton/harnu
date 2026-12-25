@@ -117,12 +117,7 @@ const BUILT_FROM_DECK = [
 ]
 
 /** Parts no phase has built yet (phase 4 NG-1, D-1): their keys arrive with their phase. */
-const LATER_PREFIXES = [
-  'automations.menu.bot',
-  'automations.bots',
-  'automations.ideas',
-  'automations.ownedBy'
-]
+const LATER_PREFIXES = ['automations.ideas']
 
 type Dict = Record<string, unknown>
 
