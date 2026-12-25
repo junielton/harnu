@@ -15,7 +15,7 @@ import {
 } from '../../src/main/automations/needs-core'
 import { createJob, step } from '../../src/main/automations/jobs-core'
 import type { JobInput, WorkerJob } from '../../src/main/automations/jobs-types'
-import type { Automation, FolderState } from '../../src/main/automations/types'
+import type { Automation, BotProposal, FolderState } from '../../src/main/automations/types'
 import { emptyState, type YourMoveState } from '../../src/main/your-move/core'
 import { syncAutomationCards } from '../../src/main/your-move/source-automations'
 import { APPROVAL_TEXT, PLAN_TEXT, QUESTION_TEXT } from '../../src/shared/worker-texts'
@@ -674,5 +674,69 @@ describe('a worker that cannot be started or woken', () => {
     expect(next([failing()])).toBe(T + DAY + 1)
     expect(next([held('a', T + 8 * HOUR)])).toBe(T + 3 * HOUR)
     expect(next([job({ state: 'asleep' })])).toBeUndefined()
+  })
+})
+
+describe('one row per bot', () => {
+  const said = (botId: string, state: BotProposal['state'], readAt: number): BotProposal => ({
+    id: `${botId}-${readAt}`,
+    botId,
+    file: `${readAt}.json`,
+    title: 'Stop',
+    reason: 'You said so',
+    change: { target: 'bot.md', find: 'a', replace: 'b' },
+    targetHash: 'x',
+    state,
+    readAt
+  })
+  const bots = [
+    { id: 'b1', name: 'Ada' },
+    { id: 'b2', name: 'Eve' },
+    { id: 'b3', name: 'Max' }
+  ]
+  const input: NeedsInput = {
+    automations: [],
+    bots,
+    proposals: [
+      said('b2', 'open', T + 5),
+      said('b1', 'moved', T + 3),
+      said('b1', 'open', T + 1),
+      said('b1', 'unfit', T + 2),
+      // Answered, and of a bot that is gone: nothing waits.
+      said('b1', 'accepted', T),
+      said('b3', 'refused', T),
+      said('gone', 'open', T)
+    ]
+  }
+
+  it('with suggestions that wait, with their number and Review', () => {
+    expect(needsRows(input)).toEqual([
+      {
+        id: 'proposals:b1',
+        kind: 'proposals',
+        tone: 'amber',
+        since: T + 1,
+        subjects: [],
+        actions: ['review'],
+        text: { key: 'automations.needs.proposals', params: { bot: 'Ada', n: '3' } },
+        ask: 'Ada suggests 3 changes'
+      },
+      {
+        id: 'proposals:b2',
+        kind: 'proposals',
+        tone: 'amber',
+        since: T + 5,
+        subjects: [],
+        actions: ['review'],
+        text: { key: 'automations.needs.proposals', params: { bot: 'Eve', n: '1' } },
+        ask: 'Eve suggests 1 change'
+      }
+    ])
+  })
+
+  it('answers nothing itself: Review is the window’s', () => {
+    expect(planNeedsAct(input, { rowId: 'proposals:b1', action: 'review' })).toEqual({
+      error: 'NOT_AN_ACTION'
+    })
   })
 })
