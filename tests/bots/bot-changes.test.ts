@@ -64,6 +64,36 @@ describe('text of another direction, and look-alike letters', () => {
     expect(visibleText('a \u05d0 1')).toBe('a \u2067\u05d0\u2069 1')
     expect(alone('Plain, 10 - 5000')).toEqual([])
   })
+  it.each([
+    // One of each class of Unicode that runs from right to left or moves numbers: R, AL and AN.
+    ['R, a letter', '\u05d0', 'rtl'],
+    ['R, a maqaf', '\u05be', 'rtl'],
+    ['R, an NKo digit', '\u07c1\u07c9', 'rtl'],
+    ['R, an Adlam digit', '\u{1e951}', 'rtl'],
+    ['AL, a letter', '\u0628', 'rtl'],
+    ['AL, a question mark', '\u061f', 'rtl'],
+    ['AL, a semicolon', '\u061b', 'rtl'],
+    ['AL, the rial sign', '\ufdfc', 'rtl'],
+    ['AN, a digit', '\u0661', 'ltr'],
+    ['AN, a decimal sign', '\u0661\u066b\u0662', 'ltr'],
+    ['AN, a Rumi digit', '\u{10e60}', 'ltr'],
+    ['a digit of Persian', '\u06f1', 'ltr']
+  ])('keeps apart %s', (_name, s, dir) => {
+    expect(alone(`under 10${s} 20 - 30`)).toEqual([[s, dir]])
+    expect(shown(`under 10${s} 20 - 30`)).toBe(`under 10${s} 20 - 30`)
+  })
+  it('leaves accented Latin, other scripts from left to right and emoji as they were', () => {
+    for (const s of [
+      'Café, déjà vu 10 - 20',
+      'e\u0301',
+      '日本語 10、20',
+      '한국어',
+      'Привет',
+      '👩‍💻 ❤️ 1️⃣',
+      '€5 → 6'
+    ])
+      expect(visibleParts(s)).toEqual([{ text: s }])
+  })
   it('gives a letter of another alphabet its code, only in a word with Latin ones', () => {
     const alike = (s: string): string =>
       visibleParts(s)
