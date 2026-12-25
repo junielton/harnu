@@ -6,7 +6,7 @@
  * The app's own code runs on both sides: the window's stores open the row and decide what to spawn, and
  * main starts it through `pty:create`. Only the edges are replaced, as in `bot-sessions.test.ts`.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
@@ -539,6 +539,10 @@ describe('carries the gate', () => {
   })
 
   it('the sandbox is checked at the start and at each resume: without one it is read only, and says so', async () => {
+    // On Linux it says what to install too, which the next test covers.
+    const was = process.platform
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    onTestFinished(() => void Object.defineProperty(process, 'platform', { value: was }))
     const rex = await bot()
     await openWindow()
     h.sandbox = NO_SANDBOX
