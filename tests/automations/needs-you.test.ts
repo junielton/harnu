@@ -358,6 +358,29 @@ describe('rows and actions', () => {
     expect(api.automationsNeedsAct).not.toHaveBeenCalled()
   })
 
+  it('a bot’s suggestions: who, how many and since when; Review is not the watchdogs’', async () => {
+    const suggests = (n: string): NeedsRow =>
+      row({
+        id: `proposals:b${n}`,
+        kind: 'proposals',
+        tone: 'amber',
+        actions: ['review'],
+        text: { key: 'automations.needs.proposals', params: { bot: 'Ada', n } }
+      })
+    const api = stubApi([suggests('1'), suggests('2')])
+    const w = await open()
+    const said = (part: string): string[] =>
+      rows(w).map((r) => r.get(`[data-dsqa-part="${part}"]`).text())
+    expect(said('needs-question')).toEqual(['Ada suggests 1 change', 'Ada suggests 2 changes'])
+    expect(said('needs-source')).toEqual(['21m ago', '21m ago'])
+    expect(rows(w)[0].get('[data-dsqa-part="avatar"]').classes()).toContain('fh-magenta')
+    expect(labels(rows(w)[0])).toEqual(['Review'])
+    await press(rows(w)[0], 'Review')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(watchdogReviewRequested.value).toBe(false)
+    expect(api.automationsNeedsAct).not.toHaveBeenCalled()
+  })
+
   it("opens the dialog when the Your move card's Review asked before the takeover mounted", async () => {
     stubApi(FOUR)
     watchdogReviewRequested.value = true
