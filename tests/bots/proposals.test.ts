@@ -647,6 +647,23 @@ describe('reads at four moments', () => {
     }
   })
 
+  it('reads the bot whose turn it was, and no other, also when its record is damaged', async () => {
+    const ada = await bot()
+    const eve = await bot({ name: 'Eve' })
+    for (const b of [ada, eve]) await call<BotTalk>('bots:talk', b.id)
+    const dir = path.join(h.userDataDir, 'bot-sessions', eve.id)
+    const [record] = (await fs.readdir(dir)).filter((n) => n.endsWith('.json'))
+    const base = path.join(dir, record.replace('.json', ''))
+    // A session of nobody Harnu can name any more: its resume is refused, its folder still says whose it is.
+    await fs.writeFile(`${base}.starts`, '')
+    for (const b of [ada, eve]) await suggest(b, 'x.json', rules('Plans my day.', 'x'))
+    await settle()
+    await fs.appendFile(`${base}.turns`, '{"x":1}\n')
+    await waitFor(eve, ['x.json'])
+    await settle()
+    expect(await kept(ada)).toEqual([])
+  })
+
   it('when the screen opens: the bot’s, and the list; with the number that could not be read', async () => {
     const b = await bot()
     await suggest(b, 'x.json', rules('Plans my day.', 'x'))
