@@ -14,7 +14,7 @@ Nothing carries over from one run to the next. An automation has no memory of it
 
 The footer pill on the right says **Automations** when nothing is happening, **{n} running** in green while runs are in progress, and **{n} need you** in amber when something needs you (that one wins over running). Click it from any state to open the screen, and click it again to close it. The shortcut is listed under **Toggle Automations** in Settings → Keyboard Shortcuts. The × in the header, Esc, or selecting a session in the sidebar closes it too.
 
-The header has the screen's name, a short summary ("2 running · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are two sections, each shown only when it has something in it: **Needs you**, then **Automations**. The line at the bottom reminds you that these run on the clock.
+The header has the screen's name, a short summary ("2 running · 1 needs you", or "All quiet"), a **Find** field and **New**. Under it are three sections, each shown only when it has something in it: **Needs you**, **Bots**, then **Automations**. **New** asks what to make: an **Automation** or a **Bot** (on Windows, only an automation). The line at the bottom reminds you that these run on the clock.
 
 **The whole screen works from the keyboard.** `/` jumps to the Find field. Tab stops once on each card header and each automation row, then on the buttons. ↑ and ↓ move between the rows of a list, and ← and → switch between **By project** and **By subject**. Enter opens what has the focus. Esc steps back one layer at a time: the search text, then an automation's page (back to the list, with the focus on the row you opened), then the screen itself.
 
@@ -49,7 +49,9 @@ Your automations in cards, **By project** (the default) or **By subject**; the s
 
 Each row is one automation: its name, when it runs ("Weekdays at 08:30", "Every 30 minutes"), and in By subject where it runs, then 14 small bars for the last 14 days (today last; the taller the bar, the more useful runs that day; a red bar is a day with a failure) and on the right how long ago it last did something useful ("3h", "4d"). That last slot becomes a word only when something is not normal: **Running** (green dot), **Paused** (red) or **Off**. Automations that are off sit last in their card, dimmed. Click a row, or press Enter on it, to open the automation.
 
-**Find** filters as you type, by name, project and prompt text. The first Esc clears the text; the next one closes the screen.
+An automation that belongs to a bot carries the bot's initial in a small circle; point at it to read "Owned by" and the name.
+
+**Find** filters as you type, by name, project and prompt text; for a bot, by its name, its place and the last thing it did. The first Esc clears the text; the next one closes the screen.
 
 With nothing automated yet, the screen shows one card with **Create an automation** instead.
 
@@ -63,11 +65,11 @@ The header gets a **‹ Automations** crumb to go back, and the actions **Run no
 - **The rule** says, in sentences, when it runs, the only-if window, what it does, whether it may make changes, when it tells you, and what it runs on.
 - **In {n} projects** lists each project with its runs this week, or **Paused**.
 
-Clicking a project's card header opens that **project**: its automations in one card, what happened there in the last 7 days, and **New here**, which opens the dialog with that project already filled in. Going back returns you to where you were.
+Clicking a project's card header opens that **project**: its automations in one card, what happened there in the last 7 days, and **New here**, which offers an automation or a bot with that project already filled in. Going back returns you to where you were.
 
 ## Creating an automation
 
-**New** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
+**New ▸ Automation** opens the automation dialog. **Create automation** stays refused, with the reason under the field, until it has a name, at least one trigger, a prompt and at least one project. When Harnu cannot save a change, it says **Not saved.** and why; a save never fails in silence. If the list itself cannot be read, the screen says **Could not load your automations.** and why, with **Try again**.
 
 **A new automation is on as soon as you create it.** An interval starts on its next beat rather than waiting out a whole cadence; an automation on days and times waits for its next time, so creating one, or changing its times, never runs a time that has already passed today.
 
@@ -123,6 +125,50 @@ Under the field there is one chip per name you used. A name nothing on this mach
 ## Agents can create automations too
 
 A Claude session working inside Harnu can create an automation itself, without asking you first, the same way it can start another session. It arrives fully formed and on, and shows up on this screen like one you made. A read-only one is created directly; one that may make changes always stops and asks you first, naming the folder, the schedule and the prompt, because it would be a second body acting with nobody watching. If its prompt names a skill that resolves to nothing here, the session is told so, and the chip reads **not found** when you open it. A session can also list, edit and delete automations; [Agent control](agent-control.md#creating-an-automation) has the details.
+
+## Bots
+
+A bot is a helper with a name, instructions of its own, a memory, and routines. A plain automation starts from nothing every time; a bot reads its notes first and can write new ones.
+
+### Making one
+
+**New ▸ Bot** opens the form:
+
+- **Name**: up to 40 characters.
+- **Lives in**: where its files are. Choose one of your projects, or **General**, which is `~/Harnu/bots`. You cannot change this later.
+- **Who it is**: its instructions, in your words: what it does, how it writes, what to warn you about. Harnu saves them in a file called `bot.md`.
+- **Routines**: **Add** opens the automation dialog. A routine is an automation that belongs to the bot, and it runs where the bot lives. You can add more later, or have none and only talk to it.
+
+In a project, a bot's folder is `.harnu/bots/<name>`; a general bot's is `~/Harnu/bots/<name>`. Inside are `bot.md`, a `memory` folder with its notes and a `journal` folder with a page for each day. They are plain files: open and edit them like any other.
+
+### Its card
+
+Each bot has a card with the last useful thing it did, where it lives and when it runs next. The line of points is its day: a full point ran, the ring in the bot's colour is next, a grey ring is later, and a red one did not run at its time. At most five points show; **+3** at the end means three more today. A bot with nothing planned says so.
+
+- **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, the bot can only read there, and Harnu tells you.
+- **Click the card** to change its name, who it is or its routines. Switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**.
+- **Remove bot**, in the same form, turns its routines off and takes it off the list. Its folder and notes stay on disk.
+
+### When a bot does not run
+
+The card says why, in amber, in place of the last thing it did.
+
+- **Its files are missing.** Open the card, write **Who it is** again and press **Save**. Harnu makes the missing files again. Without those instructions there is nothing to save.
+- **Its folder is a link to another place, or cannot be read.** Harnu does not touch it. Put the folder right on disk; until then the form lets you remove the bot but not save it.
+- **A routine that makes changes is paused because there is no sandbox.** **Needs you** shows the command that installs what is missing.
+
+What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
+
+### Limits to know about
+
+- **A repository inside a project where a bot has worked shows no branch, status or diff in Harnu.** That is a clone or a submodule inside the project, not the project's own repository or its worktrees. It stays that way after you delete the bot. Git in your own terminal is not affected.
+- **If Harnu's record of a bot's session is gone, that old session loses its protection.** Harnu keeps a small record of each session a bot had, and that is how it knows to protect the session when you resume it. While Harnu runs, it refuses to resume a session whose record disappeared. After a restart it no longer knows the session was a bot's, and resumes it like any other.
+- **If a record is damaged but still there, old sessions cannot be resumed**, in one project or in all of them, because Harnu cannot tell which were the bot's. New sessions and new Talks work. This lasts until you delete the damaged files by hand:
+  1. Quit Harnu.
+  2. Open Harnu's data folder: `~/Library/Application Support/harnu` on macOS, `~/.config/harnu` on Linux. Inside it, open `bot-sessions`.
+  3. There is one folder for each bot. In it, each record is up to three files with the same name, ending in `.json`, `.starts` and `.turns`. A damaged `.json` is empty, cut short, or not readable as text.
+  4. Delete all the files with that name. If nothing else is left in the bot's folder, delete the folder too. Leave the other records alone.
+  5. Start Harnu again. The sessions of the record you deleted can then be resumed, without the protection.
 
 ## `observe` vs `act`: read this before you flip the switch
 
