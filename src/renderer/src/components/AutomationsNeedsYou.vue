@@ -67,6 +67,7 @@ import { SUBJECT_HUE, sinceAgo, type Subject } from '../lib/automations-view'
 import { folderHue } from '../lib/folder-hue'
 import { useSessionsStore } from '../stores/sessions'
 import { useWorkersStore } from '../stores/workers'
+import { useBotsStore } from '../stores/bots'
 import { SUBJECT_ICON } from './AutomationRow.vue'
 import { FINISH_ICON } from './WorkerCard.vue'
 import { watchdogReviewRequested } from './WatchdogReviewDialog.vue'
@@ -78,6 +79,7 @@ const SHOWN = 4
 const store = useAutomationsStore()
 const workers = useWorkersStore()
 const sessions = useSessionsStore()
+const bots = useBotsStore()
 const { t } = useI18n()
 const now = useNow({ interval: 60_000 })
 
@@ -178,8 +180,13 @@ async function press(row: NeedsRow, action: NeedsAction): Promise<void> {
     return
   }
   if (action === 'review') {
-    // The review of a bot's suggestions is on the bot's screen, which comes with its own slice.
-    if (row.kind !== 'watchdogs') return
+    if (row.kind === 'proposals') {
+      // `proposals:<bot id>`: the bot's screen, at its suggestions.
+      const id = row.id.slice(row.id.indexOf(':') + 1)
+      bots.reviewing = id
+      store.open('bot', id)
+      return
+    }
     // The takeover mounts the dialog and opens it on this request (and on the Your move card's).
     watchdogReviewRequested.value = true
     return
