@@ -75,7 +75,7 @@ import type {
   NeedsActResult
 } from '../main/automations/ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
-import type { BotDraft, BotRefusal, BotRow, BotSaved, BotTalk } from '../main/bots/ipc'
+import type { BotDraft, BotRefusal, BotRow, BotSaved, BotTalk, TalkNotice } from '../main/bots/ipc'
 import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -3866,6 +3866,8 @@ const api = {
     ipcRenderer.invoke('bots:remove', id),
   /** Open a session with a bot: the window then starts a new one with the id this answers. */
   botsTalk: (id: string): Promise<BotTalk | BotRefusal> => ipcRenderer.invoke('bots:talk', id),
+  /** A Talk has started, or was resumed, read only: this computer has no sandbox for it. */
+  onBotReadOnly: (cb: (n: TalkNotice) => void): (() => void) => subscribe('bots:readOnly', cb),
   onBotsChanged: (cb: () => void): (() => void) => subscribe('bots:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>

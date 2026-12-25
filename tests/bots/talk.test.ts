@@ -135,7 +135,9 @@ async function boot(): Promise<void> {
   registerBotsIpc(() => null)
   registerAutomationsIpc(() => null)
   pty.setMcpArgsProvider(() => ['--mcp-config', '/data/harnu.mcp.json'])
-  pty.registerPtyHandlers(() => null)
+  pty.registerPtyHandlers(
+    () => ({ isDestroyed: () => false, webContents: { send: toWindow } }) as never
+  )
   stop = shell.stopSchedulerTicker
   await shell.whenSchedulerLoaded()
   await shell.listWorkersForAgent() // waits for the boot to finish
@@ -283,6 +285,11 @@ let disk: FolderEntry[] = []
 let pinned: { path: string; alias: string }[] = []
 let hidden: string[] = []
 let changed: (() => void)[] = []
+let readOnly: ((n: unknown) => void)[] = []
+/** What main sends while a terminal starts. */
+function toWindow(channel: string, payload: unknown): void {
+  if (channel === 'bots:readOnly') for (const cb of readOnly) cb(payload)
+}
 type Landed = { slug: string; sessionId: string }
 /** Main says a transcript is on disk. */
 const landed = (e: Landed): void => landings.forEach((cb) => cb(e))
@@ -295,6 +302,7 @@ const quiet = (): Promise<void> => new Promise((done) => setTimeout(done, 400))
 async function openWindow(): Promise<void> {
   setActivePinia(createPinia())
   changed = []
+  readOnly = []
   landings = []
   const lists = (): unknown => ({ projects: [...pinned], hiddenPaths: [...hidden] })
   const api = fakeApi({
@@ -314,6 +322,10 @@ async function openWindow(): Promise<void> {
     botsTalk: (id: string) => call('bots:talk', id),
     onSessionAdded: (cb: (e: Landed) => void) => {
       landings.push(cb)
+      return () => {}
+    },
+    onBotReadOnly: (cb: (n: unknown) => void) => {
+      readOnly.push(cb)
       return () => {}
     },
     onBotsChanged: (cb: () => void) => {
@@ -539,12 +551,18 @@ describe('carries the gate', () => {
     h.sandbox = { ok: true }
     expectGate(await resume(sessionId), 'talk', rex.home)
     expect(await printed()).toBe('')
+    useUiStore().toasts.splice(0)
     h.sandbox = NO_SANDBOX
     expectGate(await resume(sessionId), 'talk-no-sandbox', rex.home)
     expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
+    // Claude's own screen covers that line, so the window says it at each start too.
+    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+    useUiStore().toasts.splice(0)
     const forked = await fork(sessionId)
     expectGate(forked, 'talk-no-sandbox', rex.home)
     expect(await printed()).toContain(READ_ONLY)
+    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+    useUiStore().toasts.splice(0)
 
     h.sandbox = { ok: true }
     const talk = (await call('bots:talk', rex.id)) as BotTalk
@@ -553,6 +571,7 @@ describe('carries the gate', () => {
     const late = await terminal({ claudeSessionId: talk.sessionId })
     expectGate(late, 'talk-no-sandbox', rex.home)
     expect(await printed()).toContain(READ_ONLY)
+    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
   })
 
   it('on Linux it also says what to install', async () => {
