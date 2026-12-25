@@ -17,7 +17,7 @@ export interface SpawnSpec {
   /** T581: `shell` only — a program to run instead of the user's shell (a terminal editor). */
   cmd?: string
   args?: string[]
-  /** Session uuid for resume; the source uuid for a fork. Absent otherwise. */
+  /** Session uuid for resume; the source uuid for a fork; the minted one of a Talk. Absent otherwise. */
   claudeSessionId?: string
   /** One-shot launch override for a new session (plain, IPC-cloneable). */
   bootOverride?: ClaudeBootConfig
@@ -135,6 +135,7 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
   if (sessionEntry?.synthetic === true) {
     return {
       kind: 'claude-new',
+      ...(sessionEntry.mintedId ? { claudeSessionId: sessionEntry.mintedId } : {}),
       bootOverride: toPlainBootOverride(sessionEntry.bootOverride),
       agentControlled: sessionEntry.agentControlled === true ? true : undefined,
       ...(sessionEntry.mode ? { mode: sessionEntry.mode } : {}),

@@ -48,6 +48,7 @@ export type BotRefusalKey =
   | 'gateLost'
   | 'gone'
   | 'noResume'
+  | 'recordLost'
   | 'noSandbox'
 
 /** `key` is a key of `automations.bot.*`, `params` what fills it. */
@@ -75,7 +76,9 @@ const ENGLISH: Record<BotRefusalKey, string> = {
     '{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.',
   gone: 'Its bot was removed, so it does not run.',
   noResume:
-    'Sessions here cannot be resumed: a session record of {bot} cannot be read, so Harnu cannot tell which are its own. Start a new one.',
+    'Sessions here cannot be resumed: a session record of {bot} cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.',
+  recordLost:
+    "This session was {bot}'s, and Harnu's record of it cannot be read or is gone, so it cannot open with the bot's rules protected. Start a new one.",
   noSandbox:
     '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands'
 }
@@ -84,19 +87,27 @@ export const BOT_REFUSAL_ENGLISH: Readonly<Record<BotRefusalKey, string>> = ENGL
 const fill = (text: string, params: Record<string, string>): string =>
   text.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? '')
 
-/** The second line of `noSandbox`, by what the check said (contracts §4). */
+/** What is said when there is no sandbox: of a Talk, and the second line, by what the check said (contracts §4). */
 const SANDBOX_ENGLISH = {
+  talkReadOnly:
+    '{bot} is read only here, because this computer cannot protect its rules while it runs commands.',
   noSandboxLinux: 'Install what is missing: {command}',
   cannotStart: 'bubblewrap is installed, but this system does not let it start.'
 } as const
 export const BOT_SANDBOX_ENGLISH: Readonly<Record<keyof typeof SANDBOX_ENGLISH, string>> =
   SANDBOX_ENGLISH
 
-/** What to do about a missing sandbox, as a key of `automations.bot.*`; undefined off Linux. */
+/** A sentence for the operator: a key of `automations.bot.*` and what fills it. */
+export interface BotLine {
+  key: string
+  params: Record<string, string>
+}
+
+/** What to do about a missing sandbox; undefined off Linux. */
 export function sandboxLine(
   why: Extract<SandboxCheck, { ok: false }>['why'],
   command?: string
-): { key: keyof typeof SANDBOX_ENGLISH; params: Record<string, string> } | undefined {
+): (BotLine & { key: 'noSandboxLinux' | 'cannotStart' }) | undefined {
   if (why === 'cannot-start') return { key: 'cannotStart', params: {} }
   if (why !== 'missing' || process.platform !== 'linux') return undefined
   return { key: 'noSandboxLinux', params: { command: command ?? 'bubblewrap, socat' } }
@@ -107,11 +118,33 @@ export function sandboxText(line: ReturnType<typeof sandboxLine>): string | unde
   return line && fill(SANDBOX_ENGLISH[line.key], line.params)
 }
 
-/** What the operator, or the calling session, reads. */
-export function refusalText(r: BotRefusal): string {
-  const more = r.sandbox && sandboxText(sandboxLine(r.sandbox.why, r.sandbox.command))
-  return [fill(ENGLISH[r.key], r.params), ...(more ? [more] : [])].join('\n')
+const withSandbox = (text: string, sandbox: BotRefusal['sandbox']): string => {
+  const more = sandbox && sandboxText(sandboxLine(sandbox.why, sandbox.command))
+  return [text, ...(more ? [more] : [])].join('\n')
 }
+
+/** What the operator, or the calling session, reads. */
+export const refusalText = (r: BotRefusal): string =>
+  withSandbox(fill(ENGLISH[r.key], r.params), r.sandbox)
+
+/** What the window says of a Talk that is read only for want of a sandbox: keys of `automations.bot.*`. */
+export interface TalkNotice {
+  notice: 'talkReadOnly'
+  params: Record<string, string>
+  /** What to install, on Linux. */
+  more?: BotLine
+}
+export function talkNotice(r: BotReady): TalkNotice | undefined {
+  if (r.column !== 'talk-no-sandbox') return undefined
+  const more = r.sandbox && sandboxLine(r.sandbox.why, r.sandbox.command)
+  return { notice: 'talkReadOnly', params: { bot: r.bot.name }, ...(more ? { more } : {}) }
+}
+
+/** The first line of a Talk that is read only for want of a sandbox, or undefined. */
+export const talkReadOnlyText = (r: BotReady): string | undefined =>
+  r.column === 'talk-no-sandbox'
+    ? withSandbox(fill(SANDBOX_ENGLISH.talkReadOnly, { bot: r.bot.name }), r.sandbox)
+    : undefined
 
 const CODES: Record<BotRefusalKey, string> = {
   badHome: 'BOT_HOME_IS_LINK',
@@ -121,6 +154,7 @@ const CODES: Record<BotRefusalKey, string> = {
   gateLost: 'BOT_GATE_LOST',
   gone: 'BOT_GONE',
   noResume: 'BOT_RECORD_UNREAD',
+  recordLost: 'BOT_RECORD_LOST',
   noSandbox: 'NO_SANDBOX'
 }
 
@@ -261,6 +295,9 @@ export interface SessionRecord {
   recordId: string
   /** Real path of the bot's home. */
   home: string
+  /** Real path of the folder it works in, and the bot's name then. An earlier build wrote neither. */
+  folder?: string
+  name?: string
   kind: 'routine' | 'talk' | 'child'
   /** The record of the session it was started or forked from. */
   parent?: string
@@ -271,28 +308,41 @@ export interface OwnedSession {
   record: SessionRecord
 }
 
-/** Bots with a record that cannot be read, and the homes their other records name. */
+/** A bot with records that cannot be read, or are gone. */
 interface BrokenBot {
   botId: string
-  homes: string[]
+  /** The homes and the work folders its records name. */
+  places: string[]
+  /** Whether each of those records says where its session worked. */
+  sure: boolean
+  name?: string
 }
 
 interface Records {
   owner?: OwnedSession
+  /** The bot whose session it was, when a record seen earlier, or one that is damaged, names it. */
+  was?: { botId: string; name?: string }
+  /** Bots, each once, with a record that was seen earlier and is gone, or names fewer sessions than it did. */
+  lost: BrokenBot[]
   /** `null`: the folder of records itself cannot be read, so nothing is known. */
   broken: BrokenBot[] | null
 }
 
 const KINDS: readonly string[] = ['routine', 'talk', 'child']
 
+const isPath = (p: unknown): p is string => typeof p === 'string' && path.isAbsolute(p)
+
 function parseRecord(text: string, recordId: string): SessionRecord | null {
   try {
     const raw = JSON.parse(text) as Partial<SessionRecord> | null
-    if (!raw || raw.recordId !== recordId || typeof raw.home !== 'string') return null
+    if (!raw || raw.recordId !== recordId || !isPath(raw.home)) return null
+    if (raw.folder !== undefined && !isPath(raw.folder)) return null
     if (typeof raw.kind !== 'string' || !KINDS.includes(raw.kind)) return null
     return {
       recordId,
       home: raw.home,
+      ...(raw.folder !== undefined ? { folder: raw.folder } : {}),
+      ...(typeof raw.name === 'string' && raw.name.trim() !== '' ? { name: raw.name } : {}),
       kind: raw.kind,
       ...(typeof raw.parent === 'string' ? { parent: raw.parent } : {})
     }
@@ -301,18 +351,27 @@ function parseRecord(text: string, recordId: string): SessionRecord | null {
   }
 }
 
-const ID_IN_LINE = /"session_id"\s*:\s*"([0-9a-fA-F-]{36})"/g
+const SESSION_ID = /^[0-9a-f-]{36}$/
 
-/** The ids of a `.starts` file, or null when a line of it names none. */
+/**
+ * The ids of a `.starts` file, or null when it is not whole: a line that is cut or says something else, or
+ * no id at all, since Harnu writes one before the start. Two hooks at once can share a line.
+ */
 function parseStarts(text: string): string[] | null {
-  const ids: string[] = []
-  for (const line of text.split('\n')) {
-    if (line.trim() === '') continue
-    const found = [...line.matchAll(ID_IN_LINE)].map((m) => m[1].toLowerCase())
-    if (found.length === 0) return null
-    ids.push(...found)
+  const ids = new Set<string>()
+  try {
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue
+      for (const start of JSON.parse(`[${line.replace(/\}\s*\{/g, '},{')}]`)) {
+        const id = String(start?.session_id).toLowerCase()
+        if (!SESSION_ID.test(id)) return null
+        ids.add(id)
+      }
+    }
+  } catch {
+    return null
   }
-  return ids
+  return ids.size > 0 ? [...ids] : null
 }
 
 /** What a file said when it was last read. It is read again when its size or time changes. */
@@ -329,36 +388,110 @@ async function readCached<T>(file: string, parse: (text: string) => T): Promise<
   return value
 }
 
-/** Everything the records say about `sessionId`, read now. */
+type Said = Pick<SessionRecord, 'folder' | 'name'> & { home?: string }
+
+interface SeenRecord extends Said {
+  botId: string
+  ids: readonly string[]
+}
+
+/**
+ * Every record seen since Harnu started, by its path, so one that is deleted or cut short is missed; one
+ * that could not be read too, with no ids, and a bot's folder that had no record. Nothing is dropped. It
+ * holds each session of a bot once, which is what the files hold.
+ */
+const seen = new Map<string, SeenRecord>()
+/** Records whose start failed and took them away: a look that read one in between does not remember it. */
+const undone = new Set<string>()
+/** The records being written now, and all since Harnu started. */
+let writing = 0
+let begun = 0
+
+function see(base: string, botId: string, ids: readonly string[], said?: Said): void {
+  if (undone.has(base)) return
+  const had = seen.get(base)
+  const known = new Set(had?.ids)
+  const added = ids.filter((i) => !known.has(i))
+  seen.set(base, {
+    botId,
+    home: said?.home ?? had?.home,
+    folder: said?.folder ?? had?.folder,
+    name: said?.name ?? had?.name,
+    ids: had ? (added.length > 0 ? [...had.ids, ...added] : had.ids) : ids
+  })
+}
+
+const placesIn = (r: Said): string[] => [r.home, r.folder].filter((p) => p !== undefined)
+
+/** Read the records once when Harnu starts, so that what is lost after that is missed. */
+export const seeRecords = async (): Promise<void> => void (await readRecords(''))
+
+/** Everything the records say about `sessionId`, read now, and what they no longer say. */
 async function readRecords(sessionId: string): Promise<Records> {
   const root = recordsRoot()
   const id = sessionId.toLowerCase()
+  // Taken before the look: a record written during it is not one that is gone.
+  const before = [...seen]
+  const quiet = writing === 0 ? begun : -1
+  const now = new Map<string, readonly string[]>()
+  const missed = (): Pick<Records, 'was' | 'lost'> => {
+    const records = before.filter(([base]) => !undone.has(base))
+    const was = records.find(([, r]) => r.ids.includes(id))?.[1]
+    const lost = new Map<string, BrokenBot>()
+    for (const [base, r] of records) {
+      const ids = now.get(base)
+      if (ids && (ids === r.ids || r.ids.every((i) => ids.includes(i)))) continue
+      const bad = lost.get(r.botId)
+      lost.set(r.botId, {
+        botId: r.botId,
+        places: [...new Set([...(bad?.places ?? []), ...placesIn(r)])],
+        sure: bad?.sure !== false && r.folder !== undefined,
+        name: r.name ?? bad?.name
+      })
+    }
+    return { ...(was ? { was } : {}), lost: [...lost.values()] }
+  }
   let dirs: Dirent[]
   try {
     dirs = await fs.readdir(root, { withFileTypes: true })
   } catch (e) {
-    return errorCode(e) === 'ENOENT' ? { broken: [] } : { broken: null }
+    return { broken: errorCode(e) === 'ENOENT' ? [] : null, ...missed() }
   }
   const broken: BrokenBot[] = []
+  /** The bot of a damaged record that names it, read in this look for the first time. */
+  let damaged: Records['was']
   let owner: (OwnedSession & { at: number }) | undefined
-  for (const { name: botId } of dirs.filter((d) => !d.name.startsWith('.'))) {
+  for (const entry of dirs.filter((d) => !d.name.startsWith('.'))) {
+    const botId = entry.name
     const dir = path.join(root, botId)
-    const homes = new Set<string>()
-    let whole = true
-    const names = await fs.readdir(dir).catch(() => null)
+    const places = new Set<string>()
+    let name: string | undefined
+    const names = entry.isDirectory() ? await fs.readdir(dir).catch(() => null) : null
     const ids = new Set(
-      (names ?? []).flatMap((n) => /^([^.].*)\.(?:json|starts)$/.exec(n)?.[1] ?? [])
+      (names ?? []).flatMap((n) => /^([^.].*)\.(?:json|starts|turns)$/.exec(n)?.[1] ?? [])
     )
-    if (names === null) whole = false
+    // Harnu makes the folder with its first record in it, so one with none has lost them.
+    let whole = ids.size > 0
+    let sure = whole
+    now.set(dir, [])
+    if (whole) seen.delete(dir)
+    // Not while Harnu makes one: that folder is empty for a moment.
+    else if (writing === 0 && begun === quiet) see(dir, botId, [])
     for (const recordId of ids) {
       const base = path.join(dir, recordId)
       const record = await readCached(`${base}.json`, (t) => parseRecord(t, recordId)).catch(
         () => null
       )
-      if (record) homes.add(record.home)
+      if (record) for (const p of placesIn(record)) places.add(p)
+      name = record?.name ?? name
       const starts = await readCached(`${base}.starts`, parseStarts).catch(() => null)
+      now.set(base, starts ?? [])
+      see(base, botId, starts ?? [], record ?? undefined)
       if (!record || !starts) {
         whole = false
+        // What an earlier look read is not asked: after a restart the answer would be another.
+        if (record?.folder === undefined) sure = false
+        if (starts?.includes(id)) damaged = seen.get(base)
         continue
       }
       if (!starts.includes(id)) continue
@@ -369,9 +502,17 @@ async function readRecords(sessionId: string): Promise<Records> {
       )
       if (!owner || at >= owner.at) owner = { botId, record, at }
     }
-    if (!whole) broken.push({ botId, homes: [...homes] })
+    if (!whole) {
+      name ??= [...seen.values()].find((r) => r.botId === botId && r.name)?.name
+      broken.push({ botId, places: [...places], sure, name })
+    }
   }
-  return { ...(owner ? { owner: { botId: owner.botId, record: owner.record } } : {}), broken }
+  return {
+    ...(owner ? { owner: { botId: owner.botId, record: owner.record } } : {}),
+    broken,
+    ...(damaged ? { was: damaged } : {}),
+    ...missed()
+  }
 }
 
 /** The bot a session is of, or undefined. For who is asking and who may be messaged, never to start one. */
@@ -379,51 +520,89 @@ export async function ownerOf(sessionId: string): Promise<OwnedSession | undefin
   return (await readRecords(sessionId)).owner
 }
 
-/** Whether `cwd` is a place where the unreadable record of `bad` may be about the session there. */
-async function covers(bad: BrokenBot, cwd: string, store: BotStore | null): Promise<boolean> {
+/** What `mayBeOf` asks of git, each folder once. */
+type GitDirOf = (folder: string) => Promise<string | undefined>
+
+/** Whether the unreadable or lost records of `bad` may be about the session in `cwd`. */
+async function covers(
+  bad: BrokenBot,
+  cwd: string,
+  store: BotStore | null,
+  gitDirOf: GitDirOf
+): Promise<boolean> {
   const bot = store?.bots.find((b) => b.id === bad.botId)
-  const places = [
-    ...bad.homes,
+  // When a record does not say where its session worked, only a repo bot's project still tells: the bot
+  // never works outside that repository. Not once the project is gone, or is a link, which may have led to
+  // another. A general bot's routine can have moved, and a removed bot is not in the store: any session
+  // may be its own.
+  if (!bad.sure) {
+    const project = bot?.home === 'repo' ? bot.folder : undefined
+    if (!project || (await fs.realpath(project).catch(() => null)) !== project) return true
+  }
+  const places = new Set([
+    ...bad.places,
     ...(bot ? [botHome(bot), ...(bot.home === 'repo' ? [bot.folder] : [])] : []),
     ...(store?.automations ?? []).filter((a) => a.ownerBot === bad.botId).flatMap((a) => a.folders)
-  ]
-  // Nothing says where it worked: any session may be its own.
-  if (places.length === 0) return true
+  ])
+  if (places.size === 0) return true
   try {
     const at = await nearestReal(cwd)
-    const { gitDir } = await repoFacts(await nearestFolder(at))
-    for (const p of places) {
-      const root = await nearestReal(p)
-      if (within(root, at)) return true
-      // The same repository, whichever worktree of it.
-      if (gitDir && (await repoFacts(await nearestFolder(root))).gitDir === gitDir) return true
-    }
-    return false
+    const gitDir = await gitDirOf(at)
+    const roots = await Promise.all([...places].map(nearestReal))
+    if (roots.some((root) => within(root, at))) return true
+    // The same repository, whichever worktree of it.
+    return !!gitDir && (await Promise.all(roots.map(gitDirOf))).includes(gitDir)
   } catch {
     return true
   }
 }
 
+/** The bot's name now, else the one its record kept. Never an id. */
+const nameFor = (store: BotStore | null, bot: { botId: string; name?: string }): string =>
+  store?.bots.find((b) => b.id === bot.botId)?.name ?? bot.name ?? 'a bot'
+
+/** The refusal when the unreadable or lost record of one of `bots` may be about the session in `cwd`. */
+async function mayBeOf(bots: readonly BrokenBot[], cwd: string): Promise<BotRefusal | null> {
+  if (bots.length === 0) return null
+  const store = await storeNow()
+  const asked = new Map<string, Promise<string | undefined>>()
+  const gitDirOf: GitDirOf = async (folder) => {
+    const at = await nearestFolder(folder)
+    const answer = asked.get(at) ?? repoFacts(at).then((r) => r.gitDir)
+    asked.set(at, answer)
+    return answer
+  }
+  for (const bad of bots) {
+    if (await covers(bad, cwd, store, gitDirOf))
+      return refuse('noResume', { bot: nameFor(store, bad) })
+  }
+  return null
+}
+
 /**
  * Whose session is about to be resumed or forked: a bot's, an ordinary one (`null`), or one that may not
- * be, because a record that could name it cannot be read.
+ * be, because a record that could name it cannot be read or is gone.
  */
 export async function resumeOwner(
   sessionId: string,
   cwd: string
 ): Promise<OwnedSession | BotRefusal | null> {
-  const { owner, broken } = await readRecords(sessionId)
+  const { owner, was, broken, lost } = await readRecords(sessionId)
   if (broken === null) return refuse('noResume', { bot: recordsRoot() })
-  if (broken.length > 0) {
-    const store = await storeNow()
-    for (const bad of broken) {
-      if (await covers(bad, cwd, store)) {
-        const name = store?.bots.find((b) => b.id === bad.botId)?.name
-        return refuse('noResume', { bot: name ?? bad.botId })
-      }
-    }
+  const unread = await mayBeOf(broken, cwd)
+  if (unread) return unread
+  if (owner) return owner
+  return was ? refuse('recordLost', { bot: nameFor(await storeNow(), was) }) : mayBeOf(lost, cwd)
+}
+
+/** Put a file or a folder on the disk, so that a power cut does not take it back. */
+async function flush(at: string): Promise<void> {
+  const handle = await fs.open(at, 'r')
+  try {
+    await handle.sync()
+  } finally {
+    await handle.close()
   }
-  return owner ?? null
 }
 
 /** Write a session's record, and the id it is about to have, before it starts. */
@@ -434,20 +613,36 @@ async function writeRecord(
   sessionId: string
 ): Promise<void> {
   const base = recordBase(userData, botId, record.recordId)
-  await fs.mkdir(path.dirname(base), { recursive: true, mode: 0o700 })
+  const dir = path.dirname(base)
+  const key = path.join(recordsRoot(), botId, record.recordId)
+  writing++
+  begun++
   try {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
     await fs.writeFile(
       `${base}.starts`,
       `${JSON.stringify({ session_id: sessionId, source: 'harnu' })}\n`,
       { mode: 0o600, flag: 'wx' }
     )
+    await flush(`${base}.starts`)
+    // A power cut before this one is whole leaves a record that cannot be read, which refuses.
     await atomicWriteFile(`${base}.json`, JSON.stringify(record), 0o600)
+    await flush(`${base}.json`)
+    await flush(dir)
+    await flush(path.dirname(dir))
   } catch (e) {
+    undone.add(key)
+    seen.delete(key)
     await Promise.all(
       ['.starts', '.json'].map((s) => fs.rm(base + s, { force: true }).catch(() => {}))
     )
+    // Goes only when it is empty: a folder without a record counts as one that lost them.
+    await fs.rmdir(dir).catch(() => {})
     throw e
+  } finally {
+    writing--
   }
+  see(key, botId, [sessionId.toLowerCase()], record)
 }
 
 // ---- Starting one ----------------------------------------------------------------------------
@@ -482,6 +677,8 @@ export interface BotReady {
   context?: string
   /** Its own `--mcp-config`, when it has verbs and the control server is up. */
   mcpConfigPath?: string
+  /** `talk-no-sandbox` only: what the check said. */
+  sandbox?: BotRefusal['sandbox']
 }
 
 const CONTEXT_KEYS: Record<string, BotRefusalKey> = {
@@ -523,6 +720,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
 
   let column: BotColumn =
     start.kind === 'child' ? 'child' : start.kind === 'talk' ? 'talk' : (start.mode ?? 'read-only')
+  let missing: BotRefusal['sandbox']
   if (needsSandbox(column)) {
     const sandbox = await sandboxNow()
     if (!sandbox.ok) {
@@ -533,6 +731,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
         }
       }
       column = 'talk-no-sandbox'
+      missing = sandbox
     }
   }
 
@@ -599,6 +798,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const record: SessionRecord = start.resumes ?? {
       recordId: randomUUID(),
       home,
+      folder: workFolder,
+      name: bot.name,
       kind: start.kind,
       ...(start.parent ? { parent: start.parent } : {})
     }
@@ -631,7 +832,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       gate,
       bot,
       ...(context !== undefined ? { context } : {}),
-      ...(mcpConfigPath ? { mcpConfigPath } : {})
+      ...(mcpConfigPath ? { mcpConfigPath } : {}),
+      ...(missing ? { sandbox: missing } : {})
     }
   } catch (e) {
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
@@ -685,6 +887,54 @@ export function terminalArgv(input: {
     ],
     ready.gate
   )
+}
+
+// ---- Talk --------------------------------------------------------------------------------------
+
+export interface OpenedTalk {
+  ok: true
+  /** Where the session opens. */
+  folder: string
+  /** The id its record waits for. */
+  sessionId: string
+  ready: BotReady
+}
+
+/**
+ * Open a Talk with a bot: every check of a start, and the record its session is known by. The window then
+ * starts an ordinary new session with that id, and {@link newSessionOwner} finds the record.
+ */
+export async function openTalk(botId: string): Promise<OpenedTalk | BotRefusal> {
+  const store = await storeNow()
+  if (!store) return refuse('storeUnread')
+  const bot = store.bots.find((b) => b.id === botId)
+  if (!bot) return refuse('gone')
+  const sessionId = randomUUID()
+  // The sidebar names a project by its real path.
+  const folder =
+    bot.home === 'repo' ? await nearestReal(bot.folder).catch(() => bot.folder) : botHome(bot)
+  const ready = await prepareBotSession({
+    botId,
+    kind: 'talk',
+    folder,
+    sessionId,
+    hookSettingsJson: null
+  })
+  if (!ready.ok) return ready
+  return { ok: true, folder, sessionId, ready }
+}
+
+/**
+ * Whose new session is about to start with an id the window sends: the bot's whose record waits for it, or
+ * nobody's (null). A Talk opened here whose record is not found does not start. A record that cannot be
+ * read holds back no other new session (contracts §4).
+ */
+export async function newSessionOwner(
+  sessionId: string
+): Promise<OwnedSession | BotRefusal | null> {
+  const { owner, was } = await readRecords(sessionId)
+  if (owner) return owner
+  return was ? refuse('gateLost', { bot: nameFor(await storeNow(), was) }) : null
 }
 
 // ---- A child on its way ------------------------------------------------------------------------
@@ -804,6 +1054,8 @@ export async function isBotChild(botId: string, sessionId: string): Promise<bool
 }
 
 export function resetBotSessionsForTests(): void {
+  seen.clear()
+  undone.clear()
   starts.clear()
   awaited.clear()
   bound.clear()

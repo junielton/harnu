@@ -5059,13 +5059,15 @@
       "noSandbox": "{routine} está pausada: este computador não consegue proteger as regras de {bot} enquanto executa comandos",
       "noSandboxLinux": "Instale o que falta: {command}",
       "cannotStart": "O bubblewrap está instalado, mas este sistema não permite que ele inicie.",
+      "talkReadOnly": "{bot} só lê aqui, porque este computador não consegue proteger as regras dele enquanto executa comandos.",
       "badHome": "{path} é um link para outro lugar, por isso {bot} não executa.",
       "homeGone": "{path} não existe, por isso {bot} não executa. Salve as instruções para criar de novo.",
       "homeFailed": "O Harnu não consegue ler nem criar {path}, por isso {bot} não executa.",
       "storeUnread": "O Harnu não conseguiu ler as automações, por isso os bots não iniciam.",
       "gateLost": "{bot} não iniciou, porque a proteção das regras não estava ativa. Reinicie o Harnu e avise se acontecer de novo.",
       "gone": "O bot desta rotina foi removido, por isso ela não executa.",
-      "noResume": "As sessões daqui não podem ser retomadas: não foi possível ler um registro de sessão de {bot}, e o Harnu não sabe quais são dele. Inicie uma nova."
+      "noResume": "As sessões daqui não podem ser retomadas: um registro de sessão de {bot} não pôde ser lido ou sumiu, e o Harnu não sabe quais são dele. Inicie uma nova.",
+      "recordLost": "Esta sessão era de {bot}, e o registro que o Harnu tinha dela não pôde ser lido ou sumiu, então ela não pode abrir com a proteção das regras do bot. Inicie uma nova."
     },
     "needs": {
       "title": "Precisa de você",

@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **A bot can never change its own rules (groundwork; the bot screens come later).** Every session of a bot, whether a routine, a session it starts, or one that is resumed or forked, now starts behind the same protection: `bot.md`, Harnu's data, other bots, cards, missions, git hooks and Claude settings cannot be written from it. If any part of that protection is missing, nothing starts and the routine's row or the terminal says why. A routine that makes changes is paused on a computer without a sandbox, and **Needs you** shows how to install one. Sessions and automations that belong to no bot start exactly as before.
+- **A bot can never change its own rules (groundwork; the bot screens come later).** Every session of a bot, whether a routine, a session it starts, or one that is resumed or forked, now starts behind the same protection: `bot.md`, Harnu's data, other bots, cards, missions, git hooks and Claude settings cannot be written from it. If any part of that protection is missing, nothing starts and the routine's row or the terminal says why. That includes a bot's session whose record was emptied, cut short or deleted while Harnu runs: it is not resumed or forked as an ordinary one. A routine that makes changes is paused on a computer without a sandbox, and **Needs you** shows how to install one. Sessions and automations that belong to no bot start exactly as before.
 
 ### Changed
 

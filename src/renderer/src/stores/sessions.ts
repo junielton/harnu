@@ -34,6 +34,7 @@ import {
   type ShelvedSource
 } from '../lib/shelved-sidebar'
 import { useGcStore } from './gc'
+import { useBotsStore } from './bots'
 import { persistedRef, persistedSet } from './persisted'
 import { useColourTagsStore } from './colour-tags'
 import { useMcpConfirmQueue } from './session-mcp-confirms'
@@ -409,6 +410,11 @@ export interface Session {
   spawnedBy?: SpawnOrigin
   /** The id main gave this start; `pty:create` must name it, or main may refuse the session. */
   startId?: string
+  /**
+   * The session id main minted for this row before its start: a Talk with a bot. `pty:create` gets it
+   * back and finds the bot's record by it, so no other transcript may ever take the row.
+   */
+  mintedId?: string
   /**
    * Nested parallel agents (Task-tool subagents) hard-linked to this session
    * via `<sessionId>/subagents/agent-*.jsonl` (issue #9). Seeded by the reader
@@ -2629,12 +2635,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     const focusPath = sidebarFocus.value
     const target = savedSidebarFocus.value
     const includesDismissed = target !== null && typeof target === 'object'
+    const botHomes = useBotsStore().homes
     return listableFolders.value.filter((folder) => {
       const zone = classifyFolder(folder, ctx)
       // Focus can surface a stale folder or a dismissed checkout the operator explicitly picked.
       return (
         zone === 'pinned' ||
         zone === 'active' ||
+        (botHomes.has(folder.path) && !ctx.hiddenPaths.has(folder.path)) ||
         (folder.path === focusPath && (zone === 'stale' || includesDismissed))
       )
     })
@@ -3997,16 +4005,24 @@ export const useSessionsStore = defineStore('sessions', () => {
   function createNewSession(
     folderPath: string,
     bootOverride?: ClaudeBootConfig,
-    mode?: string
+    mode?: string,
+    mintedId?: string
   ): string | null {
     const folder = findFolderByPath(folderPath)
     if (!folder) return null
 
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
     // A dead one (completed/failed) is skipped — see doc comment above.
-    const existing = folder.sessions.find(
-      (s) => s.synthetic === true && s.taskState !== 'completed' && s.taskState !== 'failed'
-    )
+    // A Talk with a bot is always a session of its own, and never stands in for an ordinary one.
+    const existing = mintedId
+      ? undefined
+      : folder.sessions.find(
+          (s) =>
+            s.synthetic === true &&
+            !s.mintedId &&
+            s.taskState !== 'completed' &&
+            s.taskState !== 'failed'
+        )
     if (existing) {
       showNewRow(folder)
       // BUG-102 — a "+ New session" click is a focus intent: route through the
@@ -4048,7 +4064,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       // the user actually set something, so the common case stays a bare synthetic.
       ...(bootOverride && Object.keys(bootOverride).length ? { bootOverride } : {}),
       // T123: the mode this session was born in, if any (`Modes ▸ Learning`).
-      ...(mode ? { mode } : {})
+      ...(mode ? { mode } : {}),
+      ...(mintedId ? { mintedId } : {})
     }
     // Insert at the top so it appears immediately above the real sessions.
     folder.sessions.unshift(synthetic)
@@ -4061,6 +4078,57 @@ export const useSessionsStore = defineStore('sessions', () => {
     // correction mechanism, regardless of which path created it.
     armAgentBootDeadline(sessionId)
     return sessionId
+  }
+
+  /** The homes of general bots shown so far: one whose bot is gone stays while a row there has no transcript. */
+  const shownBotHomes = new Set<string>()
+
+  /**
+   * `list` with the home of every general bot in it, under the bot's present name (P8 contracts §4). It is
+   * worked out from the bots each time, and is not a pinned folder.
+   */
+  function withBotHomes(list: Folder[]): Folder[] {
+    const { homes } = useBotsStore()
+    const out = list.map((f) => {
+      const name = homes.get(f.path)
+      return name === undefined ? f : { ...f, alias: name }
+    })
+    const there = new Set(out.map((f) => f.path))
+    for (const [path, alias] of homes) {
+      shownBotHomes.add(path)
+      if (!there.has(path)) out.push({ path, alias, sessions: [], expanded: false, pinned: false })
+    }
+    for (const f of folders.value) {
+      if (there.has(f.path) || homes.has(f.path) || !shownBotHomes.has(f.path)) continue
+      if (f.sessions.some((s) => s.synthetic === true || s.isShellTerminal))
+        out.push({ ...f, sessions: [] })
+    }
+    return out
+  }
+
+  /**
+   * Open the row of a Talk main has prepared (`bots:talk`), selected, so its tab opens and its terminal
+   * starts it with the id main minted. A project Harnu does not list yet is added as Open folder does, and
+   * a hidden one is shown again. Null when the folder could not be listed.
+   */
+  async function openTalk(folderPath: string, mintedId: string): Promise<string | null> {
+    if (!findFolderByPath(folderPath)) {
+      // Its list of sessions comes with the next reload; the folders shown keep theirs.
+      const name = useBotsStore().homes.get(folderPath)
+      if (name === undefined) await pinFolder(folderPath)
+      else {
+        shownBotHomes.add(folderPath)
+        folders.value.push({
+          path: folderPath,
+          alias: name,
+          sessions: [],
+          expanded: false,
+          pinned: false
+        })
+      }
+    }
+    if (manuallyHiddenPaths.value.has(folderPath)) await unhideFolder(folderPath)
+    return createNewSession(folderPath, undefined, undefined, mintedId)
   }
 
   /**
@@ -5576,6 +5644,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     'agentControlled', // MCP agent-created session (withhold mcp-config + downgrade)
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
     'startId', // the id main gave this start
+    'mintedId', // the session id main minted for a Talk with a bot
     'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
     'resumeAnyway' // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
   ])
@@ -5943,6 +6012,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     for (const s of folder.sessions) {
       if (s.synthetic !== true || s.isShellTerminal) continue
       if (claimedAway(s.sessionId, realId)) continue
+      if (s.mintedId && s.mintedId !== realId) continue
       if (!synth || s.created > synth.created) synth = s
     }
     return synth
@@ -6283,7 +6353,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     }
     lastBasePaths = new Set([...disk.map((d) => d.path), ...userProjects.map((u) => u.path)])
-    const merged = mergeFolders(disk, userProjects, hiddenPaths, gitByPath, gitListings())
+    const merged = withBotHomes(
+      mergeFolders(disk, userProjects, hiddenPaths, gitByPath, gitListings())
+    )
 
     // Restore the expand state as it is NOW (folders the user never touched
     // keep the disk default of collapsed).
@@ -6587,6 +6659,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       // T389 P1W3: a row the host already placed (an acting claim for another transcript) is
       // never the newest-synthetic guess for this one. With no acting claim this is a no-op.
       if (claimedAway(s.sessionId, realId)) continue
+      if (s.mintedId && s.mintedId !== realId) continue
       if (!synth || s.created > synth.created) synth = s
     }
     if (!synth) return realRow !== null // nothing to absorb
@@ -6844,6 +6917,7 @@ export const useSessionsStore = defineStore('sessions', () => {
           if (s.isShellTerminal) continue
           if (claimed.has(s.sessionId)) continue
           if (owned !== null && s.sessionId !== owned) continue
+          if (synth.mintedId && s.sessionId !== synth.mintedId) continue
           // ...and a transcript that some other row's acting claim names is nobody else's twin.
           if (owned === null && sidClaimedByOther(s.sessionId, synth.sessionId)) continue
           const ms = Date.parse(s.created)
@@ -7296,6 +7370,16 @@ export const useSessionsStore = defineStore('sessions', () => {
       cleanupFns.push(mcp.onFolderRemoved((p) => whenLoaded(() => onFolderRemoved(p))))
     }
 
+    // Automations P8 S-4: the homes of the general bots, listed again when a bot comes, goes or is renamed.
+    const bots = useBotsStore()
+    cleanupFns.push(bots.wire())
+    cleanupFns.push(
+      watch(
+        () => JSON.stringify([...bots.homes]),
+        () => whenLoaded(() => void reloadModelDebounced())
+      )
+    )
+
     // T113: mirror main's background manifest-drain progress app-wide (board
     // strip + confirm-needed toast), independent of the board being open.
     cleanupFns.push(useRoadmapDrainStore().wire())
@@ -7558,6 +7642,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     reattachImage,
     injectPathIntoSession,
     createNewSession,
+    openTalk,
     dispatchCardSession,
     registerFolderImmediate,
     createForkedSession,
