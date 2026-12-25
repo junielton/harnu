@@ -43,7 +43,13 @@ export const useBotsStore = defineStore('bots', () => {
   function wire(): () => void {
     if (typeof window.api.botsList !== 'function') return () => {}
     holders++
-    unsubscribe ??= window.api.onBotsChanged(() => void refresh())
+    if (!unsubscribe) {
+      const offs = [
+        window.api.onBotsChanged(() => void refresh()),
+        window.api.onBotReadOnly((n) => say('warning', n.notice, n))
+      ]
+      unsubscribe = () => offs.forEach((off) => off())
+    }
     void refresh()
     let held = true
     return () => {
@@ -70,7 +76,8 @@ export const useBotsStore = defineStore('bots', () => {
 
   /**
    * Open a session with a bot, in a tab. Main runs the checks and mints the id; the row carries that id to
-   * the spawn. Returns the row's id, or null when nothing opened, which a toast explains.
+   * the spawn. Returns the row's id, or null when nothing opened, which a toast explains. That it is read
+   * only comes with the start (`onBotReadOnly`), as it does for a resume.
    */
   async function talk(id: string): Promise<string | null> {
     if (opening.has(id)) return null
@@ -86,7 +93,6 @@ export const useBotsStore = defineStore('bots', () => {
       if (!sessions.findFolderByPath(talk.folder)) await refresh()
       const row = await sessions.openTalk(talk.folder, talk.sessionId)
       if (row === null) throw new Error(talk.folder)
-      if (talk.notice) say('warning', talk.notice, talk)
       return row
     } catch (err) {
       useUiStore().pushToast({

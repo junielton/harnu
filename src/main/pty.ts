@@ -60,8 +60,10 @@ import {
   lostStart,
   newSessionOwner,
   takeBotChild,
+  talkNotice,
   talkReadOnlyText,
   terminalArgv,
+  type BotReady,
   type BotRefusal,
   type BotStart
 } from './bots/bot-sessions'
@@ -1908,7 +1910,7 @@ async function botCommandLine(
   opts: CreateOpts,
   kind: PtyKind,
   announce: () => void
-): Promise<{ args: string[]; says?: string } | { refusal: BotRefusal } | null> {
+): Promise<{ args: string[]; ready: BotReady } | { refusal: BotRefusal } | null> {
   if (kind === 'shell') return null
   const cwd = resolveCwd(opts.cwd)
   const agent = (!!opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly
@@ -1990,7 +1992,7 @@ async function botCommandLine(
   const refusal = await checkFinal(args, ready, cwd)
   if (refusal) return { refusal }
   announce()
-  return { args, says: talkReadOnlyText(ready) }
+  return { args, ready }
 }
 
 async function createPtyUnguarded(
@@ -2477,9 +2479,13 @@ async function createPtyUnguarded(
     resolveSessionReadyWaiters(opts.sessionKey)
   }
 
-  // Automations P8 S-4: the first line of a Talk that is read only here, before anything Claude prints.
-  if (bot && 'args' in bot && bot.says && !noClaude) {
-    inject(id, `\x1b[33m${bot.says.replaceAll('\n', '\r\n')}\x1b[0m\r\n`)
+  // Automations P8 S-4: a Talk that is read only here says so in its first line, and in the window, because
+  // Claude's own screen covers that line.
+  const ready = bot && 'args' in bot && !noClaude ? bot.ready : undefined
+  const readOnly = ready && talkReadOnlyText(ready)
+  if (readOnly) {
+    inject(id, `\x1b[33m${readOnly.replaceAll('\n', '\r\n')}\x1b[0m\r\n`)
+    getWindow()?.webContents.send('bots:readOnly', talkNotice(ready))
   }
 
   // T389: the process behind `rec.pty` can be replaced ONCE by the sideload retry (below), so

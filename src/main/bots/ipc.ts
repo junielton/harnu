@@ -21,7 +21,7 @@ import {
   transactBots
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
-import { openTalk, sandboxLine, type BotLine } from './bot-sessions'
+import { openTalk, sandboxLine, talkNotice, type BotLine, type TalkNotice } from './bot-sessions'
 import {
   botHome,
   lastUseful,
@@ -47,15 +47,12 @@ export type BotRefusal = {
   more?: BotLine
 }
 /** An opened Talk: the window starts a new session with this id in this folder. */
-export interface BotTalk {
+export interface BotTalk extends Partial<TalkNotice> {
   ok: true
   folder: string
   sessionId: string
-  /** `talkReadOnly`, a key of `automations.bot.*`, with what fills it and a second line. */
-  notice?: string
-  params?: Record<string, string>
-  more?: BotLine
 }
+export type { TalkNotice }
 
 export interface BotRow {
   bot: Bot
@@ -272,19 +269,12 @@ async function remove(id: unknown): Promise<{ ok: true } | BotRefusal> {
 /** Open a session with a bot (contracts §2): its record is written, and nothing has started yet. */
 async function talk(id: unknown): Promise<BotTalk | BotRefusal> {
   const opened = await openTalk(String(id))
-  const sandbox = opened.ok ? opened.ready.sandbox : opened.sandbox
-  const line = sandbox && sandboxLine(sandbox.why, sandbox.command)
-  const more = line ? { more: line } : {}
-  if (!opened.ok) return { ok: false, error: opened.key, params: opened.params, ...more }
-  const { folder, sessionId, ready } = opened
-  return {
-    ok: true,
-    folder,
-    sessionId,
-    ...(ready.column === 'talk-no-sandbox'
-      ? { notice: 'talkReadOnly', params: { bot: ready.bot.name }, ...more }
-      : {})
+  if (!opened.ok) {
+    const more = opened.sandbox && sandboxLine(opened.sandbox.why, opened.sandbox.command)
+    return { ok: false, error: opened.key, params: opened.params, ...(more ? { more } : {}) }
   }
+  const { folder, sessionId, ready } = opened
+  return { ok: true, folder, sessionId, ...talkNotice(ready) }
 }
 
 /** One save or removal at a time: a save looks at the store, then at the disk, then writes both. */

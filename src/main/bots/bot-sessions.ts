@@ -124,6 +124,19 @@ const withSandbox = (text: string, sandbox: BotRefusal['sandbox']): string => {
 export const refusalText = (r: BotRefusal): string =>
   withSandbox(fill(ENGLISH[r.key], r.params), r.sandbox)
 
+/** What the window says of a Talk that is read only for want of a sandbox: keys of `automations.bot.*`. */
+export interface TalkNotice {
+  notice: 'talkReadOnly'
+  params: Record<string, string>
+  /** What to install, on Linux. */
+  more?: BotLine
+}
+export function talkNotice(r: BotReady): TalkNotice | undefined {
+  if (r.column !== 'talk-no-sandbox') return undefined
+  const more = r.sandbox && sandboxLine(r.sandbox.why, r.sandbox.command)
+  return { notice: 'talkReadOnly', params: { bot: r.bot.name }, ...(more ? { more } : {}) }
+}
+
 /** The first line of a Talk that is read only for want of a sandbox, or undefined. */
 export const talkReadOnlyText = (r: BotReady): string | undefined =>
   r.column === 'talk-no-sandbox'
