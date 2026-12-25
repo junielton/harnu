@@ -49,6 +49,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { promises as fs, existsSync } from 'node:fs'
 import * as path from 'node:path'
+import { z } from 'zod'
 import * as os from 'node:os'
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -58,6 +59,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { parseMcpRequest, BODY_MAX } from './http-guard'
 import { type McpOp, type McpToolDef } from './tool-catalog'
 import {
+  runOfCaller,
   WIRED_TOOLS,
   workerConfirm,
   type HandlerCaller,
@@ -131,15 +133,19 @@ import { listInflightSessions } from './inflight-session-registry'
 import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler-shell'
 import {
   mintScopedBearer,
-  SCOPED_VERBS,
   scopeCallRefusal,
+  isBotScope,
   isRunScope,
   isJobScope,
   scopedAllowedTools,
   scopeKey,
+  verbsOf,
   verifyScopedBearer,
-  type Scope
+  type BotScope,
+  type Scope,
+  type ScopeLookups
 } from './scope'
+import { isBotChild, ownerOf, repoTest, setBotMcpConfigWriter } from '../bots/bot-sessions'
 import { ensureScopedAttached, verifierRefusal } from '../missions/dispatch'
 import { workerEngine } from '../automations/jobs-ipc'
 import { inFlightFolderFor } from './agent-inflight-registry'
@@ -366,7 +372,7 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
     const name =
       scope.role === 'observer'
         ? `observer-${createHash('sha256').update(scope.folder).digest('hex').slice(0, 16)}`
-        : scope.role === 'run' || scope.role === 'job'
+        : scope.role === 'run' || scope.role === 'job' || scope.role === 'bot'
           ? `${scope.role}-${scope.sessionId}`
           : `${scope.sessionId}`
     const doc = buildHarnuMcpConfig({ port: listeningPort, token: mintScopedBearer(token, scope) })
@@ -1258,6 +1264,11 @@ export async function handleToolCall(
     })
     if (!judged.ok) return errorResult(judged.error)
     args = judged.args
+  } else if (caller?.kind === 'bot') {
+    const lookups = await botLookups(caller.scope, args)
+    const judged = scopeCallRefusal({ op: def.op, args, scope: caller.scope, lookups })
+    if (!judged.ok) return errorResult(judged.error)
+    args = judged.args
   }
   // T482 F1: a send's place in its terminal's line is decided HERE, synchronously, before the
   // first `await` of the pipeline (prefs, project file, folder scan). Taken later, two sends could
@@ -1270,10 +1281,7 @@ export async function handleToolCall(
   try {
     // T90: a board or memory write on a run credential is the run's own, so it never restarts the
     // automation that ran it: the call runs inside an interval of that run in the run ledger.
-    const run =
-      caller?.kind === 'run' && RUN_LEDGER_VERBS.has(def.op)
-        ? `run:${caller.scope.sessionId}`
-        : undefined
+    const run = RUN_LEDGER_VERBS.has(def.op) ? runOfCaller(caller) : undefined
     return await (caller
       ? callerOfCall.run(caller, () => withRunInterval(run, () => runToolCall(def, args)))
       : runToolCall(def, args))
@@ -1282,6 +1290,48 @@ export async function handleToolCall(
     // A call that never reached the handler (refused, parked for a confirm) must not hold the
     // sends behind it. A no-op once the handler claimed the place.
     terminalWriteQueue.drop(args)
+  }
+}
+
+/**
+ * Automations P8 S-3: what `scopeCallRefusal` has to know about what a bot's call names, looked up before
+ * it is judged. A folder git cannot place, or a session nobody knows, counts as outside.
+ */
+async function botLookups(scope: BotScope, args: Record<string, unknown>): Promise<ScopeLookups> {
+  const sessionId = strField(args, 'sessionId') ?? strField(args, 'ownerSessionId')
+  let sessionFolder: string | undefined
+  let child = false
+  if (sessionId) {
+    child = await isBotChild(scope.botId, sessionId)
+    const own = child || (await ownerOf(sessionId))?.botId === scope.botId
+    sessionFolder = resolveSessionGateFolder(await scanFolders(), sessionId)
+    // Not on disk yet, or never (a run keeps no transcript): the bot's own is where the bot is.
+    if (!sessionFolder && own) sessionFolder = scope.folder
+  }
+  const paneFolder = browserRegistry.get(strField(args, 'paneId') ?? '')?.folder
+  const terminalFolder = terminalRegistry.get(strField(args, 'terminalId') ?? '')?.folder
+  const inRepo = await repoTest(scope.folder).catch(() => async (): Promise<boolean> => false)
+  const inside = new Set<string>()
+  const folder = strField(args, 'folder')
+  const isTop = folder !== undefined && (await inRepo(folder, true))
+  for (const p of [
+    strField(args, 'folder'),
+    strField(args, 'path'),
+    sessionFolder,
+    paneFolder,
+    terminalFolder
+  ]) {
+    if (p !== undefined && (await inRepo(p))) inside.add(path.resolve(p))
+  }
+  return {
+    inRepo: (p, top) =>
+      top
+        ? isTop && folder !== undefined && path.resolve(p) === path.resolve(folder)
+        : inside.has(path.resolve(p)),
+    sessionFolder: () => sessionFolder,
+    paneFolder: () => paneFolder,
+    terminalFolder: () => terminalFolder,
+    isChild: () => child
   }
 }
 
@@ -1972,18 +2022,25 @@ async function applyInheritDiscoveryScope(
 
 // ---- SDK server + transport wiring ------------------------------------------
 
+/** A bot's verb called without its folder uses the session's own (`scopeCallRefusal` fills it in). */
+function folderOptional(schema: McpToolDef['inputSchema']): McpToolDef['inputSchema'] {
+  if (!(schema instanceof z.ZodObject) || !('folder' in schema.shape)) return schema
+  return schema.safeExtend({ folder: z.string().optional() }) as McpToolDef['inputSchema']
+}
+
 /** Register every catalog tool on a fresh {@link McpServer}. Dispatches through {@link WIRED_TOOLS} — the `handler`-enriched array — never the raw `MCP_TOOLS`. */
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
   // never sees (and never wastes a turn on) a verb the server would refuse.
-  const offered = caller?.kind === 'scoped' ? new Set(SCOPED_VERBS[caller.scope.role]) : undefined
+  const offered =
+    caller?.kind === 'scoped' || caller?.kind === 'bot' ? new Set(verbsOf(caller.scope)) : undefined
   for (const def of WIRED_TOOLS) {
     if (offered && !offered.has(def.op)) continue
     server.registerTool(
       def.name,
       {
         description: def.description,
-        inputSchema: def.inputSchema,
+        inputSchema: caller?.kind === 'bot' ? folderOptional(def.inputSchema) : def.inputSchema,
         // T93: opt a core verb out of `claude`'s default MCP-tool deferral so the
         // session sees it on turn 1 (no ToolSearch round-trip). The rest stay
         // deferred — the client reads this `_meta` key off the tools/list entry.
@@ -2069,6 +2126,7 @@ export function callerOfScope(scope: Scope | null): McpCaller | undefined {
   if (!scope) return undefined
   if (isRunScope(scope)) return { kind: 'run', scope }
   if (isJobScope(scope)) return { kind: 'worker', scope }
+  if (isBotScope(scope)) return { kind: 'bot', scope }
   return { kind: 'scoped', scope }
 }
 
@@ -2285,6 +2343,7 @@ export async function registerMcpServer(
   setScopedMcpArgsProvider(scopedMcpArgsFor)
   // ...and the observe tick's: its observer credential, for its folder.
   setObserverMcpConfigWriter(writeScopedMcpConfig)
+  setBotMcpConfigWriter(writeScopedMcpConfig)
 
   ipcMain.handle('mcp:status', async () => ({
     enabled: await readMcpEnabled(),
