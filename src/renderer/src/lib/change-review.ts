@@ -6,10 +6,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
 const LOOK_MS = 200
-/** A part counts after it was whole in view this long, without a break. */
+/** A line counts after it was whole in view this long, without a break; a part does when all its lines did. */
 const WHOLE_MS = 1000
-/** So many parts count at a time: a view of thousands of lines is not read at once. */
-const AT_ONCE = 10
+/** So many lines count at a time: a view of thousands is not read at once. */
+const AT_ONCE = 40
 /** A press counts this long after the last change on the screen. */
 const CALM_MS = 700
 /** Under this zoom the text of a change is too small to read. */
@@ -19,21 +19,14 @@ const inFront = (): boolean => document.visibilityState === 'visible' && documen
 /** The width of the window does not change with the zoom, the width of its page does. */
 const zoom = (): number => (window.innerWidth > 0 ? window.outerWidth / window.innerWidth : 1)
 
-/** Every line of `el` is in the view, with nothing over it. */
-function wholeInView(el: Element, change: Element): boolean {
-  const lines = [...el.getClientRects()]
-  return (
-    lines.length > 0 &&
-    lines.every((r) =>
-      [r.left + 1, (r.left + r.right) / 2, Math.max(r.right - 1, r.left + 1)].every((x) =>
-        [r.top + 1, r.bottom - 1].every((y) => {
-          const top = document.elementFromPoint(x, y)
-          return top !== null && change.contains(top)
-        })
-      )
-    )
+/** A line is whole in the view, with nothing over it. */
+const inView = (r: DOMRect, change: Element): boolean =>
+  [r.left + 1, (r.left + r.right) / 2, Math.max(r.right - 1, r.left + 1)].every((x) =>
+    [r.top + 1, r.bottom - 1].every((y) => {
+      const top = document.elementFromPoint(x, y)
+      return top !== null && change.contains(top)
+    })
   )
-}
 
 export interface ChangeReview {
   /** The parts of the open change that were not on the screen yet. */
@@ -60,8 +53,9 @@ export function useChangeReview(
 ): ChangeReview {
   const seen = ref<ReadonlySet<number>>(new Set())
   const tooSmall = ref(false)
-  /** Since when each part is whole in view. */
-  const since = new Map<number, number>()
+  /** Lines of the parts that are not seen yet: since when each is in view, and those that were long enough. */
+  const since = new Map<string, number>()
+  const seenLines = new Set<string>()
   let changedAt = performance.now()
   let beganAt: number | undefined
   let lookedAt = 0
@@ -71,7 +65,15 @@ export function useChangeReview(
     changedAt = performance.now()
   }
   const change = (): Element | null | undefined => list.value?.querySelector('[data-change]')
-  const partsOf = (el: Element): Element[] => [...el.querySelectorAll('[data-part]')]
+  const partsOf = (el: Element): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>('[data-part]')
+  ]
+  /** The lines of a part as they are drawn now. Another width draws other lines, with other keys. */
+  const linesOf = (part: Element, i: number, el: Element): { key: string; r: DOMRect }[] =>
+    [...part.getClientRects()].map((r, k, all) => ({
+      key: `${i} ${k}/${all.length} ${el.clientWidth}`,
+      r
+    }))
 
   /** A row that moved, or came, is under a pointer that was on another one. */
   function lookAtRows(): void {
@@ -92,23 +94,40 @@ export function useChangeReview(
     tooSmall.value = !!el && zoom() < LEAST_ZOOM
     if (!el || tooSmall.value || !inFront()) return since.clear()
     if (seen.value.size >= count.value) return
-    const inView = new Set<number>()
+    const counting = new Set<string>()
+    const done: number[] = []
     for (const [i, part] of partsOf(el).entries()) {
       if (seen.value.has(i)) continue
-      if (inView.size === AT_ONCE || part.getBoundingClientRect().top > window.innerHeight) break
-      if (wholeInView(part, el)) inView.add(i)
+      if (counting.size === AT_ONCE || part.getBoundingClientRect().top > window.innerHeight) break
+      const lines = linesOf(part, i, el)
+      for (const { key, r } of lines) {
+        if (counting.size === AT_ONCE) break
+        if (seenLines.has(key) || !inView(r, el)) continue
+        counting.add(key)
+        if (!since.has(key)) since.set(key, now)
+        if (now - since.get(key)! >= WHOLE_MS) seenLines.add(key)
+      }
+      if (lines.length > 0 && lines.every(({ key }) => seenLines.has(key))) done.push(i)
     }
-    for (const i of since.keys()) if (!inView.has(i)) since.delete(i)
-    for (const i of inView) if (!since.has(i)) since.set(i, now)
-    const done = [...inView].filter((i) => now - since.get(i)! >= WHOLE_MS)
+    for (const key of since.keys()) if (!counting.has(key)) since.delete(key)
     if (done.length > 0) seen.value = new Set([...seen.value, ...done])
   }
 
   function showNext(): void {
-    const el = change()
-    const next = el && partsOf(el).find((_, i) => !seen.value.has(i))
-    if (next && !wholeInView(next, el)) next.scrollIntoView({ block: 'start' })
     changed()
+    const el = change()
+    const parts = el ? partsOf(el) : []
+    const i = parts.findIndex((_, n) => !seen.value.has(n))
+    if (!el || i < 0) return
+    const lines = linesOf(parts[i], i, el)
+    const next = lines.find(({ key }) => !seenLines.has(key))
+    if (!next || lines.every(({ key, r }) => seenLines.has(key) || inView(r, el))) return
+    // Right under what stays at the top of the view.
+    const over = [...(list.value?.querySelectorAll('[data-over]') ?? [])]
+      .map((o) => o.getBoundingClientRect().height)
+      .reduce((a, b) => a + b, 0)
+    parts[i].style.scrollMarginTop = `${over - (next.r.top - lines[0].r.top)}px`
+    parts[i].scrollIntoView({ block: 'start' })
   }
 
   // Another change, or the same one with other words: it is read from its start, and nothing of it was seen.
@@ -116,6 +135,7 @@ export function useChangeReview(
     face,
     async () => {
       seen.value = new Set()
+      seenLines.clear()
       since.clear()
       changed()
       await nextTick()

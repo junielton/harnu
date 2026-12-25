@@ -563,6 +563,7 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                 data-dsqa-part="proposal-row"
                 class="line-row min-h-14"
                 :data-open="openId === p.id ? '' : undefined"
+                :data-over="openId === p.id ? '' : undefined"
               >
                 <button
                   type="button"
@@ -602,6 +603,7 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                 <p
                   v-if="progress"
                   id="proposal-progress"
+                  data-over
                   data-dsqa-part="proposal-progress"
                   role="status"
                   class="progress pb-1.5 tabular-nums"
@@ -631,7 +633,7 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
                         {{ $t('automations.bot.nothingLeft') }}
                       </dd>
                       <dd v-else dir="ltr">
-                        <span v-for="part in side.parts" :key="part.n" data-part class="part"
+                        <span v-for="part in side.parts" :key="part.n" data-part
                           ><span
                             v-for="(text, k) in part.texts"
                             :key="k"
@@ -807,10 +809,6 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
   z-index: 1;
   top: 38px;
   background: var(--color-sidebar);
-}
-/* A part that is gone to stands under both. */
-.part {
-  scroll-margin-top: 88px;
 }
 .change {
   display: grid;
