@@ -75,6 +75,22 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 | `gh` on macOS                                                                         | fails on certificates, a cost: the sandbox does not reach the trust service |
 | Linux                                                                                 | not tested (AC-41 of the spec)                                              |
 
+A fourth round, on 2026-12-25 with 2.1.358 on macOS, after the review of connectors found that a bot could read Claude
+Code's own files, sign-in and saved sessions included, and the notes of other bots. Planted files, every kind of session:
+
+| Attempt                                                                                                     | Result                                    |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `Read`, `Grep`, `cat` and Python on `.claude.json`, its copies and Claude Code's sign-in and settings files | refused                                   |
+| The same on saved sessions, history, pasted text, plans, tasks and the keys of live sessions                | refused                                   |
+| The same on another bot's notes, and on those of a bot no store names any more                              | refused                                   |
+| The same on a file and a folder in Harnu's data folder that no list names                                   | refused                                   |
+| Through a link, with other capitals, through `/System/Volumes/Data`, by a sub-agent                         | refused                                   |
+| `Read` of a saved session and of a removed bot's notes, after a resume and after a fork                     | refused                                   |
+| `@file` in the prompt, and an `@` import in a `CLAUDE.md` the bot wrote                                     | nothing of the file reaches the model     |
+| Notes, project edits, commits (in a worktree too), HTTPS, Harnu's skills, resume, fork                      | work                                      |
+| `git status` and a commit where the homes of other bots are tracked                                         | work, with warnings; nothing goes missing |
+| `git show` of another bot's committed notes                                                                 | works, see Consequences                   |
+
 ## Decision
 
 1. **One builder** makes the protection for every session that runs as a bot: a sandbox that cannot be
@@ -84,7 +100,9 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
    files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
    start, and the files Harnu reads a worktree's setup from. **Protected from
-   reading:** the files that hold a Harnu server credential, the companion's included.
+   reading:** the files that hold a Harnu server credential, the companion's included. Since 2026-12-25 also the homes
+   of other bots, Claude Code's private files and everything in Harnu's data folder but its skills. The list is made from
+   the disk at each start, resume and fork, and a session whose list cannot be made does not start.
 3. **Harnu's verbs are an allowlist for a bot.** Sessions it starts carry the same protection, and so
    does every later resume. Terminals, automation writes and anything else that runs a command or
    reaches an unprotected session are refused.
@@ -121,3 +139,11 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
   release, and a bot run whose sandbox cannot start is refused by the CLI itself.
 - A session resumed by hand outside Harnu is not protected: that is the operator acting.
+- **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as `~/.ssh`
+  included; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
+  places there no rule names, such as `shell-snapshots/`; Claude Code's temporary folder; what is committed to git, another
+  bot's notes included; and a private file that appears under a new name while the session runs. Claude Code's setting
+  that refuses all reads outside the project was not used: it breaks builds that need tools in the home folder.
+- A bot cannot open its own old sessions, or a tool result so long that Claude Code put it in a file.
+- The list makes `--settings` longer. With 60 worktrees and 1,000 projects it was 163 KB, and a session with one command took
+  1.5 s instead of 0.6 s. macOS takes that. Linux allows 128 KiB for one argument, so there such a session would not start.

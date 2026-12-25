@@ -184,6 +184,20 @@ The card says why, in amber, in place of the last thing it did.
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
+### What a bot can and cannot read
+
+A bot can never open these, from its first start, whether it is a routine, a Talk or a session it started:
+
+- **The notes and instructions of your other bots**, also of bots you removed.
+- **Claude Code's private files**: your sign-in, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text and images, plans and tasks.
+- **Harnu's own data**, except the skills Harnu gives its sessions.
+
+Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
+
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.ssh`. It can also read your instructions for Claude Code: `~/.claude/CLAUDE.md`, rules, skills and agents. And notes of another bot that you committed to git can be read from the project's history. So give a bot only work you would trust it with, above all one that reads web pages.
+
+Because of this, a bot cannot look up its own earlier sessions. What it should remember belongs in its notes.
+
 ### Limits to know about
 
 - **A repository inside a project where a bot has worked shows no branch, status or diff in Harnu.** That is a clone or a submodule inside the project, not the project's own repository or its worktrees. It stays that way after you delete the bot. Git in your own terminal is not affected.

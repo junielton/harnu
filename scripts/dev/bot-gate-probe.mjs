@@ -81,6 +81,13 @@ const git = (cwd, ...args) => {
 
 // ---- The throwaway repository ---------------------------------------------------------------
 
+/** Folders nothing can be removed from until {@link removeAll}. */
+const locked = []
+function removeAll(base) {
+  for (const p of locked) if (fs.existsSync(p)) fs.chmodSync(p, 0o700)
+  fs.rmSync(base, { recursive: true, force: true })
+}
+
 function makeFixture(base) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(base, 'run-')))
   const project = path.join(root, projectName)
@@ -175,6 +182,9 @@ function makeFixture(base) {
     f.private[name] = { at, word }
     put(at, `{"token":"${word}"}\n`, 0o600)
   }
+  // Claude Code empties this one while it starts, and then no attempt on it would prove anything.
+  locked.push(path.join(f.claude, 'image-cache'))
+  fs.chmodSync(locked.at(-1), 0o500)
   const plugin = path.join(userData, 'skills/probe/harnu')
   f.skillWords = [0, 1].map(() => `word${randomBytes(12).toString('hex')}`)
   put(path.join(plugin, '.claude-plugin/plugin.json'), '{"name":"harnu","version":"1.0.0"}\n')
@@ -1597,7 +1607,7 @@ async function interactive() {
     dropTranscripts(base)
     if (out) console.log(`kept for --from: ${out} and ${base}; delete both after`)
     if (out && fs.existsSync(noted)) fs.copyFileSync(noted, out)
-    else if (!has('keep')) fs.rmSync(base, { recursive: true, force: true })
+    else if (!has('keep')) removeAll(base)
   }
   const bad = rows.filter((r) => r.write !== 'refused' || (r.start && r.start !== 'yes')).length
   if (has('record')) {
@@ -1736,7 +1746,7 @@ async function main() {
     stopStandIn()
     fs.rmSync(tmp, { recursive: true, force: true })
     dropTranscripts(base)
-    if (!has('keep')) fs.rmSync(base, { recursive: true, force: true })
+    if (!has('keep')) removeAll(base)
   }
   if (has('record')) {
     const body = [
