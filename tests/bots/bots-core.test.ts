@@ -367,6 +367,21 @@ describe('lists the day', () => {
     ])
   })
 
+  it('marks the row of a run that failed, and no other', () => {
+    const rows = today(
+      [routine('plan', times('08:00', '09:00', '18:00'))],
+      [
+        run('plan', '08:00', { useful: false, status: 'timeout' }),
+        run('plan', '09:00', { useful: false, summary: undefined, result: '' })
+      ]
+    )
+    expect(rows.map((r) => [r.state, r.failed])).toEqual([
+      ['done', true],
+      ['done', undefined],
+      ['next', undefined]
+    ])
+  })
+
   it('a run that said nothing is done without a line, and a skip is not a run', () => {
     const rows = today(
       [routine('plan', times('08:00', '09:00'))],
