@@ -165,6 +165,7 @@ A bot cannot change its own instructions or routines. It can suggest a change, a
 
 - **Click a suggestion** to see what would change: the text as it is now, and as it would be. Harnu works this out itself from the files, so read it rather than the title, which the bot wrote.
 - **Accept** on a closed suggestion opens it first. Press it again to apply the change.
+- **Go by the line under the title, not by the title.** The bot writes the title. Harnu writes the line under it: which routine changes, by its real name, and what in it, or `bot.md`. It stays beside **Accept** while you read.
 - **All of a change must have been on your screen before Accept applies it.** Harnu cuts the change into small parts, and each one has to stay in view for a second. While some are left, **Accept** takes you to the next one, and a line says how many there are still to see. You can scroll through it yourself instead. A very long change takes long to accept; there is no way around that. If the text is too small to read, Harnu asks you to zoom in. Harnu knows what was on the screen, not whether you read it.
 - **A press right after something changed does nothing.** Holding a key or a double click cannot answer a suggestion you did not see. Wait a moment and press again.
 - **No** removes the suggestion and changes nothing. If the bot makes the same suggestion again in the next 30 days, Harnu ignores it.
