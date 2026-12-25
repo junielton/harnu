@@ -87,6 +87,7 @@ interface TodayRow {
   automationId: string
   at: number // the planned time, when Run now was pressed, or the end of any other run
   state: 'done' | 'running' | 'missed' | 'next' | 'later'
+  failed?: true // with done: the run failed
   line?: string
   result?: string
 }
@@ -122,7 +123,7 @@ interface BotRow {
   them, and `more` is the second line, on Linux only.
 
 - **Rows of today**, local day, by time. A routine with times: one row per time. It is `done` when a run for it
-  ended, whatever the outcome, with the failure as its line; `running`; `missed` when the time passed and no run
+  ended, whatever the outcome, with the failure as its line and `failed`; `running`; `missed` when the time passed and no run
   started, shown as "Did not run"; `next` for the first one to come in the whole bot; `later` for the others. A
   routine that is off or paused gives rows only for runs it had. A routine every few minutes or on events: one
   `done` row per useful run or failure, and no row for the future. With several projects, one row per time, with
@@ -228,6 +229,12 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   When it does not say its folder, its `.json` being the damaged file for one, it covers every folder. Only a repo bot
   whose project is still there, and is no link, covers just its repository then. A refusal names the bot, or "a bot",
   never an id.
+- **How long the lock lasts, and how it ends.** What is remembered of a record that is gone lasts until Harnu
+  restarts; from then on nothing names its sessions as a bot's, and they resume without the gate. A damaged record is
+  read again at every look, so its lock outlives a restart: it ends when every file of that record (`.json`, `.starts`
+  and `.turns`), and the bot's folder when no other record is in it, is deleted by hand **and** Harnu restarts. Its
+  sessions then resume without the gate too. No button does this in this phase. New sessions and new Talks start
+  throughout.
 - **An operator's session opened with `/resume` in a Talk** is noted in `.starts` like any other, so it is the
   bot's from then on. Nothing removes an id.
 - **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
