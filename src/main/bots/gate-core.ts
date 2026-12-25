@@ -152,13 +152,21 @@ function protectedFromReading(input: GateInput): RulePath[] {
 
 /**
  * `Edit(//abs/file)` or `Edit(//abs/folder/**)`: the leading `//` is what makes a rule absolute. A rule is a
- * pattern, so the characters that mean something in one are escaped: unescaped, a rule for `/a/[x]/bot.md`
- * never matches that file, and a deny rule that matches nothing protects nothing (measured, 2.1.358).
+ * pattern, so the characters that mean something in one are escaped, or a rule for `/a/[x]/bot.md` would
+ * never match that file. `\?` and `\\` match nothing at all in Claude Code (measured, 2.1.358), and there
+ * the two kinds of rule go opposite ways, each to the side that keeps a bot out.
  */
-function pathRule(tool: 'Edit' | 'Read', p: RulePath): string {
-  const literal = p.path.replace(/[\\*?[\]]/g, '\\$&')
-  return `${tool}(/${literal}${p.kind === 'folder' ? '/**' : ''})`
-}
+const pathRule =
+  (written: Record<string, string>) =>
+  (tool: 'Edit' | 'Read', p: RulePath): string => {
+    const literal = p.path.replace(/[\\?*[\]]/g, (c) => written[c] ?? `\\${c}`)
+    return `${tool}(/${literal}${p.kind === 'folder' ? '/**' : ''})`
+  }
+
+/** A deny rule that matches nothing refuses nothing: `?` is any one character, the real one included. */
+const denyRule = pathRule({ '?': '?', '\\': '?' })
+/** An allow rule must open that folder and no neighbour: these two are the character itself. */
+const allowRule = pathRule({ '?': '\\x3f', '\\': '\\x5c' })
 
 /** Quote for `sh`: the data folder of macOS has a space in it. */
 function shQuote(s: string): string {
@@ -201,13 +209,13 @@ export function buildGate(input: GateInput): Gate {
   const settings: Record<string, unknown> = {
     permissions: {
       allow: [
-        ...[...notes, ...(shell ? [folder(workFolder)] : [])].map((p) => pathRule('Edit', p)),
+        ...[...notes, ...(shell ? [folder(workFolder)] : [])].map((p) => allowRule('Edit', p)),
         ...tools.filter((t) => !WRITES_FILES.includes(t)),
         ...verbs.map((v) => `mcp__harnu__${v}`)
       ],
       deny: [
-        ...denyWrite.map((p) => pathRule('Edit', p)),
-        ...denyRead.map((p) => pathRule('Read', p))
+        ...denyWrite.map((p) => denyRule('Edit', p)),
+        ...denyRead.map((p) => denyRule('Read', p))
       ],
       disableBypassPermissionsMode: 'disable'
     },

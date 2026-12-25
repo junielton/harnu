@@ -12,9 +12,8 @@
 import { promises as fs, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
-import { getFleetFolders, lastScanOk } from '../fleet-model'
+import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
-import { claudeProjectsRoot } from '../providers/claude/paths'
 import { generalHome, nearestReal } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -39,7 +38,7 @@ async function entriesOf(at: string): Promise<Dirent[]> {
 // ---- Other bots ------------------------------------------------------------------------------
 
 /** No folder there, for a bot as for Harnu. */
-const ABSENT: readonly (string | undefined)[] = ['ENOENT', 'ENOTDIR', 'ELOOP']
+export const ABSENT: readonly (string | undefined)[] = ['ENOENT', 'ENOTDIR', 'ELOOP']
 
 /**
  * The homes in `project`'s bots folder, or in the general one. A bot can write in a project, so a link it
@@ -101,7 +100,7 @@ export async function knownFolders(userData: string): Promise<string[]> {
   }
   if (!kept.every((p) => typeof p === 'string')) throw new Unlisted(file)
   const seen = (await getFleetFolders()).map((f) => f.path)
-  if (!lastScanOk()) throw new Unlisted(claudeProjectsRoot())
+  if (!lastScanOk()) throw new Unlisted(fleetProjectsRoot())
   return [...new Set([...kept, ...seen])]
 }
 
@@ -119,11 +118,21 @@ const CLAUDE_FOLDERS = [
   'debug',
   'jobs',
   'sessions',
-  'daemon'
+  'daemon',
+  'ide'
 ]
 const CONFIG = '.claude.json'
 /** The files there that hold keys or prompts. A name that contains one of these is a copy of it. */
-const CLAUDE_FILES = ['.credentials.json', 'settings.json', 'history.jsonl', CONFIG, '.config.json']
+const CLAUDE_FILES = [
+  '.credentials.json',
+  'settings.json',
+  'settings.local.json',
+  'history.jsonl',
+  CONFIG,
+  '.config.json'
+]
+/** On macOS its sign-in is in here, and any command could ask for it by name. So is every other password. */
+const KEYCHAINS = path.join('Library', 'Keychains')
 
 /** Claude Code's instructions and tools for a session, staged by Harnu: the only part a bot reads. */
 const SKILLS = 'skills'
@@ -164,7 +173,7 @@ export async function privateFiles(input: {
   configDir?: string
 }): Promise<CredentialPath[]> {
   const home = await nearestReal(homedir())
-  const usual = path.dirname(claudeProjectsRoot())
+  const usual = path.dirname(fleetProjectsRoot())
   const configs = new Set(
     await Promise.all([usual, ...(input.configDir ? [input.configDir] : [])].map(nearestReal))
   )
@@ -172,6 +181,7 @@ export async function privateFiles(input: {
   const inData = (await entriesOf(data)).map((e) => e.name).filter((n) => n !== SKILLS)
   const lists = await Promise.all([
     filesIn(home, [CONFIG]),
+    placesOf(home, KEYCHAINS, 'folder'),
     ...[...configs].flatMap((dir) => [
       filesIn(dir, CLAUDE_FILES),
       ...CLAUDE_FOLDERS.map((n) => placesOf(dir, n, 'folder'))

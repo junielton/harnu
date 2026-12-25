@@ -440,6 +440,20 @@ describe('keeps bots', () => {
     expect((await onDisk()).version).toBe(2)
   })
 
+  it('keeps the homes of removed bots, and one it cannot read makes the store read-only', async () => {
+    const gone = { id: 'b-9', home: '/w/portal/.harnu/bots/eve' }
+    await change((s) => ({ ...s, bots: [bot] }))
+    await change((s) => ({ ...s, removedBots: [gone] }))
+    await change((s) => ({ ...s, bots: [], automations: [one] }))
+    expect((await openAutomationsStore(file)).state().removedBots).toEqual([gone])
+    for (const bad of [[{ id: 'b-9' }], [{ ...gone, home: 'eve' }], [gone, null], 'text']) {
+      const body = JSON.stringify({ version: 2, automations: [one], removedBots: bad })
+      await fs.writeFile(file, body)
+      expect((await openAutomationsStore(file)).readOnly, JSON.stringify(bad)).toMatch(/bot/)
+      expect(await fs.readFile(file, 'utf8')).toBe(body)
+    }
+  })
+
   it('a bot that cannot be read makes the store read-only, and the file is not touched', async () => {
     const bots = path.dirname(bot.folder)
     for (const bad of [
