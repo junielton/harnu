@@ -3,7 +3,7 @@
  * of the open change must have been on the screen, and the press must be a new one, made after what is there now
  * came to be there. The screen is looked at a few times a second; nothing here knows what was read.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
 const LOOK_MS = 200
 /** A line counts after it was whole in view this long, without a break; a part does when all its lines did. */
@@ -14,17 +14,19 @@ const AT_ONCE = 40
 const CALM_MS = 700
 /** Under this zoom the text of a change is too small to read. */
 const LEAST_ZOOM = 0.75
+/** The window rounds its width: at exactly 75% it says 0.7499. */
+const ZOOM_SLACK = 0.005
 
 const inFront = (): boolean => document.visibilityState === 'visible' && document.hasFocus()
 /** The width of the window does not change with the zoom, the width of its page does. */
 const zoom = (): number => (window.innerWidth > 0 ? window.outerWidth / window.innerWidth : 1)
 
 /** A line is whole in the view, with nothing over it. */
-const inView = (r: DOMRect, change: Element): boolean =>
+const inView = (r: DOMRect, box: Element): boolean =>
   [r.left + 1, (r.left + r.right) / 2, Math.max(r.right - 1, r.left + 1)].every((x) =>
     [r.top + 1, r.bottom - 1].every((y) => {
       const top = document.elementFromPoint(x, y)
-      return top !== null && change.contains(top)
+      return top !== null && box.contains(top)
     })
   )
 
@@ -65,15 +67,21 @@ export function useChangeReview(
     changedAt = performance.now()
   }
   const change = (): Element | null | undefined => list.value?.querySelector('[data-change]')
-  const partsOf = (el: Element): HTMLElement[] => [
-    ...el.querySelectorAll<HTMLElement>('[data-part]')
+  /** What is changed, in the row that stays on top, and then the change itself. */
+  const partsOf = (): HTMLElement[] => [
+    ...(list.value?.querySelectorAll<HTMLElement>('[data-part]') ?? [])
   ]
+  const boxOf = (part: Element): Element => part.closest('[data-target], [data-change]') ?? part
   /** The lines of a part as they are drawn now. Another width draws other lines, with other keys. */
-  const linesOf = (part: Element, i: number, el: Element): { key: string; r: DOMRect }[] =>
-    [...part.getClientRects()].map((r, k, all) => ({
-      key: `${i} ${k}/${all.length} ${el.clientWidth}`,
+  const linesOf = (part: Element, i: number): { key: string; r: DOMRect }[] => {
+    const all = [...part.getClientRects()]
+    // An empty box at the end of the line before is no line, and going to the part does not go to it.
+    const drawn = all.filter((r) => r.width > 0)
+    return (drawn.length > 0 ? drawn : all).map((r, k, { length }) => ({
+      key: `${i} ${k}/${length} ${boxOf(part).clientWidth}`,
       r
     }))
+  }
 
   /** A row that moved, or came, is under a pointer that was on another one. */
   function lookAtRows(): void {
@@ -91,18 +99,19 @@ export function useChangeReview(
     if (now - lookedAt > LOOK_MS * 3) since.clear()
     lookedAt = now
     const el = change()
-    tooSmall.value = !!el && zoom() < LEAST_ZOOM
+    tooSmall.value = !!el && zoom() < LEAST_ZOOM - ZOOM_SLACK
     if (!el || tooSmall.value || !inFront()) return since.clear()
     if (seen.value.size >= count.value) return
     const counting = new Set<string>()
     const done: number[] = []
-    for (const [i, part] of partsOf(el).entries()) {
+    for (const [i, part] of partsOf().entries()) {
       if (seen.value.has(i)) continue
       if (counting.size === AT_ONCE || part.getBoundingClientRect().top > window.innerHeight) break
-      const lines = linesOf(part, i, el)
+      const lines = linesOf(part, i)
+      const box = boxOf(part)
       for (const { key, r } of lines) {
         if (counting.size === AT_ONCE) break
-        if (seenLines.has(key) || !inView(r, el)) continue
+        if (seenLines.has(key) || !inView(r, box)) continue
         counting.add(key)
         if (!since.has(key)) since.set(key, now)
         if (now - since.get(key)! >= WHOLE_MS) seenLines.add(key)
@@ -115,34 +124,49 @@ export function useChangeReview(
 
   function showNext(): void {
     changed()
-    const el = change()
-    const parts = el ? partsOf(el) : []
-    const i = parts.findIndex((_, n) => !seen.value.has(n))
-    if (!el || i < 0) return
-    const lines = linesOf(parts[i], i, el)
-    const next = lines.find(({ key }) => !seenLines.has(key))
-    if (!next || lines.every(({ key, r }) => seenLines.has(key) || inView(r, el))) return
+    const parts = partsOf()
+    /** The first line of these parts that was not seen, when it has to be gone to. */
+    const nextIn = (
+      box: Element | null | undefined
+    ): { part: HTMLElement; down: number } | null => {
+      const i = parts.findIndex((p, n) => boxOf(p) === box && !seen.value.has(n))
+      if (!box || i < 0) return null
+      const lines = linesOf(parts[i], i)
+      const next = lines.find(({ key }) => !seenLines.has(key))
+      if (!next || lines.every(({ key, r }) => seenLines.has(key) || inView(r, box))) return null
+      return { part: parts[i], down: next.r.top - lines[0].r.top }
+    }
+    // A long name scrolls on its own, so that it never fills the view.
+    const target = list.value?.querySelector('[data-target]')
+    const name = nextIn(target)
+    if (target && name) target.scrollTop = name.down
+    const next = nextIn(change())
+    if (!next) return
     // Right under what stays at the top of the view.
-    const over = [...(list.value?.querySelectorAll('[data-over]') ?? [])]
-      .map((o) => o.getBoundingClientRect().height)
-      .reduce((a, b) => a + b, 0)
-    parts[i].style.scrollMarginTop = `${over - (next.r.top - lines[0].r.top)}px`
-    parts[i].scrollIntoView({ block: 'start' })
+    const over = list.value?.querySelector('[data-over]')?.getBoundingClientRect().height ?? 0
+    next.part.style.scrollMarginTop = `${over - next.down}px`
+    next.part.scrollIntoView({ block: 'start' })
   }
 
-  // Another change, or the same one with other words: it is read from its start, and nothing of it was seen.
+  // Another change, or the same one with other words: nothing of it was seen.
   watch(
     face,
-    async () => {
+    () => {
       seen.value = new Set()
       seenLines.clear()
       since.clear()
       changed()
-      await nextTick()
+    },
+    { flush: 'sync' }
+  )
+  // It is read from its start, which is there once it is drawn.
+  watch(
+    face,
+    () => {
       if (face.value !== undefined) showNext()
       look()
     },
-    { flush: 'sync' }
+    { flush: 'post' }
   )
 
   let timer: ReturnType<typeof setInterval> | undefined

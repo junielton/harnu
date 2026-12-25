@@ -35,12 +35,14 @@ const LATIN = /\p{Script=Latin}/u
 /** The alphabets with letters that look like Latin ones. */
 const ALIKE =
   /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]/gu
-/** Letters that run from right to left, with the spaces between them; and Arabic digits, which are no such letters. */
-const RTL = String.raw`(?:(?![\p{Nd}\p{P}\p{S}])[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe\u{10800}-\u{10fff}\u{1e800}-\u{1efff}])`
-const ALONE = new RegExp(
-  String.raw`(?<rtl>${RTL}(?:[${'\\p{M}'} ]*${RTL})*)|[\u0660-\u0669\u06f0-\u06f9\u{10d30}-\u{10d39}\u{1e950}-\u{1e959}]+`,
-  'gu'
-)
+/** Digits and number signs that do not run from right to left themselves, but change places beside what does. */
+const NUMBER = String.raw`[\u0660-\u0669\u066b\u066c\u06f0-\u06f9\u{10d30}-\u{10d39}\u{10d40}-\u{10d49}\u{10e60}-\u{10e7e}]`
+/**
+ * Anything else of the blocks that Unicode keeps for writing from right to left: letters, digits, punctuation and
+ * signs. Every character of the classes R, AL and AN is in them, but U+200F, which is drawn as its code.
+ */
+const RTL = String.raw`(?:(?!${NUMBER})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe\u{10800}-\u{10fff}\u{1e800}-\u{1efff}])`
+const ALONE = new RegExp(String.raw`(?<rtl>${RTL}(?:[\p{M} ]*${RTL})*)|${NUMBER}+`, 'gu')
 
 /** Text with no hidden character: what stands alone in it, and what only looks like a Latin letter. */
 function plainParts(text: string): TextPart[] {
@@ -119,6 +121,8 @@ export interface ChangePair {
 export interface ShownChange {
   /** The routine it changes, by its present name; none for `bot.md`, '' for a routine that is gone. */
   routine?: string
+  /** The fields of the routine it changes. */
+  fields?: string[]
   pairs: ChangePair[]
   /** Whether it can be applied to what is there now; undefined while that is not read. */
   fits?: boolean
@@ -200,6 +204,7 @@ export function changeOf(
   }
   return {
     routine: a?.name ?? '',
+    fields: fields.map(([label]) => label),
     pairs: fields.map(([label, before, after]) =>
       pairOf(before ?? '', after, fields.length > 1 ? label : undefined)
     ),
