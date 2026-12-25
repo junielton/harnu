@@ -570,6 +570,14 @@ export function onAutomationsChange(listener: () => void): () => void {
   return () => changeListeners.delete(listener)
 }
 
+const botRunListeners = new Set<(botId: string) => void>()
+
+/** Automations P8: told when a run of a bot's routine has ended. */
+export function onBotRunEnd(listener: (botId: string) => void): () => void {
+  botRunListeners.add(listener)
+  return () => botRunListeners.delete(listener)
+}
+
 function emitChanged(): void {
   for (const listener of changeListeners) listener()
 }
@@ -781,6 +789,9 @@ async function completeTick(
     await notifySelf(worker, runNotificationText(run), run.status === 'ok' ? 'info' : 'warning')
   }
   emitChanged()
+  if (automation?.ownerBot !== undefined) {
+    for (const listener of botRunListeners) listener(automation.ownerBot)
+  }
 }
 
 function finishLiveTick(key: string, exitCode: number | null): void {
