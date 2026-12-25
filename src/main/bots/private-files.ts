@@ -58,6 +58,8 @@ async function homesIn(bots: string, own: string, project?: string): Promise<str
     if (holds(bots, own)) throw new Unlisted(bots)
     return [bots]
   }
+  // One entry for the whole folder: homes can be committed, and then every worktree has them all.
+  const whole = inPlace && !holds(at, own) && entries.some((e) => e.isDirectory())
   const homes = await Promise.all(
     entries.map(async (e): Promise<string[]> => {
       const named = path.join(at, e.name)
@@ -68,7 +70,7 @@ async function homesIn(bots: string, own: string, project?: string): Promise<str
       return real && rules ? [...new Set([named, real])] : []
     })
   )
-  return homes.flat()
+  return [...(whole ? [at] : []), ...homes.flat().filter((p) => !whole || !holds(at, p))]
 }
 
 /**
