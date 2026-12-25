@@ -5059,6 +5059,7 @@
       "noSandbox": "{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands",
       "noSandboxLinux": "Install what is missing: {command}",
       "cannotStart": "bubblewrap is installed, but this system does not let it start.",
+      "talkReadOnly": "{bot} is read only here, because this computer cannot protect its rules while it runs commands.",
       "badHome": "{path} is a link to another place, so {bot} does not run.",
       "homeGone": "{path} is missing, so {bot} does not run. Save its instructions to create it again.",
       "homeFailed": "Harnu cannot read or create {path}, so {bot} does not run.",

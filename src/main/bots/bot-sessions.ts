@@ -84,19 +84,27 @@ export const BOT_REFUSAL_ENGLISH: Readonly<Record<BotRefusalKey, string>> = ENGL
 const fill = (text: string, params: Record<string, string>): string =>
   text.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? '')
 
-/** The second line of `noSandbox`, by what the check said (contracts §4). */
+/** What is said when there is no sandbox: of a Talk, and the second line, by what the check said (contracts §4). */
 const SANDBOX_ENGLISH = {
+  talkReadOnly:
+    '{bot} is read only here, because this computer cannot protect its rules while it runs commands.',
   noSandboxLinux: 'Install what is missing: {command}',
   cannotStart: 'bubblewrap is installed, but this system does not let it start.'
 } as const
 export const BOT_SANDBOX_ENGLISH: Readonly<Record<keyof typeof SANDBOX_ENGLISH, string>> =
   SANDBOX_ENGLISH
 
-/** What to do about a missing sandbox, as a key of `automations.bot.*`; undefined off Linux. */
+/** A sentence for the operator: a key of `automations.bot.*` and what fills it. */
+export interface BotLine {
+  key: string
+  params: Record<string, string>
+}
+
+/** What to do about a missing sandbox; undefined off Linux. */
 export function sandboxLine(
   why: Extract<SandboxCheck, { ok: false }>['why'],
   command?: string
-): { key: keyof typeof SANDBOX_ENGLISH; params: Record<string, string> } | undefined {
+): (BotLine & { key: 'noSandboxLinux' | 'cannotStart' }) | undefined {
   if (why === 'cannot-start') return { key: 'cannotStart', params: {} }
   if (why !== 'missing' || process.platform !== 'linux') return undefined
   return { key: 'noSandboxLinux', params: { command: command ?? 'bubblewrap, socat' } }
@@ -107,11 +115,20 @@ export function sandboxText(line: ReturnType<typeof sandboxLine>): string | unde
   return line && fill(SANDBOX_ENGLISH[line.key], line.params)
 }
 
-/** What the operator, or the calling session, reads. */
-export function refusalText(r: BotRefusal): string {
-  const more = r.sandbox && sandboxText(sandboxLine(r.sandbox.why, r.sandbox.command))
-  return [fill(ENGLISH[r.key], r.params), ...(more ? [more] : [])].join('\n')
+const withSandbox = (text: string, sandbox: BotRefusal['sandbox']): string => {
+  const more = sandbox && sandboxText(sandboxLine(sandbox.why, sandbox.command))
+  return [text, ...(more ? [more] : [])].join('\n')
 }
+
+/** What the operator, or the calling session, reads. */
+export const refusalText = (r: BotRefusal): string =>
+  withSandbox(fill(ENGLISH[r.key], r.params), r.sandbox)
+
+/** The first line of a Talk that is read only for want of a sandbox, or undefined. */
+export const talkReadOnlyText = (r: BotReady): string | undefined =>
+  r.column === 'talk-no-sandbox'
+    ? withSandbox(fill(SANDBOX_ENGLISH.talkReadOnly, { bot: r.bot.name }), r.sandbox)
+    : undefined
 
 const CODES: Record<BotRefusalKey, string> = {
   badHome: 'BOT_HOME_IS_LINK',
@@ -482,6 +499,8 @@ export interface BotReady {
   context?: string
   /** Its own `--mcp-config`, when it has verbs and the control server is up. */
   mcpConfigPath?: string
+  /** `talk-no-sandbox` only: what the check said. */
+  sandbox?: BotRefusal['sandbox']
 }
 
 const CONTEXT_KEYS: Record<string, BotRefusalKey> = {
@@ -523,6 +542,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
 
   let column: BotColumn =
     start.kind === 'child' ? 'child' : start.kind === 'talk' ? 'talk' : (start.mode ?? 'read-only')
+  let missing: BotRefusal['sandbox']
   if (needsSandbox(column)) {
     const sandbox = await sandboxNow()
     if (!sandbox.ok) {
@@ -533,6 +553,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
         }
       }
       column = 'talk-no-sandbox'
+      missing = sandbox
     }
   }
 
@@ -631,7 +652,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       gate,
       bot,
       ...(context !== undefined ? { context } : {}),
-      ...(mcpConfigPath ? { mcpConfigPath } : {})
+      ...(mcpConfigPath ? { mcpConfigPath } : {}),
+      ...(missing ? { sandbox: missing } : {})
     }
   } catch (e) {
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
@@ -685,6 +707,59 @@ export function terminalArgv(input: {
     ],
     ready.gate
   )
+}
+
+// ---- Talk --------------------------------------------------------------------------------------
+
+/** The Talks opened since Harnu started: the bot's name, by session id. Never forgotten: a row can be tried again. */
+const talks = new Map<string, string>()
+
+export interface OpenedTalk {
+  ok: true
+  /** Where the session opens. */
+  folder: string
+  /** The id its record waits for. */
+  sessionId: string
+  ready: BotReady
+}
+
+/**
+ * Open a Talk with a bot: every check of a start, and the record its session is known by. The window then
+ * starts an ordinary new session with that id, and {@link newSessionOwner} finds the record.
+ */
+export async function openTalk(botId: string): Promise<OpenedTalk | BotRefusal> {
+  const store = await storeNow()
+  if (!store) return refuse('storeUnread')
+  const bot = store.bots.find((b) => b.id === botId)
+  if (!bot) return refuse('gone')
+  const sessionId = randomUUID()
+  // The sidebar names a project by its real path.
+  const folder =
+    bot.home === 'repo' ? await nearestReal(bot.folder).catch(() => bot.folder) : botHome(bot)
+  const ready = await prepareBotSession({
+    botId,
+    kind: 'talk',
+    folder,
+    sessionId,
+    hookSettingsJson: null
+  })
+  if (!ready.ok) return ready
+  talks.set(sessionId, bot.name)
+  return { ok: true, folder, sessionId, ready }
+}
+
+/**
+ * Whose new session is about to start with an id the window sends: the bot's whose record waits for it, or
+ * nobody's (null). A Talk opened here whose record is not found does not start. A record that cannot be
+ * read holds back no other new session (contracts §4).
+ */
+export async function newSessionOwner(
+  sessionId: string
+): Promise<OwnedSession | BotRefusal | null> {
+  const { owner } = await readRecords(sessionId)
+  if (owner) return owner
+  const name = talks.get(sessionId.toLowerCase())
+  return name === undefined ? null : refuse('gateLost', { bot: name })
 }
 
 // ---- A child on its way ------------------------------------------------------------------------
@@ -804,6 +879,7 @@ export async function isBotChild(botId: string, sessionId: string): Promise<bool
 }
 
 export function resetBotSessionsForTests(): void {
+  talks.clear()
   starts.clear()
   awaited.clear()
   bound.clear()
