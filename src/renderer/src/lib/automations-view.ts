@@ -432,6 +432,10 @@ function promptText(a: AutomationView): string {
   return a.do.kind === 'prompt' ? a.do.prompt : `${a.do.goal}\n${a.do.brief}`
 }
 
+/** `s` without case or accents: how the search compares. */
+export const foldText = (s: string): string =>
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+
 /**
  * The automations the search keeps: the text in the name, a project's name or the prompt, case
  * and accents ignored. An empty search keeps every one.
@@ -441,14 +445,13 @@ export function filterAutomations(
   query: string,
   nameOf: (folder: string) => string
 ): AutomationView[] {
-  const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
-  const needle = fold(query.trim())
+  const needle = foldText(query.trim())
   if (!needle) return [...list]
   return list.filter(
     (a) =>
-      fold(a.name).includes(needle) ||
-      a.folders.some((f) => fold(nameOf(f)).includes(needle)) ||
-      fold(promptText(a)).includes(needle)
+      foldText(a.name).includes(needle) ||
+      a.folders.some((f) => foldText(nameOf(f)).includes(needle)) ||
+      foldText(promptText(a)).includes(needle)
   )
 }
 
