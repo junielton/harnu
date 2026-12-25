@@ -64,14 +64,14 @@ const stored = {
 }
 
 describe('unknown version', () => {
-  const body = JSON.stringify({ version: 2, automations: [stored], bots: [{ id: 'b' }] })
+  const body = JSON.stringify({ version: 3, automations: [stored], bots: [{ id: 'b' }] })
 
   it('opens read-only, refuses every save with a message and never touches the file', async () => {
     await fs.writeFile(file, body)
     const before = statSync(file).mtimeMs
 
     const store = await openAutomationsStore(file)
-    expect(store.readOnly).toMatch(/version 2/)
+    expect(store.readOnly).toMatch(/version 3/)
     expect(store.readOnly).toMatch(/update Harnu/i)
     // What can be read is shown.
     expect(store.state().automations.map((a) => a.id)).toEqual(['a-1'])
@@ -114,7 +114,7 @@ describe('unknown version', () => {
       h.ipc.get(channel)!(null, ...(args as never[]))
     try {
       await expect(call('automations:list')).resolves.toMatchObject({
-        readOnly: expect.stringMatching(/version 2/),
+        readOnly: expect.stringMatching(/version 3/),
         items: [{ id: 'a-1' }]
       })
       const refused = { code: 'AUTOMATIONS_READ_ONLY' }
