@@ -58,8 +58,12 @@ import {
   resumeOwner,
   expectStart,
   lostStart,
+  newSessionOwner,
   takeBotChild,
+  talkNotice,
+  talkReadOnlyText,
   terminalArgv,
+  type BotReady,
   type BotRefusal,
   type BotStart
 } from './bots/bot-sessions'
@@ -1906,14 +1910,19 @@ async function botCommandLine(
   opts: CreateOpts,
   kind: PtyKind,
   announce: () => void
-): Promise<{ args: string[] } | { refusal: BotRefusal } | null> {
+): Promise<{ args: string[]; ready: BotReady } | { refusal: BotRefusal } | null> {
   if (kind === 'shell') return null
   const cwd = resolveCwd(opts.cwd)
   const agent = (!!opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly
   const prompt = opts.bootOverride?.prePrompt
   const from = opts.claudeSessionId
   let start: Pick<BotStart, 'botId' | 'kind' | 'resumes' | 'parent'>
-  if (kind === 'claude-new') {
+  // A Talk's record waits for the id the window sends back.
+  const talk = kind === 'claude-new' && from ? await newSessionOwner(from) : null
+  if (talk) {
+    if ('ok' in talk) return { refusal: talk }
+    start = { botId: talk.botId, kind: talk.record.kind, resumes: talk.record }
+  } else if (kind === 'claude-new') {
     const child = takeBotChild({ sessionKey: opts.sessionKey, startId: opts.startId, agent })
     if (child === 'lost') return { refusal: lostStart() }
     if (!child) return null
@@ -1933,7 +1942,9 @@ async function botCommandLine(
   const sessionId = kind === 'claude-new' ? (from ?? randomUUID()) : randomUUID()
   // What a run of a routine starts is the run's own too, so it fires no trigger (P5 R-7).
   let ofRun = false
-  if (kind === 'claude-new') {
+  if (talk) {
+    if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, sessionId)
+  } else if (kind === 'claude-new') {
     // A bot's child holds no verbs, so a step's credential that waits for it is not given.
     const spawn = { agentControlled: !!opts.agentControlled, prompt }
     takePendingSpawn(opts.cwd ?? '', Date.now(), spawn)
@@ -1981,7 +1992,7 @@ async function botCommandLine(
   const refusal = await checkFinal(args, ready, cwd)
   if (refusal) return { refusal }
   announce()
-  return { args }
+  return { args, ready }
 }
 
 async function createPtyUnguarded(
@@ -2466,6 +2477,15 @@ async function createPtyUnguarded(
     // actually landed before it resolves a socket — a live PTY is not yet a
     // bound socket, but it is the precondition for one.
     resolveSessionReadyWaiters(opts.sessionKey)
+  }
+
+  // Automations P8 S-4: a Talk that is read only here says so in its first line, and in the window, because
+  // Claude's own screen covers that line.
+  const ready = bot && 'args' in bot && !noClaude ? bot.ready : undefined
+  const readOnly = ready && talkReadOnlyText(ready)
+  if (readOnly) {
+    inject(id, `\x1b[33m${readOnly.replaceAll('\n', '\r\n')}\x1b[0m\r\n`)
+    getWindow()?.webContents.send('bots:readOnly', talkNotice(ready))
   }
 
   // T389: the process behind `rec.pty` can be replaced ONCE by the sideload retry (below), so

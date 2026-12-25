@@ -1,8 +1,8 @@
 /**
  * Automations P8 S-2: the window's `bots:*` requests and their push (contracts §2).
  *
- * A bot and its routines change in one write of the automations store (`transactBots`). `bots:talk`
- * and `bots:proposal` come with their own slices.
+ * A bot and its routines change in one write of the automations store (`transactBots`).
+ * `bots:proposal` comes with its own slice.
  */
 
 import { ipcMain, type BrowserWindow } from 'electron'
@@ -22,6 +22,14 @@ import {
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
 import {
+  openTalk,
+  sandboxLine,
+  seeRecords,
+  talkNotice,
+  type BotLine,
+  type TalkNotice
+} from './bot-sessions'
+import {
   botHome,
   lastUseful,
   NAME_LIMIT,
@@ -37,7 +45,21 @@ import { createHome, generalHome, readBotHome, readInHome, saveHome } from './fi
 
 export type BotField = 'name' | 'home' | 'who' | 'routines' | 'connectors'
 /** `error` is a key of `automations.bot.*`; for `routines`, the sentence the automation save gives. */
-export type BotRefusal = { ok: false; field?: BotField; error: string }
+export type BotRefusal = {
+  ok: false
+  field?: BotField
+  error: string
+  /** `bots:talk` only: what fills the sentence of `error`, and a second line. */
+  params?: Record<string, string>
+  more?: BotLine
+}
+/** An opened Talk: the window starts a new session with this id in this folder. */
+export interface BotTalk extends Partial<TalkNotice> {
+  ok: true
+  folder: string
+  sessionId: string
+}
+export type { TalkNotice }
 
 export interface BotRow {
   bot: Bot
@@ -251,6 +273,17 @@ async function remove(id: unknown): Promise<{ ok: true } | BotRefusal> {
   return found ? { ok: true } : refuse('gone')
 }
 
+/** Open a session with a bot (contracts §2): its record is written, and nothing has started yet. */
+async function talk(id: unknown): Promise<BotTalk | BotRefusal> {
+  const opened = await openTalk(String(id))
+  if (!opened.ok) {
+    const more = opened.sandbox && sandboxLine(opened.sandbox.why, opened.sandbox.command)
+    return { ok: false, error: opened.key, params: opened.params, ...(more ? { more } : {}) }
+  }
+  const { folder, sessionId, ready } = opened
+  return { ok: true, folder, sessionId, ...talkNotice(ready) }
+}
+
 /** One save or removal at a time: a save looks at the store, then at the disk, then writes both. */
 let queue: Promise<unknown> = Promise.resolve()
 function inTurn<T>(job: () => Promise<T>): Promise<T> {
@@ -265,6 +298,8 @@ export function registerBotsIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('bots:get', (_e, id: unknown) => get(id))
   ipcMain.handle('bots:save', (_e, draft: unknown) => inTurn(() => save(draft)))
   ipcMain.handle('bots:remove', (_e, id: unknown) => inTurn(() => remove(id)))
+  ipcMain.handle('bots:talk', (_e, id: unknown) => talk(id))
+  void seeRecords().catch((e) => console.warn('[bots] the session records could not be read', e))
   // The home of a general bot is no folder Harnu knows: the file viewer asks here.
   setBotHomes(async () => (await readBots()).bots.map(botHome))
 

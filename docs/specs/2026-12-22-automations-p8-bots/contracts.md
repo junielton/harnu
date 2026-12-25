@@ -113,7 +113,13 @@ interface BotRow {
 'bots:proposal': (d: { id: string; answer: 'accept' | 'refuse'; seenHash: string }) =>
   { ok: true; proposal: BotProposal } | BotRefusal
 'bots:changed': push, no payload
+'bots:readOnly': push, { notice: 'talkReadOnly'; params: { bot: string };
+  more?: { key: 'noSandboxLinux' | 'cannotStart'; params: Record<string, string> } }
 ```
+
+- **`bots:readOnly`** fires each time `pty:create` starts a Talk as `talk-no-sandbox`: a new one, a resume or a
+  fork. The window shows it as a toast. `notice` and `more.key` are keys of `automations.bot.*`, `params` fill
+  them, and `more` is the second line, on Linux only.
 
 - **Rows of today**, local day, by time. A routine with times: one row per time. It is `done` when a run for it
   ended, whatever the outcome, with the failure as its line; `running`; `missed` when the time passed and no run
@@ -199,7 +205,7 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
 
-- **The record** is `<userData>/bot-sessions/<bot id>/<record id>.json`: `{ recordId, home, kind, parent? }`, with
+- **The record** is `<userData>/bot-sessions/<bot id>/<record id>.json`: `{ recordId, home, folder, name, kind, parent? }`, with
   `kind` one of `routine`, `talk` and `child`. Beside it, `<record id>.starts` and `<record id>.turns` hold one
   JSON line per session start and per finished turn.
 - **The hooks.** The gate's settings carry two command hooks, `SessionStart` and `Stop`, added to the lists of the
@@ -207,10 +213,21 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   Hook Bridge. Measured on 2026-12-22 in a live session with the folder denied to it: a start, a `/clear`
   (`source: clear`, with a new id) and the end of a turn in each were recorded. `/resume` and a fork are for AC-55.
 - **The end of a turn of Talk** is a new line in `.turns`; Harnu then reads the proposals.
-- A session is a bot's when its id is in any `.starts` file. Main reads them at start and when one changes. A
+- A session is a bot's when its id is in any `.starts` file. Main reads them when Harnu starts and at every start, resume and fork. A
   record or a `.starts` file that cannot be read stops every resume in the bot's home and project, with
   `noResume`: the ids in it are unknown, so any session there may be the bot's, the operator's own included. The
   folder's name says which bot.
+- **Damage is never read as "no bot".** A `.starts` file that names no id, or has a line that is not whole JSON,
+  cannot be read; so cannot a bot's folder that holds no record or is no folder. Harnu flushes `.starts` to the
+  disk, then the `.json` and the folders, before the session starts. While Harnu runs it remembers every id it
+  has read: one that no record names any more is refused everywhere (`recordLost`), and while a record is gone or
+  names fewer ids than it did, any other session in the bot's home and project is refused (`noResume`).
+- **Where a session worked.** `folder` is the real path it started in and `name` the bot's name then; a record of an
+  earlier build has neither. A `folder` or `home` that is no absolute path makes the record a damaged one, and a blank
+  name is none. A damaged or lost record covers its home and folder and, while the bot exists, what the store says.
+  When it does not say its folder, its `.json` being the damaged file for one, it covers every folder. Only a repo bot
+  whose project is still there, and is no link, covers just its repository then. A refusal names the bot, or "a bot",
+  never an id.
 - **An operator's session opened with `/resume` in a Talk** is noted in `.starts` like any other, so it is the
   bot's from then on. Nothing removes an id.
 - **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
@@ -226,16 +243,17 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Refusals.** `pty:create` prints the text in the terminal and starts nothing, as it does for a missing
   directory (`buildMissingDirNotice`). A routine shows it in its row, and in Needs you for the sandbox.
 
-| Cause                                               | String (`automations.bot.*`)    | Where                                                      |
-| --------------------------------------------------- | ------------------------------- | ---------------------------------------------------------- |
-| The home, `bot.md` or a notes folder is a link      | `badHome`                       | row, terminal                                              |
-| The home or `bot.md` is missing                     | `homeGone`                      | row, terminal                                              |
-| The home, a notes folder or `bot.md` cannot be read | `homeFailed`                    | row, terminal                                              |
-| The store cannot be read                            | `storeUnread`                   | row, terminal                                              |
-| `gateProblems` is not empty                         | `gateLost`                      | row, terminal                                              |
-| The bot is gone                                     | `gone`                          | row, terminal                                              |
-| The record cannot be read                           | `noResume`                      | terminal                                                   |
-| No sandbox                                          | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast and Talk's first line |
+| Cause                                                            | String (`automations.bot.*`)    | Where                                                                                                                                                     |
+| ---------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The home, `bot.md` or a notes folder is a link                   | `badHome`                       | row, terminal                                                                                                                                             |
+| The home or `bot.md` is missing                                  | `homeGone`                      | row, terminal                                                                                                                                             |
+| The home, a notes folder or `bot.md` cannot be read              | `homeFailed`                    | row, terminal                                                                                                                                             |
+| The store cannot be read                                         | `storeUnread`                   | row, terminal                                                                                                                                             |
+| `gateProblems` is not empty                                      | `gateLost`                      | row, terminal                                                                                                                                             |
+| The bot is gone                                                  | `gone`                          | row, terminal                                                                                                                                             |
+| A record that may be of this session cannot be read or is gone   | `noResume`                      | terminal                                                                                                                                                  |
+| The session was a bot's and its record cannot be read or is gone | `recordLost`                    | terminal                                                                                                                                                  |
+| No sandbox                                                       | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast at each start and resume (`bots:readOnly`); the terminal's first line has it too, but Claude Code's screen covers it |
 
 - **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
   package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,

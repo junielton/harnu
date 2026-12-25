@@ -75,7 +75,7 @@ import type {
   NeedsActResult
 } from '../main/automations/ipc'
 import type { NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
-import type { BotDraft, BotRefusal, BotRow, BotSaved } from '../main/bots/ipc'
+import type { BotDraft, BotRefusal, BotRow, BotSaved, BotTalk, TalkNotice } from '../main/bots/ipc'
 import type { CollaboratorsRead } from '../main/automations/github-reader'
 import type { Run as AutomationRun } from '../main/automations/types'
 import type { WatchdogRow } from '../main/your-move/source-watchdogs'
@@ -612,6 +612,7 @@ export type {
   BotRefusal,
   BotRow,
   BotSaved,
+  BotTalk,
   RoutineDraft
 } from '../main/bots/ipc'
 /** Automations P4: one run as a run file holds it, with its project and what it counted as. */
@@ -3863,6 +3864,10 @@ const api = {
   /** Turns its routines off and takes it off the list; its folder stays. */
   botsRemove: (id: string): Promise<{ ok: true } | BotRefusal> =>
     ipcRenderer.invoke('bots:remove', id),
+  /** Open a session with a bot: the window then starts a new one with the id this answers. */
+  botsTalk: (id: string): Promise<BotTalk | BotRefusal> => ipcRenderer.invoke('bots:talk', id),
+  /** A Talk has started, or was resumed, read only: this computer has no sandbox for it. */
+  onBotReadOnly: (cb: (n: TalkNotice) => void): (() => void) => subscribe('bots:readOnly', cb),
   onBotsChanged: (cb: () => void): (() => void) => subscribe('bots:changed', cb),
   /** Harnu mod host snapshot (T389): listener state, totals and bindings. Token-free. */
   companionDiagnostics: (): Promise<CompanionDiagnostics> =>
