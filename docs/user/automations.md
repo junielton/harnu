@@ -166,7 +166,7 @@ What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots
 - **If a record is damaged but still there, old sessions cannot be resumed**, in one project or in all of them, because Harnu cannot tell which were the bot's. New sessions and new Talks work. This lasts until you delete the damaged files by hand:
   1. Quit Harnu.
   2. Open Harnu's data folder: `~/Library/Application Support/harnu` on macOS, `~/.config/harnu` on Linux. Inside it, open `bot-sessions`.
-  3. There is one folder for each bot. In it, each record is up to three files with the same name, ending in `.json`, `.starts` and `.turns`. A damaged `.json` is empty, cut short, or not readable as text.
+  3. There is one folder for each bot. In it, each record is up to three files with the same name, ending in `.json`, `.starts` and `.turns`. A record is damaged when its `.json` or its `.starts` is missing, empty, cut short or cannot be opened; a missing `.turns` is normal. A bot's folder with no record in it counts as damaged too.
   4. Delete all the files with that name. If nothing else is left in the bot's folder, delete the folder too. Leave the other records alone.
   5. Start Harnu again. The sessions of the record you deleted can then be resumed, without the protection.
 
