@@ -143,17 +143,38 @@ In a project, a bot's folder is `.harnu/bots/<name>`; a general bot's is `~/Harn
 
 ### Its card
 
-Each bot has a card with the last useful thing it did, where it lives and when it runs next. The line of points is its day: a full point ran, a full red point with **Failed** ran and failed, a pulsing ring with **Running** runs now, the ring in the bot's colour is next, a grey ring is later, and a red ring with **Did not run** did not run at its time. At most five points show. **+3** at the end means three more to come today; **+3** at the start means three earlier ones. A bot with nothing planned says so.
+Each bot has a card with the last useful thing it did (and how long ago, when that was not today), where it lives and when it runs next. The line of points is its day: a full point ran, a full red point with **Failed** ran and failed, a pulsing ring with **Running** runs now, the ring in the bot's colour is next, a grey ring is later, and a red ring with **Did not run** did not run at its time. At most five points show. **+3** at the end means three more to come today; **+3** at the start means three earlier ones. A bot with nothing planned says so.
 
-- **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, the bot can only read there, and Harnu tells you.
-- **Click the card** to change its name, who it is or its routines. Switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**.
-- **Remove bot**, in the same form, turns its routines off and takes it off the list. Its folder and notes stay on disk.
+- **Talk** opens a session with the bot where it lives. The first time in a new folder, Claude Code asks whether you trust it. If your computer has no sandbox, the bot can only read there, and Harnu tells you. In the sidebar the session is called "Talk with" and the bot's name, until your first message gives it a name of its own.
+- **Click the card** to open the bot's own screen.
+
+### Its screen
+
+**Edit** and **Talk** are at the top. Below are four parts:
+
+- **Today**: each routine of the day, with its time and what came of it. **Read** opens the whole result of a run, under the row. A run that failed says why, one that did not run says so, and one still to come says in how long.
+- **Suggested changes**: what the bot would like to change in its instructions or its routines. It is there only when there is something to answer. See below.
+- **Routines**: a switch for each, which saves at once. Click a routine to open it. **Add** makes a new one for this bot.
+- **Memory**: **Who it is** opens `bot.md`, **What it learned** opens the folder of its notes, and **Journal** opens the latest page. **Open folder** shows the bot's folder in your file manager.
+
+**Edit** opens the form, to change its name, who it is or its routines. In the form, switching a routine on or off, or editing one that exists, saves at once; the rest saves with **Save**. **Remove bot**, in the same form, turns its routines off and takes it off the list. Its folder and notes stay on disk.
+
+### When a bot suggests a change
+
+A bot cannot change its own instructions or routines. It can suggest a change, and nothing happens until you accept. **Needs you** says so, and **Review** there takes you to the suggestions.
+
+- **Click a suggestion** to see what would change: the text as it is now, and as it would be. Harnu works this out itself from the files, so read it rather than the title, which the bot wrote.
+- **Accept** on a closed suggestion opens it first. Press it again to apply the change. When the change is long, Harnu takes you to its end before **Accept** works.
+- **No** removes the suggestion and changes nothing.
+- **Characters you could not see** appear as a code, such as `U+200B`. They can make a text look different from what it is.
+- **If the text or the routine changed after the bot suggested it**, Harnu does not apply it. It says so and shows the change against what is there now, and you can accept that. If the suggestion no longer fits at all, only **No** is left.
+- **"2 suggestions could not be read"** counts the files Harnu refused, for example because they are damaged or hold hidden characters. They are in the `proposals` folder of the bot.
 
 ### When a bot does not run
 
 The card says why, in amber, in place of the last thing it did.
 
-- **Its files are missing.** Open the card, write **Who it is** again and press **Save**. Harnu makes the missing files again. Without those instructions there is nothing to save.
+- **Its files are missing.** Click the card, then **Edit**, write **Who it is** again and press **Save**. Harnu makes the missing files again. Without those instructions there is nothing to save.
 - **Its folder is a link to another place, or cannot be read.** Harnu does not touch it. Put the folder right on disk; until then the form lets you remove the bot but not save it.
 - **A routine that makes changes is paused because there is no sandbox.** **Needs you** shows the command that installs what is missing.
 
