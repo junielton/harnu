@@ -1,13 +1,15 @@
 /**
  * Automations P8 S-4 — the window's bots: the rows `bots:list` gives, the homes the sidebar shows for the
- * general ones, and Talk. The sessions store holds it from the app's start; the screens of the later
- * slices hold it too, and the push stays subscribed until the last holder lets go.
+ * general ones, Talk, and which bot the form is open for. The sessions store holds it from the app's start; the
+ * Automations screen holds it too, and the push stays subscribed until the last holder lets go.
  */
 import { defineStore } from 'pinia'
-import { computed, shallowRef } from 'vue'
-import type { BotRow } from '../../../preload'
+import { computed, ref, shallowRef } from 'vue'
+import type { BotDraft, BotRefusal, BotRow } from '../../../preload'
 import { i18n } from '../i18n'
 import { refusalText } from '../lib/automations-view'
+import { todayIsOld } from '../lib/bots-view'
+import { folderHue, type FolderHue } from '../lib/folder-hue'
 import { useSessionsStore } from './sessions'
 import { useUiStore, type Toast } from './ui'
 
@@ -17,6 +19,9 @@ interface Said {
   more?: { key: string; params: Record<string, string> }
 }
 
+/** The bot form: a new bot (in `folder`, from New here) or one to edit. */
+export type BotsDialog = { kind: 'new'; folder?: string } | { kind: 'edit'; id: string }
+
 export const useBotsStore = defineStore('bots', () => {
   const rows = shallowRef<BotRow[]>([])
   /** The home of each general bot and its present name. A bot of a project works in the project. */
@@ -25,12 +30,22 @@ export const useBotsStore = defineStore('bots', () => {
       new Map(rows.value.filter((r) => r.bot.home === 'general').map((r) => [r.path, r.bot.name]))
   )
 
+  /** Each bot's name and colour, for the avatar on its routines' rows. */
+  const owners = computed<ReadonlyMap<string, { name: string; hue: FolderHue }>>(
+    () =>
+      new Map(rows.value.map(({ bot }) => [bot.id, { name: bot.name, hue: folderHue(bot.folder) }]))
+  )
+
   let reads = 0
+  /** When `rows` were read: what they say of today is out of date after a while (`todayIsOld`). */
+  let readAt = 0
   async function refresh(): Promise<void> {
     const read = ++reads
     try {
       const list = await window.api.botsList()
-      if (read === reads) rows.value = Array.isArray(list) ? list : []
+      if (read !== reads) return
+      rows.value = Array.isArray(list) ? list : []
+      readAt = Date.now()
     } catch (err) {
       // What was read before stands.
       console.warn('[bots] the list could not be read', err)
@@ -106,5 +121,56 @@ export const useBotsStore = defineStore('bots', () => {
     }
   }
 
-  return { rows, homes, wire, refresh, talk }
+  /** Read them again when a time of today has come, or the day changed (the screen's minute tick). */
+  function tick(now: number): void {
+    if (rows.value.length > 0 && todayIsOld(rows.value, readAt, now)) void refresh()
+  }
+
+  // ── The form ─────────────────────────────────────────────────────────────────────────────────
+  const dialog = ref<BotsDialog | null>(null)
+  function openNew(folder?: string): void {
+    dialog.value = { kind: 'new', ...(folder ? { folder } : {}) }
+  }
+  function openEdit(id: string): void {
+    dialog.value = { kind: 'edit', id }
+  }
+  function closeDialog(): void {
+    dialog.value = null
+  }
+
+  const get = (id: string): Promise<{ row: BotRow; who: string } | BotRefusal> =>
+    window.api.botsGet(id)
+
+  /** Save the form. Null when it is saved, and the rows are read again; else what main refused. */
+  async function save(draft: BotDraft): Promise<BotRefusal | null> {
+    const saved = await window.api.botsSave(draft)
+    if (!saved.ok) return saved
+    await refresh()
+    return null
+  }
+
+  /** Take a bot off the list: its routines turn off, and its folder stays. */
+  async function remove(id: string): Promise<BotRefusal | null> {
+    const removed = await window.api.botsRemove(id)
+    if (!removed.ok) return removed
+    await refresh()
+    return null
+  }
+
+  return {
+    rows,
+    homes,
+    owners,
+    wire,
+    refresh,
+    tick,
+    talk,
+    dialog,
+    openNew,
+    openEdit,
+    closeDialog,
+    get,
+    save,
+    remove
+  }
 })

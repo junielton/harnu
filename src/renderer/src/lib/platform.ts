@@ -21,3 +21,7 @@ export const isMac: boolean =
  * dimensions, "macOS window-controls inset"). Zero on every other platform.
  */
 export const macWindowControlsInset = isMac ? 78 : 0
+
+/** On Windows a bot does not run (no sandbox there), so nothing offers one. Asked when it is needed, for a test. */
+export const isWindows = (): boolean =>
+  typeof navigator !== 'undefined' && navigator.platform.startsWith('Win')
