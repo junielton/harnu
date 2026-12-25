@@ -661,6 +661,21 @@ describe('carries the gate', () => {
     }
   })
 
+  it('one whose record is emptied or deleted does not come back as an ordinary session', async () => {
+    const rex = await bot()
+    const talk = (await call('bots:talk', rex.id)) as BotTalk
+    expectGate(await terminal({ claudeSessionId: talk.sessionId }), 'talk', rex.home)
+    const [file] = await recordFiles(rex.id)
+    await fs.writeFile(path.join(recordsOf(rex.id), file.replace(/json$/, 'starts')), '')
+    const blocked = 'a session record of Rex cannot be read'
+    expectRefused(await resume(talk.sessionId), blocked)
+    expectRefused(await fork(talk.sessionId), blocked)
+    await fs.rm(recordsOf(rex.id), { recursive: true })
+    const lost = 'Rex did not start, because the protection of its rules was not in place.'
+    expectRefused(await resume(talk.sessionId), lost)
+    expectRefused(await fork(talk.sessionId), lost)
+  })
+
   it('blocked between the press and the start, it does not start', async () => {
     const rex = await bot()
     const talk = (await call('bots:talk', rex.id)) as BotTalk
