@@ -51,6 +51,19 @@ import {
   tickSessionsReady
 } from './automations/tick-sessions'
 import { linkRunSession } from './automations/run-ledger'
+import {
+  checkFinal,
+  prepareBotSession,
+  refusalText,
+  resumeOwner,
+  expectStart,
+  lostStart,
+  takeBotChild,
+  terminalArgv,
+  type BotRefusal,
+  type BotStart
+} from './bots/bot-sessions'
+import { nearestReal } from './bots/files'
 import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
@@ -322,6 +335,24 @@ function buildRestoreFailedNotice(
   return buildPosixRestoreFailedNotice(cwd, message)
 }
 
+/**
+ * Automations P8 S-3: why a bot's session did not start. As in {@link buildPosixRestoreFailedNotice},
+ * the text (a path, a bot's name) reaches the shell only as an argument.
+ */
+function buildBotRefusalNotice(text: string): { command: string; args: string[] } {
+  if (process.platform === 'win32') {
+    const body = text
+      .split('\n')
+      .map((l) => `Write-Host '${l.replace(/['\u2018\u2019\u201A\u201B]/g, (q) => q + q)}'`)
+      .join('; ')
+    return { command: 'powershell.exe', args: ['-NoProfile', '-Command', body] }
+  }
+  return {
+    command: '/bin/sh',
+    args: ['-c', 'printf \'\\033[33m%s\\033[0m\\n\' "$1"', 'sh', text]
+  }
+}
+
 // `claudeSessionId` must be a bare session uuid (`isBareSessionUuid`, the JSONL
 // filename `claude --resume` looks up) before it is appended to the `claude`
 // argv (defense-in-depth): the value originates from disk/renderer state, and
@@ -504,6 +535,8 @@ export interface CreateOpts {
    * operator's own session to agent traffic.
    */
   spawnedBy?: SpawnOrigin
+  /** Automations P8 S-3: the id main made for this start (`expectStart`), when main asked for it. */
+  startId?: string
   /**
    * T474: register this PTY as an agent-addressable terminal. Only honored when
    * `kind === 'shell'`; the PTY still gets NO `sessionKey`, so hibernation, `pty:list`
@@ -998,6 +1031,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // `operator`, and the folder is where the PTY actually runs (`cwd`), never a renderer claim.
   // An id the registry holds is refused — unless it is a dead operator record (see
   // `reusableOperatorRecord`), which is what a pane restored after a window reload finds.
+  // For the one session the window itself starts as an agent's (the folder menu's WORKTREE.md prompt).
+  ipcMain.handle('pty:startId', (): string => expectStart().id)
+
   ipcMain.handle('pty:create', async (_e, opts: CreateOpts): Promise<string> => {
     const named = opts.terminal
     let terminal: CreateOpts['terminal'] | undefined
@@ -1856,6 +1892,98 @@ function releaseLaunchingKey(key: string): void {
   else launchingKeys.delete(key)
 }
 
+const CLAUDE_NOT_FOUND =
+  'Could not find the `claude` CLI on PATH or in common install locations. ' +
+  'Install it via `npm install -g @anthropic-ai/claude-code` (or your preferred method) and restart the app.'
+
+/**
+ * Automations P8 S-3: the command line of a bot's session, or `null` for a session that belongs to no bot,
+ * which then starts exactly as it always did. Whose it is comes from Harnu's own notes and records, never
+ * from the window. A bot's session shares nothing with the ordinary path below: of the operator's launch
+ * options it takes the model and the effort.
+ */
+async function botCommandLine(
+  opts: CreateOpts,
+  kind: PtyKind,
+  announce: () => void
+): Promise<{ args: string[] } | { refusal: BotRefusal } | null> {
+  if (kind === 'shell') return null
+  const cwd = resolveCwd(opts.cwd)
+  const agent = (!!opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly
+  const prompt = opts.bootOverride?.prePrompt
+  const from = opts.claudeSessionId
+  let start: Pick<BotStart, 'botId' | 'kind' | 'resumes' | 'parent'>
+  if (kind === 'claude-new') {
+    const child = takeBotChild({ sessionKey: opts.sessionKey, startId: opts.startId, agent })
+    if (child === 'lost') return { refusal: lostStart() }
+    if (!child) return null
+    start = { botId: child.botId, kind: 'child', parent: child.parent }
+  } else {
+    if (!from) return null // the ordinary path says what is wrong
+    const owner = await resumeOwner(from, cwd)
+    if (owner === null) return null
+    if ('ok' in owner) return { refusal: owner }
+    const { botId, record } = owner
+    start =
+      kind === 'claude-resume'
+        ? { botId, kind: record.kind, resumes: record }
+        : { botId, kind: record.kind, parent: record.recordId }
+  }
+
+  const sessionId = kind === 'claude-new' ? (from ?? randomUUID()) : randomUUID()
+  // What a run of a routine starts is the run's own too, so it fires no trigger (P5 R-7).
+  let ofRun = false
+  if (kind === 'claude-new') {
+    // A bot's child holds no verbs, so a step's credential that waits for it is not given.
+    const spawn = { agentControlled: !!opts.agentControlled, prompt }
+    takePendingSpawn(opts.cwd ?? '', Date.now(), spawn)
+    const run = takeRunSpawn(opts.cwd ?? '', Date.now(), spawn)
+    if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, sessionId)
+    if (run) {
+      ofRun = true
+      await noteRunSpawnedSession(sessionId)
+      linkRunSession(sessionId, run)
+    }
+  } else if (kind === 'claude-resume') {
+    await tickSessionsReady()
+    ofRun = isWithheldSession(from!)
+  }
+
+  const ready = await prepareBotSession({
+    ...start,
+    folder: cwd,
+    sessionId: kind === 'claude-resume' ? from! : sessionId,
+    hookSettingsJson: hookSettingsProvider(ofRun ? { runTools: true } : undefined)
+  })
+  if (!ready.ok) return { refusal: ready }
+
+  const claude = adapterFor()
+  const req = { harnuSessionId: opts.sessionKey ?? sessionId, cwd: opts.cwd ?? '' }
+  if (!claude.resume || !claude.fork) throw new Error('The Claude adapter cannot resume a session')
+  const { spec } =
+    kind === 'claude-new'
+      ? await claude.launch({ ...req, nativeId: sessionId })
+      : kind === 'claude-resume'
+        ? await claude.resume({ ...req, nativeId: from! })
+        : await claude.fork({ ...req, fromNativeId: from!, nativeId: sessionId })
+
+  const config = await getResolvedConfig(opts.cwd)
+  const skills = isSideloadBlocked() ? [] : await bundledSkillsArgsProvider([], cwd)
+  const pluginDir = skills[skills.indexOf('--plugin-dir') + 1]
+  const args = terminalArgv({
+    base: spec.args,
+    ready,
+    model: opts.bootOverride?.model ?? config.model,
+    effort: opts.bootOverride?.effort ?? config.effort,
+    ...(skills.includes('--plugin-dir') ? { pluginDir: await nearestReal(pluginDir) } : {}),
+    ...(kind === 'claude-new' && prompt ? { prompt } : {})
+  })
+  const refusal = await checkFinal(args, ready, cwd)
+  if (refusal) return { refusal }
+  announce()
+  return { args }
+}
+
 async function createPtyUnguarded(
   opts: CreateOpts,
   deps: CreatePtyDeps,
@@ -1905,13 +2033,18 @@ async function createPtyUnguarded(
   // dirs Harnu itself put on the argv (what the sideload retry may take off again).
   let companionPlan: CompanionSpawnPlan | null = null
   let injectedDirs: string[] = []
-  if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
+  const bot = restoreFailure
+    ? null
+    : await botCommandLine(opts, kind, () => announceLaunch(launch, opts.sessionKey ?? id))
+  if (bot) {
+    const claudePath = await resolveClaudePath()
+    if (!claudePath) throw new Error(CLAUDE_NOT_FOUND)
+    command = claudePath
+    args = 'args' in bot ? bot.args : []
+  } else if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
     if (!claudePath) {
-      throw new Error(
-        'Could not find the `claude` CLI on PATH or in common install locations. ' +
-          'Install it via `npm install -g @anthropic-ai/claude-code` (or your preferred method) and restart the app.'
-      )
+      throw new Error(CLAUDE_NOT_FOUND)
     }
     command = claudePath
     // App-managed base args per kind: the session-identity argv of the Claude adapter's
@@ -2225,11 +2358,14 @@ async function createPtyUnguarded(
     (kind === 'claude-resume' || kind === 'claude-new' || kind === 'claude-fork') &&
     !!opts.cwd &&
     !existsSync(opts.cwd)
-  const noClaude = wantedDirMissing || restoreFailure !== null
+  const botRefusal = bot && 'refusal' in bot ? bot.refusal : null
+  const noClaude = wantedDirMissing || restoreFailure !== null || botRefusal !== null
   if (noClaude) {
     const notice = restoreFailure
       ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message)
-      : buildMissingDirNotice(opts.cwd ?? '')
+      : botRefusal && !wantedDirMissing
+        ? buildBotRefusalNotice(refusalText(botRefusal))
+        : buildMissingDirNotice(opts.cwd ?? '')
     runCommand = notice.command
     runArgs = notice.args
     runCwd = os.homedir()

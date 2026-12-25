@@ -24,8 +24,9 @@
 /**
  * Why a worker is paused. Optional on the worker, so a file written before it still loads.
  * `folder-gone` (Automations P3) holds one project of an automation until its folder is back.
+ * `no-sandbox` (Automations P8) stands while a bot's make-changes routine cannot be protected here.
  */
-export type PauseReason = 'sign-in' | 'failures' | 'transient' | 'folder-gone'
+export type PauseReason = 'sign-in' | 'failures' | 'transient' | 'folder-gone' | 'no-sandbox'
 
 /** The CLI a sign-in pause waits on. */
 export type SignInService = 'gh' | 'claude'
@@ -270,6 +271,14 @@ export function nextFailureStep(state: FailureState, cls: FailureClass, now: num
 }
 
 /**
+ * Whether a pause keeps triggers from being looked at. `no-sandbox` does not: each time the routine is
+ * due the sandbox is checked again, and nothing starts while that check fails (Automations P8).
+ */
+export function holdsRuns(paused: WorkerPause | undefined): paused is WorkerPause {
+  return paused !== undefined && paused.why !== 'no-sandbox'
+}
+
+/**
  * Whether a pause holds a worker back right now, and whether it overrides the cadence.
  *
  * `blocked`: the worker may not start. `due`: a transient retry whose time has come, which
@@ -279,7 +288,7 @@ export function pauseGate(
   paused: WorkerPause | undefined,
   now: number
 ): { blocked: boolean; due: boolean } {
-  if (!paused) return { blocked: false, due: false }
+  if (!holdsRuns(paused)) return { blocked: false, due: false }
   if (paused.why === 'transient') {
     const ready = paused.retryAt === undefined || paused.retryAt <= now
     return { blocked: !ready, due: ready }
@@ -306,7 +315,13 @@ export function normalizePause(raw: unknown): WorkerPause | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const p = raw as Record<string, unknown>
   const why = p.why
-  if (why !== 'sign-in' && why !== 'failures' && why !== 'transient' && why !== 'folder-gone') {
+  if (
+    why !== 'sign-in' &&
+    why !== 'failures' &&
+    why !== 'transient' &&
+    why !== 'folder-gone' &&
+    why !== 'no-sandbox'
+  ) {
     return undefined
   }
   if (typeof p.since !== 'number' || !Number.isFinite(p.since)) return undefined

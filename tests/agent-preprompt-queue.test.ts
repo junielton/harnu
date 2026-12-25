@@ -5,6 +5,7 @@ import {
   AGENT_PREPROMPT_ARGV_MAX_CHARS
 } from '../src/renderer/src/stores/sessions'
 import type { AgentSession } from '../src/renderer/src/stores/agent-create-core'
+import { resolveSpawnSpec } from '../src/renderer/src/components/spawn-spec'
 import type { FolderEntry } from '../src/preload'
 
 /**
@@ -179,6 +180,29 @@ describe('agent pre-prompt queue (insertAgentSession / dispatchCardSession)', ()
     expect(s.bootOverride?.prePrompt).toBe(atMax)
     expect(store.hasAgentPrompt(result.sessionId)).toBe(false)
   })
+
+  // Automations P8 S-3: main knows a bot's child by this id, however its prompt reaches it.
+  it.each(['insertAgentSession', 'dispatchCardSession'] as const)(
+    '%s: a prompt that is pasted still starts with the id main gave the start',
+    async (how) => {
+      const store = useSessionsStore()
+      await store.init()
+      const huge = 'x'.repeat(AGENT_PREPROMPT_ARGV_MAX_CHARS + 1)
+      let id = 'synthetic-paste'
+      if (how === 'insertAgentSession')
+        store.insertAgentSession({ ...agent(id), startId: 'start-1' }, huge)
+      else
+        id = (
+          store.dispatchCardSession('/repos/alpha', huge, undefined, { startId: 'start-1' }) as {
+            sessionId: string
+          }
+        ).sessionId
+      expect(store.hasAgentPrompt(id)).toBe(true)
+      const spec = resolveSpawnSpec(store.findSessionById(id)!, id)
+      expect(spec).toMatchObject({ kind: 'claude-new', startId: 'start-1' })
+      expect(JSON.stringify(spec)).not.toContain('xxx')
+    }
+  )
 
   it('hasAgentPrompt is false for an unknown session id', async () => {
     const store = useSessionsStore()

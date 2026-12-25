@@ -79,6 +79,16 @@ import { AutomationRuleError, automationRuleRefusal } from './automations/rules-
 import { projectRefusal } from './automations/project-checks'
 import { applyRoutineRules } from './bots/bots-core'
 import {
+  botRefusal,
+  checkFinal,
+  prepareBotSession,
+  sandboxNow,
+  setBotStore,
+  type BotReady,
+  type BotRefusal
+} from './bots/bot-sessions'
+import type { SandboxCheck } from './bots/sandbox-probe'
+import {
   openDayCounts,
   summarizeDays,
   type DayCountsStore,
@@ -123,6 +133,7 @@ import { spawnEnvOnce } from './appimage-env'
 import { runGhAuthCheck } from './gh-runner'
 import { noticeKeys } from './notice-keys'
 import {
+  holdsRuns,
   classifyFailure,
   nextFailureStep,
   schedulerNoticeKey,
@@ -481,8 +492,12 @@ async function writeProject(
   )
 }
 
-/** One project of an automation, as a tick takes it. */
-function tickWorker(a: StoredAutomation, folder: string): Worker | undefined {
+/**
+ * One project of an automation, as a tick takes it. `ownerBot` is always said, so no start can forget to
+ * tell that it is a bot's (Automations P8).
+ */
+type TickWorker = Worker & { ownerBot: string | undefined }
+function tickWorker(a: StoredAutomation, folder: string): TickWorker | undefined {
   const worker = toWorker({
     ...a,
     folders: [folder],
@@ -490,7 +505,7 @@ function tickWorker(a: StoredAutomation, folder: string): Worker | undefined {
   })
   // `toWorker` gives the old screen `silent` for `found`; a run reads the automation's own value,
   // since Automations P4 makes `found` real.
-  return worker && { ...worker, notifyOn: a.notifyOn }
+  return worker && { ...worker, notifyOn: a.notifyOn, ownerBot: a.ownerBot }
 }
 
 const findAutomation = (id: string): StoredAutomation | undefined =>
@@ -796,7 +811,7 @@ function finishLiveTick(key: string, exitCode: number | null): void {
  * Start one tick for `worker` (one project of an automation). Never called for a project already
  * running or starting — the callers check, so this function can stay a straight line.
  */
-async function startTick(worker: Worker, run: PlannedRun = {}): Promise<void> {
+async function startTick(worker: TickWorker, run: PlannedRun = {}): Promise<void> {
   // A store this Harnu may not write could not record the outcome, so nothing runs from it.
   if (automationsStore?.readOnly) return
   const key = runKey(worker.id, worker.folder, run.subject)
@@ -833,7 +848,7 @@ function owedNow(id: string, folder: string, now: number): FolderState['pending'
  * from it, but a planned time that is owed is not used up: after Run now it has a run of its own.
  * Try again (`again`) starts one run only, so there it is the run for that time.
  */
-async function startManual(worker: Worker, at: number, again = false): Promise<void> {
+async function startManual(worker: TickWorker, at: number, again = false): Promise<void> {
   const owed = owedNow(worker.id, worker.folder, at)
   const startedBy: StartedBy = again && owed ? causeOf(owed) : { by: 'now', at }
   starting.set(projectKey(worker.id, worker.folder), startedBy)
@@ -845,14 +860,14 @@ async function startManual(worker: Worker, at: number, again = false): Promise<v
   await startTick(worker, { startedBy })
 }
 
-async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<void> {
+async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promise<void> {
   const { trigger } = start
   // The vanished-folder rule: check BEFORE spawning, never spawn into a dead cwd. That project
   // waits for its folder; the others keep running.
   if (!(await folderExists(worker.folder))) {
     let paused = false
     await writeProject(worker.id, worker.folder, (s) => {
-      if (s.paused && s.paused.why !== 'transient') return s
+      if (holdsRuns(s.paused) && s.paused.why !== 'transient') return s
       paused = true
       return { ...s, paused: { why: 'folder-gone', since: Date.now() } }
     })
@@ -912,7 +927,8 @@ async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<v
   // config too, since a Make changes run's credential names it.
   const sessionId = randomUUID()
   noteTickSession(sessionId)
-  const mcpConfigPath = await tickMcpConfigFor(worker, sessionId)
+  const isBot = worker.ownerBot !== undefined
+  let mcpConfigPath = isBot ? undefined : await tickMcpConfigFor(worker, sessionId)
 
   // BUG-111: a tick runs with `--setting-sources ''`, so the globally-installed
   // Harnu hooks never load. Inject them the same way the PTY path does, from the
@@ -921,14 +937,37 @@ async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<v
   // T90 (A-1): with the run ledger's tool hooks, which only run sessions get.
   const hookSettingsJson = hookSettingsBlobJson({ runTools: true })
 
+  // Automations P8 S-3: a bot's run is checked first, and all it may do comes with its gate.
+  let ready: BotReady | undefined
+  if (worker.ownerBot !== undefined) {
+    const made = await prepareBotSession({
+      botId: worker.ownerBot,
+      kind: 'routine',
+      mode: worker.mode === 'act' ? 'make-changes' : 'read-only',
+      folder: worker.folder,
+      sessionId,
+      webSwitch: worker.allowNetwork === true,
+      hookSettingsJson,
+      automationId: worker.id,
+      routine: worker.name
+    })
+    if (!made.ok) return holdRoutine(worker, made)
+    ready = made
+    mcpConfigPath = made.mcpConfigPath
+  }
+
   // T389: the companion mod rides a tick as the first `--plugin-dir`, with a token owned by this
   // run. Sensor-only (trust `tick`).
-  const companionPlan = await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
+  const companionPlan = isBot
+    ? null
+    : await companionPlanProvider({ cwd: worker.folder, trust: 'tick' })
 
   const ctx: TickContext = {
     sessionId,
     ...(companionPlan ? { companionPluginDir: companionPlan.pluginDir } : {}),
-    ...(staged ? { pluginDir: staged.dir } : {}),
+    // A bot's gate names the real path.
+    ...(staged ? { pluginDir: isBot ? await fs.realpath(staged.dir) : staged.dir } : {}),
+    ...(ready ? { bot: { gate: ready.gate, context: ready.context ?? '' } } : {}),
     ...(mcpConfigPath ? { mcpConfigPath } : {}),
     ...(lastResult ? { lastResult } : {}),
     ...(hookSettingsJson ? { hookSettingsJson } : {}),
@@ -939,6 +978,15 @@ async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<v
   }
 
   const argv = tickArgv(worker, ctx)
+  if (ready) {
+    const lost = await checkFinal(argv, ready, worker.folder)
+    if (lost) {
+      if (mcpConfigPath) await fs.rm(mcpConfigPath, { force: true }).catch(() => {})
+      return holdRoutine(worker, lost)
+    }
+    gateLost.delete(worker.id)
+    await liftNoSandbox(worker)
+  }
   const companionOwner: SpawnOwner | undefined = companionPlan
     ? { kind: 'tick', workerId: worker.id, runId: randomUUID() }
     : undefined
@@ -988,7 +1036,7 @@ async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<v
   })
   // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
   const dropRunConfig = (): void => {
-    if (worker.mode === 'act' && mcpConfigPath)
+    if ((worker.mode === 'act' || isBot) && mcpConfigPath)
       void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
   }
   child.on('error', (err) => {
@@ -1009,6 +1057,83 @@ async function spawnTick(worker: Worker, key: string, start: StartOf): Promise<v
     dropRunConfig()
     finishLiveTick(key, code)
   })
+}
+
+// ---- Automations P8 S-3: a bot's routine that does not start ----------------------------------
+
+/** What the last check of the sandbox said, for the second line of its Needs you row. */
+let lastSandbox: SandboxCheck | undefined
+export const lastSandboxCheck = (): SandboxCheck | undefined => lastSandbox
+
+/** Routines whose last command line lacked the gate. Everything else that stops one is read when asked. */
+const gateLost = new Map<string, BotRefusal>()
+
+/** Nothing started. A missing sandbox pauses the routine; for the rest its row says why. Never a failure. */
+async function holdRoutine(worker: Worker, why: BotRefusal): Promise<void> {
+  console.warn('[bots] a routine did not start:', worker.id, why.key)
+  if (why.sandbox) {
+    lastSandbox = why.sandbox
+    await pauseNoSandbox(worker.id, worker.folder)
+  }
+  if (why.key === 'gateLost') gateLost.set(worker.id, why)
+  emitChanged()
+}
+
+/** Pause for want of a sandbox; one already paused keeps its reason and its time. */
+const pauseNoSandbox = (id: string, folder: string): Promise<void> =>
+  writeProject(id, folder, (s) =>
+    s.paused && s.paused.why !== 'transient'
+      ? s
+      : { ...s, paused: { why: 'no-sandbox', since: Date.now() } }
+  )
+
+const liftNoSandbox = (at: Pick<Worker, 'id' | 'folder'>): Promise<void> =>
+  writeProject(at.id, at.folder, (s) => (s.paused?.why === 'no-sandbox' ? withoutPause(s) : s))
+
+/**
+ * Check the sandbox for every routine that needs one, when Harnu starts and when the screen opens: without
+ * it they are paused before they are due, and with it a pause for want of one ends.
+ */
+export async function checkBotSandbox(): Promise<void> {
+  const { bots, automations, readOnly } = await readBots()
+  if (readOnly) return
+  const known = new Set(bots.map((b) => b.id))
+  const mine = automations.filter(
+    (a) => a.ownerBot !== undefined && known.has(a.ownerBot) && a.enabled && a.mode === 'act'
+  )
+  if (mine.length === 0) return
+  const said = JSON.stringify(lastSandbox)
+  lastSandbox = await sandboxNow()
+  const pausedNow = (): string[] =>
+    mine.flatMap(({ id }) =>
+      Object.entries(findAutomation(id)?.perFolder ?? {}).flatMap(([f, s]) =>
+        s.paused ? [`${id} ${f} ${s.paused.why}`] : []
+      )
+    )
+  const before = pausedNow().join('\n')
+  for (const a of mine) {
+    for (const folder of a.folders) {
+      if (lastSandbox.ok) await liftNoSandbox({ id: a.id, folder })
+      else await pauseNoSandbox(a.id, folder)
+    }
+  }
+  if (pausedNow().join('\n') !== before || JSON.stringify(lastSandbox) !== said) emitChanged()
+}
+
+/** Why each routine of a bot does not run, by automation id; one that may run is not in it. */
+export async function routineRefusals(
+  automations: readonly StoredAutomation[]
+): Promise<Map<string, BotRefusal>> {
+  const byBot = new Map<string, Promise<BotRefusal | null>>()
+  const out = new Map<string, BotRefusal>()
+  for (const { id, ownerBot } of automations) {
+    if (ownerBot === undefined) continue
+    let asked = byBot.get(ownerBot)
+    if (!asked) byBot.set(ownerBot, (asked = botRefusal(ownerBot)))
+    const no = (await asked) ?? gateLost.get(id)
+    if (no) out.set(id, no)
+  }
+  return out
 }
 
 const folderExists = (folder: string): Promise<boolean> =>
@@ -1131,7 +1256,7 @@ async function engineStep(
   for (const { automationId, folder, skipReason, trigger } of planned.skip) {
     await recordRunLine(skippedRun(automationId, folder, skipReason, now, trigger))
   }
-  const workerFor = ({ automationId, folder }: ProjectRef): Worker | undefined => {
+  const workerFor = ({ automationId, folder }: ProjectRef): TickWorker | undefined => {
     const a = findAutomation(automationId)
     return a && tickWorker(a, folder)
   }
@@ -1208,7 +1333,7 @@ function scheduleJoinClose(s: AutomationsState, now: number): void {
 /** §4.6: what starts at boot is staggered, so no two runs land in the same second. */
 const bootTimers = new Set<ReturnType<typeof setTimeout>>()
 
-function startStaggered(worker: Worker, index: number, run: PlannedRun = {}): Promise<void> {
+function startStaggered(worker: TickWorker, index: number, run: PlannedRun = {}): Promise<void> {
   // It holds its slot from the decision on, not from the moment its timer fires.
   starting.set(runKey(worker.id, worker.folder, run.subject), run.startedBy)
   return new Promise((resolve) => {
@@ -2002,7 +2127,7 @@ export async function deleteAutomation(id: string): Promise<void> {
 }
 
 /** The idle projects of `a` among `folders`, as ticks take them. */
-function idleProjects(a: StoredAutomation, folders: readonly string[]): Worker[] {
+function idleProjects(a: StoredAutomation, folders: readonly string[]): TickWorker[] {
   return folders.flatMap((f) => (isBusy(a.id, f) ? [] : (tickWorker(a, f) ?? [])))
 }
 
@@ -2345,6 +2470,7 @@ export function registerScheduler(
   bridge: CommandBridge
 ): void {
   bridgeRef = bridge
+  setBotStore(readBots)
 
   // Every handler below awaits this FIRST. Without it, a `scheduler:save`
   // that lands while the store is still opening has nothing to write to and
@@ -2364,6 +2490,10 @@ export function registerScheduler(
   // Automations P4 S-8: the old screen's `scheduler:list`, `:save`, `:setPinned`, `:delete`,
   // `:runNow`, `:tryAgain`, `:stop` and `:runs` are gone with it. The window reads and writes
   // through `automations:*` (`automations/ipc.ts`); `scheduler:watchdogs:*` stay (NG-5).
+
+  void ready
+    .then(checkBotSandbox)
+    .catch((err) => console.warn('[bots] the sandbox was not checked', err))
 
   tickerHandle = setInterval(() => {
     void runEngine('beat').catch(() => {})
@@ -2396,7 +2526,10 @@ export async function tryAgain(id: string): Promise<Worker[]> {
   const paused = before.folders.filter((f) => before.perFolder[f]?.paused)
   for (const folder of before.folders) {
     await writeProject(id, folder, (s) =>
-      !s.paused && s.failureStreak === 0 ? s : { ...withoutPause(s), failureStreak: 0 }
+      // For want of a sandbox: the start below checks again, and lifts it when it can.
+      (!s.paused || s.paused.why === 'no-sandbox') && s.failureStreak === 0
+        ? s
+        : { ...withoutPause(s), failureStreak: 0 }
     )
   }
   emitChanged()

@@ -40,6 +40,8 @@ export interface SpawnSpec {
    * operator's, a background wake is the agent's.
    */
   spawnedBy?: SpawnOrigin
+  /** The id main gave this start, for a new session main asked for. */
+  startId?: string
 }
 
 /**
@@ -136,6 +138,7 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
       bootOverride: toPlainBootOverride(sessionEntry.bootOverride),
       agentControlled: sessionEntry.agentControlled === true ? true : undefined,
       ...(sessionEntry.mode ? { mode: sessionEntry.mode } : {}),
+      ...(sessionEntry.startId ? { startId: sessionEntry.startId } : {}),
       ...spawnedByField(sessionEntry)
     }
   }

@@ -11,12 +11,13 @@
  * - `design.md` records the PRD §7.18 changes phase 4 builds, with no new colour token, and
  *   `ui/Button` offers the 24 and 28 px takeover sizes it records.
  */
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
+import { BOT_REFUSAL_ENGLISH, BOT_SANDBOX_ENGLISH } from '../src/main/bots/bot-sessions'
 
 const ROOT = resolve(__dirname, '..')
 const read = (p: string): string => readFileSync(resolve(ROOT, p), 'utf8')
@@ -121,7 +122,6 @@ const LATER_PREFIXES = [
   'automations.bots',
   'automations.workers',
   'automations.worker',
-  'automations.bot',
   'automations.ideas',
   'automations.ownedBy',
   'automations.needs.answer',
@@ -607,5 +607,56 @@ describe('copy deck', () => {
       'S-4'
     ])
       expect(sw, `grouping switch mentions ${needle}`).toContain(needle)
+  })
+})
+
+/**
+ * Automations phase 8 (AC-28): from its slice S-3 on, every phase 8 string the app uses is in both
+ * locale files with the deck's English. Used means written out in the source, or one of the refusals
+ * main picks by key (`automations.bot.${key}`).
+ */
+describe('bots', () => {
+  const SRC = resolve(ROOT, 'src')
+  const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
+    .filter((f) => /\.(ts|vue)$/.test(f))
+    .map((f) => readFileSync(join(SRC, f), 'utf8'))
+  const phase8 = [...DECK].filter(([, row]) => row.phase === '8').map(([key]) => key)
+  const flat = (node: unknown, at: string): string[] =>
+    typeof node === 'object' && node !== null
+      ? Object.entries(node).flatMap(([k, v]) => flat(v, at ? `${at}.${k}` : k))
+      : [at]
+  const refusals = { ...BOT_REFUSAL_ENGLISH, ...BOT_SANDBOX_ENGLISH }
+
+  const used = new Set([
+    ...Object.keys(refusals).map((k) => `automations.bot.${k}`),
+    ...phase8.filter((key) => sources.some((s) => new RegExp(`['"\`]${key}['"\`]`).test(s))),
+    // Written out, whether the deck has it or not.
+    ...sources.flatMap((s) =>
+      [...s.matchAll(/['"`](automations\.bots?\.[\w.]*\w)['"`]/g)].map((m) => m[1])
+    )
+  ])
+
+  it('every phase 8 string the app uses is the deck’s, in both locale files', () => {
+    expect(used.size).toBeGreaterThanOrEqual(10)
+    for (const key of used) {
+      const row = DECK.get(key)
+      expect(row, `PRD §7.15 row ${key}`).toBeDefined()
+      expect(lookup(en, key), `en.json ${key}`).toBe(row!.english)
+      const pt = lookup(ptBR, key)
+      expect(typeof pt, `pt-BR.json ${key}`).toBe('string')
+      expect(placeholders(pt as string), `pt-BR.json ${key}`).toEqual(placeholders(row!.english))
+    }
+  })
+
+  it('what is in the locale files is the deck’s too, and is used', () => {
+    for (const key of flat(lookup(en, 'automations.bot'), 'automations.bot')) {
+      expect(DECK.get(key)?.english, `PRD §7.15 row ${key}`).toBe(lookup(en, key))
+      expect(used, `${key} is used`).toContain(key)
+    }
+  })
+
+  it('what main prints in a terminal is the same English', () => {
+    for (const [key, english] of Object.entries(refusals))
+      expect(DECK.get(`automations.bot.${key}`)?.english, key).toBe(english)
   })
 })

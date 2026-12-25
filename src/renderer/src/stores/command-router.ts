@@ -189,7 +189,8 @@ export interface CommandRouterActions {
   dispatchCardSession?(
     folderPath: string,
     prompt: string,
-    bootOverride?: { model?: string; effort?: string }
+    bootOverride?: { model?: string; effort?: string },
+    startId?: string
   ): string | null
   /**
    * BUG-63: register a just-created worktree's folder into the live model
@@ -398,7 +399,10 @@ function handleSessionCreate(actions: CommandRouterActions, payload: unknown): D
       }
     : undefined
 
-  const agent = makeAgentSession(folder, actions.genId)
+  const agent = {
+    ...makeAgentSession(folder, actions.genId),
+    ...(isNonEmptyString(payload.startId) ? { startId: payload.startId } : {})
+  }
   actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
   return { syntheticId: agent.syntheticId, correlationId: agent.correlationId }
 }
@@ -619,7 +623,12 @@ function handleSessionDispatchCard(
   const adoptedResult = readAdoptedFolder(payload.adopted)
   if (!adoptedResult.ok) return BAD_ARGS
   if (adoptedResult.adopted) actions.registerFolder?.(adoptedResult.adopted)
-  const sessionId = actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
+  const sessionId = actions.dispatchCardSession(
+    payload.folderPath,
+    payload.prompt,
+    bootOverride,
+    ...(isNonEmptyString(payload.startId) ? [payload.startId] : [])
+  )
   if (!sessionId) return { error: 'FOLDER_NOT_FOUND' }
   return { sessionId }
 }

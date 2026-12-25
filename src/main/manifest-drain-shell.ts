@@ -21,12 +21,13 @@ import {
 import { planDispatchCore, bindSessionCore, listCardSlugs, readCard } from './roadmap-ipc'
 import { resolveFolderRouting } from './routing-policy'
 import { release } from './mcp/grant-registry'
-import { createWorktree, rollbackWorktree } from './worktree-ipc'
+import { createWorktree, NO_HOOKS_DEPS, rollbackWorktree } from './worktree-ipc'
 import { probeGitMeta } from './git-probe'
 import { getFleetFolders } from './fleet-model'
 import { isHibernated } from './hibernation'
 import { liveSessionKeys, resolveSessionAlias } from './pty'
 import { getUserProjectWipLimit } from './user-projects'
+import { childRefusal, refusalError } from './bots/bot-sessions'
 import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
 import { awaitSessionBoot } from './mcp/session-boot'
 
@@ -144,6 +145,8 @@ export function registerManifestDrain(
   // the board and this drain both bind through, does that. BUG-296: the wait is on the PTY's re-key, not on
   // the bridge's materialization report, which the renderer sends only for agent-controlled rows.
   const binder = createDrainBinder()
+  /** Worktrees cut for a bot's card, which are rolled back as they were made: with git hooks off. */
+  const bare = new Set<string>()
   setBootWaiter(awaitSessionBoot)
   // A bind that fails reaches the operator in Activity, whatever path dispatched the card.
   setBindNotifier((notice) => bridge.dispatch('notify.push', notice))
@@ -165,7 +168,7 @@ export function registerManifestDrain(
       if (!isLabels(labels)) return { ok: false }
       const res = await planDispatchCore(folder, slug, labels)
       if (!res.ok) return { ok: false }
-      binder.planned(folder, slug)
+      binder.planned(folder, slug, res.botWrote)
       if (res.mode === 'auto') {
         return {
           ok: true,
@@ -195,10 +198,13 @@ export function registerManifestDrain(
           undefined,
           {
             inherit: { optedOut: false },
-            origin: folder
+            origin: folder,
+            // Automations P8 S-3: for a card a bot wrote, no setup, no seed and no git hook.
+            ...(binder.botOf(folder, slug) ? { bare: true } : {})
           }
         )
         if (!created.path) return null
+        if (binder.botOf(folder, slug)) bare.add(created.path)
         binder.cut(created.path, folder, slug)
         return {
           path: created.path,
@@ -219,6 +225,9 @@ export function registerManifestDrain(
     spawnSession: async (folder, prompt, routing, adopted) => {
       // A card that is the work of a step spawns a session with the scoped verbs of that step (and not the
       // whole server): leave the note `pty:create` turns into its credential, keyed by where it spawns.
+      const bot = binder.botAt(folder)
+      const refused = bot ? await childRefusal(bot) : null
+      if (refused) return { ok: false, reason: refusalError(refused) }
       const undoNote = await binder.beforeSpawn(folder, prompt)
       try {
         const ack = await bridge.dispatch<{ sessionId?: string; error?: string }>(
@@ -226,6 +235,7 @@ export function registerManifestDrain(
           {
             folderPath: folder,
             prompt,
+            startId: undoNote.startId,
             bootOverride: { model: routing.model, effort: routing.effort },
             // BUG-63: present ONLY for a worktree-substrate dispatch — the
             // renderer handler registers this folder (`registerFolderImmediate`,
@@ -254,7 +264,9 @@ export function registerManifestDrain(
     },
 
     rollbackWorktree: async (repoRoot, path, createdBranch) =>
-      rollbackWorktree(repoRoot, path, createdBranch),
+      bare.delete(path)
+        ? rollbackWorktree(repoRoot, path, createdBranch, NO_HOOKS_DEPS)
+        : rollbackWorktree(repoRoot, path, createdBranch),
 
     bindSession: async (folder, slug, sessionId, dispatchedWith, substrate, executedIn) =>
       (await bindSessionCore(folder, slug, sessionId, dispatchedWith, substrate, executedIn)).ok,

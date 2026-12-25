@@ -539,6 +539,7 @@ async function buildLiveTerminal(
       mode: spec.mode,
       // T215: who caused this spawn. The entry's own origin wins; else the gesture decides.
       spawnedBy: spec.spawnedBy ?? (wakeGesture === 'peer-message' ? 'agent' : 'operator'),
+      ...(spec.startId ? { startId: spec.startId } : {}),
       // BUG-70 §4: stamp the park ledger with the real gesture.
       ...(wakeGesture ? { wakeGesture } : {})
     })

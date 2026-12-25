@@ -234,6 +234,22 @@ describe('keeps routine rules', () => {
   })
 })
 
+describe('a new routine is read only', () => {
+  it('unless the operator chooses otherwise, made with the bot or added to it', async () => {
+    const { bot, routines } = await saveBot({
+      newRoutines: [routineDraft(), routineDraft({ name: 'Fix', mode: 'act' })]
+    })
+    expect((await stored(routines[0])).mode).toBe('observe')
+    expect((await stored(routines[1])).mode).toBe('act')
+    const added = await call<AutomationView>('automations:save', {
+      ...routineDraft(),
+      folders: [repo],
+      ownerBot: bot.id
+    })
+    expect((await stored(added.id)).mode).toBe('observe')
+  })
+})
+
 // ---- The rows of today ----------------------------------------------------------------------
 
 const TZ = 'UTC'

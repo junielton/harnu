@@ -35,7 +35,11 @@ vi.mock('electron', () => ({
     on: (): void => {}
   }
 }))
-vi.mock('../../src/main/spawn-runner', () => ({ spawnChild: h.spawn }))
+// The rest is real: a bot's run asks git which repository it works in.
+vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  spawnChild: h.spawn
+}))
 vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => '/usr/bin/claude' }))
 vi.mock('../../src/main/hook-bridge', () => ({ hookSettingsBlobJson: () => null }))
 vi.mock('../../src/main/bundled-skills', () => ({
