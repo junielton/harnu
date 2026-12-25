@@ -85,19 +85,21 @@ const calls: { channel: string; args: unknown[] }[] = []
 /** The app window: only it may answer a suggestion. */
 let sender: unknown = null
 /** The calls main has not answered yet. */
-let waiting = 0
+let waiting = new Set<object>()
 /** What a test changes in the rows main gives. */
 let tweak: ((row: BotRow) => BotRow) | null = null
 
 /** As IPC does: what crosses is a copy. */
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   calls.push({ channel, args })
-  waiting++
+  const mine = waiting
+  const one = {}
+  mine.add(one)
   try {
     const answer = structuredClone(await h.ipc.get(channel)!({ sender }, ...(args as never[]))) as T
     return channel === 'bots:list' && tweak ? ((answer as BotRow[]).map(tweak) as T) : answer
   } finally {
-    waiting--
+    mine.delete(one)
   }
 }
 
@@ -178,7 +180,7 @@ const $ = (sel: string): DOMWrapper<Element> => body().get(sel)
 const has = (sel: string): boolean => body().find(sel).exists()
 /** Until main has answered everything, and the screen has drawn it: never a fixed time (the machine can be busy). */
 const settle = async (): Promise<void> => {
-  for (let quiet = 0; quiet < 3; quiet = waiting === 0 ? quiet + 1 : 0) {
+  for (let quiet = 0; quiet < 3; quiet = waiting.size === 0 ? quiet + 1 : 0) {
     await new Promise((r) => setTimeout(r, 5))
     await flushPromises()
   }
@@ -407,7 +409,8 @@ beforeEach(async () => {
   h.userDataDir = path.join(root, 'data')
   h.spawned = []
   calls.length = 0
-  waiting = 0
+  // One that a finished test left behind does not count in this one.
+  waiting = new Set()
   opened.length = 0
   tweak = null
   listeners.clear()
