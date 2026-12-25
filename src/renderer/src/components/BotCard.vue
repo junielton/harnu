@@ -38,7 +38,9 @@ const caption = computed(() => {
         where: t('automations.bots.nextAt', { time: clockTime(at) })
       })
 })
-const track = computed(() => dayTrack(props.row.today, props.routineName, translate))
+const track = computed(() =>
+  dayTrack(props.row.today, props.routineName, translate, !!props.row.blocked)
+)
 </script>
 
 <template>
@@ -83,6 +85,8 @@ const track = computed(() => dayTrack(props.row.today, props.routineName, transl
       <FinishPath
         v-if="row.today.length > 0"
         :points="track.points"
+        :earlier="track.earlier"
+        :earlier-label="$t('automations.bots.earlier', { n: track.earlier })"
         :more="track.more"
         :more-label="$t('automations.bots.more', { n: track.more })"
         :label="$t('automations.detail.today')"

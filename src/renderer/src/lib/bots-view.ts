@@ -4,14 +4,14 @@
  */
 import type { BotRow, RoutineDraft } from '../../../preload'
 import { draftToSave, type AutomationDraft } from './automation-form'
-import { clockTime, foldText, type Translate } from './automations-view'
+import { clockTime, foldText, refusalText, type Translate } from './automations-view'
 
 export type TodayRow = BotRow['today'][number]
 
 // ── The path of points (`ui/FinishPath.vue`) ─────────────────────────────────────────────────────
 
 /** What a point is: design.md "Path". */
-export type PointState = 'passed' | 'current' | 'later' | 'asks' | 'stopped'
+export type PointState = 'passed' | 'running' | 'current' | 'later' | 'asks' | 'stopped' | 'failed'
 
 export interface PathPoint {
   key: string
@@ -27,55 +27,73 @@ export interface PathPoint {
   now?: boolean
 }
 
-const STATE: Record<TodayRow['state'], PointState> = {
+/** What a row of today says of itself: main's state, and `failed` for a run that ended badly. */
+type DayState = TodayRow['state'] | 'failed'
+
+const STATE: Record<DayState, PointState> = {
   done: 'passed',
-  running: 'current',
+  failed: 'failed',
+  running: 'running',
   next: 'current',
   later: 'later',
   missed: 'stopped'
 }
-const WORD: Record<TodayRow['state'], string> = {
+const WORD: Record<DayState, string> = {
   done: 'automations.bots.done',
+  failed: 'automations.bots.failed',
   running: 'automations.state.running',
   next: 'automations.bots.next',
   later: 'automations.bots.later',
   missed: 'automations.bot.missed'
 }
 
+/** The states whose word stands under the point, in place of the time: colour alone does not tell them. */
+const SAID: ReadonlySet<DayState> = new Set(['failed', 'running', 'missed'])
+
 /** The most points a day track shows (spec "Screens"). */
 export const TRACK_POINTS = 5
 
 /**
- * The points of a bot's day track, and how many of today's times it leaves out. More than five: the two
- * before the next one, the next one and the two after it; with nothing next, the last five.
+ * The points of a bot's day track, and how many of today's times it leaves out: those still to come (`more`)
+ * and the others (`earlier`). More than five: the two before the next one, the next one and the two after it;
+ * with nothing next, the last five. A `blocked` bot runs nothing, so none of its points is the next one.
  */
 export function dayTrack(
   today: readonly TodayRow[],
   nameOf: (automationId: string) => string,
-  t: Translate
-): { points: PathPoint[]; more: number } {
+  t: Translate,
+  blocked = false
+): { points: PathPoint[]; earlier: number; more: number } {
   let shown = today
   if (today.length > TRACK_POINTS) {
     const next = today.findIndex((r) => r.state === 'next')
     shown = next < 0 ? today.slice(-TRACK_POINTS) : today.slice(Math.max(0, next - 2), next + 3)
   }
-  const now = shown.find((r) => r.state === 'running') ?? shown.find((r) => r.state === 'next')
+  const stateOf = (r: TodayRow): DayState =>
+    r.failed ? 'failed' : blocked && r.state === 'next' ? 'later' : r.state
+  const now =
+    shown.find((r) => stateOf(r) === 'running') ?? shown.find((r) => stateOf(r) === 'next')
+  const more = today.filter(
+    (r) => !shown.includes(r) && (r.state === 'next' || r.state === 'later')
+  ).length
   return {
     points: shown.map((r) => {
       const time = clockTime(r.at)
-      const missed = r.state === 'missed'
-      const word = t(WORD[r.state])
+      const state = stateOf(r)
+      const said = SAID.has(state)
+      const word = t(WORD[state])
       return {
         key: `${r.automationId} ${r.at}`,
         label: nameOf(r.automationId),
-        state: STATE[r.state],
-        note: missed ? word : time,
-        ...(missed ? { noteIsWord: true } : {}),
-        word: missed ? time : word,
+        state: STATE[state],
+        note: said ? word : time,
+        ...(said ? { noteIsWord: true } : {}),
+        word: said ? time : word,
         ...(r === now ? { now: true } : {})
       }
     }),
-    more: today.length - shown.length
+    earlier: today.length - shown.length - more,
+    more
   }
 }
 
@@ -147,6 +165,10 @@ export const FIELD_WORDS: Readonly<Record<string, string>> = {
   nameTaken: 'automations.bot.nameTaken',
   homeTaken: 'automations.bot.homeTaken'
 }
+
+/** Why main could not do something, without the file it failed on: that is a temporary one of ours. */
+export const causeOf = (err: unknown): string =>
+  refusalText(err).replace(/, \w+ '[^']*'(?: -> '[^']*')?$/, '')
 
 /** What `bots:save` gets for a new routine: the dialog's draft without folder and owner. */
 export function routineToSave(draft: AutomationDraft): RoutineDraft {
