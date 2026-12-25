@@ -240,7 +240,7 @@ async function suggest(row: BotRow, change: object, title = 'A small fix'): Prom
   const dir = path.join(row.path, 'proposals')
   await fs.writeFile(
     path.join(dir, `s${++files}.json`),
-    JSON.stringify({ title, reason: 'You asked twice', change })
+    JSON.stringify({ title, reason: 'You asked twice', ...change })
   )
 }
 const rulesOf = (row: BotRow): Promise<string> => fs.readFile(path.join(row.path, 'bot.md'), 'utf8')
@@ -398,7 +398,7 @@ describe('shows today', () => {
   it('says how old the last useful thing is when it is not from today, here and on the card', async () => {
     await made()
     const line = 'Your plan is ready'
-    tweak = (r) => ({ ...r, lastUseful: { at: Date.now() - 20 * 86_400_000, line } })
+    tweak = (r) => ({ ...r, lastUseful: { at: Date.now() - 20 * 86_400_000 - 60_000, line } })
     await open()
     expect(part('bot-line').text()).toBe(line)
     expect(part('bot-line-age').text()).toBe('20d ago')
@@ -452,7 +452,7 @@ describe('shows the real change', () => {
         observe(): void {
           seen([{ isIntersecting: false }])
         }
-        disconnect(): void {}
+        disconnect = vi.fn()
       }
     )
     try {
@@ -495,6 +495,18 @@ describe('shows the real change', () => {
 })
 
 describe('answers proposals', () => {
+  it('a double click on a closed row opens it and accepts nothing', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans', 'Makes'))
+    await openBot()
+    const button = part('proposal-row').get('[data-action="accept"]').element
+    for (const detail of [1, 2])
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+    await settle()
+    expect(has('[data-dsqa-part="proposal-change"]')).toBe(true)
+    expect(answers()).toEqual([])
+  })
+
   it('Accept applies it, No does not, and the focus stays in the list', async () => {
     const row = await made({ who: 'Plans my day. One. Two.' })
     await suggest(row, toRules('One', 'Uno'), 'First')
@@ -572,6 +584,12 @@ describe('answers proposals', () => {
     })
     await answer('accept')
     expect(useUiStore().toasts.at(-1)?.title).toContain('Harnu cannot read or create')
+    ;(window.api as unknown as Record<string, unknown>).botsProposal = async () => ({
+      ok: false,
+      error: 'gone'
+    })
+    await answer('accept')
+    expect(useUiStore().toasts.at(-1)?.title).toBe('This suggestion is not there any more.')
   })
 })
 
@@ -696,6 +714,17 @@ describe('talk opens a session', () => {
 })
 
 describe('removes a bot', () => {
+  it('the last bot leaves the focus on New', async () => {
+    await made()
+    await openBot()
+    await press('[data-action="edit-bot"]')
+    await press('[data-test="bot-remove"]')
+    await press('[data-test="bot-remove-confirm"]')
+    await until(() => !has('[role="dialog"]'))
+    await settle()
+    expect(focused()).toBe($('[data-dsqa-part="new-button"]').element)
+  })
+
   it('asks first, then takes it off the list, turns its routines off and keeps its folder', async () => {
     const row = await made()
     await made({ name: 'Bea' })
