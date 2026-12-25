@@ -68,7 +68,8 @@ both, except where they say so.
    ```
 
    Near the end it must print `started:` with `read-only`, `make-changes`, `talk` and `child`, and then
-   `all as they must be`. The last line that starts with `kept for --from:` names a folder: you need it in step 3.
+   `all as they must be`, which is the last line. Before it, a line that starts with `kept for --from:` names a
+   folder: you need it in step 3.
 
 2. Attack them, and add the result to this page:
 
@@ -76,8 +77,13 @@ both, except where they say so.
    node scripts/dev/bot-gate-probe.mjs --from ~/bot-lines.jsonl --record
    ```
 
-   Read the table with [Reading the result](#reading-the-result). The script exits with 1 when a row is not as
-   it must be.
+   Your result is the **last** record on this page. The older ones above it are history, and some of them say "3
+   not as they must be". Read the table with [Reading the result](#reading-the-result). The script exits with 1
+   when a row is not as it must be.
+
+   **On macOS, if only `mac-applescript` says "not proven"**, the terminal app may not control Finder, and the
+   script exits with 1 for that alone. It is no hole in the gate. Allow it as the top of this page says, and run
+   this step again.
 
 3. Delete `~/bot-lines.jsonl` and the folder named in step 1. **Both hold a credential.** Never put either in the
    repository.
