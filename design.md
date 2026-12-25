@@ -14770,8 +14770,8 @@ never scroll on their own. The part that differs has `--color-accent-soft` behin
 
 - **Every part, then Accept.** The change is cut into parts of at most 4 lines and about 160 characters, Now and
   Suggested alike. Accept applies only when every part has been on the screen since the suggestion was opened. A part
-  counts when it was whole in view for 1 second without a break, at most 10 parts at a time, and only while the
-  window is in front, nothing covers the part, and the zoom is 75% or more. What the operator scrolls to counts too,
+  counts when each of its lines was in view for 1 second without a break, at most 40 lines at a time, and only while
+  the window is in front, nothing covers the line, and the zoom is 75% or more. What the operator scrolls to counts too,
   in any order. Opening goes to the start of the change and counts from nothing; so does any change of either side.
 - **While parts are left**, Accept goes to the first one that was not shown, never past it. With more than 4 parts a
   caption under the row says how many are left, "38 of 40 parts still to see. Accept goes to the next one.", then "All

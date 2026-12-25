@@ -311,11 +311,16 @@ function installLayout(): void {
     return rectOf(this)
   })
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
-    return [rectOf(this)] as unknown as DOMRectList
+    const { x, y, width, height } = rectOf(this)
+    return Array.from(
+      { length: height / LINE },
+      (_, i) => new DOMRect(x, y + i * LINE, width, LINE)
+    ) as unknown as DOMRectList
   })
   Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
     const at = placeIn(this)
-    if (at) scrollTo(at.top * LINE)
+    const margin = parseFloat((this as HTMLElement).style.scrollMarginTop) || 0
+    if (at) scrollTo(at.top * LINE - margin)
     else if (this.closest('[data-dsqa-part="proposal-open"]')) scrollTo(Infinity)
   })
   document.hasFocus = () => page.inFront
@@ -625,6 +630,16 @@ describe('shows the real change', () => {
         .split('\n')
         .filter((l) => !page.seen.has(l))
     ).toEqual([])
+  })
+
+  it('a view lower than one part still gets through it, line by line', async () => {
+    const row = await made()
+    await suggest(row, toRules('Plans my day.', 'one\ntwo\nthree\nfour\nfive\nsix'))
+    await openBot()
+    await openRow()
+    page.height = LINE * 2
+    await acceptWhole()
+    expect(['one', 'two', 'three', 'four', 'five', 'six'].every((l) => page.seen.has(l))).toBe(true)
   })
 
   it('the end alone is not enough (AC-46)', async () => {
