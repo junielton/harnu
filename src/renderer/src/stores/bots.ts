@@ -8,7 +8,7 @@ import { computed, ref, shallowRef } from 'vue'
 import type { BotDraft, BotRefusal, BotRow } from '../../../preload'
 import { i18n } from '../i18n'
 import { refusalText } from '../lib/automations-view'
-import { todayIsOld } from '../lib/bots-view'
+import { causeOf, todayIsOld } from '../lib/bots-view'
 import { folderHue, type FolderHue } from '../lib/folder-hue'
 import { useSessionsStore } from './sessions'
 import { useUiStore, type Toast } from './ui'
@@ -18,6 +18,8 @@ interface Said {
   params?: Record<string, string>
   more?: { key: string; params: Record<string, string> }
 }
+
+type BotProposal = BotRow['proposals'][number]
 
 /** The bot form: a new bot (in `folder`, from New here) or one to edit. */
 export type BotsDialog = { kind: 'new'; folder?: string } | { kind: 'edit'; id: string }
@@ -36,6 +38,8 @@ export const useBotsStore = defineStore('bots', () => {
       new Map(rows.value.map(({ bot }) => [bot.id, { name: bot.name, hue: folderHue(bot.folder) }]))
   )
 
+  /** The list was read at least once: a bot that is not in it is gone. */
+  const loaded = ref(false)
   let reads = 0
   /** When `rows` were read: what they say of today is out of date after a while (`todayIsOld`). */
   let readAt = 0
@@ -46,6 +50,7 @@ export const useBotsStore = defineStore('bots', () => {
       if (read !== reads) return
       rows.value = Array.isArray(list) ? list : []
       readAt = Date.now()
+      loaded.value = true
     } catch (err) {
       // What was read before stands.
       console.warn('[bots] the list could not be read', err)
@@ -108,6 +113,10 @@ export const useBotsStore = defineStore('bots', () => {
       if (!sessions.findFolderByPath(talk.folder)) await refresh()
       const row = await sessions.openTalk(talk.folder, talk.sessionId)
       if (row === null) throw new Error(talk.folder)
+      // Until it has a name of its own, its row says whose session it is (`sessionTitle`).
+      const session = sessions.allSessions.find((s) => s.sessionId === row)
+      const bot = rows.value.find((r) => r.bot.id === id)?.bot.name
+      if (session && bot) Object.assign(session, { talkWith: bot })
       return row
     } catch (err) {
       useUiStore().pushToast({
@@ -157,8 +166,50 @@ export const useBotsStore = defineStore('bots', () => {
     return null
   }
 
+  // ── Its suggestions ──────────────────────────────────────────────────────────────────────────
+  /** The bot whose screen is to open at Suggested changes (**Review** in Needs you). */
+  const reviewing = ref<string | null>(null)
+
+  /**
+   * Answer a suggestion as it is on the screen. Gives it back as main left it: still waiting when what it
+   * would change is not what was shown, and then nothing was applied. Null when main refused, which a toast says.
+   */
+  async function answer(
+    { id, botId, targetHash: seenHash }: BotProposal,
+    what: 'accept' | 'refuse'
+  ): Promise<BotProposal | null> {
+    const row = rows.value.find((r) => r.bot.id === botId)
+    try {
+      const got = await window.api.botsProposal({ id, answer: what, seenHash })
+      if (got.ok) return got.proposal
+      if (got.error === 'gone') {
+        useUiStore().pushToast({
+          kind: 'danger',
+          title: i18n.global.t('automations.bot.suggestionGone')
+        })
+        return null
+      }
+      say('danger', got.error, {
+        params: { bot: row?.bot.name ?? '', path: row?.path ?? '', ...got.params }
+      })
+      return null
+    } catch (err) {
+      useUiStore().pushToast({
+        kind: 'danger',
+        title: i18n.global.t('automations.notSaved'),
+        description: causeOf(err)
+      })
+      return null
+    } finally {
+      await refresh()
+    }
+  }
+
   return {
     rows,
+    loaded,
+    reviewing,
+    answer,
     homes,
     owners,
     wire,

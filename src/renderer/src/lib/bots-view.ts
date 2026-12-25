@@ -4,7 +4,7 @@
  */
 import type { BotRow, RoutineDraft } from '../../../preload'
 import { draftToSave, type AutomationDraft } from './automation-form'
-import { clockTime, foldText, refusalText, type Translate } from './automations-view'
+import { clockTime, foldText, refusalText, sinceAgo, type Translate } from './automations-view'
 
 export type TodayRow = BotRow['today'][number]
 
@@ -111,6 +111,14 @@ export function placeOf(row: BotRow, nameOf: (folder: string) => string): string
 /** When its next routine starts today, if one still does. */
 export const nextAt = (row: BotRow): number | undefined =>
   row.today.find((r) => r.state === 'next')?.at
+
+/** How old its last useful line is, when that is not from today; '' otherwise. */
+export function usefulAge(row: BotRow, now: number, t: Translate): string {
+  const at = row.lastUseful?.at
+  return at === undefined || new Date(at).toDateString() === new Date(now).toDateString()
+    ? ''
+    : sinceAgo(at, now, t)
+}
 
 /** Why a bot does not run, as main names it; its text wants the bot's name and the path. */
 export function blockedText(row: BotRow, t: Translate): string {
