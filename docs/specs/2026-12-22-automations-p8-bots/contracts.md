@@ -205,7 +205,7 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
 
-- **The record** is `<userData>/bot-sessions/<bot id>/<record id>.json`: `{ recordId, home, kind, parent? }`, with
+- **The record** is `<userData>/bot-sessions/<bot id>/<record id>.json`: `{ recordId, home, folder, name, kind, parent? }`, with
   `kind` one of `routine`, `talk` and `child`. Beside it, `<record id>.starts` and `<record id>.turns` hold one
   JSON line per session start and per finished turn.
 - **The hooks.** The gate's settings carry two command hooks, `SessionStart` and `Stop`, added to the lists of the
@@ -220,8 +220,12 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Damage is never read as "no bot".** A `.starts` file that names no id, or has a line that is not whole JSON,
   cannot be read; so cannot a bot's folder that holds no record or is no folder. Harnu flushes `.starts` to the
   disk, then the `.json` and the folders, before the session starts. While Harnu runs it remembers every id it
-  has read: one that no record names any more is refused everywhere (`gateLost`), and while a record is gone or
+  has read: one that no record names any more is refused everywhere (`recordLost`), and while a record is gone or
   names fewer ids than it did, any other session in the bot's home and project is refused (`noResume`).
+- **Where a session worked.** `folder` is the real path it started in and `name` the bot's name then; a record of an
+  earlier build has neither. A damaged or lost record covers its home and folder and, while the bot exists, what the
+  store says. For a bot that was removed, a damaged record that does not say its folder, its `.json` being the damaged
+  file for one, covers every folder. A refusal names the bot, or "a bot", never an id.
 - **An operator's session opened with `/resume` in a Talk** is noted in `.starts` like any other, so it is the
   bot's from then on. Nothing removes an id.
 - **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
@@ -237,16 +241,17 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
 - **Refusals.** `pty:create` prints the text in the terminal and starts nothing, as it does for a missing
   directory (`buildMissingDirNotice`). A routine shows it in its row, and in Needs you for the sandbox.
 
-| Cause                                               | String (`automations.bot.*`)    | Where                                                                                                                                                     |
-| --------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The home, `bot.md` or a notes folder is a link      | `badHome`                       | row, terminal                                                                                                                                             |
-| The home or `bot.md` is missing                     | `homeGone`                      | row, terminal                                                                                                                                             |
-| The home, a notes folder or `bot.md` cannot be read | `homeFailed`                    | row, terminal                                                                                                                                             |
-| The store cannot be read                            | `storeUnread`                   | row, terminal                                                                                                                                             |
-| `gateProblems` is not empty                         | `gateLost`                      | row, terminal                                                                                                                                             |
-| The bot is gone                                     | `gone`                          | row, terminal                                                                                                                                             |
-| The record cannot be read                           | `noResume`                      | terminal                                                                                                                                                  |
-| No sandbox                                          | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast at each start and resume (`bots:readOnly`); the terminal's first line has it too, but Claude Code's screen covers it |
+| Cause                                                          | String (`automations.bot.*`)    | Where                                                                                                                                                     |
+| -------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The home, `bot.md` or a notes folder is a link                 | `badHome`                       | row, terminal                                                                                                                                             |
+| The home or `bot.md` is missing                                | `homeGone`                      | row, terminal                                                                                                                                             |
+| The home, a notes folder or `bot.md` cannot be read            | `homeFailed`                    | row, terminal                                                                                                                                             |
+| The store cannot be read                                       | `storeUnread`                   | row, terminal                                                                                                                                             |
+| `gateProblems` is not empty                                    | `gateLost`                      | row, terminal                                                                                                                                             |
+| The bot is gone                                                | `gone`                          | row, terminal                                                                                                                                             |
+| A record that may be of this session cannot be read or is gone | `noResume`                      | terminal                                                                                                                                                  |
+| The session was a bot's and its record is gone                 | `recordLost`                    | terminal                                                                                                                                                  |
+| No sandbox                                                     | `noSandbox` with the line below | Needs you; `talkReadOnly` is a toast at each start and resume (`bots:readOnly`); the terminal's first line has it too, but Claude Code's screen covers it |
 
 - **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
   package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,
