@@ -324,7 +324,7 @@ async function expectRowSays(id: string, key: string, params: Record<string, str
 }
 
 const RESUME_BLOCKED =
-  'Sessions here cannot be resumed: a session record of Rex cannot be read, so Harnu cannot tell which are its own. Start a new one.'
+  'Sessions here cannot be resumed: a session record of Rex cannot be read or is gone, so Harnu cannot tell which are its own. Start a new one.'
 
 describe('children carry the gate', () => {
   it('a child by a verb has the child profile, and keeps it on a resume, a fork and after a restart', async () => {
@@ -1502,7 +1502,7 @@ describe('a session that belongs to no bot', () => {
   })
 })
 
-const GATE_LOST = 'Rex did not start, because the protection of its rules was not in place.'
+const GATE_LOST = "This session was Rex's, and Harnu's record of it is gone"
 
 describe('a session that was a bot’s never comes back without the gate', () => {
   /** Each leaves a record that a crash, a full disk or a hand in the folder could leave. */
@@ -1646,7 +1646,7 @@ describe('a session that was a bot’s never comes back without the gate', () =>
     for (const f of await fs.readdir(recordsOf('nobody')))
       await fs.writeFile(path.join(recordsOf('nobody'), f), '')
     const elsewhere = { cwd: path.join(root, 'work', 'other') }
-    expectRefused(await resume(uuid(1), elsewhere), 'a session record of nobody cannot be read')
+    expectRefused(await resume(uuid(1), elsewhere), 'a session record of Rex cannot be read')
   })
 
   it('a start whose record cannot be put on the disk starts nothing, and holds back no other session', async () => {
