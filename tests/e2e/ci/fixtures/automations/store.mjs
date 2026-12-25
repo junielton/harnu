@@ -283,10 +283,45 @@ function fifty(now) {
   return out
 }
 
+/** The bots of a store, with their homes on disk. `rex` has none: its files are missing. */
+function botsOf(variant, root) {
+  const bot = (id, name, project, slug = id) => ({
+    id,
+    name,
+    home: 'repo',
+    folder: join(root, project),
+    slug,
+    connectors: []
+  })
+  const ada = bot('ada', 'Ada', 'notes')
+  const bots =
+    variant === 'bots-many'
+      ? [
+          ada,
+          bot('long', 'Pull request and release helper Beatrix', 'portal', 'beatrix'),
+          bot('ken', 'Ken', 'infra'),
+          bot('rex', 'Rex', 'harnu')
+        ]
+      : [ada]
+  for (const b of bots) {
+    if (b.id === 'rex') continue
+    const home = join(b.folder, '.harnu', 'bots', b.slug)
+    for (const dir of ['memory', 'journal', 'proposals'])
+      mkdirSync(join(home, dir), { recursive: true })
+    writeFileSync(
+      join(home, 'bot.md'),
+      'Plans my day from my notes. Short sentences. Warns me about what is late, once.\n'
+    )
+  }
+  return bots
+}
+
 /**
  * Write the store of `variant` into `userData`: `quiet` (no Needs you), `p4` (a GitHub sign-in
  * that pauses PR review in its 4 projects, 21 minutes ago, and Import check paused after 3
- * failures in data-jobs, 2 hours ago), `by-subject` (as p4), `after-update` (quiet plus six old
+ * failures in data-jobs, 2 hours ago), `by-subject` (as p4, with the bot Ada, who owns the two routines of
+ * notes), `bots` (quiet, with Ada, and her day on every day of the week), `bots-many` (Ada, one with a long
+ * name and a busy day, one whose routine is paused, and one whose folder is gone), `after-update` (quiet plus six old
  * delivery watchdogs, the rows the mockup's review dialog lists), `edit-times` (quiet, with PR
  * review stored on days and times: Monday to Friday at 08:30 and 13:00, the mockup's times state),
  * `empty` (nothing), `fifty` (50 automations, quiet).
@@ -294,6 +329,7 @@ function fifty(now) {
 export function writeStore(variant, userData, now = Date.now()) {
   if (variant === 'empty') return
   const root = join(userData, 'work')
+  const withBots = ['by-subject', 'bots', 'bots-many'].includes(variant)
   for (const name of PROJECTS) mkdirSync(join(root, name), { recursive: true })
 
   let list = variant === 'fifty' ? fifty(now) : baseAutomations(now)
@@ -320,7 +356,39 @@ export function writeStore(variant, userData, now = Date.now()) {
         : a
     )
   }
+  if (withBots) {
+    const everyDay = variant !== 'by-subject'
+    list = list.map((a) =>
+      a.folders[0] !== 'notes'
+        ? a
+        : {
+            ...a,
+            ownerBot: 'ada',
+            ...(everyDay && a.id === 'day-plan'
+              ? { triggers: [{ ...a.triggers[0], days: [0, 1, 2, 3, 4, 5, 6] }] }
+              : {})
+          }
+    )
+  }
+  if (variant === 'bots-many') {
+    const day = list.find((a) => a.id === 'day-plan')
+    const routine = (id, name, folder, ownerBot, at) => ({
+      ...day,
+      id,
+      name,
+      folders: [folder],
+      ownerBot,
+      triggers: [{ kind: 'times', days: [0, 1, 2, 3, 4, 5, 6], at }]
+    })
+    const busy = ['06:00', '08:00', '10:00', '12:00', '14:00', '16:00', '20:00', '23:59']
+    list = list.concat(
+      routine('busy-day', 'Queue check', 'portal', 'long', busy),
+      routine('paused-one', 'Read the log', 'infra', 'ken', ['23:58']),
+      routine('gone-one', 'Weekly review', 'harnu', 'rex', ['23:57'])
+    )
+  }
   const pausesOf = (a) => {
+    if (a.id === 'paused-one') return { infra: { why: 'failures', since: now - 2 * HOUR } }
     if (variant !== 'p4' && variant !== 'by-subject') return {}
     if (a.id === 'pr-review')
       return Object.fromEntries(
@@ -329,10 +397,14 @@ export function writeStore(variant, userData, now = Date.now()) {
     if (a.id === 'import-check') return { 'data-jobs': { why: 'failures', since: now - 2 * HOUR } }
     return {}
   }
-  const automations = list.map((a) => stored(a, root, pausesOf(a)))
+  const automations = list.map((a) => ({
+    ...stored(a, root, pausesOf(a)),
+    ...(a.ownerBot ? { ownerBot: a.ownerBot } : {})
+  }))
+  const bots = withBots ? botsOf(variant, root) : undefined
   writeFileSync(
     join(userData, 'automations.json'),
-    JSON.stringify({ version: 1, automations }, null, 2)
+    JSON.stringify({ version: bots ? 2 : 1, automations, ...(bots ? { bots } : {}) }, null, 2)
   )
   writeRuns(userData, automations, now)
 }

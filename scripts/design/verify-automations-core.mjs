@@ -18,7 +18,7 @@ export const WIDTHS = [1232, 880, 640]
 /** The theme the mockup's `tokens.css` copies (PRD §7.1). */
 export const MOCKUP_THEME = 'catppuccin-mocha'
 
-/** The phase whose rows the built app is measured against (spec AC-19). */
+/** The phase whose rows the built app is measured against without `--phase` (spec AC-19). */
 export const APP_PHASE = 4
 
 /**
@@ -237,18 +237,43 @@ export function compare(row, measured, tokens) {
 const round = (n) => Math.round(n * 100) / 100
 
 /**
- * Groups rows into pages to open: one per `screen:state@width`, in table order. With
- * `app`, only rows of `APP_PHASE` run and the rest are returned as `skipped`. `only` keeps
- * one `screen:state`. Returns `{ runs: [{ screen, state, width, rows }], rowCount, skipped }`.
+ * Rows whose part the app does not have yet, by the slice of the phase 8 spec that brings it. They are named
+ * on every run that would measure them, and that slice takes them off this list. S-9: the connectors.
  */
-export function planRun(rows, { app = false, only = null } = {}) {
+export const WAITING = {
+  'S-9': ['M-208', 'M-209', 'M-210', 'M-211', 'M-212', 'M-213', 'M-214', 'M-215']
+}
+const WAITS_FOR = new Map(Object.entries(WAITING).flatMap(([by, ids]) => ids.map((id) => [id, by])))
+
+/** The states of `--only`: one `screen:state`, or a list with commas. */
+export const onlyStates = (only) =>
+  only
+    ? only
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : []
+
+/**
+ * Groups rows into pages to open: one per `screen:state@width`, in table order. With
+ * `app`, only rows of `phase` run; those of other phases are returned as `skipped` and those of
+ * `WAITING` as `waiting`. `only` keeps the states it lists.
+ * Returns `{ runs: [{ screen, state, width, rows }], rowCount, skipped, waiting }`.
+ */
+export function planRun(rows, { app = false, only = null, phase = APP_PHASE } = {}) {
+  const states = onlyStates(only)
   const runs = new Map()
   const skipped = []
+  const waiting = []
   let rowCount = 0
   for (const row of rows) {
-    if (only && `${row.screen}:${row.state}` !== only) continue
-    if (app && row.phase !== APP_PHASE) {
+    if (only && !states.includes(`${row.screen}:${row.state}`)) continue
+    if (app && row.phase !== phase) {
       skipped.push(row)
+      continue
+    }
+    if (app && WAITS_FOR.has(row.id)) {
+      waiting.push(row)
       continue
     }
     const key = `${row.screen}:${row.state}@${row.width}`
@@ -257,19 +282,27 @@ export function planRun(rows, { app = false, only = null } = {}) {
     runs.get(key).rows.push(row)
     rowCount++
   }
-  return { runs: [...runs.values()], rowCount, skipped }
+  return { runs: [...runs.values()], rowCount, skipped, waiting }
 }
 
-/** The line `--app` prints about the rows of later phases it did not measure. */
-export function skippedLine(skipped) {
+/** One line per slice that rows wait for, naming each row. */
+export function waitingLines(waiting) {
+  return Object.keys(WAITING).flatMap((by) => {
+    const ids = waiting.filter((r) => WAITS_FOR.get(r.id) === by).map((r) => r.id)
+    return ids.length ? [`Waiting for ${by}, not measured: ${ids.join(', ')}.`] : []
+  })
+}
+
+/** The line `--app` prints about the rows of other phases it did not measure. */
+export function skippedLine(skipped, phase = APP_PHASE) {
   const phases = [...new Set(skipped.map((r) => r.phase))].sort((a, b) => a - b)
   const list =
     phases.length > 1
       ? `${phases.slice(0, -1).join(', ')} and ${phases[phases.length - 1]}`
       : String(phases[0] ?? '')
   return skipped.length
-    ? `Skipped ${skipped.length} rows of phase${phases.length > 1 ? 's' : ''} ${list}: the app builds phase ${APP_PHASE}.`
-    : `Skipped 0 rows: every row is phase ${APP_PHASE}.`
+    ? `Skipped ${skipped.length} rows of phase${phases.length > 1 ? 's' : ''} ${list}: the app builds phase ${phase}.`
+    : `Skipped 0 rows: every row is phase ${phase}.`
 }
 
 /** The phases a row may name: 4 builds the screen; 6, 7 and 8 bring workers, ideas and bots. */
@@ -278,10 +311,12 @@ export const PHASES = [4, 6, 7, 8]
 /**
  * Every disagreement between the Appendix A table and `app-map.json` (spec AC-2), as one
  * line each, naming the row: a row with no phase or a width the PRD does not draw, a row on
- * the retired `overview:by-project`, a phase 4 row on a full drawing, and a phase 4 row whose
- * state or selector the map does not carry to the app. Empty when they agree.
+ * the retired `overview:by-project`, a phase 4 row on a full drawing, and a row of `asked` (the rows
+ * that run in the app; every phase 4 row when it is left out) whose state or selector the map does not
+ * carry to the app. Empty when they agree.
  */
-export function phaseProblems(rows, appMap) {
+export function phaseProblems(rows, appMap, asked) {
+  const mapped = new Set(asked ?? rows.filter((r) => r.phase === APP_PHASE))
   const out = []
   const states = appMap?.states ?? {}
   const selectors = appMap?.selectors ?? {}
@@ -293,9 +328,9 @@ export function phaseProblems(rows, appMap) {
       out.push(`${r.id} measures at ${r.width}, not one of ${WIDTHS.join(', ')}`)
     if (key === 'overview:by-project')
       out.push(`${r.id} names overview:by-project, which is retired: By project is the default`)
-    if (r.phase !== APP_PHASE) continue
-    if (FULL_ONLY_STATES.includes(key))
+    if (r.phase === APP_PHASE && FULL_ONLY_STATES.includes(key))
       out.push(`${r.id} is phase ${APP_PHASE} but names ${key}, a full drawing; use its p4 state`)
+    if (!mapped.has(r)) continue
     const entry = states[key]
     if (!entry || typeof entry.fixture !== 'string' || !Array.isArray(entry.steps))
       out.push(`${r.id} has no app-map.json fixture and steps for ${key}`)
