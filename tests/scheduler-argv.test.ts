@@ -353,6 +353,7 @@ const botGate = (column: BotColumn, webSwitch = false): Gate =>
     bot: { id: 'b1' },
     home: HOME,
     otherHomes: [],
+    privatePaths: [],
     workFolder: '/repo',
     mainCheckout: '/repo',
     otherWorktrees: [],
