@@ -184,11 +184,35 @@ The card says why, in amber, in place of the last thing it did.
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
+### What a bot can and cannot read
+
+A bot can never open these, from its first start, whether it is a routine, a Talk or a session it started:
+
+- **The notes and instructions of your other bots**, also of bots you removed.
+- **Claude Code's private files**: your sign-in, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text, plans and tasks.
+- **Your macOS keychain**, with every password in it, because Claude Code keeps your sign-in there.
+- **Harnu's own data**, except the skills Harnu gives its sessions.
+
+Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
+
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.ssh`. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+
+- **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
+- **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.
+- **Notes of another bot that you committed to git.** They can be read from the project's history.
+- **A bot you make while another bot's session is open.** That session may read the new bot's notes until it ends.
+
+**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. A push over SSH with a key file works. Or push the bot's branch yourself.
+
+**If the folders of your bots are committed in a project**, `git status` and commits work for a bot, with warnings about the folders it cannot open. Commands that rewrite those files, such as `git stash`, can fail.
+
+Because of this, a bot cannot look up its own earlier sessions. What it should remember belongs in its notes.
+
 ### Limits to know about
 
 - **A repository inside a project where a bot has worked shows no branch, status or diff in Harnu.** That is a clone or a submodule inside the project, not the project's own repository or its worktrees. It stays that way after you delete the bot. Git in your own terminal is not affected.
 - **If Harnu's record of a bot's session is gone, that old session loses its protection.** Harnu keeps a small record of each session a bot had, and that is how it knows to protect the session when you resume it. While Harnu runs, it refuses to resume a session whose record disappeared. After a restart it no longer knows the session was a bot's, and resumes it like any other.
-- **If a record is damaged but still there, old sessions cannot be resumed**, in one project or in all of them, because Harnu cannot tell which were the bot's. New sessions and new Talks work. This lasts until you delete the damaged files by hand:
+- **If a record is damaged but still there, old sessions cannot be resumed**, in one project or in all of them, because Harnu cannot tell which were the bot's. New sessions and new Talks work, unless the record is of a bot Harnu no longer knows: then no bot starts, because Harnu cannot tell where that bot's notes are, and the message names the record's folder. This lasts until you delete the damaged files by hand:
   1. Quit Harnu.
   2. Open Harnu's data folder: `~/Library/Application Support/harnu` on macOS, `~/.config/harnu` on Linux. Inside it, open `bot-sessions`.
   3. There is one folder for each bot. In it, each record is up to three files with the same name, ending in `.json`, `.starts` and `.turns`. A record is damaged when its `.json` or its `.starts` is missing, empty, cut short or cannot be opened; a missing `.turns` is normal. A bot's folder with no record in it counts as damaged too.

@@ -22,6 +22,7 @@ import type {
   FolderState,
   OwnProbe,
   QueuedRun,
+  RemovedBot,
   SeenKey,
   UnmigratedEntry
 } from './types'
@@ -221,6 +222,13 @@ const isBot = (v: unknown): v is Bot =>
   (v.home === 'repo' || v.folder === generalHome(v.slug)) &&
   isStrings(v.connectors)
 
+const isRemovedBot = (v: unknown): v is RemovedBot =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  v.id.length > 0 &&
+  typeof v.home === 'string' &&
+  isAbsolute(v.home)
+
 const isBotProposal = (v: unknown): v is BotProposal =>
   isObject(v) &&
   [v.id, v.botId, v.file, v.targetHash].every((x) => typeof x === 'string') &&
@@ -231,9 +239,12 @@ const isBotProposal = (v: unknown): v is BotProposal =>
   // The rules its file had to keep.
   parseProposal(JSON.stringify({ ...v.change, title: v.title, reason: v.reason })) !== null
 
-/** Whether every bot of the file reads. One that does not would be left out of the others' gates. */
+const every = (list: unknown, is: (v: unknown) => boolean): boolean =>
+  list === undefined || (Array.isArray(list) && list.every(is))
+
+/** Whether every bot of the file reads, removed ones too. One that does not would be left out of the others' gates. */
 const botsRead = (doc: Record<string, unknown>): boolean =>
-  doc.bots === undefined || (Array.isArray(doc.bots) && doc.bots.every(isBot))
+  every(doc.bots, isBot) && every(doc.removedBots, isRemovedBot)
 
 /** The entries that read, and the ones that do not (kept as they were, never dropped). */
 function readContents(doc: Record<string, unknown>): AutomationsState {
@@ -250,6 +261,7 @@ function readContents(doc: Record<string, unknown>): AutomationsState {
   const kept = [...unmigrated, ...unreadable]
   const notices = readNotices(doc.pendingNetworkNotice)
   const bots = Array.isArray(doc.bots) ? doc.bots.filter(isBot) : []
+  const removedBots = Array.isArray(doc.removedBots) ? doc.removedBots.filter(isRemovedBot) : []
   const stored: unknown[] = Array.isArray(doc.botProposals) ? doc.botProposals : []
   const proposals = stored.filter(isBotProposal)
   const unreadProposals = stored.filter((p) => !isBotProposal(p))
@@ -257,6 +269,7 @@ function readContents(doc: Record<string, unknown>): AutomationsState {
     version: doc.version === 2 ? 2 : 1,
     automations,
     ...(bots.length > 0 ? { bots } : {}),
+    ...(removedBots.length > 0 ? { removedBots } : {}),
     ...(proposals.length > 0 ? { botProposals: proposals } : {}),
     ...(unreadProposals.length > 0 ? { unreadProposals } : {}),
     ...(kept.length > 0 ? { unmigrated: kept } : {}),
