@@ -235,8 +235,17 @@ function onSidebarDividerMouseUp(): void {
 }
 
 // BUG-257: not while the folder model is still loading — a cold boot is "loading", not "empty".
+// Nor over a file that a bot's screen opened: the bot's folder is not in the sidebar.
+const fileIsOpen = computed(() => {
+  const path = sessions.selectedFolderPath
+  return !!path && !!tabs.layouts[path] && hasTabs(tabs.layoutOf(path))
+})
 const showOnboarding = computed(
-  () => sessions.folders.length === 0 && !sessions.foldersLoading && !sessions.foldersScanFailed
+  () =>
+    sessions.folders.length === 0 &&
+    !sessions.foldersLoading &&
+    !sessions.foldersScanFailed &&
+    !fileIsOpen.value
 )
 /**
  * Tabs shell S-5 — the folder whose tab layout is on screen (the selected folder, else the selected session's), and

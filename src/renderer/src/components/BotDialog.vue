@@ -20,6 +20,7 @@ import {
   BOT_WHO_LIMIT,
   clampBytes,
   FIELD_WORDS,
+  filterBots,
   GENERAL_PLACE,
   placeOf,
   routineToSave
@@ -61,9 +62,11 @@ const refused = ref<BotRefusal | null>(null)
 const failed = ref('')
 
 // The form is mounted open, so the dialog never sees itself close: it gives the focus back here.
-let back = document.activeElement
+const opener = document.activeElement
+let removedAt: number | undefined
 onBeforeUnmount(async () => {
   await nextTick()
+  const back = removedAt === undefined ? opener : nextCard(removedAt)
   if (back instanceof HTMLElement && back.isConnected) back.focus()
 })
 
@@ -231,20 +234,22 @@ function onSave(): Promise<void> | void {
 
 // ── Remove ───────────────────────────────────────────────────────────────────────────────────────
 const removing = ref(false)
-/** Where the focus goes when this bot's card is gone: the next card, or New. */
-function besideCard(): Element | null {
-  const cards = [...document.querySelectorAll('[data-dsqa-part="bot-card"]')]
-  const at = cards.findIndex((c) => c.getAttribute('data-bot-id') === id)
+/** Where the focus goes when this bot is gone and the list shows: the next card, else the last one, or New. */
+function nextCard(gone: number): Element | null {
+  const cards = document.querySelectorAll('[data-dsqa-part="bot-card"] [data-action="open-bot"]')
   return (
-    cards[at + 1]?.querySelector('[data-action="open-bot"]') ??
+    cards[Math.min(gone, cards.length - 1)] ??
     document.querySelector('[data-dsqa-part="new-button"]')
   )
 }
 async function onRemove(): Promise<void> {
   if (id === undefined) return
-  const after = besideCard()
+  // Its place among the cards, which the list draws in this order.
+  const gone = filterBots(bots.rows, automations.appliedQuery, nameOf).findIndex(
+    (r) => r.bot.id === id
+  )
   await act(() => bots.remove(id))
-  if (bots.dialog === null) back = after
+  if (bots.dialog === null) removedAt = Math.max(gone, 0)
   // Refused: the form says why.
   removing.value = false
 }

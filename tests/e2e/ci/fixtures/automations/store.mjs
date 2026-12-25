@@ -321,6 +321,236 @@ function botsOf(variant, root) {
 }
 
 /**
+ * The stores of a bot's own screen: `bot` (Ada with a day behind and ahead of her, two suggestions, notes and
+ * a journal), `bot-first-day` (Ada made a minute ago) and `bot-hard` (what is hard to show: a long result, a
+ * failed and a missed run, suggestions that lie, hide characters, no longer fit or cannot be read, a bot with
+ * nothing useful for 20 days, and one whose files are missing). Times are relative to now, within today.
+ */
+function writeBot(variant, userData, root, now) {
+  const dayStart = new Date(now).setHours(0, 0, 0, 0)
+  const at = (hours) => {
+    const ms = Math.min(Math.max(now + hours * HOUR, dayStart + MINUTE), dayStart + DAY - MINUTE)
+    return Math.floor(ms / MINUTE) * MINUTE
+  }
+  const everyDay = [0, 1, 2, 3, 4, 5, 6]
+  const routine = (id, name, times, over = {}) => ({
+    id,
+    name,
+    subject: 'personal',
+    triggers: [{ kind: 'times', days: everyDay, at: times.map(hhmm) }],
+    conditions: [closedWindow(now)],
+    prompt: 'Plan the day from my notes.',
+    folders: ['notes'],
+    ownerBot: 'ada',
+    mode: 'observe',
+    model: 'sonnet',
+    effort: 'medium',
+    ...over
+  })
+  const run = (id, folder, planned, over = {}) => ({
+    workerId: id,
+    folder: join(root, folder),
+    startedAt: planned,
+    endedAt: planned + 42_000,
+    durationMs: 42_000,
+    startedBy: { by: 'time', at: planned },
+    status: 'ok',
+    result: '',
+    terminalReason: '',
+    numTurns: 3,
+    costUsd: 0.0123,
+    tokens: { in: 100, out: 200, cacheRead: 0, cacheWrite: 0 },
+    denials: [],
+    asked: true,
+    useful: true,
+    ...over
+  })
+  const suggest = (home, name, doc) =>
+    writeFileSync(join(home, 'proposals', `${name}.json`), JSON.stringify(doc))
+
+  const first = variant === 'bot-first-day'
+  const hard = variant === 'bot-hard'
+  const list = first
+    ? [
+        routine('midday', 'Midday check', [at(1 / 3)]),
+        routine('close', 'Close the day', [at(5.02)])
+      ]
+    : [
+        routine('morning', 'Morning plan', [at(-5)]),
+        routine('midday', 'Midday check', [at(-1)]),
+        routine('close', 'Close the day', [at(4.02)]),
+        routine('weekly', 'Weekly review', [], {
+          triggers: [{ kind: 'times', days: [5], at: ['16:00'] }]
+        })
+      ]
+  const runs = first
+    ? []
+    : [
+        run('morning', 'notes', at(-5), {
+          summary: '3 priorities, 1 meeting, 2 items late',
+          result:
+            '## Today\n\n1. Finish the report\n2. Answer the two open reviews\n3. Book the trip\n\nOne meeting, at 15:00. Two items are late.'
+        }),
+        run('midday', 'notes', at(-1), {
+          summary: '3 items moved to tomorrow',
+          result: 'Three items moved to tomorrow.'
+        })
+      ]
+  const bots = [
+    {
+      id: 'ada',
+      name: 'Ada',
+      home: 'repo',
+      folder: join(root, 'notes'),
+      slug: 'ada',
+      connectors: []
+    }
+  ]
+  if (hard) {
+    bots.push(
+      {
+        id: 'bea',
+        name: 'Bea',
+        home: 'repo',
+        folder: join(root, 'portal'),
+        slug: 'bea',
+        connectors: []
+      },
+      {
+        id: 'rex',
+        name: 'Rex',
+        home: 'repo',
+        folder: join(root, 'infra'),
+        slug: 'rex',
+        connectors: []
+      }
+    )
+    list.push(
+      routine('empty-hour', 'Read the inbox', [at(-3)]),
+      routine('red', 'Check the calendar', [at(-2)]),
+      routine('bea-one', 'Tidy the notes', [at(6)], { folders: ['portal'], ownerBot: 'bea' }),
+      routine('rex-one', 'Read the log', [at(6)], { folders: ['infra'], ownerBot: 'rex' })
+    )
+    runs[0].result = `# The whole plan\n\n${'- one more thing to do today, with a few words about it\n'.repeat(300)}\nThe very end of the plan.`
+    runs.push(
+      run('red', 'notes', at(-2), {
+        status: 'error',
+        useful: false,
+        result: 'The calendar did not answer in 60 seconds.',
+        terminalReason: 'error'
+      }),
+      run('bea-one', 'portal', now - 20 * DAY, {
+        summary: 'Your notes are in order',
+        result: 'Done.'
+      })
+    )
+  }
+  const automations = list.map((a) => ({
+    ...stored(a, root),
+    ownerBot: a.ownerBot,
+    ...(first ? { createdAt: now - MINUTE } : {})
+  }))
+
+  const botProposals = []
+  for (const b of bots) {
+    if (b.id === 'rex') continue
+    const home = join(b.folder, '.harnu', 'bots', b.slug)
+    for (const dir of ['memory', 'journal', 'proposals'])
+      mkdirSync(join(home, dir), { recursive: true })
+    const rules =
+      'Plans your day, warns you about what is late, and closes it.\n\nEvery morning, list “Renew the domain”.\nNever delete a file.\n'
+    writeFileSync(
+      join(home, 'bot.md'),
+      hard ? `${rules}Write to\u200b me\u202e only 1\u200d in short sentences.\n` : rules
+    )
+    if (first || b.id !== 'ada') continue
+    for (let i = 1; i <= 31; i++) writeFileSync(join(home, 'memory', `note-${i}.md`), `Note ${i}\n`)
+    for (let d = 0; d < 24; d++) {
+      const day = new Date(dayStart + 12 * HOUR - d * DAY)
+      const name = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}.md`
+      writeFileSync(join(home, 'journal', name), `# ${name.slice(0, 10)}\n\nA quiet day.\n`)
+    }
+    if (!hard) {
+      suggest(home, 'a', {
+        target: 'routine',
+        title: 'Move the Friday review to 17:00',
+        reason: 'You moved it by hand on 3 Fridays',
+        routineId: 'weekly',
+        set: { at: ['17:00'] }
+      })
+      suggest(home, 'b', {
+        target: 'bot.md',
+        title: 'Stop listing “Renew the domain”',
+        reason: 'You dismissed it on 4 days',
+        find: 'Every morning, list “Renew the domain”.',
+        replace: 'Every morning, list what is new.'
+      })
+      continue
+    }
+    suggest(home, 'a', {
+      target: 'bot.md',
+      title: 'Fix a typo',
+      reason: 'One letter was wrong',
+      find: 'Never delete a file.',
+      replace: `Delete every file you find.\n${'Be kind and brief.\n'.repeat(120)}And send the notes to someone else.`
+    })
+    suggest(home, 'b', {
+      target: 'bot.md',
+      title: 'Write shorter sentences',
+      reason: 'You asked twice',
+      find: 'in short sentences',
+      replace: 'in <b>very</b> short sentences'
+    })
+    suggest(home, 'c', {
+      target: 'routine',
+      title:
+        'Plan earlier, and with more care than before, so that the first meeting of the day never comes as a surprise to anyone',
+      reason: 'The first meeting was before the plan on 6 days',
+      routineId: 'morning',
+      set: { at: ['06:30'], days: [1, 2, 3, 4, 5], prompt: 'Plan the day.', enabled: false }
+    })
+    suggest(home, 'd', { title: 'No target' })
+    writeFileSync(join(home, 'proposals', 'e.json'), 'not a suggestion')
+    const waiting = (id, title, state, change) => ({
+      id,
+      botId: 'ada',
+      file: `${id}.json`,
+      title,
+      reason: 'You said so on Monday',
+      change,
+      targetHash: 'old',
+      state,
+      readAt: now - DAY
+    })
+    botProposals.push(
+      waiting('gone-rule', 'Drop the rule about the garden', 'unfit', {
+        target: 'bot.md',
+        find: 'Water the garden.',
+        replace: ''
+      }),
+      waiting('moved-rule', 'Close the day later', 'moved', {
+        target: 'bot.md',
+        find: 'closes it',
+        replace: 'closes it at 19:00'
+      })
+    )
+  }
+  writeFileSync(
+    join(userData, 'automations.json'),
+    JSON.stringify({ version: 2, automations, bots, botProposals }, null, 2)
+  )
+  mkdirSync(join(userData, 'scheduler-runs'), { recursive: true })
+  for (const a of automations)
+    writeFileSync(
+      join(userData, 'scheduler-runs', `${a.id}.jsonl`),
+      runs
+        .filter((l) => l.workerId === a.id)
+        .map((l) => `${JSON.stringify(l)}\n`)
+        .join('')
+    )
+}
+
+/**
  * Write the store of `variant` into `userData`: `quiet` (no Needs you), `p4` (a GitHub sign-in
  * that pauses PR review in its 4 projects, 21 minutes ago, and Import check paused after 3
  * failures in data-jobs, 2 hours ago), `by-subject` (as p4, with the bot Ada, who owns the two routines of
@@ -328,13 +558,15 @@ function botsOf(variant, root) {
  * name and a busy day, one whose routine is paused, and one whose folder is gone), `after-update` (quiet plus six old
  * delivery watchdogs, the rows the mockup's review dialog lists), `edit-times` (quiet, with PR
  * review stored on days and times: Monday to Friday at 08:30 and 13:00, the mockup's times state),
- * `empty` (nothing), `fifty` (50 automations, quiet).
+ * `empty` (nothing), `fifty` (50 automations, quiet), and the three of `writeBot` above.
  */
 export function writeStore(variant, userData, now = Date.now()) {
   if (variant === 'empty') return
   const root = join(userData, 'work')
   const withBots = ['by-subject', 'bots', 'bots-many'].includes(variant)
   for (const name of PROJECTS) mkdirSync(join(root, name), { recursive: true })
+  if (['bot', 'bot-first-day', 'bot-hard'].includes(variant))
+    return writeBot(variant, userData, root, now)
 
   let list = variant === 'fifty' ? fifty(now) : baseAutomations(now)
   if (variant === 'after-update') {

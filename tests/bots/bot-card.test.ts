@@ -208,9 +208,11 @@ describe('the card', () => {
     await cards()[0].get('[data-action="talk"]').trigger('click')
     await settle()
     expect(api.botsTalk).toHaveBeenCalledWith('ada')
+    expect(useAutomationsStore().nav).toEqual({ view: 'main' })
     expect(useBotsStore().dialog).toBeNull()
     await cards()[0].get('[data-dsqa-part="bot-caption"]').trigger('click')
-    expect(useBotsStore().dialog).toEqual({ kind: 'edit', id: 'ada' })
+    expect(useAutomationsStore().nav).toEqual({ view: 'bot', id: 'ada' })
+    expect(useBotsStore().dialog).toBeNull()
   })
 
   it('the search covers bots, and only sections with a hit show', async () => {

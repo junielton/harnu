@@ -111,8 +111,20 @@ li[data-state] + li[data-state='passed']::before {
   border-color: var(--fh);
   background: var(--fh);
 }
+/* The halo passes the ring by 4. It is drawn over the node's own ring and fill, so the node is drawn again on
+   top of it, opaque: the halo tints neither. */
 [data-state='running'] .path-node {
   --pulse-from: 0.56;
+}
+[data-state='running'] .path-node::after {
+  inset: -6px;
+  background: color-mix(in srgb, var(--fh) 55%, transparent);
+}
+[data-state='running'] .path-node::before {
+  inset: -2px;
+  box-sizing: border-box;
+  border: 2px solid var(--fh);
+  background: color-mix(in srgb, var(--fh) 18%, var(--color-sidebar));
 }
 [data-state='running'] .path-node,
 [data-state='current'] .path-node {
