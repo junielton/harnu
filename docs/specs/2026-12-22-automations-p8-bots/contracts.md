@@ -213,10 +213,15 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   Hook Bridge. Measured on 2026-12-22 in a live session with the folder denied to it: a start, a `/clear`
   (`source: clear`, with a new id) and the end of a turn in each were recorded. `/resume` and a fork are for AC-55.
 - **The end of a turn of Talk** is a new line in `.turns`; Harnu then reads the proposals.
-- A session is a bot's when its id is in any `.starts` file. Main reads them at start and when one changes. A
+- A session is a bot's when its id is in any `.starts` file. Main reads them when Harnu starts and at every start, resume and fork. A
   record or a `.starts` file that cannot be read stops every resume in the bot's home and project, with
   `noResume`: the ids in it are unknown, so any session there may be the bot's, the operator's own included. The
   folder's name says which bot.
+- **Damage is never read as "no bot".** A `.starts` file that names no id, or has a line that is not whole JSON,
+  cannot be read; so cannot a bot's folder that holds no record or is no folder. Harnu flushes `.starts` to the
+  disk, then the `.json` and the folders, before the session starts. While Harnu runs it remembers every id it
+  has read: one that no record names any more is refused everywhere (`gateLost`), and while a record is gone or
+  names fewer ids than it did, any other session in the bot's home and project is refused (`noResume`).
 - **An operator's session opened with `/resume` in a Talk** is noted in `.starts` like any other, so it is the
   bot's from then on. Nothing removes an id.
 - **The column** is worked out at every start and resume, never stored: a Talk gets `talk` or `talk-no-sandbox`
