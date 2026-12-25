@@ -14522,14 +14522,15 @@ its own projects, so the screen spans every repo at once. Internal ids keep the 
 An **automation** runs one prompt in 1 to 20 projects, on days and times or every few minutes,
 without opening a session, and starts fresh each run. Phase 4 builds only what can be filled today:
 **Needs you** and **Automations** on the main screen, the automation and project details, the
-automation dialog and the footer pill. Workers (phase 6), Ideas (phase 7) and Bots (phase 8) arrive
-later and **leave no gap**: no header, no empty slot, no disabled control stands for them. **New**
-opens the automation dialog directly (spec D-1); the New menu arrives with the second kind.
+automation dialog and the footer pill. Phase 8 adds **Bots** and the New menu. Workers (phase 6) and
+Ideas (phase 7) arrive later and **leave no gap**: no header, no empty slot, no menu item, no disabled
+control stands for them.
 
 **Files.** `AutomationsView.vue` (frame, sections, caption, search, states, width steps, detail
 navigation), `AutomationsNeedsYou.vue`, `AutomationGroup.vue` + `AutomationRow.vue`,
 `AutomationDetail.vue`, `AutomationsProject.vue`, `AutomationDialog.vue` + `TriggerPicker.vue`,
-`ui/DayBars.vue`; state in `stores/automations.ts`, pure logic in `lib/automations-view.ts` (sections,
+`ui/DayBars.vue`, `AutomationsNewMenu.vue`, `BotCard.vue`, `BotDialog.vue`, `ui/FinishPath.vue`; state in
+`stores/automations.ts` and `stores/bots.ts`, pure logic in `lib/bots-view.ts` (the bots' own part) and in `lib/automations-view.ts` (sections,
 grouping, order, summary, right slot, search, the rule's sentences) and `lib/automation-form.ts`.
 
 **Measures and type.** CSS pixels at 100% zoom; `W` is the width of the takeover itself, not of the
@@ -14604,7 +14605,7 @@ many). **The bottom caption is a caption, not a bar**: no background, no top bor
 exactly one bar at its bottom, and it belongs to the status footer (BUG-120); an element that ends
 where the footer begins never carries both a top border and the footer's background.
 
-**Order of the main screen:** Needs you → Automations. Each section shows only when it has
+**Order of the main screen:** Needs you → Bots → Automations. Each section shows only when it has
 something (no header with nothing under it), and is a named region (`aria-label` = its name).
 
 **Width steps** (container query on W):
@@ -14612,7 +14613,7 @@ something (no header with nothing under it), and is a named region (`aria-label`
 | W              | What changes                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | over 1000      | As drawn at 1232                                                                                                                                                                            |
-| 1000 and under | Detail screens become one column                                                                                                                                                            |
+| 1000 and under | Detail screens become one column. A bot card's day track takes its own row under the rest                                                                                                   |
 | 760 and under  | Section definitions and the header summary hide. Needs-you buttons go to a second line, aligned with the text. The run list's project name and the detail's big figure and 14-day bars hide |
 
 Automation groups fill a grid by themselves: min 400 wide, gap 12.
@@ -14662,6 +14663,73 @@ leaves with them.
 the only accent of the screen, and the position already says "first"). It is a **polite live
 region**: a new row is announced once. **Review** opens the existing `WatchdogReviewDialog.vue`
 ("Old watchdogs review dialog" below) over this takeover.
+
+#### New menu
+
+`AutomationsNewMenu.vue` (`data-dsqa-part=new-menu`): what **New** and a project's **New here** open. The
+button keeps its place and look (`primary` `xs`) and gains `aria-haspopup="menu"` and `aria-expanded`. The
+menu is 300 wide, 2 under the button with their right edges aligned, held 8 inside the window: padding 4,
+`--color-surface`, 1 px `--color-border-2`, radius `--radius`, `--shadow-pop`, `anim-fade-in-scale`.
+
+| Item       | Icon (16, `--color-text-2`) | Caption (`automations.menu.*`)      | Opens                 |
+| ---------- | --------------------------- | ----------------------------------- | --------------------- |
+| Automation | `repeat`                    | A rule that runs again and again    | The automation dialog |
+| Bot        | `user-round`                | A helper with a memory and routines | The bot form          |
+
+An item is 48 high, padding 0 10, gap 10, radius `--radius-sm`: its name (12.5 / 18 / 500) over its caption;
+hover and focus fill `--color-surface-2`. The items are a list, so a later kind adds one line to it. From
+**New here** both open with that project filled in. On Windows there is no Bot item: a bot does not run there.
+`role="menu"`; opening puts the focus on the first item, ↑ ↓ Home End move, Enter picks, Esc and Tab close it.
+Esc gives the focus back to the button and closes nothing else.
+
+#### Bots
+
+Between Needs you and Automations, only when there is a bot (and, while searching, one that matches: the
+search reads a bot's name, its place and its last line). Section icon `user-round` 14, name
+`automations.bots.title`, count, definition `automations.bots.def`. One full-width card per bot
+(`BotCard.vue`, `data-dsqa-part=bot-card`), gap 12, by name.
+
+| Part      | Spec                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Card      | `--color-sidebar`, 1 px `--color-border`, radius `--radius-lg`. Grid 44 · 1fr · 360 · auto, column gap 16, padding 14 / 16, min 82 high             |
+| Avatar    | 44 round, the bot's initial 18 / 700, in the colour of its folder (18% behind it)                                                                   |
+| Text      | Name (Name role) · the last useful line (Body) · "{place} · next at {time}" (Caption). Each one line, ellipsis. No line while there is none to show |
+| Day track | "Path" below, 360 wide, `aria-label` "Today". With nothing today: "Nothing planned today." (Caption, centred)                                       |
+| Talk      | `Button` `sm` (28) `soft`, `message-circle` 13                                                                                                      |
+
+The place is the project's name, or `~/Harnu/bots/<slug>` for a general bot. A **blocked** bot (its home or
+`bot.md` is missing, a link, or cannot be read) says why in the middle line, in `--color-warning`, whole in its
+tooltip, and its border is `--color-warning-line`. The whole card opens the bot, Talk does not; the card is one
+tab stop (its name is the button, the focus ring is the card's), then Talk. Until the bot's own screen exists,
+opening a bot opens its form. At 1000 and under the grid is 44 · 1fr · auto with a row gap of 14, and the day
+track is its second row, full width.
+
+**A routine's row** in the Automations section has its bot's avatar after the name: 18 round, the initial
+10 / 700, `title` and `aria-label` "Owned by {bot}" (`automations.ownedBy`).
+
+#### Path
+
+`ui/FinishPath.vue`: a line of points that says how far along something is. Size `md` is the only one so far. An
+`<ol>` of equal columns; each point is a node over its label over its time, centred, gap 4. The caller sets the
+folder's colour (`fh-*`).
+
+| State   | Node (10, round, border 2)                                      | Time line     |
+| ------- | --------------------------------------------------------------- | ------------- |
+| Passed  | Filled in the folder's colour; the line to it is 55% of it      | The time      |
+| Current | Ring in the folder's colour, 18% fill. The label is 500, `text` | The time      |
+| Later   | Ring in `--color-border-2`                                      | The time      |
+| Asks    | Ring in `--color-warning`, `--color-warning-soft` fill          | The time      |
+| Stopped | Ring in `--color-red`, `--color-red-soft` fill                  | A word for it |
+
+Line 2 thick, `--color-border-2`, between the nodes. Label 11 / 16 `--color-text-2`, one line, ellipsis; time
+10.5 / 14 mono, tabular, `--color-text-4`. The current point has `aria-current="step"`. Every point says its
+state as a word too, in its tooltip and for a screen reader. Points that do not fit become "+{n}" at the end
+(Number role, tooltip "{n} more today"). Colour changes in `--dur-slow`; nothing moves.
+
+A bot's day track shows today's rows: done is passed, running and next are current (`aria-current` is on the
+running one, else the next), later is later, and a time that passed without a run is stopped, with "Did not run"
+in place of its time. With more than five: the two before the next one, the next one and the two after it, and
+"+{n}". With more than five and nothing next: the last five, and "+{n}".
 
 #### Automations section
 
@@ -14827,7 +14895,7 @@ copy is ready for both shapes.
 `AutomationsProject.vue`. Title block (avatar 44 in the folder's colour, the project name as Title,
 "{n} automations" as Body) · its automations in **one** card (the rows above) · and on the right
 _What happened here_: the runs of all of them for the last 7 days, the same 34 px rows. **New here**
-(`xs`) opens the automation dialog with the project filled in. Back returns the scroll position and
+(`xs`) opens the New menu, and what it opens has the project filled in. Back returns the scroll position and
 the focus to the card that opened the detail.
 
 #### Automation dialog
@@ -14961,6 +15029,35 @@ effort, never lists them. Choosing another option replaces the value, and saving
 field keeps it. _Runs on_ says "extra high effort" and "max effort" (`rule.effort.xhigh`,
 `rule.effort.max`).
 
+**A bot's routine** in this dialog. A new one is under Personal (`subject`), not Upkeep, unless the operator
+picks another in More. Opened from the bot form for a new routine, it has no _In_ field (the bot's place decides
+it) and its main button gives the routine back to the form, which saves it with the bot. The _In_ field of a
+repo bot's routine is fixed: its project's chip, with no remove and no Add project.
+
+#### Bot form
+
+`BotDialog.vue` on the shared `Dialog`, `size="md"` (560); title "New bot" or "Edit bot". Same fields, inputs
+and refusals as the automation dialog (label 92, gap 12, 16 between). In order:
+
+| Field     | Spec                                                                                                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name      | The bot's avatar 30 round, then the input, at most 40 characters                                                                                                                                                                                                          |
+| Lives in  | `FolderCombobox`: "General, in ~/Harnu/bots" first, then the projects. Hint `livesInHint`. In Edit it is fixed: the same 32 px box, not a button                                                                                                                          |
+| Who it is | Text area 84, at most 32 KiB, placeholder `whoHint`                                                                                                                                                                                                                       |
+| Routines  | Rows 34 high, 1 px `--color-border` between: subject icon 14 `--color-text-3` · "{name} · {when}" (a button that opens the automation dialog) · switch. A routine not saved yet has a remove 22 in place of the switch. Hint `routinesHint`, then **Add** (`xs`, `ghost`) |
+
+Footer: **Remove bot** at the left (Edit only, `ghost`, `--color-red` text) · Cancel (`ghost`) · Create bot / Save
+(`primary`). A switch or an edit of a routine that exists is saved at once, as anywhere else; new routines are
+saved with the bot. Name and Who it is are required. Main's refusal shows under its field.
+
+**A blocked bot** says why in a strip on top of the fields (radius 5, padding 9 / 10, 11.5 / 17,
+`bg-warning-soft`, `border-warning-line`, `triangle-alert` 13). With its files missing (`homeGone`), Who it is is
+empty and saving with it makes the files again; saving without it is refused. With any other reason a save cannot
+help: Who it is and Save are disabled, and Remove bot still works.
+
+**Remove bot** asks first, in a second `md` dialog on top: "Remove {bot}?", `removeBody`, Cancel (focus starts
+here) and Remove bot (`danger`).
+
 #### Trigger list
 
 `TriggerPicker.vue` opens over the form, aligned with the fields, under "Add another" (`--color-sidebar`,
@@ -15012,7 +15109,7 @@ element's box changes when the pointer enters a card, row or button.
 - Tab order is the reading order. Cards and rows are one stop each, then the buttons inside them.
 - Enter opens a card or row. ↑ and ↓ move between rows of a list, ← and → between the two options of
   the grouping control.
-- `/` or the Find shortcut focuses the search. Esc closes one layer: trigger list, dialog, search
+- `/` or the Find shortcut focuses the search. Esc closes one layer: menu, trigger list, dialog, search
   text, detail screen (back to main), takeover.
 - Focus ring: 2 px `--color-accent`, offset 2.
 - Going back from a detail returns the scroll position and the focus to the card that opened it.
