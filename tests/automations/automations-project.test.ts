@@ -209,6 +209,7 @@ describe('project', () => {
     const newHere = actions().get('[data-action=new-here]')
     expect(newHere.text()).toBe('New here')
     await newHere.trigger('click')
+    document.querySelector<HTMLElement>('[data-menu-item=automation]')!.click()
     expect(useAutomationsStore().dialog).toEqual({ kind: 'new', folder: WEB })
   })
 
