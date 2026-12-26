@@ -119,7 +119,8 @@ const COMMON_DENY = [
   'Read(//data/Harnu App/capy.mcp.json)',
   'Read(//data/Harnu App/scoped-mcp/**)',
   'Read(//data/Harnu App/mcp-token.json)',
-  'Read(//data/Harnu App/companion/endpoint.json)'
+  'Read(//data/Harnu App/companion/endpoint.json)',
+  'Read(//proc/**)'
 ]
 const NOTES = ['memory', 'journal', 'proposals'].map((n) => `${HOME}/${n}`)
 const ALLOW_NOTES = NOTES.map((n) => `Edit(/${n}/**)`)
@@ -196,13 +197,13 @@ describe('builds the gate settings', () => {
         allowUnsandboxedCommands: false,
         network: { allowedDomains: ['*'] }
       })
-      // The sandbox and the file tools protect the same paths.
+      // The sandbox and the file tools protect the same paths, but `/proc`: a command has one of its own.
       const bare = (tool: string): string[] =>
         permissions.deny
           .filter((r) => r.startsWith(`${tool}(`))
           .map((r) => r.slice(tool.length + 2, -1).replace(/\/\*\*$/, ''))
       expect(sandbox?.filesystem.denyWrite).toEqual(bare('Edit'))
-      expect(sandbox?.filesystem.denyRead).toEqual(bare('Read'))
+      expect([...sandbox!.filesystem.denyRead, '/proc']).toEqual(bare('Read'))
       expect(sandbox?.filesystem.allowWrite).toEqual(column === 'child' ? [] : NOTES)
     }
   })
@@ -292,6 +293,14 @@ describe('builds the gate settings', () => {
       for (const n of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'])
         expect(names).toContain(n)
       for (const n of ['GITHUB_TOKEN', 'NPM_TOKEN', 'SSH_AUTH_SOCK']) expect(names).not.toContain(n)
+    }
+  })
+
+  it('nor does the file tool, in any column, in what Linux shows of a process; commands keep their own', () => {
+    for (const c of ['read-only', 'make-changes', 'talk', 'talk-no-sandbox', 'child'] as const) {
+      const { permissions, sandbox } = settingsOf(input(c))
+      expect(permissions.deny, c).toContain('Read(//proc/**)')
+      expect(sandbox?.filesystem.denyRead ?? []).not.toContain('/proc')
     }
   })
 
