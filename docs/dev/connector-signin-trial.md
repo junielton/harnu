@@ -39,7 +39,8 @@ documents them (read 2026-12-26).
 ## Run it
 
 1. Open a terminal **outside Harnu**, such as Terminal on a Mac. No agent can read there.
-2. Go to the folder of this repository, with `cd` and its path.
+2. Go to the folder the agent gave you, with `cd` and its path. Until the pull request is merged, the script is only
+   there, and not in your usual folder of this repository.
 3. If the folder has no `node_modules`, run `npm install`.
 4. Run this. It takes no arguments.
 
@@ -47,8 +48,9 @@ documents them (read 2026-12-26).
    node scripts/dev/connector-signin-trial.mjs
    ```
 
-5. At `Client ID (hidden):`, paste the ID and press Enter. The screen shows only `(received)`.
-6. At `Client secret (hidden):`, paste the secret and press Enter. Again only `(received)`.
+5. Wait for `Client ID (hidden):`. Paste only the ID and press Enter. The screen shows only `(received)`. If it was not
+   an ID, the command says so and asks again.
+6. Wait for `Client secret (hidden):`. Paste only the secret and press Enter. Again only `(received)`.
 7. Your browser opens a Google page within a few seconds. Choose the **throwaway** account there. From now on you have 5
    minutes to finish in the browser.
 8. Read what Google asks for: seeing your list of calendars, seeing availability, and viewing events **(?)**. If anything
@@ -68,7 +70,11 @@ documents them (read 2026-12-26).
 Google says that this kind of setup shows no warning about an unverified app. If you see one, the client was made another
 way: press Ctrl+C in the terminal and make a new one with the link above.
 
-Ctrl+C stops the trial at any time. It still ends the sign-in at Google first, which can take half a minute.
+**Paste one thing at a time, and only at its question.** If the command has ended (you see `===== END =====` or your
+shell's own prompt), paste nothing more: the shell would show it and remember it. Start the command again first.
+
+Ctrl+C stops the trial at any time. It still ends the sign-in at Google first, which can take half a minute. Closing the
+window does the same, but then you do not see whether it worked: check "The access of the app" below.
 
 ## Undo everything
 
@@ -105,20 +111,23 @@ Clear the clipboard by copying something else.
 
 ## When it does not work
 
-| What you see                                                                  | What to do                                                                                                                                                                                                                                      |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "You do not have the required "resourcemanager.projects.create" permission …" | A company account. Use a personal one. For a company's own trial, its administrator has to give you the role Project Creator or a project                                                                                                       |
-| `admin_policy_enforced` or `org_internal` on Google's page                    | The company does not allow this app or these permissions. Only its administrator can change that. Do not look for a way around: use the personal account, and note the name of the error, because people with company accounts will meet it too |
-| `client_user_mismatch`                                                        | You chose another account than the one that made the client. Run the trial again and choose the throwaway one                                                                                                                                   |
-| `redirect_uri_mismatch`                                                       | The client is not a desktop one. Make a new one with the link above                                                                                                                                                                             |
-| Another error page of Google. The trial then says "nobody answered"           | Note the name of the error, not the address of the page, which holds the client ID. If it speaks of a parameter called `resource`, say so: it would mean that Google refuses something the MCP library always sends                             |
-| `the ID or the secret is wrong`                                               | Copy both again. If the page is closed, open [Clients](https://console.cloud.google.com/auth/clients), click the client and click **Add Secret**                                                                                                |
-| `fewer permissions than asked for`                                            | Run it again and select every box                                                                                                                                                                                                               |
-| Tools pass, reading says `no permission` or `the token is not accepted`       | Tools are listed without any sign-in, so that line proves little. Check **Use this client for an AI-powered agent** in [Clients](https://console.cloud.google.com/auth/clients)                                                                 |
-| `the Calendar API or its MCP service is switched off`                         | Turn both on: [Calendar API](https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com), [Calendar MCP API](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com)                        |
-| `proves nothing about the permission`                                         | The write failed for another reason. That is no pass: paste the block                                                                                                                                                                           |
-| `End it by hand`                                                              | Do "The access of the app" above                                                                                                                                                                                                                |
-| `Unset NODE_OPTIONS first`, or another name                                   | Run `unset` with that name, then the command again                                                                                                                                                                                              |
+| What you see                                                                             | What to do                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "You do not have the required "resourcemanager.projects.create" permission …"            | A company account. Use a personal one. For a company's own trial, its administrator has to give you the role Project Creator or a project                                                                                                       |
+| `admin_policy_enforced` or `org_internal` on Google's page                               | The company does not allow this app or these permissions. Only its administrator can change that. Do not look for a way around: use the personal account, and note the name of the error, because people with company accounts will meet it too |
+| `client_user_mismatch`                                                                   | You chose another account than the one that made the client. Run the trial again and choose the throwaway one                                                                                                                                   |
+| `redirect_uri_mismatch`                                                                  | The client is not a desktop one. Make a new one with the link above                                                                                                                                                                             |
+| Another error page of Google. The trial then says "nobody answered"                      | Note the name of the error, not the address of the page, which holds the client ID. If it speaks of a parameter called `resource`, say so: it would mean that Google refuses something the MCP library always sends                             |
+| `the ID or the secret is wrong`                                                          | Copy both again. If the page is closed, open [Clients](https://console.cloud.google.com/auth/clients), click the client and click **Add Secret**                                                                                                |
+| `fewer permissions than asked for`                                                       | Run it again and select every box                                                                                                                                                                                                               |
+| Tools pass, **Reading** says `no permission`, `not known` or `the token is not accepted` | Tools are listed without any sign-in, so that line proves little. Check **Use this client for an AI-powered agent** in [Clients](https://console.cloud.google.com/auth/clients)                                                                 |
+| `the Calendar API or its MCP service is switched off`                                    | Turn both on: [Calendar API](https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com), [Calendar MCP API](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com)                        |
+| **Writing** says `why it was refused is not known`                                       | Google refused the write, but not clearly for the permission: a limit, a policy, or no reason named. That is no pass: paste the block                                                                                                           |
+| `lists no create_event`                                                                  | Google changed its tools. That is no pass: paste the block                                                                                                                                                                                      |
+| `proves nothing about the permission`                                                    | The write failed for another reason. That is no pass: paste the block                                                                                                                                                                           |
+| `its answer was lost`                                                                    | Google may have signed the trial in without the trial knowing. Do "The access of the app" above                                                                                                                                                 |
+| `End it by hand`                                                                         | Do "The access of the app" above                                                                                                                                                                                                                |
+| `Run this first, then the command again: unset` and names                                | Do that. With these variables set, somebody else could read or change what is sent. If your company's network needs one of them, use another network                                                                                            |
 
 ## The result
 
@@ -152,7 +161,8 @@ To be filled in from the block after the run.
   One more or one less in the answer fails the trial.
 - **A refused write counts only if reading worked** with the same token, before and after, and if the refusal is one that
   Google [documents](https://developers.google.com/workspace/guides/configure-mcp-servers#tool-call-errors) for a missing
-  permission: HTTP 401 or 403, or an answer that names it. A disabled API or a client without the agent setting is refused in a similar way, and that would
+  permission: HTTP 401 or 403, or an error of the tool, with a text that names it. A limit, a quota, a policy or a refusal without a
+  reason has the same status and does not count. A disabled API or a client without the agent setting is refused in a similar way, and that would
   say nothing about reading only. The calendar is also looked at again: an event that is there counts as written,
   whatever the answer said.
 - **The library may not sign in by itself.** Given a sign-in helper, it answers a missing permission by asking for a wider
