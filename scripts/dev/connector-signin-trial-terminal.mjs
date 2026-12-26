@@ -170,6 +170,9 @@ export async function main({ standIn, openBrowser = openInBrowser } = {}) {
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => stop.abort())
   const terminal = openTerminal({ input, output, stop })
   const leave = async (code) => {
+    terminal.say(
+      '\nPaste nothing here any more: the shell would show it and remember it. To try again, start the command first.'
+    )
     await terminal.close()
     process.exit(code)
   }

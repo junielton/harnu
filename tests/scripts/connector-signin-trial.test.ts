@@ -394,7 +394,8 @@ describe('the write that must be refused', () => {
     ['http401', /Google’s server: no permission.*HTTP 401/],
     ['http403', /Google’s server.*HTTP 403/],
     ['scope-header', /Google’s server.*permission is missing.*HTTP 403/],
-    ['tool-error', /Google’s server.*permission is missing.*HTTP 200/]
+    ['tool-error', /Google’s server.*permission is missing.*HTTP 200/],
+    ['protocol-refusal', /Google’s server: no permission.*HTTP 200/]
   ])('%s: passes, and says who refused', async (write, who) => {
     const o = await trial({ write })
     expect(line(o, 'Writing')).toMatch(/^PASS/)
@@ -440,7 +441,9 @@ describe('the write that must be refused', () => {
     ['rate-limit', /not known.*limit.*HTTP 403/],
     ['quota', /not known.*limit.*HTTP 403/],
     ['policy', /not known.*policy.*HTTP 403/],
+    ['status403', /not known.*HTTP 403/],
     ['bare403', /not known.*HTTP 403/],
+    ['protocol-error', /an error of the tool.*HTTP 200/],
     ['bare401', /the token is not accepted.*HTTP 401/],
     ['down', /cannot be reached.*HTTP 503/]
   ])('%s: refused for another reason proves nothing, so it fails', async (write, why) => {

@@ -24,7 +24,10 @@ export interface Behaviour {
     | 'http401'
     | 'http403'
     | 'bare401'
+    | 'status403'
     | 'bare403'
+    | 'protocol-refusal'
+    | 'protocol-error'
     | 'rate-limit'
     | 'quota'
     | 'policy'
@@ -176,7 +179,17 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
     json(res, 200, { ...answer, access_token: planted.renewed, scope })
   }
 
-  function call(name: string, args: Record<string, unknown>, sent: string, res: ServerResponse) {
+  function call(
+    id: unknown,
+    name: string,
+    args: Record<string, unknown>,
+    sent: string,
+    res: ServerResponse
+  ) {
+    const protocolError = (code: number, text: string): void => {
+      const message = `${text} (${planted.account}, ${sent})`
+      json(res, 200, { jsonrpc: '2.0', id, error: { code, message } })
+    }
     const result = (content: unknown): unknown => ({
       content: [{ type: 'text', text: JSON.stringify(content) }],
       structuredContent: content
@@ -223,6 +236,13 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
       case 'bare401':
         return http(401, 'Request had invalid authentication credentials')
       case 'bare403':
+        return void res.writeHead(403).end()
+      // The library uses these two numbers for errors of its own.
+      case 'protocol-refusal':
+        return protocolError(-32001, 'The caller does not have permission')
+      case 'protocol-error':
+        return protocolError(-32000, 'Something broke')
+      case 'status403':
         return http(403, 'Forbidden, PERMISSION_DENIED')
       case 'rate-limit':
         return http(403, 'Rate Limit Exceeded, PERMISSION_DENIED')
@@ -318,7 +338,7 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
     if (sent !== `Bearer ${planted.access}` && sent !== `Bearer ${planted.renewed}`) {
       return json(res, 401, { error: { message: `invalid token ${sent}` } })
     }
-    const result = call(name, args ?? {}, sent, res)
+    const result = call(message.id, name, args ?? {}, sent, res)
     if (result) answer(result)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
