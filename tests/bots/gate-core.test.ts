@@ -645,13 +645,15 @@ describe('more places than the sandbox takes', () => {
   })
 
   it('counts the settings file in every column: Claude Code refuses one over 2 MiB', () => {
-    for (const column of ['read-only', 'talk-no-sandbox', 'talk'] as const)
-      for (const platform of ['darwin', 'linux', 'win32'] as const) {
-        const big = buildGate(input(column, { otherHomes: homes(25_000) }))
-        expect(Buffer.byteLength(settingsText(big))).toBeGreaterThan(SETTINGS_LIMIT)
+    // Few and long names: the size counts here, not the number.
+    const long = Array.from({ length: 1500 }, (_, i) => `/work/${'d'.repeat(900)}/${i}`)
+    for (const column of ['read-only', 'talk-no-sandbox', 'talk'] as const) {
+      const big = buildGate(input(column, { otherHomes: long }))
+      expect(Buffer.byteLength(settingsText(big))).toBeGreaterThan(SETTINGS_LIMIT)
+      for (const platform of ['darwin', 'linux', 'win32'] as const)
         expect(tooManyPlaces(big, platform), `${column} ${platform}`).toBe(true)
-        expect(closedPlaces(big).length).toBeGreaterThan(20_000)
-      }
+      expect(closedPlaces(big).length).toBeGreaterThan(3000)
+    }
     // To the byte, and bytes are not letters.
     const gate = buildGate(input('read-only'))
     const room = SETTINGS_LIMIT - Buffer.byteLength(settingsText(gate)) - ',"x":""'.length
