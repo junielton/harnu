@@ -271,7 +271,10 @@ export function buildGate(input: GateInput): Gate {
       ],
       deny: [
         ...editRules(denyWrite, input.otherWorktrees),
-        ...denyRead.map((p) => denyRule('Read', p))
+        ...denyRead.map((p) => denyRule('Read', p)),
+        // On Linux Claude Code's own environment, its sign-in included, is a file there. Commands need `/proc`,
+        // and the sandbox gives them one of their own.
+        'Read(//proc/**)'
       ],
       disableBypassPermissionsMode: 'disable'
     },
