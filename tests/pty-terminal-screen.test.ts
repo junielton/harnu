@@ -295,23 +295,56 @@ describe('AC-B3-11: rendererAttached is reset on reload and crash', () => {
 })
 
 describe('AC-B3-9: backpressure pauses and resumes the PTY', () => {
+  /**
+   * 64 KiB the models count and the terminal does not parse. The marks are in MiB and two models read
+   * each byte (main's and the host's). Parsing them for real is all these tests would spend time on,
+   * and CI measures coverage, which slows the parser ten times: up to 5.4 s there, for bytes whose
+   * content nothing here looks at. The write queue and its callbacks stay the terminal's own.
+   */
+  const FLOOD = 'a'.repeat(64 * 1024)
+  const FLOOD_ONLY = /^a{65536,}$/
+  let writes: { mockRestore(): void }
+
+  beforeEach(() => {
+    const write = Terminal.prototype.write
+    writes = vi.spyOn(Terminal.prototype, 'write').mockImplementation(function (
+      this: Terminal,
+      data,
+      done
+    ) {
+      const flood = typeof data === 'string' && FLOOD_ONLY.test(data)
+      return write.call(this, flood ? '' : data, done)
+    })
+  })
+  afterEach(() => writes.mockRestore())
+
+  /** Both models have parsed what was printed: main's by its barrier, the host's by its answer. */
+  async function bothCaughtUp(proc: FakeProc): Promise<void> {
+    const answered = new Promise<void>((resolve) => proc.write.mockImplementation(() => resolve()))
+    proc.emitData('\x1b[6n')
+    await settle()
+    await answered
+  }
+  const backlog = (): number => screen.screenModelFor('h-a')!.backlogBytes
+
   it('pauses above 4 MiB of unparsed bytes and resumes below 1 MiB', async () => {
     const { proc } = await spawnTerminal()
-    const chunk = 'a'.repeat(64 * 1024)
-    while (!proc.pause.mock.calls.length) proc.emitData(chunk)
+    for (let i = 0; i < 80 && !proc.pause.mock.calls.length; i++) proc.emitData(FLOOD)
+    expect(proc.pause).toHaveBeenCalledTimes(1)
+    expect(backlog()).toBeGreaterThan(screen.BACKLOG_HIGH_BYTES)
     expect(proc.resume).not.toHaveBeenCalled()
-    await settle()
-    // The host's own model holds it too, and may still be parsing when main's is done.
-    await vi.waitFor(() => expect(proc.resume).toHaveBeenCalledTimes(1), { timeout: 10_000 })
+    await bothCaughtUp(proc)
+    expect(proc.resume).toHaveBeenCalledTimes(1)
   })
 
   it('a PTY the renderer paused stays paused when the model catches up (and vice versa)', async () => {
     const { ptyId, proc } = await spawnTerminal()
     h.listeners.get('pty:flow:pause')!({}, ptyId)
     expect(proc.pause).toHaveBeenCalledTimes(1)
-    const chunk = 'a'.repeat(64 * 1024)
-    for (let i = 0; i < 80; i++) proc.emitData(chunk) // model over its mark too
-    await settle()
+    for (let i = 0; i < 80; i++) proc.emitData(FLOOD)
+    expect(backlog()).toBeGreaterThan(screen.BACKLOG_HIGH_BYTES) // the model is over its mark too
+    await bothCaughtUp(proc)
+    expect(backlog()).toBe(0)
     expect(proc.resume).not.toHaveBeenCalled() // the renderer's pause still holds
     h.listeners.get('pty:flow:resume')!({}, ptyId)
     expect(proc.resume).toHaveBeenCalledTimes(1)
