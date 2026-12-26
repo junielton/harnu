@@ -180,14 +180,16 @@ The card says why, in amber, in place of the last thing it did.
 
 - **Its files are missing.** Click the card, then **Edit**, write **Who it is** again and press **Save**. Harnu makes the missing files again. Without those instructions there is nothing to save.
 - **Its folder is a link to another place, or cannot be read.** Harnu does not touch it. Put the folder right on disk; until then the form lets you remove the bot but not save it.
-- **A folder has too many folders that are no bot's.** The bots folder of a project may hold 200 besides your bots. The message names it; delete the ones you do not need. Bots of other projects still run.
+- **A folder has too many folders that are no bot's.** The bots folder of a project may hold 200 besides your bots. The message names it; delete the ones you do not need, and the bot's routines go on by themselves. Bots of other projects still run.
 - **A routine that makes changes is paused because there is no sandbox.** **Needs you** shows the command that installs what is missing.
 
 Sometimes a bot is fine and one start fails. A routine then has a failed run in its history with the reason, and a Talk shows it in its terminal:
 
-- **Harnu must close more places to it than Claude Code takes.** Harnu closes each worktree of the project and each folder with bots by name. It takes about a thousand projects with bots, or some hundreds of worktrees. Delete worktrees and bot folders you do not need.
+- **Harnu must close more places to it than Claude Code takes.** Harnu closes each worktree of the project and each folder with bots by name. It takes about a thousand projects with bots, or, on Linux, about 270 worktrees. Delete worktrees and bot folders you do not need.
 - **Its instructions, its memory or the prompt is too long.** Make them shorter. This is a limit of Linux.
-- **The computer did not let Claude Code start**, for example because it has too little memory. Close what you do not need, or restart Harnu, and try again.
+- **The computer did not let Claude Code start**, for example because the program is gone, may not run, or there is too little memory. The message gives the reason. Close what you do not need, or restart Harnu, and try again. On a Mac there are rare cases Harnu cannot see: the session then only says that it ended.
+
+**A bot cannot keep other bots from starting by closing a folder.** If a folder in a bot's project may not be opened, Harnu opens it again before a bot in it, or in a project inside it, starts. That also undoes it when you closed the folder yourself. The folder's other rights stay. On a Mac, a list of rights (ACL) that hides itself is removed whole.
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 
@@ -202,7 +204,7 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 
-**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.ssh`. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. Claude Code keeps a bot's commands from reading a private key in `~/.ssh`, but do not count on that for other places. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
 
 - **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
 - **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.
@@ -211,7 +213,7 @@ Harnu looks up where these are each time a bot's session starts, resumes or is f
 - **Notes of a bot you removed, after you move its project** to a place Harnu does not know. Add the project to Harnu again, or delete the notes.
 - **A bot you make while another bot's session is open.** That session may read the new bot's notes until it ends.
 
-**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. A push over SSH with a key file works. Or push the bot's branch yourself.
+**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. **A push over SSH does not work either** with a key in `~/.ssh` or one your SSH agent holds, because Claude Code closes both to a bot's commands. Push the bot's branch yourself.
 
 **If the folders of your bots are committed in a project**, `git status` and commits work for a bot, with warnings about the folders it cannot open. Commands that rewrite those files, such as `git stash`, can fail.
 

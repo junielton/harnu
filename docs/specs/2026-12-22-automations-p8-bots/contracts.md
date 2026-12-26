@@ -184,7 +184,7 @@ interface Gate {
 }
 function buildGate(input: GateInput): Gate // with the settings themselves in --settings
 function gateInFile(gate: Gate, file: string): Gate // every session starts with this one
-function tooManyPlaces(gate: Gate, platform: NodeJS.Platform): boolean // refused as tooBig
+function tooManyPlaces(gate: Gate, platform: NodeJS.Platform, workFolder: string): boolean // refused as tooBig
 interface HomeFacts {
   home: string
   entries: { path: string; kind: 'file' | 'folder' | 'link' | 'missing'; links: number }[] // from lstat
@@ -203,14 +203,16 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   does not know is a problem, so a caller that needs a new one adds it there. Any
   other `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, `--allowedTools`, `--permission-mode` or
   bypass flag is a problem.
-- **The settings file** is `<userData>/bot-gates/<uuid>.json`, mode 0600, one for each start. `checkFinal` writes it as the last step
+- **The settings file** is `<userData>/bot-gates/<uuid>.json`, mode 0600 in a folder with mode 0700, one for each start. `checkFinal` writes it as the last step
   before every start, resume and fork, reads it back, and refuses with `gateLost` unless it is the whole text. It is removed when the session ends or does
   not start; one of an earlier Harnu goes when it is a day old.
 - **Too big:** `prepareBotSession` refuses with `tooBig`, before a record or a credential is written, when the settings are over 2 MiB or
-  the sandbox has more places to close than it takes: 800 KiB of rules on macOS, 2,500 places on Linux. On Linux `checkFinal` refuses with `tooLong` when an
+  the sandbox has more places to close than it takes: 800 KiB of rules on macOS, and on Linux 2,500 places, with each folder above one in the work folder. On Linux `checkFinal` refuses with `tooLong` when an
   argument is over 128 KiB; only the bot's text or a prompt can be.
 - **A process the system does not start** gives `startFailed`, with the reason in plain words. A routine has a failed run with that text in
-  its history, and so has any other automation; so does every refusal its row does not show. A Talk or a child shows it in the terminal.
+  its history, and so has any other automation; so does every refusal its row does not show (it shows `gateLost` and `tooManyHomes`, which count as no failure). A Talk or a child shows it in the terminal.
+  `programFor` looks before the start whether the program is there and may run, because a terminal of macOS says nothing; `programNotRun` reads the one line node-pty prints on
+  Linux. Every refusal at `pty:create` also ends the wait of `create_session`, as `CODE: text`.
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
   for a file and `Edit(//abs/path/**)` for a folder, with `*`, `[` and `]` in the path escaped by a `\`. `?` and `\` cannot be escaped that way: such a rule matches nothing
   (measured). A deny rule writes both as `?`, which also closes a neighbour that differs in that one character. An allow rule writes
@@ -243,8 +245,8 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   listed. That is also so when a session record is damaged and its bot is in neither `bots` nor `removedBots`: the record is then the
   only thing that knew where a home is. One exception: the `bots` folder of another project, which may be on a disk that is away, or closed by a
   bot of that project. It is closed whole instead, which is wider and not shorter. A linked worktree that cannot be looked at is closed by its name.
-- **A shared folder a bot closed:** `readBotHome` gives Harnu back the right to open the project, `.harnu` and `.harnu/bots` of the bot that
-  starts. A home its own bot closed stops that bot, and the message names that home.
+- **A folder another bot closed:** before a start, and only then, `openWay` gives Harnu back the right to open the folders from the outermost project of a bot, or folder of a bot's routine, down to
+  the `bots` folder of the bot that starts and to its work folder. It keeps every other right, follows no link, and takes away `uchg` and `uappnd`. A list of rights that denies reading itself goes whole, and the log names the folder. A home its own bot closed stops that bot, and the message names that home.
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
 
