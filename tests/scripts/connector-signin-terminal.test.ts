@@ -2,16 +2,17 @@
  * The trial's command in a real terminal, started from a real shell: nothing pasted may reach the shell,
  * its screen or its history, and closing the window must still end the sign-in at the server.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import * as pty from 'node-pty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkRealTmp } from '../helpers/tmp'
 import { standIn, type Behaviour, type StandIn } from './connector-signin-standin'
 
 const WAIT = { timeout: 30_000, interval: 20 }
 const PROMPT = 'SHELL-READY> '
-const COMMAND = resolve('tests/scripts/connector-signin-command.mjs')
+const COMMAND = 'tests/scripts/connector-signin-command.mjs'
+const TERMINAL = 'scripts/dev/connector-signin-trial-terminal.mjs'
 
 const SHELLS = [
   { name: 'zsh', file: '/bin/zsh', args: ['-i'] },
@@ -40,9 +41,9 @@ interface Terminal {
 async function start(
   shell: { file?: string; args: string[] },
   does: Behaviour = {},
-  prefix = ''
+  { prefix = '', folder = process.cwd() } = {}
 ): Promise<Terminal> {
-  const home = mkdtempSync(join(tmpdir(), 'signin-terminal-'))
+  const home = mkRealTmp('signin-terminal-')
   cleanups.push(() => rmSync(home, { recursive: true, force: true }))
   const google = await standIn(does)
   cleanups.push(() => google.close())
@@ -84,7 +85,7 @@ async function start(
     from = at + text.length
   }
   await until(PROMPT)
-  term.write(`${prefix}'${process.execPath}' '${COMMAND}'\r`)
+  term.write(`${prefix}'${process.execPath}' '${resolve(folder, COMMAND)}'\r`)
   return {
     google,
     type: (text) => term.write(text),
@@ -136,7 +137,10 @@ describe.each(SHELLS)('started from $name', (shell) => {
       const t = await start(shell, { browser: 'silent' })
       await t.until('Client ID (hidden): ')
       t.type(`${t.google.planted.clientId}\n`)
+      // The Enter of a person comes when the next question is already there, and is an empty answer to it.
+      await t.until('Client secret (hidden): ')
       t.type('\r')
+      await t.until('That is no secret')
       await t.until('Client secret (hidden): ')
       t.type(`${t.google.planted.secret}\r`)
       await t.until('your browser opens')
@@ -156,6 +160,7 @@ describe.each(SHELLS)('started from $name', (shell) => {
       await t.until('Client ID (hidden): ')
       t.type(`\x03${t.google.planted.secret}\r`)
       await t.until('===== END =====')
+      await t.until('Paste nothing here any more')
       t.type(`${t.google.planted.secret}\r`)
       await t.until(PROMPT)
       await nothingLeaked(t)
@@ -166,8 +171,27 @@ describe.each(SHELLS)('started from $name', (shell) => {
   run(
     'a paste is swallowed too when the command refuses to start',
     async () => {
-      const t = await start(shell, {}, 'NODE_EXTRA_CA_CERTS=/nowhere ')
+      const t = await start(shell, {}, { prefix: 'NODE_EXTRA_CA_CERTS=/nowhere ' })
       await t.until('unset NODE_EXTRA_CA_CERTS')
+      t.type(`${t.google.planted.secret}\r`)
+      await t.until(PROMPT)
+      await nothingLeaked(t)
+    },
+    60_000
+  )
+
+  run(
+    'a paste is swallowed too when a library is missing',
+    async () => {
+      // The command without the part that needs the libraries, so that loading it fails.
+      const folder = mkRealTmp('signin-no-library-')
+      cleanups.push(() => rmSync(folder, { recursive: true, force: true }))
+      for (const file of [COMMAND, TERMINAL]) {
+        mkdirSync(dirname(join(folder, file)), { recursive: true })
+        copyFileSync(file, join(folder, file))
+      }
+      const t = await start(shell, {}, { folder })
+      await t.until('A library is missing')
       t.type(`${t.google.planted.secret}\r`)
       await t.until(PROMPT)
       await nothingLeaked(t)
