@@ -87,4 +87,21 @@ describe('a saved layout put back', () => {
     // The tabs of the last run are gone, and this one is not.
     expect(targets()).toEqual(['real-1', row])
   })
+  it('drops a dead tab too when it comes from the side panes of an older Harnu', async () => {
+    const folder = '/w/org-a/web-api'
+    start({
+      tabLayoutsGet: vi.fn(async () => null),
+      helpersGet: vi.fn(async () => ({
+        panes: [
+          { id: 'p-1', type: 'claude', sessionId: 'synthetic-1111' },
+          { id: 'p-2', type: 'claude', sessionId: 'real-2' }
+        ]
+      }))
+    })
+    const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
+    const { ensurePanes } = await import('../src/renderer/src/lib/pane-tab-sync')
+    expect(await ensurePanes(folder)).toBe(true)
+    const left = Object.values(useTabsStore().layoutOf(folder).tabs)
+    expect(left.map((t) => t.target)).toEqual(['real-2'])
+  })
 })
