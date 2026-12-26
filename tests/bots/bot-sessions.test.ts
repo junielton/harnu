@@ -2105,7 +2105,7 @@ describe('a big project, and what the system does not start', () => {
     await projects(2600)
     const rex = await bot({}, { mode: 'act' })
     const said =
-      /^Rex does not run: Harnu must close [\d,]+ places to it, more than this computer's sandbox takes\. Delete worktrees and bot folders you do not need\.$/
+      /^Rex does not run: Harnu must close [\d,]+ places to it, more than Claude Code takes\. Delete worktrees and bot folders you do not need\.$/
     await on('linux', async () => {
       const s = await terminal(startOf(rex))
       expect(s.command).not.toBe('/usr/bin/claude')
@@ -2116,6 +2116,20 @@ describe('a big project, and what the system does not start', () => {
     // No half-made session: no record, no settings, no credential.
     for (const dir of [recordsOf(rex.id), gates(), path.join(h.userDataDir, 'scoped-mcp')])
       expect(await fs.readdir(dir).catch(() => []), dir).toEqual([])
+  }, 60_000)
+
+  it('nor a settings file over 2 MiB, in a routine that runs no commands', async () => {
+    // Long names, so that it takes few projects.
+    const deep = path.join(root, ...Array.from({ length: 3 }, () => 'd'.repeat(240)))
+    const all = Array.from({ length: 1500 }, (_, i) => path.join(deep, `project-${i}`))
+    for (const p of all) await fs.mkdir(path.join(p, '.harnu/bots/eve'), { recursive: true })
+    await pin(all)
+    const rex = await bot()
+    expect(await failedRun(rex.routine)).toMatch(
+      /^Rex does not run: Harnu must close \d+ places to it, more than Claude Code takes\./
+    )
+    expect(h.runs).toEqual([])
+    expect(await kept()).toEqual([])
   }, 60_000)
 })
 

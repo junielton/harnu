@@ -28,11 +28,15 @@ import {
   ARGUMENT_LIMIT,
   buildGate,
   checkHome,
+  closedPlaces,
   gateInFile,
   gateProblems,
+  SETTINGS_LIMIT,
+  settingsText,
   tooManyPlaces,
   withGate,
   type BotColumn,
+  type Gate,
   type GateInput
 } from '../../src/main/bots/gate-core'
 import { checkSandbox, type SandboxProbeDeps } from '../../src/main/bots/sandbox-probe'
@@ -629,6 +633,23 @@ describe('more places than the sandbox takes', () => {
   it('and never for a session without commands', () => {
     const quiet = input('read-only', { otherHomes: homes(9000) })
     expect(tooManyPlaces(buildGate(quiet), 'linux')).toBe(false)
+  })
+
+  it('counts the settings file in every column: Claude Code refuses one over 2 MiB', () => {
+    for (const column of ['read-only', 'talk-no-sandbox', 'talk'] as const)
+      for (const platform of ['darwin', 'linux', 'win32'] as const) {
+        const big = buildGate(input(column, { otherHomes: homes(25_000) }))
+        expect(Buffer.byteLength(settingsText(big))).toBeGreaterThan(SETTINGS_LIMIT)
+        expect(tooManyPlaces(big, platform), `${column} ${platform}`).toBe(true)
+        expect(closedPlaces(big).length).toBeGreaterThan(20_000)
+      }
+    // To the byte, and bytes are not letters.
+    const gate = buildGate(input('read-only'))
+    const room = SETTINGS_LIMIT - Buffer.byteLength(settingsText(gate)) - ',"x":""'.length
+    const filled = (x: string): Gate => ({ ...gate, settings: { ...gate.settings, x } })
+    expect(tooManyPlaces(filled('a'.repeat(room)), 'darwin')).toBe(false)
+    expect(tooManyPlaces(filled('a'.repeat(room + 1)), 'darwin')).toBe(true)
+    expect(tooManyPlaces(filled(`é${'a'.repeat(room - 1)}`), 'darwin')).toBe(true)
   })
 
   it('Linux takes 128 KiB in one argument, with the zero at its end', () => {
