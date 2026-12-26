@@ -2618,24 +2618,40 @@ describe('one bot does not stop the others', () => {
     }
   })
 
-  /** Start every kind of session of `eve` with a list that hides itself on `folder`. Whether it is still there. */
-  async function startsWithHidden(folder: string, eve: Made, at: string): Promise<boolean> {
-    execFileSync('/bin/chmod', ['+a', 'everyone deny readsecurity,delete', folder])
+  /**
+   * Start every kind of session of `eve`, each with a list that hides itself on `folder`. Whether it is still there
+   * after the last one.
+   */
+  async function startsWithHidden(
+    folder: string,
+    eve: Made,
+    at: string,
+    denied = 'readsecurity'
+  ): Promise<boolean> {
+    const hide = (): void => {
+      execFileSync('/bin/chmod', ['-N', folder])
+      execFileSync('/bin/chmod', ['+a', `everyone deny ${denied},delete`, folder])
+    }
     const hidden = (): Promise<boolean> =>
       fs.lstat(folder).then(
         () => false,
         () => true
       )
     try {
+      hide()
       await listed()
       expect(await hidden()).toBe(true)
       expect(await sessions.childRefusal(eve.id)).toBeNull()
+      hide()
       const s = await terminal({ ...startOf(eve), cwd: at })
       expectGate(s, 'child', eve.home)
       expect(s.cwd).toBe(at)
+      hide()
       expectGate(await routineRun(61), 'read-only', eve.home)
       await runEnds(eve.routine)
+      hide()
       const { sessionId } = await call<{ sessionId: string }>('bots:talk', eve.id)
+      hide()
       expectGate(await terminal({ claudeSessionId: sessionId, cwd: at }), 'talk', eve.home)
       return await hidden()
     } finally {
@@ -2655,6 +2671,66 @@ describe('one bot does not stop the others', () => {
       warned.mockRestore()
     }
   })
+
+  it.runIf(mac).each([
+    ['readattr', 'its project'],
+    ['readattr,readsecurity', 'its project'],
+    ['readattr', 'a project inside it'],
+    ['readattr,readsecurity', 'a project inside it']
+  ])('but not one that hides the homes below it (%s, in %s)', async (denied, where) => {
+    await bot({ newRoutines: [] })
+    const [made, project] =
+      where === 'its project'
+        ? [await bot({ name: 'Ada' }), repo]
+        : await inner().then((i) => [i.eve, i.at] as const)
+    const warned = vi.spyOn(console, 'warn')
+    try {
+      for (const name of ['.harnu', '.harnu/bots']) {
+        const folder = path.join(project, name)
+        warned.mockClear()
+        const stays = await startsWithHidden(folder, made, project, denied)
+        expect([folder, stays]).toEqual([folder, false])
+        expect(warned.mock.calls).toContainEqual([
+          '[bots] the list of rights of a folder hid itself, and was removed:',
+          folder
+        ])
+      }
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  it.runIf(mac)(
+    'nor does any other right, or two that hide something together',
+    async () => {
+      const rex = await bot({ newRoutines: [] })
+      const { eve, at } = await inner()
+      const looks = ['list', 'search', 'readattr', 'readsecurity']
+      const others =
+        'readextattr delete delete_child add_file add_subdirectory writeattr writeextattr writesecurity chown'
+      const denied = [
+        ...looks.flatMap((r, i) => [r, ...looks.slice(i + 1).map((o) => `${r},${o}`)]),
+        ...others.split(' ')
+      ]
+      const stopped: string[] = []
+      for (const [made, cwd] of [
+        [rex, repo],
+        [eve, at]
+      ] as const)
+        for (const folder of [path.join(cwd, '.harnu'), path.join(cwd, '.harnu/bots')])
+          for (const rights of denied) {
+            execFileSync('/bin/chmod', ['+a', `everyone deny ${rights}`, folder])
+            try {
+              const s = await terminal({ ...startOf(made), cwd })
+              if (s.command !== '/usr/bin/true') stopped.push(`${folder}: ${rights}`)
+            } finally {
+              execFileSync('/bin/chmod', ['-N', folder])
+            }
+          }
+      expect(stopped).toEqual([])
+    },
+    60_000
+  )
 
   it.runIf(mac)('and goes on the way to where a session works: git stops at it', async () => {
     await bot({ newRoutines: [] })

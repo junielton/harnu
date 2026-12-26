@@ -198,8 +198,11 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
   folder in a bot's project that the operator closed on purpose is open again after a bot in it, or below it, starts.
   - **A known loss:** a list of rights of macOS can deny reading the list itself. No entry of such a list can be seen or taken out, so all of it goes, and
     Harnu's log names the folder. This uses a name (`/.nofollow/…`) that not every macOS has; without it the list stays. Such a list stays on a
-    folder that can still be opened, with one exception: the folder a session works in and the ones on the way to it. Git, with Harnu's guard, looks at each of
-    them and stops at one it may not look at, so there the list would still keep the other bots from starting.
+    folder that can still be opened, with two exceptions, where it would still keep the other bots from starting. One is the folder a session works in and
+    the ones on the way to it: git, with Harnu's guard, looks at each of them and stops at one it may not look at. The other is the way to the bot's home,
+    when the home cannot be read by its path: a denied `readattr` hides what is below a folder that still opens. Harnu tries to read the home and does not
+    judge the list, so any other right that does the same is covered. Then every list on that way that hides itself goes, not only the one that did it.
+    Measured on macOS 26: each of the 13 rights a folder has, and each pair of them, on every folder of the way and beside it, 1,274 starts, none stopped.
   - **What is left, undecided:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
     over. Measured on macOS: with no pause between two closings, 0 of 40 starts worked, for the other bots of the project and for those of a project inside it
     alike; with a pause of 0.2 seconds, 36 and 38 of 40. The message names the folder Harnu could not read, not the cause, and bots of projects outside it are not reached. Nothing is built against
