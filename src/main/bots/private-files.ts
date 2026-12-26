@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
-import { generalHome, nameOf, nearestReal } from './files'
+import { generalHome, lookAt, nameOf, nearestReal } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
 /** A place that could not be listed, so the list would be short. */
@@ -50,7 +50,7 @@ export const ABSENT: readonly (string | undefined)[] = ['ENOENT', 'ENOTDIR', 'EL
 
 /** Whether one of `at` is a link. Throws for one that cannot be looked at. */
 async function anyLink(at: readonly string[]): Promise<boolean> {
-  const stats = await Promise.all(at.map((p) => fs.lstat(p)))
+  const stats = await Promise.all(at.map(lookAt))
   return stats.some((s) => s.isSymbolicLink())
 }
 

@@ -7,7 +7,7 @@
  * name (`inHomeFolder`), which is weaker on macOS. Electron-free.
  */
 
-import { constants, promises as fs, type Stats } from 'node:fs'
+import { constants, promises as fs, type BigIntStats, type Stats } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
@@ -212,17 +212,48 @@ export async function readHome(home: string): Promise<HomeContents> {
 interface Held {
   name: string
   mode: number
+  /** It can be opened, and not looked at. Git does not work in it, nor in a folder below it. */
+  hidden?: boolean
   done: () => Promise<unknown>
 }
 /** `<fcntl.h>` of Linux: a handle to the folder itself, with no right to read it. Node has no name for it. */
 const O_PATH = 0o10000000
 
+const DENIED: readonly (string | undefined)[] = ['EACCES', 'EPERM']
+const isClosed = (at: string): Promise<boolean> =>
+  fs.access(at, constants.R_OK | constants.X_OK).then(
+    () => false,
+    (e) => DENIED.includes(errorCode(e))
+  )
+const volName = (s: BigIntStats): string => `/.vol/${s.dev}/${s.ino}`
+
+/**
+ * `lstat`. A list of rights of macOS can deny that for a folder that can still be opened: then the open folder
+ * is asked, without following a link.
+ */
+export async function lookAt(at: string): Promise<BigIntStats & { hidden?: boolean }> {
+  return fs.lstat(at, { bigint: true }).catch(async (e) => {
+    if (process.platform !== 'darwin' || !DENIED.includes(errorCode(e))) throw e
+    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = constants
+    const handle = await fs.open(at, O_RDONLY | O_DIRECTORY | O_NOFOLLOW).catch(() => {
+      throw e
+    })
+    try {
+      const s = await handle.stat({ bigint: true })
+      if (await isClosed(volName(s))) throw e
+      return Object.assign(s, { hidden: true })
+    } finally {
+      await handle.close()
+    }
+  })
+}
+
 /** The folder at `at`, or null for a link and for what is no folder. It does not have to be open to Harnu. */
 async function hold(at: string): Promise<Held | null> {
   if (process.platform === 'darwin') {
-    const s = await fs.lstat(at, { bigint: true })
+    const s = await lookAt(at)
     return s.isDirectory()
-      ? { name: `/.vol/${s.dev}/${s.ino}`, mode: Number(s.mode), done: async () => {} }
+      ? { name: volName(s), mode: Number(s.mode), hidden: s.hidden, done: async () => {} }
       : null
   }
   const { O_DIRECTORY, O_NOFOLLOW } = constants
@@ -235,13 +266,6 @@ async function hold(at: string): Promise<Held | null> {
   return { name: `/proc/self/fd/${handle.fd}`, mode, done: () => handle.close() }
 }
 
-const DENIED: readonly (string | undefined)[] = ['EACCES', 'EPERM']
-const isClosed = (at: string): Promise<boolean> =>
-  fs.access(at, constants.R_OK | constants.X_OK).then(
-    () => false,
-    (e) => DENIED.includes(errorCode(e))
-  )
-
 const run = (file: string, ...args: string[]): Promise<string> =>
   runFile(file, args).then(
     (r) => r.stdout,
@@ -250,8 +274,8 @@ const run = (file: string, ...args: string[]): Promise<string> =>
 
 /**
  * A list of rights (ACL) of macOS can deny reading the list itself. Then no entry of it can be seen or taken
- * out, and all of it goes: what else it said is lost, and Harnu's log names the folder. `at` is in a folder
- * that is open, and the system refuses this name of it when any part is a link.
+ * out, and all of it goes where it is in the way: what else it said is lost, and Harnu's log names the folder.
+ * `at` is in a folder that is open, and the system refuses this name of it when any part is a link.
  */
 async function dropHiddenList(at: string, real: string): Promise<void> {
   await run('/bin/chmod', '-N', `/.nofollow${at}`)
@@ -282,9 +306,15 @@ async function openFolder({ name, mode }: Held): Promise<void> {
  * Give Harnu back the right to look into the folders from the outermost of `projects` that holds `place` down
  * to `place` itself. A bot with a shell can take it away in its project, and then no other bot in it, or in a
  * project inside it, would start. Only a real folder that Harnu cannot open is touched, by a name that no
- * swap can move, and nothing below a link. What cannot be done shows when the bot's files are read.
+ * swap can move, and nothing below a link. With `works` a session starts in `place`: git looks at every
+ * folder on the way there, so a list that hides itself goes from one that can be opened too. What cannot be done
+ * shows when the bot's files are read.
  */
-export async function openWay(projects: readonly string[], place: string): Promise<void> {
+export async function openWay(
+  projects: readonly string[],
+  place: string,
+  works = false
+): Promise<void> {
   const real = await Promise.all(projects.map(nameOf))
   const [top] = [...new Set([...projects, ...real])]
     .filter((p) => place === p || place.startsWith(p + path.sep))
@@ -297,11 +327,14 @@ export async function openWay(projects: readonly string[], place: string): Promi
     for (const part of ['', ...path.relative(top, place).split(path.sep).filter(Boolean)]) {
       at = path.join(at, part)
       where = path.join(where, part)
-      const folder = await hold(at).catch(async (e) => {
-        if (process.platform !== 'darwin' || !DENIED.includes(errorCode(e))) return null
+      const unhide = async (): Promise<Held | null> => {
         await dropHiddenList(at, where)
         return hold(at).catch(() => null)
-      })
+      }
+      let folder = await hold(at).catch((e) =>
+        process.platform === 'darwin' && DENIED.includes(errorCode(e)) ? unhide() : null
+      )
+      if (works && folder?.hidden) folder = await unhide()
       if (!folder) return
       held.push(folder)
       if (await isClosed(folder.name)) await openFolder(folder)

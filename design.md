@@ -14755,6 +14755,9 @@ routine puts the focus on the back crumb. Header: back crumb · name · Edit (`g
 | Routines          | **Add** (`ghost` `xs`). Rows 44: subject icon · name over its times · `ToggleSwitch`. The name opens the automation; back returns here                          |
 | Memory            | **Open folder** (`ghost` `xs`). Three pairs as in "The rule": Who it is, What it learned, Journal                                                               |
 
+A routine that could not start says why in place of its times: Caption in `--color-warning`, whole, wrapped. When the
+strip is there it says it, and the row keeps its times.
+
 **Today.** Done: `check` in `--color-green` and what it said. Failed: `triangle-alert` in `--color-red`, "Failed ·
 {why}". Did not run: `circle-slash` in `--color-red`. Running: the green dot with its halo. Next and later: `clock` in
 `text-3`, "in 4 hours", and "its first time" for a routine made in the last 14 days that never ran. Of a blocked bot,

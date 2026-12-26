@@ -189,7 +189,9 @@ Sometimes a bot is fine and one start fails. A routine then has a failed run in 
 - **Its instructions, its memory or the prompt is too long.** Make them shorter. This is a limit of Linux.
 - **The computer did not let Claude Code start**, for example because the program is gone, may not run, or there is too little memory. The message gives the reason. Close what you do not need, or restart Harnu, and try again. On a Mac there are rare cases Harnu cannot see: the session then only says that it ended.
 
-**A bot cannot keep other bots from starting by closing a folder.** If a folder in a bot's project may not be opened, Harnu opens it again before a bot in it, or in a project inside it, starts. That also undoes it when you closed the folder yourself. The folder's other rights stay. On a Mac, a list of rights (ACL) that hides itself is removed whole.
+**A folder that a bot closed is opened again.** If a folder in a bot's project may not be opened, Harnu opens it before a bot in it, or in a project inside it, starts. That also undoes it when you closed the folder yourself. The folder's other rights stay. On a Mac, a list of rights (ACL) that hides itself is removed whole when the folder cannot be opened, or when a session is to work in it or below it.
+
+**One case is left.** A bot can leave a program running after its session has ended. If that program keeps closing the folder, the other bots of that project, and of projects inside it, may not start, and the message says which folder Harnu could not read. End that program (Activity Monitor on a Mac shows it), and they start again. Bots of other projects are not affected.
 
 What a bot may and may not do is in [Agent control](agent-control.md#what-a-bots-session-may-do). The short version: it can never change its own instructions, and neither can anything it starts. Bots do not run on Windows yet.
 

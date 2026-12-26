@@ -243,11 +243,15 @@ async function made(over: Record<string, unknown> = {}): Promise<BotSaved['row']
   if (!saved.ok) throw new Error(JSON.stringify(saved))
   return saved.row
 }
-/** Open the form of the one bot, and wait for what `bots:get` says of it. */
-async function openCard(): Promise<void> {
+/**
+ * Open the form of the one bot, and wait for what `bots:get` says to the form. The bot's own screen asks the same,
+ * so an answer alone is not enough: until the form has its own, its main button is off and a press does nothing.
+ */
+async function openCard({ canSave = true } = {}): Promise<void> {
   await press('[data-dsqa-part="bot-card"] [data-action="open-bot"]')
   await press('[data-action="edit-bot"]')
   await until(() => answered.has('bots:get'))
+  if (canSave) await until(() => has('[data-test="bot-save"]:enabled'))
   await settle()
 }
 
@@ -580,7 +584,7 @@ describe('creates and edits', () => {
     await fs.rename(ada.path, `${ada.path}-was`)
     await fs.symlink(`${ada.path}-was`, ada.path)
     await open()
-    await openCard()
+    await openCard({ canSave: false })
     expect($('[data-test="bot-blocked"]').text()).toBe(
       `${ada.path} is a link to another place, so Ada does not run.`
     )

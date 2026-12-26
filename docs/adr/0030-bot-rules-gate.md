@@ -197,8 +197,14 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
   other rights, setgid and sticky, and on macOS every entry of its list of rights (ACL) but the denied `list` and `search`. The locks `uchg` and `uappnd` of macOS are taken away. So a
   folder in a bot's project that the operator closed on purpose is open again after a bot in it, or below it, starts.
   - **A known loss:** a list of rights of macOS can deny reading the list itself. No entry of such a list can be seen or taken out, so all of it goes, and
-    Harnu's log names the folder. This uses a name (`/.nofollow/…`) that not every macOS has; without it the list stays.
-  - **What is left:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
+    Harnu's log names the folder. This uses a name (`/.nofollow/…`) that not every macOS has; without it the list stays. Such a list stays on a
+    folder that can still be opened, with one exception: the folder a session works in and the ones on the way to it. Git, with Harnu's guard, looks at each of
+    them and stops at one it may not look at, so there the list would still keep the other bots from starting.
+  - **What is left, undecided:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
+    over. Measured on macOS: with no pause between two closings, 0 of 40 starts worked, for the other bots of the project and for those of a project inside it
+    alike; with a pause of 0.2 seconds, 36 and 38 of 40. The message names the folder Harnu could not read, not the cause, and bots of projects outside it are not reached. Nothing is built against
+    it here: whether Harnu should end what a bot's session leaves running is the operator's decision.
+  - **Also left:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
     bots there, and the message names the folder. A listing can show a bot as unreadable until its next start.
 - **A program that does not run is told before the terminal opens** (2026-12-26). The terminal library of macOS ends such a session without a word, so Harnu first looks
   whether Claude Code is there and may run. On Linux the library prints a line of its own, `execvp(3) failed.: …`; Harnu knows a session that said
