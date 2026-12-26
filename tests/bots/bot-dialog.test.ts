@@ -82,13 +82,21 @@ let shell: typeof import('../../src/main/scheduler-shell')
 const listeners = new Map<string, Set<(payload: unknown) => void>>()
 const answered = new Set<string>()
 const calls: { channel: string; args: unknown[] }[] = []
+/** What the window asked main for and has no answer to yet. */
+const unanswered = new Set<Promise<unknown>>()
 
 /** As IPC does: what crosses is a copy. */
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   calls.push({ channel, args })
-  const answer = structuredClone(await h.ipc.get(channel)!(null, ...(args as never[]))) as T
-  answered.add(channel)
-  return answer
+  const asked = h.ipc.get(channel)!(null, ...(args as never[]))
+  unanswered.add(asked)
+  try {
+    const answer = structuredClone(await asked) as T
+    answered.add(channel)
+    return answer
+  } finally {
+    unanswered.delete(asked)
+  }
 }
 
 async function boot(): Promise<void> {
@@ -156,9 +164,11 @@ let view: VueWrapper | null = null
 const body = (): DOMWrapper<Element> => new DOMWrapper(document.body)
 const $ = (sel: string): DOMWrapper<Element> => body().get(sel)
 const has = (sel: string): boolean => body().find(sel).exists()
+/** Until main answered all it was asked, a save included, and the window drew it. */
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) {
     await new Promise((r) => setTimeout(r, 5))
+    while (unanswered.size > 0) await Promise.allSettled(unanswered)
     await flushPromises()
   }
 }
@@ -257,6 +267,7 @@ beforeEach(async () => {
   h.spawned = []
   calls.length = 0
   answered.clear()
+  unanswered.clear()
   listeners.clear()
   notes = path.join(root, 'work', 'notes')
   portal = path.join(root, 'work', 'portal')
