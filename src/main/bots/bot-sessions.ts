@@ -25,7 +25,15 @@ import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
 import { installGitGuard, recordBotWork } from './git-guard'
-import { isBadHome, nameOf, nearestReal, openWay, readBotContext, readBotHome } from './files'
+import {
+  homeAnswers,
+  isBadHome,
+  nameOf,
+  nearestReal,
+  openWay,
+  readBotContext,
+  readBotHome
+} from './files'
 import {
   ARGUMENT_LIMIT,
   buildGate,
@@ -850,8 +858,11 @@ async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<v
     ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
     ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
   ]
-  await openWay(projects, path.dirname(botHome(bot)))
+  const shared = path.dirname(botHome(bot))
+  await openWay(projects, shared)
   if (folder !== undefined) await openWay(projects, folder, true)
+  if (process.platform === 'darwin' && !(await homeAnswers(bot)))
+    await openWay(projects, shared, true)
 }
 
 /** The same for a routine, whose folder is looked for before anything else. */

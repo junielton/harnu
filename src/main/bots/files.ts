@@ -306,14 +306,14 @@ async function openFolder({ name, mode }: Held): Promise<void> {
  * Give Harnu back the right to look into the folders from the outermost of `projects` that holds `place` down
  * to `place` itself. A bot with a shell can take it away in its project, and then no other bot in it, or in a
  * project inside it, would start. Only a real folder that Harnu cannot open is touched, by a name that no
- * swap can move, and nothing below a link. With `works` a session starts in `place`: git looks at every
- * folder on the way there, so a list that hides itself goes from one that can be opened too. What cannot be done
- * shows when the bot's files are read.
+ * swap can move, and nothing below a link. With `hiddenToo` a list that hides itself goes from a folder that can be
+ * opened too: git looks at every folder on the way to where a session works, and see {@link homeAnswers}. What cannot
+ * be done shows when the bot's files are read.
  */
 export async function openWay(
   projects: readonly string[],
   place: string,
-  works = false
+  hiddenToo = false
 ): Promise<void> {
   const real = await Promise.all(projects.map(nameOf))
   const [top] = [...new Set([...projects, ...real])]
@@ -334,7 +334,7 @@ export async function openWay(
       let folder = await hold(at).catch((e) =>
         process.platform === 'darwin' && DENIED.includes(errorCode(e)) ? unhide() : null
       )
-      if (works && folder?.hidden) folder = await unhide()
+      if (hiddenToo && folder?.hidden) folder = await unhide()
       if (!folder) return
       held.push(folder)
       if (await isClosed(folder.name)) await openFolder(folder)
@@ -351,6 +351,19 @@ export async function readBotHome(bot: Bot): Promise<HomeContents> {
   if (found.ok || found.error !== 'homeGone' || bot.home === 'general') return found
   const project = await fs.stat(bot.folder).catch(() => null)
   return project?.isDirectory() ? found : { ok: false, error: 'homeFailed', path: bot.folder }
+}
+
+/**
+ * Whether a bot's home can be read by its path. A list of rights that hides a folder can also hide what is below
+ * it, and still let the folder open. Which rights do that is macOS's to say, so the home itself is asked.
+ */
+export async function homeAnswers(bot: Bot): Promise<boolean> {
+  const found = await readBotHome(bot)
+  if (!found.ok && found.error === 'homeFailed') return false
+  return fs.realpath(botHome(bot)).then(
+    () => true,
+    (e) => !DENIED.includes(errorCode(e))
+  )
 }
 
 /** What is not a plain file with one name is no note. */
