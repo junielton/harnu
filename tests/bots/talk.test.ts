@@ -518,69 +518,83 @@ describe('opens with the context', () => {
   })
 })
 
+/**
+ * For a test that starts five sessions or more, each with several programs of git and a shell: about a second on a
+ * Mac, up to two on a CI runner, and ten once, when that runner stalled.
+ */
+const MANY_STARTS = 30_000
+
 describe('carries the gate', () => {
-  it('at its start, on a resume, in a fork, after /clear and after a restart of Harnu', async () => {
-    for (const made of [await bot(), await generalBot()]) {
-      const { ok, folder, sessionId } = (await call('bots:talk', made.id)) as BotTalk
-      expect(ok).toBe(true)
-      const at = { cwd: folder }
-      const s = await terminal({ ...at, claudeSessionId: sessionId })
-      expectGate(s, 'talk', made.home)
-      expect(value(s.args, '--session-id')).toBe(sessionId)
-      expect(await recordFiles(made.id)).toHaveLength(1)
-      startsNoted(s.args, uuid(1), 'clear')
+  it(
+    'at its start, on a resume, in a fork, after /clear and after a restart of Harnu',
+    async () => {
+      for (const made of [await bot(), await generalBot()]) {
+        const { ok, folder, sessionId } = (await call('bots:talk', made.id)) as BotTalk
+        expect(ok).toBe(true)
+        const at = { cwd: folder }
+        const s = await terminal({ ...at, claudeSessionId: sessionId })
+        expectGate(s, 'talk', made.home)
+        expect(value(s.args, '--session-id')).toBe(sessionId)
+        expect(await recordFiles(made.id)).toHaveLength(1)
+        startsNoted(s.args, uuid(1), 'clear')
 
-      expectGate(await resume(sessionId, at), 'talk', made.home)
-      expectGate(await resume(uuid(1), at), 'talk', made.home)
-      const forked = await terminal({ ...at, kind: 'claude-fork', claudeSessionId: sessionId })
-      expectGate(forked, 'talk', made.home)
-      const fork = value(forked.args, '--session-id')!
-      await boot()
-      for (const id of [sessionId, uuid(1), fork])
-        expectGate(await resume(id, at), 'talk', made.home)
-      await fs.rm(recordsOf(made.id), { recursive: true })
-    }
-  })
+        expectGate(await resume(sessionId, at), 'talk', made.home)
+        expectGate(await resume(uuid(1), at), 'talk', made.home)
+        const forked = await terminal({ ...at, kind: 'claude-fork', claudeSessionId: sessionId })
+        expectGate(forked, 'talk', made.home)
+        const fork = value(forked.args, '--session-id')!
+        await boot()
+        for (const id of [sessionId, uuid(1), fork])
+          expectGate(await resume(id, at), 'talk', made.home)
+        await fs.rm(recordsOf(made.id), { recursive: true })
+      }
+    },
+    MANY_STARTS
+  )
 
-  it('the sandbox is checked at the start and at each resume: without one it is read only, and says so', async () => {
-    // On Linux it says what to install too, which the next test covers.
-    const was = process.platform
-    Object.defineProperty(process, 'platform', { value: 'darwin' })
-    onTestFinished(() => void Object.defineProperty(process, 'platform', { value: was }))
-    const rex = await bot()
-    await openWindow()
-    h.sandbox = NO_SANDBOX
-    const { spawned, sessionId } = await talkTo(rex.id)
-    expectGate(spawned, 'talk-no-sandbox', rex.home)
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-    expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
+  it(
+    'the sandbox is checked at the start and at each resume: without one it is read only, and says so',
+    async () => {
+      // On Linux it says what to install too, which the next test covers.
+      const was = process.platform
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      onTestFinished(() => void Object.defineProperty(process, 'platform', { value: was }))
+      const rex = await bot()
+      await openWindow()
+      h.sandbox = NO_SANDBOX
+      const { spawned, sessionId } = await talkTo(rex.id)
+      expectGate(spawned, 'talk-no-sandbox', rex.home)
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+      expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
 
-    // Between the press and the start, and between one start and the next, the computer can change.
-    h.sandbox = { ok: true }
-    expectGate(await resume(sessionId), 'talk', rex.home)
-    expect(await printed()).toBe('')
-    useUiStore().toasts.splice(0)
-    h.sandbox = NO_SANDBOX
-    expectGate(await resume(sessionId), 'talk-no-sandbox', rex.home)
-    expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
-    // Claude's own screen covers that line, so the window says it at each start too.
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-    useUiStore().toasts.splice(0)
-    const forked = await fork(sessionId)
-    expectGate(forked, 'talk-no-sandbox', rex.home)
-    expect(await printed()).toContain(READ_ONLY)
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-    useUiStore().toasts.splice(0)
+      // Between the press and the start, and between one start and the next, the computer can change.
+      h.sandbox = { ok: true }
+      expectGate(await resume(sessionId), 'talk', rex.home)
+      expect(await printed()).toBe('')
+      useUiStore().toasts.splice(0)
+      h.sandbox = NO_SANDBOX
+      expectGate(await resume(sessionId), 'talk-no-sandbox', rex.home)
+      expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
+      // Claude's own screen covers that line, so the window says it at each start too.
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+      useUiStore().toasts.splice(0)
+      const forked = await fork(sessionId)
+      expectGate(forked, 'talk-no-sandbox', rex.home)
+      expect(await printed()).toContain(READ_ONLY)
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+      useUiStore().toasts.splice(0)
 
-    h.sandbox = { ok: true }
-    const talk = (await call('bots:talk', rex.id)) as BotTalk
-    expect(talk).not.toHaveProperty('notice')
-    h.sandbox = NO_SANDBOX
-    const late = await terminal({ claudeSessionId: talk.sessionId })
-    expectGate(late, 'talk-no-sandbox', rex.home)
-    expect(await printed()).toContain(READ_ONLY)
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-  })
+      h.sandbox = { ok: true }
+      const talk = (await call('bots:talk', rex.id)) as BotTalk
+      expect(talk).not.toHaveProperty('notice')
+      h.sandbox = NO_SANDBOX
+      const late = await terminal({ claudeSessionId: talk.sessionId })
+      expectGate(late, 'talk-no-sandbox', rex.home)
+      expect(await printed()).toContain(READ_ONLY)
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+    },
+    MANY_STARTS
+  )
 
   it('on Linux it also says what to install', async () => {
     const rex = await bot()

@@ -400,11 +400,12 @@ describe('creates and edits', () => {
       ['Tune-up', false, 'personal', [notes]]
     ])
     // The screen has it without a reload.
-    expect(
+    const names = (): string[] =>
       body()
         .findAll('[data-dsqa-part="bot-name"]')
         .map((n) => n.text())
-    ).toEqual(['Ada', 'First'])
+    await until(() => names().length === 2)
+    expect(names()).toEqual(['Ada', 'First'])
   })
 
   it('a general bot, in a folder of its own', async () => {
@@ -438,6 +439,8 @@ describe('creates and edits', () => {
     expect(has('[data-field="project"] [data-folder-combobox-trigger]')).toBe(false)
     await $('#automation-name').setValue('Morning plan')
     await press('[data-test="save"]')
+    // Its dialog covers the form until the save is answered.
+    await until(() => body().findAll('[role="dialog"]').length === 1)
     expect((await stored()).automations[0]).toMatchObject({
       name: 'Morning plan',
       ownerBot: ada.bot.id,
@@ -538,12 +541,14 @@ describe('creates and edits', () => {
     await $('#bot-who').setValue('Another.')
     await livesIn('notes')
     await save()
+    await until(() => has('[data-refusal="name"]'))
     expect(refusal('name')).toBe('There is already a bot with this name here.')
     await fs.mkdir(path.join(notes, '.harnu/bots/rex'), { recursive: true })
     await fs.writeFile(path.join(notes, '.harnu/bots/rex/old.md'), 'x')
     await $('#bot-name').setValue('Rex')
     expect(has('[data-refusal="name"]')).toBe(false)
     await save()
+    await until(() => has('[data-refusal="name"]'))
     expect(refusal('name')).toBe('There is already a folder with this name, and it is not empty.')
     expect((await stored()).bots).toHaveLength(1)
   })
@@ -608,6 +613,7 @@ describe('creates and edits', () => {
     expect(bots).toEqual([])
     expect(automations.map((a) => a.enabled)).toEqual([false])
     expect(await fs.readFile(path.join(ada.path, 'bot.md'), 'utf8')).toBe('Plans my day.')
+    await until(() => has('[data-dsqa-part="new-button"]'))
     expect(has('[data-dsqa-part="bot-card"]')).toBe(false)
     expect(document.activeElement).toBe($('[data-dsqa-part="new-button"]').element)
   })
@@ -619,7 +625,7 @@ describe('creates and edits', () => {
     await openCard()
     await press('[data-test="bot-remove"]')
     await press('[data-test="bot-remove-confirm"]')
-    await until(() => !has('[role="dialog"]'))
+    await until(() => !has('[role="dialog"]') && has('[data-action="open-bot"]'))
     await settle()
     expect(document.activeElement).toBe($('[data-action="open-bot"]').element)
     expect(document.activeElement?.textContent?.trim()).toBe('Bea')
