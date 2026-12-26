@@ -101,6 +101,18 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => {
     }
   }
 })
+// A terminal process of its own prints what it is given a little later, also after the end of a session.
+vi.mock('../../src/main/pty-host/client', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/pty-host/client')>()
+  let printed = Promise.resolve()
+  return {
+    ...real,
+    inject: (id: string, data: string): void => {
+      printed = new Promise((r) => setTimeout(r, 20)).then(() => real.inject(id, data))
+    },
+    flush: (id: string, done: () => void): void => void printed.then(() => real.flush(id, done))
+  }
+})
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   resolveClaudePath: async (): Promise<string | null> => {
@@ -1938,6 +1950,17 @@ describe('no session of a bot can read what is private', () => {
 describe('a big project, and what the system does not start', () => {
   const gates = (): string => path.join(h.userDataDir, 'bot-gates')
   const kept = (): Promise<string[]> => fs.readdir(gates()).catch(() => [])
+  const credentials = (): Promise<string[]> =>
+    fs.readdir(path.join(h.userDataDir, 'scoped-mcp')).catch(() => [])
+  // As Harnu's server does while it runs.
+  beforeEach(() =>
+    sessions.setBotMcpConfigWriter(async (scope) => {
+      const file = path.join(h.userDataDir, 'scoped-mcp', `bot-${scope.sessionId}.json`)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, '{}')
+      return file
+    })
+  )
   const other = (): string => path.join(root, 'work', 'other')
   const pin = (folders: string[]): Promise<void> =>
     fs.writeFile(
@@ -2047,9 +2070,7 @@ describe('a big project, and what the system does not start', () => {
       'Rex did not start: this computer did not let Claude Code start (what it was given is too long). Close what you do not need, or restart Harnu, and try again.'
     )
     expect(await kept()).toEqual([])
-    expect((await fs.readdir(path.join(h.userDataDir, 'scoped-mcp')).catch(() => [])).length).toBe(
-      0
-    )
+    expect(await credentials()).toEqual([])
     // It is over: the next time it is due it runs.
     h.refuses = null
     expectGate(await routineRun(61), 'read-only', rex.home)
@@ -2143,6 +2164,7 @@ describe('a big project, and what the system does not start', () => {
     await child(rex, uuid(1))
     const { sessionId } = await call<{ sessionId: string }>('bots:talk', rex.id)
     const before = await kept()
+    expect(await credentials()).toHaveLength(1)
     h.told = []
     h.claude = await at()
     const starts = [{ claudeSessionId: sessionId }, startOf(rex)]
@@ -2152,10 +2174,11 @@ describe('a big project, and what the system does not start', () => {
     }
     expectRefused(await resume(uuid(1)), notStarted(why))
     expectRefused(await fork(uuid(1)), notStarted(why))
-    expect(await kept()).toEqual(before)
-    // Back again, the Talk is what it was.
+    expect([await kept(), await credentials()]).toEqual([before, []])
+    // Back again, the Talk is what it was, with a credential of its own.
     h.claude = '/usr/bin/true'
     expectGate(await terminal({ claudeSessionId: sessionId }), 'talk', rex.home)
+    expect(await credentials()).toHaveLength(1)
   })
 
   it('looking for Claude Code goes wrong: a child says so', async () => {
@@ -2407,6 +2430,23 @@ describe('one bot does not stop the others', () => {
     expectGate(await terminal({ claudeSessionId: sessionId, cwd: at }), 'talk', eve.home)
     expect((await routineOf(eve.routine)).perFolder[at]?.paused).toBeUndefined()
   }, 30_000)
+
+  it('that closes a folder on the way to where another works', async () => {
+    const rex = await bot()
+    const between = path.join(repo, 'tools')
+    const at = path.join(between, 'app')
+    await fs.mkdir(at, { recursive: true })
+    await child(rex, uuid(1), at)
+    const open = closedTo((await resume(uuid(1), { cwd: at })).args).write
+    expect(open).toContain(`${at}/.claude/settings.json`)
+    await fs.chmod(between, 0)
+    const s = await resume(uuid(1), { cwd: at })
+    expectGate(s, 'child', rex.home)
+    // The gate is the one of that folder, not of the nearest that could be opened.
+    expect(closedTo(s.args).write).toEqual(open)
+    expect(s.cwd).toBe(at)
+    expect(await modeOf(between)).toBe(0o700)
+  })
 
   it('a folder closed above every project of a bot is not Harnu’s to open', async () => {
     const at = path.join(root, 'work', 'shut', 'inner')
