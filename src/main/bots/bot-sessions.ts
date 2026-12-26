@@ -851,7 +851,7 @@ async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<v
     ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
   ]
   await openWay(projects, path.dirname(botHome(bot)))
-  if (folder !== undefined) await openWay(projects, folder)
+  if (folder !== undefined) await openWay(projects, folder, true)
 }
 
 /** The same for a routine, whose folder is looked for before anything else. */

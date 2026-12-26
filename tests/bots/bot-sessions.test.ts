@@ -352,11 +352,11 @@ async function routineRun(minutes = 0): Promise<Spawned> {
   return h.runs[before]
 }
 /** The run started last ends well. */
-async function runEnds(): Promise<void> {
+async function runEnds(id?: string): Promise<void> {
   const child = h.children.at(-1) as EventEmitter & { stdout: EventEmitter }
   child.stdout.emit('data', JSON.stringify({ type: 'result', result: 'result: nothing' }))
   child.emit('exit', 0)
-  await vi.waitFor(async () => expect((await routineOf()).projects[0].running).toBe(false))
+  await vi.waitFor(async () => expect((await routineOf(id)).projects[0].running).toBe(false))
 }
 interface RoutineView {
   id: string
@@ -2448,6 +2448,49 @@ describe('one bot does not stop the others', () => {
     expect(await modeOf(between)).toBe(0o700)
   })
 
+  it('that closes a folder in a project where only its routine works', async () => {
+    const at = path.join(other(), 'packages', 'inner')
+    await fs.mkdir(at, { recursive: true })
+    const eve = await bot({ name: 'Eve', folder: at, newRoutines: [] })
+    const rex = await bot({ home: 'general', folder: undefined })
+    await call('automations:save', { id: rex.routine, folders: [other()] })
+    await fs.chmod(path.dirname(at), 0)
+    try {
+      const s = await terminal({ ...startOf(eve), cwd: at })
+      expectGate(s, 'child', eve.home)
+      expect(s.cwd).toBe(at)
+      expect(await modeOf(path.dirname(at))).toBe(0o700)
+    } finally {
+      await fs.chmod(path.dirname(at), 0o755)
+    }
+  })
+
+  it('a folder that opens is left as it is, whatever else is set on it', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    // Not to be written in: Harnu’s own right to look is all a start needs.
+    await fs.chmod(bots, 0o555)
+    if (mac) {
+      execFileSync('/bin/chmod', ['+a', 'everyone deny delete', bots])
+      execFileSync('/usr/bin/chflags', ['uchg', bots])
+    }
+    const now = async (): Promise<unknown> => [
+      await modeOf(bots),
+      mac && String(execFileSync('/bin/ls', ['-ldeO', bots]))
+    ]
+    const before = await now()
+    try {
+      expectGate(await terminal(startOf(rex)), 'child', rex.home)
+      expect(await now()).toEqual(before)
+    } finally {
+      if (mac) {
+        execFileSync('/usr/bin/chflags', ['nouchg', bots])
+        execFileSync('/bin/chmod', ['-N', bots])
+      }
+      await fs.chmod(bots, 0o755)
+    }
+  })
+
   it('a folder closed above every project of a bot is not Harnu’s to open', async () => {
     const at = path.join(root, 'work', 'shut', 'inner')
     await fs.mkdir(at, { recursive: true })
@@ -2530,13 +2573,31 @@ describe('one bot does not stop the others', () => {
     }
   })
 
+  it.runIf(mac)('nor with an entry the folder has from the one above it', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    try {
+      execFileSync('/bin/chmod', ['+ai', 'everyone deny list,search,delete', bots])
+      expect(rightsOf(bots)).toEqual(['group:everyone inherited deny list,search,delete'])
+      expectGate(await terminal(startOf(rex)), 'child', rex.home)
+      // The system writes what is left of it as an entry of the folder’s own.
+      expect(rightsOf(bots)).toEqual(['group:everyone deny delete'])
+    } finally {
+      execFileSync('/bin/chmod', ['-N', bots])
+    }
+  })
+
   it.runIf(mac)('a list that hides itself goes whole, and the log names the folder', async () => {
     const eve = await bot({ name: 'Eve', newRoutines: [] })
     const rex = await bot()
     const bots = path.dirname(rex.home)
     const warned = vi.spyOn(console, 'warn')
     try {
-      for (const denied of ['list,search,readattr,readextattr,readsecurity', 'readsecurity']) {
+      for (const denied of [
+        'list,search,readattr,readextattr,readsecurity',
+        'list,readsecurity',
+        'search,readsecurity'
+      ]) {
         execFileSync('/bin/chmod', ['+a', 'group:staff allow list', bots])
         execFileSync('/bin/chmod', ['+a', `everyone deny ${denied}`, bots])
         warned.mockClear()
@@ -2555,6 +2616,51 @@ describe('one bot does not stop the others', () => {
       warned.mockRestore()
       execFileSync('/bin/chmod', ['-N', bots])
     }
+  })
+
+  /** Start every kind of session of `eve` with a list that hides itself on `folder`. Whether it is still there. */
+  async function startsWithHidden(folder: string, eve: Made, at: string): Promise<boolean> {
+    execFileSync('/bin/chmod', ['+a', 'everyone deny readsecurity,delete', folder])
+    const hidden = (): Promise<boolean> =>
+      fs.lstat(folder).then(
+        () => false,
+        () => true
+      )
+    try {
+      await listed()
+      expect(await hidden()).toBe(true)
+      expect(await sessions.childRefusal(eve.id)).toBeNull()
+      const s = await terminal({ ...startOf(eve), cwd: at })
+      expectGate(s, 'child', eve.home)
+      expect(s.cwd).toBe(at)
+      expectGate(await routineRun(61), 'read-only', eve.home)
+      await runEnds(eve.routine)
+      const { sessionId } = await call<{ sessionId: string }>('bots:talk', eve.id)
+      expectGate(await terminal({ claudeSessionId: sessionId, cwd: at }), 'talk', eve.home)
+      return await hidden()
+    } finally {
+      execFileSync('/bin/chmod', ['-N', folder])
+    }
+  }
+
+  it.runIf(mac)('such a list stays on a shared folder that opens, and stops nothing', async () => {
+    await bot({ newRoutines: [] })
+    const { eve, at } = await inner()
+    const warned = vi.spyOn(console, 'warn')
+    try {
+      for (const folder of [path.join(at, '.harnu'), path.join(at, '.harnu/bots')])
+        expect([folder, await startsWithHidden(folder, eve, at)]).toEqual([folder, true])
+      expect(warned.mock.calls.flat().join()).not.toContain('list of rights')
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  it.runIf(mac)('and goes on the way to where a session works: git stops at it', async () => {
+    await bot({ newRoutines: [] })
+    const { eve, at, between } = await inner()
+    for (const folder of [between, at])
+      expect([folder, await startsWithHidden(folder, eve, at)]).toEqual([folder, false])
   })
 
   it.runIf(mac)('but not behind a link that takes the folder’s place', async () => {

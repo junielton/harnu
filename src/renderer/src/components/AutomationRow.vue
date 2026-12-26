@@ -54,8 +54,9 @@ function subjectIcon(subject: Subject): Node {
  * One instance draws every row of a card, not one per row: 50 automations make about 100 rows,
  * and a component instance per row was a sixth of the open's time (AC-12).
  */
-import type { AutomationRowModel } from '../lib/automations-view'
+import type { AutomationRowModel, Translate } from '../lib/automations-view'
 import { useI18n } from 'vue-i18n'
+import { notStartedText } from '../lib/bots-view'
 import { folderInitial } from '../lib/folder-hue'
 import { useBotsStore } from '../stores/bots'
 import { vBars } from './ui/DayBars.vue'
@@ -78,10 +79,8 @@ const ownerOf = (row: AutomationRowModel): { name: string; hue: string } | undef
   row.automation.ownerBot ? useBotsStore().owners.get(row.automation.ownerBot) : undefined
 
 /** Automations P8: why this routine of a bot does not start. */
-function blockedText(row: AutomationRowModel): string {
-  const why = row.automation.blocked
-  return why ? t(`automations.bot.${why.key}`, why.params) : ''
-}
+const blockedText = (row: AutomationRowModel): string =>
+  notStartedText(row.automation, t as Translate)
 
 function tone(row: AutomationRowModel): 'green' | 'red' | undefined {
   return row.slot.kind === 'running' ? 'green' : row.slot.kind === 'paused' ? 'red' : undefined
