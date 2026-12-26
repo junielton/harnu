@@ -81,9 +81,14 @@ import { applyRoutineRules } from './bots/bots-core'
 import {
   botRefusal,
   checkFinal,
+  dropGate,
+  dropStart,
   prepareBotSession,
   sandboxNow,
+  refusalText,
   setBotStore,
+  startFailed,
+  whyNotStarted,
   type BotReady,
   type BotRefusal
 } from './bots/bot-sessions'
@@ -850,9 +855,33 @@ async function claimAndSpawn(worker: TickWorker, run: PlannedRun): Promise<void>
       ...(run.trigger ? { trigger: run.trigger } : {}),
       ...(startedBy ? { startedBy } : {})
     })
+  } catch (e) {
+    // A run that went wrong before it began: without a line in its history nobody would know.
+    if (liveTicks.has(key)) throw e
+    console.error('[automations] a run did not start', e)
+    await failedStart(worker, key, run, startFailedText(e))
   } finally {
     starting.delete(key)
   }
+}
+
+const startFailedText = (e: unknown): string =>
+  `This computer did not let Claude Code start (${whyNotStarted(e)}).`
+
+/** Nothing started, and the history of `worker` says why. */
+async function failedStart(
+  worker: TickWorker,
+  key: string,
+  start: StartOf,
+  why: string
+): Promise<void> {
+  const now = Date.now()
+  const { trigger, startedBy } = start
+  await completeTick(worker, runForOutcome(worker.id, now, now, 'error', why), {
+    key,
+    ...(trigger ? { trigger } : {}),
+    ...(startedBy ? { startedBy } : {})
+  })
 }
 
 /** What a run is for: an event run's trigger (R-6), and what started it. */
@@ -982,7 +1011,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
       automationId: worker.id,
       routine: worker.name
     })
-    if (!made.ok) return holdRoutine(worker, made)
+    if (!made.ok) return holdRoutine(worker, made, key, start)
     ready = made
     mcpConfigPath = made.mcpConfigPath
   }
@@ -1011,10 +1040,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   const argv = tickArgv(worker, ctx)
   if (ready) {
     const lost = await checkFinal(argv, ready, worker.folder)
-    if (lost) {
-      if (mcpConfigPath) await fs.rm(mcpConfigPath, { force: true }).catch(() => {})
-      return holdRoutine(worker, lost)
-    }
+    if (lost) return holdRoutine(worker, lost, key, start)
     gateLost.delete(worker.id)
     await liftNoSandbox(worker)
   }
@@ -1025,11 +1051,28 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  const child = spawnChild(claudePath, argv, {
-    cwd: worker.folder,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    ...(env ? { env } : {})
-  })
+  // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
+  const dropRunConfig = (): void => {
+    if ((worker.mode === 'act' || isBot) && mcpConfigPath)
+      void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
+    if (ready) void dropGate(ready.gate)
+  }
+  const failure = (e: unknown): string =>
+    ready ? refusalText(startFailed(ready, e)) : startFailedText(e)
+  let child: SpawnedChild
+  try {
+    child = spawnChild(claudePath, argv, {
+      cwd: worker.folder,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      ...(env ? { env } : {})
+    })
+  } catch (e) {
+    console.error('[automations] a run did not start', e)
+    if (companionOwner) releaseCompanionSpawn(companionOwner, 'spawn-aborted')
+    if (ready) await dropStart(ready)
+    else dropRunConfig()
+    return failedStart(worker, key, start, failure(e))
+  }
   // T90: what this run writes is its own, so it never restarts its own automation. Begun only
   // once the spawn returned, so a spawn that throws leaves no open run; still the same
   // synchronous step, so no hook of the run can arrive before it.
@@ -1065,11 +1108,6 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   child.stderr?.on('data', (d: Buffer) => {
     live.stdout += d.toString()
   })
-  // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
-  const dropRunConfig = (): void => {
-    if ((worker.mode === 'act' || isBot) && mcpConfigPath)
-      void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
-  }
   child.on('error', (err) => {
     dropRunConfig()
     const l = liveTicks.get(key)
@@ -1080,7 +1118,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
     void track(
       completeTick(
         worker,
-        runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
+        runForOutcome(worker.id, startedAt, Date.now(), 'error', failure(err), true),
         l,
         l.skillRejections
       ).then(serveQueue)
@@ -1101,14 +1139,25 @@ export const lastSandboxCheck = (): SandboxCheck | undefined => lastSandbox
 /** Routines whose last command line lacked the gate. Everything else that stops one is read when asked. */
 const gateLost = new Map<string, BotRefusal>()
 
-/** Nothing started. A missing sandbox pauses the routine; for the rest its row says why. Never a failure. */
-async function holdRoutine(worker: Worker, why: BotRefusal): Promise<void> {
+/**
+ * Nothing started. A missing sandbox pauses the routine, and its row says what is wrong with its bot, for as
+ * long as it is: those are no failures. The row knows of nothing else, so that is a failed run.
+ */
+async function holdRoutine(
+  worker: TickWorker,
+  why: BotRefusal,
+  key: string,
+  start: StartOf
+): Promise<void> {
   console.warn('[bots] a routine did not start:', worker.id, why.key)
   if (why.sandbox) {
     lastSandbox = why.sandbox
     await pauseNoSandbox(worker.id, worker.folder)
   }
   if (why.key === 'gateLost') gateLost.set(worker.id, why)
+  const shown =
+    why.sandbox || why.key === 'gateLost' || (await botRefusal(worker.ownerBot!)) !== null
+  if (!shown) await failedStart(worker, key, start, refusalText(why))
   emitChanged()
 }
 

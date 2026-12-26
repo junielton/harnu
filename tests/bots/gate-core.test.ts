@@ -25,9 +25,12 @@ vi.mock('../../src/main/claude-reader', async (importOriginal) => ({
 }))
 
 import {
+  ARGUMENT_LIMIT,
   buildGate,
   checkHome,
+  gateInFile,
   gateProblems,
+  tooManyPlaces,
   withGate,
   type BotColumn,
   type GateInput
@@ -256,6 +259,8 @@ describe('builds the gate settings', () => {
       expect(permissions.deny).toContain(rule)
   })
 
+  /** The one character, many times in a class: it matches once. */
+  const only = (code: string): string => `[${`\\${code}`.repeat(86)}]`
   it('a rule that allows names that folder alone: a `?` there would open its neighbours', () => {
     const { permissions } = settingsOf(
       input('talk', { home: '/w/a [x] *b? \\c (d)/ada', workFolder: '/w/what now?' })
@@ -263,10 +268,27 @@ describe('builds the gate settings', () => {
     const edits = permissions.allow.filter((r) => r.startsWith('Edit('))
     expect(edits).toEqual([
       ...['memory', 'journal', 'proposals'].map(
-        (n) => `Edit(//w/a \\[x\\] \\*b\\x3f \\x5cc (d)/ada/${n}/**)`
+        (n) => `Edit(//w/a \\[x\\] \\*b${only('x3f')} ${only('x5c')}c (d)/ada/${n}/**)`
       ),
-      'Edit(//w/what now\\x3f/**)'
+      `Edit(//w/what now${only('x3f')}/**)`
     ])
+    // A command may also write in a folder named as the rule is spelled, with or without its signs. None can
+    // exist: a name has at most 255 bytes.
+    expect(Buffer.byteLength(only('x3f').replace(/[[\]\\]/g, ''))).toBeGreaterThan(255)
+  })
+
+  it('a command does not see what Claude Code signs in with, and keeps the rest', () => {
+    for (const c of ['make-changes', 'talk', 'child'] as const) {
+      const { sandbox } = settingsOf(input(c)) as unknown as {
+        sandbox: { credentials: { envVars: { name: string; mode: string }[] } }
+      }
+      const { envVars } = sandbox.credentials
+      expect(envVars.every((v) => v.mode === 'deny')).toBe(true)
+      const names = envVars.map((v) => v.name)
+      for (const n of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'])
+        expect(names).toContain(n)
+      for (const n of ['GITHUB_TOKEN', 'NPM_TOKEN', 'SSH_AUTH_SOCK']) expect(names).not.toContain(n)
+    }
   })
 
   it('its own home is never a place it may not read', () => {
@@ -483,5 +505,133 @@ describe('checks the final command line', () => {
   it('a child gets no MCP config at all', () => {
     const child = buildGate(input('child'))
     expect(gateProblems(withGate(['--mcp-config', config], child), child)).not.toEqual([])
+  })
+})
+
+/** Whether a path rule closes `p`: `*` is any name, a `/**` at the end what is in the folder. */
+const closes = (rule: string, p: string): boolean => {
+  const pattern = rule.slice(rule.indexOf('(') + 2, -1)
+  const inside = pattern.endsWith('/**')
+  const text = (inside ? pattern.slice(0, -3) : pattern)
+    .replace(/[.+^${}()|]/g, '\\$&')
+    .replaceAll('*', '[^/]*')
+  return new RegExp(`^${text}${inside ? '(/.*)?' : ''}$`).test(p)
+}
+
+describe('a project with many worktrees and many bots', () => {
+  const trees = Array.from({ length: 100 }, (_, i) => `/work/repo/.claude/worktrees/feature-${i}`)
+  const FILES = [
+    '.mcp.json',
+    '.claude/settings.json',
+    '.claude/settings.local.json',
+    '.claude/hooks/a.sh',
+    '.claude/skills/a/SKILL.md',
+    '.claude/agents/a.md',
+    '.claude/commands/a.md'
+  ]
+  const edits = (i: GateInput): string[] =>
+    settingsOf(i).permissions.deny.filter((r) => r.startsWith('Edit('))
+
+  it('the worktrees of one folder share seven rules, and every one is closed as before', () => {
+    const one = edits(input('make-changes'))
+    const many = edits(input('make-changes', { otherWorktrees: trees }))
+    expect(many).toHaveLength(one.length)
+    for (const tree of trees)
+      for (const f of FILES)
+        expect(
+          many.some((r) => closes(r, `${tree}/${f}`)),
+          f
+        ).toBe(true)
+  })
+
+  it('and nothing else in them is', () => {
+    const many = edits(input('make-changes', { otherWorktrees: trees }))
+    const open = ['src/a.ts', '.claude/plans/a.md', '.claude/settings.json.md', 'a/.mcp.json']
+    for (const p of [...open.map((f) => `${trees[7]}/${f}`), '/work/repo/src/a.ts'])
+      expect(
+        many.filter((r) => closes(r, p)),
+        p
+      ).toEqual([])
+  })
+
+  it('a folder with odd letters in its name is escaped, and only the worktree is any name', () => {
+    const odd = ['/work/[x] *y/w1', '/work/[x] *y/w2']
+    expect(edits(input('talk', { otherWorktrees: odd }))).toContain(
+      'Edit(//work/\\[x\\] \\*y/*/.claude/hooks/**)'
+    )
+  })
+
+  it('the sandbox still names each: on Linux it takes no pattern for what may not be written', () => {
+    const { denyWrite } = settingsOf(input('make-changes', { otherWorktrees: trees })).sandbox!
+      .filesystem
+    for (const tree of trees) expect(denyWrite).toContain(`${tree}/.claude/settings.json`)
+    expect(denyWrite.join('')).not.toContain('*')
+  })
+
+  it('a home in a folder that is closed whole is not named again', () => {
+    const bots = '/work/other/.harnu/bots'
+    const s = settingsOf(input('talk', { otherHomes: [`${bots}/bob`, bots, `${bots}/eve`] }))
+    const said = [
+      ...s.permissions.deny,
+      ...s.sandbox!.filesystem.denyRead,
+      ...s.sandbox!.filesystem.denyWrite
+    ].filter((r) => r.includes('/work/other'))
+    expect(said).toEqual([`Edit(/${bots}/**)`, `Read(/${bots}/**)`, bots, bots])
+  })
+})
+
+describe('the settings in a file', () => {
+  const file = '/data/Harnu App/bot-gates/a.json'
+  const gate = gateInFile(buildGate(input('talk')), file)
+  const argv = ['--resume', 'x', ...gate.flags]
+  const text = JSON.stringify(gate.settings)
+
+  it('the command line names the file, and no argument grows with the rules', () => {
+    expect(flagValue(gate.flags, '--settings')).toBe(file)
+    expect(gate.flags.filter((f) => f.length > 200)).toEqual([])
+    expect(gate.settings).toEqual(buildGate(input('talk')).settings)
+  })
+
+  it('passes only with the whole text in the file', () => {
+    expect(gateProblems(argv, gate, text)).toEqual([])
+    const said = ["the settings file is not the gate's"]
+    expect(gateProblems(argv, gate)).toEqual(said)
+    expect(gateProblems(argv, gate, null)).toEqual(said)
+    for (const other of ['', '{}', text.slice(0, -1), text.replace('bot.md', 'bot.mb')])
+      expect(gateProblems(argv, gate, other)).toEqual(said)
+  })
+
+  it('refuses another file, and the text itself', () => {
+    for (const other of ['/work/repo/a.json', text]) {
+      const changed = argv.map((a) => (a === file ? other : a))
+      expect(gateProblems(changed, gate, text)).toEqual(["--settings is not the gate's"])
+    }
+  })
+})
+
+describe('more places than the sandbox takes', () => {
+  const homes = (n: number): string[] =>
+    Array.from({ length: n }, (_, i) => `/work/project-number-${i}/.harnu/bots`)
+
+  it('is told before a session starts, on macOS and on Linux', () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      const target = input('talk', {
+        otherHomes: homes(200),
+        otherWorktrees: Array.from({ length: 100 }, (_, i) => `/work/repo/.claude/worktrees/w${i}`)
+      })
+      expect(tooManyPlaces(buildGate(target), platform)).toBe(false)
+      expect(tooManyPlaces(buildGate(input('talk', { otherHomes: homes(9000) })), platform)).toBe(
+        true
+      )
+    }
+  })
+
+  it('and never for a session without commands', () => {
+    const quiet = input('read-only', { otherHomes: homes(9000) })
+    expect(tooManyPlaces(buildGate(quiet), 'linux')).toBe(false)
+  })
+
+  it('Linux takes 128 KiB in one argument, with the zero at its end', () => {
+    expect(ARGUMENT_LIMIT).toBe(128 * 1024 - 1)
   })
 })

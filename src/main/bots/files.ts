@@ -12,6 +12,7 @@ import type { FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
+import { runFile } from '../spawn-runner'
 import type { Bot } from '../automations/types'
 import {
   botHome,
@@ -207,8 +208,38 @@ export async function readHome(home: string): Promise<HomeContents> {
   }
 }
 
+/**
+ * Give Harnu back the right to look at the folders the bots of `project` share. A bot with a shell can take
+ * it away, and then no other bot of the project would start. Only a real folder that cannot be opened is
+ * touched, and it only gets back what its owner may do. What it cannot do shows when the home is read.
+ */
+async function openShared(project: string): Promise<void> {
+  const { R_OK, X_OK } = constants
+  const harnu = path.join(project, '.harnu')
+  const closed = (at: string): Promise<boolean> =>
+    fs.access(at, R_OK | X_OK).then(
+      () => false,
+      (e) => ['EACCES', 'EPERM'].includes(errorCode(e) ?? '')
+    )
+  for (const at of [project, harnu, path.join(harnu, 'bots')]) {
+    if (!(await closed(at))) continue
+    const stat = await lstatOf(at)
+    if (stat && !stat.isDirectory()) return
+    if (process.platform !== 'darwin') {
+      if (stat) await fs.chmod(at, (stat.mode & 0o777) | 0o700).catch(() => {})
+      continue
+    }
+    // `-h` does not follow a link that is put there meanwhile. `-N` takes a list of rights (ACL) away, which
+    // can deny all this too; it would follow one, and there is no other way.
+    for (const change of [['-h', 'u+rwx'], ['-N'], ['-h', 'u+rwx']]) {
+      if (await closed(at)) await runFile('/bin/chmod', [...change, at]).catch(() => {})
+    }
+  }
+}
+
 /** `readHome` for a bot. One whose whole project is gone cannot be helped by a save: `homeFailed`. */
 export async function readBotHome(bot: Bot): Promise<HomeContents> {
+  if (bot.home === 'repo') await openShared(bot.folder)
   const found = await readHome(botHome(bot))
   if (found.ok || found.error !== 'homeGone' || bot.home === 'general') return found
   const project = await fs.stat(bot.folder).catch(() => null)
@@ -504,6 +535,18 @@ export async function nearestReal(p: string): Promise<string> {
     if (errorCode(e) !== 'ENOENT' || up === full) throw e
     return path.join(await nearestReal(up), path.basename(full))
   }
+}
+
+/**
+ * {@link nearestReal} for a place that is only closed to a bot: where it cannot be looked at, the name stands
+ * for it. A bot can take away the right to look at a folder of its project.
+ */
+export async function nameOf(p: string): Promise<string> {
+  const full = path.resolve(p)
+  const up = path.dirname(full)
+  return fs
+    .realpath(full)
+    .catch(async () => (up === full ? full : path.join(await nameOf(up), path.basename(full))))
 }
 
 /** Whether `p` is where its name says inside `root`: no part of it below `root` is a link, not even a dead one. */

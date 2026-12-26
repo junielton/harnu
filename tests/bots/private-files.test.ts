@@ -16,7 +16,13 @@ vi.mock('../../src/main/fleet-model', () => ({
   fleetProjectsRoot: (): string => `${process.env.HOME}/.claude/projects`
 }))
 
-import { homesOnDisk, knownFolders, privateFiles } from '../../src/main/bots/private-files'
+import {
+  HOMES_LIMIT,
+  homesOnDisk,
+  knownFolders,
+  privateFiles,
+  TooManyHomes
+} from '../../src/main/bots/private-files'
 
 const realHome = process.env.HOME
 let root = ''
@@ -92,28 +98,62 @@ describe('the homes of other bots', () => {
     )
   })
 
-  it('a home that is a link is named by both, and never when it leads to its own', async () => {
+  it('a link in a folder of bots closes nothing, wherever it leads', async () => {
     const own = await home(path.join(root, 'work/portal/.harnu/bots/ada'))
-    const moved = await home(path.join(root, 'moved/eve'))
     const bots = path.dirname(own)
-    await fs.symlink(moved, path.join(bots, 'eve'))
-    await fs.symlink(own, path.join(bots, 'me'))
-    const found = await homesOnDisk([path.join(root, 'work/portal')], own)
-    expect(found).toEqual(expect.arrayContaining([moved]))
-    expect(found.filter((p) => p === own || own.startsWith(p + path.sep))).toEqual([])
+    // To a home, to a folder with a planted `bot.md`, to a folder of the project, to itself, to nowhere.
+    const moved = await home(path.join(root, 'moved/eve'))
+    await put(path.join(root, 'work/portal/src/bot.md'))
+    for (const [name, to] of [
+      ['eve', moved],
+      ['src', path.join(root, 'work/portal/src')],
+      ['me', own],
+      ['nowhere', path.join(root, 'nowhere')]
+    ])
+      await fs.symlink(to, path.join(bots, name))
+    expect(await homesOnDisk([path.join(root, 'work/portal')], own)).toEqual([])
+    // Nor for a bot of another project: 2,000 of them, once, made its start fail.
+    expect(await homesOnDisk([path.join(root, 'work/portal')], '/none')).toEqual([bots])
   })
 
-  it('a link a bot planted cannot close a folder that is no home', async () => {
+  it('a folder of bots that is itself a link, or is behind one, closes nothing', async () => {
+    const real = await home(path.join(root, 'tools/bin'))
+    for (const [project, at] of [
+      ['work/one', '.harnu/bots'],
+      ['work/two', '.harnu']
+    ]) {
+      await fs.mkdir(path.join(root, project, path.dirname(at)), { recursive: true })
+      const to = at === '.harnu' ? path.join(root, 'planted') : path.dirname(real)
+      await fs.mkdir(path.join(root, 'planted/bots/x'), { recursive: true })
+      await fs.symlink(to, path.join(root, project, at))
+    }
+    const projects = ['work/one', 'work/two'].map((p) => path.join(root, p))
+    expect(await homesOnDisk(projects, '/none')).toEqual([])
+  })
+
+  it('more folders than bots can have been stop the bots of that project, and no other', async () => {
+    const own = await home(path.join(root, 'work/portal/.harnu/bots/ada'))
+    const bots = path.dirname(own)
     const project = path.join(root, 'work/portal')
-    await put(path.join(project, 'src/a.ts'))
-    await fs.mkdir(path.join(project, '.harnu/bots'), { recursive: true })
-    await fs.symlink(path.join(project, 'src'), path.join(project, '.harnu/bots/evil'))
-    const second = path.join(root, 'work/second')
-    await fs.mkdir(path.join(second, '.harnu'), { recursive: true })
-    await fs.mkdir(path.join(root, 'tools/bin'), { recursive: true })
-    await fs.symlink(path.join(root, 'tools'), path.join(second, '.harnu/bots'))
-    const found = await homesOnDisk([project, second], '/none')
-    expect(found.filter((p) => !p.startsWith(path.join(project, '.harnu/bots')))).toEqual([])
+    const many = Array.from({ length: HOMES_LIMIT + 1 }, (_, i) => path.join(bots, `x${i}`))
+    for (const p of many) await fs.mkdir(p)
+    await expect(homesOnDisk([project], own)).rejects.toBeInstanceOf(TooManyHomes)
+    await expect(homesOnDisk([project], own)).rejects.toMatchObject({ path: bots })
+    expect(await homesOnDisk([project], '/none')).toEqual([bots])
+    // One that the store names is a bot, and does not count.
+    expect(await homesOnDisk([project], own, [many[0]])).toHaveLength(many.length)
+  })
+
+  it('a folder on the way that cannot be opened closes the folder of bots by its name', async () => {
+    const eve = await home(path.join(root, 'work/other/.harnu/bots/eve'))
+    const harnu = path.join(root, 'work/other/.harnu')
+    for (const at of [harnu, path.join(harnu, 'bots')])
+      for (const mode of [0o000, 0o311]) {
+        await fs.chmod(at, mode)
+        const found = await homesOnDisk([path.join(root, 'work/other')], '/none')
+        await fs.chmod(at, 0o755)
+        expect(found, `${at} ${mode.toString(8)}`).toEqual([path.dirname(eve)])
+      }
   })
 
   it('a folder of bots that cannot be listed is closed whole, and refused when its own home is in it', async () => {
@@ -244,7 +284,12 @@ describe('the data folder of Harnu', () => {
 
   it('what a start itself writes is closed before it is there', async () => {
     const list = await privateFiles({ userData: data })
-    for (const n of ['bot-sessions/b/r.json', 'bot-folders', 'scheduler-runs/a.jsonl'])
+    for (const n of [
+      'bot-sessions/b/r.json',
+      'bot-folders',
+      'scheduler-runs/a.jsonl',
+      'bot-gates/a.json'
+    ])
       expect(covers(list, path.join(data, n)), n).toBe(true)
   })
 })
