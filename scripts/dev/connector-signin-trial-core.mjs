@@ -8,7 +8,6 @@
  */
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
-import { StringDecoder } from 'node:string_decoder'
 import {
   discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,
@@ -28,6 +27,7 @@ import {
   UnauthorizedClientError
 } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import { CallToolResultSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
+import { Stop } from './connector-signin-trial-terminal.mjs'
 
 // ---- Where, and what is asked for -----------------------------------------------------------
 
@@ -78,14 +78,14 @@ function placeFor(standIn) {
 
 const KINDS = {
   stopped: 'stopped by you',
-  'not-a-client-id': 'this does not look like a client ID (it ends in .apps.googleusercontent.com)',
-  'no-secret': 'no secret was typed',
   'no-browser': 'the browser could not be opened',
   'no-answer':
     'nobody answered in the browser in time. If Google showed an error page there, note its name (see the document)',
   'wrong-state': 'the browser brought back a wrong state; the code was not used',
   'wrong-issuer':
     'the answer names another issuer than the one that was asked; the code was not used',
+  'no-issuer':
+    'the answer names no issuer, although Google promises to name one; the code was not used',
   'no-code': 'the browser brought back an answer without a code',
   'other-address': 'the server points to another address than Google’s known ones',
   redirected: 'the server points to another address (a redirect)',
@@ -100,6 +100,9 @@ const KINDS = {
   'no-scope': 'the server did not say which permissions it gave, so they cannot be checked',
   'scope-missing': 'a permission is missing',
   forbidden: 'no permission',
+  limited: 'why it was refused is not known: the text speaks of a limit or a quota',
+  policy: 'why it was refused is not known: the text speaks of a policy or an administrator',
+  unexplained: 'why it was refused is not known: the text names no missing permission',
   'not-signed-in': 'the token is not accepted',
   'api-off': 'the Calendar API or its MCP service is switched off in the project',
   approval: 'the server asks for an approval',
@@ -111,14 +114,6 @@ const KINDS = {
   said: ''
 }
 
-class Stop extends Error {
-  constructor(kind, note = '') {
-    super(kind)
-    this.kind = kind
-    this.note = note
-  }
-}
-
 /** Only for choosing a kind. The text itself is never kept or shown. */
 function kindOfText(text) {
   if (/has not been used in project|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(text)) {
@@ -127,9 +122,11 @@ function kindOfText(text) {
   if (/insufficient[ _](authentication )?scope|SCOPE_INSUFFICIENT/i.test(text))
     return 'scope-missing'
   if (/approv|elicit|confirmation/i.test(text)) return 'approval'
-  if (/does not have permission|PERMISSION_DENIED|insufficient permission|forbidden/i.test(text)) {
-    return 'forbidden'
-  }
+  // Google gives these the same status as a missing permission, so they are looked for first.
+  if (/rate.?limit|quota|too many requests|RESOURCE_EXHAUSTED/i.test(text)) return 'limited'
+  if (/polic(y|ies)|prohibited|administrator/i.test(text)) return 'policy'
+  if (/does not have permission|insufficient permission/i.test(text)) return 'forbidden'
+  if (/PERMISSION_DENIED|forbidden/i.test(text)) return 'unexplained'
   if (/UNAUTHENTICATED|invalid[ _](token|authentication)|missing required auth/i.test(text)) {
     return 'not-signed-in'
   }
@@ -145,7 +142,7 @@ function kindOf(error) {
   }
   if (error instanceof OAuthError) return 'sign-in-refused'
   if (error instanceof StreamableHTTPError) {
-    const byStatus = { 400: 'bad-request', 401: 'not-signed-in', 403: 'forbidden' }
+    const byStatus = { 400: 'bad-request', 401: 'not-signed-in', 403: 'unexplained' }
     return kindOfText(error.message) ?? byStatus[error.code] ?? 'other'
   }
   if (error instanceof McpError) {
@@ -180,7 +177,7 @@ export function sealed(text, secrets) {
  * The one way out. It goes to the known origins only, follows no redirect, and turns "down" into one kind,
  * so that a server in trouble is never read as an ended sign-in, whatever its answer says.
  */
-function wayOut(place) {
+function wayOut(place, onToken) {
   const known = new Set([place.server, place.signIn, place.token].map((a) => new URL(a).origin))
   const seen = { status: 0, lastsSeconds: null }
   const go = async (address, init = {}) => {
@@ -215,6 +212,8 @@ function wayOut(place) {
       .clone()
       .json()
       .catch(() => null)
+    // Held at once: the library may still refuse the answer, and the token would exist all the same.
+    onToken(body)
     const lasts = body?.refresh_token_expires_in
     if (Number.isInteger(lasts)) seen.lastsSeconds = lasts
     return answer
@@ -231,9 +230,15 @@ async function loopback({ state, waitMs, signal }) {
   // The caller may fail before it waits.
   answer.catch(() => {})
   const server = createServer((req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1')
-    const q = url.searchParams
-    if (req.method !== 'GET' || url.pathname !== '/' || !(q.has('code') || q.has('error'))) {
+    // Any program on this computer can send anything here, also what is no address.
+    const url = URL.canParse(req.url, 'http://127.0.0.1') && new URL(req.url, 'http://127.0.0.1')
+    const q = url && url.searchParams
+    if (
+      req.method !== 'GET' ||
+      !url ||
+      url.pathname !== '/' ||
+      !(q.has('code') || q.has('error'))
+    ) {
       return void res.writeHead(404).end()
     }
     const right = q.get('state') === state
@@ -324,7 +329,6 @@ function toolRow(tool) {
  */
 export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
   const place = placeFor(standIn)
-  const net = wayOut(place)
   /** All that must be forgotten. */
   let held = {}
   const secrets = []
@@ -332,6 +336,16 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
     held[name] = value
     if (value) secrets.push(value)
   }
+  const net = wayOut(place, (answer) => {
+    for (const [name, field] of [
+      ['access', 'access_token'],
+      ['refresh', 'refresh_token']
+    ]) {
+      if (typeof answer?.[field] === 'string' && answer[field]) hold(name, answer[field])
+    }
+  })
+  /** The code was sent, and no answer says that Google refused it: a token may exist. */
+  let mayExist = false
   const tell = (text) => say(sealed(text, secrets))
 
   const results = new Map()
@@ -392,11 +406,6 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
     resource: new URL(place.server),
     fetchFn: net.forToken
   })
-  const keep = (tokens) => {
-    hold('access', tokens.access_token)
-    hold('refresh', tokens.refresh_token)
-  }
-
   const signIn = async () => {
     const resource = await discoverOAuthProtectedResourceMetadata(place.server, {}, net.go)
     const issuer = resource.authorization_servers?.[0]
@@ -445,19 +454,23 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
         const error = known.find((e) => e === back.get('error')) ?? 'another error'
         throw new Stop('sign-in-refused', ` (${error})`)
       }
+      if (from === null && metadata.authorization_response_iss_parameter_supported === true) {
+        throw new Stop('no-issuer')
+      }
       if (!held.code) throw new Stop('no-code')
+      mayExist = true
       const tokens = await exchangeAuthorization(issuer, {
         ...tokenRequest(),
         authorizationCode: held.code,
         codeVerifier,
         redirectUri: listener.address
       }).catch((error) => {
+        if (net.seen.status >= 400 && net.seen.status < 500) mayExist = false
         // At this point "invalid grant" is about the code, not about a sign-in that ended.
         throw error instanceof InvalidGrantError
           ? new Stop('sign-in-refused', ' (the code)')
           : error
       })
-      keep(tokens)
       held.scope = tokens.scope
       returned = tokens.scope ? shown(split(tokens.scope)) : 'not said'
       const life = Number.isFinite(tokens.expires_in) ? `${tokens.expires_in} seconds` : 'not said'
@@ -498,6 +511,9 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
   }
 
   const tryToWrite = async (client) => {
+    if (!tools.some((t) => t.name === 'create_event')) {
+      throw new Stop('said', 'the server lists no create_event, so a refusal would prove nothing')
+    }
     const lookUp = async () =>
       items(await call(client, 'list_events', { ...AROUND_EVENT, pageSize: 250 }), 'events')
     const before = new Set((await lookUp()).map((e) => e.id))
@@ -551,13 +567,13 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
       )
     }
     const where = status ? `HTTP ${status}` : 'no answer'
-    if (!['forbidden', 'scope-missing', 'not-signed-in'].includes(kind)) {
+    // Only a refusal that names the permission counts. 200 is a tool that answers with an error.
+    if (!['forbidden', 'scope-missing'].includes(kind) || ![200, 401, 403].includes(status)) {
       throw new Stop(
         kind,
         ` (${where}). No event was made, but this proves nothing about the permission`
       )
     }
-    if (!status) throw new Stop(kind, '. The refusal did not come from the server')
     return `refused by Google’s server: ${KINDS[kind]} (${where}). No event is there, and the same token read before and after`
   }
 
@@ -569,7 +585,6 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
       ...tokenRequest(),
       refreshToken: old
     })
-    keep(tokens)
     checkPermissions(tokens.scope)
     const client = await connect(tokens.access_token)
     try {
@@ -623,12 +638,25 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
     }
   }
 
+  /** Asks until the answer can be right: a command that ends here would leave the next paste to the shell. */
+  const askFor = async (name, question, isWrong) => {
+    for (;;) {
+      const typed = (await ask(question, { hidden: true })).trim()
+      const wrong = isWrong(typed)
+      if (!wrong) return hold(name, typed)
+      tell(`  ${wrong} Paste it again, alone.`)
+    }
+  }
+  const isId = (text) => /^[\w-]+\.apps\.googleusercontent\.com$/.test(text)
+
   const attempt = async () => {
     const gotClient = await step('client', 'nothing you type here is shown or saved.', async () => {
-      hold('id', (await ask('Client ID (hidden): ', { hidden: true })).trim())
-      if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(held.id)) throw new Stop('not-a-client-id')
-      hold('secret', (await ask('Client secret (hidden): ', { hidden: true })).trim())
-      if (!held.secret) throw new Stop('no-secret')
+      await askFor('id', 'Client ID (hidden): ', (id) =>
+        isId(id) ? null : 'That is no client ID: one ends in .apps.googleusercontent.com.'
+      )
+      await askFor('secret', 'Client secret (hidden): ', (secret) =>
+        secret && !isId(secret) ? null : 'That is no secret: it is empty, or an ID.'
+      )
       return 'the ID and the secret were typed'
     })
     if (!gotClient) return
@@ -675,6 +703,13 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
     await attempt()
   } finally {
     if (held.access) await forget()
+    else if (mayExist) {
+      note(
+        'forgetting',
+        'FAIL',
+        `Google may have given a token, but its answer was lost. End it by hand at ${LINKED_APPS}`
+      )
+    }
     held = {}
   }
   results.set('safeStorage', {
@@ -702,64 +737,4 @@ export async function runTrial({ ask, openBrowser, say, signal, standIn }) {
     '===== END ====='
   ].join('\n')
   return { ok, block: sealed(block, secrets) }
-}
-
-// ---- The terminal ---------------------------------------------------------------------------
-
-/** Why the command must not start, or `null`. */
-export function refuseStart({ argv, env, tty }) {
-  if (argv.length) {
-    return 'This command takes no arguments. It asks for the client ID and the secret by itself.'
-  }
-  // These can print what is sent, load other code, or accept a false Google.
-  const set = ['NODE_DEBUG', 'NODE_OPTIONS', 'NODE_TLS_REJECT_UNAUTHORIZED'].find((n) => env[n])
-  if (set) return `Unset ${set} first: with it, this command could show or misdirect the sign-in.`
-  if (!tty) return 'Run this yourself in a terminal: it asks for a secret with hidden input.'
-  return null
-}
-
-/** The command that opens an address in the person's browser. No shell reads the address. */
-export function browserCommand(platform, address) {
-  if (platform === 'darwin') return ['/usr/bin/open', [address]]
-  if (platform === 'win32') return ['rundll32', ['url.dll,FileProtocolHandler', address]]
-  return ['xdg-open', [address]]
-}
-
-/** Asks one question. In raw mode the terminal shows nothing by itself, so a hidden answer stays hidden. */
-export function askTerminal(question, { hidden, signal, input, output }) {
-  return new Promise((resolve, reject) => {
-    const decoder = new StringDecoder('utf8')
-    let typed = ''
-    const end = (settle, value, last) => {
-      input.off('data', onData)
-      signal?.removeEventListener('abort', onStop)
-      input.setRawMode(false)
-      input.pause()
-      output.write(last)
-      settle(value)
-    }
-    const onStop = () => end(reject, new Stop('stopped'), '\n')
-    const onData = (part) => {
-      // Some terminals put marks around pasted text.
-      const text = decoder.write(part).replaceAll('\x1b[200~', '').replaceAll('\x1b[201~', '')
-      for (const char of text) {
-        if (char === '\x03' || char === '\x04') return onStop()
-        if (char === '\r' || char === '\n')
-          return end(resolve, typed, hidden ? '(received)\n' : '\n')
-        if (char === '\x7f' || char === '\b') {
-          if (typed && !hidden) output.write('\b \b')
-          typed = typed.slice(0, -1)
-        } else if (char >= ' ') {
-          typed += char
-          if (!hidden) output.write(char)
-        }
-      }
-    }
-    output.write(question)
-    input.setRawMode(true)
-    input.on('data', onData)
-    input.resume()
-    signal?.addEventListener('abort', onStop)
-    if (signal?.aborted) onStop()
-  })
 }

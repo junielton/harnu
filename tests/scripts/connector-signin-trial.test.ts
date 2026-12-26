@@ -3,18 +3,23 @@
  * (`scripts/dev/connector-signin-trial.mjs`), against a stand-in on 127.0.0.1. Nothing here talks to Google.
  */
 import { spawnSync } from 'node:child_process'
+import { request } from 'node:http'
+import { Server } from 'node:net'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  askTerminal,
-  browserCommand,
   GOOGLE,
   READING,
-  refuseStart,
   runTrial,
   sealed
   // @ts-expect-error a plain script, with no types
 } from '../../scripts/dev/connector-signin-trial-core.mjs'
+import {
+  browserCommand,
+  openTerminal,
+  refuseStart
+  // @ts-expect-error a plain script, with no types
+} from '../../scripts/dev/connector-signin-trial-terminal.mjs'
 import { standIn, tool, TOOLS, type Behaviour, type StandIn } from './connector-signin-standin'
 
 const G = 'https://www.googleapis.com/auth/'
@@ -57,8 +62,12 @@ async function trial(
   over: {
     confirm?: string
     signal?: AbortSignal
-    clientId?: string
+    /** What is typed before the right ID and the right secret. */
+    wrongIds?: string[]
+    wrongSecrets?: (google: StandIn) => string[]
     waitMs?: number
+    timeoutMs?: number
+    atThrowaway?: () => void
     before?: (google: StandIn) => Promise<void> | void
     openBrowser?: (url: string) => Promise<void>
   } = {}
@@ -67,23 +76,30 @@ async function trial(
   open.push(google)
   const said: string[] = []
   await over.before?.(google)
+  const ids = [...(over.wrongIds ?? []), google.planted.clientId]
+  const typed = [...(over.wrongSecrets?.(google) ?? []), google.planted.secret]
   const { ok, block } = await runTrial({
     ask: async (question: string, { hidden }: { hidden: boolean }) => {
       said.push(question)
       if (/client ID/i.test(question)) {
         expect(hidden).toBe(true)
-        return over.clientId ?? google.planted.clientId
+        return ids.shift()
       }
       if (/secret/i.test(question)) {
         expect(hidden).toBe(true)
-        return google.planted.secret
+        return typed.shift()
       }
+      over.atThrowaway?.()
       return over.confirm ?? 'THROWAWAY'
     },
     say: (line: string) => said.push(line),
     openBrowser: over.openBrowser ?? google.openBrowser,
     signal: over.signal,
-    standIn: { origin: google.origin, waitMs: over.waitMs ?? 2_000, timeoutMs: 2_000 }
+    standIn: {
+      origin: google.origin,
+      waitMs: over.waitMs ?? 2_000,
+      timeoutMs: over.timeoutMs ?? 2_000
+    }
   })
   const outcome = { ok, block, seen: [...said, block, leaked].join('\n'), google }
   noSecretsIn(outcome)
@@ -242,10 +258,57 @@ describe('the sign-in fails', () => {
     expect(o.ok).toBe(true)
   }, 4_000)
 
-  it('when the ID is not one, before anything is sent', async () => {
-    const o = await trial({}, { clientId: 'GOCSPX-something-else' })
-    expect(line(o, 'Client')).toMatch(/^FAIL.*does not look like a client ID/)
-    expect(o.google.log).toEqual([])
+  it('not after a wrong ID or a wrong secret: it asks again', async () => {
+    const o = await trial(
+      {},
+      {
+        // A wrong word that the result holds too must not make the result unreadable.
+        wrongIds: ['', 'GOCSPX-something-else', 'calendar'],
+        // Still the ID in the clipboard.
+        wrongSecrets: (google) => ['', google.planted.clientId]
+      }
+    )
+    expect(o.ok).toBe(true)
+    expect(o.seen.match(/That is no client ID/g)).toHaveLength(3)
+    expect(o.seen.match(/That is no secret/g)).toHaveLength(2)
+    expect(o.seen).not.toContain('GOCSPX-something-else')
+    expect(o.block).toContain('RESULT: PASS')
+  })
+
+  it('when the answer names no issuer, though the server promises one', async () => {
+    const o = await trial({ browser: 'no-issuer' })
+    expect(line(o, 'Sign-in')).toMatch(/^FAIL.*names no issuer/)
+    expect(o.google.log).not.toContain('POST /token')
+    const unpromised = { authorization_response_iss_parameter_supported: undefined }
+    expect((await trial({ browser: 'no-issuer', metadata: unpromised })).ok).toBe(true)
+  })
+
+  it('not when another program sends nonsense to the port, which is open on this computer only', async () => {
+    const listen = vi.spyOn(Server.prototype, 'listen')
+    let status = 0
+    let go = async (_url: string): Promise<void> => {}
+    const o = await trial(
+      {},
+      {
+        before: (google) => void (go = google.openBrowser),
+        openBrowser: async (address) => {
+          const back = new URL(new URL(address).searchParams.get('redirect_uri')!)
+          status = await new Promise((done, failed) => {
+            request({ host: back.hostname, port: back.port, path: '//' }, (res) => {
+              res.resume()
+              done(res.statusCode!)
+            })
+              .on('error', failed)
+              .end()
+          })
+          await go(address)
+        }
+      }
+    )
+    expect(status).toBe(404)
+    expect(o.ok).toBe(true)
+    expect(listen.mock.calls.length).toBeGreaterThan(1)
+    for (const [, host] of listen.mock.calls as unknown[][]) expect(host).toBe('127.0.0.1')
   })
 
   it('tells a refused client from a server that is down', async () => {
@@ -328,7 +391,7 @@ describe('the tools', () => {
 
 describe('the write that must be refused', () => {
   it.each<[Behaviour['write'], RegExp]>([
-    ['http401', /Google’s server.*HTTP 401/],
+    ['http401', /Google’s server: no permission.*HTTP 401/],
     ['http403', /Google’s server.*HTTP 403/],
     ['scope-header', /Google’s server.*permission is missing.*HTTP 403/],
     ['tool-error', /Google’s server.*permission is missing.*HTTP 200/]
@@ -373,11 +436,29 @@ describe('the write that must be refused', () => {
 
   it.each<[Behaviour['write'], RegExp]>([
     ['approval', /asks for an approval/],
-    ['bad-request', /did not accept the request/]
+    ['bad-request', /did not accept the request/],
+    ['rate-limit', /not known.*limit.*HTTP 403/],
+    ['quota', /not known.*limit.*HTTP 403/],
+    ['policy', /not known.*policy.*HTTP 403/],
+    ['bare403', /not known.*HTTP 403/],
+    ['bare401', /the token is not accepted.*HTTP 401/],
+    ['down', /cannot be reached.*HTTP 503/]
   ])('%s: refused for another reason proves nothing, so it fails', async (write, why) => {
     const o = await trial({ write })
     expect(line(o, 'Writing')).toMatch(/^FAIL.*proves nothing/)
     expect(line(o, 'Writing')).toMatch(why)
+  })
+
+  it('a write that nobody answers proves nothing either', async () => {
+    const o = await trial({ write: 'hang' }, { timeoutMs: 300 })
+    expect(line(o, 'Writing')).toMatch(/^FAIL.*no answer.*proves nothing/)
+  })
+
+  it('a server without the tool to create events proves nothing', async () => {
+    const o = await trial({ tools: TOOLS.filter((t) => t.name !== 'create_event') })
+    expect(line(o, 'Writing')).toMatch(/^FAIL.*lists no create_event/)
+    expect(o.google.log).not.toContain('tool:create_event')
+    expect(o.ok).toBe(false)
   })
 
   it.each<[Behaviour['read'], RegExp]>([
@@ -422,6 +503,37 @@ describe('the renewal', () => {
   })
 })
 
+describe('the end of the sign-in', () => {
+  it.each<Behaviour['exchange']>(['hang', 'unreadable', 'down'])(
+    'a token may exist although its answer was lost (%s): says how to end it by hand',
+    async (exchange) => {
+      const o = await trial({ exchange }, { timeoutMs: 300 })
+      expect(line(o, 'Sign-in')).toMatch(/^FAIL/)
+      expect(line(o, 'Forgetting')).toMatch(/^FAIL.*End it by hand at .*linkedapps/)
+    }
+  )
+
+  it('a token in an answer the library refuses is ended all the same', async () => {
+    const o = await trial({ exchange: 'half' })
+    expect(line(o, 'Sign-in')).toMatch(/^FAIL/)
+    expect(revoked(o)).toEqual([o.google.planted.access])
+  })
+
+  it('a refused client got no token, so there is nothing to end', async () => {
+    const o = await trial({ exchange: 'bad-client' })
+    expect(line(o, 'Forgetting')).toMatch(/^NOT TRIED/)
+  })
+
+  it('a stop while the token is held still ends it', async () => {
+    const stop = new AbortController()
+    const o = await trial({}, { signal: stop.signal, atThrowaway: () => stop.abort() })
+    expect(o.google.log).not.toContain('tool:create_event')
+    expect(revoked(o)).toEqual([o.google.planted.refresh])
+    expect(line(o, 'Forgetting')).toMatch(/^PASS/)
+    expect(o.ok).toBe(false)
+  })
+})
+
 it('a revocation that Google refuses: fails and says where to end it by hand', async () => {
   const o = await trial({ revoke: 'refuse' })
   expect(line(o, 'Forgetting')).toMatch(/^FAIL.*myaccount\.google\.com\/linkedapps/)
@@ -434,7 +546,8 @@ describe('the real run cannot be pointed elsewhere', () => {
     expect(GOOGLE).toMatchObject({
       server: 'https://calendarmcp.googleapis.com/mcp/v1',
       signIn: 'https://accounts.google.com',
-      token: 'https://oauth2.googleapis.com'
+      token: 'https://oauth2.googleapis.com',
+      waitMs: 5 * 60_000
     })
   })
 
@@ -454,9 +567,25 @@ describe('the real run cannot be pointed elsewhere', () => {
     expect(refuseStart(terminal)).toBeNull()
     expect(refuseStart({ ...terminal, argv: ['http://127.0.0.1:1'] })).toMatch(/no arguments/)
     expect(refuseStart({ ...terminal, tty: false })).toMatch(/terminal/)
-    for (const name of ['NODE_DEBUG', 'NODE_OPTIONS', 'NODE_TLS_REJECT_UNAUTHORIZED']) {
-      expect(refuseStart({ ...terminal, env: { [name]: '0' } })).toContain(name)
+    for (const name of [
+      'NODE_DEBUG',
+      'NODE_OPTIONS',
+      'NODE_PATH',
+      'NODE_TLS_REJECT_UNAUTHORIZED',
+      'NODE_EXTRA_CA_CERTS',
+      'SSL_CERT_FILE',
+      'NODE_USE_ENV_PROXY',
+      'HTTPS_PROXY',
+      'https_proxy',
+      'ALL_PROXY',
+      'DYLD_INSERT_LIBRARIES',
+      'LD_PRELOAD'
+    ]) {
+      const refusal = refuseStart({ ...terminal, env: { [name]: 'planted-value' } })
+      expect(refusal).toContain(`unset ${name}`)
+      expect(refusal).not.toContain('planted-value')
     }
+    expect(refuseStart({ ...terminal, env: { NODE_ENV: 'x', NO_PROXY: 'y' } })).toBeNull()
   })
 
   it('the command itself stops without a terminal and repeats no argument', () => {
@@ -492,37 +621,64 @@ describe('typing in the terminal', () => {
     const output = new PassThrough()
     let shown = ''
     output.on('data', (d) => (shown += d))
-    return { input, output, shown: () => shown }
+    const stop = new AbortController()
+    const t = openTerminal({ input, output, stop, quietMs: 30 })
+    return { ...t, input, output, stop, shown: () => shown }
   }
 
   it('shows nothing of a hidden answer, not even its length', async () => {
     const t = terminal()
-    const answer = askTerminal('Secret: ', { hidden: true, ...t })
+    const answer = t.ask('Secret: ', { hidden: true })
     t.input.write('\x1b[200~plantes\x7fd-')
     t.input.write('word\x1b[201~\r')
     expect(await answer).toBe('planted-word')
     expect(t.shown()).toBe('Secret: (received)\n')
-    expect(t.input.setRawMode.mock.calls).toEqual([[true], [false]])
   })
 
   it('shows an answer that is not hidden', async () => {
     const t = terminal()
-    const answer = askTerminal('Type it: ', { hidden: false, ...t })
+    const answer = t.ask('Type it: ', { hidden: false })
     t.input.write('YES\r')
     expect(await answer).toBe('YES')
     expect(t.shown()).toBe('Type it: YES\n')
   })
 
-  it.each(['ctrl-c', 'signal'])('stops on %s and gives the terminal back', async (how) => {
+  it('drops what is typed between the questions, and keeps the echo off all the time', async () => {
     const t = terminal()
-    const stop = new AbortController()
-    const answer = askTerminal('Secret: ', { hidden: true, signal: stop.signal, ...t })
-    const caught = expect(answer).rejects.toMatchObject({ kind: 'stopped' })
-    if (how === 'ctrl-c') t.input.write('half\x03')
-    else stop.abort()
+    t.input.write('too-early\r')
+    await new Promise((done) => setImmediate(done))
+    const first = t.ask('ID: ', { hidden: true })
+    t.input.write('the-id\nthe-secret\n')
+    expect(await first).toBe('the-id')
+    const second = t.ask('Secret: ', { hidden: true })
+    t.input.write('right\r')
+    expect(await second).toBe('right')
+    expect(t.input.setRawMode.mock.calls).toEqual([[true]])
+    const closed = t.close()
+    t.input.write('late-secret\r')
+    await closed
+    expect(t.input.setRawMode.mock.calls).toEqual([[true], [false]])
+    expect(t.input.readableLength).toBe(0)
+    expect(t.shown()).toBe('ID: (received)\nSecret: (received)\n')
+  })
+
+  it.each(['ctrl-c', 'signal', 'hang-up'])('stops on %s', async (how) => {
+    const t = terminal()
+    const caught = expect(t.ask('Secret: ', { hidden: true })).rejects.toMatchObject({
+      kind: 'stopped'
+    })
+    if (how === 'ctrl-c') t.input.write('half\x03rest\r')
+    else if (how === 'signal') t.stop.abort()
+    else t.input.emit('error', new Error('read EIO'))
     await caught
-    expect(t.input.setRawMode).toHaveBeenLastCalledWith(false)
-    expect(t.shown()).not.toContain('half')
+    expect(t.stop.signal.aborted).toBe(true)
+    expect(t.shown()).not.toMatch(/half|rest/)
+  })
+
+  it('reads Ctrl+C between the questions too', async () => {
+    const t = terminal()
+    t.input.write('\x03')
+    await vi.waitFor(() => expect(t.stop.signal.aborted).toBe(true))
   })
 })
 

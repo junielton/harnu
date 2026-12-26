@@ -16,12 +16,20 @@ export interface Behaviour {
   refreshToken?: boolean
   renew?: 'ok' | 'ended' | 'down' | 'wider'
   /** What the browser brings back. `silent`: nobody answers. */
-  browser?: 'answer' | 'silent' | 'deny' | 'wrong-state' | 'no-state' | 'wrong-issuer'
-  exchange?: 'ok' | 'bad-client' | 'down' | 'moved'
+  browser?: 'answer' | 'silent' | 'deny' | 'wrong-state' | 'no-state' | 'wrong-issuer' | 'no-issuer'
+  /** `hang`: a token is given, and the answer never arrives. `unreadable`, `half`: it arrives broken. */
+  exchange?: 'ok' | 'bad-client' | 'down' | 'moved' | 'hang' | 'unreadable' | 'half'
   read?: 'ok' | 'http403' | 'tool-error' | 'api-off'
   write?:
     | 'http401'
     | 'http403'
+    | 'bare401'
+    | 'bare403'
+    | 'rate-limit'
+    | 'quota'
+    | 'policy'
+    | 'down'
+    | 'hang'
     | 'scope-header'
     | 'tool-error'
     | 'accept'
@@ -118,7 +126,9 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
     if (how !== 'no-state') {
       back.searchParams.set('state', how === 'wrong-state' ? word('state') : q.get('state')!)
     }
-    back.searchParams.set('iss', how === 'wrong-issuer' ? 'https://example.com' : self.origin)
+    if (how !== 'no-issuer') {
+      back.searchParams.set('iss', how === 'wrong-issuer' ? 'https://example.com' : self.origin)
+    }
     if (how === 'deny') back.searchParams.set('error', 'access_denied')
     else back.searchParams.set('code', planted.code)
     // Not awaited: the page is read by nobody here.
@@ -143,6 +153,12 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
         return void res.writeHead(307, { location: '/elsewhere' }).end()
       }
       if (does.exchange === 'down') return fail(503, 'invalid_grant')
+      if (does.exchange === 'hang') return
+      if (does.exchange === 'unreadable') {
+        return void res.writeHead(200).end(`<p>${planted.access} ${planted.account}`)
+      }
+      // The library refuses this answer, because it names no kind of token.
+      if (does.exchange === 'half') return json(res, 200, { access_token: planted.access })
       const proof = createHash('sha256').update(form.get('code_verifier')!).digest('base64url')
       if (form.get('code') !== planted.code || proof !== challenge)
         return fail(400, 'invalid_grant')
@@ -202,7 +218,22 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
         return result(made)
       // Google documents both statuses for a token without the permission.
       case 'http401':
+        return http(401, 'The caller does not have permission')
+      // As Google writes them: the status word is the same for reasons that are not the permission.
+      case 'bare401':
         return http(401, 'Request had invalid authentication credentials')
+      case 'bare403':
+        return http(403, 'Forbidden, PERMISSION_DENIED')
+      case 'rate-limit':
+        return http(403, 'Rate Limit Exceeded, PERMISSION_DENIED')
+      case 'quota':
+        return http(403, 'The caller does not have permission: quotaExceeded')
+      case 'policy':
+        return http(403, 'Request is prohibited by organization policy, PERMISSION_DENIED')
+      case 'down':
+        return http(503, 'The caller does not have permission')
+      case 'hang':
+        return null
       case 'http403':
         return http(403, 'The caller does not have permission')
       case 'scope-header':
@@ -229,6 +260,11 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
     const { pathname } = new URL(req.url!, 'http://x')
     let body = ''
     for await (const part of req) body += part
+    // Only for the command in a terminal of its own, which cannot call `openBrowser`.
+    if (pathname === '/open') {
+      await openBrowser(new URL(req.url!, 'http://x').searchParams.get('address')!)
+      return json(res, 200, {})
+    }
     self.log.push(`${req.method} ${pathname}`)
     if (pathname === '/.well-known/oauth-protected-resource/mcp/v1') {
       return json(res, 200, {
@@ -247,6 +283,7 @@ export async function standIn(does: Behaviour = {}): Promise<StandIn> {
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['client_secret_post'],
+        authorization_response_iss_parameter_supported: true,
         ...does.metadata
       })
     }
