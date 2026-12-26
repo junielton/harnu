@@ -83,11 +83,13 @@ import {
   checkFinal,
   dropGate,
   dropStart,
+  openForRoutine,
   prepareBotSession,
   sandboxNow,
   refusalText,
   setBotStore,
   startFailed,
+  stillTooMany,
   whyNotStarted,
   type BotReady,
   type BotRefusal
@@ -903,6 +905,7 @@ async function startManual(worker: TickWorker, at: number, again = false): Promi
 
 async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promise<void> {
   const { trigger } = start
+  if (worker.ownerBot !== undefined) await openForRoutine(worker.ownerBot, worker.folder)
   // The vanished-folder rule: check BEFORE spawning, never spawn into a dead cwd. That project
   // waits for its folder; the others keep running.
   if (!(await folderExists(worker.folder))) {
@@ -1022,7 +1025,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   if (ready) {
     const lost = await checkFinal(argv, ready, worker.folder)
     if (lost) return holdRoutine(worker, lost, key, start)
-    gateLost.delete(worker.id)
+    heldBack.delete(worker.id)
     await liftNoSandbox(worker)
   }
   const companionOwner: SpawnOwner | undefined = companionPlan
@@ -1115,8 +1118,11 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
 let lastSandbox: SandboxCheck | undefined
 export const lastSandboxCheck = (): SandboxCheck | undefined => lastSandbox
 
-/** Routines whose last command line lacked the gate. Everything else that stops one is read when asked. */
-const gateLost = new Map<string, BotRefusal>()
+/**
+ * Routines whose last command line lacked the gate, or whose bots folder had too many folders. Everything else
+ * that stops one is read when asked.
+ */
+const heldBack = new Map<string, BotRefusal>()
 
 /**
  * Nothing started. A missing sandbox pauses the routine, and its row says what is wrong with its bot, for as
@@ -1133,9 +1139,9 @@ async function holdRoutine(
     lastSandbox = why.sandbox
     await pauseNoSandbox(worker.id, worker.folder)
   }
-  if (why.key === 'gateLost') gateLost.set(worker.id, why)
-  const shown =
-    why.sandbox || why.key === 'gateLost' || (await botRefusal(worker.ownerBot!)) !== null
+  const kept = why.key === 'gateLost' || why.key === 'tooManyHomes'
+  if (kept) heldBack.set(worker.id, why)
+  const shown = why.sandbox || kept || (await botRefusal(worker.ownerBot!)) !== null
   if (!shown) await failedStart(worker, key, start, refusalText(why))
   emitChanged()
 }
@@ -1191,7 +1197,9 @@ export async function routineRefusals(
     if (ownerBot === undefined) continue
     let asked = byBot.get(ownerBot)
     if (!asked) byBot.set(ownerBot, (asked = botRefusal(ownerBot)))
-    const no = (await asked) ?? gateLost.get(id)
+    const held = heldBack.get(id)
+    if (held?.key === 'tooManyHomes' && !(await stillTooMany(held))) heldBack.delete(id)
+    const no = (await asked) ?? heldBack.get(id)
     if (no) out.set(id, no)
   }
   return out
@@ -1202,6 +1210,13 @@ const folderExists = (folder: string): Promise<boolean> =>
     .access(folder)
     .then(() => true)
     .catch(() => false)
+
+/** The same, and also true for one that cannot be looked at. */
+const folderMayExist = (folder: string): Promise<boolean> =>
+  fs.access(folder).then(
+    () => true,
+    (e: NodeJS.ErrnoException) => e.code === 'EACCES' || e.code === 'EPERM'
+  )
 
 const notifyFolderGone = (worker: Worker): Promise<void> =>
   notifySelf(
@@ -1275,7 +1290,13 @@ async function engineStep(
   }
   if (!booted) return nothing
   const folders = [...new Set(store.state().automations.flatMap((a) => a.folders))]
-  const there = await Promise.all(folders.map(folderExists))
+  // Another bot may have closed the way to a bot's folder. That one is there, and a start opens the way.
+  const ofBots = new Set(
+    store.state().automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
+  )
+  const there = await Promise.all(
+    folders.map((f) => (ofBots.has(f) ? folderMayExist(f) : folderExists(f)))
+  )
   const missing = new Set(folders.filter((_, i) => !there[i]))
   const now = Date.now()
   const zone = timeZone()

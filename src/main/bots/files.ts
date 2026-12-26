@@ -208,38 +208,112 @@ export async function readHome(home: string): Promise<HomeContents> {
   }
 }
 
+/** A folder, by a name that stays that folder whatever is renamed around it, and a way to let go of it. */
+interface Held {
+  name: string
+  mode: number
+  done: () => Promise<unknown>
+}
+/** `<fcntl.h>` of Linux: a handle to the folder itself, with no right to read it. Node has no name for it. */
+const O_PATH = 0o10000000
+
+/** The folder at `at`, or null for a link and for what is no folder. It does not have to be open to Harnu. */
+async function hold(at: string): Promise<Held | null> {
+  if (process.platform === 'darwin') {
+    const s = await fs.lstat(at, { bigint: true })
+    return s.isDirectory()
+      ? { name: `/.vol/${s.dev}/${s.ino}`, mode: Number(s.mode), done: async () => {} }
+      : null
+  }
+  const { O_DIRECTORY, O_NOFOLLOW } = constants
+  const handle = await fs.open(at, O_PATH | O_DIRECTORY | O_NOFOLLOW).catch((e) => {
+    if (LINK_CODES.includes(errorCode(e))) return null
+    throw e
+  })
+  if (!handle) return null
+  const { mode } = await handle.stat()
+  return { name: `/proc/self/fd/${handle.fd}`, mode, done: () => handle.close() }
+}
+
+const DENIED: readonly (string | undefined)[] = ['EACCES', 'EPERM']
+const isClosed = (at: string): Promise<boolean> =>
+  fs.access(at, constants.R_OK | constants.X_OK).then(
+    () => false,
+    (e) => DENIED.includes(errorCode(e))
+  )
+
+const run = (file: string, ...args: string[]): Promise<string> =>
+  runFile(file, args).then(
+    (r) => r.stdout,
+    () => ''
+  )
+
 /**
- * Give Harnu back the right to look at the folders the bots of `project` share. A bot with a shell can take
- * it away, and then no other bot of the project would start. Only a real folder that cannot be opened is
- * touched, and it only gets back what its owner may do. What it cannot do shows when the home is read.
+ * A list of rights (ACL) of macOS can deny reading the list itself. Then no entry of it can be seen or taken
+ * out, and all of it goes: what else it said is lost, and Harnu's log names the folder. `at` is in a folder
+ * that is open, and the system refuses this name of it when any part is a link.
  */
-async function openShared(project: string): Promise<void> {
-  const { R_OK, X_OK } = constants
-  const harnu = path.join(project, '.harnu')
-  const closed = (at: string): Promise<boolean> =>
-    fs.access(at, R_OK | X_OK).then(
-      () => false,
-      (e) => ['EACCES', 'EPERM'].includes(errorCode(e) ?? '')
-    )
-  for (const at of [project, harnu, path.join(harnu, 'bots')]) {
-    if (!(await closed(at))) continue
-    const stat = await lstatOf(at)
-    if (stat && !stat.isDirectory()) return
-    if (process.platform !== 'darwin') {
-      if (stat) await fs.chmod(at, (stat.mode & 0o777) | 0o700).catch(() => {})
-      continue
+async function dropHiddenList(at: string, real: string): Promise<void> {
+  await run('/bin/chmod', '-N', `/.nofollow${at}`)
+  if (await lstatOf(at))
+    console.warn('[bots] the list of rights of a folder hid itself, and was removed:', real)
+}
+
+/** Let its owner look into a folder again, by a name of {@link hold}. What else is set there stays. */
+async function openFolder({ name, mode }: Held): Promise<void> {
+  if (process.platform !== 'darwin') {
+    await fs.chmod(name, (mode & 0o7777) | 0o700).catch(() => {})
+    return
+  }
+  // A folder that is locked takes no other right.
+  await run('/usr/bin/chflags', 'nouchg,nouappnd', name)
+  await run('/bin/chmod', 'u+rwx', name)
+  if (!(await isClosed(name))) return
+  // A list of rights can deny it too. `ls -e` has a line for each entry, ` 0: group:staff deny list,search`.
+  for (const line of (await run('/bin/ls', '-lde', name)).split('\n')) {
+    const [, who, inherited, rights] = /^ \d+: (.+?) (inherited )?deny (\S+)$/.exec(line) ?? []
+    const looking = rights?.split(',').filter((r) => r === 'list' || r === 'search') ?? []
+    if (looking.length > 0)
+      await run('/bin/chmod', inherited ? '-ai' : '-a', `${who} deny ${looking.join(',')}`, name)
+  }
+}
+
+/**
+ * Give Harnu back the right to look into the folders from the outermost of `projects` that holds `place` down
+ * to `place` itself. A bot with a shell can take it away in its project, and then no other bot in it, or in a
+ * project inside it, would start. Only a real folder that Harnu cannot open is touched, by a name that no
+ * swap can move, and nothing below a link. What cannot be done shows when the bot's files are read.
+ */
+export async function openWay(projects: readonly string[], place: string): Promise<void> {
+  const real = await Promise.all(projects.map(nameOf))
+  const [top] = [...new Set([...projects, ...real])]
+    .filter((p) => place === p || place.startsWith(p + path.sep))
+    .sort((a, b) => a.length - b.length)
+  if (top === undefined) return
+  const held: Held[] = []
+  try {
+    let where = await nameOf(top)
+    let at = where
+    for (const part of ['', ...path.relative(top, place).split(path.sep).filter(Boolean)]) {
+      at = path.join(at, part)
+      where = path.join(where, part)
+      const folder = await hold(at).catch(async (e) => {
+        if (process.platform !== 'darwin' || !DENIED.includes(errorCode(e))) return null
+        await dropHiddenList(at, where)
+        return hold(at).catch(() => null)
+      })
+      if (!folder) return
+      held.push(folder)
+      if (await isClosed(folder.name)) await openFolder(folder)
+      at = folder.name
     }
-    // `-h` does not follow a link that is put there meanwhile. `-N` takes a list of rights (ACL) away, which
-    // can deny all this too; it would follow one, and there is no other way.
-    for (const change of [['-h', 'u+rwx'], ['-N'], ['-h', 'u+rwx']]) {
-      if (await closed(at)) await runFile('/bin/chmod', [...change, at]).catch(() => {})
-    }
+  } finally {
+    await Promise.all(held.map((f) => f.done()))
   }
 }
 
 /** `readHome` for a bot. One whose whole project is gone cannot be helped by a save: `homeFailed`. */
 export async function readBotHome(bot: Bot): Promise<HomeContents> {
-  if (bot.home === 'repo') await openShared(bot.folder)
   const found = await readHome(botHome(bot))
   if (found.ok || found.error !== 'homeGone' || bot.home === 'general') return found
   const project = await fs.stat(bot.folder).catch(() => null)

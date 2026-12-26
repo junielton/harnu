@@ -87,7 +87,7 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/true'
 }))
 vi.mock('../../src/main/claude-config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -255,7 +255,7 @@ const denied = (argv: string[]): string[] =>
 
 /** The whole gate of `column`, read off the command line, and nothing that could loosen it. */
 function expectGate(s: Spawned, column: BotColumn, home: string): void {
-  expect(s.command).toBe('/usr/bin/claude')
+  expect(s.command).toBe('/usr/bin/true')
   expect(value(s.args, '--tools')).toBe(TOOLS[column])
   expect(value(s.args, '--permission-mode')).toBe('default')
   expect(value(s.args, '--setting-sources')).toBe('')
@@ -271,7 +271,7 @@ function expectGate(s: Spawned, column: BotColumn, home: string): void {
 }
 /** Nothing of Claude started: the terminal prints `text` and ends. */
 function expectRefused(s: Spawned, text: string): void {
-  expect(s.command).not.toBe('/usr/bin/claude')
+  expect(s.command).not.toBe('/usr/bin/true')
   expect(s.args.join('\n')).toContain(text)
 }
 

@@ -33,7 +33,7 @@ import {
   gateProblems,
   SETTINGS_LIMIT,
   settingsText,
-  tooManyPlaces,
+  tooManyPlaces as tooManyIn,
   withGate,
   type BotColumn,
   type Gate,
@@ -625,6 +625,22 @@ describe('the settings in a file', () => {
 describe('more places than the sandbox takes', () => {
   const homes = (n: number): string[] =>
     Array.from({ length: n }, (_, i) => `/work/project-number-${i}/.harnu/bots`)
+
+  const tooManyPlaces = (gate: Gate, platform: NodeJS.Platform): boolean =>
+    tooManyIn(gate, platform, '/work/repo')
+
+  it('counts the folders above a place too: on Linux each is a mount of its own', () => {
+    const trees = (n: number): string[] =>
+      Array.from({ length: n }, (_, i) => `/work/repo/.claude/worktrees/w${i}`)
+    const gate = (n: number): Gate =>
+      buildGate(input('talk', { otherHomes: [], otherWorktrees: trees(n) }))
+    // Measured with sandbox-runtime 0.0.84: 280 worktrees make 7,747 of 9,000 arguments, 330 make 9,097.
+    expect(tooManyPlaces(gate(250), 'linux')).toBe(false)
+    expect(tooManyPlaces(gate(280), 'linux')).toBe(true)
+    // Above the folder a session works in no command can write, so nothing is mounted there.
+    const besides = Array.from({ length: 1000 }, (_, i) => `/work/p${i}/.harnu/bots`)
+    expect(tooManyPlaces(buildGate(input('talk', { otherHomes: besides })), 'linux')).toBe(false)
+  })
 
   it('is told before a session starts, on macOS and on Linux', () => {
     for (const platform of ['darwin', 'linux'] as const) {
