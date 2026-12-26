@@ -341,7 +341,10 @@ export const settingsText = (gate: Gate): string => JSON.stringify(gate.settings
 export const SETTINGS_LIMIT = 2 * 1024 * 1024
 /** What the sandbox of macOS takes for each command, 1 MiB with the command and its environment, less room for those. */
 const PROFILE_LIMIT = 800 * 1024
-/** Places the sandbox of Linux takes: it stops at 3,000 mounts, one for each, and Claude Code adds its own. */
+/**
+ * Mounts the sandbox of Linux makes for a gate. It stops at 3,000 (sandbox-runtime 0.0.84: 9,000 arguments,
+ * three for each); the rest is for the ones Claude Code adds in a project and in the repositories inside it.
+ */
 const MOUNT_LIMIT = 2500
 
 /** The places the sandbox closes for a command: for writing, and for reading. */
@@ -363,13 +366,17 @@ export function closedPlaces(gate: Gate): string[] {
  * Whether there are more places to close than Claude Code takes. Its settings file has a limit, in every
  * column. The sandbox has a smaller one, because the rules go with every command again: on macOS that is a
  * text, which names each place twice and each folder above one, once for writing and twice for reading
- * (measured, 2.1.358); on Linux a mount for each place. Over that one a session would start, and could do
- * nothing.
+ * (measured, 2.1.358); on Linux a mount for each place, and one for each folder above it in `workFolder`, where
+ * commands may write. Over that one a session would start, and could do nothing.
  */
-export function tooManyPlaces(gate: Gate, platform: NodeJS.Platform): boolean {
+export function tooManyPlaces(gate: Gate, platform: NodeJS.Platform, workFolder: string): boolean {
   if (Buffer.byteLength(settingsText(gate)) > SETTINGS_LIMIT) return true
   const [write, read] = closedLists(gate)
-  if (platform === 'linux') return write.length + read.length > MOUNT_LIMIT
+  if (platform === 'linux') {
+    const places = [...write, ...read]
+    const above = new Set(places.flatMap(foldersAbove).filter((p) => isInside(workFolder, p)))
+    return places.length + above.size > MOUNT_LIMIT
+  }
   return profileSize(write, 1) + profileSize(read, 2) > PROFILE_LIMIT
 }
 
