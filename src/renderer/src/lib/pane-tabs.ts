@@ -165,12 +165,13 @@ export function retargetSessionTab(layout: TabLayout, fromId: string, toId: stri
 
 /**
  * What does not come back after a restart, as with the old side panes: Review companions, unfinished forks and new
- * sessions (a synthetic id), and terminals an agent opened (main owns their shell, which died with the app).
+ * sessions (a synthetic id), and terminals an agent opened (main owns their shell, which died with the app). With
+ * `dead`, only of those: one opened since the layout was read is live.
  */
-export function dropTransientTabs(layout: TabLayout): TabLayout {
+export function dropTransientTabs(layout: TabLayout, dead?: ReadonlySet<string>): TabLayout {
   let l = layout
   for (const tab of Object.values(layout.tabs)) {
-    if (isTransientTab(tab)) l = closeTab(l, tab.id)
+    if (isTransientTab(tab) && (!dead || dead.has(tab.id))) l = closeTab(l, tab.id)
   }
   return l
 }

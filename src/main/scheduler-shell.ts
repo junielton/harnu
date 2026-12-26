@@ -81,9 +81,16 @@ import { applyRoutineRules } from './bots/bots-core'
 import {
   botRefusal,
   checkFinal,
+  dropGate,
+  dropStart,
+  openForRoutine,
   prepareBotSession,
   sandboxNow,
+  refusalText,
   setBotStore,
+  startFailed,
+  stillTooMany,
+  whyNotStarted,
   type BotReady,
   type BotRefusal
 } from './bots/bot-sessions'
@@ -835,9 +842,33 @@ async function startTick(worker: TickWorker, run: PlannedRun = {}): Promise<void
       ...(run.trigger ? { trigger: run.trigger } : {}),
       ...(startedBy ? { startedBy } : {})
     })
+  } catch (e) {
+    // A run that went wrong before it began: without a line in its history nobody would know.
+    if (liveTicks.has(key)) throw e
+    console.error('[automations] a run did not start', e)
+    await failedStart(worker, key, run, startFailedText(e))
   } finally {
     starting.delete(key)
   }
+}
+
+const startFailedText = (e: unknown): string =>
+  `This computer did not let Claude Code start (${whyNotStarted(e)}).`
+
+/** Nothing started, and the history of `worker` says why. */
+async function failedStart(
+  worker: TickWorker,
+  key: string,
+  start: StartOf,
+  why: string
+): Promise<void> {
+  const now = Date.now()
+  const { trigger, startedBy } = start
+  await completeTick(worker, runForOutcome(worker.id, now, now, 'error', why), {
+    key,
+    ...(trigger ? { trigger } : {}),
+    ...(startedBy ? { startedBy } : {})
+  })
 }
 
 /** What a run is for: an event run's trigger (R-6), and what started it. */
@@ -874,6 +905,7 @@ async function startManual(worker: TickWorker, at: number, again = false): Promi
 
 async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promise<void> {
   const { trigger } = start
+  if (worker.ownerBot !== undefined) await openForRoutine(worker.ownerBot, worker.folder)
   // The vanished-folder rule: check BEFORE spawning, never spawn into a dead cwd. That project
   // waits for its folder; the others keep running.
   if (!(await folderExists(worker.folder))) {
@@ -963,7 +995,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
       automationId: worker.id,
       routine: worker.name
     })
-    if (!made.ok) return holdRoutine(worker, made)
+    if (!made.ok) return holdRoutine(worker, made, key, start)
     ready = made
     mcpConfigPath = made.mcpConfigPath
   }
@@ -992,11 +1024,8 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   const argv = tickArgv(worker, ctx)
   if (ready) {
     const lost = await checkFinal(argv, ready, worker.folder)
-    if (lost) {
-      if (mcpConfigPath) await fs.rm(mcpConfigPath, { force: true }).catch(() => {})
-      return holdRoutine(worker, lost)
-    }
-    gateLost.delete(worker.id)
+    if (lost) return holdRoutine(worker, lost, key, start)
+    heldBack.delete(worker.id)
     await liftNoSandbox(worker)
   }
   const companionOwner: SpawnOwner | undefined = companionPlan
@@ -1006,11 +1035,28 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
     process.env,
     companionPlan && companionOwner ? companionPlan.mintToken(companionOwner) : null
   )
-  const child = spawnChild(claudePath, argv, {
-    cwd: worker.folder,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    ...(env ? { env } : {})
-  })
+  // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
+  const dropRunConfig = (): void => {
+    if ((worker.mode === 'act' || isBot) && mcpConfigPath)
+      void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
+    if (ready) void dropGate(ready.gate)
+  }
+  const failure = (e: unknown): string =>
+    ready ? refusalText(startFailed(ready, e)) : startFailedText(e)
+  let child: SpawnedChild
+  try {
+    child = spawnChild(claudePath, argv, {
+      cwd: worker.folder,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      ...(env ? { env } : {})
+    })
+  } catch (e) {
+    console.error('[automations] a run did not start', e)
+    if (companionOwner) releaseCompanionSpawn(companionOwner, 'spawn-aborted')
+    if (ready) await dropStart(ready)
+    else dropRunConfig()
+    return failedStart(worker, key, start, failure(e))
+  }
   // T90: what this run writes is its own, so it never restarts its own automation. Begun only
   // once the spawn returned, so a spawn that throws leaves no open run; still the same
   // synchronous step, so no hook of the run can arrive before it.
@@ -1046,11 +1092,6 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   child.stderr?.on('data', (d: Buffer) => {
     live.stdout += d.toString()
   })
-  // S-12: a run's credential does not outlive the run (the server also clears them at every boot).
-  const dropRunConfig = (): void => {
-    if ((worker.mode === 'act' || isBot) && mcpConfigPath)
-      void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
-  }
   child.on('error', (err) => {
     dropRunConfig()
     const l = liveTicks.get(key)
@@ -1060,7 +1101,7 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
     releaseTickSpawn(l)
     void completeTick(
       worker,
-      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
+      runForOutcome(worker.id, startedAt, Date.now(), 'error', failure(err), true),
       l,
       l.skillRejections
     ).then(serveQueue)
@@ -1077,17 +1118,31 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
 let lastSandbox: SandboxCheck | undefined
 export const lastSandboxCheck = (): SandboxCheck | undefined => lastSandbox
 
-/** Routines whose last command line lacked the gate. Everything else that stops one is read when asked. */
-const gateLost = new Map<string, BotRefusal>()
+/**
+ * Routines whose last command line lacked the gate, or whose bots folder had too many folders. Everything else
+ * that stops one is read when asked.
+ */
+const heldBack = new Map<string, BotRefusal>()
 
-/** Nothing started. A missing sandbox pauses the routine; for the rest its row says why. Never a failure. */
-async function holdRoutine(worker: Worker, why: BotRefusal): Promise<void> {
+/**
+ * Nothing started. A missing sandbox pauses the routine, and its row says what is wrong with its bot, for as
+ * long as it is: those are no failures. The row knows of nothing else, so that is a failed run.
+ */
+async function holdRoutine(
+  worker: TickWorker,
+  why: BotRefusal,
+  key: string,
+  start: StartOf
+): Promise<void> {
   console.warn('[bots] a routine did not start:', worker.id, why.key)
   if (why.sandbox) {
     lastSandbox = why.sandbox
     await pauseNoSandbox(worker.id, worker.folder)
   }
-  if (why.key === 'gateLost') gateLost.set(worker.id, why)
+  const kept = why.key === 'gateLost' || why.key === 'tooManyHomes'
+  if (kept) heldBack.set(worker.id, why)
+  const shown = why.sandbox || kept || (await botRefusal(worker.ownerBot!)) !== null
+  if (!shown) await failedStart(worker, key, start, refusalText(why))
   emitChanged()
 }
 
@@ -1142,7 +1197,9 @@ export async function routineRefusals(
     if (ownerBot === undefined) continue
     let asked = byBot.get(ownerBot)
     if (!asked) byBot.set(ownerBot, (asked = botRefusal(ownerBot)))
-    const no = (await asked) ?? gateLost.get(id)
+    const held = heldBack.get(id)
+    if (held?.key === 'tooManyHomes' && !(await stillTooMany(held))) heldBack.delete(id)
+    const no = (await asked) ?? heldBack.get(id)
     if (no) out.set(id, no)
   }
   return out
@@ -1153,6 +1210,13 @@ const folderExists = (folder: string): Promise<boolean> =>
     .access(folder)
     .then(() => true)
     .catch(() => false)
+
+/** The same, and also true for one that cannot be looked at. */
+const folderMayExist = (folder: string): Promise<boolean> =>
+  fs.access(folder).then(
+    () => true,
+    (e: NodeJS.ErrnoException) => e.code === 'EACCES' || e.code === 'EPERM'
+  )
 
 const notifyFolderGone = (worker: Worker): Promise<void> =>
   notifySelf(
@@ -1226,7 +1290,13 @@ async function engineStep(
   }
   if (!booted) return nothing
   const folders = [...new Set(store.state().automations.flatMap((a) => a.folders))]
-  const there = await Promise.all(folders.map(folderExists))
+  // Another bot may have closed the way to a bot's folder. That one is there, and a start opens the way.
+  const ofBots = new Set(
+    store.state().automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
+  )
+  const there = await Promise.all(
+    folders.map((f) => (ofBots.has(f) ? folderMayExist(f) : folderExists(f)))
+  )
   const missing = new Set(folders.filter((_, i) => !there[i]))
   const now = Date.now()
   const zone = timeZone()

@@ -2,7 +2,7 @@
  * Automations P8 S-6: the pure part of the bots on the main screen and of the bot form (design.md §6 "Bots",
  * "Path", "Bot form"). No Vue import, so it unit-tests in the plain `node` vitest environment.
  */
-import type { BotRow, RoutineDraft } from '../../../preload'
+import type { AutomationView, BotRow, RoutineDraft } from '../../../preload'
 import { draftToSave, type AutomationDraft } from './automation-form'
 import { clockTime, foldText, refusalText, sinceAgo, type Translate } from './automations-view'
 
@@ -126,6 +126,12 @@ export function blockedText(row: BotRow, t: Translate): string {
     ? t(`automations.bot.${row.blocked}`, { bot: row.bot.name, path: row.path })
     : ''
 }
+
+/** Why a routine of a bot did not start, as main says it; '' when nothing holds it. */
+export const notStartedText = (
+  { blocked }: Pick<AutomationView, 'blocked'>,
+  t: Translate
+): string => (blocked ? t(`automations.bot.${blocked.key}`, blocked.params) : '')
 
 /** The bots the search keeps: by name, place or last line, without case or accents; in name order. */
 export function filterBots(

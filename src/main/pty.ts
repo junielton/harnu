@@ -53,9 +53,15 @@ import {
 import { linkRunSession } from './automations/run-ledger'
 import {
   checkFinal,
+  dropGate,
+  dropStart,
   prepareBotSession,
+  programFor,
+  programNotRun,
+  refusalError,
   refusalText,
   resumeOwner,
+  startFailed,
   expectStart,
   lostStart,
   newSessionOwner,
@@ -1910,9 +1916,10 @@ async function botCommandLine(
   opts: CreateOpts,
   kind: PtyKind,
   announce: () => void
-): Promise<{ args: string[]; ready: BotReady } | { refusal: BotRefusal } | null> {
+): Promise<{ program: string; args: string[]; ready: BotReady } | { refusal: BotRefusal } | null> {
   if (kind === 'shell') return null
-  const cwd = resolveCwd(opts.cwd)
+  // Never the nearest folder that is there: the gate is built for the one the session runs in.
+  const cwd = opts.cwd || os.homedir()
   const agent = (!!opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly
   const prompt = opts.bootOverride?.prePrompt
   const from = opts.claudeSessionId
@@ -1967,6 +1974,12 @@ async function botCommandLine(
     hookSettingsJson: hookSettingsProvider(ofRun ? { runTools: true } : undefined)
   })
   if (!ready.ok) return { refusal: ready }
+  // Automations P8 S-10: macOS ends a terminal whose program does not run without a word.
+  const program = await programFor(ready, resolveClaudePath)
+  if (typeof program !== 'string') {
+    await dropStart(ready)
+    return { refusal: program }
+  }
 
   const claude = adapterFor()
   const req = { harnuSessionId: opts.sessionKey ?? sessionId, cwd: opts.cwd ?? '' }
@@ -1992,7 +2005,7 @@ async function botCommandLine(
   const refusal = await checkFinal(args, ready, cwd)
   if (refusal) return { refusal }
   announce()
-  return { args, ready }
+  return { program, args, ready }
 }
 
 async function createPtyUnguarded(
@@ -2048,9 +2061,7 @@ async function createPtyUnguarded(
     ? null
     : await botCommandLine(opts, kind, () => announceLaunch(launch, opts.sessionKey ?? id))
   if (bot) {
-    const claudePath = await resolveClaudePath()
-    if (!claudePath) throw new Error(CLAUDE_NOT_FOUND)
-    command = claudePath
+    command = 'args' in bot ? bot.program : ''
     args = 'args' in bot ? bot.args : []
   } else if (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork') {
     const claudePath = await resolveClaudePath()
@@ -2371,6 +2382,11 @@ async function createPtyUnguarded(
     !existsSync(opts.cwd)
   const botRefusal = bot && 'refusal' in bot ? bot.refusal : null
   const noClaude = wantedDirMissing || restoreFailure !== null || botRefusal !== null
+  /** Whoever asked for this session hears at once why it does not start, and not after a minute. */
+  const tellRefused = (refusal: BotRefusal): void => {
+    if (opts.sessionKey) spawnFailures?.failed(opts.sessionKey, refusalError(refusal))
+  }
+  if (botRefusal) tellRefused(botRefusal)
   if (noClaude) {
     const notice = restoreFailure
       ? buildRestoreFailedNotice(opts.cwd ?? '', restoreFailure.message)
@@ -2393,7 +2409,7 @@ async function createPtyUnguarded(
   // The retry below only ever applies to a spawn that carried the COMPANION's plugin dir.
   const companionInjected =
     !!companionPlan && !noClaude && injectedDirs.includes(companionPlan.pluginDir)
-  const spawnOpts = {
+  let spawnOpts = {
     name: 'xterm-256color',
     cwd: runCwd,
     cols: opts.cols,
@@ -2405,8 +2421,31 @@ async function createPtyUnguarded(
   const firstHost = hostGeneration()
   // S-5b: only main registers an agent terminal (`createTerminalPty`), so no window asked for it.
   const background = opts.terminal?.origin === 'agent'
-  const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
-  await pty.whenSpawned
+  const open = async (): Promise<ReturnType<typeof spawn>> => {
+    const opened = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
+    await opened.whenSpawned
+    return opened
+  }
+  /** The bot's session that is to run here, until the system does not start it. */
+  let botRuns = bot && 'args' in bot && !noClaude ? bot.ready : undefined
+  let pty: ReturnType<typeof spawn>
+  try {
+    pty = await open()
+  } catch (e) {
+    if (!botRuns) throw e
+    // Automations P8 S-10: a terminal that says what happened, not one that never opens.
+    console.error('[bots] a session did not start', e)
+    await dropStart(botRuns)
+    const refusal = startFailed(botRuns, e)
+    tellRefused(refusal)
+    const notice = buildBotRefusalNotice(refusalText(refusal))
+    botRuns = undefined
+    runCommand = notice.command
+    runArgs = notice.args
+    runCwd = os.homedir()
+    spawnOpts = { ...spawnOpts, cwd: runCwd }
+    pty = await open()
+  }
 
   const spawnedAt = Date.now()
   const rec: PtyRec = {
@@ -2481,16 +2520,17 @@ async function createPtyUnguarded(
 
   // Automations P8 S-4: a Talk that is read only here says so in its first line, and in the window, because
   // Claude's own screen covers that line.
-  const ready = bot && 'args' in bot && !noClaude ? bot.ready : undefined
-  const readOnly = ready && talkReadOnlyText(ready)
+  const readOnly = botRuns && talkReadOnlyText(botRuns)
   if (readOnly) {
     inject(id, `\x1b[33m${readOnly.replaceAll('\n', '\r\n')}\x1b[0m\r\n`)
-    getWindow()?.webContents.send('bots:readOnly', talkNotice(ready))
+    getWindow()?.webContents.send('bots:readOnly', talkNotice(botRuns!))
   }
 
   // T389: the process behind `rec.pty` can be replaced ONCE by the sideload retry (below), so
   // the data and exit handlers are attached per process rather than once per record.
   let firstTail = ''
+  /** What a bot's session said first: on Linux, why the system did not run its program. */
+  let botSaid = ''
   let blockedTimer: ReturnType<typeof setTimeout> | null = null
 
   /** The end of this PTY. Runs exactly once, whichever way it ends. */
@@ -2498,6 +2538,7 @@ async function createPtyUnguarded(
     releaseCompanionSpawn(companionOwner, 'pty-exit')
     // After the sideload retry above, which respawns from the same argv.
     removeSpilledPromptFiles(id)
+    if (bot && 'args' in bot) void dropGate(bot.ready.gate)
     // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
     // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
     // watch) still need the cancel signal on a park. `reason` absent on the wire
@@ -2672,6 +2713,7 @@ async function createPtyUnguarded(
       // Looked up per chunk because an operator terminal's model can appear mid-life (T481).
       if (terminalRec) ownModel()?.write(data)
       if (!isRetry && companionInjected) firstTail = (firstTail + data).slice(-2048)
+      if (botRuns && botSaid.length < 1024) botSaid += data
     })
 
     proc.onResized((cols, rows) => {
@@ -2697,6 +2739,14 @@ async function createPtyUnguarded(
         })
       ) {
         void respawnWithoutSideload(evt)
+        return
+      }
+      const notRun = botRuns && !evt.hostRestart && programNotRun(botRuns, evt.exitCode, botSaid)
+      if (notRun) {
+        tellRefused(notRun)
+        inject(id, `${refusalText(notRun).replaceAll('\n', '\r\n')}\r\n`)
+        // The window shows nothing that comes after the end.
+        flush(id, () => finalizeExit(evt))
         return
       }
       finalizeExit(evt)

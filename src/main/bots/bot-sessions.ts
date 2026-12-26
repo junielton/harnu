@@ -13,7 +13,7 @@
  */
 
 import { app } from 'electron'
-import { promises as fs, type Dirent } from 'node:fs'
+import { constants, promises as fs, type Dirent } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -25,17 +25,38 @@ import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
 import { installGitGuard, recordBotWork } from './git-guard'
-import { isBadHome, nearestReal, readBotContext, readBotHome } from './files'
 import {
+  homeAnswers,
+  isBadHome,
+  nameOf,
+  nearestReal,
+  openWay,
+  readBotContext,
+  readBotHome
+} from './files'
+import {
+  ARGUMENT_LIMIT,
   buildGate,
+  closedPlaces,
+  gateInFile,
   gateProblems,
   hasShell,
   recordBase,
+  settingsText,
+  tooManyPlaces,
   withGate,
   type BotColumn,
   type Gate
 } from './gate-core'
-import { ABSENT, homesOnDisk, knownFolders, privateFiles, Unlisted } from './private-files'
+import {
+  ABSENT,
+  HOMES_LIMIT,
+  homesOnDisk,
+  knownFolders,
+  privateFiles,
+  TooManyHomes,
+  Unlisted
+} from './private-files'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
@@ -51,6 +72,10 @@ export type BotRefusalKey =
   | 'noResume'
   | 'recordLost'
   | 'noSandbox'
+  | 'tooManyHomes'
+  | 'tooBig'
+  | 'tooLong'
+  | 'startFailed'
 
 /** `key` is a key of `automations.bot.*`, `params` what fills it. */
 export interface BotRefusal {
@@ -81,7 +106,15 @@ const ENGLISH: Record<BotRefusalKey, string> = {
   recordLost:
     "This session was {bot}'s, and Harnu's record of it cannot be read or is gone, so it cannot open with the bot's rules protected. Start a new one.",
   noSandbox:
-    '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands'
+    '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands',
+  tooManyHomes:
+    "{path} has too many folders that are no bot's, so {bot} does not run. Delete the ones you do not need.",
+  tooBig:
+    '{bot} does not run: Harnu must close {count} places to it, more than Claude Code takes. Delete worktrees and bot folders you do not need.',
+  tooLong:
+    '{bot} did not start: its instructions, its memory or the prompt is longer than this computer takes. Make them shorter.',
+  startFailed:
+    '{bot} did not start: this computer did not let Claude Code start ({reason}). Close what you do not need, or restart Harnu, and try again.'
 }
 export const BOT_REFUSAL_ENGLISH: Readonly<Record<BotRefusalKey, string>> = ENGLISH
 
@@ -156,11 +189,90 @@ const CODES: Record<BotRefusalKey, string> = {
   gone: 'BOT_GONE',
   noResume: 'BOT_RECORD_UNREAD',
   recordLost: 'BOT_RECORD_LOST',
-  noSandbox: 'NO_SANDBOX'
+  noSandbox: 'NO_SANDBOX',
+  tooManyHomes: 'BOT_HOMES_TOO_MANY',
+  tooBig: 'BOT_RULES_TOO_BIG',
+  tooLong: 'BOT_START_TOO_LONG',
+  startFailed: 'BOT_START_FAILED'
 }
 
 /** The same for a calling session: `CODE: text`. */
 export const refusalError = (r: BotRefusal): string => `${CODES[r.key]}: ${refusalText(r)}`
+
+const TOO_BUSY = 'it has too little memory, or too many programs open'
+const NO_REASON =
+  'the system gave no reason, but most often it has too little memory or too many programs open, or what it was given is too long'
+const NOT_ALLOWED = 'it may not run the program'
+const WHY: Record<string, string> = {
+  E2BIG: 'what it was given is too long',
+  EAGAIN: TOO_BUSY,
+  EMFILE: TOO_BUSY,
+  ENFILE: TOO_BUSY,
+  ENOMEM: TOO_BUSY,
+  ENOENT: 'the program or its folder is not there',
+  EACCES: NOT_ALLOWED,
+  EPERM: NOT_ALLOWED
+}
+
+/** What the C library of Linux says for the same errors, as the terminal shows it. */
+const SAID: Record<string, string> = {
+  'Argument list too long': 'E2BIG',
+  'Resource temporarily unavailable': 'EAGAIN',
+  'Too many open files': 'EMFILE',
+  'Too many open files in system': 'ENFILE',
+  'Cannot allocate memory': 'ENOMEM',
+  'No such file or directory': 'ENOENT',
+  'Permission denied': 'EACCES',
+  'Operation not permitted': 'EPERM'
+}
+
+/** Why the system did not start a process, in plain words where the error is a known one. */
+export function whyNotStarted(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e)
+  // The terminal library's own words, on macOS and on Linux. It does not keep the system's reason.
+  if (/^(posix_spawnp|forkpty\(3\)|openpty\(3\)) failed\.?$/.test(text)) return NO_REASON
+  const code = errorCode(e) ?? /\bE[A-Z0-9]{3,}\b/.exec(text)?.[0] ?? ''
+  return WHY[code] ?? text.trim().replace(/\.$/, '')
+}
+
+/** The system did not start the process of a session that was ready. */
+export const startFailed = (ready: BotReady, e: unknown): BotRefusal =>
+  refuse('startFailed', { bot: ready.bot.name, reason: whyNotStarted(e) })
+
+/**
+ * The program of a session that is ready: the one `find` names, when it is there and may run. Else why not. A
+ * terminal of macOS says neither: it ends at once.
+ */
+export async function programFor(
+  ready: BotReady,
+  find: () => Promise<string | null>
+): Promise<string | BotRefusal> {
+  try {
+    const program = await find()
+    if (!program || !(await fs.stat(program)).isFile())
+      throw Object.assign(new Error('no program'), { code: 'ENOENT' })
+    await fs.access(program, constants.X_OK)
+    return program
+  } catch (e) {
+    console.warn('[bots] Claude Code cannot run', errorCode(e) ?? e)
+    return startFailed(ready, e)
+  }
+}
+
+/**
+ * Why a session that ended at once never ran its program, or undefined. On Linux the terminal library then
+ * leaves with code 1 and one line of its own. Only that line and nothing else counts: a session of Claude
+ * Code may say anything.
+ */
+export function programNotRun(
+  ready: BotReady,
+  exitCode: number,
+  said: string
+): BotRefusal | undefined {
+  const [, why] = /^(?:execvp\(3\)|chdir\(2\)) failed\.: ([^\r\n]+)\r?\n$/.exec(said) ?? []
+  if (exitCode !== 1 || why === undefined) return undefined
+  return startFailed(ready, Object.assign(new Error(why), { code: SAID[why] }))
+}
 
 // ---- What the rest of the app gives this module ----------------------------------------------
 
@@ -256,10 +368,10 @@ export async function repoFacts(folder: string): Promise<RepoFacts> {
   const listed = (await git(['worktree', 'list', '--porcelain']))
     .split('\n')
     .flatMap((l) => (l.startsWith('worktree ') ? [l.slice('worktree '.length)] : []))
-  const [main, ...linked] = await Promise.all(listed.map(nearestReal))
   return {
-    ...(main ? { mainCheckout: main } : {}),
-    worktrees: linked,
+    ...(listed[0] ? { mainCheckout: await nearestReal(listed[0]) } : {}),
+    // Only closed to a bot, and one that cannot be looked at is that by its name.
+    worktrees: await Promise.all(listed.slice(1).map(nameOf)),
     gitDir: await nearestReal(path.resolve(folder, common))
   }
 }
@@ -284,11 +396,15 @@ export async function repoTest(
   }
 }
 
-/** Both the name and the real place of another bot's home, so a home that became a link is covered twice. */
-async function placesOf(home: string): Promise<string[]> {
-  const named = path.join(await nearestReal(path.dirname(home)), path.basename(home))
-  const real = await nearestReal(home)
-  return real === named ? [named] : [named, real]
+/**
+ * Both the name and the real place of another bot's home, so a home that became a link is covered twice, but
+ * not where the link leads to a folder with one of `own` in it. It never fails: a bot can take away the right
+ * to look at its home, or a folder above it, and that may stop nobody else.
+ */
+async function placesOf(home: string, own: readonly string[]): Promise<string[]> {
+  const named = path.join(await nameOf(path.dirname(home)), path.basename(home))
+  const real = await nameOf(home)
+  return real === named || own.some((p) => within(real, p)) ? [named] : [named, real]
 }
 
 // ---- The records -----------------------------------------------------------------------------
@@ -521,7 +637,7 @@ async function readRecords(sessionId: string): Promise<Records> {
  * Where the homes of removed bots are. The store keeps them; the session records are a second source, and
  * so a damaged one matters only when nothing else says where the home of its bot is: then this throws.
  */
-async function removedHomes(store: BotStore): Promise<string[]> {
+async function removedHomes(store: BotStore, own: readonly string[]): Promise<string[]> {
   const { broken } = await readRecords('')
   if (broken === null) throw new Unlisted(recordsRoot())
   const recorded = [...seen.values()].flatMap((r) =>
@@ -538,8 +654,7 @@ async function removedHomes(store: BotStore): Promise<string[]> {
         () => false,
         (e) => ABSENT.includes(errorCode(e))
       )
-      // One that cannot be looked at is closed by its name.
-      return gone ? [] : placesOf(home).catch(() => [home])
+      return gone ? [] : placesOf(home, own)
     })
   )
   return places.flat()
@@ -735,6 +850,29 @@ const needsSandbox = (column: BotColumn): boolean =>
   hasShell(column) || process.platform === 'win32'
 
 /**
+ * Before a start, and only then: open the folders another bot may have closed on the way to this bot's home and
+ * to `folder`, where a session of it works. A bot can do that in its own project and in the folders it works in.
+ */
+async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<void> {
+  const projects = [
+    ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
+    ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
+  ]
+  const shared = path.dirname(botHome(bot))
+  await openWay(projects, shared)
+  if (folder !== undefined) await openWay(projects, folder, true)
+  if (process.platform === 'darwin' && !(await homeAnswers(bot)))
+    await openWay(projects, shared, true)
+}
+
+/** The same for a routine, whose folder is looked for before anything else. */
+export async function openForRoutine(botId: string, folder: string): Promise<void> {
+  const store = await storeNow()
+  const bot = store?.bots.find((b) => b.id === botId)
+  if (store && bot) await openWaysOf(store, bot, folder)
+}
+
+/**
  * Check everything a bot's session needs and build its gate. Nothing has started when it answers; the
  * record is written last, so a refused start leaves none.
  */
@@ -745,6 +883,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   if (!bot) return refuse('gone')
   const no = (key: BotRefusalKey, at = ''): BotRefusal => refuse(key, { bot: bot.name, path: at })
 
+  await openWaysOf(store, bot, start.folder)
   const found = await readBotHome(bot)
   if (!found.ok) return no(found.error, found.path)
 
@@ -788,18 +927,14 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       ...(repo.mainCheckout ? [repo.mainCheckout] : []),
       workFolder
     ]
-    const otherHomes = [
-      ...(
-        await Promise.all(
-          named.map((p) => {
-            at = p
-            return placesOf(p)
-          })
-        )
-      ).flat(),
-      ...(await removedHomes(store)),
-      ...(await homesOnDisk(projects, home))
-    ].filter((p) => !within(p, home))
+    const own = [home, workFolder]
+    const known = [
+      ...(await Promise.all(named.map((p) => placesOf(p, own)))).flat(),
+      ...(await removedHomes(store, own))
+    ]
+    const otherHomes = [...known, ...(await homesOnDisk(projects, home, known))].filter(
+      (p) => !within(p, home)
+    )
     const configDir = process.env.CLAUDE_CONFIG_DIR
     const privatePaths = await privateFiles({
       userData,
@@ -827,20 +962,6 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     }
 
     const verbs = botVerbs(column)
-    const scope: BotScope | null =
-      column === 'child'
-        ? null
-        : {
-            role: 'bot',
-            botId: bot.id,
-            column,
-            folder: workFolder,
-            sessionId: start.sessionId,
-            ...(start.automationId ? { automationId: start.automationId } : {})
-          }
-    const written = scope && (await writeMcpConfig?.(scope))
-    const mcpConfigPath = written ? await fs.realpath(written) : undefined
-
     const record: SessionRecord = start.resumes ?? {
       recordId: randomUUID(),
       home,
@@ -849,7 +970,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       kind: start.kind,
       ...(start.parent ? { parent: start.parent } : {})
     }
-    const gate = buildGate({
+    const inline = buildGate({
       column,
       bot,
       home,
@@ -865,6 +986,26 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       recordId: record.recordId,
       hooks: hooksOf(start.hookSettingsJson)
     })
+    if (tooManyPlaces(inline, process.platform, workFolder)) {
+      const count = String(closedPlaces(inline).length)
+      return refuse('tooBig', { bot: bot.name, count })
+    }
+    const gate = gateInFile(inline, path.join(userData, GATES, `${randomUUID()}.json`))
+
+    const scope: BotScope | null =
+      column === 'child'
+        ? null
+        : {
+            role: 'bot',
+            botId: bot.id,
+            column,
+            folder: workFolder,
+            sessionId: start.sessionId,
+            ...(start.automationId ? { automationId: start.automationId } : {})
+          }
+    const config = scope && (await writeMcpConfig?.(scope))
+    const mcpConfigPath = config ? await fs.realpath(config) : undefined
+
     // Before the folders count as a bot's: after that nothing old is copied.
     for (const root of new Set([repo.mainCheckout ?? workFolder, workFolder]))
       await dataDirReady(root)
@@ -884,29 +1025,82 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     }
   } catch (e) {
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
+    if (e instanceof TooManyHomes) return no('tooManyHomes', e.path)
     return no('homeFailed', e instanceof Unlisted ? e.path : at)
   }
 }
 
+/** In the data folder, which no bot can read or write: the settings of each session, in a file of its own. */
+const GATES = 'bot-gates'
+/** The ones this Harnu wrote and has not taken away. */
+const written = new Set<string>()
+const GATE_FILE = /^[0-9a-f-]{36}\.json$/
+const DAY_MS = 86_400_000
+
+/** Take away the settings of a session that has ended, or did not start. */
+export async function dropGate(gate: Gate): Promise<void> {
+  if (gate.file === undefined || !written.delete(gate.file)) return
+  await fs.rm(gate.file, { force: true }).catch(() => {})
+}
+
+/** Take away what a session needed to start, when it did not. */
+export async function dropStart(ready: BotReady): Promise<void> {
+  await dropGate(ready.gate)
+  if (ready.mcpConfigPath) await fs.rm(ready.mcpConfigPath, { force: true }).catch(() => {})
+}
+
+/** Take away what an earlier Harnu left when it was cut off. The sessions of that one ended with it. */
+async function sweepGates(dir: string): Promise<void> {
+  for (const name of (await fs.readdir(dir)).filter((n) => GATE_FILE.test(n))) {
+    const file = path.join(dir, name)
+    const s = await fs.lstat(file)
+    if (s.isFile() && !written.has(file) && Date.now() - s.mtimeMs > DAY_MS) await fs.rm(file)
+  }
+}
+
+/** Write the settings file of `gate`, and read it as Claude Code will. */
+async function writeGate(gate: Gate, file: string): Promise<string | null> {
+  const dir = path.dirname(file)
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+  void sweepGates(dir).catch(() => {})
+  written.add(file)
+  await fs.writeFile(file, settingsText(gate), { mode: 0o600, flag: 'wx' })
+  return fs.readFile(file, 'utf8').catch(() => null)
+}
+
 /**
- * Read the command line about to be started. A problem means the gate is not what was built, and nothing
- * may start. The one place that also notes it for the probe (contracts §5).
+ * The last step before every start: put the settings where the command line says they are, and read both. A
+ * problem means the gate is not what was built, and nothing may start; what was written is taken away. The one
+ * place that also notes the start for the probe (contracts §5).
  */
 export async function checkFinal(
   argv: readonly string[],
   ready: BotReady,
   folder: string
 ): Promise<BotRefusal | null> {
-  const problems = gateProblems(argv, ready.gate)
+  const { gate, bot } = ready
+  const no = async (refusal: BotRefusal): Promise<BotRefusal> => {
+    await dropStart(ready)
+    return refusal
+  }
+  if (process.platform === 'linux' && argv.some((a) => Buffer.byteLength(a) > ARGUMENT_LIMIT))
+    return no(refuse('tooLong', { bot: bot.name }))
+  let onDisk: string | null | undefined
+  try {
+    if (gate.file !== undefined) onDisk = await writeGate(gate, gate.file)
+  } catch (e) {
+    console.warn('[bots] the settings of a session could not be written', errorCode(e) ?? e)
+    return no(refuse('homeFailed', { bot: bot.name, path: path.dirname(gate.file!) }))
+  }
+  const problems = gateProblems(argv, gate, onDisk)
   if (problems.length > 0) {
     console.error('[bots] not started, the gate was not in place:', problems.join('; '))
-    return refuse('gateLost', { bot: ready.bot.name })
+    return no(refuse('gateLost', { bot: bot.name }))
   }
   const out = process.env.HARNU_BOT_PROBE_OUT
   if (out) {
-    await fs.appendFile(out, `${JSON.stringify({ column: ready.column, folder, argv })}\n`, {
-      mode: 0o600
-    })
+    const note = { column: ready.column, folder, argv, settings: settingsText(gate) }
+    await fs.appendFile(out, `${JSON.stringify(note)}\n`, { mode: 0o600 })
   }
   return null
 }
@@ -996,8 +1190,18 @@ export async function botRefusal(botId: string): Promise<BotRefusal | null> {
   return found.ok ? null : refuse(found.error, { bot: bot.name, path: found.path })
 }
 
+/** Whether the bots folder a `tooManyHomes` names can still have too many. The next start says for sure. */
+export const stillTooMany = (r: BotRefusal): Promise<boolean> =>
+  fs.readdir(r.params.path, { withFileTypes: true }).then(
+    (all) => all.filter((e) => e.isDirectory()).length > HOMES_LIMIT,
+    (e) => errorCode(e) !== 'ENOENT'
+  )
+
 /** Why a bot's child cannot start now, or null. Asked before anything is dispatched. */
 export async function childRefusal(botId: string): Promise<BotRefusal | null> {
+  const store = await storeNow()
+  const bot = store?.bots.find((b) => b.id === botId)
+  if (store && bot) await openWaysOf(store, bot)
   const no = await botRefusal(botId)
   if (no) return no
   const sandbox = await sandboxNow()
@@ -1107,4 +1311,5 @@ export function resetBotSessionsForTests(): void {
   awaited.clear()
   bound.clear()
   cache.clear()
+  written.clear()
 }
