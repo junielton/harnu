@@ -13,7 +13,7 @@
  */
 
 import { app } from 'electron'
-import { promises as fs, type Dirent } from 'node:fs'
+import { constants, promises as fs, type Dirent } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
@@ -25,7 +25,7 @@ import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
 import { installGitGuard, recordBotWork } from './git-guard'
-import { isBadHome, nameOf, nearestReal, readBotContext, readBotHome } from './files'
+import { isBadHome, nameOf, nearestReal, openWay, readBotContext, readBotHome } from './files'
 import {
   ARGUMENT_LIMIT,
   buildGate,
@@ -42,6 +42,7 @@ import {
 } from './gate-core'
 import {
   ABSENT,
+  HOMES_LIMIT,
   homesOnDisk,
   knownFolders,
   privateFiles,
@@ -191,6 +192,8 @@ const CODES: Record<BotRefusalKey, string> = {
 export const refusalError = (r: BotRefusal): string => `${CODES[r.key]}: ${refusalText(r)}`
 
 const TOO_BUSY = 'it has too little memory, or too many programs open'
+const NO_REASON =
+  'the system gave no reason, but most often it has too little memory or too many programs open, or what it was given is too long'
 const NOT_ALLOWED = 'it may not run the program'
 const WHY: Record<string, string> = {
   E2BIG: 'what it was given is too long',
@@ -203,9 +206,23 @@ const WHY: Record<string, string> = {
   EPERM: NOT_ALLOWED
 }
 
+/** What the C library of Linux says for the same errors, as the terminal shows it. */
+const SAID: Record<string, string> = {
+  'Argument list too long': 'E2BIG',
+  'Resource temporarily unavailable': 'EAGAIN',
+  'Too many open files': 'EMFILE',
+  'Too many open files in system': 'ENFILE',
+  'Cannot allocate memory': 'ENOMEM',
+  'No such file or directory': 'ENOENT',
+  'Permission denied': 'EACCES',
+  'Operation not permitted': 'EPERM'
+}
+
 /** Why the system did not start a process, in plain words where the error is a known one. */
 export function whyNotStarted(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e)
+  // The terminal library's own words, on macOS and on Linux. It does not keep the system's reason.
+  if (/^(posix_spawnp|forkpty\(3\)|openpty\(3\)) failed\.?$/.test(text)) return NO_REASON
   const code = errorCode(e) ?? /\bE[A-Z0-9]{3,}\b/.exec(text)?.[0] ?? ''
   return WHY[code] ?? text.trim().replace(/\.$/, '')
 }
@@ -213,6 +230,41 @@ export function whyNotStarted(e: unknown): string {
 /** The system did not start the process of a session that was ready. */
 export const startFailed = (ready: BotReady, e: unknown): BotRefusal =>
   refuse('startFailed', { bot: ready.bot.name, reason: whyNotStarted(e) })
+
+/**
+ * The program of a session that is ready: the one `find` names, when it is there and may run. Else why not. A
+ * terminal of macOS says neither: it ends at once.
+ */
+export async function programFor(
+  ready: BotReady,
+  find: () => Promise<string | null>
+): Promise<string | BotRefusal> {
+  try {
+    const program = await find()
+    if (!program || !(await fs.stat(program)).isFile())
+      throw Object.assign(new Error('no program'), { code: 'ENOENT' })
+    await fs.access(program, constants.X_OK)
+    return program
+  } catch (e) {
+    console.warn('[bots] Claude Code cannot run', errorCode(e) ?? e)
+    return startFailed(ready, e)
+  }
+}
+
+/**
+ * Why a session that ended at once never ran its program, or undefined. On Linux the terminal library then
+ * leaves with code 1 and one line of its own. Only that line and nothing else counts: a session of Claude
+ * Code may say anything.
+ */
+export function programNotRun(
+  ready: BotReady,
+  exitCode: number,
+  said: string
+): BotRefusal | undefined {
+  const [, why] = /^(?:execvp\(3\)|chdir\(2\)) failed\.: ([^\r\n]+)\r?\n$/.exec(said) ?? []
+  if (exitCode !== 1 || why === undefined) return undefined
+  return startFailed(ready, Object.assign(new Error(why), { code: SAID[why] }))
+}
 
 // ---- What the rest of the app gives this module ----------------------------------------------
 
@@ -790,6 +842,26 @@ const needsSandbox = (column: BotColumn): boolean =>
   hasShell(column) || process.platform === 'win32'
 
 /**
+ * Before a start, and only then: open the folders another bot may have closed on the way to this bot's home and
+ * to `folder`, where a session of it works. A bot can do that in its own project and in the folders it works in.
+ */
+async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<void> {
+  const projects = [
+    ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
+    ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
+  ]
+  await openWay(projects, path.dirname(botHome(bot)))
+  if (folder !== undefined) await openWay(projects, folder)
+}
+
+/** The same for a routine, whose folder is looked for before anything else. */
+export async function openForRoutine(botId: string, folder: string): Promise<void> {
+  const store = await storeNow()
+  const bot = store?.bots.find((b) => b.id === botId)
+  if (store && bot) await openWaysOf(store, bot, folder)
+}
+
+/**
  * Check everything a bot's session needs and build its gate. Nothing has started when it answers; the
  * record is written last, so a refused start leaves none.
  */
@@ -800,6 +872,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   if (!bot) return refuse('gone')
   const no = (key: BotRefusalKey, at = ''): BotRefusal => refuse(key, { bot: bot.name, path: at })
 
+  await openWaysOf(store, bot, start.folder)
   const found = await readBotHome(bot)
   if (!found.ok) return no(found.error, found.path)
 
@@ -902,7 +975,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       recordId: record.recordId,
       hooks: hooksOf(start.hookSettingsJson)
     })
-    if (tooManyPlaces(inline, process.platform)) {
+    if (tooManyPlaces(inline, process.platform, workFolder)) {
       const count = String(closedPlaces(inline).length)
       return refuse('tooBig', { bot: bot.name, count })
     }
@@ -1106,8 +1179,18 @@ export async function botRefusal(botId: string): Promise<BotRefusal | null> {
   return found.ok ? null : refuse(found.error, { bot: bot.name, path: found.path })
 }
 
+/** Whether the bots folder a `tooManyHomes` names can still have too many. The next start says for sure. */
+export const stillTooMany = (r: BotRefusal): Promise<boolean> =>
+  fs.readdir(r.params.path, { withFileTypes: true }).then(
+    (all) => all.filter((e) => e.isDirectory()).length > HOMES_LIMIT,
+    (e) => errorCode(e) !== 'ENOENT'
+  )
+
 /** Why a bot's child cannot start now, or null. Asked before anything is dispatched. */
 export async function childRefusal(botId: string): Promise<BotRefusal | null> {
+  const store = await storeNow()
+  const bot = store?.bots.find((b) => b.id === botId)
+  if (store && bot) await openWaysOf(store, bot)
   const no = await botRefusal(botId)
   if (no) return no
   const sandbox = await sandboxNow()

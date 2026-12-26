@@ -40,7 +40,7 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   spawnChild: h.spawn
 }))
-vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => '/usr/bin/claude' }))
+vi.mock('../../src/main/claude-cli', () => ({ resolveClaudePath: async () => '/usr/bin/true' }))
 vi.mock('../../src/main/hook-bridge', () => ({ hookSettingsBlobJson: () => null }))
 vi.mock('../../src/main/bundled-skills', () => ({
   stageSkillsForTick: async () => ({ staged: null, rejected: [] })
