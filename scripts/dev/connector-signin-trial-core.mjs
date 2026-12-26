@@ -146,7 +146,10 @@ function kindOf(error) {
     return kindOfText(error.message) ?? byStatus[error.code] ?? 'other'
   }
   if (error instanceof McpError) {
-    const lost = [ErrorCode.RequestTimeout, ErrorCode.ConnectionClosed].includes(error.code)
+    // The library gives its own errors these numbers, and servers use them too: the text tells them apart.
+    const lost =
+      [ErrorCode.RequestTimeout, ErrorCode.ConnectionClosed].includes(error.code) &&
+      /: (Request timed out|Maximum total timeout exceeded|Connection closed)$/.test(error.message)
     return lost ? 'unreachable' : (kindOfText(error.message) ?? 'tool-error')
   }
   // The library checks answers with zod, whose errors quote the answer.
