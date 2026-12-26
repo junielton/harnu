@@ -334,6 +334,8 @@ export function gateInFile(gate: Gate, file: string): Gate {
 /** What the settings file of a gate holds. */
 export const settingsText = (gate: Gate): string => JSON.stringify(gate.settings)
 
+/** The largest settings file Claude Code reads (measured, 2.1.358). It does not start with a larger one. */
+export const SETTINGS_LIMIT = 2 * 1024 * 1024
 /** What the sandbox of macOS takes for each command, 1 MiB with the command and its environment, less room for those. */
 const PROFILE_LIMIT = 800 * 1024
 /** Places the sandbox of Linux takes: it stops at 3,000 mounts, one for each, and Claude Code adds its own. */
@@ -347,15 +349,22 @@ function closedLists(gate: Gate): [string[], string[]] {
   return sandbox ? [sandbox.filesystem.denyWrite, sandbox.filesystem.denyRead] : [[], []]
 }
 
-export const closedPlaces = (gate: Gate): string[] => closedLists(gate).flat()
+/** What the gate closes, for writing and for reading: without a sandbox, that is what its rules name. */
+export function closedPlaces(gate: Gate): string[] {
+  const places = closedLists(gate).flat()
+  const { deny } = (gate.settings as { permissions: { deny: string[] } }).permissions
+  return places.length > 0 ? places : deny
+}
 
 /**
- * Whether no command would start, because the sandbox has more places to close than it takes. The rules go
- * with every command again. On macOS that is a text, which names each place twice and each folder above one,
- * once for writing and twice for reading (measured, 2.1.358); on Linux a mount for each place. A session like
- * that would start, and could do nothing.
+ * Whether there are more places to close than Claude Code takes. Its settings file has a limit, in every
+ * column. The sandbox has a smaller one, because the rules go with every command again: on macOS that is a
+ * text, which names each place twice and each folder above one, once for writing and twice for reading
+ * (measured, 2.1.358); on Linux a mount for each place. Over that one a session would start, and could do
+ * nothing.
  */
 export function tooManyPlaces(gate: Gate, platform: NodeJS.Platform): boolean {
+  if (Buffer.byteLength(settingsText(gate)) > SETTINGS_LIMIT) return true
   const [write, read] = closedLists(gate)
   if (platform === 'linux') return write.length + read.length > MOUNT_LIMIT
   return profileSize(write, 1) + profileSize(read, 2) > PROFILE_LIMIT
