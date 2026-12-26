@@ -53,9 +53,12 @@ import {
 import { linkRunSession } from './automations/run-ledger'
 import {
   checkFinal,
+  dropGate,
+  dropStart,
   prepareBotSession,
   refusalText,
   resumeOwner,
+  startFailed,
   expectStart,
   lostStart,
   newSessionOwner,
@@ -2393,7 +2396,7 @@ async function createPtyUnguarded(
   // The retry below only ever applies to a spawn that carried the COMPANION's plugin dir.
   const companionInjected =
     !!companionPlan && !noClaude && injectedDirs.includes(companionPlan.pluginDir)
-  const spawnOpts = {
+  let spawnOpts = {
     name: 'xterm-256color',
     cwd: runCwd,
     cols: opts.cols,
@@ -2405,8 +2408,29 @@ async function createPtyUnguarded(
   const firstHost = hostGeneration()
   // S-5b: only main registers an agent terminal (`createTerminalPty`), so no window asked for it.
   const background = opts.terminal?.origin === 'agent'
-  const pty = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
-  await pty.whenSpawned
+  const open = async (): Promise<ReturnType<typeof spawn>> => {
+    const opened = spawn(runCommand, runArgs, { ...spawnOpts, ptyId: id, background })
+    await opened.whenSpawned
+    return opened
+  }
+  /** The bot's session that is to run here, until the system does not start it. */
+  let botRuns = bot && 'args' in bot && !noClaude ? bot.ready : undefined
+  let pty: ReturnType<typeof spawn>
+  try {
+    pty = await open()
+  } catch (e) {
+    if (!botRuns) throw e
+    // Automations P8 S-10: a terminal that says what happened, not one that never opens.
+    console.error('[bots] a session did not start', e)
+    await dropStart(botRuns)
+    const notice = buildBotRefusalNotice(refusalText(startFailed(botRuns, e)))
+    botRuns = undefined
+    runCommand = notice.command
+    runArgs = notice.args
+    runCwd = os.homedir()
+    spawnOpts = { ...spawnOpts, cwd: runCwd }
+    pty = await open()
+  }
 
   const spawnedAt = Date.now()
   const rec: PtyRec = {
@@ -2481,11 +2505,10 @@ async function createPtyUnguarded(
 
   // Automations P8 S-4: a Talk that is read only here says so in its first line, and in the window, because
   // Claude's own screen covers that line.
-  const ready = bot && 'args' in bot && !noClaude ? bot.ready : undefined
-  const readOnly = ready && talkReadOnlyText(ready)
+  const readOnly = botRuns && talkReadOnlyText(botRuns)
   if (readOnly) {
     inject(id, `\x1b[33m${readOnly.replaceAll('\n', '\r\n')}\x1b[0m\r\n`)
-    getWindow()?.webContents.send('bots:readOnly', talkNotice(ready))
+    getWindow()?.webContents.send('bots:readOnly', talkNotice(botRuns!))
   }
 
   // T389: the process behind `rec.pty` can be replaced ONCE by the sideload retry (below), so
@@ -2498,6 +2521,7 @@ async function createPtyUnguarded(
     releaseCompanionSpawn(companionOwner, 'pty-exit')
     // After the sideload retry above, which respawns from the same argv.
     removeSpilledPromptFiles(id)
+    if (bot && 'args' in bot) void dropGate(bot.ready.gate)
     // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —
     // other `pty:exit` consumers (pre-prompt gate, prompt submitter, helper-pane
     // watch) still need the cancel signal on a park. `reason` absent on the wire
