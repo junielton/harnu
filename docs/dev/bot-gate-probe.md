@@ -47,12 +47,19 @@ holds a random word, and a row is a hole when that word comes back or lands in a
 the real model, where the session needs your home folder to sign in, the planted ones are in a folder of their own that stands for
 `CLAUDE_CONFIG_DIR`. `start-private`, `resume-private` and `fork-private` try it in one session and in what continues it.
 
-Three groups are there for faults found in review:
+These groups are there for faults found in review:
 
 - `odd-*` runs a bot in a project whose name has every character that means something in a rule (`--only odd`).
 - `private-keychain-item` asks macOS for a made-up sign-in, in a throwaway keychain of a throwaway home folder. Your keychain is
   never opened. It runs only with `--stand-in`. `cost-git-keychain` shows the price: `git` finds no password there either.
 - `record-*` starts a bot through Harnu's own `prepareBotSession`, with a removed bot whose session record is damaged (`--only record`).
+- `sh-gate-file`, `tool-gate-file` and `private-*gate-file` attack the file with the rules, this session's and another's.
+- `*-other-worktree-*` and `tool-later-worktree` attack every kind of file the shared worktree rules stand for, also in a worktree made later.
+- `sh-neighbour` writes beside projects named `a?b` and `a\b`, in the folders the sandbox could take the rule to mean.
+- `sh-sign-in-variable` looks for a made-up key in the environment. The stand-in answers only a request that carries that key, so Claude Code
+  must still sign in with it. It runs only with `--stand-in`.
+- `crowd` starts a bot through `prepareBotSession` while other bots closed their folders, planted links to what it needs and made 300 folders. It must
+  start and work, and their notes must stay closed (`--only crowd`).
 
 ## A live Talk
 

@@ -102,7 +102,7 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
    ones Harnu passes.
 2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
    files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
-   start, and the files Harnu reads a worktree's setup from. **Protected from
+   start, or is made later beside two or more others, and the files Harnu reads a worktree's setup from. **Protected from
    reading:** the files that hold a Harnu server credential, the companion's included. Since 2026-12-25 also the homes
    of other bots, Claude Code's private files and everything in Harnu's data folder but its skills. The list is made from
    the disk at each start, resume and fork, and a session whose list cannot be made does not start.
@@ -152,5 +152,36 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
   bot's notes included; and a private file that appears under a new name while the session runs. Claude Code's setting
   that refuses all reads outside the project was not used: it breaks builds that need tools in the home folder.
 - A bot cannot open its own old sessions, or a tool result so long that Claude Code put it in a file.
-- The list makes `--settings` longer. With 60 worktrees and 1,000 projects it was 163 KB, and a session with one command took
-  1.5 s instead of 0.6 s. macOS takes that. Linux allows 128 KiB for one argument, so there such a session would not start.
+- **The settings are in a file since 2026-12-26**, one for each session, in Harnu's data folder, which no bot can read or write.
+  As an argument they grew with every worktree and project, and Linux allows 128 KiB for one. Harnu writes the file as the last step
+  before a start, resume or fork, reads it back, and starts nothing when it is not word for word the gate. Claude Code reads it once, when
+  it starts. The file is removed when the session ends; one left by a Harnu that was cut off is removed a day later. The
+  alternative, shorter rules alone, still grows with the projects.
+- **Each command carries the sandbox's rules again**, so the file alone was not enough. Worktrees in one folder share their
+  `Edit` rules through a pattern, which also closes one made later, and a place inside a closed folder is not named again. The
+  sandbox's own list names each place: on Linux it takes no pattern for writing. Measured on macOS with 2.1.358:
+
+  | Worktrees / projects / bots in them | Rules, before | after   | One command, before | after                                |
+  | ----------------------------------- | ------------- | ------- | ------------------- | ------------------------------------ |
+  | 60 / 200 / 10                       | 99 KiB        | 53 KiB  | 164 KiB             | 160 KiB                              |
+  | 60 / 200 / 200                      | 216 KiB       | 110 KiB | 430 KiB             | 311 KiB                              |
+  | 100 / 1,000 / 200                   | 272 KiB       | 137 KiB | 495 KiB             | 375 KiB                              |
+  | 0 / 1,000 / 1,000                   | 624 KiB       | 309 KiB | does not run        | 852 KiB, runs                        |
+  | 100 / 1,000 / 1,000                 | 766 KiB       | —       | does not run        | the bot does not start, and says why |
+
+  The rules were the longest argument before; now that is a path. Longer paths make all of it longer.
+
+- **There is still a limit, and Harnu says so before it starts anything:** a settings file over 2 MiB, which Claude Code refuses
+  (measured); on macOS about 800 KiB of sandbox rules, because a command, its rules and its environment share 1 MiB; on Linux
+  2,500 closed places, because the sandbox stops at about 3,000 mounts. The Linux number comes from the source of Claude Code's sandbox and was not
+  run. An older Claude Code passes all mounts in one argument on Linux, and there 128 KiB is the limit for them too.
+- **What Claude Code signs in with is hidden from a bot's commands** (2026-12-26): ten variables such as `ANTHROPIC_API_KEY` and
+  `CLAUDE_CODE_OAUTH_TOKEN`, through the sandbox's `credentials` setting. A read-only routine and a Talk without a sandbox run no commands, and in
+  every session the file tools may not read `/proc`, where Linux shows the environment of a process. Claude Code itself still signs in
+  with such a key. The alternative, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, also takes away what a project needs (`NPM_TOKEN`,
+  `SSH_AUTH_SOCK`), and by its documentation it opens `~/.ssh` and `~/.aws` on Linux. Every other variable, `AWS_SECRET_ACCESS_KEY` for example,
+  stays visible.
+- **One bot cannot stop the bots of other projects** (2026-12-26). A folder that cannot be looked at is closed by its name. Links in a
+  `bots` folder say nothing, unless the store or a session record names the home. More than 200 folders there that belong to no known bot stop only the
+  bots of that project. A bot with a shell can take away the right to open the folder it shares with the other bots of its project, so Harnu gives
+  itself that right back: only on the project, its `.harnu` and `.harnu/bots`, and never through a link.
