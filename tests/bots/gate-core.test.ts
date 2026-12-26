@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 const h = vi.hoisted(() => ({ userDataDir: '' }))
 vi.mock('electron', () => ({
@@ -665,5 +665,12 @@ describe('more places than the sandbox takes', () => {
 
   it('Linux takes 128 KiB in one argument, with the zero at its end', () => {
     expect(ARGUMENT_LIMIT).toBe(128 * 1024 - 1)
+  })
+
+  it('the system this runs on agrees: on Linux one byte more does not start, macOS takes both', () => {
+    const start = (bytes: number): string | undefined =>
+      (spawnSync('/usr/bin/true', ['x'.repeat(bytes)]).error as NodeJS.ErrnoException)?.code
+    expect(start(ARGUMENT_LIMIT)).toBeUndefined()
+    expect(start(ARGUMENT_LIMIT + 1)).toBe(process.platform === 'linux' ? 'E2BIG' : undefined)
   })
 })

@@ -2105,8 +2105,10 @@ describe('a big project, and what the system does not start', () => {
       expectGate(s, 'child', rex.home)
     })
     // macOS has no limit for one.
-    const s = await terminal({ ...startOf(rex), bootOverride: { prePrompt: long } })
-    expectGate(s, 'child', rex.home)
+    await on('darwin', async () => {
+      const s = await terminal({ ...startOf(rex), bootOverride: { prePrompt: long } })
+      expectGate(s, 'child', rex.home)
+    })
   })
 
   it('100 worktrees, 1,000 projects and 200 homes start on Linux, no argument over 100 KB', async () => {
