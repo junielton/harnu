@@ -54,6 +54,15 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
+## 2026-12-26
+
+### Fixed
+
+- **Bots start in big projects.** With many worktrees or many projects with bots, a bot did not start on Linux, or started and could not run a command. That now works with 100 worktrees and 1,000 projects. When there is more than Claude Code takes, the bot does not start and says what to delete.
+- **An automation that cannot start says why.** When the computer refuses to start Claude Code, the automation has a failed run in its history with the reason in plain words. Before, nothing appeared. A Talk with a bot shows the reason in its terminal, and what to do.
+- **One bot can no longer stop the others.** A bot that closed its own folder, or filled it with links or folders, could keep the bots of every project from starting. Now it stops at most the bots of its own project, and the message names the right folder.
+- **A bot's commands no longer see your Claude key** when you sign in with an environment variable such as `ANTHROPIC_API_KEY`. Other variables stay visible to them.
+
 ## 2026-12-25
 
 ### Added
