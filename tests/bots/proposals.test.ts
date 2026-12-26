@@ -570,16 +570,19 @@ describe('remembers a No', () => {
     expect(await rulesOf(b)).toBe(WHO)
     await boot()
 
+    // Moved in with its time set: the read at start may take a file the moment it is there.
+    const put = async (name: string, body: unknown): Promise<void> => {
+      const made = path.join(root, name)
+      await fs.writeFile(made, JSON.stringify(body))
+      await later(made)
+      await fs.rename(made, fileOf(b, name))
+    }
     const again = async (): Promise<void> => {
-      await suggest(b, 'a.json', { ...rules('Plans my day.', 'x'), title: 'New', reason: 'New' })
-      await suggest(b, 'b.json', {
+      await put('a.json', { ...rules('Plans my day.', 'x'), title: 'New', reason: 'New' })
+      await put('b.json', {
         ...routine(id, { at: ['09:00', '17:00'], days: [2, 1] }),
         reason: 'Please'
       })
-      for (const name of ['a.json', 'b.json']) {
-        const at = new Date(Date.now() + 5_000)
-        await fs.utimes(fileOf(b, name), at, at)
-      }
     }
     await again()
     // A No is no damaged file.
