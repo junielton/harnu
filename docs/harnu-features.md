@@ -1,4 +1,4 @@
-<!-- harnu-features v191 (2026-12-24) -->
+<!-- harnu-features v192 (2026-12-26) -->
 
 # You are running inside Harnu
 
@@ -617,7 +617,9 @@ suggestion in `proposals/`, or ask with `your_move`. A session you start, and a 
 without the operator's confirm, gets the same protection and no Harnu verbs, and a worktree you cut runs no setup, no seed and no git hook, so install what
 you need yourself. Harnu runs no git in a repository you make inside your project (a clone, a submodule, a
 `git init`): it shows no status or diff there. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
-`BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_STORE_UNREAD`, `BOT_GONE`.
+`BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_STORE_UNREAD`, `BOT_GONE`, `BOT_HOMES_TOO_MANY`,
+`BOT_RULES_TOO_BIG`, `BOT_START_TOO_LONG`, `BOT_START_FAILED`, `BOT_GATE_LOST`. `create_session` answers with it at once. A
+`git push` over SSH fails in your commands with a key in `~/.ssh` or in an agent: leave the branch for the operator to push.
 
 **Many events at once.** Over 20 queued event runs in one project raise ONE Needs you row per
 automation, "{n} PRs at once. Run all, or only the newest 5?", also filed as a Your move `decide`
