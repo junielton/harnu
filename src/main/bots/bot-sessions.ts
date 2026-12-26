@@ -101,7 +101,7 @@ const ENGLISH: Record<BotRefusalKey, string> = {
   tooManyHomes:
     "{path} has too many folders that are no bot's, so {bot} does not run. Delete the ones you do not need.",
   tooBig:
-    "{bot} does not run: Harnu must close {count} places to it, more than this computer's sandbox takes. Delete worktrees and bot folders you do not need.",
+    '{bot} does not run: Harnu must close {count} places to it, more than Claude Code takes. Delete worktrees and bot folders you do not need.',
   tooLong:
     '{bot} did not start: its instructions, its memory or the prompt is longer than this computer takes. Make them shorter.',
   startFailed:
