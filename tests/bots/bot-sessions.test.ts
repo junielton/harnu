@@ -27,6 +27,10 @@ const h = vi.hoisted(() => ({
   sandbox: { ok: true } as unknown,
   /** The system refuses to start this program, with this error. */
   refuses: null as { command: string; error: Error } | null,
+  /** Looking for Claude Code itself goes wrong, with this error. */
+  lookup: null as Error | null,
+  /** What each terminal does when its process ends. */
+  exits: [] as ((e: { exitCode: number }) => void)[],
   boot: {} as Record<string, unknown>,
   copied: [] as string[],
   /** Every command Harnu ran and waited for, git's among them. */
@@ -58,7 +62,7 @@ vi.mock('node-pty', () => ({
     return {
       pid: 4242,
       onData: nothing,
-      onExit: nothing,
+      onExit: (done: (e: { exitCode: number }) => void): void => void h.exits.push(done),
       write: nothing,
       resize: nothing,
       kill: nothing,
@@ -91,7 +95,10 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => {
 })
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string> => {
+    if (h.lookup) throw h.lookup
+    return '/usr/bin/claude'
+  }
 }))
 vi.mock('../../src/main/claude-config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -130,6 +137,7 @@ async function boot(): Promise<void> {
   vi.resetModules()
   h.ipc.clear()
   h.terminals = []
+  h.exits = []
   h.runs = []
   h.children = []
   shell = await import('../../src/main/scheduler-shell')
@@ -154,6 +162,7 @@ beforeEach(async () => {
   worktree = path.join(root, 'work', 'portal-w1')
   h.sandbox = { ok: true } satisfies SandboxCheck
   h.refuses = null
+  h.lookup = null
   h.boot = {}
   h.copied = []
   await fs.mkdir(h.userDataDir)
@@ -2038,6 +2047,36 @@ describe('a big project, and what the system does not start', () => {
     )
   })
 
+  it('and one that goes wrong before its process, or whose process says it later', async () => {
+    const rex = await bot()
+    h.lookup = Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
+    const why = 'it has too little memory, or too many programs open'
+    expect(await failedRun(rex.routine)).toBe(
+      `This computer did not let Claude Code start (${why}).`
+    )
+    h.lookup = null
+
+    await routineRun(61)
+    const gone = Object.assign(new Error('spawn /usr/bin/claude ENOENT'), { code: 'ENOENT' })
+    h.children.at(-1)!.emit('error', gone)
+    await vi.waitFor(async () => expect(await runsOf(rex.routine)).toHaveLength(2))
+    expect((await runsOf(rex.routine)).map((r) => r.result)).toContain(
+      'Rex did not start: this computer did not let Claude Code start (the program or its folder is not there). Close what you do not need, or restart Harnu, and try again.'
+    )
+    await vi.waitFor(async () => expect(await kept()).toEqual([]))
+  })
+
+  it('the file of a terminal is gone when its session ends', async () => {
+    const rex = await bot()
+    await terminal(startOf(rex))
+    const [, second] = [await kept(), await terminal(startOf(rex))]
+    expect(await kept()).toHaveLength(2)
+    h.exits[0]({ exitCode: 0 })
+    await vi.waitFor(async () =>
+      expect(await kept()).toEqual([path.basename(value(second.args, '--settings')!)])
+    )
+  })
+
   it('a Talk and a child say it in the terminal, and what to do', async () => {
     const rex = await bot()
     const { sessionId } = await call<{ sessionId: string }>('bots:talk', rex.id)
@@ -2256,6 +2295,34 @@ describe('one bot does not stop the others', () => {
     const s = await child(rex, uuid(2))
     expectGate(s, 'child', rex.home)
     expect(closedTo(s.args).read).not.toContain(repo)
+
+    // Nor over the worktree a session works in, which its home is not in.
+    await fs.rm(eve.home)
+    await fs.symlink(worktree, eve.home)
+    const { args } = await child(rex, uuid(3), worktree)
+    expect(closedTo(args).read).not.toContain(worktree)
+    expect(closedTo(args).write).not.toContain(worktree)
+  })
+
+  it('a link in the place of a shared folder is not opened: Harnu changes nothing where it leads', async () => {
+    const rex = await bot()
+    const [elsewhere, bots] = [path.join(root, 'elsewhere'), path.dirname(rex.home)]
+    await fs.mkdir(elsewhere)
+    await fs.rename(bots, path.join(root, 'moved-bots'))
+    await fs.symlink(elsewhere, bots)
+    const mac = process.platform === 'darwin'
+    const rights = (): string => (mac ? String(execFileSync('ls', ['-lde', elsewhere])) : '')
+    if (mac) execFileSync('/bin/chmod', ['+a', 'everyone deny list,search', elsewhere])
+    await fs.chmod(elsewhere, 0)
+    const before = rights()
+    try {
+      expect((await terminal(startOf(rex))).command).not.toBe('/usr/bin/claude')
+      expect((await fs.stat(elsewhere)).mode & 0o777).toBe(0)
+      expect(rights()).toBe(before)
+    } finally {
+      if (mac) execFileSync('/bin/chmod', ['-N', elsewhere])
+      await fs.chmod(elsewhere, 0o755)
+    }
   })
 
   it('folders without end in a bots folder stop only the bots of that project, and say where', async () => {
