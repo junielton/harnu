@@ -23,16 +23,20 @@ function saved(): unknown {
   return JSON.parse(JSON.stringify(l))
 }
 
+/** The window's stores over a `window.api` with these answers. */
+function start(api: Record<string, unknown>): void {
+  setActivePinia(createPinia())
+  ;(window as unknown as { api: unknown }).api = new Proxy(api, {
+    get: (t, k: string) =>
+      k in t ? t[k] : k.startsWith('on') ? () => () => {} : vi.fn(async () => null)
+  })
+}
+
 describe('a saved layout put back', () => {
   it('is not a close: no tabs-gone listener runs and nothing waits to be reopened', async () => {
-    setActivePinia(createPinia())
-    const api: Record<string, unknown> = {
+    start({
       tabLayoutsGet: vi.fn(async () => saved()),
       helpersGet: vi.fn(async () => null)
-    }
-    ;(window as unknown as { api: unknown }).api = new Proxy(api, {
-      get: (t, k: string) =>
-        k in t ? t[k] : k.startsWith('on') ? () => () => {} : vi.fn(async () => null)
     })
     const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
     const { ensurePanes } = await import('../src/renderer/src/lib/pane-tab-sync')
@@ -48,5 +52,39 @@ describe('a saved layout put back', () => {
     // ...and nobody heard of it as a close.
     expect(heard).not.toHaveBeenCalled()
     expect(reopen.closedTabsOf(FOLDER)).toEqual([])
+  })
+  /**
+   * The first Talk with a bot in a window with no tab: selecting its new row opens the tab, and is also what puts
+   * the folder's layout back for the first time. The tab was taken for one of the last run, so nothing was shown.
+   */
+  it('keeps the tab of a session that was opened while it was put back', async () => {
+    const folder = '/w/org-a/portal'
+    let answer = (_: null): void => {}
+    start({
+      tabLayoutsGet: vi.fn(async () => saved()),
+      helpersGet: () => new Promise((done) => (answer = done))
+    })
+    const { useTabsStore } = await import('../src/renderer/src/stores/tabs')
+    const { useSessionsStore } = await import('../src/renderer/src/stores/sessions')
+    const { ensurePanes } = await import('../src/renderer/src/lib/pane-tab-sync')
+    const { installTabSync } = await import('../src/renderer/src/lib/tab-sync')
+    const sessions = useSessionsStore()
+    sessions.folders.push({
+      path: folder,
+      alias: 'portal',
+      sessions: [],
+      expanded: false,
+      pinned: true
+    })
+    installTabSync()
+    const row = await sessions.openTalk(folder, '6f1c1d3e-0000-4000-8000-000000000001')
+    const put = ensurePanes(folder)
+    const targets = (): unknown[] =>
+      Object.values(useTabsStore().layoutOf(folder).tabs).map((t) => t.target ?? t.kind)
+    await vi.waitFor(() => expect(targets()).toContain(row))
+    answer(null)
+    expect(await put).toBe(true)
+    // The tabs of the last run are gone, and this one is not.
+    expect(targets()).toEqual(['real-1', row])
   })
 })
