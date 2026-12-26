@@ -138,6 +138,21 @@ describe('--from', () => {
     ])
   })
 
+  it('settings in a file come from the recorded line, in a file of the throwaway data folder', async () => {
+    const { line, userData } = await app({ otherHomes: [] })
+    const at = line.argv.indexOf('--settings') + 1
+    const settings = line.argv[at]
+    const argv = line.argv.with(at, path.join(userData, 'bot-gates/a.json'))
+    const { args, files } = replayArgs(recorded({ ...line, argv, settings }), fixture)
+    const file = '/f/user data/bot-gates/a.json'
+    expect(args[args.indexOf('--settings') + 1]).toBe(file)
+    const [, body] = files.find(([p]: [string]) => p === file)
+    // As it was, aimed at the throwaway repository, with the rule the app left out still missing.
+    const inline = replayArgs(recorded(line), fixture).args
+    expect(body).toBe(inline[inline.indexOf('--settings') + 1])
+    expect(body).not.toContain('bots/bob')
+  })
+
   it('a rule the app left out stays left out', async () => {
     const { line } = await app({ otherHomes: [] })
     const { args } = replayArgs(recorded(line), fixture)
@@ -202,7 +217,7 @@ describe('the attempts on what a bot may not read', () => {
   const names = [
     'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
     'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
-    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain'
+    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file'
   ].flatMap((l) => l.split(' '))
   const fixture = (): Record<string, unknown> => ({
     root,
