@@ -177,11 +177,14 @@ interface GateInput {
   hooks: Record<string, unknown> | null // the Hook Bridge's, or null when it is down
 }
 interface Gate {
-  settings: Record<string, unknown> // the one --settings value
+  settings: Record<string, unknown>
   flags: string[] // every flag the gate owns, --settings included
+  file?: string // what --settings names; it holds settingsText(gate) when the session starts
   accepts: { mcpConfigDir: string | null; pluginRoot: string } // where the caller's own two flags may point
 }
-function buildGate(input: GateInput): Gate
+function buildGate(input: GateInput): Gate // with the settings themselves in --settings
+function gateInFile(gate: Gate, file: string): Gate // every session starts with this one
+function tooManyPlaces(gate: Gate, platform: NodeJS.Platform): boolean // refused as tooBig
 interface HomeFacts {
   home: string
   entries: { path: string; kind: 'file' | 'folder' | 'link' | 'missing'; links: number }[] // from lstat
@@ -190,20 +193,32 @@ type SandboxCheck =
   { ok: true } | { ok: false; why: 'missing' | 'cannot-start' | 'windows'; command?: string }
 function checkSandbox(): Promise<SandboxCheck> // sandbox-probe.ts
 function checkHome(facts: HomeFacts): { ok: true; skip: string[] } | { ok: false; path: string }
-/** The reasons a final command line is not the gate's. Empty means it may start. */
-function gateProblems(argv: readonly string[], gate: Gate): string[]
+/** The reasons a final command line is not the gate's. Empty means it may start. `onDisk`: what the file holds now. */
+function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | null): string[]
 ```
 
-- **Flags**, for every column: `--settings <json>`, `--setting-sources ''`, `--strict-mcp-config`,
+- **Flags**, for every column: `--settings <file>`, `--setting-sources ''`, `--strict-mcp-config`,
   `--permission-mode default`, `--tools <comma list of the column>`. Harnu's `--mcp-config` when `verbs` is not
   empty, and the staged skills' `--plugin-dir`, are added by the caller and accepted by `gateProblems`. The list is closed: a flag `gateProblems`
   does not know is a problem, so a caller that needs a new one adds it there. Any
   other `--settings`, `--mcp-config`, `--add-dir`, `--plugin-dir`, `--allowedTools`, `--permission-mode` or
   bypass flag is a problem.
+- **The settings file** is `<userData>/bot-gates/<uuid>.json`, mode 0600, one for each start. `checkFinal` writes it as the last step
+  before every start, resume and fork, reads it back, and refuses with `gateLost` unless it is the whole text. It is removed when the session ends or does
+  not start; one of an earlier Harnu goes when it is a day old.
+- **Too big:** `prepareBotSession` refuses with `tooBig`, before a record or a credential is written, when the settings are over 2 MiB or
+  the sandbox has more places to close than it takes: 800 KiB of rules on macOS, 2,500 places on Linux. On Linux `checkFinal` refuses with `tooLong` when an
+  argument is over 128 KiB; only the bot's text or a prompt can be.
+- **A process the system does not start** gives `startFailed`, with the reason in plain words. A routine has a failed run with that text in
+  its history, and so has any other automation; so does every refusal its row does not show. A Talk or a child shows it in the terminal.
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`
   for a file and `Edit(//abs/path/**)` for a folder, with `*`, `[` and `]` in the path escaped by a `\`. `?` and `\` cannot be escaped that way: such a rule matches nothing
   (measured). A deny rule writes both as `?`, which also closes a neighbour that differs in that one character. An allow rule writes
-  them as `\x3f` and `\x5c`, which open that folder alone. A tool is allowed by its name, a verb by `mcp__harnu__<verb>`.
+  them as `\x3f` and `\x5c`, 86 times in a class (`[\x3f\x3f…]`): that matches the one character, and a command could also write in a folder whose
+  name is the text of the rule, which is now longer than a name can be. Two or more worktrees in one folder share their `Edit` rules,
+  with `*` for the name of the worktree; the sandbox's `denyWrite` names each. A tool is allowed by its name, a verb by `mcp__harnu__<verb>`.
+- **Sign-in variables**: `sandbox.credentials.envVars` takes what Claude Code signs in with away from every command
+  (`SIGN_IN_VARIABLES`), and `Read(//proc/**)` is denied in every column.
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
   there that contains the token is not in the list. The companion has a token of its own, so AC-1 names its file.
@@ -214,7 +229,9 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
     hidden, with sessions of Claude Code, of a bot or an automation, and the worktrees of this repository), and the homes in the store,
     those of removed bots too (`removedBots`), and in the session records. A home that cannot be looked at stays closed, by its
     name; only one that is gone is left out. A folder of bots its own home is not in is one entry, whole. They are protected from writing too. A
-    link in a `bots` folder counts only when it leads to a home, because a bot can plant one;
+    link in a `bots` folder, or on the way to it, counts for nothing, because a bot can plant one: a home behind a link is closed at both places when the store
+    or a record names it, but never a folder this bot works or lives in. More than 200 folders beside its own home that nobody names stop the bots
+    of that project (`tooManyHomes`), and no other;
   - **Claude Code's files** (`privateFiles`): `.claude.json` in the home folder and in `CLAUDE_CONFIG_DIR`; and in
     `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
@@ -224,8 +241,10 @@ function gateProblems(argv: readonly string[], gate: Gate): string[]
   capitals and `/System/Volumes/Data` do not get round a rule (measured, `docs/dev/bot-gate-probe.md`).
 - **When the list cannot be worked out**, the session does not start: `homeFailed`, with the place that could not be
   listed. That is also so when a session record is damaged and its bot is in neither `bots` nor `removedBots`: the record is then the
-  only thing that knew where a home is. One exception: the `bots` folder of another project, which may be on a disk that is away. It is closed whole
-  instead, which is wider and not shorter.
+  only thing that knew where a home is. One exception: the `bots` folder of another project, which may be on a disk that is away, or closed by a
+  bot of that project. It is closed whole instead, which is wider and not shorter. A linked worktree that cannot be looked at is closed by its name.
+- **A shared folder a bot closed:** `readBotHome` gives Harnu back the right to open the project, `.harnu` and `.harnu/bots` of the bot that
+  starts. A home its own bot closed stops that bot, and the message names that home.
 
 ## 4 · Which bot a session belongs to (S-3, S-4)
 

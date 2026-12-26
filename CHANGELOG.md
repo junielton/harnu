@@ -10,6 +10,15 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-26
+
+### Fixed
+
+- **Bots start in big projects.** With many worktrees or many projects with bots, a bot did not start on Linux, or started and could not run a command. That now works with 100 worktrees and 1,000 projects. When there is more than Claude Code takes, the bot does not start and says what to delete.
+- **An automation that cannot start says why.** When the computer refuses to start Claude Code, the automation has a failed run in its history with the reason in plain words. Before, nothing appeared. A Talk with a bot shows the reason in its terminal, and what to do.
+- **One bot can no longer stop the others.** A bot that closed its own folder, or filled it with links or folders, could keep the bots of every project from starting. Now it stops at most the bots of its own project, and the message names the right folder.
+- **A bot's commands no longer see your Claude key** when you sign in with an environment variable such as `ANTHROPIC_API_KEY`. Other variables stay visible to them.
+
 ## 2026-12-25
 
 ### Added
