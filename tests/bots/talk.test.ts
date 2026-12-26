@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import type { BotSaved, BotTalk } from '../../src/main/bots/ipc'
@@ -201,12 +201,16 @@ async function bot(
   return { id: saved.row.bot.id, home: saved.row.path, routine: saved.row.routines[0] }
 }
 
+/** The rules Claude Code is started with: `--settings` names a file of Harnu's, read as it is now. */
+const settingsText = (argv: string[]): string =>
+  readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8')
+
 const uuid = (n: number): string => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
 const recordsOf = (id: string): string => path.join(h.userDataDir, 'bot-sessions', id)
 
 /** What the gate's own hook does when a session starts: append what Claude Code gives it on stdin. */
 function startsNoted(argv: string[], sessionId: string, source: string): void {
-  const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]) as {
+  const settings = JSON.parse(settingsText(argv)) as {
     hooks: Record<string, { hooks: { command?: string }[] }[]>
   }
   const own = settings.hooks.SessionStart.flatMap((g) => g.hooks).filter((x) => x.command)
@@ -247,7 +251,7 @@ const TOOLS: Record<BotColumn, string> = {
 }
 const value = (argv: string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1]
 const denied = (argv: string[]): string[] =>
-  (JSON.parse(value(argv, '--settings')!) as { permissions: { deny: string[] } }).permissions.deny
+  (JSON.parse(settingsText(argv)) as { permissions: { deny: string[] } }).permissions.deny
 
 /** The whole gate of `column`, read off the command line, and nothing that could loosen it. */
 function expectGate(s: Spawned, column: BotColumn, home: string): void {
