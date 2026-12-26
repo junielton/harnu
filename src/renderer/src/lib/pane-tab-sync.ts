@@ -201,7 +201,8 @@ async function loadPanes(folder: string): Promise<boolean> {
   } catch {
     /* not imported this time; the folder stays unmarked */
   }
-  tabs.update(folder, dropTransientTabs, { restore: true })
+  // Not one opened meanwhile: selecting a new session is what loads the folder, and opens its tab at the same time.
+  tabs.update(folder, (l) => dropTransientTabs(l, tabs.deadTabsOf(folder)), { restore: true })
   const layout = tabs.layoutOf(folder)
   const panes = Object.values(layout.tabs)
     .filter(isPaneTab)
