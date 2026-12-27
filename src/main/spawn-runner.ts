@@ -72,6 +72,11 @@ export interface SpawnChildOptions {
   priority?: number
   /** Start it in its own session and let it outlive the app's helper (an editor launch). */
   detached?: boolean
+  /**
+   * T545 F3: the child leads its own process group, and `kill(signal)` signals the whole group, so what it
+   * started stops with it. Unlike `detached` it does not outlive the helper. Ignored on Windows.
+   */
+  group?: boolean
 }
 
 /** What every caller needs of a streaming child; a real `ChildProcess` satisfies it too. */
@@ -472,14 +477,24 @@ export function spawnChild(
     typeof opts.stdio === 'string'
       ? [opts.stdio, opts.stdio, opts.stdio]
       : (opts.stdio ?? ['pipe', 'pipe', 'pipe'])
+  const group = opts.group === true && process.platform !== 'win32'
   if (!factory) {
     const child = spawn(file, [...args], {
       cwd: opts.cwd,
       env: opts.env,
       windowsHide: opts.windowsHide ?? true,
       stdio: opts.stdio ?? stdio,
-      detached: opts.detached === true
+      detached: opts.detached === true || group
     })
+    if (group) {
+      child.kill = (signal) => {
+        try {
+          return process.kill(-child.pid!, signal)
+        } catch {
+          return false
+        }
+      }
+    }
     const { priority } = opts
     if (priority !== undefined) {
       child.once('spawn', () => {
@@ -500,7 +515,8 @@ export function spawnChild(
     windowsHide: opts.windowsHide ?? true,
     stdio,
     priority: opts.priority,
-    detached: opts.detached
+    detached: opts.detached,
+    group
   }
   try {
     helperChildren.set(id, child)
