@@ -235,20 +235,44 @@ describe('requests and answers', () => {
     const t = setup()
     await t.client.connect()
     t.socket().feed({ id: 'req-7', method: 'item/fileChange/requestApproval', params: { a: 1 } })
-    expect(t.serverRequests).toEqual([
-      { id: 'req-7', method: 'item/fileChange/requestApproval', params: { a: 1 } }
-    ])
-    t.client.respond(7, { decision: 'accept' })
-    t.client.respond('req-7', { decision: 'decline' })
-    t.client.respondError(8, -32000, 'no')
+    t.socket().feed({ id: 8, method: 'item/permissions/requestApproval' })
+    expect(t.serverRequests[0]).toMatchObject({
+      id: 'req-7',
+      method: 'item/fileChange/requestApproval',
+      params: { a: 1 }
+    })
+    t.client.respond(t.serverRequests[0], { decision: 'decline' })
+    t.client.respondError(t.serverRequests[1], -32000, 'no')
     t.client.notify('initialized')
     expect(t.socket().sent).toEqual([
-      '{"jsonrpc":"2.0","id":7,"result":{"decision":"accept"}}',
       '{"jsonrpc":"2.0","id":"req-7","result":{"decision":"decline"}}',
       '{"jsonrpc":"2.0","id":8,"error":{"code":-32000,"message":"no"}}',
       '{"jsonrpc":"2.0","method":"initialized"}'
     ])
-    expect(t.client.stats()).toEqual({ sent: 4, received: 1, droppedDeltas: 0, badFrames: 0 })
+    expect(t.client.stats()).toEqual({ sent: 3, received: 2, droppedDeltas: 0, badFrames: 0 })
+  })
+
+  it('a request is answered once', async () => {
+    const t = setup()
+    await t.client.connect()
+    t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
+    t.client.respond(t.serverRequests[0], { decision: 'decline' })
+    t.client.respond(t.serverRequests[0], { decision: 'accept' })
+    t.client.respondError(t.serverRequests[0], -32000, 'no')
+    expect(t.socket().frames()).toEqual([
+      { jsonrpc: '2.0', id: 0, result: { decision: 'decline' } }
+    ])
+    expect(t.logs).toContain('[codex-rpc] dropped an answer to a request that is no longer open')
+  })
+
+  it('an answered id asked again is a new request: the old one cannot answer it', async () => {
+    const t = setup()
+    await t.client.connect()
+    t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
+    t.client.respond(t.serverRequests[0], { decision: 'decline' })
+    t.socket().feed({ id: 0, method: 'item/commandExecution/requestApproval', params: {} })
+    t.client.respond(t.serverRequests[0], { decision: 'accept' })
+    expect(t.socket().sent).toHaveLength(1)
   })
 
   it('a non-JSON frame is counted and never logged', async () => {
@@ -481,20 +505,23 @@ describe('after a drop', () => {
     t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
     t.socket().emit('close')
     await vi.advanceTimersByTimeAsync(100)
-    t.client.respond(0, { decision: 'accept' })
-    t.client.respondError(0, -32000, 'no')
+    t.client.respond(t.serverRequests[0], { decision: 'accept' })
+    t.client.respondError(t.serverRequests[0], -32000, 'no')
     expect(t.socket().sent).toEqual([])
-    expect(t.logs).toContain('[codex-rpc] dropped an answer to a request from a lost connection')
+    expect(t.logs).toContain('[codex-rpc] dropped an answer to a request that is no longer open')
   })
 
-  it('the new connection can reuse the id, and its answer is sent', async () => {
+  it('an old Allow never approves a new request that reuses its id', async () => {
     const t = setup()
     await t.client.connect()
     t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
     t.socket().emit('close')
     await vi.advanceTimersByTimeAsync(100)
     t.socket().feed({ id: 0, method: 'item/commandExecution/requestApproval', params: {} })
-    t.client.respond(0, { decision: 'decline' })
+    t.client.respond(t.serverRequests[0], { decision: 'accept' })
+    t.client.respondError(t.serverRequests[0], -32000, 'no')
+    expect(t.socket().sent).toEqual([])
+    t.client.respond(t.serverRequests[1], { decision: 'decline' })
     expect(t.socket().frames()).toEqual([
       { jsonrpc: '2.0', id: 0, result: { decision: 'decline' } }
     ])
