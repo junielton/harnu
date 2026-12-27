@@ -115,6 +115,40 @@ describe('useApprovalQueue', () => {
       expect(useUiStore().toasts[0].kind).toBe('info')
     })
 
+    const respondWith = (res: unknown): void => {
+      ;(globalThis as unknown as { window: unknown }).window = {
+        api: { hookRespond: vi.fn().mockResolvedValue(res) }
+      }
+    }
+
+    it.each([
+      ['answered-in-client', 'That request was already answered in the client.'],
+      ['closed', 'That request is closed. The client settled it, or the session ended.'],
+      ['failed', "Harnu couldn't send your answer. Answer it in the client."],
+      ['expired', 'That request already timed out. The client asked in its own prompt.'],
+      // A hook row's late click carries no reason (T545 F2).
+      [undefined, 'That request already timed out. The client asked in its own prompt.']
+    ])('reason %s says why the click did nothing, and the row stays gone', async (reason, text) => {
+      respondWith(reason === undefined ? { ok: false } : { ok: false, reason })
+      const q = useApprovalQueue(deps)
+      q.addPendingApproval(wire('r1', 'S1', 1000))
+      await q.resolveApproval('r1', 'allow')
+      expect(useUiStore().toasts.map((t) => [t.title, t.kind])).toEqual([[text, 'info']])
+      expect(q.pendingApprovalCount.value).toBe(0)
+    })
+
+    it('not-offered says so and puts the row back', async () => {
+      respondWith({ ok: false, reason: 'not-offered' })
+      const q = useApprovalQueue(deps)
+      const w = { ...wire('r1', 'S1', 1000), deadlineMs: null, answers: ['deny' as const] }
+      q.addPendingApproval(w)
+      await q.resolveApproval('r1', 'allow')
+      expect(useUiStore().toasts.map((t) => t.title)).toEqual([
+        "Harnu can't give that answer here. Answer it in the client."
+      ])
+      expect(q.pendingApprovals.value.get('r1')).toEqual(w)
+    })
+
     it('never throws when hookRespond rejects', async () => {
       const hookRespond = vi.fn().mockRejectedValue(new Error('ipc down'))
       ;(globalThis as unknown as { window: unknown }).window = { api: { hookRespond } }
