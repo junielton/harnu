@@ -70,6 +70,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **A bot can no longer open a private key in `~/.ssh`.** Its commands could not, but its file tools could.
 - **A bot's commands can no longer reach programs on your own computer.** A command that connected the usual way was already stopped, but one that went through Claude Code's own proxy got through. Harnu's own server refused such calls. With a network proxy set, one way is still open: a name that the proxy leads back to your computer.
 - **Bots start in big projects.** With many worktrees or many projects with bots, a bot did not start on Linux, or started and could not run a command. That now works with 100 worktrees and 1,000 projects. When there is more than Claude Code takes, the bot does not start and says what to delete.
 - **An automation that cannot start says why.** When the computer refuses to start Claude Code, the automation has a failed run in its history with the reason in plain words. Before, nothing appeared. A Talk with a bot, and a session a bot starts, show the reason in the terminal and what to do, also when Claude Code is gone or may not run. When there are too many folders in a project's bots folder, the bot's own screen says so beside its routine too.
