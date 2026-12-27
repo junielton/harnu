@@ -16,7 +16,12 @@ vi.mock('electron', () => ({
 }))
 
 import type { AdapterEvent, AgentAdapter, CapabilityManifest } from '../src/shared/agent-adapter'
-import { adapterFor, probeManifest, registerFactoryForTests } from '../src/main/adapter-registry'
+import {
+  adapterFor,
+  probeManifest,
+  registerFactoryForTests,
+  resetAdaptersForTests
+} from '../src/main/adapter-registry'
 import { resetAdapterRouterForTests, routeAdapterEvent } from '../src/main/adapter-router'
 import {
   askOperator,
@@ -184,7 +189,17 @@ describe('event rows from the router', () => {
       routeAdapterEvent(P, requested('row-1', 't-1', '7'))
     }
 
-    it('for Claude', () => {
+    it('for Claude, even with an adapter that takes answers', async () => {
+      // Only the default-provider guard can refuse this one: the fake passes every other check.
+      undo.push(
+        registerFactoryForTests('claude', {
+          make: () => createServerApprovalsAdapter(),
+          defaults: SERVER_MANIFEST_DEFAULTS
+        })
+      )
+      resetAdaptersForTests()
+      await probeManifest('claude')
+      expect(adapterFor('claude').answerApproval).toBeDefined()
       routeAdapterEvent('claude', requested('row-1', 't-1', '7'))
       expect(pending()).toEqual([])
     })
