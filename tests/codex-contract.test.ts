@@ -1,0 +1,116 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { CODEX_BEHAVIOUR_PINS } from '../src/main/providers/codex/contract/contract'
+import {
+  buildCodexSurface,
+  methodsFromSchema,
+  missingCodexDeclared,
+  type CodexSurface
+} from '../src/main/providers/codex/contract/surface'
+import snapshot from '../src/main/providers/codex/contract/surface.json'
+
+const FIXTURES = join(__dirname, 'fixtures/codex/0.180.0')
+const text = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8')
+const schema = (name: string): unknown => JSON.parse(text(`schema/${name}`))
+
+const built = (): CodexSurface =>
+  buildCodexSurface({
+    version: '0.180.0',
+    topHelp: text('help.txt'),
+    subcommandHelp: {
+      'app-server': text('help-app-server.txt'),
+      resume: text('help-resume.txt')
+    },
+    schema: {
+      clientRequests: schema('ClientRequest.json'),
+      serverRequests: schema('ServerRequest.json'),
+      notifications: schema('ServerNotification.json')
+    }
+  })
+
+describe('Codex CLI contract', () => {
+  it('surface.json is what the 0.180.0 fixtures build', () => {
+    expect(built()).toEqual(snapshot)
+  })
+
+  it('reads commands and options out of the clap help pages', () => {
+    const s = built()
+    expect(s.commands['']).toContain('app-server')
+    expect(s.commands['']).toContain('resume')
+    expect(s.commands['']).not.toContain('help')
+    expect(s.commands['app-server']).toContain('generate-json-schema')
+    for (const flag of ['--remote', '--config', '-c', '--listen', '--version']) {
+      expect(s.options).toContain(flag)
+    }
+    // A wrapped description line that starts with a flag is not an option.
+    expect(s.options.every((o) => /^--?[A-Za-z][\w-]*$/.test(o))).toBe(true)
+  })
+
+  it('the schema lists hold every method, sorted and unique', () => {
+    const { protocol } = built()
+    // 0.174.0 had 110, 10 and 87 (the plan's counts, read 2026-12-21).
+    expect(protocol.clientRequests).toHaveLength(111)
+    expect(protocol.serverRequests).toHaveLength(10)
+    expect(protocol.notifications).toHaveLength(88)
+    for (const list of Object.values(protocol)) {
+      expect(list).toEqual([...new Set(list)].sort())
+    }
+  })
+
+  it('every declared item is in the snapshot', () => {
+    expect(missingCodexDeclared(snapshot)).toEqual([])
+  })
+
+  it.each([
+    ['clientRequests', 'thread/start', 'client-request', []],
+    [
+      'serverRequests',
+      'item/commandExecution/requestApproval',
+      'server-request',
+      ['answersApprovals']
+    ],
+    ['notifications', 'serverRequest/resolved', 'notification', ['answersApprovals']]
+  ] as const)(
+    'removing a declared method breaks the contract: %s %s',
+    (list, name, kind, gates) => {
+      const surface = structuredClone(snapshot) as CodexSurface
+      surface.protocol[list] = surface.protocol[list].filter((m) => m !== name)
+      const missing = missingCodexDeclared(surface)
+      expect(missing).toHaveLength(1)
+      expect(missing[0]).toMatchObject({ kind, name, gates })
+      expect(missing[0].usedBy).toBeTruthy()
+    }
+  )
+
+  it('a protocol list that was never read is not a list of removals', () => {
+    const helpOnly = buildCodexSurface({
+      version: '0.180.0',
+      topHelp: text('help.txt'),
+      subcommandHelp: {
+        'app-server': text('help-app-server.txt'),
+        resume: text('help-resume.txt')
+      }
+    })
+    expect(missingCodexDeclared(helpOnly)).toEqual([])
+  })
+
+  it('methodsFromSchema refuses a branch without a method enum', () => {
+    expect(() => methodsFromSchema({ oneOf: [{ properties: {} }] }, 'ClientRequest.json')).toThrow(
+      'ClientRequest.json: oneOf[0] names no method'
+    )
+    expect(() => methodsFromSchema({}, 'ClientRequest.json')).toThrow(
+      'ClientRequest.json: names no method'
+    )
+  })
+
+  it('the pins carry their evidence', () => {
+    expect(CODEX_BEHAVIOUR_PINS.map((p) => p.id)).toEqual([
+      'thread-name-resume',
+      'first-answer-wins',
+      'late-answer-silent',
+      'ws-over-unix'
+    ])
+    for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F1')
+  })
+})
