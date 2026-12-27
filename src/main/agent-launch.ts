@@ -275,44 +275,50 @@ export async function resolveAgentLaunch(
     )
   }
   const adapter = deps.adapterFor(opts.provider)
-  const defaults = deps.launchDefaults
-    ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
-    : null
-  if (opts.resumeNativeId && !adapter.resume) {
-    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
-  }
-  // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
-  const offer = opts.resumeNativeId ? undefined : opts.instructions
-  const takes = offer !== undefined && (await deps.injectsInstructions?.(opts.provider)) === true
-  const instructions = takes ? (offer?.(adapter.environmentDoc) ?? '') : ''
-  // A client that could take the doc but cannot now (its hook group is off) is told, so the session
-  // says what it misses. With the setting off there is no doc to miss.
-  const withheld =
-    !takes &&
-    deps.declaresInjection?.(opts.provider) === true &&
-    (offer?.(adapter.environmentDoc) ?? '') !== ''
-  const req = {
-    harnuSessionId: opts.harnuSessionId,
-    cwd: opts.cwd,
-    ...launchFields(opts, defaults),
-    ...(instructions ? { instructions } : {}),
-    ...(withheld ? { instructionsWithheld: true as const } : {})
-  }
-  const mints = deps.mintsSessionId?.(opts.provider) ?? true
-  // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
-  const nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
-  // T545 D7: the credential names the session, so it is written once the native id is known. A new
-  // session of a returned-id client has no address yet, so it starts without the tool.
-  const configPath =
-    nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
-      ? await opts.messageTool(`${opts.provider}:${nativeId}`)
-      : undefined
-  const withTool = configPath ? { ...req, messageTool: { configPath } } : req
-  // Read before the adapter is called: it says what the row is as it launches it, and the PTY host
-  // takes the launch as the row's only when this returns. No file read may sit between the two.
-  const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
+  let nativeId: string | null
+  let configPath: string | undefined
+  let hooksDisabledByRepo: boolean
   let result: LaunchResult
+  /** The router's buffer waits for this launch. */
+  let armed = false
+  // T545 F3: whatever throws from here on, the adapter lets go of what it holds for the row.
   try {
+    const defaults = deps.launchDefaults
+      ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
+      : null
+    if (opts.resumeNativeId && !adapter.resume) {
+      throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+    }
+    // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
+    const offer = opts.resumeNativeId ? undefined : opts.instructions
+    const takes = offer !== undefined && (await deps.injectsInstructions?.(opts.provider)) === true
+    const instructions = takes ? (offer?.(adapter.environmentDoc) ?? '') : ''
+    // A client that could take the doc but cannot now (its hook group is off) is told, so the session
+    // says what it misses. With the setting off there is no doc to miss.
+    const withheld =
+      !takes &&
+      deps.declaresInjection?.(opts.provider) === true &&
+      (offer?.(adapter.environmentDoc) ?? '') !== ''
+    const req = {
+      harnuSessionId: opts.harnuSessionId,
+      cwd: opts.cwd,
+      ...launchFields(opts, defaults),
+      ...(instructions ? { instructions } : {}),
+      ...(withheld ? { instructionsWithheld: true as const } : {})
+    }
+    const mints = deps.mintsSessionId?.(opts.provider) ?? true
+    // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
+    nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
+    // T545 D7: the credential names the session, so it is written once the native id is known. A new
+    // session of a returned-id client has no address yet, so it starts without the tool.
+    configPath =
+      nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+        ? await opts.messageTool(`${opts.provider}:${nativeId}`)
+        : undefined
+    const withTool = configPath ? { ...req, messageTool: { configPath } } : req
+    // Read before the adapter is called: it says what the row is as it launches it, and the PTY host
+    // takes the launch as the row's only when this returns. No file read may sit between the two.
+    hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
     if (opts.resumeNativeId && adapter.resume) {
       result = await adapter.resume({
         ...withTool,
@@ -321,7 +327,10 @@ export async function resolveAgentLaunch(
       })
     } else {
       // T545 F3: armed first, since an event can race the handshake `launch` waits for.
-      if (nativeId === null) deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
+      if (nativeId === null) {
+        armed = true
+        deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
+      }
       result = await adapter.launch({
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
@@ -329,7 +338,7 @@ export async function resolveAgentLaunch(
       })
     }
   } catch (err) {
-    if (nativeId === null) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
+    if (armed) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
     deps.releaseLaunch?.(opts.provider, opts.harnuSessionId)
     throw err
   }
