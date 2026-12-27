@@ -209,7 +209,7 @@ export interface LaunchRequest {
 
 export interface LaunchResult {
   spec: ProcessSpec
-  /** Present when the id is known at launch (minted). */
+  /** Present when the id is known at launch: minted, or (T545 F3) returned by the adapter's own handshake. */
   nativeId?: string
 }
 
@@ -267,6 +267,32 @@ with `message_read`). `AdapterContext` gains `prompt` (`stateOf(ref)`, the hub's
 `delivered` may carry a `receipt` (`pid`, `socket`, `bytes`), which keeps Claude's `message_session` ACK
 unchanged.
 
+**The server port (amended by T545 F3).** `AdapterContext.servers` is where a server-shaped adapter runs its
+server. An adapter never spawns one itself: Harnu starts it through the spawn runner, in its own process group,
+and answers for stopping it. The port has four methods:
+
+- **`acquire(spec, holder)`** starts the server `spec.key` names, or joins it when it is running with the same
+  command and socket. It resolves once the server's Unix socket accepts a connection, and rejects when the server
+  cannot start, is not ready in time (10 s by default), would run on a socket path Harnu did not create, or when
+  Harnu is quitting. A key that is still stopping is waited for, never joined.
+- **`release(key, holder)`** drops one holder and answers `kept`, `stopped` or `unknown`. The last holder stops the
+  server: SIGTERM to its whole process group, SIGKILL to the group 3 s later whether or not the leader already
+  exited, then its socket file is removed. The group matters: the F1 spike saw a server's `git` children outlive
+  a pid-only kill.
+- **`onExit(listener)`** tells when a server ends, `expected: true` when the port stopped it. A server that exits
+  on its own has its group stopped the same way, and its holders are dropped.
+- **`servers()`** lists the live servers (key, pid, holders, start time) for measurement. There is no cap.
+
+The port stops at the socket's readiness on purpose. The framing on the socket is the client's (Codex speaks
+WebSocket over it), so each adapter opens its own protocol connection and the port sends the server nothing.
+
+**The two-phase launch (amended by T545 F3).** A client that returns its own id may learn it before its TUI
+exists. Its adapter does both phases inside `launch`: it acquires a server, creates the session over the protocol,
+emits `identity.bound` from that answer, and returns the TUI's `ProcessSpec` with `LaunchResult.nativeId`, which
+the host keeps for a returned-id client. The host arms the pre-binding buffer (§2) **before** it calls `launch`,
+because events race the handshake on the same socket. When `launch` throws, the host disarms the row, so no event
+waits for an identity that will not come, and calls `release` for what the launch acquired.
+
 How this departs from the RFC's command list, and why:
 
 - **`injectInstructions`, `registerMcpServer` and `restrictTools` fold into `LaunchRequest`.** Every known
@@ -279,8 +305,12 @@ How this departs from the RFC's command list, and why:
   rules (`deny edit *`, `allow edit .harnu/*`, plus the same for `shell`). An adapter with a per-call hook (Claude's
   `PreToolUse`, served by `guard.mjs`) implements the policy by evaluating it per call. `null` clears it.
 - **`stop`, `park` and `archive` become one `release(ref, why)`.** The PTY host closes the PTY; the adapter then
-  drops its routing and any per-session client. `release` **never stops a server** (§6). `wake` is not a separate
-  command: it is `resume` with the parked history, as the RFC itself says.
+  drops its routing and any per-session client. `wake` is not a separate command: it is `resume` with the parked
+  history, as the RFC itself says. Amended by T545 F3: the host calls `release` when an agent session's process
+  ends (`park` for a hibernation, else `stop`; the PTY host does not send `archive` yet), and after a failed launch
+  or PTY spawn (`stop`). It does not call it for an old process of a row that was reopened, since the new process
+  holds under the same row. `release` **stops a server only through the port, and only when no holder is left**
+  (§6).
 - **A deny can end the turn** (spike change 2). `answerApproval` returning `denied` says nothing about the turn
   going on: in OpenCode 2 a reject interrupted the whole turn (`session.execution.interrupted`). The Inbox expects
   `state.changed → idle` and `approval.resolved { by: 'cancelled' }` for every other pending request of that turn.
@@ -337,10 +367,11 @@ decided: OpenCode 2 has no endpoint that lists connected clients and no attach o
 
 1. **Harnu never stops a server it did not start.**
 2. When the user's own per-user background service is running, the adapter **prefers it** (with the consent in §7).
-3. A server Harnu starts lives as long as Harnu (`serve --stdio` ties it to its parent) or until the operator stops
-   it from the UI. Harnu never stops it on its own to save resources.
-4. `release` acts only on the session's PTY and Harnu's routing, which the spike showed is enough for park and
-   resume (check 5).
+3. A server Harnu starts through the port (§4) lives until its last holder lets go, it exits on its own, or Harnu
+   quits. `serve --stdio` is one case of this, where the parent's life is the hold. On quit every server's process
+   group gets SIGKILL at once, with no grace period. (Amended by T545 F3.)
+4. `release` acts on the session's PTY, Harnu's routing and the adapter's hold on its server. For park and resume
+   the spike showed the first two are enough (check 5). (Amended by T545 F3.)
 
 ### 7. External sessions and adapter secrets (spike changes 5 and 7)
 
@@ -528,6 +559,11 @@ from the spike:
   `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on) and
   `headless-parse` (reading an automation run's output). `withOwner` covers synchronous code only: the
   awaited half of a job is named by the watchdog's sampled stack, as for every other owner.
+
+#### Amendment log
+
+- **2026-12-26, T545 F3:** §4 gains the server port (`AdapterContext.servers`) and the two-phase launch, and says
+  when the host calls `release`; §6 rules 3 and 4 follow.
 
 ### 11. IPC: rename once, no alias layer
 

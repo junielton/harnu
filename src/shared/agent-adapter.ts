@@ -200,7 +200,7 @@ export interface LaunchRequest {
 
 export interface LaunchResult {
   spec: ProcessSpec
-  /** Present when the id is known at launch (minted). */
+  /** Present when the id is known at launch: minted, or returned by the adapter's own handshake (T545 F3). */
   nativeId?: string
 }
 
