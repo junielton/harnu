@@ -2250,8 +2250,11 @@ async function createPtyUnguarded(
       nativeId: null
     }
     // BUG-24: a closed process's late end is not routed, so its binding can still be here, and a new
-    // session of a returned-id client could not bind over it.
-    if (!rowIsHeld(agentRoute.harnuSessionId)) releaseAdapterBinding(agentRoute.harnuSessionId)
+    // session of a returned-id client could not bind over it. A resume keeps it: if the resume fails,
+    // the old end still finds that process's held call at the bound address.
+    if (!opts.agent.resumeNativeId && !rowIsHeld(agentRoute.harnuSessionId)) {
+      releaseAdapterBinding(agentRoute.harnuSessionId)
+    }
     if (opts.agent.resumeNativeId) {
       launch.resumingAddress = sessionAddress(opts.agent.provider, opts.agent.resumeNativeId)
       count(launchingResumes, launch.resumingAddress)

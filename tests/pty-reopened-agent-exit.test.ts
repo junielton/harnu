@@ -382,6 +382,29 @@ describe.each(HOOK_CLIENTS)('BUG-24, a late exit of a reopened %s row', (P) => {
   })
 })
 
+describe.each(HOOK_CLIENTS)('BUG-24, a %s relaunch that fails in its handshake', (P) => {
+  it.each(['during', 'after'] as const)(
+    'drops the dead process call at once when the old exit lands %s it',
+    async (when) => {
+      const { native } = ids()
+      const old = await open(P, native, { resumeNativeId: native })
+      const call = await bridge(P, native)
+      close(old)
+      const held = holdNext()
+      const reopening = open(P, native, { resumeNativeId: native })
+      await held.waiting()
+      if (when === 'during') old.exit(1)
+      held.fail()
+      await expect(reopening).rejects.toThrow('the handshake failed')
+      if (when === 'after') old.exit(1)
+      // Not by the hook window's timeout, seconds later.
+      expect(rows()).toEqual([])
+      await call.reply
+      await call.close()
+    }
+  )
+})
+
 describe.each(HOOK_CLIENTS)('BUG-24, every way a %s row ends still routes it once', (P) => {
   it.each(['exit', 'close', 'park'] as const)('%s', async (how) => {
     const { native } = ids()
