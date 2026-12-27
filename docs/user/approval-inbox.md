@@ -56,7 +56,7 @@ A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Ha
 **Allow appears only once the whole call is on screen.**
 
 - **The line shows everything** (one command, or one file path): the row has **Allow** and **Deny** at once.
-- **The call has more than the line shows** (a second argument, a file edit's old and new text): the row has **Show full call** and **Deny**. Opening it lists every argument by name with its whole value, and then **Allow** appears. Opening answers nothing and does not open the session. For example, `github-delete_repo(reason=tidy)` opens to `reason: tidy` and `repo: org/www`.
+- **The call has more than the line shows** (a second argument, a file edit's old and new text): the row has **Show full call** and **Deny**. Opening it lists every argument by name with its whole value, and then **Allow** appears. It appears after **Deny**, so the opened row reads **Deny**, **Allow**: Allow never takes the spot where Deny was. Opening answers nothing and does not open the session. For example, `github-delete_repo(reason=tidy)` opens to `reason: tidy` and `repo: org/www`.
 - **Harnu cannot read the call** (its arguments are not in a form it understands, or no tool is named): the row says so and offers **Deny** only. To allow it, let the row time out and answer in the client's own prompt.
 
 A few arguments that change nothing about what runs do not count: Antigravity's `WaitMsBeforeAsync` and `toolSummary` on a command. The opened row lists them too.

@@ -10315,8 +10315,8 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
      under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
   3. **the full call**, only once opened (below);
-  4. the **actions** (`gap: 6px`): **Allow** and **Deny**, left-aligned with the text, wrapping if the
-     column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
+  4. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+     **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
      shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 
   Clicking the **body** (the two text blocks) opens the session's tab (inspection).
@@ -10340,6 +10340,12 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   on it. Today: Antigravity `run_command` — `WaitMsBeforeAsync`, `toolSummary` (the `agy` 1.5.30 call
   in `docs/studies/T545-E/agy-1.5.30/hooks/baseline.PreToolUse.json`). The full view lists them too.
 
+- **A partial row reads toggle, Deny, Allow** (keyboard order too); a whole row keeps Allow, Deny.
+  Why: **Allow never takes Deny's place.** A partial row already shows Deny beside Show full call, so
+  Allow must come after it. With Allow first, opening put Allow exactly on Deny's box, and a click
+  meant to deny allowed the call. Deny usually keeps its box. Where the column is very
+  narrow and opening brings up the scrollbar, Deny can wrap up one line; its old spot is then empty,
+  never Allow.
 - **Full call anatomy:** a `<dl>`, `gap: 6px`; each argument is its name (`--text-4` mono `11px`) over
   its value (`--text` mono `12px` / `1.4`, `pre-wrap`, `overflow-wrap: anywhere`), 1px apart. An empty
   value reads "empty" (`--text-4`, italic). Nothing is clamped and the list has no scroll of its own:
