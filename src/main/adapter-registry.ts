@@ -39,6 +39,12 @@ import {
   defaultAntigravityHookDeps,
   removeAntigravityHooks
 } from './providers/antigravity/hook-launch'
+import {
+  createCodexAdapter,
+  CODEX_CLIENT_STATICS,
+  CODEX_MANIFEST_DEFAULTS,
+  CODEX_PROVIDER_ID
+} from './providers/codex/adapter'
 
 interface Factory {
   make: () => AgentAdapter
@@ -99,6 +105,17 @@ const factories = new Map<ProviderId, Factory>([
       defaults: ANTIGRAVITY_MANIFEST_DEFAULTS,
       // Only when a marker in Harnu's user data says the group was written (plan D-1).
       onDisabled: () => removeAntigravityHooks(defaultAntigravityHookDeps().markerFile)
+    }
+  ],
+  [
+    CODEX_PROVIDER_ID,
+    {
+      make: () => createCodexAdapter(),
+      experimental: true,
+      // Until F7 offers it in Settings → Clients: on only through the environment or settings.json.
+      listedWhenOff: false,
+      statics: CODEX_CLIENT_STATICS,
+      defaults: CODEX_MANIFEST_DEFAULTS
     }
   ]
 ])
