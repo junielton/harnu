@@ -453,6 +453,24 @@ launches, ADR-0028 §5 rule). Live end-to-end check in an isolated instance, as 
 - The task-state dot moves working → needs-input → idle across one turn, and the footer shows the turn's tokens.
 - Nothing under the operator's `CODEX_HOME` is written by a test, and the live check used a scratch one.
 
+**Requirements added by the checks of F2, F4 and BUG-24** (2026-12-27; the operator approved moving the first two here when
+F2 merged with "Ending or cancelling a session clears its pending rows" not fully met). Nothing but the operator's
+click may ever allow a request.
+
+- **Late request.** A request the old process raises after its row was bound to another session, but before its
+  late exit, leaves no row that Allow can answer. Today `src/main/provider-approvals.ts` clears the old session's
+  rows only once, at the bind.
+- **Lost cancel.** After a re-key, a cancel (or a new request) reaches the Inbox even while another session of the
+  same client is starting. Today the router holds events that name only a native id, then drops them after 30 s
+  (`shouldBuffer`, `src/main/adapter-router.ts`). Naming the row as well as the native id in every event works
+  (tested by the checker).
+- An open approval is dropped when the connection to the Codex server is lost or reconnects.
+- The caller can tell when the client dropped an answer as stale; today it cannot.
+- The launch does not rely on `-c` / `--config` without checking it: Codex 0.180.0's help marks it Deprecated.
+- A failed launch's own early request leaves no Inbox row that Allow can answer, also with a shared server.
+- Two launches of one row in flight, one failing after it got its id: the row stays bound to the running session
+  and keeps its pending rows.
+
 **Size:** 2 to 3 weeks. **Depends on:** F2, F3, F4.
 
 ### F6 — The guard on Codex: a trusted constant hook

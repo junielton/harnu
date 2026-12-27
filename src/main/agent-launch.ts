@@ -77,6 +77,11 @@ export interface AgentLaunchOptions {
    * Passed only for a session Harnu starts for an agent.
    */
   messageTool?: (address: string) => Promise<string | undefined>
+  /**
+   * BUG-24: asked once, if this launch fails: whether no other launch or live PTY holds the row. False
+   * leaves what the adapter and the router hold for it, which is the other one's. Absent: true.
+   */
+  endsRow?: () => boolean
 }
 
 /** A client's saved launch defaults for one launch (T545 D5, D-2). */
@@ -293,8 +298,10 @@ export async function resolveAgentLaunch(
       })
     }
   } catch (err) {
-    if (armed) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
-    deps.releaseLaunch?.(opts.provider, opts.harnuSessionId)
+    if (opts.endsRow?.() ?? true) {
+      if (armed) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
+      deps.releaseLaunch?.(opts.provider, opts.harnuSessionId)
+    }
     throw err
   }
   const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)

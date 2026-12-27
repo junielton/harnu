@@ -411,3 +411,30 @@ describe('resolveAgentLaunch: a client that returns its own session id (T545 E1)
     expect(d.calls[0].req.nativeId).toBe(out.nativeId)
   })
 })
+
+describe('resolveAgentLaunch: a failed launch with no `endsRow` (BUG-24)', () => {
+  it('disarms the row and releases it', async () => {
+    const released: string[] = []
+    const cancelled: string[] = []
+    const d = deps({
+      hasAdapter: (p) => p === 'antigravity',
+      adapterFor: () =>
+        ({
+          ...fakeAdapter([]),
+          id: 'antigravity',
+          launch: async () => {
+            throw new Error('the handshake failed')
+          }
+        }) as AgentAdapter,
+      mintsSessionId: () => false,
+      noteLaunch: () => {},
+      cancelLaunch: (_p, row) => void cancelled.push(row),
+      releaseLaunch: (_p, row) => void released.push(row)
+    })
+    await expect(
+      resolveAgentLaunch({ provider: 'antigravity', cwd: '/w', harnuSessionId: 'h' }, d)
+    ).rejects.toThrow('the handshake failed')
+    expect(cancelled).toEqual(['h'])
+    expect(released).toEqual(['h'])
+  })
+})
