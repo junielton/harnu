@@ -36,7 +36,8 @@ import type {
   AdapterEvent,
   AdapterOwnSession,
   HarnuSessionId,
-  ProviderId
+  ProviderId,
+  SessionRef
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { adapterFor, mintsSessionIdFor, resetAdaptersForTests } from './adapter-registry'
@@ -77,6 +78,8 @@ export interface AdapterRouter {
   route(provider: ProviderId, event: AdapterEvent): RoutedEvent[]
   /** Harnu is about to launch a row whose native id it does not know yet. */
   noteLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
+  /** T545 F3: that launch failed: the row awaits no identity any more. Nothing else changes. */
+  cancelLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
   /**
    * T545 E1: a hook named Harnu's row and its own native id. Binds them when the row is a launch of
    * `provider` still awaiting its identity and no row holds the native id; returns what that routed
@@ -262,6 +265,9 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
   return {
     route,
     noteLaunch,
+    cancelLaunch(provider, harnuSessionId) {
+      awaiting.get(provider)?.delete(harnuSessionId)
+    },
     bindFromHook(provider, harnuSessionId, nativeId) {
       if (!awaiting.get(provider)?.has(harnuSessionId)) return []
       if (byRow.has(harnuSessionId) || byNative.get(provider)?.has(nativeId)) return []
@@ -335,6 +341,13 @@ export const releaseAdapterBinding = (harnuSessionId: string): boolean =>
 export const addReleaseSink = (sink: ReleaseSink): (() => void) => router.addReleaseSink(sink)
 export const droppedEarlyEvents = (provider: ProviderId): number =>
   router.droppedEarlyEvents(provider)
+export const bufferedEvents = (provider: ProviderId): number => router.bufferedEvents(provider)
+/** T545 F3: arm the pre-binding buffer for a row, before its adapter's `launch` runs. */
+export const noteAdapterLaunch = (provider: ProviderId, harnuSessionId: string): void =>
+  router.noteLaunch(provider, harnuSessionId as HarnuSessionId)
+/** T545 F3: the launch {@link noteAdapterLaunch} armed the buffer for failed. */
+export const cancelAdapterLaunch = (provider: ProviderId, harnuSessionId: string): void =>
+  router.cancelLaunch(provider, harnuSessionId as HarnuSessionId)
 export const addDropSink = (sink: DropSink): (() => void) => router.addDropSink(sink)
 /** T545 E1: a hook named Harnu's row with its own native id (see {@link AdapterRouter.bindFromHook}). */
 export const bindHookIdentity = (
@@ -357,6 +370,21 @@ export function ingestHook(provider: ProviderId, input: HookInput): RoutedEvent[
 export function forgetHook(provider: ProviderId, nativeId: string): void {
   const adapter = adapterFor(provider)
   if (isHookSource(adapter)) adapter.forgetHook(nativeId)
+}
+
+/**
+ * T545 F3: a session's process ended, or its launch failed: let its adapter drop what it holds for it (a
+ * server, a watch). Not awaited, and a failure is logged, so a PTY's exit never waits on an adapter.
+ */
+export function releaseAdapterSession(
+  provider: ProviderId,
+  ref: SessionRef,
+  why: 'stop' | 'park' | 'archive'
+): void {
+  void (async () => adapterFor(provider).release(ref, why))().catch((err) => {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn(`[adapter-router] ${provider} release failed: ${message}`)
+  })
 }
 
 /**

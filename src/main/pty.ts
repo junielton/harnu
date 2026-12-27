@@ -126,7 +126,12 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
-import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import {
+  addRouterSink,
+  releaseAdapterBinding,
+  releaseAdapterSession,
+  routeAdapterEvent
+} from './adapter-router'
 import { noteAgentInput } from './session-signal'
 
 /**
@@ -1781,6 +1786,14 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         type: 'session.ended',
         reason: 'failed'
       })
+      // T545 F3: the agent launch resolved and no process will end, so its adapter is told here.
+      if (launch.announcedProvider !== undefined) {
+        releaseAdapterSession(
+          launch.announcedProvider,
+          { harnuSessionId: launch.announcedKey },
+          'stop'
+        )
+      }
     }
     throw err
   } finally {
