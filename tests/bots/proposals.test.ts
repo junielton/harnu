@@ -52,7 +52,7 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/true'
 }))
 vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   ...(await importOriginal<object>()),

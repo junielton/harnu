@@ -7,11 +7,12 @@
  * name (`inHomeFolder`), which is weaker on macOS. Electron-free.
  */
 
-import { constants, promises as fs, type Stats } from 'node:fs'
+import { constants, promises as fs, type BigIntStats, type Stats } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
+import { runFile } from '../spawn-runner'
 import type { Bot } from '../automations/types'
 import {
   botHome,
@@ -207,12 +208,162 @@ export async function readHome(home: string): Promise<HomeContents> {
   }
 }
 
+/** A folder, by a name that stays that folder whatever is renamed around it, and a way to let go of it. */
+interface Held {
+  name: string
+  mode: number
+  /** It can be opened, and not looked at. Git does not work in it, nor in a folder below it. */
+  hidden?: boolean
+  done: () => Promise<unknown>
+}
+/** `<fcntl.h>` of Linux: a handle to the folder itself, with no right to read it. Node has no name for it. */
+const O_PATH = 0o10000000
+
+const DENIED: readonly (string | undefined)[] = ['EACCES', 'EPERM']
+const isClosed = (at: string): Promise<boolean> =>
+  fs.access(at, constants.R_OK | constants.X_OK).then(
+    () => false,
+    (e) => DENIED.includes(errorCode(e))
+  )
+const volName = (s: BigIntStats): string => `/.vol/${s.dev}/${s.ino}`
+
+/**
+ * `lstat`. A list of rights of macOS can deny that for a folder that can still be opened: then the open folder
+ * is asked, without following a link.
+ */
+export async function lookAt(at: string): Promise<BigIntStats & { hidden?: boolean }> {
+  return fs.lstat(at, { bigint: true }).catch(async (e) => {
+    if (process.platform !== 'darwin' || !DENIED.includes(errorCode(e))) throw e
+    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = constants
+    const handle = await fs.open(at, O_RDONLY | O_DIRECTORY | O_NOFOLLOW).catch(() => {
+      throw e
+    })
+    try {
+      const s = await handle.stat({ bigint: true })
+      if (await isClosed(volName(s))) throw e
+      return Object.assign(s, { hidden: true })
+    } finally {
+      await handle.close()
+    }
+  })
+}
+
+/** The folder at `at`, or null for a link and for what is no folder. It does not have to be open to Harnu. */
+async function hold(at: string): Promise<Held | null> {
+  if (process.platform === 'darwin') {
+    const s = await lookAt(at)
+    return s.isDirectory()
+      ? { name: volName(s), mode: Number(s.mode), hidden: s.hidden, done: async () => {} }
+      : null
+  }
+  const { O_DIRECTORY, O_NOFOLLOW } = constants
+  const handle = await fs.open(at, O_PATH | O_DIRECTORY | O_NOFOLLOW).catch((e) => {
+    if (LINK_CODES.includes(errorCode(e))) return null
+    throw e
+  })
+  if (!handle) return null
+  const { mode } = await handle.stat()
+  return { name: `/proc/self/fd/${handle.fd}`, mode, done: () => handle.close() }
+}
+
+const run = (file: string, ...args: string[]): Promise<string> =>
+  runFile(file, args).then(
+    (r) => r.stdout,
+    () => ''
+  )
+
+/**
+ * A list of rights (ACL) of macOS can deny reading the list itself. Then no entry of it can be seen or taken
+ * out, and all of it goes where it is in the way: what else it said is lost, and Harnu's log names the folder.
+ * `at` is in a folder that is open, and the system refuses this name of it when any part is a link.
+ */
+async function dropHiddenList(at: string, real: string): Promise<void> {
+  await run('/bin/chmod', '-N', `/.nofollow${at}`)
+  if (await lstatOf(at))
+    console.warn('[bots] the list of rights of a folder hid itself, and was removed:', real)
+}
+
+/** Let its owner look into a folder again, by a name of {@link hold}. What else is set there stays. */
+async function openFolder({ name, mode }: Held): Promise<void> {
+  if (process.platform !== 'darwin') {
+    await fs.chmod(name, (mode & 0o7777) | 0o700).catch(() => {})
+    return
+  }
+  // A folder that is locked takes no other right.
+  await run('/usr/bin/chflags', 'nouchg,nouappnd', name)
+  await run('/bin/chmod', 'u+rwx', name)
+  if (!(await isClosed(name))) return
+  // A list of rights can deny it too. `ls -e` has a line for each entry, ` 0: group:staff deny list,search`.
+  for (const line of (await run('/bin/ls', '-lde', name)).split('\n')) {
+    const [, who, inherited, rights] = /^ \d+: (.+?) (inherited )?deny (\S+)$/.exec(line) ?? []
+    const looking = rights?.split(',').filter((r) => r === 'list' || r === 'search') ?? []
+    if (looking.length > 0)
+      await run('/bin/chmod', inherited ? '-ai' : '-a', `${who} deny ${looking.join(',')}`, name)
+  }
+}
+
+/**
+ * Give Harnu back the right to look into the folders from the outermost of `projects` that holds `place` down
+ * to `place` itself. A bot with a shell can take it away in its project, and then no other bot in it, or in a
+ * project inside it, would start. Only a real folder that Harnu cannot open is touched, by a name that no
+ * swap can move, and nothing below a link. With `hiddenToo` a list that hides itself goes from a folder that can be
+ * opened too: git looks at every folder on the way to where a session works, and see {@link homeAnswers}. What cannot
+ * be done shows when the bot's files are read.
+ */
+export async function openWay(
+  projects: readonly string[],
+  place: string,
+  hiddenToo = false
+): Promise<void> {
+  const real = await Promise.all(projects.map(nameOf))
+  const [top] = [...new Set([...projects, ...real])]
+    .filter((p) => place === p || place.startsWith(p + path.sep))
+    .sort((a, b) => a.length - b.length)
+  if (top === undefined) return
+  const held: Held[] = []
+  try {
+    let where = await nameOf(top)
+    let at = where
+    for (const part of ['', ...path.relative(top, place).split(path.sep).filter(Boolean)]) {
+      at = path.join(at, part)
+      where = path.join(where, part)
+      const unhide = async (): Promise<Held | null> => {
+        await dropHiddenList(at, where)
+        return hold(at).catch(() => null)
+      }
+      let folder = await hold(at).catch((e) =>
+        process.platform === 'darwin' && DENIED.includes(errorCode(e)) ? unhide() : null
+      )
+      if (hiddenToo && folder?.hidden) folder = await unhide()
+      if (!folder) return
+      held.push(folder)
+      if (await isClosed(folder.name)) await openFolder(folder)
+      at = folder.name
+    }
+  } finally {
+    await Promise.all(held.map((f) => f.done()))
+  }
+}
+
 /** `readHome` for a bot. One whose whole project is gone cannot be helped by a save: `homeFailed`. */
 export async function readBotHome(bot: Bot): Promise<HomeContents> {
   const found = await readHome(botHome(bot))
   if (found.ok || found.error !== 'homeGone' || bot.home === 'general') return found
   const project = await fs.stat(bot.folder).catch(() => null)
   return project?.isDirectory() ? found : { ok: false, error: 'homeFailed', path: bot.folder }
+}
+
+/**
+ * Whether a bot's home can be read by its path. A list of rights that hides a folder can also hide what is below
+ * it, and still let the folder open. Which rights do that is macOS's to say, so the home itself is asked.
+ */
+export async function homeAnswers(bot: Bot): Promise<boolean> {
+  const found = await readBotHome(bot)
+  if (!found.ok && found.error === 'homeFailed') return false
+  return fs.realpath(botHome(bot)).then(
+    () => true,
+    (e) => !DENIED.includes(errorCode(e))
+  )
 }
 
 /** What is not a plain file with one name is no note. */
@@ -504,6 +655,18 @@ export async function nearestReal(p: string): Promise<string> {
     if (errorCode(e) !== 'ENOENT' || up === full) throw e
     return path.join(await nearestReal(up), path.basename(full))
   }
+}
+
+/**
+ * {@link nearestReal} for a place that is only closed to a bot: where it cannot be looked at, the name stands
+ * for it. A bot can take away the right to look at a folder of its project.
+ */
+export async function nameOf(p: string): Promise<string> {
+  const full = path.resolve(p)
+  const up = path.dirname(full)
+  return fs
+    .realpath(full)
+    .catch(async () => (up === full ? full : path.join(await nameOf(up), path.basename(full))))
 }
 
 /** Whether `p` is where its name says inside `root`: no part of it below `root` is a link, not even a dead one. */

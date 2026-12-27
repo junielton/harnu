@@ -12,6 +12,7 @@ import {
   createLayout,
   importHelperPanes as importPanes,
   repairLayout,
+  type Tab,
   type TabLayout
 } from '../lib/tab-layout'
 import { isTransientTab } from '../lib/pane-tabs'
@@ -26,6 +27,14 @@ export const useTabsStore = defineStore('tabs', () => {
    * the sidebar's count leaves them out until then. A tab opened this run is never in here.
    */
   const deadAtLoad = new Map<string, Set<string>>()
+
+  function noteDead(folder: string, read: readonly Tab[]): void {
+    const dead = read.filter(isTransientTab).map((tab) => tab.id)
+    if (dead.length) deadAtLoad.set(folder, new Set([...(deadAtLoad.get(folder) ?? []), ...dead]))
+  }
+
+  /** The tabs of `folder` that are dead since the last run, for the one that puts its layout back to drop. */
+  const deadTabsOf = (folder: string): ReadonlySet<string> => deadAtLoad.get(folder) ?? new Set()
 
   /**
    * The group of each folder that fills the main area (spec "Maximize"), in memory only: a restart shows every group
@@ -106,8 +115,7 @@ export const useTabsStore = defineStore('tabs', () => {
         .then((raw) => {
           if (!layouts.value[folder]) {
             const read = raw == null ? createLayout() : repairLayout(raw)
-            const dead = Object.values(read.tabs).filter(isTransientTab)
-            if (dead.length) deadAtLoad.set(folder, new Set(dead.map((tab) => tab.id)))
+            noteDead(folder, Object.values(read.tabs))
             layouts.value[folder] = read
           }
           return layouts.value[folder]!
@@ -205,7 +213,13 @@ export const useTabsStore = defineStore('tabs', () => {
       return false
     }
     const before = layoutOf(folder)
-    return update(folder, (l) => importPanes(l, state)) !== before
+    const after = update(folder, (l) => importPanes(l, state))
+    // What the import read is of the last run too.
+    noteDead(
+      folder,
+      Object.values(after.tabs).filter((tab) => !before.tabs[tab.id])
+    )
+    return after !== before
   }
 
   /** The maximized group of `folder`, or null. */
@@ -276,6 +290,7 @@ export const useTabsStore = defineStore('tabs', () => {
     layoutOf,
     tabCountOf,
     load,
+    deadTabsOf,
     update,
     onTabsGone,
     importHelperPanes,

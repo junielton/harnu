@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import type { BotSaved } from '../../src/main/bots/ipc'
 import type { BotColumn } from '../../src/main/bots/gate-core'
@@ -25,6 +25,20 @@ const h = vi.hoisted(() => ({
   runs: [] as Spawned[],
   children: [] as EventEmitter[],
   sandbox: { ok: true } as unknown,
+  /** The system refuses to start this program, with this error. */
+  refuses: null as { command: string; error: Error } | null,
+  /** Looking for Claude Code itself goes wrong, with this error. */
+  lookup: null as Error | null,
+  /** Where Claude Code is found. A program that is there and does nothing. */
+  claude: '/usr/bin/true' as string | null,
+  /** What each terminal hears its process say. */
+  says: [] as ((data: string) => void)[],
+  /** What whoever waits for a session was told: its row, and why it does not start. */
+  told: [] as string[][],
+  /** What the window is sent. */
+  sent: [] as [string, Record<string, unknown>][],
+  /** What each terminal does when its process ends. */
+  exits: [] as ((e: { exitCode: number }) => void)[],
   boot: {} as Record<string, unknown>,
   copied: [] as string[],
   /** Every command Harnu ran and waited for, git's among them. */
@@ -50,12 +64,13 @@ vi.mock('electron', () => ({
 }))
 vi.mock('node-pty', () => ({
   spawn: (command: string, args: string[], opts: { cwd?: string }): unknown => {
+    if (command === h.refuses?.command) throw h.refuses.error
     h.terminals.push({ command, args: [...args], cwd: opts.cwd })
     const nothing = (): void => {}
     return {
       pid: 4242,
-      onData: nothing,
-      onExit: nothing,
+      onData: (hears: (data: string) => void): void => void h.says.push(hears),
+      onExit: (done: (e: { exitCode: number }) => void): void => void h.exits.push(done),
       write: nothing,
       resize: nothing,
       kill: nothing,
@@ -73,6 +88,7 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => {
       return real.runFile(...a)
     },
     spawnChild: (command: string, args: string[], opts: { cwd?: string }): unknown => {
+      if (command === h.refuses?.command) throw h.refuses.error
       h.runs.push({ command, args: [...args], cwd: opts.cwd })
       const child = Object.assign(new EventEmitter(), {
         pid: 1,
@@ -85,9 +101,24 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => {
     }
   }
 })
+// A terminal process of its own prints what it is given a little later, also after the end of a session.
+vi.mock('../../src/main/pty-host/client', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/pty-host/client')>()
+  let printed = Promise.resolve()
+  return {
+    ...real,
+    inject: (id: string, data: string): void => {
+      printed = new Promise((r) => setTimeout(r, 20)).then(() => real.inject(id, data))
+    },
+    flush: (id: string, done: () => void): void => void printed.then(() => real.flush(id, done))
+  }
+})
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string | null> => {
+    if (h.lookup) throw h.lookup
+    return h.claude
+  }
 }))
 vi.mock('../../src/main/claude-config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -126,6 +157,10 @@ async function boot(): Promise<void> {
   vi.resetModules()
   h.ipc.clear()
   h.terminals = []
+  h.exits = []
+  h.says = []
+  h.told = []
+  h.sent = []
   h.runs = []
   h.children = []
   shell = await import('../../src/main/scheduler-shell')
@@ -137,7 +172,19 @@ async function boot(): Promise<void> {
   registerBotsIpc(() => null)
   registerAutomationsIpc(() => null)
   pty.setMcpArgsProvider(() => ['--mcp-config', '/data/harnu.mcp.json'])
-  pty.registerPtyHandlers(() => null)
+  pty.registerPtyHandlers(
+    () =>
+      ({
+        isDestroyed: () => false,
+        webContents: {
+          send: (channel: string, said: never): void => void h.sent.push([channel, said])
+        }
+      }) as never
+  )
+  pty.onSpawnFailures({
+    unconfirmed: () => {},
+    failed: (row, why) => void h.told.push([row, why])
+  })
   stop = shell.stopSchedulerTicker
   await shell.whenSchedulerLoaded()
   await shell.listWorkersForAgent() // waits for the boot to finish
@@ -149,6 +196,9 @@ beforeEach(async () => {
   repo = path.join(root, 'work', 'portal')
   worktree = path.join(root, 'work', 'portal-w1')
   h.sandbox = { ok: true } satisfies SandboxCheck
+  h.refuses = null
+  h.lookup = null
+  h.claude = '/usr/bin/true'
   h.boot = {}
   h.copied = []
   await fs.mkdir(h.userDataDir)
@@ -199,12 +249,16 @@ async function bot(
   return { id: saved.row.bot.id, home: saved.row.path, routine: saved.row.routines[0] }
 }
 
+/** The rules Claude Code is started with: `--settings` names a file of Harnu's, read as it is now. */
+const settingsText = (argv: string[]): string =>
+  readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8')
+
 const uuid = (n: number): string => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
 const recordsOf = (id: string): string => path.join(h.userDataDir, 'bot-sessions', id)
 
 /** What the gate's own hook does when a session starts: append what Claude Code gives it on stdin. */
 function startsNoted(argv: string[], sessionId: string, source: string): void {
-  const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]) as {
+  const settings = JSON.parse(settingsText(argv)) as {
     hooks: Record<string, { hooks: { command?: string }[] }[]>
   }
   const own = settings.hooks.SessionStart.flatMap((g) => g.hooks).filter((x) => x.command)
@@ -243,11 +297,11 @@ const TOOLS: Record<BotColumn, string> = {
 }
 const value = (argv: string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1]
 const denied = (argv: string[]): string[] =>
-  (JSON.parse(value(argv, '--settings')!) as { permissions: { deny: string[] } }).permissions.deny
+  (JSON.parse(settingsText(argv)) as { permissions: { deny: string[] } }).permissions.deny
 
 /** The whole gate of `column`, read off the command line, and nothing that could loosen it. */
 function expectGate(s: Spawned, column: BotColumn, home: string): void {
-  expect(s.command).toBe('/usr/bin/claude')
+  expect(s.command).toBe('/usr/bin/true')
   expect(value(s.args, '--tools')).toBe(TOOLS[column])
   expect(value(s.args, '--permission-mode')).toBe('default')
   expect(value(s.args, '--setting-sources')).toBe('')
@@ -263,7 +317,7 @@ function expectGate(s: Spawned, column: BotColumn, home: string): void {
 }
 /** Nothing of Claude started: the terminal prints `text` and ends. */
 function expectRefused(s: Spawned, text: string): void {
-  expect(s.command).not.toBe('/usr/bin/claude')
+  expect(s.command).not.toBe('/usr/bin/true')
   expect(s.args.join('\n')).toContain(text)
 }
 
@@ -298,11 +352,11 @@ async function routineRun(minutes = 0): Promise<Spawned> {
   return h.runs[before]
 }
 /** The run started last ends well. */
-async function runEnds(): Promise<void> {
+async function runEnds(id?: string): Promise<void> {
   const child = h.children.at(-1) as EventEmitter & { stdout: EventEmitter }
   child.stdout.emit('data', JSON.stringify({ type: 'result', result: 'result: nothing' }))
   child.emit('exit', 0)
-  await vi.waitFor(async () => expect((await routineOf()).projects[0].running).toBe(false))
+  await vi.waitFor(async () => expect((await routineOf(id)).projects[0].running).toBe(false))
 }
 interface RoutineView {
   id: string
@@ -418,8 +472,8 @@ describe('children carry the gate', () => {
       }
       expectRefused(await fork(uuid(9)), RESUME_BLOCKED)
       // Another project, and a new session here, are as they were.
-      expect((await resume(uuid(9), { cwd: elsewhere })).command).toBe('/usr/bin/claude')
-      expect((await terminal({})).command).toBe('/usr/bin/claude')
+      expect((await resume(uuid(9), { cwd: elsewhere })).command).toBe('/usr/bin/true')
+      expect((await terminal({})).command).toBe('/usr/bin/true')
       await fs.writeFile(at, was)
     }
     expectGate(await resume(uuid(1)), 'child', rex.home)
@@ -843,7 +897,7 @@ describe('a bot card stays gated', () => {
     await writeCardFields(repo, slug, { status: 'backlog', session: null })
   }
   const ordinary = (s: Spawned): void => {
-    expect(s.command).toBe('/usr/bin/claude')
+    expect(s.command).toBe('/usr/bin/true')
     expect(s.args).not.toContain('--strict-mcp-config')
   }
 
@@ -1440,10 +1494,10 @@ describe('a child asked for by a verb', () => {
     await dispatch('roadmap.bootLabels', { a: 1 })
     expect(sent[1]).toEqual({ a: 1 })
     const own = await terminal({ spawnedBy: 'agent', startId: sent[0].startId })
-    expect(own.command).toBe('/usr/bin/claude')
+    expect(own.command).toBe('/usr/bin/true')
     expect(own.args).toContain('/data/harnu.mcp.json')
     // Without the id nobody can tell whose it is, so it does not start.
-    expect((await terminal({ spawnedBy: 'agent' })).command).not.toBe('/usr/bin/claude')
+    expect((await terminal({ spawnedBy: 'agent' })).command).not.toBe('/usr/bin/true')
   })
 
   it('pauses without a sandbox: it is refused NO_SANDBOX, with nothing dispatched', async () => {
@@ -1559,8 +1613,8 @@ describe('a session that was a bot’s never comes back without the gate', () =>
         }
         // Another project, and a new session here, are as they were.
         const elsewhere = { cwd: path.join(root, 'work', 'other') }
-        expect((await resume(uuid(9), elsewhere)).command).toBe('/usr/bin/claude')
-        expect((await terminal({})).command).toBe('/usr/bin/claude')
+        expect((await resume(uuid(9), elsewhere)).command).toBe('/usr/bin/true')
+        expect((await terminal({})).command).toBe('/usr/bin/true')
       }
     },
     30_000
@@ -1572,7 +1626,7 @@ describe('a session that was a bot’s never comes back without the gate', () =>
     const [starts] = (await fs.readdir(recordsOf(rex.id))).filter((f) => f.endsWith('.starts'))
     const line = (n: number): string => JSON.stringify({ session_id: uuid(n), cwd: '/a}{b' })
     await fs.appendFile(path.join(recordsOf(rex.id), starts), `${line(2)}${line(3)}\n\n`)
-    expect(s.command).toBe('/usr/bin/claude')
+    expect(s.command).toBe('/usr/bin/true')
     for (const n of [1, 2, 3]) expectGate(await resume(uuid(n)), 'child', rex.home)
   })
 
@@ -1601,8 +1655,8 @@ describe('a session that was a bot’s never comes back without the gate', () =>
         expectRefused(await resume(id), RESUME_BLOCKED)
         expectRefused(await fork(id), RESUME_BLOCKED)
       }
-      expect((await resume(uuid(9), { cwd: elsewhere })).command).toBe('/usr/bin/claude')
-      expect((await terminal({})).command).toBe('/usr/bin/claude')
+      expect((await resume(uuid(9), { cwd: elsewhere })).command).toBe('/usr/bin/true')
+      expect((await terminal({})).command).toBe('/usr/bin/true')
     }
   }, 30_000)
 
@@ -1641,7 +1695,7 @@ describe('a session that was a bot’s never comes back without the gate', () =>
     await fs.rename(recordsOf(rex.id), recordsOf('nobody'))
     await boot()
     const s = await resume(uuid(1))
-    expect(s.command).not.toBe('/usr/bin/claude')
+    expect(s.command).not.toBe('/usr/bin/true')
     // Broken, it does not say where it worked, so no session anywhere is sure to be an ordinary one.
     for (const f of await fs.readdir(recordsOf('nobody')))
       await fs.writeFile(path.join(recordsOf('nobody'), f), '')
@@ -1661,7 +1715,7 @@ describe('a session that was a bot’s never comes back without the gate', () =>
     } finally {
       spy.mockRestore()
     }
-    expect((await resume(uuid(9))).command).toBe('/usr/bin/claude')
+    expect((await resume(uuid(9))).command).toBe('/usr/bin/true')
   })
 
   it('the id is on the disk before the session starts', async () => {
@@ -1701,7 +1755,7 @@ describe('no session of a bot can read what is private', () => {
   }
   /** Whether the file tools, and the sandbox where there is one, are kept from reading `p`. */
   function closed(argv: string[], p: string): boolean {
-    const { permissions, sandbox } = JSON.parse(value(argv, '--settings')!) as {
+    const { permissions, sandbox } = JSON.parse(settingsText(argv)) as {
       permissions: { deny: string[] }
       sandbox?: { filesystem: { denyRead: string[] } }
     }
@@ -1845,14 +1899,19 @@ describe('no session of a bot can read what is private', () => {
     const rex = await bot()
     await child(rex, uuid(1))
     const records = path.dirname(recordsOf(rex.id))
-    await fs.chmod(records, 0)
+    // Only the listing fails: writing the record opens that folder too, and would stop the start by itself.
+    const readdir = fs.readdir.bind(fs)
+    const spy = vi.spyOn(fs, 'readdir').mockImplementation((async (p: string, ...more: never[]) => {
+      if (p === records) throw Object.assign(new Error('EACCES'), { code: 'EACCES', path: p })
+      return (readdir as (...a: unknown[]) => Promise<unknown>)(p, ...more)
+    }) as never)
     try {
       expectRefused(
         await terminal(startOf(rex)),
         `Harnu cannot read or create ${records}, so Rex does not run.`
       )
     } finally {
-      await fs.chmod(records, 0o700)
+      spy.mockRestore()
     }
   })
 
@@ -1886,6 +1945,957 @@ describe('no session of a bot can read what is private', () => {
     for (const s of [await terminal(startOf(rex)), await resume(uuid(1)), await fork(uuid(1))])
       expectRefused(s, text)
   })
+})
+
+describe('a big project, and what the system does not start', () => {
+  const gates = (): string => path.join(h.userDataDir, 'bot-gates')
+  const kept = (): Promise<string[]> => fs.readdir(gates()).catch(() => [])
+  const credentials = (): Promise<string[]> =>
+    fs.readdir(path.join(h.userDataDir, 'scoped-mcp')).catch(() => [])
+  // As Harnu's server does while it runs.
+  beforeEach(() =>
+    sessions.setBotMcpConfigWriter(async (scope) => {
+      const file = path.join(h.userDataDir, 'scoped-mcp', `bot-${scope.sessionId}.json`)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, '{}')
+      return file
+    })
+  )
+  const other = (): string => path.join(root, 'work', 'other')
+  const pin = (folders: string[]): Promise<void> =>
+    fs.writeFile(
+      path.join(h.userDataDir, 'projects.json'),
+      JSON.stringify({ version: 1, projects: folders.map((f) => ({ path: f })) })
+    )
+  /** `n` projects with a bot in each. */
+  async function projects(n: number): Promise<void> {
+    const all = Array.from({ length: n }, (_, i) => path.join(root, 'many', `project-${i}`))
+    for (const p of all) await fs.mkdir(path.join(p, '.harnu/bots/eve'), { recursive: true })
+    await pin(all)
+  }
+  const runsOf = (id: string): Promise<{ status: string; result: string }[]> =>
+    call('automations:runs', id)
+  /** The routine is due and its start fails: what its history says. */
+  async function failedRun(id: string, minutes = 61): Promise<string> {
+    const before = (await runsOf(id)).length
+    await beat(minutes)
+    await vi.waitFor(async () => expect(await runsOf(id)).toHaveLength(before + 1), 10_000)
+    const run = (await runsOf(id)).find((r) => r.status === 'error')
+    expect(run).toBeDefined()
+    await settled(id)
+    expect((await routineOf(id)).projects[0].running).toBe(false)
+    return run!.result
+  }
+  async function on<T>(platform: NodeJS.Platform, act: () => Promise<T>): Promise<T> {
+    const real = process.platform
+    Object.defineProperty(process, 'platform', { value: platform })
+    try {
+      return await act()
+    } finally {
+      Object.defineProperty(process, 'platform', { value: real })
+    }
+  }
+
+  it('no argument grows with the projects: the rules are in a file only Harnu reads', async () => {
+    await projects(400)
+    const rex = await bot({}, { mode: 'act' })
+    const lines = [await routineRun(120), await child(rex, uuid(1)), await resume(uuid(1))]
+    lines.push(await fork(uuid(1)))
+    for (const { args } of lines) {
+      const file = value(args, '--settings')!
+      expect(path.dirname(file)).toBe(gates())
+      expect((await fs.stat(file)).mode & 0o777).toBe(0o600)
+      expect((await fs.stat(gates())).mode & 0o777).toBe(0o700)
+      expect(settingsText(args).length).toBeGreaterThan(50_000)
+      expect(args.filter((a) => a.length > 10_000)).toEqual([])
+      const { deny } = JSON.parse(settingsText(args)).permissions
+      expect(deny).toEqual(expect.arrayContaining([`Read(/${gates()}/**)`]))
+    }
+    // Each start has its own, so one that ends takes nothing from another.
+    expect(new Set(lines.map((l) => value(l.args, '--settings'))).size).toBe(lines.length)
+  }, 30_000)
+
+  it.each<[string, (file: string) => Promise<unknown>]>([
+    ['missing', (f) => fs.rm(f)],
+    ['another one', async (f) => writeFileSync(f, '{}')],
+    ['cut short', (f) => fs.truncate(f, 200)]
+  ])('a settings file that is %s starts nothing', async (_what, damage) => {
+    const rex = await bot()
+    const write = fs.writeFile.bind(fs)
+    const spy = vi.spyOn(fs, 'writeFile').mockImplementation((async (
+      at: string,
+      ...more: never[]
+    ) => {
+      await (write as (...a: unknown[]) => Promise<void>)(at, ...more)
+      if (String(at).startsWith(gates())) await damage(at)
+    }) as never)
+    try {
+      const text = 'Rex did not start, because the protection of its rules was not in place.'
+      expectRefused(await terminal(startOf(rex)), text)
+      await expectRowSays(rex.routine, 'gateLost', { bot: 'Rex' })
+      expect(await kept()).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('the file is gone when a run ends, and an old one when Harnu starts another session', async () => {
+    const rex = await bot()
+    await routineRun(61)
+    expect(await kept()).toHaveLength(1)
+    await runEnds()
+    await vi.waitFor(async () => expect(await kept()).toEqual([]))
+
+    const live = value((await child(rex, uuid(1))).args, '--settings')!
+    const days = (n: number): Date => new Date(Date.now() - n * 86_400_000)
+    const [old, young] = [uuid(7), uuid(8)].map((id) => path.join(gates(), `${id}.json`))
+    for (const f of [old, young, path.join(gates(), 'notes.txt')]) await fs.writeFile(f, '{}')
+    await fs.utimes(old, days(3), days(3))
+    await fs.utimes(path.join(gates(), 'notes.txt'), days(3), days(3))
+    // A session of this Harnu can live for days, and keeps its own.
+    await fs.utimes(live, days(3), days(3))
+    await routineRun(61)
+    await vi.waitFor(async () => expect(await kept()).not.toContain(path.basename(old)))
+    expect(await kept()).toEqual(
+      expect.arrayContaining([path.basename(live), path.basename(young), 'notes.txt'])
+    )
+  })
+
+  const tooBig = (): Error => Object.assign(new Error('spawn E2BIG'), { code: 'E2BIG' })
+
+  it('a routine whose process the system does not start has a failed run that says why', async () => {
+    const rex = await bot()
+    h.refuses = { command: '/usr/bin/true', error: tooBig() }
+    expect(await failedRun(rex.routine)).toBe(
+      'Rex did not start: this computer did not let Claude Code start (what it was given is too long). Close what you do not need, or restart Harnu, and try again.'
+    )
+    expect(await kept()).toEqual([])
+    expect(await credentials()).toEqual([])
+    // It is over: the next time it is due it runs.
+    h.refuses = null
+    expectGate(await routineRun(61), 'read-only', rex.home)
+  })
+
+  it('an automation of no bot does too', async () => {
+    await call('automations:save', {
+      name: 'Sweep',
+      enabled: true,
+      folders: [other()],
+      triggers: [{ kind: 'interval', everyMinutes: 60 }],
+      do: { kind: 'prompt', prompt: 'sweep' }
+    })
+    h.refuses = {
+      command: '/usr/bin/true',
+      error: Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' })
+    }
+    expect(await failedRun((await routineOf()).id)).toBe(
+      'This computer did not let Claude Code start (it has too little memory, or too many programs open).'
+    )
+  })
+
+  it('and one that goes wrong before its process, or whose process says it later', async () => {
+    const rex = await bot()
+    h.lookup = Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
+    const why = 'it has too little memory, or too many programs open'
+    expect(await failedRun(rex.routine)).toBe(
+      `This computer did not let Claude Code start (${why}).`
+    )
+    h.lookup = null
+
+    await routineRun(61)
+    const gone = Object.assign(new Error('spawn /usr/bin/true ENOENT'), { code: 'ENOENT' })
+    h.children.at(-1)!.emit('error', gone)
+    await vi.waitFor(async () => expect(await runsOf(rex.routine)).toHaveLength(2))
+    expect((await runsOf(rex.routine)).map((r) => r.result)).toContain(
+      'Rex did not start: this computer did not let Claude Code start (the program or its folder is not there). Close what you do not need, or restart Harnu, and try again.'
+    )
+    await vi.waitFor(async () => expect(await kept()).toEqual([]))
+  })
+
+  it('the file of a terminal is gone when its session ends', async () => {
+    const rex = await bot()
+    await terminal(startOf(rex))
+    const [, second] = [await kept(), await terminal(startOf(rex))]
+    expect(await kept()).toHaveLength(2)
+    h.exits[0]({ exitCode: 0 })
+    await vi.waitFor(async () =>
+      expect(await kept()).toEqual([path.basename(value(second.args, '--settings')!)])
+    )
+  })
+
+  it('a Talk and a child say it in the terminal, and what to do', async () => {
+    const rex = await bot()
+    const { sessionId } = await call<{ sessionId: string }>('bots:talk', rex.id)
+    h.refuses = { command: '/usr/bin/true', error: new Error('posix_spawnp failed.') }
+    const text =
+      'Rex did not start: this computer did not let Claude Code start (the system gave no reason, but most often it has too little memory or too many programs open, or what it was given is too long). Close what you do not need, or restart Harnu, and try again.'
+    expectRefused(await terminal({ claudeSessionId: sessionId }), text)
+    expectRefused(await terminal(startOf(rex)), text)
+    expect(h.told).toEqual(
+      [-1, 0].map((n) => [`synthetic-${key + n}`, `BOT_START_FAILED: ${text}`])
+    )
+    expect(await kept()).toEqual([])
+    // Tried again, the Talk is what it was.
+    h.refuses = null
+    expectGate(await terminal({ claudeSessionId: sessionId }), 'talk', rex.home)
+  })
+
+  const notStarted = (why: string): string =>
+    `Rex did not start: this computer did not let Claude Code start (${why}). Close what you do not need, or restart Harnu, and try again.`
+
+  it.each<[string, () => Promise<string | null>, string]>([
+    ['not found', async () => null, 'the program or its folder is not there'],
+    [
+      'gone',
+      async () => path.join(root, 'nowhere', 'claude'),
+      'the program or its folder is not there'
+    ],
+    [
+      'a file that may not run',
+      async () => {
+        await fs.writeFile(path.join(root, 'claude'), '#!/bin/sh\n', { mode: 0o644 })
+        return path.join(root, 'claude')
+      },
+      'it may not run the program'
+    ],
+    ['a folder', async () => root, 'the program or its folder is not there']
+  ])('Claude Code is %s: a Talk and a child say so, and whoever waits too', async (_w, at, why) => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    const { sessionId } = await call<{ sessionId: string }>('bots:talk', rex.id)
+    const before = await kept()
+    expect(await credentials()).toHaveLength(1)
+    h.told = []
+    h.claude = await at()
+    const starts = [{ claudeSessionId: sessionId }, startOf(rex)]
+    for (const start of starts) {
+      expectRefused(await terminal(start), notStarted(why))
+      expect(h.told.at(-1)).toEqual([`synthetic-${key}`, `BOT_START_FAILED: ${notStarted(why)}`])
+    }
+    expectRefused(await resume(uuid(1)), notStarted(why))
+    expectRefused(await fork(uuid(1)), notStarted(why))
+    expect([await kept(), await credentials()]).toEqual([before, []])
+    // Back again, the Talk is what it was, with a credential of its own.
+    h.claude = '/usr/bin/true'
+    expectGate(await terminal({ claudeSessionId: sessionId }), 'talk', rex.home)
+    expect(await credentials()).toHaveLength(1)
+  })
+
+  it('looking for Claude Code goes wrong: a child says so', async () => {
+    const rex = await bot()
+    h.lookup = Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
+    expectRefused(
+      await terminal(startOf(rex)),
+      notStarted('it has too little memory, or too many programs open')
+    )
+  })
+
+  it('a child Harnu refuses is told to whoever waits for it, with its code', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    for (let i = 0; i < 201; i++) await fs.mkdir(path.join(bots, `x${i}`))
+    await terminal(startOf(rex))
+    expect(h.told).toEqual([
+      [
+        `synthetic-${key}`,
+        `BOT_HOMES_TOO_MANY: ${bots} has too many folders that are no bot's, so Rex does not run. Delete the ones you do not need.`
+      ]
+    ])
+  })
+
+  const shown = (): string =>
+    h.sent.flatMap(([c, p]) => (c === 'pty:data' ? [String(p.data)] : [])).join('')
+  const ended = (): Promise<void> => vi.waitFor(() => expect(h.sent.at(-1)?.[0]).toBe('pty:exit'))
+
+  it.each<[string, string]>([
+    ['execvp(3) failed.: Permission denied', 'it may not run the program'],
+    ['execvp(3) failed.: Argument list too long', 'what it was given is too long'],
+    ['execvp(3) failed.: Something new', 'Something new'],
+    ['chdir(2) failed.: No such file or directory', 'the program or its folder is not there']
+  ])('Linux says “%s” in the terminal: Harnu adds it in its own words', async (line, why) => {
+    const rex = await bot()
+    await terminal(startOf(rex))
+    // In two pieces, as output can come.
+    h.says[0](line.slice(0, 9))
+    h.says[0](`${line.slice(9)}\r\n`)
+    h.exits[0]({ exitCode: 1 })
+    await ended()
+    expect(shown()).toBe(`${line}\r\n${notStarted(why)}\r\n`)
+    expect(h.told).toEqual([[`synthetic-${key}`, `BOT_START_FAILED: ${notStarted(why)}`]])
+    await vi.waitFor(async () => expect(await kept()).toEqual([]))
+  })
+
+  it.each<[string, string, number]>([
+    ['more before it', 'hello\r\nexecvp(3) failed.: Permission denied\r\n', 1],
+    ['more after it', 'execvp(3) failed.: Permission denied\r\nhello', 1],
+    ['another code', 'execvp(3) failed.: Permission denied\r\n', 0],
+    ['another text', 'error: Permission denied\r\n', 1],
+    ['nothing at all', '', 1]
+  ])('and nothing is guessed from a session that ends with %s', async (_what, said, exitCode) => {
+    const rex = await bot()
+    await terminal(startOf(rex))
+    if (said) h.says[0](said)
+    h.exits[0]({ exitCode })
+    await ended()
+    expect(shown()).toBe(said)
+    expect(h.told).toEqual([])
+  })
+
+  it('on Linux no argument may be longer than 128 KiB: it is said before the start', async () => {
+    const long = 'x'.repeat(128 * 1024)
+    const rex = await bot({}, { do: { kind: 'prompt', prompt: 'y'.repeat(90_000) } })
+    await on('linux', async () => {
+      const text =
+        'Rex did not start: its instructions, its memory or the prompt is longer than this computer takes. Make them shorter.'
+      expectRefused(await terminal({ ...startOf(rex), bootOverride: { prePrompt: long } }), text)
+      expect(await kept()).toEqual([])
+      // One byte less than the limit is taken.
+      const most = long.slice(1)
+      const s = await terminal({ ...startOf(rex), bootOverride: { prePrompt: most } })
+      expectGate(s, 'child', rex.home)
+    })
+    // macOS has no limit for one.
+    await on('darwin', async () => {
+      const s = await terminal({ ...startOf(rex), bootOverride: { prePrompt: long } })
+      expectGate(s, 'child', rex.home)
+    })
+  })
+
+  it('100 worktrees, 1,000 projects and 200 homes start on Linux, no argument over 100 KB', async () => {
+    await projects(200)
+    const pinned = JSON.parse(
+      await fs.readFile(path.join(h.userDataDir, 'projects.json'), 'utf8')
+    ).projects.map((p: { path: string }) => p.path)
+    await pin([
+      ...pinned,
+      ...Array.from({ length: 800 }, (_, i) => path.join(root, 'none', `${i}`))
+    ])
+    const dot = path.join(repo, '.git/worktrees')
+    for (let i = 0; i < 100; i++) {
+      const [tree, meta] = [path.join(repo, '.claude/worktrees', `w${i}`), path.join(dot, `w${i}`)]
+      await fs.mkdir(tree, { recursive: true })
+      await fs.mkdir(meta, { recursive: true })
+      await fs.writeFile(path.join(tree, '.git'), `gitdir: ${meta}\n`)
+      await fs.writeFile(path.join(meta, 'gitdir'), `${tree}/.git\n`)
+      await fs.writeFile(path.join(meta, 'commondir'), '../..\n')
+      await fs.writeFile(path.join(meta, 'HEAD'), 'ref: refs/heads/main\n')
+    }
+    const rex = await bot({}, { mode: 'act' })
+    await on('linux', async () => {
+      const lines = [await routineRun(61), await terminal(startOf(rex))]
+      expectGate(lines[0], 'make-changes', rex.home)
+      expectGate(lines[1], 'child', rex.home)
+      for (const { args } of lines) {
+        expect(Math.max(...args.map((a) => Buffer.byteLength(a)))).toBeLessThan(100_000)
+        expect(settingsText(args)).toContain(`${repo}/.claude/worktrees/w99/.claude/settings.json`)
+      }
+    })
+  }, 60_000)
+
+  it('more places than the sandbox takes: nothing starts, and it says what to do', async () => {
+    await projects(2600)
+    const rex = await bot({}, { mode: 'act' })
+    const said =
+      /^Rex does not run: Harnu must close [\d,]+ places to it, more than Claude Code takes\. Delete worktrees and bot folders you do not need\.$/
+    await on('linux', async () => {
+      const s = await terminal(startOf(rex))
+      expect(s.command).not.toBe('/usr/bin/true')
+      expect(s.args.at(-1)).toMatch(said)
+      expect(await failedRun(rex.routine)).toMatch(said)
+    })
+    expect(h.runs).toEqual([])
+    // No half-made session: no record, no settings, no credential.
+    for (const dir of [recordsOf(rex.id), gates(), path.join(h.userDataDir, 'scoped-mcp')])
+      expect(await fs.readdir(dir).catch(() => []), dir).toEqual([])
+  }, 60_000)
+
+  it('nor a settings file over 2 MiB, in a routine that runs no commands', async () => {
+    // Long names, so that it takes few projects.
+    const deep = path.join(root, ...Array.from({ length: 3 }, () => 'd'.repeat(240)))
+    const all = Array.from({ length: 1500 }, (_, i) => path.join(deep, `project-${i}`))
+    for (const p of all) await fs.mkdir(path.join(p, '.harnu/bots/eve'), { recursive: true })
+    await pin(all)
+    const rex = await bot()
+    expect(await failedRun(rex.routine)).toMatch(
+      /^Rex does not run: Harnu must close \d+ places to it, more than Claude Code takes\./
+    )
+    expect(h.runs).toEqual([])
+    expect(await kept()).toEqual([])
+  }, 60_000)
+})
+
+describe('one bot does not stop the others', () => {
+  const other = (): string => path.join(root, 'work', 'other')
+  const closedTo = (argv: string[]): { rules: string[]; read: string[]; write: string[] } => {
+    const { permissions, sandbox } = JSON.parse(settingsText(argv))
+    const { denyRead, denyWrite } = sandbox.filesystem
+    return { rules: permissions.deny, read: denyRead, write: denyWrite }
+  }
+  const pin = (folder: string): Promise<void> =>
+    fs.writeFile(
+      path.join(h.userDataDir, 'projects.json'),
+      JSON.stringify({ version: 1, projects: [{ path: folder }] })
+    )
+
+  it.each<[string, number]>([
+    ['.harnu/bots', 0],
+    ['.harnu/bots', 0o311],
+    ['.harnu', 0],
+    ['.harnu/bots/eve', 0]
+  ])(
+    'that closes its own %s (%i): the others close it by its name, and start',
+    async (at, mode) => {
+      const eve = await bot({ name: 'Eve', folder: other(), newRoutines: [] })
+      await pin(other())
+      const rex = await bot({}, { mode: 'act' })
+      await fs.chmod(path.join(other(), at), mode)
+      try {
+        const lines = [await routineRun(61), await child(rex, uuid(1)), await resume(uuid(1))]
+        for (const s of lines) {
+          expect(s.command).toBe('/usr/bin/true')
+          const c = closedTo(s.args)
+          const inIt = (p: string): boolean => p === eve.home || eve.home.startsWith(p + path.sep)
+          expect(c.read.some(inIt) && c.write.some(inIt)).toBe(true)
+          expect(c.rules.some((r) => r.startsWith('Read(') && inIt(r.slice(6, -4)))).toBe(true)
+        }
+      } finally {
+        await fs.chmod(path.join(other(), at), 0o755)
+      }
+    }
+  )
+
+  const mac = process.platform === 'darwin'
+  const modeOf = async (p: string): Promise<number> => (await fs.stat(p)).mode & 0o7777
+  const listed = (): Promise<unknown> => Promise.all([views(), call('bots:list')])
+
+  it('that closes the folder its project’s bots share: a start opens it again', async () => {
+    const eve = await bot({ name: 'Eve', newRoutines: [] })
+    const rex = await bot()
+    for (const at of ['.harnu/bots', '.harnu'])
+      for (const mode of [0, 0o311]) {
+        const closed = path.join(repo, at)
+        await fs.chmod(closed, mode)
+        // Looking at the bots changes nothing.
+        await listed()
+        expect(await modeOf(closed)).toBe(mode)
+        const s = await terminal(startOf(rex))
+        expectGate(s, 'child', rex.home)
+        expect(closedTo(s.args).read).toContain(eve.home)
+        expect(await modeOf(closed)).toBe(mode | 0o700)
+        await fs.chmod(closed, 0o755)
+      }
+  })
+
+  it('what else is set on that folder stays: its other rights, setgid and sticky', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    // The system takes setgid only for a group the user is in.
+    await fs.chown(bots, process.getuid!(), process.getgid!())
+    await fs.chmod(bots, 0o3070)
+    expect(await modeOf(bots)).toBe(0o3070)
+    expectGate(await terminal(startOf(rex)), 'child', rex.home)
+    expect(await modeOf(bots)).toBe(0o3770)
+  })
+
+  /** A project inside the project of Rex, with a bot of its own. */
+  async function inner(): Promise<{ eve: Made; at: string; between: string }> {
+    const between = path.join(repo, 'packages')
+    const at = path.join(between, 'inner')
+    await fs.mkdir(at, { recursive: true })
+    return { eve: await bot({ name: 'Eve', folder: at }), at, between }
+  }
+
+  it('that closes a folder on the way to a project inside its own', async () => {
+    await bot({ newRoutines: [] })
+    const { eve, at, between } = await inner()
+    expectGate(await child(eve, uuid(1), at), 'child', eve.home)
+    const starts: [string, () => Promise<Spawned>][] = [
+      ['child', () => terminal({ ...startOf(eve), cwd: at })],
+      ['child', () => resume(uuid(1), { cwd: at })],
+      ['read-only', () => routineRun(61)]
+    ]
+    for (const [column, start] of starts) {
+      await fs.chmod(between, 0)
+      await listed()
+      expect(await modeOf(between)).toBe(0)
+      const s = await start()
+      expectGate(s, column as BotColumn, eve.home)
+      expect(s.cwd).toBe(at)
+    }
+    await fs.chmod(between, 0)
+    expect(await sessions.childRefusal(eve.id)).toBeNull()
+    await fs.chmod(between, 0)
+    const { sessionId } = await call<{ sessionId: string }>('bots:talk', eve.id)
+    await fs.chmod(between, 0)
+    expectGate(await terminal({ claudeSessionId: sessionId, cwd: at }), 'talk', eve.home)
+    expect((await routineOf(eve.routine)).perFolder[at]?.paused).toBeUndefined()
+  }, 30_000)
+
+  it('that closes a folder on the way to where another works', async () => {
+    const rex = await bot()
+    const between = path.join(repo, 'tools')
+    const at = path.join(between, 'app')
+    await fs.mkdir(at, { recursive: true })
+    await child(rex, uuid(1), at)
+    const open = closedTo((await resume(uuid(1), { cwd: at })).args).write
+    expect(open).toContain(`${at}/.claude/settings.json`)
+    await fs.chmod(between, 0)
+    const s = await resume(uuid(1), { cwd: at })
+    expectGate(s, 'child', rex.home)
+    // The gate is the one of that folder, not of the nearest that could be opened.
+    expect(closedTo(s.args).write).toEqual(open)
+    expect(s.cwd).toBe(at)
+    expect(await modeOf(between)).toBe(0o700)
+  })
+
+  it('that closes a folder in a project where only its routine works', async () => {
+    const at = path.join(other(), 'packages', 'inner')
+    await fs.mkdir(at, { recursive: true })
+    const eve = await bot({ name: 'Eve', folder: at, newRoutines: [] })
+    const rex = await bot({ home: 'general', folder: undefined })
+    await call('automations:save', { id: rex.routine, folders: [other()] })
+    await fs.chmod(path.dirname(at), 0)
+    try {
+      const s = await terminal({ ...startOf(eve), cwd: at })
+      expectGate(s, 'child', eve.home)
+      expect(s.cwd).toBe(at)
+      expect(await modeOf(path.dirname(at))).toBe(0o700)
+    } finally {
+      await fs.chmod(path.dirname(at), 0o755)
+    }
+  })
+
+  it('a folder that opens is left as it is, whatever else is set on it', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    // Not to be written in: Harnu’s own right to look is all a start needs.
+    await fs.chmod(bots, 0o555)
+    if (mac) {
+      execFileSync('/bin/chmod', ['+a', 'everyone deny delete', bots])
+      execFileSync('/usr/bin/chflags', ['uchg', bots])
+    }
+    const now = async (): Promise<unknown> => [
+      await modeOf(bots),
+      mac && String(execFileSync('/bin/ls', ['-ldeO', bots]))
+    ]
+    const before = await now()
+    try {
+      expectGate(await terminal(startOf(rex)), 'child', rex.home)
+      expect(await now()).toEqual(before)
+    } finally {
+      if (mac) {
+        execFileSync('/usr/bin/chflags', ['nouchg', bots])
+        execFileSync('/bin/chmod', ['-N', bots])
+      }
+      await fs.chmod(bots, 0o755)
+    }
+  })
+
+  it('a folder closed above every project of a bot is not Harnu’s to open', async () => {
+    const at = path.join(root, 'work', 'shut', 'inner')
+    await fs.mkdir(at, { recursive: true })
+    const eve = await bot({ name: 'Eve', folder: at, newRoutines: [] })
+    await bot()
+    await fs.chmod(path.dirname(at), 0)
+    try {
+      expect((await terminal({ ...startOf(eve), cwd: at })).command).not.toBe('/usr/bin/true')
+      expect(await modeOf(path.dirname(at))).toBe(0)
+    } finally {
+      await fs.chmod(path.dirname(at), 0o755)
+    }
+  })
+
+  it('a link on the way to a project inside is not followed', async () => {
+    await bot()
+    const { eve, at, between } = await inner()
+    const elsewhere = path.join(root, 'elsewhere')
+    await fs.rename(between, path.join(root, 'moved'))
+    await fs.mkdir(path.join(elsewhere, 'inner'), { recursive: true })
+    await fs.symlink(elsewhere, between)
+    await fs.chmod(path.join(elsewhere, 'inner'), 0)
+    try {
+      expect((await terminal({ ...startOf(eve), cwd: at })).command).not.toBe('/usr/bin/true')
+      expect(await modeOf(path.join(elsewhere, 'inner'))).toBe(0)
+    } finally {
+      await fs.chmod(path.join(elsewhere, 'inner'), 0o755)
+    }
+  })
+
+  it.runIf(mac)('that also locks the folder (uchg): the lock goes', async () => {
+    const eve = await bot({ name: 'Eve', newRoutines: [] })
+    const rex = await bot()
+    for (const [flag, at] of [
+      ['uchg', '.harnu'],
+      ['uappnd', '.harnu/bots']
+    ]) {
+      const closed = path.join(repo, at)
+      await fs.chmod(closed, 0)
+      execFileSync('/usr/bin/chflags', [flag, closed])
+      try {
+        const s = await terminal(startOf(rex))
+        expectGate(s, 'child', rex.home)
+        expect(closedTo(s.args).read).toContain(eve.home)
+      } finally {
+        execFileSync('/usr/bin/chflags', ['0', closed])
+        await fs.chmod(closed, 0o755)
+      }
+    }
+  })
+
+  const rightsOf = (p: string): string[] =>
+    String(execFileSync('/bin/ls', ['-lde', p]))
+      .split('\n')
+      .slice(1, -1)
+      .map((l) => l.replace(/^ \d+: /, ''))
+
+  it.runIf(mac)('nor with a list of rights of macOS: what else the list says stays', async () => {
+    const eve = await bot({ name: 'Eve', newRoutines: [] })
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    const chmod = (...a: string[]): unknown => execFileSync('/bin/chmod', [...a, bots])
+    chmod('+a', 'group:staff allow list,search,readattr')
+    chmod('+a', 'everyone deny list,search,delete')
+    const warned = vi.spyOn(console, 'warn')
+    try {
+      await listed()
+      expect(rightsOf(bots).join()).toContain('everyone deny list')
+      const s = await terminal(startOf(rex))
+      expectGate(s, 'child', rex.home)
+      expect(closedTo(s.args).read).toContain(eve.home)
+      expect(rightsOf(bots).sort()).toEqual([
+        'group:everyone deny delete',
+        'group:staff allow list,search,readattr'
+      ])
+      expect(warned.mock.calls.flat().join()).not.toContain('list of rights')
+    } finally {
+      warned.mockRestore()
+      chmod('-N')
+    }
+  })
+
+  it.runIf(mac)('nor with an entry the folder has from the one above it', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    try {
+      execFileSync('/bin/chmod', ['+ai', 'everyone deny list,search,delete', bots])
+      expect(rightsOf(bots)).toEqual(['group:everyone inherited deny list,search,delete'])
+      expectGate(await terminal(startOf(rex)), 'child', rex.home)
+      // The system writes what is left of it as an entry of the folder’s own.
+      expect(rightsOf(bots)).toEqual(['group:everyone deny delete'])
+    } finally {
+      execFileSync('/bin/chmod', ['-N', bots])
+    }
+  })
+
+  it.runIf(mac)('a list that hides itself goes whole, and the log names the folder', async () => {
+    const eve = await bot({ name: 'Eve', newRoutines: [] })
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    const warned = vi.spyOn(console, 'warn')
+    try {
+      for (const denied of [
+        'list,search,readattr,readextattr,readsecurity',
+        'list,readsecurity',
+        'search,readsecurity'
+      ]) {
+        execFileSync('/bin/chmod', ['+a', 'group:staff allow list', bots])
+        execFileSync('/bin/chmod', ['+a', `everyone deny ${denied}`, bots])
+        warned.mockClear()
+        await listed()
+        await expect(fs.lstat(bots)).rejects.toThrow('EACCES')
+        const s = await terminal(startOf(rex))
+        expectGate(s, 'child', rex.home)
+        expect(closedTo(s.args).read).toContain(eve.home)
+        expect(rightsOf(bots)).toEqual([])
+        expect(warned.mock.calls).toContainEqual([
+          '[bots] the list of rights of a folder hid itself, and was removed:',
+          bots
+        ])
+      }
+    } finally {
+      warned.mockRestore()
+      execFileSync('/bin/chmod', ['-N', bots])
+    }
+  })
+
+  /**
+   * Start every kind of session of `eve`, each with a list that hides itself on `folder`. Whether it is still there
+   * after the last one.
+   */
+  async function startsWithHidden(
+    folder: string,
+    eve: Made,
+    at: string,
+    denied = 'readsecurity'
+  ): Promise<boolean> {
+    const hide = (): void => {
+      execFileSync('/bin/chmod', ['-N', folder])
+      execFileSync('/bin/chmod', ['+a', `everyone deny ${denied},delete`, folder])
+    }
+    const hidden = (): Promise<boolean> =>
+      fs.lstat(folder).then(
+        () => false,
+        () => true
+      )
+    try {
+      hide()
+      await listed()
+      expect(await hidden()).toBe(true)
+      expect(await sessions.childRefusal(eve.id)).toBeNull()
+      hide()
+      const s = await terminal({ ...startOf(eve), cwd: at })
+      expectGate(s, 'child', eve.home)
+      expect(s.cwd).toBe(at)
+      hide()
+      expectGate(await routineRun(61), 'read-only', eve.home)
+      await runEnds(eve.routine)
+      hide()
+      const { sessionId } = await call<{ sessionId: string }>('bots:talk', eve.id)
+      hide()
+      expectGate(await terminal({ claudeSessionId: sessionId, cwd: at }), 'talk', eve.home)
+      return await hidden()
+    } finally {
+      execFileSync('/bin/chmod', ['-N', folder])
+    }
+  }
+
+  it.runIf(mac)('such a list stays on a shared folder that opens, and stops nothing', async () => {
+    await bot({ newRoutines: [] })
+    const { eve, at } = await inner()
+    const warned = vi.spyOn(console, 'warn')
+    try {
+      for (const folder of [path.join(at, '.harnu'), path.join(at, '.harnu/bots')])
+        expect([folder, await startsWithHidden(folder, eve, at)]).toEqual([folder, true])
+      expect(warned.mock.calls.flat().join()).not.toContain('list of rights')
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  it.runIf(mac).each([
+    ['readattr', 'its project'],
+    ['readattr,readsecurity', 'its project'],
+    ['readattr', 'a project inside it'],
+    ['readattr,readsecurity', 'a project inside it']
+  ])('but not one that hides the homes below it (%s, in %s)', async (denied, where) => {
+    await bot({ newRoutines: [] })
+    const [made, project] =
+      where === 'its project'
+        ? [await bot({ name: 'Ada' }), repo]
+        : await inner().then((i) => [i.eve, i.at] as const)
+    const warned = vi.spyOn(console, 'warn')
+    try {
+      for (const name of ['.harnu', '.harnu/bots']) {
+        const folder = path.join(project, name)
+        warned.mockClear()
+        const stays = await startsWithHidden(folder, made, project, denied)
+        expect([folder, stays]).toEqual([folder, false])
+        expect(warned.mock.calls).toContainEqual([
+          '[bots] the list of rights of a folder hid itself, and was removed:',
+          folder
+        ])
+      }
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  it.runIf(mac)(
+    'nor does any other right, or two that hide something together',
+    async () => {
+      const rex = await bot({ newRoutines: [] })
+      const { eve, at } = await inner()
+      const looks = ['list', 'search', 'readattr', 'readsecurity']
+      const others =
+        'readextattr delete delete_child add_file add_subdirectory writeattr writeextattr writesecurity chown'
+      const denied = [
+        ...looks.flatMap((r, i) => [r, ...looks.slice(i + 1).map((o) => `${r},${o}`)]),
+        ...others.split(' ')
+      ]
+      const stopped: string[] = []
+      for (const [made, cwd] of [
+        [rex, repo],
+        [eve, at]
+      ] as const)
+        for (const folder of [path.join(cwd, '.harnu'), path.join(cwd, '.harnu/bots')])
+          for (const rights of denied) {
+            execFileSync('/bin/chmod', ['+a', `everyone deny ${rights}`, folder])
+            try {
+              const s = await terminal({ ...startOf(made), cwd })
+              if (s.command !== '/usr/bin/true') stopped.push(`${folder}: ${rights}`)
+            } finally {
+              execFileSync('/bin/chmod', ['-N', folder])
+            }
+          }
+      expect(stopped).toEqual([])
+    },
+    60_000
+  )
+
+  it.runIf(mac)('and goes on the way to where a session works: git stops at it', async () => {
+    await bot({ newRoutines: [] })
+    const { eve, at, between } = await inner()
+    for (const folder of [between, at])
+      expect([folder, await startsWithHidden(folder, eve, at)]).toEqual([folder, false])
+  })
+
+  it.runIf(mac)('but not behind a link that takes the folder’s place', async () => {
+    const rex = await bot()
+    const [elsewhere, bots] = [path.join(root, 'elsewhere'), path.dirname(rex.home)]
+    await fs.mkdir(elsewhere)
+    execFileSync('/bin/chmod', ['+a', 'everyone deny delete', elsewhere])
+    execFileSync('/bin/chmod', ['+a', 'everyone deny list,readsecurity', bots])
+    // The bot swaps the folder after Harnu has seen that it cannot look at it.
+    const lstat = fs.lstat.bind(fs)
+    const spy = vi.spyOn(fs, 'lstat').mockImplementation((async (at: string, ...o: never[]) => {
+      try {
+        return await (lstat as (...a: unknown[]) => Promise<unknown>)(at, ...o)
+      } catch (e) {
+        const swap = String(at).endsWith('/bots') && (e as NodeJS.ErrnoException).code === 'EACCES'
+        if (swap && !(await fs.stat(path.join(root, 'aside')).catch(() => null))) {
+          execFileSync('/bin/mv', [bots, path.join(root, 'aside')])
+          await fs.symlink(elsewhere, bots)
+        }
+        throw e
+      }
+    }) as never)
+    try {
+      expect((await terminal(startOf(rex))).command).not.toBe('/usr/bin/true')
+      expect((await fs.readlink(bots)).toString()).toBe(elsewhere)
+      expect(rightsOf(elsewhere)).toEqual(['group:everyone deny delete'])
+    } finally {
+      spy.mockRestore()
+      for (const p of [elsewhere, path.join(root, 'aside')]) execFileSync('/bin/chmod', ['-N', p])
+    }
+  })
+
+  it('a home closed by its own bot stops that bot, and the message names it', async () => {
+    const eve = await bot({ name: 'Eve', folder: other(), newRoutines: [] })
+    await bot()
+    await fs.chmod(eve.home, 0)
+    try {
+      expectRefused(
+        await terminal({ ...startOf(eve), cwd: other() }),
+        `Harnu cannot read or create ${eve.home}, so Eve does not run.`
+      )
+    } finally {
+      await fs.chmod(eve.home, 0o755)
+    }
+  })
+
+  it('a worktree nobody can look at stays closed by its name, and stops nothing', async () => {
+    const rex = await bot()
+    const trees = path.join(repo, '.claude', 'worktrees')
+    git(repo, 'worktree', 'add', '-q', path.join(trees, 'w9'))
+    await fs.chmod(trees, 0)
+    try {
+      const s = await terminal(startOf(rex))
+      expectGate(s, 'child', rex.home)
+      expect(closedTo(s.args).write).toContain(path.join(trees, 'w9', '.mcp.json'))
+    } finally {
+      await fs.chmod(trees, 0o755)
+    }
+  })
+
+  it('links in a bots folder close nothing, and do not make another start longer', async () => {
+    await bot({ name: 'Eve', folder: other(), newRoutines: [] })
+    const rex = await bot()
+    const before = settingsText((await child(rex, uuid(1))).args).length
+    await fs.writeFile(path.join(repo, 'bot.md'), 'planted')
+    for (let i = 0; i < 300; i++)
+      await fs.symlink(repo, path.join(other(), '.harnu/bots', `link-${i}`))
+    const s = await child(rex, uuid(2))
+    expect(closedTo(s.args).read).not.toContain(repo)
+    expect(settingsText(s.args).length).toBe(before)
+  })
+
+  it('a home the store names is closed where its link leads too, but never over the bot itself', async () => {
+    const eve = await bot({ name: 'Eve', folder: other(), newRoutines: [] })
+    const rex = await bot()
+    const moved = path.join(root, 'moved')
+    await fs.rename(eve.home, moved)
+    await fs.symlink(moved, eve.home)
+    const read = closedTo((await child(rex, uuid(1))).args).read
+    const inside = (p: string): boolean => read.some((d) => p === d || p.startsWith(d + path.sep))
+    expect([eve.home, moved].filter((p) => !inside(p))).toEqual([])
+
+    await fs.rm(eve.home)
+    await fs.symlink(repo, eve.home)
+    const s = await child(rex, uuid(2))
+    expectGate(s, 'child', rex.home)
+    expect(closedTo(s.args).read).not.toContain(repo)
+
+    // Nor over the worktree a session works in, which its home is not in.
+    await fs.rm(eve.home)
+    await fs.symlink(worktree, eve.home)
+    const { args } = await child(rex, uuid(3), worktree)
+    expect(closedTo(args).read).not.toContain(worktree)
+    expect(closedTo(args).write).not.toContain(worktree)
+  })
+
+  it('a link in the place of a shared folder is not opened: Harnu changes nothing where it leads', async () => {
+    const rex = await bot()
+    const [elsewhere, bots] = [path.join(root, 'elsewhere'), path.dirname(rex.home)]
+    await fs.mkdir(elsewhere)
+    await fs.rename(bots, path.join(root, 'moved-bots'))
+    await fs.symlink(elsewhere, bots)
+    const mac = process.platform === 'darwin'
+    const rights = (): string => (mac ? String(execFileSync('ls', ['-lde', elsewhere])) : '')
+    if (mac) execFileSync('/bin/chmod', ['+a', 'everyone deny list,search', elsewhere])
+    await fs.chmod(elsewhere, 0)
+    const before = rights()
+    try {
+      expect((await terminal(startOf(rex))).command).not.toBe('/usr/bin/true')
+      expect((await fs.stat(elsewhere)).mode & 0o777).toBe(0)
+      expect(rights()).toBe(before)
+    } finally {
+      if (mac) execFileSync('/bin/chmod', ['-N', elsewhere])
+      await fs.chmod(elsewhere, 0o755)
+    }
+  })
+
+  it('folders without end in a bots folder stop only the bots of that project, and say where', async () => {
+    const eve = await bot({ name: 'Eve', folder: other(), newRoutines: [] })
+    await pin(other())
+    const rex = await bot()
+    const bots = path.dirname(eve.home)
+    for (let i = 0; i < 201; i++) await fs.mkdir(path.join(bots, `x${i}`))
+    expectRefused(
+      await terminal({ ...startOf(eve), cwd: other() }),
+      `${bots} has too many folders that are no bot's, so Eve does not run. Delete the ones you do not need.`
+    )
+    const s = await child(rex, uuid(1))
+    expectGate(s, 'child', rex.home)
+    expect(closedTo(s.args).read.filter((p) => p.startsWith(other()))).toEqual([bots])
+  })
+})
+
+describe('too many unknown folders are no failure of a routine', () => {
+  it('it waits without a failed run, says why, and goes on by itself once they are gone', async () => {
+    const rex = await bot()
+    const bots = path.dirname(rex.home)
+    const extra = Array.from({ length: 201 }, (_, i) => path.join(bots, `x${i}`))
+    for (const p of extra) await fs.mkdir(p)
+    const blocked = { key: 'tooManyHomes', params: { bot: 'Rex', path: bots } }
+    // More often than the three failures that pause a routine.
+    const said = vi.spyOn(console, 'warn')
+    for (let i = 1; i <= 4; i++) {
+      await beat(61)
+      await vi.waitFor(async () => expect((await routineOf()).blocked).toEqual(blocked), 10_000)
+      await settled(rex.routine)
+    }
+    const refused = said.mock.calls.filter(([, , key]) => key === 'tooManyHomes')
+    said.mockRestore()
+    expect(refused).toHaveLength(4)
+    expect(await call('automations:runs', rex.routine)).toEqual([])
+    const { paused, failureStreak } = (await routineOf()).perFolder[repo]
+    expect([paused, failureStreak ?? 0]).toEqual([undefined, 0])
+    expect(h.runs).toEqual([])
+
+    for (const p of extra) await fs.rmdir(p)
+    expect((await routineOf()).blocked).toBeUndefined()
+    expectGate(await routineRun(61), 'read-only', rex.home)
+  }, 60_000)
 })
 
 describe('a damaged or lost record protects where its session worked', () => {
@@ -1930,7 +2940,7 @@ describe('a damaged or lost record protects where its session worked', () => {
     return { ...made, talk: sessionId }
   }
   const ordinary = async (cwd: string): Promise<void> =>
-    expect((await resume(uuid(9), { cwd })).command).toBe('/usr/bin/claude')
+    expect((await resume(uuid(9), { cwd })).command).toBe('/usr/bin/true')
 
   it.each(['talk', 'child', 'routine'])(
     'the record of a %s keeps the folder it works in, and covers it when the bot is removed',
@@ -2054,7 +3064,7 @@ describe('a damaged or lost record protects where its session worked', () => {
       slow.mockRestore()
       opens.mockRestore()
     }
-    expect((await resume(uuid(9))).command).toBe('/usr/bin/claude')
+    expect((await resume(uuid(9))).command).toBe('/usr/bin/true')
   })
 
   it.each([
