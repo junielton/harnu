@@ -258,7 +258,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: codex-drift
-          path: ${{ runner.temp }}/drift
+          # Codex leaves links to its own binary under its home: keep both homes out.
+          path: |
+            ${{ runner.temp }}/drift
+            !${{ runner.temp }}/drift/home
+            !${{ runner.temp }}/drift/codex-home
           retention-days: 30
 
   report:

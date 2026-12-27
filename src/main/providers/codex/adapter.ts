@@ -104,6 +104,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     async launch(): Promise<LaunchResult> {
       throw new Error('Codex CLI sessions are not available yet.')
     },
-    async release(): Promise<void> {}
+    async release(): Promise<void> {
+      // Nothing is launched, so there is nothing to release.
+    }
   }
 }

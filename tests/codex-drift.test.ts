@@ -138,6 +138,7 @@ posixOnly('the Codex drift script', () => {
     expect(yml).toMatch(/\n {2}probe-codex:\n/)
     expect(yml).toMatch(/needs: \[[^\]]*\bprobe-codex\b[^\]]*\]/)
     expect(yml).toContain('name: codex-drift')
+    expect(yml).toContain('!${{ runner.temp }}/drift/codex-home')
     expect(yml).not.toContain('secrets.')
   })
 })

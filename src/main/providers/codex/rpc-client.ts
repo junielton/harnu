@@ -5,7 +5,9 @@
  * The client owns one connection at a time. Requests made before the handshake is done are queued
  * and sent after it, in order; the handshake itself is the one caller that sends while connecting.
  * An unexpected close rejects what is in flight, then reconnects on a fixed backoff and runs the
- * handshake again. Delta notifications are dropped here, at the socket: nothing above reads them.
+ * handshake again. An answer to a server request of the lost connection is not sent: ids belong to
+ * one app-server process, so it could land on a different request. A caller that holds approvals
+ * open must discard them on `reconnected`, since a new request may reuse an old id. Delta notifications are dropped here, at the socket: nothing above reads them.
  * A frame's text is never logged: it can hold what the user typed or a secret.
  */
 import { connect as netConnect } from 'node:net'
@@ -74,7 +76,10 @@ export interface CodexRpcClient {
   stats(): { sent: number; received: number; droppedDeltas: number; badFrames: number }
 }
 
-/** The streaming notifications nothing in Harnu reads (the F1 harness list, `evals/t545-codex/rpc.mjs`). */
+/**
+ * The streaming notifications nothing in Harnu reads: the F1 harness list
+ * (`evals/t545-codex/rpc.mjs`) and every other delta in the tested schema.
+ */
 export const CODEX_DELTA_METHODS: ReadonlySet<string> = new Set([
   'item/agentMessage/delta',
   'item/plan/delta',
@@ -84,7 +89,11 @@ export const CODEX_DELTA_METHODS: ReadonlySet<string> = new Set([
   'item/commandExecution/outputDelta',
   'item/fileChange/outputDelta',
   'command/exec/outputDelta',
-  'process/outputDelta'
+  'process/outputDelta',
+  'thread/realtime/item/transcript/delta',
+  'thread/realtime/outputAudio/delta',
+  'thread/realtime/transcript/delta',
+  'thread/sample/textDelta'
 ])
 
 const REQUEST_TIMEOUT_MS = 30_000
@@ -124,6 +133,9 @@ type State = 'idle' | 'connecting' | 'ready' | 'reconnecting' | 'closed' | 'gave
 const closedError = (): CodexRpcError =>
   new CodexRpcError('CLOSED', 'The connection to Codex is closed.')
 
+const disconnected = (method: string): CodexRpcError =>
+  new CodexRpcError('DISCONNECTED', `The connection to Codex closed before it answered ${method}.`)
+
 export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClient {
   const open = opts.openSocket ?? openWebSocket
   const delays = opts.reconnectDelaysMs ?? RECONNECT_DELAYS_MS
@@ -137,6 +149,14 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
   let isOpen = false
   let nextId = 1
   let retry: ReturnType<typeof setTimeout> | null = null
+  /** The `connect()` in progress, and those waiting for a reconnect. */
+  let connecting: Promise<void> | null = null
+  let waiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = []
+  /** Fails the open wait of the attempt in progress. */
+  let abortOpen: ((err: Error) => void) | null = null
+  /** Server request ids not answered yet: of this connection, and of one that was lost. */
+  const asked = new Set<number | string>()
+  const lost = new Set<number | string>()
 
   const isDead = (): boolean => state === 'closed' || state === 'gave-up'
 
@@ -171,6 +191,8 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     now: boolean
   ): Promise<unknown> {
     if (isDead()) return Promise.reject(closedError())
+    // The handshake's socket is gone: nothing would ever answer.
+    if (now && !isOpen) return Promise.reject(disconnected(method))
     const id = nextId++
     const frame = { id, method, ...(params === undefined ? {} : { params }) }
     return new Promise((resolve, reject) => {
@@ -192,6 +214,33 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     } catch (err) {
       opts.log.error(`[codex-rpc] the ${what} handler failed: ${String(err)}`)
     }
+  }
+
+  function tell(change: 'reconnected' | 'gave-up' | 'closed'): void {
+    guard('state', () => opts.onState?.(change))
+  }
+
+  function settleWaiters(err?: Error): void {
+    const held = waiters
+    waiters = []
+    for (const w of held) {
+      if (err) w.reject(err)
+      else w.resolve()
+    }
+  }
+
+  function loseServerRequests(): void {
+    for (const id of asked) lost.add(id)
+    asked.clear()
+  }
+
+  function answer(id: number | string, body: Record<string, unknown>): void {
+    if (lost.has(id)) {
+      opts.log.warn('[codex-rpc] dropped an answer to a request from a lost connection')
+      return
+    }
+    asked.delete(id)
+    write({ id, ...body })
   }
 
   function bad(): void {
@@ -226,6 +275,8 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     const { method, params } = frame
     if (hasId) {
       const id = frame.id as number | string
+      asked.add(id)
+      lost.delete(id)
       return guard('server request', () => opts.onServerRequest({ id, method, params }))
     }
     if (CODEX_DELTA_METHODS.has(method)) {
@@ -241,8 +292,8 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     request: <T>(method: string, params?: unknown, o?: { timeoutMs?: number }) =>
       send(method, params, o?.timeoutMs ?? timeout, true) as Promise<T>,
     notify: (method, params) => write({ method, ...(params === undefined ? {} : { params }) }),
-    respond: (id, result) => write({ id, result }),
-    respondError: (id, code, message) => write({ id, error: { code, message } }),
+    respond: (id, result) => answer(id, { result }),
+    respondError: (id, code, message) => answer(id, { error: { code, message } }),
     close: () => client.close(),
     stats: () => ({ ...counts })
   }
@@ -253,7 +304,7 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     const s = open(opts.socketPath)
     socket = s
     isOpen = false
-    let failOpen = (_err: Error): void => {}
+    let failOpen: (err: Error) => void = () => undefined
     const opened = new Promise<void>((resolve, reject) => {
       failOpen = reject
       s.on('open', () => {
@@ -272,11 +323,19 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       if (socket !== s) return
       socket = null
       isOpen = false
+      loseServerRequests()
       failOpen(closedError())
       dropped()
     })
+    // A server can accept the socket and never answer the upgrade: nothing else would end that.
+    const openTimer = setTimeout(() => {
+      failOpen(
+        new CodexRpcError('TIMEOUT', `Codex did not accept the connection within ${timeout} ms.`)
+      )
+    }, timeout)
+    abortOpen = failOpen
     try {
-      await opened
+      await opened.finally(() => clearTimeout(openTimer))
       await opts.handshake(direct)
       // The socket may have closed, or close() been called, while the handshake ran.
       if (socket !== s) throw closedError()
@@ -284,6 +343,7 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       if (socket === s) {
         socket = null
         isOpen = false
+        loseServerRequests()
         s.close()
         rejectPending((method) => disconnected(method), true)
       }
@@ -294,12 +354,6 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     queue = []
     for (const q of waiting) write(q.frame)
   }
-
-  const disconnected = (method: string): CodexRpcError =>
-    new CodexRpcError(
-      'DISCONNECTED',
-      `The connection to Codex closed before it answered ${method}.`
-    )
 
   /** The socket in use closed on its own. */
   function dropped(): void {
@@ -315,13 +369,17 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       state = 'gave-up'
       queue = []
       rejectPending(closedError)
-      opts.onState?.('gave-up')
+      settleWaiters(closedError())
+      tell('gave-up')
       return
     }
     retry = setTimeout(() => {
       retry = null
       attempt().then(
-        () => opts.onState?.('reconnected'),
+        () => {
+          settleWaiters()
+          tell('reconnected')
+        },
         () => {
           if (!isDead()) reconnect(n + 1)
         }
@@ -330,19 +388,25 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
   }
 
   const client: CodexRpcClient = {
-    async connect() {
-      if (isDead()) throw closedError()
-      state = 'connecting'
-      try {
-        await attempt()
-      } catch (err) {
-        if (!isDead()) {
-          state = 'idle'
-          queue = []
-          rejectPending(closedError)
-        }
-        throw err
+    connect() {
+      if (isDead()) return Promise.reject(closedError())
+      if (state === 'ready') return Promise.resolve()
+      if (state === 'reconnecting') {
+        return new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }))
       }
+      if (connecting) return connecting
+      state = 'connecting'
+      connecting = attempt()
+        .catch((err: unknown) => {
+          if (!isDead()) {
+            state = 'idle'
+            queue = []
+            rejectPending(closedError)
+          }
+          throw err
+        })
+        .finally(() => (connecting = null))
+      return connecting
     },
     request: <T>(method: string, params?: unknown, o?: { timeoutMs?: number }) =>
       send(method, params, o?.timeoutMs ?? timeout, false) as Promise<T>,
@@ -352,8 +416,8 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       else if (!isDead()) queue.push({ frame })
     },
     // A server request belongs to the connection that asked: with none open, there is nobody to tell.
-    respond: (id, result) => write({ id, result }),
-    respondError: (id, code, message) => write({ id, error: { code, message } }),
+    respond: (id, result) => answer(id, { result }),
+    respondError: (id, code, message) => answer(id, { error: { code, message } }),
     close() {
       if (state === 'closed') return
       state = 'closed'
@@ -364,8 +428,10 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       isOpen = false
       queue = []
       rejectPending(closedError)
+      abortOpen?.(closedError())
+      settleWaiters(closedError())
       s?.close()
-      opts.onState?.('closed')
+      tell('closed')
     },
     stats: () => ({ ...counts })
   }
