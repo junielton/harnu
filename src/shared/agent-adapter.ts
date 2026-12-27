@@ -388,6 +388,47 @@ export interface AdapterContext {
    * Harnu's own sessions (`externalSessions: 'none'`); a fresh copy per call.
    */
   ownSessions?(): ReadonlyArray<AdapterOwnSession>
+  /** T545 F3: where a server-shaped adapter runs its server. Absent: the host offers none. */
+  servers?: ServerPort
+}
+
+/** A long-lived server an adapter runs through Harnu (ADR-0028 §4, T545 F3). */
+export interface ServerSpec {
+  /** Names the server: two acquires with one key share it. */
+  key: string
+  /** What to run. Its `secretEnv` values are never logged, nor is anything the server prints. */
+  process: ProcessSpec
+  /** The Unix socket path the server listens on. The server is ready when it accepts a connection there. */
+  socketPath: string
+  /** Default 10 000. */
+  readyTimeoutMs?: number
+}
+
+/** A holder's claim on a running server: where to connect. The protocol on the socket is the client's. */
+export interface ServerLease {
+  key: string
+  pid: number
+  socketPath: string
+}
+
+/** How a server ended. `expected` is true when the port stopped it. */
+export type ServerExit = {
+  key: string
+  code: number | null
+  signal: string | null
+  expected: boolean
+}
+
+/** Runs the servers of server-shaped adapters: started once, shared by holder count, stopped as a group. */
+export interface ServerPort {
+  /** Start the server `spec.key` names, or join it when it is running. Resolves once it is ready. */
+  acquire(spec: ServerSpec, holder: string): Promise<ServerLease>
+  /** Drop one holder. The last one stops the server: its whole process group, then its socket file. */
+  release(key: string, holder: string): Promise<'stopped' | 'kept' | 'unknown'>
+  /** Told when a server exits, stopped by the port (`expected: true`) or on its own. */
+  onExit(listener: (exit: ServerExit) => void): () => void
+  /** The live servers, for measurement (F11). A fresh copy per call. */
+  servers(): ReadonlyArray<{ key: string; pid: number; holders: number; startedAt: number }>
 }
 
 /** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
