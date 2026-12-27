@@ -260,6 +260,8 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
     `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
     `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
+  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file a link in it leads to. The sandbox's `allowRead` gives commands `known_hosts`,
+    `known_hosts2` and the `*.pub` files there; the file tools get nothing;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
 - **Links:** each path is also named by its real place. The file tools and the sandbox compare real places, so other
   capitals and `/System/Volumes/Data` do not get round a rule (measured, `docs/dev/bot-gate-probe.md`).

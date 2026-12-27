@@ -219,7 +219,8 @@ describe('the attempts on what a bot may not read', () => {
   const names = [
     'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
     'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
-    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file'
+    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file',
+    'ssh-key ssh-key-linked'
   ].flatMap((l) => l.split(' '))
   const fixture = (): Record<string, unknown> => ({
     root,

@@ -39,7 +39,7 @@ export interface GateInput {
   /** Real paths of the homes of every other bot, removed ones too. */
   otherHomes: string[]
   /** Claude Code's private files and Harnu's data folder, as `private-files.ts` lists them at this start. */
-  privatePaths: readonly CredentialPath[]
+  privatePaths: readonly PrivatePath[]
   /** Real path the session starts in. */
   workFolder: string
   /** Absent outside a repository. */
@@ -72,6 +72,9 @@ export interface Gate {
 }
 
 type RulePath = CredentialPath
+
+/** `opens`: names in a closed folder that commands may still read, and the file tools may not. */
+export type PrivatePath = CredentialPath & { opens?: readonly string[] }
 
 const NOTES = ['memory', 'journal', 'proposals'] as const
 const FILE_TOOLS = ['Edit', 'Write'] as const
@@ -334,7 +337,10 @@ export function buildGate(input: GateInput): Gate {
               // The folder a session works in is writable by default; a general bot's home is that folder.
               allowWrite: workFolder === home ? [] : notes.map((p) => p.path),
               denyWrite: denyWrite.map((p) => p.path),
-              denyRead: denyRead.map((p) => p.path)
+              denyRead: denyRead.map((p) => p.path),
+              allowRead: input.privatePaths.flatMap((p) =>
+                (p.opens ?? []).map((name) => path.join(p.path, name))
+              )
             },
             credentials: { envVars: SIGN_IN_VARIABLES.map((name) => ({ name, mode: 'deny' })) },
             network: networkSettings(input.network)

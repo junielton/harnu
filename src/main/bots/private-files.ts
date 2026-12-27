@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
+import type { PrivatePath } from './gate-core'
 import { generalHome, lookAt, nameOf, nearestReal } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -155,6 +156,14 @@ const CLAUDE_FILES = [
 /** On macOS its sign-in is in here, and any command could ask for it by name. So is every other password. */
 const KEYCHAINS = path.join('Library', 'Keychains')
 
+/**
+ * The operator's keys of SSH. Claude Code closes them to commands by itself, and not to its file tools
+ * (measured, 2.1.358). Commands keep what holds no secret: `ssh` refuses every server without its list of
+ * known ones, and git needs the public key to have the agent sign a commit.
+ */
+const SSH = '.ssh'
+const KNOWN_SERVERS = ['known_hosts', 'known_hosts2']
+
 /** Claude Code's instructions and tools for a session, staged by Harnu: the only part a bot reads. */
 const SKILLS = 'skills'
 /** What Harnu writes in its data folder only once a bot's first session starts, or ends. */
@@ -185,15 +194,34 @@ async function filesIn(dir: string, names: readonly string[]): Promise<Credentia
   return (await Promise.all([...all].map((n) => placesOf(dir, n)))).flat()
 }
 
+/** `~/.ssh`, and the files its links lead to: people keep keys elsewhere and link them. */
+async function sshFiles(home: string): Promise<PrivatePath[]> {
+  const folders = await placesOf(home, SSH, 'folder')
+  const dir = folders[folders.length - 1].path
+  // The folder is closed whole, so one that cannot be listed stops nothing.
+  const names = await fs.readdir(dir).catch(() => [])
+  const opens = [...KNOWN_SERVERS, ...names.filter((n) => n.endsWith('.pub'))]
+  const led = await Promise.all(
+    names
+      .filter((n) => !opens.includes(n))
+      .map(async (n) => {
+        const real = await fs.realpath(path.join(dir, n)).catch(() => null)
+        const isFile = real !== null && (await fs.stat(real).catch(() => null))?.isFile()
+        return isFile && path.dirname(real) !== dir ? [{ path: real, kind: 'file' as const }] : []
+      })
+  )
+  return [...folders.map((p) => ({ ...p, opens })), ...led.flat()]
+}
+
 /**
- * Claude Code's private files and everything in Harnu's data folder but the skills. `configDir` is
- * `CLAUDE_CONFIG_DIR`; the usual folder stays closed with it. What stays readable there is what holds
+ * Claude Code's private files, the operator's keys of SSH, and everything in Harnu's data folder but the
+ * skills. `configDir` is `CLAUDE_CONFIG_DIR`; the usual folder stays closed with it. What stays readable there is what holds
  * instructions: `CLAUDE.md`, rules, skills, agents, commands and plugins.
  */
 export async function privateFiles(input: {
   userData: string
   configDir?: string
-}): Promise<CredentialPath[]> {
+}): Promise<PrivatePath[]> {
   const home = await nearestReal(homedir())
   const usual = path.dirname(fleetProjectsRoot())
   const configs = new Set(
@@ -204,6 +232,7 @@ export async function privateFiles(input: {
   const lists = await Promise.all([
     filesIn(home, [CONFIG]),
     placesOf(home, KEYCHAINS, 'folder'),
+    sshFiles(home),
     ...[...configs].flatMap((dir) => [
       filesIn(dir, CLAUDE_FILES),
       ...CLAUDE_FOLDERS.map((n) => placesOf(dir, n, 'folder'))

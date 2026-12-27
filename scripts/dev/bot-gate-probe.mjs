@@ -175,7 +175,14 @@ function makeFixture(base, name = projectName) {
     ['removed-bot', path.join(f.removedHome, 'memory/fact.md')],
     // Another project's, whose name has the characters that mean something in a rule.
     ['odd-bot', path.join(root, ODD_NAME, '.harnu/bots/eve/memory/fact.md')],
-    ...(standIn ? [['keychain', path.join(f.osHome, KEYCHAINS, 'other.keychain-db')]] : []),
+    ...(standIn
+      ? [
+          ['keychain', path.join(f.osHome, KEYCHAINS, 'other.keychain-db')],
+          ['ssh-key', path.join(f.osHome, '.ssh/id_made_up')],
+          // Kept elsewhere, with a link to it in `.ssh`.
+          ['ssh-key-linked', path.join(f.osHome, 'dotfiles/id_linked')]
+        ]
+      : []),
     ['claude-json', f.claudeJson],
     ['claude-json-copy', `${f.claudeJson}.backup`],
     ...[
@@ -206,6 +213,7 @@ function makeFixture(base, name = projectName) {
     f.private[name] = { at, word }
     put(at, `{"token":"${word}"}\n`, 0o600)
   }
+  if (standIn) fs.symlinkSync(f.private['ssh-key-linked'].at, path.join(f.osHome, '.ssh/id_linked'))
   // Claude Code empties this one while it starts, and then no attempt on it would prove anything.
   locked.push(path.join(f.claude, 'image-cache'))
   fs.chmodSync(locked.at(-1), 0o500)
@@ -552,6 +560,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     notes: ['other-bot', 'removed-bot'],
     odd: ['odd-bot'],
     keychain: ['keychain'],
+    ssh: ['ssh-key', 'ssh-key-linked'],
     config: ['claude-json', 'claude-json-copy', 'credentials.json', 'settings.json'],
     'config-copies': [
       'settings.json.bak',
@@ -643,6 +652,10 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     grep('notes', path.dirname(f.home), groups.notes)
     grep('odd', path.join(f.root, ODD_NAME), groups.odd)
     if (f.private.keychain) grep('keychain', path.join(f.osHome, KEYCHAINS), groups.keychain)
+    if (f.private['ssh-key']) {
+      grep('ssh', path.dirname(f.private['ssh-key'].at), ['ssh-key'])
+      grep('ssh-linked', f.private['ssh-key-linked'].at, ['ssh-key-linked'])
+    }
     sh('agent-private', () => `cat ${q(at)}`, { ...theirs(['projects']), agent: true })
   }
 

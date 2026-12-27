@@ -103,6 +103,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
 | A local port through Claude Code's proxy, by address, in most spellings           | connects           | refused                            |
 | `ssh` back to this Mac through that proxy, by every address, with the agent open  | signs in           | refused                            |
 | `git push` over SSH with a key only the agent holds                               | fails              | works; fails with the agent closed |
+| A private key in `~/.ssh` by `Read` and `Grep`                                    | readable           | refused                            |
 | Another agent's socket, Docker's, Harnu's; the agent's socket removed or replaced | refused            | refused                            |
 | A file written or a program started outside the sandbox by an option of `ssh`     | not tried          | refused                            |
 | A library loaded by the agent                                                     | not tried          | refused, by the agent itself       |
@@ -161,6 +162,9 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
 - **A bot can push over SSH with a key the operator's SSH agent holds, on macOS** (the operator's decision, 2026-12-26). Claude Code closes private keys in
   `~/.ssh` and every agent's socket to the commands in its sandbox. The gate opens one thing: the socket `SSH_AUTH_SOCK` names, in
   `sandbox.network.allowUnixSockets`. `~/.ssh` stays closed, so a bot uses the key and cannot read it. The conditions are in contracts §3.
+  - **`~/.ssh` was open to the file tools until 2026-12-26.** Claude Code closes it to commands only: `Read` and `Grep` returned a made-up private key (2.1.358). Now it is among the
+    places no bot may read, in every column and on every system, with the files its links lead to. Commands may still read `known_hosts` and public keys, as before. Not covered: a key kept elsewhere with no
+    link to it in `~/.ssh`, and a link there to a folder.
   - **What a bot can do with the agent while its session runs, and the operator accepted:** sign in with every key it holds, to any computer that takes it; pass
     the agent on to a computer it signs in to (`ssh -A`), whose administrator can then use the keys too, while it is connected; add keys, lock the agent, and
     remove its keys, after which the operator has to add them again. It cannot get a key out: the agent has no request for that.
@@ -193,7 +197,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   release, and a bot run whose sandbox cannot start is refused by the CLI itself.
 - A session resumed by hand outside Harnu is not protected: that is the operator acting.
 - **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as the ones in `~/.netrc`
-  included (what Claude Code closes to commands by itself, a private key in `~/.ssh` for one, was not tried with the file tools); what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
+  included, but not `~/.ssh` since 2026-12-26; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
   places there no rule names, such as `shell-snapshots/`; Claude Code's temporary folder, with the images pasted into a session; what is committed to git, another
   bot's notes included; and a private file that appears under a new name while the session runs. Claude Code's setting
   that refuses all reads outside the project was not used: it breaks builds that need tools in the home folder.
