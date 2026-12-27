@@ -70,7 +70,7 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/true'
 }))
 
 const realHome = process.env.HOME
@@ -1020,6 +1020,22 @@ describe('routines and unread', () => {
     await press('[data-action="back"]')
     expect(useAutomationsStore().nav).toEqual({ view: 'bot', id: row.bot.id })
     expect(focused()).toBe(part('routine-row').get('[data-row-main]').element)
+  })
+
+  it('a routine that could not start says why, whole, in place of its times', async () => {
+    const row = await made()
+    await openBot()
+    expect(part('routine-row').find('[data-warn]').exists()).toBe(false)
+    const bots = path.dirname(row.path)
+    for (let i = 0; i < 201; i++) await fs.mkdir(path.join(bots, `x${i}`))
+    await call('automations:runNow', (await stored()).automations[0].id)
+    await until(() => part('routine-row').find('[data-warn]').exists())
+    const why = part('routine-row').get('[data-warn]')
+    expect(why.text()).toBe(
+      `${bots} has too many folders that are no bot's, so Ada does not run. Delete the ones you do not need.`
+    )
+    expect(why.classes()).not.toContain('truncate')
+    expect(h.spawned).toEqual([])
   })
 
   it('Add makes a routine of this bot at once', async () => {

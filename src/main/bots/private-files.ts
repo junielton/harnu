@@ -5,8 +5,8 @@
  *
  * A list that is short without a word would leave a file open, so whatever cannot be listed throws
  * {@link Unlisted}, and the session does not start. The one exception is the bots folder of another project,
- * which may be on a disk that is away or that macOS keeps Harnu out of: it is closed whole instead, or one
- * such project would stop every bot.
+ * which may be on a disk that is away, or closed by macOS or by a bot of that project: it is closed whole
+ * instead, or one such project would stop every bot.
  */
 
 import { promises as fs, type Dirent } from 'node:fs'
@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
-import { generalHome, nearestReal } from './files'
+import { generalHome, lookAt, nameOf, nearestReal } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
 /** A place that could not be listed, so the list would be short. */
@@ -23,6 +23,14 @@ export class Unlisted extends Error {
     super(`cannot be listed: ${path}`)
   }
 }
+/** A project's bots folder with more folders than bots can have been there: one of them may make any number. */
+export class TooManyHomes extends Error {
+  constructor(readonly path: string) {
+    super(`too many folders: ${path}`)
+  }
+}
+/** Folders in one bots folder that no store or record names. Each is closed as a removed bot's home. */
+export const HOMES_LIMIT = 200
 const holds = (root: string, p: string): boolean => p === root || p.startsWith(root + path.sep)
 
 /** What is in `at`; nothing when there is no such folder. */
@@ -40,46 +48,59 @@ async function entriesOf(at: string): Promise<Dirent[]> {
 /** No folder there, for a bot as for Harnu. */
 export const ABSENT: readonly (string | undefined)[] = ['ENOENT', 'ENOTDIR', 'ELOOP']
 
-/**
- * The homes in `project`'s bots folder, or in the general one. A bot can write in a project, so a link it
- * planted there counts only when it leads to a home: else it could close any folder to every other bot.
- */
-async function homesIn(bots: string, own: string, project?: string): Promise<string[]> {
-  let at: string
-  let entries: Dirent[]
-  let inPlace = true
-  try {
-    at = await fs.realpath(bots)
-    entries = await fs.readdir(at, { withFileTypes: true })
-    if (project) inPlace = at === path.join(await fs.realpath(project), '.harnu', 'bots')
-  } catch (e) {
-    if (ABSENT.includes(errorCode(e))) return []
-    if (holds(bots, own)) throw new Unlisted(bots)
-    return [bots]
-  }
-  // One entry for the whole folder: homes can be committed, and then every worktree has them all.
-  const whole = inPlace && !holds(at, own) && entries.some((e) => e.isDirectory())
-  const homes = await Promise.all(
-    entries.map(async (e): Promise<string[]> => {
-      const named = path.join(at, e.name)
-      if (e.isDirectory() && inPlace) return [named]
-      if (!e.isDirectory() && !e.isSymbolicLink()) return []
-      const real = await fs.realpath(named).catch(() => null)
-      const rules = real && (await fs.stat(path.join(real, 'bot.md')).catch(() => null))
-      return real && rules ? [...new Set([named, real])] : []
-    })
-  )
-  return [...(whole ? [at] : []), ...homes.flat().filter((p) => !whole || !holds(at, p))]
+/** Whether one of `at` is a link. Throws for one that cannot be looked at. */
+async function anyLink(at: readonly string[]): Promise<boolean> {
+  const stats = await Promise.all(at.map(lookAt))
+  return stats.some((s) => s.isSymbolicLink())
 }
 
 /**
- * Every home on the disk except `own` (a real path): a removed bot keeps its folder and its notes, and no
- * store names it any more. A place `own` is inside of is left out too, or the bot would lose its own notes.
+ * The homes in `project`'s bots folder, or in the general one. A bot can write in a project, so a link there,
+ * or on the way there, says nothing: it could close any folder to every other bot, or make the list of every
+ * bot too long to start. A home behind a link is closed when the store or a session record names it.
  */
-export async function homesOnDisk(projects: Iterable<string>, own: string): Promise<string[]> {
+async function homesIn(
+  bots: string,
+  own: string,
+  named: ReadonlySet<string>,
+  project?: string
+): Promise<string[]> {
+  let at: string
+  let entries: Dirent[]
+  try {
+    if (project) {
+      const harnu = path.join(await fs.realpath(project), '.harnu')
+      bots = path.join(harnu, 'bots')
+      if (await anyLink([harnu, bots])) return []
+    }
+    at = await fs.realpath(bots)
+    entries = await fs.readdir(at, { withFileTypes: true })
+  } catch (e) {
+    if (ABSENT.includes(errorCode(e))) return []
+    if (holds(bots, own)) throw new Unlisted(bots)
+    return [await nameOf(bots)]
+  }
+  const homes = entries.filter((e) => e.isDirectory()).map((e) => path.join(at, e.name))
+  // One entry for the whole folder: homes can be committed, and then every worktree has them all.
+  if (!holds(at, own)) return homes.length > 0 ? [at] : []
+  if (homes.filter((p) => !named.has(p)).length > HOMES_LIMIT) throw new TooManyHomes(at)
+  return homes
+}
+
+/**
+ * Every home on the disk except `own` (a real path): a removed bot keeps its folder and its notes, and the
+ * store may not name it. A place `own` is inside of is left out too, or the bot would lose its own notes.
+ * `named` are the homes that are known already.
+ */
+export async function homesOnDisk(
+  projects: Iterable<string>,
+  own: string,
+  named: Iterable<string> = []
+): Promise<string[]> {
+  const known = new Set([own, ...named])
   const found = await Promise.all([
-    homesIn(path.dirname(generalHome('x')), own),
-    ...[...new Set(projects)].map((p) => homesIn(path.join(p, '.harnu', 'bots'), own, p))
+    homesIn(path.dirname(generalHome('x')), own, known),
+    ...[...new Set(projects)].map((p) => homesIn(path.join(p, '.harnu', 'bots'), own, known, p))
   ])
   return [...new Set(found.flat())].filter((p) => !holds(p, own))
 }
@@ -140,6 +161,7 @@ const SKILLS = 'skills'
 const WRITTEN_LATER: readonly (readonly [string, CredentialPath['kind']])[] = [
   ['bot-sessions', 'folder'],
   ['bot-folders', 'file'],
+  ['bot-gates', 'folder'],
   ['scheduler-runs', 'folder']
 ]
 

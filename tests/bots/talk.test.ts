@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
 import type { BotSaved, BotTalk } from '../../src/main/bots/ipc'
@@ -87,7 +87,7 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  resolveClaudePath: async (): Promise<string> => '/usr/bin/claude'
+  resolveClaudePath: async (): Promise<string> => '/usr/bin/true'
 }))
 vi.mock('../../src/main/claude-config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -201,12 +201,16 @@ async function bot(
   return { id: saved.row.bot.id, home: saved.row.path, routine: saved.row.routines[0] }
 }
 
+/** The rules Claude Code is started with: `--settings` names a file of Harnu's, read as it is now. */
+const settingsText = (argv: string[]): string =>
+  readFileSync(argv[argv.indexOf('--settings') + 1], 'utf8')
+
 const uuid = (n: number): string => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
 const recordsOf = (id: string): string => path.join(h.userDataDir, 'bot-sessions', id)
 
 /** What the gate's own hook does when a session starts: append what Claude Code gives it on stdin. */
 function startsNoted(argv: string[], sessionId: string, source: string): void {
-  const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]) as {
+  const settings = JSON.parse(settingsText(argv)) as {
     hooks: Record<string, { hooks: { command?: string }[] }[]>
   }
   const own = settings.hooks.SessionStart.flatMap((g) => g.hooks).filter((x) => x.command)
@@ -247,11 +251,11 @@ const TOOLS: Record<BotColumn, string> = {
 }
 const value = (argv: string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1]
 const denied = (argv: string[]): string[] =>
-  (JSON.parse(value(argv, '--settings')!) as { permissions: { deny: string[] } }).permissions.deny
+  (JSON.parse(settingsText(argv)) as { permissions: { deny: string[] } }).permissions.deny
 
 /** The whole gate of `column`, read off the command line, and nothing that could loosen it. */
 function expectGate(s: Spawned, column: BotColumn, home: string): void {
-  expect(s.command).toBe('/usr/bin/claude')
+  expect(s.command).toBe('/usr/bin/true')
   expect(value(s.args, '--tools')).toBe(TOOLS[column])
   expect(value(s.args, '--permission-mode')).toBe('default')
   expect(value(s.args, '--setting-sources')).toBe('')
@@ -267,7 +271,7 @@ function expectGate(s: Spawned, column: BotColumn, home: string): void {
 }
 /** Nothing of Claude started: the terminal prints `text` and ends. */
 function expectRefused(s: Spawned, text: string): void {
-  expect(s.command).not.toBe('/usr/bin/claude')
+  expect(s.command).not.toBe('/usr/bin/true')
   expect(s.args.join('\n')).toContain(text)
 }
 
@@ -514,69 +518,83 @@ describe('opens with the context', () => {
   })
 })
 
+/**
+ * For a test that starts five sessions or more, each with several programs of git and a shell: about a second on a
+ * Mac, up to two on a CI runner, and ten once, when that runner stalled.
+ */
+const MANY_STARTS = 30_000
+
 describe('carries the gate', () => {
-  it('at its start, on a resume, in a fork, after /clear and after a restart of Harnu', async () => {
-    for (const made of [await bot(), await generalBot()]) {
-      const { ok, folder, sessionId } = (await call('bots:talk', made.id)) as BotTalk
-      expect(ok).toBe(true)
-      const at = { cwd: folder }
-      const s = await terminal({ ...at, claudeSessionId: sessionId })
-      expectGate(s, 'talk', made.home)
-      expect(value(s.args, '--session-id')).toBe(sessionId)
-      expect(await recordFiles(made.id)).toHaveLength(1)
-      startsNoted(s.args, uuid(1), 'clear')
+  it(
+    'at its start, on a resume, in a fork, after /clear and after a restart of Harnu',
+    async () => {
+      for (const made of [await bot(), await generalBot()]) {
+        const { ok, folder, sessionId } = (await call('bots:talk', made.id)) as BotTalk
+        expect(ok).toBe(true)
+        const at = { cwd: folder }
+        const s = await terminal({ ...at, claudeSessionId: sessionId })
+        expectGate(s, 'talk', made.home)
+        expect(value(s.args, '--session-id')).toBe(sessionId)
+        expect(await recordFiles(made.id)).toHaveLength(1)
+        startsNoted(s.args, uuid(1), 'clear')
 
-      expectGate(await resume(sessionId, at), 'talk', made.home)
-      expectGate(await resume(uuid(1), at), 'talk', made.home)
-      const forked = await terminal({ ...at, kind: 'claude-fork', claudeSessionId: sessionId })
-      expectGate(forked, 'talk', made.home)
-      const fork = value(forked.args, '--session-id')!
-      await boot()
-      for (const id of [sessionId, uuid(1), fork])
-        expectGate(await resume(id, at), 'talk', made.home)
-      await fs.rm(recordsOf(made.id), { recursive: true })
-    }
-  })
+        expectGate(await resume(sessionId, at), 'talk', made.home)
+        expectGate(await resume(uuid(1), at), 'talk', made.home)
+        const forked = await terminal({ ...at, kind: 'claude-fork', claudeSessionId: sessionId })
+        expectGate(forked, 'talk', made.home)
+        const fork = value(forked.args, '--session-id')!
+        await boot()
+        for (const id of [sessionId, uuid(1), fork])
+          expectGate(await resume(id, at), 'talk', made.home)
+        await fs.rm(recordsOf(made.id), { recursive: true })
+      }
+    },
+    MANY_STARTS
+  )
 
-  it('the sandbox is checked at the start and at each resume: without one it is read only, and says so', async () => {
-    // On Linux it says what to install too, which the next test covers.
-    const was = process.platform
-    Object.defineProperty(process, 'platform', { value: 'darwin' })
-    onTestFinished(() => void Object.defineProperty(process, 'platform', { value: was }))
-    const rex = await bot()
-    await openWindow()
-    h.sandbox = NO_SANDBOX
-    const { spawned, sessionId } = await talkTo(rex.id)
-    expectGate(spawned, 'talk-no-sandbox', rex.home)
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-    expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
+  it(
+    'the sandbox is checked at the start and at each resume: without one it is read only, and says so',
+    async () => {
+      // On Linux it says what to install too, which the next test covers.
+      const was = process.platform
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      onTestFinished(() => void Object.defineProperty(process, 'platform', { value: was }))
+      const rex = await bot()
+      await openWindow()
+      h.sandbox = NO_SANDBOX
+      const { spawned, sessionId } = await talkTo(rex.id)
+      expectGate(spawned, 'talk-no-sandbox', rex.home)
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+      expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
 
-    // Between the press and the start, and between one start and the next, the computer can change.
-    h.sandbox = { ok: true }
-    expectGate(await resume(sessionId), 'talk', rex.home)
-    expect(await printed()).toBe('')
-    useUiStore().toasts.splice(0)
-    h.sandbox = NO_SANDBOX
-    expectGate(await resume(sessionId), 'talk-no-sandbox', rex.home)
-    expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
-    // Claude's own screen covers that line, so the window says it at each start too.
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-    useUiStore().toasts.splice(0)
-    const forked = await fork(sessionId)
-    expectGate(forked, 'talk-no-sandbox', rex.home)
-    expect(await printed()).toContain(READ_ONLY)
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-    useUiStore().toasts.splice(0)
+      // Between the press and the start, and between one start and the next, the computer can change.
+      h.sandbox = { ok: true }
+      expectGate(await resume(sessionId), 'talk', rex.home)
+      expect(await printed()).toBe('')
+      useUiStore().toasts.splice(0)
+      h.sandbox = NO_SANDBOX
+      expectGate(await resume(sessionId), 'talk-no-sandbox', rex.home)
+      expect((await printed()).split('\n')[0]).toContain(READ_ONLY)
+      // Claude's own screen covers that line, so the window says it at each start too.
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+      useUiStore().toasts.splice(0)
+      const forked = await fork(sessionId)
+      expectGate(forked, 'talk-no-sandbox', rex.home)
+      expect(await printed()).toContain(READ_ONLY)
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+      useUiStore().toasts.splice(0)
 
-    h.sandbox = { ok: true }
-    const talk = (await call('bots:talk', rex.id)) as BotTalk
-    expect(talk).not.toHaveProperty('notice')
-    h.sandbox = NO_SANDBOX
-    const late = await terminal({ claudeSessionId: talk.sessionId })
-    expectGate(late, 'talk-no-sandbox', rex.home)
-    expect(await printed()).toContain(READ_ONLY)
-    expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
-  })
+      h.sandbox = { ok: true }
+      const talk = (await call('bots:talk', rex.id)) as BotTalk
+      expect(talk).not.toHaveProperty('notice')
+      h.sandbox = NO_SANDBOX
+      const late = await terminal({ claudeSessionId: talk.sessionId })
+      expectGate(late, 'talk-no-sandbox', rex.home)
+      expect(await printed()).toContain(READ_ONLY)
+      expect(toasts()).toEqual([`warning | ${READ_ONLY}`])
+    },
+    MANY_STARTS
+  )
 
   it('on Linux it also says what to install', async () => {
     const rex = await bot()

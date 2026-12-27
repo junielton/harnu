@@ -102,7 +102,7 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
    ones Harnu passes.
 2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
    files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
-   start, and the files Harnu reads a worktree's setup from. **Protected from
+   start, or is made later beside two or more others, and the files Harnu reads a worktree's setup from. **Protected from
    reading:** the files that hold a Harnu server credential, the companion's included. Since 2026-12-25 also the homes
    of other bots, Claude Code's private files and everything in Harnu's data folder but its skills. The list is made from
    the disk at each start, resume and fork, and a session whose list cannot be made does not start.
@@ -140,17 +140,77 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
 - On macOS a bot's commands cannot use `gh`, so it can push a branch with `git` but not open a pull request.
 - Since 2026-12-25 the keychains of macOS are closed to a bot's commands, all of them: the sandbox closes places, not single
   passwords. Measured before and after, with a throwaway keychain: `git push` over HTTPS with the password in the keychain worked
-  and no longer does, and `gh` finds no sign-in. HTTPS as such, and a push over SSH with a key file, work as before. Claude Code itself
+  and no longer does, and `gh` finds no sign-in. HTTPS as such works as before. Claude Code itself
   still signs in from the keychain, because it asks outside the sandbox. The alternative was to leave Claude Code's sign-in readable by one command.
+- **A bot cannot push over SSH the usual way** (measured on macOS, 2026-12-26, 2.1.358). Claude Code itself closes private keys in `~/.ssh`,
+  `~/.aws/credentials` and the socket of an SSH agent to every command in its sandbox (by its documentation since 2.1.341), so a push fails with a key in `~/.ssh` and with one an
+  agent holds. A key file in another folder works. Harnu opens neither. Two settings would: the agent's socket in
+  `sandbox.network.allowUnixSockets`, with which a bot can use the key and not copy it, or `~/.ssh` in `sandbox.filesystem.allowRead`, with which it can
+  read the key. The operator decides.
 - The operator's own Claude settings, plugins and MCP servers do not load in Talk.
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
   release, and a bot run whose sandbox cannot start is refused by the CLI itself.
 - A session resumed by hand outside Harnu is not protected: that is the operator acting.
-- **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as `~/.ssh`
-  included; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
+- **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as the ones in `~/.netrc`
+  included (what Claude Code closes to commands by itself, a private key in `~/.ssh` for one, was not tried with the file tools); what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
   places there no rule names, such as `shell-snapshots/`; Claude Code's temporary folder, with the images pasted into a session; what is committed to git, another
   bot's notes included; and a private file that appears under a new name while the session runs. Claude Code's setting
   that refuses all reads outside the project was not used: it breaks builds that need tools in the home folder.
 - A bot cannot open its own old sessions, or a tool result so long that Claude Code put it in a file.
-- The list makes `--settings` longer. With 60 worktrees and 1,000 projects it was 163 KB, and a session with one command took
-  1.5 s instead of 0.6 s. macOS takes that. Linux allows 128 KiB for one argument, so there such a session would not start.
+- **The settings are in a file since 2026-12-26**, one for each session, in Harnu's data folder, which no bot can read or write.
+  As an argument they grew with every worktree and project, and Linux allows 128 KiB for one. Harnu writes the file as the last step
+  before a start, resume or fork, reads it back, and starts nothing when it is not word for word the gate. Claude Code reads it once, when
+  it starts. The file is removed when the session ends; one left by a Harnu that was cut off is removed a day later. The
+  alternative, shorter rules alone, still grows with the projects.
+- **Each command carries the sandbox's rules again**, so the file alone was not enough. Worktrees in one folder share their
+  `Edit` rules through a pattern, which also closes one made later, and a place inside a closed folder is not named again. The
+  sandbox's own list names each place: on Linux it takes no pattern for writing. Measured on macOS with 2.1.358:
+
+  | Worktrees / projects / bots in them | Rules, before | after   | One command, before | after                                |
+  | ----------------------------------- | ------------- | ------- | ------------------- | ------------------------------------ |
+  | 60 / 200 / 10                       | 99 KiB        | 53 KiB  | 164 KiB             | 160 KiB                              |
+  | 60 / 200 / 200                      | 216 KiB       | 110 KiB | 430 KiB             | 311 KiB                              |
+  | 100 / 1,000 / 200                   | 272 KiB       | 137 KiB | 495 KiB             | 375 KiB                              |
+  | 0 / 1,000 / 1,000                   | 624 KiB       | 309 KiB | does not run        | 852 KiB, runs                        |
+  | 100 / 1,000 / 1,000                 | 766 KiB       | —       | does not run        | the bot does not start, and says why |
+
+  The rules were the longest argument before; now that is a path. Longer paths make all of it longer.
+
+- **There is still a limit, and Harnu says so before it starts anything:** a settings file over 2 MiB, which Claude Code refuses
+  (measured); on macOS about 800 KiB of sandbox rules, because a command, its rules and its environment share 1 MiB; on Linux
+  2,500 mounts, because the sandbox stops at 3,000. A closed place is one, and so is each folder above it in the folder the session works in: about 270
+  worktrees. Claude Code's own public generator (sandbox-runtime 0.0.84) makes 7,747 of its 9,000 arguments for 280 worktrees that have all seven
+  files, and refuses 330. Nothing was run on Linux. An older Claude Code passes all mounts in one argument on Linux, and there 128 KiB is the limit for them too.
+- **What Claude Code signs in with is hidden from a bot's commands** (2026-12-26): ten variables such as `ANTHROPIC_API_KEY` and
+  `CLAUDE_CODE_OAUTH_TOKEN`, through the sandbox's `credentials` setting. A read-only routine and a Talk without a sandbox run no commands, and in
+  every session the file tools may not read `/proc`, where Linux shows the environment of a process. Claude Code itself still signs in
+  with such a key. The alternative, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, also takes away what a project needs (`NPM_TOKEN`,
+  `SSH_AUTH_SOCK`), and by its documentation it opens `~/.ssh` and `~/.aws` on Linux. Every other variable, `AWS_SECRET_ACCESS_KEY` for example,
+  stays visible.
+- **One bot cannot stop the bots of other projects** (2026-12-26). A folder that cannot be looked at is closed by its name. Links in a
+  `bots` folder say nothing, unless the store or a session record names the home. More than 200 folders there that belong to no known bot stop only the
+  bots of that project; their routines wait, without a failed run, and go on by themselves when the folders are gone.
+- **Harnu gives itself back the right to open a folder another bot closed** (2026-12-26). A bot with a shell can take it away anywhere in its project,
+  and so stop the other bots there, and those of a project inside it. Before a bot starts, and never when bots are only listed, Harnu looks at the folders from the
+  outermost project a bot works in down to the starting bot's `.harnu/bots` and to the folder it works in, and opens the ones it cannot open. A folder above every such project, and the
+  home of a bot, are left as they are. A link is never followed, and each folder is changed by a name that a swap cannot move. What else is set on the folder stays: its
+  other rights, setgid and sticky, and on macOS every entry of its list of rights (ACL) but the denied `list` and `search`. The locks `uchg` and `uappnd` of macOS are taken away. So a
+  folder in a bot's project that the operator closed on purpose is open again after a bot in it, or below it, starts.
+  - **A known loss:** a list of rights of macOS can deny reading the list itself. No entry of such a list can be seen or taken out, so all of it goes, and
+    Harnu's log names the folder. This uses a name (`/.nofollow/…`) that not every macOS has; without it the list stays. Such a list stays on a
+    folder that can still be opened, with two exceptions, where it would still keep the other bots from starting. One is the folder a session works in and
+    the ones on the way to it: git, with Harnu's guard, looks at each of them and stops at one it may not look at. The other is the way to the bot's home,
+    when the home cannot be read by its path: a denied `readattr` hides what is below a folder that still opens. Harnu tries to read the home and does not
+    judge the list, so any other right that does the same is covered. Then every list on that way that hides itself goes, not only the one that did it.
+    Measured on macOS 26: each of the 13 rights a folder has, and each pair of them, on every folder of the way and beside it, 1,274 starts, none stopped.
+  - **What is left, undecided:** Harnu opens the folders once, before a start. A program a bot leaves running after its session can close them again, over and
+    over. Measured on macOS: with no pause between two closings, 0 of 40 starts worked, for the other bots of the project and for those of a project inside it
+    alike; with a pause of 0.2 seconds, 36 and 38 of 40. The message names the folder Harnu could not read, not the cause, and bots of projects outside it are not reached. Nothing is built against
+    it here: whether Harnu should end what a bot's session leaves running is the operator's decision.
+  - **Also left:** a program of a bot can give a folder such a list and then lock it. The tools of macOS cannot undo that, so it still stops the other
+    bots there, and the message names the folder. A listing can show a bot as unreadable until its next start.
+- **A program that does not run is told before the terminal opens** (2026-12-26). The terminal library of macOS ends such a session without a word, so Harnu first looks
+  whether Claude Code is there and may run. On Linux the library prints a line of its own, `execvp(3) failed.: …`; Harnu knows a session that said
+  exactly that line and nothing else, and adds the reason in its own words. A bot that starts a child gets the refusal at once, with its code. **What is left:** on
+  macOS, a program that is there and may run, but that the system still ends at once, shows only the end of the session. A card whose child was refused at
+  that point stays in progress, and only the child's terminal says why.

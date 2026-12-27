@@ -34,7 +34,14 @@ import {
   type TextPart
 } from '../lib/bot-changes'
 import { useChangeReview } from '../lib/change-review'
-import { blockedText, causeOf, placeOf, routineToSave, usefulAge } from '../lib/bots-view'
+import {
+  blockedText,
+  causeOf,
+  notStartedText,
+  placeOf,
+  routineToSave,
+  usefulAge
+} from '../lib/bots-view'
 import { folderHue, folderInitial } from '../lib/folder-hue'
 import { useAutomationsStore } from '../stores/automations'
 import { useBotsStore } from '../stores/bots'
@@ -299,6 +306,9 @@ onMounted(() => {
 
 // ── Routines ─────────────────────────────────────────────────────────────────────────────────────
 const routines = computed(() => automations.items.filter((a) => a.ownerBot === props.row.bot.id))
+/** Why a routine did not start. The strip says it already for a bot that is blocked itself. */
+const notStarted = (a: (typeof routines.value)[number]): string =>
+  blocked.value ? '' : notStartedText(a, translate)
 const routineAsk = computed(() => ({
   ...(props.row.bot.home === 'repo' ? { folder: props.row.bot.folder } : {}),
   place: placeOf(props.row, props.nameOf)
@@ -715,7 +725,13 @@ const CAPTION = 'text-[11px] leading-4 text-text-3'
               @click="automations.openRoutine(a.id, row.bot.id)"
             >
               <span class="max-w-full group-hover:underline" :class="NAME">{{ a.name }}</span>
-              <span class="max-w-full truncate" :class="CAPTION">{{
+              <span
+                v-if="notStarted(a)"
+                data-warn=""
+                class="max-w-full text-[11px] leading-4 [overflow-wrap:anywhere] text-warning"
+                >{{ notStarted(a) }}</span
+              >
+              <span v-else class="max-w-full truncate" :class="CAPTION">{{
                 describeAutomation(a, translate, 'row')
               }}</span>
             </button>
