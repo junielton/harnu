@@ -2478,13 +2478,19 @@ const api = {
   // Stream: a client's tool call is held for the operator.
   onApprovalPending: (cb: (a: PendingApprovalWire) => void): (() => void) =>
     subscribe('hook:approval:pending', cb),
-  // Stream: a held call left the queue: answered in Harnu, timed out, or its session ended.
+  // Stream: a held call left the queue: answered in Harnu or in the client, timed out, or its session ended.
   onApprovalResolved: (
     cb: (p: { requestId: string; by: ApprovalResolvedBy }) => void
   ): (() => void) => subscribe('hook:approval:resolved', cb),
-  // Answer a held call. { ok: false } = it already settled (a late click answers nothing).
-  hookRespond: (requestId: string, decision: 'allow' | 'deny'): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('hook:respond', { requestId, decision }),
+  // Answer a held call. { ok: false } = the click answered nothing, and `reason` says why. No reason =
+  // the request already timed out (a hook row's late click).
+  hookRespond: (
+    requestId: string,
+    decision: 'allow' | 'deny'
+  ): Promise<{
+    ok: boolean
+    reason?: 'expired' | 'closed' | 'answered-in-client' | 'not-offered' | 'failed'
+  }> => ipcRenderer.invoke('hook:respond', { requestId, decision }),
   // The calls held now (re-hydrates the queue after a renderer reload).
   approvalsList: (): Promise<PendingApprovalWire[]> => ipcRenderer.invoke('hook:approvals:list'),
 

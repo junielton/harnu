@@ -10300,8 +10300,9 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 
 #### Needs you rows
 
-- **Approval row (`ApprovalRow`, T545 stp-18):** a tool call a **Copilot or Antigravity** session's
-  hook holds for the operator. Claude Code sessions never get one: Harnu does not answer Claude's
+- **Approval row (`ApprovalRow`, T545 stp-18 and F2):** a tool call held for the operator. There are two
+  kinds, drawn the same: a **hook row**, held by a **Copilot or Antigravity** session's hook, and an
+  **event row**, a request a client raised over its own connection and holds itself. Claude Code sessions never get one: Harnu does not answer Claude's
   permission prompts, which are asked in Claude's own UI. Amber dot `bg-warning` (7px, centred on the
   first text line: `margin-top: 5px`) beside one column that holds, top to bottom (`gap: 6px`):
   1. the **tool call** (`shell(rm -rf build)`: a technical string, **untranslated**, mono `12.5px` /
@@ -10314,16 +10315,27 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
      under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
   3. **Allow** and **Deny**, left-aligned with the text, wrapping if the column is too narrow for both.
-     Each carries an `aria-label` naming the call and the folder.
+     Each carries an `aria-label` naming the call and the folder. A hook row always shows both. An
+     event row shows only what its client offers: both, one of them, or neither; with neither, this
+     line is not drawn and only the body acts.
 
   Clicking the **body** (the two text blocks) opens the session's tab (inspection).
 
-- **Short window:** an approval waits **3.5 s** for an answer (the shared Inbox window), well inside
+- **Short window (hook rows only):** a hook row waits **3.5 s** for an answer (the shared Inbox window), well inside
   each client's own hook limit. With no answer in time, or on any error, Harnu answers nothing and the
   client asks in its own prompt. The row leaves on Allow, Deny, the timeout and the session's end
   alike; a click on a row that already left answers nothing and shows the info toast "That request
   already timed out. The client asked in its own prompt." The dock is the **fast path while you are
   watching**, not a respond-whenever queue.
+- **No window (event rows):** an event row has no time limit. It waits until the operator answers it, the
+  client settles it, or the session ends. Harnu never answers it on its own.
+- **A click that answers nothing** shows one info toast that says why. A hook row has only the "already
+  timed out" text above. An event row has:
+  - answered in the client first: "That request was already answered in the client."
+  - an answer the client does not offer: "Harnu can't give that answer here. Answer it in the client."
+    The row comes back.
+  - the answer could not be sent: "Harnu couldn't send your answer. Answer it in the client."
+  - the row already closed: "That request is closed. The client settled it, or the session ended."
 - **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session (a held approval wins,
   so a session is never both). The whole row is one `<button>` (padding
   `10px 16px`, gap 10px, hover `--surface-2`): a 7px amber dot, then one column
