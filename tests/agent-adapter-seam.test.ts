@@ -12,9 +12,11 @@
  * `new Set(['claude']).has(provider)`), and a `case` literal inside a `switch` on one, fail with their
  * file:line, anywhere in `src/` outside `src/main/providers/`.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, expectTypeOf } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import * as path from 'node:path'
+import ts from 'typescript'
+import type { AdapterContext, ServerPort } from '../src/shared/agent-adapter'
 
 const ROOT = path.resolve(__dirname, '..')
 const SRC = path.join(ROOT, 'src')
@@ -203,5 +205,54 @@ describe('no provider id is compared to a literal outside providers/ (ADR-0028 Â
       expect(TESTS_PROVIDER_MEMBERSHIP.test(fine), fine).toBe(false)
     }
     expect(providerSwitchCases(code("switch (kind) {\n  case 'claude-new':\n}"))).toEqual([])
+  })
+})
+
+describe('the seam types stay pure (T545 F3)', () => {
+  /**
+   * vitest strips types and the tests are outside the typecheck projects, so the assertion below is
+   * compiled here, with no ambient types: a Node or Electron name in the seam would not resolve.
+   */
+  function compileErrors(probe: string): string[] {
+    const file = path.join(SRC, 'shared/__seam-type-probe.ts')
+    const options: ts.CompilerOptions = {
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: [],
+      target: ts.ScriptTarget.ES2022,
+      lib: ['lib.es2022.d.ts'],
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler
+    }
+    const host = ts.createCompilerHost(options)
+    const { getSourceFile, fileExists, readFile } = host
+    host.fileExists = (f) => f === file || fileExists(f)
+    host.readFile = (f) => (f === file ? probe : readFile(f))
+    host.getSourceFile = (f, languageVersion, ...rest) =>
+      f === file
+        ? ts.createSourceFile(f, probe, languageVersion)
+        : getSourceFile.call(host, f, languageVersion, ...rest)
+    return ts
+      .getPreEmitDiagnostics(ts.createProgram([file], options, host))
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))
+  }
+
+  it('AdapterContext offers an optional server port with no Node type', () => {
+    expectTypeOf<AdapterContext['servers']>().toEqualTypeOf<ServerPort | undefined>()
+    expect(
+      compileErrors(`
+        import type { AdapterContext, ServerPort } from './agent-adapter'
+        type Same<A, B> =
+          (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+        export const servers: Same<AdapterContext['servers'], ServerPort | undefined> = true
+        export const verbs: Same<keyof ServerPort, 'acquire' | 'release' | 'onExit' | 'servers'> = true
+      `)
+    ).toEqual([])
+  })
+
+  it('agent-adapter.ts imports neither Node nor Electron', () => {
+    const lines = code(readFileSync(path.join(SRC, 'shared/agent-adapter.ts'), 'utf8'))
+    expect(lines.filter((l) => /\bfrom\s+['"](?:node:|electron)/.test(l))).toEqual([])
   })
 })
