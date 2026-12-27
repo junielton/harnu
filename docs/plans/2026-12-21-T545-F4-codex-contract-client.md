@@ -132,7 +132,8 @@ export class CodexRpcError extends Error {
 }
 
 export interface CodexNotification { method: string; params: unknown }
-export interface CodexServerRequest { id: number | string; method: string; params: unknown }
+export interface CodexServerRequest { id: number | string; token: number; method: string; params: unknown }
+export type CodexRequestRef = Pick<CodexServerRequest, 'id' | 'token'>
 
 /** The socket the client talks over. The real one wraps `ws`; tests pass a fake. */
 export interface CodexSocket {
@@ -165,9 +166,9 @@ export interface CodexRpcClient {
   connect(): Promise<void>
   request<T = unknown>(method: string, params?: unknown, opts?: { timeoutMs?: number }): Promise<T>
   notify(method: string, params?: unknown): void
-  /** Answer a server request (an approval, later). */
-  respond(id: number | string, result: unknown): void
-  respondError(id: number | string, code: number, message: string): void
+  /** Answer a server request (an approval, later), once and on the connection that asked. */
+  respond(request: CodexRequestRef, result: unknown): void
+  respondError(request: CodexRequestRef, code: number, message: string): void
   close(): void
   stats(): { sent: number; received: number; droppedDeltas: number; badFrames: number }
 }
@@ -183,6 +184,11 @@ Classification of an incoming frame (Codex omits `"jsonrpc"` on what it sends, F
 3. Has `id` and `method`: a server request → `onServerRequest`.
 4. Has `method` and no `id`: a notification. In `CODEX_DELTA_METHODS`: `droppedDeltas += 1`, drop. Else → `onNotification`.
 5. Anything else: `badFrames += 1`, drop.
+
+An answer names the request it answers by `id` and `token` (unique per asking, for the client's life). Ids belong to
+one app-server process, so a new connection can reuse one: an answer to a request of a lost connection, or a second
+answer to one request, is not sent. Discarding held requests on `reconnected` alone would not be enough, since a new
+request can arrive before that event.
 
 Outgoing frames always carry `"jsonrpc": "2.0"` (F1 sent it and Codex accepted it).
 
@@ -404,8 +410,10 @@ options are merged into `options`; `help-resume.txt` gives `resume`'s options, m
     `CodexRpcError` `code: 'RPC_ERROR'`, `rpcCode: -32600`, `message: 'bad'`.
   - `a request times out`: no answer within 30 000 ms → `TIMEOUT` with the exact message; a late answer is then a
     `badFrame`, not a throw.
-  - `respond and respondError send a server request's answer`: `respond(7, { decision: 'accept' })` sends
-    `{"jsonrpc":"2.0","id":7,"result":{"decision":"accept"}}`; a string id round-trips as a string.
+  - `respond and respondError send a server request's answer`: `respond(request, { decision: 'decline' })` sends
+    `{"jsonrpc":"2.0","id":…,"result":{"decision":"decline"}}` with the request's id; a string id round-trips as a
+    string.
+  - `a request is answered once`, and `an old Allow never approves a new request that reuses its id`.
   - `a non-JSON frame is counted and never logged`: frame `"secret-token"` → `badFrames === 1`; no `log` call's
     text contains `secret-token`.
   - `a drop rejects in-flight requests, reconnects, runs the handshake again, and resumes`: close the socket with

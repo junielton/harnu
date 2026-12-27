@@ -5,9 +5,11 @@
  * The client owns one connection at a time. Requests made before the handshake is done are queued
  * and sent after it, in order; the handshake itself is the one caller that sends while connecting.
  * An unexpected close rejects what is in flight, then reconnects on a fixed backoff and runs the
- * handshake again. An answer to a server request of the lost connection is not sent: ids belong to
- * one app-server process, so it could land on a different request. A caller that holds approvals
- * open must discard them on `reconnected`, since a new request may reuse an old id. Delta notifications are dropped here, at the socket: nothing above reads them.
+ * handshake again.
+ *
+ * An answer names the server request it answers, by the request's `token`, not only by its `id`:
+ * ids belong to one app-server process, so a new connection can ask for something else under an old
+ * id. An answer to a request of a lost connection, or a second answer to one request, is not sent. Delta notifications are dropped here, at the socket: nothing above reads them.
  * A frame's text is never logged: it can hold what the user typed or a secret.
  */
 import { connect as netConnect } from 'node:net'
@@ -35,9 +37,14 @@ export interface CodexNotification {
 
 export interface CodexServerRequest {
   id: number | string
+  /** Unique to this one asking, for the client's life. An answer must carry it. */
+  token: number
   method: string
   params: unknown
 }
+
+/** What an answer names: a {@link CodexServerRequest} as it was received. */
+export type CodexRequestRef = Pick<CodexServerRequest, 'id' | 'token'>
 
 /** The socket the client talks over. The real one wraps `ws`; tests pass a fake. */
 export interface CodexSocket {
@@ -69,9 +76,9 @@ export interface CodexRpcClient {
   connect(): Promise<void>
   request<T = unknown>(method: string, params?: unknown, opts?: { timeoutMs?: number }): Promise<T>
   notify(method: string, params?: unknown): void
-  /** Answer a server request (an approval, later). */
-  respond(id: number | string, result: unknown): void
-  respondError(id: number | string, code: number, message: string): void
+  /** Answer a server request (an approval, later), once and on the connection that asked. */
+  respond(request: CodexRequestRef, result: unknown): void
+  respondError(request: CodexRequestRef, code: number, message: string): void
   close(): void
   stats(): { sent: number; received: number; droppedDeltas: number; badFrames: number }
 }
@@ -137,7 +144,7 @@ const disconnected = (method: string): CodexRpcError =>
   new CodexRpcError('DISCONNECTED', `The connection to Codex closed before it answered ${method}.`)
 
 export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClient {
-  const open = opts.openSocket ?? openWebSocket
+  const openSocket = opts.openSocket ?? openWebSocket
   const delays = opts.reconnectDelaysMs ?? RECONNECT_DELAYS_MS
   const counts = { sent: 0, received: 0, droppedDeltas: 0, badFrames: 0 }
   /** Every request not yet settled, queued or sent. */
@@ -154,9 +161,9 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
   let waiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = []
   /** Fails the open wait of the attempt in progress. */
   let abortOpen: ((err: Error) => void) | null = null
-  /** Server request ids not answered yet: of this connection, and of one that was lost. */
-  const asked = new Set<number | string>()
-  const lost = new Set<number | string>()
+  /** The current connection's unanswered server requests: id to the token of that asking. */
+  const unanswered = new Map<number | string, number>()
+  let nextToken = 1
 
   const isDead = (): boolean => state === 'closed' || state === 'gave-up'
 
@@ -229,17 +236,12 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     }
   }
 
-  function loseServerRequests(): void {
-    for (const id of asked) lost.add(id)
-    asked.clear()
-  }
-
-  function answer(id: number | string, body: Record<string, unknown>): void {
-    if (lost.has(id)) {
-      opts.log.warn('[codex-rpc] dropped an answer to a request from a lost connection')
+  function answer({ id, token }: CodexRequestRef, body: Record<string, unknown>): void {
+    if (unanswered.get(id) !== token) {
+      opts.log.warn('[codex-rpc] dropped an answer to a request that is no longer open')
       return
     }
-    asked.delete(id)
+    unanswered.delete(id)
     write({ id, ...body })
   }
 
@@ -275,9 +277,9 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     const { method, params } = frame
     if (hasId) {
       const id = frame.id as number | string
-      asked.add(id)
-      lost.delete(id)
-      return guard('server request', () => opts.onServerRequest({ id, method, params }))
+      const token = nextToken++
+      unanswered.set(id, token)
+      return guard('server request', () => opts.onServerRequest({ id, token, method, params }))
     }
     if (CODEX_DELTA_METHODS.has(method)) {
       counts.droppedDeltas++
@@ -292,8 +294,8 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
     request: <T>(method: string, params?: unknown, o?: { timeoutMs?: number }) =>
       send(method, params, o?.timeoutMs ?? timeout, true) as Promise<T>,
     notify: (method, params) => write({ method, ...(params === undefined ? {} : { params }) }),
-    respond: (id, result) => answer(id, { result }),
-    respondError: (id, code, message) => answer(id, { error: { code, message } }),
+    respond: (request, result) => answer(request, { result }),
+    respondError: (request, code, message) => answer(request, { error: { code, message } }),
     close: () => client.close(),
     stats: () => ({ ...counts })
   }
@@ -301,7 +303,7 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
 
   /** One attempt: a new socket, then the handshake, then the queue. */
   async function attempt(): Promise<void> {
-    const s = open(opts.socketPath)
+    const s = openSocket(opts.socketPath)
     socket = s
     isOpen = false
     let failOpen: (err: Error) => void = () => undefined
@@ -323,7 +325,7 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       if (socket !== s) return
       socket = null
       isOpen = false
-      loseServerRequests()
+      unanswered.clear()
       failOpen(closedError())
       dropped()
     })
@@ -343,7 +345,7 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       if (socket === s) {
         socket = null
         isOpen = false
-        loseServerRequests()
+        unanswered.clear()
         s.close()
         rejectPending((method) => disconnected(method), true)
       }
@@ -416,8 +418,8 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
       else if (!isDead()) queue.push({ frame })
     },
     // A server request belongs to the connection that asked: with none open, there is nobody to tell.
-    respond: (id, result) => answer(id, { result }),
-    respondError: (id, code, message) => answer(id, { error: { code, message } }),
+    respond: (request, result) => answer(request, { result }),
+    respondError: (request, code, message) => answer(request, { error: { code, message } }),
     close() {
       if (state === 'closed') return
       state = 'closed'
