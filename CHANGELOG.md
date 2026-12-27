@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-26
 
+### Added
+
+- Experimental: the first piece of Codex CLI support, off and hidden by default. Harnu can find Codex, read its version without touching your Codex settings, and check it against the version it was tested with. It does not start Codex sessions yet.
+
 ### Changed
 
 - **Groundwork for agent clients that run their own background server.** Harnu can now start such a server, share it between sessions, and stop it, with everything it started, when the last session using it ends or Harnu quits. Nothing is visible yet: Codex CLI support uses it in a later update.
