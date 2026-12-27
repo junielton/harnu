@@ -237,7 +237,7 @@ export function createCodexRpcClient(opts: CodexRpcClientOptions): CodexRpcClien
   }
 
   function answer({ id, token }: CodexRequestRef, body: Record<string, unknown>): void {
-    if (unanswered.get(id) !== token) {
+    if (!unanswered.has(id) || unanswered.get(id) !== token) {
       opts.log.warn('[codex-rpc] dropped an answer to a request that is no longer open')
       return
     }
