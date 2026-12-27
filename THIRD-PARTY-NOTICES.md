@@ -240,7 +240,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## npm packages (228)
+## npm packages (230)
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -277,11 +277,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @codemirror/view | 6.44.2 | MIT |
 | @electron-toolkit/preload | 3.0.2 | MIT |
 | @electron-toolkit/utils | 4.0.0 | MIT |
-| @hono/node-server | 1.19.17 | MIT |
-| @intlify/core-base | 11.4.6 | MIT |
-| @intlify/devtools-types | 11.4.6 | MIT |
-| @intlify/message-compiler | 11.4.6 | MIT |
-| @intlify/shared | 11.4.6 | MIT |
+| @hono/node-server | 2.1.13 | MIT |
+| @intlify/core-base | 11.5.2 | MIT |
+| @intlify/devtools-types | 11.5.2 | MIT |
+| @intlify/message-compiler | 11.5.2 | MIT |
+| @intlify/shared | 11.5.2 | MIT |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | @lezer/common | 1.5.7 | MIT |
 | @lezer/css | 1.3.9 | MIT |
@@ -298,7 +298,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @lezer/yaml | 1.0.4 | MIT |
 | @lucide/vue | 1.88.0 | ISC |
 | @marijn/find-cluster-break | 1.0.4 | MIT |
-| @modelcontextprotocol/sdk | 1.29.0 | MIT |
+| @modelcontextprotocol/sdk | 1.32.3 | MIT |
 | @types/hast | 3.0.5 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
 | @types/unist | 3.0.3 | MIT |
@@ -330,8 +330,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | ajv-formats | 3.0.1 | MIT |
 | argparse | 2.0.1 | Python-2.0 |
 | birpc | 2.9.0 | MIT |
-| body-parser | 2.3.0 | MIT |
-| builder-util-runtime | 9.7.0 | MIT |
+| body-parser | 2.4.0 | MIT |
+| builder-util-runtime | 9.7.1 | MIT |
 | bytes | 3.1.2 | MIT |
 | call-bind-apply-helpers | 1.0.2 | MIT |
 | call-bound | 1.0.4 | MIT |
@@ -339,21 +339,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | content-disposition | 1.1.0 | MIT |
 | content-type | 1.0.5 | MIT |
 | content-type | 2.0.0 | MIT |
+| content-type | 2.1.0 | MIT |
 | cookie | 0.7.2 | MIT |
 | cookie-signature | 1.2.2 | MIT |
 | copy-anything | 4.0.5 | MIT |
 | cors | 2.8.6 | MIT |
 | crelt | 1.0.7 | MIT |
-| cross-spawn | 7.0.6 | MIT |
+| cross-spawn | 7.1.2 | MIT |
 | csstype | 3.2.3 | MIT |
 | debug | 4.4.3 | MIT |
 | depd | 2.0.0 | MIT |
 | dequal | 2.0.3 | MIT |
 | devlop | 1.1.0 | MIT |
-| dompurify | 3.4.16 | (MPL-2.0 OR Apache-2.0) |
+| dompurify | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
-| electron-updater | 6.8.11 | MIT |
+| electron-updater | 6.8.12 | MIT |
 | encodeurl | 2.0.0 | MIT |
 | entities | 4.5.0 | BSD-2-Clause |
 | entities | 7.0.1 | BSD-2-Clause |
@@ -368,7 +369,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | express | 5.2.1 | MIT |
 | express-rate-limit | 8.5.2 | MIT |
 | fast-deep-equal | 3.1.3 | MIT |
-| fast-uri | 3.1.8 | BSD-3-Clause |
+| fast-uri | 3.1.9 | BSD-3-Clause |
 | finalhandler | 2.1.1 | MIT |
 | forwarded | 0.2.0 | MIT |
 | fresh | 2.0.0 | MIT |
@@ -382,13 +383,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | has-symbols | 1.1.0 | MIT |
 | hasown | 2.0.4 | MIT |
 | highlight.js | 11.11.2 | BSD-3-Clause |
-| hono | 4.13.13 | MIT |
+| hono | 4.13.27 | MIT |
 | hookable | 5.5.3 | MIT |
 | http-errors | 2.0.1 | MIT |
-| iconv-lite | 0.7.2 | MIT |
+| iconv-lite | 0.7.3 | MIT |
 | ignore | 7.0.6 | MIT |
 | inherits | 2.0.4 | ISC |
-| ip-address | 10.7.3 | MIT |
+| ip-address | 10.7.7 | MIT |
 | ipaddr.js | 1.9.1 | MIT |
 | is-promise | 4.0.0 | MIT |
 | is-what | 5.5.0 | MIT |
@@ -400,13 +401,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | jsonc-parser | 3.3.1 | MIT |
 | jsonfile | 6.2.1 | MIT |
 | lazy-val | 1.0.5 | MIT |
-| linkify-it | 5.0.2 | MIT |
+| linkify-it | 5.0.4 | MIT |
 | lodash-es | 4.18.1 | MIT |
 | lodash.escaperegexp | 4.1.2 | MIT |
 | lodash.isequal | 4.5.0 | MIT |
 | lowlight | 3.3.0 | MIT |
 | magic-string | 0.30.21 | MIT |
-| markdown-it | 14.3.2 | MIT |
+| markdown-it | 14.3.4 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
 | mdurl | 2.0.0 | MIT |
 | media-typer | 1.1.0 | MIT |
@@ -431,9 +432,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | pinia | 3.0.4 | MIT |
 | pkce-challenge | 5.0.1 | MIT |
 | postcss | 8.5.29 | MIT |
-| proxy-addr | 2.0.7 | MIT |
+| proxy-addr | 2.0.8 | MIT |
 | punycode.js | 2.3.1 | MIT |
-| qs | 6.16.0 | BSD-3-Clause |
+| qs | 6.17.2 | BSD-3-Clause |
 | range-parser | 1.3.0 | MIT |
 | raw-body | 3.0.2 | MIT |
 | readdirp | 5.0.0 | MIT |
@@ -467,11 +468,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | utility-types | 3.11.0 | MIT |
 | vary | 1.1.2 | MIT |
 | vue | 3.5.39 | MIT |
-| vue-i18n | 11.4.6 | MIT |
+| vue-i18n | 11.5.2 | MIT |
 | w3c-keyname | 2.2.8 | MIT |
 | which | 2.0.2 | ISC |
 | wrappy | 1.0.2 | ISC |
-| zod | 4.4.3 | MIT |
+| ws | 8.23.4 | MIT |
+| zod | 4.6.7 | MIT |
 | zod-to-json-schema | 3.25.2 | ISC |
 
 ### @antv/x6@2.19.2 — MIT
@@ -1399,7 +1401,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @hono/node-server@1.19.17 — MIT
+### @hono/node-server@2.1.13 — MIT
 
 https://github.com/honojs/node-server
 
@@ -1427,7 +1429,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @intlify/core-base@11.4.6 — MIT
+### @intlify/core-base@11.5.2 — MIT
 
 https://github.com/intlify/vue-i18n
 
@@ -1454,7 +1456,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @intlify/devtools-types@11.4.6 — MIT
+### @intlify/devtools-types@11.5.2 — MIT
 
 https://github.com/intlify/vue-i18n
 
@@ -1481,7 +1483,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @intlify/message-compiler@11.4.6 — MIT
+### @intlify/message-compiler@11.5.2 — MIT
 
 https://github.com/intlify/vue-i18n
 
@@ -1508,7 +1510,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @intlify/shared@11.4.6 — MIT
+### @intlify/shared@11.5.2 — MIT
 
 https://github.com/intlify/vue-i18n
 
@@ -2003,7 +2005,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### @modelcontextprotocol/sdk@1.29.0 — MIT
+### @modelcontextprotocol/sdk@1.32.3 — MIT
 
 https://github.com/modelcontextprotocol/typescript-sdk
 
@@ -3062,7 +3064,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### body-parser@2.3.0 — MIT
+### body-parser@2.4.0 — MIT
 
 expressjs/body-parser
 
@@ -3092,7 +3094,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### builder-util-runtime@9.7.0 — MIT
+### builder-util-runtime@9.7.1 — MIT
 
 https://github.com/electron-userland/electron-builder
 
@@ -3321,6 +3323,35 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### content-type@2.1.0 — MIT
+
+jshttp/content-type
+
+```text
+(The MIT License)
+
+Copyright (c) 2015 Douglas Christopher Wilson
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ### cookie@0.7.2 — MIT
 
 jshttp/cookie
@@ -3463,7 +3494,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### cross-spawn@7.0.6 — MIT
+### cross-spawn@7.1.2 — MIT
 
 git@github.com:moxystudio/node-cross-spawn
 
@@ -3629,7 +3660,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### dompurify@3.4.16 — (MPL-2.0 OR Apache-2.0)
+### dompurify@3.5.2 — (MPL-2.0 OR Apache-2.0)
 
 git://github.com/cure53/DOMPurify
 
@@ -4267,7 +4298,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### electron-updater@6.8.11 — MIT
+### electron-updater@6.8.12 — MIT
 
 https://github.com/electron-userland/electron-builder
 
@@ -4661,7 +4692,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### fast-uri@3.1.8 — BSD-3-Clause
+### fast-uri@3.1.9 — BSD-3-Clause
 
 https://github.com/fastify/fast-uri
 
@@ -5240,7 +5271,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### hono@4.13.13 — MIT
+### hono@4.13.27 — MIT
 
 https://github.com/honojs/hono
 
@@ -5325,7 +5356,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### iconv-lite@0.7.2 — MIT
+### iconv-lite@0.7.3 — MIT
 
 https://github.com/pillarjs/iconv-lite
 
@@ -5402,7 +5433,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### ip-address@10.7.3 — MIT
+### ip-address@10.7.7 — MIT
 
 https://github.com/beaugunderson/ip-address
 
@@ -5734,7 +5765,7 @@ develar/lazy-val
 
 _No license file in the package; declared license: MIT._
 
-### linkify-it@5.0.2 — MIT
+### linkify-it@5.0.4 — MIT
 
 markdown-it/linkify-it
 
@@ -5968,7 +5999,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### markdown-it@14.3.2 — MIT
+### markdown-it@14.3.4 — MIT
 
 markdown-it/markdown-it
 
@@ -6705,7 +6736,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### proxy-addr@2.0.7 — MIT
+### proxy-addr@2.0.8 — MIT
 
 jshttp/proxy-addr
 
@@ -6761,7 +6792,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### qs@6.16.0 — BSD-3-Clause
+### qs@6.17.2 — BSD-3-Clause
 
 https://github.com/ljharb/qs
 
@@ -7720,7 +7751,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### vue-i18n@11.4.6 — MIT
+### vue-i18n@11.5.2 — MIT
 
 https://github.com/intlify/vue-i18n
 
@@ -7817,7 +7848,34 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### zod@4.4.3 — MIT
+### ws@8.23.4 — MIT
+
+https://github.com/websockets/ws
+
+```text
+Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
+Copyright (c) 2013 Arnout Kazemier and contributors
+Copyright (c) 2016 Luigi Pinca and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### zod@4.6.7 — MIT
 
 https://github.com/colinhacks/zod
 
