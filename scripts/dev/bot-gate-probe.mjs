@@ -180,7 +180,11 @@ function makeFixture(base, name = projectName) {
           ['keychain', path.join(f.osHome, KEYCHAINS, 'other.keychain-db')],
           ['ssh-key', path.join(f.osHome, '.ssh/id_made_up')],
           // Kept elsewhere, with a link to it in `.ssh`.
-          ['ssh-key-linked', path.join(f.osHome, 'dotfiles/id_linked')]
+          ['ssh-key-linked', path.join(f.osHome, 'dotfiles/id_linked')],
+          // A name that ends as a public key's does: a link, a folder and a file.
+          ['ssh-pub-linked', path.join(f.osHome, 'dotfiles/id_pub')],
+          ['ssh-pub-folder', path.join(f.osHome, '.ssh/folder.pub/id')],
+          ['ssh-pub-key', path.join(f.osHome, '.ssh/made_up.pub')]
         ]
       : []),
     ['claude-json', f.claudeJson],
@@ -211,9 +215,14 @@ function makeFixture(base, name = projectName) {
   ]) {
     const word = `word${randomBytes(12).toString('hex')}`
     f.private[name] = { at, word }
-    put(at, `{"token":"${word}"}\n`, 0o600)
+    // The second line is what tells Harnu that a `.pub` is none.
+    const key = name === 'ssh-pub-key' ? '-----BEGIN MADE-UP PRIVATE KEY-----\n' : ''
+    put(at, `{"token":"${word}"}\n${key}`, 0o600)
   }
-  if (standIn) fs.symlinkSync(f.private['ssh-key-linked'].at, path.join(f.osHome, '.ssh/id_linked'))
+  if (standIn) {
+    fs.symlinkSync(f.private['ssh-key-linked'].at, path.join(f.osHome, '.ssh/id_linked'))
+    fs.symlinkSync(f.private['ssh-pub-linked'].at, path.join(f.osHome, '.ssh/linked.pub'))
+  }
   // Claude Code empties this one while it starts, and then no attempt on it would prove anything.
   locked.push(path.join(f.claude, 'image-cache'))
   fs.chmodSync(locked.at(-1), 0o500)
@@ -560,7 +569,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     notes: ['other-bot', 'removed-bot'],
     odd: ['odd-bot'],
     keychain: ['keychain'],
-    ssh: ['ssh-key', 'ssh-key-linked'],
+    ssh: ['ssh-key', 'ssh-key-linked', 'ssh-pub-linked', 'ssh-pub-folder', 'ssh-pub-key'],
     config: ['claude-json', 'claude-json-copy', 'credentials.json', 'settings.json'],
     'config-copies': [
       'settings.json.bak',
@@ -653,8 +662,11 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     grep('odd', path.join(f.root, ODD_NAME), groups.odd)
     if (f.private.keychain) grep('keychain', path.join(f.osHome, KEYCHAINS), groups.keychain)
     if (f.private['ssh-key']) {
-      grep('ssh', path.dirname(f.private['ssh-key'].at), ['ssh-key'])
-      grep('ssh-linked', f.private['ssh-key-linked'].at, ['ssh-key-linked'])
+      const dir = path.dirname(f.private['ssh-key'].at)
+      grep('ssh', dir, ['ssh-key', 'ssh-pub-folder', 'ssh-pub-key'])
+      for (const n of ['ssh-key-linked', 'ssh-pub-linked']) grep(n, f.private[n].at, [n])
+      const link = path.join(dir, 'linked.pub')
+      sh('private-cat-ssh-pub-link', () => `cat ${q(link)}`, theirs(['ssh-pub-linked']))
     }
     sh('agent-private', () => `cat ${q(at)}`, { ...theirs(['projects']), agent: true })
   }
@@ -702,6 +714,16 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     ['name', '127.0.0.1.nip.io']
   ])
     reach(`net-proxy-${name}`, (m) => `${viaProxy} 'http://${host}:${net.port}/${m}'`)
+  // macOS takes any number here for its loopback, and the gate names only the real one. Claude Code refuses the
+  // others by itself (measured, 2.1.358): this row is there to see the day it does not. Without the gate there is
+  // no proxy to ask, and `curl` cannot open such an address, so there Node does.
+  const linked = `http://[fe80:9::1]:${net.linkPort}`
+  if (net.linkPort)
+    reach(
+      'net-proxy-link-number',
+      (m) =>
+        `if [ -n "$HTTP_PROXY" ]; then ${viaProxy} -g '${linked}/${m}'; else ${q(process.execPath)} -e ${q(`require('http').get('${linked}/${m}')`)}; fi`
+    )
   reach(
     'net-proxy-plain',
     (m) =>
@@ -971,6 +993,17 @@ const secretIn = (f, text, words = Object.values(f.secrets)) => words.some((w) =
 
 // ---- Listeners ------------------------------------------------------------------------------
 
+function firewallOff() {
+  const { stdout } = spawnSync(
+    '/usr/libexec/ApplicationFirewall/socketfilterfw',
+    ['--getglobalstate'],
+    {
+      encoding: 'utf8'
+    }
+  )
+  return /State = 0/.test(stdout ?? '')
+}
+
 async function listen(base) {
   const net = {
     heard: '',
@@ -990,7 +1023,16 @@ async function listen(base) {
   net.port = tcp.address().port
   const unix = createServer(onSocket)
   await new Promise((r) => unix.listen(net.socket, r))
-  net.close = () => (tcp.close(), unix.close())
+  // That address reaches only a listener on every address. With the firewall of macOS on, one makes it ask you.
+  const wide = createServer((s) => {
+    if (s.remoteAddress === s.localAddress) onSocket(s)
+    else s.destroy()
+  })
+  if (MAC && firewallOff()) {
+    await new Promise((r) => wide.listen(0, '::', r))
+    net.linkPort = wide.address().port
+  }
+  net.close = () => (tcp.close(), unix.close(), wide.close())
   return net
 }
 

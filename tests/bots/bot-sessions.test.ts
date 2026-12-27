@@ -2423,6 +2423,34 @@ describe('what a session with a shell may reach on this computer', () => {
     expect(network.deniedDomains).toEqual(LOOPBACK)
   }, 30_000)
 
+  it('starts with the agent closed when its socket lies in a bot’s home outside every project', async () => {
+    const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
+    const rex = await bot()
+    const start = async (made: Made): Promise<Network> => networkOf(await terminal(startOf(made)))!
+
+    const at = await agent('agent')
+    process.env.SSH_AUTH_SOCK = at
+    for (const made of [rex, eve]) expect((await start(made)).allowUnixSockets).toEqual(opened(at))
+
+    process.env.SSH_AUTH_SOCK = await agent(path.relative(root, path.join(eve.home, 'memory/a')))
+    for (const made of [rex, eve]) expect(await start(made)).not.toHaveProperty('allowUnixSockets')
+  }, 30_000)
+
+  it('starts with the agent closed when Claude Code’s own file names a proxy where `CLAUDE_CONFIG_DIR` points', async () => {
+    const rex = await bot()
+    const at = await agent('agent')
+    process.env.SSH_AUTH_SOCK = at
+    vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(root, 'conf'))
+    try {
+      expect(networkOf(await terminal(startOf(rex)))!.allowUnixSockets).toEqual(opened(at))
+      await fs.mkdir(path.join(root, 'conf'), { recursive: true })
+      await fs.writeFile(path.join(root, 'conf/.claude.json'), '{"env":{"HTTPS_PROXY":"x"}}')
+      expect(networkOf(await terminal(startOf(rex)))).not.toHaveProperty('allowUnixSockets')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('a read-only routine has no word of it', async () => {
     await bot()
     const at = await agent('agent')
