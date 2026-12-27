@@ -132,8 +132,10 @@ import {
   cancelAdapterLaunch,
   releaseAdapterBinding,
   releaseAdapterSession,
-  routeAdapterEvent
+  routeAdapterEvent,
+  sessionAddress
 } from './adapter-router'
+import { cancelApprovalEvents } from './provider-approvals'
 import { forgetSessionSignal, noteAgentInput } from './session-signal'
 
 /**
@@ -1787,6 +1789,10 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     const endsRow = failLaunch(launch)
     const row = launch.failedRow
     if (launch.announcedKey !== undefined && endsRow) {
+      // BUG-24: a launch that resolved without an id still awaits it; this delivers what that held.
+      if (launch.announcedProvider !== undefined) {
+        cancelAdapterLaunch(launch.announcedProvider, launch.announcedKey)
+      }
       routeAdapterEvent(launch.announcedProvider ?? DEFAULT_SESSION_PROVIDER, {
         ref: { harnuSessionId: launch.announcedKey },
         at: Date.now(),
@@ -1810,6 +1816,7 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
   } finally {
     if (launch.launchingKey !== undefined) uncount(launchingKeys, launch.launchingKey)
     if (launch.launchingHolder !== undefined) uncount(launchingHolders, launch.launchingHolder)
+    if (launch.resumingAddress !== undefined) uncount(launchingResumes, launch.resumingAddress)
   }
 }
 
@@ -1822,6 +1829,8 @@ interface LaunchGuard {
   launchingKey?: string
   /** The row an agent launch holds in `launchingHolders` until it settles (T545 F3). */
   launchingHolder?: string
+  /** BUG-24: the address this launch holds in `launchingResumes` until it settles. */
+  resumingAddress?: string
   /** BUG-24: {@link failLaunch}'s answer and its row, kept for its second caller. */
   endsRow?: boolean
   failedRow?: string
@@ -1847,6 +1856,19 @@ const launchingHolders = new Map<string, number>()
  * row the launch holds: routed if that launch fails, dropped once one wires.
  */
 const heldEnds = new Map<string, Array<() => void>>()
+
+/** BUG-24: the addresses (`provider:nativeId`) that launches in flight are resuming, counted. */
+const launchingResumes = new Map<string, number>()
+
+/** BUG-24: whether another live agent PTY, or a resume in flight, holds the address. */
+function addressHeld(address: string, except: PtyRec): boolean {
+  if (launchingResumes.has(address)) return true
+  for (const rec of ptys.values()) {
+    const a = rec === except ? undefined : rec.agent
+    if (a && a.nativeId !== null && sessionAddress(a.provider, a.nativeId) === address) return true
+  }
+  return false
+}
 
 /** Whether a launch in flight or a live agent PTY holds the row. */
 const rowIsHeld = (row: string): boolean =>
@@ -2229,8 +2251,10 @@ async function createPtyUnguarded(
     }
     // BUG-24: a closed process's late end is not routed, so its binding can still be here, and a new
     // session of a returned-id client could not bind over it.
-    if (!opts.agent.resumeNativeId && !rowIsHeld(agentRoute.harnuSessionId)) {
-      releaseAdapterBinding(agentRoute.harnuSessionId)
+    if (!rowIsHeld(agentRoute.harnuSessionId)) releaseAdapterBinding(agentRoute.harnuSessionId)
+    if (opts.agent.resumeNativeId) {
+      launch.resumingAddress = sessionAddress(opts.agent.provider, opts.agent.resumeNativeId)
+      count(launchingResumes, launch.resumingAddress)
     }
     launch.launchingHolder = agentRoute.harnuSessionId
     count(launchingHolders, agentRoute.harnuSessionId)
@@ -2592,6 +2616,12 @@ async function createPtyUnguarded(
             releaseAdapterBinding(harnuSessionId)
             cancelAdapterLaunch(provider, harnuSessionId)
             forgetSessionSignal(harnuSessionId)
+          }
+          // The old session's event rows go too, unless someone still holds its address: after a
+          // re-key the new session's bind cannot find them. A hook row is not touched.
+          if (rec.agent.nativeId !== null) {
+            const address = sessionAddress(provider, rec.agent.nativeId)
+            if (!addressHeld(address, rec)) cancelApprovalEvents(address)
           }
           const wired =
             (reopenedPty !== undefined && reopenedPty !== id && ptys.has(reopenedPty)) ||

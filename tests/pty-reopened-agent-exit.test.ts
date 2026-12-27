@@ -555,3 +555,267 @@ describe('BUG-24, an Antigravity row reopened as a new session', () => {
     expect(bufferedEvents(P)).toBe(0)
   })
 })
+
+/** A new session of `S` on `row`; returns its process and the id its handshake returned. */
+async function startServer(row: string): Promise<Opened & { native: string }> {
+  const p = await open(S, row)
+  const native = adapterBindings().find((b) => b.harnuSessionId === row)!.nativeId
+  return { ...p, native }
+}
+
+const sessions = (): string[] => rows().map((r) => r.sessionId)
+
+describe('BUG-24, the event rows of the session a row held before', () => {
+  /** A session re-keyed `times` times, with a request pending, then closed or parked. */
+  async function leave(times: 1 | 2, how: 'closed' | 'parked') {
+    const { row } = ids()
+    const old = await startServer(row)
+    rekey(row, old.native)
+    let key = old.native
+    if (times === 2) {
+      rekey(key, `${old.native}-again`)
+      key = `${old.native}-again`
+    }
+    ask(old.native, 'old')
+    const oldRequest = rows()[0].requestId
+    if (how === 'closed') close(old)
+    else park(key)
+    return { old, key, oldRequest }
+  }
+
+  const shapes = ([1, 2] as const).flatMap((times) =>
+    (['closed', 'parked'] as const).map((how) => [times, how] as const)
+  )
+
+  it.each(shapes)(
+    're-keyed %i time(s) and %s, reopened by another id: the old row goes',
+    async (times, how) => {
+      const { old, key, oldRequest } = await leave(times, how)
+      const other = ids().native
+      await open(S, key, { resumeNativeId: other })
+      ask(other, 'new')
+      old.exit(1)
+      expect(sessions()).toEqual([`${S}:${other}`])
+      expect(await click(oldRequest, 'allow')).toMatchObject({ ok: false })
+    }
+  )
+
+  it.each(shapes)(
+    're-keyed %i time(s) and %s, reopened as new: the old row goes',
+    async (times, how) => {
+      const { old, key } = await leave(times, how)
+      const next = await startServer(key)
+      ask(next.native, 'new')
+      old.exit(1)
+      expect(sessions()).toEqual([`${S}:${next.native}`])
+    }
+  )
+
+  it('goes when the old process exits during a relaunch as another session', async () => {
+    const { old, key } = await leave(1, 'closed')
+    const held = holdNext()
+    const reopening = open(S, key, { resumeNativeId: ids().native })
+    await held.waiting()
+    old.exit(1)
+    expect(rows()).toEqual([])
+    held.go()
+    await reopening
+  })
+
+  it('stays while a session that holds its address is still relaunching', async () => {
+    const { old, key } = await leave(1, 'closed')
+    const held = holdNext()
+    const reopening = open(S, key, { resumeNativeId: old.native })
+    await held.waiting()
+    old.exit(1)
+    expect(sessions()).toEqual([`${S}:${old.native}`])
+    held.go()
+    await reopening
+  })
+
+  it('goes once an earlier resume of its address has settled', async () => {
+    const { native } = ids()
+    const old = await open(S, native, { resumeNativeId: native })
+    rekey(native, `${native}-again`)
+    ask(native, 'old')
+    close(old)
+    const next = await startServer(`${native}-again`)
+    old.exit(1)
+    expect(sessions()).not.toContain(`${S}:${native}`)
+    expect(adapterBindings().map((b) => b.nativeId)).toEqual([next.native])
+  })
+
+  it('leaves a held hook call of the old session alone', async () => {
+    const { row, native } = ids()
+    const old = await open('copilot', row)
+    const bound = adapterBindings()[0].nativeId
+    rekey(row, bound)
+    const call = await bridge('copilot', bound)
+    close(old)
+    await open('copilot', bound, { resumeNativeId: native })
+    old.exit(1)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(call.done()).toBe(false)
+    await click(rows()[0].requestId, 'deny')
+    await call.reply
+    await call.close()
+  })
+})
+
+describe('BUG-24, a launch without an id that fails when its process starts', () => {
+  it('delivers the events it held', async () => {
+    const P = 'antigravity'
+    const held = holdNext()
+    const failing = open(P, ids().row)
+    await held.waiting()
+    const other = ids().native
+    routeAdapterEvent(P, { ref: { nativeId: other }, at: 1, type: 'turn.started' })
+    expect(bufferedEvents(P)).toBe(1)
+    h.failNextSpawn = true
+    held.go()
+    await expect(failing).rejects.toThrow('posix_spawnp failed.')
+    expect(routed.map((r) => r.address)).toContain(`${P}:${other}`)
+    expect(bufferedEvents(P)).toBe(0)
+  })
+})
+
+describe.each(HOOK_CLIENTS)('BUG-24, two launches of one %s row', (P) => {
+  async function held(key: string, resume: string) {
+    const gateOf = holdNext()
+    const opening = open(P, key, { resumeNativeId: resume })
+    opening.catch(() => {})
+    await gateOf.waiting()
+    return { ...gateOf, opening }
+  }
+
+  /** A session opened by its id and closed, so its exit is still to come. */
+  async function closed() {
+    const { native } = ids()
+    const p = await open(P, native, { resumeNativeId: native })
+    close(p)
+    return { p, native }
+  }
+
+  /** A session re-keyed away from its first row id, then closed. */
+  async function rekeyedAndClosed() {
+    const { row, native } = ids()
+    const p = await open(P, row)
+    if (P === 'antigravity') bindHookIdentity(P, row, native)
+    const id = adapterBindings()[0].nativeId
+    rekey(row, id)
+    close(p)
+    return { p, row, native: id }
+  }
+
+  it('a re-keyed row whose relaunch fails ends only once it has failed', async () => {
+    const { p, native } = await rekeyedAndClosed()
+    const next = await held(native, native)
+    routed.length = 0
+    p.exit(1)
+    expect(ended()).toEqual([])
+    next.fail()
+    await expect(next.opening).rejects.toThrow()
+    expect(ended()).not.toEqual([])
+  })
+
+  it('both wire: the first exit ends nothing, the second ends it once', async () => {
+    const { native } = ids()
+    const one = await held(native, native)
+    const two = await held(native, native)
+    one.go()
+    const a = await one.opening
+    two.go()
+    const b = await two.opening
+    routed.length = 0
+    a.exit()
+    expect(ended()).toEqual([])
+    b.exit()
+    expect(endedRows()).toEqual([native])
+  })
+
+  it('one wires and exits by itself, then the other fails: ends once, at the failure', async () => {
+    const { native } = ids()
+    const one = await held(native, native)
+    const two = await held(native, native)
+    one.go()
+    const a = await one.opening
+    routed.length = 0
+    a.exit()
+    expect(ended()).toEqual([])
+    two.fail()
+    await expect(two.opening).rejects.toThrow()
+    expect(endedRows().filter((r) => r === native)).not.toEqual([])
+  })
+
+  it('one fails and one wires: the end held back is never routed', async () => {
+    const { p, native } = await closed()
+    const one = await held(native, native)
+    const two = await held(native, native)
+    routed.length = 0
+    p.exit(1)
+    one.fail()
+    await expect(one.opening).rejects.toThrow()
+    expect(ended()).toEqual([])
+    two.go()
+    await two.opening
+    expect(ended()).toEqual([])
+  })
+
+  it('two ends held back are both routed, and only once', async () => {
+    const { p, native } = await closed()
+    const second = await open(P, native, { resumeNativeId: native })
+    close(second)
+    routed.length = 0
+    const first = await held(native, native)
+    p.exit(1)
+    second.exit(1)
+    first.fail()
+    await expect(first.opening).rejects.toThrow()
+    expect(ended()).toHaveLength(2)
+    const again = await held(native, native)
+    again.fail()
+    await expect(again.opening).rejects.toThrow()
+    expect(ended()).toHaveLength(2)
+  })
+
+  it.each([
+    ['opened by its id', closed, (s: { native: string }) => s.native],
+    ['re-keyed', rekeyedAndClosed, (s: { native: string }) => s.native],
+    ['reopened under its first row id', rekeyedAndClosed, (s: { row?: string }) => s.row!]
+  ] as const)('%s, once one has wired no old end is held', async (_name, leave, keyOf) => {
+    const s = await leave()
+    const key = keyOf(s)
+    const one = await held(key, s.native)
+    const two = await held(key, s.native)
+    one.go()
+    const a = await one.opening
+    routed.length = 0
+    s.p.exit(1)
+    close(a)
+    a.exit(1)
+    two.fail()
+    await expect(two.opening).rejects.toThrow()
+    expect(ended()).toHaveLength(1)
+  })
+
+  it('a second launch keeps the binding the first got before it settled', async () => {
+    const { row, native } = ids()
+    const one = holdNext()
+    const first = open(P, row)
+    await one.waiting()
+    routeAdapterEvent(P, {
+      ref: { harnuSessionId: row, nativeId: native },
+      at: 1,
+      type: 'identity.bound',
+      harnuSessionId: row,
+      nativeId: native
+    })
+    const two = holdNext()
+    const second = open(P, row)
+    await two.waiting()
+    expect(adapterBindings().map((b) => b.nativeId)).toContain(native)
+    one.go()
+    two.go()
+    await Promise.all([first, second])
+  })
+})

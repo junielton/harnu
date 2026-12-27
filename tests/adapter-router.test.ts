@@ -205,6 +205,21 @@ describe('the pre-binding buffer', () => {
     expect(router.bufferedEvents('fake')).toBe(1)
   })
 
+  it('a cancel of a row that awaited nothing delivers nothing', () => {
+    const { router, seen } = world(false)
+    router.noteLaunch('fake', 'row-1')
+    router.route('fake', native('other', 1))
+    router.route('fake', {
+      ref: { harnuSessionId: 'row-1' },
+      at: 2,
+      type: 'session.ended',
+      reason: 'exit'
+    })
+    router.cancelLaunch('fake', 'row-9')
+    expect(seen.map((r) => r.event.type)).toEqual(['session.ended'])
+    expect(router.bufferedEvents('fake')).toBe(1)
+  })
+
   it('a cancel does not deliver what has already expired', () => {
     const { router, seen, tick } = world(false)
     router.noteLaunch('fake', 'row-1')
