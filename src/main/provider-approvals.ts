@@ -91,25 +91,33 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
         : Promise.reject(new Error('no answerApproval'))
     }
   })
-  // Row id → the address it was bound to. The router forgets a binding once the row is re-keyed to its
-  // transcript, and then addresses an event that names only the row (the PTY host's
-  // `session.ended`) by the row id, which no request is held under.
+  // Row id → the address it was bound to, for event rows. The router forgets a binding once the row is
+  // re-keyed to its transcript, and then addresses an event that names only the row (the PTY host's
+  // `session.ended`) by the row id, which no event row is held under.
   const rowAddresses = new Map<string, string>()
   unsubscribeRouter?.()
   unsubscribeRouter = addRouterSink(({ provider, address: routed, event }) => {
     if (event.type === 'identity.bound') {
+      const previous = rowAddresses.get(event.harnuSessionId)
       rowAddresses.delete(event.harnuSessionId)
       rowAddresses.set(event.harnuSessionId, routed)
       if (rowAddresses.size > ROW_ADDRESSES_CAP)
         rowAddresses.delete(rowAddresses.keys().next().value as string)
+      // The row now runs another session: an end that names the row can no longer reach the requests
+      // of the one before.
+      if (previous !== undefined && previous !== routed) inbox?.cancelEventsFor(previous)
       inbox?.rebind(event.harnuSessionId, routed)
       return
     }
-    // `routed` is the row id itself only when the router knows no binding for it.
-    const address = rowAddresses.get(routed) ?? routed
-    // A session that ended takes its requests with it.
-    if (event.type === 'session.ended') inbox?.cancelFor(address)
-    else if (event.type === 'approval.requested') {
+    // Only an event that names no native id can be routed by its row id.
+    const address =
+      event.ref?.nativeId === undefined ? (rowAddresses.get(routed) ?? routed) : routed
+    // A session that ended takes its requests with it. A hook row goes by the routed address only: a
+    // re-keyed row's old process can exit while a reopened one holds a call at the bound address.
+    if (event.type === 'session.ended') {
+      inbox?.cancelFor(routed)
+      if (address !== routed) inbox?.cancelEventsFor(address)
+    } else if (event.type === 'approval.requested') {
       if (!providerAnswersByEvent(provider)) return
       inbox?.open({
         provider,

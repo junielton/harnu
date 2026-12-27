@@ -218,6 +218,102 @@ describe('event rows from the router', () => {
     expect(listed()).toHaveLength(1)
   })
 
+  it('each re-keyed session ends its own rows, whichever was bound last', () => {
+    for (const n of ['1', '2', '3']) {
+      bind(`row-${n}`, `t-${n}`)
+      routeAdapterEvent(P, nativeOnly(`t-${n}`, n))
+      releaseAdapterBinding(`row-${n}`)
+    }
+    const open = (): unknown[] => (listed() as Array<{ sessionId: string }>).map((w) => w.sessionId)
+    end('row-1')
+    expect(open()).toEqual(['fake-server:t-2', 'fake-server:t-3'])
+    end('row-2')
+    expect(open()).toEqual(['fake-server:t-3'])
+    end('row-3')
+    expect(open()).toEqual([])
+  })
+
+  it('keeps the bound address of the last 4096 rows', () => {
+    for (const n of ['1', '2']) {
+      bind(`row-${n}`, `t-${n}`)
+      routeAdapterEvent(P, nativeOnly(`t-${n}`, n))
+      releaseAdapterBinding(`row-${n}`)
+    }
+    for (let i = 0; i < 4095; i++) {
+      bind(`filler-${i}`, `f-${i}`)
+      releaseAdapterBinding(`filler-${i}`)
+    }
+    end('row-1') // the 4097th newest: forgotten
+    expect(listed()).toHaveLength(2)
+    end('row-2') // the 4096th newest: kept
+    expect(listed()).toEqual([expect.objectContaining({ sessionId: 'fake-server:t-1' })])
+  })
+
+  it('an event that names its native id never reads the row map', () => {
+    // A row whose id equals another session's address, bound elsewhere.
+    bind('fake-server:t-1', 't-2')
+    routeAdapterEvent(P, nativeOnly('t-1', '1'))
+    expect(listed()).toEqual([expect.objectContaining({ sessionId: 'fake-server:t-1' })])
+    routeAdapterEvent(P, settled('t-1', '1', 'provider-ui'))
+    expect(listed()).toEqual([])
+  })
+
+  it('a row bound to another session drops the old session’s rows; the same bind again drops none', async () => {
+    bind('row-1', 't-1')
+    routeAdapterEvent(P, nativeOnly('t-1', '1'))
+    bind('row-1', 't-1')
+    expect(listed()).toHaveLength(1)
+    bind('row-1', 't-2')
+    await expectClosed([pending()[0].requestId])
+  })
+
+  it('a held hook call waits out its own window when its re-keyed session ends or is rebound', async () => {
+    undo.push(
+      registerFactoryForTests(P, {
+        make: () => createServerApprovalsAdapter(),
+        defaults: SERVER_MANIFEST_DEFAULTS
+      })
+    )
+    const probed = adapterFor(P)
+    vi.spyOn(probed, 'probe').mockResolvedValue({
+      ...SERVER_MANIFEST_DEFAULTS,
+      toolCallGate: 'per-call',
+      cliVersion: '1.0.0'
+    })
+    await probeManifest(P)
+    vi.useFakeTimers()
+    try {
+      bind('row-1', 't-1')
+      const answer = askOperator(P, {
+        sessionId: 't-1',
+        event: 'PreToolUse',
+        gate: 'PreToolUse',
+        body: { session_id: 'fake-server:t-1', tool_name: 'bash', tool_input: {} }
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      releaseAdapterBinding('row-1')
+      end('row-1')
+      bind('row-1', 't-2')
+      expect(listed()).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(3500)
+      expect(await answer).toBeNull()
+      expect(resolved()).toEqual([{ requestId: pending()[0].requestId, by: 'timeout' }])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an input that cannot be copied does not throw out of the router sink', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    routeAdapterEvent(P, {
+      ...nativeOnly('t-1', '1'),
+      input: { command: 'ls', run: () => {} }
+    } as AdapterEvent)
+    expect(log).not.toHaveBeenCalled()
+    log.mockRestore()
+    expect(listed()).toEqual([expect.objectContaining({ answers: ['deny'] })])
+  })
+
   describe('a request that knew only its row before the identity was bound', () => {
     beforeEach(() => {
       routeAdapterEvent(P, { ...requested('row-9', 'x', '1'), ref: { harnuSessionId: 'row-9' } })

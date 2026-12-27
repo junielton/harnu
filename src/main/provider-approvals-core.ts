@@ -70,6 +70,11 @@ export interface ApprovalInbox {
   respond(requestId: string, decision: 'allow' | 'deny'): boolean
   /** Settle every request of an ended session with no decision. Returns how many. */
   cancelFor(sessionId: string): number
+  /**
+   * Drop the event rows of a session, and only those: a hook row there keeps its own window. Answers
+   * nothing. Returns how many.
+   */
+  cancelEventsFor(address: string): number
   /** The live requests (re-hydrates the renderer queue after a reload). */
   list(): PendingApprovalWire[]
   /** Settle everything with no decision (teardown). */
@@ -103,10 +108,22 @@ interface EventRow {
   provider: string
   ref: SessionRef
   adapterRequestId: string
-  /** The call as the client sent it, to tell a replay from a reused id. */
+  /** The call as the row shows it (a copy), to tell a replay from a reused id. */
   tool: string
   input: unknown
   answers: ReadonlyArray<'allow' | 'deny'>
+}
+
+/**
+ * A client's input, copied: an object the client changes later must not change what an open row
+ * stands for. One that cannot be copied is undefined, which the row cannot show, so it offers no Allow.
+ */
+function copyInput(input: unknown): unknown {
+  try {
+    return structuredClone(input)
+  } catch {
+    return undefined
+  }
 }
 
 const adapterKey = (address: string, adapterRequestId: string): string =>
@@ -183,6 +200,15 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
       }
       return n
     },
+    cancelEventsFor(address) {
+      let n = 0
+      for (const p of [...pending.values()]) {
+        if (p.kind !== 'event' || p.wire.sessionId !== address) continue
+        closeEvent(p, 'cancelled')
+        n++
+      }
+      return n
+    },
     list() {
       return [...pending.values()].map((p) => p.wire)
     },
@@ -195,12 +221,13 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
     open(e) {
       const key = adapterKey(e.address, e.adapterRequestId)
       const requestId = newId()
-      const wire = parseEventApproval(e, { requestId, createdAtMs: now() })
+      const input = copyInput(e.input)
+      const wire = parseEventApproval({ ...e, input }, { requestId, createdAtMs: now() })
       const open = pending.get(byAdapter.get(key) ?? '')
       if (open?.kind === 'event') {
         const replay =
           open.tool === e.tool &&
-          isDeepStrictEqual(open.input, e.input) &&
+          isDeepStrictEqual(open.input, input) &&
           isDeepStrictEqual(open.answers, wire.answers)
         if (replay) return null
         closeEvent(open, 'superseded')
@@ -212,7 +239,7 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
         ref: e.ref,
         adapterRequestId: e.adapterRequestId,
         tool: e.tool,
-        input: e.input,
+        input,
         answers: wire.answers ?? []
       })
       byAdapter.set(key, requestId)

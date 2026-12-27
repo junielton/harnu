@@ -31,10 +31,10 @@ F2, D-4; F1 study [`T545-F1-codex-app-server-spike.md`](../studies/T545-F1-codex
 **Base:** `integration/T545-track-f`. **Depends on:** F1 (done). **Parallel with:** F3, F4 (no shared file
 except `CHANGELOG.md`; rebase on whichever lands first).
 
-## Amendments (2026-12-26)
+## Amendments (2026-12-26, extended 2026-12-27)
 
 These win where they differ from the text below. They come from the build, the review and the
-verification of PR #703. The operator approved amendment 1 and the behaviour of the fixes in 2 to 5; the
+verification of PR #703. The operator approved amendment 1 and the behaviour of the fixes in 2 to 6; the
 mechanism each one describes is the builder's.
 
 1. **The IPC answers hook rows as before (Task 3, Step 3).** `tests/provider-approvals-gate.test.ts` calls
@@ -44,19 +44,29 @@ mechanism each one describes is the builder's.
    renderer reads as `expired`.
 2. **A session's end finds its rows after a re-key.** `pty:rekey` releases the router's binding, and the
    PTY host then ends the session naming only its row, so the routed address is the row id. The shell
-   keeps each row's bound address from `identity.bound` (at most 4096, oldest dropped first) and uses it
-   for every event that names only the row. A hook row still held when a re-keyed session ends is
-   cancelled too, with no decision, instead of waiting out its window.
+   keeps each row's bound address from `identity.bound` (at most 4096, oldest dropped first) and reads it
+   for an event that names no native id. It applies to **event rows only** (new
+   `cancelEventsFor(address)`). A hook row is cancelled by the routed address, as before this amendment:
+   otherwise the late exit of a closed, re-keyed session would cancel the held call of the reopened one.
+   So a hook call held when its re-keyed session ends waits out its own 3.5 s window; with no click, the
+   client gets no decision.
 3. **A request that named only its row before its identity was bound** moves to the bound address on
    `identity.bound` (new `rebind(harnuSessionId, address)`): same Inbox id, and
    `hook:approval:pending` is sent again so the renderer replaces the row in place.
 4. **A reused request id is not a replay.** `open` returns `null` only when the open row has the same tool,
    the same input (deep equality, key order ignored) and the same buttons. Otherwise the old row closes
    with `by: 'superseded'` and a new row opens, so Allow never approves a call its row did not show.
+   The row keeps a copy of the input, so an object the client changes in place is a different call too.
    A client that reuses an id for an identical call reads as a replay; F5 settles its open requests when
    its server is lost.
 5. **No Allow for an input the row cannot show.** When `input` is not an object (a string, an array, null),
-   `answers` never holds `'allow'`; Deny stays if the client offers it.
+   `answers` never holds `'allow'`; Deny stays if the client offers it. An input that cannot be copied
+   (it holds a function, or throws when read) counts as unreadable and never throws out of the sink.
+6. **A row bound to another session drops the old session's event rows.** When `identity.bound` gives a row
+   a different address, the event rows under the previous one close with `by: 'cancelled'` and no adapter
+   call: a late exit of the old process names only the row, so it could no longer reach them. The same
+   bind again closes nothing, and hook rows are left alone. `tests/pty-agent-launch.test.ts` (outside the
+   Files table) covers this and amendment 2 through the real PTY handlers.
 
 ## The operator's answers that shape this unit (2026-12-21)
 
