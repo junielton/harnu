@@ -40,6 +40,7 @@ describe('parseEventApproval', () => {
           "cwd": "/w",
         },
         "toolName": "shell",
+        "view": "part",
       }
     `)
   })
