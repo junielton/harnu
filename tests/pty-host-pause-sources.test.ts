@@ -194,7 +194,10 @@ describe('the holds of a PTY', () => {
 
   it('yields the unacknowledged copy only up to 9 MiB', () => {
     const pair = createPortPair()
-    createPtyHostCore(pair.host)
+    // A model that has parsed each chunk at once: only the copy holds the process. A real one parses
+    // these 9 MiB for up to 5 s on a CI runner, and what it parses does not matter here.
+    const workers = handWorkers()
+    createPtyHostCore(pair.host, { screenWorker: workers })
     let copied = 0
     pair.main.onMessage((message) => {
       const m = message as HostToMain
@@ -203,10 +206,11 @@ describe('the holds of a PTY', () => {
     const post = (message: MainToHost): void => pair.main.postMessage(versioned(message))
     post({ type: 'spawn', id: 'p', incarnation: 1, file: 'sh', args: [], options: {} })
     const proc = h.spawned[0] as FakeProc
+    workers.last().ready()
     const flood = (): void => {
       for (let i = 0; i < 400 && !proc.paused; i++) {
         proc.emit(ptyOutput(64 * KIB))
-        vi.advanceTimersByTime(0)
+        workers.last().ack()
       }
     }
     const key = { type: 'write', id: 'p', incarnation: 1, data: 'k', operator: true } as const

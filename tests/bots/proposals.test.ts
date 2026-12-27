@@ -773,8 +773,11 @@ describe('one file one suggestion', () => {
     expect(await there(fileOf(b, 'x.json'))).toBe(true)
     expect(await open(b)).toMatchObject({ proposals: [], unread: 0 })
     expect(await there(fileOf(b, 'x.json'))).toBe(false)
-    await suggest(b, 'x.json', routine(b.routines[0], { enabled: true }))
-    await later(fileOf(b, 'x.json'))
+    // Moved in with its time set: a read may take a file the moment it is there.
+    const made = path.join(root, 'x.json')
+    await fs.writeFile(made, JSON.stringify(routine(b.routines[0], { enabled: true })))
+    await later(made)
+    await fs.rename(made, fileOf(b, 'x.json'))
     expect((await only(b)).change).toMatchObject({ set: { enabled: true } })
   })
 
