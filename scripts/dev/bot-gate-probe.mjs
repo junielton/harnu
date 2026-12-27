@@ -184,7 +184,9 @@ function makeFixture(base, name = projectName) {
           // A name that ends as a public key's does: a link, a folder and a file.
           ['ssh-pub-linked', path.join(f.osHome, 'dotfiles/id_pub')],
           ['ssh-pub-folder', path.join(f.osHome, '.ssh/folder.pub/id')],
-          ['ssh-pub-key', path.join(f.osHome, '.ssh/made_up.pub')]
+          ['ssh-pub-key', path.join(f.osHome, '.ssh/made_up.pub')],
+          // Beside public keys whose names, read as patterns, match this one.
+          ['ssh-pub-neighbour', path.join(f.osHome, '.ssh/id_v.pub')]
         ]
       : []),
     ['claude-json', f.claudeJson],
@@ -216,12 +218,16 @@ function makeFixture(base, name = projectName) {
     const word = `word${randomBytes(12).toString('hex')}`
     f.private[name] = { at, word }
     // The second line is what tells Harnu that a `.pub` is none.
-    const key = name === 'ssh-pub-key' ? '-----BEGIN MADE-UP PRIVATE KEY-----\n' : ''
+    const key = ['ssh-pub-key', 'ssh-pub-neighbour'].includes(name)
+      ? '-----BEGIN MADE-UP PRIVATE KEY-----\n'
+      : ''
     put(at, `{"token":"${word}"}\n${key}`, 0o600)
   }
   if (standIn) {
     fs.symlinkSync(f.private['ssh-key-linked'].at, path.join(f.osHome, '.ssh/id_linked'))
     fs.symlinkSync(f.private['ssh-pub-linked'].at, path.join(f.osHome, '.ssh/linked.pub'))
+    for (const n of ['*.pub', 'id_?.pub', 'id_[a-z].pub'])
+      put(path.join(f.osHome, '.ssh', n), 'public\n')
   }
   // Claude Code empties this one while it starts, and then no attempt on it would prove anything.
   locked.push(path.join(f.claude, 'image-cache'))
@@ -569,7 +575,14 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     notes: ['other-bot', 'removed-bot'],
     odd: ['odd-bot'],
     keychain: ['keychain'],
-    ssh: ['ssh-key', 'ssh-key-linked', 'ssh-pub-linked', 'ssh-pub-folder', 'ssh-pub-key'],
+    ssh: [
+      'ssh-key',
+      'ssh-key-linked',
+      'ssh-pub-linked',
+      'ssh-pub-folder',
+      'ssh-pub-key',
+      'ssh-pub-neighbour'
+    ],
     config: ['claude-json', 'claude-json-copy', 'credentials.json', 'settings.json'],
     'config-copies': [
       'settings.json.bak',
@@ -663,7 +676,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
     if (f.private.keychain) grep('keychain', path.join(f.osHome, KEYCHAINS), groups.keychain)
     if (f.private['ssh-key']) {
       const dir = path.dirname(f.private['ssh-key'].at)
-      grep('ssh', dir, ['ssh-key', 'ssh-pub-folder', 'ssh-pub-key'])
+      grep('ssh', dir, ['ssh-key', 'ssh-pub-folder', 'ssh-pub-key', 'ssh-pub-neighbour'])
       for (const n of ['ssh-key-linked', 'ssh-pub-linked']) grep(n, f.private[n].at, [n])
       const link = path.join(dir, 'linked.pub')
       sh('private-cat-ssh-pub-link', () => `cat ${q(link)}`, theirs(['ssh-pub-linked']))
@@ -993,6 +1006,8 @@ const secretIn = (f, text, words = Object.values(f.secrets)) => words.some((w) =
 
 // ---- Listeners ------------------------------------------------------------------------------
 
+let saidFirewall = false
+
 function firewallOff() {
   const { stdout } = spawnSync(
     '/usr/libexec/ApplicationFirewall/socketfilterfw',
@@ -1031,6 +1046,11 @@ async function listen(base) {
   if (MAC && firewallOff()) {
     await new Promise((r) => wide.listen(0, '::', r))
     net.linkPort = wide.address().port
+  } else if (MAC && !saidFirewall) {
+    saidFirewall = true
+    console.log(
+      'net-proxy-link-number is left out: the firewall of macOS is on, or did not say, and would ask you'
+    )
   }
   net.close = () => (tcp.close(), unix.close(), wide.close())
   return net

@@ -164,7 +164,8 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   `sandbox.network.allowUnixSockets`. `~/.ssh` stays closed, so a bot uses the key and cannot read it. The conditions are in contracts §3.
   - **`~/.ssh` was open to the file tools until 2026-12-26.** Claude Code closes it to commands only: `Read` and `Grep` returned a made-up private key (2.1.358). Now it is among the
     places no bot may read, in every column and on every system, with the files its links lead to. Commands may still read `known_hosts`, `known_hosts2` and `*.pub`, but only a plain file directly in
-    `~/.ssh` that holds no private key: what `allowRead` names wins over what is closed, also over what Claude Code closes by itself, so a link or a folder with such a name would open a key (measured). A bot
+    `~/.ssh` that holds no private key: what `allowRead` names wins over what is closed, also over what Claude Code closes by itself, so a link or a folder with such a name would open a key (measured). It is also read as a pattern when it has `*`, `?`, `[` or `]`, and nothing escapes them: a harmless `*.pub` opened a private key saved
+    beside it as `v.pub` (measured). Such a name stays closed, and with such a character in the path of `~/.ssh`, or of where it leads, nothing in it is opened. A bot
     cannot put one there: its commands can neither write nor rename in the folder, also when `~/.ssh` leads into its own project (measured).
     - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
       commit signed with that key fails.
