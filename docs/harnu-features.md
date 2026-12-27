@@ -1,4 +1,4 @@
-<!-- harnu-features v192 (2026-12-26) -->
+<!-- harnu-features v193 (2026-12-26) -->
 
 # You are running inside Harnu
 
@@ -619,7 +619,9 @@ you need yourself. Harnu runs no git in a repository you make inside your projec
 `git init`): it shows no status or diff there. A start can be refused with a reason to pass on, not to retry: `NO_SANDBOX`,
 `BOT_HOME_GONE`, `BOT_HOME_IS_LINK`, `BOT_HOME_FAILED`, `BOT_STORE_UNREAD`, `BOT_GONE`, `BOT_HOMES_TOO_MANY`,
 `BOT_RULES_TOO_BIG`, `BOT_START_TOO_LONG`, `BOT_START_FAILED`, `BOT_GATE_LOST`. `create_session` answers with it at once. A
-`git push` over SSH fails in your commands with a key in `~/.ssh` or in an agent: leave the branch for the operator to push.
+`git push` over SSH works in your commands only on macOS, in a session with a shell, when the operator's SSH agent is running and holds the key
+(`ssh-add -l` lists it), and no proxy is set; the server must be in their `known_hosts`, and aliases from `~/.ssh/config` are unknown. In every other
+case it fails: leave the branch for the operator to push, and never switch host checking off. Your commands cannot reach programs on this machine.
 
 **Many events at once.** Over 20 queued event runs in one project raise ONE Needs you row per
 automation, "{n} PRs at once. Run all, or only the newest 5?", also filed as a Your move `decide`
