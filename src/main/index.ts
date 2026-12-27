@@ -115,6 +115,7 @@ import { registerAppLocaleHandlers } from './app-locale'
 import { rowKeyOf } from './adapter-router'
 import { registerAdapterRouter, setAdapterNoticeSink } from './adapter-router-ipc'
 import { addressOfRow } from './detect/task-state-hub'
+import { serverPort } from './server-port'
 import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
@@ -1575,6 +1576,9 @@ const shutdownTransaction = createShutdown({
       .map(([rowKey]) => addressOfRow(rowKey)),
   cleanupHost: () => quitPtys(),
   steps: [
+    // T545 F3: SIGKILL to every agent server's process group, with no grace. The steps start in the same tick as
+    // `before-quit`, so it goes out before anything is waited for.
+    () => serverPort().stopAllNow(),
     // BUG-54 (D7): record the sessions that were still `working` at this instant as the new `lastShutdown` set. The
     // ledger is the only component present here, so it is the only place that can tell "interrupted by THIS quit"
     // from a transcript's dirty tail 71 hours old. Best-effort: a hard crash records nothing, and the safe fallback

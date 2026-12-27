@@ -29,6 +29,7 @@ import {
   signalSnapshot,
   type SessionSignalWire
 } from './session-signal'
+import { serverPort } from './server-port'
 import { runFile } from './spawn-runner'
 import {
   adapterFor,
@@ -154,7 +155,9 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               log,
               // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
               prompt: messagePromptPort,
-              runFile: (file, args, opts) => runFile(file, args, opts)
+              runFile: (file, args, opts) => runFile(file, args, opts),
+              // T545 F3: a server-shaped adapter runs its server through the host.
+              servers: serverPort()
             },
             {
               // T545 E5: a client that lists only its own sessions reads them from the ledger.
