@@ -246,12 +246,13 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 
 - **The notes and instructions of your other bots**, also of bots you removed.
 - **Claude Code's private files**: your sign-in, also when it is a key in an environment variable such as `ANTHROPIC_API_KEY`, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text, plans and tasks.
+- **Your SSH keys** in `~/.ssh`. Its list of known servers and your public keys, which hold no secret, stay readable to a bot's commands.
 - **Your macOS keychain**, with every password in it, because Claude Code keeps your sign-in there.
 - **Harnu's own data**, except the skills Harnu gives its sessions.
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 
-**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. Claude Code keeps a bot's commands from reading a private key in `~/.ssh`, but do not count on that for other places. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
 
 - **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
 - **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.

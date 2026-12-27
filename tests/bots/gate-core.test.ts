@@ -434,6 +434,18 @@ describe('refuses symlinks', () => {
   })
 })
 
+it('a closed folder can leave names open to commands, never to the file tools', () => {
+  const ssh = { path: '/Users/x/.ssh', kind: 'folder' as const, opens: ['known_hosts'] }
+  for (const c of ['read-only', 'make-changes', 'talk', 'talk-no-sandbox', 'child'] as const) {
+    const s = settingsOf(input(c, { privatePaths: [ssh] }))
+    expect(s.permissions.deny).toContain('Read(//Users/x/.ssh/**)')
+    expect(JSON.stringify(s.permissions)).not.toContain('known_hosts')
+    if (!s.sandbox) continue
+    expect(s.sandbox.filesystem).toMatchObject({ allowRead: ['/Users/x/.ssh/known_hosts'] })
+    expect(s.sandbox.filesystem.denyRead).toContain('/Users/x/.ssh')
+  }
+})
+
 describe('the network of a session with a shell', () => {
   const SHELL = ['make-changes', 'talk', 'child'] as const
   const networkOf = (c: BotColumn, over: Partial<NetworkFacts> = {}) =>
