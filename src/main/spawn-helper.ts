@@ -50,6 +50,22 @@ export function createHelperCore(post: (m: FromHelper) => void): HelperCore {
   const children = new Map<number, ChildProcess>()
   /** Children started `detached`: they outlive this helper, so `killAll` leaves them alone. */
   const detached = new Set<number>()
+  /** T545 F3: children leading their own process group: a signal for one goes to the whole group. */
+  const groups = new Set<number>()
+
+  /** Signal one child, or the group it leads. */
+  function signal(id: number, child: ChildProcess, sig: NodeJS.Signals): void {
+    if (!groups.has(id)) {
+      child.kill(sig)
+      return
+    }
+    if (child.pid === undefined) return
+    try {
+      process.kill(-child.pid, sig)
+    } catch {
+      /* the group is already gone */
+    }
+  }
 
   function runExec(m: Extract<ToHelper, { t: 'exec' }>): void {
     const { id, file, args, o } = m
@@ -98,7 +114,7 @@ export function createHelperCore(post: (m: FromHelper) => void): HelperCore {
         env: o.env as NodeJS.ProcessEnv | undefined,
         windowsHide: o.windowsHide ?? true,
         stdio: o.stdio ?? ['pipe', 'pipe', 'pipe'],
-        detached: o.detached === true
+        detached: o.detached === true || o.group === true
       })
     } catch (e) {
       post({ t: 'spawn-error', id, error: toWireError(e) })
@@ -106,6 +122,7 @@ export function createHelperCore(post: (m: FromHelper) => void): HelperCore {
     }
     children.set(id, child)
     if (o.detached) detached.add(id)
+    if (o.group) groups.add(id)
     child.once('spawn', () => {
       if (o.detached) child.unref()
       if (o.priority !== undefined && child.pid !== undefined) {
@@ -123,12 +140,14 @@ export function createHelperCore(post: (m: FromHelper) => void): HelperCore {
     child.on('error', (e) => {
       children.delete(id)
       detached.delete(id)
+      groups.delete(id)
       post({ t: 'spawn-error', id, error: toWireError(e) })
     })
     child.on('exit', (code, signal) => post({ t: 'exit', id, code, signal }))
     child.on('close', (code, signal) => {
       children.delete(id)
       detached.delete(id)
+      groups.delete(id)
       post({ t: 'close', id, code, signal })
     })
   }
@@ -146,16 +165,18 @@ export function createHelperCore(post: (m: FromHelper) => void): HelperCore {
         case 'stdin-end':
           children.get(m.id)?.stdin?.end()
           return
-        case 'kill':
-          children.get(m.id)?.kill((m.signal as NodeJS.Signals | undefined) ?? 'SIGTERM')
+        case 'kill': {
+          const child = children.get(m.id)
+          if (child) signal(m.id, child, (m.signal as NodeJS.Signals | undefined) ?? 'SIGTERM')
           return
+        }
       }
     },
     killAll() {
       for (const [id, c] of children) {
         if (detached.has(id)) continue
         try {
-          c.kill('SIGTERM')
+          signal(id, c, 'SIGTERM')
         } catch {
           /* already gone */
         }
