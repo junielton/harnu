@@ -185,6 +185,13 @@ vi.mock('../src/main/appimage-env', async (importOriginal) => ({
 }))
 
 import type { RoutedEvent } from '../src/main/adapter-router'
+import type { CapabilityManifest } from '../src/shared/agent-adapter'
+import {
+  createServerApprovalsAdapter,
+  SERVER_MANIFEST_DEFAULTS,
+  SERVER_PROVIDER_ID,
+  type ServerApprovalsAdapter
+} from './fakes/server-approvals-adapter'
 
 const NATIVE = '0f8fad5b-d9cb-469f-a165-70867728950e'
 let cwd: string
@@ -393,4 +400,111 @@ describe('a client that returns its own session id in the PTY host (T545 E1)', (
     expect(pty.agentPtyIdentity(row)?.nativeId).toBeNull()
     h.spawned.at(-1)!.exit({ exitCode: 0 })
   })
+})
+
+// T545 F2: the Approval Inbox behind the real pty:create, pty:rekey, pty:destroy and exit.
+describe('Inbox rows when a row is closed and reopened before its old process exits', () => {
+  type Row = { requestId: string; sessionId: string }
+  const list = (): Row[] => h.handlers.get('hook:approvals:list')!({}) as Row[]
+  const destroy = (id: string): void => h.listeners.get('pty:destroy')!({}, id)
+
+  /** Ship the fake server client as `provider`, with the Inbox registered. */
+  async function inboxFor(provider: string, over: Partial<CapabilityManifest> = {}) {
+    const reg = await import('../src/main/adapter-registry')
+    const approvals = await import('../src/main/provider-approvals')
+    const defaults = { ...SERVER_MANIFEST_DEFAULTS, provider, ...over }
+    const undo = reg.registerFactoryForTests(provider, {
+      make: () => ({
+        ...createServerApprovalsAdapter(),
+        id: provider,
+        probe: async () => ({ ...defaults, cliVersion: '1.0.0' })
+      }),
+      defaults
+    })
+    await reg.probeManifest(provider)
+    approvals.registerProviderApprovals(() => null)
+    return {
+      fake: reg.adapterFor(provider) as ServerApprovalsAdapter,
+      askOperator: approvals.askOperator,
+      close: () => {
+        approvals.closeProviderApprovals()
+        undo()
+      }
+    }
+  }
+
+  it('an event row of the old session leaves when the row is bound to another one', async () => {
+    const router = await import('../src/main/adapter-router')
+    const P = SERVER_PROVIDER_ID
+    const inbox = await inboxFor(P)
+    const key = 'synthetic-f2-reopen'
+    const open = async (nativeId: string, requestId: string): Promise<string> => {
+      const id = await create({ agent: { provider: P }, sessionKey: key })
+      const ref = { harnuSessionId: key, nativeId }
+      router.routeAdapterEvent(P, {
+        ref,
+        at: 1,
+        type: 'identity.bound',
+        harnuSessionId: key,
+        nativeId
+      })
+      router.routeAdapterEvent(P, {
+        ref: { nativeId },
+        at: 2,
+        type: 'approval.requested',
+        requestId,
+        tool: 'shell',
+        input: { command: `call of ${nativeId}` },
+        options: ['allow-once', 'deny']
+      })
+      return id
+    }
+    h.returnedId = true
+    try {
+      const first = await open('old', '1')
+      const oldProcess = h.spawned.at(-1)!
+      const oldRow = list()[0].requestId
+      destroy(first)
+      await open('new', '2')
+      expect(list().map((r) => r.sessionId)).toEqual([`${P}:new`])
+      oldProcess.exit({ exitCode: 0 })
+      h.spawned.at(-1)!.exit({ exitCode: 0 })
+      expect(list()).toEqual([])
+      const click = h.handlers.get('hook:respond')!({}, { requestId: oldRow, decision: 'allow' })
+      expect(await click).toEqual({ ok: false, reason: 'closed' })
+      expect(inbox.fake.calls).toEqual([])
+    } finally {
+      h.returnedId = false
+      inbox.close()
+    }
+  })
+
+  it.each(['copilot', 'antigravity'])(
+    'the late exit of a re-keyed %s session leaves the held call of the reopened one',
+    async (provider) => {
+      const inbox = await inboxFor(provider, { toolCallGate: 'per-call' })
+      const key = `synthetic-f2-late-${provider}`
+      try {
+        const first = await create({ agent: { provider }, sessionKey: key })
+        const oldProcess = h.spawned.at(-1)!
+        h.listeners.get('pty:rekey')!({}, key, NATIVE)
+        destroy(first)
+        await create({ agent: { provider, resumeNativeId: NATIVE }, sessionKey: NATIVE })
+        const answer = inbox.askOperator(provider, {
+          sessionId: NATIVE,
+          event: 'PreToolUse',
+          gate: 'PreToolUse',
+          body: { session_id: `${provider}:${NATIVE}`, tool_name: 'bash', tool_input: {} }
+        })
+        await vi.waitFor(() => expect(list()).toHaveLength(1))
+        oldProcess.exit({ exitCode: 0 })
+        expect(list()).toHaveLength(1)
+        h.handlers.get('hook:respond')!({}, { requestId: list()[0].requestId, decision: 'deny' })
+        expect(await answer).toMatchObject({ permissionDecision: 'deny' })
+        h.spawned.at(-1)!.exit({ exitCode: 0 })
+      } finally {
+        inbox.close()
+      }
+    }
+  )
 })

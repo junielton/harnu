@@ -4,8 +4,11 @@
  * words by the adapter's `normalizeHook`) and builds a short, readable summary so the operator can
  * decide from the Needs you row. Fail-safe and total: never throws.
  *
- * Only Copilot and Antigravity sessions reach it: Claude Code's `/hook` never parks a call.
+ * Two kinds of request reach it: a Copilot or Antigravity gate hook ({@link parseApprovalBody}), and
+ * a request a client raised over its own protocol ({@link parseEventApproval}, T545 F2). Claude Code
+ * never does: its `/hook` never parks a call.
  */
+import type { ApprovalAnswer as AdapterApprovalAnswer, SessionRef } from '../shared/agent-adapter'
 
 /**
  * Why a pending approval left the queue: ADR-0028 §3's `approval.resolved.by`. Harnu's own Inbox
@@ -34,7 +37,24 @@ export interface PendingApprovalWire {
    */
   summary: string
   createdAtMs: number
-  deadlineMs: number
+  /** When Harnu stops waiting; null for an event row, which waits until the client settles it. */
+  deadlineMs: number | null
+  /** The buttons the row shows, in this order. Absent means both (every hook row). */
+  answers?: Array<'allow' | 'deny'>
+}
+
+/** What a routed approval.requested opens (the shell builds it from the RoutedEvent). */
+export interface EventApprovalInput {
+  provider: string
+  /** The routed address (`codex:<thread id>`), the key the sidebar rows and cancelFor use. */
+  address: string
+  ref: SessionRef
+  /** The adapter's own request id (Codex: the JSON-RPC id, as a string). Main-process only. */
+  adapterRequestId: string
+  tool: string
+  input: unknown
+  /** ADR-0028 §3 options. Allow is offered only with 'allow-once', Deny only with 'deny'. */
+  options: AdapterApprovalAnswer[]
 }
 
 interface ApprovalMeta {
@@ -79,6 +99,34 @@ export function parseApprovalBody(
     summary: toolSummary(toolName, toolInput),
     createdAtMs: meta.createdAtMs,
     deadlineMs: meta.deadlineMs
+  }
+}
+
+/**
+ * Build the wire of a client's own protocol request (an event row). PURE, never throws. An input that
+ * is not an object cannot be shown (the row would read only the tool's name), so it offers no Allow.
+ */
+export function parseEventApproval(
+  e: EventApprovalInput,
+  meta: { requestId: string; createdAtMs: number }
+): PendingApprovalWire {
+  const toolInput = normalizeInput(e.input)
+  const readable = !!e.input && typeof e.input === 'object' && !Array.isArray(e.input)
+  const cwd = readable ? (e.input as Record<string, unknown>).cwd : undefined
+  const answers: Array<'allow' | 'deny'> = []
+  if (readable && e.options.includes('allow-once')) answers.push('allow')
+  if (e.options.includes('deny')) answers.push('deny')
+  return {
+    requestId: meta.requestId,
+    sessionId: e.address,
+    provider: e.provider,
+    cwd: typeof cwd === 'string' ? cwd : '',
+    toolName: e.tool,
+    toolInput,
+    summary: toolSummary(e.tool, toolInput),
+    createdAtMs: meta.createdAtMs,
+    deadlineMs: null,
+    answers
   }
 }
 

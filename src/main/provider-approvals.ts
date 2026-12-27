@@ -4,12 +4,15 @@
  * provider gates it holds: a Copilot or Antigravity `PreToolUse` whose client is on and whose
  * manifest says it answers approvals per call. Claude Code never reaches it: its `/hook` route
  * answers no decision (native interception stays removed for Claude).
+ *
+ * T545 F2: it also opens a row for a request a client raised over its own protocol (a routed
+ * `approval.requested`) and sends the operator's click to that adapter's `answerApproval`.
  */
 import { ipcMain, type BrowserWindow } from 'electron'
 import type { CapabilityManifest } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { addRouterSink } from './adapter-router'
-import { clientInfos, knownProviders, probeManifest } from './adapter-registry'
+import { adapterFor, clientInfos, knownProviders, probeManifest } from './adapter-registry'
 import type { HookDecision, NormalizedHook } from './hook-source'
 import { createApprovalInbox, type ApprovalInbox } from './provider-approvals-core'
 import type { PendingApprovalWire } from './approval-parse'
@@ -38,8 +41,24 @@ export async function providerHoldsApprovals(provider: string): Promise<boolean>
   return holdsApprovals(probed)
 }
 
+/**
+ * T545 F2: whether a routed `approval.requested` of `provider` opens an Inbox row: never Claude, never
+ * a client that is off, and only when its adapter takes answers and its cached manifest says
+ * `answersApprovals`. Synchronous, on the router's stack: a client not probed yet asks in its own
+ * prompt, and nothing here starts a probe.
+ */
+export function providerAnswersByEvent(provider: string): boolean {
+  if (provider === DEFAULT_SESSION_PROVIDER || !knownProviders().includes(provider)) return false
+  if (!adapterFor(provider).answerApproval) return false
+  const manifest = clientInfos().find((c) => c.provider === provider)?.manifest
+  return manifest?.answersApprovals === true
+}
+
+/** The most row addresses kept; the oldest goes first. */
+const ROW_ADDRESSES_CAP = 4096
+
 let inbox: ApprovalInbox | null = null
-let unsubscribeEnded: (() => void) | null = null
+let unsubscribeRouter: (() => void) | null = null
 
 /**
  * The bridge's question for one provider gate: the operator's decision, or null for none (the
@@ -57,19 +76,60 @@ export async function askOperator(
   return answer ? { permissionDecision: answer, by: 'approval-inbox' } : null
 }
 
-/** Wire the inbox, its IPC and the session-ended cancel. Idempotent per boot. */
+/** Wire the inbox, its IPC and the router events that open and close its rows. Idempotent per boot. */
 export function registerProviderApprovals(getWindow: () => BrowserWindow | null): void {
   inbox?.close()
   inbox = createApprovalInbox({
     send: (channel, payload) => {
       const win = getWindow()
       if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+    },
+    answer: (provider, ref, adapterRequestId, answer) => {
+      const adapter = adapterFor(provider)
+      return adapter.answerApproval
+        ? adapter.answerApproval(ref, adapterRequestId, answer)
+        : Promise.reject(new Error('no answerApproval'))
     }
   })
-  // A session that ended takes its requests with it.
-  unsubscribeEnded?.()
-  unsubscribeEnded = addRouterSink(({ address, event }) => {
-    if (event.type === 'session.ended') inbox?.cancelFor(address)
+  // Row id → the address it was bound to, for event rows. The router forgets a binding once the row is
+  // re-keyed to its transcript, and then addresses an event that names only the row (the PTY host's
+  // `session.ended`) by the row id, which no event row is held under.
+  const rowAddresses = new Map<string, string>()
+  unsubscribeRouter?.()
+  unsubscribeRouter = addRouterSink(({ provider, address: routed, event }) => {
+    if (event.type === 'identity.bound') {
+      const previous = rowAddresses.get(event.harnuSessionId)
+      rowAddresses.delete(event.harnuSessionId)
+      rowAddresses.set(event.harnuSessionId, routed)
+      if (rowAddresses.size > ROW_ADDRESSES_CAP)
+        rowAddresses.delete(rowAddresses.keys().next().value as string)
+      // The row now runs another session: an end that names the row can no longer reach the requests
+      // of the one before.
+      if (previous !== undefined && previous !== routed) inbox?.cancelEventsFor(previous)
+      inbox?.rebind(event.harnuSessionId, routed)
+      return
+    }
+    // Only an event that names no native id can be routed by its row id.
+    const address =
+      event.ref?.nativeId === undefined ? (rowAddresses.get(routed) ?? routed) : routed
+    // A session that ended takes its requests with it. A hook row goes by the routed address only: a
+    // re-keyed row's old process can exit while a reopened one holds a call at the bound address.
+    if (event.type === 'session.ended') {
+      inbox?.cancelFor(routed)
+      if (address !== routed) inbox?.cancelEventsFor(address)
+    } else if (event.type === 'approval.requested') {
+      if (!providerAnswersByEvent(provider)) return
+      inbox?.open({
+        provider,
+        address,
+        ref: event.ref,
+        adapterRequestId: event.requestId,
+        tool: event.tool,
+        input: event.input,
+        options: event.options
+      })
+    } else if (event.type === 'approval.resolved')
+      inbox?.settledByClient(address, event.requestId, event.by)
   })
   ipcMain.removeHandler?.('hook:respond')
   ipcMain.removeHandler?.('hook:approvals:list')
@@ -79,15 +139,18 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
     const decision = payload?.decision
     if (typeof requestId !== 'string' || requestId.length === 0) return { ok: false }
     if (decision !== 'allow' && decision !== 'deny') return { ok: false }
+    // An event row's answer waits for its adapter and says why it did nothing. A hook row (or an id
+    // nobody holds) settles at once; the renderer reads its missing reason as "timed out".
+    if (inbox?.isEventRow(requestId)) return inbox.answer(requestId, decision)
     return { ok: inbox?.respond(requestId, decision) ?? false }
   })
   ipcMain.handle('hook:approvals:list', (): PendingApprovalWire[] => inbox?.list() ?? [])
 }
 
-/** Teardown: settle every parked gate with no decision, so each client asks. Idempotent. */
+/** Teardown: every gate and event row leaves with no decision, so each client asks. Idempotent. */
 export function closeProviderApprovals(): void {
   inbox?.close()
   inbox = null
-  unsubscribeEnded?.()
-  unsubscribeEnded = null
+  unsubscribeRouter?.()
+  unsubscribeRouter = null
 }

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * One Approval Inbox row (design.md §6 "Needs you rows", T545 stp-18): a tool call a Copilot or
- * Antigravity session's hook holds for the operator. An amber needs-input dot, the **whole** tool call
- * (a technical string, never i18n), the client · folder · session summary, and Allow / Deny under
- * them. Clicking the body opens the session's tab (the inspection escape hatch). All copy via
- * `$t`; colors are tokens only (`bg-green-soft`/`text-green`, `bg-red-soft`/`text-red`).
+ * One Approval Inbox row (design.md §6 "Needs you rows", T545 stp-18 and F2): a tool call held for
+ * the operator, by a session's hook or by the client itself. An amber needs-input dot, the **whole**
+ * tool call (a technical string, never i18n), the client · folder · session summary, and Allow / Deny
+ * under them, whichever of the two the client takes. Clicking the body opens the session's tab (the
+ * inspection escape hatch). All copy via `$t`; colors are tokens only (`bg-green-soft`/`text-green`,
+ * `bg-red-soft`/`text-red`).
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -63,6 +64,10 @@ const outside = computed(() => {
   return st?.state === 'live' && st.outside === true
 })
 
+/** The answers this row offers: both, unless the client named which it takes. */
+const canAllow = computed(() => props.approval.answers?.includes('allow') ?? true)
+const canDeny = computed(() => props.approval.answers?.includes('deny') ?? true)
+
 function allow(): void {
   void sessions.resolveApproval(props.approval.requestId, 'allow')
 }
@@ -117,8 +122,9 @@ function openSession(): void {
           >{{ contextLine }}</span
         >
       </button>
-      <div data-approval-actions class="flex flex-wrap" style="gap: 6px">
+      <div v-if="canAllow || canDeny" data-approval-actions class="flex flex-wrap" style="gap: 6px">
         <button
+          v-if="canAllow"
           type="button"
           class="inline-flex items-center bg-green-soft text-green transition hover:opacity-80"
           style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
@@ -130,6 +136,7 @@ function openSession(): void {
           <Check :size="13" :stroke-width="2" />{{ $t('approvalInbox.allow') }}
         </button>
         <button
+          v-if="canDeny"
           type="button"
           class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
           style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
