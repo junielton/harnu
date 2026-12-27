@@ -108,6 +108,43 @@ describe('a row that hides part of the call', () => {
     expect(first()?.hasAttribute('data-approval-toggle')).toBe(true)
   })
 
+  it('opened, reads toggle, Deny, Allow, in keyboard order too', async () => {
+    const w = mountRow()
+    const labels = () =>
+      w.findAll('button').map((b) => {
+        if (b.attributes('data-approval-toggle') !== undefined) return 'toggle'
+        return b.attributes('aria-label')!.split(' ')[0]
+      })
+    const deny = () => denyButtons(w)[0].element
+    const before = deny()
+    expect(labels()).toEqual(['Open', 'toggle', 'Deny'])
+    await w.get('[data-approval-toggle]').trigger('click', { detail: 1 })
+    // Tab follows the DOM: no button sets a tabindex.
+    expect(labels()).toEqual(['Open', 'toggle', 'Deny', 'Allow'])
+    expect(w.findAll('[tabindex]')).toHaveLength(0)
+    expect(deny()).toBe(before)
+  })
+
+  it('the opened list includes the arguments that do not count', async () => {
+    const w = mountRow({
+      provider: 'antigravity',
+      toolName: 'run_command',
+      toolInput: {
+        CommandLine: 'rm -rf .',
+        Cwd: '/',
+        WaitMsBeforeAsync: '5000',
+        toolSummary: 'Tidy'
+      }
+    })
+    await w.get('[data-approval-toggle]').trigger('click', { detail: 1 })
+    expect(w.findAll('[data-approval-full] dt').map((n) => n.text())).toEqual([
+      'CommandLine',
+      'Cwd',
+      'WaitMsBeforeAsync',
+      'toolSummary'
+    ])
+  })
+
   it('offers no Allow after opening when the client takes none', async () => {
     const w = mountRow({ answers: ['deny'] })
     await w.get('[data-approval-toggle]').trigger('click', { detail: 1 })
@@ -127,6 +164,8 @@ describe('whole and unreadable rows', () => {
     expect(allowButtons(w)).toHaveLength(1)
     expect(denyButtons(w)).toHaveLength(1)
     expect(w.find('[data-approval-toggle]').exists()).toBe(false)
+    const actions = w.get('[data-approval-actions]').findAll('button')
+    expect(actions.map((b) => b.text())).toEqual(['Allow', 'Deny'])
   })
 
   it('an unreadable call says so, with Deny only and no toggle', () => {

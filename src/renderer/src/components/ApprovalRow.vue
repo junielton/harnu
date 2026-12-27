@@ -99,6 +99,14 @@ const canAllow = computed(
 )
 const canDeny = computed(() => props.approval.answers?.includes('deny') ?? true)
 
+/**
+ * Allow, Deny; a partial row reads Deny, Allow. It already shows Deny beside the toggle, so an Allow
+ * placed before it would take Deny's box when the row opens (design.md §6 "Needs you rows").
+ */
+const answerOrder = computed(() =>
+  partial.value ? (['deny', 'allow'] as const) : (['allow', 'deny'] as const)
+)
+
 function allow(): void {
   void sessions.resolveApproval(props.approval.requestId, 'allow')
 }
@@ -185,7 +193,7 @@ function openSession(): void {
         </div>
       </dl>
       <!-- A partial row wraps upward, so the toggle, first in line, stays on the bottom line at the
-           left: no answer can take its place when the row opens. -->
+           left, and Deny comes next: no answer can take either one's place when the row opens. -->
       <div
         v-if="partial || canAllow || canDeny"
         data-approval-actions
@@ -211,30 +219,32 @@ function openSession(): void {
             $t('approvalInbox.hideFull')
           }}</span>
         </button>
-        <button
-          v-if="canAllow"
-          type="button"
-          class="inline-flex items-center bg-green-soft text-green transition hover:opacity-80"
-          style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
-          :aria-label="
-            $t('approvalInbox.allowAria', { tool: command, folder: approval.folderAlias })
-          "
-          @click="allow"
-        >
-          <Check :size="13" :stroke-width="2" />{{ $t('approvalInbox.allow') }}
-        </button>
-        <button
-          v-if="canDeny"
-          type="button"
-          class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
-          style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
-          :aria-label="
-            $t('approvalInbox.denyAria', { tool: command, folder: approval.folderAlias })
-          "
-          @click="deny"
-        >
-          <X :size="13" :stroke-width="2" />{{ $t('approvalInbox.deny') }}
-        </button>
+        <template v-for="answer in answerOrder" :key="answer">
+          <button
+            v-if="answer === 'allow' && canAllow"
+            type="button"
+            class="inline-flex items-center bg-green-soft text-green transition hover:opacity-80"
+            style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
+            :aria-label="
+              $t('approvalInbox.allowAria', { tool: command, folder: approval.folderAlias })
+            "
+            @click="allow"
+          >
+            <Check :size="13" :stroke-width="2" />{{ $t('approvalInbox.allow') }}
+          </button>
+          <button
+            v-else-if="answer === 'deny' && canDeny"
+            type="button"
+            class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
+            style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
+            :aria-label="
+              $t('approvalInbox.denyAria', { tool: command, folder: approval.folderAlias })
+            "
+            @click="deny"
+          >
+            <X :size="13" :stroke-width="2" />{{ $t('approvalInbox.deny') }}
+          </button>
+        </template>
       </div>
     </div>
   </div>
