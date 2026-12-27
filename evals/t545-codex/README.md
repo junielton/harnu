@@ -19,6 +19,9 @@ the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` 
 | `signed-in-usage.mjs` | S7's signed-in part, for the operator to run after signing a scratch home in (see the study).                                                                        |
 | `run.sh`              | Starts the mock, runs the checks, stops what it started.                                                                                                             |
 
+The recorded transcripts under `results/transcripts/` were made on Codex CLI 0.174.0 and are kept as recorded.
+The tested version is now 0.180.0 (T545 F4); every message in them was checked against its protocol schema.
+
 Run it with `SPIKE_DIR=<scratch folder> ./run.sh` (Codex CLI 0.174.0 on `PATH`, `tmux`, Node 22+). Every Codex
 process, `codex --version` included, runs with `HOME` and `CODEX_HOME` under `$SPIKE_DIR`; nothing reads or writes
 the user's `~/.codex`. A hook is trusted only through the TUI's `/hooks` screen inside that scratch home, never by
