@@ -541,21 +541,51 @@ describe('the end of a replaced agent process', () => {
 })
 
 // A new client's row moves to its real id once the transcript is listed, and a restart launches it
-// under that one. What the first launch left under the old name still ends with its process.
-it('a replaced process of a row that moved to its real id still ends its old name', async () => {
+// under that one. What the first launch left under the old name still goes with its process. It routes
+// no `session.ended` (BUG-24): the old name can still lead to the session the new process runs.
+it('a replaced process of a row that moved to its real id still clears its old name', async () => {
+  const router = await import('../src/main/adapter-router')
+  const { createSignalMonitor, installSignalMonitor } = await import('../src/main/session-signal')
+  const { adapterFor } = await import('../src/main/adapter-registry')
+  const monitor = createSignalMonitor({
+    deadlineMs: () => 60_000,
+    setTimer: () => 0,
+    clearTimer: () => {},
+    onChange: () => {}
+  })
+  installSignalMonitor(monitor)
+  const stopMonitor = router.addRouterSink((routedEvent) => monitor.observe(routedEvent))
+  const release = vi.spyOn(adapterFor('copilot'), 'release')
   const first = await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-moved' })
   const old = h.spawned.at(-1)!
+  router.routeAdapterEvent('copilot', {
+    ref: { harnuSessionId: 'synthetic-moved' as never },
+    at: Date.now(),
+    type: 'session.metadata.updated',
+    metadata: { approvals: 'client' }
+  })
   h.listeners.get('pty:rekey')!({}, 'synthetic-moved', 'copilot:moved')
   h.listeners.get('pty:destroy')!({}, first)
   await create({ agent: { provider: 'copilot' }, sessionKey: 'copilot:moved' })
+  const named = (row: string): boolean =>
+    monitor.snapshot().some((s) => s.harnuSessionId === row) ||
+    router.adapterBindings().some((b) => b.harnuSessionId === row)
+  expect(named('synthetic-moved')).toBe(true)
   routed.length = 0
 
   old.exit({ exitCode: 0, signal: 1 })
+  await Promise.resolve()
 
-  expect(
-    routed.filter((r) => r.event.type === 'session.ended').map((r) => r.event.ref.harnuSessionId)
-  ).toEqual(['synthetic-moved'])
+  expect(routed.filter((r) => r.event.type === 'session.ended')).toEqual([])
+  expect(named('synthetic-moved')).toBe(false)
+  expect(release.mock.calls.map(([ref, why]) => [ref.harnuSessionId, why])).toEqual([
+    ['synthetic-moved', 'stop']
+  ])
+  expect(router.adapterBindings().some((b) => b.harnuSessionId === 'copilot:moved')).toBe(true)
   h.spawned.at(-1)!.exit({ exitCode: 0 })
+  release.mockRestore()
+  stopMonitor()
+  installSignalMonitor(null)
 })
 
 // T545 F2: the Approval Inbox behind the real pty:create, pty:rekey, pty:destroy and exit.

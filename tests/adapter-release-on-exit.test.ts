@@ -15,7 +15,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   listeners: new Map<string, (...args: unknown[]) => void>(),
   spawned: [] as Array<{ exit: (evt: { exitCode: number; signal?: number }) => void }>,
-  userDataDir: ''
+  userDataDir: '',
+  failNextSpawn: false
 }))
 
 vi.mock('electron', () => ({
@@ -34,6 +35,10 @@ vi.mock('electron', () => ({
 }))
 vi.mock('node-pty', () => ({
   spawn: (): unknown => {
+    if (h.failNextSpawn) {
+      h.failNextSpawn = false
+      throw new Error('posix_spawnp failed.')
+    }
     const fake = {
       pid: 4000 + h.spawned.length,
       exit: (_evt: { exitCode: number; signal?: number }): void => {},
@@ -88,7 +93,9 @@ import { listsOnlyOwnSessions, registerFactoryForTests } from '../src/main/adapt
 import {
   addRouterSink,
   bindHookIdentity,
+  bufferedEvents,
   resetAdapterRouterForTests,
+  routeAdapterEvent,
   startAdapterRouter
 } from '../src/main/adapter-router'
 import {
@@ -126,6 +133,8 @@ describe.skipIf(process.platform === 'win32')("an agent session's end releases i
   let port: ServerPort & ServerPortControl
   let adapter: ServerShapedAdapter
   let hold: Promise<void> | undefined
+  /** How many launches reached their hold. */
+  let held = 0
   let undo: Array<() => void>
   let stopSweep = (): void => {}
 
@@ -141,7 +150,11 @@ describe.skipIf(process.platform === 'win32')("an agent session's end releases i
   })
 
   async function setUp(opts: Partial<ServerShapedOptions> = {}): Promise<void> {
-    adapter = createServerShapedAdapter({ dir, hold: async () => hold, ...opts })
+    adapter = createServerShapedAdapter({
+      dir,
+      hold: () => (held++, Promise.resolve(hold)),
+      ...opts
+    })
     undo.push(registerFactoryForTests(P, { make: () => adapter, defaults: SERVER_SHAPED_MANIFEST }))
     await startAdapterRouter([P], {
       dataDir: '',
@@ -295,6 +308,95 @@ describe.skipIf(process.platform === 'win32')("an agent session's end releases i
         ]),
       { timeout: 2000 }
     )
+  })
+
+  /** Start a launch of `row` that waits; returns how to settle it. */
+  async function heldOpen(row: string) {
+    let go!: () => void
+    let fail!: () => void
+    hold = new Promise<void>((resolve, reject) => {
+      go = resolve
+      fail = () => reject(new Error('the handshake failed'))
+    })
+    const before = held
+    const done = open(row)
+    done.catch(() => {})
+    await vi.waitFor(() => expect(held).toBe(before + 1))
+    hold = undefined
+    return { done, go, fail }
+  }
+
+  // The PTY host starts a row once at a time: a second create awaits the launch in flight.
+  it('two creates of a row share one launch and its server', async () => {
+    await setUp()
+    const first = await heldOpen('synthetic-two-0')
+    const second = open('synthetic-two-0')
+    const ended: string[] = []
+    undo.push(addRouterSink((r) => r.event.type === 'session.ended' && ended.push(r.address)))
+    first.go()
+    const { fake, id } = await first.done
+    expect((await second).id).toBe(id)
+    await pastTheGrace()
+    expect(port.servers()).toEqual([expect.objectContaining({ holders: 1 })])
+    expect(ended).toEqual([])
+    expect(releases()).toEqual([])
+    fake.exit({ exitCode: 0 })
+    expect(releases()).toHaveLength(1)
+  })
+
+  it('a create of a running row starts no other launch and releases nothing', async () => {
+    await setUp()
+    const first = await open('synthetic-two-1')
+    const second = await open('synthetic-two-1')
+    expect(second.id).toBe(first.id)
+    expect(adapter.calls.filter((c) => c.command === 'launch')).toHaveLength(1)
+    expect(releases()).toEqual([])
+    await pastTheGrace()
+    expect(port.servers()).toEqual([expect.objectContaining({ holders: 1 })])
+  })
+
+  it('two creates of a row whose launch fails release it once', async () => {
+    await setUp()
+    const first = await heldOpen('synthetic-two-2')
+    const second = open('synthetic-two-2')
+    first.fail()
+    const settled = await Promise.allSettled([first.done, second])
+    expect(settled.map((s) => s.status)).toEqual(['rejected', 'rejected'])
+    expect(releases()).toHaveLength(1)
+    await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
+  })
+
+  it('two creates of a row whose spawn fails end and release it once', async () => {
+    await setUp()
+    const first = await heldOpen('synthetic-two-3')
+    const second = open('synthetic-two-3')
+    const ended: string[] = []
+    undo.push(addRouterSink((r) => r.event.type === 'session.ended' && ended.push(r.address)))
+    h.failNextSpawn = true
+    first.go()
+    const settled = await Promise.allSettled([first.done, second])
+    expect(settled.map((s) => s.status)).toEqual(['rejected', 'rejected'])
+    expect(ended).toHaveLength(1)
+    expect(releases()).toHaveLength(1)
+    await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
+  })
+
+  it('a failed launch delivers the events it held for another session', async () => {
+    await setUp()
+    const first = await heldOpen('synthetic-two-4')
+    const seen: string[] = []
+    undo.push(addRouterSink((r) => r.event.type === 'state.changed' && seen.push(r.address)))
+    routeAdapterEvent(P, {
+      ref: { nativeId: 'elsewhere' },
+      at: 1,
+      type: 'state.changed',
+      state: 'idle'
+    })
+    expect(seen).toEqual([])
+    first.fail()
+    await expect(first.done).rejects.toThrow('the handshake failed')
+    expect(seen).toContain(`${P}:elsewhere`)
+    expect(bufferedEvents(P)).toBe(0)
   })
 
   it('an Antigravity row bound in this run is still listed after its PTY exit', async () => {

@@ -49,6 +49,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
+## 2026-12-27
+
+### Fixed
+
+- Experimental Copilot and Antigravity sessions: closing or parking a session and reopening it right away no longer lets the old process, as it exits, cancel the new session's pending approvals or cut its link to the row.
+
 ## 2026-12-26
 
 ### Added
