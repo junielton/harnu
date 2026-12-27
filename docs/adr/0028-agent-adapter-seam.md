@@ -291,7 +291,12 @@ exists. Its adapter does both phases inside `launch`: it acquires a server, crea
 emits `identity.bound` from that answer, and returns the TUI's `ProcessSpec` with `LaunchResult.nativeId`, which
 the host keeps for a returned-id client. The host arms the pre-binding buffer (§2) **before** it calls `launch`,
 because events race the handshake on the same socket. When `launch` throws, the host disarms the row, so no event
-waits for an identity that will not come, and calls `release` for what the launch acquired.
+waits for an identity that will not come, and calls `release` for what the launch acquired. Amended by BUG-24:
+when that leaves no launch of the provider awaiting an identity, what was held is delivered at once by native id,
+in source order; while another row still awaits, it stays held. The failed session's own early events cannot be
+told from another session's, so a request it raised in that window can leave an Inbox row. Only the operator's
+click answers it, and nothing is running to receive it. Of two launches of one row in flight, only the last to
+fail disarms and releases the row.
 
 How this departs from the RFC's command list, and why:
 
@@ -311,6 +316,11 @@ How this departs from the RFC's command list, and why:
   or PTY spawn (`stop`). It does not call it for an old process of a row that was reopened, since the new process
   holds under the same row. `release` **stops a server only through the port, and only when no holder is left**
   (§6).
+  Amended by BUG-24: the host routes no `session.ended` for that old process either, during the relaunch or
+  after it. A row counts as reopened by the key it had when it closed, since a re-keyed session keeps its first
+  row id, which still routes to the address the new process holds. The host drops what is the old row id's alone
+  (binding, awaiting launch, signal watch), and if the relaunch fails it routes the held end then. The old
+  process's pending requests on the same session stay until the client settles them or the new process ends.
 - **A deny can end the turn** (spike change 2). `answerApproval` returning `denied` says nothing about the turn
   going on: in OpenCode 2 a reject interrupted the whole turn (`session.execution.interrupted`). The Inbox expects
   `state.changed → idle` and `approval.resolved { by: 'cancelled' }` for every other pending request of that turn.
@@ -656,3 +666,5 @@ on Copilot. Question 12 (`act` workers off Claude) stays open and the table abov
   first time, by Antigravity's env-var binding (A6).
 - A provider offers a client-presence signal: the server-lifetime rule of §6 can be reconsidered.
 - The services host (T696) is built: the router and the adapters move with it; the interface must not change.
+- **2026-12-27, BUG-24:** §4 says a reopened row's old process routes no `session.ended`, and that a failed
+  launch delivers what it held.

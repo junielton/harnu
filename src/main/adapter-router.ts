@@ -78,7 +78,10 @@ export interface AdapterRouter {
   route(provider: ProviderId, event: AdapterEvent): RoutedEvent[]
   /** Harnu is about to launch a row whose native id it does not know yet. */
   noteLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
-  /** T545 F3: that launch failed: the row awaits no identity any more. Nothing else changes. */
+  /**
+   * T545 F3: that launch failed: the row awaits no identity any more. BUG-24: when no other row of the
+   * provider awaits one either, nothing will replay what was held, so it is delivered now, by native id.
+   */
   cancelLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
   /**
    * T545 E1: a hook named Harnu's row and its own native id. Binds them when the row is a launch of
@@ -266,7 +269,12 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
     route,
     noteLaunch,
     cancelLaunch(provider, harnuSessionId) {
-      awaiting.get(provider)?.delete(harnuSessionId)
+      const rows = awaiting.get(provider)
+      if (!rows?.delete(harnuSessionId) || rows.size > 0) return
+      expire(provider)
+      const held = buffers.get(provider) ?? []
+      buffers.delete(provider)
+      for (const b of held) deliver(provider, b.event, [])
     },
     bindFromHook(provider, harnuSessionId, nativeId) {
       if (!awaiting.get(provider)?.has(harnuSessionId)) return []

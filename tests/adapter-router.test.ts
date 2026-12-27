@@ -181,6 +181,40 @@ describe('the pre-binding buffer', () => {
     expect(seen.map((r) => r.event.at)).toEqual([0, 2])
   })
 
+  it('a cancelled launch delivers what it held, in source order, once nothing else awaits', () => {
+    const { router, seen } = world(false)
+    router.noteLaunch('fake', 'row-1')
+    router.route('fake', native('other', 1))
+    router.route('fake', native('n-1', 2))
+    router.cancelLaunch('fake', 'row-1')
+    expect(seen.map((r) => [r.address, r.event.at])).toEqual([
+      ['fake:other', 1],
+      ['fake:n-1', 2]
+    ])
+    expect(router.bufferedEvents('fake')).toBe(0)
+    expect(router.droppedEarlyEvents('fake')).toBe(0)
+  })
+
+  it('a cancelled launch keeps holding while another row still awaits its identity', () => {
+    const { router, seen } = world(false)
+    router.noteLaunch('fake', 'row-1')
+    router.noteLaunch('fake', 'row-2')
+    router.route('fake', native('n-2', 1))
+    router.cancelLaunch('fake', 'row-1')
+    expect(seen).toEqual([])
+    expect(router.bufferedEvents('fake')).toBe(1)
+  })
+
+  it('a cancel does not deliver what has already expired', () => {
+    const { router, seen, tick } = world(false)
+    router.noteLaunch('fake', 'row-1')
+    router.route('fake', native('n-1', 1))
+    tick(EARLY_BUFFER_MAX_AGE_MS + 1)
+    router.cancelLaunch('fake', 'row-1')
+    expect(seen).toEqual([])
+    expect(router.droppedEarlyEvents('fake')).toBe(1)
+  })
+
   it('buffers are per provider', () => {
     const { router, seen } = world(false)
     router.noteLaunch('a', 'row-1')

@@ -309,6 +309,23 @@ describe('the server port', () => {
     expect(port.servers()).toEqual([])
   })
 
+  it('servers() lists every live server, one being stopped included', async () => {
+    const at = (key: string): ServerSpec => spec({ key, socketPath: `/run/h/${key}.sock` })
+    const a = await running(at('a'))
+    const b = await running(at('b'))
+    await port.acquire(at('b'), 'h2')
+    const c = await running(at('c'))
+    const stopping = watch(port.release('a', 'h1'))
+    await flush()
+    expect(stopping.settled).toBe(false)
+    expect(port.servers().map((s) => [s.key, s.pid, s.holders])).toEqual([
+      ['a', a.child.pid, 0],
+      ['b', b.child.pid, 2],
+      ['c', c.child.pid, 1]
+    ])
+    await vi.advanceTimersByTimeAsync(3000)
+  })
+
   it('the group still gets SIGKILL when the leader exits inside the grace period', async () => {
     const { child } = await running()
     const stopped = watch(port.release('a', 'h1'))

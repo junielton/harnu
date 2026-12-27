@@ -67,6 +67,8 @@ export interface SignalMonitor {
    * the first prompt and is not armed or heard yet, M starts now. Anything else: nothing.
    */
   noteSubmit(harnuSessionId: string): void
+  /** BUG-24: the row's process ended and no `session.ended` says so: drop its own entry. */
+  forget(harnuSessionId: string): void
   /**
    * T545 E1: the router dropped an early event while these rows awaited their identity (ADR-0028
    * §2): it may have been theirs, so each shows "no signal" now. Their next event clears it.
@@ -244,6 +246,10 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.awaitingPrompt = undefined
       arm(e, waiting.provider, adapterOwner(waiting.provider, 'boot-watch'))
     },
+    forget(harnuSessionId) {
+      const e = byRow.get(harnuSessionId)
+      if (e) drop(e)
+    },
     noteDropped(rows) {
       for (const row of rows) {
         const e = byRow.get(row)
@@ -283,6 +289,11 @@ export function noteAgentInput(
 ): void {
   if (!agent || !monitor || !monitor.countsFromPrompt(agent.provider)) return
   if (data.includes('\r')) monitor.noteSubmit(agent.harnuSessionId)
+}
+
+/** BUG-24: a row's process ended without a `session.ended`: stop watching that row alone. */
+export function forgetSessionSignal(harnuSessionId: string): void {
+  monitor?.forget(harnuSessionId)
 }
 
 export function signalSnapshot(): SessionSignalWire[] {

@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-27
+
+### Fixed
+
+- Experimental Copilot and Antigravity sessions: closing or parking a session and reopening it right away no longer lets the old process, as it exits, cancel the new session's pending approvals or cut its link to the row.
+
 ## 2026-12-26
 
 ### Added
