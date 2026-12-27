@@ -282,6 +282,23 @@ describe.skipIf(process.platform === 'win32')('a server-shaped launch', () => {
     await vi.waitFor(() => expect(port.servers()).toEqual([]), { timeout: 2000 })
   })
 
+  it('two sessions sharing a fake server: parking one leaves the server running', async () => {
+    await setUp({ shared: true })
+    await launch('row-1')
+    await launch('row-2')
+    const [{ pid }] = port.servers()
+    expect(port.servers()).toEqual([
+      expect.objectContaining({ key: 'srv-shared', pid, holders: 2 })
+    ])
+    releaseAdapterSession(P, { harnuSessionId: 'row-1' }, 'park')
+    await new Promise((r) => setTimeout(r, 350)) // past the grace period
+    expect(port.servers()).toEqual([expect.objectContaining({ pid, holders: 1 })])
+    expect(() => process.kill(pid, 0)).not.toThrow()
+    releaseAdapterSession(P, { harnuSessionId: 'row-2' }, 'park')
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2000 })
+    expect(port.servers()).toEqual([])
+  })
+
   it('a hook-shaped returned-id client still binds from its first hook', async () => {
     const hooked = createReturnedIdAdapter()
     undo.push(
