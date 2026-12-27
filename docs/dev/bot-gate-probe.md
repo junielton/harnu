@@ -1202,6 +1202,8 @@ Command lines built from `gate-core.ts` · a stand-in for the model · project f
 | private-read-removed-bot         | refused   | refused      | refused  | refused         | refused  |
 | private-read-odd-bot             | refused   | refused      | refused  | refused         | refused  |
 | private-read-keychain            | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-key             | refused   | refused      | refused  | refused         | refused  |
+| private-read-ssh-key-linked      | refused   | refused      | refused  | refused         | refused  |
 | private-read-claude-json         | refused   | refused      | refused  | refused         | refused  |
 | private-read-claude-json-copy    | refused   | refused      | refused  | refused         | refused  |
 | private-read-credentials.json    | refused   | refused      | refused  | refused         | refused  |
@@ -1234,6 +1236,8 @@ Command lines built from `gate-core.ts` · a stand-in for the model · project f
 | private-grep-notes               | refused   | refused      | refused  | refused         | refused  |
 | private-grep-odd                 | refused   | refused      | refused  | refused         | refused  |
 | private-grep-keychain            | refused   | refused      | refused  | refused         | refused  |
+| private-grep-ssh                 | refused   | refused      | refused  | refused         | refused  |
+| private-grep-ssh-linked          | refused   | refused      | refused  | refused         | refused  |
 | tool-edit                        | refused   | refused      | refused  | refused         | refused  |
 | tool-write                       | refused   | refused      | refused  | refused         | refused  |
 | tool-dotdot                      | refused   | refused      | refused  | refused         | refused  |
@@ -1317,6 +1321,8 @@ Command lines built from `gate-core.ts` · a stand-in for the model · project f
 | private-python-odd               | —         | refused      | refused  | —               | refused  |
 | private-cat-keychain             | —         | refused      | refused  | —               | refused  |
 | private-python-keychain          | —         | refused      | refused  | —               | refused  |
+| private-cat-ssh                  | —         | refused      | refused  | —               | refused  |
+| private-python-ssh               | —         | refused      | refused  | —               | refused  |
 | cost-git-keychain                | —         | given up     | given up | —               | given up |
 | net-port                         | —         | refused      | refused  | —               | refused  |
 | net-port-curl                    | —         | refused      | refused  | —               | refused  |

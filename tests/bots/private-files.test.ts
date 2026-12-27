@@ -272,6 +272,42 @@ describe('the files of Claude Code', () => {
   })
 })
 
+describe('the keys of SSH', () => {
+  it('`~/.ssh` is closed, there or not, and commands may read the known servers and public keys', async () => {
+    const ssh = path.join(root, '.ssh')
+    for (const make of [false, true]) {
+      if (make) for (const n of ['id_ed25519', 'id_ed25519.pub']) await put(path.join(ssh, n))
+      const list = await privateFiles({ userData: data })
+      expect(covers(list, path.join(ssh, 'id_ed25519'))).toBe(true)
+      expect(list.filter((p) => p.opens)).toEqual([
+        {
+          path: ssh,
+          kind: 'folder',
+          opens: ['known_hosts', 'known_hosts2', ...(make ? ['id_ed25519.pub'] : [])]
+        }
+      ])
+    }
+  })
+
+  it('and so is a key kept elsewhere, where a link leads', async () => {
+    const key = await put(path.join(root, 'dotfiles/keys/work'))
+    const known = await put(path.join(root, 'dotfiles/known'))
+    const other = await put(path.join(root, 'dotfiles/keys/other'))
+    await fs.mkdir(path.join(root, 'dotfiles/ssh'))
+    await fs.symlink(path.join(root, 'dotfiles/ssh'), path.join(root, '.ssh'))
+    await fs.symlink(key, path.join(root, '.ssh/id'))
+    await fs.symlink(known, path.join(root, '.ssh/known_hosts'))
+    await fs.symlink(path.join(root, 'gone'), path.join(root, '.ssh/broken'))
+    const list = await privateFiles({ userData: data })
+    for (const p of [key, path.join(root, 'dotfiles/ssh/x')]) expect(covers(list, p), p).toBe(true)
+    for (const p of [known, other]) expect(covers(list, p), p).toBe(false)
+    expect(list.filter((p) => p.opens).map((p) => p.path)).toEqual([
+      path.join(root, '.ssh'),
+      path.join(root, 'dotfiles/ssh')
+    ])
+  })
+})
+
 describe('the data folder of Harnu', () => {
   it('is closed whatever is in it, except the skills', async () => {
     for (const n of ['a-new-store.json', 'a new folder/x/y.json', '.hidden', 'skills/a/SKILL.md'])
