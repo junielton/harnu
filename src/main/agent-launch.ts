@@ -8,11 +8,20 @@
  * the id — and warns when the repository
  * switches every hook off. Copilot then runs no hook of Harnu's, so no approval can reach the
  * Inbox. The PTY host spawns the returned spec; nothing here spawns (P11).
+ *
+ * A returned-id client may also learn its id inside `launch`, from its own handshake (T545 F3), so the
+ * router's buffer is armed before `launch` runs and disarmed if it throws.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { LaunchRequest, Posture, ProcessSpec, ProviderId } from '../shared/agent-adapter'
+import type {
+  LaunchRequest,
+  LaunchResult,
+  Posture,
+  ProcessSpec,
+  ProviderId
+} from '../shared/agent-adapter'
 import {
   adapterExists,
   adapterFor,
@@ -21,6 +30,7 @@ import {
   mintsSessionIdFor,
   probeManifest
 } from './adapter-registry'
+import { cancelAdapterLaunch, noteAdapterLaunch, releaseAdapterSession } from './adapter-router'
 import { isClientEnabled } from './experimental-clients'
 import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
@@ -84,7 +94,8 @@ export interface AgentLaunch {
   spec: ProcessSpec
   /**
    * The native id the session runs under. Null for a new session of a client that returns its own
-   * id (T545 E1): the row is bound when its first hook posts the id (`identity.bound`).
+   * id in its first hook (T545 E1): the row is bound when that posts it (`identity.bound`). A client
+   * that learned its id inside `launch` returns it here (T545 F3).
    */
   nativeId: string | null
   /** The repository's settings switch every hook off, Harnu's included. */
@@ -101,6 +112,12 @@ export interface AgentLaunchDeps {
   warn: (message: string) => void
   /** T545 E1: whether Harnu mints the client's session id (absent: it does). */
   mintsSessionId?: (provider: ProviderId) => boolean
+  /** T545 F3: a new launch of a returned-id client is about to run: hold its early events. */
+  noteLaunch?: (provider: ProviderId, harnuSessionId: string) => void
+  /** T545 F3: that launch threw: the row awaits nothing. */
+  cancelLaunch?: (provider: ProviderId, harnuSessionId: string) => void
+  /** T545 F3: a launch or resume threw: the adapter lets go of what it acquired for the row. */
+  releaseLaunch?: (provider: ProviderId, harnuSessionId: string) => void
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
   /** The client's saved launch defaults; absent or null = none. */
@@ -145,6 +162,10 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   repoDisablesHooks,
   warn: (m) => console.warn(m),
   mintsSessionId: mintsSessionIdFor,
+  noteLaunch: noteAdapterLaunch,
+  cancelLaunch: cancelAdapterLaunch,
+  releaseLaunch: (provider, harnuSessionId) =>
+    releaseAdapterSession(provider, { harnuSessionId }, 'stop'),
   receivesMessages: manifestReceivesMessages,
   launchDefaults: savedLaunchDefaults
 }
@@ -225,44 +246,56 @@ export async function resolveAgentLaunch(
     )
   }
   const adapter = deps.adapterFor(opts.provider)
-  const defaults = deps.launchDefaults
-    ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
-    : null
-  const req = {
-    harnuSessionId: opts.harnuSessionId,
-    cwd: opts.cwd,
-    ...launchFields(opts, defaults)
-  }
-  if (opts.resumeNativeId && !adapter.resume) {
-    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
-  }
-  const mints = deps.mintsSessionId?.(opts.provider) ?? true
-  // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
-  const nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
-  // T545 D7: the credential names the session, so it is written once the native id is known. A new
-  // session of a returned-id client has no address yet, so it starts without the tool.
-  const configPath =
-    nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
-      ? await opts.messageTool(`${opts.provider}:${nativeId}`)
-      : undefined
-  const withTool = configPath ? { ...req, messageTool: { configPath } } : req
-  let spec: ProcessSpec
-  if (opts.resumeNativeId && adapter.resume) {
-    spec = (
-      await adapter.resume({
+  let nativeId: string | null
+  let configPath: string | undefined
+  let result: LaunchResult
+  /** The router's buffer waits for this launch. */
+  let armed = false
+  // T545 F3: whatever throws from here on, the adapter lets go of what it holds for the row.
+  try {
+    const defaults = deps.launchDefaults
+      ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
+      : null
+    const req = {
+      harnuSessionId: opts.harnuSessionId,
+      cwd: opts.cwd,
+      ...launchFields(opts, defaults)
+    }
+    if (opts.resumeNativeId && !adapter.resume) {
+      throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+    }
+    const mints = deps.mintsSessionId?.(opts.provider) ?? true
+    // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
+    nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
+    // T545 D7: the credential names the session, so it is written once the native id is known. A new
+    // session of a returned-id client has no address yet, so it starts without the tool.
+    configPath =
+      nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+        ? await opts.messageTool(`${opts.provider}:${nativeId}`)
+        : undefined
+    const withTool = configPath ? { ...req, messageTool: { configPath } } : req
+    if (opts.resumeNativeId && adapter.resume) {
+      result = await adapter.resume({
         ...withTool,
         nativeId: opts.resumeNativeId,
         ...(opts.prompt ? { prompt: opts.prompt } : {})
       })
-    ).spec
-  } else {
-    spec = (
-      await adapter.launch({
+    } else {
+      // T545 F3: armed first, since an event can race the handshake `launch` waits for.
+      if (nativeId === null) {
+        armed = true
+        deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
+      }
+      result = await adapter.launch({
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
         ...(opts.prompt ? { prompt: opts.prompt } : {})
       })
-    ).spec
+    }
+  } catch (err) {
+    if (armed) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
+    deps.releaseLaunch?.(opts.provider, opts.harnuSessionId)
+    throw err
   }
   const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
   if (hooksDisabledByRepo) {
@@ -270,5 +303,11 @@ export async function resolveAgentLaunch(
       `[agent-launch] ${opts.cwd} sets disableAllHooks: ${adapter.displayName} runs no Harnu hook there, so its tool calls never reach the Approval Inbox.`
     )
   }
-  return { spec, nativeId, hooksDisabledByRepo, messageTool: configPath !== undefined }
+  return {
+    spec: result.spec,
+    // Minted and resumed launches keep the id Harnu named; a returned-id one may bring its own.
+    nativeId: nativeId ?? result.nativeId ?? null,
+    hooksDisabledByRepo,
+    messageTool: configPath !== undefined
+  }
 }

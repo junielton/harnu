@@ -126,7 +126,13 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
-import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import {
+  adapterBindings,
+  addRouterSink,
+  releaseAdapterBinding,
+  releaseAdapterSession,
+  routeAdapterEvent
+} from './adapter-router'
 import { noteAgentInput } from './session-signal'
 
 /**
@@ -1781,10 +1787,19 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
         type: 'session.ended',
         reason: 'failed'
       })
+      // T545 F3: the agent launch resolved and no process will end, so its adapter is told here.
+      if (launch.announcedProvider !== undefined) {
+        releaseAdapterSession(
+          launch.announcedProvider,
+          { harnuSessionId: launch.announcedKey },
+          'stop'
+        )
+      }
     }
     throw err
   } finally {
-    if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
+    if (launch.launchingKey !== undefined) uncount(launchingKeys, launch.launchingKey)
+    if (launch.launchingHolder !== undefined) uncount(launchingHolders, launch.launchingHolder)
   }
 }
 
@@ -1795,6 +1810,8 @@ interface LaunchGuard {
   announcedProvider?: ProviderId
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
+  /** The row an agent launch holds in `launchingHolders` until it settles (T545 F3). */
+  launchingHolder?: string
 }
 
 /**
@@ -1805,16 +1822,27 @@ interface LaunchGuard {
  */
 const launchingKeys = new Map<string, number>()
 
+/**
+ * T545 F3: the rows (`harnuSessionId`) with an agent launch in flight, counted from before the adapter's
+ * `launch`, which may already acquire a server for the row. An adapter's holder is the row, so an older
+ * process of it that exits in that window must not release what the new launch holds.
+ */
+const launchingHolders = new Map<string, number>()
+
+const count = (map: Map<string, number>, key: string): void => {
+  map.set(key, (map.get(key) ?? 0) + 1)
+}
+
+function uncount(map: Map<string, number>, key: string): void {
+  const n = (map.get(key) ?? 0) - 1
+  if (n > 0) map.set(key, n)
+  else map.delete(key)
+}
+
 function announceLaunch(launch: LaunchGuard, key: string): void {
   launch.announcedKey = key
   launch.launchingKey = key
-  launchingKeys.set(key, (launchingKeys.get(key) ?? 0) + 1)
-}
-
-function releaseLaunchingKey(key: string): void {
-  const n = (launchingKeys.get(key) ?? 0) - 1
-  if (n > 0) launchingKeys.set(key, n)
-  else launchingKeys.delete(key)
+  count(launchingKeys, key)
 }
 
 async function createPtyUnguarded(
@@ -2161,6 +2189,8 @@ async function createPtyUnguarded(
       harnuSessionId: opts.sessionKey ?? `synthetic-${id}`,
       nativeId: null
     }
+    launch.launchingHolder = agentRoute.harnuSessionId
+    count(launchingHolders, agentRoute.harnuSessionId)
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
@@ -2489,14 +2519,28 @@ async function createPtyUnguarded(
         (rec.endedKey !== undefined && launchingKeys.has(rec.endedKey))
       const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
       if (rec.agent) {
-        routeAdapterEvent(rec.agent.provider, {
-          ref: { harnuSessionId: rec.agent.harnuSessionId },
+        const { provider, harnuSessionId } = rec.agent
+        // T545 F3: read before `session.ended` is routed, which drops the row's binding.
+        const nativeId = adapterBindings().find(
+          (b) => b.provider === provider && b.harnuSessionId === harnuSessionId
+        )?.nativeId
+        routeAdapterEvent(provider, {
+          ref: { harnuSessionId },
           at: Date.now(),
           type: 'session.ended',
           reason,
           ...(evt.exitCode !== undefined ? { exitCode: evt.exitCode } : {}),
           ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
         })
+        // The adapter's holder is the row, not the session key (a rekeyed row keeps its first one), so
+        // only a reopen under the same row keeps what this process held.
+        if (!launchingHolders.has(harnuSessionId) && agentPtyIdentity(harnuSessionId) === null) {
+          releaseAdapterSession(
+            provider,
+            { harnuSessionId, ...(nativeId !== undefined ? { nativeId } : {}) },
+            reason === 'park' ? 'park' : 'stop'
+          )
+        }
       } else if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')

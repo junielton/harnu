@@ -90,6 +90,7 @@ import {
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { serverPort } from './server-port'
 import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
@@ -1506,6 +1507,9 @@ app.on('before-quit', async (event) => {
   stopGithubEvents?.()
   closeYourMove()
   killAllPtys()
+  // T545 F3: SIGKILL to every agent server's process group, with no grace. It must stay above the first
+  // `await` below: Electron does not wait for this handler, so anything later may never run.
+  serverPort().stopAllNow()
   killAllSpeech()
   cancelKokoroInstall()
   // BUG-54 (D7): record the sessions that were still `working` at this instant

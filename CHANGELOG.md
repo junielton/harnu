@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-26
+
+### Changed
+
+- **Groundwork for agent clients that run their own background server.** Harnu can now start such a server, share it between sessions, and stop it, with everything it started, when the last session using it ends or Harnu quits. Nothing is visible yet: Codex CLI support uses it in a later update.
+
 ## 2026-12-18
 
 ### Changed
