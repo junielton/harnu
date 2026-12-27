@@ -13,6 +13,7 @@ import {
   CodexRpcError,
   createCodexRpcClient,
   type CodexNotification,
+  type CodexRequestRef,
   type CodexRpcClientOptions,
   type CodexServerRequest,
   type CodexSocket
@@ -525,6 +526,31 @@ describe('after a drop', () => {
     expect(t.socket().frames()).toEqual([
       { jsonrpc: '2.0', id: 0, result: { decision: 'decline' } }
     ])
+  })
+
+  it('an answer for an id that was never asked is not sent, with or without a token', async () => {
+    const t = setup()
+    await t.client.connect()
+    t.client.respond({ id: 99 } as CodexRequestRef, { decision: 'accept' })
+    t.client.respond({ id: 99, token: 1 }, { decision: 'accept' })
+    t.client.respondError({ id: 99 } as CodexRequestRef, -32000, 'no')
+    expect(t.socket().sent).toEqual([])
+  })
+
+  it('a failed handshake forgets the requests it received', async () => {
+    let fail = true
+    const t = setup({
+      handshake: async () => {
+        if (!fail) return
+        t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
+        throw new Error('no handshake')
+      }
+    })
+    await expect(t.client.connect()).rejects.toThrow('no handshake')
+    fail = false
+    await t.client.connect()
+    t.client.respond(t.serverRequests[0], { decision: 'accept' })
+    expect(t.socket().sent).toEqual([])
   })
 
   it('a handshake request after the socket dropped fails at once', async () => {
