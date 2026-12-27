@@ -155,6 +155,7 @@ import {
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
 import {
+  adapterBindings,
   addRouterSink,
   releaseAdapterBinding,
   releaseAdapterSession,
@@ -2034,7 +2035,8 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
     throw err
   } finally {
     preparingLaunches.delete(launch)
-    if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
+    if (launch.launchingKey !== undefined) uncount(launchingKeys, launch.launchingKey)
+    if (launch.launchingHolder !== undefined) uncount(launchingHolders, launch.launchingHolder)
     // BUG-13: a launch that never got a process no longer holds its folder, and no exit will say so.
     if (!started) announcePtyGone()
   }
@@ -2056,6 +2058,8 @@ interface LaunchGuard {
   terminalId?: string
   /** That row was closed, or Harnu is quitting: spawn nothing. */
   cancelled?: boolean
+  /** The row an agent launch holds in `launchingHolders` until it settles (T545 F3). */
+  launchingHolder?: string
 }
 
 /** Every launch not yet settled, so a close or a quit can stop one before it spawns. */
@@ -2103,16 +2107,27 @@ setRunningProcessSource(runningProcesses)
  */
 const launchingKeys = new Map<string, number>()
 
+/**
+ * T545 F3: the rows (`harnuSessionId`) with an agent launch in flight, counted from before the adapter's
+ * `launch`, which may already acquire a server for the row. An adapter's holder is the row, so an older
+ * process of it that exits in that window must not release what the new launch holds.
+ */
+const launchingHolders = new Map<string, number>()
+
+const count = (map: Map<string, number>, key: string): void => {
+  map.set(key, (map.get(key) ?? 0) + 1)
+}
+
+function uncount(map: Map<string, number>, key: string): void {
+  const n = (map.get(key) ?? 0) - 1
+  if (n > 0) map.set(key, n)
+  else map.delete(key)
+}
+
 function announceLaunch(launch: LaunchGuard, key: string): void {
   launch.announcedKey = key
   launch.launchingKey = key
-  launchingKeys.set(key, (launchingKeys.get(key) ?? 0) + 1)
-}
-
-function releaseLaunchingKey(key: string): void {
-  const n = (launchingKeys.get(key) ?? 0) - 1
-  if (n > 0) launchingKeys.set(key, n)
-  else launchingKeys.delete(key)
+  count(launchingKeys, key)
 }
 
 async function createPtyUnguarded(
@@ -2459,6 +2474,8 @@ async function createPtyUnguarded(
       harnuSessionId: opts.sessionKey ?? `synthetic-${id}`,
       nativeId: null
     }
+    launch.launchingHolder = agentRoute.harnuSessionId
+    count(launchingHolders, agentRoute.harnuSessionId)
     const agentLaunch = await resolveAgentLaunch({
       // T545 E8: Harnu's environment doc, read only for a client that takes it.
       instructions: (clientDoc) => harnuPreambleProvider(clientDoc),
@@ -2772,20 +2789,29 @@ async function createPtyUnguarded(
     // has since moved to its real id is another name, and what is left under it still ends here.
     const replaced = reopened && rec.agent?.harnuSessionId === rec.endedKey
     if (rec.agent) {
+      const { provider, harnuSessionId } = rec.agent
+      // T545 F3: read before `session.ended` is routed, which drops the row's binding.
+      const nativeId = adapterBindings().find(
+        (b) => b.provider === provider && b.harnuSessionId === harnuSessionId
+      )?.nativeId
       if (!replaced) {
-        releaseAdapterSession(
-          rec.agent.provider,
-          { harnuSessionId: rec.agent.harnuSessionId },
-          reason === 'park' ? 'park' : 'stop'
-        )
-        routeAdapterEvent(rec.agent.provider, {
-          ref: { harnuSessionId: rec.agent.harnuSessionId },
+        routeAdapterEvent(provider, {
+          ref: { harnuSessionId },
           at: Date.now(),
           type: 'session.ended',
           reason,
           ...(exitCode !== undefined ? { exitCode } : {}),
           ...(evt.signal !== undefined && evt.signal !== 0 ? { signal: String(evt.signal) } : {})
         })
+      }
+      // The adapter's holder is the row, not the session key (a rekeyed row keeps its first one), so
+      // only a reopen under the same row keeps what this process held.
+      if (!launchingHolders.has(harnuSessionId) && agentPtyIdentity(harnuSessionId) === null) {
+        releaseAdapterSession(
+          provider,
+          { harnuSessionId, ...(nativeId !== undefined ? { nativeId } : {}) },
+          reason === 'park' ? 'park' : 'stop'
+        )
       }
     } else if (
       endedKey &&

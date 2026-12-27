@@ -320,19 +320,19 @@ describe('an experimental agent client in the PTY host', () => {
     await create({ agent: { provider: 'copilot' } })
     expect(released()).toEqual([])
     h.spawned.at(-1)!.exit({ exitCode: 0 })
-    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+    expect(released()).toEqual([[{ harnuSessionId: last(), nativeId: NATIVE }, 'stop']])
 
     release.mockClear()
     const closed = await create({ agent: { provider: 'copilot' } })
     h.listeners.get('pty:destroy')!({}, closed)
     h.spawned.at(-1)!.exit({ exitCode: 0 })
-    expect(released()).toEqual([[{ harnuSessionId: last() }, 'stop']])
+    expect(released()).toEqual([[{ harnuSessionId: last(), nativeId: NATIVE }, 'stop']])
 
     release.mockClear()
     await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-e8-park' })
     h.handlers.get('pty:park')!({}, 'synthetic-e8-park')
     h.spawned.at(-1)!.exit({ exitCode: 0 })
-    expect(released()).toEqual([[{ harnuSessionId: last() }, 'park']])
+    expect(released()).toEqual([[{ harnuSessionId: last(), nativeId: NATIVE }, 'park']])
 
     release.mockClear()
     h.failNextSpawn = true
