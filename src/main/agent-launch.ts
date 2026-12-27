@@ -246,29 +246,34 @@ export async function resolveAgentLaunch(
     )
   }
   const adapter = deps.adapterFor(opts.provider)
-  const defaults = deps.launchDefaults
-    ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
-    : null
-  const req = {
-    harnuSessionId: opts.harnuSessionId,
-    cwd: opts.cwd,
-    ...launchFields(opts, defaults)
-  }
-  if (opts.resumeNativeId && !adapter.resume) {
-    throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
-  }
-  const mints = deps.mintsSessionId?.(opts.provider) ?? true
-  // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
-  const nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
-  // T545 D7: the credential names the session, so it is written once the native id is known. A new
-  // session of a returned-id client has no address yet, so it starts without the tool.
-  const configPath =
-    nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
-      ? await opts.messageTool(`${opts.provider}:${nativeId}`)
-      : undefined
-  const withTool = configPath ? { ...req, messageTool: { configPath } } : req
+  let nativeId: string | null
+  let configPath: string | undefined
   let result: LaunchResult
+  /** The router's buffer waits for this launch. */
+  let armed = false
+  // T545 F3: whatever throws from here on, the adapter lets go of what it holds for the row.
   try {
+    const defaults = deps.launchDefaults
+      ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
+      : null
+    const req = {
+      harnuSessionId: opts.harnuSessionId,
+      cwd: opts.cwd,
+      ...launchFields(opts, defaults)
+    }
+    if (opts.resumeNativeId && !adapter.resume) {
+      throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
+    }
+    const mints = deps.mintsSessionId?.(opts.provider) ?? true
+    // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
+    nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
+    // T545 D7: the credential names the session, so it is written once the native id is known. A new
+    // session of a returned-id client has no address yet, so it starts without the tool.
+    configPath =
+      nativeId !== null && opts.messageTool && (await deps.receivesMessages?.(opts.provider))
+        ? await opts.messageTool(`${opts.provider}:${nativeId}`)
+        : undefined
+    const withTool = configPath ? { ...req, messageTool: { configPath } } : req
     if (opts.resumeNativeId && adapter.resume) {
       result = await adapter.resume({
         ...withTool,
@@ -277,7 +282,10 @@ export async function resolveAgentLaunch(
       })
     } else {
       // T545 F3: armed first, since an event can race the handshake `launch` waits for.
-      if (nativeId === null) deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
+      if (nativeId === null) {
+        armed = true
+        deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
+      }
       result = await adapter.launch({
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
@@ -285,7 +293,7 @@ export async function resolveAgentLaunch(
       })
     }
   } catch (err) {
-    if (nativeId === null) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
+    if (armed) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
     deps.releaseLaunch?.(opts.provider, opts.harnuSessionId)
     throw err
   }

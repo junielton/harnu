@@ -261,6 +261,18 @@ describe.skipIf(process.platform === 'win32')('a server-shaped launch', () => {
     expect(b.order).toEqual(['resume', 'release fake-srv row-1'])
   })
 
+  it('a launch that throws before it reaches the adapter is released too', async () => {
+    // An older process of the row may have ended meanwhile, its own release skipped for this launch.
+    await setUp()
+    const { order, deps } = spied()
+    deps.launchDefaults = async () => {
+      throw new Error('unreadable config')
+    }
+    await expect(launch('synthetic-1', {}, deps)).rejects.toThrow('unreadable config')
+    // It armed nothing, so it disarms nothing (another launch of the row may be waiting).
+    expect(order).toEqual(['release fake-srv synthetic-1'])
+  })
+
   it('a failed PTY spawn releases the server', async () => {
     await setUp()
     h.failNextSpawn = true
