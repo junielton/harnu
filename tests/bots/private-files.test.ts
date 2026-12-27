@@ -306,6 +306,28 @@ describe('the keys of SSH', () => {
     )
   })
 
+  it('a name the sandbox would read as a pattern opens nothing, and other odd names do', async () => {
+    const patterns = ['*.pub', 'b?.pub', 'c[X].pub', 'd[.pub', 'e].pub']
+    const plain = ['f{X,Y}.pub', 'g\\X.pub', 'h X.pub']
+    for (const n of [...patterns, ...plain]) await put(path.join(root, '.ssh', n))
+    const list = await privateFiles({ userData: data })
+    expect(list.flatMap((p) => p.opens ?? []).sort()).toEqual(plain)
+  })
+
+  it.each(['*', '?', '[', ']'])(
+    'nothing is opened in a folder with %s in its path, where a link leads too',
+    async (sign) => {
+      const real = path.join(root, `dot${sign}files`)
+      await put(path.join(real, 'a.pub'))
+      await fs.symlink(real, path.join(root, '.ssh'))
+      const opens = (await privateFiles({ userData: data })).filter((p) => p.opens)
+      expect(opens).toEqual([
+        { path: path.join(root, '.ssh'), kind: 'folder', opens: [] },
+        { path: real, kind: 'folder', opens: [] }
+      ])
+    }
+  )
+
   it.each(['a.pub', 'known_hosts', 'known_hosts2'])(
     '%s opens nothing when it is a link, a folder, a private key, or cannot be read',
     async (name) => {

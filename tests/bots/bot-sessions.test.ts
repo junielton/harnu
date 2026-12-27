@@ -2436,6 +2436,30 @@ describe('what a session with a shell may reach on this computer', () => {
     for (const made of [rex, eve]) expect(await start(made)).not.toHaveProperty('allowUnixSockets')
   }, 30_000)
 
+  it('starts with the agent closed when its socket lies in git’s folder, whatever git calls the checkout', async () => {
+    const apart = path.join(root, 'work', 'apart')
+    const gits = path.join(root, 'gits')
+    git(root, 'init', '-q', '--separate-git-dir', gits, apart)
+    // Git names the git folder as the checkout here. One that names the checkout itself leaves only the folder.
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    const bin = path.join(root, 'bin')
+    await fs.mkdir(bin)
+    await fs.writeFile(
+      path.join(bin, 'git'),
+      `#!/bin/sh\ncase "$*" in *"worktree list"*) echo 'worktree ${apart}';; *) exec '${real}' "$@";; esac\n`,
+      { mode: 0o755 }
+    )
+    const ada = await bot({ name: 'Ada', folder: apart, newRoutines: [] })
+    process.env.SSH_AUTH_SOCK = await agent('gits/a')
+    vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`)
+    try {
+      const s = await terminal({ ...startOf(ada), cwd: apart })
+      expect(networkOf(s)).not.toHaveProperty('allowUnixSockets')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('starts with the agent closed when Claude Code’s own file names a proxy where `CLAUDE_CONFIG_DIR` points', async () => {
     const rex = await bot()
     const at = await agent('agent')

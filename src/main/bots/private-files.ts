@@ -163,6 +163,11 @@ const KEYCHAINS = path.join('Library', 'Keychains')
  */
 const SSH = '.ssh'
 const KNOWN_SERVERS = ['known_hosts', 'known_hosts2']
+/**
+ * What makes the sandbox read a path it opens as a pattern, which opens the neighbours it matches too: nothing
+ * escapes these (sandbox-runtime 0.0.84, and measured with 2.1.358, where `{`, `}` and `\\` stand for themselves).
+ */
+const PATTERN = /[*?[\]]/
 
 /** Claude Code's instructions and tools for a session, staged by Harnu: the only part a bot reads. */
 const SKILLS = 'skills'
@@ -216,7 +221,9 @@ async function sshFiles(home: string): Promise<PrivatePath[]> {
   const names = await fs.readdir(dir).catch(() => [])
   const named = names.filter((n) => KNOWN_SERVERS.includes(n) || n.endsWith('.pub'))
   const free = await Promise.all(named.map((n) => holdsNoKey(path.join(dir, n))))
-  const opens = named.filter((_, i) => free[i])
+  // The sandbox follows a link and then reads what it got, so either path counts for both.
+  const odd = folders.some((p) => PATTERN.test(p.path))
+  const opens = named.filter((n, i) => free[i] && !odd && !PATTERN.test(n))
   const led = await Promise.all(
     names
       .filter((n) => !opens.includes(n))
