@@ -77,6 +77,7 @@ describe('--from', () => {
       verbs: ['notify'],
       recordId: 'r1',
       hooks: null,
+      network: { ownAddresses: ['127.0.0.1'], agentSocket: null, proxy: false },
       ...over
     })
     const argv = [
@@ -124,7 +125,8 @@ describe('--from', () => {
       webSwitch: false,
       verbs: ['notify'],
       recordId: 'r1',
-      hooks: null
+      hooks: null,
+      network: { ownAddresses: ['127.0.0.1'], agentSocket: null, proxy: false }
     })
     // How it starts and what it was asked are the probe's own; the skills are read where they are.
     expect(args).toEqual([

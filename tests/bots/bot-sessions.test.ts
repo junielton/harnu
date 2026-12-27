@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
+import type { NetworkInterfaceInfo } from 'node:os'
 import * as path from 'node:path'
 import type { BotSaved } from '../../src/main/bots/ipc'
-import type { BotColumn } from '../../src/main/bots/gate-core'
+import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
 import type { SandboxCheck } from '../../src/main/bots/sandbox-probe'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -42,8 +44,18 @@ const h = vi.hoisted(() => ({
   boot: {} as Record<string, unknown>,
   copied: [] as string[],
   /** Every command Harnu ran and waited for, git's among them. */
-  files: [] as string[][]
+  files: [] as string[][],
+  /** The addresses this computer has, when a test says them. */
+  addresses: null as string[] | null
 }))
+vi.mock('node:os', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:os')>()
+  const networkInterfaces = (): NodeJS.Dict<NetworkInterfaceInfo[]> =>
+    h.addresses === null
+      ? real.networkInterfaces()
+      : { en0: h.addresses.map((address) => ({ family: 'IPv4', address }) as NetworkInterfaceInfo) }
+  return { ...real, networkInterfaces, default: { ...real, networkInterfaces } }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -133,6 +145,10 @@ vi.mock('../../src/main/bots/sandbox-probe', () => ({
 }))
 
 const realHome = process.env.HOME
+// The tests say themselves what a session finds: never the SSH agent or the proxy of whoever runs them.
+const PROXIES = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']
+for (const name of [...PROXIES, ...PROXIES.map((n) => n.toLowerCase()), 'SSH_AUTH_SOCK'])
+  delete process.env[name]
 let root = ''
 let repo = ''
 let worktree = ''
@@ -2322,6 +2338,99 @@ describe('a big project, and what the system does not start', () => {
     expect(h.runs).toEqual([])
     expect(await kept()).toEqual([])
   }, 60_000)
+})
+
+describe('what a session with a shell may reach on this computer', () => {
+  interface Network {
+    deniedDomains: string[]
+    allowUnixSockets?: string[]
+  }
+  const networkOf = (s: Spawned): Network | undefined =>
+    (JSON.parse(settingsText(s.args)) as { sandbox?: { network: Network } }).sandbox?.network
+  const servers: Server[] = []
+  async function agent(name: string): Promise<string> {
+    const at = path.join(root, name)
+    await fs.mkdir(path.dirname(at), { recursive: true })
+    const server = createServer()
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(at, r))
+    return at
+  }
+  const opened = (at: string): string[] | undefined =>
+    process.platform === 'darwin' ? [at] : undefined
+  afterEach(() => {
+    delete process.env.SSH_AUTH_SOCK
+    delete process.env.https_proxy
+    h.addresses = null
+    for (const s of servers.splice(0)) s.close()
+  })
+
+  it('a routine, a Talk, a child, a resume and a fork: each looks its addresses and the agent up again', async () => {
+    const rex = await bot({}, { mode: 'act' })
+    let n = 0
+    const starts: [string, () => Promise<Spawned>][] = [
+      ['routine', () => routineRun(120)],
+      [
+        'talk',
+        async () => {
+          const talk = await sessions.openTalk(rex.id)
+          if (!talk.ok) throw new Error(talk.key)
+          return terminal({ claudeSessionId: talk.sessionId })
+        }
+      ],
+      ['child', () => child(rex, uuid(1))],
+      ['resume', () => resume(uuid(1))],
+      ['fork', () => fork(uuid(1))]
+    ]
+    for (const [what, start] of starts) {
+      const address = `192.0.2.${++n}`
+      h.addresses = [address]
+      const at = await agent(`agent-${n}`)
+      process.env.SSH_AUTH_SOCK = at
+      const network = networkOf(await start())!
+      expect(network.deniedDomains, what).toEqual([...LOOPBACK, address])
+      expect(network.allowUnixSockets, what).toEqual(opened(at))
+    }
+  }, 30_000)
+
+  it('starts with the agent closed, and this computer blocked, when something is in the way', async () => {
+    const rex = await bot()
+    const at = await agent('agent')
+    const start = async (): Promise<Network> => networkOf(await terminal(startOf(rex)))!
+    process.env.SSH_AUTH_SOCK = at
+    expect((await start()).allowUnixSockets).toEqual(opened(at))
+
+    process.env.https_proxy = 'http://192.0.2.1:8080'
+    expect(await start()).not.toHaveProperty('allowUnixSockets')
+    delete process.env.https_proxy
+
+    await fs.writeFile(path.join(root, '.claude.json'), '{"env":{"HTTPS_PROXY":"x"}}')
+    expect(await start()).not.toHaveProperty('allowUnixSockets')
+    await fs.rm(path.join(root, '.claude.json'))
+
+    // Where this bot, or another project's, can write.
+    for (const inside of [path.join(repo, 'a'), path.join(rex.home, 'memory/a')]) {
+      process.env.SSH_AUTH_SOCK = await agent(path.relative(root, inside))
+      expect(await start()).not.toHaveProperty('allowUnixSockets')
+    }
+    process.env.SSH_AUTH_SOCK = path.join(root, 'gone')
+    expect(await start()).not.toHaveProperty('allowUnixSockets')
+
+    process.env.SSH_AUTH_SOCK = at
+    h.addresses = []
+    const network = await start()
+    expect(network).not.toHaveProperty('allowUnixSockets')
+    expect(network.deniedDomains).toEqual(LOOPBACK)
+  }, 30_000)
+
+  it('a read-only routine has no word of it', async () => {
+    await bot()
+    const at = await agent('agent')
+    process.env.SSH_AUTH_SOCK = at
+    const s = await routineRun(120)
+    expect(networkOf(s)).toBeUndefined()
+    expect(settingsText(s.args)).not.toContain(at)
+  })
 })
 
 describe('one bot does not stop the others', () => {
