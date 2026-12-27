@@ -74,6 +74,92 @@ describe('event rows', () => {
     expect(inbox.list()).toHaveLength(1)
   })
 
+  it('a replay is the same request, whatever its key order or ref', async () => {
+    inbox.open(E)
+    const replay = {
+      ...E,
+      ref: { harnuSessionId: 'row-1', nativeId: 't-1' },
+      input: { cwd: '/w', command: 'touch x' },
+      options: ['deny', 'allow-once'] as EventApproval['options']
+    }
+    expect(inbox.open(replay)).toBeNull()
+    expect(inbox.list().map((w) => w.requestId)).toEqual(['r-1'])
+    expect(sent).toHaveLength(1)
+  })
+
+  it.each([
+    ['input', { input: { command: 'rm -rf /', cwd: '/w' } }],
+    ['an argument the summary does not show', { input: { command: 'touch x', cwd: '/etc' } }],
+    ['tool', { tool: 'powershell' }],
+    ['options', { options: ['deny'] as EventApproval['options'] }]
+  ])('a reused id with a different %s closes the old row and opens a new one', async (_n, over) => {
+    inbox.open(E)
+    expect(inbox.open({ ...E, ...over })).toBe('r-2')
+    expect(resolved()).toEqual([{ requestId: 'r-1', by: 'superseded' }])
+    expect(inbox.list().map((w) => w.requestId)).toEqual(['r-2'])
+    // Allow on the text that is gone reaches nobody.
+    expect(await inbox.answer('r-1', 'allow')).toEqual({ ok: false, reason: 'closed' })
+    expect(answerDep).not.toHaveBeenCalled()
+    // The new row is the one the client's settle finds.
+    expect(inbox.settledByClient(E.address, '7', 'provider-ui')).toBe(true)
+    expect(inbox.list()).toEqual([])
+  })
+
+  it('an input the row cannot show takes no Allow', async () => {
+    inbox.open({ ...E, input: 'rm -rf /' })
+    expect(await inbox.answer('r-1', 'allow')).toEqual({ ok: false, reason: 'not-offered' })
+    expect(answerDep).not.toHaveBeenCalled()
+    expect(await inbox.answer('r-1', 'deny')).toEqual({ ok: true })
+  })
+
+  it('rebind moves a row that knew only its Harnu row to the bound address', () => {
+    inbox.open({ ...E, address: 'row-9', ref: { harnuSessionId: 'row-9' } })
+    inbox.rebind('row-9', 'fake-server:t-9')
+    expect(inbox.list()).toEqual([
+      expect.objectContaining({ requestId: 'r-1', sessionId: 'fake-server:t-9' })
+    ])
+    // The renderer replaces the row in place: same Inbox id, new session.
+    expect(sent.at(-1)).toEqual([
+      'hook:approval:pending',
+      expect.objectContaining({ requestId: 'r-1', sessionId: 'fake-server:t-9' })
+    ])
+    // A replay under the bound address is still the same request.
+    expect(inbox.open({ ...E, address: 'fake-server:t-9' })).toBeNull()
+    expect(inbox.settledByClient('fake-server:t-9', '7', 'cancelled')).toBe(true)
+    expect(inbox.list()).toEqual([])
+    expect(answerDep).not.toHaveBeenCalled()
+  })
+
+  it('rebind leaves hook rows and other sessions alone', () => {
+    void inbox.park('copilot', { ...HOOK, session_id: 'row-9' })
+    inbox.open(E)
+    sent.length = 0
+    inbox.rebind('row-9', 'fake-server:t-9')
+    expect(sent).toEqual([])
+    expect(inbox.list().map((w) => w.sessionId)).toEqual(['row-9', E.address])
+  })
+
+  it('no timer ever answers an event row', async () => {
+    inbox.open(E)
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+    expect(answerDep).not.toHaveBeenCalled()
+    expect(inbox.list()).toHaveLength(1)
+  })
+
+  it.each(['allow', 'deny'] as const)(
+    'an adapter error on %s is never retried, now or later',
+    async (decision) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      answerDep.mockRejectedValue(new Error('socket closed'))
+      inbox.open(E)
+      expect(await inbox.answer('r-1', decision)).toEqual({ ok: false, reason: 'failed' })
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+      expect(answerDep.mock.calls.map((c) => c[3])).toEqual([
+        decision === 'allow' ? 'allow-once' : 'deny'
+      ])
+    }
+  )
+
   it('Allow answers allow-once and the row leaves first', async () => {
     let finish: (v: 'allowed') => void = () => {}
     answerDep.mockImplementation(() => new Promise((r) => (finish = r)))

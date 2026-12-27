@@ -102,16 +102,19 @@ export function parseApprovalBody(
   }
 }
 
-/** Build the wire of a client's own protocol request (an event row). PURE, never throws. */
+/**
+ * Build the wire of a client's own protocol request (an event row). PURE, never throws. An input that
+ * is not an object cannot be shown (the row would read only the tool's name), so it offers no Allow.
+ */
 export function parseEventApproval(
   e: EventApprovalInput,
   meta: { requestId: string; createdAtMs: number }
 ): PendingApprovalWire {
   const toolInput = normalizeInput(e.input)
-  const cwd =
-    e.input && typeof e.input === 'object' ? (e.input as Record<string, unknown>).cwd : undefined
+  const readable = !!e.input && typeof e.input === 'object' && !Array.isArray(e.input)
+  const cwd = readable ? (e.input as Record<string, unknown>).cwd : undefined
   const answers: Array<'allow' | 'deny'> = []
-  if (e.options.includes('allow-once')) answers.push('allow')
+  if (readable && e.options.includes('allow-once')) answers.push('allow')
   if (e.options.includes('deny')) answers.push('deny')
   return {
     requestId: meta.requestId,

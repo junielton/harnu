@@ -62,6 +62,17 @@ describe('parseEventApproval', () => {
     expect(parseEventApproval({ ...E, input: { cwd: 3 } }, META).cwd).toBe('')
   })
 
+  it('an input the row cannot show takes no Allow, only the Deny the client offers', () => {
+    for (const input of ['rm -rf /', ['rm', '-rf', '/'], null, undefined, 7]) {
+      const wire = parseEventApproval({ ...E, input }, META)
+      expect(wire.summary).toBe('shell')
+      expect(wire.answers).toEqual(['deny'])
+      expect(parseEventApproval({ ...E, input, options: ['allow-once'] }, META).answers).toEqual([])
+    }
+    // A readable call with no arguments still takes both.
+    expect(parseEventApproval({ ...E, input: {} }, META).answers).toEqual(['allow', 'deny'])
+  })
+
   it('the hook parser is unchanged', () => {
     const wire = parseApprovalBody(
       {

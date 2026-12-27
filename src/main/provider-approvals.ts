@@ -54,6 +54,9 @@ export function providerAnswersByEvent(provider: string): boolean {
   return manifest?.answersApprovals === true
 }
 
+/** The most row addresses kept; the oldest goes first. */
+const ROW_ADDRESSES_CAP = 4096
+
 let inbox: ApprovalInbox | null = null
 let unsubscribeRouter: (() => void) | null = null
 
@@ -88,8 +91,22 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
         : Promise.reject(new Error('no answerApproval'))
     }
   })
+  // Row id → the address it was bound to. The router forgets a binding once the row is re-keyed to its
+  // transcript, and then addresses an event that names only the row (the PTY host's
+  // `session.ended`) by the row id, which no request is held under.
+  const rowAddresses = new Map<string, string>()
   unsubscribeRouter?.()
-  unsubscribeRouter = addRouterSink(({ provider, address, event }) => {
+  unsubscribeRouter = addRouterSink(({ provider, address: routed, event }) => {
+    if (event.type === 'identity.bound') {
+      rowAddresses.delete(event.harnuSessionId)
+      rowAddresses.set(event.harnuSessionId, routed)
+      if (rowAddresses.size > ROW_ADDRESSES_CAP)
+        rowAddresses.delete(rowAddresses.keys().next().value as string)
+      inbox?.rebind(event.harnuSessionId, routed)
+      return
+    }
+    // `routed` is the row id itself only when the router knows no binding for it.
+    const address = rowAddresses.get(routed) ?? routed
     // A session that ended takes its requests with it.
     if (event.type === 'session.ended') inbox?.cancelFor(address)
     else if (event.type === 'approval.requested') {

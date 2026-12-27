@@ -10317,7 +10317,9 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   3. **Allow** and **Deny**, left-aligned with the text, wrapping if the column is too narrow for both.
      Each carries an `aria-label` naming the call and the folder. A hook row always shows both. An
      event row shows only what its client offers: both, one of them, or neither; with neither, this
-     line is not drawn and only the body acts.
+     line is not drawn and only the body acts. When the call's input cannot be read, so the row
+     could show only the tool's name, **Allow** is never offered: the operator approves only what the
+     row shows.
 
   Clicking the **body** (the two text blocks) opens the session's tab (inspection).
 
@@ -10328,7 +10330,8 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   already timed out. The client asked in its own prompt." The dock is the **fast path while you are
   watching**, not a respond-whenever queue.
 - **No window (event rows):** an event row has no time limit. It waits until the operator answers it, the
-  client settles it, or the session ends. Harnu never answers it on its own.
+  client settles it, or the session ends. Harnu never answers it on its own. If the client reuses the
+  request's id for a different call, the old row leaves and a new row shows the new call.
 - **A click that answers nothing** shows one info toast that says why. A hook row has only the "already
   timed out" text above. An event row has:
   - answered in the client first: "That request was already answered in the client."

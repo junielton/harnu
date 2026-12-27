@@ -22,7 +22,11 @@ import {
   registerFactoryForTests,
   resetAdaptersForTests
 } from '../src/main/adapter-registry'
-import { resetAdapterRouterForTests, routeAdapterEvent } from '../src/main/adapter-router'
+import {
+  releaseAdapterBinding,
+  resetAdapterRouterForTests,
+  routeAdapterEvent
+} from '../src/main/adapter-router'
 import {
   askOperator,
   closeProviderApprovals,
@@ -153,6 +157,106 @@ describe('event rows from the router', () => {
     routeAdapterEvent(P, settled('t-2', '3', 'cancelled'))
     expect(resolved().at(-1)).toEqual({ requestId: c, by: 'cancelled' })
     expect(listed()).toEqual([])
+    expect(fake.calls).toEqual([])
+  })
+
+  /** The PTY host's own end: it names only the row (`pty.ts`). */
+  const end = (row: string): void => {
+    routeAdapterEvent(P, {
+      ref: { harnuSessionId: row },
+      at: 9,
+      type: 'session.ended',
+      reason: 'natural'
+    })
+  }
+  const nativeOnly = (nativeId: string, requestId: string): AdapterEvent => ({
+    ...requested('unused', nativeId, requestId),
+    ref: { nativeId }
+  })
+  /** Every row is gone, and an Allow on it reaches nobody. */
+  const expectClosed = async (ids: unknown[]): Promise<void> => {
+    expect(listed()).toEqual([])
+    for (const requestId of ids)
+      expect(await respond({ requestId, decision: 'allow' })).toEqual({
+        ok: false,
+        reason: 'closed'
+      })
+    expect(fake.calls).toEqual([])
+  }
+
+  it('the end clears the rows after a re-key released the binding', async () => {
+    bind('row-1', 't-1')
+    routeAdapterEvent(P, nativeOnly('t-1', '1'))
+    releaseAdapterBinding('row-1') // what `pty:rekey` does
+    routeAdapterEvent(P, nativeOnly('t-1', '2'))
+    expect(listed()).toHaveLength(2)
+    end('row-1')
+    await expectClosed(pending().map((w) => w.requestId))
+  })
+
+  it('a cancel that names only the row clears its request after a re-key', async () => {
+    bind('row-1', 't-1')
+    routeAdapterEvent(P, nativeOnly('t-1', '1'))
+    releaseAdapterBinding('row-1')
+    routeAdapterEvent(P, {
+      ref: { harnuSessionId: 'row-1' },
+      at: 3,
+      type: 'approval.resolved',
+      requestId: '1',
+      by: 'cancelled'
+    })
+    await expectClosed([pending()[0].requestId])
+  })
+
+  it('the end of another session after a re-key leaves the row', () => {
+    bind('row-1', 't-1')
+    bind('row-2', 't-2')
+    routeAdapterEvent(P, nativeOnly('t-1', '1'))
+    releaseAdapterBinding('row-1')
+    releaseAdapterBinding('row-2')
+    end('row-2')
+    expect(listed()).toHaveLength(1)
+  })
+
+  describe('a request that knew only its row before the identity was bound', () => {
+    beforeEach(() => {
+      routeAdapterEvent(P, { ...requested('row-9', 'x', '1'), ref: { harnuSessionId: 'row-9' } })
+      expect(pending()[0]).toMatchObject({ sessionId: 'row-9' })
+      bind('row-9', 't-9')
+      expect(listed()).toEqual([expect.objectContaining({ sessionId: 'fake-server:t-9' })])
+    })
+
+    it('leaves with the session', async () => {
+      end('row-9')
+      await expectClosed([pending()[0].requestId])
+    })
+
+    it('leaves with the session after a re-key too', async () => {
+      releaseAdapterBinding('row-9')
+      end('row-9')
+      await expectClosed([pending()[0].requestId])
+    })
+
+    it('leaves when the client cancels it by its own id', async () => {
+      routeAdapterEvent(P, settled('t-9', '1', 'cancelled'))
+      await expectClosed([pending()[0].requestId])
+    })
+  })
+
+  it('a reused request id shows the new call, and Allow on the old row reaches nobody', async () => {
+    bind('row-1', 't-1')
+    routeAdapterEvent(P, requested('row-1', 't-1', '7'))
+    routeAdapterEvent(P, requested('row-1', 't-1', '7')) // a true replay
+    expect(pending()).toHaveLength(1)
+    routeAdapterEvent(P, {
+      ...requested('row-1', 't-1', '7'),
+      input: { command: 'rm -rf build' }
+    } as AdapterEvent)
+    expect(listed()).toEqual([expect.objectContaining({ summary: 'shell(rm -rf build)' })])
+    expect(await respond({ requestId: pending()[0].requestId, decision: 'allow' })).toEqual({
+      ok: false,
+      reason: 'closed'
+    })
     expect(fake.calls).toEqual([])
   })
 
