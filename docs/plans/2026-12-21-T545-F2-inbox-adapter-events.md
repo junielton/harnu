@@ -31,10 +31,11 @@ F2, D-4; F1 study [`T545-F1-codex-app-server-spike.md`](../studies/T545-F1-codex
 **Base:** `integration/T545-track-f`. **Depends on:** F1 (done). **Parallel with:** F3, F4 (no shared file
 except `CHANGELOG.md`; rebase on whichever lands first).
 
-## Amendments (2026-12-26, approved by the operator)
+## Amendments (2026-12-26)
 
-These win where they differ from the text below. They come from the build and from the review and
-verification of PR #703.
+These win where they differ from the text below. They come from the build, the review and the
+verification of PR #703. The operator approved amendment 1 and the behaviour of the fixes in 2 to 5; the
+mechanism each one describes is the builder's.
 
 1. **The IPC answers hook rows as before (Task 3, Step 3).** `tests/provider-approvals-gate.test.ts` calls
    the handler synchronously and expects exactly `{ ok }`, and it must pass unedited. So `hook:respond`
