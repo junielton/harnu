@@ -276,16 +276,11 @@ describe('the keys of SSH', () => {
   it('`~/.ssh` is closed, there or not, and commands may read the known servers and public keys', async () => {
     const ssh = path.join(root, '.ssh')
     for (const make of [false, true]) {
-      if (make) for (const n of ['id_ed25519', 'id_ed25519.pub']) await put(path.join(ssh, n))
+      const open = make ? ['id_ed25519.pub', 'known_hosts', 'known_hosts2'] : []
+      if (make) for (const n of ['id_ed25519', 'id.pub.old', ...open]) await put(path.join(ssh, n))
       const list = await privateFiles({ userData: data })
       expect(covers(list, path.join(ssh, 'id_ed25519'))).toBe(true)
-      expect(list.filter((p) => p.opens)).toEqual([
-        {
-          path: ssh,
-          kind: 'folder',
-          opens: ['known_hosts', 'known_hosts2', ...(make ? ['id_ed25519.pub'] : [])]
-        }
-      ])
+      expect(list.filter((p) => p.opens)).toEqual([{ path: ssh, kind: 'folder', opens: open }])
     }
   })
 
@@ -299,13 +294,46 @@ describe('the keys of SSH', () => {
     await fs.symlink(known, path.join(root, '.ssh/known_hosts'))
     await fs.symlink(path.join(root, 'gone'), path.join(root, '.ssh/broken'))
     const list = await privateFiles({ userData: data })
-    for (const p of [key, path.join(root, 'dotfiles/ssh/x')]) expect(covers(list, p), p).toBe(true)
-    for (const p of [known, other]) expect(covers(list, p), p).toBe(false)
-    expect(list.filter((p) => p.opens).map((p) => p.path)).toEqual([
-      path.join(root, '.ssh'),
-      path.join(root, 'dotfiles/ssh')
-    ])
+    for (const p of [key, known, path.join(root, 'dotfiles/ssh/x')])
+      expect(covers(list, p), p).toBe(true)
+    expect(covers(list, other)).toBe(false)
+    expect(list.filter((p) => p.opens)).toEqual(
+      ['.ssh', 'dotfiles/ssh'].map((n) => ({
+        path: path.join(root, n),
+        kind: 'folder',
+        opens: []
+      }))
+    )
   })
+
+  it.each(['a.pub', 'known_hosts', 'known_hosts2'])(
+    '%s opens nothing when it is a link, a folder, a private key, or cannot be read',
+    async (name) => {
+      const at = path.join(root, '.ssh', name)
+      const key = await put(path.join(root, 'elsewhere/key'))
+      const opened = async (): Promise<unknown> =>
+        (await privateFiles({ userData: data })).find((p) => p.opens)?.opens
+      await put(at)
+      expect(await opened()).toEqual([name])
+
+      await fs.rm(at)
+      await fs.symlink(key, at)
+      expect(await opened()).toEqual([])
+      expect(covers(await privateFiles({ userData: data }), key)).toBe(true)
+
+      await fs.rm(at)
+      await put(path.join(at, 'id'))
+      expect(await opened()).toEqual([])
+
+      await fs.rm(at, { recursive: true })
+      await put(at, '-----BEGIN OPENSSH PRIVATE KEY-----\n')
+      expect(await opened()).toEqual([])
+
+      await put(at)
+      await fs.chmod(at, 0)
+      expect(await opened()).toEqual([])
+    }
+  )
 })
 
 describe('the data folder of Harnu', () => {

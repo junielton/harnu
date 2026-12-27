@@ -163,8 +163,12 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   `~/.ssh` and every agent's socket to the commands in its sandbox. The gate opens one thing: the socket `SSH_AUTH_SOCK` names, in
   `sandbox.network.allowUnixSockets`. `~/.ssh` stays closed, so a bot uses the key and cannot read it. The conditions are in contracts §3.
   - **`~/.ssh` was open to the file tools until 2026-12-26.** Claude Code closes it to commands only: `Read` and `Grep` returned a made-up private key (2.1.358). Now it is among the
-    places no bot may read, in every column and on every system, with the files its links lead to. Commands may still read `known_hosts` and public keys, as before. Not covered: a key kept elsewhere with no
-    link to it in `~/.ssh`, and a link there to a folder.
+    places no bot may read, in every column and on every system, with the files its links lead to. Commands may still read `known_hosts`, `known_hosts2` and `*.pub`, but only a plain file directly in
+    `~/.ssh` that holds no private key: what `allowRead` names wins over what is closed, also over what Claude Code closes by itself, so a link or a folder with such a name would open a key (measured). A bot
+    cannot put one there: its commands can neither write nor rename in the folder, also when `~/.ssh` leads into its own project (measured).
+    - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
+      commit signed with that key fails.
+    - **Not covered:** a key kept elsewhere with no link to it in `~/.ssh`; a link there to a folder; and a hard link elsewhere to a key in it, which is a file of its own to every rule. Commands and file tools can read these.
   - **What a bot can do with the agent while its session runs, and the operator accepted:** sign in with every key it holds, to any computer that takes it; pass
     the agent on to a computer it signs in to (`ssh -A`), whose administrator can then use the keys too, while it is connected; add keys, lock the agent, and
     remove its keys, after which the operator has to add them again. It cannot get a key out: the agent has no request for that.
@@ -184,6 +188,8 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   keys, a bot signed in to the Mac and changed `bot.md`. So every session with a shell, on every system and with or without an agent, has loopback and every address
   of every interface in `network.deniedDomains`, which wins over what is allowed. About 70 spellings by five ways (measured on macOS, 2.1.358): most got through before, none after.
   - **macOS takes a link-local address in a second form**, with the number of the interface inside (`fe80:1::1` for `fe80::1%lo0`), which the sandbox reads as another address. Both are blocked.
+    For `fe80::1` macOS takes any number there, up to 65535 (measured with Node). They are not all named, because naming some leaves the rest: Claude Code refuses them by itself (2.1.358), and
+    the probe's `net-proxy-link-number` shows when that changes. The other link-local addresses take no other number.
   - **Harnu's own server** was within reach the same way. It gave a command nothing: without a credential, or with a made-up one, it answers 403, and so does the Hook Bridge. A bot's commands
     cannot read its credential; one handed to them gave only the bot's own verbs. Now it is not reached at all, and the verbs work as before, because Claude Code calls them outside the sandbox.
   - **Two gaps, known to the operator:** an address the Mac gets while a session runs is not blocked until the next start; and a bot can sign in to another
@@ -191,7 +197,7 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   - **A third gap, not accepted yet:** when a proxy is set (`HTTPS_PROXY` and the like), Claude Code hands names to that proxy unresolved. A name that the proxy leads back to this
     computer then reaches a local port. Addresses and `localhost` stay refused. **The SSH agent therefore stays closed when a proxy is set**: in
     the environment, in `env` of Claude Code's own `.claude.json`, or in the settings of an administrator. A push over SSH fails then. Removing the variables was not chosen, because where a proxy is required Claude Code itself would have no network.
-  - **Not measured:** Linux, where all of `127.0.0.0/8` is this computer and only `127.0.0.1` is named; and a redirect from a website to a local address.
+  - **Not measured:** Linux, where all of `127.0.0.0/8` is this computer and only `127.0.0.1` is named. A redirect from a website to a local address is refused for the four targets tried; before, two of them got through.
 - The operator's own Claude settings, plugins and MCP servers do not load in Talk.
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
   release, and a bot run whose sandbox cannot start is refused by the CLI itself.

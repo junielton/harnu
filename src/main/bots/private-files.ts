@@ -194,13 +194,29 @@ async function filesIn(dir: string, names: readonly string[]): Promise<Credentia
   return (await Promise.all([...all].map((n) => placesOf(dir, n)))).flat()
 }
 
+/**
+ * Whether commands may read this file of `~/.ssh`. What is opened wins over everything closed, so its name is not
+ * enough: a link or a folder with it can lead to a private key, and `ssh-keygen -f id.pub` writes one there. One
+ * put there after this look, during a session, is the operator's doing: a bot's commands cannot write or rename
+ * in a folder they may not read (measured, 2.1.358, also with `~/.ssh` inside the bot's project).
+ */
+async function holdsNoKey(at: string): Promise<boolean> {
+  try {
+    return (await fs.lstat(at)).isFile() && !(await fs.readFile(at, 'utf8')).includes('PRIVATE KEY')
+  } catch {
+    return false
+  }
+}
+
 /** `~/.ssh`, and the files its links lead to: people keep keys elsewhere and link them. */
 async function sshFiles(home: string): Promise<PrivatePath[]> {
   const folders = await placesOf(home, SSH, 'folder')
   const dir = folders[folders.length - 1].path
   // The folder is closed whole, so one that cannot be listed stops nothing.
   const names = await fs.readdir(dir).catch(() => [])
-  const opens = [...KNOWN_SERVERS, ...names.filter((n) => n.endsWith('.pub'))]
+  const named = names.filter((n) => KNOWN_SERVERS.includes(n) || n.endsWith('.pub'))
+  const free = await Promise.all(named.map((n) => holdsNoKey(path.join(dir, n))))
+  const opens = named.filter((_, i) => free[i])
   const led = await Promise.all(
     names
       .filter((n) => !opens.includes(n))

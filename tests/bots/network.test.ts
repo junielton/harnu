@@ -114,6 +114,18 @@ describe('a proxy', () => {
     expect(await proxyNamed({}, undefined, [])).toBe(true)
   })
 
+  it('is one in the settings an administrator sends, in the home and where `CLAUDE_CONFIG_DIR` points', async () => {
+    const said = JSON.stringify({ sandbox: { network: { httpProxyPort: 8080 } } })
+    const config = path.join(root, 'conf')
+    await put('conf/remote-settings.json', said)
+    expect(await proxyNamed({}, undefined, [])).toBe(false)
+    expect(await proxyNamed({}, config, [])).toBe(true)
+    await put('.claude/remote-settings.json', '{"env":{"A":"b"}}')
+    expect(await proxyNamed({}, undefined, [])).toBe(false)
+    await put('.claude/remote-settings.json', said)
+    expect(await proxyNamed({}, undefined, [])).toBe(true)
+  })
+
   it('may be one in a file that cannot be read', async () => {
     await put('.claude.json', '{"env":')
     expect(await proxyNamed({}, undefined, [])).toBe(true)
