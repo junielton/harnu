@@ -12,6 +12,7 @@
  * No electron here: the shell (`provider-approvals.ts`) wires `send` to the window and the IPC.
  */
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type {
   ApprovalAnswer as AdapterApprovalAnswer,
   ApprovalResolvedBy,
@@ -73,10 +74,17 @@ export interface ApprovalInbox {
   list(): PendingApprovalWire[]
   /** Settle everything with no decision (teardown). */
   close(): void
-  /** Open an event row. Returns its Inbox id, or null when the same (address, adapterRequestId) is open. */
+  /**
+   * Open an event row. Returns its Inbox id, or null for a replay: the same (address,
+   * adapterRequestId) is open with the same tool, input and buttons. A client that reuses the id for
+   * a different call gets a new row, and the old one closes as `superseded`: Allow never approves
+   * a call its row did not show.
+   */
   open(e: EventApproval): string | null
   /** The client settled a request itself. Closes the row; false when none was open. */
   settledByClient(address: string, adapterRequestId: string, by: ApprovalResolvedBy): boolean
+  /** A row's identity was bound: its event rows, opened under the row id, move to the address. */
+  rebind(harnuSessionId: string, address: string): void
   /** The operator's click, for both kinds of row. */
   answer(requestId: string, decision: 'allow' | 'deny'): Promise<AnswerOutcome>
   /** Whether the id is an event row, open or recently closed: its click goes to {@link answer}. */
@@ -95,6 +103,9 @@ interface EventRow {
   provider: string
   ref: SessionRef
   adapterRequestId: string
+  /** The call as the client sent it, to tell a replay from a reused id. */
+  tool: string
+  input: unknown
   answers: ReadonlyArray<'allow' | 'deny'>
 }
 
@@ -183,15 +194,25 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
     },
     open(e) {
       const key = adapterKey(e.address, e.adapterRequestId)
-      if (byAdapter.has(key)) return null
       const requestId = newId()
       const wire = parseEventApproval(e, { requestId, createdAtMs: now() })
+      const open = pending.get(byAdapter.get(key) ?? '')
+      if (open?.kind === 'event') {
+        const replay =
+          open.tool === e.tool &&
+          isDeepStrictEqual(open.input, e.input) &&
+          isDeepStrictEqual(open.answers, wire.answers)
+        if (replay) return null
+        closeEvent(open, 'superseded')
+      }
       pending.set(requestId, {
         kind: 'event',
         wire,
         provider: e.provider,
         ref: e.ref,
         adapterRequestId: e.adapterRequestId,
+        tool: e.tool,
+        input: e.input,
         answers: wire.answers ?? []
       })
       byAdapter.set(key, requestId)
@@ -204,6 +225,19 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
       if (row?.kind !== 'event') return false
       closeEvent(row, by)
       return true
+    },
+    rebind(harnuSessionId, address) {
+      if (harnuSessionId === address) return
+      for (const [requestId, row] of [...pending]) {
+        if (row.kind !== 'event' || row.wire.sessionId !== harnuSessionId) continue
+        const key = adapterKey(address, row.adapterRequestId)
+        byAdapter.delete(adapterKey(harnuSessionId, row.adapterRequestId))
+        const taken = pending.get(byAdapter.get(key) ?? '')
+        if (taken?.kind === 'event') closeEvent(taken, 'superseded')
+        row.wire = { ...row.wire, sessionId: address }
+        byAdapter.set(key, requestId)
+        send('hook:approval:pending', row.wire)
+      }
     },
     async answer(requestId, decision) {
       const row = pending.get(requestId)
