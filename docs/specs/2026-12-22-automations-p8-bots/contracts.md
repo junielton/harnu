@@ -261,7 +261,7 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
     `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
   - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file a link in it leads to. The sandbox's `allowRead` gives commands `known_hosts`,
-    `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read and holds no `PRIVATE KEY`; any other
+    `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read, holds no `PRIVATE KEY`, and has none of `*?[]` in its name or in the path of the folder; any other
     is closed like the rest. The file tools get nothing;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
 - **Links:** each path is also named by its real place. The file tools and the sandbox compare real places, so other
