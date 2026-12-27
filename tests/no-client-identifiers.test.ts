@@ -80,6 +80,7 @@ const ALLOWED_UPPER_PREFIXES = [
   'JKEY', // a requirement id a contestant coined in its own spec, quoted in a judge note of the S-10 reproduction report
   'PROJ', // neutral placeholder (CLAUDE.md)
   'PYI', // a PyInstaller log tag (`PYI-3853`), quoted from a public upstream issue in the bake-off corpus
+  'SHA', // `SHA-256`, a hash's name, in Codex CLI's captured help and protocol schema
   'TASK', // neutral placeholder, pre-existing
   'UPDATE', // constant names
   'US', // user-story ids (US-10) in docs/prds/automations.md
@@ -128,6 +129,8 @@ const ALLOWED_LOWER_PREFIXES = [
   // `by`: English prose in a cited article's URL slug (`…-usage-by-90`), not a tracker key.
   'by',
   'capy', // pre-rename product name — kept while historical docs still carry it
+  // `draft`: the JSON Schema dialect (`draft-07`) in Codex CLI's generated protocol schema.
+  'draft',
   // T595: a Campaign chapter id (`chp-<n>`, campaign spec §3.1) — Harnu's own vocabulary, like `stp`.
   'chp',
   'harnu',
@@ -166,6 +169,7 @@ const ALLOWED_LOWER_PREFIXES = [
 
 /** Directory names allowed directly under a `Workspace/` path in an example. */
 const ALLOWED_WORKSPACE_DIRS = [
+  'account', // prose in Codex CLI's generated protocol schema (`Workspace/account`), not a path
   'capy', // pre-rename checkout dir — kept while historical docs still carry it
   'harnu',
   'example-client',
