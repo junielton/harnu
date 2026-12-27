@@ -126,6 +126,10 @@ function copyInput(input: unknown): unknown {
   }
 }
 
+/** Whether a row takes this answer: a wire that names none takes both. */
+const offers = (wire: PendingApprovalWire, decision: 'allow' | 'deny'): boolean =>
+  wire.answers?.includes(decision) ?? true
+
 const adapterKey = (address: string, adapterRequestId: string): string =>
   `${address}\u0000${adapterRequestId}`
 
@@ -160,7 +164,7 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
 
   function respond(requestId: string, decision: 'allow' | 'deny'): boolean {
     const p = pending.get(requestId)
-    if (p?.kind !== 'hook') return false
+    if (p?.kind !== 'hook' || !offers(p.wire, decision)) return false
     p.settle(decision, 'harnu')
     return true
   }
@@ -269,6 +273,7 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
     async answer(requestId, decision) {
       const row = pending.get(requestId)
       if (row?.kind !== 'event') {
+        if (row && !offers(row.wire, decision)) return { ok: false, reason: 'not-offered' }
         if (respond(requestId, decision)) return { ok: true }
         return { ok: false, reason: closedEvents.has(requestId) ? 'closed' : 'expired' }
       }

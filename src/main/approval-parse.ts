@@ -17,6 +17,13 @@ import type { ApprovalAnswer as AdapterApprovalAnswer, SessionRef } from '../sha
  */
 export type { ApprovalResolvedBy } from '../shared/agent-adapter'
 
+/**
+ * What an Approval row can show of a call (design.md §6 "Needs you rows", BUG-25). `whole`: the call
+ * line carries everything that counts. `part`: some argument is not on it, so Allow waits until the
+ * row lists them all. `unreadable`: the arguments or the tool name could not be read; never Allow.
+ */
+export type CallView = 'whole' | 'part' | 'unreadable'
+
 /** The wire shape of a pending approval (main → renderer). */
 export interface PendingApprovalWire {
   requestId: string
@@ -36,10 +43,12 @@ export interface PendingApprovalWire {
    * the call uncut from `toolInput` with {@link toolSummary}.
    */
   summary: string
+  /** How much of the call the row shows, decided here by {@link callView}. */
+  view: CallView
   createdAtMs: number
   /** When Harnu stops waiting; null for an event row, which waits until the client settles it. */
   deadlineMs: number | null
-  /** The buttons the row shows, in this order. Absent means both (every hook row). */
+  /** The answers the row takes. Absent means both (every hook row Harnu can read). */
   answers?: Array<'allow' | 'deny'>
 }
 
@@ -72,14 +81,18 @@ function shortJson(v: unknown): string {
   }
 }
 
-/** Normalize a raw tool_input into a flat string→string record. */
-function normalizeInput(raw: unknown): Record<string, string> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    out[k] = typeof v === 'string' ? v : shortJson(v)
-  }
-  return out
+/**
+ * Normalize a raw tool_input into a flat string→string record, or null when it is not an object (there
+ * is nothing to read). `fromEntries` keeps every key as its own property, `__proto__` included.
+ */
+function normalizeInput(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).map(([k, v]) => [
+      k,
+      typeof v === 'string' ? v : shortJson(v)
+    ])
+  )
 }
 
 /** Extract the approval fields from a normalized hook body. PURE, fail-safe, never throws. */
@@ -88,7 +101,9 @@ export function parseApprovalBody(
   meta: ApprovalMeta
 ): PendingApprovalWire {
   const toolName = typeof body.tool_name === 'string' ? body.tool_name : ''
-  const toolInput = normalizeInput(body.tool_input)
+  const input = normalizeInput(body.tool_input)
+  const toolInput = input ?? {}
+  const view = callView(meta.provider, toolName, input)
   return {
     requestId: meta.requestId,
     sessionId: String(body.session_id ?? ''),
@@ -97,24 +112,27 @@ export function parseApprovalBody(
     toolName,
     toolInput,
     summary: toolSummary(toolName, toolInput),
+    view,
     createdAtMs: meta.createdAtMs,
-    deadlineMs: meta.deadlineMs
+    deadlineMs: meta.deadlineMs,
+    ...(view === 'unreadable' ? { answers: ['deny' as const] } : {})
   }
 }
 
 /**
- * Build the wire of a client's own protocol request (an event row). PURE, never throws. An input that
- * is not an object cannot be shown (the row would read only the tool's name), so it offers no Allow.
+ * Build the wire of a client's own protocol request (an event row). PURE, never throws. A call the row
+ * cannot read ({@link callView}) offers no Allow.
  */
 export function parseEventApproval(
   e: EventApprovalInput,
   meta: { requestId: string; createdAtMs: number }
 ): PendingApprovalWire {
-  const toolInput = normalizeInput(e.input)
-  const readable = !!e.input && typeof e.input === 'object' && !Array.isArray(e.input)
-  const cwd = readable ? (e.input as Record<string, unknown>).cwd : undefined
+  const input = normalizeInput(e.input)
+  const toolInput = input ?? {}
+  const view = callView(e.provider, e.tool, input)
+  const cwd = input ? (e.input as Record<string, unknown>).cwd : undefined
   const answers: Array<'allow' | 'deny'> = []
-  if (readable && e.options.includes('allow-once')) answers.push('allow')
+  if (view !== 'unreadable' && e.options.includes('allow-once')) answers.push('allow')
   if (e.options.includes('deny')) answers.push('deny')
   return {
     requestId: meta.requestId,
@@ -124,6 +142,7 @@ export function parseEventApproval(
     toolName: e.tool,
     toolInput,
     summary: toolSummary(e.tool, toolInput),
+    view,
     createdAtMs: meta.createdAtMs,
     deadlineMs: null,
     answers
@@ -138,12 +157,47 @@ const PRIMARY_ARG: Record<string, string> = {
   bash: 'command',
   shell: 'command',
   powershell: 'command',
-  run_command: 'command',
+  run_command: 'CommandLine',
   edit: 'path',
   create: 'path',
   view: 'path',
   write_file: 'path',
   read_file: 'path'
+}
+
+/**
+ * Arguments that change nothing about what runs, by client and tool: they do not count as hidden.
+ * Anything not listed counts, and an argument that changes where or how the call runs (`Cwd`) never
+ * belongs here. Every entry needs recorded evidence.
+ *
+ * Antigravity `run_command`: `WaitMsBeforeAsync` (how long `agy` waits before it backgrounds the
+ * command) and `toolSummary` (the call's own description of itself), both in the recorded `agy` 1.5.30
+ * call, `docs/studies/T545-E/agy-1.5.30/hooks/baseline.PreToolUse.json`.
+ */
+const HARMLESS_ARGS = new Map<string, ReadonlyMap<string, readonly string[]>>([
+  ['antigravity', new Map([['run_command', ['WaitMsBeforeAsync', 'toolSummary']]])]
+])
+
+/** The argument the call line shows: the tool's primary one, else the first. */
+function shownArg(toolName: string, toolInput: Record<string, string>): string | undefined {
+  const key = PRIMARY_ARG[toolName]
+  return key !== undefined && Object.hasOwn(toolInput, key) ? key : Object.keys(toolInput)[0]
+}
+
+/**
+ * Whether the call line ({@link toolSummary}, uncut) shows all of a call. PURE, never throws. An empty
+ * value is not on the line, so an argument with one counts as hidden.
+ */
+export function callView(
+  provider: string,
+  toolName: string,
+  toolInput: Record<string, string> | null
+): CallView {
+  if (!toolName || !toolInput) return 'unreadable'
+  const arg = shownArg(toolName, toolInput)
+  const shown = arg !== undefined && toolInput[arg] !== '' ? arg : undefined
+  const harmless = HARMLESS_ARGS.get(provider)?.get(toolName) ?? []
+  return Object.keys(toolInput).every((k) => k === shown || harmless.includes(k)) ? 'whole' : 'part'
 }
 
 const DEFAULT_MAX_LEN = 48
@@ -163,13 +217,13 @@ export function toolSummary(
   maxLen: number = DEFAULT_MAX_LEN
 ): string {
   if (!toolName) return ''
-  const key = PRIMARY_ARG[toolName]
-  let arg: string | undefined
-  if (key !== undefined && toolInput[key] !== undefined) arg = toolInput[key]
-  else {
-    const firstKey = Object.keys(toolInput)[0]
-    if (firstKey !== undefined) arg = `${firstKey}=${toolInput[firstKey]}`
-  }
+  const key = shownArg(toolName, toolInput)
+  const arg =
+    key === undefined
+      ? undefined
+      : key === PRIMARY_ARG[toolName]
+        ? toolInput[key]
+        : `${key}=${toolInput[key]}`
   if (arg === undefined || arg === '') return toolName
   return `${toolName}(${truncate(arg, maxLen)})`
 }
