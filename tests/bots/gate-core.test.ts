@@ -447,8 +447,9 @@ describe('the network of a session with a shell', () => {
         expect(new Set(deniedDomains).size).toBe(deniedDomains.length)
       }
     }
-    for (const a of ['localhost', '*.localhost', '127.0.0.1', '0.0.0.0', '[::1]', '[::]'])
-      expect(LOOPBACK).toContain(a)
+    // Each got through without its own entry (measured, 2.1.358). `fe80:1::1` is `fe80::1%lo0` of macOS.
+    const names = ['localhost', '*.localhost', '127.0.0.1', '0.0.0.0']
+    expect(LOOPBACK).toEqual([...names, '[::1]', '[::]', '[fe80::1]', '[fe80:1::1]'])
   })
 
   it('opens the socket of the SSH agent, and that one only', () => {

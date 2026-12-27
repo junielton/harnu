@@ -155,6 +155,29 @@ describe('the socket of the SSH agent', () => {
       expect(await find(at)).toBeNull()
   })
 
+  it('is none when only a first `/` is missing', async () => {
+    const at = await socket('a.sock')
+    expect(await find(at.slice(1))).toBeNull()
+  })
+
+  it('is none in the temporary folder every command in the sandbox may write to', async () => {
+    const temp = `/tmp/claude-${process.getuid!()}`
+    const made = await fs.mkdir(temp, { recursive: true })
+    const folder = await fs.mkdtemp(path.join(temp, 'hn-'))
+    try {
+      const server = createServer()
+      servers.push(server)
+      const at = path.join(folder, 's')
+      await new Promise<void>((r) => server.listen(at, r))
+      expect(await find(at)).toBeNull()
+      expect(await find(await fs.realpath(at))).toBeNull()
+      await fs.symlink(at, path.join(root, 'to-temp'))
+      expect(await find(path.join(root, 'to-temp'))).toBeNull()
+    } finally {
+      await fs.rm(made ? temp : folder, { recursive: true, force: true })
+    }
+  })
+
   it('is none when it belongs to another user', async () => {
     const at = await socket('a.sock')
     const uid = process.getuid!()
