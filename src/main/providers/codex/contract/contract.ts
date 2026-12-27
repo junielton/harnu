@@ -1,0 +1,156 @@
+/**
+ * Codex CLI's contract (T545 F4, ADR-0028 §8 and §9, spec §5.11): the version it was tested against
+ * and the **declared usage**, the part of Codex's surface Harnu depends on.
+ *
+ * Three readers, as for Antigravity (`../../antigravity/contract/contract.ts`):
+ *  - the probe (`../probe.ts`) turns a capability off when the installed CLI no longer lists a flag
+ *    or command that capability `gates` on;
+ *  - `tests/codex-contract.test.ts` checks, on every PR, that the declared usage is in the snapshot
+ *    (`surface.json`) and that the snapshot is what the committed 0.180.0 fixtures
+ *    (`tests/fixtures/codex/0.180.0/`) parse to;
+ *  - the drift watcher (`scripts/provider-drift/codex-drift.ts`, run daily by
+ *    `.github/workflows/provider-drift.yml`) diffs the latest release against the snapshot.
+ *
+ * Besides its help pages, Codex ships the JSON Schema of its app-server protocol, so the methods
+ * Harnu calls, answers and listens for are declared here too.
+ *
+ * Pure data: no Node or Electron import, so the drift script loads it as is.
+ */
+import type { DeclaredCommand, DeclaredFlag, DeclaredHookEvent } from '../../contract/surface-core'
+
+/** A manifest capability a declared item gates. The probe switches it off when the item is gone. */
+export type CodexGate = 'resume' | 'answersApprovals' | 'launch.effort' | 'launch.postures'
+
+/** The version `surface.json` and the fixtures were captured from. */
+export const CODEX_TESTED_VERSION = '0.180.0'
+
+/**
+ * The versions the contract was verified against. A newer release is "outside the tested range"
+ * until a maintainer reads its drift report and raises `max`; past a minor version only after the
+ * pins below are re-checked with the F1 harness.
+ */
+export const CODEX_TESTED_RANGE = { min: '0.180.0', max: '0.180.0' } as const
+
+/** The subcommands whose own help is part of the snapshot (the top level is always read). */
+export const CODEX_SURFACE_SUBCOMMANDS = ['app-server', 'resume'] as const
+
+const LAUNCH = 'providers/codex/adapter.ts (launch, T545 F5)'
+const RPC = 'providers/codex/rpc-client.ts, from the adapter'
+
+export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
+  { flag: '--remote', usedBy: `${LAUNCH}: the TUI attaches to Harnu's server`, gates: ['resume'] },
+  { flag: '--config', usedBy: `${LAUNCH}: Harnu's settings on its server` },
+  { flag: '-c', usedBy: `${LAUNCH}: Harnu's settings on its server` },
+  { flag: '--listen', usedBy: `${LAUNCH}: \`app-server --listen unix://…\`` },
+  { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' }
+]
+
+export const CODEX_DECLARED_COMMANDS: readonly DeclaredCommand<CodexGate>[] = [
+  { command: 'app-server', usedBy: `${LAUNCH}: the server Harnu starts` },
+  { command: 'resume', usedBy: `${LAUNCH}: resume in the TUI`, gates: ['resume'] },
+  {
+    command: 'app-server generate-json-schema',
+    usedBy: 'scripts/provider-drift/codex-drift.ts: the protocol surface'
+  }
+]
+
+/** Observation only: the help lists no hooks, so the surface's `hookEvents` is null. */
+export const CODEX_DECLARED_HOOK_EVENTS: readonly DeclaredHookEvent<CodexGate>[] = [
+  { event: 'PreToolUse', usedBy: 'the tool-call guard (T545 F6)' }
+]
+
+export interface DeclaredMethod {
+  method: string
+  /** Where Harnu uses it, for the person reading a drift issue. */
+  usedBy: string
+  gates?: CodexGate[]
+}
+
+const f5 = (what: string): string => `${RPC} (T545 F5): ${what}`
+
+export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
+  { method: 'initialize', usedBy: f5('the handshake') },
+  { method: 'thread/start', usedBy: f5('a new session') },
+  {
+    method: 'thread/name/set',
+    usedBy: f5('a Harnu-started thread is resumable in the TUI only once it has a name')
+  },
+  { method: 'thread/resume', usedBy: f5('resume'), gates: ['resume'] },
+  { method: 'thread/read', usedBy: f5('one thread') },
+  { method: 'thread/list', usedBy: f5('the session listing') },
+  { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },
+  { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
+  { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
+  { method: 'turn/interrupt', usedBy: f5('stopping a turn') }
+]
+
+const approvals = (method: string): DeclaredMethod => ({
+  method,
+  usedBy: f5('an approval row'),
+  gates: ['answersApprovals']
+})
+
+export const CODEX_DECLARED_SERVER_REQUESTS: readonly DeclaredMethod[] = [
+  approvals('item/commandExecution/requestApproval'),
+  approvals('item/fileChange/requestApproval'),
+  approvals('item/permissions/requestApproval')
+]
+
+export const CODEX_DECLARED_NOTIFICATIONS: readonly DeclaredMethod[] = [
+  { method: 'thread/started', usedBy: f5('a thread appears') },
+  { method: 'thread/status/changed', usedBy: f5('session state') },
+  { method: 'thread/name/updated', usedBy: f5('the row name') },
+  { method: 'turn/started', usedBy: f5('session state') },
+  { method: 'turn/completed', usedBy: f5('session state') },
+  { method: 'item/started', usedBy: f5('activity') },
+  { method: 'item/completed', usedBy: f5('activity') },
+  { method: 'thread/tokenUsage/updated', usedBy: f5('usage') },
+  {
+    method: 'serverRequest/resolved',
+    usedBy: f5('an approval settled in the client'),
+    gates: ['answersApprovals']
+  },
+  { method: 'hook/started', usedBy: f5('hook activity') },
+  { method: 'hook/completed', usedBy: f5('hook activity') },
+  { method: 'error', usedBy: f5('a failed turn') }
+]
+
+export interface BehaviourPin {
+  id: string
+  claim: string
+  evidence: string
+  recheck: string
+}
+
+const STUDY = 'docs/studies/T545-F1-codex-app-server-spike.md (T545-F1, on 0.174.0)'
+const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
+
+/** What Harnu relies on that neither the help nor the schema says. */
+export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
+  {
+    id: 'thread-name-resume',
+    claim:
+      'A thread started over the app-server opens in `codex --remote … resume <id>` only after `thread/name/set`.',
+    evidence: `${STUDY}, S1`,
+    recheck: RECHECK
+  },
+  {
+    id: 'first-answer-wins',
+    claim: 'When two clients can answer a server request, the first answer settles it.',
+    evidence: `${STUDY}, S3`,
+    recheck: RECHECK
+  },
+  {
+    id: 'late-answer-silent',
+    claim:
+      'A late answer gets no error frame; only `serverRequest/resolved` says the request was settled.',
+    evidence: `${STUDY}, S3`,
+    recheck: RECHECK
+  },
+  {
+    id: 'ws-over-unix',
+    claim: 'The app-server speaks WebSocket over its Unix socket.',
+    evidence: `${STUDY}, the transport`,
+    recheck: RECHECK
+  }
+]

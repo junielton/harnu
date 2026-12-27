@@ -57,14 +57,17 @@ surface-core.ts`; `src/main/adapter-registry.ts`; `.github/workflows/provider-dr
 
 ## Exact values this unit fixes
 
+The operator moved the tested version from 0.174.0 to 0.180.0 before the capture. The recorded F1 transcripts were
+made on 0.174.0 and are unchanged.
+
 | Item                                | Value                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Provider id                         | `'codex'` (`CODEX_PROVIDER_ID`)                                                                                                                                                                                                                                                                                                                      |
 | Display name                        | `Codex CLI`                                                                                                                                                                                                                                                                                                                                          |
 | Install command                     | `npm install -g @openai/codex`                                                                                                                                                                                                                                                                                                                       |
 | Resume command                      | `codex resume {id}`                                                                                                                                                                                                                                                                                                                                  |
-| Tested version and range            | `0.174.0`; `{ min: '0.174.0', max: '0.174.0' }`                                                                                                                                                                                                                                                                                                      |
-| Version output                      | `codex --version` prints `codex-cli 0.174.0` (F1, P1); parse the first `x.y.z[-pre]`                                                                                                                                                                                                                                                                 |
+| Tested version and range            | `0.180.0`; `{ min: '0.180.0', max: '0.180.0' }`                                                                                                                                                                                                                                                                                                      |
+| Version output                      | `codex --version` prints `codex-cli 0.180.0` (captured; F1 P1 saw the same shape on 0.174.0); parse the first `x.y.z[-pre]`                                                                                                                                                                                                                          |
 | Binary lookup (POSIX)               | `which codex` with the login shell's PATH, then `/opt/homebrew/bin/codex`, `/usr/local/bin/codex`, `/usr/bin/codex`; Windows: the first `.exe` `where.exe codex` names                                                                                                                                                                               |
 | Probe home                          | `<userData>/codex/probe-home` as `CODEX_HOME`, `<userData>/codex/probe-home/home` as `HOME`, both created (`mkdir -p`) before each probe run                                                                                                                                                                                                         |
 | Probe commands                      | `codex --version`, `codex --help`, `codex app-server --help`, `codex resume --help`                                                                                                                                                                                                                                                                  |
@@ -132,7 +135,8 @@ export class CodexRpcError extends Error {
 }
 
 export interface CodexNotification { method: string; params: unknown }
-export interface CodexServerRequest { id: number | string; method: string; params: unknown }
+export interface CodexServerRequest { id: number | string; token: number; method: string; params: unknown }
+export type CodexRequestRef = Pick<CodexServerRequest, 'id' | 'token'>
 
 /** The socket the client talks over. The real one wraps `ws`; tests pass a fake. */
 export interface CodexSocket {
@@ -165,9 +169,9 @@ export interface CodexRpcClient {
   connect(): Promise<void>
   request<T = unknown>(method: string, params?: unknown, opts?: { timeoutMs?: number }): Promise<T>
   notify(method: string, params?: unknown): void
-  /** Answer a server request (an approval, later). */
-  respond(id: number | string, result: unknown): void
-  respondError(id: number | string, code: number, message: string): void
+  /** Answer a server request (an approval, later), once and on the connection that asked. */
+  respond(request: CodexRequestRef, result: unknown): void
+  respondError(request: CodexRequestRef, code: number, message: string): void
   close(): void
   stats(): { sent: number; received: number; droppedDeltas: number; badFrames: number }
 }
@@ -183,6 +187,11 @@ Classification of an incoming frame (Codex omits `"jsonrpc"` on what it sends, F
 3. Has `id` and `method`: a server request → `onServerRequest`.
 4. Has `method` and no `id`: a notification. In `CODEX_DELTA_METHODS`: `droppedDeltas += 1`, drop. Else → `onNotification`.
 5. Anything else: `badFrames += 1`, drop.
+
+An answer names the request it answers by `id` and `token` (unique per asking, for the client's life). Ids belong to
+one app-server process, so a new connection can reuse one: an answer to a request of a lost connection, or a second
+answer to one request, is not sent. Discarding held requests on `reconnected` alone would not be enough, since a new
+request can arrive before that event.
 
 Outgoing frames always carry `"jsonrpc": "2.0"` (F1 sent it and Codex accepted it).
 
@@ -218,7 +227,7 @@ unit that uses it.
   `turn/completed`, `item/started`, `item/completed`, `thread/tokenUsage/updated`, `serverRequest/resolved`
   (gates `answersApprovals`), `hook/started`, `hook/completed`, `error` (all F5).
 - **Flags:** `--remote` (F5: the TUI attaches, gates `resume`), `--config` and `-c` (F5: Harnu's settings on its
-  server), `--listen` on `app-server` (F5), `--version` (the probe; `listed: false` if the 0.174.0 help does not
+  server), `--listen` on `app-server` (F5), `--version` (the probe; `listed: false` if the 0.180.0 help does not
   list it, which the capture in Task 3 decides by reading the file, not by judgement).
 - **Commands:** `app-server` (F5), `resume` (F5, gates `resume`), `app-server generate-json-schema` (the drift
   script).
@@ -241,7 +250,7 @@ unit that uses it.
 | `src/main/providers/codex/probe.ts`                 | The probe (Antigravity's shape, key `codex`, the probe-home env).                                                                                                                |
 | `src/main/providers/codex/contract/contract.ts`     | Tested range, declared usage, pins.                                                                                                                                              |
 | `src/main/providers/codex/contract/surface.ts`      | Help parser for clap output, `methodsFromSchema`, `buildCodexSurface`, `missingCodexDeclared`.                                                                                   |
-| `src/main/providers/codex/contract/surface.json`    | The 0.174.0 snapshot.                                                                                                                                                            |
+| `src/main/providers/codex/contract/surface.json`    | The 0.180.0 snapshot.                                                                                                                                                            |
 | `src/main/providers/codex/contract/drift-report.ts` | The Codex `DriftProvider` for `createDriftReporter`.                                                                                                                             |
 | `src/main/providers/codex/contract/README.md`       | How the snapshot is made and when to raise `max`.                                                                                                                                |
 | `src/main/providers/codex/rpc-client.ts`            | The client.                                                                                                                                                                      |
@@ -250,7 +259,7 @@ unit that uses it.
 | `src/main/adapter-registry.ts`                      | The Codex factory.                                                                                                                                                               |
 | `scripts/provider-drift/codex-drift.ts`             | The drift script.                                                                                                                                                                |
 | `.github/workflows/provider-drift.yml`              | `probe-codex` job; `report.needs` gains it.                                                                                                                                      |
-| `tests/fixtures/codex/0.174.0/`                     | `version.txt`, `help.txt`, `help-app-server.txt`, `help-resume.txt`, `schema/ClientRequest.json`, `schema/ServerRequest.json`, `schema/ServerNotification.json`, `deltas.jsonl`. |
+| `tests/fixtures/codex/0.180.0/`                     | `version.txt`, `help.txt`, `help-app-server.txt`, `help-resume.txt`, `schema/ClientRequest.json`, `schema/ServerRequest.json`, `schema/ServerNotification.json`, `deltas.jsonl`. |
 | Tests                                               | Listed per task.                                                                                                                                                                 |
 | `CHANGELOG.md`                                      | Task 9.                                                                                                                                                                          |
 
@@ -273,10 +282,10 @@ unit that uses it.
 
 **Files:** `provider-id.ts`, `version.ts`, `paths.ts`; test `tests/codex-version.test.ts` (new).
 
-- [ ] **Step 1: Write the failing tests:** `parseCodexVersion('codex-cli 0.174.0\n') === '0.174.0'`;
-      `parseCodexVersion('codex-cli 0.175.0-alpha.2') === '0.175.0-alpha.2'`; `parseCodexVersion('nothing') === null`;
-      `withinCodexRange('0.174.0', CODEX_TESTED_RANGE) === true`; `'0.174.1'` and `'0.173.9'` → `false`;
-      `'0.174.0-alpha.1'` → `false` (a prerelease sorts before its release); `codexHome({ CODEX_HOME: '/x' }, '/h',
+- [ ] **Step 1: Write the failing tests:** `parseCodexVersion('codex-cli 0.180.0\n') === '0.180.0'`;
+      `parseCodexVersion('codex-cli 0.181.0-alpha.2') === '0.181.0-alpha.2'`; `parseCodexVersion('nothing') === null`;
+      `withinCodexRange('0.180.0', CODEX_TESTED_RANGE) === true`; `'0.180.1'` and `'0.179.9'` → `false`;
+      `'0.180.0-alpha.1'` → `false` (a prerelease sorts before its release); `codexHome({ CODEX_HOME: '/x' }, '/h',
 'darwin') === '/x'`; `codexHome({ CODEX_HOME: '' }, '/h', 'darwin') === '/h/.codex'`; `codexHome({}, 'C:\\U',
 'win32') === 'C:\\U\\.codex'`; `codexProbeHome('/ud')` → `{ codexHome: '/ud/codex/probe-home', home:
 '/ud/codex/probe-home/home' }`.
@@ -285,36 +294,33 @@ unit that uses it.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(T545 F4): Codex CLI's provider id, version and home path`.
 
-### Task 3: Capture the 0.174.0 fixtures (needs the operator's yes)
+### Task 3: Capture the 0.180.0 fixtures (needs the operator's yes)
 
-This step runs Codex. **Ask the operator first** (one line: "May I run Codex 0.174.0 from npm under a scratch
+This step runs Codex. **Ask the operator first** (one line: "May I run your installed Codex 0.180.0 under a scratch
 HOME and CODEX_HOME to capture its help pages and protocol schema? Nothing signs in and nothing touches
 ~/.codex."). Do nothing in this task until they say yes.
 
 - [ ] **Step 1:** Make a scratch folder `S` outside the repo (the session scratchpad), then `touch $S/marker`.
       (A marker, not a `-mmin` window: a window slides between two runs, so a file could age out of it.)
-- [ ] **Step 2:** With `HOME=$S/home CODEX_HOME=$S/codex-home npm_config_cache=$S/npm` (create the three folders
-      first) run, from `$S`, each of:
-      `npx -y @openai/codex@0.174.0 --version > version.txt`,
-      `npx -y @openai/codex@0.174.0 --help > help.txt`,
-      `npx -y @openai/codex@0.174.0 app-server --help > help-app-server.txt`,
-      `npx -y @openai/codex@0.174.0 resume --help > help-resume.txt`,
-      `npx -y @openai/codex@0.174.0 app-server generate-json-schema --out $S/schema`.
-      Expected: `version.txt` is `codex-cli 0.174.0`, and `$S/schema` holds 39 entries including `ClientRequest.json`
-      (about 230 KB), `ServerRequest.json` (about 51 KB) and `ServerNotification.json` (about 232 KB). If any of this
+- [ ] **Step 2:** Resolve the installed `codex` by absolute path (`C`) before `HOME` changes. With `HOME=$S/home
+CODEX_HOME=$S/codex-home` (create both first) run, from `$S`, each of: `$C --version > version.txt`,
+      `$C --help > help.txt`, `$C app-server --help > help-app-server.txt`, `$C resume --help > help-resume.txt`,
+      `$C app-server generate-json-schema --out $S/schema`.
+      Expected: `version.txt` is `codex-cli 0.180.0`, and `$S/schema` holds 39 entries including `ClientRequest.json`
+      (about 234 KB), `ServerRequest.json` (about 51 KB) and `ServerNotification.json` (about 236 KB). If any of this
       differs, stop and report.
 - [ ] **Step 3:** Run this, which skips the two files an operator's live Codex rewrites on its own:
       `find ~/.codex -newer $S/marker ! -name models_cache.json ! -name logs_2.sqlite-wal 2>/dev/null`.
       Expected: no output. If it prints anything, stop and tell the operator which files changed.
-- [ ] **Step 4:** Copy the four text files and the three schema files into `tests/fixtures/codex/0.174.0/` (schema
-      files under `schema/`). `grep -n "$HOME\|$USER" tests/fixtures/codex/0.174.0 -r` must print nothing; replace a
+- [ ] **Step 4:** Copy the four text files and the three schema files into `tests/fixtures/codex/0.180.0/` (schema
+      files under `schema/`). `grep -n "$HOME\|$USER" tests/fixtures/codex/0.180.0 -r` must print nothing; replace a
       hit with `$SPIKE_DIR` and note it in the PR.
-- [ ] **Step 5:** Write `tests/fixtures/codex/0.174.0/deltas.jsonl` by hand, in the F1 transcript shape
+- [ ] **Step 5:** Write `tests/fixtures/codex/0.180.0/deltas.jsonl` by hand, in the F1 transcript shape
       `{"t":…,"dir":"in","msg":{…}}`, one line per delta method in the table above, each with
       `params: { threadId: "01a26b6b-0000-7000-8000-000000000001", delta: "x" }`, then one `turn/completed` line
       copied from `evals/t545-codex/results/transcripts/s1-harnu.jsonl` line 21. (The F1 transcripts hold no delta:
       the spike's harness dropped them before it recorded.)
-- [ ] **Step 6: Commit** `test(T545 F4): Codex CLI 0.174.0 help pages, protocol schema and a delta fixture`.
+- [ ] **Step 6: Commit** `test(T545 F4): Codex CLI 0.180.0 help pages, protocol schema and a delta fixture`.
 
 ### Task 4: The surface and the contract
 
@@ -329,10 +335,10 @@ options are merged into `options`; `help-resume.txt` gives `resume`'s options, m
 `hookEventsSource: null`, `configKeys: null`.
 
 - [ ] **Step 1: Write the failing tests** (snapshot-free, explicit):
-  - `surface.json is what the 0.174.0 fixtures build`: `buildCodexSurface(fixtures)` deep-equals the committed
+  - `surface.json is what the 0.180.0 fixtures build`: `buildCodexSurface(fixtures)` deep-equals the committed
     `surface.json`.
-  - `the schema lists hold what F1 saw`: `clientRequests` has 110 entries, `serverRequests` 10, `notifications` 87
-    (the counts read from the 0.174.0 schema during planning, 2026-12-21); each list is sorted and unique.
+  - `the schema lists hold what F1 saw`: `clientRequests` has 111 entries, `serverRequests` 10, `notifications` 88
+    (the counts read from the 0.180.0 schema); each list is sorted and unique.
   - `every declared item is in the snapshot`: `missingCodexDeclared(surface)` is `[]`.
   - `removing a declared method breaks the contract` (acceptance 1), three cases: drop `thread/start` from
     `clientRequests`, `item/commandExecution/requestApproval` from `serverRequests`, `serverRequest/resolved` from
@@ -366,7 +372,7 @@ options are merged into `options`; `help-resume.txt` gives `resume`'s options, m
     commands ran once; a third with a new mtime → once more; a fresh probe object reading the store with the same
     stamp → zero processes.
   - `a version outside the range reads withinTestedRange: false` (acceptance 2): fake `--version` prints
-    `codex-cli 0.175.0` → the manifest has `withinTestedRange: false` and `cliVersion: '0.175.0'`.
+    `codex-cli 0.181.0` → the manifest has `withinTestedRange: false` and `cliVersion: '0.181.0'`.
   - `a missing flag turns its gate off`: `help.txt` without `--remote` → `missing` names `--remote` and the
     manifest's `resume` is `false` (it already is; the test checks that the gate list is right:
     `offGates` contains `'resume'`).
@@ -404,8 +410,10 @@ options are merged into `options`; `help-resume.txt` gives `resume`'s options, m
     `CodexRpcError` `code: 'RPC_ERROR'`, `rpcCode: -32600`, `message: 'bad'`.
   - `a request times out`: no answer within 30 000 ms → `TIMEOUT` with the exact message; a late answer is then a
     `badFrame`, not a throw.
-  - `respond and respondError send a server request's answer`: `respond(7, { decision: 'accept' })` sends
-    `{"jsonrpc":"2.0","id":7,"result":{"decision":"accept"}}`; a string id round-trips as a string.
+  - `respond and respondError send a server request's answer`: `respond(request, { decision: 'decline' })` sends
+    `{"jsonrpc":"2.0","id":…,"result":{"decision":"decline"}}` with the request's id; a string id round-trips as a
+    string.
+  - `a request is answered once`, and `an old Allow never approves a new request that reuses its id`.
   - `a non-JSON frame is counted and never logged`: frame `"secret-token"` → `badFrames === 1`; no `log` call's
     text contains `secret-token`.
   - `a drop rejects in-flight requests, reconnects, runs the handshake again, and resumes`: close the socket with
@@ -477,7 +485,7 @@ then the compare step and an upload named `codex-drift`, as the Antigravity job 
 `probe-codex`. No secret, `permissions: contents: read`.
 
 - [ ] **Step 1: Write the failing tests** (the script's pure part, against the fixtures):
-      `the 0.174.0 fixtures show no drift`; `a schema without thread/start reports one provider-break naming it`;
+      `the 0.180.0 fixtures show no drift`; `a schema without thread/start reports one provider-break naming it`;
       `a new notification is a provider-new-capability`; `every process the script runs has HOME and CODEX_HOME inside
 the out-dir`; `the workflow has a probe-codex job, report needs it, and it has no secrets` (parse the YAML as the
       existing workflow test does: `grep -l provider-drift.yml tests/*.test.ts` names it).

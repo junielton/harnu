@@ -37,7 +37,7 @@ describe('the adapter registry and the experimental-clients flag', () => {
   })
 
   it('a flag naming a client Harnu has no adapter for adds nothing', async () => {
-    await loadExperimentalClients(async () => ['codex'], {})
+    await loadExperimentalClients(async () => ['nobody'], {})
     expect(knownProviders()).toEqual(['claude'])
   })
 })
