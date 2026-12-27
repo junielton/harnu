@@ -49,6 +49,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
+## 2026-12-26
+
+### Changed
+
+- **Groundwork for agent clients that run their own background server.** Harnu can now start such a server, share it between sessions, and stop it, with everything it started, when the last session using it ends or Harnu quits. Nothing is visible yet: Codex CLI support uses it in a later update.
+
 ## 2026-12-24
 
 ### Changed
