@@ -105,6 +105,62 @@ describe('event rows', () => {
     expect(inbox.list()).toEqual([])
   })
 
+  it('an input the client changes in place is a new request, not a replay', async () => {
+    const input = { command: 'ls', env: { A: '1' } }
+    inbox.open({ ...E, input })
+    expect(inbox.open({ ...E, input })).toBeNull()
+    input.env.A = '2'
+    expect(inbox.open({ ...E, input })).not.toBeNull()
+    input.command = 'rm -rf /'
+    inbox.open({ ...E, input })
+    expect(inbox.list().map((w) => w.summary)).toEqual(['shell(rm -rf /)'])
+    expect(await inbox.answer('r-1', 'allow')).toEqual({ ok: false, reason: 'closed' })
+    expect(answerDep).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['holds a function', () => ({ command: 'ls', run: () => {} })],
+    [
+      'throws when read',
+      () =>
+        Object.defineProperty({}, 'command', {
+          enumerable: true,
+          get: () => {
+            throw new Error('unreadable')
+          }
+        })
+    ]
+  ])('an input that cannot be copied (%s) opens a row without Allow', async (_n, input) => {
+    expect(inbox.open({ ...E, input: input() })).toBe('r-1')
+    expect(inbox.list()).toEqual([
+      expect.objectContaining({ summary: 'shell', toolInput: {}, answers: ['deny'] })
+    ])
+    expect(inbox.open({ ...E, input: input() })).toBeNull()
+    expect(await inbox.answer('r-1', 'allow')).toEqual({ ok: false, reason: 'not-offered' })
+    expect(answerDep).not.toHaveBeenCalled()
+  })
+
+  it('rebind onto an address that already holds the request leaves one row', () => {
+    inbox.open({ ...E, address: 'row-9', ref: { harnuSessionId: 'row-9' } })
+    inbox.open({ ...E, address: 'fake-server:t-9' })
+    inbox.rebind('row-9', 'fake-server:t-9')
+    expect(resolved()).toEqual([{ requestId: 'r-2', by: 'superseded' }])
+    expect(inbox.list().map((w) => w.requestId)).toEqual(['r-1'])
+    expect(inbox.settledByClient('fake-server:t-9', '7', 'provider-ui')).toBe(true)
+    expect(inbox.list()).toEqual([])
+    expect(answerDep).not.toHaveBeenCalled()
+  })
+
+  it('cancelEventsFor closes the event rows of an address and leaves its hook rows', () => {
+    void inbox.park('fake-server', { ...HOOK, session_id: E.address })
+    inbox.open(E)
+    inbox.open({ ...E, address: 'fake-server:t-2' })
+    expect(inbox.cancelEventsFor(E.address)).toBe(1)
+    expect(resolved()).toEqual([{ requestId: 'r-2', by: 'cancelled' }])
+    expect(inbox.list().map((w) => w.requestId)).toEqual(['r-1', 'r-3'])
+    expect(answerDep).not.toHaveBeenCalled()
+  })
+
   it('an input the row cannot show takes no Allow', async () => {
     inbox.open({ ...E, input: 'rm -rf /' })
     expect(await inbox.answer('r-1', 'allow')).toEqual({ ok: false, reason: 'not-offered' })
