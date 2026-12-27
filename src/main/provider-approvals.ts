@@ -159,6 +159,14 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
   )
 }
 
+/**
+ * BUG-24: drop the event rows of a session nothing holds any more. It answers nothing, and a held
+ * hook call stays.
+ */
+export function cancelApprovalEvents(address: string): void {
+  inbox?.cancelEventsFor(address)
+}
+
 /** Teardown: every gate and event row leaves with no decision, so each client asks. Idempotent. */
 export function closeProviderApprovals(): void {
   inbox?.close()

@@ -293,10 +293,12 @@ the host keeps for a returned-id client. The host arms the pre-binding buffer (ย
 because events race the handshake on the same socket. When `launch` throws, the host disarms the row, so no event
 waits for an identity that will not come, and calls `release` for what the launch acquired. Amended by BUG-24:
 when that leaves no launch of the provider awaiting an identity, what was held is delivered at once by native id,
-in source order; while another row still awaits, it stays held. The failed session's own early events cannot be
-told from another session's, so a request it raised in that window can leave an Inbox row. Only the operator's
-click answers it, and nothing is running to receive it. Of two launches of one row in flight, only the last to
-fail disarms and releases the row.
+in source order, whether the launch failed in its handshake or when its process started. While another row still
+awaits, it stays held, and once that row binds, what names a third session still waits and is dropped at the
+maximum age. The failed session's own early events cannot be told from another session's, so a request it raised
+in that window can leave an Inbox row. With a server of the launch's own, the server is stopped and a click
+reaches nothing. With a shared server, or the user's own service (ยง6), it still runs and the click reaches it; F5
+closes this. Of two launches of one row in flight, only the last to fail disarms and releases the row.
 
 How this departs from the RFC's command list, and why:
 
@@ -319,7 +321,9 @@ How this departs from the RFC's command list, and why:
   Amended by BUG-24: the host routes no `session.ended` for that old process either, during the relaunch or
   after it. A row counts as reopened by the key it had when it closed, since a re-keyed session keeps its first
   row id, which still routes to the address the new process holds. The host drops what is the old row id's alone
-  (binding, awaiting launch, signal watch), and if the relaunch fails it routes the held end then. The old
+  (binding, awaiting launch, signal watch), and if the relaunch fails it routes the held end then. It also clears
+  the old session's event rows when no live or resuming session holds their address, since after a re-key the new
+  bind cannot find them; this answers nothing and leaves hook calls. The old
   process's pending requests on the same session stay until the client settles them or the new process ends.
 - **A deny can end the turn** (spike change 2). `answerApproval` returning `denied` says nothing about the turn
   going on: in OpenCode 2 a reject interrupted the whole turn (`session.execution.interrupted`). The Inbox expects
