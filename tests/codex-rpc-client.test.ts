@@ -168,7 +168,17 @@ describe('the recorded F1 transcripts (Codex CLI 0.174.0)', () => {
     for (const line of lines) t.socket().feed(JSON.parse(line).msg)
     expect(t.notifications.map((n) => n.method)).toEqual(['turn/completed'])
     expect(t.client.stats().droppedDeltas).toBe(9)
-    expect(CODEX_DELTA_METHODS.size).toBe(9)
+  })
+
+  it('every delta notification in the tested schema is dropped', () => {
+    const schema = JSON.parse(
+      readFileSync(join(__dirname, 'fixtures/codex/0.180.0/schema/ServerNotification.json'), 'utf8')
+    ) as { oneOf: Array<{ properties: { method: { enum: string[] } } }> }
+    const streaming = schema.oneOf
+      .map((o) => o.properties.method.enum[0])
+      .filter((m) => /delta$/i.test(m))
+    expect(streaming.length).toBeGreaterThan(9)
+    expect(streaming.filter((m) => !CODEX_DELTA_METHODS.has(m))).toEqual([])
   })
 })
 
@@ -376,6 +386,153 @@ describe('connecting, dropping and closing', () => {
   })
 })
 
+describe('a socket that never opens, and connect() called again', () => {
+  /** A socket that stays silent until the test says otherwise. */
+  function manual(over: Partial<CodexRpcClientOptions> = {}) {
+    const sockets: FakeSocket[] = []
+    const t = setup({
+      openSocket: () => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      },
+      ...over
+    })
+    return { ...t, sockets, socket: () => sockets[sockets.length - 1] }
+  }
+
+  it('close() before the socket opens rejects connect()', async () => {
+    const t = manual()
+    const connected = failure(t.client.connect())
+    t.client.close()
+    expect(await connected).toMatchObject({ code: 'CLOSED' })
+  })
+
+  it('an open that never finishes times out and closes its socket', async () => {
+    const t = manual()
+    const connected = failure(t.client.connect())
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await connected).toMatchObject({
+      code: 'TIMEOUT',
+      message: 'Codex did not accept the connection within 30000 ms.'
+    })
+    expect(t.socket().closed).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a reconnect that never opens still reaches gave-up', async () => {
+    const t = manual({ requestTimeoutMs: 1000, reconnectDelaysMs: [1, 1] })
+    const connected = t.client.connect()
+    t.socket().emit('open')
+    await connected
+    t.socket().emit('close')
+    await vi.advanceTimersByTimeAsync(2002)
+    expect(t.sockets).toHaveLength(3)
+    expect(t.states).toEqual(['gave-up'])
+  })
+
+  it('connect() twice while connecting opens one socket and settles both', async () => {
+    const t = manual()
+    const first = t.client.connect()
+    const second = t.client.connect()
+    expect(t.sockets).toHaveLength(1)
+    t.socket().emit('open')
+    await expect(Promise.all([first, second])).resolves.toBeDefined()
+    await t.client.connect()
+    expect(t.sockets).toHaveLength(1)
+  })
+
+  it('connect() during a reconnect wait resolves with that reconnect', async () => {
+    const t = setup()
+    await t.client.connect()
+    t.socket().emit('close')
+    const again = t.client.connect()
+    expect(t.sockets).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(100)
+    await again
+    expect(t.sockets).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(t.sockets).toHaveLength(2)
+  })
+
+  it('connect() during a reconnect wait rejects when the client gives up or closes', async () => {
+    let up = true
+    const gone = setup({}, () => up)
+    await gone.client.connect()
+    up = false
+    gone.socket().emit('close')
+    const waiting = failure(gone.client.connect())
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(await waiting).toMatchObject({ code: 'CLOSED' })
+
+    const shut = setup()
+    await shut.client.connect()
+    shut.socket().emit('close')
+    const held = failure(shut.client.connect())
+    shut.client.close()
+    expect(await held).toMatchObject({ code: 'CLOSED' })
+  })
+})
+
+describe('after a drop', () => {
+  it('an answer to a request from the lost connection is not sent', async () => {
+    const t = setup()
+    await t.client.connect()
+    t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
+    t.socket().emit('close')
+    await vi.advanceTimersByTimeAsync(100)
+    t.client.respond(0, { decision: 'accept' })
+    t.client.respondError(0, -32000, 'no')
+    expect(t.socket().sent).toEqual([])
+    expect(t.logs).toContain('[codex-rpc] dropped an answer to a request from a lost connection')
+  })
+
+  it('the new connection can reuse the id, and its answer is sent', async () => {
+    const t = setup()
+    await t.client.connect()
+    t.socket().feed({ id: 0, method: 'item/fileChange/requestApproval', params: {} })
+    t.socket().emit('close')
+    await vi.advanceTimersByTimeAsync(100)
+    t.socket().feed({ id: 0, method: 'item/commandExecution/requestApproval', params: {} })
+    t.client.respond(0, { decision: 'decline' })
+    expect(t.socket().frames()).toEqual([
+      { jsonrpc: '2.0', id: 0, result: { decision: 'decline' } }
+    ])
+  })
+
+  it('a handshake request after the socket dropped fails at once', async () => {
+    const codes: string[] = []
+    let socket: FakeSocket | undefined
+    const t = setup({
+      handshake: async (client) => {
+        socket!.emit('close')
+        await client.request('initialize').catch((e: CodexRpcError) => codes.push(e.code))
+      },
+      openSocket: () => {
+        const s = (socket = new FakeSocket())
+        queueMicrotask(() => s.emit('open'))
+        return s
+      }
+    })
+    await expect(t.client.connect()).rejects.toThrow()
+    expect(codes).toEqual(['DISCONNECTED'])
+  })
+
+  it('a throwing onState callback is logged, not thrown', async () => {
+    const t = setup({
+      onState: () => {
+        throw new Error('boom')
+      }
+    })
+    await t.client.connect()
+    t.socket().emit('close')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(t.logs.join('\n')).toContain('the state handler failed')
+    expect(() => t.client.close()).not.toThrow()
+  })
+})
+
+// Last: a real socket finishes closing after its test, on whatever timers are installed then.
 describe('the default opener', () => {
   it('connects over the socket path', async () => {
     const opened: Array<{ url: string; createConnection: () => unknown }> = []
@@ -387,8 +544,12 @@ describe('the default opener', () => {
         constructor(url: string, options: { createConnection: () => unknown }) {
           opened.push({ url, createConnection: options.createConnection })
         }
-        on(): void {}
-        close(): void {}
+        on(): void {
+          // No events: the socket never opens.
+        }
+        close(): void {
+          // Nothing to close.
+        }
       }
     }))
     const mod = await import('../src/main/providers/codex/rpc-client')
