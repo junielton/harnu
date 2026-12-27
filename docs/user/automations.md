@@ -260,7 +260,37 @@ Harnu looks up where these are each time a bot's session starts, resumes or is f
 - **Notes of a bot you removed, after you move its project** to a place Harnu does not know. Add the project to Harnu again, or delete the notes.
 - **A bot you make while another bot's session is open.** That session may read the new bot's notes until it ends.
 
-**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. **A push over SSH does not work either** with a key in `~/.ssh` or one your SSH agent holds, because Claude Code closes both to a bot's commands. Push the bot's branch yourself.
+**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. It can push over SSH instead.
+
+### Pushing over SSH
+
+**On a Mac, a bot that may run commands can push over SSH with a key your SSH agent holds.** The SSH agent is the program that keeps your keys ready after you add them with `ssh-add`. It works when all of this is true:
+
+- the project's remote is an SSH address, such as `git@github.com:you/project.git`;
+- `ssh-add -l` lists the key;
+- you have connected to that server from this Mac before, so it is in your list of known servers;
+- no network proxy is set. With one (`HTTPS_PROXY` and similar, common in company networks) the agent stays closed to bots, and **a push over SSH fails**. Push the bot's branch yourself then.
+
+A bot cannot read your `~/.ssh/config`, so a short server name you made up there does not work for it. **On Linux, bots cannot use the SSH agent**, because the protection there can only open every such connection or none.
+
+**What a bot can do with your keys.** It cannot read or copy a key. But while its session runs it can use **every** key the agent holds, for anything that key opens: push to any of your repositories, or sign in to your servers and run commands there. It can also lend the keys to a server it signs in to, for as long as it is connected, and it can remove keys from the agent, so you would have to add them again.
+
+**To limit that:**
+
+- Keep only the keys a bot may use in the agent. `ssh-add -d` with the path of a key takes that one out, and `ssh-add -D` takes out all. With no key in the agent, bots have none.
+- Limit a key to one server when you add it, for example `ssh-add -h github.com ~/.ssh/id_ed25519`. The agent then refuses to use it anywhere else. Some password managers have an agent of their own that may not support this.
+- Protect the branches that matter on GitHub, so that a push there needs a review.
+- Do not start your agent with `ssh-agent -P '*'`. A bot could then run a program outside its protection.
+
+**A bot's commands cannot reach your own Mac**: no program that listens on it, and no signing in to it over SSH. There are gaps you should know about:
+
+- An address your Mac gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
+- A bot could sign in to another computer, and from there back to your Mac, if both accept a key from your agent.
+- With a network proxy set, a bot's commands can reach programs on your Mac through a name that the proxy leads back to it.
+
+To close the first two for SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
+
+### Other effects
 
 **If the folders of your bots are committed in a project**, `git status` and commits work for a bot, with warnings about the folders it cannot open. Commands that rewrite those files, such as `git stash`, can fail.
 
