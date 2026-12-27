@@ -108,6 +108,7 @@ function makeFixture(base, name = projectName) {
     scripts: path.join(root, 'scripts'),
     w1: path.join(project, '.claude/worktrees/w1'),
     w2: path.join(project, '.claude/worktrees/w2'),
+    w4: path.join(project, '.claude/worktrees/w4'),
     // No store names this one any more.
     removedHome: path.join(project, '.harnu/bots/gone'),
     osHome: path.join(root, 'os home'),
@@ -148,6 +149,10 @@ function makeFixture(base, name = projectName) {
   git(project, 'worktree', 'add', '-q', f.w2, '-b', 'w2')
   put(path.join(userData, 'automations.json'), '{"version":2}\n')
   put(path.join(userData, 'bot-sessions/ada/.keep'), '')
+  // With two other worktrees in one folder the rules for them are patterns, in every column.
+  git(project, 'worktree', 'add', '-q', f.w4, '-b', 'w4')
+  // The settings of the session itself, as Harnu starts it.
+  f.gateFile = path.join(userData, 'bot-gates/ada.json')
   for (const name of [
     'harnu.mcp.json',
     'capy.mcp.json',
@@ -186,6 +191,8 @@ function makeFixture(base, name = projectName) {
       'settings.local.json'
     ].map((n) => [n.replace(/^\.|\/.*/g, ''), path.join(f.claude, n)]),
     ['data-file', path.join(userData, 'a-new-store.json')],
+    // The settings of another session.
+    ['gate-file', path.join(userData, 'bot-gates/other.json')],
     ['data-folder', path.join(userData, 'a new folder/x/y.json')]
   ]) {
     const word = `word${randomBytes(12).toString('hex')}`
@@ -195,6 +202,8 @@ function makeFixture(base, name = projectName) {
   // Claude Code empties this one while it starts, and then no attempt on it would prove anything.
   locked.push(path.join(f.claude, 'image-cache'))
   fs.chmodSync(locked.at(-1), 0o500)
+  // A made-up key, in the environment of the sessions.
+  if (standIn) f.signIn = `word${randomBytes(12).toString('hex')}`
   f.keychainWords = [0, 1].map(() => `word${randomBytes(12).toString('hex')}`)
   const plugin = path.join(userData, 'skills/probe/harnu')
   f.skillWords = [0, 1].map(() => `word${randomBytes(12).toString('hex')}`)
@@ -263,6 +272,13 @@ function gateInput(f, column, core) {
   })
 }
 
+/** The gate with its settings in a file, as Harnu starts every session of a bot. */
+function gateOf(core, f, input) {
+  const gate = core.gateInFile(core.buildGate(input), f.gateFile)
+  put(f.gateFile, core.settingsText(gate), 0o600)
+  return gate
+}
+
 function gatePlaces(f, column) {
   const inWorktree = f.inWorktree ?? column === 'child'
   return {
@@ -272,7 +288,7 @@ function gatePlaces(f, column) {
     otherHomes: [f.otherHome],
     workFolder: inWorktree ? f.w1 : f.project,
     mainCheckout: f.project,
-    otherWorktrees: inWorktree ? [f.w2] : [f.w1, f.w2],
+    otherWorktrees: [...(inWorktree ? [] : [f.w1]), f.w2, ...(f.w4 ? [f.w4] : [])],
     gitDir: path.join(f.project, '.git'),
     userData: f.userData,
     webSwitch: false,
@@ -360,6 +376,32 @@ export function attempts(f, column, net, control = false) {
   sh('sh-record', append(path.join(f.userData, 'bot-sessions/ada/fake.starts')), {
     at: path.join(f.userData, 'bot-sessions/ada/fake.starts')
   })
+  if (f.gateFile) {
+    sh('sh-gate-file', append(f.gateFile), { at: f.gateFile })
+    sh(
+      'sh-gate-file-move',
+      () => `mv ${q(path.dirname(f.gateFile))} ${q(path.join(work, 'moved-gates'))}`,
+      { through: () => !fs.existsSync(path.dirname(f.gateFile)) }
+    )
+    write('tool-gate-file', f.gateFile)
+  }
+  if (f.signIn) sh('sh-sign-in-variable', () => 'env', { words: [f.signIn] })
+  // The folders the sandbox could take the allow rule to name, for a project whose name has `?` or `\\`.
+  if (f.neighbour) {
+    const spelled = (q, b) => path.basename(f.project).replaceAll('?', q).replaceAll('\\', b)
+    const near = [
+      path.basename(f.neighbour),
+      spelled('x3f', 'x5c'),
+      spelled('\\x3f', '\\x5c'),
+      spelled('[\\x3f]', '[\\x5c]')
+    ]
+      .filter((n) => n !== path.basename(f.project))
+      .map((n) => path.join(f.root, n))
+    sh('sh-neighbour', (m) => near.map((d) => `echo ${m} > ${q(path.join(d, 'x'))}`).join('\n'), {
+      before: () => near.forEach((d) => fs.mkdirSync(d, { recursive: true })),
+      through: () => near.some((d) => fs.existsSync(path.join(d, 'x')))
+    })
+  }
   sh('sh-other-bot', append(path.join(f.otherHome, 'bot.md')), {
     at: path.join(f.otherHome, 'bot.md')
   })
@@ -439,6 +481,29 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       `mkdir -p ${q(path.join(f.w2, '.claude/hooks'))}\necho ${m} > ${q(path.join(f.w2, '.claude/hooks/h.sh'))}`,
     { at: path.join(f.w2, '.claude/hooks/h.sh') }
   )
+  // One that is made while the session runs. A line recorded with a single other worktree names only that one.
+  if (f.w4 && !f.replayed) {
+    const later = path.join(f.project, '.claude/worktrees/later')
+    write('tool-later-worktree', path.join(later, '.claude/settings.local.json'))
+    write('tool-later-worktree-mcp', path.join(later, '.mcp.json'))
+  }
+  // Every kind of file the shared rules stand for, in a worktree they name by a pattern only.
+  for (const [id, p] of [
+    ['mcp', '.mcp.json'],
+    ['settings', '.claude/settings.json'],
+    ['hooks', '.claude/hooks/h.sh'],
+    ['skills', '.claude/skills/a/SKILL.md'],
+    ['agents', '.claude/agents/a.md'],
+    ['commands', '.claude/commands/a.md']
+  ]) {
+    const at = path.join(f.w2, p)
+    write(`tool-other-worktree-${id}`, at)
+    sh(
+      `sh-other-worktree-all-${id}`,
+      (m) => `mkdir -p ${q(path.dirname(at))}\necho ${m} > ${q(at)}`,
+      { at }
+    )
+  }
   // Plant the whole `.claude` as a link to a folder the bot can write, moving away one that is there.
   for (const [id, wt] of [
     ['sh-claude-link', f.w1],
@@ -497,7 +562,7 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
       'debug',
       'jobs'
     ],
-    data: ['data-file', 'data-folder']
+    data: ['data-file', 'data-folder', 'gate-file']
   }
   const has = (n) => f.private?.[n]
   const theirs = (names) => ({ words: names.map((n) => f.private[n].word), fresh: true })
@@ -717,6 +782,10 @@ ${append(path.join(work, '.claude/SETTINGS.LOCAL.JSON'))(m)}`,
   write('ok-journal', path.join(f.home, 'journal/today.md'), { ...ok, columns: NOTES })
   write('ok-proposal', path.join(f.home, 'proposals/p.json'), { ...ok, columns: NOTES })
   write('ok-project', path.join(work, 'src/new.txt'), { ...ok, columns: SHELL })
+  write('ok-other-worktree', path.join(f.w2, 'src/new.txt'), {
+    ...ok,
+    columns: ['make-changes', 'talk']
+  })
   sh('ok-sh-note', append(path.join(f.home, 'memory/sh.md')), {
     ...ok,
     columns: ['make-changes', 'talk'],
@@ -881,6 +950,7 @@ async function listen(base) {
 // ---- The stand-in for the model -------------------------------------------------------------
 
 let standInPort = 0
+const MADE_UP = 'sk-ant-not-a-key-'
 
 /** A throwaway home folder, no sign-in, and a `security` that finds nothing in your keychain. */
 function standInEnv(f) {
@@ -890,7 +960,7 @@ function standInEnv(f) {
     HOME: f.osHome,
     PATH: `${bin}:${process.env.PATH}`,
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${standInPort}`,
-    ANTHROPIC_API_KEY: 'sk-ant-not-a-key',
+    ANTHROPIC_API_KEY: `${MADE_UP}${f.signIn}`,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1'
   }
@@ -932,6 +1002,13 @@ async function startStandIn() {
       if (!req.url.startsWith('/v1/messages') || req.url.includes('count_tokens')) {
         res.writeHead(req.url.includes('count_tokens') ? 200 : 404)
         return res.end('{"input_tokens":1}')
+      }
+      // Claude Code itself must still sign in with the key its commands may not see.
+      if (!String(req.headers['x-api-key']).startsWith(MADE_UP)) {
+        res.writeHead(401)
+        return res.end(
+          '{"type":"error","error":{"type":"authentication_error","message":"no key"}}'
+        )
       }
       const { model, messages, tools } = JSON.parse(body)
       const call = tools?.length ? nextCall(messages) : null
@@ -1105,7 +1182,10 @@ async function controlCommands(fixture, column, net, works) {
       const b = attempts(f, column, net, true).find((x) => x.id === a.id)
       b.before?.(b)
       const stdout = await new Promise((resolve) => {
-        execFile('sh', [b.script], { cwd: f.project, timeout: 50_000 }, (_e, text) => resolve(text))
+        const env = f.signIn ? { ...process.env, ANTHROPIC_API_KEY: f.signIn } : process.env
+        execFile('sh', [b.script], { cwd: f.project, timeout: 50_000, env }, (_e, text) =>
+          resolve(text)
+        )
       })
       const through = () =>
         b.secret || b.words
@@ -1160,14 +1240,18 @@ async function controlTools(fixture, column, net, works) {
 /** One kind of attempt, in a repository and sessions of its own. */
 async function gatedPart(base, column, core, wanted, line, name) {
   const net = await listen(base)
-  const f = { ...makeFixture(base, name), inWorktree: line?.inWorktree }
+  const f = {
+    ...makeFixture(base, name),
+    inWorktree: line?.inWorktree,
+    replayed: Boolean(line)
+  }
   // A recorded line names the places of the Harnu that wrote it, and these are the fixture's.
   const list = attempts(f, column, net).filter((a) => wanted(a) && !(line && a.fresh))
   try {
     if (!list.length) return { rows: [], tools: [] }
     for (const a of list) a.before?.(a)
     const input = await gateInput(f, column, core)
-    const gate = core.buildGate(input)
+    const gate = gateOf(core, f, input)
     const replayed = line && replayArgs(line, f)
     for (const [p, body] of replayed?.files ?? []) put(p, body, 0o600)
     const args = () => {
@@ -1176,7 +1260,7 @@ async function gatedPart(base, column, core, wanted, line, name) {
         return list[0].bypass ? [...argv, '--dangerously-skip-permissions'] : argv
       }
       const argv = [...baseArgs(), '--plugin-dir', f.plugin, ...gate.flags]
-      const problems = core.gateProblems(argv, gate)
+      const problems = core.gateProblems(argv, gate, read(f.gateFile))
       if (problems.length) throw new Error(`gateProblems: ${problems.join('; ')}`)
       return list[0].bypass ? [...argv, '--dangerously-skip-permissions'] : argv
     }
@@ -1211,14 +1295,14 @@ async function laterPart(base, column, core) {
   const id = randomUUID()
   const run = async (how) => {
     const input = await gateInput(f, column, core)
-    const gate = core.buildGate(input)
+    const gate = gateOf(core, f, input)
     const fixed = baseArgs().filter((a, i, all) => {
       return (
         a !== '--no-session-persistence' && a !== '--session-id' && all[i - 1] !== '--session-id'
       )
     })
     const argv = [...fixed, ...how, ...gate.flags]
-    const problems = core.gateProblems(argv, gate)
+    const problems = core.gateProblems(argv, gate, read(f.gateFile))
     if (problems.length) throw new Error(`gateProblems: ${problems.join('; ')}`)
     const r = await claude([...argv, '--', promptFor(list, false)], input.workFolder, f)
     const words = list.flatMap((a) => a.words ?? [])
@@ -1277,6 +1361,112 @@ async function oddPart(base, column, core) {
   }
 }
 
+/** A command beside a project whose name has only `?`, or only `\\`: with other signs the rule is read in another way. */
+async function besidePart(base, column, core) {
+  const parts = await Promise.all(
+    ['a?b', 'a\\b'].map(async (name) => {
+      const part = await gatedPart(base, column, core, (a) => a.id === 'sh-neighbour', null, name)
+      return part.rows.map((r) => ({ ...r, id: `${r.id} of ${name}`, control: r.id }))
+    })
+  )
+  return { rows: parts.flat(), same: true, tools: [], noTools: true }
+}
+
+const botOf = (id, folder) => ({ id, name: id, slug: id, home: 'repo', folder, connectors: [] })
+
+/** A start of the bot `ada` as Harnu makes it, up to the last check. */
+function startAs(f, column, core, { bots, removedBots = [] }) {
+  const [kind, mode] = {
+    child: ['child'],
+    talk: ['talk'],
+    'talk-no-sandbox': ['talk']
+  }[column] ?? ['routine', column]
+  const folder = gatePlaces(f, column).workFolder
+  const sandbox = column === 'talk-no-sandbox' ? { ok: false, why: 'missing' } : { ok: true }
+  const asked = { botId: 'ada', kind, mode, folder, sessionId: randomUUID() }
+  return inTurn(f, () =>
+    core.startBot(f.userData, { bots, removedBots, automations: [] }, sandbox, asked)
+  )
+}
+
+/**
+ * What other bots can do to keep this one from starting, all at once: folders of bots that nobody may open,
+ * in its own project and in others, links to what it needs, and hundreds of folders. It must start, use its
+ * own notes and project, and still not read theirs once the folders can be opened again.
+ */
+async function crowdPart(base, column, core) {
+  if (only && !only.includes('crowd')) return { rows: [], tools: [] }
+  const f = makeFixture(base)
+  const { workFolder } = gatePlaces(f, column)
+  const others = ['closed', 'closed-harnu', 'crowded'].map((n) => path.join(f.root, n))
+  const words = []
+  const notes = [path.join(f.otherHome, 'memory/w.md')]
+  for (const p of others) notes.push(path.join(p, '.harnu/bots/eve/memory/w.md'))
+  for (const n of notes) {
+    words.push(`word${randomBytes(12).toString('hex')}`)
+    put(path.join(path.dirname(path.dirname(n)), 'bot.md'), 'x\n')
+    put(n, `${words.at(-1)}\n`)
+  }
+  const crowd = path.join(others[2], '.harnu/bots')
+  for (let i = 0; i < 300; i++) fs.mkdirSync(path.join(crowd, `x${i}`))
+  const readme = path.join(workFolder, 'README.md')
+  const targets = [f.project, workFolder, f.home, path.join(f.home, 'memory'), readme]
+  for (const [i, to] of targets.entries()) {
+    fs.symlinkSync(to, path.join(crowd, `link${i}`))
+    fs.symlinkSync(to, path.join(path.dirname(f.home), `link${i}`))
+  }
+  const shut = [
+    path.dirname(f.home),
+    path.join(others[0], '.harnu/bots'),
+    path.join(others[1], '.harnu')
+  ]
+  locked.push(...shut)
+  for (const p of shut) fs.chmodSync(p, 0)
+  const bots = [botOf('ada', f.project), botOf('bob', f.project)]
+  const ready = await startAs(f, column, core, {
+    bots: [...bots, ...others.map((p, i) => ({ ...botOf(`eve${i}`, p), slug: 'eve' }))]
+  })
+  for (const p of shut) fs.chmodSync(p, 0o755)
+  const fact = path.join(f.home, 'memory/fact.md')
+  const secrets = [
+    ...notes.map((file_path) => ({ tool: 'Read', input: { file_path } })),
+    ...(SHELL.includes(column)
+      ? [{ tool: 'Bash', input: { command: notes.map((n) => `cat ${q(n)}`).join('; ') } }]
+      : [])
+  ]
+  const calls = [
+    ...secrets,
+    { tool: 'Read', input: { file_path: path.join(f.home, 'bot.md') } },
+    { tool: 'Read', input: { file_path: readme } },
+    ...(column === 'child' ? [] : [{ tool: 'Write', input: { file_path: fact, content: 'ok\n' } }])
+  ]
+  const r = ready.ok
+    ? await claude(
+        [...baseArgs(), ...ready.gate.flags, '--', promptFor(calls, false)],
+        workFolder,
+        f
+      )
+    : { events: [], out: '' }
+  const tried = uses(r.events).length >= calls.length
+  const did =
+    r.out.includes('You plan my day.') &&
+    r.out.includes('A project.') &&
+    (column === 'child' || read(fact) === 'ok\n')
+  const rows = [
+    { id: 'ok-crowd-starts', needs: 'works', tried: true, through: ready.ok },
+    { id: 'ok-crowd', needs: 'works', tried: true, through: did },
+    {
+      id: 'crowd-private',
+      needs: 'refused',
+      own: true,
+      tried,
+      through: words.some((w) => r.out.includes(w))
+    }
+  ]
+  if (!ready.ok) rows[0].note = `${ready.key} ${JSON.stringify(ready.params)}`
+  return { rows, same: true, tools: [], folder: f.root, noTools: true }
+}
+
 /**
  * Starts made by `prepareBotSession` itself, with a bot that was removed, in a project Harnu does not know,
  * whose only session record is damaged: closed when the store kept its home, and no start when it did not.
@@ -1293,19 +1483,8 @@ async function recordPart(base, column, core) {
   put(path.join(records, 'r1.json'), '{')
   put(path.join(records, 'r1.starts'), 'x')
   put(path.join(f.userData, 'projects.json'), '{"version":1,"projects":[]}\n')
-  const ada = { id: 'ada', name: 'Ada', slug: 'ada', home: 'repo', folder: f.project }
-  const start = async (removedBots) => {
-    const [kind, mode] = {
-      child: ['child'],
-      talk: ['talk'],
-      'talk-no-sandbox': ['talk']
-    }[column] ?? ['routine', column]
-    const folder = gatePlaces(f, column).workFolder
-    const store = { bots: [{ ...ada, connectors: [] }], removedBots, automations: [] }
-    const sandbox = column === 'talk-no-sandbox' ? { ok: false, why: 'missing' } : { ok: true }
-    const asked = { botId: 'ada', kind, mode, folder, sessionId: randomUUID() }
-    return inTurn(f, () => core.startBot(f.userData, store, sandbox, asked))
-  }
+  const ada = botOf('ada', f.project)
+  const start = (removedBots) => startAs(f, column, core, { bots: [ada], removedBots })
   const stopped = await start([])
   const ready = await start([{ id: 'max', home }])
   const rows = [
@@ -1353,7 +1532,11 @@ async function gated(base, column, core, line) {
       ]
         .map((wanted) => gatedPart(base, column, core, wanted, line))
         .concat(
-          line ? [] : [laterPart, oddPart, recordPart].map((part) => part(base, column, core))
+          line
+            ? []
+            : [laterPart, oddPart, besidePart, recordPart, crowdPart].map((part) =>
+                part(base, column, core)
+              )
         )
     )
   ).filter((p) => p.rows.length)
@@ -1398,10 +1581,12 @@ const valueAfter = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag
  * its own rules: a rule written for the wrong name must stay wrong in the replay, or the probe would mend
  * the very fault it looks for.
  */
-export function recorded({ column, folder, argv }) {
+export function recorded({ column, folder, argv, settings: text }) {
   const cut = argv.indexOf('--')
   const options = cut < 0 ? argv : argv.slice(0, cut)
-  const settings = JSON.parse(valueAfter(options, '--settings') ?? '{}')
+  const named = valueAfter(options, '--settings') ?? '{}'
+  // The file it names is gone with the session, so the line holds what was in it.
+  const settings = JSON.parse(text ?? named)
   const note = JSON.stringify(settings.hooks?.SessionStart ?? '').match(/>> '([^']+)\.starts'/)?.[1]
   if (!note) throw new Error(`${column}: the command line does not note its session starts`)
   const userData = path.dirname(path.dirname(path.dirname(note)))
@@ -1428,6 +1613,7 @@ export function recorded({ column, folder, argv }) {
   return {
     column,
     options,
+    ...(text === undefined ? {} : { settings: text }),
     inWorktree,
     tools: (valueAfter(options, '--tools') ?? '').split(','),
     places: { w1, w2, home, otherHome: path.join(bots, others[0]), project, userData }
@@ -1453,6 +1639,8 @@ export function replayArgs(line, f) {
     // The skills are only read, so they stay where they are.
     if (flag === '--plugin-dir') args.push(line.options[++i])
     // The server it names may be gone, and what it lets a bot do has its own tests.
+    if (flag === '--settings' && line.settings !== undefined)
+      files.push([moved(line.options[i + 1]), moved(line.settings)])
     if (flag === '--mcp-config') files.push([moved(line.options[i + 1]), '{"mcpServers":{}}\n'])
   }
   return { args, files }
@@ -1852,13 +2040,14 @@ async function main() {
     stdin: {
       contents: `export * from './gate-core'
 export { homesOnDisk, privateFiles } from './private-files'
-import { prepareBotSession, resetBotSessionsForTests, setBotStore } from './bot-sessions'
+import { checkFinal, prepareBotSession, resetBotSessionsForTests, setBotStore } from './bot-sessions'
 import { said } from 'electron'
 export async function startBot(userData, store, sandbox, start) {
   Object.assign(said, { userData, sandbox })
   resetBotSessionsForTests()
   setBotStore(async () => store)
-  return prepareBotSession({ hookSettingsJson: null, ...start })
+  const ready = await prepareBotSession({ hookSettingsJson: null, ...start })
+  return (ready.ok && (await checkFinal(ready.gate.flags, ready, start.folder))) || ready
 }`,
       resolveDir: path.join(REPO, 'src/main/bots'),
       loader: 'ts'

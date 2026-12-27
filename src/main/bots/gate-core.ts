@@ -52,6 +52,8 @@ export interface Gate {
   settings: Record<string, unknown>
   /** Every flag the gate owns, `--settings` included. */
   flags: string[]
+  /** The file that holds `settings`, when `--settings` names one ({@link gateInFile}). */
+  file?: string
   /** Where the caller's own `--mcp-config` and `--plugin-dir` may point; null: none is accepted. */
   accepts: { mcpConfigDir: string | null; pluginRoot: string }
 }
@@ -119,10 +121,20 @@ function worktreeSetupFiles(root: string): RulePath[] {
   ]
 }
 
-/** Each path once. */
+/** Every folder above `p`, the nearest first. */
+function foldersAbove(p: string): string[] {
+  const up = path.dirname(p)
+  return up === p ? [] : [up, ...foldersAbove(up)]
+}
+
+/** Each path once, and none that is in a folder of the list: that one closes it already. */
 function once(all: readonly RulePath[]): RulePath[] {
+  const folders = new Set(all.filter((p) => p.kind === 'folder').map((p) => p.path))
   const seen = new Set<string>()
-  return all.filter((p) => !seen.has(p.path) && seen.add(p.path))
+  return all.filter(
+    (p) =>
+      !seen.has(p.path) && seen.add(p.path) && !foldersAbove(p.path).some((up) => folders.has(up))
+  )
 }
 
 function protectedFromWriting(input: GateInput): RulePath[] {
@@ -165,8 +177,34 @@ const pathRule =
 
 /** A deny rule that matches nothing refuses nothing: `?` is any one character, the real one included. */
 const denyRule = pathRule({ '?': '?', '\\': '?' })
-/** An allow rule must open that folder and no neighbour: these two are the character itself. */
-const allowRule = pathRule({ '?': '\\x3f', '\\': '\\x5c' })
+/**
+ * An allow rule must open that folder and no neighbour: these two are the character itself, in a class that
+ * names it many times. The sandbox also opens the folder whose name is the text of the rule, with or without its
+ * `\`, and this text is longer than the 255 bytes a name can have.
+ */
+const only = (code: string): string => `[${code.repeat(86)}]`
+const allowRule = pathRule({ '?': only('\\x3f'), '\\': only('\\x5c') })
+
+/** Any one name, in a {@link RulePath}. No path has this character. */
+const ANY = '\0'
+
+/**
+ * The `Edit` rules for `denyWrite`. Worktrees that lie in one folder share the rules for it, with any name in
+ * the place of theirs: seven rules, not seven for each, and a worktree made during the session is closed too.
+ * The same files beside them, in a folder that is no worktree, are Claude Code's as well. Only here: the
+ * sandbox of Linux takes no pattern for a place that may not be written, so there each keeps its name.
+ */
+function editRules(denyWrite: readonly RulePath[], worktrees: readonly string[]): string[] {
+  const beside = (tree: string): string[] =>
+    worktrees.filter((w) => path.dirname(w) === path.dirname(tree))
+  const shared = worktrees.filter((w) => beside(w).length > 1)
+  const named = new Set(shared.flatMap(claudeFiles).map((p) => p.path))
+  const parents = new Set(shared.map((w) => path.dirname(w)))
+  return [
+    ...denyWrite.filter((p) => !named.has(p.path)),
+    ...[...parents].flatMap((dir) => claudeFiles(path.join(dir, ANY)))
+  ].map((p) => denyRule('Edit', p).replace(ANY, '*'))
+}
 
 /** Quote for `sh`: the data folder of macOS has a space in it. */
 function shQuote(s: string): string {
@@ -196,6 +234,24 @@ function withRecordHooks(input: GateInput): Record<string, unknown> {
   }
 }
 
+/**
+ * What Claude Code signs in with, when it is in the environment: taken away from every command. Not by
+ * `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which on Linux also opens `~/.ssh` and `~/.aws` to commands, and takes
+ * away what a project needs (`NPM_TOKEN`, a database's address).
+ */
+const SIGN_IN_VARIABLES = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_AWS_API_KEY',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_FOUNDRY_AUTH_TOKEN',
+  'ANTHROPIC_IDENTITY_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN'
+]
+
 export function buildGate(input: GateInput): Gate {
   const { column, home, workFolder } = input
   const shell = hasShell(column)
@@ -214,8 +270,11 @@ export function buildGate(input: GateInput): Gate {
         ...verbs.map((v) => `mcp__harnu__${v}`)
       ],
       deny: [
-        ...denyWrite.map((p) => denyRule('Edit', p)),
-        ...denyRead.map((p) => denyRule('Read', p))
+        ...editRules(denyWrite, input.otherWorktrees),
+        ...denyRead.map((p) => denyRule('Read', p)),
+        // On Linux Claude Code's own environment, its sign-in included, is a file there. Commands need `/proc`,
+        // and the sandbox gives them one of their own.
+        'Read(//proc/**)'
       ],
       disableBypassPermissionsMode: 'disable'
     },
@@ -232,6 +291,7 @@ export function buildGate(input: GateInput): Gate {
               denyWrite: denyWrite.map((p) => p.path),
               denyRead: denyRead.map((p) => p.path)
             },
+            credentials: { envVars: SIGN_IN_VARIABLES.map((name) => ({ name, mode: 'deny' })) },
             // Outside the bypass the sandbox refuses every site not named; local ports stay refused.
             network: { allowedDomains: ['*'] }
           }
@@ -259,6 +319,72 @@ export function buildGate(input: GateInput): Gate {
       pluginRoot: path.join(input.userData, 'skills')
     }
   }
+}
+
+/** The longest argument Linux takes: 128 KiB with the zero at its end. macOS has a limit for all of them only. */
+export const ARGUMENT_LIMIT = 128 * 1024 - 1
+
+/**
+ * The same gate with its settings in `file`, which must hold {@link settingsText} when the session starts. As an
+ * argument they grew with every project and worktree, past what Linux takes. Claude Code reads the file once,
+ * when it starts (measured, 2.1.358).
+ */
+export function gateInFile(gate: Gate, file: string): Gate {
+  const at = gate.flags.indexOf('--settings') + 1
+  return { ...gate, file, flags: gate.flags.map((f, i) => (i === at ? file : f)) }
+}
+
+/** What the settings file of a gate holds. */
+export const settingsText = (gate: Gate): string => JSON.stringify(gate.settings)
+
+/** The largest settings file Claude Code reads (measured, 2.1.358). It does not start with a larger one. */
+export const SETTINGS_LIMIT = 2 * 1024 * 1024
+/** What the sandbox of macOS takes for each command, 1 MiB with the command and its environment, less room for those. */
+const PROFILE_LIMIT = 800 * 1024
+/**
+ * Mounts the sandbox of Linux makes for a gate. It stops at 3,000 (sandbox-runtime 0.0.84: 9,000 arguments,
+ * three for each); the rest is for the ones Claude Code adds in a project and in the repositories inside it.
+ */
+const MOUNT_LIMIT = 2500
+
+/** The places the sandbox closes for a command: for writing, and for reading. */
+function closedLists(gate: Gate): [string[], string[]] {
+  const { sandbox } = gate.settings as {
+    sandbox?: { filesystem: { denyWrite: string[]; denyRead: string[] } }
+  }
+  return sandbox ? [sandbox.filesystem.denyWrite, sandbox.filesystem.denyRead] : [[], []]
+}
+
+/** What the gate closes, for writing and for reading: without a sandbox, that is what its rules name. */
+export function closedPlaces(gate: Gate): string[] {
+  const places = closedLists(gate).flat()
+  const { deny } = (gate.settings as { permissions: { deny: string[] } }).permissions
+  return places.length > 0 ? places : deny
+}
+
+/**
+ * Whether there are more places to close than Claude Code takes. Its settings file has a limit, in every
+ * column. The sandbox has a smaller one, because the rules go with every command again: on macOS that is a
+ * text, which names each place twice and each folder above one, once for writing and twice for reading
+ * (measured, 2.1.358); on Linux a mount for each place, and one for each folder above it in `workFolder`, where
+ * commands may write. Over that one a session would start, and could do nothing.
+ */
+export function tooManyPlaces(gate: Gate, platform: NodeJS.Platform, workFolder: string): boolean {
+  if (Buffer.byteLength(settingsText(gate)) > SETTINGS_LIMIT) return true
+  const [write, read] = closedLists(gate)
+  if (platform === 'linux') {
+    const places = [...write, ...read]
+    const above = new Set(places.flatMap(foldersAbove).filter((p) => isInside(workFolder, p)))
+    return places.length + above.size > MOUNT_LIMIT
+  }
+  return profileSize(write, 1) + profileSize(read, 2) > PROFILE_LIMIT
+}
+
+function profileSize(places: readonly string[], timesAbove: number): number {
+  // `  (subpath "…")`, on a line of its own.
+  const size = (all: Iterable<string>): number =>
+    [...all].reduce((n, p) => n + Buffer.byteLength(p) + 15, 0)
+  return 2 * size(places) + timesAbove * size(new Set(places.flatMap(foldersAbove)))
 }
 
 // ---- The home -------------------------------------------------------------------------------
@@ -319,9 +445,18 @@ function isInside(root: string, p: string): boolean {
   return path.resolve(p) === p && p.startsWith(root + path.sep)
 }
 
-/** The reasons a final command line is not the gate's. Empty means it may start. */
-export function gateProblems(argv: readonly string[], gate: Gate): string[] {
+/**
+ * The reasons a final command line is not the gate's. Empty means it may start. `onDisk` is what the gate's
+ * settings file holds now: with one, the rules are there and not in `argv`, so it must be the whole text.
+ */
+export function gateProblems(
+  argv: readonly string[],
+  gate: Gate,
+  onDisk?: string | null
+): string[] {
   const problems: string[] = []
+  if (gate.file !== undefined && onDisk !== settingsText(gate))
+    problems.push("the settings file is not the gate's")
   const { options } = splitOptionArgs(argv)
 
   // The gate's own flags, as `[flag]` or `[flag, value]`.
