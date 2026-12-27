@@ -19,8 +19,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Groundwork for agent clients that run their own background server.** Harnu can now start such a server, share it between sessions, and stop it, with everything it started, when the last session using it ends or Harnu quits. Nothing is visible yet: Codex CLI support uses it in a later update.
-- **Groundwork for agent clients that ask for approvals over their own connection:** such a request can now wait in **Needs you** until you answer it or the client settles it, with no time limit. Nothing is visible yet: no client asks this way until Codex CLI support lands.
-- **Groundwork for agent clients that ask for approvals over their own connection:** such a request can now wait in **Needs you** until you answer it, the client settles it or the session ends, with no time limit. **Allow** is offered only when the row can show what it would run. Nothing is visible yet: no client asks this way until Codex CLI support lands.
+- **Groundwork for agent clients that ask for approvals over their own connection:** such a request can now wait in **Needs you** until you answer it, the client settles it or the session ends, with no time limit. **Allow** is not offered when Harnu cannot read what the request would run. Nothing is visible yet: no client asks this way until Codex CLI support lands.
 
 ## 2026-12-18
 
