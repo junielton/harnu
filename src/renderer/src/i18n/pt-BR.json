@@ -2427,6 +2427,11 @@
     }
   },
   "approvalInbox": {
+    "showFull": "Ver tudo",
+    "hideFull": "Ocultar",
+    "emptyValue": "vazio",
+    "unknownCall": "Chamada desconhecida",
+    "unreadable": "O Harnu não consegue ler esta chamada, por isso não oferece Permitir.",
     "allow": "Permitir",
     "deny": "Negar",
     "expired": "Esse pedido já expirou. O cliente perguntou no próprio prompt.",

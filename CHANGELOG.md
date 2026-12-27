@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- Experimental Copilot and Antigravity sessions: **Needs you** no longer offers **Allow** while its row hides part of the call. A row with more than it can show on one line now offers **Show full call** and **Deny**; Allow appears after you open it and see every argument. A call Harnu cannot read offers no Allow at all, and an Antigravity command row now shows the command itself.
 - Experimental Copilot and Antigravity sessions: closing or parking a session and reopening it right away no longer lets the old process, as it exits, cancel the new session's pending approvals or cut its link to the row.
 
 ## 2026-12-26

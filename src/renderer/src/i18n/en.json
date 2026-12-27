@@ -2427,6 +2427,11 @@
     }
   },
   "approvalInbox": {
+    "showFull": "Show full call",
+    "hideFull": "Hide full call",
+    "emptyValue": "empty",
+    "unknownCall": "Unknown call",
+    "unreadable": "Harnu can't read this call, so it offers no Allow.",
     "allow": "Allow",
     "deny": "Deny",
     "expired": "That request already timed out. The client asked in its own prompt.",

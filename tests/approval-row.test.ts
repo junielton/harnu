@@ -26,6 +26,7 @@ function mountRow(answers?: Array<'allow' | 'deny'>): VueWrapper {
         toolName: 'shell',
         toolInput: { command: 'ls' },
         summary: 'shell(ls)',
+        view: 'whole',
         createdAtMs: 1,
         deadlineMs: null,
         folderAlias: 'example-web',

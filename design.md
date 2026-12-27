@@ -2684,8 +2684,8 @@ Add folder row. Each dock section is an island with its own 1px `--border` outli
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
   folder list keeps at least `min(160px, 40vh)`.
 - **Approval rows stack at every width:** the command takes its own line(s), and Allow and Deny sit
-  **under** it, never beside it. The command is shown **whole** (see "Needs you rows"), so no width
-  of the sidebar can hide what is being approved.
+  **under** it, never beside it. Allow is offered only once the whole call is visible (see "Needs you
+  rows"), so no width of the sidebar can hide what is being approved.
 - **Needs you** lists parked MCP confirms, then the Copilot and Antigravity approval rows (T545
   stp-18), then sessions waiting for input. Confirms lead because they fail closed; approvals come
   next because they expire in seconds. Its count and age include all three. It never opens itself.
@@ -10306,22 +10306,56 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   permission prompts, which are asked in Claude's own UI. Amber dot `bg-warning` (7px, centred on the
   first text line: `margin-top: 5px`) beside one column that holds, top to bottom (`gap: 6px`):
   1. the **tool call** (`shell(rm -rf build)`: a technical string, **untranslated**, mono `12.5px` /
-     `1.4`, `--text`), **whole**: it wraps (`white-space: pre-wrap`, `overflow-wrap: anywhere`) between
+     `1.4`, `--text`): it wraps (`white-space: pre-wrap`, `overflow-wrap: anywhere`) between
      words (each word its own `inline-block`, so a line never breaks after a flag's hyphens; only a
-     word wider than the row is split) and is never clamped, truncated or ellipsised, since this is
-     what the operator approves. It is rebuilt from the wire's full tool input with the same function
-     the main process summarises with: a shell tool shows its command, a file tool its path, any
-     other tool its first argument;
+     word wider than the row is split) and is never clamped, truncated or ellipsised. It is rebuilt
+     from the wire's full tool input with the same function the main process summarises with: a shell
+     tool shows its command (Antigravity's `run_command` its `CommandLine`), a file tool its path,
+     any other tool its first argument;
   2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
      under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
-  3. **Allow** and **Deny**, left-aligned with the text, wrapping if the column is too narrow for both.
-     Each carries an `aria-label` naming the call and the folder. A hook row always shows both. An
-     event row shows only what its client offers: both, one of them, or neither; with neither, this
-     line is not drawn and only the body acts. When the call's input cannot be read, so the row
-     could show only the tool's name, **Allow** is never offered: the operator approves only what the
-     row shows.
+  3. **the full call**, only once opened (below);
+  4. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+     **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
+     shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 
   Clicking the **body** (the two text blocks) opens the session's tab (inspection).
+
+- **Allow appears only once the whole call is visible.** The main process decides this once per
+  request, in the pure core (`callView`), for hook rows and event rows alike, and sends it on the wire:
+  - **whole** — the line above shows everything that counts. **Allow** and **Deny** at once.
+  - **part** — some argument is not on the line (a second argument, a hidden empty one). The actions are
+    **Show full call** and **Deny**; no Allow exists, so none can be focused or reached by keyboard.
+    Opening lists **every** argument, by name, with its whole value, inside the row (between the
+    context line and the actions), and only then does Allow appear (still only if the client takes it).
+    Opening answers nothing and does not open the session's tab.
+  - **unreadable** — the arguments could not be read (not an object) or the request names no tool. The
+    line shows the tool name, or "Unknown call" without one, with a note under the context line
+    (`--text-3` `11px`): "Harnu can't read this call, so it offers no Allow." No Allow, no Show full
+    call; Deny only. The main process refuses an allow on such a row too.
+
+  **Arguments that change nothing about what runs** do not count, so a row can be whole with them
+  present. The list is short, explicit, per client and tool, and each entry has recorded evidence;
+  anything not on it counts, and an argument that changes where or how the call runs (`Cwd`) is never
+  on it. Today: Antigravity `run_command` — `WaitMsBeforeAsync`, `toolSummary` (the `agy` 1.5.30 call
+  in `docs/studies/T545-E/agy-1.5.30/hooks/baseline.PreToolUse.json`). The full view lists them too.
+
+- **A partial row reads toggle, Deny, Allow** (keyboard order too); a whole row keeps Allow, Deny.
+  Why: **Allow never takes Deny's place.** A partial row already shows Deny beside Show full call, so
+  Allow must come after it. With Allow first, opening put Allow exactly on Deny's box, and a click
+  meant to deny allowed the call. Deny usually keeps its box. Where the column is very
+  narrow and opening brings up the scrollbar, Deny can wrap up one line; its old spot is then empty,
+  never Allow.
+- **Full call anatomy:** a `<dl>`, `gap: 6px`; each argument is its name (`--text-4` mono `11px`) over
+  its value (`--text` mono `12px` / `1.4`, `pre-wrap`, `overflow-wrap: anywhere`), 1px apart. An empty
+  value reads "empty" (`--text-4`, italic). Nothing is clamped and the list has no scroll of its own:
+  the section body scrolls.
+- **Show full call never moves an answer under the pointer.** The button stays in the actions as
+  **Hide full call** (`aria-expanded`), neutral `bg-surface-2` / `--text`, the size of Allow. Both
+  labels share one grid cell, so its width and height are the same in both states. It is first in the
+  actions, which wrap **upward** (`flex-wrap: wrap-reverse`), so it stays on the bottom line at the left.
+  A capped section scrolls by the height the row gained, so the button keeps its place on screen. The
+  second click of a double click does nothing (`event.detail > 1`).
 
 - **Short window (hook rows only):** a hook row waits **3.5 s** for an answer (the shared Inbox window), well inside
   each client's own hook limit. With no answer in time, or on any error, Harnu answers nothing and the

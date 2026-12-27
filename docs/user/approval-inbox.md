@@ -47,11 +47,21 @@ Claude Code handles its own permission prompts in the session's terminal. Harnu 
 
 ## Copilot and Antigravity tool calls (experimental)
 
-A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the whole call (for example `bash(npm run migrate -- --step 3)`), never cut short, and under it the client, the folder and the session, then **Allow** and **Deny**:
+A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the call (for example `bash(npm run migrate -- --step 3)`), never cut short, and under it the client, the folder and the session, then its buttons:
 
 - **Allow** runs the call.
 - **Deny** blocks it, and the client shows "Denied in Harnu" beside it.
 - **No answer within 3.5 seconds** (or anything going wrong on Harnu's side): Harnu answers nothing and the client asks you in its own prompt, as it would without Harnu. Harnu never allows a call you did not allow.
+
+**Allow appears only once the whole call is on screen.**
+
+- **The line shows everything** (one command, or one file path): the row has **Allow** and **Deny** at once.
+- **The call has more than the line shows** (a second argument, a file edit's old and new text): the row has **Show full call** and **Deny**. Opening it lists every argument by name with its whole value, and then **Allow** appears. It appears after **Deny**, so the opened row reads **Deny**, **Allow**: Allow never takes the spot where Deny was. Opening answers nothing and does not open the session. For example, `github-delete_repo(reason=tidy)` opens to `reason: tidy` and `repo: org/www`.
+- **Harnu cannot read the call** (its arguments are not in a form it understands, or no tool is named): the row says so and offers **Deny** only. To allow it, let the row time out and answer in the client's own prompt.
+
+A few arguments that change nothing about what runs do not count: Antigravity's `WaitMsBeforeAsync` and `toolSummary` on a command. The opened row lists them too.
+
+The 3.5 seconds include the time you spend reading an opened call. If they run out, the client asks you itself.
 
 The row leaves Needs you when you answer, when its 3.5 seconds run out, and when its session ends. Clicking a row that already left does nothing except say "That request already timed out. The client asked in its own prompt." Clicking the call itself opens the session. Needs you is the fast path while you're watching, not a queue to come back to later.
 
