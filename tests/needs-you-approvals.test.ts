@@ -41,6 +41,7 @@ const wire = (over: Partial<PendingApprovalWire> = {}): PendingApprovalWire => (
   toolName: 'bash',
   toolInput: { command: SCRIPT },
   summary: `bash(${SCRIPT.slice(0, 47)}…)`,
+  view: 'whole',
   createdAtMs: Date.now() - 1000,
   deadlineMs: Date.now() + 2500,
   ...over
