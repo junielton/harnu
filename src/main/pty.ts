@@ -154,7 +154,12 @@ import {
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
 import { adapterFor } from './adapter-registry'
-import { addRouterSink, releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
+import {
+  addRouterSink,
+  releaseAdapterBinding,
+  releaseAdapterSession,
+  routeAdapterEvent
+} from './adapter-router'
 import { noteAgentInput } from './session-signal'
 import { setRunningProcessSource, type RunningProcess } from './running-processes'
 
@@ -2017,8 +2022,13 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
         type: 'session.ended',
         reason: 'failed'
       })
-      if (launch.announcedProvider) {
-        releaseAgentSession(launch.announcedProvider, launch.announcedKey, 'stop')
+      // T545 F3: the agent launch resolved and no process will end, so its adapter is told here.
+      if (launch.announcedProvider !== undefined) {
+        releaseAdapterSession(
+          launch.announcedProvider,
+          { harnuSessionId: launch.announcedKey },
+          'stop'
+        )
       }
     }
     throw err
@@ -2027,24 +2037,6 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
     if (launch.launchingKey !== undefined) releaseLaunchingKey(launch.launchingKey)
     // BUG-13: a launch that never got a process no longer holds its folder, and no exit will say so.
     if (!started) announcePtyGone()
-  }
-}
-
-/**
- * T545 E8: the process of an agent client's row ended, so its adapter releases what it held for it
- * (`AgentAdapter.release`): Antigravity holds a session's environment doc until its first prompt, and
- * a closed session must not keep it. Never throws: the exit path goes on.
- */
-function releaseAgentSession(
-  provider: ProviderId,
-  harnuSessionId: string,
-  why: 'stop' | 'park'
-): void {
-  const failed = (err: unknown): void => console.error('[pty] adapter release failed', err)
-  try {
-    void adapterFor(provider).release({ harnuSessionId }, why).catch(failed)
-  } catch (err) {
-    failed(err)
   }
 }
 
@@ -2781,9 +2773,9 @@ async function createPtyUnguarded(
     const replaced = reopened && rec.agent?.harnuSessionId === rec.endedKey
     if (rec.agent) {
       if (!replaced) {
-        releaseAgentSession(
+        releaseAdapterSession(
           rec.agent.provider,
-          rec.agent.harnuSessionId,
+          { harnuSessionId: rec.agent.harnuSessionId },
           reason === 'park' ? 'park' : 'stop'
         )
         routeAdapterEvent(rec.agent.provider, {

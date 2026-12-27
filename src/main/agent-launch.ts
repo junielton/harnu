@@ -8,6 +8,9 @@
  * the id — and warns when the repository
  * switches every hook off. Copilot then runs no hook of Harnu's, so no approval can reach the
  * Inbox. The PTY host spawns the returned spec; nothing here spawns (P11).
+ *
+ * A returned-id client may also learn its id inside `launch`, from its own handshake (T545 F3), so the
+ * router's buffer is armed before `launch` runs and disarmed if it throws.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -15,6 +18,7 @@ import { join } from 'node:path'
 import type {
   CapabilityManifest,
   LaunchRequest,
+  LaunchResult,
   Posture,
   ProcessSpec,
   ProviderId
@@ -28,6 +32,7 @@ import {
   mintsSessionIdFor,
   probeManifest
 } from './adapter-registry'
+import { cancelAdapterLaunch, noteAdapterLaunch, releaseAdapterSession } from './adapter-router'
 import { isClientEnabled } from './experimental-clients'
 import { resolveClientLaunchConfig } from './claude-config'
 import { tokenizeArgs } from './claude-args'
@@ -97,7 +102,8 @@ export interface AgentLaunch {
   spec: ProcessSpec
   /**
    * The native id the session runs under. Null for a new session of a client that returns its own
-   * id (T545 E1): the row is bound when its first hook posts the id (`identity.bound`).
+   * id in its first hook (T545 E1): the row is bound when that posts it (`identity.bound`). A client
+   * that learned its id inside `launch` returns it here (T545 F3).
    */
   nativeId: string | null
   /** The repository's settings switch every hook off, Harnu's included. */
@@ -114,6 +120,12 @@ export interface AgentLaunchDeps {
   warn: (message: string) => void
   /** T545 E1: whether Harnu mints the client's session id (absent: it does). */
   mintsSessionId?: (provider: ProviderId) => boolean
+  /** T545 F3: a new launch of a returned-id client is about to run: hold its early events. */
+  noteLaunch?: (provider: ProviderId, harnuSessionId: string) => void
+  /** T545 F3: that launch threw: the row awaits nothing. */
+  cancelLaunch?: (provider: ProviderId, harnuSessionId: string) => void
+  /** T545 F3: a launch or resume threw: the adapter lets go of what it acquired for the row. */
+  releaseLaunch?: (provider: ProviderId, harnuSessionId: string) => void
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
   /** T545 E8: whether the client's manifest (probed) says it takes appended instructions. */
@@ -177,6 +189,10 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   repoDisablesHooks,
   warn: (m) => console.warn(m),
   mintsSessionId: mintsSessionIdFor,
+  noteLaunch: noteAdapterLaunch,
+  cancelLaunch: cancelAdapterLaunch,
+  releaseLaunch: (provider, harnuSessionId) =>
+    releaseAdapterSession(provider, { harnuSessionId }, 'stop'),
   receivesMessages: manifestReceivesMessages,
   injectsInstructions: manifestInjectsInstructions,
   declaresInjection: declaresInstructionInjection,
@@ -295,28 +311,38 @@ export async function resolveAgentLaunch(
   // Read before the adapter is called: it says what the row is as it launches it, and the PTY host
   // takes the launch as the row's only when this returns. No file read may sit between the two.
   const hooksDisabledByRepo = await deps.repoDisablesHooks(opts.cwd)
-  let spec: ProcessSpec
-  if (opts.resumeNativeId && adapter.resume) {
-    spec = (
-      await adapter.resume({
+  let result: LaunchResult
+  try {
+    if (opts.resumeNativeId && adapter.resume) {
+      result = await adapter.resume({
         ...withTool,
         nativeId: opts.resumeNativeId,
         ...(opts.prompt ? { prompt: opts.prompt } : {})
       })
-    ).spec
-  } else {
-    spec = (
-      await adapter.launch({
+    } else {
+      // T545 F3: armed first, since an event can race the handshake `launch` waits for.
+      if (nativeId === null) deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
+      result = await adapter.launch({
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
         ...(opts.prompt ? { prompt: opts.prompt } : {})
       })
-    ).spec
+    }
+  } catch (err) {
+    if (nativeId === null) deps.cancelLaunch?.(opts.provider, opts.harnuSessionId)
+    deps.releaseLaunch?.(opts.provider, opts.harnuSessionId)
+    throw err
   }
   if (hooksDisabledByRepo) {
     deps.warn(
       `[agent-launch] ${opts.cwd} sets disableAllHooks: ${adapter.displayName} runs no Harnu hook there, so its tool calls never reach the Approval Inbox.`
     )
   }
-  return { spec, nativeId, hooksDisabledByRepo, messageTool: configPath !== undefined }
+  return {
+    spec: result.spec,
+    // Minted and resumed launches keep the id Harnu named; a returned-id one may bring its own.
+    nativeId: nativeId ?? result.nativeId ?? null,
+    hooksDisabledByRepo,
+    messageTool: configPath !== undefined
+  }
 }
