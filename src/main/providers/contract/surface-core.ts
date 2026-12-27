@@ -71,7 +71,16 @@ export interface DeclaredUsage<G extends string> {
  * provider's drift script checks by running the CLI (Copilot's session lock), not read from help.
  */
 export interface MissingItem<G extends string = string> {
-  kind: 'flag' | 'command' | 'hook' | 'config' | 'behaviour'
+  kind:
+    | 'flag'
+    | 'command'
+    | 'hook'
+    | 'config'
+    | 'behaviour'
+    // A method of a provider's published protocol schema (Codex, T545 F4).
+    | 'client-request'
+    | 'server-request'
+    | 'notification'
   name: string
   usedBy: string
   gates: G[]
