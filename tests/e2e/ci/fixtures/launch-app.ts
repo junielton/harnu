@@ -15,10 +15,12 @@ export function launchApp(opts: {
   env?: Record<string, string | undefined>
   /** Extra arguments after the fixed ones (e.g. a Cocoa `-Key value` pair for this process only). */
   args?: string[]
+  /** The main script, when the child is not the built app (`plain-browser.ts`). */
+  main?: string
 }): Promise<ElectronApplication> {
   return electron.launch({
     args: [
-      'out/main/index.js',
+      opts.main ?? 'out/main/index.js',
       `--user-data-dir=${opts.userData}`,
       '--no-sandbox',
       '--disable-gpu',

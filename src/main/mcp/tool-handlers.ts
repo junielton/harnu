@@ -243,7 +243,12 @@ import {
   resolveCanvasWritePath
 } from './canvas-ops'
 import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from './canvas-picture'
-import { decodePng, exportStem, resolveExportTarget, writeExport } from '../canvas-export-target'
+import {
+  EXPORT_DECODERS,
+  exportStem,
+  resolveExportTarget,
+  writeExport
+} from '../canvas-export-target'
 import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
 import { type ClaudeBootConfig } from '../claude-args'
@@ -2244,39 +2249,49 @@ const viewCanvasHandler: Handler = async (args, ctx) => {
 const exportCanvasHandler: Handler = async (args, ctx) => {
   const folder = ctx.folder
   if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
-  if (args.format !== 'png') return canvasRefused('BAD_ARGS', 'format must be "png"')
+  const format = args.format
+  if (format !== 'png' && format !== 'svg') {
+    return canvasRefused('BAD_ARGS', 'format must be "png" or "svg"')
+  }
   const board = await readBoardFor(folder, args)
   if (!board.ok) return board.result
 
   const out =
     strField(args, 'out') ??
-    path.join(path.dirname(board.path), 'exports', `${exportStem(board.path)}.png`)
-  const target = resolveExportTarget(folder, out, 'png')
+    path.join(path.dirname(board.path), 'exports', `${exportStem(board.path)}.${format}`)
+  const target = resolveExportTarget(folder, out, format)
   if (!target.ok) return canvasRefused('PATH_NOT_ALLOWED', target.error)
   // A block inside the folder covers what is named there.
   if (isFolderDenied(path.dirname(target.path), ctx.denyFolders)) {
     return canvasRefused('FOLDER_NOT_ALLOWED', `\`out\` is in a blocked folder: ${target.path}`)
   }
 
-  const picture = await requestCanvasPicture(ctx.bridge, board.path, board.doc, board.ids, 'export')
+  const picture = await requestCanvasPicture(
+    ctx.bridge,
+    board.path,
+    board.doc,
+    board.ids,
+    'export',
+    format === 'svg' ? format : undefined
+  )
   if (!picture.ok) {
     const why = picture.reason ? `: ${picture.reason}` : ''
     const errors = { ...CANVAS_PICTURE_ERRORS, PICTURE_TIMEOUT: CANVAS_EXPORT_TIMEOUT_ERROR }
     return canvasRefused(picture.code, errors[picture.code] + why)
   }
-  const png = decodePng(picture.data)
-  if (!png) return canvasRefused('PICTURE_FAILED', CANVAS_PICTURE_ERRORS.PICTURE_FAILED)
+  const bytes = EXPORT_DECODERS[format](picture.data)
+  if (!bytes) return canvasRefused('PICTURE_FAILED', CANVAS_PICTURE_ERRORS.PICTURE_FAILED)
   try {
     await mkdirDataDir(path.dirname(target.path))
-    await writeExport(target.path, png)
+    await writeExport(target.path, bytes)
   } catch (err) {
     return canvasRefused('WRITE_FAILED', err instanceof Error ? err.message : String(err))
   }
   return textResult({
     ok: true,
     path: target.path,
-    format: 'png',
-    bytes: png.length,
+    format,
+    bytes: bytes.length,
     ...picture.size
   })
 }

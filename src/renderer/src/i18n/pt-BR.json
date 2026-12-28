@@ -361,10 +361,13 @@
       "label": "Exportar quadro",
       "copy": "Copiar imagem",
       "savePng": "Salvar PNG…",
+      "saveSvg": "Salvar SVG animado…",
       "copied": "Imagem copiada",
       "saved": "PNG salvo",
       "copyFailed": "Não deu para copiar a imagem",
-      "saveFailed": "Não deu para salvar o PNG"
+      "saveFailed": "Não deu para salvar o PNG",
+      "svgSaved": "SVG salvo",
+      "svgSaveFailed": "Não deu para salvar o SVG"
     },
     "imageFailed": "Não deu para adicionar essa imagem.",
     "undo": "Desfazer",

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
+import { SVG_FLOW_STYLE } from '../src/renderer/src/lib/canvas-export-svg'
 import {
   cellsShownFor,
   exportFrame,
@@ -85,5 +87,19 @@ describe('an export of some nodes', () => {
 
   it('reads a frame id as the frame and the nodes it is around', () => {
     expect(shown(['phase'])).toEqual(['a', 'ab', 'b', 'phase'])
+  })
+})
+
+describe('the movement of an exported SVG', () => {
+  const main = readFileSync('src/renderer/src/styles/main.css', 'utf8')
+
+  it('is the pane’s: the same distance, time and rest under reduced motion', () => {
+    const offset = /@keyframes canvas-flow \{[^}]*stroke-dashoffset: (-?\d+)/.exec(main)![1]
+    const timing = /animation: canvas-flow ([^;]+);/.exec(main)![1]
+    expect(SVG_FLOW_STYLE).toContain(`@keyframes harnu-flow{to{stroke-dashoffset:${offset}}}`)
+    expect(SVG_FLOW_STYLE).toContain(`.harnu-flow{animation:harnu-flow ${timing}}`)
+    expect(SVG_FLOW_STYLE).toContain(
+      '@media (prefers-reduced-motion:reduce){.harnu-flow{animation:none}}'
+    )
   })
 })

@@ -8,12 +8,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside } from '@vueuse/core'
-import { Copy, ImageDown } from '@lucide/vue'
+import { Copy, ImageDown, ImagePlay } from '@lucide/vue'
 import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { useKeyboardReturn } from '../composables/useKeyboardReturn'
 import { placeStripMenu } from '../lib/strip-menus'
 
-export type CanvasExportChoice = 'copy' | 'png'
+export type CanvasExportChoice = 'copy' | 'png' | 'svg'
 
 const props = defineProps<{
   /** Nothing to export. */
@@ -40,7 +40,8 @@ const off = computed(() => props.disabled || props.busy)
 
 const rows = computed<{ id: CanvasExportChoice; label: string; icon: Component }[]>(() => [
   { id: 'copy', label: t('diagramPane.export.copy'), icon: Copy },
-  { id: 'png', label: t('diagramPane.export.savePng'), icon: ImageDown }
+  { id: 'png', label: t('diagramPane.export.savePng'), icon: ImageDown },
+  { id: 'svg', label: t('diagramPane.export.saveSvg'), icon: ImagePlay }
 ])
 
 function measure(): void {

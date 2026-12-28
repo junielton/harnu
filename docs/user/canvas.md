@@ -283,16 +283,25 @@ If a save is refused, the pane says why and **the file on disk is left exactly a
 
 ## Saving a picture of the board
 
-The **Export board** button in the pane's header (next to Reload) turns the board into an image you can paste into a document or a message:
+The **Export board** button in the pane's header (next to Reload) turns the board into a picture you can put in a document or a message:
 
 - **Copy image** puts the picture on your clipboard.
 - **Save PNG…** opens your system's save dialog and proposes the board's name.
+- **Save animated SVG…** does the same and writes an SVG, a picture that stays sharp at any size and whose moving arrows keep moving.
 
-The picture is the whole board as you see it, **unsaved edits included**, in your current theme on a solid background. The toolbar, your selection, the connection dots and the grid are left out, and your zoom and scroll position do not matter. It has 2 pixels per board unit; a very large board gets less, so that neither side passes 8192 pixels. Exporting does not save the board and does not change its file.
+The picture is the whole board as you see it, **unsaved edits included**, in your current theme on a solid background. The toolbar, your selection, the connection dots and the grid are left out, and your zoom and scroll position do not matter. A PNG has 2 pixels per board unit; a very large board gets less, so that neither side passes 8192 pixels. An SVG is the board's own size and can be scaled freely. Exporting does not save the board and does not change its file.
 
 A toast says when it worked, or why it did not. The button is greyed out while the board is empty.
 
-A session can write the same PNG with `export_canvas`, from the last **saved** board: next to the board in an `exports/` folder, or at a path inside the project folder that it chooses. An earlier file at that path is replaced.
+### The animated SVG
+
+The file needs nothing else: your pictures are inside it, and it runs no script and links to nothing. Each picture is drawn again for the file, so what a camera or an editor wrote inside it (where it was taken, a folder on your computer) is left behind; a GIF becomes a still picture, and the file can be larger than with the originals. The arrows that move on the board (only the first eight, as on the board) move in the file, and stand still for a reader who asked their system for reduced motion.
+
+- **Where it moves:** anywhere a browser shows it, as an image in a web page or opened by itself. An editor, a viewer or a chat that only draws SVG may show a still picture, or none.
+- **Text:** every label, subtitle, frame name and arrow label keeps the width it had on your screen, even on a computer with another font.
+- **Mockup cards need a browser.** A card's text is web content inside the SVG: a program that is not a browser may leave it out. With a wider font the card's text wraps again inside the card, and a long title is cut with an ellipsis.
+
+A session can write the same PNG or SVG with `export_canvas`, from the last **saved** board: next to the board in an `exports/` folder, or at a path inside the project folder that it chooses. An earlier file at that path is replaced.
 
 ## When the file changes while you have it open
 
