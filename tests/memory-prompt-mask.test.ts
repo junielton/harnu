@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { maskPrompt } from '../src/main/mcp/prompt-mask-core'
 import { quotePrompt } from '../src/main/mcp/prompt-index-core'
 import { sanitizeQuoted } from '../src/main/mcp/secret-patterns'
+import { expectLinear } from './helpers/linear-time'
 
 const J = (...parts: string[]): string => parts.join('')
 /** A value no pattern of the shared list knows: letters and digits, nothing else. */
@@ -252,17 +253,6 @@ function fill(unit: string): (size: number) => string {
 function after(start: string, unit: string): (size: number) => string {
   return (size) => start + fill(unit)(size) + 'y'
 }
-/** The better of two runs, so one pause of the machine is not read as growth. */
-function fastest(text: string): number {
-  let best = Infinity
-  for (let run = 0; run < 2; run++) {
-    const started = performance.now()
-    maskPrompt(text)
-    best = Math.min(best, performance.now() - started)
-  }
-  return best
-}
-
 describe('the prompt mask', () => {
   it.each(MASKED)('masks %j', (typed, secret, kept) => {
     const out = mask(typed)
@@ -288,7 +278,7 @@ describe('the prompt mask', () => {
     expect(maskPrompt(glued)).toContain('<pasted_content id="a1">')
   })
 
-  it('takes linear time on 1 MiB of the worst near-matches', () => {
+  it('takes linear time on the worst near-matches', () => {
     const near = [
       `${password}=`,
       `${password}="`,
@@ -313,16 +303,9 @@ describe('the prompt mask', () => {
       "--secret '",
       '--token a1 '
     ]
-    for (const unit of near) {
-      const text = unit.repeat(Math.ceil((1 << 20) / unit.length))
-      const started = performance.now()
-      mask(text)
-      expect(performance.now() - started, unit).toBeLessThan(1_500)
-    }
-  }, 60_000)
+    for (const unit of near) expectLinear(mask, fill(unit), unit)
+  }, 300_000)
 
-  // Twice the text, at most about three times the time: a quadratic pattern takes four. The small
-  // pair goes first, so a slow one fails in seconds and not after minutes at 1 MiB.
   const worst: [rule: string, near: ((size: number) => string)[]][] = [
     ['a token cut in two', [fill('ghp_abc1ef '), fill('sk-'), after('sk-ant-abc1ef ', 'a')]],
     [
@@ -394,16 +377,9 @@ describe('the prompt mask', () => {
   it.each(worst)(
     'grows with the text, not with its square: %s',
     (_rule, near) => {
-      for (const [i, make] of near.entries()) {
-        for (const size of [16 << 10, 512 << 10]) {
-          const once = fastest(make(size))
-          expect(fastest(make(2 * size)), `near-match ${i} at ${size}`).toBeLessThan(
-            3 * Math.max(once, 20)
-          )
-        }
-      }
+      for (const [i, make] of near.entries()) expectLinear(maskPrompt, make, `near-match ${i}`)
     },
-    120_000
+    300_000
   )
 
   it('runs again on what is answered, whatever the file holds', () => {
