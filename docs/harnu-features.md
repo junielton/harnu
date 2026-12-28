@@ -243,7 +243,8 @@ is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `heig
 
 **`export_canvas({ folder, path?, format: 'png', ids?, out? })`** writes the SAVED board as a PNG, for a
 document or a message: 2 px per board unit (less only past 8192 px a side), current theme, solid
-background. `ids` draws only those nodes and the arrows between them. With no `out` the file is
+background. `ids` draws only those nodes and the arrows between them (an arrow id means its two
+ends, a frame id the frame and what it is around). With no `out` the file is
 `exports/<board>.png` next to the board; `out` is a `.png` inside the folder. It replaces an earlier
 file and never changes the board. Answers `path`, `format`, `bytes`, `width`, `height`, `scale`, and no
 picture. Gated like `draw_canvas`; not on the `observe` allowlist. Refused, writing nothing:
