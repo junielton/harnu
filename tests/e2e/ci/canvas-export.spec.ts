@@ -366,7 +366,8 @@ function linesIn(root: Element): Line[] {
 /**
  * Where each line of text stands, edge to edge, in the board's units. A line written right to left
  * starts at its right edge, so both edges are read from every character. The characters XML refuses
- * are left out: the file does not hold them.
+ * are left out: the file does not hold them. Writing direction can put one that starts a line in
+ * the middle of it; the file closes that room, on the side away from the point the line hangs from.
  */
 function boxesIn(root: Element): { text: string; left: number; right: number; y: number }[] {
   const toRoot = (root as SVGGraphicsElement).getScreenCTM()!.inverse()
@@ -381,21 +382,29 @@ function boxesIn(root: Element): { text: string; left: number; right: number; y:
         const matrix = toRoot.multiply(el.getScreenCTM()!)
         const held = [...el.textContent!].join('')
         const edges: number[] = []
+        const dropped: { left: number; right: number }[] = []
         for (let i = 0; i < held.length; i++) {
-          if (refused.test(held[i])) continue
           const box = el.getExtentOfChar(i)
-          for (const x of [box.x, box.x + box.width]) {
-            edges.push(new DOMPoint(x, box.y).matrixTransform(matrix).x)
-          }
+          const xs = [box.x, box.x + box.width].map(
+            (x) => new DOMPoint(x, box.y).matrixTransform(matrix).x
+          )
+          if (refused.test(held[i])) dropped.push({ left: xs[0], right: xs[1] })
+          else edges.push(...xs)
         }
+        const left = Math.min(...edges)
+        const right = Math.max(...edges)
+        const gap = dropped
+          .filter((room) => room.left > left - 0.1 && room.right < right + 0.1)
+          .reduce((sum, room) => sum + room.right - room.left, 0)
+        const share = { middle: 0.5, end: 1 }[getComputedStyle(el).textAnchor] ?? 0
         return {
           text: held
             .split('')
             .filter((char) => !refused.test(char))
             .join('')
             .replace(/\u00a0/g, ' '),
-          left: Math.min(...edges),
-          right: Math.max(...edges),
+          left: left + gap * share,
+          right: right - gap * (1 - share),
           y: el.getStartPositionOfChar(0).matrixTransform(matrix).y
         }
       })
