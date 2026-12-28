@@ -361,6 +361,20 @@ test.describe('canvas export: the board leaves the pane', () => {
     })
   })
 
+  // The first open of a pane is its own case: the menu has no place yet. One fresh pane per key.
+  for (const key of ['Enter', 'Space', 'ArrowDown']) {
+    test(`the first keyboard open focuses a row: ${key}`, async () => {
+      const name = `first-${key.toLowerCase()}`
+      writeBoard(name, [{ id: 'solo', x: 0, y: 0, label: 'Solo' }])
+      await open(name)
+      await exportButton().focus()
+      await page.keyboard.press(key)
+      await expect(item('Copy image')).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(menu()).toBeHidden()
+    })
+  }
+
   test('the export menu', async () => {
     writeBoard('menu', [{ id: 'solo', x: 0, y: 0, label: 'Solo' }])
     await open('menu')
