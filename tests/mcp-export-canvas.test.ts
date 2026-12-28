@@ -332,9 +332,9 @@ describe('refuses and writes nothing', () => {
     await refused({ path: 'board.harnucanvas.json' }, 'PATH_NOT_ALLOWED')
   })
 
-  it('a format it does not write yet', async () => {
-    await refused({ format: 'svg', out: 'x.svg' }, 'BAD_ARGS')
-    expect(parseToolInput('export_canvas', { folder, format: 'svg' }).ok).toBe(false)
+  it('a format it does not write', async () => {
+    await refused({ format: 'gif', out: 'x.gif' }, 'BAD_ARGS')
+    expect(parseToolInput('export_canvas', { folder, format: 'gif' }).ok).toBe(false)
     expect(parseToolInput('export_canvas', { folder }).ok).toBe(false)
   })
 
@@ -393,5 +393,72 @@ describe('refuses and writes nothing', () => {
     expect(MCP_TOOLS.some((t) => t.name === 'export_canvas')).toBe(true)
     expect(OBSERVE_MCP_DENY).toContain('mcp__harnu__export_canvas')
     expect(OBSERVE_MCP_ALLOW.some((v) => v.endsWith('__export_canvas'))).toBe(false)
+  })
+})
+
+/** Stands for the file the window answers for `svg`: text, in board units. */
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="424" height="104">ü</svg>'
+const DRAWN_SVG = { ok: true, data: SVG, width: 424, height: 104, scale: 1, problems: [] }
+
+describe('writes an SVG', () => {
+  const svgOut = (): string => path.join(path.dirname(boardFile()), 'exports', 'board.svg')
+  const svg = (
+    args: Record<string, unknown> = {},
+    ctx: { bridge?: CommandBridge; denyFolders?: string[] } = {}
+  ): Promise<CallToolResult> =>
+    run({ format: 'svg', ...args }, { bridge: wired(() => DRAWN_SVG).bridge, ...ctx })
+
+  it('next to the board, as UTF-8 text, and says what it wrote', async () => {
+    const window = wired(() => DRAWN_SVG)
+    const res = await svg({}, { bridge: window.bridge })
+
+    expect(res.isError, text(res)).toBeFalsy()
+    expect(JSON.parse(text(res))).toEqual({
+      ok: true,
+      path: svgOut(),
+      format: 'svg',
+      bytes: Buffer.byteLength(SVG),
+      width: 424,
+      height: 104,
+      scale: 1
+    })
+    expect(await fs.readFile(svgOut(), 'utf8')).toBe(SVG)
+    expect(window.sent[0].payload).toMatchObject({ size: 'export', format: 'svg' })
+  })
+
+  it('at `out` with `ids`, over an earlier export, and draws a `png` as before', async () => {
+    mkdirSync(path.join(folder, 'docs'))
+    writeFileSync(path.join(folder, 'docs', 'flow.svg'), 'an older export')
+    const window = wired(() => DRAWN_SVG)
+    const res = await svg({ out: 'docs/flow.svg', ids: ['a'] }, { bridge: window.bridge })
+    expect(JSON.parse(text(res)).path).toBe(path.join(folder, 'docs', 'flow.svg'))
+    expect(await fs.readFile(path.join(folder, 'docs', 'flow.svg'), 'utf8')).toBe(SVG)
+    expect(window.sent[0].payload.ids).toEqual(['a'])
+
+    const png = wired()
+    await run({}, { bridge: png.bridge })
+    expect(png.sent[0].payload).not.toHaveProperty('format')
+  })
+
+  it('refuses under the rules of the PNG, writing nothing', async () => {
+    const bridge = wired(() => DRAWN_SVG).bridge
+    const no = (args: Record<string, unknown>, code: string, ctx = {}): Promise<void> =>
+      refused({ format: 'svg', ...args }, code, { bridge, ...ctx })
+
+    await no({ out: '../outside/x.svg' }, 'PATH_NOT_ALLOWED')
+    await no({ out: 'x.png' }, 'PATH_NOT_ALLOWED')
+    await no({ out: '.git/x.svg' }, 'PATH_NOT_ALLOWED')
+    await no({ out: '.harnu/memory/x.svg' }, 'PATH_NOT_ALLOWED')
+    await fs.symlink(outside, path.join(folder, 'linked'))
+    await no({ out: 'linked/x.svg' }, 'PATH_NOT_ALLOWED')
+    await no({ ids: ['nope'] }, 'UNKNOWN_ID')
+    writeBoard({ ...BOARD, nodes: [], edges: [] }, 'empty')
+    await no({ path: '.harnu/out/canvas/empty.harnucanvas.json' }, 'EMPTY_BOARD')
+    await refused({ format: 'svg' }, 'NO_WINDOW', { bridge: undefined })
+    // A window that answers something that is not an SVG.
+    await refused({ format: 'svg' }, 'PICTURE_FAILED', { bridge: wired().bridge })
+    const blocked = path.join(folder, 'private')
+    mkdirSync(blocked)
+    await no({ out: 'private/x.svg' }, 'FOLDER_NOT_ALLOWED', { denyFolders: [blocked] })
   })
 })

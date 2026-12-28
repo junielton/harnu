@@ -2,14 +2,19 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { launchApp } from './fixtures/launch-app'
 import { connectMcp, type McpClient } from './fixtures/mcp-client'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
 import { realTmpdir } from '../../helpers/tmp'
 
 /**
- * Canvas export S-1 — the board leaves the pane, in the BUILT app (spec
- * `docs/specs/2026-12-28-canvas-export/spec.md`, AC-1 to AC-5).
+ * Canvas export S-1 and S-2 — the board leaves the pane, in the BUILT app (spec
+ * `docs/specs/2026-12-28-canvas-export/spec.md`, AC-1 to AC-5 and AC-7 to AC-9).
+ *
+ * The SVG is judged outside Harnu: a second window with a page of its own, served over HTTP with a
+ * policy that allows nothing but the file's own styles and images.
  *
  * The tests run in order in one app. The system's save dialog is replaced in the main process, so
  * the test says where the operator saved and reads what the app proposed.
@@ -57,7 +62,13 @@ interface FileNode {
 function writeBoard(
   name: string,
   nodes: FileNode[],
-  edges: { id: string; source: string; target: string; label?: string }[] = []
+  edges: {
+    id: string
+    source: string
+    target: string
+    label?: string
+    props?: Record<string, unknown>
+  }[] = []
 ): string {
   mkdirSync(canvasDir(), { recursive: true })
   const doc = {
@@ -183,6 +194,150 @@ async function save(to: string): Promise<Buffer> {
   await expect.poll(() => existsSync(to), { timeout: STARTUP_TIMEOUT }).toBe(true)
   await expect(toast('PNG saved').first()).toBeVisible()
   return readFileSync(to)
+}
+
+async function saveSvg(to: string): Promise<string> {
+  await answerDialog(to)
+  await exportButton().click()
+  await item('Save animated SVG…').click()
+  await expect.poll(() => existsSync(to), { timeout: STARTUP_TIMEOUT }).toBe(true)
+  await expect(toast('SVG saved').first()).toBeVisible()
+  return readFileSync(to, 'utf8')
+}
+
+/** What a site that trusts nothing sends: the file's own styles and embedded images only. */
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox"
+
+/** Serves `files` by path, every answer under {@link CSP}. */
+async function serve(files: Record<string, string>): Promise<{ url: string; server: Server }> {
+  const server = createServer((req, res) => {
+    const body = files[req.url ?? '']
+    const type = req.url?.endsWith('.svg') ? 'image/svg+xml' : 'text/html; charset=utf-8'
+    res.writeHead(body === undefined ? 404 : 200, {
+      'content-type': type,
+      'content-security-policy': CSP
+    })
+    res.end(body ?? '')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const address = server.address() as { port: number }
+  return { url: `http://127.0.0.1:${address.port}`, server }
+}
+
+/** A window of its own, with nothing of the app in it, showing `url`. */
+async function outsideWindow(url: string, width: number, height: number): Promise<Page> {
+  const opened = app.waitForEvent('window')
+  await app.evaluate(
+    ({ BrowserWindow }, args) => {
+      const win = new BrowserWindow({
+        width: args.width,
+        height: args.height,
+        useContentSize: true,
+        webPreferences: { partition: 'canvas-export-outside', sandbox: true }
+      })
+      void win.loadURL(args.url)
+      ;(globalThis as { __outside?: unknown }).__outside = win
+    },
+    { url, width, height }
+  )
+  const outside = await opened
+  await outside.waitForLoadState('load')
+  return outside
+}
+
+const closeOutside = (): Promise<void> =>
+  app.evaluate(() => (globalThis as { __outside?: { destroy(): void } }).__outside?.destroy())
+
+interface Area {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * The pixels that differ between two pictures of one size by more than `by` in a channel: how many
+ * fall inside each of `areas`, and how many outside all of them.
+ */
+async function differing(
+  a: Buffer,
+  b: Buffer,
+  areas: Area[],
+  by = 24
+): Promise<{ inside: number[]; outside: number; total: number }> {
+  return page.evaluate(
+    async (args) => {
+      const load = async (data: string): Promise<ImageData> => {
+        const img = new Image()
+        img.src = `data:image/png;base64,${data}`
+        await img.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = img.width
+        canvas.height = img.height
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(img, 0, 0)
+        return ctx.getImageData(0, 0, img.width, img.height)
+      }
+      const [one, two] = await Promise.all([load(args.a), load(args.b)])
+      if (one.width !== two.width || one.height !== two.height) {
+        throw new Error(`${one.width}x${one.height} is not ${two.width}x${two.height}`)
+      }
+      const inside = args.areas.map(() => 0)
+      let outside = 0
+      for (let i = 0; i < one.data.length; i += 4) {
+        if (![0, 1, 2].some((c) => Math.abs(one.data[i + c] - two.data[i + c]) > args.by)) continue
+        const x = (i / 4) % one.width
+        const y = Math.floor(i / 4 / one.width)
+        const at = args.areas.findIndex(
+          (r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+        )
+        if (at < 0) outside++
+        else inside[at]++
+      }
+      return { inside, outside, total: one.width * one.height }
+    },
+    { a: a.toString('base64'), b: b.toString('base64'), areas, by }
+  )
+}
+
+/** Two frames of the page's picture, 300 ms apart. */
+async function frames(outside: Page, size: { width: number; height: number }): Promise<Buffer[]> {
+  const shot = (): Promise<Buffer> =>
+    outside.screenshot({ clip: { x: 0, y: 0, ...size }, scale: 'css' })
+  const first = await shot()
+  await outside.waitForTimeout(300)
+  return [first, await shot()]
+}
+
+/** A page that shows `/<name>.svg` as an image, `width` by `height` CSS pixels. */
+const imagePage = (name: string, width: number, height: number): string =>
+  `<!doctype html><html><body style="margin:0;overflow:hidden">` +
+  `<img src="/${name}.svg" style="display:block;width:${width}px;height:${height}px"></body></html>`
+
+/** The size the file says it is, in board units. */
+function svgSize(svg: string): { width: number; height: number } {
+  const root = /^<svg[^>]*>/.exec(svg)?.[0] ?? ''
+  const read = (name: string): number => Number(new RegExp(` ${name}="([^"]+)"`).exec(root)?.[1])
+  return { width: read('width'), height: read('height') }
+}
+
+interface Line {
+  text: string
+  width: number
+}
+
+/** Every line of SVG text under `root`, and how wide it is drawn, in its own units. */
+function linesIn(root: Element | Document): Line[] {
+  return [...root.querySelectorAll('text')].flatMap((text) => {
+    const spans = [...text.querySelectorAll(':scope > tspan')]
+    return (spans.length ? spans : [text])
+      .map((el) => el as SVGTextContentElement)
+      .filter((el) => (el.textContent ?? '').trim() && getComputedStyle(el).fillOpacity !== '0')
+      .map((el) => ({
+        text: el.textContent!,
+        width: el.getEndPositionOfChar(el.getNumberOfChars() - 1).x - el.getStartPositionOfChar(0).x
+      }))
+  })
 }
 
 async function open(name: string): Promise<void> {
@@ -421,7 +576,11 @@ test.describe('canvas export: the board leaves the pane', () => {
     )
     await button.click()
     await expect(menu()).toBeVisible()
-    await expect(menu().getByRole('menuitem')).toHaveText(['Copy image', 'Save PNG…'])
+    await expect(menu().getByRole('menuitem')).toHaveText([
+      'Copy image',
+      'Save PNG…',
+      'Save animated SVG…'
+    ])
     expect(await boxes()).toEqual(shut)
     const under = (await menu().boundingBox())!
     expect(under.y).toBeGreaterThanOrEqual(shut[3].y + shut[3].height)
@@ -448,13 +607,15 @@ test.describe('canvas export: the board leaves the pane', () => {
     await page.keyboard.press('ArrowDown')
     await expect(item('Save PNG…')).toBeFocused()
     await page.keyboard.press('ArrowDown')
+    await expect(item('Save animated SVG…')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
     await expect(item('Copy image'), 'it wraps').toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(item('Save PNG…')).toBeFocused()
+    await expect(item('Save animated SVG…')).toBeFocused()
     await page.keyboard.press('Home')
     await expect(item('Copy image')).toBeFocused()
     await page.keyboard.press('End')
-    await expect(item('Save PNG…')).toBeFocused()
+    await expect(item('Save animated SVG…')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(menu()).toBeHidden()
 
@@ -609,5 +770,484 @@ test.describe('canvas export: the board leaves the pane', () => {
     })
     expect(wide.width).toBe(8192)
     expect(pngSize(readFileSync(String(wide.path))).width).toBe(8192)
+  })
+
+  test('the SVG moves outside Harnu', async () => {
+    const flow = { style: { motion: 'flow' } }
+    writeBoard(
+      'moving',
+      [
+        { id: 'a', x: 0, y: 0, label: 'Plan' },
+        { id: 'b', x: 400, y: 0, label: 'Build' },
+        { id: 'c', x: 0, y: 160, label: 'Check' },
+        { id: 'd', x: 400, y: 160, label: 'Ship' }
+      ],
+      [
+        { id: 'go', source: 'a', target: 'b', props: flow },
+        {
+          id: 'later',
+          source: 'c',
+          target: 'd',
+          label: 'later',
+          props: { style: { stroke: 'dashed', tone: 'amber' } }
+        }
+      ]
+    )
+    await open('moving')
+    const png = await save(join(folder, 'moving.png'))
+    const svg = await saveSvg(join(folder, 'moving.svg'))
+    const [proposed] = await dialogs()
+    expect(basename(proposed.defaultPath ?? '')).toBe('moving.svg')
+    // The board's own size, in board units: the PNG has 2 pixels for each.
+    const size = svgSize(svg)
+    expect(size).toEqual({ width: 608, height: 264 })
+    expect(svg).toContain(`viewBox="-24 -24 608 264"`)
+
+    // Shown at the PNG's size, so the two compare pixel by pixel.
+    const shown = { width: size.width * 2, height: size.height * 2 }
+    const { url, server } = await serve({
+      '/': imagePage('moving', shown.width, shown.height),
+      '/moving.svg': svg
+    })
+    // Where the moving arrow runs: from Plan's right side to Build's left, in picture pixels.
+    const arrow = { x: (160 + 24) * 2 - 4, y: (28 + 24) * 2 - 14, width: 480 + 8, height: 28 }
+    try {
+      const outside = await outsideWindow(`${url}/`, shown.width, shown.height)
+      const [one, two] = await frames(outside, shown)
+      const moved = await differing(one, two, [arrow])
+      expect(moved.inside[0], 'the dashes move').toBeGreaterThan(100)
+      expect(moved.outside, 'and nothing else does').toBe(0)
+
+      // The frame looks like the pane's PNG: the arrow that moves aside, at most its letters'
+      // edges differ.
+      const likeness = await differing(one, png, [arrow], 40)
+      expect(likeness.outside / likeness.total).toBeLessThan(0.01)
+
+      await outside.emulateMedia({ reducedMotion: 'reduce' })
+      await outside.reload()
+      const [still, stillLater] = await frames(outside, shown)
+      expect(await differing(still, stillLater, [arrow])).toMatchObject({ inside: [0], outside: 0 })
+      // Standing still, its dashes are those of a picture of it.
+      expect((await differing(still, png, [], 40)).outside / likeness.total).toBeLessThan(0.02)
+
+      // Opened on its own, the file is the whole document.
+      await outside.emulateMedia({ reducedMotion: 'no-preference' })
+      await outside.goto(`${url}/moving.svg`)
+      const natural = { width: size.width, height: size.height }
+      const half = { x: 180, y: 45, width: 250, height: 16 }
+      const [first, second] = await frames(outside, natural)
+      const direct = await differing(first, second, [half])
+      expect(direct.inside[0]).toBeGreaterThan(20)
+      expect(direct.outside).toBe(0)
+      await outside.emulateMedia({ reducedMotion: 'reduce' })
+      const [third, fourth] = await frames(outside, natural)
+      expect(await differing(third, fourth, [half])).toMatchObject({ inside: [0], outside: 0 })
+    } finally {
+      await closeOutside()
+      server.close()
+    }
+
+    // Only the first eight flow arrows of the file move, as in the pane, also with `ids`.
+    const rows = Array.from({ length: 10 }, (_, i) => i)
+    writeBoard(
+      'flows',
+      rows.flatMap((i) => [
+        { id: `l${i}`, x: 0, y: i * 100, label: `Left ${i}` },
+        { id: `r${i}`, x: 400, y: i * 100, label: `Right ${i}` }
+      ]),
+      rows.map((i) => ({ id: `f${i}`, source: `l${i}`, target: `r${i}`, props: flow }))
+    )
+    const exported = async (ids?: string[]): Promise<string> => {
+      const res = await mcp.call('export_canvas', {
+        folder,
+        path: boardPath('flows'),
+        format: 'svg',
+        ...(ids ? { ids } : {})
+      })
+      return readFileSync(String(res.path), 'utf8')
+    }
+    const moving = async (svg: string, count: number): Promise<boolean[]> => {
+      const full = svgSize(svg)
+      const { url, server } = await serve({
+        '/': imagePage('flows', full.width, full.height),
+        '/flows.svg': svg
+      })
+      try {
+        const outside = await outsideWindow(`${url}/`, full.width, full.height)
+        const [one, two] = await frames(outside, full)
+        const bands = Array.from({ length: count }, (_, i) => ({
+          x: 180,
+          y: i * 100 + 28 + 24 - 8,
+          width: 250,
+          height: 16
+        }))
+        const diff = await differing(one, two, bands)
+        expect(diff.outside).toBe(0)
+        return diff.inside.map((n) => n > 0)
+      } finally {
+        await closeOutside()
+        server.close()
+      }
+    }
+    expect(await moving(await exported(), 10)).toEqual(rows.map((i) => i < 8))
+    // The first and the tenth alone: the tenth still does not move.
+    const two = await exported(['l0', 'r0', 'l9', 'r9'])
+    expect(two).not.toContain('Left 1')
+    const full = svgSize(two)
+    const { url: twoUrl, server: twoServer } = await serve({
+      '/': imagePage('two', full.width, full.height),
+      '/two.svg': two
+    })
+    try {
+      const outside = await outsideWindow(`${twoUrl}/`, full.width, full.height)
+      const [one, later] = await frames(outside, full)
+      const diff = await differing(one, later, [
+        { x: 180, y: 44, width: 250, height: 16 },
+        { x: 180, y: 944, width: 250, height: 16 }
+      ])
+      expect(diff.inside[0]).toBeGreaterThan(20)
+      expect(diff.inside[1]).toBe(0)
+      expect(diff.outside).toBe(0)
+    } finally {
+      await closeOutside()
+      twoServer.close()
+    }
+  })
+
+  test('the SVG stands alone', async () => {
+    mkdirSync(join(canvasDir(), 'assets'), { recursive: true })
+    writeFileSync(join(canvasDir(), 'assets', 'magenta.png'), solidPng(40, 40, [255, 0, 255]))
+    // A drawing as another program leaves it: script, handler, links out and a path of its own.
+    writeFileSync(
+      join(canvasDir(), 'assets', 'drawing.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" onload="alert(1)"' +
+        ' data-export-filename="/home/someone/private/drawing.png">' +
+        '<script>alert(1)</script><rect width="40" height="40" fill="#00ff00"/>' +
+        '<image href="http://example.invalid/x.png" width="4" height="4"/></svg>'
+    )
+    writeBoard(
+      'alone',
+      [
+        { id: 'markup', x: 0, y: 0, width: 300, label: '<script>alert(1)</script>' },
+        { id: 'quotes', x: 340, y: 0, width: 300, label: `"&' a < b > c ]]>` },
+        {
+          id: 'control',
+          x: 680,
+          y: 0,
+          width: 300,
+          label: 'bell\u0007 esc\u001b[31mred\ud800 end'
+        },
+        {
+          id: 'photo',
+          x: 0,
+          y: 140,
+          width: 120,
+          height: 120,
+          shape: 'image',
+          label: 'Photo',
+          props: { src: 'assets/magenta.png' }
+        },
+        {
+          id: 'drawing',
+          x: 160,
+          y: 140,
+          width: 120,
+          height: 120,
+          shape: 'image',
+          label: 'Drawing',
+          props: { src: 'assets/drawing.svg' }
+        },
+        {
+          id: 'gone',
+          x: 320,
+          y: 140,
+          width: 120,
+          height: 80,
+          shape: 'image',
+          label: 'Gone',
+          props: { src: 'assets/no-such.png' }
+        },
+        {
+          id: 'card',
+          x: 480,
+          y: 140,
+          width: 280,
+          height: 120,
+          shape: 'harnu/mockup-card',
+          label: '',
+          props: { title: 'Card <i>title</i>', body: 'var(--x) url(http://example.invalid/y)' }
+        }
+      ],
+      [
+        { id: 'e1', source: 'markup', target: 'photo', label: '<b>&"' },
+        { id: 'e2', source: 'quotes', target: 'card', props: { style: { motion: 'flow' } } }
+      ]
+    )
+    await open('alone')
+    const svg = await saveSvg(join(folder, 'alone.svg'))
+
+    const file = await page.evaluate((text) => {
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
+      const all = [doc.documentElement, ...doc.documentElement.querySelectorAll('*')]
+      return {
+        error: doc.getElementsByTagName('parsererror')[0]?.textContent ?? null,
+        names: [...new Set(all.map((el) => el.localName))],
+        attributes: all.flatMap((el) => [...el.attributes].map((a) => [a.name, a.value])),
+        text: [...doc.querySelectorAll('text')].map((el) => el.textContent ?? ''),
+        all: doc.documentElement.textContent ?? ''
+      }
+    }, svg)
+    expect(file.error, 'valid XML, control characters and all').toBeNull()
+    for (const name of ['script', 'a', 'iframe', 'object', 'embed', 'use', 'link', 'title']) {
+      expect(file.names, name).not.toContain(name)
+    }
+    const names = file.attributes.map(([name]) => name)
+    expect(names.filter((name) => name.startsWith('on'))).toEqual([])
+    expect(names.filter((name) => name.startsWith('data-'))).toEqual([])
+    expect(names).not.toContain('title')
+    const values = (name: string): string[] =>
+      file.attributes.filter(([n]) => n === name).map(([, value]) => value)
+    expect([...new Set(values('class'))]).toEqual(['harnu-flow'])
+
+    // Every reference stays inside the file.
+    const ids = values('id')
+    expect(ids.length).toBeGreaterThan(0)
+    const prefix = /^h[0-9a-z]+-/.exec(ids[0])![0]
+    expect(ids.filter((id) => !id.startsWith(prefix))).toEqual([])
+    for (const [name, value] of file.attributes) {
+      for (const [, to] of value.matchAll(/url\((?:&quot;|["'])?([^"')]*)/g)) {
+        expect(to.startsWith('#'), `${name}: ${value}`).toBe(true)
+        expect(ids, `${name}: ${value}`).toContain(to.slice(1))
+      }
+      if (name === 'href' || name === 'xlink:href') {
+        expect(value.startsWith('data:image/'), value.slice(0, 40)).toBe(true)
+        expect(value.startsWith('data:image/svg'), 'an SVG image is carried as pixels').toBe(false)
+      }
+    }
+    const images = values('xlink:href').concat(values('href'))
+    expect(images).toHaveLength(2)
+    const inside = [
+      svg,
+      ...images.map((url) => Buffer.from(url.split(',')[1], 'base64').toString('latin1'))
+    ].join('\n')
+    for (const secret of [folder, userData, homedir(), '/home/someone', 'file:', 'alert(1)"']) {
+      expect(inside, secret).not.toContain(secret)
+    }
+    // The card's own prose is text, so what it says is in the file as words, and only there.
+    expect(svg).not.toContain('var(--color')
+    expect(svg.split('var(').length, 'the card body’s words').toBe(2)
+    expect(svg.split('example.invalid').length, 'the card body’s words').toBe(2)
+    expect(svg).not.toContain('<script')
+
+    // Labels are words, not markup.
+    expect(file.text).toContain('<script>alert(1)</script>')
+    expect(file.text).toContain(`"&' a < b > c ]]>`)
+    expect(file.text).toContain('bell esc[31mred end')
+    expect(file.text).toContain('<b>&"')
+    expect(file.all).toContain('Card <i>title</i>')
+
+    // The SVG drawing is in it, as pixels: its green shows.
+    const { url, server } = await serve({
+      '/': imagePage('alone', svgSize(svg).width, svgSize(svg).height),
+      '/alone.svg': svg
+    })
+    try {
+      const outside = await outsideWindow(`${url}/`, svgSize(svg).width, svgSize(svg).height)
+      const shot = await outside.screenshot({ scale: 'css' })
+      const green = await page.evaluate(async (data) => {
+        const img = new Image()
+        img.src = `data:image/png;base64,${data}`
+        await img.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = img.width
+        canvas.height = img.height
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(img, 0, 0)
+        const all = ctx.getImageData(0, 0, img.width, img.height).data
+        let count = 0
+        for (let i = 0; i < all.length; i += 4)
+          if (all[i] < 15 && all[i + 1] > 240 && all[i + 2] < 15) count++
+        return count
+      }, shot.toString('base64'))
+      expect(green).toBeGreaterThan(5_000)
+      expect((await pixels(shot)).magenta).toBeGreaterThan(5_000)
+    } finally {
+      await closeOutside()
+      server.close()
+    }
+
+    // Two exports in one HTML page do not share an id.
+    const other = await saveSvg(join(folder, 'alone-again.svg'))
+    const moving = readFileSync(join(folder, 'moving.svg'), 'utf8')
+    expect(other, 'the same board gives the same file').toBe(svg)
+    const clash = await page.evaluate(
+      ([one, two]) => {
+        const read = (text: string): string[] =>
+          [...new DOMParser().parseFromString(text, 'image/svg+xml').querySelectorAll('[id]')].map(
+            (el) => el.id
+          )
+        const first = new Set(read(one))
+        return read(two).filter((id) => first.has(id))
+      },
+      [svg, moving]
+    )
+    expect(clash).toEqual([])
+
+    // Small: a style is written only when it says something.
+    expect(svg).not.toContain('fill-opacity:1;')
+    expect(svg).not.toContain('font-style:normal')
+    for (const count of [20, 100]) {
+      writeBoard(
+        `size-${count}`,
+        Array.from({ length: count }, (_, i) => ({
+          id: `n${i}`,
+          x: (i % 10) * 220,
+          y: Math.floor(i / 10) * 140,
+          label: `Step ${i + 1}`
+        })),
+        Array.from({ length: count - 1 }, (_, i) => ({
+          id: `e${i}`,
+          source: `n${i}`,
+          target: `n${i + 1}`
+        }))
+      )
+      const res = await mcp.call('export_canvas', {
+        folder,
+        path: boardPath(`size-${count}`),
+        format: 'svg'
+      })
+      test
+        .info()
+        .annotations.push({ type: `svg-bytes-${count}-nodes`, description: `${res.bytes}` })
+      console.log(`svg of ${count} nodes: ${res.bytes} bytes`)
+      expect(Number(res.bytes)).toBeLessThan(count * 1500)
+    }
+  })
+
+  test('text keeps its width in another font', async () => {
+    writeBoard(
+      'lettering',
+      [
+        {
+          id: 'long',
+          x: 0,
+          y: 0,
+          width: 180,
+          height: 80,
+          label: 'Collect the answers of every team'
+        },
+        {
+          id: 'sub',
+          x: 260,
+          y: 0,
+          width: 220,
+          height: 60,
+          label: 'Review queue',
+          props: { subtitle: 'waits for a second reader', icon: 'user' }
+        },
+        {
+          id: 'choice',
+          x: 0,
+          y: 160,
+          width: 200,
+          height: 120,
+          shape: 'diamond',
+          label: 'Approved?'
+        },
+        {
+          id: 'note',
+          x: 260,
+          y: 200,
+          width: 220,
+          height: 24,
+          shape: 'text',
+          label: 'A note in the margin',
+          props: { style: { align: 'right', fontSize: 'l' } }
+        },
+        {
+          id: 'phase',
+          x: -18,
+          y: -34,
+          width: 516,
+          height: 132,
+          shape: 'frame',
+          label: 'First phase of the work',
+          props: { around: ['long', 'sub'] }
+        },
+        {
+          id: 'card',
+          x: 520,
+          y: 0,
+          width: 240,
+          height: 140,
+          shape: 'harnu/mockup-card',
+          label: '',
+          props: {
+            title: 'A rather long card title',
+            status: 'in progress',
+            subtitle: 'The second line of the card',
+            body: 'The body of a card is HTML, so it wraps inside its own box when a font is wider.'
+          }
+        }
+      ],
+      [{ id: 'e1', source: 'long', target: 'choice', label: 'sends it on' }]
+    )
+    await open('lettering')
+    const drawn = await pane().locator('.x6-graph-svg-viewport').evaluate(linesIn)
+    const svg = await saveSvg(join(folder, 'lettering.svg'))
+
+    // Inline, so a style of the page can put another font in place of every one in the file.
+    const size = svgSize(svg)
+    const { url, server } = await serve({
+      '/': `<!doctype html><html><head><style>
+        body { margin: 0 }
+        svg, svg text, svg tspan, svg foreignObject * { font-family: monospace !important }
+      </style></head><body>${svg}</body></html>`
+    })
+    try {
+      const outside = await outsideWindow(`${url}/`, size.width, size.height)
+      const read = (): Promise<Line[]> => outside.locator('body > svg').evaluate(linesIn)
+      const shown = await read()
+      const byText = (lines: Line[]): string[] => lines.map((l) => l.text).sort()
+      expect(byText(shown)).toEqual(byText(drawn))
+      for (const word of ['Review queue', 'First phase of the work', 'sends it on', 'Approved?']) {
+        expect(byText(shown)).toContain(word)
+      }
+      expect(byText(shown).some((text) => text.startsWith('waits for'))).toBe(true)
+      for (const line of drawn) {
+        const same = shown.find((l) => l.text === line.text)!
+        expect(Math.abs(same.width - line.width), line.text).toBeLessThan(1.5)
+      }
+
+      // The font really is another: with the widths taken out, the lines are wider.
+      await outside.locator('body > svg').evaluate((root) => {
+        for (const el of root.querySelectorAll('[textLength]')) el.removeAttribute('textLength')
+      })
+      const loose = await read()
+      const ratio = loose.reduce((n, l) => n + l.width, 0) / shown.reduce((n, l) => n + l.width, 0)
+      expect(ratio).toBeGreaterThan(1.1)
+
+      // A card's text is HTML: it lays itself out again inside the card.
+      const card = await outside.locator('body > svg foreignObject').evaluate((frame) => {
+        const root = frame.querySelector('div')!.getBoundingClientRect()
+        return [...frame.querySelectorAll('div div, span, p')].map((el) => {
+          const box = el.getBoundingClientRect()
+          return {
+            text: el.textContent,
+            past: box.right - root.right,
+            spills: el.scrollWidth - el.clientWidth,
+            clipped: getComputedStyle(el).overflow === 'hidden'
+          }
+        })
+      })
+      for (const part of card) {
+        expect(part.past, `${part.text} stays in the card`).toBeLessThanOrEqual(0.5)
+        // What no longer fits is cut inside its own box, never drawn outside it.
+        if (!part.clipped) expect(part.spills, `${part.text} fits its box`).toBeLessThanOrEqual(1)
+      }
+    } finally {
+      await closeOutside()
+      server.close()
+    }
   })
 })
