@@ -243,6 +243,7 @@ import {
   resolveCanvasWritePath
 } from './canvas-ops'
 import { requestCanvasPicture, resultWithPicture, type CanvasPictureCode } from './canvas-picture'
+import { decodePng, exportStem, resolveExportTarget, writeExport } from '../canvas-export-target'
 import { resolveCreateSessionBoot } from './agent-boot'
 import { getResolvedConfig } from '../claude-config'
 import { type ClaudeBootConfig } from '../claude-args'
@@ -2189,36 +2190,98 @@ const drawCanvasHandler: Handler = async (args, ctx) => {
   return picture.ok ? resultWithPicture(ack, picture.data) : textResult(ack)
 }
 
+/** The saved board a read verb names (`path`, or the folder's default), with `ids` checked on it. */
+async function readBoardFor(
+  folder: string,
+  args: Record<string, unknown>
+): Promise<
+  | { ok: true; path: string; doc: CanvasDocument; ids: string[] | undefined }
+  | { ok: false; result: ReturnType<typeof canvasRefused> }
+> {
+  const refuse = (
+    error: string,
+    message: string
+  ): { ok: false; result: ReturnType<typeof canvasRefused> } => ({
+    ok: false,
+    result: canvasRefused(error, message)
+  })
+  await dataDirReady(folder)
+  const target = resolveCanvasWritePath(folder, strField(args, 'path'))
+  if (!target.ok) return refuse(target.code, target.error)
+  const read = await readCanvasFile(target.path)
+  if (!read.ok) return refuse(canvasVerbCode(read.code), read.error)
+  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
+  const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
+  const unknown = ids?.filter((id) => !known.has(id)) ?? []
+  if (unknown.length > 0) return refuse('UNKNOWN_ID', `not on the board: ${unknown.join(', ')}`)
+  return { ok: true, path: target.path, doc: read.doc, ids }
+}
+
 const viewCanvasHandler: Handler = async (args, ctx) => {
   // Canvas map S-4: the read half of `draw_canvas`. The same path rules, the saved file (not a
   // pane's unsaved edits), no pane and no focus.
   const folder = ctx.folder
   if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
-  await dataDirReady(folder)
-  const target = resolveCanvasWritePath(folder, strField(args, 'path'))
-  if (!target.ok) return canvasRefused(target.code, target.error)
-  const read = await readCanvasFile(target.path)
-  if (!read.ok) return canvasRefused(canvasVerbCode(read.code), read.error)
+  const board = await readBoardFor(folder, args)
+  if (!board.ok) return board.result
+  const { path: boardPath, doc, ids } = board
 
-  const ids = Array.isArray(args.ids) ? (args.ids as string[]) : undefined
-  const known = new Set([...read.doc.nodes, ...read.doc.edges].map((cell) => cell.id))
-  const unknown = ids?.filter((id) => !known.has(id)) ?? []
-  if (unknown.length > 0) {
-    return canvasRefused('UNKNOWN_ID', `not on the board: ${unknown.join(', ')}`)
-  }
-
-  const picture = await requestCanvasPicture(ctx.bridge, target.path, read.doc, ids)
+  const picture = await requestCanvasPicture(ctx.bridge, boardPath, doc, ids)
   if (!picture.ok) {
     const why = picture.reason ? `: ${picture.reason}` : ''
     return canvasRefused(picture.code, CANVAS_PICTURE_ERRORS[picture.code] + why)
   }
   return resultWithPicture(
-    { ok: true, path: target.path, ...picture.size, problems: picture.problems },
+    { ok: true, path: boardPath, ...picture.size, problems: picture.problems },
     picture.data
   )
 }
 
-/** A refused `view_canvas`: `ok: false` with the code S-4 names, as an error result. */
+/**
+ * `export_canvas` (canvas export S-1): the saved board as an image file. Every refusal comes before
+ * anything is drawn or written, and a failed write leaves an earlier export as it was.
+ */
+const exportCanvasHandler: Handler = async (args, ctx) => {
+  const folder = ctx.folder
+  if (!folder) return canvasRefused('BAD_ARGS', 'folder is required')
+  if (args.format !== 'png') return canvasRefused('BAD_ARGS', 'format must be "png"')
+  const board = await readBoardFor(folder, args)
+  if (!board.ok) return board.result
+
+  const out =
+    strField(args, 'out') ??
+    path.join(path.dirname(board.path), 'exports', `${exportStem(board.path)}.png`)
+  const target = resolveExportTarget(folder, out, 'png')
+  if (!target.ok) return canvasRefused('PATH_NOT_ALLOWED', target.error)
+  // A block inside the folder covers what is named there.
+  if (isFolderDenied(path.dirname(target.path), ctx.denyFolders)) {
+    return canvasRefused('FOLDER_NOT_ALLOWED', `\`out\` is in a blocked folder: ${target.path}`)
+  }
+
+  const picture = await requestCanvasPicture(ctx.bridge, board.path, board.doc, board.ids, 'export')
+  if (!picture.ok) {
+    const why = picture.reason ? `: ${picture.reason}` : ''
+    const errors = { ...CANVAS_PICTURE_ERRORS, PICTURE_TIMEOUT: CANVAS_EXPORT_TIMEOUT_ERROR }
+    return canvasRefused(picture.code, errors[picture.code] + why)
+  }
+  const png = decodePng(picture.data)
+  if (!png) return canvasRefused('PICTURE_FAILED', CANVAS_PICTURE_ERRORS.PICTURE_FAILED)
+  try {
+    await mkdirDataDir(path.dirname(target.path))
+    await writeExport(target.path, png)
+  } catch (err) {
+    return canvasRefused('WRITE_FAILED', err instanceof Error ? err.message : String(err))
+  }
+  return textResult({
+    ok: true,
+    path: target.path,
+    format: 'png',
+    bytes: png.length,
+    ...picture.size
+  })
+}
+
+/** A refused canvas verb: `ok: false` with its code, as an error result. */
 function canvasRefused(error: string, message: string): ReturnType<typeof textResult> {
   return { ...textResult({ ok: false, error, message }), isError: true }
 }
@@ -2229,6 +2292,7 @@ const CANVAS_PICTURE_ERRORS: Record<CanvasPictureCode, string> = {
   PICTURE_FAILED: 'the Harnu window could not draw the board',
   EMPTY_BOARD: 'the board has no node to draw'
 }
+const CANVAS_EXPORT_TIMEOUT_ERROR = 'the Harnu window did not finish the export in 60 seconds'
 
 const NOTIFICATION_KINDS = new Set(['info', 'success', 'warning', 'danger'])
 
@@ -4913,6 +4977,7 @@ const TOOL_HANDLERS: Record<McpOp, Handler> = {
   open_file: openFileHandler,
   draw_canvas: drawCanvasHandler,
   view_canvas: viewCanvasHandler,
+  export_canvas: exportCanvasHandler,
   notify: notifyHandler,
   create_card: createCardHandler,
   update_card: updateCardHandler,
