@@ -313,6 +313,12 @@ describe('refuses and writes nothing', () => {
     }
   })
 
+  it('an `out` named .png that is a link to another kind of file in the folder', async () => {
+    writeFileSync(path.join(folder, 'package.json'), '{}')
+    await fs.symlink(path.join(folder, 'package.json'), path.join(folder, 'innocent.png'))
+    await refused({ out: 'innocent.png' }, 'PATH_NOT_ALLOWED')
+  })
+
   it('an `out` with the wrong extension', async () => {
     for (const out of ['x.svg', 'x', 'x.png.sh', 'package.json']) {
       await refused({ out }, 'PATH_NOT_ALLOWED')
