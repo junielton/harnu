@@ -363,6 +363,45 @@ function linesIn(root: Element): Line[] {
   })
 }
 
+/**
+ * Where each line of text stands, edge to edge, in the board's units. A line written right to left
+ * starts at its right edge, so both edges are read from every character. The characters XML refuses
+ * are left out: the file does not hold them.
+ */
+function boxesIn(root: Element): { text: string; left: number; right: number; y: number }[] {
+  const toRoot = (root as SVGGraphicsElement).getScreenCTM()!.inverse()
+  // Built from a string: a lint rule refuses control characters in a pattern.
+  const refused = new RegExp('[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff]')
+  return [...root.querySelectorAll('text')].flatMap((text) => {
+    const spans = [...text.querySelectorAll(':scope > tspan')]
+    return (spans.length ? spans : [text])
+      .map((el) => el as SVGTextContentElement)
+      .filter((el) => (el.textContent ?? '').trim() && getComputedStyle(el).fillOpacity !== '0')
+      .map((el) => {
+        const matrix = toRoot.multiply(el.getScreenCTM()!)
+        const held = [...el.textContent!].join('')
+        const edges: number[] = []
+        for (let i = 0; i < held.length; i++) {
+          if (refused.test(held[i])) continue
+          const box = el.getExtentOfChar(i)
+          for (const x of [box.x, box.x + box.width]) {
+            edges.push(new DOMPoint(x, box.y).matrixTransform(matrix).x)
+          }
+        }
+        return {
+          text: held
+            .split('')
+            .filter((char) => !refused.test(char))
+            .join('')
+            .replace(/\u00a0/g, ' '),
+          left: Math.min(...edges),
+          right: Math.max(...edges),
+          y: el.getStartPositionOfChar(0).matrixTransform(matrix).y
+        }
+      })
+  })
+}
+
 async function open(name: string): Promise<void> {
   current = name
   await mcp.call('open_file', { folder, path: boardPath(name) })
@@ -1317,6 +1356,116 @@ test.describe('canvas export: the board leaves the pane', () => {
     } finally {
       await browser.close()
       server.close()
+    }
+  })
+
+  test('a line written right to left stays where the pane has it', async () => {
+    // Hebrew and Arabic words, written as escapes.
+    const peace = '\u05e9\u05dc\u05d5\u05dd'
+    const world = '\u05e2\u05d5\u05dc\u05dd'
+    const team = '\u05e6\u05d5\u05d5\u05ea'
+    const hello = '\u0645\u0631\u062d\u0628\u0627'
+    const all = '\u0628\u0627\u0644\u0639\u0627\u0644\u0645'
+    const labels = [
+      `${peace} ${world}`,
+      `${hello} ${all}`,
+      `Deploy ${peace}`,
+      `${world} deploy`,
+      `3 ${team} ${peace}`,
+      `42 items ${hello}`,
+      `\u0001${team} ${world}`,
+      `${peace} ${team}\u001b`,
+      `\u001bleading ${world}`,
+      `trailing ${team}\u0001`,
+      `${peace} ${world} ${team} ${peace} ${world} ${team} and ${hello} ${all} again`
+    ]
+    const aligned = ['left', 'center', 'right'].flatMap((align, column) =>
+      [
+        `${world} ${team} ${align}`,
+        `${align} ${all} ${hello}`,
+        `\u0001${hello} ${align}\u001b`
+      ].map((label, row) => ({
+        id: `${align}${row}`,
+        x: column * 260,
+        y: 420 + row * 70,
+        width: 220,
+        height: 40,
+        shape: 'text',
+        label,
+        props: { style: { align } }
+      }))
+    )
+    writeBoard(
+      'leftward',
+      [
+        ...labels.map((label, i) => ({
+          id: `b${i}`,
+          x: (i % 4) * 260,
+          y: Math.floor(i / 4) * 130,
+          width: 180,
+          height: 90,
+          label
+        })),
+        ...aligned,
+        {
+          id: 'sub',
+          x: 0,
+          y: 660,
+          width: 240,
+          height: 70,
+          label: `${team} ${all}`,
+          props: { subtitle: `${peace} ${hello} 7`, icon: 'user' }
+        },
+        { id: 'far', x: 620, y: 660, width: 160, height: 70, label: 'Far' },
+        {
+          id: 'phase',
+          x: -20,
+          y: 620,
+          width: 280,
+          height: 130,
+          shape: 'frame',
+          label: `${world} ${hello} 2`,
+          props: { around: ['sub'] }
+        }
+      ],
+      [{ id: 'e1', source: 'sub', target: 'far', label: `${all} ${peace}` }]
+    )
+    await open('leftward')
+    const drawn = await pane().locator('.x6-graph-svg-viewport').evaluate(boxesIn)
+    const svg = await saveSvg(join(folder, 'leftward.svg'))
+    expect(drawn.length).toBeGreaterThan(labels.length + aligned.length + 4)
+
+    // As saved, and with another font in place of every one in the file.
+    for (const font of ['', 'svg text { font-family: monospace !important }']) {
+      const { url, server } = await serve({
+        '/': `<!doctype html><meta charset="utf-8"><style>body { margin: 0 } ${font}</style>${svg}`
+      })
+      const browser = await plainBrowser(`${url}/`, svgSize(svg))
+      try {
+        const shown = await browser.page.locator('body > svg').evaluate(boxesIn)
+        expect(shown.map((l) => l.text).sort()).toEqual(drawn.map((l) => l.text).sort())
+        const moved = drawn.flatMap((line) => {
+          // Two lines may read alike once the refused characters are gone: take the nearest.
+          const off = (other: typeof line): number =>
+            Math.max(Math.abs(other.left - line.left), Math.abs(other.right - line.right)) +
+            Math.abs(other.y - line.y)
+          const same = shown.filter((l) => l.text === line.text).sort((a, b) => off(a) - off(b))[0]
+          const by = {
+            text: line.text,
+            left: Math.round(same.left - line.left),
+            right: Math.round(same.right - line.right),
+            y: Math.round(same.y - line.y)
+          }
+          const stays = ['left', 'right', 'y'].every(
+            (edge) => Math.abs(same[edge as 'left'] - line[edge as 'left']) < 1
+          )
+          return stays ? [] : [by]
+        })
+        expect(moved, font || 'as saved').toEqual([])
+      } finally {
+        await browser.close()
+        server.close()
+      }
     }
   })
 
