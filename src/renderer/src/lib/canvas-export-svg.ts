@@ -202,18 +202,26 @@ async function embedImage(el: Element): Promise<void> {
 }
 
 /**
- * The width `el` was drawn with, and the width of what the file holds of it: the characters XML
- * refuses are dropped from the file, and take their room with them.
+ * What the file holds of the line `el` draws: its width and where it starts and ends. The
+ * characters XML refuses are dropped from the file and take their room with them. Both edges are
+ * read from the characters, because a line written right to left starts at its right edge.
  */
-function widthsOf(el: SVGTextContentElement): { drawn: number; held: number } {
-  const drawn = el.getComputedTextLength()
-  let held = drawn
+function measure(el: SVGTextContentElement): { held: number; left: number; right: number } {
+  let held = el.getComputedTextLength()
+  let left = Infinity
+  let right = -Infinity
   let at = 0
   for (const char of el.textContent ?? '') {
-    if (!xmlSafe(char)) held -= el.getSubStringLength(at, char.length)
+    if (xmlSafe(char)) {
+      const box = el.getExtentOfChar(at)
+      left = Math.min(left, box.x)
+      right = Math.max(right, box.x + box.width)
+    } else {
+      held -= el.getSubStringLength(at, char.length)
+    }
     at += char.length
   }
-  return { drawn, held }
+  return { held, left, right }
 }
 
 /**
@@ -226,21 +234,22 @@ function splitLines(root: Element, origins: ReadonlyMap<Element, Element>): void
     const spans = [...text.children]
     const lines = (spans.length ? spans : [text]).flatMap((span) => {
       const from = origins.get(span) as SVGTextContentElement
-      const { drawn, held } = widthsOf(from)
       const style = getComputedStyle(from)
       // An empty line is drawn as a character nobody sees.
-      if (!(held > 0) || style.fillOpacity === '0') return []
+      if (style.fillOpacity === '0') return []
+      const { held, left, right } = measure(from)
+      if (!(held > 0)) return []
       let line: Element = text
       if (span !== text) {
         line = text.cloneNode(false) as Element
-        const start = from.getStartPositionOfChar(0)
-        const past = { middle: drawn / 2, end: drawn }[style.textAnchor] ?? 0
-        line.setAttribute('x', String(round(start.x + past)))
-        line.setAttribute('y', String(round(start.y)))
+        line.setAttribute('y', String(round(from.getStartPositionOfChar(0).y)))
         const css = [text.getAttribute('style'), span.getAttribute('style')].filter(Boolean)
         if (css.length) line.setAttribute('style', css.join(';'))
         line.append(...span.childNodes)
       }
+      const x = { middle: (left + right) / 2, end: right }[style.textAnchor] ?? left
+      line.setAttribute('x', String(round(x)))
+      line.removeAttribute('dx')
       line.setAttribute('textLength', String(round(held)))
       line.setAttribute('lengthAdjust', 'spacingAndGlyphs')
       return [line]
