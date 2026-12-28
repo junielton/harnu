@@ -1,7 +1,7 @@
 /**
  * Whether Claude Code's sandbox can start on this computer (ADR-0030). A bot runs commands only where it
- * can: macOS with `sandbox-exec`, Linux with `bwrap` and `socat` and a `bwrap` that starts. Native
- * Windows has none.
+ * can: macOS with `sandbox-exec`, Linux with `bwrap` and `socat`, a `bwrap` that starts, and a user
+ * namespace that can be made inside it. Native Windows has none.
  */
 
 import { access, constants } from 'node:fs/promises'
@@ -57,6 +57,19 @@ const INSTALL: readonly [string, string][] = [
   ['zypper', 'sudo zypper install bubblewrap socat']
 ]
 
+/**
+ * What Claude Code does once bubblewrap has started: its helper makes a user namespace of its own inside, to get
+ * a pid and a mount namespace for the command (sandbox-runtime 0.0.84, `apply-seccomp`). A system can let
+ * bubblewrap start and refuse that. Ubuntu's AppArmor rule for bubblewrap does (`bwrap-userns-restrict`: what
+ * bubblewrap starts holds no capability), and every command of a bot then ends with "apply-seccomp: write
+ * /proc/self/setgroups (nested userns is capability-restricted; [...])" (measured on Ubuntu 26.04 with 2.1.358).
+ */
+const INSIDE = [
+  ...['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc'],
+  ...['--unshare-user', '--unshare-pid', '--unshare-net'],
+  ...['unshare', '--user', '--map-root-user', '--pid', '--fork', 'true']
+]
+
 export async function checkSandbox(deps: SandboxProbeDeps = REAL_DEPS): Promise<SandboxCheck> {
   if (deps.platform === 'win32') return { ok: false, why: 'windows' }
   if (deps.platform === 'darwin') {
@@ -69,5 +82,8 @@ export async function checkSandbox(deps: SandboxProbeDeps = REAL_DEPS): Promise<
     return { ok: false, why: 'missing' }
   }
   const started = await deps.runs('bwrap', ['--ro-bind', '/', '/', '--unshare-net', 'true'])
-  return started ? { ok: true } : { ok: false, why: 'cannot-start' }
+  if (!started) return { ok: false, why: 'cannot-start' }
+  // Without `unshare` (util-linux) there is nothing to ask with, and bubblewrap starting is all that is known.
+  if (!(await deps.has('unshare'))) return { ok: true }
+  return (await deps.runs('bwrap', INSIDE)) ? { ok: true } : { ok: false, why: 'cannot-start' }
 }
