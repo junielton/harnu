@@ -371,8 +371,11 @@ function linesIn(root: Element): Line[] {
  */
 function boxesIn(root: Element): { text: string; left: number; right: number; y: number }[] {
   const toRoot = (root as SVGGraphicsElement).getScreenCTM()!.inverse()
-  // Built from a string: a lint rule refuses control characters in a pattern.
-  const refused = new RegExp('[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff]')
+  // A tab and the two line breaks are the only control characters XML takes.
+  const refused = (char: string): boolean => {
+    const code = char.charCodeAt(0)
+    return (code < 0x20 && ![0x9, 0xa, 0xd].includes(code)) || code === 0xfffe || code === 0xffff
+  }
   return [...root.querySelectorAll('text')].flatMap((text) => {
     const spans = [...text.querySelectorAll(':scope > tspan')]
     return (spans.length ? spans : [text])
@@ -388,7 +391,7 @@ function boxesIn(root: Element): { text: string; left: number; right: number; y:
           const xs = [box.x, box.x + box.width].map(
             (x) => new DOMPoint(x, box.y).matrixTransform(matrix).x
           )
-          if (refused.test(held[i])) dropped.push({ left: xs[0], right: xs[1] })
+          if (refused(held[i])) dropped.push({ left: xs[0], right: xs[1] })
           else edges.push(...xs)
         }
         const left = Math.min(...edges)
@@ -400,7 +403,7 @@ function boxesIn(root: Element): { text: string; left: number; right: number; y:
         return {
           text: held
             .split('')
-            .filter((char) => !refused.test(char))
+            .filter((char) => !refused(char))
             .join('')
             .replace(/\u00a0/g, ' '),
           left: left + gap * share,
