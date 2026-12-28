@@ -2,8 +2,8 @@
  * A board as an SVG file that stands alone (canvas export S-2). `canvas-picture.ts` copies the
  * graph's SVG, the same copy the PNG is painted from; here that copy is made into a file for a
  * machine that has nothing of Harnu: only what draws it is kept, every reference stays inside it,
- * each line of text carries the width it was drawn with, and the moving arrows move by the file's
- * own style.
+ * each line of text is a `<text>` carrying the width it was drawn with, pictures are redrawn so
+ * nothing written inside them goes along, and the moving arrows move by the file's own style.
  */
 
 import { xmlSafe } from '../components/canvas/canvas-xml'
@@ -46,11 +46,34 @@ const INHERITED = new Set(
 /** What the root inherits from nothing, and no two machines agree on: always written. */
 const OF_THE_MACHINE = new Set(['font-family', 'font-size'])
 
+const round = (value: number): number => Math.round(value * 100) / 100
+
 const SHAPES = new Set(['path', 'rect', 'ellipse', 'circle', 'polygon', 'polyline', 'line'])
 
 /** A colour that paints nothing: `none`, or no alpha at all. */
 const unpainted = (value: string): boolean =>
   value === 'none' || value === 'transparent' || /^rgba\([^)]*,\s*0\)$/.test(value)
+
+const TRANSLUCENT = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/
+
+/**
+ * `property` of `el` as the file writes it. Programs that do not read `rgba()` in an SVG paint it
+ * black, so there a colour is opaque and its alpha goes into the matching opacity. A card's HTML
+ * keeps its colours.
+ */
+function valueOf(el: Element, style: CSSStyleDeclaration, property: string): string {
+  const value = style.getPropertyValue(property)
+  if (el.namespaceURI !== SVG_NS) return value
+  if (property === 'fill' || property === 'stroke') {
+    const colour = TRANSLUCENT.exec(value)
+    return colour ? `rgb(${colour[1]}, ${colour[2]}, ${colour[3]})` : value
+  }
+  if (property === 'fill-opacity' || property === 'stroke-opacity') {
+    const alpha = TRANSLUCENT.exec(style.getPropertyValue(property.replace('-opacity', '')))?.[4]
+    if (alpha) return String(round(Number(value) * Number(alpha)))
+  }
+  return value
+}
 
 /** An element that draws nothing on the board: hidden, or a shape with neither fill nor line. */
 function drawsNothing(el: Element, style: CSSStyleDeclaration): boolean {
@@ -118,13 +141,13 @@ function declarations(
   const written = new Set(parent ? properties(parent) : [])
   const out: [string, string][] = []
   for (const property of properties(el)) {
-    const value = style.getPropertyValue(property)
+    const value = valueOf(el, style, property)
     if (!value || isAuto(el, property)) continue
     // A border of no width, and a minimum left to the layout, say nothing.
     if (property.startsWith('border-') && value.startsWith('0px ')) continue
     if (property.startsWith('min-') && value === 'auto') continue
     if (INHERITED.has(property) && written.has(property)) {
-      if (above!.getPropertyValue(property) === value) continue
+      if (valueOf(parent!, above!, property) === value) continue
     } else if (!(INHERITED.has(property) && (!root || OF_THE_MACHINE.has(property)))) {
       if (defaults.of(el).get(property) === value) continue
     }
@@ -133,20 +156,31 @@ function declarations(
   return out
 }
 
-/** A board image that is itself an SVG, as a PNG: a drawing can hold script, links and paths. */
-async function rasterised(url: string, width: number, height: number): Promise<string> {
+/**
+ * A board image drawn again, so that only its pixels go into the file: a photo carries where and
+ * how it was made, and a drawing can hold script, links and paths. A JPEG stays a JPEG and
+ * anything else becomes a PNG, a GIF as a still picture, never larger than its own pixels. A
+ * drawing has none of its own: it gets twice the size it is shown at, as the PNG export has.
+ */
+async function redrawn(url: string, width: number, height: number): Promise<string> {
   const image = new Image()
   image.src = url
   await image.decode()
   const natural = { width: image.naturalWidth || width, height: image.naturalHeight || height }
-  // Twice the size it is shown at, as the PNG export has.
-  const wanted = Math.max((2 * width) / natural.width, (2 * height) / natural.height) || 1
-  const scale = Math.min(wanted, 4096 / Math.max(natural.width, natural.height))
+  const drawing = url.startsWith('data:image/svg')
+  const wanted = drawing
+    ? Math.max((2 * width) / natural.width, (2 * height) / natural.height) || 1
+    : 1
+  const most = (drawing ? 4096 : 8192) / Math.max(natural.width, natural.height)
+  const scale = Math.min(wanted, most)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(natural.width * scale))
   canvas.height = Math.max(1, Math.round(natural.height * scale))
   canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/png')
+  // A JPEG's first bytes, in base64, whatever the file was called.
+  return /^data:[^,]*,\/9j\//.test(url)
+    ? canvas.toDataURL('image/jpeg', 0.92)
+    : canvas.toDataURL('image/png')
 }
 
 /** Only images carry a reference out of their element, and only as data. */
@@ -155,15 +189,78 @@ async function embedImage(el: Element): Promise<void> {
     if (attribute.localName !== 'href') continue
     if (el.localName !== 'image' || !attribute.value.startsWith('data:image/')) {
       el.removeAttributeNode(attribute)
-    } else if (attribute.value.startsWith('data:image/svg')) {
-      const size = [Number(el.getAttribute('width')), Number(el.getAttribute('height'))] as const
-      try {
-        attribute.value = await rasterised(attribute.value, ...size)
-      } catch {
-        // A drawing that cannot be read draws nothing on the board either.
-        el.removeAttributeNode(attribute)
-      }
+      continue
     }
+    const size = [Number(el.getAttribute('width')), Number(el.getAttribute('height'))] as const
+    try {
+      attribute.value = await redrawn(attribute.value, ...size)
+    } catch {
+      // A picture that cannot be read draws nothing on the board either.
+      el.removeAttributeNode(attribute)
+    }
+  }
+}
+
+/**
+ * The width `el` was drawn with, and the width of what the file holds of it: the characters XML
+ * refuses are dropped from the file, and take their room with them.
+ */
+function widthsOf(el: SVGTextContentElement): { drawn: number; held: number } {
+  const drawn = el.getComputedTextLength()
+  let held = drawn
+  let at = 0
+  for (const char of el.textContent ?? '') {
+    if (!xmlSafe(char)) held -= el.getSubStringLength(at, char.length)
+    at += char.length
+  }
+  return { drawn, held }
+}
+
+/**
+ * Every line of text as a `<text>` of its own, with its width: Firefox keeps a `textLength` on a
+ * `<text>` and ignores one on a `<tspan>`. A line stands where it was drawn, read from the element
+ * it was copied from.
+ */
+function splitLines(root: Element, origins: ReadonlyMap<Element, Element>): void {
+  for (const text of [...root.querySelectorAll('text')]) {
+    const spans = [...text.children]
+    const lines = (spans.length ? spans : [text]).flatMap((span) => {
+      const from = origins.get(span) as SVGTextContentElement
+      const { drawn, held } = widthsOf(from)
+      const style = getComputedStyle(from)
+      // An empty line is drawn as a character nobody sees.
+      if (!(held > 0) || style.fillOpacity === '0') return []
+      let line: Element = text
+      if (span !== text) {
+        line = text.cloneNode(false) as Element
+        const start = from.getStartPositionOfChar(0)
+        const past = { middle: drawn / 2, end: drawn }[style.textAnchor] ?? 0
+        line.setAttribute('x', String(round(start.x + past)))
+        line.setAttribute('y', String(round(start.y)))
+        const css = [text.getAttribute('style'), span.getAttribute('style')].filter(Boolean)
+        if (css.length) line.setAttribute('style', css.join(';'))
+        line.append(...span.childNodes)
+      }
+      line.setAttribute('textLength', String(round(held)))
+      line.setAttribute('lengthAdjust', 'spacingAndGlyphs')
+      return [line]
+    })
+    text.replaceWith(...lines)
+  }
+}
+
+/**
+ * A card's `<body>` as a `div`: an HTML page that holds the file inline would take that body's
+ * styles for its own.
+ */
+function unbody(root: Element): void {
+  for (const body of [...root.querySelectorAll('body')]) {
+    const div = document.createElementNS(body.namespaceURI, 'div')
+    for (const { name, value } of [...body.attributes]) {
+      if (name !== 'xmlns') div.setAttribute(name, value)
+    }
+    div.append(...body.childNodes)
+    body.replaceWith(div)
   }
 }
 
@@ -247,14 +344,6 @@ export async function svgFile(
         .filter(([property]) => !(moving && property === 'stroke-dashoffset'))
         .map(([property, value]) => `${property}:${value}`)
         .join(';')
-      const lines = from.localName === 'tspan' || from.localName === 'text'
-      if (lines && from.namespaceURI === SVG_NS && !from.querySelector('tspan')) {
-        const width = (from as SVGTextContentElement).getComputedTextLength()
-        if (width > 0) {
-          to.setAttribute('textLength', String(Math.round(width * 100) / 100))
-          to.setAttribute('lengthAdjust', 'spacingAndGlyphs')
-        }
-      }
       for (const attribute of [...to.attributes]) {
         const { name, prefix } = attribute
         if (KEPT.has(name) || name === 'id' || name === 'xmlns' || prefix === 'xmlns') continue
@@ -272,6 +361,8 @@ export async function svgFile(
   }
   for (const el of gone) el.remove()
   dropComments(copy)
+  splitLines(copy, new Map(pairs.map(([from, to]) => [to, from])))
+  unbody(copy)
   for (const el of copy.querySelectorAll('*')) await embedImage(el)
   prune(copy)
   const rename = prefixIds(copy)
