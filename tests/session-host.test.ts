@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { BOOT_EXIT_FALLBACK_MS } from '../src/renderer/src/lib/boot-light'
 
 /**
  * Tabs shell S-2 — one set of live session terminals, shown by any number of hosts
@@ -55,6 +56,24 @@ const fakes = vi.hoisted(() => {
     }
     onTitleChange(): { dispose: () => void } {
       return { dispose: () => {} }
+    }
+    private renderCbs = new Set<() => void>()
+    onRender(cb: () => void): { dispose: () => void } {
+      this.renderCbs.add(cb)
+      return { dispose: () => this.renderCbs.delete(cb) }
+    }
+    get renderListeners(): number {
+      return this.renderCbs.size
+    }
+    /** xterm draws: its screen is as tall as its rows, `rowHeight` each. */
+    draw(rowHeight: number): void {
+      let screen = this.element!.querySelector<HTMLElement>('.xterm-screen')
+      if (!screen) {
+        screen = this.element!.appendChild(document.createElement('div'))
+        screen.className = 'xterm-screen'
+      }
+      screen.style.height = `${rowHeight * this.rows}px`
+      for (const cb of [...this.renderCbs]) cb()
     }
     /** What the operator types into this terminal. */
     type(data: string): void {
@@ -680,12 +699,45 @@ describe('the boot record (boot light)', () => {
 
     env.emit('pty-1', 'h')
     const ended = host.sessionBoot('s1')!
-    expect(ended).toEqual({ id: booting.id, done: true })
+    expect(ended).toEqual({ ...booting, done: true })
     // A new object: the map is shallow, so a change in place would be seen by nobody.
     expect(booting.done).toBe(false)
 
     env.emit('pty-1', 'ello')
     expect(host.sessionBoot('s1')).toBe(ended)
+  })
+
+  it('a boot carries the height of the rows the terminal draws', async () => {
+    const { host } = await mainHost()
+    let atSpawn: number | undefined
+    env.api.ptyCreate.mockImplementationOnce(async () => {
+      atSpawn = host.sessionBoot('s1')!.rowHeight
+      return 'pty-1'
+    })
+
+    const pending = host.showInHost('A', 's1')
+    // An estimate from the font size, before there is a terminal to ask.
+    const booting = host.sessionBoot('s1')!
+    expect(booting.rowHeight).toBe(17)
+    await pending
+    expect(atSpawn).toBe(17)
+    const term = fakes.FakeTerminal.all[fakes.FakeTerminal.all.length - 1]
+
+    term.draw(18)
+    const corrected = host.sessionBoot('s1')!
+    expect(corrected).toEqual({ id: booting.id, done: false, rowHeight: 18 })
+    // The same height again is not a change.
+    term.draw(18)
+    expect(host.sessionBoot('s1')).toBe(corrected)
+    // A zoom during the boot.
+    term.draw(21)
+    expect(host.sessionBoot('s1')!.rowHeight).toBe(21)
+
+    // Once the boot is over nothing follows the terminal, and the fading lines do not move.
+    env.emit('pty-1', 'h')
+    term.draw(30)
+    expect(host.sessionBoot('s1')).toEqual({ id: booting.id, done: true, rowHeight: 21 })
+    expect(term.renderListeners).toBe(0)
   })
 
   it('a boot that fails or exits also ends', async () => {
@@ -776,15 +828,16 @@ describe('the boot record (boot light)', () => {
 
     expect(host.livePtyIdFor('r1')).toBe('pty-1')
     expect(host.sessionBoot(temp)).toBeUndefined()
-    expect(host.sessionBoot('r1')).toEqual({ id: booting.id, done: false })
+    expect(host.sessionBoot('r1')).toEqual(booting)
     env.emit('pty-1', 'hello')
-    expect(host.sessionBoot('r1')).toEqual({ id: booting.id, done: true })
+    expect(host.sessionBoot('r1')).toEqual({ ...booting, done: true })
     expect(env.api.ptyCreate).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('the boot light in a tab group (boot light)', () => {
   const FOLDER = '/work/acme'
+  const PAST_FALLBACK_MS = BOOT_EXIT_FALLBACK_MS + 100
 
   /**
    * Two groups side by side: g-1 shows session 1 and holds a file behind it, g-2 shows session 2. Each is mounted as
@@ -841,7 +894,7 @@ describe('the boot light in a tab group (boot light)', () => {
     // s1 prints: its group's light goes, and the other one stays.
     env.emit('pty-1', 'ready')
     // jsdom runs no transition, so what removes the layer here is its fallback.
-    await settle(700)
+    await settle(PAST_FALLBACK_MS)
     expect(lightOf(left)).toBeNull()
     expect(lightOf(right)).not.toBeNull()
 
@@ -864,7 +917,7 @@ describe('the boot light in a tab group (boot light)', () => {
     term.type('y')
     expect(env.api.ptyWrite).toHaveBeenCalledWith('pty-2', 'y', true)
     expect(document.activeElement).toBe(term.element)
-    await settle(700)
+    await settle(PAST_FALLBACK_MS)
     expect(lightOf(right)).toBeNull()
     expect(document.activeElement).toBe(term.element)
 

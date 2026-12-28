@@ -319,10 +319,14 @@ textarea,
   animation: overlay-fade var(--dur) var(--ease) both;
 }
 /* Boot light (design.md §6 "Boot light", §7). The loops move `transform` only: a square turns
-   under the outline's mask, a gradient slides under the chevron's and a band slides down under the
-   lines'. */
+   under the outline's mask and a band slides down under the lines'. */
 .boot-light {
   transition: opacity var(--dur) var(--ease);
+}
+/* Lines on screen: they dissolve into the text. `--ease` would be half over in the first tenth. */
+.boot-light[data-written] {
+  transition-duration: var(--dur-boot-exit);
+  transition-timing-function: ease-out;
 }
 .boot-light[data-leaving] {
   opacity: 0;
@@ -342,37 +346,6 @@ textarea,
   background: conic-gradient(transparent 0 62%, var(--color-accent) 96%, transparent);
   animation: spin 900ms linear infinite;
 }
-@keyframes boot-mark-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-}
-.boot-mark {
-  animation: boot-mark-in var(--dur) var(--ease) both;
-}
-.boot-mark-shine {
-  mask-size: 100% 100%;
-}
-/* Three chevrons wide, so the band enters from one side and leaves by the other. The delay is the
-   chevron's own, so the band runs on the light's clock. */
-.boot-mark-sweep {
-  width: 300%;
-  background: linear-gradient(105deg, transparent 35%, var(--color-accent) 50%, transparent 65%);
-  animation: boot-mark-sweep 900ms linear -150ms infinite;
-}
-@keyframes boot-mark-sweep {
-  from {
-    transform: translateX(-66.6667%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-/* The lines fade out around the chevron, in the middle of the body. */
-.boot-lines {
-  mask-image: radial-gradient(circle, transparent 90px, black 200px);
-}
 .boot-lines-shape {
   mask-size: 100% 100%;
   mask-repeat: no-repeat;
@@ -387,7 +360,7 @@ textarea,
     transform: scaleX(0);
   }
 }
-/* A band one skeleton high, its leading edge 12% down at the start so the first bars are lit as they
+/* A band one skeleton high, its leading edge 12% down at the start so the first lines are lit as they
    are written. It goes one height every 480ms, the speed of the writing: 1300 / 480 heights a loop. */
 .boot-lines-glow {
   position: absolute;

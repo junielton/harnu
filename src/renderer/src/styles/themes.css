@@ -82,6 +82,7 @@
   --dur-slow: 220ms;
   --dur-slower: 360ms;
   --dur-enter: 400ms;
+  --dur-boot-exit: 600ms;
 
   /* shadow (popovers only) */
   --shadow-pop:
