@@ -56,6 +56,7 @@ const MUTATE_TOOLS = [
   'memory_append',
   'open_file',
   'draw_canvas',
+  'export_canvas',
   'create_card',
   'update_card',
   'move_card',
@@ -255,6 +256,7 @@ describe('T120 declarative gate fields — the def is the single source of truth
     'open_file',
     'notify',
     'draw_canvas',
+    'export_canvas',
     // T215: grant-listed, but NOT on `notify`'s justification — a peer message
     // is input injected into an agent that can act. Its containment is the
     // recipient scope enforced in the handler, not this flag.
@@ -319,6 +321,7 @@ describe('T120 declarative gate fields — the def is the single source of truth
     // nothing may buy on their behalf.
     'speak',
     'draw_canvas',
+    'export_canvas',
     'submit_manifest',
     'create_card',
     'update_card',
