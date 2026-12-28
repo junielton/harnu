@@ -14,15 +14,12 @@ import { realTmpdir } from '../../helpers/tmp'
  * The tests run in order in one app. The system's save dialog is replaced in the main process, so
  * the test says where the operator saved and reads what the app proposed.
  *
- * Set `HARNU_EXPORT_CAPTURES` to a directory to keep the pictures and screenshots.
- *
  * Requires `npm run build` first. NO `--remote-debugging-port` (see `launch-app.ts`).
  */
 
 const WIDTH = 1600
 const HEIGHT = 900
 const STARTUP_TIMEOUT = 30_000
-const CAPTURES = process.env.HARNU_EXPORT_CAPTURES ?? ''
 const NOW = '2026-12-28T12:00:00.000Z'
 
 let app: ElectronApplication
@@ -34,7 +31,13 @@ let mcp: McpClient
 const canvasDir = (): string => join(folder, '.harnu', 'out', 'canvas')
 const boardPath = (name: string): string => join(canvasDir(), `${name}.harnucanvas.json`)
 
-const pane = (): Locator => page.getByTestId('diagram-pane')
+/** The board last opened: a second board may sit in another tab group, both on screen. */
+let current = ''
+const pane = (): Locator =>
+  page.getByTestId('diagram-pane').filter({
+    has: page.getByText(`${current}.harnucanvas.json`, { exact: true }),
+    visible: true
+  })
 const exportButton = (): Locator => pane().getByTestId('diagram-export')
 const menu = (): Locator => page.getByRole('menu', { name: 'Export board' })
 const item = (name: string): Locator => menu().getByRole('menuitem', { name })
@@ -183,11 +186,12 @@ async function save(to: string): Promise<Buffer> {
 }
 
 async function open(name: string): Promise<void> {
+  current = name
   await mcp.call('open_file', { folder, path: boardPath(name) })
   await page.getByText(basename(folder), { exact: true }).first().click()
   const tab = page.getByRole('tab', { name: new RegExp(`^${name}\\.harnucanvas`) })
   await tab.first().click()
-  await expect(pane().filter({ visible: true })).toHaveCount(1)
+  await expect(pane()).toHaveCount(1)
 }
 
 function seedTranscript(home: string, cwd: string): void {
@@ -246,6 +250,13 @@ test.describe('canvas export: the board leaves the pane', () => {
   })
 
   test.afterAll(async () => {
+    // The boards keep unsaved edits, so quitting asks first: answer it.
+    await app?.evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        const options = args[args.length - 1] as { cancelId?: number }
+        return { response: options.cancelId === 0 ? 1 : 0, checkboxChecked: false }
+      }) as typeof dialog.showMessageBox
+    })
     await app?.close()
     await expect(() => {
       if (userData) rmSync(userData, { recursive: true, force: true })
@@ -284,7 +295,8 @@ test.describe('canvas export: the board leaves the pane', () => {
     const file = readFileSync(boardPath('shown'))
     await pane().getByRole('button', { name: 'Rectangle', exact: false }).click()
     const host = (await pane().getByTestId('diagram-canvas-host').boundingBox())!
-    await page.mouse.click(host.x + host.width - 80, host.y + host.height - 80)
+    // Bottom left: toasts sit at the bottom right.
+    await page.mouse.click(host.x + 90, host.y + host.height - 80)
     // A name being typed is committed by the export.
     await page.getByTestId('diagram-rename-input').fill('Unsaved')
     const unsaved = await save(join(folder, 'saved-unsaved.png'))
@@ -303,13 +315,13 @@ test.describe('canvas export: the board leaves the pane', () => {
     await expect.poll(async () => (await dialogs()).length).toBe(1)
     await expect(exportButton()).toBeEnabled()
     await expect(toast('PNG saved')).toHaveCount(0)
-    await expect(toast('Couldn’t save the PNG')).toHaveCount(0)
+    await expect(toast("Couldn't save the PNG")).toHaveCount(0)
 
     // A save that fails says why.
     await answerDialog(join(folder, 'no-such-folder', 'x.png'))
     await exportButton().click()
     await item('Save PNG…').click()
-    await expect(toast('Couldn’t save the PNG').first()).toBeVisible()
+    await expect(toast("Couldn't save the PNG").first()).toBeVisible()
     await expect(page.getByText('ENOENT', { exact: false }).first()).toBeVisible()
   })
 
@@ -342,7 +354,7 @@ test.describe('canvas export: the board leaves the pane', () => {
     })
     await exportButton().click()
     await item('Copy image').click()
-    await expect(toast('Couldn’t copy the image').first()).toBeVisible()
+    await expect(toast("Couldn't copy the image").first()).toBeVisible()
     await expect(page.getByText('the clipboard is busy', { exact: false }).first()).toBeVisible()
     await app.evaluate(({ clipboard }) => {
       clipboard.write = (globalThis as { __write?: typeof clipboard.write }).__write!
@@ -438,10 +450,15 @@ test.describe('canvas export: the board leaves the pane', () => {
     for (const theme of ['default-dark', 'light', 'tokyo-night']) {
       await page.evaluate((id) => document.documentElement.setAttribute('data-theme', id), theme)
       await page.mouse.move(0, 0)
-      const colours = await pane()
-        .locator('header button:not([disabled])')
-        .evaluateAll((all) => all.map((el) => getComputedStyle(el).color))
-      expect(new Set(colours).size, `${theme}: one idle colour`).toBe(1)
+      // Polled: the colours are in a 150ms transition just after a hover or a theme change.
+      const colours = (): Promise<string[]> =>
+        pane()
+          .locator('header button:not([disabled])')
+          .evaluateAll((all) => all.map((el) => getComputedStyle(el).color))
+      await expect
+        .poll(async () => new Set(await colours()).size, { message: `${theme}: one idle colour` })
+        .toBe(1)
+      expect((await colours()).length, `${theme}: export and reload are idle`).toBe(2)
     }
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'default-dark'))
 
@@ -456,7 +473,6 @@ test.describe('canvas export: the board leaves the pane', () => {
     await page.getByTestId('diagram-rename-input').fill('First')
     await page.keyboard.press('Enter')
     await expect(exportButton()).toBeEnabled()
-    await pane().getByTestId('diagram-undo').click()
     await pane().getByTestId('diagram-undo').click()
     await expect(exportButton()).toBeDisabled()
   })
