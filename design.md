@@ -7517,8 +7517,8 @@ right-click to Unarchive.
 
 What a terminal pane shows while its CLI session boots: from the moment the pane asks for the
 process until the process prints its first byte (`BootLight.vue` + `lib/boot-light.ts`). A light
-runs around the active tab and the terminal, Harnu's `›` sits in the centre and grey lines are
-written down the terminal behind it. No text, progress bar, mascot or tip.
+runs around the active tab and the terminal, and grey lines are written down the terminal, one on
+each of its rows. No mark in the middle, text, progress bar, mascot or tip.
 
 - **When:** a session that has to start a `claude` process (new, resume or fork). Never a plain
   shell, a session with a live terminal, a process re-adopted after a reload, or a cloud session
@@ -7526,7 +7526,8 @@ written down the terminal behind it. No text, progress bar, mascot or tip.
   session draws it; a covered group draws none.
 - **Where:** drawn by the tab group, over its island and **outside** the island's `overflow: hidden`,
   so the light can sit on the 1px border and go around the tab. `aria-hidden`,
-  `pointer-events-none`, nothing focusable, `z-10`, out of the flow.
+  `pointer-events-none`, nothing focusable, `z-10`, out of the flow. The session takes typing the
+  whole time, the exit included.
 - **The light:** a 2px light in `--color-accent` that travels **clockwise, 900ms a turn**: a
   `conic-gradient(transparent 0 62%, accent 96%, transparent)` turning around the centre of the
   island, seen only through the outline.
@@ -7542,40 +7543,47 @@ written down the terminal behind it. No text, progress bar, mascot or tip.
   tabs change.
 - **Backdrop:** an opaque `--color-bg` over the body of the group (under the strip), with the
   island's inner bottom corners.
-- **The chevron:** after **150ms**, a solid `›` 112px tall at the centre of the body, filled with
-  `--color-accent` at **28%**. Its outline has **every corner rounded, the inner one included**, with
-  the same radius (1.2 of a 24 unit grid) as its tips: the sharp inner corner of the logo tile
-  (§1) is not used here. A highlight crosses it left to right every 900ms (a 105° accent gradient,
-  clipped to the shape), started on the light's clock (a 150ms negative delay). It enters with a fade
-  and a scale from 0.94, over `--dur` with `--ease`. A boot shorter than 150ms never shows it.
-- **The lines:** after the same **150ms** as the chevron, a skeleton under it, on the backdrop,
-  inside the terminal's inset (14px top, 24px sides). Rows are **20px** apart, as many as fit under
-  the top inset, and a bar is **8px** high with a 4px radius, centred in its row. Widths are one
-  fixed pattern of 20 rows in percent of the inset width (`34, 0, 38, 0, 25, 14, 0, 62, 29, 0, 16,
-11, 0, 27, 0, 48, 53, 0, 20, 13`; `0` is an empty row), repeated down the pane. It guesses nothing
-  about the session.
-  - **Written** from the top, one bar after the other, each from left to right at one speed. The
-    last bar is done at **480ms**, however many rows there are. A cover of `--color-bg` shrinks off
-    each bar (`scaleX` to 0).
-  - **Grey** is `--color-border`. The **glow** is `--color-accent` at 70% over `--color-bg`, the one
-    colour the light and the chevron use: a band one skeleton high, clipped to the bars, bright at
-    its leading edge and fading behind it. It goes down with the writing, so a bar is lit as it is
-    written, and again every **1.3s** while the boot lasts.
-  - **Room for the chevron:** a radial mask centred on the body clears them: nothing within 90px of
-    the centre, whole from 200px.
-  - **Small pane:** a body under **320 by 260px** draws no lines, only the chevron.
-  - **Resize:** the new height is filled and the writing does not start again. A row a resize adds
-    is drawn written; the glow goes on.
-- **Exit:** at the first byte the lines, the chevron, the backdrop and the light **fade out
-  together** over `--dur` (140ms) with `--ease`, one opacity on the whole layer, and the terminal
-  comes up under them. A chevron still entering leaves from the opacity it had. When the fade ends,
-  everything is removed and nothing keeps animating. A boot shorter than 150ms fades its backdrop and
-  light the same way. **The end of the fade removes the layer, not a clock:** painting the first output
-  can hold the frame the fade starts on for longer than the fade takes, and the layer would cut
-  instead. Where no fade can run (a hidden group), the layer goes after 600ms.
+- **The lines:** after **150ms**, a skeleton on the backdrop, inside the terminal's inset (14px
+  top, 24px sides). A boot shorter than 150ms never shows it. It guesses nothing about the session.
+  - **One line per terminal row.** A row is as tall as the terminal draws it, not a fixed size: the
+    height of the terminal's screen divided by its rows, whatever the font size, the zoom or the
+    renderer. Until the terminal has a screen, an estimate (the font size times 1.32, in whole
+    device pixels); the measured height then moves the lines. The first row starts where the
+    terminal's does, 14px under the strip, and there are as many as fit. A bar is **8px** high with
+    a 4px radius, centred in its row, so its centre is the row's centre.
+  - **Widths** are one fixed pattern of 24 rows in percent of the inset width (`58, 91, 84, 96, 43,
+0, 77, 94, 88, 62, 97, 35, 0, 89, 71, 95, 82, 54, 0, 93, 68, 86, 97, 47`; `0` is an empty row),
+    repeated down the pane.
+  - **Words:** a row is broken into bars 8px apart, taken in order down the pane from `63, 108, 45,
+81, 135, 54, 90, 36, 117, 72, 99, 45, 144, 63, 81` px. The last one of a row is cut at the row's
+    end; none is drawn in 16px or less.
+  - **Written** from the top, one row after the other, each from left to right at one speed. The
+    last row is done at **480ms**, however many there are. A cover of `--color-bg`, **one per row**
+    (never one per word), shrinks off it (`scaleX` to 0).
+  - **Grey** is `--color-border`, with no transparency. The **glow** is `--color-accent` at 70% over
+    `--color-bg`, the one colour the light uses: a band one skeleton high, clipped to the bars,
+    bright at its leading edge and fading behind it. It goes down with the writing, so a row is lit
+    as it is written, and again every **1.3s** while the boot lasts.
+  - **Small pane:** the same lines, as many rows as fit.
+  - **Resize or new row height** (a zoom, another screen): the lines are redrawn at the new size and
+    the writing does not start again. A row that is added is drawn written; the glow goes on.
+- **Exit:** at the first byte the lines, the backdrop and the light **fade out together**, one
+  opacity on the whole layer, and the terminal comes up under them. There are two:
+  - **The lines were shown:** `--dur-boot-exit` (**600ms**) with **`ease-out`**, so they dissolve
+    into the text; half of it is over after about 200ms. A boot that ends while they are being
+    written keeps writing under the fade. (`--ease` puts half of a fade in its first tenth, which
+    reads as a cut.)
+  - **A boot shorter than 150ms:** the backdrop and the light leave over `--dur` (140ms) with
+    `--ease`, so a fast start is not slower.
+
+  When the fade ends, everything is removed and nothing keeps animating. **The end of the fade
+  removes the layer, not a clock:** painting the first output can hold the frame the fade starts on
+  for a while, and a timer would cut it. Where no fade can run (a hidden group), the layer goes
+  after 1200ms.
+
 - **No timeout:** a process that prints nothing keeps the light until it prints or exits.
-- **Reduced motion:** the backdrop and, after 150ms, a **still** chevron with no highlight over
-  still grey lines. No light, no fade: everything is removed at the first byte.
+- **Reduced motion:** the backdrop and, after 150ms, still grey lines. No light, no fade:
+  everything is removed at the first byte.
 
 ### Tooltip
 
@@ -15327,39 +15335,40 @@ actions, so every one is reachable in a folder with no sessions at all.
 Short movement, ease-out, rarely noticed. **If the user notices the animation,
 it ran too long.**
 
-| Action                     | Duration               | Easing      | Description                                                                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hover row                  | 100ms                  | ease        | Background fade + scale 1.003 (**not** sidebar tree rows: §6 "Row states")                                                                                                                                                                                                                        |
-| Select                     | 120ms                  | ease-out    | Background cross-fade + accent bar appears                                                                                                                                                                                                                                                        |
-| Review selection bar       | `--dur`                | `--ease`    | The bar enters with `.anim-fade-in` (T257); no keyframe of its own. Reduced motion: handled globally                                                                                                                                                                                              |
-| Expand project             | 220ms                  | ease-out    | Chevron rotate + max-height reveal                                                                                                                                                                                                                                                                |
-| Sidebar row state bar      | `--dur-fast`           | `--ease`    | The left bar changes colour; nothing else moves or fills (§6 "Row states")                                                                                                                                                                                                                        |
-| Group rail in / out        | `--dur` / `--dur-slow` | `--ease`    | The checkout rail appears over `--dur` and leaves over `--dur-slow` (§6 "Group rail"); none under reduced motion                                                                                                                                                                                  |
-| Sidebar drag handle        | `--dur-slower`         | `--ease`    | Transform and opacity only in both directions. Reduced motion: opacity only over `--dur-fast`.                                                                                                                                                                                                    |
-| Overlay (dialog/menu)      | 140ms                  | ease-out    | Fade + translateY 2px → 0                                                                                                                                                                                                                                                                         |
-| Tooltip                    | `--dur`                | `--ease`    | Opens after 250ms of rest (0ms within 500ms of the previous one closing), then `.anim-overlay-fade`; no exit animation (§6 "Tooltip")                                                                                                                                                             |
-| Divider hover              | 140ms                  | ease-out    | Background `--border-2` → `--accent-line` (width follows the pointer with no easing)                                                                                                                                                                                                              |
-| Pulse (active status)      | 1.8s loop              | ease-in-out | Breathing halo (`pulse-ring`)                                                                                                                                                                                                                                                                     |
-| Agent activity pulse       | 1.8s loop              | ease-in-out | `pulse-ring` on the agent connection chip's dot while `reading`/`typing`; `.anim-pulse-halo--accent` swaps the halo to `--accent-soft`, no new keyframe. Reduced motion: no pulse                                                                                                                 |
-| Terminal cursor            | 1s                     | steps(1)    | Blinking accent block                                                                                                                                                                                                                                                                             |
-| Boot light                 | 900ms loop             | linear      | The light around a booting session's tab and terminal, and the highlight that crosses the `›` (§6 "Boot light"). `transform` only. Reduced motion: none                                                                                                                                           |
-| Boot light entry and exit  | `--dur`                | `--ease`    | The `›` enters 150ms into a boot (fade and scale from 0.94). At the first byte the whole layer fades out (opacity). Reduced motion: none                                                                                                                                                          |
-| Boot lines                 | 480ms; 1.3s loop       | linear      | Written once down the pane, then the glow goes down them again (§6 "Boot light"). `transform` only. Reduced motion: still                                                                                                                                                                         |
-| Chart bar (BI)             | `--dur`                | `--ease`    | Bar height animates when the period/data changes (`UsageChart`)                                                                                                                                                                                                                                   |
-| Copy button reveal         | `--dur-fast`           | `--ease`    | Opacity 0 → 1 on block hover / button focus-visible (T121 copy affordance)                                                                                                                                                                                                                        |
-| Copy → copied              | 1.5s                   | steps(1)    | Icon swaps `copy` → `check`, then reverts to idle (no cross-fade — a hard icon swap)                                                                                                                                                                                                              |
-| Rescan spin                | 0.7s loop              | linear      | `refresh-cw` icon rotates continuously while a manual rescan is in flight (Sidebar toolbar, `.anim-spin`)                                                                                                                                                                                         |
-| Pasted-images pill bump    | 300ms                  | `--ease`    | Scale 1 → 1.16 → 1 + accent fill/border cross-fade at the peak (`.anim-pill-bump`). One pass, no overshoot; fires only when a new screenshot lands for the session already on screen                                                                                                              |
-| Lightbox image swap        | `--dur`                | `--ease`    | Opacity cross-fade on the shown image (`.anim-fade-in`, keyed by filename) — no slide, no parallax                                                                                                                                                                                                |
-| Jump flash                 | `--dur-slow`           | `--ease`    | `--accent-soft` background decaying to transparent, one pass, on the sidebar row a jump-palette jump landed on (`.anim-jump-flash`). Says WHICH of the rows now on screen you asked for                                                                                                           |
-| PR focus ring              | `--dur-slow`           | `--ease`    | `--accent` 2px ring on the PR Stack card a transcript link focused: held 2s, then `box-shadow` fades out (`.pr-focus-ring`, a transition not a keyframe). Reduced motion: appears/disappears with no fade                                                                                         |
-| Pane maximize / restore    | `--dur-slow`           | `--ease`    | The maximized pane grows and the others shrink to their 24px strip by `flex`; one pass (T628). Reduced motion: snaps                                                                                                                                                                              |
-| Expand to window / restore | `--dur-slow`           | `--ease`    | The collapsed columns and panes go to 0 (`.lm-collapse`: size, opacity, margin, border) while the expanded pane grows; no remount (T628). Reduced motion: snaps                                                                                                                                   |
-| Sidebar collapse / expand  | `--dur-slow`           | `--ease`    | The sidebar and its divider animate `width` to 0 and back, with `opacity` (T628). Reduced motion: snaps                                                                                                                                                                                           |
-| Toast entry                | `--dur-enter` (400ms)  | ease-out    | `.toast-enter-*`: fade + translateY 16px → 0. Never replays on an in-place update. Reduced motion: none (§6 Toast)                                                                                                                                                                                |
-| Toast exit                 | `--dur-fast`           | ease-in     | Fade + translateY 0 → 6px; the others settle over `--dur` (`--ease`). Reduced motion: none                                                                                                                                                                                                        |
-| Card created (toast art)   | 1100ms                 | `--ease`    | Same 300ms pause and breathe as the card move. A dashed slot fades in at the top of the left column, the card fades and scales into it (0.6 → 1.06 → 1, from 40%), then the outline leaves. Reduced motion: the static end frame, no pause (§6 Toast, "Card created")                             |
-| Card move (toast art)      | 1400ms                 | `--ease`    | Starts 300ms after the toast's entrance (`--dur-enter`): the card lifts (scale 1.06, −2px), slides to the other column and settles; then the destination column breathes once over 2 × `--dur-slow` (440ms). The toast stays ≥2s after. Reduced motion: the static end frame, no pause (§6 Toast) |
+| Action                       | Duration                  | Easing      | Description                                                                                                                                                                                                                                                                                       |
+| ---------------------------- | ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hover row                    | 100ms                     | ease        | Background fade + scale 1.003 (**not** sidebar tree rows: §6 "Row states")                                                                                                                                                                                                                        |
+| Select                       | 120ms                     | ease-out    | Background cross-fade + accent bar appears                                                                                                                                                                                                                                                        |
+| Review selection bar         | `--dur`                   | `--ease`    | The bar enters with `.anim-fade-in` (T257); no keyframe of its own. Reduced motion: handled globally                                                                                                                                                                                              |
+| Expand project               | 220ms                     | ease-out    | Chevron rotate + max-height reveal                                                                                                                                                                                                                                                                |
+| Sidebar row state bar        | `--dur-fast`              | `--ease`    | The left bar changes colour; nothing else moves or fills (§6 "Row states")                                                                                                                                                                                                                        |
+| Group rail in / out          | `--dur` / `--dur-slow`    | `--ease`    | The checkout rail appears over `--dur` and leaves over `--dur-slow` (§6 "Group rail"); none under reduced motion                                                                                                                                                                                  |
+| Sidebar drag handle          | `--dur-slower`            | `--ease`    | Transform and opacity only in both directions. Reduced motion: opacity only over `--dur-fast`.                                                                                                                                                                                                    |
+| Overlay (dialog/menu)        | 140ms                     | ease-out    | Fade + translateY 2px → 0                                                                                                                                                                                                                                                                         |
+| Tooltip                      | `--dur`                   | `--ease`    | Opens after 250ms of rest (0ms within 500ms of the previous one closing), then `.anim-overlay-fade`; no exit animation (§6 "Tooltip")                                                                                                                                                             |
+| Divider hover                | 140ms                     | ease-out    | Background `--border-2` → `--accent-line` (width follows the pointer with no easing)                                                                                                                                                                                                              |
+| Pulse (active status)        | 1.8s loop                 | ease-in-out | Breathing halo (`pulse-ring`)                                                                                                                                                                                                                                                                     |
+| Agent activity pulse         | 1.8s loop                 | ease-in-out | `pulse-ring` on the agent connection chip's dot while `reading`/`typing`; `.anim-pulse-halo--accent` swaps the halo to `--accent-soft`, no new keyframe. Reduced motion: no pulse                                                                                                                 |
+| Terminal cursor              | 1s                        | steps(1)    | Blinking accent block                                                                                                                                                                                                                                                                             |
+| Boot light                   | 900ms loop                | linear      | The light around a booting session's tab and terminal (§6 "Boot light"). `transform` only. Reduced motion: none                                                                                                                                                                                   |
+| Boot light exit, under 150ms | `--dur`                   | `--ease`    | A boot that never showed the lines: the whole layer fades out (opacity). Reduced motion: none                                                                                                                                                                                                     |
+| Boot light exit              | `--dur-boot-exit` (600ms) | ease-out    | A boot that showed the lines: the whole layer dissolves into the text (opacity). Reduced motion: none                                                                                                                                                                                             |
+| Boot lines                   | 480ms; 1.3s loop          | linear      | Written once down the pane, then the glow goes down them again (§6 "Boot light"). `transform` only. Reduced motion: still                                                                                                                                                                         |
+| Chart bar (BI)               | `--dur`                   | `--ease`    | Bar height animates when the period/data changes (`UsageChart`)                                                                                                                                                                                                                                   |
+| Copy button reveal           | `--dur-fast`              | `--ease`    | Opacity 0 → 1 on block hover / button focus-visible (T121 copy affordance)                                                                                                                                                                                                                        |
+| Copy → copied                | 1.5s                      | steps(1)    | Icon swaps `copy` → `check`, then reverts to idle (no cross-fade — a hard icon swap)                                                                                                                                                                                                              |
+| Rescan spin                  | 0.7s loop                 | linear      | `refresh-cw` icon rotates continuously while a manual rescan is in flight (Sidebar toolbar, `.anim-spin`)                                                                                                                                                                                         |
+| Pasted-images pill bump      | 300ms                     | `--ease`    | Scale 1 → 1.16 → 1 + accent fill/border cross-fade at the peak (`.anim-pill-bump`). One pass, no overshoot; fires only when a new screenshot lands for the session already on screen                                                                                                              |
+| Lightbox image swap          | `--dur`                   | `--ease`    | Opacity cross-fade on the shown image (`.anim-fade-in`, keyed by filename) — no slide, no parallax                                                                                                                                                                                                |
+| Jump flash                   | `--dur-slow`              | `--ease`    | `--accent-soft` background decaying to transparent, one pass, on the sidebar row a jump-palette jump landed on (`.anim-jump-flash`). Says WHICH of the rows now on screen you asked for                                                                                                           |
+| PR focus ring                | `--dur-slow`              | `--ease`    | `--accent` 2px ring on the PR Stack card a transcript link focused: held 2s, then `box-shadow` fades out (`.pr-focus-ring`, a transition not a keyframe). Reduced motion: appears/disappears with no fade                                                                                         |
+| Pane maximize / restore      | `--dur-slow`              | `--ease`    | The maximized pane grows and the others shrink to their 24px strip by `flex`; one pass (T628). Reduced motion: snaps                                                                                                                                                                              |
+| Expand to window / restore   | `--dur-slow`              | `--ease`    | The collapsed columns and panes go to 0 (`.lm-collapse`: size, opacity, margin, border) while the expanded pane grows; no remount (T628). Reduced motion: snaps                                                                                                                                   |
+| Sidebar collapse / expand    | `--dur-slow`              | `--ease`    | The sidebar and its divider animate `width` to 0 and back, with `opacity` (T628). Reduced motion: snaps                                                                                                                                                                                           |
+| Toast entry                  | `--dur-enter` (400ms)     | ease-out    | `.toast-enter-*`: fade + translateY 16px → 0. Never replays on an in-place update. Reduced motion: none (§6 Toast)                                                                                                                                                                                |
+| Toast exit                   | `--dur-fast`              | ease-in     | Fade + translateY 0 → 6px; the others settle over `--dur` (`--ease`). Reduced motion: none                                                                                                                                                                                                        |
+| Card created (toast art)     | 1100ms                    | `--ease`    | Same 300ms pause and breathe as the card move. A dashed slot fades in at the top of the left column, the card fades and scales into it (0.6 → 1.06 → 1, from 40%), then the outline leaves. Reduced motion: the static end frame, no pause (§6 Toast, "Card created")                             |
+| Card move (toast art)        | 1400ms                    | `--ease`    | Starts 300ms after the toast's entrance (`--dur-enter`): the card lifts (scale 1.06, −2px), slides to the other column and settles; then the destination column breathes once over 2 × `--dur-slow` (440ms). The toast stays ≥2s after. Reduced motion: the static end frame, no pause (§6 Toast) |
 
 ### Layout motion (T628)
 
@@ -15706,6 +15715,7 @@ codebase is a bug to fix.
   --dur-slow: 220ms;
   --dur-slower: 360ms;
   --dur-enter: 400ms;
+  --dur-boot-exit: 600ms;
 
   /* shadow (popovers only) */
   --shadow-pop:
