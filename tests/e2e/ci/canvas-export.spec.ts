@@ -89,16 +89,52 @@ function writeBoard(
   return boardPath(name)
 }
 
+/** What a camera or an editor writes into a picture it saves. */
+const PRIVATE = '/home/someone/private/holiday.png GPS 12.5,-41.3'
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const out = Buffer.alloc(data.length + 12)
+  out.writeUInt32BE(data.length, 0)
+  out.write(type, 4, 'ascii')
+  data.copy(out, 8)
+  out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)) >>> 0, data.length + 8)
+  return out
+}
+
+/** `png` with a text chunk before its end. */
+const withText = (png: Buffer): Buffer =>
+  Buffer.concat([
+    png.subarray(0, -12),
+    pngChunk('tEXt', Buffer.from(`Comment\0${PRIVATE}`, 'latin1')),
+    png.subarray(-12)
+  ])
+
+/** `jpeg` with an EXIF block: turned a quarter (orientation 6), and {@link PRIVATE}. */
+function withExif(jpeg: Buffer): Buffer {
+  const words = Buffer.from(`${PRIVATE}\0`, 'latin1')
+  const tiff = Buffer.alloc(8 + 2 + 2 * 12 + 4)
+  tiff.write('II', 0, 'ascii')
+  tiff.writeUInt16LE(42, 2)
+  tiff.writeUInt32LE(8, 4)
+  tiff.writeUInt16LE(2, 8)
+  // ImageDescription (ASCII, after the directory), then Orientation (SHORT).
+  tiff.writeUInt16LE(0x010e, 10)
+  tiff.writeUInt16LE(2, 12)
+  tiff.writeUInt32LE(words.length, 14)
+  tiff.writeUInt32LE(tiff.length, 18)
+  tiff.writeUInt16LE(0x0112, 22)
+  tiff.writeUInt16LE(3, 24)
+  tiff.writeUInt32LE(1, 26)
+  tiff.writeUInt16LE(6, 30)
+  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff, words])
+  const head = Buffer.from([0xff, 0xe1, 0, 0])
+  head.writeUInt16BE(body.length + 2, 2)
+  return Buffer.concat([jpeg.subarray(0, 2), head, body, jpeg.subarray(2)])
+}
+
 /** A solid-colour PNG, built here so the spec holds no binary fixture. */
 function solidPng(width: number, height: number, [r, g, b]: number[]): Buffer {
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const out = Buffer.alloc(data.length + 12)
-    out.writeUInt32BE(data.length, 0)
-    out.write(type, 4, 'ascii')
-    data.copy(out, 8)
-    out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)) >>> 0, data.length + 8)
-    return out
-  }
+  const chunk = pngChunk
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
@@ -301,20 +337,29 @@ function svgSize(svg: string): { width: number; height: number } {
 interface Line {
   text: string
   width: number
+  x: number
+  y: number
 }
 
-/** Every line of SVG text under `root`, and how wide it is drawn, in its own units. */
-function linesIn(root: Element | Document): Line[] {
+/** Every line of SVG text under `root`: how wide it is drawn, and where it starts in `root`. */
+function linesIn(root: Element): Line[] {
+  const toRoot = (root as SVGGraphicsElement).getScreenCTM()!.inverse()
   return [...root.querySelectorAll('text')].flatMap((text) => {
     const spans = [...text.querySelectorAll(':scope > tspan')]
     return (spans.length ? spans : [text])
       .map((el) => el as SVGTextContentElement)
       .filter((el) => (el.textContent ?? '').trim() && getComputedStyle(el).fillOpacity !== '0')
-      .map((el) => ({
-        // The board's lines join words with no-break spaces.
-        text: el.textContent!.replace(/\u00a0/g, ' '),
-        width: el.getEndPositionOfChar(el.getNumberOfChars() - 1).x - el.getStartPositionOfChar(0).x
-      }))
+      .map((el) => {
+        const start = el.getStartPositionOfChar(0)
+        const at = start.matrixTransform(toRoot.multiply(el.getScreenCTM()!))
+        return {
+          // The board's lines join words with no-break spaces.
+          text: el.textContent!.replace(/\u00a0/g, ' '),
+          width: el.getEndPositionOfChar(el.getNumberOfChars() - 1).x - start.x,
+          x: at.x,
+          y: at.y
+        }
+      })
   })
 }
 
@@ -918,6 +963,7 @@ test.describe('canvas export: the board leaves the pane', () => {
           width: 300,
           label: 'bell\u0007 esc\u001b[31mred\ud800 end'
         },
+        { id: 'clean', x: 1020, y: 0, width: 300, label: 'bell esc[31mred end' },
         {
           id: 'photo',
           x: 0,
@@ -978,11 +1024,25 @@ test.describe('canvas export: the board leaves the pane', () => {
         text: [...doc.querySelectorAll('text')].map((el) =>
           (el.textContent ?? '').replace(/\u00a0/g, ' ')
         ),
-        all: doc.documentElement.textContent ?? ''
+        all: doc.documentElement.textContent ?? '',
+        controlWidths: [...doc.querySelectorAll('[textLength]')]
+          .filter((el) => (el.textContent ?? '').replace(/\u00a0/g, ' ') === 'bell esc[31mred end')
+          .map((el) => Number(el.getAttribute('textLength')))
       }
     }, svg)
     expect(file.error, 'valid XML, control characters and all').toBeNull()
-    for (const name of ['script', 'a', 'iframe', 'object', 'embed', 'use', 'link', 'title']) {
+    // `body` would be merged into the body of a page that holds the SVG inline.
+    for (const name of [
+      'script',
+      'a',
+      'iframe',
+      'object',
+      'embed',
+      'use',
+      'link',
+      'title',
+      'body'
+    ]) {
       expect(file.names, name).not.toContain(name)
     }
     const names = file.attributes.map(([name]) => name)
@@ -1027,6 +1087,9 @@ test.describe('canvas export: the board leaves the pane', () => {
     expect(file.text).toContain('<script>alert(1)</script>')
     expect(file.text).toContain(`"&' a < b > c ]]>`)
     expect(file.text).toContain('bell esc[31mred end')
+    // And take the room of the words the file holds, not of those it could not.
+    expect(file.controlWidths).toHaveLength(2)
+    expect(Math.abs(file.controlWidths[0] - file.controlWidths[1])).toBeLessThan(0.5)
     expect(file.text).toContain('<b>&"')
     expect(file.all).toContain('Card <i>title</i>')
 
@@ -1158,6 +1221,7 @@ test.describe('canvas export: the board leaves the pane', () => {
           label: 'First phase of the work',
           props: { around: ['long', 'sub'] }
         },
+        { id: 'gap', x: 520, y: 200, width: 160, height: 90, label: 'Above\n\nBelow' },
         {
           id: 'card',
           x: 520,
@@ -1179,6 +1243,24 @@ test.describe('canvas export: the board leaves the pane', () => {
     await open('lettering')
     const drawn = await pane().locator('.x6-graph-svg-viewport').evaluate(linesIn)
     const svg = await saveSvg(join(folder, 'lettering.svg'))
+
+    // Firefox keeps a `textLength` on a `<text>` only, so every line is one. CI has no Firefox:
+    // this structure is what stands for it.
+    const lines = await page.evaluate((text) => {
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
+      const texts = [...doc.querySelectorAll('text')]
+      return {
+        onSpans: doc.querySelectorAll('tspan[textLength], tspan[lengthAdjust]').length,
+        unheld: texts.filter(
+          (el) =>
+            !el.getAttribute('textLength') ||
+            el.getAttribute('lengthAdjust') !== 'spacingAndGlyphs' ||
+            el.children.length > 0
+        ).length,
+        count: texts.length
+      }
+    }, svg)
+    expect(lines).toEqual({ onSpans: 0, unheld: 0, count: drawn.length })
 
     // Inline, so a style of the page can put another font in place of every one in the file.
     const size = svgSize(svg)
@@ -1202,6 +1284,8 @@ test.describe('canvas export: the board leaves the pane', () => {
       for (const line of drawn) {
         const same = shown.find((l) => l.text === line.text)!
         expect(Math.abs(same.width - line.width), line.text).toBeLessThan(1.5)
+        expect(Math.abs(same.x - line.x), `${line.text}: x`).toBeLessThan(1)
+        expect(Math.abs(same.y - line.y), `${line.text}: y`).toBeLessThan(1)
       }
 
       // The font really is another: with the widths taken out, the lines are wider.
@@ -1230,6 +1314,208 @@ test.describe('canvas export: the board leaves the pane', () => {
         // What no longer fits is cut inside its own box, never drawn outside it.
         if (!part.clipped) expect(part.spills, `${part.text} fits its box`).toBeLessThanOrEqual(1)
       }
+    } finally {
+      await browser.close()
+      server.close()
+    }
+  })
+
+  test('the SVG leaves the page it is put in alone', async () => {
+    writeBoard('carded', [
+      {
+        id: 'card',
+        x: 0,
+        y: 0,
+        width: 240,
+        height: 120,
+        shape: 'harnu/mockup-card',
+        label: '',
+        props: { title: 'Card', body: 'Words' }
+      }
+    ])
+    writeBoard('plain', [{ id: 'box', x: 0, y: 0, label: 'Box' }])
+    // With a card on the board, and without one.
+    for (const name of ['carded', 'plain']) {
+      const res = await mcp.call('export_canvas', {
+        folder,
+        path: boardPath(name),
+        format: 'svg'
+      })
+      const svg = readFileSync(String(res.path), 'utf8')
+      const { url, server } = await serve({
+        '/':
+          '<!doctype html><html><head><style>' +
+          'body { margin: 7px; color: rgb(1, 2, 3); font-family: serif }' +
+          `</style></head><body>${svg}</body></html>`
+      })
+      const browser = await plainBrowser(`${url}/`, { width: 800, height: 600 })
+      try {
+        const body = await browser.page.evaluate(() => {
+          const style = getComputedStyle(document.body)
+          return {
+            attributes: document.body.getAttributeNames(),
+            margin: style.margin,
+            color: style.color,
+            font: style.fontFamily
+          }
+        })
+        expect(body, name).toEqual({
+          attributes: [],
+          margin: '7px',
+          color: 'rgb(1, 2, 3)',
+          font: 'serif'
+        })
+      } finally {
+        await browser.close()
+        server.close()
+      }
+    }
+  })
+
+  test('the SVG holds the board as shown, and the verb says its size', async () => {
+    writeBoard('draft', [{ id: 'kept', x: 0, y: 0, label: 'Saved' }])
+    await open('draft')
+
+    // The verb, through the window: one unit a pixel, and the size the file has.
+    const res = await mcp.call('export_canvas', {
+      folder,
+      path: boardPath('draft'),
+      format: 'svg'
+    })
+    const written = readFileSync(String(res.path), 'utf8')
+    expect(res.scale).toBe(1)
+    expect({ width: res.width, height: res.height }).toEqual(svgSize(written))
+    expect(res.bytes).toBe(Buffer.byteLength(written))
+
+    // The pane: an edit nothing has saved is in the file it writes.
+    const file = readFileSync(boardPath('draft'))
+    await pane().getByRole('button', { name: 'Rectangle', exact: false }).click()
+    const host = (await pane().getByTestId('diagram-canvas-host').boundingBox())!
+    await page.mouse.click(host.x + 90, host.y + host.height - 80)
+    await page.getByTestId('diagram-rename-input').fill('Drafted')
+    const svg = await saveSvg(join(folder, 'draft.svg'))
+    expect(svg).toContain('>Drafted<')
+    expect(svgSize(svg).height).toBeGreaterThan(svgSize(written).height)
+    expect(readFileSync(boardPath('draft')).equals(file), 'the board file is untouched').toBe(true)
+  })
+
+  test('the SVG carries pictures, not what was written inside them', async () => {
+    const assets = join(canvasDir(), 'assets')
+    mkdirSync(assets, { recursive: true })
+    // Left half red, right half blue: turned a quarter, red is on top.
+    const jpeg = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 40
+      canvas.height = 20
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#ff0000'
+      ctx.fillRect(0, 0, 20, 20)
+      ctx.fillStyle = '#0000ff'
+      ctx.fillRect(20, 0, 20, 20)
+      return canvas.toDataURL('image/jpeg', 0.95).split(',')[1]
+    })
+    writeFileSync(join(assets, 'noted.png'), withText(solidPng(40, 40, [255, 0, 255])))
+    writeFileSync(join(assets, 'turned.jpg'), withExif(Buffer.from(jpeg, 'base64')))
+    writeFileSync(
+      join(assets, 'dot.gif'),
+      Buffer.from('R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64')
+    )
+    // A drawing that calls itself a PNG: no picture can be made of it.
+    writeFileSync(
+      join(assets, 'fake.png'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script></svg>'
+    )
+    writeBoard(
+      'pictures',
+      ['noted.png', 'turned.jpg', 'dot.gif', 'fake.png'].map((src, i) => ({
+        id: `p${i}`,
+        x: i * 160,
+        y: 0,
+        width: 120,
+        height: 120,
+        shape: 'image',
+        label: src,
+        props: { src: `assets/${src}` }
+      }))
+    )
+    await open('pictures')
+    const svg = await saveSvg(join(folder, 'pictures.svg'))
+    const urls = [...svg.matchAll(/(?:xlink:)?href="(data:[^"]*)"/g)].map((m) => m[1])
+    expect(urls.map((url) => url.slice(0, url.indexOf(';')))).toEqual([
+      'data:image/png',
+      'data:image/jpeg',
+      'data:image/png'
+    ])
+    for (const url of urls) {
+      const bytes = Buffer.from(url.split(',')[1], 'base64').toString('latin1')
+      for (const word of ['someone', 'GPS', 'Exif', 'tEXt', '<script']) {
+        expect(bytes, word).not.toContain(word)
+      }
+    }
+    // Its own pixels, and the turn the camera asked for.
+    const read = await page.evaluate(
+      (list) =>
+        Promise.all(
+          list.map(async (url) => {
+            const img = new Image()
+            img.src = url
+            await img.decode()
+            const canvas = document.createElement('canvas')
+            canvas.width = img.naturalWidth
+            canvas.height = img.naturalHeight
+            const ctx = canvas.getContext('2d')!
+            ctx.drawImage(img, 0, 0)
+            const at = (y: number): string =>
+              [...ctx.getImageData(0, y, 1, 1).data.slice(0, 3)]
+                .map((v) => (v > 200 ? 'f' : v < 55 ? '0' : '?'))
+                .join('')
+            return {
+              size: [canvas.width, canvas.height],
+              top: at(2),
+              bottom: at(canvas.height - 3)
+            }
+          })
+        ),
+      urls
+    )
+    expect(read[0].size).toEqual([40, 40])
+    expect(read[1]).toEqual({ size: [20, 40], top: 'f00', bottom: '00f' })
+    expect(read[2].size).toEqual([1, 1])
+  })
+
+  test('the SVG writes what shows through as opacity', async () => {
+    const tones = ['green', 'amber', 'red', 'blue', 'purple', 'muted']
+    writeBoard(
+      'tones',
+      tones.map((tone, i) => ({
+        id: tone,
+        x: (i % 3) * 200,
+        y: Math.floor(i / 3) * 100,
+        label: tone,
+        props: { style: { tone, opacity: i === 0 ? 50 : 100 } }
+      }))
+    )
+    await open('tones')
+    const png = await save(join(folder, 'tones.png'))
+    const svg = await saveSvg(join(folder, 'tones.svg'))
+    // Programs that do not read `rgba()` in an SVG paint it black.
+    expect(svg).not.toMatch(/rgba\(|color\(|transparent/)
+    expect(svg).toMatch(/fill-opacity:0?\.\d/)
+
+    const size = svgSize(svg)
+    const shown = { width: size.width * 2, height: size.height * 2 }
+    const { url, server } = await serve({
+      '/': imagePage('tones', shown.width, shown.height),
+      '/tones.svg': svg
+    })
+    const browser = await plainBrowser(`${url}/`, shown)
+    try {
+      const shot = await browser.page.screenshot({
+        clip: { x: 0, y: 0, ...shown },
+        scale: 'css'
+      })
+      const likeness = await differing(shot, png, [], 12)
+      expect(likeness.outside / likeness.total).toBeLessThan(0.01)
     } finally {
       await browser.close()
       server.close()
