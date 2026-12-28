@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { comparedBody, normalizedTitle, stripHidden } from '../src/shared/memory-duplicate'
 import { joiners, SENTENCE, SMUGGLED, UNSEEN_MARKS, WHOLE } from './helpers/hidden-text'
+import { expectLinear } from './helpers/linear-time'
 
 const at = (...points: number[]): string => String.fromCodePoint(...points)
 const points = (text: string): string =>
@@ -86,12 +87,13 @@ describe('stripHidden', () => {
     }
   })
 
-  it('reads 200 KB of them in under 50 ms', () => {
-    const text = `a${at(0xe0100).repeat(100_000)}${at(0x200d).repeat(100_000)}`
-    const from = performance.now()
-    expect(stripHidden(text)).toBe('a')
-    expect(performance.now() - from).toBeLessThan(50)
-  })
+  it('reads a long run of them in linear time', () => {
+    // A tag character is two code units and the joiner one: a third of the run each way.
+    const run = (size: number): string =>
+      `a${at(0xe0100).repeat(size / 4)}${at(0x200d).repeat(size / 2)}`
+    expect(stripHidden(run(1 << 20))).toBe('a')
+    expectLinear(stripHidden, run, 'hidden characters')
+  }, 60_000)
 
   it('takes two pages that differ only by them for the same page', () => {
     const stray = `${at(0x200b)}${at(0xfe01)}${at(0x3164)}`
