@@ -201,17 +201,18 @@ async function embedImage(el: Element): Promise<void> {
   }
 }
 
-/**
- * What the file holds of the line `el` draws: its width and where it starts and ends. The
- * characters XML refuses are dropped from the file and take their room with them. Both edges are
- * read from the characters, because a line written right to left starts at its right edge.
- */
-function measure(el: SVGTextContentElement): { held: number; left: number; right: number } {
+type Measure = { held: number; left: number; right: number }
+
+/** `measure` from the line's characters, or `null` when they cannot be told apart. */
+function byCharacters(el: SVGTextContentElement): Measure | null {
+  // The browser does not count a form feed as a character: it has no position to ask for.
+  const counted = (el.textContent ?? '').replaceAll('\f', '')
+  if (counted.length !== el.getNumberOfChars()) return null
   let held = el.getComputedTextLength()
   let left = Infinity
   let right = -Infinity
   let at = 0
-  for (const char of el.textContent ?? '') {
+  for (const char of counted) {
     if (xmlSafe(char)) {
       const box = el.getExtentOfChar(at)
       left = Math.min(left, box.x)
@@ -225,36 +226,63 @@ function measure(el: SVGTextContentElement): { held: number; left: number; right
 }
 
 /**
+ * What the file holds of the line `el` draws: its width and where it starts and ends. The
+ * characters XML refuses are dropped from the file and take their room with them. Both edges are
+ * read from the characters, because a line written right to left starts at its right edge. A line
+ * that cannot be read that way gives its own box and drawn width.
+ */
+function measure(el: SVGTextContentElement): Measure {
+  try {
+    const read = byCharacters(el)
+    if (read) return read
+  } catch {
+    // The line's box, below.
+  }
+  const box = el.getBBox()
+  return { held: el.getComputedTextLength(), left: box.x, right: box.x + box.width }
+}
+
+/** The lines of `text`, each a `<text>` to stand in its place. `text` keeps its own children. */
+function linesOf(text: Element, origins: ReadonlyMap<Element, Element>): Element[] {
+  const spans = [...text.children]
+  return (spans.length ? spans : [text]).flatMap((span) => {
+    const from = origins.get(span) as SVGTextContentElement
+    const style = getComputedStyle(from)
+    // An empty line is drawn as a character nobody sees.
+    if (style.fillOpacity === '0') return []
+    const { held, left, right } = measure(from)
+    // Nothing of it has room in the file.
+    if (!(held > 0 && right >= left)) return []
+    let line: Element = text
+    if (span !== text) {
+      line = text.cloneNode(false) as Element
+      line.setAttribute('y', String(round(from.getStartPositionOfChar(0).y)))
+      const css = [text.getAttribute('style'), span.getAttribute('style')].filter(Boolean)
+      if (css.length) line.setAttribute('style', css.join(';'))
+      line.append(...[...span.childNodes].map((node) => node.cloneNode(true)))
+    }
+    const x = { middle: (left + right) / 2, end: right }[style.textAnchor] ?? left
+    line.setAttribute('x', String(round(x)))
+    line.removeAttribute('dx')
+    line.setAttribute('textLength', String(round(held)))
+    line.setAttribute('lengthAdjust', 'spacingAndGlyphs')
+    return [line]
+  })
+}
+
+/**
  * Every line of text as a `<text>` of its own, with its width: Firefox keeps a `textLength` on a
  * `<text>` and ignores one on a `<tspan>`. A line stands where it was drawn, read from the element
- * it was copied from.
+ * it was copied from. Measuring may never stop the export: a text that cannot be read stays as
+ * drawn.
  */
 function splitLines(root: Element, origins: ReadonlyMap<Element, Element>): void {
   for (const text of [...root.querySelectorAll('text')]) {
-    const spans = [...text.children]
-    const lines = (spans.length ? spans : [text]).flatMap((span) => {
-      const from = origins.get(span) as SVGTextContentElement
-      const style = getComputedStyle(from)
-      // An empty line is drawn as a character nobody sees.
-      if (style.fillOpacity === '0') return []
-      const { held, left, right } = measure(from)
-      if (!(held > 0)) return []
-      let line: Element = text
-      if (span !== text) {
-        line = text.cloneNode(false) as Element
-        line.setAttribute('y', String(round(from.getStartPositionOfChar(0).y)))
-        const css = [text.getAttribute('style'), span.getAttribute('style')].filter(Boolean)
-        if (css.length) line.setAttribute('style', css.join(';'))
-        line.append(...span.childNodes)
-      }
-      const x = { middle: (left + right) / 2, end: right }[style.textAnchor] ?? left
-      line.setAttribute('x', String(round(x)))
-      line.removeAttribute('dx')
-      line.setAttribute('textLength', String(round(held)))
-      line.setAttribute('lengthAdjust', 'spacingAndGlyphs')
-      return [line]
-    })
-    text.replaceWith(...lines)
+    try {
+      text.replaceWith(...linesOf(text, origins))
+    } catch {
+      // Left as drawn, without the width.
+    }
   }
 }
 

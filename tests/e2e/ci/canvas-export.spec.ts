@@ -413,7 +413,8 @@ function boxesIn(root: Element): LineBox[] {
         const share = { middle: 0.5, end: 1 }[getComputedStyle(el).textAnchor] ?? 0
         return [
           {
-            text: kept.join('').replace(/\u00a0/g, ' '),
+            // A parser reads a carriage return back as a line feed: both draw as a space.
+            text: kept.join('').replace(/[\t\n\r\u00a0]/g, ' '),
             left: left + gap * share,
             right: right - gap * (1 - share),
             y: el.getStartPositionOfChar(0).matrixTransform(matrix).y
