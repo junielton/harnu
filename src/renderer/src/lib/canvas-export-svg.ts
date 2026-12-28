@@ -67,8 +67,13 @@ function drawsNothing(el: Element, style: CSSStyleDeclaration): boolean {
   )
 }
 
+interface Defaults {
+  of: (el: Element) => Map<string, string>
+  dispose: () => void
+}
+
 /** The value each property has on an element of this kind that nothing styles. */
-function defaultsOf(properties: readonly string[]) {
+function defaultsOf(properties: readonly string[]): Defaults {
   const host = document.createElement('div')
   host.style.cssText = 'all:initial;position:fixed;left:-30000px;top:0'
   const shadow = host.attachShadow({ mode: 'open' })
@@ -90,7 +95,7 @@ function defaultsOf(properties: readonly string[]) {
       }
       return values
     },
-    dispose: (): void => host.remove()
+    dispose: () => host.remove()
   }
 }
 
@@ -105,7 +110,7 @@ function declarations(
   el: Element,
   root: boolean,
   properties: (el: Element) => readonly string[],
-  defaults: ReturnType<typeof defaultsOf>
+  defaults: Defaults
 ): [string, string][] {
   const style = getComputedStyle(el)
   const parent = root ? null : el.parentElement
