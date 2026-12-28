@@ -1,6 +1,7 @@
 import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchApp } from './fixtures/launch-app'
 import { connectMcp, type McpClient } from './fixtures/mcp-client'
+import { plainBrowser, type PlainBrowser } from './fixtures/plain-browser'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { homedir } from 'node:os'
@@ -13,8 +14,8 @@ import { realTmpdir } from '../../helpers/tmp'
  * Canvas export S-1 and S-2 — the board leaves the pane, in the BUILT app (spec
  * `docs/specs/2026-12-28-canvas-export/spec.md`, AC-1 to AC-5 and AC-7 to AC-9).
  *
- * The SVG is judged outside Harnu: a second window with a page of its own, served over HTTP with a
- * policy that allows nothing but the file's own styles and images.
+ * The SVG is judged outside Harnu: in a browser of its own (`fixtures/plain-browser.ts`), served
+ * over HTTP with a policy that allows nothing but the file's own styles and images.
  *
  * The tests run in order in one app. The system's save dialog is replaced in the main process, so
  * the test says where the operator saved and reads what the app proposed.
@@ -224,30 +225,6 @@ async function serve(files: Record<string, string>): Promise<{ url: string; serv
   return { url: `http://127.0.0.1:${address.port}`, server }
 }
 
-/** A window of its own, with nothing of the app in it, showing `url`. */
-async function outsideWindow(url: string, width: number, height: number): Promise<Page> {
-  const opened = app.waitForEvent('window')
-  await app.evaluate(
-    ({ BrowserWindow }, args) => {
-      const win = new BrowserWindow({
-        width: args.width,
-        height: args.height,
-        useContentSize: true,
-        webPreferences: { partition: 'canvas-export-outside', sandbox: true }
-      })
-      void win.loadURL(args.url)
-      ;(globalThis as { __outside?: unknown }).__outside = win
-    },
-    { url, width, height }
-  )
-  const outside = await opened
-  await outside.waitForLoadState('load')
-  return outside
-}
-
-const closeOutside = (): Promise<void> =>
-  app.evaluate(() => (globalThis as { __outside?: { destroy(): void } }).__outside?.destroy())
-
 interface Area {
   x: number
   y: number
@@ -334,7 +311,8 @@ function linesIn(root: Element | Document): Line[] {
       .map((el) => el as SVGTextContentElement)
       .filter((el) => (el.textContent ?? '').trim() && getComputedStyle(el).fillOpacity !== '0')
       .map((el) => ({
-        text: el.textContent!,
+        // The board's lines join words with no-break spaces.
+        text: el.textContent!.replace(/\u00a0/g, ' '),
         width: el.getEndPositionOfChar(el.getNumberOfChars() - 1).x - el.getStartPositionOfChar(0).x
       }))
   })
@@ -811,8 +789,11 @@ test.describe('canvas export: the board leaves the pane', () => {
     })
     // Where the moving arrow runs: from Plan's right side to Build's left, in picture pixels.
     const arrow = { x: (160 + 24) * 2 - 4, y: (28 + 24) * 2 - 14, width: 480 + 8, height: 28 }
+    let plain: PlainBrowser | undefined
+    let resting: PlainBrowser | undefined
     try {
-      const outside = await outsideWindow(`${url}/`, shown.width, shown.height)
+      plain = await plainBrowser(`${url}/`, shown)
+      const outside = plain.page
       const [one, two] = await frames(outside, shown)
       const moved = await differing(one, two, [arrow])
       expect(moved.inside[0], 'the dashes move').toBeGreaterThan(100)
@@ -823,15 +804,14 @@ test.describe('canvas export: the board leaves the pane', () => {
       const likeness = await differing(one, png, [arrow], 40)
       expect(likeness.outside / likeness.total).toBeLessThan(0.01)
 
-      await outside.emulateMedia({ reducedMotion: 'reduce' })
-      await outside.reload()
-      const [still, stillLater] = await frames(outside, shown)
+      // An emulated preference never reaches an image's document; the browser's own does.
+      resting = await plainBrowser(`${url}/`, shown, ['--force-prefers-reduced-motion'])
+      const [still, stillLater] = await frames(resting.page, shown)
       expect(await differing(still, stillLater, [arrow])).toMatchObject({ inside: [0], outside: 0 })
       // Standing still, its dashes are those of a picture of it.
       expect((await differing(still, png, [], 40)).outside / likeness.total).toBeLessThan(0.02)
 
       // Opened on its own, the file is the whole document.
-      await outside.emulateMedia({ reducedMotion: 'no-preference' })
       await outside.goto(`${url}/moving.svg`)
       const natural = { width: size.width, height: size.height }
       const half = { x: 180, y: 45, width: 250, height: 16 }
@@ -843,7 +823,8 @@ test.describe('canvas export: the board leaves the pane', () => {
       const [third, fourth] = await frames(outside, natural)
       expect(await differing(third, fourth, [half])).toMatchObject({ inside: [0], outside: 0 })
     } finally {
-      await closeOutside()
+      await plain?.close()
+      await resting?.close()
       server.close()
     }
 
@@ -872,9 +853,9 @@ test.describe('canvas export: the board leaves the pane', () => {
         '/': imagePage('flows', full.width, full.height),
         '/flows.svg': svg
       })
+      const browser = await plainBrowser(`${url}/`, full)
       try {
-        const outside = await outsideWindow(`${url}/`, full.width, full.height)
-        const [one, two] = await frames(outside, full)
+        const [one, two] = await frames(browser.page, full)
         const bands = Array.from({ length: count }, (_, i) => ({
           x: 180,
           y: i * 100 + 28 + 24 - 8,
@@ -885,7 +866,7 @@ test.describe('canvas export: the board leaves the pane', () => {
         expect(diff.outside).toBe(0)
         return diff.inside.map((n) => n > 0)
       } finally {
-        await closeOutside()
+        await browser.close()
         server.close()
       }
     }
@@ -898,9 +879,9 @@ test.describe('canvas export: the board leaves the pane', () => {
       '/': imagePage('two', full.width, full.height),
       '/two.svg': two
     })
+    const browser = await plainBrowser(`${twoUrl}/`, full)
     try {
-      const outside = await outsideWindow(`${twoUrl}/`, full.width, full.height)
-      const [one, later] = await frames(outside, full)
+      const [one, later] = await frames(browser.page, full)
       const diff = await differing(one, later, [
         { x: 180, y: 44, width: 250, height: 16 },
         { x: 180, y: 944, width: 250, height: 16 }
@@ -909,7 +890,7 @@ test.describe('canvas export: the board leaves the pane', () => {
       expect(diff.inside[1]).toBe(0)
       expect(diff.outside).toBe(0)
     } finally {
-      await closeOutside()
+      await browser.close()
       twoServer.close()
     }
   })
@@ -993,7 +974,10 @@ test.describe('canvas export: the board leaves the pane', () => {
         error: doc.getElementsByTagName('parsererror')[0]?.textContent ?? null,
         names: [...new Set(all.map((el) => el.localName))],
         attributes: all.flatMap((el) => [...el.attributes].map((a) => [a.name, a.value])),
-        text: [...doc.querySelectorAll('text')].map((el) => el.textContent ?? ''),
+        // The board's lines join words with no-break spaces, as the pane draws them.
+        text: [...doc.querySelectorAll('text')].map((el) =>
+          (el.textContent ?? '').replace(/\u00a0/g, ' ')
+        ),
         all: doc.documentElement.textContent ?? ''
       }
     }, svg)
@@ -1051,9 +1035,9 @@ test.describe('canvas export: the board leaves the pane', () => {
       '/': imagePage('alone', svgSize(svg).width, svgSize(svg).height),
       '/alone.svg': svg
     })
+    const browser = await plainBrowser(`${url}/`, svgSize(svg))
     try {
-      const outside = await outsideWindow(`${url}/`, svgSize(svg).width, svgSize(svg).height)
-      const shot = await outside.screenshot({ scale: 'css' })
+      const shot = await browser.page.screenshot({ scale: 'css' })
       const green = await page.evaluate(async (data) => {
         const img = new Image()
         img.src = `data:image/png;base64,${data}`
@@ -1072,7 +1056,7 @@ test.describe('canvas export: the board leaves the pane', () => {
       expect(green).toBeGreaterThan(5_000)
       expect((await pixels(shot)).magenta).toBeGreaterThan(5_000)
     } finally {
-      await closeOutside()
+      await browser.close()
       server.close()
     }
 
@@ -1204,8 +1188,9 @@ test.describe('canvas export: the board leaves the pane', () => {
         svg, svg text, svg tspan, svg foreignObject * { font-family: monospace !important }
       </style></head><body>${svg}</body></html>`
     })
+    const browser = await plainBrowser(`${url}/`, size)
     try {
-      const outside = await outsideWindow(`${url}/`, size.width, size.height)
+      const outside = browser.page
       const read = (): Promise<Line[]> => outside.locator('body > svg').evaluate(linesIn)
       const shown = await read()
       const byText = (lines: Line[]): string[] => lines.map((l) => l.text).sort()
@@ -1246,7 +1231,7 @@ test.describe('canvas export: the board leaves the pane', () => {
         if (!part.clipped) expect(part.spills, `${part.text} fits its box`).toBeLessThanOrEqual(1)
       }
     } finally {
-      await closeOutside()
+      await browser.close()
       server.close()
     }
   })
