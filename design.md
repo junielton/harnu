@@ -6752,12 +6752,39 @@ land, and the pane states what it is by showing a **read-only** badge until then
    that end);
 6. **save** button (`save` icon) — `--color-accent` when dirty, `--text-disabled` +
    `disabled` when clean, the Markdown pane's idiom exactly;
-7. **reload** button (`rotate-ccw`, 12px in an 18×18px target, `--text-3` → `--text` on
+7. **export** button (`image-down`, 12px in an 18×18px target, `--text-3` → `--text` on
+   `--surface-2`; `bg-surface-2 text-text` while its menu is open) — "Export board", opens
+   the menu below. `--text-disabled` + `disabled` when the board has no node, while it is
+   loading or failed to load. While an export is being drawn it looks the same and does
+   nothing, with `aria-disabled` rather than `disabled` so it keeps the focus. Neither state
+   changes its box, so no neighbour ever moves;
+8. **reload** button (`rotate-ccw`, 12px in an 18×18px target, `--text-3` → `--text` on
    `--surface-2`) — re-reads the file from disk;
-8. **maximize** button (inherited, unchanged);
-9. **close** button (inherited, unchanged).
+9. **maximize** button (inherited, unchanged);
+10. **close** button (inherited, unchanged).
 
 All header buttons `@mousedown.stop` so they never start a pane resize.
+
+**Export menu** (`CanvasExportMenu.vue`). The anatomy and the keyboard of the tab strip menus
+(§Tab strip menus): a `role="menu"` list teleported to `<body>`, `min-width: 200px`,
+`bg-surface`, 1px `--border-2`, `--radius`, `--shadow-pop`, 4px padding, rows 26px high with a
+13px `--text-3` icon and a 12px label, `bg-surface-2` on hover and focus. It opens 4px under the
+button, right edges aligned, and is held inside the window. Rows, in order:
+
+| Row          | Icon         | Does                                                    |
+| ------------ | ------------ | ------------------------------------------------------- |
+| `Copy image` | `copy`       | puts the board's picture on the clipboard               |
+| `Save PNG…`  | `image-down` | opens the system's save dialog, proposing `<board>.png` |
+
+- **Keyboard.** `Enter`, `Space` or `ArrowDown` on the button opens it with the first row
+  focused; `ArrowUp` / `ArrowDown` wrap, `Home` / `End` jump, `Enter` or `Space` picks, `Esc`
+  and `Tab` close and give the focus back. The button never takes the focus on a mouse click.
+- **What is exported.** The whole board as the pane shows it, unsaved edits included, in the
+  current theme over its solid `--bg`, with no toolbar, selection, ports or dot grid, at 2 image
+  pixels per board unit (less only when a side would pass 8192px). A name being typed is
+  committed first. Exporting never writes the board file and never marks it dirty.
+- **Result.** A success toast (`Image copied`, or `PNG saved` with the file name under it). A
+  failure is a danger toast that says why. Cancelling the save dialog says nothing.
 
 The **stale-on-disk banner** is the existing one (§Stale-on-disk banner):
 `bg-warning/10 text-warning` replacing the filename row, with a `Reload` action routed

@@ -1,4 +1,4 @@
-<!-- harnu-features v194 (2026-12-23) -->
+<!-- harnu-features v195 (2026-12-28) -->
 
 # You are running inside Harnu
 
@@ -41,7 +41,7 @@ same verbs, old name; call the `mcp__harnu__` one). The core verbs are available
 `browser_navigate`, `browser_close`, `browser_set_data`, `browser_patch`, `browser_snapshot`, `browser_screenshot`,
 `browser_console`, `browser_network`, `browser_wait_for`, `browser_eval`, `browser_click`,
 `browser_type`, `browser_fill`, `browser_press`, `browser_emulate`, `browser_upload`, `browser_download`, `adopt_folder`, `remove_folder`, `memory_append`, `create_card`, `update_card`,
-`move_card`, `archive_card`, `delete_card`, `submit_manifest`, `draw_canvas`, `view_canvas`,
+`move_card`, `archive_card`, `delete_card`, `submit_manifest`, `draw_canvas`, `view_canvas`, `export_canvas`,
 `notify`, `speak`, `your_move`, `message_session`, `create_worker`, `list_workers`,
 `list_containers`, `stop_containers`, `start_containers`, `remove_containers`,
 `list_cleanup`, `release_worktree`, `archive_session`, `hide_folder`, `github_budget`, `update_worker`, `delete_worker`, `create_automation`, `list_automations`, `update_automation`, `delete_automation`, `orchestrator_arm`, `orchestrator_disarm`,
@@ -240,6 +240,16 @@ keeps the problems that name one. It reads the SAVED file, opens no pane, takes 
 is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `height`, `scale`,
 `problems`; refused with `ok: false` and `NO_WINDOW` (none, or still loading), `PICTURE_TIMEOUT` (10 s),
 `PICTURE_FAILED`, `EMPTY_BOARD`, `UNKNOWN_ID`, or a missing/invalid file's code.
+
+**`export_canvas({ folder, path?, format: 'png', ids?, out? })`** writes the SAVED board as a PNG, for a
+document or a message: 2 px per board unit (less only past 8192 px a side), current theme, solid
+background. `ids` draws only those nodes and the arrows between them (an arrow id means its two
+ends, a frame id the frame and what it is around). With no `out` the file is
+`exports/<board>.png` next to the board; `out` is a `.png` inside the folder. It replaces an earlier
+file and never changes the board. Answers `path`, `format`, `bytes`, `width`, `height`, `scale`, and no
+picture. Gated like `draw_canvas`; not on the `observe` allowlist. Refused, writing nothing:
+`PATH_NOT_ALLOWED`, `FOLDER_NOT_ALLOWED`, `WRITE_FAILED`, or a `view_canvas` code (timeout 60 s). The
+operator has the same in the pane's **Export board** button (**Copy image**, **Save PNG…**).
 
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
 ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it

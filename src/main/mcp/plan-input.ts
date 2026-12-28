@@ -217,6 +217,15 @@ const translateViewCanvas: Translator = (args, gateFolder) => {
   return input
 }
 
+// Canvas export S-1: `view_canvas`'s anchor and selection, plus what to write and where.
+const translateExportCanvas: Translator = (args, gateFolder) => {
+  const input = translateViewCanvas(args, gateFolder)
+  if (args.format !== undefined) input.format = args.format
+  const out = strField(args, 'out')
+  if (out) input.out = out
+  return input
+}
+
 // T116: the gate folder IS the catalog `folder` arg (like open_file/memory_* —
 // no resolution). Every other field passes through untouched so the gate
 // validator (parseNotify) does the full structural check.
@@ -561,6 +570,7 @@ const TRANSLATORS: { [K in McpOp]: Translator } = {
   open_file: translateOpenFile,
   draw_canvas: translateDrawCanvas,
   view_canvas: translateViewCanvas,
+  export_canvas: translateExportCanvas,
   notify: translateNotify,
   create_card: translateCreateCard,
   update_card: translateUpdateCard,

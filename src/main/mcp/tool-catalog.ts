@@ -127,6 +127,8 @@ export const MCP_OPS = [
   'draw_canvas',
   // Canvas map S-4: the picture and the problem list of a board, a read.
   'view_canvas',
+  // Canvas export S-1: writes a board as an image file. Gated like `draw_canvas`.
+  'export_canvas',
   // T96: the agent-owned board verbs — direct writes, no confirm, no grant (§2:
   // same risk class as memory_append). Not members of SAFE_GRANT_VERBS (a grant is
   // unnecessary — they carry `silentAllowInAgentFolder`, so they run free like
@@ -347,6 +349,8 @@ export const SAFE_GRANT_VERBS = [
   // scratch file plus a background pane open, so a mission ("diagram each of
   // these N services") can draw without a per-call confirm.
   'draw_canvas',
+  // Canvas export S-1: a confined write of one image file inside the folder.
+  'export_canvas',
   // T215: NOTE the justification is NOT `notify`'s. A peer message is input
   // injected into an agent that can act — a different risk class from
   // appending a row to a read-only history, and the catalog must not pretend
@@ -1857,6 +1861,46 @@ export const MCP_TOOLS: McpToolDef[] = [
     }),
     mutates: false,
     op: 'view_canvas'
+  },
+  {
+    name: 'export_canvas',
+    description:
+      'Write a Harnu canvas board as an image file, for a document or a message. It exports the SAVED board, drawn as the pane draws it, in the current theme over a solid background, with no toolbar, selection or grid, at 2 image pixels per board unit (less only when a side would pass 8192 px). The board itself is not changed. With no `out` the file is `exports/<board>.png` next to the board; an existing file there is replaced, and a failed export leaves it as it was. The answer is `path`, `format`, `bytes`, `width`, `height` and `scale`, with no picture: use `view_canvas` to look at a board. Refused, writing nothing: PATH_NOT_ALLOWED (`out` outside the folder also through a link, in .git or project memory, or not .png), FOLDER_NOT_ALLOWED, EMPTY_BOARD, UNKNOWN_ID, NO_WINDOW, PICTURE_TIMEOUT, PICTURE_FAILED, WRITE_FAILED, or the code of a missing or invalid board.',
+    inputSchema: z.object({
+      folder: z
+        .string()
+        .min(1)
+        .describe('Absolute path of the known repo/folder the canvas belongs to (gate anchor).'),
+      path: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          'Canvas file, with the rules of draw_canvas. Defaults to .harnu/out/canvas/board.harnucanvas.json.'
+        ),
+      format: z.enum(['png']).describe('The image format to write.'),
+      ids: z
+        .array(z.string().min(1))
+        .min(1)
+        .optional()
+        .describe(
+          'Export only these nodes and the arrows between them. An arrow id stands for its two ends, a frame id for the frame and what it is around.'
+        ),
+      out: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          'File to write, relative to the folder or absolute inside it, ending in .png. Its folder is created.'
+        )
+    }),
+    mutates: true,
+    // The same call made again must draw the board as it is now, not answer with the last picture.
+    replayable: () => false,
+    op: 'export_canvas',
+    grantable: isSafeGrantVerb('export_canvas'),
+    alwaysAllowable: true,
+    silentAllowInAgentFolder: true
   },
   {
     name: 'notify',

@@ -72,6 +72,7 @@ const DENIED_VERBS = [
   'message_session',
   'memory_append',
   'draw_canvas',
+  'export_canvas',
   'create_worker',
   'list_workers',
   'orchestrator_arm',

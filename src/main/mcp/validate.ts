@@ -562,6 +562,24 @@ export function parseViewCanvas(input: unknown): ParseResult<ViewCanvasArgs> {
   return { ok: true, value: dropUndefined(parsed.data) as ViewCanvasArgs }
 }
 
+/** Validated args for `export_canvas` (canvas export S-1). */
+export interface ExportCanvasArgs extends ViewCanvasArgs {
+  format: 'png'
+  /** Where to write, inside the folder; containment is decided by `resolveExportTarget`. */
+  out?: string
+}
+
+const ExportCanvasSchema = ViewCanvasSchema.extend({
+  format: z.enum(['png']),
+  out: z.string().min(1).optional()
+})
+
+export function parseExportCanvas(input: unknown): ParseResult<ExportCanvasArgs> {
+  const parsed = ExportCanvasSchema.safeParse(input)
+  if (!parsed.success) return fromZod(parsed.error)
+  return { ok: true, value: dropUndefined(parsed.data) as ExportCanvasArgs }
+}
+
 /** Validated args for the `notify` mutation tool (T116). */
 export interface NotifyArgs {
   /** Absolute path of the known folder this notice is about (gate anchor). */
@@ -2348,6 +2366,7 @@ const PARSERS: { [K in McpOp]: (input: unknown) => ParseResult<unknown> } = {
   open_file: parseOpenFile,
   draw_canvas: parseDrawCanvas,
   view_canvas: parseViewCanvas,
+  export_canvas: parseExportCanvas,
   notify: parseNotify,
   create_card: parseCreateCard,
   update_card: parseUpdateCard,
