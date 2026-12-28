@@ -1,8 +1,8 @@
-import { _electron as electron, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { realTmpdir } from '../../../helpers/tmp'
-import { buildElectronEnv } from './launch-env'
+import { launchApp } from './launch-app'
 
 export interface PlainBrowser {
   page: Page
@@ -16,16 +16,10 @@ export async function plainBrowser(
   switches: string[] = []
 ): Promise<PlainBrowser> {
   const userData = mkdtempSync(join(realTmpdir(), 'harnu-ci-plain-'))
-  const app = await electron.launch({
-    args: [
-      join(__dirname, 'plain-browser-main.cjs'),
-      `--user-data-dir=${userData}`,
-      '--no-sandbox',
-      '--disable-gpu',
-      '--force-device-scale-factor=1',
-      ...switches
-    ],
-    env: buildElectronEnv(process.env, { HOME: userData })
+  const app = await launchApp({
+    userData,
+    main: join(__dirname, 'plain-browser-main.cjs'),
+    args: ['--force-device-scale-factor=1', ...switches]
   })
   const page = await app.firstWindow()
   await app.evaluate(
