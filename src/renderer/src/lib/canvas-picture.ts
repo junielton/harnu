@@ -11,6 +11,8 @@ import { resolveImages } from '../components/canvas/canvas-images'
 import { drawnAsShown, measureBoard } from '../components/canvas/canvas-measure'
 import {
   boardProblems,
+  cellsShownFor,
+  exportFrame,
   nodesOf,
   pictureFrame,
   problemsForIds,
@@ -28,6 +30,11 @@ export interface BoardPictureRequest {
   dir: string
   /** Zoom on these nodes; an arrow's id stands for its two ends. */
   ids?: string[]
+  /**
+   * An exported image instead of a session's picture: 2 pixels per board unit (less only past
+   * 8192 a side), only the cells `ids` names, and no problems judged.
+   */
+  size?: 'export'
 }
 
 export type BoardPicture =
@@ -155,15 +162,14 @@ async function paint(graph: Graph, frame: PictureFrame, background: string): Pro
   return canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '')
 }
 
-/** What a picture covers: the whole board, or the nodes asked for and their texts. */
-function areaOf(geometry: BoardGeometry, ids: string[] | undefined): RouteBox {
-  const wanted = ids ? nodesOf(geometry, ids) : null
+/** What a picture covers: everything, or the cells in `wanted` and their texts. */
+function areaOf(geometry: BoardGeometry, wanted: ReadonlySet<string> | null): RouteBox {
   const boxes: RouteBox[] = [
     ...geometry.nodes.filter((n) => !wanted || wanted.has(n.id)).map((n) => n.box),
     ...geometry.texts.filter((t) => !wanted || wanted.has(t.owner)).map((t) => t.box),
-    ...(wanted
-      ? []
-      : geometry.arrows.flatMap((a) => a.points.map((p) => ({ ...p, width: 0, height: 0 }))))
+    ...geometry.arrows
+      .filter((a) => !wanted || wanted.has(a.id))
+      .flatMap((a) => a.points.map((p) => ({ ...p, width: 0, height: 0 })))
   ]
   const x = Math.min(...boxes.map((b) => b.x))
   const y = Math.min(...boxes.map((b) => b.y))
@@ -176,7 +182,8 @@ function areaOf(geometry: BoardGeometry, ids: string[] | undefined): RouteBox {
 }
 
 export async function drawBoardPicture(request: BoardPictureRequest): Promise<BoardPicture> {
-  const { doc, dir, ids } = request
+  const { doc, dir, ids, size } = request
+  const exported = size === 'export'
   const host = document.createElement('div')
   // Off screen and not hidden: a hidden element would be copied into the picture as hidden.
   host.style.cssText =
@@ -195,11 +202,24 @@ export async function drawBoardPicture(request: BoardPictureRequest): Promise<Bo
     await breathe()
 
     const geometry = measureBoard(graph, doc)
-    const all = boardProblems(geometry)
-    const frame = pictureFrame(areaOf(geometry, ids))
-    const problems = ids ? problemsForIds(all, geometry, ids) : all
-    if (!ids && frame.scale < 1) problems.push({ kind: 'small-text', ids: [] })
+    // A session's picture zooms on `ids` and keeps what stands around them; an export of `ids`
+    // draws those cells only. Both route the arrows over the whole board.
+    const shown = ids ? (exported ? cellsShownFor(geometry, ids) : nodesOf(geometry, ids)) : null
+    const frame = (exported ? exportFrame : pictureFrame)(areaOf(geometry, shown))
+    let problems: CanvasProblem[] = []
+    if (!exported) {
+      const all = boardProblems(geometry)
+      problems = ids ? problemsForIds(all, geometry, ids) : all
+      if (!ids && frame.scale < 1) problems.push({ kind: 'small-text', ids: [] })
+    }
     const drawn = drawnAsShown(graph)
+    if (exported && shown) {
+      for (const cell of graph.getCells()) {
+        if (shown.has(cell.id)) continue
+        const view = graph.findViewByCell(cell)?.container as SVGElement | undefined
+        if (view) view.style.display = 'none'
+      }
+    }
     await breathe()
 
     return {

@@ -34,7 +34,7 @@ import { randomUUID } from 'node:crypto'
  */
 export async function atomicWriteFile(
   targetPath: string,
-  body: string,
+  body: string | Uint8Array,
   mode: number
 ): Promise<void> {
   const dir = path.dirname(targetPath)
