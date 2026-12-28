@@ -151,7 +151,11 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   anything between it and the repository, git is told which repository's config to read, or that there is none, so one that a bot puts there after the look does not count either. It never takes a bare repository it finds by itself there. Where the repository itself could be a bot's, git does not run. A diff and a history stay out of submodules
   and start no program for showing changes, and nothing is pushed to a repository on this computer that a bot can write. The same holds for the project above a folder a bot works in. **What is left:** a filter, merge driver, SSH command or credential helper that the operator's own config names runs as before, so a bot can change it when that program lies
   in its project; a repository with a `.git` that a bot made in a temporary folder and that no project lists as a worktree, if Harnu is ever asked about it; a project no bot works in, with a submodule whose git folder was put by hand in a project where one does; and a bot that rewrites its worktree's own config in the moment between the look and git's start.
-- Bots that run commands need `bubblewrap` and `socat` on Linux. Native Windows has no bots in this phase.
+- Bots that run commands need `bubblewrap` and `socat` on Linux, and a system where a user namespace can be made inside
+  bubblewrap: Claude Code's helper makes one for the command's pid and mount namespaces. Ubuntu's AppArmor rule for
+  bubblewrap (`bwrap-userns-restrict`) refuses it, and every command of a bot then fails (measured on Ubuntu 26.04 with
+  2.1.358, on 2026-12-28). The check asks for exactly that, so such a computer is told, not left with failing runs.
+  Native Windows has no bots in this phase.
 - A bot cannot run `git worktree add` or install git hooks itself; it asks Harnu for a worktree, and only a session
   that starts in that worktree can commit there.
 - `WebFetch` runs outside the sandbox and can open a TLS connection to a port on this computer. The operator accepted
@@ -263,8 +267,10 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
   - **Addresses that cannot be read stop no start** (the operator's decision, 2026-12-30). The session starts with loopback and the addresses that are known blocked, and without the SSH agent. A command can then
     reach a program here by an address Harnu does not know.
   - **Open on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
-    `127.0.0.2` or any other of them (measured on Linux, 2026-12-30, 2.1.358). No setting tried closes the range alone: in `deniedDomains`, `127.0.0.0/8` closes nothing of it, and
-    in the newer `sandbox.network.deny`, `127.*` closes every site. The SSH agent is closed on Linux, so this gives no sign-in with its keys. The probe's `gap-proxy-loop-*` rows show when it closes.
+    `127.0.0.2` or any other of them (measured with 2.1.358 on Ubuntu 26.04 on 2026-12-28, and on Linux again on 2026-12-30); one that listens on `127.0.0.1` only is not reached. No setting tried closes the range
+    alone: the sandbox judges a name by the range its address is in, but an address written out only by exact entries (sandbox-runtime 0.0.84). In `deniedDomains`, `127.0.0.0/8` and `127.*` close nothing of it, and
+    in the newer `sandbox.network.deny`, `127.*` closes every site. `127.0.0.1`, `localhost`, `127.1`, the mapped forms of `127.0.0.1` and names that lead to loopback are refused. The SSH agent is closed on Linux, so
+    this gives no sign-in with its keys. The probe's `gap-proxy-loop-*` rows show when it closes.
   - A redirect from a website to a local address is refused for the four targets tried on macOS; before, two of them got through.
 - The operator's own Claude settings, plugins and MCP servers do not load in Talk.
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
