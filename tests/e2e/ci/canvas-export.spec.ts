@@ -435,6 +435,9 @@ test.describe('canvas export: the board leaves the pane', () => {
     await page.keyboard.press('Enter')
     await expect.poll(clipboardPng, { timeout: STARTUP_TIMEOUT }).not.toBeNull()
     await expect(menu()).toBeHidden()
+    // The button is busy while the picture is drawn, and keeps the keyboard.
+    await expect(toast('Image copied').last()).toBeVisible()
+    await expect(button, 'the focus stays after an export').toBeFocused()
 
     // Esc with the menu open by the mouse closes the menu and leaves the tool alone.
     await pane().getByRole('button', { name: 'Hand', exact: false }).click()

@@ -2232,7 +2232,8 @@ useFocusRegion(props.pane.id, rootEl, {
         <Save :size="12" :stroke-width="1.5" />
       </button>
       <CanvasExportMenu
-        :disabled="state.status !== 'ready' || nodeCount === 0 || exporting"
+        :disabled="state.status !== 'ready' || nodeCount === 0"
+        :busy="exporting"
         @select="exportBoard"
       />
       <button
