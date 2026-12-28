@@ -1865,7 +1865,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'export_canvas',
     description:
-      'Write a Harnu canvas board as an image file, for a document or a message. It exports the SAVED board, drawn as the pane draws it, in the current theme over a solid background, with no toolbar, selection or grid, at 2 image pixels per board unit (less only when a side would pass 8192 px). The board itself is not changed. With no `out` the file is `exports/<board>.png` next to the board; an existing file there is replaced, and a failed export leaves it as it was. The answer is `path`, `format`, `bytes`, `width`, `height` and `scale`, with no picture: use `view_canvas` to look at a board. Refused, writing nothing: PATH_NOT_ALLOWED (`out` outside the folder also through a link, in .git or project memory, or not .png), FOLDER_NOT_ALLOWED, EMPTY_BOARD, UNKNOWN_ID, NO_WINDOW, PICTURE_TIMEOUT, PICTURE_FAILED, WRITE_FAILED, or the code of a missing or invalid board.',
+      'Write a Harnu canvas board as an image file, for a document or a message. It exports the SAVED board, drawn as the pane draws it, in the current theme over a solid background, with no toolbar, selection or grid. `png` has 2 image pixels per board unit (less only when a side would pass 8192 px). `svg` is one file that needs nothing else, in board units, whose `flow` arrows still move when it is shown as an image in a browser (they stand still under reduced motion); a mockup card in it needs a browser to show its text. The board itself is not changed. With no `out` the file is `exports/<board>.png` or `.svg` next to the board; an existing file there is replaced, and a failed export leaves it as it was. The answer is `path`, `format`, `bytes`, `width`, `height` and `scale`, with no picture: use `view_canvas` to look at a board. Refused, writing nothing: PATH_NOT_ALLOWED (`out` outside the folder also through a link, in .git or project memory, or not ending in the format), FOLDER_NOT_ALLOWED, EMPTY_BOARD, UNKNOWN_ID, NO_WINDOW, PICTURE_TIMEOUT, PICTURE_FAILED, WRITE_FAILED, or the code of a missing or invalid board.',
     inputSchema: z.object({
       folder: z
         .string()
@@ -1878,7 +1878,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .describe(
           'Canvas file, with the rules of draw_canvas. Defaults to .harnu/out/canvas/board.harnucanvas.json.'
         ),
-      format: z.enum(['png']).describe('The image format to write.'),
+      format: z.enum(['png', 'svg']).describe('The image format to write.'),
       ids: z
         .array(z.string().min(1))
         .min(1)
@@ -1891,7 +1891,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .min(1)
         .optional()
         .describe(
-          'File to write, relative to the folder or absolute inside it, ending in .png. Its folder is created.'
+          'File to write, relative to the folder or absolute inside it, ending in .png or .svg as `format` says. Its folder is created.'
         )
     }),
     mutates: true,

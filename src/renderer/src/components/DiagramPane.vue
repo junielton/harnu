@@ -1856,6 +1856,13 @@ async function save(): Promise<void> {
 
 // ── Export (design.md §6 "Diagram pane → Export menu") ───────────────────
 
+/** What the toast says of each way out. */
+const EXPORT_SAID: Record<CanvasExportChoice, { done: string; failed: string }> = {
+  copy: { done: 'diagramPane.export.copied', failed: 'diagramPane.export.copyFailed' },
+  png: { done: 'diagramPane.export.saved', failed: 'diagramPane.export.saveFailed' },
+  svg: { done: 'diagramPane.export.svgSaved', failed: 'diagramPane.export.svgSaveFailed' }
+}
+
 /**
  * The board as the pane shows it, unsaved edits and a name being typed included, drawn off screen
  * and copied or saved. It never writes the board file and never marks it dirty.
@@ -1866,26 +1873,27 @@ async function exportBoard(choice: CanvasExportChoice): Promise<void> {
   if (state.value.status !== 'ready' || !base || exporting.value) return
   exporting.value = true
   const path = filePath.value
-  const failed = t(`diagramPane.export.${choice === 'copy' ? 'copyFailed' : 'saveFailed'}`)
+  const said = EXPORT_SAID[choice]
   try {
     const picture = await drawBoardPicture({
       doc: currentDraft(base, undefined, 'live') as CanvasDocument,
       dir: dirname(path),
-      size: 'export'
+      size: 'export',
+      ...(choice === 'svg' ? { format: 'svg' as const } : {})
     })
     if (!picture.ok) throw new Error(picture.error)
     if (choice === 'copy') {
       const res = await window.api.canvasExportCopy(picture.data)
       if (!res.ok) throw new Error(res.error)
-      ui.pushToast({ kind: 'success', title: t('diagramPane.export.copied'), timeoutMs: 2500 })
+      ui.pushToast({ kind: 'success', title: t(said.done), timeoutMs: 2500 })
     } else {
-      const res = await window.api.canvasExportSave(path, picture.data)
+      const res = await window.api.canvasExportSave(path, picture.data, choice)
       if (!res.ok) throw new Error(res.error)
       // A cancelled dialog says nothing.
       if (res.saved === null) return
       ui.pushToast({
         kind: 'success',
-        title: t('diagramPane.export.saved'),
+        title: t(said.done),
         description: basename(res.saved),
         timeoutMs: 2500
       })
@@ -1893,7 +1901,7 @@ async function exportBoard(choice: CanvasExportChoice): Promise<void> {
   } catch (err) {
     ui.pushToast({
       kind: 'danger',
-      title: failed,
+      title: t(said.failed),
       description: err instanceof Error ? err.message : String(err)
     })
   } finally {

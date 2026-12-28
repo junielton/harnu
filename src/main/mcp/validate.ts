@@ -562,15 +562,15 @@ export function parseViewCanvas(input: unknown): ParseResult<ViewCanvasArgs> {
   return { ok: true, value: dropUndefined(parsed.data) as ViewCanvasArgs }
 }
 
-/** Validated args for `export_canvas` (canvas export S-1). */
+/** Validated args for `export_canvas` (canvas export). */
 export interface ExportCanvasArgs extends ViewCanvasArgs {
-  format: 'png'
+  format: 'png' | 'svg'
   /** Where to write, inside the folder; containment is decided by `resolveExportTarget`. */
   out?: string
 }
 
 const ExportCanvasSchema = ViewCanvasSchema.extend({
-  format: z.enum(['png']),
+  format: z.enum(['png', 'svg']),
   out: z.string().min(1).optional()
 })
 

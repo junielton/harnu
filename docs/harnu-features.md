@@ -1,4 +1,4 @@
-<!-- harnu-features v195 (2026-12-28) -->
+<!-- harnu-features v196 (2026-12-28) -->
 
 # You are running inside Harnu
 
@@ -241,15 +241,19 @@ is on the `observe` allowlist. It answers `ok: true` with `path`, `width`, `heig
 `problems`; refused with `ok: false` and `NO_WINDOW` (none, or still loading), `PICTURE_TIMEOUT` (10 s),
 `PICTURE_FAILED`, `EMPTY_BOARD`, `UNKNOWN_ID`, or a missing/invalid file's code.
 
-**`export_canvas({ folder, path?, format: 'png', ids?, out? })`** writes the SAVED board as a PNG, for a
-document or a message: 2 px per board unit (less only past 8192 px a side), current theme, solid
-background. `ids` draws only those nodes and the arrows between them (an arrow id means its two
+**`export_canvas({ folder, path?, format, ids?, out? })`** writes the SAVED board as an image, for a
+document or a message: current theme, solid background. `format: 'png'` is 2 px per board unit (less
+only past 8192 px a side). `format: 'svg'` is one self-contained file in board units whose `flow`
+arrows still move when a browser shows it (still under reduced motion); offer it for a README or a
+page. A mockup card's text in it needs a browser. `ids` draws only those nodes and the arrows between them (an arrow id means its two
 ends, a frame id the frame and what it is around). With no `out` the file is
-`exports/<board>.png` next to the board; `out` is a `.png` inside the folder. It replaces an earlier
+`exports/<board>.png` or `.svg` next to the board; `out` is a file inside the folder ending as
+`format` says. It replaces an earlier
 file and never changes the board. Answers `path`, `format`, `bytes`, `width`, `height`, `scale`, and no
 picture. Gated like `draw_canvas`; not on the `observe` allowlist. Refused, writing nothing:
 `PATH_NOT_ALLOWED`, `FOLDER_NOT_ALLOWED`, `WRITE_FAILED`, or a `view_canvas` code (timeout 60 s). The
-operator has the same in the pane's **Export board** button (**Copy image**, **Save PNG…**).
+operator has the same in the pane's **Export board** button (**Copy image**, **Save PNG…**, **Save
+animated SVG…**).
 
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
 ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it

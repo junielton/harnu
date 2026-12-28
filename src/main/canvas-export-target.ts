@@ -1,5 +1,5 @@
 /**
- * Where an exported image of a board may be written, and writing it (canvas export S-1). Node only,
+ * Where an exported image of a board may be written, and writing it (canvas export). Node only,
  * no electron: the `export_canvas` verb and the pane's Save share it.
  */
 
@@ -21,6 +21,15 @@ export function decodePng(data: unknown): Buffer | null {
   return bytes.subarray(0, 8).toString('latin1') === '\x89PNG\r\n\x1a\n' ? bytes : null
 }
 
+/** The SVG file `data` is the text of, or `null` when it is something else. */
+export function decodeSvg(data: unknown): Buffer | null {
+  return typeof data === 'string' && data.startsWith('<svg ') ? Buffer.from(data, 'utf8') : null
+}
+
+/** The two kinds of file a board is exported as, and how each reads what the window drew. */
+export type ExportFormat = 'png' | 'svg'
+export const EXPORT_DECODERS = { png: decodePng, svg: decodeSvg } as const
+
 export type ExportTarget = { ok: true; path: string } | { ok: false; error: string }
 
 /** `full` with the part of it that exists followed through every link; the rest stays as written. */
@@ -41,7 +50,7 @@ function physical(full: string): string {
  * every link followed, and the answer is that place: inside the folder, not in `.git` or project
  * memory, and ending in `.<ext>`.
  */
-export function resolveExportTarget(folder: string, out: string, ext: 'png'): ExportTarget {
+export function resolveExportTarget(folder: string, out: string, ext: ExportFormat): ExportTarget {
   const named = (p: string): boolean => p.toLowerCase().endsWith(`.${ext}`)
   if (!named(out)) return { ok: false, error: `\`out\` must end in .${ext}: ${out}` }
   // The containment check reads a backslash as a separator, so what is written does too.
