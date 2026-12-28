@@ -521,7 +521,7 @@ test.describe('canvas export: the board leaves the pane', () => {
     const started = Date.now()
     const hundred = await save(join(folder, 'hundred.png'))
     test.info().annotations.push({
-      type: 'export-100-nodes-ms',
+      type: 'large-board-export-ms',
       description: String(Date.now() - started)
     })
     expect(pngSize(hundred).width).toBeGreaterThan(4000)
