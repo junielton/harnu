@@ -65,27 +65,6 @@ describe('toX6Node — labels', () => {
   })
 })
 
-describe('toX6Node — the icon of a box', () => {
-  const colours = (tone?: string): { icon: unknown; outline: unknown } => {
-    const props = { icon: 'target', ...(tone ? { style: { tone } } : {}) }
-    const attrs = toX6Node(node({ props }), PALETTE).attrs as Record<
-      string,
-      Record<string, unknown>
-    >
-    return { icon: attrs.icon.stroke, outline: attrs.body.stroke }
-  }
-
-  it('draws in the quiet text colour where the outline is a border colour', () => {
-    expect(colours()).toEqual({ icon: PALETTE.text3, outline: PALETTE.border2 })
-    expect(colours('default')).toEqual({ icon: PALETTE.text3, outline: PALETTE.border2 })
-    expect(colours('muted')).toEqual({ icon: PALETTE.text3, outline: PALETTE.border })
-  })
-
-  it('takes the colour of a toned outline', () => {
-    expect(colours('green')).toEqual({ icon: PALETTE.green, outline: PALETTE.green })
-  })
-})
-
 describe('toX6Node — sizing and provenance', () => {
   it('falls back to the default box size when the document omits one', () => {
     const cell = toX6Node(node(), PALETTE)
@@ -615,6 +594,50 @@ describe('toX6Node — node styles (T536 U3)', () => {
     const other: CanvasPalette = { ...PALETTE, green: '#other-green' }
     expect(attrsOf(styled({ tone: 'green' })).body.stroke).toBe('#green')
     expect(attrsOf(styled({ tone: 'green' }), other).body.stroke).toBe('#other-green')
+  })
+})
+
+describe('toX6Node — icon colour (canvas map S-2)', () => {
+  type Attrs = Record<string, Record<string, unknown>>
+  const boxWith = (style?: Record<string, unknown>): Attrs =>
+    toX6Node(
+      node({
+        props: { icon: 'target', subtitle: 'approved by you', ...(style ? { style } : {}) }
+      }),
+      PALETTE
+    ).attrs as Attrs
+
+  it.each([
+    ['no style', undefined],
+    ['tone default', { tone: 'default' }],
+    ['a style with no tone', { strokeWidth: 'bold' }],
+    ['a tone this build does not know', { tone: 'teal' }]
+  ])('with %s the icon draws in --text-2', (_, style) => {
+    const attrs = boxWith(style)
+    expect(attrs.icon.stroke).toBe('#text2')
+    // Only the icon changes: the outline, the name and the subtitle stay as they were.
+    expect(attrs.body.stroke).toBe('#border2')
+    expect(attrs.text.fill).toBe('#text')
+    expect(attrs.sub.fill).toBe('#text3')
+  })
+
+  it.each([
+    ['accent', '#accent'],
+    ['green', '#green'],
+    ['amber', '#warning'],
+    ['red', '#red'],
+    ['blue', '#blue'],
+    ['purple', '#purple']
+  ])('tone %s: the icon keeps the outline colour', (tone, colour) => {
+    const attrs = boxWith({ tone })
+    expect(attrs.icon.stroke).toBe(colour)
+    expect(attrs.body.stroke).toBe(colour)
+  })
+
+  it('with tone muted the icon draws in --text-3 and the outline stays a border colour', () => {
+    const attrs = boxWith({ tone: 'muted' })
+    expect(attrs.icon.stroke).toBe('#text3')
+    expect(attrs.body.stroke).toBe('#border')
   })
 })
 

@@ -307,8 +307,6 @@ function contentBox(
   const { subtitle, icon } = content
   const style = readCanvasStyle(node.props, node.shape)
   const align = style.align as BoxAlign | undefined
-  // A box with no tone outlines itself in a border colour, too faint for a thin glyph.
-  const faintOutline = !style.tone || style.tone === 'default' || style.tone === 'muted'
   const part = (name: BoxPart['part']): BoxPart => ({
     part: name,
     icon: icon !== null,
@@ -391,7 +389,13 @@ function contentBox(
             icon: {
               harnuBox: part('icon'),
               fill: 'none',
-              stroke: faintOutline ? palette.text3 : body.stroke,
+              // With no tone or `muted` the outline is a border token, too faint for a glyph.
+              stroke:
+                style.tone === 'muted'
+                  ? palette.text3
+                  : !style.tone || style.tone === 'default'
+                    ? palette.text2
+                    : body.stroke,
               strokeWidth: 2,
               strokeLinecap: 'round',
               strokeLinejoin: 'round',
