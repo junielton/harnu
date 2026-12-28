@@ -68,7 +68,10 @@ async function openMenu(focusFirst: boolean): Promise<void> {
   focusedIndex.value = 0
   await nextTick()
   measure()
-  if (focusFirst) focusItem(0)
+  if (!focusFirst) return
+  // Until the place is in the DOM the menu is hidden, and a hidden row takes no focus.
+  await nextTick()
+  if (open.value) focusItem(0)
 }
 
 function close(restore: boolean, toPage = false): void {
