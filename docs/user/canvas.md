@@ -281,6 +281,19 @@ Saving also keeps any extra data stored inside an arrow's `props`. If an arrow i
 
 If a save is refused, the pane says why and **the file on disk is left exactly as it was** — your work is still in front of you, nothing was half-written. The usual reason is something the board cannot represent; see the refusal table below.
 
+## Saving a picture of the board
+
+The **Export board** button in the pane's header (next to Reload) turns the board into an image you can paste into a document or a message:
+
+- **Copy image** puts the picture on your clipboard.
+- **Save PNG…** opens your system's save dialog and proposes the board's name.
+
+The picture is the whole board as you see it, **unsaved edits included**, in your current theme on a solid background. The toolbar, your selection, the connection dots and the grid are left out, and your zoom and scroll position do not matter. It has 2 pixels per board unit; a very large board gets less, so that neither side passes 8192 pixels. Exporting does not save the board and does not change its file.
+
+A toast says when it worked, or why it did not. The button is greyed out while the board is empty.
+
+A session can write the same PNG with `export_canvas`, from the last **saved** board: next to the board in an `exports/` folder, or at a path inside the project folder that it chooses. An earlier file at that path is replaced.
+
 ## When the file changes while you have it open
 
 Harnu watches the file. What happens next depends on whether you have unsaved edits:
