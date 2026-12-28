@@ -24,6 +24,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Harnu again says why a bot's session did not start on newer Linux systems**, such as Ubuntu 26.04, where the system adds a line of its own to the error.
 - **A bot no longer shows as blocked right after you confirm where its linked folder leads.**
 
+## 2026-12-28
+
+### Fixed
+
+- **On Ubuntu, Harnu now says when bots cannot run commands.** Ubuntu's own rule for bubblewrap lets it start but stops Claude Code's sandbox inside it, so every command of a bot failed while Harnu showed nothing wrong. Now a routine that makes changes is paused with the reason, and a Talk is read only and says so. [Bots on Ubuntu](docs/user/automations.md#bots-on-ubuntu) has what to change.
+
 ## 2026-12-26
 
 ### Added
