@@ -10,6 +10,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-28
+
+### Added
+
+- **Save or copy a canvas board as a PNG.** The canvas pane has a new **Export board** button with **Copy image** and **Save PNG…**. The picture is the whole board as you see it, unsaved edits included, in your theme, without the toolbar, selection or grid, and sharp enough for a document
+- **Sessions can write a board as a PNG** with the new `export_canvas` tool, next to the board or anywhere inside the folder
+
 ## 2026-12-24
 
 ### Changed
