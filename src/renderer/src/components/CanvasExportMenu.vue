@@ -15,7 +15,12 @@ import { placeStripMenu } from '../lib/strip-menus'
 
 export type CanvasExportChoice = 'copy' | 'png'
 
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{
+  /** Nothing to export. */
+  disabled: boolean
+  /** An export is being drawn: it reads as disabled and does nothing, but keeps the focus. */
+  busy: boolean
+}>()
 const emit = defineEmits<{ select: [choice: CanvasExportChoice] }>()
 
 const { t } = useI18n()
@@ -30,6 +35,8 @@ const keyboard = useKeyboardReturn()
 
 useNativeOverlay(`canvas-export-menu-${useId()}`, menuRef)
 onClickOutside(menuRef, () => close(false), { ignore: [triggerRef] })
+
+const off = computed(() => props.disabled || props.busy)
 
 const rows = computed<{ id: CanvasExportChoice; label: string; icon: Component }[]>(() => [
   { id: 'copy', label: t('diagramPane.export.copy'), icon: Copy },
@@ -55,6 +62,7 @@ function focusItem(index: number): void {
 }
 
 async function openMenu(focusFirst: boolean): Promise<void> {
+  if (off.value) return
   keyboard.take(!focusFirst)
   open.value = true
   focusedIndex.value = 0
@@ -129,12 +137,9 @@ function listen(on: boolean): void {
   }
 }
 watch(open, listen)
-watch(
-  () => props.disabled,
-  (disabled) => {
-    if (disabled) close(false)
-  }
-)
+watch(off, (now) => {
+  if (now) close(false)
+})
 onBeforeUnmount(() => listen(false))
 </script>
 
@@ -144,7 +149,7 @@ onBeforeUnmount(() => listen(false))
     type="button"
     class="flex shrink-0 items-center justify-center rounded transition"
     :class="
-      disabled
+      off
         ? 'cursor-default text-text-disabled hover:bg-transparent'
         : open
           ? 'bg-surface-2 text-text'
@@ -152,6 +157,7 @@ onBeforeUnmount(() => listen(false))
     "
     style="width: 18px; height: 18px"
     :disabled="disabled"
+    :aria-disabled="off"
     :title="$t('diagramPane.export.label')"
     :aria-label="$t('diagramPane.export.label')"
     aria-haspopup="menu"

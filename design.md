@@ -6755,8 +6755,9 @@ land, and the pane states what it is by showing a **read-only** badge until then
 7. **export** button (`image-down`, 12px in an 18×18px target, `--text-3` → `--text` on
    `--surface-2`; `bg-surface-2 text-text` while its menu is open) — "Export board", opens
    the menu below. `--text-disabled` + `disabled` when the board has no node, while it is
-   loading or failed to load, and while an export is being drawn. Neither state changes its
-   box, so no neighbour ever moves;
+   loading or failed to load. While an export is being drawn it looks the same and does
+   nothing, with `aria-disabled` rather than `disabled` so it keeps the focus. Neither state
+   changes its box, so no neighbour ever moves;
 8. **reload** button (`rotate-ccw`, 12px in an 18×18px target, `--text-3` → `--text` on
    `--surface-2`) — re-reads the file from disk;
 9. **maximize** button (inherited, unchanged);
