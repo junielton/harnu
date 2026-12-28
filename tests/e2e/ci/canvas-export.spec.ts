@@ -363,54 +363,82 @@ function linesIn(root: Element): Line[] {
   })
 }
 
+type LineBox = { text: string; left: number; right: number; y: number }
+
 /**
  * Where each line of text stands, edge to edge, in the board's units. A line written right to left
  * starts at its right edge, so both edges are read from every character. The characters XML refuses
  * are left out: the file does not hold them. Writing direction can put one that starts a line in
  * the middle of it; the file closes that room, on the side away from the point the line hangs from.
  */
-function boxesIn(root: Element): { text: string; left: number; right: number; y: number }[] {
+function boxesIn(root: Element): LineBox[] {
   const toRoot = (root as SVGGraphicsElement).getScreenCTM()!.inverse()
-  // A tab and the two line breaks are the only control characters XML takes.
+  // XML takes a tab and the two line breaks of the control characters, and no half of a pair.
   const refused = (char: string): boolean => {
-    const code = char.charCodeAt(0)
-    return (code < 0x20 && ![0x9, 0xa, 0xd].includes(code)) || code === 0xfffe || code === 0xffff
+    const code = char.codePointAt(0)!
+    if (code < 0x20) return ![0x9, 0xa, 0xd].includes(code)
+    return (code >= 0xd800 && code <= 0xdfff) || code === 0xfffe || code === 0xffff
   }
   return [...root.querySelectorAll('text')].flatMap((text) => {
     const spans = [...text.querySelectorAll(':scope > tspan')]
     return (spans.length ? spans : [text])
       .map((el) => el as SVGTextContentElement)
       .filter((el) => (el.textContent ?? '').trim() && getComputedStyle(el).fillOpacity !== '0')
-      .map((el) => {
+      .flatMap((el) => {
         const matrix = toRoot.multiply(el.getScreenCTM()!)
-        const held = [...el.textContent!].join('')
         const edges: number[] = []
         const dropped: { left: number; right: number }[] = []
-        for (let i = 0; i < held.length; i++) {
-          const box = el.getExtentOfChar(i)
+        const kept: string[] = []
+        let at = 0
+        // The browser does not count a form feed as a character.
+        for (const char of el.textContent!.split('\f').join('')) {
+          const box = el.getExtentOfChar(at)
+          at += char.length
           const xs = [box.x, box.x + box.width].map(
             (x) => new DOMPoint(x, box.y).matrixTransform(matrix).x
           )
-          if (refused(held[i])) dropped.push({ left: xs[0], right: xs[1] })
-          else edges.push(...xs)
+          if (refused(char)) dropped.push({ left: xs[0], right: xs[1] })
+          else {
+            kept.push(char)
+            edges.push(...xs)
+          }
         }
         const left = Math.min(...edges)
         const right = Math.max(...edges)
+        // A line with no room of its own shows nothing.
+        if (!(right - left > 0.01)) return []
         const gap = dropped
           .filter((room) => room.left > left - 0.1 && room.right < right + 0.1)
           .reduce((sum, room) => sum + room.right - room.left, 0)
         const share = { middle: 0.5, end: 1 }[getComputedStyle(el).textAnchor] ?? 0
-        return {
-          text: held
-            .split('')
-            .filter((char) => !refused(char))
-            .join('')
-            .replace(/\u00a0/g, ' '),
-          left: left + gap * share,
-          right: right - gap * (1 - share),
-          y: el.getStartPositionOfChar(0).matrixTransform(matrix).y
-        }
+        return [
+          {
+            text: kept.join('').replace(/\u00a0/g, ' '),
+            left: left + gap * share,
+            right: right - gap * (1 - share),
+            y: el.getStartPositionOfChar(0).matrixTransform(matrix).y
+          }
+        ]
       })
+  })
+}
+
+/** The lines of `drawn` that `shown` does not have within 1 unit, with how far off they are. */
+function movedLines(drawn: LineBox[], shown: LineBox[]): object[] {
+  return drawn.flatMap((line) => {
+    // Two lines may read alike once the refused characters are gone: take the nearest.
+    const off = (other: LineBox): number =>
+      Math.abs(other.left - line.left) +
+      Math.abs(other.right - line.right) +
+      Math.abs(other.y - line.y) * 10
+    const same = shown.filter((l) => l.text === line.text).sort((a, b) => off(a) - off(b))[0]
+    if (!same) return [{ text: line.text, missing: true }]
+    const stays = (['left', 'right', 'y'] as const).every(
+      (edge) => Math.abs(same[edge] - line[edge]) < 1
+    )
+    if (stays) return []
+    const by = (edge: 'left' | 'right' | 'y'): number => Math.round(same[edge] - line[edge])
+    return [{ text: line.text, left: by('left'), right: by('right'), y: by('y') }]
   })
 }
 
@@ -1456,27 +1484,177 @@ test.describe('canvas export: the board leaves the pane', () => {
       try {
         const shown = await browser.page.locator('body > svg').evaluate(boxesIn)
         expect(shown.map((l) => l.text).sort()).toEqual(drawn.map((l) => l.text).sort())
-        const moved = drawn.flatMap((line) => {
-          // Two lines may read alike once the refused characters are gone: take the nearest.
-          const off = (other: typeof line): number =>
-            Math.max(Math.abs(other.left - line.left), Math.abs(other.right - line.right)) +
-            Math.abs(other.y - line.y)
-          const same = shown.filter((l) => l.text === line.text).sort((a, b) => off(a) - off(b))[0]
-          const by = {
-            text: line.text,
-            left: Math.round(same.left - line.left),
-            right: Math.round(same.right - line.right),
-            y: Math.round(same.y - line.y)
-          }
-          const stays = ['left', 'right', 'y'].every(
-            (edge) => Math.abs(same[edge as 'left'] - line[edge as 'left']) < 1
-          )
-          return stays ? [] : [by]
-        })
+        const moved = movedLines(drawn, shown)
         expect(moved, font || 'as saved').toEqual([])
       } finally {
         await browser.close()
         server.close()
+      }
+    }
+  })
+
+  test('no character in a label stops the export', async () => {
+    const codes = (from: number, to: number): number[] =>
+      Array.from({ length: to - from + 1 }, (_, i) => from + i)
+    const odd: [string, string][] = [
+      ...[
+        ...codes(0x00, 0x1f),
+        ...codes(0x7f, 0x9f),
+        0xad,
+        ...codes(0x200b, 0x200f),
+        ...codes(0x2028, 0x202e),
+        ...codes(0x2060, 0x2069),
+        0xfeff,
+        0xfffe,
+        0xffff
+      ].map((code): [string, string] => [
+        code.toString(16).padStart(4, '0'),
+        String.fromCharCode(code)
+      ]),
+      ['half', '\ud800'],
+      ['family', '\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67'],
+      ['mark', 'e\u0301']
+    ]
+    const labels = [
+      ...odd.flatMap(([name, char]) => [`${char}s${name}`, `m${char}${name}`, `e${name}${char}`]),
+      'two  spaces',
+      'a\ttab',
+      // Lines of nothing but such characters.
+      '\f\f',
+      '\u0001\u0002',
+      '\u200b\u200b',
+      '\u0007\f\u001b',
+      'above\n\f\nbelow'
+    ]
+    writeBoard(
+      'sweep',
+      [
+        ...labels.map((label, i) => ({
+          id: `t${i}`,
+          x: (i % 6) * 200,
+          y: Math.floor(i / 6) * 40,
+          width: 180,
+          height: 24,
+          shape: 'text',
+          label
+        })),
+        {
+          id: 'boxed',
+          x: 1240,
+          y: 40,
+          width: 200,
+          height: 80,
+          label: 'ab\fcd',
+          props: { subtitle: 'sub\ftitle', icon: 'user' }
+        },
+        { id: 'far', x: 1640, y: 40, width: 120, height: 80, label: '\fledger' },
+        {
+          id: 'phase',
+          x: 1220,
+          y: 0,
+          width: 240,
+          height: 140,
+          shape: 'frame',
+          label: 'na\fme',
+          props: { around: ['boxed'] }
+        }
+      ],
+      [{ id: 'e1', source: 'boxed', target: 'far', label: 'ar\frow\f' }]
+    )
+    await open('sweep')
+    const drawn = await pane().locator('.x6-graph-svg-viewport').evaluate(boxesIn)
+    expect(drawn.length).toBeGreaterThan(odd.length * 2.5)
+
+    const res = await mcp.call('export_canvas', { folder, path: boardPath('sweep'), format: 'svg' })
+    expect(res, JSON.stringify(res)).toMatchObject({ ok: true })
+    const svg = readFileSync(String(res.path), 'utf8')
+    const broken = await page.evaluate(
+      (text) =>
+        new DOMParser().parseFromString(text, 'image/svg+xml').querySelector('parsererror')
+          ?.textContent ?? '',
+      svg
+    )
+    expect(broken).toBe('')
+
+    const { url, server } = await serve({
+      '/': `<!doctype html><meta charset="utf-8"><style>body { margin: 0 }</style>${svg}`
+    })
+    const browser = await plainBrowser(`${url}/`, { width: 1200, height: 800 })
+    try {
+      const shown = await browser.page.locator('body > svg').evaluate(boxesIn)
+      expect(movedLines(drawn, shown)).toEqual([])
+    } finally {
+      await browser.close()
+      server.close()
+    }
+
+    // The other pictures of the same board.
+    for (const call of [
+      mcp.call('export_canvas', { folder, path: boardPath('sweep'), format: 'png' }),
+      mcp.call('view_canvas', { folder, path: boardPath('sweep') })
+    ]) {
+      expect(await call).toMatchObject({ ok: true })
+    }
+  })
+
+  test('a line that cannot be measured does not stop the export', async () => {
+    writeBoard('unmeasured', [
+      { id: 'a', x: 0, y: 0, width: 220, height: 90, label: 'first line\nboom goes here' },
+      { id: 'b', x: 300, y: 0, width: 220, height: 90, label: 'another box' }
+    ])
+    // The browser's own measuring throws for one line: first its characters, then its box too.
+    const plant = (box: boolean): Promise<void> =>
+      page.evaluate((alsoBox) => {
+        const names = ['getExtentOfChar', 'getStartPositionOfChar', 'getSubStringLength']
+        const kept: [object, string, unknown][] = []
+        const fail = (proto: object, name: string): void => {
+          const real = (proto as Record<string, (...args: unknown[]) => unknown>)[name]
+          kept.push([proto, name, real])
+          ;(proto as Record<string, unknown>)[name] = function (this: Element, ...args: unknown[]) {
+            const line = this.localName === 'tspan' && this.textContent!.includes('boom')
+            if (line) throw new DOMException('planted', 'IndexSizeError')
+            return real.apply(this, args)
+          }
+        }
+        const text = SVGTextContentElement.prototype
+        if (!alsoBox) fail(text, names[0])
+        else for (const name of names) fail(text, name)
+        if (alsoBox) fail(SVGGraphicsElement.prototype, 'getBBox')
+        ;(window as { unplant?: () => void }).unplant = () => {
+          for (const [proto, name, real] of kept.reverse()) {
+            ;(proto as Record<string, unknown>)[name] = real
+          }
+        }
+      }, box)
+
+    await open('unmeasured')
+    const drawn = await pane().locator('.x6-graph-svg-viewport').evaluate(boxesIn)
+
+    for (const alsoBox of [false, true]) {
+      await plant(alsoBox)
+      try {
+        const res = await mcp.call('export_canvas', {
+          folder,
+          path: boardPath('unmeasured'),
+          format: 'svg',
+          out: `unmeasured-${alsoBox}.svg`
+        })
+        expect(res, JSON.stringify(res)).toMatchObject({ ok: true })
+        const svg = readFileSync(String(res.path), 'utf8')
+        const { url, server } = await serve({
+          '/': `<!doctype html><meta charset="utf-8"><style>body { margin: 0 }</style>${svg}`
+        })
+        const browser = await plainBrowser(`${url}/`, svgSize(svg))
+        try {
+          const shown = await browser.page.locator('body > svg').evaluate(boxesIn)
+          expect(shown).toHaveLength(3)
+          expect(movedLines(drawn, shown), `box too: ${alsoBox}`).toEqual([])
+        } finally {
+          await browser.close()
+          server.close()
+        }
+      } finally {
+        await page.evaluate(() => (window as { unplant?: () => void }).unplant!())
       }
     }
   })
