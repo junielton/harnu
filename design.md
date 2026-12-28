@@ -6786,10 +6786,11 @@ button, right edges aligned, and is held inside the window. Rows, in order:
   committed first. Exporting never writes the board file and never marks it dirty.
 - **The SVG.** The same board as the PNG, drawn from the same copy of the graph, as a file that
   needs nothing else: `width`, `height` and `viewBox` in board units (scale 1), the solid `--bg`,
-  the theme's colours written as values (no `var()`), board images as data inside it (an SVG image
-  as a PNG of itself). The arrows that move in the pane move in the file (`canvas-flow`'s dashes,
-  period and duration) and stand still under reduced motion. Every line of canvas text carries
-  its drawn width, so another font stays inside its shape; a card's text is HTML and wraps in the
+  the theme's colours written as values (no `var()`), board images as data inside it, each drawn
+  again so nothing written inside the picture goes along (PNG, or JPEG from a JPEG; an SVG or GIF
+  image becomes a still PNG). The arrows that move in the pane move in the file (`canvas-flow`'s dashes,
+  period and duration) and stand still under reduced motion. Every line of canvas text is a `<text>`
+  of its own that carries its drawn width, so another font stays inside its shape; a card's text is HTML and wraps in the
   card's own box.
 - **Result.** A success toast (`Image copied`, `PNG saved` or `SVG saved`, the last two with the
   file name under it). A failure is a danger toast that says why. Cancelling the save dialog says
