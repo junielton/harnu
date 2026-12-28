@@ -6771,10 +6771,11 @@ All header buttons `@mousedown.stop` so they never start a pane resize.
 13px `--text-3` icon and a 12px label, `bg-surface-2` on hover and focus. It opens 4px under the
 button, right edges aligned, and is held inside the window. Rows, in order:
 
-| Row          | Icon         | Does                                                    |
-| ------------ | ------------ | ------------------------------------------------------- |
-| `Copy image` | `copy`       | puts the board's picture on the clipboard               |
-| `Save PNG…`  | `image-down` | opens the system's save dialog, proposing `<board>.png` |
+| Row                  | Icon         | Does                                                    |
+| -------------------- | ------------ | ------------------------------------------------------- |
+| `Copy image`         | `copy`       | puts the board's picture on the clipboard               |
+| `Save PNG…`          | `image-down` | opens the system's save dialog, proposing `<board>.png` |
+| `Save animated SVG…` | `image-play` | opens the system's save dialog, proposing `<board>.svg` |
 
 - **Keyboard.** `Enter`, `Space` or `ArrowDown` on the button opens it with the first row
   focused; `ArrowUp` / `ArrowDown` wrap, `Home` / `End` jump, `Enter` or `Space` picks, `Esc`
@@ -6783,8 +6784,16 @@ button, right edges aligned, and is held inside the window. Rows, in order:
   current theme over its solid `--bg`, with no toolbar, selection, ports or dot grid, at 2 image
   pixels per board unit (less only when a side would pass 8192px). A name being typed is
   committed first. Exporting never writes the board file and never marks it dirty.
-- **Result.** A success toast (`Image copied`, or `PNG saved` with the file name under it). A
-  failure is a danger toast that says why. Cancelling the save dialog says nothing.
+- **The SVG.** The same board as the PNG, drawn from the same copy of the graph, as a file that
+  needs nothing else: `width`, `height` and `viewBox` in board units (scale 1), the solid `--bg`,
+  the theme's colours written as values (no `var()`), board images as data inside it (an SVG image
+  as a PNG of itself). The arrows that move in the pane move in the file (`canvas-flow`'s dashes,
+  period and duration) and stand still under reduced motion. Every line of canvas text carries
+  its drawn width, so another font stays inside its shape; a card's text is HTML and wraps in the
+  card's own box.
+- **Result.** A success toast (`Image copied`, `PNG saved` or `SVG saved`, the last two with the
+  file name under it). A failure is a danger toast that says why. Cancelling the save dialog says
+  nothing.
 
 The **stale-on-disk banner** is the existing one (§Stale-on-disk banner):
 `bg-warning/10 text-warning` replacing the filename row, with a `Reload` action routed
