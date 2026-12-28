@@ -63,6 +63,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
 
+### Fixed
+
+- **On Ubuntu, Harnu now says when bots cannot run commands.** Ubuntu's own rule for bubblewrap lets it start but stops Claude Code's sandbox inside it, so every command of a bot failed while Harnu showed nothing wrong. Now a routine that makes changes is paused with the reason, and a Talk is read only and says so. [Bots on Ubuntu](docs/user/automations.md#bots-on-ubuntu) has what to change.
+
 ## 2026-12-26
 
 ### Added

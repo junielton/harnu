@@ -344,7 +344,8 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
 - **No sandbox, second line.** Linux with something missing: `noSandboxLinux` with the command for the
   package manager found first: `sudo apt-get install bubblewrap socat`, `sudo dnf install bubblewrap socat`,
   `sudo pacman -S bubblewrap socat`, `sudo zypper install bubblewrap socat`; with none of them,
-  "bubblewrap, socat". Linux where `bwrap` does not start: `cannotStart`. Its Needs you row has Copy
+  "bubblewrap, socat". Linux where `bwrap` does not start, or starts and lets no user
+  namespace be made inside it (Claude Code's helper needs one; asked with `unshare`, skipped where that is missing): `cannotStart`. Its Needs you row has Copy
   command, when there is a command, and **Try again**, which runs the check now.
 
 ## 5 · The probe (S-1, S-3, S-7)
