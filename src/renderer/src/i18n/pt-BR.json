@@ -357,6 +357,15 @@
     },
     "save": "Salvar canvas",
     "saved": "Canvas salvo",
+    "export": {
+      "label": "Exportar quadro",
+      "copy": "Copiar imagem",
+      "savePng": "Salvar PNG…",
+      "copied": "Imagem copiada",
+      "saved": "PNG salvo",
+      "copyFailed": "Não deu para copiar a imagem",
+      "saveFailed": "Não deu para salvar o PNG"
+    },
     "imageFailed": "Não deu para adicionar essa imagem.",
     "undo": "Desfazer",
     "redo": "Refazer",

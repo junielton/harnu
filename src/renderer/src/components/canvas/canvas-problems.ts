@@ -299,6 +299,21 @@ export function nodesOf(geometry: BoardGeometry, ids: readonly string[]): Set<st
   )
 }
 
+/**
+ * The cells an export of `ids` draws: those nodes (an arrow's id stands for its two ends, a
+ * frame's for itself and what it is around) and the arrows between them.
+ */
+export function cellsShownFor(geometry: BoardGeometry, ids: readonly string[]): Set<string> {
+  const shown = nodesOf(geometry, ids)
+  for (const node of geometry.nodes) {
+    if (node.around && shown.has(node.id)) for (const id of node.around) shown.add(id)
+  }
+  for (const arrow of geometry.arrows) {
+    if (shown.has(arrow.source) && shown.has(arrow.target)) shown.add(arrow.id)
+  }
+  return shown
+}
+
 /** The problems that name at least one node of `ids`, directly or as an arrow's end. */
 export function problemsForIds(
   problems: readonly CanvasProblem[],
@@ -312,7 +327,10 @@ export function problemsForIds(
 // ── The area a picture covers ─────────────────────────────────────────────────
 
 const MARGIN = 24
+/** A session's picture: small enough to hand a model. */
 const LONGEST = 1568
+/** An exported image: sharp, and only smaller when a side would pass this. */
+const EXPORT_LONGEST = 8192
 const MAX_SCALE = 2
 
 export interface PictureFrame extends RouteBox {
@@ -321,11 +339,11 @@ export interface PictureFrame extends RouteBox {
   pixels: { width: number; height: number }
 }
 
-/** `area` with 24 units around it, and the size its picture comes out. */
-export function pictureFrame(area: RouteBox): PictureFrame {
+/** `area` with 24 units around it, at most 2 image pixels per unit and `longest` pixels a side. */
+function frameOf(area: RouteBox, longest: number): PictureFrame {
   const width = area.width + 2 * MARGIN
   const height = area.height + 2 * MARGIN
-  const scale = Math.min(MAX_SCALE, LONGEST / Math.max(width, height))
+  const scale = Math.min(MAX_SCALE, longest / Math.max(width, height))
   return {
     x: area.x - MARGIN,
     y: area.y - MARGIN,
@@ -339,3 +357,9 @@ export function pictureFrame(area: RouteBox): PictureFrame {
     }
   }
 }
+
+/** The area and size of the picture a session gets. */
+export const pictureFrame = (area: RouteBox): PictureFrame => frameOf(area, LONGEST)
+
+/** The area and size of an image the operator or a session exports. */
+export const exportFrame = (area: RouteBox): PictureFrame => frameOf(area, EXPORT_LONGEST)

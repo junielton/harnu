@@ -170,6 +170,7 @@ import { registerUnsavedDraftsIpc, watchRendererReset } from './unsaved-drafts'
 import { guardDevToolsReload } from './devtools-guard'
 import { registerMarkdownWatchHandlers, closeAllMarkdownWatchers } from './markdown-watch'
 import { registerCanvasAssetHandlers } from './canvas-assets'
+import { registerCanvasExportHandlers } from './canvas-export-ipc'
 import { registerCanvasReadHandlers } from './canvas-read'
 import { registerCanvasWriteHandlers } from './canvas-write'
 import { registerCanvasWatchHandlers, closeAllCanvasWatchers } from './canvas-watch'
@@ -797,6 +798,7 @@ app.whenReady().then(async () => {
   // T218 U6: the pane's paste/drop path externalises image bytes into the
   // canvas's `assets/` dir through the SAME server-side pipeline the verb uses.
   registerCanvasAssetHandlers()
+  registerCanvasExportHandlers()
   registerCanvasWatchHandlers(() => mainWindow)
   // T87: WORKTREE.md creator. Probes a repo (lockfiles/.env/node_modules/default
   // branch) and writes a heuristic, human-reviewable manifest PROPOSAL at the repo

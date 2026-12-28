@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { Minus, Plus, Redo2, RotateCcw, Save, Scan, Shapes, Undo2 } from '@lucide/vue'
 import { ObjectExt, type Cell, type Graph, type Node } from '@antv/x6'
 import CanvasToolbar from './CanvasToolbar.vue'
+import CanvasExportMenu, { type CanvasExportChoice } from './CanvasExportMenu.vue'
+import { drawBoardPicture } from '../lib/canvas-picture'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useThemeStore } from '../stores/theme'
@@ -196,6 +198,9 @@ const staleOnDisk = ref(false)
 const canUndo = ref(false)
 const canRedo = ref(false)
 const saving = ref(false)
+const exporting = ref(false)
+/** Nodes on the live graph, saved or not: a board with none has nothing to export. */
+const nodeCount = ref(0)
 
 /**
  * Suppresses dirty-tracking while the PANE — not the operator — mutates the
@@ -319,6 +324,8 @@ function wireEditing(g: Graph): void {
   g.on('cell:removed', touched)
   g.on('cell:change:*', touched)
   g.on('history:change', refreshHistoryFlags)
+  g.on('cell:added', syncNodeCount)
+  g.on('cell:removed', syncNodeCount)
 
   // Ports are hidden until the pointer is on the node that owns them — see
   // `canvas-cells.ts`. The toggle writes a cell prop, so it MUST go through
@@ -380,6 +387,10 @@ function refreshHistoryFlags(): void {
   const g = graph.value
   canUndo.value = g ? g.canUndo() : false
   canRedo.value = g ? g.canRedo() : false
+}
+
+function syncNodeCount(): void {
+  nodeCount.value = graph.value?.getNodes().length ?? 0
 }
 
 /** Every id currently in play — what a new element must be minted against. */
@@ -1546,6 +1557,7 @@ async function draw(source: CanvasDocument, fit = false): Promise<void> {
     await fitBelowToolbar(g)
   }
   syncZoom()
+  syncNodeCount()
   refreshHistoryFlags()
 }
 
@@ -1839,6 +1851,53 @@ async function save(): Promise<void> {
     ui.pushToast({ kind: 'success', title: t('diagramPane.saved'), timeoutMs: 2500 })
   } else {
     ui.pushToast({ kind: 'danger', title: t(errorKey(res.code)) })
+  }
+}
+
+// ── Export (design.md §6 "Diagram pane → Export menu") ───────────────────
+
+/**
+ * The board as the pane shows it, unsaved edits and a name being typed included, drawn off screen
+ * and copied or saved. It never writes the board file and never marks it dirty.
+ */
+async function exportBoard(choice: CanvasExportChoice): Promise<void> {
+  if (rename.value) commitRename()
+  const base = doc.value
+  if (state.value.status !== 'ready' || !base || exporting.value) return
+  exporting.value = true
+  const path = filePath.value
+  const failed = t(`diagramPane.export.${choice === 'copy' ? 'copyFailed' : 'saveFailed'}`)
+  try {
+    const picture = await drawBoardPicture({
+      doc: currentDraft(base, undefined, 'live') as CanvasDocument,
+      dir: dirname(path),
+      size: 'export'
+    })
+    if (!picture.ok) throw new Error(picture.error)
+    if (choice === 'copy') {
+      const res = await window.api.canvasExportCopy(picture.data)
+      if (!res.ok) throw new Error(res.error)
+      ui.pushToast({ kind: 'success', title: t('diagramPane.export.copied'), timeoutMs: 2500 })
+    } else {
+      const res = await window.api.canvasExportSave(path, picture.data)
+      if (!res.ok) throw new Error(res.error)
+      // A cancelled dialog says nothing.
+      if (res.saved === null) return
+      ui.pushToast({
+        kind: 'success',
+        title: t('diagramPane.export.saved'),
+        description: basename(res.saved),
+        timeoutMs: 2500
+      })
+    }
+  } catch (err) {
+    ui.pushToast({
+      kind: 'danger',
+      title: failed,
+      description: err instanceof Error ? err.message : String(err)
+    })
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -2172,6 +2231,10 @@ useFocusRegion(props.pane.id, rootEl, {
       >
         <Save :size="12" :stroke-width="1.5" />
       </button>
+      <CanvasExportMenu
+        :disabled="state.status !== 'ready' || nodeCount === 0 || exporting"
+        @select="exportBoard"
+      />
       <button
         class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
         style="width: 18px; height: 18px"

@@ -357,6 +357,15 @@
     },
     "save": "Save canvas",
     "saved": "Canvas saved",
+    "export": {
+      "label": "Export board",
+      "copy": "Copy image",
+      "savePng": "Save PNG…",
+      "copied": "Image copied",
+      "saved": "PNG saved",
+      "copyFailed": "Couldn't copy the image",
+      "saveFailed": "Couldn't save the PNG"
+    },
     "imageFailed": "Couldn't add that image.",
     "undo": "Undo",
     "redo": "Redo",
