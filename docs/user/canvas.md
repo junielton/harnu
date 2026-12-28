@@ -295,7 +295,7 @@ A toast says when it worked, or why it did not. The button is greyed out while t
 
 ### The animated SVG
 
-The file needs nothing else: your pictures are inside it, and it runs no script and links to nothing. The arrows that move on the board (only the first eight, as on the board) move in the file, and stand still for a reader who asked their system for reduced motion.
+The file needs nothing else: your pictures are inside it, and it runs no script and links to nothing. Each picture is drawn again for the file, so what a camera or an editor wrote inside it (where it was taken, a folder on your computer) is left behind; a GIF becomes a still picture, and the file can be larger than with the originals. The arrows that move on the board (only the first eight, as on the board) move in the file, and stand still for a reader who asked their system for reduced motion.
 
 - **Where it moves:** anywhere a browser shows it, as an image in a web page or opened by itself. An editor, a viewer or a chat that only draws SVG may show a still picture, or none.
 - **Text:** every label, subtitle, frame name and arrow label keeps the width it had on your screen, even on a computer with another font.
