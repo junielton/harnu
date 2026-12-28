@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Save a canvas board as an animated SVG.** **Export board → Save animated SVG…** writes one file that needs nothing else: arrows that move on the board still move when you put the file in a web page or a document that shows images, and stand still if the reader asked for less motion. Sessions can write the same file with `export_canvas` and `format: "svg"`
 - **Save or copy a canvas board as a PNG.** The canvas pane has a new **Export board** button with **Copy image** and **Save PNG…**. The picture is the whole board as you see it, unsaved edits included, in your theme, without the toolbar, selection or grid, and sharp enough for a document
 - **Sessions can write a board as a PNG** with the new `export_canvas` tool, next to the board or anywhere inside the folder
 

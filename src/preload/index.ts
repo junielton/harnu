@@ -2072,8 +2072,12 @@ const api = {
   // it to the path its own save dialog returned. The renderer names no path to write.
   canvasExportCopy: (data: string): Promise<CanvasExportCopyResult> =>
     ipcRenderer.invoke('canvas:exportCopy', data),
-  canvasExportSave: (boardPath: string, data: string): Promise<CanvasExportSaveResult> =>
-    ipcRenderer.invoke('canvas:exportSave', boardPath, data),
+  canvasExportSave: (
+    boardPath: string,
+    data: string,
+    format: 'png' | 'svg'
+  ): Promise<CanvasExportSaveResult> =>
+    ipcRenderer.invoke('canvas:exportSave', boardPath, data, format),
   // T218 U1: register/unregister a DiagramPane's live-reload watch. Ref-counted
   // in main (multiple panes on the same path share one watcher). Resolves only
   // once the file is actually being watched — the pane reads after that (BUG-210).

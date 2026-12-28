@@ -361,10 +361,13 @@
       "label": "Export board",
       "copy": "Copy image",
       "savePng": "Save PNG…",
+      "saveSvg": "Save animated SVG…",
       "copied": "Image copied",
       "saved": "PNG saved",
       "copyFailed": "Couldn't copy the image",
-      "saveFailed": "Couldn't save the PNG"
+      "saveFailed": "Couldn't save the PNG",
+      "svgSaved": "SVG saved",
+      "svgSaveFailed": "Couldn't save the SVG"
     },
     "imageFailed": "Couldn't add that image.",
     "undo": "Undo",
