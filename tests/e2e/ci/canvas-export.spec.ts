@@ -359,6 +359,21 @@ test.describe('canvas export: the board leaves the pane', () => {
     await app.evaluate(({ clipboard }) => {
       clipboard.write = (globalThis as { __write?: typeof clipboard.write }).__write!
     })
+
+    // A board wider than the session's picture may be: what is copied has the export's size.
+    writeBoard('copied-wide', [
+      { id: 'left', x: 0, y: 0, label: 'Left' },
+      { id: 'right', x: 1200, y: 0, label: 'Right' }
+    ])
+    await open('copied-wide')
+    await app.evaluate(({ clipboard }) => clipboard.clear())
+    await exportButton().click()
+    await item('Copy image').click()
+    await expect.poll(clipboardPng, { timeout: STARTUP_TIMEOUT }).not.toBeNull()
+    expect(pngSize(Buffer.from((await clipboardPng())!, 'base64'))).toEqual({
+      width: (1360 + 48) * 2,
+      height: (56 + 48) * 2
+    })
   })
 
   // The first open of a pane is its own case: the menu has no place yet. One fresh pane per key.
