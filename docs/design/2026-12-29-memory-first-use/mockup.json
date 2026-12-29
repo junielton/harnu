@@ -1,0 +1,110 @@
+{
+  "status": "draft",
+  "approvedAt": null,
+  "project": "harnu",
+  "card": null,
+  "tokensFrom": "src/renderer/src/styles/themes.css (@theme block = dark; :root[data-theme='light'] = tokens-light.css) + src/renderer/src/styles/main.css (font tokens)",
+  "viewports": [420, 320],
+  "targets": [
+    "src/renderer/src/components/MemoryPane.vue",
+    "src/renderer/src/components/MemoryImportStrip.vue",
+    "src/renderer/src/lib/strip-menus.ts",
+    "src/renderer/src/components/FolderMenu.vue",
+    "src/renderer/src/components/SidebarNeedsYou.vue"
+  ],
+  "screens": [
+    {
+      "id": "pane",
+      "title": "Memory pane",
+      "status": "draft",
+      "states": [
+        "first-day",
+        "now-off",
+        "held",
+        "review",
+        "review-off",
+        "review-empty",
+        "history",
+        "history-held",
+        "history-off",
+        "empty-off",
+        "empty-restore"
+      ],
+      "notes": "Add ?theme=light for the light theme. 420px is a usual tab group, 320px the narrowest."
+    },
+    {
+      "id": "entry",
+      "title": "Ways into the Memory pane",
+      "status": "draft",
+      "states": ["dots", "folder-menu", "toast", "needs-you"],
+      "notes": "Tab strip dots, folder menu, the one-time toast and the Needs you rows."
+    }
+  ],
+  "parts": [],
+  "flows": [
+    {
+      "id": "first-day",
+      "title": "First day after the update",
+      "steps": [
+        {
+          "screen": "entry",
+          "state": "toast",
+          "via": "Open memory"
+        },
+        {
+          "screen": "pane",
+          "state": "first-day",
+          "via": "the strip at the foot"
+        }
+      ]
+    },
+    {
+      "id": "answer",
+      "title": "Answer what waits",
+      "steps": [
+        {
+          "screen": "entry",
+          "state": "needs-you",
+          "via": "a Needs you row"
+        },
+        {
+          "screen": "pane",
+          "state": "review",
+          "via": "Accept or Reject"
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "title": "Bring back yesterday's text",
+      "steps": [
+        {
+          "screen": "pane",
+          "state": "empty-restore",
+          "via": "Restore memory"
+        },
+        {
+          "screen": "pane",
+          "state": "first-day",
+          "via": "the history button in the header"
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "title": "Open history",
+      "steps": [
+        {
+          "screen": "pane",
+          "state": "first-day",
+          "via": "the history button"
+        },
+        {
+          "screen": "pane",
+          "state": "history",
+          "via": "Back"
+        }
+      ]
+    }
+  ]
+}
