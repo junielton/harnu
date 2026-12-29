@@ -1,0 +1,210 @@
+{
+  "date": "2026-12-29T20:56:02.382Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "Deny is told as denied": {
+      "pass": true
+    },
+    "a file change shows its file and its text": {
+      "pass": true,
+      "detail": {
+        "add $OUTSIDE/change.txt": "spike 7\n"
+      }
+    },
+    "a subagent’s request is its parent session’s": {
+      "pass": true,
+      "detail": {
+        "harnuSessionId": "subagent",
+        "nativeId": "01a2c396-7caa-74b1-9a07-5e92799f9441"
+      }
+    },
+    "its dot says needs input": {
+      "pass": true,
+      "detail": ["idle", "working", "idle", "needs-input"]
+    },
+    "Allow answers it": {
+      "pass": true
+    },
+    "Allow writes the file": {
+      "pass": true
+    },
+    "a cut connection drops the row": {
+      "pass": true
+    },
+    "a click after it allows nothing": {
+      "pass": true
+    },
+    "and the subagent’s command runs": {
+      "pass": true
+    },
+    "a server that dies drops the row": {
+      "pass": true
+    },
+    "once connected again the request opens a row of its own": {
+      "pass": true
+    },
+    "which Allow answers": {
+      "pass": true
+    },
+    "and the command runs": {
+      "pass": true
+    },
+    "Deny does not run the command": {
+      "pass": true
+    },
+    "a cut connection drops it too": {
+      "pass": true
+    },
+    "nothing runs before the click": {
+      "pass": true
+    },
+    "Allow is told as allowed": {
+      "pass": true
+    },
+    "Allow runs the command": {
+      "pass": true
+    },
+    "a second click answers nothing": {
+      "pass": true,
+      "detail": "expired"
+    },
+    "the dot: idle, working, needs input, working, idle": {
+      "pass": true,
+      "detail": ["idle", "working", "needs-input", "working", "idle"]
+    },
+    "/new binds the row to the new thread, once": {
+      "pass": true
+    },
+    "an answer in the terminal clears the row": {
+      "pass": true
+    },
+    "a click after it is told as settled": {
+      "pass": true
+    },
+    "and changes nothing": {
+      "pass": true
+    },
+    "a request of the left thread opens no row": {
+      "pass": true,
+      "detail": []
+    },
+    "the row is idle on the new thread": {
+      "pass": true,
+      "detail": ["idle", "working", "idle", "working", "idle"]
+    },
+    "closed at once and opened again, the row runs the new thread": {
+      "pass": true
+    },
+    "a request of the new thread is the row’s": {
+      "pass": true,
+      "detail": {
+        "harnuSessionId": "follow",
+        "nativeId": "01a2c396-86b6-7b83-a8a0-e2c265f3250d"
+      }
+    },
+    "and the dot follows it": {
+      "pass": true
+    },
+    "its command runs, the left one does not": {
+      "pass": true
+    },
+    "the footer counts the new thread’s turn": {
+      "pass": true
+    },
+    "and the first prompt is not sent again": {
+      "pass": true,
+      "detail": "\n  >_ OpenAI Codex (v0.180.0)\n     $SPIKE/proj\n\n\n› hello again\n\n\n• ok\n\n  Worked for <1s • 17:55\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE/proj · proj\n  ← for agents · ? for shortcuts\n"
+    },
+    "and closing the session leaves its command not run": {
+      "pass": true
+    },
+    "/resume binds the row to the thread it opens": {
+      "pass": true,
+      "detail": {
+        "bound": [
+          "01a2c396-7caa-7900-a6cd-0a9bedf02a74",
+          "01a2c396-86b6-7b83-a8a0-e2c265f3250d",
+          "01a2c396-7caa-7900-a6cd-0a9bedf02a74"
+        ],
+        "first": "01a2c396-7caa-7900-a6cd-0a9bedf02a74"
+      }
+    },
+    "whose waiting request opens a row": {
+      "pass": true,
+      "detail": {
+        "harnuSessionId": "follow",
+        "nativeId": "01a2c396-7caa-7900-a6cd-0a9bedf02a74"
+      }
+    },
+    "that Deny answers": {
+      "pass": true
+    },
+    "and nothing runs": {
+      "pass": true
+    },
+    "no process is left": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "change": {
+      "add $OUTSIDE/change.txt": "spike 7\n"
+    },
+    "request": {
+      "t": 1798577750468,
+      "ref": {
+        "harnuSessionId": "allow",
+        "nativeId": "01a2c396-7ca9-7a62-ab4b-853086dd2957"
+      },
+      "at": 1798577750468,
+      "type": "approval.requested",
+      "requestId": "1",
+      "tool": "shell",
+      "input": {
+        "command": "/bin/zsh -lc 'touch allow.txt'",
+        "cwd": "$SPIKE/proj"
+      },
+      "reason": "spike needs this",
+      "options": ["allow-once", "deny"],
+      "sessionCwd": "$SPIKE/proj"
+    },
+    "subagentRequestSentAgain": false,
+    "newThreadFooter": {
+      "sessionId": "follow",
+      "cwd": null,
+      "modelId": "",
+      "modelName": "",
+      "costUsd": null,
+      "linesAdded": null,
+      "linesRemoved": null,
+      "durationMs": null,
+      "contextPercent": 0,
+      "contextWindowSize": 258400,
+      "turnTokens": 2110,
+      "exceeds200k": false,
+      "effortLevel": null,
+      "thinkingEnabled": false,
+      "outputStyle": null,
+      "pr": null,
+      "rateLimits": {
+        "fiveHour": null,
+        "sevenDay": null
+      },
+      "updatedAtMs": 1798577754967
+    },
+    "resumeScreen": [
+      "• ok",
+      "  Worked for <1s • 17:55",
+      "› SLOW 1500 ; ESC touch left.txt",
+      "    ▸ 2 tool calls · Running touch left.txt",
+      "  Would you like to run the following command?",
+      "  Environment: local",
+      "  Reason: spike needs this",
+      "  $ touch left.txt",
+      "› 1. Yes, proceed (y)",
+      "  2. Yes, and don't ask again for commands that start with `touch left.txt` (p)",
+      "  3. No, and tell Codex what to do differently (esc)",
+      "  Press enter to confirm or esc to cancel"
+    ]
+  }
+}

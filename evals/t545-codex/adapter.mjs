@@ -1,162 +1,21 @@
 // T545 F5, task 2.6: Harnu's own Codex adapter and server port, run against the installed Codex.
-// The other files here play Harnu; this one bundles `src/main/providers/codex/adapter.ts` and
-// `src/main/server-port.ts` and drives them as the app does: two sessions started together, a turn with
+// The other files here play Harnu; this one drives `src/main/providers/codex/adapter.ts` and
+// `src/main/server-port.ts` (harnu.mjs) as the app does: two sessions started together, a turn with
 // an approval answered in the terminal, close, park, resume with history, a server that dies, and no
 // process left. HOME and CODEX_HOME are under $SPIKE_DIR and the model is mock-llm.mjs.
 // Writes <RESULTS_DIR>/<date>-adapter.json. Run it with SCENARIOS=adapter.mjs ./run.sh.
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { pathToFileURL } from 'node:url'
-import { connect as netConnect } from 'node:net'
-import { EventEmitter } from 'node:events'
-import { build } from 'esbuild'
-import WebSocket from 'ws'
 import * as L from './lib.mjs'
+import { checklist, finish, processesOf, startHarnu, until } from './harnu.mjs'
 
-const pexec = promisify(execFile)
-const SRC = path.join(L.HERE, '../../src/main')
 const d = await L.makeHome('live')
-const userData = path.join(d.root, 'ud')
-const checks = {}
 const facts = {}
-const check = (name, pass, detail) => {
-  checks[name] = { pass, ...(detail !== undefined ? { detail } : {}) }
-  console.log(`${pass ? 'PASS' : 'FAIL'} — ${name}${pass ? '' : ` — ${JSON.stringify(detail)}`}`)
-}
-
-/** Harnu's code as one file, with `electron` replaced by the two calls the adapter makes. */
-async function harnu() {
-  const outfile = path.join(d.root, 'harnu.mjs')
-  await build({
-    stdin: {
-      contents: `
-        export { createCodexAdapter } from './providers/codex/adapter'
-        export { createServerPort, realServerPortDeps } from './server-port'
-        export { createTelemetryStore } from './telemetry-store'`,
-      resolveDir: SRC,
-      loader: 'ts'
-    },
-    outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'error',
-    banner: {
-      js: `import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);`
-    },
-    plugins: [
-      {
-        name: 'electron-stub',
-        setup(b) {
-          b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-            contents: `module.exports = { app: { getPath: () => ${JSON.stringify(userData)}, getVersion: () => '0.0.0-eval', isPackaged: false }, ipcMain: { handle() {}, on() {} }, BrowserWindow: class {} }`,
-            loader: 'js'
-          }))
-        }
-      }
-    ]
-  })
-  return import(pathToFileURL(outfile).href)
-}
-
-/** Harnu's connection, with a cable to pull: while `line.cut`, open ones are gone and none opens. */
-const line = { cut: false, open: new Set() }
-function openSocket(socketPath) {
-  if (line.cut) {
-    const dead = new EventEmitter()
-    setImmediate(() => {
-      dead.emit('error', new Error('connect ECONNREFUSED'))
-      dead.emit('close')
-    })
-    return Object.assign(dead, { send: () => undefined, close: () => undefined })
-  }
-  const ws = new WebSocket('ws://localhost/', { createConnection: () => netConnect(socketPath) })
-  line.open.add(ws)
-  ws.on('close', () => line.open.delete(ws))
-  return {
-    on: (event, fn) => ws.on(event, event === 'message' ? (data) => fn(data.toString('utf8')) : fn),
-    send: (text) => ws.send(text),
-    close: () => ws.close()
-  }
-}
-function cut() {
-  line.cut = true
-  for (const ws of line.open) ws.terminate()
-}
-
-/** Every process of ours: this one's descendants, and the groups the servers led. */
-async function processesOf(pids) {
-  const { stdout } = await pexec('ps', ['-axo', 'pid=,pgid=,command='])
-  return stdout
-    .trim()
-    .split('\n')
-    .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
-    .filter((m) => m && (pids.has(+m[2]) || m[3].includes(d.root)))
-    .filter((m) => !/ps -axo|tmux/.test(m[3]))
-    .map((m) => ({ pid: +m[1], pgid: +m[2], command: m[3].slice(0, 90) }))
-}
-
-const until = async (what, fn, timeoutMs = 20_000) => {
-  const end = Date.now() + timeoutMs
-  for (;;) {
-    const v = await fn()
-    if (v) return v
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await L.sleep(50)
-  }
-}
-
-const events = []
-let port
-let adapter
+const { checks, check } = checklist()
+let harnu
 try {
-  const env = L.codexEnv(d)
-  for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k]
-  Object.assign(process.env, env)
-  await fs.mkdir(userData, { recursive: true })
-
-  const h = await harnu()
-  port = h.createServerPort(h.realServerPortDeps())
-  const store = h.createTelemetryStore({
-    now: Date.now,
-    captureFleet: () => {},
-    cachePath: () => null,
-    send: () => {}
-  })
-  adapter = h.createCodexAdapter({
-    log: () => {},
-    openSocket,
-    reconnectDelaysMs: Array(200).fill(100)
-  })
-  await adapter.start({
-    dataDir: userData,
-    servers: port,
-    log: {
-      info: () => undefined,
-      warn: (m) => console.log('  warn', m),
-      error: (m) => console.log('  error', m)
-    },
-    emit(e) {
-      events.push({ t: Date.now(), ...e })
-      store.ingestAdapter(e.ref.harnuSessionId, e)
-    }
-  })
-  const of = (row) => events.filter((e) => e.ref.harnuSessionId === row)
-  const states = (row) => of(row).flatMap((e) => (e.type === 'state.changed' ? [e.state] : []))
-  const ends = (row) => of(row).filter((e) => e.type === 'turn.completed')
-  const footer = (row) => store.getTelemetryPayload().perSession.find((t) => t.sessionId === row)
-  const pids = new Set()
-  const note = () => port.servers().forEach((s) => pids.add(s.pid))
-  const open = async (row, req, nativeId) => {
-    const t0 = Date.now()
-    const full = { harnuSessionId: row, cwd: d.proj, posture: 'ask', ...req }
-    const r = await (nativeId ? adapter.resume({ ...full, nativeId }) : adapter.launch(full))
-    note()
-    return { ...r, ms: Date.now() - t0 }
-  }
+  harnu = await startHarnu(d)
+  const { adapter, port, line, events, userData, pids, of, states, ends, footer, open } = harnu
 
   // ── Two sessions started together ─────────────────────────────────────────────────────────────
   const [a, b] = await Promise.all([
@@ -207,7 +66,11 @@ try {
     adapter.release({ harnuSessionId: 'row-b', nativeId: b.nativeId }, 'park')
   ])
   check('no server is left after a close and a park', port.servers().length === 0)
-  check('and no process', (await processesOf(pids)).length === 0, await processesOf(pids))
+  check(
+    'and no process',
+    (await processesOf(d.root, pids)).length === 0,
+    await processesOf(d.root, pids)
+  )
   check('and nothing was said about it', events.length === before, events.slice(before))
 
   // ── Resume, with its history ───────────────────────────────────────────────────────────────────
@@ -236,7 +99,8 @@ try {
   )
 
   // ── A lost connection ──────────────────────────────────────────────────────────────────────────
-  const sock = again.spec.args.find((a) => a.startsWith('unix://')).slice('unix://'.length)
+  const { sock } = again
+  const cut = () => line.cut(sock)
   const witness = await L.connect(sock, 'witness')
   await witness.request('thread/resume', { threadId: b.nativeId, excludeTurns: true })
   const lastTurn = async () =>
@@ -250,8 +114,8 @@ try {
     witness.log.findLast((e) => e.msg?.method === 'thread/tokenUsage/updated').msg.params.tokenUsage
       .total.totalTokens
   const joined = async () => {
-    line.cut = false
-    await until('the new connection', () => line.open.size > 0)
+    line.mend(sock)
+    await until('the new connection', () => line.connected(sock))
     await L.sleep(500)
   }
   /** One more turn, heard whole: its tokens as Codex counted them, and as the footer shows them. */
@@ -274,7 +138,7 @@ try {
   check('Codex lists the turn that runs', running?.status === 'inProgress', running)
   cut()
   await L.sleep(500)
-  line.cut = false
+  line.mend(sock)
   await until('its end', () => ends('row-b').length === 2)
   check(
     'a connection lost and found within a turn keeps its count',
@@ -292,7 +156,7 @@ try {
   await L.tuiSubmit('live-b2', 'SLOW 3000')
   await until('the unseen start', () => seen('turn/started') > startedBefore)
   shown.length = 0
-  line.cut = false
+  line.mend(sock)
   await until('the end of the second', () => ends('row-b').length === 3)
   await L.sleep(300)
   check(
@@ -386,29 +250,18 @@ try {
   await L.tuiKill('live-b2')
   await adapter.release({ harnuSessionId: 'row-b' }, 'stop')
   check('no server is left at the end', port.servers().length === 0)
-  check('and no process', (await processesOf(pids)).length === 0, await processesOf(pids))
+  check(
+    'and no process',
+    (await processesOf(d.root, pids)).length === 0,
+    await processesOf(d.root, pids)
+  )
   facts.serverPids = pids.size
 } catch (e) {
   check('the run finished', false, {
     message: e.message,
     screen: e.screen,
-    events: events.slice(-8)
+    events: harnu?.events.slice(-8)
   })
-} finally {
-  await adapter?.dispose().catch(() => {})
-  port?.stopAllNow()
-  await L.cleanup()
-  const { stdout } = await pexec('codex', ['--version'], { env: L.codexEnv(d) })
-  await fs.mkdir(L.RESULTS_DIR, { recursive: true })
-  const file = path.join(L.RESULTS_DIR, `${new Date().toISOString().slice(0, 10)}-adapter.json`)
-  const text = JSON.stringify(
-    { date: new Date().toISOString(), codex: stdout.trim(), checks, facts },
-    null,
-    2
-  )
-  const real = await fs.realpath(d.root)
-  await fs.writeFile(file, text.split(real).join('$SPIKE').split(d.root).join('$SPIKE') + '\n')
-  const failed = Object.values(checks).filter((c) => !c.pass).length
-  console.log(`${Object.keys(checks).length - failed} passed, ${failed} failed; wrote ${file}`)
-  process.exit(failed ? 1 : 0)
 }
+await harnu?.stop()
+await finish(d, 'adapter', checks, facts)

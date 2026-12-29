@@ -1,4 +1,4 @@
-// T545 F5, task 2.1: the checks R1 to R8 on the installed Codex, beside S1 to S10 (scenarios.mjs).
+// T545 F5, task 2.1: the checks R1 to R9 on the installed Codex, beside S1 to S10 (scenarios.mjs).
 // Harnu is played by this harness. Every Codex process runs with HOME and CODEX_HOME under $SPIKE_DIR,
 // the model is mock-llm.mjs. Each check has a home of its own and they run at the same time.
 // Writes <RESULTS_DIR>/<date>-recheck.json. Run it with SCENARIOS=recheck.mjs ./run.sh.
@@ -695,6 +695,119 @@ const r8 = () => async () => {
   }
 }
 
+// ---------------------------------------------------------------- R9
+/** What Codex says about a thread the terminal opens, and about every other thread. */
+const r9 = () => async () => {
+  const run = async (name, steps, extraToml = '') => {
+    const d = await L.makeHome(name, { extraToml })
+    const srv = await L.startServer(d, 's.sock')
+    const c = srv.client
+    const { thread } = await startThread(c, d, {}, 'zebra')
+    await attach(name, d, srv.sock, thread.id)
+    await turn(c, thread.id, 'hello')
+    const rows = {}
+    /** What came for a thread but the first one, or of the kinds that tell a thread was opened. */
+    const step = async (what, act, wait = 1800) => {
+      const mark = c.log.length
+      await act()
+      await L.sleep(wait)
+      rows[what] = inbound(c, mark)
+        .filter((m) => /^thread\/(started|goal\/)/.test(m.method))
+        .map((m) => {
+          const t = m.params.thread
+          return t
+            ? {
+                method: m.method,
+                threadSource: t.threadSource,
+                ephemeral: t.ephemeral,
+                parent: t.parentThreadId ?? null,
+                forkedFrom: t.forkedFromId ?? null,
+                first: t.id === thread.id
+              }
+            : { method: m.method, first: m.params.threadId === thread.id }
+        })
+      return rows[what]
+    }
+    await steps({ c, d, srv, first: thread.id, step, type: (t) => L.tuiSubmit(name, t) })
+    await L.tuiKill(name)
+    await L.stopChild(srv.child)
+    return rows
+  }
+  const pick = async (name, type) => {
+    await type('/resume')
+    await L.sleep(1200)
+    await L.tuiType(name, 'zebra')
+    await L.sleep(900)
+    await L.tuiKeys(name, 'Enter')
+  }
+  const spawn = `CALL multi_agent_v1/spawn_agent ${JSON.stringify({ message: 'hi' })}`
+  const extra = {}
+  const [opened, others, goalsOff] = await Promise.all([
+    run('r9', async ({ c, first, step, type }) => {
+      const [made] = await step('/new', () => type('/new'))
+      extra.newIsNotTheFirst = made?.first === false
+      const next = c.log.findLast((e) => e.msg?.method === 'thread/started').msg.params.thread.id
+      const join = () =>
+        c.request('thread/resume', { threadId: next, excludeTurns: true }).then(
+          () => 'joined',
+          (e) => e.message.split(next).join('<id>')
+        )
+      extra.emptyThreadUnnamed = await join()
+      await c.request('thread/name/set', { threadId: next, name: 'next' })
+      extra.emptyThreadNamed = await join()
+      await step('a turn in the new thread', () => type('hello again'))
+      await step('/resume', () => pick('r9', type))
+      const asked = c.next((m) => isApproval(m) && m.params.threadId === first, {
+        what: 'a request'
+      })
+      await type('ESC touch r9.txt')
+      const q = await asked
+      const resent = c.next((m) => isApproval(m), { what: 'the request again' })
+      await step('Harnu joins it again while a request waits', () =>
+        c.request('thread/resume', { threadId: first, excludeTurns: true })
+      )
+      extra.pendingRequestSentAgain = (await resent).id === q.id
+      const done = c.next(on('turn/completed', first), { what: 'the end' })
+      c.respond(q.id, { decision: 'accept' })
+      await done
+    }),
+    run('r9b', async ({ c, step, type }) => {
+      await step('a subagent', () => type(spawn), 3000)
+      extra.subagentSpawned = inbound(c).some((m) => linksOf(m).length > 0)
+      await step('/fork', () => type('/fork'))
+      await step('/clear', () => type('/clear'))
+      await step('a turn before /side', () => type('hello once more'))
+      await step('/side', () => type('/side hello'), 2500)
+    }),
+    run(
+      'r9c',
+      async ({ step, type }) => {
+        await step('/new', () => type('/new'))
+        await step('a turn in it', () => type('hello again'))
+        await step('/resume', () => pick('r9c', type))
+      },
+      '\n[features]\ngoals = false\n'
+    )
+  ])
+  const users = (rows) => rows.filter((r) => r.threadSource === 'user' && !r.ephemeral && !r.parent)
+  const pass =
+    users(opened['/new']).length === 1 &&
+    users(others['/fork']).length === 1 &&
+    users(others['/clear']).length === 1 &&
+    users(others['a subagent']).length === 0 &&
+    extra.subagentSpawned &&
+    others['/side'].length > 0 &&
+    users(others['/side']).length === 0 &&
+    opened['/resume'].some((r) => /goal/.test(r.method) && r.first) &&
+    extra.emptyThreadNamed === 'joined' &&
+    extra.pendingRequestSentAgain
+  return {
+    pass,
+    summary: `/new, /clear and /fork send thread/started with threadSource "user"; a subagent sends none, and /side sends one that is ephemeral. /resume sends only a goal notification of the thread it opens, and with the goals feature off ${goalsOff['/resume'].length ? 'too' : 'nothing'}. An empty thread can be joined once it has a name`,
+    evidence: { opened, others, goalsOff, ...extra }
+  }
+}
+
 function scrub(v) {
   let s = JSON.stringify(v)
   for (const [a, b] of [
@@ -714,9 +827,16 @@ const real = await fs.realpath(L.SPIKE_DIR)
 try {
   await fs.mkdir(OUTSIDE, { recursive: true })
   await Promise.all(
-    Object.entries({ R1: r1(), R2: r2(), R3: r3(), R5: r5(), R6: r6(), R7: r7(), R8: r8() }).map(
-      ([id, fn]) => check(id, fn)
-    )
+    Object.entries({
+      R1: r1(),
+      R2: r2(),
+      R3: r3(),
+      R5: r5(),
+      R6: r6(),
+      R7: r7(),
+      R8: r8(),
+      R9: r9()
+    }).map(([id, fn]) => check(id, fn))
   )
   await check('R4', r4())
 } finally {

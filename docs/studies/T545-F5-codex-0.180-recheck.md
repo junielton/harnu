@@ -9,7 +9,7 @@ change the plan's text; §"What changes in the plan" lists them.
 
 ## How it was run
 
-- `evals/t545-codex/run.sh`: S1 to S10 with `scenarios.mjs`, R1 to R8 with the new `recheck.mjs`
+- `evals/t545-codex/run.sh`: S1 to S10 with `scenarios.mjs`, R1 to R9 with the new `recheck.mjs`
   (`SCENARIOS=recheck.mjs OUTSIDE_DIR=<folder outside /tmp> ./run.sh`). The checks S1 to S10 are unchanged. Around them the
   harness can now write its results to a folder of its own, passes no `CODEX_*` or `OPENAI_*` variable on, and stops a
   server's whole process group.
@@ -65,6 +65,25 @@ A subagent of a subagent is linked the same way, one level at a time. `thread/re
 `parentThreadId`, so a request whose link was missed can still be placed. While a subagent waits for an answer, the
 parent thread can be `idle`: the subagent's own status is the one that says `waitingOnApproval`.
 
+## R9: what the terminal's `/new` and `/resume` tell Harnu
+
+Added for pull request 3, task 3.6. `ONLY=R9`, results in `2026-12-29-recheck-r9.json`. **Pass:** Codex tells the operator's
+thread from a subagent's.
+
+| In the terminal           | What Harnu's connection gets                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `/new`, `/clear`, `/fork` | `thread/started`, `threadSource: "user"`, not ephemeral, no parent. `/fork` also names `forkedFromId`.            |
+| `/side`                   | `thread/started`, `threadSource: "tui_side_chat"`, ephemeral.                                                     |
+| Codex's own title helper  | `thread/started`, `threadSource: "thread_title"`, ephemeral.                                                      |
+| A subagent                | No `thread/started` (R8).                                                                                         |
+| `/resume`                 | Only `thread/goal/cleared` (or `goal/updated` with no turn) of the thread it opens. Nothing with `goals = false`. |
+
+- The goal notification also follows every `thread/resume`, Harnu's own included, and a subagent opened in the terminal.
+  So Harnu asks `thread/read` who a thread is before it follows one.
+- A new thread with no turn cannot be resumed ("no rollout found") until it has a name. After `thread/name/set` it can.
+- A `thread/resume` of a thread with a request that waits sends the request again, under the same id, also on a connection
+  that is still subscribed. An answer to it works.
+
 ## What changes in the plan
 
 1. **The first prompt goes after `--`** (2.3), so a prompt that starts with a dash is not read as a flag.
@@ -96,6 +115,19 @@ again. When a whole turn passes during the cut, Codex sends no new total on the 
 2,070). After both, the following turn counts again. A launch took about 620 ms with two at a time, and a resume 75 ms. The numbers are in
 `evals/t545-codex/results/0.180.0/2026-12-29-adapter.json`.
 
+## Harnu's own approvals
+
+`SCENARIOS=approvals.mjs ./run.sh` drives the same adapter with nine sessions side by side, each with its terminal, 38 of
+38: Allow creates the file and Deny does not; a file change shows its file and text; an answer in the terminal clears the
+row, and a click after it is told as settled; a cut connection and a killed server drop the row, and a click after it
+allows nothing; the request comes back as a new row after a cut, and Allow then runs it; a subagent's request is its
+session's and Allow runs it; after `/new` the state, the tokens and the requests are the new thread's, a request of the left
+thread opens no row, and `/resume` brings the row back to it with its request; a thread closed right after `/new` opens again,
+without the first prompt. The numbers are in `evals/t545-codex/results/0.180.0/2026-12-29-approvals.json`.
+
+**Found here:** after a reconnect Codex does not send a **subagent's** waiting request again. Its row is gone, and the
+terminal's prompt still answers it.
+
 ## The operator's `~/.codex`
 
 Names, sizes and times only, 8,443 entries, before and after. No entry changed during S1 to S10. Over the R runs two did,
@@ -116,7 +148,7 @@ Dock. The login shell of the scratch home knows where `node` and `codex` are.
 | `/quit` before any turn, open again | no server while closed; the same thread after                                             |
 | The first turn, after that reopen   | no token count: Codex sends no total for a thread with no turn, so the start is not known |
 | `/quit` after a turn, open again    | the same thread, its history on screen, the prompt sent once                              |
-| `/new` in the terminal, then a turn | **the dot stays idle**: Harnu does not follow the terminal                                |
+| `/new` in the terminal, then a turn | **the dot stays idle**: Harnu does not follow the terminal (pull request 3 changes this)  |
 | Close the row                       | no server and no process left                                                             |
 | Open an ended row before any probe  | the same thread; its first prompt ran once                                                |
 | A second new session in the folder  | a new row, a thread and a server of its own                                               |
