@@ -1,0 +1,180 @@
+/**
+ * The three requests of Codex that become Inbox rows, and the answers they take (T545 F5, ADR-0028 §3).
+ * Pure: no socket, no clock.
+ *
+ * A row must show what its Allow would let run, so everything a request says goes on it, including a key
+ * this version of Harnu does not know: only what is named here is left out, each for its reason. What
+ * cannot be shown is sent as no input at all, and such a row offers no Allow
+ * (`src/main/approval-parse.ts`). Every other request of Codex's opens no row and gets no answer: its
+ * terminal asks.
+ */
+import type { AdapterEvent, ApprovalAnswer } from '../../../shared/agent-adapter'
+import type { CodexNotification, CodexServerRequest } from './rpc-client'
+
+type Obj = Record<string, unknown>
+
+const obj = (v: unknown): Obj | null =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : null
+
+export interface FileUpdateChange {
+  path: string
+  kind: { type: string; move_path?: string | null }
+  diff: string
+}
+
+/** The file changes of the items in progress: the request to apply them names only its item. */
+export interface ItemChanges {
+  note(n: CodexNotification): void
+  /** Null when none are known, or when they cannot be shown whole. */
+  of(threadId: unknown, itemId: unknown): FileUpdateChange[] | null
+  clear(): void
+}
+
+/** More than this is not something a person reads in a row. A diff is never cut instead. */
+const MAX_CHANGES_BYTES = 256 * 1024
+
+const KINDS: readonly unknown[] = ['add', 'delete', 'update']
+
+function readable(raw: unknown): FileUpdateChange[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  for (const c of raw) {
+    const change = obj(c)
+    if (typeof change?.path !== 'string' || typeof change.diff !== 'string') return null
+    if (!KINDS.includes(obj(change.kind)?.type)) return null
+  }
+  return Buffer.byteLength(JSON.stringify(raw)) > MAX_CHANGES_BYTES ? null : raw
+}
+
+export function createItemChanges(): ItemChanges {
+  /** thread id → item id → its changes. Two threads can use one item id. */
+  const threads = new Map<unknown, Map<unknown, FileUpdateChange[]>>()
+
+  function set(threadId: unknown, itemId: unknown, raw: unknown): void {
+    const items = threads.get(threadId) ?? new Map<unknown, FileUpdateChange[]>()
+    const changes = readable(raw)
+    if (changes) items.set(itemId, changes)
+    else items.delete(itemId)
+    threads.set(threadId, items)
+  }
+
+  return {
+    note({ method, params }) {
+      const p = obj(params) ?? {}
+      const item = obj(p.item) ?? {}
+      if (method === 'item/started') {
+        if (item.type === 'fileChange') set(p.threadId, item.id, item.changes)
+      } else if (method === 'item/fileChange/patchUpdated') {
+        set(p.threadId, p.itemId, p.changes)
+      } else if (method === 'item/completed') {
+        threads.get(p.threadId)?.delete(item.id)
+      } else if (method === 'turn/completed') {
+        threads.delete(p.threadId)
+      }
+    },
+    of: (threadId, itemId) => threads.get(threadId)?.get(itemId) ?? null,
+    clear: () => threads.clear()
+  }
+}
+
+/** What a request asks, before the session it belongs to is known. */
+export type ApprovalAsked = Omit<
+  Extract<AdapterEvent, { type: 'approval.requested' }>,
+  'ref' | 'at' | 'sessionCwd'
+>
+
+/** Which thread, turn and item asks, and since when. They name the request; they are not part of it. */
+const NAMES = ['threadId', 'turnId', 'itemId', 'startedAtMs']
+/** Ways to answer for more than this once, or another view of the command. Plain Allow applies none. */
+const NOT_APPLIED = [
+  'commandActions',
+  'availableDecisions',
+  'proposedExecpolicyAmendment',
+  'proposedNetworkPolicyAmendments'
+]
+
+/** Every key that is set and not named: Codex sends an optional field it does not set as null. */
+function rest(params: Obj, named: readonly string[]): Obj {
+  return Object.fromEntries(
+    Object.entries(params).filter(([k, v]) => v !== null && v !== undefined && !named.includes(k))
+  )
+}
+
+const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+function commandInput(p: Obj): Obj | null {
+  if (!text(p.command).trim()) return null
+  const more = rest(p, [...NAMES, ...NOT_APPLIED, 'reason', 'command', 'cwd'])
+  if (more.kind === 'command') delete more.kind
+  if (more.environmentId === 'local') delete more.environmentId
+  return { command: p.command, cwd: text(p.cwd), ...more }
+}
+
+function fileChangeInput(p: Obj, items: ItemChanges): Obj | null {
+  const changes = items.of(p.threadId, p.itemId)
+  if (!changes) return null
+  const shown = new Map<string, string>()
+  for (const { path, kind, diff } of changes) {
+    const name = `${kind.type} ${path}${kind.move_path ? ` → ${kind.move_path}` : ''}`
+    let key = name
+    for (let n = 2; shown.has(key); n++) key = `${name} (${n})`
+    shown.set(key, diff)
+  }
+  return { ...rest(p, [...NAMES, 'reason']), ...Object.fromEntries(shown) }
+}
+
+/**
+ * `cwd` comes first: the call line shows a call's first argument, so what is asked for is never all on it
+ * and the row has to be opened before it offers Allow.
+ */
+function permissionsInput(p: Obj): Obj | null {
+  const asked = Object.entries(rest(obj(p.permissions) ?? {}, []))
+  if (asked.length === 0) return null
+  const more = rest(p, [...NAMES, 'reason', 'cwd', 'permissions'])
+  if (more.environmentId === 'local') delete more.environmentId
+  return {
+    cwd: text(p.cwd),
+    ...more,
+    ...Object.fromEntries(asked.map(([k, v]) => [k, JSON.stringify(v, null, 2)]))
+  }
+}
+
+const COMMAND = 'item/commandExecution/requestApproval'
+const FILE_CHANGE = 'item/fileChange/requestApproval'
+const PERMISSIONS = 'item/permissions/requestApproval'
+
+/** The event that opens a row for a request, or null when Harnu does not answer its kind. */
+export function approvalEvent(r: CodexServerRequest, items: ItemChanges): ApprovalAsked | null {
+  const p = obj(r.params)
+  if (!p) return null
+  const asked = (tool: string, input: Obj | null): ApprovalAsked => ({
+    type: 'approval.requested',
+    // Codex uses an id again after it restarts; the token is this one asking, for the client's life.
+    requestId: String(r.token),
+    tool,
+    input,
+    ...(text(p.reason).trim() ? { reason: text(p.reason) } : {}),
+    options: ['allow-once', 'deny']
+  })
+  switch (r.method) {
+    case COMMAND:
+      return asked('shell', commandInput(p))
+    case FILE_CHANGE:
+      return asked('apply_patch', fileChangeInput(p, items))
+    case PERMISSIONS:
+      return asked('request_permissions', permissionsInput(p))
+    default:
+      return null
+  }
+}
+
+/** What Codex reads as the operator's answer: this once, or for a permission this turn. */
+export function approvalAnswer(r: CodexServerRequest, answer: ApprovalAnswer): Obj {
+  if (answer !== 'allow-once' && answer !== 'deny') {
+    throw new Error(`Harnu does not answer Codex with "${answer}".`)
+  }
+  const allow = answer === 'allow-once'
+  if (r.method === PERMISSIONS) {
+    return { permissions: allow ? obj(r.params)?.permissions : {}, scope: 'turn' }
+  }
+  return { decision: allow ? 'accept' : 'decline' }
+}

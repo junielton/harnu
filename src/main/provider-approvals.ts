@@ -223,7 +223,9 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
         adapterRequestId: event.requestId,
         tool: event.tool,
         input: event.input,
-        options: event.options
+        options: event.options,
+        ...(event.sessionCwd !== undefined ? { sessionCwd: event.sessionCwd } : {}),
+        ...(event.reason !== undefined ? { reason: event.reason } : {})
       })
     }
   }

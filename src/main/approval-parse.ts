@@ -48,6 +48,13 @@ export interface PendingApprovalWire {
   createdAtMs: number
   /** When Harnu stops waiting; null for an event row, which waits until the client settles it. */
   deadlineMs: number | null
+  /**
+   * T545 F5: the folder the session runs in, when the client says it. The row then names the call's own
+   * folder on a line of its own (design.md §6 "Needs you rows").
+   */
+  sessionCwd?: string
+  /** T545 F5: why the client asks, in its own words. */
+  reason?: string
   /** The answers the row takes. Absent means both (every hook row Harnu can read). */
   answers?: Array<'allow' | 'deny'>
 }
@@ -64,6 +71,8 @@ export interface EventApprovalInput {
   input: unknown
   /** ADR-0028 §3 options. Allow is offered only with 'allow-once', Deny only with 'deny'. */
   options: AdapterApprovalAnswer[]
+  sessionCwd?: string
+  reason?: string
 }
 
 interface ApprovalMeta {
@@ -129,7 +138,7 @@ export function parseEventApproval(
 ): PendingApprovalWire {
   const input = normalizeInput(e.input)
   const toolInput = input ?? {}
-  const view = callView(e.provider, e.tool, input)
+  const view = callView(e.provider, e.tool, input, e.sessionCwd)
   const cwd = input ? (e.input as Record<string, unknown>).cwd : undefined
   const answers: Array<'allow' | 'deny'> = []
   if (view !== 'unreadable' && e.options.includes('allow-once')) answers.push('allow')
@@ -145,6 +154,8 @@ export function parseEventApproval(
     view,
     createdAtMs: meta.createdAtMs,
     deadlineMs: null,
+    ...(e.sessionCwd !== undefined ? { sessionCwd: e.sessionCwd } : {}),
+    ...(e.reason !== undefined ? { reason: e.reason } : {}),
     answers
   }
 }
@@ -187,17 +198,27 @@ function shownArg(toolName: string, toolInput: Record<string, string>): string |
 /**
  * Whether the call line ({@link toolSummary}, uncut) shows all of a call. PURE, never throws. An empty
  * value is not on the line, so an argument with one counts as hidden.
+ *
+ * T545 F5: with `sessionCwd` the row also names the call's folder (`cwd`), which counts as shown when it
+ * is the session's own. Any other folder, an empty one or none counts as hidden.
  */
 export function callView(
   provider: string,
   toolName: string,
-  toolInput: Record<string, string> | null
+  toolInput: Record<string, string> | null,
+  sessionCwd?: string
 ): CallView {
   if (!toolName || !toolInput) return 'unreadable'
   const arg = shownArg(toolName, toolInput)
   const shown = arg !== undefined && toolInput[arg] !== '' ? arg : undefined
   const harmless = HARMLESS_ARGS.get(provider)?.get(toolName) ?? []
-  return Object.keys(toolInput).every((k) => k === shown || harmless.includes(k)) ? 'whole' : 'part'
+  const ownFolder =
+    sessionCwd !== undefined && sessionCwd !== '' && toolInput.cwd === sessionCwd
+      ? 'cwd'
+      : undefined
+  if (sessionCwd !== undefined && ownFolder === undefined) return 'part'
+  const isShown = (k: string): boolean => k === shown || k === ownFolder || harmless.includes(k)
+  return Object.keys(toolInput).every(isShown) ? 'whole' : 'part'
 }
 
 const DEFAULT_MAX_LEN = 48

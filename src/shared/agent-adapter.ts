@@ -131,6 +131,13 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
       input: unknown
       options: ApprovalAnswer[]
       deadlineAt?: number
+      /**
+       * T545 F5: the folder the session runs in, links resolved. With it, the call's own folder
+       * (`input.cwd`, resolved too) counts as shown only when it is this one.
+       */
+      sessionCwd?: string
+      /** T545 F5: why the client asks, in its own words. Shown beside the call, never part of it. */
+      reason?: string
     }
   | { type: 'approval.resolved'; requestId: string; by: ApprovalResolvedBy }
   | { type: 'turn.completed'; usage?: UsageReading }

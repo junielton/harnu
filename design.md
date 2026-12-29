@@ -10314,8 +10314,16 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
      any other tool its first argument;
   2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
      under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
-  3. **the full call**, only once opened (below);
-  4. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+  3. **the folder** the call runs in (`--text-3` `11px` / `1.4`, `overflow-wrap: anywhere`, never clamped),
+     only for a client that also says which folder its session runs in (Codex): "Folder: /work/example-web".
+     Another folder than the session's reads "Folder: /etc (not this session's)" in `--warning`, and a call that
+     names none "Codex CLI did not say which folder this runs in.", also `--warning`. This is the one place
+     that names it, open or closed: the full call does not repeat it. A call that has no folder of its own
+     (a file change) has no such line;
+  4. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
+     the network". The words are the client's, so they are always named as its own and never stand for the call;
+  5. **the full call**, only once opened (below);
+  6. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
      **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
      shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 
@@ -10324,10 +10332,13 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 - **Allow appears only once the whole call is visible.** The main process decides this once per
   request, in the pure core (`callView`), for hook rows and event rows alike, and sends it on the wire:
   - **whole** — the line above shows everything that counts. **Allow** and **Deny** at once.
-  - **part** — some argument is not on the line (a second argument, a hidden empty one). The actions are
+    A client that names its session's folder has the call's own folder on the folder line, so that argument
+    counts as shown when the two are the same (links resolved), and only then.
+  - **part** — some argument is not on the line (a second argument, a hidden empty one, another folder than
+    the session's). The actions are
     **Show full call** and **Deny**; no Allow exists, so none can be focused or reached by keyboard.
-    Opening lists **every** argument, by name, with its whole value, inside the row (between the
-    context line and the actions), and only then does Allow appear (still only if the client takes it).
+    Opening lists **every** argument (but the folder, which has its line), by name, with its whole value, inside the row (between the
+    lines above and the actions), and only then does Allow appear (still only if the client takes it).
     Opening answers nothing and does not open the session's tab.
   - **unreadable** — the arguments could not be read (not an object) or the request names no tool. The
     line shows the tool name, or "Unknown call" without one, with a note under the context line

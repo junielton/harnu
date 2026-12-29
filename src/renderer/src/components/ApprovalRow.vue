@@ -71,7 +71,25 @@ const unreadable = computed(() => props.approval.view === 'unreadable')
 const partial = computed(() => props.approval.view === 'part')
 const open = ref(false)
 const fullId = useId()
-const args = computed(() => Object.entries(props.approval.toolInput ?? {}))
+
+/**
+ * The line that names the folder the call runs in, for a client that says which one its session runs in
+ * (T545 F5). It is the only place that does, open or closed. Null for a call with no folder of its own.
+ */
+const folderLine = computed(() => {
+  const { sessionCwd, cwd, toolInput } = props.approval
+  if (sessionCwd === undefined || !Object.hasOwn(toolInput ?? {}, 'cwd')) return null
+  if (!cwd) return { own: false, text: t('approvalInbox.noFolder', { client: clientName.value }) }
+  const own = cwd === sessionCwd
+  return { own, text: t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: cwd }) }
+})
+
+/** Every argument, but the folder when {@link folderLine} names it. */
+const args = computed(() =>
+  Object.entries(props.approval.toolInput ?? {}).filter(
+    ([name]) => name !== 'cwd' || folderLine.value === null
+  )
+)
 
 /**
  * Open or close the full call. It answers nothing. The second click of a double click is ignored, and
@@ -162,6 +180,23 @@ function openSession(): void {
           >{{ contextLine }}</span
         >
       </button>
+      <p
+        v-if="folderLine"
+        data-approval-folder
+        class="[overflow-wrap:anywhere]"
+        :class="folderLine.own ? 'text-text-3' : 'text-warning'"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ folderLine.text }}
+      </p>
+      <p
+        v-if="approval.reason"
+        data-approval-reason
+        class="text-text-3 [overflow-wrap:anywhere]"
+        style="font-size: 11px; line-height: 1.4"
+      >
+        {{ $t('approvalInbox.reason', { client: clientName, reason: approval.reason }) }}
+      </p>
       <p
         v-if="unreadable"
         data-approval-unreadable
