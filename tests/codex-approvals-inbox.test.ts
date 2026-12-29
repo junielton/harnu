@@ -189,7 +189,7 @@ describe('the operator’s click', () => {
     p.s.askCommand(3, p.thread, own())
     const [row] = await shown(1)
     expect(row).toMatchObject({
-      sessionId: `codex:${p.thread}`,
+      sessionId: p.row,
       summary: 'shell(touch a.txt)',
       view: 'whole'
     })
@@ -252,7 +252,7 @@ describe('a row goes, and no click answers it', () => {
     })
     p.s.askCommand(3, kid, { ...own(), turnId: 'k1' })
     const [row] = await shown(1)
-    expect(row.sessionId).toBe(`codex:${p.thread}`)
+    expect(row.sessionId).toBe(p.row)
     if (way === ways[1][1]) p.s.endTurn(kid, 'k1')
     else way(p)
     expect(list()).toEqual([])
@@ -269,7 +269,7 @@ describe('/new in the terminal', () => {
     p.s.threadStarted(next)
     p.s.askCommand(5, next, own())
     const [row] = await shown(1)
-    expect(row.sessionId).toBe(`codex:${next}`)
+    expect(row.sessionId).toBe(p.row)
     expect(await click(row.requestId, 'allow')).toMatchObject({ ok: true })
     expect(p.s.answers()).toEqual([[5, { decision: 'accept' }]])
   })
