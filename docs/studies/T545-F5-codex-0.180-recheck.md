@@ -44,7 +44,7 @@ change the plan's text; §"What changes in the plan" lists them.
 | R4    | **Pass, 10 of 10.** Two saved configurations (`never` + `danger-full-access`, and `on-request` + `read-only`) against five starts: `ask`, `read-only` with `on-request`, `read-only` with `never`, `bypass`, and no posture. The answers of start, attach, resume and attach again, and every turn's `turn_context` in the rollout, show the posture Harnu sent. With no posture, Codex's own configuration decides. |
 | R5    | **Pass.** Allow for one turn: `{ permissions: <the requested ones>, scope: 'turn' }`; the write then runs, and the same write in the next turn fails. Deny: `{ permissions: {}, scope: 'turn' }`; the turn goes on without the permission. There is no `decision` field. The tool behind it, `request_permissions_tool`, is off by default.                                                                          |
 | R6    | **Pass.** After a reconnect nothing comes until `thread/resume`; then the pending request is sent again, with the same id and params, and an answer to it works. See the order below.                                                                                                                                                                                                                                |
-| R7    | **Pass, 4 of 4.** `item/started` with every file, kind and diff comes before the request. `patchUpdated` never came by default. With `apply_patch_streaming_events` on (off by default) it came twice, before `item/started`, under the same item id.                                                                                                                                                                |
+| R7    | **Pass, 4 of 4.** `item/started` with every file, kind and diff comes before the request. `patchUpdated` never came by default. With `apply_patch_streaming_events` on (off by default) it came twice, before `item/started`, under the same item id. It can also come while the request waits: see below.                                                                                                           |
 | R8    | **Pass, 5 of 5.** A subagent's request carries the **subagent's own** thread id. Its link to the parent came first each time, but not in `thread/started`: Codex sends none for a subagent. See below.                                                                                                                                                                                                               |
 
 **R4, what the two choices for `read-only` do.** Under both, a plain write fails in the sandbox and nobody is asked. When
@@ -53,6 +53,10 @@ the model asks to run the command outside the sandbox, `on-request` sends an app
 **R6, the order.** When Harnu interrupts the turn, `serverRequest/resolved` comes **after** `turn/completed`. When the
 operator presses Esc in the terminal, it comes **before**. A `turn/start` while a request waits joins the running turn
 (same turn id) and resolves nothing.
+
+**R7, changes after the request.** With `apply_patch_streaming_events` on, Codex 0.180.0 can send `patchUpdated` for an item
+whose request is already open, when the model uses a call id again. In 12 of 12 live tries it then wrote the original
+changes, the ones on the row. Harnu does not update an open row, and relies on this.
 
 **R8, the link.** The parent thread gets an item that names the child:
 
