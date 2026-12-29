@@ -635,17 +635,18 @@ describe('the design values', () => {
   it('uses the design values', async () => {
     const css = readFileSync('src/renderer/src/styles/main.css', 'utf8')
     const band = rule(css, '.tab-shine-band')
-    expect(band).toContain('animation: boot-mark-sweep 900ms linear 2 both')
+    expect(band).toContain('animation: tab-shine-sweep 900ms linear 2 both')
     expect(band).toContain('width: 300%')
     expect(band).toMatch(
       /linear-gradient\( ?105deg, transparent 38%, color-mix\(in oklab, var\(--color-accent\) 60%, transparent\) 50%, transparent 62% ?\)/
     )
-    // The keyframe it shares moves `transform` only.
-    const keyframes = css.match(/@keyframes boot-mark-sweep \{([\s\S]*?)\n\}/)![1]!
-    expect([...keyframes.matchAll(/([a-z-]+):/g)].map((m) => m[1])).toEqual([
-      'transform',
-      'transform'
-    ])
+    // The keyframe the band names is defined here (a name with no keyframe draws no shine), and moves `transform` only.
+    const name = band.match(/animation: ([a-z-]+) /)![1]!
+    const keyframes = css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`))
+    expect(keyframes, `no @keyframes ${name} in main.css`).not.toBeNull()
+    expect(keyframes![1]!.replace(/\s+/g, ' ').trim()).toBe(
+      'from { transform: translateX(-66.6667%); } to { transform: translateX(0); }'
+    )
     expect(rule(css, '.tab-shine')).toContain('pointer-events: none')
     expect(rule(css, '.tab-shine')).toContain('overflow: hidden')
 

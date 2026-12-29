@@ -133,7 +133,7 @@ screen.
 **Drawing.** The band sits in its own clipping box, `inset: 0` inside the tab, painted over the glyph, the name and the close
 button; the tab itself does not clip. It is a layer three times as wide as the tab, with
 `linear-gradient(105deg, transparent 38%, color-mix(in oklab, var(--color-accent) 60%, transparent) 50%, transparent 62%)`. It slides from `translateX(-66.6667%)`
-to `0`, as the highlight of the boot light's chevron does (`.boot-mark-sweep` in `main.css`, which stays as it is), and
+to `0` (the keyframe `tab-shine-sweep` in `main.css`), and
 is removed on `animationend`. The neutral layer is 40px wide, `--color-sidebar` to transparent. The accent layer is 56px
 wide, from 75% `--color-accent` mixed with `--color-sidebar` to transparent, drawn at `opacity: 0.7`. Both change their
 opacity over `--dur-enter` (400ms) with `--ease`, in and out. They belong to a box around the list, so they do not scroll.
@@ -195,7 +195,8 @@ All six are answered, and the text above follows the answers.
 
 ## Amendments · Deviations
 
-| date       | kind      | what changed                                                                                                                                                                                                                  | by           |
-| ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| 2026-12-23 | amendment | S-1: the `files-may-touch` list is on one line, so the card planner reads all of it. No content changed; applied before the first dispatch.                                                                                   | orchestrator |
-| 2026-12-23 | deviation | S-1 also touched `src/renderer/src/lib/tab-sync.ts` (one call and its import), outside `files-may-touch`: session tab ids repeat per folder, so their mark is keyed by folder and the jump to an agent's tab clears that key. | shipper      |
+| date       | kind      | what changed                                                                                                                                                                                                                                                                                                                                  | by           |
+| ---------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 2026-12-23 | amendment | S-1: the `files-may-touch` list is on one line, so the card planner reads all of it. No content changed; applied before the first dispatch.                                                                                                                                                                                                   | orchestrator |
+| 2026-12-23 | deviation | S-1 also touched `src/renderer/src/lib/tab-sync.ts` (one call and its import), outside `files-may-touch`: session tab ids repeat per folder, so their mark is keyed by folder and the jump to an agent's tab clears that key.                                                                                                                 | shipper      |
+| 2026-12-29 | deviation | S-1: the band has its own keyframe, `tab-shine-sweep`, with the same movement, timing and passes. It reused the keyframe of the boot light's chevron, which the boot light redesign removed from `main`, so the shine would have drawn nothing. R-1 still describes the boot light as it was when the request was made. No criterion changed. | shipper      |

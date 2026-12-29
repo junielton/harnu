@@ -4773,7 +4773,7 @@ section of this file says "the helper stack", read "a tab of the folder's active
   - **Shine** (only a tab that is not active, once per opening): an accent band crosses the tab **twice**, left to
     right, 900ms each at a constant speed, then is removed. The band is a layer three tabs wide with
     `linear-gradient(105deg, transparent 38%, color-mix(in oklab, var(--color-accent) 60%, transparent) 50%,
-transparent 62%)`, sliding from `translateX(-66.6667%)` to `0` (the boot light's chevron keyframe), in its own
+transparent 62%)`, sliding from `translateX(-66.6667%)` to `0` (`tab-shine-sweep` in `main.css`), in its own
     clipping box (`inset: 0`, painted over the glyph, the name and the close button; no pointer events; the tab
     itself does not clip). An **opening** is an agent opening a tab that was not unseen: opening it again while
     unseen marks nothing new and shines nothing, and a later write never shines. The shine waits until the tab is at

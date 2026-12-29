@@ -347,7 +347,7 @@ textarea,
   animation: spin 900ms linear infinite;
 }
 /* The shine of a tab an agent opened (design.md §6 "Agent tabs (S-7)"): a band three tabs wide that crosses the tab
-   twice, on the chevron's keyframe, in its own clipping box so the tab itself never clips. */
+   twice, on its own keyframe, in its own clipping box so the tab itself never clips. */
 .tab-shine {
   position: absolute;
   inset: 0;
@@ -364,7 +364,15 @@ textarea,
     color-mix(in oklab, var(--color-accent) 60%, transparent) 50%,
     transparent 62%
   );
-  animation: boot-mark-sweep 900ms linear 2 both;
+  animation: tab-shine-sweep 900ms linear 2 both;
+}
+@keyframes tab-shine-sweep {
+  from {
+    transform: translateX(-66.6667%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 /* The two ends of a tab list (design.md §6 "Too many tabs"): a neutral fade while the list goes on past it, an accent
    gradient while a new tab hides there. Each is its own layer, so one fades in over the other. 1px short of the
