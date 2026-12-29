@@ -1,4 +1,5 @@
-import { computed, type ComputedRef, type Ref } from 'vue'
+import { computed, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
+import { useThrottleFn } from '@vueuse/core'
 import Fuse from 'fuse.js'
 import { useSessionsStore, type Folder, type Session } from '../stores/sessions'
 import { isFolderGroup, type FolderGroup } from '../stores/folder-zones'
@@ -23,6 +24,13 @@ import { sessionTitle } from '../lib/session-label'
  * letter, strict enough that a three-character query doesn't return the world.
  */
 export const JUMP_SEARCH_THRESHOLD = 0.4
+
+/**
+ * While the jump palette is open, fleet changes reach its search at most once
+ * per this window. A busy fleet updates several times a second, and one full
+ * search of a large install takes many frames (BUG-391). Typing is not delayed.
+ */
+export const JUMP_CORPUS_THROTTLE_MS = 1000
 
 /**
  * Fuzzy-filter `items` by `query` over `keys`, preserving Fuse's relevance
@@ -178,8 +186,15 @@ function groupLabelFor(
  * prompt. Dismissed folders are searched too and land in their own "Hidden"
  * group — the whole point being that a hidden folder is findable without first
  * remembering it is hidden.
+ *
+ * The palette that owns this stays mounted while closed, so `active` is what
+ * keeps a closed one free: while it is false no fleet data is read, no index is
+ * built and nothing is searched (BUG-391).
  */
-export function useJumpSearch(query: Ref<string>): {
+export function useJumpSearch(
+  query: Ref<string>,
+  active: Ref<boolean>
+): {
   groups: ComputedRef<JumpGroup[]>
   results: ComputedRef<JumpResult[]>
 } {
@@ -251,21 +266,51 @@ export function useJumpSearch(query: Ref<string>): {
     }
   }
 
+  // What the indexes are built from: a copy of the live records, taken at once
+  // on open and then at most once per window. One ref per collection, so a
+  // session update does not re-index the folders.
+  const visibleCorpus = shallowRef<FolderRecord[]>([])
+  const hiddenCorpus = shallowRef<FolderRecord[]>([])
+  const sessionCorpus = shallowRef<SessionRecord[]>([])
+
+  function refreshCorpus(): void {
+    visibleCorpus.value = active.value ? visibleRecords.value : []
+    hiddenCorpus.value = active.value ? hiddenRecords.value : []
+    sessionCorpus.value = active.value ? sessionRecords.value : []
+  }
+  const refreshThrottled = useThrottleFn(refreshCorpus, JUMP_CORPUS_THROTTLE_MS, true, true)
+
+  watch(active, refreshCorpus, { immediate: true })
+  watch(
+    () => (active.value ? [visibleRecords.value, hiddenRecords.value, sessionRecords.value] : null),
+    (live, before) => {
+      // The opening itself is the watcher above; it must not use up the window.
+      if (live && before) void refreshThrottled()
+    }
+  )
+
   // Memoized matchers — one index per collection, rebuilt only when that
   // collection changes. Building them per keystroke would re-index every folder
   // and every session on every character typed.
   const FOLDER_KEYS = ['label', 'branch', 'path']
-  const matchVisible = useFuzzyMatcher(() => visibleRecords.value, FOLDER_KEYS)
-  const matchHidden = useFuzzyMatcher(() => hiddenRecords.value, FOLDER_KEYS)
-  const matchSessions = useFuzzyMatcher(() => sessionRecords.value, ['label', 'firstPrompt'])
+  const matchVisible = useFuzzyMatcher(() => visibleCorpus.value, FOLDER_KEYS)
+  const matchHidden = useFuzzyMatcher(() => hiddenCorpus.value, FOLDER_KEYS)
+  const matchSessions = useFuzzyMatcher(() => sessionCorpus.value, ['label', 'firstPrompt'])
+
+  // Kept apart from `groups`: the hints read the live repo groups, which change
+  // on any fleet update, and that must not run the search again.
+  const hits = computed(() => {
+    const q = query.value.trim()
+    if (!active.value || q.length === 0) return null
+    return { folders: matchVisible(q), hidden: matchHidden(q), sessions: matchSessions(q) }
+  })
 
   const groups = computed<JumpGroup[]>(() => {
-    const q = query.value.trim()
-    if (q.length === 0) return []
+    if (!hits.value) return []
 
-    const folders = matchVisible(q).map((r) => folderResult(r, 'folders'))
-    const hidden = matchHidden(q).map((r) => folderResult(r, 'hidden'))
-    const sessionHits = matchSessions(q).map<JumpResult>((r) => {
+    const folders = hits.value.folders.map((r) => folderResult(r, 'folders'))
+    const hidden = hits.value.hidden.map((r) => folderResult(r, 'hidden'))
+    const sessionHits = hits.value.sessions.map<JumpResult>((r) => {
       // The hint names WHERE the session lives, at the finest grain that adds
       // information: the worktree's own label normally, and the repo-group
       // label only for a session in the group's MAIN worktree — there the

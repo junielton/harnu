@@ -45,7 +45,7 @@ const cursor = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
 
-const { groups, results } = useJumpSearch(query)
+const { groups, results } = useJumpSearch(query, isOpen)
 
 const hasQuery = computed(() => query.value.trim().length > 0)
 
@@ -242,6 +242,8 @@ watch(
       await nextTick()
       inputEl.value?.focus()
     } else {
+      // A jump, Esc or an outside click leaves the text behind (BUG-391).
+      query.value = ''
       window.removeEventListener('keydown', onKeydown, true)
       window.removeEventListener('mousedown', onWindowMousedown, true)
     }
@@ -249,9 +251,15 @@ watch(
   { immediate: true }
 )
 
-watch([query, cursorLength], () => {
-  if (cursor.value >= cursorLength.value) cursor.value = 0
-})
+// Only while OPEN: the palette is always mounted, and reading `cursorLength`
+// is what keeps the search and the history subscribed to the fleet (BUG-391;
+// same shape as the command palette, BUG-265).
+watch(
+  () => (isOpen.value ? [query.value, cursorLength.value] : null),
+  (open) => {
+    if (open && cursor.value >= cursorLength.value) cursor.value = 0
+  }
+)
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true)

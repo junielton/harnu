@@ -197,3 +197,68 @@ describe('a closed jump palette costs nothing (BUG-391 AC-1)', () => {
     expect(fuse).toEqual({ builds: 0, searches: 0 })
   })
 })
+
+function resultIds(w: VueWrapper): string[] {
+  return w.findAll('[data-sidebar-jump-result]').map((r) => r.attributes('data-jump-id')!)
+}
+
+describe('an open jump palette follows the fleet without searching per update (BUG-391 AC-2)', () => {
+  it('coalesces a burst of session updates and still ends on the latest fleet', async () => {
+    const p = await openPalette()
+    await type(p.w, 'www')
+    expect(resultIds(p.w)).not.toContain('session:s-2')
+
+    fuse.builds = 0
+    fuse.searches = 0
+    await updateSessions(p.sessions)
+    // Arrives inside the burst: it must show up without another keystroke.
+    p.sessions.folders.find((f) => f.path === '/repos/api-gateway')!.sessions[0].summary =
+      'www gateway notes'
+    await updateSessions(p.sessions)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flushPromises()
+
+    // Ten updates: at most one run at the start of the burst and one at its end,
+    // each one search per collection (folders, hidden, sessions).
+    expect(fuse.builds).toBeLessThanOrEqual(2)
+    expect(fuse.searches).toBeLessThanOrEqual(6)
+    expect(resultIds(p.w)).toContain('session:s-2')
+    expect(p.w.get('[data-jump-id="session:s-1"]').text()).toContain('checkout 4')
+  })
+
+  it('searches the fleet of NOW when reopened, without waiting', async () => {
+    const p = await openPalette()
+    await type(p.w, 'www')
+    await updateSessions(p.sessions)
+    await press('Escape')
+
+    p.sessions.folders.find((f) => f.path === '/repos/api-gateway')!.sessions[0].summary =
+      'www gateway notes'
+    await flushPromises()
+    p.ui.openSidebarJumpPalette()
+    await flushPromises()
+    await type(p.w, 'www')
+
+    expect(resultIds(p.w)).toContain('session:s-2')
+  })
+})
+
+describe('recent searches keep what the jump saw (BUG-391 AC-3)', () => {
+  const paths: Array<[string, (p: Palette) => Promise<void>]> = [
+    ['a click', ({ w }) => clickResult(w, 'folder:/repos/www')],
+    ['↵', () => press('Enter')],
+    ['⇥', () => press('Tab')]
+  ]
+
+  it.each(paths)('records the query and hit counts on %s', async (_name, exit) => {
+    const p = await openPalette()
+    await type(p.w, 'www')
+    expect(resultIds(p.w)).toEqual(['folder:/repos/www', 'hidden:/repos/www-org-b', 'session:s-1'])
+
+    await exit(p)
+
+    expect(p.sessions.recentJumpSearches).toEqual([
+      { query: 'www', folders: 1, hidden: 1, sessions: 1 }
+    ])
+  })
+})
