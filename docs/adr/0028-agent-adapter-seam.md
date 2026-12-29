@@ -215,7 +215,10 @@ Decisions inside the vocabulary:
     The Inbox then counts the folder as shown only when the two are the same, and the row names it. An adapter that sends
     no `sessionCwd` keeps the rule of the other clients.
   - Resolve every open request as `cancelled` when its connection is lost, before any retry. An answer that could not be
-    sent is `expired`, never `allowed` or `denied`.
+    sent is `expired`, never `allowed` or `denied`. Do the same when the host releases the session: a session that is
+    opened again at once keeps its address, so the host cannot tell the old rows from the new ones.
+  - A request that comes before the client's first probe waits in the host until the probe says whether the client takes
+    answers. It answers nothing meanwhile.
 
 ### 4. Commands out
 

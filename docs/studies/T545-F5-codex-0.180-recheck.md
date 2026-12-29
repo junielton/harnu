@@ -80,6 +80,8 @@ thread from a subagent's.
 
 - The goal notification also follows every `thread/resume`, Harnu's own included, and a subagent opened in the terminal.
   So Harnu asks `thread/read` who a thread is before it follows one.
+- A thread left with `/new` while its goal is active works on, and its `goal/updated` always names the turn (839 of 839 in
+  a separate run, not kept as a result file), so it does not look like a `/resume`.
 - A new thread with no turn cannot be resumed ("no rollout found") until it has a name. After `thread/name/set` it can.
 - A `thread/resume` of a thread with a request that waits sends the request again, under the same id, also on a connection
   that is still subscribed. An answer to it works.
