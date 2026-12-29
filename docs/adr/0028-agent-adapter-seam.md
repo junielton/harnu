@@ -195,6 +195,8 @@ Decisions inside the vocabulary:
     refused once that row has stood for more than one session, because old and new cannot be told apart: it was bound
     to two, or it was started again after a session, a failed launch or a process that ended before its id came.
   - Name both ids in the events of a launch or a resume, so a row whose binding is not there yet is still found.
+  - Emit `identity.bound` on every launch and every resume. The Inbox records a session only from that event, so a resume
+    that skips it leaves its rows open after the process exits.
   - Emit nothing more for a row once its `launch` or `resume` has thrown. A late `identity.bound` cannot be told apart
     from a session that really moved to a new id.
 

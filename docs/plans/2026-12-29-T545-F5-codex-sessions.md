@@ -128,18 +128,19 @@ its own on the same server (`Thread.parentThreadId` in the 0.180 schema), and ev
 `threadId`. Which id a subagent's request carries is not known yet: R8 in task 2.1 finds out, and task 3.5 addresses it
 to the parent session.
 
-**Known limits.** The second session's check of pull request 1 found the first four; its names are in brackets. None is
+**Known limits.** The second session's checks of pull request 1 found all but L-5; its names are in brackets. None is
 reachable today, because no shipped client raises approvals as events. They are not fixed. Pull request 2 must keep clear of
 L-1 to L-4 with one launch in flight per row, one row per thread, and `identity.bound` emitted once per launch. It must keep
-clear of L-5 by returning the thread id from `launch`.
+clear of L-5 and L-6 by returning the thread id from `launch`. Task 2.3 has the steps and tests for all of it.
 
-| Limit                                                                                                                                                                                        | What would make it reachable                                                          |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **L-1 (D-3).** Two launches of one row are in flight; one runs and moves to a new id, then the other fails. The row goes back to the old id, and the running session's requests are refused. | A duplicate launch of a row, and a client that moves a session to a new id during it. |
-| **L-2 (D-4).** Three launches of one row: two run, the third fails. Both processes end up with one id, and the first loses its requests.                                                     | Three overlapping launches of one row.                                                |
-| **L-3 (D-5).** A session still starting loses its early request when another row's resume of the same id fails meanwhile.                                                                    | Two rows on one session id, during a launch.                                          |
-| **L-4 (D-6).** A process ends while another row is resuming the same session. A request the starting one already raised is dropped.                                                          | Two rows on one session id, one ending while the other resumes.                       |
-| **L-5.** Two launches of one row overlap. One runs with no id yet, the other binds the row and fails. A request of the failed one can still open a row that Allow answers.                   | A client that returns no id from `launch`, and a duplicate launch of a row.           |
+| Limit                                                                                                                                                                                                                          | What would make it reachable                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| **L-1 (D-3).** Two launches of one row are in flight; one runs and moves to a new id, then the other fails. The row goes back to the old id, and the running session's requests are refused.                                   | A duplicate launch of a row, and a client that moves a session to a new id during it. |
+| **L-2 (D-4).** Three launches of one row: two run, the third fails. Both processes end up with one id, and the first loses its requests.                                                                                       | Three overlapping launches of one row.                                                |
+| **L-3 (D-5).** A session still starting loses its early request when another row's resume of the same id fails meanwhile.                                                                                                      | Two rows on one session id, during a launch.                                          |
+| **L-4 (D-6).** A process ends while another row is resuming the same session. A request the starting one already raised is dropped.                                                                                            | Two rows on one session id, one ending while the other resumes.                       |
+| **L-5.** Two launches of one row overlap. One runs with no id yet, the other binds the row and fails. A request of the failed one can still open a row that Allow answers. The running session can also lose its own requests. | A client that returns no id from `launch`, and a duplicate launch of a row.           |
+| **L-6 (D-7).** A process learns its id while another row's resume of that same id is in flight, and its row moves to another id before that resume fails. The process's requests stay refused.                                 | A client that returns no id from `launch`, and two rows on one session id.            |
 
 **Acceptance criteria:**
 
@@ -242,6 +243,20 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
 - [ ] A failure at each step (server, handshake, `thread/start`, `thread/name/set`) rejects with a sentence a person can
       act on, closes the connection, and emits nothing afterwards, even when an answer arrives late.
 - [ ] The host's `release(row, 'stop')` after a failed launch stops the server.
+- [ ] **One launch in flight per row** (keeps clear of L-1, L-2 and L-5). Test: a second `launch` or `resume` of a row
+      whose first has not settled rejects at once, starts no server, sends no frame and emits nothing; the first one still
+      binds and returns. Once the first has settled, either way, and was released, the row can launch again. The host calls
+      `release` for a launch that threw: test that the refused call's release does not stop the first one's server.
+- [ ] **One row per thread** (L-3, L-4 and L-6). Test: `resume` of a thread another row holds, whether that row is live or
+      still starting, rejects with a sentence that says it is already open, and leaves the other row's server, connection
+      and events alone. After that row is released, the same resume works. Two resumes of one thread in the same tick: one
+      wins.
+- [ ] **`identity.bound` once per launch.** Test: `launch` and `resume` each emit it exactly once, with both ids, also when
+      `thread/started` for the same thread arrives before or after the answer, and never again for the life of the session,
+      a reconnect included.
+- [ ] **The thread id comes back from `launch` and `resume`** as `LaunchResult.nativeId` (L-5 and L-6). Test: it equals the
+      id in the `thread/start` answer; an answer with no id rejects; an answer to `thread/resume` that names another thread
+      rejects, and binds nothing.
 - [ ] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
 - [ ] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then the prompt.
 - [ ] The manifest turns on `resume`, `launch.effort`, the three postures, `usage: 'live'` and
