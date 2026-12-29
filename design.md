@@ -10559,8 +10559,8 @@ another group or in another folder moves nothing. A tab's X never makes its grou
 a keyboard that went with its tab goes to what the active group shows (the group itself when that is another
 session), never to nothing. Its chips sit in a clipping row,
 so a longer model name or a new chip never pushes anything on the right, and **a chip is shown whole or not at
-all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, the stale
-reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
+all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, tokens, the
+stale reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
 in reverse, when there is room again. The right side (`shrink-0`, gap 2px)
 is **icons with tooltips**, in this order (pinned by `tests/status-footer-focus.test.ts`): **Fleet, Claude status, memory, Automations,
 Cleanup, GitHub, Usage, Activity** — the Activity bell in the corner. Each is a 24×20 button (`h-5 w-6`,
@@ -10606,10 +10606,17 @@ the data is `null`, the bar never flashes empty. Order:
 | ------- | ------------- | --------------------------------------------------------- | ----------------------------- |
 | model   | `cpu`         | `text-text-2`                                             | there's a session + telemetry |
 | context | `gauge`       | `text-text-2` <80 · `text-warning` 80–95 · `text-red` ≥95 | omitted if `null`             |
+| tokens  | `coins`       | `text-text-2`                                             | omitted if `null` or 0        |
 | branch  | `git-branch`  | `text-text-2` (mono)                                      | omitted if empty              |
 | effort  | `zap`         | `text-text-2`                                             | omitted if `null`             |
 | cost    | `dollar-sign` | `text-text-2`                                             | omitted if `null`             |
 | lines   | `±` (text)    | `text-text-2`                                             | omitted if both 0             |
+
+**Tokens of the turn (T545 F5).** What the running turn has used so far, or the last one until the next starts:
+`12K` (`fmtTok`, the dashboard's compact form), tooltip and `aria-label` "Tokens of the latest turn: 12,345"
+(`footer.a11yTokens`, the whole number). Only a client that reports a running count through its adapter sends it
+(Codex CLI); Claude's status line has no such number, so a Claude session shows no chip. A session of another client
+never borrows a Claude session's chips through the `cwd` fallback above.
 
 Footer tone: the footer is a **HUD** and reads brighter than the sidebar's chips
 on purpose — every chip stays at the legible `text-text-2` tone (the same as

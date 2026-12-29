@@ -9,13 +9,18 @@ import {
 } from './statusline-parse'
 import { captureFleet as captureFleetToHistory } from './usage-history'
 import { compose, mergePart, type CompanionPart } from './telemetry-compose-core'
+import type { AdapterEvent, TelemetryReading } from '../shared/agent-adapter'
 
 /**
- * The neutral per-session telemetry store (T389 P1W6 §7.3). Two writers feed it: the statusLine
+ * The neutral per-session telemetry store (T389 P1W6 §7.3). Two writers feed a Claude session's record: the statusLine
  * blob (`ingestStatusline`) and the companion mod's readings (`ingestCompanion`). The pure
  * composition (`telemetry-compose-core.ts`) decides which writer owns which field; this shell
  * keeps the maps, the cache, the debounced renderer push, and runs one **commit** per accepted
  * write: compose, set, persist, feed usage history, emit.
+ *
+ * A client behind the adapter seam is the third writer (T545 F5, `ingestAdapter`). Its records are kept
+ * apart: they reach the footer, and never the fleet figure, usage history or the cache, which are all
+ * about the Claude account (ADR-0028 §8: rate limits are account-wide per client).
  *
  * `captureFleet` is in the commit and not in a writer, so usage history is fed whichever source
  * wrote (R14). This module imports nothing from `src/main/companion` and nothing that edits
@@ -55,6 +60,12 @@ export interface TelemetryStore {
   ingestCompanion(sid: string, part: CompanionPart, owned: boolean): void
   /** Lease loss, session end, kill switch: every group returns to the statusLine at once. */
   dropCompanion(sid: string): void
+  /**
+   * T545 F5: one event of a session whose client reports through its adapter. `key` is the key its row
+   * has now. A reading adds to what is held, and the tokens of a turn are computed here, above the
+   * adapter line (ADR-0028 §3): the session's total less the total when the turn started.
+   */
+  ingestAdapter(key: string, event: AdapterEvent): void
   getTelemetryPayload(): TelemetryPayload
   /** The last `context.tokens` a session reported, or null. */
   lastContextTokens(sid: string): number | null
@@ -71,6 +82,45 @@ const DEBOUNCE_MS = 150
 /** Debounce for persisting the telemetry map to disk (survives app restarts). */
 const CACHE_WRITE_MS = 1_000
 
+/** What the store holds for one session of a client behind the adapter seam. */
+interface AdapterSession {
+  reading: TelemetryReading
+  inTurn: boolean
+  /** The session's total when its last turn started; absent when no turn started or it was not known. */
+  turnBase?: number
+  /** When the last reading came; absent until one does, and then there is nothing to show. */
+  atMs?: number
+}
+
+function adapterTelemetry(key: string, s: AdapterSession, atMs: number): SessionTelemetry {
+  const { reading, turnBase } = s
+  const { sessionTokens, contextPercent } = reading
+  return {
+    sessionId: key,
+    // Never the folder: another client's new session there would borrow this record by it.
+    cwd: null,
+    modelId: reading.modelId ?? '',
+    modelName: reading.modelName ?? '',
+    costUsd: null,
+    linesAdded: null,
+    linesRemoved: null,
+    durationMs: null,
+    contextPercent: contextPercent !== undefined ? Math.round(contextPercent) : null,
+    contextWindowSize: reading.contextWindowSize ?? null,
+    turnTokens:
+      sessionTokens !== undefined && turnBase !== undefined
+        ? Math.max(0, sessionTokens - turnBase)
+        : null,
+    exceeds200k: false,
+    effortLevel: reading.effortLevel ?? null,
+    thinkingEnabled: false,
+    outputStyle: null,
+    pr: null,
+    rateLimits: { fiveHour: null, sevenDay: null },
+    updatedAtMs: atMs
+  }
+}
+
 export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
   /** What `getTelemetryPayload` serves: the composed record per session. */
   const telemetry = new Map<string, SessionTelemetry>()
@@ -79,6 +129,8 @@ export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
   /** What the companion holds for sessions it owns; presence means "owned". */
   const parts = new Map<string, CompanionPart>()
   const tokens = new Map<string, number>()
+  /** Sessions of clients behind the adapter seam, by their row's key. */
+  const adapterSessions = new Map<string, AdapterSession>()
   const statuslineListeners = new Set<(t: SessionTelemetry) => void>()
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
@@ -90,6 +142,10 @@ export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
     for (const t of telemetry.values()) {
       if (now - t.updatedAtMs <= TELEMETRY_TTL_MS) perSession.push(t)
       else if (now - t.updatedAtMs <= LAST_KNOWN_RETENTION_MS) lastKnown.push(t)
+    }
+    for (const [key, s] of adapterSessions) {
+      if (s.atMs !== undefined && now - s.atMs <= TELEMETRY_TTL_MS)
+        perSession.push(adapterTelemetry(key, s, s.atMs))
     }
     return { perSession, lastKnown, fleet: foldFleetTelemetry(telemetry, now) }
   }
@@ -176,6 +232,29 @@ export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
       if (parts.delete(sid)) commit(sid)
     },
 
+    ingestAdapter(key, event) {
+      if (event.type === 'session.ended') {
+        if (adapterSessions.delete(key)) scheduleEmit()
+        return
+      }
+      if (event.type === 'session.started') {
+        adapterSessions.set(key, { reading: {}, inTurn: false })
+        return
+      }
+      if (event.type !== 'state.changed' && event.type !== 'telemetry.updated') return
+      const s = adapterSessions.get(key) ?? { reading: {}, inTurn: false }
+      adapterSessions.set(key, s)
+      if (event.type === 'telemetry.updated') {
+        s.reading = { ...s.reading, ...event.telemetry }
+        s.atMs = deps.now()
+      } else {
+        const running = event.state === 'working' || event.state === 'needs-input'
+        if (running && !s.inTurn) s.turnBase = s.reading.sessionTokens
+        s.inTurn = running
+      }
+      if (s.atMs !== undefined) scheduleEmit()
+    },
+
     getTelemetryPayload: payload,
     lastContextTokens: (sid) => tokens.get(sid) ?? null,
     companionSids: () => [...parts.keys()],
@@ -259,6 +338,8 @@ export const telemetryStore = (): TelemetryStore => store
 export const ingestStatusline: TelemetryStore['ingestStatusline'] = (t) => store.ingestStatusline(t)
 export const ingestCompanion: TelemetryStore['ingestCompanion'] = (sid, part, owned) =>
   store.ingestCompanion(sid, part, owned)
+export const ingestAdapterTelemetry: TelemetryStore['ingestAdapter'] = (key, event) =>
+  store.ingestAdapter(key, event)
 export const dropCompanion: TelemetryStore['dropCompanion'] = (sid) => store.dropCompanion(sid)
 export const getTelemetryPayload: TelemetryStore['getTelemetryPayload'] = () =>
   store.getTelemetryPayload()

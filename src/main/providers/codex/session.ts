@@ -218,6 +218,11 @@ export function openCodexSession(
       { ...head, type: 'session.started', provider: CODEX_PROVIDER_ID, cwd: req.cwd },
       { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },
       ...threadFold.status(thread?.status),
+      // A new thread has used nothing yet: its first turn is counted from here. Codex itself tells the
+      // count of a resumed one.
+      ...(resumeId === undefined
+        ? [{ ...head, type: 'telemetry.updated' as const, telemetry: { sessionTokens: 0 } }]
+        : []),
       ...held.flatMap((n) => threadFold.fold(n))
     ])
     held = []

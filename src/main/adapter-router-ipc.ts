@@ -30,6 +30,8 @@ import {
 } from './session-signal'
 import { serverPort } from './server-port'
 import { runFile } from './spawn-runner'
+import { ingestAdapterTelemetry } from './telemetry-store'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   adapterFor,
   cleanupDisabledClients,
@@ -106,6 +108,13 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   addRouterSink((routed) => signals.observe(routed))
   // T545 F5: the state of a client without hooks, for the dot and everything else that reads it.
   addRouterSink((routed) => observeRouted(routed, getWindow, resolveSessionAlias))
+  // T545 F5: its context and tokens, for the footer. Claude's come from the status line.
+  addRouterSink(({ provider, address, event }) => {
+    if (provider === DEFAULT_SESSION_PROVIDER) return
+    const row = event.ref.harnuSessionId
+    const key = row !== undefined ? resolveSessionAlias(row) : address
+    if (key) ingestAdapterTelemetry(key, event)
+  })
   // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
   addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())

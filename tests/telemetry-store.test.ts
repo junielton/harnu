@@ -450,7 +450,7 @@ describe('a client that reports through its adapter (T545 F5)', () => {
         sessionTokens: 5,
         costUsd: 7,
         costScope: 'session',
-        rateLimits: [{ id: 'five-hour', usedPercent: 99, windowMinutes: 300, resetsAt: NOW + 9 }]
+        rateLimits: { fiveHour: { usedPercent: 99, resetsAtMs: NOW + 9 } }
       }
     })
     expect(s.getTelemetryPayload().fleet).toEqual(before)

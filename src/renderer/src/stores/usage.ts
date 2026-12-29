@@ -7,6 +7,7 @@ import type {
   SessionTelemetry,
   FleetTelemetry
 } from '../../../preload'
+import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 import { mergeRateWindows, type MergedRateLimits } from '../components/usage-format'
 import {
   isSilentSession,
@@ -109,12 +110,19 @@ export const useUsageStore = defineStore('usage', () => {
    * blob for that folder. Once migrated, the exact-id path takes over silently.
    */
   function telemetryForSession(
-    session: { sessionId: string; projectPath: string; synthetic?: boolean } | null
+    session: {
+      sessionId: string
+      projectPath: string
+      synthetic?: boolean
+      provider?: string
+    } | null
   ): SessionTelemetry | null {
     if (!session) return null
     const exact = telemetryBySession.value.get(session.sessionId)
     if (exact) return exact
     if (!session.synthetic) return null
+    // T545 F5: the records found by folder are Claude's, so another client's session borrows none.
+    if (session.provider && session.provider !== DEFAULT_SESSION_PROVIDER) return null
     let best: SessionTelemetry | null = null
     for (const t of telemetryBySession.value.values()) {
       if (t.cwd && t.cwd === session.projectPath && (!best || t.updatedAtMs > best.updatedAtMs)) {
@@ -130,7 +138,12 @@ export const useUsageStore = defineStore('usage', () => {
    * the 24 h TTL is judged against a ticking clock, not the moment the record arrived.
    */
   function footerStateFor(
-    session: { sessionId: string; projectPath: string; synthetic?: boolean } | null,
+    session: {
+      sessionId: string
+      projectPath: string
+      synthetic?: boolean
+      provider?: string
+    } | null,
     now: number
   ): FooterTelemetryState {
     if (!session) return { kind: 'none' }
