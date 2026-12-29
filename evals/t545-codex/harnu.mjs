@@ -115,6 +115,7 @@ export function checklist() {
   return {
     checks,
     check(name, pass, detail) {
+      if (checks[name]) throw new Error(`two checks are named "${name}"`)
       checks[name] = { pass, ...(detail !== undefined ? { detail } : {}) }
       console.log(
         `${pass ? 'PASS' : 'FAIL'} — ${name}${pass ? '' : ` — ${JSON.stringify(detail)}`}`
