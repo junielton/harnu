@@ -130,12 +130,18 @@ import {
   adapterBindings,
   addRouterSink,
   cancelAdapterLaunch,
+  noteKnownSession,
   releaseAdapterBinding,
   releaseAdapterSession,
   routeAdapterEvent,
   sessionAddress
 } from './adapter-router'
-import { cancelApprovalEvents } from './provider-approvals'
+import {
+  cancelApprovalEvents,
+  noteStraySession,
+  reviewApprovals,
+  setSessionHolds
+} from './provider-approvals'
 import { forgetSessionSignal, noteAgentInput } from './session-signal'
 
 /**
@@ -895,9 +901,13 @@ addRouterSink(({ provider, event }) => {
   if (event.type !== 'identity.bound') return
   for (const rec of ptys.values()) {
     const a = rec.agent
-    if (a && a.provider === provider && a.harnuSessionId === event.harnuSessionId) {
-      a.nativeId = event.nativeId
-    }
+    if (!a || a.provider !== provider || a.harnuSessionId !== event.harnuSessionId) continue
+    // T545 F5: with another launch of the row in flight, the id is that launch's, not this process's.
+    const launching =
+      a.nativeId === null
+        ? launchingResumes.has(sessionAddress(provider, event.nativeId))
+        : launchingHolders.has(a.harnuSessionId)
+    if (!launching) a.nativeId = event.nativeId
   }
 })
 
@@ -1788,6 +1798,10 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
   } catch (err) {
     const endsRow = failLaunch(launch)
     const row = launch.failedRow
+    // T545 F5: the row was bound to a session that will not run: nothing else would let go of it.
+    if (row !== undefined && endsRow && launch.announcedKey === undefined) {
+      if (boundNativeId(row) !== launch.boundBefore) releaseAdapterBinding(row)
+    }
     if (launch.announcedKey !== undefined && endsRow) {
       // BUG-24: a launch that resolved without an id still awaits it; this delivers what that held.
       if (launch.announcedProvider !== undefined) {
@@ -1815,8 +1829,12 @@ export async function createPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<
     throw err
   } finally {
     if (launch.launchingKey !== undefined) uncount(launchingKeys, launch.launchingKey)
-    if (launch.launchingHolder !== undefined) uncount(launchingHolders, launch.launchingHolder)
+    if (launch.launchingHolder !== undefined) releaseHolder(launch)
     if (launch.resumingAddress !== undefined) uncount(launchingResumes, launch.resumingAddress)
+    if (launch.agentRow !== undefined) {
+      restoreBinding(launch.agentRow)
+      reviewApprovals()
+    }
   }
 }
 
@@ -1829,6 +1847,12 @@ interface LaunchGuard {
   launchingKey?: string
   /** The row an agent launch holds in `launchingHolders` until it settles (T545 F3). */
   launchingHolder?: string
+  /** T545 F5: that launch's client. */
+  launchingProvider?: ProviderId
+  /** T545 F5: that launch's row, kept after it settles. */
+  agentRow?: string
+  /** T545 F5: the native id the row was bound to when the launch started. */
+  boundBefore?: string
   /** BUG-24: the address this launch holds in `launchingResumes` until it settles. */
   resumingAddress?: string
   /** BUG-24: {@link failLaunch}'s answer and its row, kept for its second caller. */
@@ -1860,9 +1884,15 @@ const heldEnds = new Map<string, Array<() => void>>()
 /** BUG-24: the addresses (`provider:nativeId`) that launches in flight are resuming, counted. */
 const launchingResumes = new Map<string, number>()
 
+/** T545 F5: the clients with an agent launch in flight, counted with `launchingHolders`. */
+const launchingProviders = new Map<ProviderId, number>()
+
 /** BUG-24: whether another live agent PTY, or a resume in flight, holds the address. */
-function addressHeld(address: string, except: PtyRec): boolean {
-  if (launchingResumes.has(address)) return true
+const addressHeld = (address: string, except: PtyRec): boolean =>
+  launchingResumes.has(address) || addressRuns(address, except)
+
+/** Whether a live agent PTY runs the session at the address. */
+function addressRuns(address: string, except?: PtyRec): boolean {
   for (const rec of ptys.values()) {
     const a = rec === except ? undefined : rec.agent
     if (a && a.nativeId !== null && sessionAddress(a.provider, a.nativeId) === address) return true
@@ -1881,13 +1911,62 @@ const rowIsHeld = (row: string): boolean =>
 function failLaunch(launch: LaunchGuard): boolean {
   const row = launch.launchingHolder
   if (row !== undefined) {
-    launch.launchingHolder = undefined
     launch.failedRow = row
-    uncount(launchingHolders, row)
+    if (launch.launchingProvider !== undefined) noteStraySession(launch.launchingProvider)
+    releaseHolder(launch)
     launch.endsRow = !rowIsHeld(row)
   }
   return launch.endsRow ?? true
 }
+
+/** Let go of the row a launch holds in `launchingHolders`. */
+function releaseHolder(launch: LaunchGuard): void {
+  if (launch.launchingHolder !== undefined) uncount(launchingHolders, launch.launchingHolder)
+  if (launch.launchingProvider !== undefined) uncount(launchingProviders, launch.launchingProvider)
+  launch.launchingHolder = undefined
+  launch.launchingProvider = undefined
+}
+
+const boundNativeId = (row: string): string | undefined =>
+  adapterBindings().find((b) => b.harnuSessionId === row)?.nativeId
+
+/**
+ * T545 F5: a launch of the row settled, or one of its processes ended. When no launch is left in flight
+ * and the row still runs, it awaits no identity, and it is bound to a session that runs: of two launches,
+ * one can bind the row and then fail, or run and end first.
+ */
+function restoreBinding(row: string): void {
+  if (launchingHolders.has(row)) return
+  const live = [...ptys.values()].filter((r) => r.agent?.harnuSessionId === row)
+  const last = live.at(-1)
+  if (!last?.agent || live.some((r) => r.agent?.nativeId === null)) return
+  const { provider, nativeId } = last.agent as { provider: ProviderId; nativeId: string }
+  cancelAdapterLaunch(provider, row)
+  const bound = boundNativeId(row)
+  if (bound === undefined || live.some((r) => r.agent?.nativeId === bound)) return
+  routeAdapterEvent(provider, {
+    ref: { harnuSessionId: row, nativeId },
+    at: Date.now(),
+    type: 'identity.bound',
+    harnuSessionId: row,
+    nativeId
+  })
+  // A re-keyed row's binding was spent already (see `pty:rekey`).
+  if (last.sessionKey !== undefined && last.sessionKey !== row) releaseAdapterBinding(row)
+}
+
+/** T545 F5: the Approval Inbox opens and keeps a client's request only for a session run from here. */
+setSessionHolds({
+  runs: (address) => addressRuns(address),
+  resumes: (address) => launchingResumes.has(address),
+  row: (row) => {
+    if (launchingHolders.has(row)) return 'starting'
+    const agent = agentPtyIdentity(row)
+    if (!agent) return 'none'
+    return agent.nativeId === null ? 'unbound' : 'bound'
+  },
+  starts: (provider) => launchingProviders.has(provider)
+})
 
 const count = (map: Map<string, number>, key: string): void => {
   map.set(key, (map.get(key) ?? 0) + 1)
@@ -2258,9 +2337,14 @@ async function createPtyUnguarded(
     if (opts.agent.resumeNativeId) {
       launch.resumingAddress = sessionAddress(opts.agent.provider, opts.agent.resumeNativeId)
       count(launchingResumes, launch.resumingAddress)
+      noteKnownSession(opts.agent.provider, opts.agent.resumeNativeId)
     }
+    launch.agentRow = agentRoute.harnuSessionId
+    launch.boundBefore = boundNativeId(agentRoute.harnuSessionId)
     launch.launchingHolder = agentRoute.harnuSessionId
+    launch.launchingProvider = agentRoute.provider
     count(launchingHolders, agentRoute.harnuSessionId)
+    count(launchingProviders, agentRoute.provider)
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
@@ -2591,6 +2675,8 @@ async function createPtyUnguarded(
       const endedKey = exitedKey ?? (reopened ? undefined : rec.endedKey)
       if (rec.agent) {
         const { provider, harnuSessionId } = rec.agent
+        // T545 F5: it ended before Harnu learned its id, and a shared server may still ask for it.
+        if (rec.agent.nativeId === null) noteStraySession(provider)
         // T545 F3: read before `session.ended` is routed, which drops the row's binding.
         const nativeId = adapterBindings().find(
           (b) => b.provider === provider && b.harnuSessionId === harnuSessionId
@@ -2642,6 +2728,8 @@ async function createPtyUnguarded(
             reason === 'park' ? 'park' : 'stop'
           )
         }
+        restoreBinding(harnuSessionId)
+        reviewApprovals()
       } else if (
         endedKey &&
         (kind === 'claude-new' || kind === 'claude-resume' || kind === 'claude-fork')

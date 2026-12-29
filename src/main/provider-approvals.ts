@@ -7,11 +7,20 @@
  *
  * T545 F2: it also opens a row for a request a client raised over its own protocol (a routed
  * `approval.requested`) and sends the operator's click to that adapter's `answerApproval`.
+ *
+ * T545 F5: such a row stands only for a session Harnu runs. The PTY host knows which ones it runs and
+ * which it is starting ({@link SessionHolds}), so a request is judged against it: opened, kept until the
+ * launch in flight settles, or refused. A refused request is not answered: the client's own prompt asks.
  */
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { CapabilityManifest } from '../shared/agent-adapter'
+import type {
+  AdapterEvent,
+  CapabilityManifest,
+  ProviderId,
+  SessionRef
+} from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { addRouterSink } from './adapter-router'
+import { addRouterSink, sessionAddress } from './adapter-router'
 import { adapterFor, clientInfos, knownProviders, probeManifest } from './adapter-registry'
 import type { HookDecision, NormalizedHook } from './hook-source'
 import { createApprovalInbox, type ApprovalInbox } from './provider-approvals-core'
@@ -56,9 +65,42 @@ export function providerAnswersByEvent(provider: string): boolean {
 
 /** The most row addresses kept; the oldest goes first. */
 const ROW_ADDRESSES_CAP = 4096
+/** The most requests kept while a launch is in flight; the oldest goes first, and its client asks. */
+const WAITING_CAP = 512
+
+/** What the PTY host knows about the sessions it runs, asked when a request is judged (T545 F5). */
+export interface SessionHolds {
+  /** A live process of Harnu's runs the session at this address. */
+  runs(address: string): boolean
+  /** A launch in flight resumes the session at this address. */
+  resumes(address: string): boolean
+  /** The row (`harnuSessionId`): its launch is in flight, its live process has an id, or none yet. */
+  row(harnuSessionId: string): 'starting' | 'bound' | 'unbound' | 'none'
+  /** A launch of this client is in flight. */
+  starts(provider: ProviderId): boolean
+}
+
+let holds: SessionHolds | null = null
+
+/** Installed once by the PTY host. Without it (no host), every request opens a row. */
+export function setSessionHolds(h: SessionHolds): void {
+  holds = h
+}
+
+/**
+ * The clients that may run a session Harnu started and never learned the id of: a launch failed, or a
+ * process ended before its id came. A shared server can still ask for it, under an id nobody knows.
+ */
+const strays = new Set<ProviderId>()
+
+/** T545 F5: from now on a request of `provider` for a session Harnu never knew opens no row. */
+export function noteStraySession(provider: ProviderId): void {
+  strays.add(provider)
+}
 
 let inbox: ApprovalInbox | null = null
 let unsubscribeRouter: (() => void) | null = null
+let review: (() => void) | null = null
 
 /**
  * The bridge's question for one provider gate: the operator's decision, or null for none (the
@@ -74,6 +116,15 @@ export async function askOperator(
   if (!(await providerHoldsApprovals(provider))) return null
   const answer = await inbox.park(provider, n.body)
   return answer ? { permissionDecision: answer, by: 'approval-inbox' } : null
+}
+
+type ApprovalRequested = Extract<AdapterEvent, { type: 'approval.requested' }>
+
+/** Set `key` as the newest entry of a map that keeps the last {@link ROW_ADDRESSES_CAP}. */
+function remember(map: Map<string, string>, key: string, value: string): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > ROW_ADDRESSES_CAP) map.delete(map.keys().next().value as string)
 }
 
 /** Wire the inbox, its IPC and the router events that open and close its rows. Idempotent per boot. */
@@ -95,18 +146,108 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
   // re-keyed to its transcript, and then addresses an event that names only the row (the PTY host's
   // `session.ended`) by the row id, which no event row is held under.
   const rowAddresses = new Map<string, string>()
+  /** Address → the row last bound to it: the sessions Harnu knew. */
+  const addressRows = new Map<string, string>()
+  /** Rows that were bound to more than one session: an event that names only the row is ambiguous. */
+  const reboundRows = new Set<string>()
+  /** Requests that wait for a launch in flight, or for a row's id, in the order they came. */
+  let waiting: Array<{ provider: ProviderId; event: ApprovalRequested }> = []
+
+  /** The address of an event's session. Only one that names no native id goes by its row. */
+  const addressOf = (provider: ProviderId, ref: SessionRef): string => {
+    if (ref.nativeId !== undefined) return sessionAddress(provider, ref.nativeId)
+    const row = ref.harnuSessionId as string
+    return rowAddresses.get(row) ?? row
+  }
+
+  /** Whether the row's process, which had no id, was just bound to the address. */
+  const justBound = (row: string, address: string): boolean =>
+    holds?.row(row) === 'unbound' && rowAddresses.get(row) === address
+
+  /** What to do with a client's request now: a row stands only for a session Harnu runs. */
+  function verdict(provider: ProviderId, ref: SessionRef): 'open' | 'wait' | 'refuse' {
+    if (!holds) return 'open'
+    const row = ref.harnuSessionId
+    const state = row === undefined ? undefined : holds.row(row)
+    if (ref.nativeId === undefined) {
+      if (state === 'starting') return 'wait'
+      return state === 'none' || reboundRows.has(row as string) ? 'refuse' : 'open'
+    }
+    const address = sessionAddress(provider, ref.nativeId)
+    if (holds.runs(address)) return 'open'
+    if (holds.resumes(address)) return 'wait'
+    const owner = addressRows.get(address)
+    if (owner !== undefined) {
+      if (holds.row(owner) === 'starting') return 'wait'
+      return justBound(owner, address) ? 'open' : 'refuse'
+    }
+    // An id Harnu never knew: a launch in flight, or a process that has no id yet, may still bring it.
+    if (holds.starts(provider) || state === 'unbound') return 'wait'
+    return state !== undefined || strays.has(provider) ? 'refuse' : 'open'
+  }
+
+  function request(provider: ProviderId, event: ApprovalRequested): void {
+    const now = verdict(provider, event.ref)
+    if (now === 'wait') {
+      waiting.push({ provider, event })
+      if (waiting.length > WAITING_CAP) waiting.shift()
+    } else if (now === 'open') {
+      inbox?.open({
+        provider,
+        address: addressOf(provider, event.ref),
+        ref: event.ref,
+        adapterRequestId: event.requestId,
+        tool: event.tool,
+        input: event.input,
+        options: event.options
+      })
+    }
+  }
+
+  /** Drop what waits for a session: one request of it, or all of them. */
+  function forgetWaiting(provider: ProviderId, address: string, requestId?: string): void {
+    waiting = waiting.filter(
+      (w) =>
+        w.provider !== provider ||
+        addressOf(provider, w.event.ref) !== address ||
+        (requestId !== undefined && w.event.requestId !== requestId)
+    )
+  }
+
+  function judgeWaiting(): void {
+    const asked = waiting
+    waiting = []
+    for (const w of asked) request(w.provider, w.event)
+  }
+
+  review = () => {
+    if (!holds) return
+    for (const address of inbox?.eventAddresses() ?? []) {
+      const owner = addressRows.get(address)
+      if (owner === undefined || holds.runs(address) || holds.resumes(address)) continue
+      if (holds.row(owner) === 'starting' || justBound(owner, address)) continue
+      inbox?.cancelEventsFor(address)
+    }
+    judgeWaiting()
+  }
+
   unsubscribeRouter?.()
   unsubscribeRouter = addRouterSink(({ provider, address: routed, event }) => {
     if (event.type === 'identity.bound') {
-      const previous = rowAddresses.get(event.harnuSessionId)
-      rowAddresses.delete(event.harnuSessionId)
-      rowAddresses.set(event.harnuSessionId, routed)
-      if (rowAddresses.size > ROW_ADDRESSES_CAP)
-        rowAddresses.delete(rowAddresses.keys().next().value as string)
-      // The row now runs another session: an end that names the row can no longer reach the requests
-      // of the one before.
-      if (previous !== undefined && previous !== routed) inbox?.cancelEventsFor(previous)
-      inbox?.rebind(event.harnuSessionId, routed)
+      const row = event.harnuSessionId
+      const previous = rowAddresses.get(row)
+      remember(rowAddresses, row, routed)
+      remember(addressRows, routed, row)
+      if (previous !== undefined && previous !== routed) {
+        reboundRows.add(row)
+        if (reboundRows.size > ROW_ADDRESSES_CAP)
+          reboundRows.delete(reboundRows.values().next().value as string)
+        // The row now runs another session: an end that names the row can no longer reach the requests
+        // of the one before. They stay while another process of Harnu's runs it, or is about to.
+        if (!holds?.runs(previous) && !holds?.resumes(previous)) inbox?.cancelEventsFor(previous)
+      }
+      inbox?.rebind(row, routed)
+      judgeWaiting()
       return
     }
     // Only an event that names no native id can be routed by its row id.
@@ -115,21 +256,18 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
     // A session that ended takes its requests with it. A hook row goes by the routed address only: a
     // re-keyed row's old process can exit while a reopened one holds a call at the bound address.
     if (event.type === 'session.ended') {
-      inbox?.cancelFor(routed)
-      if (address !== routed) inbox?.cancelEventsFor(address)
+      // An end that names only the row is one process's (the PTY host's): another row may run the same
+      // session, and then its requests stay. One that names the native id is the client's own.
+      const byClient = event.ref?.nativeId !== undefined
+      if (byClient) forgetWaiting(provider, address)
+      if (byClient || !holds?.runs(routed)) inbox?.cancelFor(routed)
+      if (address !== routed && !holds?.runs(address)) inbox?.cancelEventsFor(address)
     } else if (event.type === 'approval.requested') {
-      if (!providerAnswersByEvent(provider)) return
-      inbox?.open({
-        provider,
-        address,
-        ref: event.ref,
-        adapterRequestId: event.requestId,
-        tool: event.tool,
-        input: event.input,
-        options: event.options
-      })
-    } else if (event.type === 'approval.resolved')
+      if (providerAnswersByEvent(provider)) request(provider, event)
+    } else if (event.type === 'approval.resolved') {
+      forgetWaiting(provider, address, event.requestId)
       inbox?.settledByClient(address, event.requestId, event.by)
+    }
   })
   ipcMain.removeHandler?.('hook:respond')
   ipcMain.removeHandler?.('hook:approvals:list')
@@ -155,10 +293,21 @@ export function cancelApprovalEvents(address: string): void {
   inbox?.cancelEventsFor(address)
 }
 
+/**
+ * T545 F5: a launch settled or a process ended, so what Harnu runs may have changed. Drops the event rows of every session
+ * Harnu knew and no longer runs, and judges again the requests that waited for it. It answers nothing,
+ * and a held hook call stays.
+ */
+export function reviewApprovals(): void {
+  review?.()
+}
+
 /** Teardown: every gate and event row leaves with no decision, so each client asks. Idempotent. */
 export function closeProviderApprovals(): void {
   inbox?.close()
   inbox = null
   unsubscribeRouter?.()
   unsubscribeRouter = null
+  review = null
+  strays.clear()
 }
