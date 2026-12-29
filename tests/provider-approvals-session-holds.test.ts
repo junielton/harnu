@@ -103,6 +103,8 @@ interface Handshake {
 }
 /** Set: the next launch or resume waits here instead of finishing by itself. */
 let onHandshake: ((hs: Handshake) => void) | undefined
+/** Set: the next launch returns no id; the test binds the row later. */
+let unboundNext = false
 
 async function handshake(req: LaunchRequest & { nativeId?: string }): Promise<unknown> {
   const row = req.harnuSessionId
@@ -114,6 +116,8 @@ async function handshake(req: LaunchRequest & { nativeId?: string }): Promise<un
     provider: S,
     cwd: req.cwd
   })
+  const unbound = unboundNext
+  unboundNext = false
   let bound = false
   const bind = (): void => {
     bound = true
@@ -132,10 +136,10 @@ async function handshake(req: LaunchRequest & { nativeId?: string }): Promise<un
       waiting({ row, native, bind, go: resolve, fail: () => reject(new Error('handshake failed')) })
     )
   }
-  if (!bound) bind()
+  if (!bound && !unbound) bind()
   return {
     spec: { command: 'true', args: [], cwd: req.cwd, env: {}, secretEnv: [] },
-    nativeId: native
+    nativeId: unbound ? null : native
   }
 }
 
@@ -171,6 +175,7 @@ beforeEach(async () => {
   undo.push(registerFactoryForTests(S, { make: () => adapter, defaults: manifest() }))
   await probeManifest(S)
   onHandshake = undefined
+  unboundNext = false
   routed.length = 0
   undo.push(addRouterSink((r) => routed.push(r)))
   registerProviderApprovals(() => null)
@@ -598,4 +603,90 @@ describe('two rows that run one session', () => {
     one.exit()
     expect(shown()).toEqual(['pending'])
   })
+})
+
+describe('a session whose id Harnu learns only after its process started', () => {
+  /** A running session with no id yet; `native` is the one its client will report. */
+  async function unbound() {
+    const row = newRow()
+    unboundNext = true
+    const starting = await start(row)
+    return { ...(await starting.wire()), row, bind: starting.bind }
+  }
+
+  it.each(['its native id', 'its row and native id'] as const)(
+    'its request, by %s, shows once the id is bound',
+    async (name) => {
+      const p = await unbound()
+      askAs(
+        name === 'its native id'
+          ? { nativeId: p.native }
+          : { harnuSessionId: p.row, nativeId: p.native },
+        'early'
+      )
+      p.bind()
+      expect(shown()).toEqual(['early'])
+      p.exit()
+      expect(rows()).toEqual([])
+    }
+  )
+
+  it.each(['before the close', 'before the exit', 'after the exit'] as const)(
+    'it ends with no id, and asks %s',
+    async (when) => {
+      const p = await unbound()
+      const ref = { harnuSessionId: p.row, nativeId: p.native }
+      if (when === 'before the close') askAs(ref, 'stray')
+      close(p)
+      if (when === 'before the exit') askAs(ref, 'stray')
+      p.exit()
+      if (when === 'after the exit') askAs(ref, 'stray')
+      ask(p.native, 'stray, by its id')
+      await expectNoneAnswerable('stray', 'stray, by its id')
+    }
+  )
+})
+
+describe('two launches of one row that both run', () => {
+  it('the end of one leaves the row bound to the other, with its requests', async () => {
+    const row = newRow()
+    const one = await start(row)
+    const two = await start(row)
+    const first = await one.wire()
+    const second = await two.wire()
+    ask(first.native, 'first')
+    ask(second.native, 'second')
+    expect(shown()).toEqual(['first', 'second'])
+    second.exit()
+    expect(shown()).toEqual(['first'])
+    expect(bindingOf(row)).toBe(first.native)
+    first.exit()
+    expect(rows()).toEqual([])
+  })
+})
+
+it('a session its client ended while it was starting leaves no request', async () => {
+  const starting = await start(newRow())
+  starting.bind()
+  ask(starting.native, 'early')
+  routeAdapterEvent(S, {
+    ref: { nativeId: starting.native },
+    at: 1,
+    type: 'session.ended',
+    reason: 'natural'
+  })
+  await starting.wire()
+  expect(shown()).toEqual([])
+})
+
+it('a session its client ended while its process still runs leaves no request', async () => {
+  const p = await open(newRow())
+  ask(p.native, 'pending')
+  routeAdapterEvent(S, {
+    ref: { nativeId: p.native },
+    at: 1,
+    type: 'session.ended',
+    reason: 'natural'
+  })
+  await expectNoneAnswerable('pending')
 })
