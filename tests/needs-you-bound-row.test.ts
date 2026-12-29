@@ -51,7 +51,7 @@ beforeEach(async () => {
         synthetic: true,
         provider: 'codex',
         projectPath: FOLDER,
-        summary: 'Fix the header',
+        summary: '',
         firstPrompt: '',
         created: new Date().toISOString(),
         modified: new Date().toISOString(),
@@ -83,7 +83,7 @@ describe('an approval of a row its client has not listed yet', () => {
     await flushPromises()
     const context = w.get('[data-approval-context]').text()
     expect(context).toContain('example-web')
-    expect(context).toContain('Fix the header')
+    expect(context).toContain('New session')
     expect(w.get('[data-needs-you-row]').attributes('data-needs-you-row')).toBe(ROW)
     await w.get('[data-needs-you-row] button').trigger('click')
     expect(store.selectedId).toBe(ROW)
