@@ -161,11 +161,13 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
     const posture = POSTURES.find((p) => p === o?.permissionMode)
     // T545 F5: its process ended and the row is opened again. A new launch would lose the
     // conversation and run the first prompt a second time. Only the row is asked: what its client can
-    // do may not be known yet. An id Harnu chose may name no session, so that row starts as before; a
-    // row that ran and never got an id starts afresh, without the prompt.
+    // do may not be known yet. The prompt goes along only when no terminal of the row ever opened: a
+    // client can name its session before that. An id Harnu chose may name no session, so that row
+    // starts as before.
     const { boundNativeId, idFromClient, launched } = sessionEntry
     const resumeNativeId = idFromClient === true ? boundNativeId : undefined
-    const promptMayHaveRun = launched === true && boundNativeId === undefined
+    const idIsHarnus = boundNativeId !== undefined && idFromClient !== true
+    const promptMayHaveRun = launched === true && !idIsHarnus
     return {
       kind: 'shell',
       agent: {
@@ -173,11 +175,8 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
         ...(o?.model ? { model: o.model } : {}),
         ...(o?.effort ? { effort: o.effort } : {}),
         ...(posture ? { posture } : {}),
-        ...(resumeNativeId !== undefined
-          ? { resumeNativeId }
-          : o?.prePrompt && !promptMayHaveRun
-            ? { prompt: o.prePrompt }
-            : {}),
+        ...(resumeNativeId !== undefined ? { resumeNativeId } : {}),
+        ...(o?.prePrompt && !promptMayHaveRun ? { prompt: o.prePrompt } : {}),
         // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.
         ...(sessionEntry.clientOptions
           ? { options: JSON.parse(JSON.stringify(sessionEntry.clientOptions)) }

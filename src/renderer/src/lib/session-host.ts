@@ -633,6 +633,8 @@ async function buildLiveTerminal(
     t.dispose()
     return undefined
   }
+  // Also when it was closed: the terminal opened, so its first prompt may have run.
+  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
 
   // Closed while main's answer was on the way: no row shows this process, so it ends here.
   if (pending.closed) {
@@ -642,7 +644,6 @@ async function buildLiveTerminal(
     return undefined
   }
 
-  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
   const live = wireLiveTerminal(sessionId, t, ptyId, into, bootId)
   launched(false)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))

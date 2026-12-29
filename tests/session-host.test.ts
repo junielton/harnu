@@ -197,13 +197,12 @@ function fakeApi() {
     emit(ptyId: string, data: string, seq = 0): void {
       for (const cb of dataSubs.get(ptyId) ?? []) cb(data, seq)
     },
-    /** Main says a PTY ended. */
-    exit(ptyId: string, evt: { exitCode: number; reason?: string; hostRestart?: boolean }): void {
+    /** Main says a PTY ended; by default, on its own. */
+    exit(
+      ptyId: string,
+      evt: { exitCode: number; reason?: string; hostRestart?: boolean } = { exitCode: 0 }
+    ): void {
       for (const cb of exitSubs.get(ptyId) ?? []) cb(evt)
-    },
-    /** A PTY ended on its own. */
-    exit(ptyId: string): void {
-      for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0 })
     },
     /** Main parked a session. */
     park(sessionKey: string): void {
