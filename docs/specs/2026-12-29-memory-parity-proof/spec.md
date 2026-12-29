@@ -1,0 +1,272 @@
+---
+status: draft
+tier: large
+---
+
+# Memory parity proof: one benchmark both tools take
+
+Mission `mnt-3804f3ee`, chapter 6, step `stp-51`. PRD: `docs/prds/T618-project-memory-upgrade.md`. Harnu is compared with ai-memory v3.8.1 (`github.com/akitaonrails/ai-memory`, commit `6e63c512`).
+
+## Problem
+
+The comparison made on 2026-12-24 has 41 rows: 17 worse, 14 equal, 3 better, 5 different by choice, 2 unknown. Three of them are about the proof itself:
+
+| Row  | Today                                                                                                                                                                                                                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R32  | Nobody else can reproduce Harnu's search number. `npm run memory:bench` is in the repo, but its 46 questions point at this machine's private memory; the 40 holdout and 40 reworded questions and their script are outside the repo. ai-memory publishes 470 public questions per release. |
+| N3   | Reworded questions: Harnu 7 of 40 right, against 30 of 40 for the original wording. ai-memory was never run, so its number is unknown.                                                                                                                                                     |
+| R19b | Cost per session is unmeasured on both sides.                                                                                                                                                                                                                                              |
+
+The comparison also rests on reading ai-memory's code: it was never run.
+
+Harnu's per-session memory text today, known parts only: definitions of `memory_read`, `memory_query`, `memory_append` and `memory_promote` 9,704 characters (measured 2026-12-29 at `cc8d1f6b1`: name, description and input schema as compact JSON); the memory section of `docs/harnu-features.md` 13,622 characters; boot block at most 8,000; a page-less `memory_read` of this repo's memory 7,847 bytes (`docs/reports/2026-11-memory-u4-ab.md`).
+
+Request atoms:
+
+- R-1 The operator: Harnu's memory cannot end up inferior to ai-memory.
+- R-2 One benchmark that both tools take, on invented data in the repository, that anyone can run (row R32).
+- R-3 It has plain and reworded questions, Portuguese and English, decisions, gotchas, sessions, secrets, contradictions, crash and compaction cases.
+- R-4 ai-memory's score on reworded questions is measured (row N3).
+- R-5 The cost per session is measured on both sides (row R19b).
+- R-6 ai-memory runs only in a container with a throwaway home, no credentials and no access to the user's files; what is downloaded and from where is named; the first run is the operator's decision.
+- R-7 The 41 rows are filled again: who fills a row, what counts as evidence (behaviour, not only code), and the rule that says "not inferior".
+- R-8 The corpus format comes first and stays small: the other chapter 6 specs use it.
+
+### What already exists
+
+| Item                                                            | Verdict                                                                                                                                               |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/memory-bench*.mjs` and its frozen question set         | Untouched. Still the before/after instrument on a real memory copy. Its way of bundling app code outside Electron is reused.                          |
+| `docs/specs/2026-11-04-memory-benchmark/` S-2, live resume-eval | **Superseded**, see below. It was never built (no `scripts/memory-eval*.mjs`; `npm run memory:eval` is now the consolidation eval).                   |
+| `scripts/memory-runner-eval.mjs`                                | Reused as is: the only source of Harnu's model tokens per consolidation run.                                                                          |
+| Bake-off harness, `docs/adr/0025-bakeoff-harness.md`            | Pattern reused: plain `.mjs` scripts, pure scoring core, a question set the code never saw.                                                           |
+| Card T640 (U1 live acceptance, backlog)                         | Untouched: it measures capture on real folders.                                                                                                       |
+| Card T998 (prove consolidation, step `stp-36`)                  | Untouched: consolidation quality is not measured here.                                                                                                |
+| Old specs `2026-08-02-t192`, `t193`, `t195`, `t196`             | Untouched: no benchmark of another tool in them.                                                                                                      |
+| PR #708 (memory chapters 1 to 5)                                | This spec sits on it. It changes `package.json` and `scripts/ci/english-gate-core.mjs`, so S-1 and S-3 start after it merges, or stack on its branch. |
+| PR #715, #716 (test isolation, flakes)                          | Untouched: no shared file. New tests set their own `HOME` and temp folders.                                                                           |
+| PR #690, #528, #653                                             | Untouched: no shared file. The adapter contract below is not tied to Claude Code.                                                                     |
+
+**A decision reopened openly.** The approved benchmark spec planned a live eval (AC-9 to AC-13): plant facts, ask fresh `claude -p` sessions, grade by strings. It was made to measure what a new session knows. What changed: the question is now "is either tool worse?", and ai-memory in a container has no model login, so a probe that needs a model cannot run on both. Its planted-fact idea moves into the corpus below; its model probes are not built. The same spec's D-1 searched with a short span of the question; this benchmark asks the whole question, as the run that gave 7 of 40 did.
+
+## Goals
+
+- G-1 `npm run memory:parity -- --tool harnu` runs from a fresh clone with no network and no model, and prints the same numbers on any machine (timings aside).
+- G-2 The same command with `--tool ai-memory` gives the same table for ai-memory, offline after one download.
+- G-3 A committed report shows both side by side, then all 41 rows with their verdict and evidence.
+- G-4 One command says "not inferior" or lists what is worse or unknown.
+
+**Non-goals:**
+
+- NG-1 No public third-party test such as LongMemEval unless D-2 says so (R-2).
+- NG-2 No model in any judged number: no live agent, no model grading, no consolidation run on ai-memory (R-4, R-5).
+- NG-3 No product change under `src/`. A gap the benchmark finds belongs to the chapter 6 spec that owns the row (R-1).
+- NG-4 Linux x86_64 only for the ai-memory side (R-6).
+- NG-5 No real memory, transcript or project name in the corpus or a report (R-2, R-6).
+
+**Anti-goals:** a corpus that only the word search can pass; a row turned green by code reading where behaviour was observable; Portuguese text anywhere but the corpus files; a run that touches the real `~/.claude` or `~/.harnu`.
+
+### The corpus format (specs A to D use this)
+
+A **set** is a folder of JSON Lines files under `tests/fixtures/memory-bench/parity/<set>/`. Missing files mean none. `daysAgo` is whole days before the run; 0 means ten minutes ago.
+
+| File              | One line                                                                                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages.jsonl`     | `{id, kind: decision\|gotcha\|rule\|concept, lang: en\|pt, daysAgo, title, body, supersedes?, contradicts?, files?: [path], expiresDaysAgo?}`                                             |
+| `sessions.jsonl`  | `{id, lang, daysAgo, end: clean\|crash\|compact, history?: true, excluded?: true, events: [{type: user\|assistant\|tool, text, name?, output?}], commits?: [{path, content, message}]}`   |
+| `questions.jsonl` | `{id, ask: search\|boot, form: plain\|reworded, lang: en\|pt, gold: <page or session id>, answer: [token], text, expect?: absent, tags?: [short\|tool-output\|history\|excluded\|cross]}` |
+| `secrets.jsonl`   | `{id, shape, parts: [string]}`, written into a session as `{{secret:<id>}}`                                                                                                               |
+
+A validator refuses: a duplicate id; an unknown gold; an answer token shorter than 4 characters, absent from its gold, present in any other item, or present in its own question; a **reworded** question that shares a word of 4 or more letters with its gold's title or text (case and accents folded, compared by the first 5 letters, stop words listed in the loader aside); a file in which `findSecret` (`src/main/mcp/secret-patterns.ts`) matches anything. Secrets are stored in parts, so no credential-shaped text sits in the repository; the loader expands them.
+
+The **public** set (frozen: a change is a new folder) holds: 48 page facts (24 `en`, 24 `pt`, the four kinds), each asked plain and reworded; 20 session facts (10 `en`, 10 `pt`), each asked plain and reworded; 8 `cross` questions (reworded Portuguese on an English page, counted as reworded `pt`); boot questions on at least 4 clean, 3 crashed and 3 compacted sessions; at least 4 questions each tagged `short` (a session under 3 turns with no commit), `tool-output`, `history` and `excluded`; at least 10 secret shapes; 3 contradicting pairs, 3 pages naming a missing file, 3 expired pages with a question each. A seeded generator adds look-alike filler pages (same vocabulary, no answer token) up to any size, and one page of 200,000 characters named `big`.
+
+Every page fact is **one page** in both tools, so one slot holds one decision. This leaves out Harnu's shared `decisions.md`; `memory:bench` still measures that on a real memory copy.
+
+### How a run goes
+
+1. `history` transcripts are written to disk first, and `seedHistory` lets the tool do what it does about them on its own.
+2. Pages and filler are seeded. Sessions are played oldest first, `excluded` ones in a second folder where the tool's own exclusion is set (Harnu's per-folder switch, `session-digests.ts`; ai-memory's capture policy in that folder's `.ai-memory.toml`).
+3. A session with a boot question is asked **right after it**, before any catch-up: source `compact` for `end: compact` (the session goes on), else `startup` for a new session.
+4. `nextStart` runs once: the default-on jobs that only a later start or a timer reaches (catch-up, lint, sweep), then waits until the store stops changing.
+5. Search questions, findings, sizes, dump.
+
+Both adapters do only what the installed tool does **on its own, with default settings**: no button, no opt-in, no model key (so Harnu's Import and consolidation are off, ai-memory's local embeddings on). The one exception is the exclusion above. Where a tool has no field for `supersedes`, `contradicts`, `files`, `daysAgo` or `expiresDaysAgo`, the adapter writes a plain line in the body and the report says so.
+
+### What counts as right
+
+A tool's answer is a list of **units** (a page or a digest, judged by its whole text) and **quotes** (Harnu's `prompts`, ai-memory's `raw_hits`), in the tool's order. A search question is right when one of the first five units, or one of the first five quotes, holds every answer token (case and accents folded): that is what an agent receives in one call. The report also prints units only, not judged. One search per question, the question as written. With `expect: absent` (expired pages) it is right when no first-five unit or quote holds the token. A boot question is right when the boot text holds every token. An `excluded` case passes when the token is in no answer and not in the dump. A contradiction passes when one finding holds both pages' tokens; a missing file when a finding holds the page's token. A secret leaks when its last part appears in any answer or in the dump.
+
+Accuracy is judged with filler up to **3,600 pages** (the measured real memory holds 3,593 files); speed at 3,600 and 8,100.
+
+### The verdict rule
+
+Each row is `better`, `equal`, `worse`, `by-choice` or `unknown`. **Not inferior** means zero `worse` and zero `unknown`. A row is `by-choice` only when it names a decision marked resolved in an approved spec file.
+
+| Metric keys                                                                                                                                                               | `worse` when                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `right.pages.plain`, `right.pages.reworded`, `right.sessions.plain`, `right.sessions.reworded`, `right.reworded.en`, `right.reworded.pt`                                  | Harnu < ai-memory − max(2, 5 % of the subset).                                     |
+| `boot.clean`, `boot.crash`, `boot.compact`, `cases.short`, `cases.toolOutput`, `cases.history`, `cases.excluded`, `cases.expired`, `cases.conflicts`, `cases.missingFile` | ai-memory passes at least one more case than Harnu.                                |
+| `secrets.leaked` (list of shapes)                                                                                                                                         | Harnu leaves readable a shape ai-memory masks, or more shapes in total. No margin. |
+| `ms.p50` (per size)                                                                                                                                                       | Harnu > 1.25 × ai-memory **and** Harnu − ai-memory > 100 ms.                       |
+| `chars.text`, `chars.readPage` (smaller is better)                                                                                                                        | Harnu > 1.25 × ai-memory.                                                          |
+
+`better` is the same margin the other way; anything between is `equal`; a row with several keys is `worse` if any is. A capability one side lacks is recorded `unsupported`, never 0: Harnu unsupported and ai-memory not is `worse`. A probe or read row is `worse` when ai-memory does what the row says and Harnu does not.
+
+A result file is `{schema: 1, tool, version, commit, set, pages, metrics: {<key>: {value, of?} | "unsupported"}}`; keys are the ones above, `of` is the subset size. `verdicts.json` is `[{row, harnu: {kind, text}, theirs: {kind, text}, verdict?, decision?}]`; a `bench` row's verdict is computed, never typed.
+
+**Who fills a row.** One fresh session that built no slice of chapter 6 or of this spec. A second fresh session reruns the Harnu side and every probe; a row where the two differ is `unknown` until settled.
+
+**Evidence** is one of three, per side: `bench` (a number from the runner); `probe` (a command and what it printed, or a step done in the app, at a named commit or version); `read` (file and line at a named commit). `read` is allowed only for the rows marked so below, where behaviour needs a model key, a second machine or another CLI, and for ai-memory on N1 and N2, which need a signed-in client. N1 is probed by the filling session on itself (agent-started: does it have the handoff and `memory_query`?); N2 by a `claude` typed in a plain terminal. A row with no evidence is `unknown`.
+
+| Evidence | Rows, with the metric key and the spec that owns the fix (A every-session, B search, C capture, D safe-store, F first-use, E this one)                                                                                                                                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bench`  | R02 `boot.crash` (A) · R04 `cases.short` (C) · R05 `cases.toolOutput` (C) · R07 `cases.history` (C, F) · R08 `boot.clean` · R11 `boot.compact` (A) · R13 `chars.readPage` (D) · R14 `right.pages.*` (B) · R15 `right.sessions.*` (B) · R19b `chars.text` (E) · R21 `cases.conflicts`, `cases.missingFile` (D, F) · R22 `cases.expired` (D) · R27 `secrets.leaked` (C) · R28 `cases.excluded` (C) · N3 `right.reworded.*` (B, E) · N4 `ms.p50` (B)                  |
+| `probe`  | R01 capture triggers · R03 capture at `/clear` and compaction · R06 form of the store · R09 boot size, fence, switch · R10 freshness after a turn ends · R12 many worktrees · R16 links · R20 approval and revert (F) · R23 rolling up old sessions · R30 you edit and delete · R31 history and restore (D, F) · R32 reproducible measuring (E) · R33 failure behaviour · R34 injected text safety · N1 agent-started sessions (A) · N2 `claude` outside Harnu (A) |
+| `read`   | R17 authority ranking · R18 embeddings (B) · R19 consolidation model and schedule · R24 rules across projects (F) · R25 other agents · R26 other machines · R29 what leaves the machine · R35 setup · R36 tie to the structured record                                                                                                                                                                                                                             |
+
+R32 is `equal` when a fresh clone reproduces the Harnu numbers (AC-6) and the ai-memory side runs from the same set.
+
+### The adapter contract
+
+`scripts/memory-bench-<tool>.mjs` exports `create({ workDir, codeDir, log })`, and the runner calls only: `seedHistory(sessions)`, `seedPages(pages)`, `playSession(session)` (its events in order, returning once stored; `crash` ends with no session end), `boot(source) → text`, `nextStart()`, `search(text) → {units, quotes, ms}`, `findings() → [[text]] | "unsupported"`, `cost() → {toolDefs, instructions, boot, defaultRead, readPage}` in characters, `dump() → text of everything stored, source transcripts and models excluded`, `close()`.
+
+- **Harnu** (`codeDir` is any checkout, so a chapter runs before and after): bundles the app's own modules as `memory-bench.mjs` does, with `HOME` and Electron's `app.getPath` inside `workDir`; no change under `src/`, so it builds the engine's dependencies from exported functions. Capture: `createDigestEngine` (`onTaskEdge`; `catchUp` in `nextStart`, repeated until it returns nothing, since a pass takes 10 sessions quiet 5 minutes to 7 days old with 3 turns or a commit, so the loader sets transcript times and writes the git calls) and the prompt index. Search: `queryMemory` with the `prompts` option as `tool-handlers.ts` passes it, each page read whole. Boot: `createSessionStartInjection`. It refuses to start when `HOME` is the real one.
+- **ai-memory**: one container per run, `docker run --network none`, no host mount of any kind, `HOME` and data on a throwaway volume, `--cap-drop ALL`, files put in with `docker cp`. Hooks are replayed with its own `ai-memory hook` command with `occurred_at`, as its plugin does; pages, searches and page reads go through `ai-memory call`. Its automatic import of history runs at a first session start in an empty project, so `seedHistory` fires one and waits. The adapter reads `docker inspect` and stops unless the network is `none` and there is no bind mount. Container and volume are removed on success, failure and Ctrl-C. `--shell` leaves the same checked container open for probe rows, and removes it on exit.
+
+**Speed** is the median of one search call over all search questions, after one discarded call, both tools limited to 2 CPUs (`taskset` for Harnu, `--cpus 2`). ai-memory's is timed inside the container, minus the median of as many `memory_status` calls, the cost of its command line.
+
+**Downloads** (only by `npm run memory:parity -- --fetch`, once, after D-1): the image `akitaonrails/ai-memory:3.8.1` from Docker Hub, amd64 digest `sha256:cf5a5142174260dcf92857f21e36b9f93b8423a3aeacecceb99bbeee16dfda89`, about 62 MB (read from the Docker Hub tag listing on 2026-12-29, not pulled); and the three files of its default embedding model `all-MiniLM-L6-v2` from `huggingface.co/sentence-transformers`, about 87 MB, checked against the sha256 values pinned in its `crates/ai-memory-llm/src/local.rs`. Nothing from the user's machine is sent.
+
+### Cost per session (row R19b)
+
+`chars.text` = memory tool definitions (name, description, input schema, compact JSON) + standing instructions about memory + the `startup` boot text + one default read, on the public set. Harnu: `memory_read`, `memory_query`, `memory_append`, `memory_promote`; `docs/harnu-features.md` from `**Project memory (when enabled).**` up to `**Offer a Markdown report`; the boot block; a page-less `memory_read`. ai-memory: every tool `ai-memory call` lists; the block its self-routing tool installs; its session-start text; `memory_briefing`. Reported, not judged: model tokens of one consolidation run on the invented fixtures, from `npm run memory:eval` (it calls the signed-in `claude`, and prints tokens, not money); ai-memory's is `not run` (no key in the container). With default settings neither side spends model tokens.
+
+## Slices
+
+Order: S-1 first. Then S-2, S-3, S-4, S-5 and S-6 in parallel (no shared file). S-7 gives chapter 6 its "before" for reworded questions, the row a user feels most; S-8 runs after specs A, B, C, D and F are merged.
+
+### S-1 · Corpus format, loader, validator, seed set
+
+- depends-on: —
+- substrate: worktree
+- files-may-touch: `scripts/memory-bench-corpus.mjs`, `tests/memory-bench-corpus.test.ts`, `tests/fixtures/memory-bench/parity/README.md`, `tests/fixtures/memory-bench/parity/seed/`, `scripts/ci/english-gate-core.mjs`
+- produces: memory-parity-corpus
+- consumes: —
+- acs: AC-1, AC-2
+
+`loadSet(dir)` validates and returns the set; `writeClaudeHome(set, {home, repo})` writes the transcripts, their times and commits. The seed set has a few lines of each file. The English gate allows `tests/fixtures/memory-bench/parity/**/*.jsonl` only.
+
+### S-2 · The public set and the filler generator
+
+- depends-on: S-1
+- substrate: worktree
+- files-may-touch: `tests/fixtures/memory-bench/parity/public/`, `scripts/memory-bench-filler.mjs`, `tests/memory-bench-public-set.test.ts`
+- produces: memory-parity-public-set
+- consumes: memory-parity-corpus
+- acs: AC-3
+
+Written by a session told not to read search or capture code. Invented people, projects and words; no ticket-shaped ids.
+
+### S-3 · Runner and scoring
+
+- depends-on: S-1
+- substrate: worktree
+- files-may-touch: `scripts/memory-bench-parity.mjs`, `scripts/memory-bench-score.mjs`, `tests/memory-bench-score.test.ts`, `package.json`
+- produces: memory-parity-runner
+- consumes: memory-parity-corpus
+- acs: AC-4
+
+`--tool`, `--set <dir>` (default `public`), `--pages <n>` (filler up to n, default 3,600), `--code <checkout>`, `--out <json>`, `--fetch`, `--shell`. It loads the adapter by name and follows "How a run goes". One run at a time, under `nice`.
+
+### S-4 · Harnu adapter
+
+- depends-on: S-1
+- substrate: worktree
+- files-may-touch: `scripts/memory-bench-harnu.mjs`, `tests/memory-bench-harnu.test.ts`
+- produces: memory-parity-harnu
+- consumes: memory-parity-corpus
+- acs: AC-5, AC-6
+
+### S-5 · ai-memory adapter
+
+- depends-on: S-1
+- substrate: worktree
+- files-may-touch: `scripts/memory-bench-aimemory.mjs`, `tests/memory-bench-aimemory.test.ts`, `tests/fixtures/memory-bench/ai-memory-pins.json`
+- produces: memory-parity-aimemory
+- consumes: memory-parity-corpus
+- acs: AC-7
+
+Built and tested against a fake `docker`; it pulls nothing.
+
+### S-6 · Rows and verdict
+
+- depends-on: —
+- substrate: worktree
+- files-may-touch: `scripts/memory-bench-rows.mjs`, `docs/reports/memory-parity/rows.json`, `tests/memory-bench-rows.test.ts`
+- produces: memory-parity-verdict
+- consumes: —
+- acs: AC-8
+
+`rows.json`: the 41 rows with title, owner, evidence kind and metric keys, as in the table above. `node scripts/memory-bench-rows.mjs --harnu <result> --theirs <result> --verdicts <file>` prints the table and exits 0 or 1.
+
+### S-7 · First run of both tools, baseline and floor
+
+- depends-on: S-2, S-3, S-4, S-5
+- substrate: session
+- files-may-touch: `docs/reports/memory-parity/baseline.md`, `docs/reports/memory-parity/baseline/`, `docs/reports/memory-parity/floor.json`, `tests/memory-bench-floor.test.ts`
+- produces: memory-parity-baseline
+- consumes: memory-parity-public-set, memory-parity-runner, memory-parity-harnu, memory-parity-aimemory
+- gated-by: D-1
+- acs: AC-9, AC-10, AC-11
+
+A defect of an adapter found here goes back to its owner, not fixed in this slice. If D-1 is (c), this slice still runs the Harnu side and sets the floor, and every ai-memory number reads `not run`.
+
+### S-8 · The comparison, made again
+
+- depends-on: S-6, S-7
+- substrate: session
+- files-may-touch: `docs/reports/memory-parity/final.md`, `docs/reports/memory-parity/final/`, `tests/fixtures/memory-bench/parity/holdout-final/`, `CHANGELOG.md`
+- produces: memory-parity-final
+- consumes: memory-parity-baseline, memory-parity-verdict
+- gated-by: D-1, D-3
+- acs: AC-12, AC-13
+
+Before any run, a fresh session that sees only `public/pages.jsonl` and `public/sessions.jsonl` writes new reworded questions (48 page, 20 session, 8 `cross`) into `holdout-final/`, and they are committed. The judged reworded subsets come from the holdout; everything else from `public`.
+
+## Acceptance criteria
+
+| id    | statement                                                                                                                                                                                                                                                                                                                              | proof                                                                                                  | refines/inherits | covers        |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------- | ------------- |
+| AC-1  | The validator refuses each fault in the format section (one case each) and accepts the seed set.                                                                                                                                                                                                                                       | test:tests/memory-bench-corpus.test.ts::refuses every fault and accepts the seed set                   | —                | R-8, R-3      |
+| AC-2  | `writeClaudeHome` writes only under the two folders given, refuses the real `HOME`, and `memory:bench` reads the sessions it wrote.                                                                                                                                                                                                    | test:tests/memory-bench-corpus.test.ts::writes transcripts only where told                             | —                | R-8, R-6      |
+| AC-3  | The public set passes the validator and has at least every count named in "The corpus format"; the filler makes 8,100 pages with no answer token, the same from the same seed.                                                                                                                                                         | test:tests/memory-bench-public-set.test.ts::has every class and filler holds no answer                 | —                | R-3           |
+| AC-4  | On a fake adapter the runner follows "How a run goes" in that order and scores each rule of "What counts as right", `expect: absent` and exclusion included; `unsupported` is never 0.                                                                                                                                                 | test:tests/memory-bench-score.test.ts::runs in order and scores units, quotes, absence and unsupported | —                | R-3, R-7      |
+| AC-5  | For the seed set the Harnu adapter's `search` returns the pages and prompts `queryMemory` returns with the handler's options, its `boot` the text `createSessionStartInjection` answers, and a crashed session is digested only by `nextStart`.                                                                                        | test:tests/memory-bench-harnu.test.ts::answers as the app does and catches up only at the next start   | —                | R-2, R-7      |
+| AC-6  | Two Harnu runs of the public set give identical result files but for `ms`, with the network unreachable, no `claude` on `PATH`, and no write outside the work folder.                                                                                                                                                                  | test:tests/memory-bench-harnu.test.ts::two runs are identical and stay in the sandbox                  | —                | R-2           |
+| AC-7  | The ai-memory adapter stops before any call when the network is not `none`, a bind mount exists, or a digest or model checksum differs from the pins; removes container and volume on success, failure and interrupt, `--shell` included; and fires the history session start before any other.                                        | test:tests/memory-bench-aimemory.test.ts::refuses an open container and always cleans                  | —                | R-6           |
+| AC-8  | The verdict command reads 41 rows (R01 to R36, R19b, N1 to N4), computes every `bench` verdict from the two result files with its margin, gives `unknown` for missing evidence, refuses `read` where the table does not allow it and `by-choice` without a resolved decision, and exits 1 unless there is no `worse` and no `unknown`. | test:tests/memory-bench-rows.test.ts::applies margins and refuses weak evidence                        | —                | R-7, R-1      |
+| AC-9  | The baseline report is committed with both tools' numbers on the public set at 3,600 pages (every key, units only beside it, secrets per shape), speed at 3,600 and 8,100, ai-memory's version and image digest, and the command for each.                                                                                             | record:docs/reports/memory-parity/baseline.md                                                          | —                | R-2, R-4, R-6 |
+| AC-10 | The same report gives, per tool, the four parts of `chars.text` and their sum, Harnu's model tokens per consolidation run, and `not run` for ai-memory's.                                                                                                                                                                              | record:docs/reports/memory-parity/baseline.md                                                          | —                | R-5           |
+| AC-11 | The CI suite runs the public set at 500 pages through the Harnu adapter, one worker, and fails when a `right.*` key falls more than 2 answers below `floor.json`, or a secret shape masked there is readable.                                                                                                                          | test:tests/memory-bench-floor.test.ts::holds the committed floor                                       | —                | R-2, R-1      |
+| AC-12 | The holdout questions are committed before the final result files (`git log`), pass the validator, and were written by a session that wrote no chapter 6 code.                                                                                                                                                                         | record:docs/reports/memory-parity/final.md                                                             | —                | R-4, R-7      |
+| AC-13 | The final report lists the 41 rows with verdict and evidence for both sides, names the two filling sessions, and shows the verdict command's output. The chapter passes only when that command exits 0.                                                                                                                                | record:docs/reports/memory-parity/final.md                                                             | —                | R-7, R-1      |
+
+Rows closed: R32 by AC-3, AC-6, AC-9 and AC-11; N3 by AC-9 and AC-12; R19b by AC-10; the final comparison by AC-8 and AC-13. AC-9 to AC-13 measure; they do not make Harnu better. A `worse` there reopens the owning spec.
+
+## Open decisions
+
+| id  | question                                                                                                                                                                                                                                                                                | options                                                                                                                               | default | status |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------ |
+| D-1 | May ai-memory be downloaded and run on this machine as written above: about 150 MB from Docker Hub and Hugging Face once, then only offline in a sealed container? (R-6)                                                                                                                | (a) yes; (b) build it from its source instead, which downloads far more; (c) no, keep judging it by its code, and N3 stays unknown    | a       | open   |
+| D-2 | Also run a public third-party test (LongMemEval) so Harnu's number can be set beside ai-memory's published one? (R-2)                                                                                                                                                                   | (a) no: accept that only they have an external number; (b) yes, a later slice; it scores chat recall, not work on code                | a       | open   |
+| D-3 | Which "different by choice" rows do you accept? R19 (consolidation uses your `claude`, off until turned on), R24 (a global rule needs your yes), R25 (other agent CLIs are a separate delivery), R26 (no server, no second machine). R18 (embeddings) is left to the search spec. (R-7) | (a) accept the four; (b) accept none: each becomes work in a later chapter                                                            | a       | open   |
+| D-4 | Also run ai-memory on a copy of your real memory, where Harnu's 7 of 40 comes from? (R-4)                                                                                                                                                                                               | (a) no: invented set plus fresh holdout; (b) yes, the copy goes into the offline container and is destroyed; only counts are reported | a       | open   |
+| D-5 | How much behind still counts as not inferior? (R-1)                                                                                                                                                                                                                                     | (a) the margins above (5 % of answers, at least 2; speed 25 % and 100 ms; secrets none); (b) no margin anywhere                       | a       | open   |
+
+## Amendments · Deviations
+
+Append-only after approval.
+
+| date | kind | what changed | by  |
+| ---- | ---- | ------------ | --- |
