@@ -158,15 +158,17 @@ describe('launch', () => {
     })
   })
 
-  it('tells the row its session and its id, both with both ids, then its state', async () => {
+  it('tells the row its session and its id, with both ids, then its state and its zero', async () => {
     await adapter.launch(req('row-1'))
     const ref = { harnuSessionId: 'row-1', nativeId: 'thr-1' }
     expect(events).toMatchObject([
       { ref, type: 'session.started', provider: 'codex', cwd: CWD },
       { ref, type: 'identity.bound', harnuSessionId: 'row-1', nativeId: 'thr-1' },
-      { ref, type: 'state.changed', state: 'idle' }
+      { ref, type: 'state.changed', state: 'idle' },
+      // A new thread has used nothing: that is what its first turn is counted from.
+      { ref, type: 'telemetry.updated', telemetry: { sessionTokens: 0 } }
     ])
-    expect(events).toHaveLength(3)
+    expect(events).toHaveLength(4)
   })
 
   it.each([
@@ -203,6 +205,7 @@ describe('launch', () => {
       'session.started',
       'identity.bound',
       'state.changed',
+      'telemetry.updated',
       'state.changed'
     ])
     expect(statesOf('row-b').at(-1)).toBe('working')
@@ -367,6 +370,8 @@ describe('resume', () => {
       { ref, type: 'identity.bound', harnuSessionId: 'row-1', nativeId: 'thr-9' },
       { ref, type: 'state.changed', state: 'idle' }
     ])
+    // Codex tells a resumed thread's count itself; a zero here would be a false one.
+    expect(events).toHaveLength(3)
   })
 
   it('a thread that waits for the operator says so at once', async () => {
