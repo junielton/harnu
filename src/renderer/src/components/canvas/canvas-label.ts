@@ -81,8 +81,12 @@ export function measureWith(
   }
 }
 
+/** A node whose hover text its host writes (the memory graph): the label leaves it alone. */
+export const OWN_TITLE_ATTR = 'data-own-title'
+
 /** The whole label, on the node, for the app tooltip; nothing when nothing was cut. */
 function setTooltip(container: Element, label: string | null): void {
+  if (container.hasAttribute(OWN_TITLE_ATTR)) return
   if (label === null) {
     container.removeAttribute('title')
     // The app tooltip parks a `title` here while the pointer rests on it.
