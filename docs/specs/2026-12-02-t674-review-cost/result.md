@@ -253,3 +253,125 @@ Reading the numbers, for that decision only. Nothing was changed or re-run on th
 - Superpowers moved again between rounds at the same pin (hidden-test pass 94.74, 98.43, 98.87;
   coverage 84.98, 88.74, 91.11), so part of every gap change is the control. The gap to the control
   is still the rule, and it is worse on three measures.
+
+## Round 4 (candidate v4: one parallel review round)
+
+Status: **dev rejected. S-2 stopped at step 3.** No holdout round was run and none is owed.
+
+This round measures candidate v4 (parent spec `docs/specs/2026-11-harnu-spec/spec.md`, Amendments row
+of 2026-12-14): one parallel review round with every reviewer of the tier in one message, one fix
+pass, and at most one targeted re-review. Its goal is the same as round 3's, declared at run time as
+`--goal 'control:superpowers:cost<=1.5'`.
+
+### Rounds
+
+| role                        | round id          | pin                                        | goal                          |
+| --------------------------- | ----------------- | ------------------------------------------ | ----------------------------- |
+| baseline (dev)              | `20261125-031734` | `6745f001d9cc3e3c7f149daf37252f512715995f` | none                          |
+| candidate B4 (dev)          | `20261229-213040` | `4cb271e9f8de6cd2138ca5e9f8910f7d44bea979` | control:superpowers:cost<=1.5 |
+| holdout C, D (baseline, v4) | not run           | not run                                    | -                             |
+
+`4cb271e9f8de6cd2138ca5e9f8910f7d44bea979` is the head of PR #611 (branch
+`feat/t674-parallel-review`). It did not move between the start of the round and this write-up. The
+harness ran from a detached checkout of `feat/bakeoff-cost-goal` at `8e41079c2` (PR #543, draft, not
+merged), with `--jobs 6`. Superpowers ran at `bb92a777`, the same pin as the baseline. The round
+finished in one pass: 12 runs per contestant, none incomplete, none failed, no resume.
+`compare 20261125-031734 20261229-213040` exited 1 (a verdict, not a refusal).
+
+Models were pinned to the baseline's: `claude-opus-5-5` (contestant, builder) and
+`claude-sonnet-5-5` (operator, judges, reviewers), by full id on the command line and by
+`ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
+The round's transcripts name no other model id. The Claude Code version is not the baseline's:
+2.1.332 then, 2.1.358 now.
+
+### Dev (6 problems, 2 repeats, 3 judges)
+
+Rule: `docs/dev/bakeoff.md`, "A control goal", cost metric. Verdict: **rejected**.
+
+Cost and tokens against the control, same round:
+
+| measure                        | candidate mean (harnu-spec) | control mean (Superpowers) | ratio | limit | verdict                   |
+| ------------------------------ | --------------------------- | -------------------------- | ----- | ----- | ------------------------- |
+| estimated cost per run, USD    | 3.283480                    | 1.594999                   | 2.06  | 1.50x | goal missed               |
+| tokens per run (raw, for ref.) | 3,125,894.17                | 1,169,136.42               | 2.67  | -     | not the goal, for reading |
+| lowest run, hidden-test pass   | 95.83                       | -                          | -     | 70.00 | met                       |
+
+The same ratios in the baseline round, under the same price table:
+
+| ratio to Superpowers   | baseline round | round 4 |
+| ---------------------- | -------------- | ------- |
+| estimated cost per run | 1.89           | 2.06    |
+| raw tokens per run     | 2.40           | 2.67    |
+
+Two different questions, two answers:
+
+- **Is the cost at most 1.5 times Superpowers'?** No: 2.06. This is the round's declared goal.
+- **Did the ratio fall below the baseline's?** No: it rose from 1.89 to 2.06. This is what step
+  stp-23 asks.
+
+The baseline report stores no cost, so its ratio was rebuilt from the retained usage with the
+harness's own `methodCost`, in a read-only script. The same script returns `compare`'s 2.06 for this
+round and 1.69 for round 3.
+
+Estimated cost per run by role, USD, baseline round then round 4. The author column is the spec
+session with its sub-agents, the reviewers included:
+
+| contestant  | author         | simulated operator | build          | total          |
+| ----------- | -------------- | ------------------ | -------------- | -------------- |
+| harnu-spec  | 2.343 to 2.525 | 0.027 to 0.033     | 0.595 to 0.725 | 2.964 to 3.283 |
+| Superpowers | 0.999 to 1.026 | 0.023 to 0.033     | 0.549 to 0.536 | 1.571 to 1.595 |
+
+Quality, as the gap `harnu-spec` minus Superpowers in each round (the control goal's rule), each
+against its tolerance:
+
+| measure                   | baseline gap | candidate gap | tolerance | verdict                            |
+| ------------------------- | ------------ | ------------- | --------- | ---------------------------------- |
+| hidden-test pass rate (%) | 4.41         | -0.54         | 2.00      | worse (gap fell 4.95, beyond 2.00) |
+| coverage (%)              | 7.06         | -0.76         | 7.57      | worse (gap fell 7.82, beyond 7.57) |
+| contradictions            | -0.58        | 0.00          | 0.50      | worse (gap rose 0.58, beyond 0.50) |
+| decisions left            | 0.42         | -0.36         | 1.06      | ok                                 |
+
+Means behind the gaps, `harnu-spec` against Superpowers, baseline round then candidate round:
+hidden-test pass rate 99.15 against 94.74, then 99.15 against 99.69; coverage 92.04 against 84.98,
+then 86.42 against 87.18; contradictions 0.61 against 1.19, then 1.42 against 1.42; decisions left
+1.44 against 1.03, then 4.47 against 4.83.
+
+Four things fail the rule, each on its own:
+
+- The cost goal is missed: the ratio to Superpowers is 2.06 against a limit of 1.50.
+- The hidden-test gap to Superpowers went from 4.41 points ahead to 0.54 behind. `harnu-spec` did not
+  move (99.15 in both rounds); Superpowers rose from 94.74 to 99.69.
+- The coverage gap went from 7.06 points ahead to 0.76 behind: `harnu-spec` fell 5.62 points and
+  Superpowers rose 2.20. It is past its tolerance by 0.25 points.
+- The contradictions gap rose from -0.58 to 0.00: `harnu-spec` went from 0.61 to 1.42 per artifact.
+
+Decisions left is within tolerance. The broken-build floor is met.
+
+### Acceptance criteria
+
+| id                 | outcome                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-12              | **failed.** `compare` says `rejected`: the cost ratio goal is missed (2.06 against 1.50) and three quality gaps are worse.              |
+| AC-13              | not in this change. The 2026-12-09 amendment moved the non-goal half, and its blind count, to step stp-21 (R-11).                       |
+| AC-14              | **not run.** Step 3 stops here when dev is not accepted, so there is no holdout round, no `compare <C> <D>` and no freshness yes or no. |
+| stp-23, cost ratio | **not met.** The ratio to Superpowers did not fall below the baseline's: 2.06 against 1.89.                                             |
+| stp-23, gaps hold  | **not met.** The hidden-test and coverage gaps to Superpowers are both worse than the baseline's beyond tolerance.                      |
+
+### What this means
+
+Per the spec ("When something fails"): no re-run with a tuned candidate. PR #611 stays open and
+unmerged, and nothing in it, the skill or the spec was touched. The operator decides what comes next.
+
+Reading the numbers, for that decision only. Nothing was changed or re-run on this basis:
+
+- One parallel round did not make the skill cheaper. Cost per run rose about 11% against the
+  baseline (2.964 to 3.283 USD), in the author session and in the build, while Superpowers' cost held
+  (1.571 to 1.595).
+- Sub-agents per run went from 5.17 to 5.83, so the candidate did not spawn fewer of them. The round
+  records counts only, so it cannot say how many review rounds a run held.
+- All three earlier candidates had a lower cost ratio than the baseline's 1.89 once it is rebuilt:
+  1.61 (round 1), 1.52 (round 2) and 1.69 (round 3). Each was still rejected.
+- Part of the hidden-test and coverage gap changes is the control moving (Superpowers rose on both).
+  The gap to the control is still the rule.
+- The Claude Code version differs from the baseline's, so a change between rounds is not only the
+  candidate. The ratio inside one round compares both contestants on the same version.
