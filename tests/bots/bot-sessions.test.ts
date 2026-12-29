@@ -829,7 +829,10 @@ describe('says why it did not start', () => {
     h.sandbox = { ok: false, why: 'cannot-start' } satisfies SandboxCheck
     const s = await resume(uuid(1))
     expectRefused(s, 'this computer cannot protect the rules of Rex while it runs commands')
-    expectRefused(s, 'bubblewrap is installed, but this system does not let it start.')
+    expectRefused(
+      s,
+      'bubblewrap is installed, but this system does not let the sandbox start. On Ubuntu, see "Bots on Ubuntu" in the Harnu user guide.'
+    )
 
     h.sandbox = { ok: true }
     expectGate(await resume(uuid(1)), 'child', rex.home)
