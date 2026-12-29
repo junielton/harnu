@@ -103,7 +103,7 @@ try {
     dataDir: userData,
     servers: port,
     log: {
-      info() {},
+      info: () => undefined,
       warn: (m) => console.log('  warn', m),
       error: (m) => console.log('  error', m)
     },

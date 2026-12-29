@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CODEX_BEHAVIOUR_PINS } from '../src/main/providers/codex/contract/contract'
+import {
+  CODEX_BEHAVIOUR_PINS,
+  CODEX_DECLARED_FLAGS
+} from '../src/main/providers/codex/contract/contract'
 import {
   buildCodexSurface,
   methodsFromSchema,
