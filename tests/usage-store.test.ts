@@ -247,7 +247,7 @@ describe('useUsageStore', () => {
   })
 
   // --- telemetryForSession — BUG-8 synthetic-session correlation --------------
-  type Sess = { sessionId: string; projectPath: string; synthetic?: boolean }
+  type Sess = { sessionId: string; projectPath: string; synthetic?: boolean; provider?: string }
 
   it('telemetryForSession returns the exact-id match for a real session', async () => {
     const store = useUsageStore()
@@ -267,6 +267,24 @@ describe('useUsageStore', () => {
     )
     const synth: Sess = { sessionId: 'synthetic-abc', projectPath: '/home/u/repo', synthetic: true }
     expect(store.telemetryForSession(synth)).toMatchObject({ sessionId: 'real-uuid' })
+  })
+
+  it('another client’s new session never borrows a Claude session’s numbers (T545 F5)', async () => {
+    const store = useUsageStore()
+    await store.init()
+    telemetryCb!(
+      telemetry({ perSession: [sessTele({ sessionId: 'real-uuid', cwd: '/home/u/repo' })] })
+    )
+    const synth: Sess = {
+      sessionId: 'synthetic-abc',
+      projectPath: '/home/u/repo',
+      synthetic: true,
+      provider: 'codex'
+    }
+    expect(store.telemetryForSession(synth)).toBeNull()
+    expect(store.telemetryForSession({ ...synth, provider: 'claude' })).toMatchObject({
+      sessionId: 'real-uuid'
+    })
   })
 
   it('telemetryForSession picks the freshest blob when two claudes share a cwd', async () => {

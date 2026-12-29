@@ -328,3 +328,162 @@ describe('telemetry store', () => {
     expect(seen).toEqual([t])
   })
 })
+
+describe('a client that reports through its adapter (T545 F5)', () => {
+  const ROW = 'synthetic-1'
+  const head = { ref: { harnuSessionId: ROW, nativeId: 'thr-1' }, at: NOW }
+  type Store = ReturnType<typeof rig>
+  const start = (s: Store, key = ROW): void =>
+    s.ingestAdapter(key, { ...head, type: 'session.started', provider: 'codex', cwd: '/w' })
+  const tokens = (s: Store, sessionTokens: number, key = ROW): void =>
+    s.ingestAdapter(key, { ...head, type: 'telemetry.updated', telemetry: { sessionTokens } })
+  const state = (
+    s: Store,
+    next: 'working' | 'needs-input' | 'idle' | 'failed' | 'unknown',
+    key = ROW
+  ): void => s.ingestAdapter(key, { ...head, type: 'state.changed', state: next })
+  const turnTokens = (s: Store, key = ROW): number | null | undefined =>
+    only(s.getTelemetryPayload(), key)?.turnTokens
+
+  it('serves the context under the row’s key, and names no folder', () => {
+    const s = rig()
+    s.ingestAdapter(ROW, {
+      ...head,
+      type: 'telemetry.updated',
+      telemetry: { sessionTokens: 10, contextWindowSize: 200_000, contextPercent: 24.6 }
+    })
+    expect(only(s.getTelemetryPayload(), ROW)).toMatchObject({
+      sessionId: ROW,
+      // A folder would let another client's new session in it borrow this record.
+      cwd: null,
+      contextPercent: 25,
+      contextWindowSize: 200_000,
+      costUsd: null,
+      updatedAtMs: clock
+    })
+  })
+
+  it('a reading keeps what an earlier one said', () => {
+    const s = rig()
+    s.ingestAdapter(ROW, {
+      ...head,
+      type: 'telemetry.updated',
+      telemetry: { contextWindowSize: 200_000, contextPercent: 30 }
+    })
+    tokens(s, 10)
+    expect(only(s.getTelemetryPayload(), ROW)).toMatchObject({ contextPercent: 30 })
+  })
+
+  it('the tokens of a turn are the total now less the total when it started', () => {
+    const s = rig()
+    start(s)
+    tokens(s, 0)
+    expect(turnTokens(s)).toBeNull()
+    state(s, 'working')
+    expect(turnTokens(s)).toBe(0)
+    tokens(s, 1_000)
+    tokens(s, 3_500)
+    expect(turnTokens(s)).toBe(3_500)
+    state(s, 'idle')
+    expect(turnTokens(s)).toBe(3_500) // the last turn's, until the next one starts
+
+    state(s, 'working')
+    expect(turnTokens(s)).toBe(0)
+    tokens(s, 4_000)
+    expect(turnTokens(s)).toBe(500)
+  })
+
+  it('waiting for the operator does not start another turn', () => {
+    const s = rig()
+    start(s)
+    tokens(s, 100)
+    state(s, 'working')
+    tokens(s, 300)
+    state(s, 'needs-input')
+    state(s, 'working')
+    tokens(s, 350)
+    expect(turnTokens(s)).toBe(250)
+  })
+
+  it.each(['failed', 'unknown'] as const)('a turn also ends when it is %s', (end) => {
+    const s = rig()
+    start(s)
+    tokens(s, 100)
+    state(s, 'working')
+    tokens(s, 300)
+    state(s, end)
+    state(s, 'working')
+    tokens(s, 340)
+    expect(turnTokens(s)).toBe(40)
+  })
+
+  it('after a resume the count so far is where the next turn starts, not its tokens', () => {
+    const s = rig()
+    start(s)
+    tokens(s, 90_000)
+    expect(turnTokens(s)).toBeNull()
+    state(s, 'working')
+    tokens(s, 90_200)
+    expect(turnTokens(s)).toBe(200)
+  })
+
+  it('a turn whose start was never counted has no number', () => {
+    const s = rig()
+    start(s)
+    state(s, 'working')
+    tokens(s, 90_200)
+    expect(turnTokens(s)).toBeNull()
+  })
+
+  it('never reaches the fleet figure, the history or the cache on disk', () => {
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-ts-'))
+    dirs.push(dir)
+    const path = join(dir, 'telemetry-cache.json')
+    const s = rig({ cachePath: path })
+    s.ingestStatusline(sl())
+    const before = s.getTelemetryPayload().fleet
+    captured = []
+    s.ingestAdapter(ROW, {
+      ...head,
+      type: 'telemetry.updated',
+      telemetry: {
+        sessionTokens: 5,
+        costUsd: 7,
+        costScope: 'session',
+        rateLimits: [{ id: 'five-hour', usedPercent: 99, windowMinutes: 300, resetsAt: NOW + 9 }]
+      }
+    })
+    expect(s.getTelemetryPayload().fleet).toEqual(before)
+    expect(only(s.getTelemetryPayload(), ROW)!.rateLimits).toEqual({
+      fiveHour: null,
+      sevenDay: null
+    })
+    expect(captured).toEqual([])
+    s.flushSync()
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toHaveLength(1)
+  })
+
+  it('two sessions keep their own counts', () => {
+    const s = rig()
+    for (const key of ['a', 'b']) {
+      start(s, key)
+      tokens(s, 0, key)
+      state(s, 'working', key)
+    }
+    tokens(s, 10, 'a')
+    tokens(s, 70, 'b')
+    expect([turnTokens(s, 'a'), turnTokens(s, 'b')]).toEqual([10, 70])
+  })
+
+  it('is pushed, and goes with its session', () => {
+    const s = rig()
+    start(s)
+    tokens(s, 5)
+    vi.advanceTimersByTime(200)
+    expect(sent).toHaveLength(1)
+    s.ingestAdapter(ROW, { ...head, type: 'session.ended', reason: 'closed' } as never)
+    expect(only(s.getTelemetryPayload(), ROW)).toBeUndefined()
+    vi.advanceTimersByTime(200)
+    expect(only(sent.at(-1)!, ROW)).toBeUndefined()
+  })
+})
