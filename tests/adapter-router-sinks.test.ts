@@ -30,7 +30,7 @@ vi.mock('../src/main/pty', async (importOriginal) => ({
 }))
 vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  knownProviders: () => ['fake-ctx'],
+  knownProviders: () => ['fake-ctx', 'fake-minted'],
   cleanupDisabledClients: async () => {}
 }))
 
@@ -51,10 +51,20 @@ afterEach(() => {
 it("an adapter's state and tokens reach the row that runs the session", async () => {
   h.userData = mkdtempSync(join(realTmpdir(), 'router-sinks-'))
   const start = vi.fn(async (_ctx: AdapterContext) => {})
-  unregister = registerFactoryForTests('fake-ctx', {
-    make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,
-    defaults: RETURNED_MANIFEST
-  })
+  // A second client, that runs on the id Harnu gives it.
+  const startMinted = vi.fn(async (_ctx: AdapterContext) => {})
+  const minted = { ...RETURNED_MANIFEST, provider: 'fake-minted', mintsSessionId: true }
+  const undo = [
+    registerFactoryForTests('fake-ctx', {
+      make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,
+      defaults: RETURNED_MANIFEST
+    }),
+    registerFactoryForTests('fake-minted', {
+      make: () => ({ id: 'fake-minted', start: startMinted, probe: async () => minted }) as never,
+      defaults: minted
+    })
+  ]
+  unregister = () => undo.forEach((fn) => fn())
   const sent: Array<[string, unknown]> = []
   const win = {
     isDestroyed: () => false,
@@ -87,6 +97,16 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
   }
   expect(sent).toContainEqual(['adapter:identity-bound', wire])
   expect(h.handlers['adapter:bindings']()).toEqual([wire])
+
+  // An id Harnu chose may name no session yet, so the row must not resume it.
+  await vi.waitFor(() => expect(startMinted).toHaveBeenCalledTimes(1))
+  const ref = { harnuSessionId: 'synthetic-2', nativeId: 'm-1' }
+  const emitMinted = startMinted.mock.calls[0][0].emit
+  emitMinted({ ref, at: 1, type: 'session.started', provider: 'fake-minted', cwd: '/w' })
+  emitMinted({ ref, at: 1, type: 'identity.bound', ...ref })
+  const mintedWire = { ...ref, address: 'fake-minted:m-1', idFromClient: false }
+  expect(sent).toContainEqual(['adapter:identity-bound', mintedWire])
+  expect(h.handlers['adapter:bindings']()).toEqual([wire, mintedWire])
 
   // Its row took another key: the numbers follow it.
   h.rekeyed['synthetic-1'] = 'real-1'

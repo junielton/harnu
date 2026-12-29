@@ -86,7 +86,7 @@ describe('Codex CLI in the registry', () => {
       receivesMessages: false,
       subagents: 'none',
       liveness: { firstEventMs: 10_000, countsFrom: 'launch' },
-      launch: { models: 'free-text', effort: true, postures: ['ask', 'bypass'] },
+      launch: { models: 'free-text', effort: true, postures: ['ask', 'read-only', 'bypass'] },
       extensions: []
     })
   })
