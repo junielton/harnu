@@ -1,0 +1,413 @@
+/**
+ * T545 F5, task 3.6: the terminal moves to another thread (`/new`, `/clear`, `/fork`, `/resume`) and its
+ * row goes with it. The shapes are the ones recorded on 0.180.0 (`evals/t545-codex/recheck.mjs`, R9).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTelemetryStore } from '../src/main/telemetry-store'
+import type { FakeServer } from './fakes/codex-server'
+import { codexHarness, launchReq, script, tick, type CodexHarness } from './helpers/codex-harness'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/ud', getVersion: () => '9.9.9' } }))
+
+const CWD = '/work/example-web'
+let h: CodexHarness
+let server: FakeServer
+let s: ReturnType<typeof script>
+/** What `thread/read` says of a thread; absent: Codex does not know it. */
+let known: Record<string, Record<string, unknown>>
+
+beforeEach(async () => {
+  h = await codexHarness()
+  known = {}
+  h.codex.on('thread/read', (c) => {
+    const id = String(c.params.threadId)
+    if (!known[id]) return c.fail('thread not found')
+    c.reply({
+      thread: { id, parentThreadId: null, ephemeral: false, status: { type: 'idle' }, ...known[id] }
+    })
+  })
+  // As Codex does: whoever joins a thread is told its goal, right after the answer.
+  h.codex.on('thread/resume', (c) => {
+    const id = String(c.params.threadId)
+    c.reply(h.codex.threadAnswer(id, known[id]?.status ?? { type: 'idle' }))
+    script(c.server).opened(id)
+  })
+  await h.adapter.launch(launchReq('row-1', CWD, { prompt: 'first prompt' }))
+  server = h.codex.started[0]
+  s = script(server)
+})
+afterEach(() => h.adapter.dispose())
+
+const boundTo = (): string[] => h.of('identity.bound').map((e) => e.nativeId)
+const sent = (method: string): Array<Record<string, unknown>> =>
+  server.frames.flatMap((f) => (f.method === method ? [f.params ?? {}] : []))
+const joins = (): unknown[] => sent('thread/resume').map((p) => p.threadId)
+const joined = (id: string, times = 1): Promise<void> =>
+  vi.waitFor(() => expect(joins().filter((j) => j === id)).toHaveLength(times))
+const rows = () => h.of('approval.requested')
+const footer = () => {
+  const store = createTelemetryStore({
+    now: () => 1,
+    captureFleet: () => {},
+    cachePath: () => null,
+    send: () => {}
+  })
+  for (const e of h.events) store.ingestAdapter('row-1', e)
+  store.close()
+  return store.getTelemetryPayload().perSession[0]
+}
+
+describe('/new', () => {
+  it('moves the row, once, and joins the thread', async () => {
+    s.threadStarted('new-1')
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'new-1'])
+    expect(h.of('identity.bound')[1]).toMatchObject({
+      ref: { harnuSessionId: 'row-1', nativeId: 'new-1' },
+      harnuSessionId: 'row-1'
+    })
+    expect(h.of('session.started')).toHaveLength(1)
+    // Its settings are the terminal's own.
+    expect(sent('thread/resume')).toEqual([{ threadId: 'new-1', excludeTurns: true }])
+  })
+
+  it('shows the state of the new thread, and nothing of the one it left', async () => {
+    s.startTurn('thr-1', 't1')
+    s.threadStarted('new-1')
+    expect(h.states()).toEqual(['idle', 'working', 'idle'])
+    s.endTurn('thr-1', 't1')
+    s.status('thr-1', 'active', ['waitingOnApproval'])
+    expect(h.states()).toHaveLength(3)
+    s.startTurn('new-1', 'n1')
+    expect(h.states().at(-1)).toBe('working')
+    expect(h.of('state.changed').at(-1)!.ref.nativeId).toBe('new-1')
+  })
+
+  it('counts its first turn from zero', async () => {
+    s.startTurn('thr-1', 't1')
+    s.tokens('thr-1', 1_000)
+    server.notify('thread/tokenUsage/updated', {
+      threadId: 'thr-1',
+      turnId: 't1',
+      tokenUsage: {
+        total: { totalTokens: 1_000 },
+        last: { totalTokens: 500 },
+        modelContextWindow: 1_000
+      }
+    })
+    expect(footer()).toMatchObject({ turnTokens: 1_000, contextPercent: 50 })
+    s.threadStarted('new-1')
+    expect(footer()).toMatchObject({ turnTokens: null })
+    expect(footer()?.contextPercent ?? null).toBeNull()
+    s.startTurn('new-1', 'n1')
+    s.tokens('new-1', 70)
+    s.tokens('thr-1', 2_000)
+    expect(footer()).toMatchObject({ turnTokens: 70 })
+  })
+
+  it('gives the thread a name, so that it opens again, then its first prompt’s', async () => {
+    s.threadStarted('new-1')
+    await joined('new-1')
+    expect(sent('thread/name/set').slice(1)).toEqual([{ threadId: 'new-1', name: 'example-web' }])
+    // The name comes before the join: Codex cannot open a thread that has neither name nor turn.
+    const order = server.methods()
+    expect(order.lastIndexOf('thread/name/set')).toBeLessThan(order.lastIndexOf('thread/resume'))
+    const said = (text: string): void =>
+      server.notify('item/started', {
+        threadId: 'new-1',
+        turnId: 'n1',
+        item: { type: 'userMessage', id: 'u', content: [{ type: 'text', text }] }
+      })
+    said('Fix the header\nand the footer')
+    said('another')
+    await tick()
+    expect(sent('thread/name/set').slice(2)).toEqual([
+      { threadId: 'new-1', name: 'Fix the header' }
+    ])
+  })
+
+  it('keeps a name the operator gave it', async () => {
+    s.threadStarted('new-1')
+    await joined('new-1')
+    server.notify('thread/name/updated', { threadId: 'new-1', threadName: 'example-web' })
+    server.notify('thread/name/updated', { threadId: 'new-1', threadName: 'mine' })
+    server.notify('item/started', {
+      threadId: 'new-1',
+      turnId: 'n1',
+      item: { type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'hi' }] }
+    })
+    await tick()
+    expect(sent('thread/name/set')).toHaveLength(2)
+  })
+
+  it('twice in a row ends on the last one', async () => {
+    s.threadStarted('new-1')
+    s.threadStarted('new-2')
+    await joined('new-2')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'new-1', 'new-2'])
+    s.status('new-1', 'active')
+    expect(h.states().at(-1)).toBe('idle')
+  })
+
+  it('a turn that began before Harnu joined can be interrupted', async () => {
+    known['new-1'] = { status: { type: 'active', activeFlags: [] } }
+    s.threadStarted('new-1')
+    s.status('new-1', 'active')
+    server.turns.push('n1')
+    await vi.waitFor(() => expect(sent('thread/turns/list')).toHaveLength(1))
+    await tick()
+    await h.adapter.interrupt!({ harnuSessionId: 'row-1' })
+    expect(sent('turn/interrupt')).toEqual([{ threadId: 'new-1', turnId: 'n1' }])
+  })
+
+  it('that Harnu could not join is joined when it starts to work', async () => {
+    let refuse = true
+    h.codex.on('thread/resume', (c) =>
+      refuse ? c.fail('no rollout found') : c.reply(h.codex.threadAnswer(String(c.params.threadId)))
+    )
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await tick()
+    expect(h.of('provider.error')).toEqual([])
+    refuse = false
+    s.status('new-1', 'active')
+    await joined('new-1', 2)
+    s.status('new-1', 'active')
+    await tick()
+    expect(joins()).toHaveLength(2)
+  })
+})
+
+describe('the requests after a move', () => {
+  it('of the new thread open rows at this session, and an answer goes to them', async () => {
+    s.threadStarted('new-1')
+    s.askCommand(7, 'new-1')
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    expect(rows()[0].ref).toEqual({ harnuSessionId: 'row-1', nativeId: 'new-1' })
+    const { ref, requestId } = rows()[0]
+    expect(await h.adapter.answerApproval!(ref, requestId, 'allow-once')).toBe('allowed')
+    expect(s.answers()).toEqual([[7, { decision: 'accept' }]])
+  })
+
+  it('an open one of the thread that was left goes, and a late answer to it is refused', async () => {
+    s.askCommand(7, 'thr-1')
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    const { ref, requestId } = rows()[0]
+    s.threadStarted('new-1')
+    expect(h.of('approval.resolved')).toMatchObject([{ requestId, by: 'cancelled', ref }])
+    const at = (type: string): number => h.events.findIndex((e) => e.type === type)
+    expect(at('approval.resolved')).toBeLessThan(
+      h.events.findLastIndex((e) => e.type === 'identity.bound')
+    )
+    expect(await h.adapter.answerApproval!(ref, requestId, 'allow-once')).toBe('expired')
+    expect(s.answers()).toEqual([])
+  })
+
+  it('a later one of the thread that was left, or of its subagent, is the terminal’s alone', async () => {
+    server.notify('item/completed', {
+      threadId: 'thr-1',
+      turnId: 't1',
+      item: {
+        type: 'collabAgentToolCall',
+        id: 'c',
+        senderThreadId: 'thr-1',
+        receiverThreadIds: ['kid']
+      }
+    })
+    s.threadStarted('new-1')
+    s.askCommand(7, 'thr-1')
+    s.askCommand(8, 'kid')
+    await tick(20)
+    expect(rows()).toEqual([])
+    expect(s.answers()).toEqual([])
+  })
+
+  it('a pending one comes back with its thread', async () => {
+    s.askCommand(7, 'thr-1')
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    s.threadStarted('new-1')
+    known['thr-1'] = { status: { type: 'active', activeFlags: ['waitingOnApproval'] } }
+    h.codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      c.reply(h.codex.threadAnswer(id, known[id]?.status))
+      if (id === 'thr-1') s.askCommand(7, 'thr-1')
+    })
+    s.opened('thr-1')
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    expect(rows()[1].ref.nativeId).toBe('thr-1')
+    expect(h.states().at(-1)).toBe('needs-input')
+  })
+})
+
+describe('/resume and /fork', () => {
+  it('/resume moves the row to the thread it opened, with its state', async () => {
+    known['old-1'] = { status: { type: 'active', activeFlags: [] } }
+    s.opened('old-1')
+    await joined('old-1')
+    expect(boundTo()).toEqual(['thr-1', 'old-1'])
+    expect(h.states().at(-1)).toBe('working')
+    // It has a name, or a turn: Harnu gives it none.
+    expect(sent('thread/name/set')).toHaveLength(1)
+  })
+
+  it('with a goal set, its snapshot says the same', async () => {
+    known['old-1'] = {}
+    const goal = { objective: 'x' }
+    server.notify('thread/goal/updated', { threadId: 'old-1', turnId: 'a-turn', goal })
+    await tick()
+    expect(boundTo()).toEqual(['thr-1'])
+    server.notify('thread/goal/updated', { threadId: 'old-1', turnId: null, goal })
+    await joined('old-1')
+    expect(boundTo()).toEqual(['thr-1', 'old-1'])
+  })
+
+  it('never counts the tokens of earlier turns as one turn', async () => {
+    known['old-1'] = {}
+    s.opened('old-1')
+    await joined('old-1')
+    s.startTurn('old-1', 'o1')
+    s.tokens('old-1', 5_000)
+    expect(footer()).toMatchObject({ turnTokens: null })
+    s.endTurn('old-1', 'o1')
+    s.startTurn('old-1', 'o2')
+    s.tokens('old-1', 5_100)
+    expect(footer()).toMatchObject({ turnTokens: 100 })
+  })
+
+  it('/fork moves it too, and its first turn counts from what it inherited', async () => {
+    s.threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    await joined('fork-1')
+    s.tokens('fork-1', 1_000)
+    expect(footer()).toMatchObject({ turnTokens: null })
+    s.startTurn('fork-1', 'f1')
+    s.tokens('fork-1', 1_050)
+    expect(boundTo()).toEqual(['thr-1', 'fork-1'])
+    expect(footer()).toMatchObject({ turnTokens: 50 })
+  })
+
+  it('the last move wins, whichever answer comes first', async () => {
+    known['old-1'] = {}
+    known['old-2'] = {}
+    const held: Array<() => void> = []
+    h.codex.on('thread/read', (c) => {
+      const id = String(c.params.threadId)
+      const go = (): void => c.reply({ thread: { id, parentThreadId: null, ephemeral: false } })
+      if (id === 'old-1') held.push(go)
+      else go()
+    })
+    s.opened('old-1')
+    s.opened('old-2')
+    await joined('old-2')
+    held[0]()
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'old-2'])
+  })
+
+  it('back to the thread the row is on cancels a move that is being looked up', async () => {
+    known['old-1'] = {}
+    s.opened('old-1')
+    s.opened('thr-1')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1'])
+  })
+
+  it('Harnu’s own join of a thread is not the terminal opening it', async () => {
+    known['new-1'] = {}
+    known['thr-1'] = {}
+    const held: Array<() => void> = []
+    h.codex.on('thread/resume', (c) => {
+      const id = String(c.params.threadId)
+      const go = (): void => {
+        c.reply(h.codex.threadAnswer(id))
+        s.opened(id)
+      }
+      if (id === 'new-1') held.push(go)
+      else go()
+    })
+    s.threadStarted('new-1')
+    await joined('new-1')
+    s.opened('thr-1')
+    await joined('thr-1')
+    held[0]() // the late answer to the first join, and its snapshot
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'new-1', 'thr-1'])
+    known['new-1'] = {}
+    s.opened('new-1') // and this one is the terminal
+    await joined('new-1', 2)
+    expect(boundTo().at(-1)).toBe('new-1')
+  })
+})
+
+describe('what never moves the row', () => {
+  it.each([
+    ['the thread that makes a title', { threadSource: 'thread_title', ephemeral: true }],
+    ['/side', { threadSource: 'tui_side_chat', ephemeral: true, forkedFromId: 'thr-1' }],
+    ['a throwaway thread', { ephemeral: true }],
+    ['a subagent', { parentThreadId: 'thr-1' }],
+    ['a thread of another client', { threadSource: null }]
+  ])('%s', async (_, thread) => {
+    s.threadStarted('other', thread)
+    s.startTurn('other', 'o1')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1'])
+    expect(h.states()).toEqual(['idle'])
+  })
+
+  it.each([
+    ['a subagent opened in the terminal', { parentThreadId: 'thr-1' }],
+    ['a throwaway thread', { ephemeral: true }]
+  ])('%s, looked up', async (_, thread) => {
+    known.other = thread
+    s.opened('other')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1'])
+  })
+
+  it('a thread Codex cannot tell about', async () => {
+    s.opened('nobody')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1'])
+  })
+
+  it('a thread another row runs', async () => {
+    await h.adapter.launch(launchReq('row-2', CWD))
+    known['thr-2'] = {}
+    s.opened('thr-2')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'thr-2'])
+    expect(h.of('identity.bound')[1].harnuSessionId).toBe('row-2')
+  })
+})
+
+describe('after a move', () => {
+  beforeEach(async () => {
+    s.threadStarted('new-1')
+    await joined('new-1')
+    await tick()
+  })
+
+  it('a lost connection joins the new thread again', async () => {
+    server.dropConnections()
+    await joined('new-1', 2)
+    expect(joins()).toEqual(['new-1', 'new-1'])
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'new-1'])
+  })
+
+  it('both threads stay this row’s until it is closed', async () => {
+    for (const id of ['thr-1', 'new-1']) {
+      await expect(h.adapter.resume!({ ...launchReq('row-2', CWD), nativeId: id })).rejects.toThrow(
+        /already open/
+      )
+      await h.adapter.release({ harnuSessionId: 'row-2' }, 'stop')
+    }
+    expect(h.codex.started).toHaveLength(1)
+    await h.adapter.release({ harnuSessionId: 'row-1', nativeId: 'new-1' }, 'stop')
+    expect(h.codex.live()).toEqual([])
+    const again = await h.adapter.resume!({ ...launchReq('row-1', CWD), nativeId: 'new-1' })
+    expect(again.nativeId).toBe('new-1')
+  })
+})
