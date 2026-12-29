@@ -164,6 +164,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
           servers,
           log: host.log,
           emit: (event) => host.emit(event),
+          moveThread: (id) => claim.move(id),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
           ...(deps.requestTimeoutMs !== undefined

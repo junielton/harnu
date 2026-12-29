@@ -86,6 +86,8 @@ const CACHE_WRITE_MS = 1_000
 interface AdapterSession {
   reading: TelemetryReading
   inTurn: boolean
+  /** The client's own id of the session the numbers are of. */
+  nativeId?: string
   /** The session's total when its last turn started; absent when no turn started or it was not known. */
   turnBase?: number
   /** When the last reading came; absent until one does, and then there is nothing to show. */
@@ -239,6 +241,15 @@ export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
       }
       if (event.type === 'session.started') {
         adapterSessions.set(key, { reading: {}, inTurn: false })
+        return
+      }
+      if (event.type === 'identity.bound') {
+        // T545 F5: the row went on with another session of its client: none of its numbers are that one's.
+        const known = adapterSessions.get(key)
+        if (known?.nativeId !== undefined && known.nativeId !== event.nativeId) {
+          adapterSessions.set(key, { reading: {}, inTurn: false, nativeId: event.nativeId })
+          scheduleEmit()
+        } else if (known) known.nativeId = event.nativeId
         return
       }
       if (event.type !== 'state.changed' && event.type !== 'telemetry.updated') return
