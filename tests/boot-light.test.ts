@@ -635,7 +635,7 @@ describe('the boot light values', () => {
     // The glow goes down the lines as fast as they are written: one height every 480 ms.
     expect(Number(glow.exec(main)![1])).toBeCloseTo((1300 / BOOT_LINES_WRITE_MS) * 100, 3)
     // One accent colour, never the folder's.
-    expect(main).toContain('color-mix(in srgb, var(--color-accent) 70%, var(--color-bg))')
+    expect(main).toContain('color-mix(in srgb, var(--color-accent) 50%, var(--color-bg))')
     const component = read('src/renderer/src/components/BootLight.vue')
     expect(component).toContain('bg-border')
     expect(component).not.toContain('--fh')

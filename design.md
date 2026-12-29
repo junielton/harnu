@@ -7754,7 +7754,7 @@ each of its rows. No mark in the middle, text, progress bar, mascot or tip.
   - **Written** from the top, one row after the other, each from left to right at one speed. The
     last row is done at **480ms**, however many there are. A cover of `--color-bg`, **one per row**
     (never one per word), shrinks off it (`scaleX` to 0).
-  - **Grey** is `--color-border`, with no transparency. The **glow** is `--color-accent` at 70% over
+  - **Grey** is `--color-border`, with no transparency. The **glow** is `--color-accent` at 50% over
     `--color-bg`, the one colour the light uses: a band one skeleton high, clipped to the bars,
     bright at its leading edge and fading behind it. It goes down with the writing, so a row is lit
     as it is written, and again every **1.3s** while the boot lasts.
