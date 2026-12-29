@@ -25,6 +25,11 @@ export interface ApprovalQueueDeps {
   folderAliasOf: (sessionId: string) => string
   /** The session by id, or null — structural (`SessionLike`) to avoid a cycle. */
   findSessionById: (sessionId: string) => SessionLike | null
+  /**
+   * T545 F5: the row a request belongs to. A client's request names the client's session, whose row can
+   * still have the id Harnu started it under. Absent: the request names the row.
+   */
+  rowIdOf?: (sessionId: string) => string
   /** Every session — `sessionTitle` reads it to name a fork after its source. */
   allSessions: () => readonly SessionLike[]
 }
@@ -99,11 +104,15 @@ export function useApprovalQueue(deps: ApprovalQueueDeps): ApprovalQueue {
   const pendingApprovalList = computed(() =>
     [...pendingApprovals.value.values()]
       .sort((a, b) => a.createdAtMs - b.createdAtMs)
-      .map((w) => ({
-        ...w,
-        folderAlias: deps.folderAliasOf(w.sessionId),
-        sessionSummary: sessionNameOf(w.sessionId)
-      }))
+      .map((w) => {
+        const sessionId = deps.rowIdOf?.(w.sessionId) ?? w.sessionId
+        return {
+          ...w,
+          sessionId,
+          folderAlias: deps.folderAliasOf(sessionId),
+          sessionSummary: sessionNameOf(sessionId)
+        }
+      })
   )
 
   const pendingApprovalCount = computed(() => pendingApprovals.value.size)
