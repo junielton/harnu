@@ -119,8 +119,8 @@ again. When a whole turn passes during the cut, Codex sends no new total on the 
 
 ## Harnu's own approvals
 
-`SCENARIOS=approvals.mjs ./run.sh` drives the same adapter with nine sessions side by side, each with its terminal, 38 of
-38: Allow creates the file and Deny does not; a file change shows its file and text; an answer in the terminal clears the
+`SCENARIOS=approvals.mjs ./run.sh` drives the same adapter with nine sessions side by side, each with its terminal, 40 of
+40: Allow creates the file and Deny does not; a file change shows its file and text; an answer in the terminal clears the
 row, and a click after it is told as settled; a cut connection and a killed server drop the row, and a click after it
 allows nothing; the request comes back as a new row after a cut, and Allow then runs it; a subagent's request is its
 session's and Allow runs it; after `/new` the state, the tokens and the requests are the new thread's, a request of the left
