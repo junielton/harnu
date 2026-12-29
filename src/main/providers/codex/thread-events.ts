@@ -36,6 +36,8 @@ export interface ThreadFold {
    * its own thread does: a subagent can ask while the thread that started it is idle.
    */
   asking(on: boolean): AdapterEvent[]
+  /** The last turn of a thread that was joined late: the one that runs, if one does. */
+  joinedIn(turnId: string): void
   /** The id of the turn that runs now. */
   activeTurn(): string | undefined
 }
@@ -103,6 +105,8 @@ export function createThreadFold(o: {
   ref: SessionRef
   threadId: string
   now: () => number
+  /** The thread has used tokens this session was not told of: no turn counts until it is. */
+  usedBefore?: boolean
 }): ThreadFold {
   /** The thread's own state, and the one that is told: they differ while a row is open. */
   let state: SessionState | undefined
@@ -117,7 +121,7 @@ export function createThreadFold(o: {
    * Whether the running total lacks tokens used while the connection was down. Codex does not send it
    * again when a client joins between turns: the next one it sends has them.
    */
-  let behind: 'no' | 'maybe' | 'yes' = 'no'
+  let behind: 'no' | 'maybe' | 'yes' = o.usedBefore ? 'yes' : 'no'
   /** The turn that is shown was heard to begin, on a total that was not behind. */
   let counted = true
   /** What the telemetry store was told last; a turn that begins sets it back to true. */
@@ -245,6 +249,11 @@ export function createThreadFold(o: {
     asking(on) {
       asks = on
       return move(state)
+    },
+    joinedIn(turnId) {
+      if (turn !== undefined || !RUNNING.includes(state)) return
+      turn = turnId
+      heard = turnId
     },
     activeTurn: () => turn
   }

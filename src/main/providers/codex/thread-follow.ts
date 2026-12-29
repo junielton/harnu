@@ -1,0 +1,91 @@
+/**
+ * Which thread a session's terminal shows (T545 F5). The operator can move it to another one without
+ * Harnu: `/new`, `/clear`, `/fork`, `/resume`. The server tells no client "the terminal moved", so this
+ * reads it from what it does tell, recorded on 0.180.0 (`evals/t545-codex/recheck.mjs`, R9):
+ *
+ * - A thread the operator starts comes as `thread/started` with the source `user`. The threads Codex
+ *   starts for itself (a title, `/side`) are throwaway or say another source, and a subagent's comes
+ *   with no `thread/started` at all.
+ * - A thread the operator opens again comes as a snapshot of its goal, which every client that opens a
+ *   thread causes: the terminal, and Harnu too when it joins one. A subagent opened in the terminal
+ *   does the same, so the thread is read before it is believed.
+ */
+import type { CodexNotification } from './rpc-client'
+
+type Obj = Record<string, unknown>
+const obj = (v: unknown): Obj =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : {}
+
+export interface OpenedThread {
+  id: string
+  /** `earlier`: it may have turns, and a count, that this session never heard of. */
+  kind: 'new' | 'forked' | 'earlier'
+  status: unknown
+}
+
+export interface ThreadFollow {
+  note(n: CodexNotification): void
+  /** Harnu joins this thread itself: the snapshot that causes is not the terminal's. */
+  joining(threadId: string): void
+  /** It did not: no snapshot comes. */
+  notJoined(threadId: string): void
+  /** The connection was lost, with every snapshot and answer under way. */
+  lost(): void
+}
+
+/** Only what the operator talks to: no subagent's thread, and none Codex throws away. */
+const isOperators = (thread: Obj): boolean => !thread.parentThreadId && thread.ephemeral !== true
+
+export function createThreadFollow(deps: {
+  /** The thread the session is on. */
+  current(): string
+  /** `thread/read`. Rejects when Codex does not know it. */
+  read(threadId: string): Promise<unknown>
+  opened(thread: OpenedThread): void
+}): ThreadFollow {
+  /** Counts what the terminal opened, so an answer that comes late never undoes a later move. */
+  let seen = 0
+  /** thread → how many of Harnu's own joins still owe their snapshot. */
+  const own = new Map<string, number>()
+
+  const owed = (threadId: string, by: 1 | -1): void =>
+    void own.set(threadId, Math.max(0, (own.get(threadId) ?? 0) + by))
+
+  async function look(threadId: string): Promise<void> {
+    const mine = seen
+    const thread = obj(await deps.read(threadId))
+    if (mine === seen && isOperators(thread)) {
+      deps.opened({ id: threadId, kind: 'earlier', status: thread.status })
+    }
+  }
+
+  return {
+    note({ method, params }) {
+      const p = obj(params)
+      if (method === 'thread/started') {
+        const thread = obj(p.thread)
+        const { id, status } = thread
+        if (typeof id !== 'string' || thread.threadSource !== 'user' || !isOperators(thread)) return
+        seen++
+        deps.opened({ id, kind: thread.forkedFromId ? 'forked' : 'new', status })
+        return
+      }
+      // A goal that changes while a turn works on it names that turn; a snapshot names none.
+      const snapshot =
+        method === 'thread/goal/cleared' ||
+        (method === 'thread/goal/updated' && (p.turnId ?? null) === null)
+      const { threadId } = p
+      if (!snapshot || typeof threadId !== 'string') return
+      if (own.get(threadId)) return owed(threadId, -1)
+      seen++
+      // Codex may not know it, or say nothing: the row stays where it is.
+      if (threadId !== deps.current()) look(threadId).catch(() => {})
+    },
+    joining: (threadId) => owed(threadId, 1),
+    notJoined: (threadId) => owed(threadId, -1),
+    lost() {
+      own.clear()
+      seen++
+    }
+  }
+}

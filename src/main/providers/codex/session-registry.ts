@@ -13,6 +13,11 @@ export interface Claim {
   readonly row: string
   /** Take the thread, or throw when another row keeps it. */
   thread(id: string): Promise<void>
+  /**
+   * The running session goes on with another thread, or false when another row holds it. The one it
+   * leaves stays this row's too: its server still runs it.
+   */
+  move(id: string): boolean
   /** End an earlier session of the same row that the host has not released. */
   replaceEarlier(): Promise<void>
 }
@@ -20,6 +25,8 @@ export interface Claim {
 interface Entry {
   row: string
   threadId?: string
+  /** The threads it was on before. */
+  left: Set<string>
   phase: 'starting' | 'live' | 'closing'
   session?: CodexSession
   ended: Promise<void>
@@ -58,7 +65,7 @@ export function createCodexSessionRegistry(
   function add(row: string): Entry {
     let settleEnded = (): void => {}
     const ended = new Promise<void>((resolve) => (settleEnded = resolve))
-    const entry: Entry = { row, phase: 'starting', ended, settleEnded }
+    const entry: Entry = { row, left: new Set(), phase: 'starting', ended, settleEnded }
     entries.add(entry)
     return entry
   }
@@ -78,9 +85,20 @@ export function createCodexSessionRegistry(
     }
   }
 
+  const heldByOther = (mine: Entry, id: string): Entry | undefined =>
+    [...entries].find((e) => e !== mine && (e.threadId === id || e.left.has(id)))
+
+  function moveThread(mine: Entry, id: string): boolean {
+    if (heldByOther(mine, id)) return false
+    if (mine.threadId !== undefined) mine.left.add(mine.threadId)
+    mine.left.delete(id)
+    mine.threadId = id
+    return true
+  }
+
   async function takeThread(mine: Entry, id: string): Promise<void> {
     for (;;) {
-      const other = [...entries].find((e) => e !== mine && e.threadId === id)
+      const other = heldByOther(mine, id)
       if (!other) {
         mine.threadId = id
         return
@@ -119,6 +137,7 @@ export function createCodexSessionRegistry(
         const session = await open({
           row,
           thread: (id) => takeThread(mine, id),
+          move: (id) => moveThread(mine, id),
           async replaceEarlier() {
             const earlier = [...entries].filter((e) => e !== mine && e.row === row)
             await Promise.all(earlier.map(end))
