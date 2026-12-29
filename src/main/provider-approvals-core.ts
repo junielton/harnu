@@ -75,6 +75,8 @@ export interface ApprovalInbox {
    * nothing. Returns how many.
    */
   cancelEventsFor(address: string): number
+  /** The addresses that have an open event row. */
+  eventAddresses(): string[]
   /** The live requests (re-hydrates the renderer queue after a reload). */
   list(): PendingApprovalWire[]
   /** Settle everything with no decision (teardown). */
@@ -212,6 +214,10 @@ export function createApprovalInbox(deps: ApprovalInboxDeps): ApprovalInbox {
         n++
       }
       return n
+    },
+    eventAddresses() {
+      const events = [...pending.values()].filter((p) => p.kind === 'event')
+      return [...new Set(events.map((p) => p.wire.sessionId))]
     },
     list() {
       return [...pending.values()].map((p) => p.wire)

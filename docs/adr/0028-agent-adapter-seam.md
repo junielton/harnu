@@ -99,6 +99,9 @@ export type SessionRef =
   most **512 events or 30 s** of events, whichever comes first, and replays them in their source order on
   `identity.bound`. An overflow or expiry drops the event, increments a counter the stall monitor can read, and the
   row shows "no signal" (§5). The spike held 13 events and dropped none; 512 is a ceiling, not a target.
+  Amended by T545 F5: it never holds an event of a session Harnu already knew, that is, one it bound before (also
+  when a re-key has released the binding since) or is resuming. Such an event is routed at once, so a cancel is not
+  held, then dropped, because another session of the client is starting.
 - **Matching on directory plus time stays forbidden** for dispatched sessions (RFC §6 item 3).
 - **On reconnect a server-shaped adapter re-reads what the stream does not replay.** In OpenCode 2
   `permission.asked` and `permission.replied` are not durable events (no sequence number), so pending approvals are
@@ -174,6 +177,26 @@ Decisions inside the vocabulary:
   difference computed above the line, never by the adapter.
 - **`telemetry.updated`, `session.metadata.updated` and `subagent.*`** are the three events the RFC left to this
   ADR; they are settled in §8.
+- **An `approval.requested` opens an Inbox row only for a session Harnu runs** (added by T545 F5). A server can
+  outlive the process Harnu closed, or serve a launch that failed, and still ask. So the Inbox asks the PTY host what
+  it runs, and does one of three things:
+  - it **opens** the row when a live process of Harnu's runs the session;
+  - it **keeps** the request while a launch in flight, or a process whose id is not known yet, may still turn out to
+    be that session (at most 512 requests, the oldest dropped first), and judges it again when that settles;
+  - it **refuses** it otherwise. A refused request is never answered: the client's own prompt still asks.
+
+  When a launch settles or a process ends, the Inbox looks at its open event rows again and drops those of sessions
+  nobody runs. Hook rows are left alone. A session Harnu did not start opens a row as before, until a launch of that
+  client fails or a process of it ends before its id is known: from then on a request for an id Harnu never knew
+  could be the lost session's, so it opens no row until Harnu restarts.
+
+- **What an adapter whose requests come as events owes the Inbox** (added by T545 F5):
+  - Name the **native id** in every `approval.requested` and `approval.resolved`. A request that names only its row is
+    refused once that row has stood for more than one session, because old and new cannot be told apart: it was bound
+    to two, or it was started again after a session, a failed launch or a process that ended before its id came.
+  - Name both ids in the events of a launch or a resume, so a row whose binding is not there yet is still found.
+  - Emit nothing more for a row once its `launch` or `resume` has thrown. A late `identity.bound` cannot be told apart
+    from a session that really moved to a new id.
 
 ### 4. Commands out
 
@@ -295,10 +318,14 @@ waits for an identity that will not come, and calls `release` for what the launc
 when that leaves no launch of the provider awaiting an identity, what was held is delivered at once by native id,
 in source order, whether the launch failed in its handshake or when its process started. While another row still
 awaits, it stays held, and once that row binds, what names a third session still waits and is dropped at the
-maximum age. The failed session's own early events cannot be told from another session's, so a request it raised
-in that window can leave an Inbox row. With a server of the launch's own, the server is stopped and a click
-reaches nothing. With a shared server, or the user's own service (§6), it still runs and the click reaches it; F5
-closes this. Of two launches of one row in flight, only the last to fail disarms and releases the row.
+maximum age. The failed session's own early events cannot be told from another session's, but a request among them
+opens no Inbox row, also when the server is shared and still runs (§3, amended by T545 F5). Of two launches of one
+row in flight, only the last to fail disarms and releases the row.
+
+**A row stays bound to a session that runs** (added by T545 F5). Of two launches of one row, one can bind it and then
+fail, or run and end first. When no launch of the row is left in flight, the host binds the row again to the session
+its live process runs, and that session keeps its pending requests. A failed launch that leaves nothing running
+gives up the binding it made.
 
 How this departs from the RFC's command list, and why:
 
@@ -578,6 +605,11 @@ from the spike:
 
 - **2026-12-26, T545 F3:** §4 gains the server port (`AdapterContext.servers`) and the two-phase launch, and says
   when the host calls `release`; §6 rules 3 and 4 follow.
+- **2026-12-27, BUG-24:** §4 says a reopened row's old process routes no `session.ended`, and that a failed
+  launch delivers what it held.
+- **2026-12-29, T545 F5:** §2's buffer never holds an event of a session Harnu already knew; §3 says when an
+  `approval.requested` opens a row and what an adapter owes the Inbox; §4 says a failed launch's request opens no row,
+  and that a row stays bound to a session that runs.
 
 ### 11. IPC: rename once, no alias layer
 
@@ -670,5 +702,3 @@ on Copilot. Question 12 (`act` workers off Claude) stays open and the table abov
   first time, by Antigravity's env-var binding (A6).
 - A provider offers a client-presence signal: the server-lifetime rule of §6 can be reconsidered.
 - The services host (T696) is built: the router and the adapters move with it; the interface must not change.
-- **2026-12-27, BUG-24:** §4 says a reopened row's old process routes no `session.ended`, and that a failed
-  launch delivers what it held.

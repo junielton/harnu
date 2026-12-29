@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-29
+
+### Changed
+
+- **Groundwork for agent clients that ask for approvals over their own connection:** a request waits in **Needs you** only while Harnu runs the session that asked. One from a session you closed, or from a start that failed, no longer leaves a row you could still allow. Nothing is visible yet: no client asks this way until Codex CLI support lands.
+
 ## 2026-12-27
 
 ### Fixed

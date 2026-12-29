@@ -457,19 +457,27 @@ launches, ADR-0028 §5 rule). Live end-to-end check in an isolated instance, as 
 F2 merged with "Ending or cancelling a session clears its pending rows" not fully met). Nothing but the operator's
 click may ever allow a request.
 
-- **Late request.** A request the old process raises after its row was bound to another session, but before its
-  late exit, leaves no row that Allow can answer. Today `src/main/provider-approvals.ts` clears the old session's
-  rows only once, at the bind.
-- **Lost cancel.** After a re-key, a cancel (or a new request) reaches the Inbox even while another session of the
-  same client is starting. Today the router holds events that name only a native id, then drops them after 30 s
-  (`shouldBuffer`, `src/main/adapter-router.ts`). Naming the row as well as the native id in every event works
-  (tested by the checker).
+- **Late request** (closed by F5 pull request 1). A request the old process raises after its row was bound to another
+  session, before or after that process exits, leaves no row that Allow can answer. #706 (BUG-24) had already closed it
+  before the exit for a request that names the old session's native id; after the exit, every way of naming the session
+  still left a row.
+- **Lost cancel** (closed by F5 pull request 1). After a re-key, a cancel (or a new request) reaches the Inbox even
+  while another session of the same client is starting. The router held events that name only a native id, then dropped
+  them after 30 s (`shouldBuffer`, `src/main/adapter-router.ts`). It now routes at once every event of a session Harnu
+  already knew.
+- **Failed resume during an exit** (closed by F5 pull request 1). When a process exits while a resume of the same
+  session is in flight, and that resume then fails, no old Inbox row stays that Allow can answer. Two rare orders left
+  one (R2-2 in the second check of BUG-24). Neither was found reachable through the app.
 - An open approval is dropped when the connection to the Codex server is lost or reconnects.
 - The caller can tell when the client dropped an answer as stale; today it cannot.
 - The launch does not rely on `-c` / `--config` without checking it: Codex 0.180.0's help marks it Deprecated.
-- A failed launch's own early request leaves no Inbox row that Allow can answer, also with a shared server.
-- Two launches of one row in flight, one failing after it got its id: the row stays bound to the running session
-  and keeps its pending rows.
+- **Failed launch** (closed by F5 pull request 1). A failed launch's own early request leaves no Inbox row that Allow
+  can answer, also with a shared server.
+- **Two launches of one row in flight** (closed by F5 pull request 1). When one fails after it got its id, the row
+  stays bound to the running session, which keeps its pending rows.
+
+**F5 planning, 2026-12-29:** four pull requests, in order. Harnu's settings go through `thread/start`'s `config`, not
+`-c`. Detailed plan: [`2026-12-29-T545-F5-codex-sessions.md`](2026-12-29-T545-F5-codex-sessions.md).
 
 **Size:** 2 to 3 weeks. **Depends on:** F2, F3, F4.
 
