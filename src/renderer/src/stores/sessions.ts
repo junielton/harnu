@@ -1558,7 +1558,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     }
   }
 
-  /** Told the rows that left the model with their folder, not closed one by one (T545 F5). */
+  /** Told the rows that left the model without being closed: with their folder, or at a reload (T545 F5). */
   const rowsGoneHandlers = new Set<(sessionIds: string[]) => void>()
 
   function registerRowsGoneHandler(fn: (sessionIds: string[]) => void): () => void {
@@ -5759,8 +5759,13 @@ export const useSessionsStore = defineStore('sessions', () => {
    * their identity and only changed fields are written. Reassigning
    * `folders.value` to all-new objects on every reload was what re-rendered the
    * entire sidebar and caused the visible stutter — this writes just the delta.
+   *
+   * A worktree removed outside Harnu goes away here, with no event of its own, so the rows that are in
+   * no folder afterwards are told to {@link registerRowsGoneHandler} as {@link dropFolder} does. A row
+   * that moved to another folder is still there, and one that took its real id left the list before this.
    */
   function commitFolders(next: Folder[], keepOrder = false): void {
+    const before = folders.value.flatMap((f) => f.sessions.map((s) => s.sessionId))
     const curByPath = new Map(folders.value.map((f) => [f.path, f]))
     const result: Folder[] = []
     for (const nf of next) {
@@ -5786,6 +5791,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // `folders.value` untouched so the zone computeds stay cached.
     const ordered = keepOrder ? keepShownOrder(folders.value, result) : result
     if (!sameOrder(folders.value, ordered)) folders.value = ordered
+    const now = new Set(folders.value.flatMap((f) => f.sessions.map((s) => s.sessionId)))
+    const gone = before.filter((id) => !now.has(id))
+    if (gone.length > 0) for (const fn of rowsGoneHandlers) fn(gone)
   }
 
   /**

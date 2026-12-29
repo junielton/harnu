@@ -44,11 +44,8 @@ export const CODEX_CLIENT_STATICS: ClientStatics = {
   settings: null
 }
 
-/**
- * The postures Codex is offered with. `read-only` is mapped (`thread-params.ts`) and left out: its
- * approval policy is the operator's to choose, and not chosen yet.
- */
-const CODEX_POSTURES: Posture[] = ['ask', 'bypass']
+/** The postures Codex is offered with; `thread-params.ts` says what each one sends. */
+const CODEX_POSTURES: Posture[] = ['ask', 'read-only', 'bypass']
 
 /** Every gated capability off until its unit lands (plan F4). `probe()` only switches things off. */
 export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {

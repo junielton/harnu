@@ -40,6 +40,8 @@ F4 unit plans of 2026-12-21; the 0.180.0 protocol schema in `tests/fixtures/code
 4. **No `-c` flags.** Harnu's settings go in the `config` field of `thread/start`. Codex marks `-c` deprecated.
 5. **Sign-in:** builders use a fake model and a scratch Codex home, never `~/.codex`. A check with the operator's real
    account is optional, and the operator runs it.
+6. **Read-only posture:** offered, with the approval policy `on-request` (2.2).
+7. **The session list is reused for up to 10 minutes** while no Codex session runs (4.1).
 
 ## What the code does not do today
 
@@ -231,8 +233,9 @@ export function threadName(req: LaunchRequest): string
 | `read-only` | `on-request`     | `read-only`          |
 | `bypass`    | `never`          | `danger-full-access` |
 
-The main plan leaves the approval policy of `read-only` open. `on-request` is this plan's choice: a write outside the
-sandbox then needs the operator's click instead of failing without a question.
+The main plan leaves the approval policy of `read-only` open; the operator chose `on-request`. Codex then asks before it
+runs a command outside the sandbox. A plain file write still fails in the sandbox with nobody asked, under `on-request` as
+under `never` (recheck, R4).
 
 ### Task 2.3: Launch and resume
 
@@ -270,8 +273,9 @@ another row still runs waits up to 2 s for that row to close, because a restart 
 - [x] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
 - [x] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then `--` and the
       prompt. Without `--` a prompt that starts with a dash is read as a flag (recheck, R3).
-- [x] The manifest turns on `resume`, `launch.effort`, the postures `ask` and `bypass`, `usage: 'live'` and
-      `toolRestriction: 'sandbox'`. `read-only` is mapped but not offered: its approval policy waits for the operator. `answersApprovals` stays off until pull request 3.
+- [x] The manifest turns on `resume`, `launch.effort`, the postures `ask`, `read-only` and `bypass`, `usage: 'live'`
+      and `toolRestriction: 'sandbox'`. `answersApprovals` stays off until pull request 3. No screen offers Codex's postures
+      yet: the launch form shows what the client's settings descriptor declares, and Codex gets its own in F8.
 
 ### Task 2.4: State, and its way to the dot
 
@@ -330,13 +334,15 @@ S7).
 
 - [x] From the second session's check:
   - A row that goes away while it starts (closed, dismissed, restarted, its folder removed) leaves no server and no
-    terminal. The fault was in the shared host, so the fix holds for every client.
+    terminal. The fault was in the shared host, so the fix holds for every client. A worktree removed outside Harnu has no
+    event of its own: the next reload of the model lacks it, and says which rows went with it.
   - An ended row is opened again from what the row itself knows, never from a client probe that may be missing. When
     nobody can tell whether the first prompt ran, it is not sent again. A launch whose terminal never opened sent
     nothing, so the next one carries the prompt.
   - The New session dialog starts a second Codex session in a folder that has one.
   - After a lost connection, `thread/turns/list` says which turn is the last one. A turn whose start was missed shows no
-    count.
+    count, also after a second loss. Codex does not send the total again when Harnu joins between turns, so when tokens
+    were used unheard, the next turn has no count either, and the one after it does.
 
 **Known limits:**
 
@@ -493,7 +499,7 @@ terminal's won. Both are the operator's own clicks.
       `sessionExists` uses `thread/read`: `'unknown'` when no server answers, never `false`.
 - [ ] It reuses any live session's server. With none, it starts one for the listing and lets it go afterwards. The host
       asks every 30 s, so with no live session the adapter answers from its last result for 10 minutes; a Rescan or a new
-      binding asks again. The 10 minutes are this plan's choice: a start costs about 50 ms and 80 MB (F1 S10), and a
+      binding asks again. The operator approved the 10 minutes: a start costs about 50 ms and 80 MB (F1 S10), and a
       fresh Codex home fetches its plugin list.
 - [ ] A session with no turn yet keeps its row, which comes from the binding.
 - [ ] Once Codex is listed, a running row is re-keyed to its thread id. Move its task state in the hub and its record in

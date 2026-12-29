@@ -243,7 +243,27 @@ try {
     (await witness.request('thread/turns/list', { threadId: b.nativeId, limit: 1 })).data[0]
   const seen = (method) =>
     witness.log.filter((e) => e.dir === 'in' && e.msg?.method === method).length
-  const totalOf = () => of('row-b').findLast((e) => e.type === 'telemetry.updated').telemetry
+  const totalOf = () =>
+    of('row-b').findLast((e) => e.telemetry?.sessionTokens !== undefined).telemetry
+  /** What Codex counted, whether Harnu heard it or not. */
+  const realTotal = () =>
+    witness.log.findLast((e) => e.msg?.method === 'thread/tokenUsage/updated').msg.params.tokenUsage
+      .total.totalTokens
+  const joined = async () => {
+    line.cut = false
+    await until('the new connection', () => line.open.size > 0)
+    await L.sleep(500)
+  }
+  /** One more turn, heard whole: its tokens as Codex counted them, and as the footer shows them. */
+  const nextTurn = async (text) => {
+    const before = realTotal()
+    const done = ends('row-b').length
+    shown.length = 0
+    await L.tuiSubmit('live-b2', text)
+    await until(`the turn "${text}"`, () => ends('row-b').length === done + 1)
+    await L.sleep(300)
+    return { real: realTotal() - before, turn: footer('row-b').turnTokens }
+  }
   const shown = []
   const watch = setInterval(() => shown.push(footer('row-b')?.turnTokens ?? null), 20)
 
@@ -289,16 +309,67 @@ try {
     footer('row-b').turnTokens > 0 && footer('row-b').turnTokens === totalOf().sessionTokens - from,
     { from, total: totalOf(), turn: footer('row-b').turnTokens }
   )
+
+  // A whole turn that nobody heard.
+  cut()
+  const done = seen('turn/completed')
+  await L.tuiSubmit('live-b2', 'nobody hears this one')
+  await until('the turn nobody heard', () => seen('turn/completed') > done)
+  await joined()
+  const known = totalOf().sessionTokens
+  check(
+    'after a whole turn was missed the last count is gone',
+    footer('row-b').turnTokens === null,
+    { known, real: realTotal(), turn: footer('row-b').turnTokens }
+  )
+  const afterMissed = await nextTurn('the one after it')
+  check(
+    'the turn after a missed one has no count, never the sum of two',
+    shown.every((n) => n === null) && afterMissed.turn === null,
+    { ...afterMissed, unheard: known, shown: [...new Set(shown)] }
+  )
+  const counted = await nextTurn('and the next')
+  check(
+    'the one after that counts again',
+    counted.real > 0 && counted.turn === counted.real,
+    counted
+  )
+
+  // A turn whose start was missed, and a second loss while it runs.
+  await L.tuiSubmit('live-b2', 'SLOW 1500')
+  await until('the turn before', () => states('row-b').at(-1) === 'working')
+  cut()
+  const [completed, begun] = [seen('turn/completed'), seen('turn/started')]
+  await until('its unseen end', () => seen('turn/completed') > completed)
+  await L.tuiSubmit('live-b2', 'SLOW 6000')
+  await until('the unseen start', () => seen('turn/started') > begun)
+  await joined()
+  shown.length = 0
+  cut()
+  await L.sleep(300)
+  await joined()
+  const stillRuns = states('row-b').at(-1) === 'working'
+  const endsBefore = ends('row-b').length
+  await until('its end', () => ends('row-b').length > endsBefore)
+  await L.sleep(300)
+  check(
+    'a second loss brings no sum back',
+    stillRuns && shown.every((n) => n === null) && footer('row-b').turnTokens === null,
+    { stillRuns, shown: [...new Set(shown)], turn: footer('row-b').turnTokens }
+  )
+  const last = await nextTurn('the last one')
+  check('and the turn after it counts', last.real > 0 && last.turn === last.real, last)
   clearInterval(watch)
   witness.ws.close()
 
   // ── Interrupt ──────────────────────────────────────────────────────────────────────────────────
+  const heardEnds = ends('row-b').length
   await L.tuiSubmit('live-b2', 'SLOW 15000')
   await until('the slow turn', () => states('row-b').at(-1) === 'working')
   await until('its start', async () => {
     await adapter.interrupt({ harnuSessionId: 'row-b' })
     await L.sleep(300)
-    return ends('row-b').length === 5
+    return ends('row-b').length === heardEnds + 1
   })
   check('interrupt ends the turn', states('row-b').at(-1) === 'idle', states('row-b'))
 

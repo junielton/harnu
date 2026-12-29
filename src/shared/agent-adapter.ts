@@ -79,7 +79,8 @@ export interface TelemetryReading {
   sessionTokens?: number
   /**
    * T545 F5: false when the client cannot say where its last turn began, so that turn has no count
-   * (true takes it back). The next turn the client sees begin is counted again.
+   * (true takes it back). The next turn the client sees begin is counted again, unless it says false
+   * once more after that turn's state.
    */
   turnTokensKnown?: boolean
   costUsd?: number
