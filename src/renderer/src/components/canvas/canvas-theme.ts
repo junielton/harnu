@@ -46,6 +46,14 @@ export interface CanvasPalette {
   red: string
   /** `--color-red-soft` — the `red` node tone's fill. */
   redSoft: string
+  /** `--color-blue` — the `blue` tone's outline, arrow and text label. */
+  blue: string
+  /** `--color-blue-soft` — the `blue` node tone's fill. */
+  blueSoft: string
+  /** `--color-purple` — the `purple` tone's outline, arrow and text label. */
+  purple: string
+  /** `--color-purple-soft` — the `purple` node tone's fill. */
+  purpleSoft: string
   /** `--font-sans` — labels match the app's own type, not the browser default. */
   fontSans: string
 }
@@ -70,6 +78,10 @@ const TOKENS: ReadonlyArray<readonly [keyof CanvasPalette, string]> = [
   ['warningSoft', '--color-warning-soft'],
   ['red', '--color-red'],
   ['redSoft', '--color-red-soft'],
+  ['blue', '--color-blue'],
+  ['blueSoft', '--color-blue-soft'],
+  ['purple', '--color-purple'],
+  ['purpleSoft', '--color-purple-soft'],
   ['fontSans', '--font-sans']
 ]
 
@@ -96,6 +108,10 @@ const FALLBACK: CanvasPalette = {
   warningSoft: 'transparent',
   red: 'currentColor',
   redSoft: 'transparent',
+  blue: 'currentColor',
+  blueSoft: 'transparent',
+  purple: 'currentColor',
+  purpleSoft: 'transparent',
   fontSans: 'inherit'
 }
 

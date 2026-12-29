@@ -1,3 +1,5 @@
+import { CANVAS_ICON_PATHS } from './canvas-icons'
+import { TALL_BOX } from './canvas-text'
 import type { CanvasPalette } from './canvas-theme'
 
 /**
@@ -41,20 +43,22 @@ export const CANVAS_STYLE_KEYS = [
   'corners',
   'fontSize',
   'align',
-  'opacity'
+  'opacity',
+  'motion'
 ] as const
 export type CanvasStyleKey = (typeof CANVAS_STYLE_KEYS)[number]
 export type CanvasStyleValue = string | number
 
 /** The allowed values per key, in file spelling. Mirrors `design.md` §6 "Node styles". */
 export const CANVAS_STYLE_VALUES: Readonly<Record<CanvasStyleKey, readonly CanvasStyleValue[]>> = {
-  tone: ['default', 'accent', 'green', 'amber', 'red', 'muted'],
+  tone: ['default', 'accent', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
   stroke: ['solid', 'dashed', 'dotted'],
   strokeWidth: ['thin', 'regular', 'bold'],
   corners: ['sharp', 'round'],
   fontSize: ['s', 'm', 'l', 'xl'],
   align: ['left', 'center', 'right'],
-  opacity: [25, 50, 75, 100]
+  opacity: [25, 50, 75, 100],
+  motion: ['none', 'flow']
 }
 
 /** What an absent key renders as. Writing a value equal to its default removes the key. */
@@ -65,13 +69,18 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
   corners: 'round',
   fontSize: 'm',
   align: 'center',
-  opacity: 100
+  opacity: 100,
+  motion: 'none'
 }
 
 /** `style.stroke` → `strokeDasharray`; `solid` (and an absent key) draws none. Nodes and arrows alike. */
 export const DASH_BY_STROKE: Readonly<Record<string, string>> = { dashed: '6 4', dotted: '2 3' }
+/** `style.motion: flow` — the moving dashes; one period is their sum (`main.css`, `canvas-flow`). */
+export const FLOW_DASH = '10 14'
+export const FLOW_WIDTH = 2.5
 
-const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS
+/** The keys a node can take: every style key but the arrow's own `motion`. */
+const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
 const NO_CORNERS: readonly CanvasStyleKey[] = ALL_KEYS.filter((k) => k !== 'corners')
 
 /**
@@ -86,6 +95,7 @@ export const PANE_STYLE_KEYS_BY_SHAPE: Readonly<Record<string, readonly CanvasSt
   diamond: NO_CORNERS,
   text: ['tone', 'fontSize', 'align', 'opacity'],
   image: ['opacity'],
+  frame: ['tone'],
   'harnu/mockup-card': []
 }
 
@@ -104,8 +114,9 @@ export const EDGE_STYLE_KIND = '@edge'
 export const PANE_EDGE_STYLE: Readonly<
   Partial<Record<CanvasStyleKey, readonly CanvasStyleValue[]>>
 > = {
-  tone: ['default', 'green', 'amber', 'red', 'muted'],
-  stroke: CANVAS_STYLE_VALUES.stroke
+  tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
+  stroke: CANVAS_STYLE_VALUES.stroke,
+  motion: CANVAS_STYLE_VALUES.motion
 }
 
 /** A kind's style table: per key it takes, the values it accepts. */
@@ -180,10 +191,13 @@ export function mergeCanvasStyle(
 ): Record<string, unknown> | undefined {
   const existing = isRecord(props?.style) ? props.style : undefined
   const merged: Record<string, unknown> = { ...existing }
+  // Beside an icon the text is left-aligned, so `center` is a choice there and is stored.
+  const besideIcon = typeof props?.icon === 'string'
   for (const [key, value] of Object.entries(patch)) {
     const isDefault =
       Object.hasOwn(CANVAS_STYLE_DEFAULTS, key) &&
-      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value
+      CANVAS_STYLE_DEFAULTS[key as CanvasStyleKey] === value &&
+      !(key === 'align' && besideIcon)
     if (value === null || isDefault) delete merged[key]
     else {
       // defineProperty, not assignment: a key named `__proto__` must land as data.
@@ -228,9 +242,16 @@ export function toneColors(
     green: { stroke: p.green, fill: p.greenSoft, label: p.text },
     amber: { stroke: p.warning, fill: p.warningSoft, label: p.text },
     red: { stroke: p.red, fill: p.redSoft, label: p.text },
+    blue: { stroke: p.blue, fill: p.blueSoft, label: p.text },
+    purple: { stroke: p.purple, fill: p.purpleSoft, label: p.text },
     muted: { stroke: p.border, fill: p.bg, label: p.text3 }
   }
   const name = typeof tone === 'string' && Object.hasOwn(framed, tone) ? tone : 'default'
+  // A frame's name takes the outline colour; without a tone it is quieter text on a surface.
+  if (kind === 'frame') {
+    const own = name === 'default' ? p.text2 : name === 'muted' ? p.text3 : framed[name].stroke
+    return { ...framed[name], label: own }
+  }
   if (kind !== 'text') return framed[name]
   const textLabel: Record<string, string> = {
     default: p.text2,
@@ -238,6 +259,8 @@ export function toneColors(
     green: p.green,
     amber: p.warning,
     red: p.red,
+    blue: p.blue,
+    purple: p.purple,
     muted: p.text3
   }
   return { stroke: 'none', fill: 'none', label: textLabel[name] }
@@ -254,23 +277,30 @@ export function edgeToneStroke(tone: CanvasStyleValue | undefined, palette: Canv
     green: palette.green,
     amber: palette.warning,
     red: palette.red,
+    blue: palette.blue,
+    purple: palette.purple,
     muted: palette.text3
   }
   return typeof tone === 'string' && Object.hasOwn(byTone, tone) ? byTone[tone] : palette.accent
 }
 
 /**
- * The `attrs.line` of an arrow, derived from its `props` (T536 U5). Width stays 1.5 and
- * the arrowhead is the same `block` marker; it takes the line's colour and is never
+ * The `attrs.line` of an arrow, derived from its `props` (T536 U5). Width is 1.5, or 2.5 with
+ * dashes `10 14` for `motion: flow`, which wins over `stroke` (canvas map S-2). The arrowhead is the same `block` marker; it takes the line's colour and is never
  * dashed (a `strokeDasharray` only sits on the line, not in `targetMarker`). A `style`
  * this build cannot read renders as the unstyled arrow.
  */
 export function edgeLineAttrs(props: unknown, palette: CanvasPalette): Record<string, unknown> {
   const style = readCanvasStyle(props, EDGE_STYLE_KIND)
-  const dash = typeof style.stroke === 'string' ? DASH_BY_STROKE[style.stroke] : undefined
+  const flow = style.motion === 'flow'
+  const dash = flow
+    ? FLOW_DASH
+    : typeof style.stroke === 'string'
+      ? DASH_BY_STROKE[style.stroke]
+      : undefined
   return {
     stroke: edgeToneStroke(style.tone, palette),
-    strokeWidth: 1.5,
+    strokeWidth: flow ? FLOW_WIDTH : 1.5,
     ...(dash === undefined ? {} : { strokeDasharray: dash }),
     targetMarker: { name: 'block', width: 8, height: 6 }
   }
@@ -304,17 +334,32 @@ export function sharedStyleKeys(kinds: readonly string[]): CanvasStyleKey[] {
 /** What the panel shows for a key the selected nodes disagree on. */
 export const MIXED = 'mixed' as const
 
+/** What an absent key draws as on this node: beside a box's icon the text is left-aligned. */
+function drawnDefault(
+  node: { kind: string; props?: Record<string, unknown>; height?: number },
+  key: CanvasStyleKey
+): CanvasStyleValue {
+  const icon = node.props?.icon
+  const beside =
+    node.kind === 'box' &&
+    typeof icon === 'string' &&
+    Object.hasOwn(CANVAS_ICON_PATHS, icon) &&
+    (node.height ?? 0) < TALL_BOX
+  return key === 'align' && beside ? 'left' : CANVAS_STYLE_DEFAULTS[key]
+}
+
 /**
- * The panel's value per shared key: the value every node has (an unset key counts
- * as the key's default), or {@link MIXED} where they differ.
+ * The panel's value per shared key: the value every node is drawn with (an unset key counts
+ * as what it draws), or {@link MIXED} where they differ.
  */
 export function panelValues(
-  nodes: readonly { kind: string; props?: Record<string, unknown> }[] // `kind` may be EDGE_STYLE_KIND
+  // `kind` may be EDGE_STYLE_KIND
+  nodes: readonly { kind: string; props?: Record<string, unknown>; height?: number }[]
 ): Partial<Record<CanvasStyleKey, CanvasStyleValue | typeof MIXED>> {
   const out: Partial<Record<CanvasStyleKey, CanvasStyleValue | typeof MIXED>> = {}
   const styles = nodes.map((n) => readCanvasStyle(n.props, n.kind))
   for (const key of sharedStyleKeys(nodes.map((n) => n.kind))) {
-    const values = styles.map((s) => s[key] ?? CANVAS_STYLE_DEFAULTS[key])
+    const values = styles.map((s, i) => s[key] ?? drawnDefault(nodes[i], key))
     out[key] = values.every((v) => v === values[0]) ? values[0] : MIXED
   }
   return out

@@ -133,7 +133,8 @@ if [[ $WITH_CLI -eq 1 ]]; then
 fi
 
 if [[ $WITH_E2E -eq 1 ]]; then
-  run_step build "build" npm run build
+  # The e2e job builds with VITE_HARNU_E2E (ci.yml), so --with-e2e does too.
+  run_step build "build" env VITE_HARNU_E2E=1 npm run build
   if command -v xvfb-run >/dev/null 2>&1; then
     run_step e2e "e2e (headless)" xvfb-run -a npm run e2e:ci
   else

@@ -25,6 +25,8 @@
 
 import { makeAgentSession, type AgentSession, type IdGen } from './agent-create-core'
 import { hasCanvasSuffix } from '../lib/canvas-suffix'
+// Types only: the picture module draws with X6, which this pure factory must not load.
+import type { BoardPicture, BoardPictureRequest } from '../lib/canvas-picture'
 // The focus rule ONLY — deliberately not `lib/speech`, which constructs the
 // engine singleton at module scope and would break this module's pure-factory
 // contract for every consumer that loads the router.
@@ -58,7 +60,10 @@ export const COMMAND_OPS = [
   'session.wake',
   // T569 U2: put text into a session as a USER turn (a page event from a live panel; the overlay's comments
   // reuse it). The renderer resolves the destination and the live PTY; main wakes a parked one first.
-  'session.userTurn'
+  'session.userTurn',
+  // Canvas map S-4: draw a board off screen and answer its picture and problem list. It opens no
+  // pane and takes no focus.
+  'canvas.picture'
 ] as const
 
 /** A router-dispatchable command op — one of {@link COMMAND_OPS}. */
@@ -228,6 +233,8 @@ export interface CommandRouterActions {
      */
     i18n?: NoticeI18n
   }): string
+  /** Draw a board off screen (canvas map S-4). */
+  drawCanvasPicture?(request: BoardPictureRequest): Promise<BoardPicture>
   /**
    * T215 `session.wake`: queue a BACKGROUND resume of a parked session — the
    * same `claude --resume` path a selection would take, minus the selection.
@@ -354,6 +361,7 @@ export type DispatchResult =
   | SpeechSayResult
   | SessionWakeResult
   | UserTurnResult
+  | BoardPicture
   | CloseFileResult
   | ClosePaneResult
   | CommandError
@@ -754,6 +762,18 @@ function handleSessionWake(actions: CommandRouterActions, payload: unknown): Dis
   return { queued: true }
 }
 
+/** The payload is main's own: the board it has just read and validated. */
+function handleCanvasPicture(
+  actions: CommandRouterActions,
+  payload: unknown
+): DispatchResult | Promise<DispatchResult> {
+  if (!actions.drawCanvasPicture) return { ok: false, error: 'drawCanvasPicture not wired' }
+  if (!isRecord(payload) || !isRecord(payload.doc) || !isNonEmptyString(payload.dir)) {
+    return BAD_ARGS
+  }
+  return actions.drawCanvasPicture(payload as unknown as BoardPictureRequest)
+}
+
 /**
  * Build a pure command dispatcher over injected store actions.
  *
@@ -796,6 +816,8 @@ export function makeCommandRouter(actions: CommandRouterActions): CommandRouter 
           return handleSessionWake(actions, payload)
         case 'session.userTurn':
           return handleSessionUserTurn(actions, payload)
+        case 'canvas.picture':
+          return handleCanvasPicture(actions, payload)
         default:
           return BAD_ARGS
       }

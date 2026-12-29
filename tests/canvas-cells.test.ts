@@ -36,6 +36,10 @@ const PALETTE: CanvasPalette = {
   warningSoft: '#warningSoft',
   red: '#red',
   redSoft: '#redSoft',
+  blue: '#blue',
+  blueSoft: '#blueSoft',
+  purple: '#purple',
+  purpleSoft: '#purpleSoft',
   fontSans: 'TestSans'
 }
 
@@ -414,13 +418,18 @@ describe('toX6Node — node styles (T536 U3)', () => {
     expect(attrsOf(styled({ fontSize: 'l' })).text.fontSize).toBe(15)
   })
 
-  it('align left anchors the text at the start with an 8px inset, on both paths', () => {
-    for (const shape of ['box', 'ellipse', 'text']) {
+  // Canvas map S-1: a shape aligns to the edge of its text area, not of its bounding box.
+  it('align left anchors at the left edge of the text area, on both paths', () => {
+    for (const [shape, refX, refX2] of [
+      ['box', '0%', 12],
+      ['ellipse', '15%', 0],
+      ['text', '0%', 8]
+    ] as const) {
       const a = attrsOf(styled({ align: 'left' }, { shape }))
       for (const path of ['text', 'label']) {
         expect(a[path].textAnchor, `${shape}.${path}`).toBe('start')
-        expect(a[path].refX, `${shape}.${path}`).toBe('0%')
-        expect(a[path].refX2, `${shape}.${path}`).toBe(8)
+        expect(a[path].refX, `${shape}.${path}`).toBe(refX)
+        expect(a[path].refX2 ?? 0, `${shape}.${path}`).toBe(refX2)
       }
     }
   })
@@ -430,7 +439,23 @@ describe('toX6Node — node styles (T536 U3)', () => {
     for (const path of ['text', 'label']) {
       expect(a[path].textAnchor).toBe('end')
       expect(a[path].refX).toBe('100%')
-      expect(a[path].refX2).toBe(-8)
+      expect(a[path].refX2).toBe(-12)
+    }
+  })
+
+  it('a box, ellipse, diamond and unknown kind ask for a wrapped label; the rest do not', () => {
+    for (const [shape, wrap] of [
+      ['box', 'box'],
+      ['ellipse', 'ellipse'],
+      ['diamond', 'diamond'],
+      ['harnu/from-a-newer-build', 'box'],
+      ['text', undefined],
+      ['image', undefined]
+    ] as const) {
+      const a = attrsOf(styled({}, { shape }))
+      for (const path of ['text', 'label']) {
+        expect(a[path].harnuWrap, `${shape}.${path}`).toBe(wrap)
+      }
     }
   })
 
@@ -532,7 +557,7 @@ describe('toX6Node — node styles (T536 U3)', () => {
   it('REVIEW FOCUS 3: unknown values and a non-object style render exactly like no style', () => {
     for (const shape of ['box', 'ellipse', 'diamond', 'text', 'image']) {
       const plain = toX6Node(node({ shape, props: { src: 'assets/a.png' } }), PALETTE)
-      for (const style of [{ tone: 'purple', fontSize: 40 }, 'red', null, ['tone'], 7]) {
+      for (const style of [{ tone: 'pink', fontSize: 40 }, 'red', null, ['tone'], 7]) {
         const odd = toX6Node(
           node({ shape, props: { src: 'assets/a.png', style: style as never } }),
           PALETTE
@@ -569,6 +594,50 @@ describe('toX6Node — node styles (T536 U3)', () => {
     const other: CanvasPalette = { ...PALETTE, green: '#other-green' }
     expect(attrsOf(styled({ tone: 'green' })).body.stroke).toBe('#green')
     expect(attrsOf(styled({ tone: 'green' }), other).body.stroke).toBe('#other-green')
+  })
+})
+
+describe('toX6Node — icon colour (canvas map S-2)', () => {
+  type Attrs = Record<string, Record<string, unknown>>
+  const boxWith = (style?: Record<string, unknown>): Attrs =>
+    toX6Node(
+      node({
+        props: { icon: 'target', subtitle: 'approved by you', ...(style ? { style } : {}) }
+      }),
+      PALETTE
+    ).attrs as Attrs
+
+  it.each([
+    ['no style', undefined],
+    ['tone default', { tone: 'default' }],
+    ['a style with no tone', { strokeWidth: 'bold' }],
+    ['a tone this build does not know', { tone: 'teal' }]
+  ])('with %s the icon draws in --text-2', (_, style) => {
+    const attrs = boxWith(style)
+    expect(attrs.icon.stroke).toBe('#text2')
+    // Only the icon changes: the outline, the name and the subtitle stay as they were.
+    expect(attrs.body.stroke).toBe('#border2')
+    expect(attrs.text.fill).toBe('#text')
+    expect(attrs.sub.fill).toBe('#text3')
+  })
+
+  it.each([
+    ['accent', '#accent'],
+    ['green', '#green'],
+    ['amber', '#warning'],
+    ['red', '#red'],
+    ['blue', '#blue'],
+    ['purple', '#purple']
+  ])('tone %s: the icon keeps the outline colour', (tone, colour) => {
+    const attrs = boxWith({ tone })
+    expect(attrs.icon.stroke).toBe(colour)
+    expect(attrs.body.stroke).toBe(colour)
+  })
+
+  it('with tone muted the icon draws in --text-3 and the outline stays a border colour', () => {
+    const attrs = boxWith({ tone: 'muted' })
+    expect(attrs.icon.stroke).toBe('#text3')
+    expect(attrs.body.stroke).toBe('#border')
   })
 })
 
@@ -667,7 +736,7 @@ describe('toX6Edge — arrow styles (T536 U5)', () => {
   // Review Focus 4: a file written by a newer Harnu, or by hand.
   it('renders what it cannot read as the default, and keeps the props verbatim in data', () => {
     const odd = [
-      { style: { tone: 'purple', stroke: 40 }, weight: 2 },
+      { style: { tone: 'pink', stroke: 40 }, weight: 2 },
       { style: 'red' },
       { style: { tone: 'accent' } },
       { style: ['tone', 'red'] },
@@ -681,18 +750,23 @@ describe('toX6Edge — arrow styles (T536 U5)', () => {
   })
 
   it('a known key still renders beside an unknown one', () => {
-    const line = lineOf({ ...edge, props: { style: { tone: 'purple', stroke: 'dashed' } } })
+    const line = lineOf({ ...edge, props: { style: { tone: 'pink', stroke: 'dashed' } } })
     expect(line.stroke).toBe(PALETTE.accent)
     expect(line.strokeDasharray).toBe('6 4')
   })
 
-  it('does not touch the label plate, router or connector', () => {
+  it('paints the pill in the arrow colour, and leaves router and connector alone', () => {
     const plain = toX6Edge({ ...edge, label: 'IPC' }, PALETTE)
     const styled = toX6Edge(
       { ...edge, label: 'IPC', props: { style: { tone: 'red', stroke: 'dotted' } } },
       PALETTE
     )
-    expect(styled.labels).toEqual(plain.labels)
+    const pill = (cell: typeof plain): unknown[] => {
+      const [label] = cell.labels as { attrs: Record<string, Record<string, unknown>> }[]
+      return [label.attrs.pill.stroke, label.attrs.text.fill]
+    }
+    expect(pill(plain)).toEqual([PALETTE.accent, PALETTE.accent])
+    expect(pill(styled)).toEqual([PALETTE.red, PALETTE.red])
     expect(styled.router).toEqual(plain.router)
     expect(styled.connector).toEqual(plain.connector)
   })

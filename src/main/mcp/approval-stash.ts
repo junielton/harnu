@@ -12,9 +12,12 @@
  * importing the other.
  */
 
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { ApprovalStatusResult } from './approval-status'
 
 export interface StashRecord extends ApprovalStatusResult {
+  /** The answer's blocks after its JSON (a board's picture), for `get_approval` to hand back. */
+  beside?: CallToolResult['content']
   tool: string
   folder: string
   ts: number

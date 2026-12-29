@@ -273,6 +273,10 @@ export function buildDispatchActions(): CommandRouterActions {
     // construction — the queue's runner in `TerminalPane` boots detached and
     // never touches `selectedId`.
     wakeSession: (sessionId) => sessions.enqueueSessionWake(sessionId),
+    // Loaded on the first call: the drawing library reads the browser as soon as it is imported,
+    // and this module is imported by screens that never draw.
+    drawCanvasPicture: (request) =>
+      import('../lib/canvas-picture').then((m) => m.drawBoardPicture(request)),
     // T238 `speak`: the voice engine + where the operator's attention is. The
     // ROUTER decides (focus rule, mute, engine off) — this only reports state and
     // hands over an utterance that already passed. Deliberately nowhere near

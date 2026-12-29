@@ -127,6 +127,11 @@ const CATALOG_ARGS: Record<string, Record<string, unknown>> = {
     images: [`${ALLOWED}/shot.png`],
     open: true
   },
+  view_canvas: {
+    folder: ALLOWED,
+    path: `${ALLOWED}/.harnu/out/canvas/board.harnucanvas.json`,
+    ids: ['n-7f3a']
+  },
   notify: { folder: ALLOWED, title: 'Migration finished', kind: 'success', sessionId: 'sess-1' },
   speak: { folder: ALLOWED, text: 'The migration finished, zero conflicts.', sessionId: 'sess-1' },
   create_card: { folder: ALLOWED, title: 'Investigate flaky test', kind: 'bug' },
@@ -324,6 +329,18 @@ describe('buildPlanInput → parseToolInput seam (BUG-14 regression net)', () =>
   it('plan_mission: absent fields stay absent (zod names the gap, not `undefined` spam)', () => {
     const input = buildPlanInput('plan_mission', { goal: 'g' }, undefined)
     expect(Object.keys(input)).toEqual(['goal'])
+  })
+
+  // Canvas map S-3: `layout` alone is a whole call, so dropping it here makes the verb refuse it.
+  it('draw_canvas: `layout` passes through, with ops and without them', () => {
+    for (const args of [
+      { folder: ALLOWED, layout: 'down' },
+      { folder: ALLOWED, layout: 'rows', ops: [{ op: 'clear' }] }
+    ]) {
+      const input = buildPlanInput('draw_canvas', args, ALLOWED)
+      expect(input.layout).toBe(args.layout)
+      expect(parseToolInput('draw_canvas', input).ok).toBe(true)
+    }
   })
 
   // BUG-79: `translateUpdateCard` carried `set`/`appendBody` through but

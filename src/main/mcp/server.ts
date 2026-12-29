@@ -1400,7 +1400,10 @@ async function runToolCall(
         // an error/non-ACK result passes through untouched (augment returns it by ref).
         const payload = resultPayload(res)
         const merged = augmentAckWithGrant(payload, { grantId, grantBudgetRemaining })
-        return merged === payload ? res : textResult(merged)
+        // Only the JSON block is rewritten: what travels beside it (a board's picture) stays.
+        return merged === payload
+          ? res
+          : { ...res, content: [...textResult(merged).content, ...res.content.slice(1)] }
       } catch (e) {
         release(grantId) // refund — spend commits only on success
         return errorResult(`grant actuation failed: ${(e as Error).message}`)
@@ -1645,10 +1648,12 @@ async function parkMutationConfirm(
   stashApproval(parked.id, { status: 'pending', tool: def.name, folder, ts: Date.now() })
   void parked.settled.then(async (outcome) => {
     let mapped: ApprovalStatusResult
+    let beside: CallToolResult['content'] = []
     if (outcome.verdict === 'allow') {
       try {
         const res = await actuateAllow(outcome)
         mapped = outcomeToStatus(outcome, resultPayload(res))
+        beside = res.content.slice(1)
       } catch (e) {
         mapped = { status: 'denied', reason: `actuation failed: ${(e as Error).message}` }
         auditConfirmDeny(def.name, folder, 'ACTUATION_FAILED')
@@ -1665,7 +1670,7 @@ async function parkMutationConfirm(
         mapped = { status: 'denied', reason: 'BROWSER_WRITE_DENIED' }
       }
     }
-    stashApproval(parked.id, { ...mapped, tool: def.name, folder, ts: Date.now() })
+    stashApproval(parked.id, { ...mapped, beside, tool: def.name, folder, ts: Date.now() })
   })
   return textResult({
     status: 'pending',

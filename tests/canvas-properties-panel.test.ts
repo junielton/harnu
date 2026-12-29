@@ -55,7 +55,7 @@ describe('CanvasPropertiesPanel', () => {
     const root = w.get('[data-testid="canvas-properties"]')
     expect(root.attributes('data-canvas-chrome')).toBeDefined()
     const groups = w.findAll('[role="radiogroup"]')
-    expect(groups).toHaveLength(7)
+    expect(groups).toHaveLength(8)
     expect(groups.map((g) => g.attributes('data-testid'))).toEqual(
       CANVAS_STYLE_KEYS.map((k) => `canvas-prop-group-${k}`)
     )
@@ -66,7 +66,8 @@ describe('CanvasPropertiesPanel', () => {
       'Corners',
       'Text size',
       'Align',
-      'Opacity'
+      'Opacity',
+      'Motion'
     ])
   })
 
@@ -141,7 +142,7 @@ describe('CanvasPropertiesPanel', () => {
     expect(w.get('[data-testid="canvas-properties-toggle"]').attributes('aria-expanded')).toBe(
       'true'
     )
-    expect(w.findAll('[role="radiogroup"]')).toHaveLength(7)
+    expect(w.findAll('[role="radiogroup"]')).toHaveLength(8)
   })
 
   it('expanded renders no toggle', () => {
@@ -300,7 +301,7 @@ describe('CanvasPropertiesPanel — Layers (T536 U4)', () => {
   })
 
   describe('per-key options and arrow glyphs (T536 U5)', () => {
-    const ARROW_TONES = ['default', 'green', 'amber', 'red', 'muted'] as const
+    const ARROW_TONES = ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'] as const
 
     it('renders only the offered tone values and no accent', () => {
       const w = mountPanel({ keys: ['tone'], options: { tone: ARROW_TONES } })
@@ -337,6 +338,8 @@ describe('CanvasPropertiesPanel — Layers (T536 U4)', () => {
         green: 'text-green',
         amber: 'text-warning',
         red: 'text-red',
+        blue: 'text-blue',
+        purple: 'text-purple',
         muted: 'text-text-3'
       } as const
       expect(w.find('[data-testid="canvas-prop-swatch"]').exists()).toBe(false)

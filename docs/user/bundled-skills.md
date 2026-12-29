@@ -3,8 +3,8 @@
 Harnu ships a small set of **skills** — reusable instruction files a Claude session can
 invoke by name — and lets you switch each one on or off from **Settings → Skills**.
 
-They are all **off on a fresh install**, except one: [`walk`](#walk-is-on-by-default)
-ships **on**. Nothing else is added to your sessions until you say so.
+They are all **off on a fresh install**, except two: [`walk`](#walk-is-on-by-default) and
+[`canvas`](#canvas-is-on-by-default) ship **on**. Nothing else is added to your sessions until you say so.
 
 ## What ships
 
@@ -22,6 +22,7 @@ ships **on**. Nothing else is added to your sessions until you say so.
 | `one-by-one`           | Work through a pile of open decisions one question at a time, and write each answer where it lasts — the resolved row in your spec and a line in project memory. When a mission needs the decision, it is a blocker you clear in the Mission dropdown.                                                                                                                                                                                                                   |
 | `grill-me`             | Have a spec or plan stress-tested by one question at a time, with a recommended answer each. Every question that survives is written into the spec — an open decision, an amendment, or a non-goal — and the session ends by listing what it wrote and what it could not place.                                                                                                                                                                                          |
 | `step-by-step`         | Be walked through a list of manual actions only you can do — dashboard clicks, DNS, secrets, a release — one step per message. Each action also becomes a criterion on the relevant Mission step, which only you can tick.                                                                                                                                                                                                                                               |
+| `canvas`               | Teach a session to draw a board that reads at a glance: when a drawing beats text, which kind fits (flow, timeline, architecture, states, comparison), one idea per board, what each colour means, how to send it without positions and how to judge the picture that comes back. **On by default.**                                                                                                                                                                     |
 | `spec`                 | Run it at the start of any piece of work: it names what you came in with and how big the work is, in one message. Most entries — a one-line bug, a PR comment, a red CI, a question — end right there with their first step and nothing written. Bigger work gets a spec and a mission with one step, "Approve spec", that you tick yourself after answering its one question; `/harnu:spec check` lints a spec (and, with `--cards`, the cards against it) in any repo. |
 | `your-move`            | Have a session tell you, in a card you can act on, the moment a turn leaves something only you can unblock: a decision, a go or no-go, something only you hold, a manual step, a check. It also tells the session how to write that card so you never have to open the session to learn what it asks.                                                                                                                                                                    |
 | `walk`                 | Open a guided walk in the walk pane: you check or learn something one check at a time, and the session writes the whole list once and runs only read-only checks. Start it with a plain sentence such as "walk me through what we just built" or "test PR #48 with me"; it also offers a walk, once, when a session finishes a feature. **On by default.**                                                                                                               |
@@ -32,7 +33,7 @@ from what the session actually reads.
 
 ### `walk` is on by default
 
-`walk` is the one skill that is **on** before you touch anything, and the reason is plain: if it were off,
+`walk` is **on** before you touch anything, and the reason is plain: if it were off,
 saying "walk me through what we just built" would quietly give you a walk written into the chat instead of the
 [walk pane](guided-test-walk.md), and nothing would tell you why. The four walk tools (`walk_open`,
 `walk_extend`, `walk_report`, `walk_get`) always work either way; the skill is what makes a session write a
@@ -50,6 +51,18 @@ good list, read what already exists first, and follow the same rules as `step-by
 - **Turning it off.** It is a switch like the others: Settings → Skills → `walk`, globally or per project. Once
   it is off, new sessions no longer get the skill and never offer a walk; the tools still work and a **Test it**
   request from the Mission still carries everything the session needs. Your choice sticks across updates.
+
+### `canvas` is on by default
+
+A session can draw on a [canvas](canvas.md) whether or not it has this skill. The skill is what makes the
+drawing good: it is on from the start so that you get the well-drawn board without opening Settings first.
+
+- **When it applies.** When a session is about to draw, or when you ask for a diagram, flow, map, timeline or
+  board, in your own language. It stays out of charts of numbers, screen mockups and images.
+- **What changes.** One idea per board, short names, colours that each mean one thing, no hand-placed
+  positions, and a look at the picture before the board is handed to you.
+- **Turning it off.** Settings → Skills → `canvas`, globally or per project. New sessions then no longer get
+  it; drawing still works.
 
 ### `delivery-watchdog` is a sweep you can ask for by hand
 

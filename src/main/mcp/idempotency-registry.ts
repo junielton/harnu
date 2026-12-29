@@ -85,11 +85,16 @@ export function deriveCallId(
  * declares `replayable: false` (T474 — `spawn_terminal`, whose repeat must act again).
  */
 export function callIdFor(
-  def: { op: McpOp | string; mutates: boolean; replayable?: boolean },
+  def: {
+    op: McpOp | string
+    mutates: boolean
+    replayable?: boolean | ((args: Record<string, unknown>) => boolean)
+  },
   folder: string,
   args: Record<string, unknown>
 ): string | undefined {
-  if (!def.mutates || def.replayable === false) return undefined
+  const replayable = typeof def.replayable === 'function' ? def.replayable(args) : def.replayable
+  if (!def.mutates || replayable === false) return undefined
   const key = args.idempotencyKey
   return deriveCallId(def.op, folder, args, typeof key === 'string' && key ? key : undefined)
 }
