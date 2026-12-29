@@ -109,8 +109,20 @@ describe('Codex CLI contract', () => {
       'thread-name-resume',
       'first-answer-wins',
       'late-answer-silent',
-      'ws-over-unix'
+      'ws-over-unix',
+      'effort-in-config',
+      'prompt-after-dashes',
+      'posture-survives-attach',
+      'quiet-until-resumed',
+      'total-after-resume',
+      'subagent-thread-id'
     ])
-    for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F1')
+    // Every one was seen on the tested version, not only on the spike's.
+    for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F5')
+  })
+
+  it('Harnu passes no setting on the server’s command line, so none is declared (T545 F5)', () => {
+    const flags = CODEX_DECLARED_FLAGS.map((f) => f.flag)
+    expect(flags).toEqual(['--remote', '--listen', '--version'])
   })
 })
