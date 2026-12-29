@@ -17,7 +17,7 @@ class FakeSocket extends EventEmitter implements CodexSocket {
   send(text: string): void {
     this.sent.push(text)
   }
-  close(): void {}
+  close = (): void => undefined
   ask(id: number): void {
     this.emit('message', JSON.stringify({ id, method: 'item/x/requestApproval', params: {} }))
   }
