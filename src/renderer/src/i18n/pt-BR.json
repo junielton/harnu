@@ -5,6 +5,10 @@
   "window": {
     "titleAttentionPrefix": "({n})"
   },
+  "rightSidebar": {
+    "label": "Barra lateral direita",
+    "resize": "Redimensionar barra lateral direita"
+  },
   "sidebar": {
     "reorder": {
       "handle": "Arraste para reordenar",
@@ -1735,6 +1739,7 @@
       "app_search": "Abrir a paleta de comandos",
       "inbox_toggle": "Abrir ou recolher Precisa de você",
       "view_toggleSidebar": "Alternar a barra lateral esquerda",
+      "view_toggleRightSidebar": "Alternar a barra lateral direita",
       "project_switch": "Trocar de projeto",
       "folder_add": "Adicionar pasta",
       "notes_openToday": "Nova nota de hoje",

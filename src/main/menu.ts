@@ -300,6 +300,11 @@ export function buildAppMenu(
           click: (): void => emit('view.toggleSidebar')
         },
         {
+          label: 'Toggle Right Sidebar',
+          accelerator: a('view.toggleRightSidebar'),
+          click: (): void => emit('view.toggleRightSidebar')
+        },
+        {
           // No default accelerator; present so a chord the user binds is owned
           // at the OS level, like the Folder menu items.
           label: 'Usage Overview',

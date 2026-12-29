@@ -5,6 +5,10 @@
   "window": {
     "titleAttentionPrefix": "({n})"
   },
+  "rightSidebar": {
+    "label": "Right sidebar",
+    "resize": "Resize right sidebar"
+  },
   "sidebar": {
     "reorder": {
       "handle": "Drag to reorder",
@@ -1735,6 +1739,7 @@
       "app_search": "Open command palette",
       "inbox_toggle": "Open or fold Needs you",
       "view_toggleSidebar": "Toggle the left sidebar",
+      "view_toggleRightSidebar": "Toggle the right sidebar",
       "project_switch": "Switch project",
       "folder_add": "Add folder",
       "notes_openToday": "New note for today",

@@ -133,6 +133,7 @@ There is no bar above the tabs any more: every strip carries its folder's action
 - **Elsewhere.** **Open in your editor** (again), **Open folder** and **All notes** are in the folder's right-click menu in the sidebar. Each menu has one job: `+` makes things, the dots open views and leave Harnu, the folder's right-click menu holds the folder's broader options, and a session's right-click menu acts on that session.
 - **The mission pill.** When the session you are working in leads a [mission](missions.md), its tab shows a small pill after the title, such as `4/21 ⚠ 3`: steps done, steps in all, and how many things wait for you (a check when it is ready to close). Point at it for the full label; click it to open the Mission dropdown under it. The tab keeps one width so the pill never pushes the close button; a long title is shortened instead.
 - **Hiding the sidebar.** The button at the left end of the sidebar toolbar hides the sidebar (`Cmd/Ctrl+B` too). While it is hidden, the top-left strip starts with the button that shows it again. On macOS that strip leaves room for the window buttons, and the empty part of the top strips moves the window when you drag it. It acts as the window's title bar: a double click there does what your Mac does for a title bar (zoom or minimize, as set in System Settings → Desktop & Dock), not a maximize of the group. A strip full of tabs keeps a little empty space for this. When no strip is on screen (no folder open, the folder page, a full-screen view such as Cleanup), a thin strip at the top keeps both.
+- **The right sidebar.** `Cmd+Alt+B` (`Ctrl+Alt+B` on Linux and Windows), or **View → Toggle Right Sidebar**, shows and hides a second sidebar on the right edge of the window, also while you are typing in a terminal (the program there does not receive the keys). **It is empty today:** there is nothing in it to use yet. It starts hidden. Drag its left edge to resize it (200 to 560 pixels) and double-click that edge to go back to the default; Harnu remembers the width and whether it is open. It has no button of its own. With no folder on screen it stays hidden and the shortcut does nothing, and while a tab group is expanded to the window it is hidden along with the left sidebar. To change the shortcut, see Settings → Keyboard Shortcuts.
 
 #### Moving tabs and tab keys
 
@@ -342,6 +343,7 @@ a binding written as `Cmd+K` is `⌘K` on a Mac and `Ctrl+K` elsewhere.
 | `Cmd/Ctrl+Shift+R` | Resume your most-recently-modified session                                      |
 | `Cmd/Ctrl+W`       | Close the tab you are in; on Linux/Windows a terminal keeps `Ctrl+W`            |
 | `Cmd/Ctrl+B`       | Toggle the left sidebar                                                         |
+| `Cmd/Ctrl+Alt+B`   | Show or hide the right sidebar (empty today)                                    |
 | `Cmd/Ctrl+Shift+A` | Open the sidebar's Needs you section; again to fold it                          |
 | `Cmd/Ctrl+Shift+D` | Review the active folder's branch                                               |
 | `Cmd/Ctrl+Shift+P` | Switch project (currently opens the command palette)                            |
