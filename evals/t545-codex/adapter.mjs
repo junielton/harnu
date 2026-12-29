@@ -71,7 +71,7 @@ function openSocket(socketPath) {
       dead.emit('error', new Error('connect ECONNREFUSED'))
       dead.emit('close')
     })
-    return Object.assign(dead, { send() {}, close() {} })
+    return Object.assign(dead, { send: () => undefined, close: () => undefined })
   }
   const ws = new WebSocket('ws://localhost/', { createConnection: () => netConnect(socketPath) })
   line.open.add(ws)

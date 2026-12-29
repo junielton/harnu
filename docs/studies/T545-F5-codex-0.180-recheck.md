@@ -98,7 +98,7 @@ again. A launch took about 620 ms with two at a time, and a resume 75 ms. The nu
 Names, sizes and times only, 8,443 entries, before and after. No entry changed during S1 to S10. Over the R runs two did,
 `models_cache.json` and `logs_2.sqlite-wal`. The first changed exactly 270 s after its last change, which is the refresh
 interval of the operator's own daemon (F1 found the same); that daemon was running, and no harness process has that folder
-as its home.
+as its home. The same two files changed over the later runs with the lost connection, and no other.
 
 ## In Harnu's window
 
@@ -115,3 +115,6 @@ Dock. The login shell of the scratch home knows where `node` and `codex` are.
 | `/quit` after a turn, open again    | the same thread, its history on screen, the prompt sent once                              |
 | `/new` in the terminal, then a turn | **the dot stays idle**: Harnu does not follow the terminal                                |
 | Close the row                       | no server and no process left                                                             |
+| Open an ended row before any probe  | the same thread; its first prompt ran once                                                |
+| A second new session in the folder  | a new row, a thread and a server of its own                                               |
+| Close a row that is still starting  | its server and terminal go; the other sessions stay                                       |
