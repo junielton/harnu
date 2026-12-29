@@ -81,7 +81,7 @@ describe('lost', () => {
   })
 
   it('is not told for a connection that was never ready, nor after close()', async () => {
-    const never = setup({ handshake: () => new Promise(() => {}) })
+    const never = setup({ handshake: (c) => c.request('initialize') })
     const connecting = never.client.connect().catch(() => {})
     await vi.advanceTimersByTimeAsync(0)
     never.sockets[0].emit('close')
