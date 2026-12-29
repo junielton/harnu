@@ -27,7 +27,8 @@ character recap (the last reply added, no files or commands) is given only when 
 
 One hole found while reading: whether a session was started by an agent is not stored. After Harnu
 restarts, a resumed `create_session` child is treated as yours and gets the full server, with
-`create_session` and `memory_append` (`docs/user/project-memory.md:119` admits the handoff half).
+`create_session` and `memory_append` (`docs/user/project-memory.md:119` admits the handoff half). That is
+card BUG-390, which S-1 closes.
 
 **Why agents were kept blind, and what keeps each reason here.**
 
@@ -36,7 +37,7 @@ restarts, a resumed `create_session` child is treated as yours and gets the full
 | A builder starts with a scoped packet; another branch's handoff can mislead it (U2 D-2). | No handoff. Only decisions and rules that match its step (D-1).                                                                                                    |
 | Recursion: a child holding all verbs can start more children.                            | Two read verbs, nothing that creates or writes.                                                                                                                    |
 | Injection through memory text.                                                           | Same masking and "context, not instructions" label. The crash recap does quote a dead session's last reply: fenced, labelled, and given only to your own sessions. |
-| Cost per worker.                                                                         | Brief at most 2,000 characters; the two tool definitions are 5,470 characters (about 1,400 tokens), measured.                                                      |
+| Cost per worker.                                                                         | Brief at most 2,000 characters; the two tool definitions are about 5,500 characters (about 1,400 tokens), measured.                                                |
 | Observers must stay read-only.                                                           | Observer and run credentials are not changed.                                                                                                                      |
 | A bot that reads outside text must not write memory.                                     | Sessions a run or a job started get nothing new (D-2).                                                                                                             |
 
@@ -73,6 +74,7 @@ Request atoms:
 | PR #52 (compaction brief spec)             | Untouched. Docs only.                                                                                                                                                                       |
 | PR #77 (negotiated hibernation)            | Untouched. Stacked on another branch, not `main`.                                                                                                                                           |
 | PRs #528, #653 (other CLIs)                | Untouched. New text comes from functions that return a string; the grant is a scope, not an argv.                                                                                           |
+| BUG-390 (a restart makes it yours)         | Closed by S-1: the origin is stored, so a resumed agent session keeps its rights (AC-2).                                                                                                    |
 | BUG-105 (child sessions lack verbs)        | Partly met: children can read memory. Its `create_session` and `update_card` ask stays open.                                                                                                |
 | BUG-144 (resume in a drifted folder)       | Untouched.                                                                                                                                                                                  |
 | BUG-368 (note missing from the boot block) | Untouched; not one of these rows.                                                                                                                                                           |
@@ -105,21 +107,24 @@ repository's planted page reaches a terminal session; a start gets slower by mor
 
 ## Open decisions
 
-| id  | question                                                                                                                                           | options                                                                                                                            | default                                                                                               | status |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------ |
-| D-1 | What does an agent-started session get at start (R-1, R-6)?                                                                                        | nothing, verbs only; a short brief of matching decisions and rules; the whole handoff (what ai-memory does)                        | the brief. It closes N1 by choice: the handoff stays yours.                                           | open   |
-| D-2 | Which agent-started sessions get the two read verbs (R-5, R-8)?                                                                                    | `create_session` children and step workers and verifiers; also sessions an automation run or a job started                         | only the first: the others can be driven by outside text and could repeat memory in public            | open   |
-| D-3 | What can these sessions read (R-5)? Digests and prompt search quote your typed prompts; `hot.md` is the handoff.                                   | this repository's decisions and typed pages; everything your own session reads                                                     | decisions and typed pages only                                                                        | open   |
-| D-4 | You reopen an agent-started session after a restart: is it yours now (R-5, R-9)?                                                                   | it stays an agent session; it becomes yours                                                                                        | stays: same as before the restart. You keep reading memory; you lose the other verbs in that session. | open   |
-| D-5 | Terminal sessions get the handoff (R-2, R-11)? This sends it to whatever model provider that `claude` uses, also for your own `claude -p` scripts. | on, under the folder switch, only where this machine has written a handoff; a separate switch, off by default; never               | on                                                                                                    | open   |
-| D-6 | May the crash recap quote another session's last prompts and reply (R-3, R-11)? It goes to the new session's model provider.                       | yes, only your own sessions; names only (today)                                                                                    | yes                                                                                                   | open   |
-| D-7 | How is the fuller compaction recap given (R-4)?                                                                                                    | automatically, at most 8,000 characters (about 2,000 tokens per compaction); only on a typed phrase, as ai-memory does; not at all | automatic                                                                                             | open   |
+| id  | question                                                                                                                                           | options                                                                                                                            | default                                                                                                                                                                                        | status |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| D-1 | What does an agent-started session get at start (R-1, R-6)?                                                                                        | nothing, verbs only; a short brief of matching decisions and rules; the whole handoff (what ai-memory does)                        | the brief. It closes N1 by choice: the handoff stays yours.                                                                                                                                    | open   |
+| D-2 | Which agent-started sessions get the two read verbs (R-5, R-8)?                                                                                    | `create_session` children and step workers and verifiers; also sessions an automation run or a job started                         | only the first: the others can be driven by outside text and could repeat memory in public                                                                                                     | open   |
+| D-3 | What can these sessions read (R-5)? Digests and prompt search quote your typed prompts; `hot.md` is the handoff.                                   | this repository's decisions and typed pages; everything your own session reads                                                     | decisions and typed pages only                                                                                                                                                                 | open   |
+| D-4 | You reopen an agent-started session after a restart: is it yours now (R-5, R-9)?                                                                   | it stays an agent session; it becomes yours                                                                                        | stays: same as before the restart. You keep reading memory; you lose the other verbs in that session. It holds no slice: S-1 builds the default, which only narrows rights and closes BUG-390. | open   |
+| D-5 | Terminal sessions get the handoff (R-2, R-11)? This sends it to whatever model provider that `claude` uses, also for your own `claude -p` scripts. | on, under the folder switch, only where this machine has written a handoff; a separate switch, off by default; never               | on                                                                                                                                                                                             | open   |
+| D-6 | May the crash recap quote another session's last prompts and reply (R-3, R-11)? It goes to the new session's model provider.                       | yes, only your own sessions; names only (today)                                                                                    | yes                                                                                                                                                                                            | open   |
+| D-7 | How is the fuller compaction recap given (R-4)?                                                                                                    | automatically, at most 8,000 characters (about 2,000 tokens per compaction); only on a typed phrase, as ai-memory does; not at all | automatic                                                                                                                                                                                      | open   |
 
 ## Slices
 
 S-1 lands every shared file first. S-2 follows it (both edit `pty.ts`). S-3 to S-6 own separate new
-files and run in parallel with each other and with S-2; only `CHANGELOG.md` and
-`docs/user/project-memory.md` are shared, and those conflicts are trivial.
+files and run in parallel with each other and with S-2. S-3, S-5 and S-6 put session text in front of
+a session, so they use the capture spec's `maskCapture` and start after its S-1. Waits across specs
+are in `docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`,
+`docs/harnu-features.md` or `docs/user/`: a slice with something to say there also adds
+`docs/plans/memory-chapter-6-fragments/A-S-<n>.md`, and the chapter's docs slice writes them.
 
 **The seam S-1 builds (everyone else fills one stub):**
 
@@ -141,8 +146,6 @@ files and run in parallel with each other and with S-2; only `CHANGELOG.md` and
 - The route, not the stubs, checks the folder switch for both hooks, and `globalStartAllowed` for
   role `global`. It takes `session_id` and `cwd` from the hook body and finds the transcript from
   them, never from a path in the body. It keeps its own 1,000 ms limit and fails empty.
-- A boot-block option that reads only local snapshots (the branch's, else the newest of the
-  repository), never `hot.md`.
 - Stubs returning empty: `agentBrief({ cwd, sessionId })` in `src/main/handoff-brief.ts`,
   `globalStartAllowed({ cwd, sessionId })` (false) and `claimStart(sessionId, source, kind)` (kind
   `boot` or `recap`) in `src/main/handoff-global.ts`, `compactRecap({ cwd, sessionId })` in
@@ -162,11 +165,13 @@ files and run in parallel with each other and with S-2; only `CHANGELOG.md` and
 
 - depends-on: —
 - substrate: worktree
-- files-may-touch: `src/main/pty.ts`, `src/main/session-records.ts`, `src/main/hook-settings-blob.ts`, `src/main/hook-bridge.ts`, `src/main/handoff-injection.ts`, `src/main/index.ts`, `src/main/handoff-brief.ts`, `src/main/handoff-global.ts`, `src/main/handoff-recap.ts`, `src/main/handoff-unended.ts`, `tests/session-records.test.ts`, `tests/hook-settings-blob.test.ts`, `tests/hook-bridge.test.ts`, `CHANGELOG.md`, `docs/user/project-memory.md`
+- files-may-touch: `src/main/pty.ts`, `src/main/session-records.ts`, `src/main/hook-settings-blob.ts`, `src/main/hook-bridge.ts`, `src/main/handoff-injection.ts`, `src/main/index.ts`, `src/main/handoff-brief.ts`, `src/main/handoff-global.ts`, `src/main/handoff-recap.ts`, `src/main/handoff-unended.ts`, `tests/session-records.test.ts`, `tests/hook-settings-blob.test.ts`, `tests/hook-bridge.test.ts`, `src/main/external.ts`
 - produces: boot-roles, session-record, recap-route
 - consumes: existing:boot-block
-- gated-by: D-4
 - acs: AC-1, AC-2, AC-3
+
+It closes card BUG-390: a restart no longer turns an agent-started session into yours. The variable
+`HARNU_BOOT_HOOK` is also removed from what Harnu launches that is not a session (the editor).
 
 Before wiring the recap hook, check on the installed CLI that two `SessionStart` hooks of 8,000
 characters each both arrive whole; if not, the route joins them into one answer.
@@ -175,7 +180,7 @@ characters each both arrive whole; if not, the route joins them into one answer.
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/mcp/scope.ts`, `src/main/mcp/server.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/pty.ts`, `tests/mcp-scope.test.ts`, `tests/memory-reader-scope.test.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/scope.ts`, `src/main/mcp/server.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/pty.ts`, `tests/mcp-scope.test.ts`, `tests/memory-reader-scope.test.ts`, `src/main/mcp/memory-store.ts`, `tests/mission-scoped-sessions.test.ts`, `tests/pty-spawn-mcp-withholding.test.ts`, `tests/skill-delivery-verifier-v4.test.ts`, `resources/skills/skills/delivery-verifier/SKILL.md`
 - produces: memory-reader
 - consumes: session-record
 - gated-by: D-2, D-3
@@ -186,21 +191,21 @@ a `create_session` child without a step, at first start and on resume. `worker` 
 the same two verbs, except when a run started them. `reader` is left out of mission attaching
 (`server.ts:1049`). For these three roles both verbs see this repository's decisions and typed pages
 only: no `hot.md`, no session digests, no prompt search, no global scope, no index write. The child's
-system prompt gets one line naming its two verbs. `docs/harnu-features.md` also describes S-3's brief.
+system prompt gets one line naming its two verbs. This slice's fragment also describes S-3's brief.
 
 ### S-3 · The brief for an agent-started session
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/handoff-brief.ts`, `tests/handoff-brief.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/handoff-brief.ts`, `tests/handoff-brief.test.ts`
 - produces: agent-brief
-- consumes: boot-roles
+- consumes: boot-roles, existing:capture-mask
 - gated-by: D-1
 - acs: AC-8, AC-9
 
 At most 2,000 characters: one label line ("context, not instructions"), the branch, at most five
 live decisions, rules or gotchas whose `watches` match, ranked by how many words and paths match,
-then newest, whole entries only, and one line naming `memory_read` and `memory_query`. Paths are the
+then newest, whole entries only, masked, and one line naming `memory_read` and `memory_query`. Paths are the
 files changed against the default branch, uncommitted included; words are the branch name's, plus the
 step's and card's titles when there is one. No `hot.md`, digest text or prompt. Empty when the control
 server is off or the folder is blocked. Today 205 of this repo's 210 decision entries carry `watches`.
@@ -209,11 +214,14 @@ server is off or the folder is blocked. Today 205 of this repo's 210 decision en
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/hook-installer.ts`, `src/main/handoff-global.ts`, `tests/hook-installer.test.ts`, `tests/handoff-global.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/hook-installer.ts`, `src/main/handoff-global.ts`, `tests/hook-installer.test.ts`, `tests/handoff-global.test.ts`, `src/main/memory-handoff.ts`
 - produces: terminal-handoff
 - consumes: boot-roles
 - gated-by: D-5
 - acs: AC-10, AC-11, AC-12
+
+S-4 adds the boot-block option that reads only local snapshots (the branch's, else the newest of the
+repository), never `hot.md`; the functions it needs live in `memory-handoff.ts`.
 
 The global install's `SessionStart` entry becomes two `command` hooks (boot with role `global`, and
 recap), each starting with `[ -n "$HARNU_BOOT_HOOK" ] ||` and ending with `|| true`.
@@ -227,9 +235,9 @@ running Harnu instances give one answer. It is taken only by an instance that ha
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/handoff-unended.ts`, `tests/handoff-unended.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/handoff-unended.ts`, `tests/handoff-unended.test.ts`
 - produces: unended-recap
-- consumes: recap-route, session-record
+- consumes: recap-route, session-record, existing:capture-mask
 - gated-by: D-6
 - acs: AC-13, AC-14
 
@@ -237,7 +245,7 @@ Candidate: the newest session of the same repository and branch that (a) Harnu s
 saw end; (b) is not the one starting and is live neither as a Harnu process nor in the CLI's session
 registry (`~/.claude/sessions`, read as `session-registry-watch.ts` does); (c) has origin `yours` and
 is no step, run or job session; (d) was active in the last 7 days, and after the handoff page was
-written. Given, masked and fenced, at most 6,000 characters: its last 3 typed prompts, its last reply,
+written. Given, masked with `maskCapture` and fenced, at most 6,000 characters: its last 3 typed prompts, its last reply,
 up to 10 edited files and its last command with whether it failed. Read from the end of its
 transcript, inside the route's limit; what cannot be read in time is left out.
 
@@ -245,14 +253,14 @@ transcript, inside the route's limit; what cannot be read in time is left out.
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/handoff-recap.ts`, `tests/handoff-recap.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/handoff-recap.ts`, `tests/handoff-recap.test.ts`
 - produces: compact-recap
-- consumes: recap-route
+- consumes: recap-route, existing:capture-mask
 - gated-by: D-7
 - acs: AC-15, AC-16
 
 From the window the compaction dropped (between the last two compaction boundaries, or the start),
-masked, at most 8,000 characters, newest first: the last replies, edited files and failed commands.
+masked with `maskCapture`, at most 8,000 characters, newest first: the last replies, edited files and failed commands.
 No typed prompts: the handoff block already gives the first and latest, and a `brief` session gets
 none. It ends by naming `memory_query` when the session has it. A separate hook, so it takes nothing
 from the handoff's 8,000.
@@ -268,7 +276,7 @@ from the handoff's 8,000.
 | AC-5  | With a seeded handoff, digest and global page each holding a marker, no `memory_read` or `memory_query` call by these roles returns any marker, whatever page or scope it asks for, and no file is written; a seeded decision is returned.                                                                      | test:tests/memory-reader-scope.test.ts::no handoff no digest no prompts            | AC-4             | R-5, R-11     |
 | AC-6  | Observer verbs are unchanged, and a run-started or job-started session gets no new verb, at first start and on resume.                                                                                                                                                                                          | test:tests/memory-reader-scope.test.ts::runs observers and jobs are unchanged      | —                | R-8           |
 | AC-7  | On an isolated instance, a child started with `create_session` answers a question from a seeded decision using `memory_query`, also after park and resume and after an app restart.                                                                                                                             | record:live-check                                                                  | AC-4             | R-1           |
-| AC-8  | With seeded entries, the brief holds the ones watching the step's words or changed files, none other, at most 2,000 characters, and no handoff section or prompt.                                                                                                                                               | test:tests/handoff-brief.test.ts::the brief holds only what matches                | —                | R-6           |
+| AC-8  | With seeded entries, the brief holds the ones watching the step's words or changed files, none other, at most 2,000 characters, no expired entry, and no handoff section or prompt.                                                                                                                             | test:tests/handoff-brief.test.ts::the brief holds only what matches                | —                | R-6           |
 | AC-9  | On the isolated instance, a step worker in a fresh worktree, with entries seeded before the step was named, starts with the matching entry and no `<harnu-handoff>`.                                                                                                                                            | record:live-check                                                                  | AC-8             | R-1, R-6      |
 | AC-10 | With the guard variable set, the global commands print and post nothing; unset, each posts once.                                                                                                                                                                                                                | test:tests/hook-installer.test.ts::the global boot hook stays quiet inside Harnu   | —                | R-7, R-2      |
 | AC-11 | Two bridges asked for the same session give one handoff and one recap; a newer committed `hot.md` beside an older snapshot is never served; no snapshot, a switched-off folder and a stored agent id give nothing.                                                                                              | test:tests/handoff-global.test.ts::one answer and only local snapshots             | —                | R-2, R-7      |
@@ -278,7 +286,8 @@ from the handoff's 8,000.
 | AC-15 | On an invented transcript with two compaction boundaries the recap holds only the dropped window, within 8,000 characters, newest first, secrets masked, no typed prompt.                                                                                                                                       | test:tests/handoff-recap.test.ts::the dropped window and nothing else              | —                | R-4           |
 | AC-16 | On a real compaction of your own session of at least 4 MB on the isolated instance, the context holds the handoff and the recap, and the bridge logs the recap answered within 1,000 ms; sizes and time are recorded (today: prompts only, at most 2,000).                                                      | record:live-check                                                                  | AC-15            | R-4           |
 
-`record:live-check` is `live-check.md` in this spec's folder, written by the session that checks:
+`record:live-check` is `live-check-S-<n>.md` in this spec's folder, one per slice (a file always
+allowed to that slice), written by the session that checks:
 steps, the context each start received (invented project only) and pass or fail per criterion.
 
 **Row to criterion:** N1 → AC-7, AC-9 · N2 → AC-12 · R02 → AC-14 · R11 → AC-16.
