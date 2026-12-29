@@ -332,7 +332,8 @@ S7).
   - A row that goes away while it starts (closed, dismissed, restarted, its folder removed) leaves no server and no
     terminal. The fault was in the shared host, so the fix holds for every client.
   - An ended row is opened again from what the row itself knows, never from a client probe that may be missing. When
-    nobody can tell whether the first prompt ran, it is not sent again.
+    nobody can tell whether the first prompt ran, it is not sent again. A launch whose terminal never opened sent
+    nothing, so the next one carries the prompt.
   - The New session dialog starts a second Codex session in a folder that has one.
   - After a lost connection, `thread/turns/list` says which turn is the last one. A turn whose start was missed shows no
     count.
@@ -341,7 +342,9 @@ S7).
 
 - `/new` typed in Codex's terminal moves the terminal to another thread, and Harnu stays on the first (seen on 0.180.0).
   The dot then says idle while Codex works or waits, the footer keeps the old numbers, and opening the row again goes
-  back to the first thread. `/resume` in the terminal was not tried and should behave the same. Task 3.6 fixes it.
+  back to the first thread. Because of that idle, quitting Harnu or "Restart now" can end a working Codex turn without
+  asking (read in the code, not tried). `/resume` in the terminal was not tried and should behave the same. Task 3.6
+  fixes it.
 - **D5 of the second session's check:** the footer shows no context or tokens until Harnu has probed Codex: up to about 15 s after
   Harnu starts, or for as long as the probe fails. A session started from the dialog's client menu does not meet it.
 - **D6 of the same check:** if the window's page reloads (a crash; there is no menu item for it), the Codex row disappears
@@ -455,6 +458,7 @@ see, so the row has to be on it before any approval row can be right.
 - [ ] Test first: a request of the new thread opens a row at this session, and Allow and Deny answer it. An open request
       of the thread that was left is dropped, and a late answer to it is refused.
 - [ ] Test first: closing the row and opening it again resumes the new thread. The first prompt is not sent.
+- [ ] Test first: while the new thread works, quitting Harnu and "Restart now" ask first, as for any working session.
 - [ ] Test first: a subagent's thread, and a thread of another session, never move the row.
 - [ ] The host binds a running row to a new native id for this. Today it does not, so the ADR (§4) says when it may, and
       the known limits L-1 to L-6 are checked again for it.

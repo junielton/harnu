@@ -448,12 +448,13 @@ async function createLiveTerminal(
     t.dispose()
     return undefined
   }
+  // Also when it was dropped: the terminal opened, so its first prompt may have run.
+  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
   if (creating.dropped) {
     window.api.ptyDestroy(ptyId)
     t.dispose()
     return undefined
   }
-  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
 
   const live = wireLiveTerminal(sessionId, t, ptyId, into)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))

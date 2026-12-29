@@ -341,8 +341,10 @@ gives up the binding it made.
 **A new row opened again resumes the session it had, when its client names its own sessions** (added by T545 F5). The
 binding is spent when the process ends, so the row keeps the id, and whether the client chose it (`idFromClient`, sent
 with every `identity.bound` from the client's static manifest). The row never asks a probed manifest: a probe may not have
-answered, or may have failed. A second launch would start another session and send the first prompt again. A row whose
-terminal started and that never got an id starts afresh without its prompt, since nobody can say whether the prompt ran.
+answered, or may have failed. A second launch would start another session and send the first prompt again. The
+prompt goes along only while no terminal of the row ever opened, which the host notes as soon as main returns one, also
+for a launch it then stops. So a launch that failed after its client named the session is resumed with the prompt, and a
+row whose terminal opened and that never got an id starts afresh without it, since nobody can say whether it ran.
 A client that takes Harnu's id is launched as before, since that id may name no session yet. For the same reason only a
 row whose client chose the id stops counting as a blank new row.
 
