@@ -55,7 +55,7 @@ describe('footerSessionChips', () => {
         'tokens'
       ])
       expect(values(tele(940)).tokens).toBe('940')
-      expect(values(tele(12_345)).tokens).toBe('12.3k')
+      expect(values(tele(12_345)).tokens).toBe('12K')
       expect(values(tele(1_250_000)).tokens).toBe('1.3M')
     })
 

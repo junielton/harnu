@@ -26,6 +26,11 @@ export interface SessionTelemetry {
   /** context_window.used_percentage — `null` early in a session and post-/compact. */
   contextPercent: number | null
   contextWindowSize: number | null
+  /**
+   * T545 F5: the tokens of the turn that runs, or of the last one. Only on a record the telemetry store
+   * made from an adapter's readings; the statusLine blob has no such number.
+   */
+  turnTokens?: number | null
   exceeds200k: boolean
   effortLevel: string | null
   thinkingEnabled: boolean

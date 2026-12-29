@@ -12,8 +12,9 @@ import type { SessionTelemetry } from '../../../preload'
 import type { Session } from '../stores/sessions'
 import type { CapabilityGates } from '../../../shared/capability-gates'
 import { formatCostUsd, formatLines } from './usage-format'
+import { fmtTok } from './usage-dashboard-format'
 
-export type FooterChipKey = 'model' | 'context' | 'branch' | 'effort' | 'cost' | 'lines'
+export type FooterChipKey = 'model' | 'context' | 'tokens' | 'branch' | 'effort' | 'cost' | 'lines'
 
 export interface FooterChip {
   key: FooterChipKey
@@ -31,10 +32,10 @@ export function footerExpectsTelemetry(gates?: CapabilityGates): boolean {
 }
 
 /**
- * Ordered chips for the active session: model · context · branch · effort ·
+ * Ordered chips for the active session: model · context · tokens · branch · effort ·
  * cost · lines. A chip is dropped when its field is null/empty (context is null
  * early in a session and post-`/compact`; branch is empty on non-git folders;
- * lines are dropped when both counts are 0).
+ * lines are dropped when both counts are 0; tokens until the turn has used some).
  */
 export function footerSessionChips(
   tele: SessionTelemetry | null,
@@ -48,6 +49,7 @@ export function footerSessionChips(
   if (tele.modelName) chips.push({ key: 'model', value: tele.modelName })
   if (usage && tele.contextPercent != null)
     chips.push({ key: 'context', value: `${tele.contextPercent}%` })
+  if (usage && tele.turnTokens) chips.push({ key: 'tokens', value: fmtTok(tele.turnTokens) })
   if (session?.gitBranch) chips.push({ key: 'branch', value: session.gitBranch })
   if (tele.effortLevel) chips.push({ key: 'effort', value: tele.effortLevel })
   if (usage && tele.costUsd != null) chips.push({ key: 'cost', value: formatCostUsd(tele.costUsd) })
@@ -65,6 +67,7 @@ export const FOOTER_DROP_ORDER = [
   'branch',
   'effort',
   'cost',
+  'tokens',
   'reason',
   'context',
   'provider',
