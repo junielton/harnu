@@ -217,13 +217,22 @@ describe('launch', () => {
     expect(statesOf('row-b').at(-1)).toBe('working')
   })
 
-  it.each([
-    ['ask', 'plan', 'Codex CLI has no "plan" posture'],
-    ['the read-only posture, until it is approved', 'read-only', 'no "read-only" posture']
-  ] as const)('refuses a posture it does not offer (%s)', async (_, posture, message) => {
-    expect(await failure(adapter.launch(req('row-1', { posture })))).toContain(message)
+  it('refuses a posture it does not offer', async () => {
+    expect(await failure(adapter.launch(req('row-1', { posture: 'plan' })))).toContain(
+      'Codex CLI has no "plan" posture'
+    )
     expect(codex.started).toEqual([])
     expect(events).toEqual([])
+  })
+
+  it('read-only: Codex asks before a command leaves the sandbox, at the start and at a resume', async () => {
+    await adapter.launch(req('row-1', { posture: 'read-only' }))
+    await resume('row-2', 'thr-9', { posture: 'read-only' })
+    const sent = (i: number, method: string): unknown =>
+      codex.started[i].frames.find((f) => f.method === method)?.params
+    const readOnly = { approvalPolicy: 'on-request', sandbox: 'read-only' }
+    expect(sent(0, 'thread/start')).toMatchObject(readOnly)
+    expect(sent(1, 'thread/resume')).toMatchObject(readOnly)
   })
 
   it('refuses a tool policy: Harnu cannot hold Codex to one', async () => {
@@ -467,6 +476,21 @@ describe('one row per thread', () => {
     expect((await resume('row-b', 'thr-9')).nativeId).toBe('thr-9')
   })
 
+  it('a failed resume keeps the thread until its server is gone', async () => {
+    let finish: () => void = () => {}
+    const gone = new Promise<void>((r) => (finish = r))
+    await setup({ codex: new FakeCodex({ stopped: () => gone }) })
+    codex.on('thread/resume', (c) => c.fail('not now'))
+    await failure(resume('row-a', 'thr-9'))
+    codex.on('thread/resume', (c) => c.reply(codex.threadAnswer('thr-9')))
+    const second = resume('row-b', 'thr-9')
+    await tick(20)
+    expect(codex.started).toHaveLength(1) // never two servers on one thread
+    finish()
+    expect((await second).nativeId).toBe('thr-9')
+    expect(codex.live()).toEqual([codex.started[1]])
+  })
+
   it('a restart hands the thread over: the new row waits for the closing one', async () => {
     let finish: () => void = () => {}
     const gone = new Promise<void>((r) => (finish = r))
@@ -706,6 +730,77 @@ describe('the tokens of a turn, across a lost connection', () => {
     expect(turnTokens()).toBeNull()
   })
 
+  /** Two turns: the first has no count, for its start had no known total; the second counts. */
+  const thenCounts = (from: number): void => {
+    startTurn('next')
+    expect(turnTokens()).toBeNull()
+    usage(from)
+    expect(turnTokens()).toBeNull()
+    endTurn('next')
+    expect(turnTokens()).toBeNull()
+    startTurn('after')
+    usage(from + 70)
+    expect(turnTokens()).toBe(70)
+  }
+
+  // Codex sends no new total when a client joins again between turns.
+  it('a whole turn that nobody saw is not added to the next one either', async () => {
+    startTurn('t1')
+    usage(1_000)
+    endTurn('t1')
+    await lose('idle', () => server.turns.push('t2'))
+    expect(turnTokens()).toBeNull()
+    thenCounts(3_030)
+  })
+
+  it('the unseen end of a turn is not added to the next one', async () => {
+    startTurn('t1')
+    usage(1_000)
+    await lose('idle')
+    expect(turnTokens()).toBeNull()
+    thenCounts(2_500)
+  })
+
+  it('nor is a turn that went by while Codex could not say so', async () => {
+    startTurn('t1')
+    usage(1_000)
+    endTurn('t1')
+    codex.on('thread/turns/list', (c) => c.fail('not now'))
+    await lose('idle', () => server.turns.push('t2'))
+    thenCounts(3_030)
+  })
+
+  it('a loss between two turns that hides nothing changes no number', async () => {
+    startTurn('t1')
+    usage(1_000)
+    endTurn('t1')
+    await lose('idle')
+    await lose('idle')
+    expect(turnTokens()).toBe(1_000)
+    startTurn('t2')
+    usage(1_300)
+    expect(turnTokens()).toBe(300)
+  })
+
+  it.each(['active', 'idle'] as const)(
+    'a second loss after a turn that began unseen brings no sum back (%s)',
+    async (status) => {
+      startTurn('t1')
+      usage(1_000)
+      await lose('active', () => server.turns.push('t2'))
+      usage(1_800)
+      expect(turnTokens()).toBeNull()
+      await lose(status)
+      expect(turnTokens()).toBeNull()
+      usage(2_100)
+      expect(turnTokens()).toBeNull()
+      if (status === 'active') endTurn('t2')
+      startTurn('t3')
+      usage(2_200)
+      expect(turnTokens()).toBe(100)
+    }
+  )
+
   it('a turn that began unseen has no number', async () => {
     startTurn('t1')
     usage(1_000)
@@ -917,5 +1012,45 @@ describe('release', () => {
     expect(await second).toBeTruthy()
     expect(codex.servers.servers()).toEqual([])
     expect(bound('row-b')).toEqual([])
+  })
+
+  it('nor does it leave a server that was not up yet', async () => {
+    const acquire = codex.servers.acquire
+    let up = (): void => {}
+    vi.spyOn(codex.servers, 'acquire').mockImplementationOnce(async (...args) => {
+      await new Promise<void>((r) => (up = r))
+      return acquire(...args)
+    })
+    const launch = failure(adapter.launch(req('row-1')))
+    await tick()
+    const disposed = adapter.dispose()
+    await tick()
+    up()
+    expect(await launch).toMatch(/closed while it started/)
+    await disposed
+    expect(codex.started).toHaveLength(1)
+    expect(codex.servers.servers()).toEqual([])
+  })
+
+  it('nor one for a launch that was still looking for Codex', async () => {
+    let found = (): void => {}
+    await setup({
+      prober: {
+        resolveCommand: () => new Promise((r) => (found = () => r('/b/codex')))
+      }
+    })
+    const launch = adapter.launch(req('row-1')).then(
+      () => 'opened',
+      (err: Error) => err.message
+    )
+    await tick()
+    await adapter.dispose()
+    // The probe looks for the binary as well.
+    const looking = setInterval(() => found(), 1)
+    expect(await launch).toMatch(/closed while it started/)
+    clearInterval(looking)
+    await tick()
+    expect(codex.servers.servers()).toEqual([])
+    expect(events).toEqual([])
   })
 })

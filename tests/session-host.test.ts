@@ -620,6 +620,90 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     nothingLeft(host, el)
   })
 
+  /** The next model load answers with these folders, as after a change on disk. */
+  function onDisk(folders: Array<{ path: string; sessions?: string[] }>): void {
+    env.api.foldersLoad.mockResolvedValue(
+      folders.map(({ path, sessions = [] }) => ({
+        path,
+        alias: path.split('/').at(-1),
+        sessions: sessions.map((id) => ({
+          sessionId: id,
+          projectPath: path,
+          summary: id,
+          firstPrompt: id,
+          fullPath: `/home/u/.claude/projects/x/${id}.jsonl`,
+          created: '2026-12-29T10:00:00.000Z',
+          modified: '2026-12-29T10:00:00.000Z'
+        }))
+      })) as never
+    )
+    env.api.userProjectsList.mockResolvedValue({ projects: [], hiddenPaths: [] } as never)
+    env.api.orchestratorListArmed.mockResolvedValue([] as never)
+  }
+
+  // A worktree removed outside Harnu: no event names it, the next list just lacks it.
+  for (const provider of [undefined, 'copilot', 'antigravity', 'codex']) {
+    it(`${provider ?? 'claude'}: its folder is gone at a reload: the same`, async () => {
+      const { host, sessions, el, id, held, shown } = await starting(provider)
+      onDisk([{ path: '/work/other' }])
+      await sessions.reloadModel()
+      expect(sessions.findSessionById(id)).toBeFalsy()
+      held[0].done('pty-9')
+      await shown
+      expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']])
+      expect(host.livePtyIdFor(id)).toBeNull()
+      nothingLeft(host, el)
+    })
+  }
+
+  it('a reload that still has its folder leaves it alone', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    onDisk([{ path: '/work/acme' }])
+    await sessions.reloadModel()
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor(id)).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a row that a reload moves to another folder keeps its terminal', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = holdLaunches()
+    const shown = host.showInHost('A', 's1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    onDisk([{ path: '/work/acme-wt', sessions: ['s1'] }])
+    await sessions.reloadModel()
+    expect(sessions.folders.map((f) => f.path)).toEqual(['/work/acme-wt'])
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor('s1')).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a row that becomes its real one in a reload keeps its terminal under that id', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    const { bindIdentity } = await import('../src/renderer/src/lib/identity-claims')
+    bindIdentity(id, 'thr-1')
+    onDisk([{ path: '/work/acme', sessions: ['thr-1'] }])
+    await sessions.reloadModel()
+    expect(sessions.findSessionById(id)).toBeFalsy()
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor('thr-1')).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a session that runs is left as it was when a reload lacks its folder', async () => {
+    const { sessions, id, held, shown } = await starting('codex')
+    held[0].done('pty-9')
+    await shown
+    onDisk([{ path: '/work/other' }])
+    await sessions.reloadModel()
+    expect(sessions.findSessionById(id)).toBeFalsy()
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
   it('a folder that is removed leaves a session that runs as it was', async () => {
     const { sessions, id, held, shown } = await starting('codex')
     held[0].done('pty-9')
