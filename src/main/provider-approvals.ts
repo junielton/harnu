@@ -10,7 +10,7 @@
  *
  * T545 F5: such a row stands only for a session Harnu runs. The PTY host knows which ones it runs and
  * which it is starting ({@link SessionHolds}), so a request is judged against it: opened, kept until the
- * launch in flight settles, or refused. A refused request is not answered: the client's own prompt asks.
+ * launch in flight settles (or its client is probed, after boot), or refused. A refused request is not answered: the client's own prompt asks.
  */
 import { ipcMain, type BrowserWindow } from 'electron'
 import type {
@@ -21,7 +21,13 @@ import type {
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import { adapterBindings, addRouterSink, sessionAddress } from './adapter-router'
-import { adapterFor, clientInfos, knownProviders, probeManifest } from './adapter-registry'
+import {
+  adapterFor,
+  clientInfos,
+  knownProviders,
+  onClientsChanged,
+  probeManifest
+} from './adapter-registry'
 import type { HookDecision, NormalizedHook } from './hook-source'
 import { createApprovalInbox, type ApprovalInbox } from './provider-approvals-core'
 import type { PendingApprovalWire } from './approval-parse'
@@ -53,19 +59,19 @@ export async function providerHoldsApprovals(provider: string): Promise<boolean>
 /**
  * T545 F2: whether a routed `approval.requested` of `provider` opens an Inbox row: never Claude, never
  * a client that is off, and only when its adapter takes answers and its cached manifest says
- * `answersApprovals`. Synchronous, on the router's stack: a client not probed yet asks in its own
- * prompt, and nothing here starts a probe.
+ * `answersApprovals`. Synchronous, on the router's stack: nothing here starts a probe. A request of a
+ * client not probed yet (`undefined`) waits for the boot's own probe, because its client sends it once.
  */
-export function providerAnswersByEvent(provider: string): boolean {
+export function providerAnswersByEvent(provider: string): boolean | undefined {
   if (provider === DEFAULT_SESSION_PROVIDER || !knownProviders().includes(provider)) return false
   if (!adapterFor(provider).answerApproval) return false
   const manifest = clientInfos().find((c) => c.provider === provider)?.manifest
-  return manifest?.answersApprovals === true
+  return manifest ? manifest.answersApprovals === true : undefined
 }
 
 /** The most row addresses kept; the oldest goes first. */
 const ROW_ADDRESSES_CAP = 4096
-/** The most requests kept while a launch is in flight; the oldest goes first, and its client asks. */
+/** The most requests kept while a launch is in flight or a client is not probed yet; the oldest goes first, and its client asks. */
 const WAITING_CAP = 512
 
 /** What the PTY host knows about the sessions it runs, asked when a request is judged (T545 F5). */
@@ -116,6 +122,7 @@ export function noteStraySession(provider: ProviderId, row: string): void {
 
 let inbox: ApprovalInbox | null = null
 let unsubscribeRouter: (() => void) | null = null
+let unsubscribeClients: (() => void) | null = null
 let review: (() => void) | null = null
 
 /**
@@ -211,7 +218,10 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
   }
 
   function request(provider: ProviderId, event: ApprovalRequested): void {
-    const now = verdict(provider, event.ref)
+    const takesAnswers = providerAnswersByEvent(provider)
+    if (takesAnswers === false) return
+    if (takesAnswers === undefined) unsubscribeClients ??= onClientsChanged(judgeWaiting)
+    const now = takesAnswers ? verdict(provider, event.ref) : 'wait'
     if (now === 'wait') {
       waiting.push({ provider, event })
       if (waiting.length > WAITING_CAP) waiting.shift()
@@ -257,6 +267,8 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
     judgeWaiting()
   }
 
+  unsubscribeClients?.()
+  unsubscribeClients = null
   unsubscribeRouter?.()
   unsubscribeRouter = addRouterSink(({ provider, address: routed, event }) => {
     if (event.type === 'identity.bound') {
@@ -287,7 +299,7 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
       if (byClient || !holds?.runs(routed)) inbox?.cancelFor(routed)
       if (address !== routed && !holds?.runs(address)) inbox?.cancelEventsFor(address)
     } else if (event.type === 'approval.requested') {
-      if (providerAnswersByEvent(provider)) request(provider, event)
+      request(provider, event)
     } else if (event.type === 'approval.resolved') {
       forgetWaiting(provider, address, event.requestId)
       inbox?.settledByClient(address, event.requestId, event.by)
@@ -332,6 +344,8 @@ export function closeProviderApprovals(): void {
   inbox = null
   unsubscribeRouter?.()
   unsubscribeRouter = null
+  unsubscribeClients?.()
+  unsubscribeClients = null
   review = null
   strays.clear()
   ambiguousRows.clear()
