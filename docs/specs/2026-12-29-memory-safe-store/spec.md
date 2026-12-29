@@ -92,17 +92,19 @@ The history is a git directory **outside** the memory folder, `~/.harnu/history/
 
 ## Slices
 
-Order of value: history and restore (S-1 to S-5), page window (S-6), expiry and checks (S-7 to S-11). S-1 and S-6 share no file and run in parallel. Every user-visible slice adds its own `CHANGELOG.md` line, which may conflict on rebase and nothing else.
+Order of value: history and restore (S-1 to S-5), page window (S-6), expiry and checks (S-7 to S-11). S-1 and S-6 share no file and run in parallel. Waits across specs are in `docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`, `docs/harnu-features.md` or `docs/user/`: a slice with something to say there also adds `docs/plans/memory-chapter-6-fragments/D-S-<n>.md`, and the chapter's docs slice writes them.
 
-The first-use spec of this chapter (`docs/specs/2026-12-29-memory-first-use/spec.md`) owns the layout of the Memory pane. S-4, S-5 and S-10 own the behaviour of what they add, in new components; where that spec places them differently, its placement wins, and these slices start after its pane slices merge.
+The first-use spec of this chapter (`docs/specs/2026-12-29-memory-first-use/spec.md`) owns the layout of the Memory pane. S-4, S-5 and S-10 own the behaviour of what they add, in new components; where that spec places them differently, its placement wins. The order is: first-use S-1 to S-4, then S-4, S-5 and S-10 here, then first-use S-5, which places them. Their strings and `design.md` rules come from first-use S-1; a string it could not know is added by the slice that needs it and said in its report. Both locale files are then always allowed to it.
 
 ### S-1 · Page writes are atomic
 
 `decisions.md`, session pages, typed pages and `index.md` are written with `fs.writeFile` today. All go through a temporary file and a rename (typed pages keep "never replace": write the temporary file, then hard-link it to the final name, exclusive copy where links are not supported). A symlinked page is resolved first, so the link stays. File mode and set file times are kept.
 
+The same door tells a listener: `noteMemoryResolved(dir)` when a memory is first resolved and `noteMemoryWrite(dir)` after a write by the memory store, the card writer, the global store or the runner. Both do nothing until S-2 listens.
+
 - depends-on: —
 - substrate: worktree
-- files-may-touch: `src/main/mcp/memory-store.ts`, `src/main/mcp/atomic-write.ts`, `tests/memory-atomic.test.ts`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/memory-store.ts`, `src/main/mcp/atomic-write.ts`, `src/main/mcp/memory-write-note.ts`, `src/main/mcp/memory-global-store.ts`, `src/main/roadmap-ipc.ts`, `src/main/memory-runner/runtime.ts`, `tests/memory-atomic.test.ts`, `src/main/mcp/digest-io.ts`, `src/main/mcp/digest-state.ts`, `src/main/mcp/digest-import.ts`
 - produces: atomic-pages
 - consumes: existing:memory-store
 - acs: AC-1, AC-2
@@ -111,7 +113,7 @@ The first-use spec of this chapter (`docs/specs/2026-12-29-memory-first-use/spec
 
 A snapshot is `git add -A` plus a commit when something changed, in a child process.
 
-- **When:** the first time Harnu resolves a memory; at app start for pinned folders and the global root; 2 s after a Harnu write (one `noteMemoryWrite(dir)` hook, called from the memory store, the card writer, the global store and the runner); every 10 minutes; at quit (2 s at most). A hand edit or an agent's file-tool write is kept within 10 minutes.
+- **When:** the first time Harnu resolves a memory; at app start for pinned folders and the global root; 2 s after a Harnu write (S-1's `noteMemoryWrite(dir)`); every 10 minutes; at quit (2 s at most). A hand edit or an agent's file-tool write is kept within 10 minutes.
 - **Isolation:** system and global config off, `core.excludesFile` and `core.attributesFile` set to the null device (the XDG ignore file applies otherwise), hooks off, no signing, no line-ending conversion, inherited `GIT_*` removed.
 - **Left out:** `.index/`, `index.md`, `*.tmp`, files over 20 MB and nested repositories (which would make `git add` fail). The last two are named in the status.
 - **Held back:** removals are not committed (additions and changes still are) when the folder was found missing, when more than half of at least 3 pages would go, or when `hot.md` or `decisions.md` became its scaffold seed or lost more than half its bytes. A move with the same content is not a removal. **Accept removal** commits them.
@@ -119,7 +121,7 @@ A snapshot is `git add -A` plus a commit when something changed, in a child proc
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/memory-history.ts`, `src/main/mcp/memory-history-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/memory-global-store.ts`, `src/main/roadmap-ipc.ts`, `src/main/memory-runner/runtime.ts`, `src/main/index.ts`, `tests/memory-history.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/memory-history.ts`, `src/main/mcp/memory-history-core.ts`, `src/main/index.ts`, `tests/memory-history.test.ts`
 - produces: memory-history
 - consumes: atomic-pages
 - gated-by: D-1
@@ -135,18 +137,19 @@ Three calls, each taking the page lock and snapshotting first; if the snapshot f
 
 - depends-on: S-2
 - substrate: worktree
-- files-may-touch: `src/main/memory-history-restore.ts`, `src/main/memory-history-ipc.ts`, `src/main/index.ts`, `src/preload/index.ts`, `tests/memory-history-restore.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/memory-history-restore.ts`, `src/main/memory-history-ipc.ts`, `src/main/index.ts`, `src/preload/index.ts`, `tests/memory-history-restore.test.ts`
 - produces: memory-restore
 - consumes: memory-history
 - acs: AC-8, AC-9
 
 ### S-4 · The history in the pane
 
-A **History** view in the Memory pane: one row per change with time, page and "added", "changed" or "removed"; a page name filters the list; **Restore previous** on changed and removed rows (an added page has no earlier version). One click, except the confirmation of an older row. A line at the top gives the last snapshot time, or the failure, or what is held with **Restore memory** and **Accept removal**. The pane's empty state shows **Restore memory** with page count and date whenever history holds pages.
+A **History** view in the Memory pane: one row per change with time, page and "added", "changed" or "removed"; a page name filters the list; **Restore previous** on changed and removed rows (an added page has no earlier version). It opens from a history button in the pane's header, beside reload, and **Back** returns to the tab.
+One click, except the confirmation of an older row. A line at the top gives the last snapshot time, or the failure, or what is held with **Restore memory** and **Accept removal**. The pane's empty state shows **Restore memory** with page count and date whenever history holds pages.
 
 - depends-on: S-3
 - substrate: worktree
-- files-may-touch: `src/renderer/src/components/MemoryHistoryView.vue`, `src/renderer/src/components/MemoryPane.vue`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `design.md`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/renderer/src/components/MemoryHistoryView.vue`, `src/renderer/src/components/MemoryPane.vue`
 - produces: history-view
 - consumes: memory-restore
 - acs: AC-10
@@ -157,7 +160,7 @@ Three labelled buttons at the foot of the History view, acting on the list's sco
 
 - depends-on: S-4
 - substrate: worktree
-- files-may-touch: `src/main/memory-history-restore.ts`, `src/main/memory-history-ipc.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryHistoryView.vue`, `src/renderer/src/components/MemoryPane.vue`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `design.md`, `docs/user/project-memory.md`, `tests/memory-backup.test.ts`, `CHANGELOG.md`
+- files-may-touch: `src/main/memory-history-restore.ts`, `src/main/memory-history-ipc.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryHistoryView.vue`, `src/renderer/src/components/MemoryPane.vue`, `tests/memory-backup.test.ts`
 - produces: memory-backup
 - consumes: history-view
 - gated-by: D-2, D-6
@@ -169,10 +172,9 @@ Three labelled buttons at the foot of the History view, acting on the list's sco
 
 - depends-on: —
 - substrate: worktree
-- files-may-touch: `src/main/mcp/memory-window-core.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `tests/memory-read-window.test.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/memory-window-core.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `tests/memory-read-window.test.ts`
 - produces: page-window
 - consumes: existing:memory-read
-- gated-by: D-3
 - acs: AC-13, AC-14
 
 ### S-7 · Entry fields: `expires` and `contradicts`
@@ -181,7 +183,7 @@ Three labelled buttons at the foot of the History view, acting on the list's sco
 
 - depends-on: S-2, S-6
 - substrate: worktree
-- files-may-touch: `src/main/mcp/memory-entries.ts`, `src/main/mcp/memory-pages-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `tests/memory-expiry.test.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/memory-entries.ts`, `src/main/mcp/memory-pages-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `tests/memory-expiry.test.ts`, `src/main/mcp/server.ts`
 - produces: entry-fields
 - consumes: page-window
 - acs: AC-15, AC-16
@@ -200,7 +202,7 @@ Pure rules over live, not expired decision entries and typed decision, gotcha, r
 
 - depends-on: S-7
 - substrate: worktree
-- files-may-touch: `src/main/mcp/memory-checks-core.ts`, `src/main/memory-checks.ts`, `tests/memory-checks.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/memory-checks-core.ts`, `src/main/memory-checks.ts`, `tests/memory-checks.test.ts`
 - produces: memory-checks
 - consumes: entry-fields
 - gated-by: D-4
@@ -208,33 +210,35 @@ Pure rules over live, not expired decision entries and typed decision, gotcha, r
 
 ### S-9 · Agents see the flags where they take decisions up
 
-A `memory_read` window, each `memory_query` match and each recalled entry inside a flagged entry carry `flags: [{ entryId, kind, detail, other? }]`; a decision line of the boot handoff ends in `(check: <kind>)`. Added after the query returns, so `queryMemory` is not edited. No flag, no change. The tool descriptions say what each means and that the fix is `memory_append` with `supersedes`.
+A `memory_read` window, each `memory_query` match and each recalled entry inside a flagged entry carry `flags: [{ entryId, kind, detail, other? }]`; a decision line of the boot handoff and of the agent brief (every-session S-3) ends in `(check: <kind>)`. Added after the query returns, so `queryMemory` is not edited. No flag, no change. The `memory_read` description says what each means and that the fix is `memory_append` with `supersedes`. `memory_query`'s description is the search spec's: its S-1 writes this spec's sentence, verbatim: "`flags` on a match says its entry expired, names gone code or may clash; supersede it."
 
 - depends-on: S-8
 - substrate: worktree
-- files-may-touch: `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `tests/memory-flags-answer.test.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `tests/memory-flags-answer.test.ts`, `src/main/handoff-brief.ts`
 - produces: flagged-answers
 - consumes: memory-checks
 - acs: AC-19
 
-### S-10 · The Decisions view says it
+### S-10 · The review tab says it
 
-One fixed-height line under the header: "No entry needs a look" or "3 entries need a look" (entries, not flags). Opening it lists each flag with **Open** (the entry) and **Dismiss**, which writes `checks-dismissed.json` and so hides the flag from agents too. A new detail shows again. No badge, toast or Needs you row. Without `git`, the line says that missing code is not checked.
+One fixed-height line in the first-use spec's review tab (where its D-7 puts it; by default there,
+not in the Decisions view): "No entry needs a look" or "3 entries need a look" (entries, not flags). Opening it lists each flag with **Open** (the entry) and **Dismiss**, which writes `checks-dismissed.json` and so hides the flag from agents too. A new detail shows again. No badge, toast or Needs you row. Without `git`, the line says that missing code is not checked. The list ends with "To fix one, ask a
+session.", and **Dismiss** says in its tooltip that sessions stop seeing the flag.
 
 - depends-on: S-4, S-8
 - substrate: worktree
-- files-may-touch: `src/main/memory-ipc.ts`, `src/main/memory-checks.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryPane.vue`, `src/renderer/src/components/MemoryChecksLine.vue`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `design.md`, `docs/user/project-memory.md`, `tests/memory-checks-pane.test.ts`, `CHANGELOG.md`
+- files-may-touch: `src/main/memory-ipc.ts`, `src/main/memory-checks.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryPane.vue`, `src/renderer/src/components/MemoryChecksLine.vue`, `tests/memory-checks-pane.test.ts`, `src/renderer/src/components/MemoryReview.vue`
 - produces: checks-line
 - consumes: memory-checks, history-view
 - acs: AC-20, AC-21
 
 ### S-11 · Cold pages rank last
 
-In `memory_query`, a digest dated more than 90 days ago (`sessions/` or `archive/`) and an expired typed page stand after every other page of the same match group (same standing of the query words). Nothing is filtered out: with no fresher match, the cold page is the answer. The ranking stays pure: the cut-off date is an input. These files belong to the query path of `docs/specs/2026-12-29-memory-search-by-meaning/spec.md`: S-11 starts after its ranking slices merge and rebases on them.
+In `memory_query`, a digest dated more than 90 days ago (`sessions/` or `archive/`) and an expired typed page stand after every other page of the same match group (same standing of the query words). Nothing is filtered out: with no fresher match, the cold page is the answer. The merge of the search spec's `also` keeps them last as well. The ranking stays pure: the cut-off date is an input. These files belong to the query path of `docs/specs/2026-12-29-memory-search-by-meaning/spec.md`: S-11 starts after its S-4 merges and rebases on it.
 
 - depends-on: S-7
 - substrate: worktree
-- files-may-touch: `src/main/mcp/memory-rank-core.ts`, `src/main/mcp/memory-store.ts`, `tests/memory-rank-cold.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- files-may-touch: `src/main/mcp/memory-rank-core.ts`, `src/main/mcp/memory-store.ts`, `tests/memory-rank-cold.test.ts`, `src/main/mcp/memory-also-core.ts`
 - produces: cold-ranking
 - consumes: entry-fields
 - gated-by: D-5
@@ -262,10 +266,10 @@ In `memory_query`, a digest dated more than 90 days ago (`sessions/` or `archive
 | AC-16 | A bad `expires` or an unknown `contradicts` id is refused and nothing is written; a parser of today reading the new `> entry:` line still gets the id and the chain.                                                                                           | test:tests/memory-expiry.test.ts::the new fields are checked and ignorable      | —                | R-6           |
 | AC-17 | On an invented repository: a deleted and a renamed watched path are flagged (the rename naming the new one); a path never created, a glob, a topic word and a path only missing on disk are not.                                                               | test:tests/memory-checks.test.ts::code gone, and not merely absent              | —                | R-5           |
 | AC-18 | Each of the three clash rules flags its planted pair; ten follow-up entries on the same files with different subjects, and any superseded or expired entry, are not flagged.                                                                                   | test:tests/memory-checks.test.ts::clashes and follow-ups                        | —                | R-4           |
-| AC-19 | A read, a query, a mission recall and a boot handoff over a flagged entry carry its flag; over clean memory each is byte for byte today's.                                                                                                                     | test:tests/memory-flags-answer.test.ts::flags where decisions are taken up      | —                | R-4, R-5, R-8 |
+| AC-19 | A read, a query, a mission recall, a boot handoff and an agent brief over a flagged entry carry its flag; over clean memory each is byte for byte today's.                                                                                                     | test:tests/memory-flags-answer.test.ts::flags where decisions are taken up      | —                | R-4, R-5, R-8 |
 | AC-20 | A dismissed flag leaves the pane and every agent answer until its detail changes.                                                                                                                                                                              | test:tests/memory-checks-pane.test.ts::dismiss reaches agents too               | —                | R-8           |
-| AC-21 | The Decisions view shows the count line at the same height with 0 and 3 entries; no other surface changes.                                                                                                                                                     | capture:/memory@decisions-flags                                                 | —                | R-4, R-5, R-8 |
-| AC-22 | Between two pages matching equally, a 91-day-old digest or an expired typed page ranks after the other; alone it is still returned; the existing rank tests stay green.                                                                                        | test:tests/memory-rank-cold.test.ts::cold ranks last and is never hidden        | —                | R-6, R-7      |
+| AC-21 | The review tab shows the count line at the same height with 0 and 3 entries; no other surface changes.                                                                                                                                                         | capture:/memory@review-flags                                                    | —                | R-4, R-5, R-8 |
+| AC-22 | Between two pages of one kind matching equally, a 91-day-old digest or an expired typed page ranks after the other; alone it is still returned; the existing rank tests stay green.                                                                            | test:tests/memory-rank-cold.test.ts::cold ranks last and is never hidden        | —                | R-6, R-7      |
 
 Rows to criteria: R31 → AC-1 to AC-12, D-6 · R13 → AC-13, AC-14 · R21 → AC-17 to AC-21, D-4 · R22 → AC-15, AC-16, AC-22, D-5.
 
@@ -277,7 +281,7 @@ Not measured: how often the clash rules are wrong on real entries. On this memor
 | --- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
 | D-1 | Where does the history live, and what does a secret in it mean (R-1, R-9)? | (a) git directory under `~/.harnu/history/`, holding exactly what the folder holds; (b) the same, but skip files with a secret-looking value; (c) a repository inside `.harnu/memory/` | (a): (b) leaves silent gaps in the backup, and (c) dies with the folder. A secret already sits in plain text in the folder; the history stays on this machine, and **Clear history** removes old versions | open   |
 | D-2 | How is one secret removed from history (R-9)?                              | (a) clear the whole history of that memory; (b) rewrite history to drop one page's old versions                                                                                        | (a): one button and no rewriting code; a backup file saved earlier still holds it, and the confirmation says so                                                                                           | open   |
-| D-3 | What is the default window of a page read (R-3)?                           | (a) 12,000 characters, up to 64,000; (b) keep U2's 16,384 bytes                                                                                                                        | (a): ai-memory's numbers, and characters are what a caller can count                                                                                                                                      | open   |
+| D-3 | What is the default window of a page read (R-3)?                           | (a) 12,000 characters, up to 64,000; (b) keep U2's 16,384 bytes                                                                                                                        | (a): ai-memory's numbers, and characters are what a caller can count. It only picks S-6's numbers, so it holds no slice                                                                                   | open   |
 | D-4 | Are rules enough for R21?                                                  | (a) the three clash rules and `code-gone`; (b) also flag a watched file changed since the entry; (c) also similarity by meaning, which needs embeddings                                | (a): (b) would flag 132 of 185 entries here. Accepted by choice: two pages that disagree in different words, with no shared watch, are not found, where ai-memory's similarity candidates may find them   | open   |
 | D-5 | How much does anything expire (R-6)?                                       | (a) an explicit `expires`, and digests over 90 days ranked last in search; never hidden or deleted; (b) no sinking; (c) also evict old digests to `archive/`                           | (a). Accepted by choice: ai-memory removes cold pages by itself; here the pane, the lists and the folder keep growing until the operator or the weekly rollup moves them                                  | open   |
 | D-6 | Is a manual backup enough against a dead disk (R-1)?                       | (a) Save backup by hand, as ai-memory's `backup` command; (b) also write a backup to a chosen folder on a schedule, off by default                                                     | (a): equal to what it is compared with; (b) can follow, and a synced folder would send memory off the machine                                                                                             | open   |
