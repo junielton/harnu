@@ -452,8 +452,9 @@ describe('one row per thread', () => {
 
   it('a restart hands the thread over: the new row waits for the closing one', async () => {
     let finish: () => void = () => {}
+    const gone = new Promise<void>((r) => (finish = r))
     await setup({
-      codex: new FakeCodex({ stopped: () => new Promise((r) => (finish = r)) }),
+      codex: new FakeCodex({ stopped: () => gone }),
       handoverMs: 200
     })
     await adapter.launch(req('synthetic-1'))

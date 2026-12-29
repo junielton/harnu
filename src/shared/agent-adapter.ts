@@ -72,6 +72,11 @@ export interface RateLimitReading {
 export interface TelemetryReading {
   contextPercent?: number
   contextWindowSize?: number
+  /**
+   * T545 F5: every token the session has used so far, for a client that reports a running total. The
+   * tokens of one turn are a difference, computed above the adapter line (§3).
+   */
+  sessionTokens?: number
   costUsd?: number
   /** Required with `costUsd`: whether the cost covers this turn or the whole session. */
   costScope?: 'turn' | 'session'
