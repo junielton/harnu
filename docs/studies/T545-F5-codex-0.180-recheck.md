@@ -81,6 +81,15 @@ parent thread can be `idle`: the subagent's own status is the one that says `wai
 **To know:** 0.180.0 does not start with `approval_policy = "untrusted"` in `config.toml` ("is no longer supported; remove
 this setting"). An operator who has it gets a failed launch. The value still works on `thread/start`.
 
+## Harnu's own adapter
+
+`SCENARIOS=adapter.mjs ./run.sh` bundles `src/main/providers/codex/adapter.ts` and `server-port.ts` and drives them as the
+app does, 17 of 17: two launches at once keep two threads; the state goes idle, working, needs input, working, idle over a
+turn whose approval is answered in the terminal; the turn's tokens are counted, also after a resume; a close and a park
+leave no server and no process; the parked thread comes back in a new server with its history in the terminal; `interrupt`
+ends a turn; a killed server is told once. A launch took about 620 ms with two at a time, and a resume 75 ms. The numbers are in
+`evals/t545-codex/results/0.180.0/2026-12-29-adapter.json`.
+
 ## The operator's `~/.codex`
 
 Names, sizes and times only, 8,443 entries, before and after. No entry changed during S1 to S10. Over the R runs two did,

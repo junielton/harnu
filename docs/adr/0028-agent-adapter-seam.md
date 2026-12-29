@@ -174,7 +174,15 @@ Decisions inside the vocabulary:
   adapter emits when its stream drops.
 - **`turn.completed.usage.scope` is required** (spike change 6). OpenCode 2 reports per-session totals
   (`session.usage.updated`, cumulative); Claude reports per turn. A per-turn view of a `session` reading is a
-  difference computed above the line, never by the adapter.
+  difference computed above the line, never by the adapter. The footer's number (T545 F5) comes from
+  `telemetry.updated.sessionTokens`, a running total: the telemetry store takes it when the state enters `working` or
+  `needs-input`, and shows the total now less that. So an adapter that sends it also says what a session had before its
+  first turn (Codex: 0 for a new thread; it tells a resumed one's count itself). A turn whose start is not known shows
+  no number.
+- **The state of a client without hooks reaches the hub through the router** (added by T545 F5, `observeRouted`). It is
+  kept under the key the row has now, which the renderer, the fleet snapshot and the PTY's prune ask by, and its edge is
+  named `state.changed`, so no observer takes it for one of Claude's hooks. A client with hooks (`isHookSource`) is
+  skipped there: its state still comes through `ingestHook` alone. `unknown` drops the last state.
 - **`telemetry.updated`, `session.metadata.updated` and `subagent.*`** are the three events the RFC left to this
   ADR; they are settled in §8.
 - **An `approval.requested` opens an Inbox row only for a session Harnu runs** (added by T545 F5). A server can
@@ -442,10 +450,11 @@ sessions it cannot attribute are not shown as top-level rows.
 
 **`telemetry.updated`.** One event carrying a `TelemetryReading`: the fields of `SessionTelemetry` that are not
 Claude's status-line plumbing (`contextPercent`, `contextWindowSize`, `costUsd` with a `costScope` of `turn` or
-`session`, `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
+`session`, `sessionTokens` (T545 F5), `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
 per field and keys rate limits by provider, since they are account-wide. Claude's status line
 (`parseStatusLineBlob`) and the companion part become the Claude adapter's sources of this event; nothing above
-the line reads a status line. A provider that sends no telemetry leaves the footer empty for its rows, and
+the line reads a status line. A client other than Claude has records of its own in the store (T545 F5): they reach the
+footer, and never the fleet figure, usage history or the cache on disk. A provider that sends no telemetry leaves the footer empty for its rows, and
 `usage: 'none'` hides the usage panels.
 
 **`session.metadata.updated`.** One event carrying `{ title?, branch?, model?, cwd? }`, each optional, so that no
@@ -612,6 +621,8 @@ from the spike:
 - **2026-12-29, T545 F5:** §2's buffer never holds an event of a session Harnu already knew; §3 says when an
   `approval.requested` opens a row and what an adapter owes the Inbox; §4 says a failed launch's request opens no row,
   and that a row stays bound to a session that runs.
+- **2026-12-29, T545 F5 (Codex launch):** §3 says how the state of a client without hooks reaches the hub and how the
+  tokens of a turn are counted; §8 gives `TelemetryReading` a `sessionTokens`.
 
 ### 11. IPC: rename once, no alias layer
 

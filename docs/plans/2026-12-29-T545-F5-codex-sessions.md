@@ -216,13 +216,13 @@ export function threadResumeParams(
 export function threadName(req: LaunchRequest): string
 ```
 
-- [ ] Tests, `codex-server-spec`: the argv is exactly `['app-server', '--listen', 'unix://<path>']`, with no `-c`; the
+- [x] Tests, `codex-server-spec`: the argv is exactly `['app-server', '--listen', 'unix://<path>']`, with no `-c`; the
       key is `codex:<row id>`; a socket path over 100 bytes throws an error that names the folder.
-- [ ] Tests, `codex-thread-params`: postures map as in the table; no posture sends neither field, so Codex's own
+- [x] Tests, `codex-thread-params`: postures map as in the table; no posture sends neither field, so Codex's own
       settings decide; model and effort are sent only when set; a posture the manifest does not list throws.
-- [ ] `threadName` is the first line of the first prompt, cut to 60 characters, else the folder's name.
-- [ ] Extra arguments go to the terminal's argv after Harnu's own, as for the other clients.
-- [ ] `thread/resume` also sends `excludeTurns: true`: Harnu does not read the history, and Codex marks sending it whole as
+- [x] `threadName` is the first line of the first prompt, cut to 60 characters, else the folder's name.
+- [x] Extra arguments go to the terminal's argv after Harnu's own, as for the other clients.
+- [x] `thread/resume` also sends `excludeTurns: true`: Harnu does not read the history, and Codex marks sending it whole as
       deprecated (recheck, R6).
 
 | Posture     | `approvalPolicy` | `sandbox`            |
@@ -237,41 +237,47 @@ sandbox then needs the operator's click instead of failing without a question.
 ### Task 2.3: Launch and resume
 
 **Consumes:** `ServerPort.acquire`, `createCodexRpcClient`, Task 2.2. **Produces:** `openCodexSession(…)` in
-`session.ts`, with `threadId`, `interrupt()` and `close()`.
+`session.ts`, with `ready` (the thread's id), `interrupt()` and `close()`.
 
 Order inside `launch`: probe → `servers.acquire(spec, row id)` → connect (`initialize`, `initialized`) →
-`thread/start` → emit `identity.bound` → `thread/name/set` → return the terminal's spec and `nativeId`. `resume` does
-the same with `thread/resume`, and emits `session.started` and `identity.bound` with both ids.
+`thread/start` → `thread/name/set` → emit `session.started` and `identity.bound` with both ids, then what Codex said
+meanwhile → return the terminal's spec and `nativeId`. `resume` does the same with `thread/resume` and no name.
 
-- [ ] Two launches in one folder at once each bind to the id in their own answer, in either order of answers.
-- [ ] A notification that arrives before the `thread/start` answer is replayed to the right row.
-- [ ] A failure at each step (server, handshake, `thread/start`, `thread/name/set`) rejects with a sentence a person can
+**Changed while building:** the plan emitted `identity.bound` before `thread/name/set`. Harnu now tells nothing until the
+terminal can open the thread, so a launch that fails at any step leaves no event behind: no "no signal" row and no
+session bound to a thread nobody can open. `session-registry.ts` holds which row runs which thread. A resume of a thread
+another row still runs waits up to 2 s for that row to close, because a restart closes and reopens at once, then rejects.
+
+- [x] Two launches in one folder at once each bind to the id in their own answer, in either order of answers.
+- [x] A notification that arrives before the `thread/start` answer is replayed to the right row.
+- [x] A failure at each step (server, handshake, `thread/start`, `thread/name/set`) rejects with a sentence a person can
       act on, closes the connection, and emits nothing afterwards, even when an answer arrives late.
-- [ ] The host's `release(row, 'stop')` after a failed launch stops the server.
-- [ ] **One launch in flight per row** (keeps clear of L-1, L-2 and L-5). Test: a second `launch` or `resume` of a row
+- [x] The host's `release(row, 'stop')` after a failed launch stops the server.
+- [x] **One launch in flight per row** (keeps clear of L-1, L-2 and L-5). Test: a second `launch` or `resume` of a row
       whose first has not settled rejects at once, starts no server, sends no frame and emits nothing; the first one still
       binds and returns. Once the first has settled, either way, and was released, the row can launch again. The host calls
       `release` for a launch that threw: test that the refused call's release does not stop the first one's server.
-- [ ] **One row per thread** (L-3, L-4 and L-6). Test: `resume` of a thread another row holds, whether that row is live or
+- [x] **One row per thread** (L-3, L-4 and L-6). Test: `resume` of a thread another row holds, whether that row is live or
       still starting, rejects with a sentence that says it is already open, and leaves the other row's server, connection
       and events alone. After that row is released, the same resume works. Two resumes of one thread in the same tick: one
       wins.
-- [ ] **`identity.bound` once per launch.** Test: `launch` and `resume` each emit it exactly once, with both ids, also when
+- [x] **`identity.bound` once per launch.** Test: `launch` and `resume` each emit it exactly once, with both ids, also when
       `thread/started` for the same thread arrives before or after the answer, and never again for the life of the session,
       a reconnect included.
-- [ ] **The thread id comes back from `launch` and `resume`** as `LaunchResult.nativeId` (L-5 and L-6). Test: it equals the
+- [x] **The thread id comes back from `launch` and `resume`** as `LaunchResult.nativeId` (L-5 and L-6). Test: it equals the
       id in the `thread/start` answer; an answer with no id rejects; an answer to `thread/resume` that names another thread
       rejects, and binds nothing.
-- [ ] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
-- [ ] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then `--` and the
+- [x] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
+- [x] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then `--` and the
       prompt. Without `--` a prompt that starts with a dash is read as a flag (recheck, R3).
-- [ ] The manifest turns on `resume`, `launch.effort`, the three postures, `usage: 'live'` and
-      `toolRestriction: 'sandbox'`. `answersApprovals` stays off until pull request 3.
+- [x] The manifest turns on `resume`, `launch.effort`, the postures `ask` and `bypass`, `usage: 'live'` and
+      `toolRestriction: 'sandbox'`. `read-only` is mapped but not offered: its approval policy waits for the operator. `answersApprovals` stays off until pull request 3.
 
 ### Task 2.4: State, and its way to the dot
 
-**Produces:** `createThreadFold()` in `thread-events.ts`: `(n: CodexNotification) => AdapterEvent[]`; and
-`observeRouted(routed: RoutedEvent)` in the hub, added as a router sink.
+**Produces:** `createThreadFold()` in `thread-events.ts`: `fold(n: CodexNotification)` and `status(threadStatus)` give
+`AdapterEvent[]`, and `activeTurn()` the running turn's id; and `observeRouted(routed, getWindow, keyOf)` in the hub,
+added as a router sink.
 
 | Notification                                              | State                           |
 | --------------------------------------------------------- | ------------------------------- |
@@ -281,13 +287,16 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
 | `systemError`, or `turn/completed` with `failed`          | `failed`, with `provider.error` |
 | `notLoaded`, or the connection is lost                    | `unknown`                       |
 
-- [ ] The recorded S3 transcript folds to working, needs-input, working, idle, with no repeated state.
-- [ ] The `thread/resume` answer's `thread.status` goes through the same fold, after a resume and after a reconnect: a
+A failed turn says `systemError` first and its reason after, in `error` and `turn/completed` (seen on 0.180.0, 5 of 5). So
+inside a turn `failed` waits for the reason, and is told once.
+
+- [x] The recorded S3 transcript folds to working, needs-input, working, idle, with no repeated state.
+- [x] The `thread/resume` answer's `thread.status` goes through the same fold, after a resume and after a reconnect: a
       client that joins a running thread gets no `thread/status/changed` (recheck, R6).
-- [ ] A notification of another thread, a subagent's, changes nothing here: only the session's own thread sets its state.
-- [ ] `usageLimitExceeded` and `rateLimitExceeded` map to `rate_limit`, `serverOverloaded` to `overloaded`,
+- [x] A notification of another thread, a subagent's, changes nothing here: only the session's own thread sets its state.
+- [x] `usageLimitExceeded` and `rateLimitExceeded` map to `rate_limit`, `serverOverloaded` to `overloaded`,
       `unauthorized` to `auth`, the spend limits to `billing`, any other to `unknown`.
-- [ ] The hub stores and forwards the state of a client that has no hook source, once. A client with hooks still goes
+- [x] The hub stores and forwards the state of a client that has no hook source, once. A client with hooks still goes
       through `ingestHook` only: `tests/golden-corpus-events.test.ts` passes unedited.
 
 ### Task 2.5: Tokens in the footer
@@ -295,25 +304,25 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
 `thread/tokenUsage/updated` arrives once per model response: `last` is that response and `total` the whole thread (F1
 S7).
 
-- [ ] `turn.completed` carries `total` as `usage` with `scope: 'session'`.
-- [ ] `telemetry.updated` carries the context window and `last.totalTokens / modelContextWindow` as the percentage; with
+- [x] `turn.completed` carries `total` as `usage` with `scope: 'session'`.
+- [x] `telemetry.updated` carries the context window and `last.totalTokens / modelContextWindow` as the percentage; with
       no window it sends no percentage, never a guess.
-- [ ] The telemetry store gains `ingestAdapter(address, reading)`. Codex's rate limits never mix with Claude's in the
+- [x] The telemetry store gains `ingestAdapter(key, event)`, by the key the row has now. Codex's rate limits never mix with Claude's in the
       fleet figure: they are account-wide per client (ADR-0028 §8).
-- [ ] After a resume, Codex sends `thread/tokenUsage/updated` at once with the thread's `total` so far (recheck, S8). It
+- [x] After a resume, Codex sends `thread/tokenUsage/updated` at once with the thread's `total` so far (recheck, S8). It
       is the count the next turn starts from, never tokens of a turn.
-- [ ] The footer shows the tokens of the turn: `total` now minus `total` when the turn started, computed above the
+- [x] The footer shows the tokens of the turn: `total` now minus `total` when the turn started, computed above the
       adapter line (ADR-0028 §3), never by adding up `last`. `SessionTelemetry` and the footer have no token field today: write the chip
       in `design.md` §6 first, then both locale files.
 
 ### Task 2.6: Interrupt, release and a server that dies
 
-- [ ] `interrupt` sends `turn/interrupt { threadId, turnId }` for the active turn, and nothing when none runs.
-- [ ] `release(ref, why)` closes the connection and lets go of the server, for `stop` and `park`; `servers()` is empty
+- [x] `interrupt` sends `turn/interrupt { threadId, turnId }` for the active turn, and nothing when none runs.
+- [x] `release(ref, why)` closes the connection and lets go of the server, for `stop` and `park`; `servers()` is empty
       after it, and a second call does nothing.
-- [ ] After `release(ref, 'park')`, `resume` starts a new server and the same thread id is bound.
-- [ ] A server that exits on its own emits `provider.error { kind: 'disconnected' }` and `unknown`, once.
-- [ ] A live pass in a scratch home with the mock model (extend `evals/t545-codex/`): start two sessions together, run a
+- [x] After `release(ref, 'park')`, `resume` starts a new server and the same thread id is bound.
+- [x] A server that exits on its own emits `provider.error { kind: 'disconnected' }` and `unknown`, once.
+- [x] A live pass in a scratch home with the mock model (extend `evals/t545-codex/`): start two sessions together, run a
       turn, close, resume with history, and count the processes left (zero).
 
 **Acceptance criteria** (mission step 2):
@@ -441,6 +450,9 @@ terminal's won. Both are the operator's own clicks.
       binding asks again. The 10 minutes are this plan's choice: a start costs about 50 ms and 80 MB (F1 S10), and a
       fresh Codex home fetches its plugin list.
 - [ ] A session with no turn yet keeps its row, which comes from the binding.
+- [ ] Once Codex is listed, a running row is re-keyed to its thread id. Move its task state in the hub and its record in
+      the telemetry store to the new key in `pty:rekey`, before the renderer asks `hooks:stateFor`. Until then no Codex row
+      is ever re-keyed. Test: the dot and the token chip stay through the move.
 
 ### Task 4.2: Fork, only if a test proves it
 

@@ -34,20 +34,23 @@ export const CODEX_TESTED_RANGE = { min: '0.180.0', max: '0.180.0' } as const
 /** The subcommands whose own help is part of the snapshot (the top level is always read). */
 export const CODEX_SURFACE_SUBCOMMANDS = ['app-server', 'resume'] as const
 
-const LAUNCH = 'providers/codex/adapter.ts (launch, T545 F5)'
+const SERVER = 'providers/codex/server-spec.ts'
 const RPC = 'providers/codex/rpc-client.ts, from the adapter'
 
 export const CODEX_DECLARED_FLAGS: readonly DeclaredFlag<CodexGate>[] = [
-  { flag: '--remote', usedBy: `${LAUNCH}: the TUI attaches to Harnu's server`, gates: ['resume'] },
-  { flag: '--config', usedBy: `${LAUNCH}: Harnu's settings on its server` },
-  { flag: '-c', usedBy: `${LAUNCH}: Harnu's settings on its server` },
-  { flag: '--listen', usedBy: `${LAUNCH}: \`app-server --listen unix://…\`` },
+  // Harnu's settings go in the thread's parameters, never as `-c` on a command line.
+  { flag: '--remote', usedBy: `${SERVER}: the TUI attaches to Harnu's server`, gates: ['resume'] },
+  { flag: '--listen', usedBy: `${SERVER}: \`app-server --listen unix://…\`` },
   { flag: '--version', usedBy: 'providers/codex/probe.ts (version probe)' }
 ]
 
 export const CODEX_DECLARED_COMMANDS: readonly DeclaredCommand<CodexGate>[] = [
-  { command: 'app-server', usedBy: `${LAUNCH}: the server Harnu starts` },
-  { command: 'resume', usedBy: `${LAUNCH}: resume in the TUI`, gates: ['resume'] },
+  { command: 'app-server', usedBy: `${SERVER}: the server Harnu starts` },
+  {
+    command: 'resume',
+    usedBy: `${SERVER}: the TUI opens a new or an old session`,
+    gates: ['resume']
+  },
   {
     command: 'app-server generate-json-schema',
     usedBy: 'scripts/provider-drift/codex-drift.ts: the protocol surface'
@@ -122,8 +125,13 @@ export interface BehaviourPin {
   recheck: string
 }
 
-const STUDY = 'docs/studies/T545-F1-codex-app-server-spike.md (T545-F1, on 0.174.0)'
+const STUDY =
+  'docs/studies/T545-F1-codex-app-server-spike.md (T545-F1, on 0.174.0), again in ' +
+  'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.180.0)'
+const RECHECKED = 'docs/studies/T545-F5-codex-0.180-recheck.md (T545-F5, on 0.180.0)'
 const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
+const RECHECK_R =
+  'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
 export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
@@ -152,5 +160,44 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     claim: 'The app-server speaks WebSocket over its Unix socket.',
     evidence: `${STUDY}, the transport`,
     recheck: RECHECK
+  },
+  {
+    id: 'effort-in-config',
+    claim:
+      '`config: { model_reasoning_effort }` on `thread/start` and `thread/resume` sets the effort.',
+    evidence: `${RECHECKED}, R2`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'prompt-after-dashes',
+    claim: '`codex --remote … resume <id> -- <prompt>` runs the prompt once, on that thread.',
+    evidence: `${RECHECKED}, R3`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'posture-survives-attach',
+    claim: 'The `approvalPolicy` and `sandbox` Harnu sets hold after the terminal attaches.',
+    evidence: `${RECHECKED}, R4`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'quiet-until-resumed',
+    claim:
+      'A new connection hears of a thread, a pending request included, only after `thread/resume`.',
+    evidence: `${RECHECKED}, R6`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'total-after-resume',
+    claim:
+      'After `thread/resume` Codex sends `thread/tokenUsage/updated` with the count so far, before any turn.',
+    evidence: `${RECHECKED}, S8`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'subagent-thread-id',
+    claim: 'What a subagent does is told under its own thread id, never the parent’s.',
+    evidence: `${RECHECKED}, R8`,
+    recheck: RECHECK_R
   }
 ]
