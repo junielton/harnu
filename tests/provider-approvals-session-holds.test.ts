@@ -647,6 +647,115 @@ describe('a session whose id Harnu learns only after its process started', () =>
   )
 })
 
+describe('a row started again, whose new process has no id yet', () => {
+  /** The row runs a process that has reported no id; `bind` reports it. */
+  async function startAgain(row: string) {
+    unboundNext = true
+    const starting = await start(row)
+    return { ...(await starting.wire()), row, bind: starting.bind }
+  }
+  const names = ['native id', 'row and native id', 'row'] as const
+  const refOf = (name: (typeof names)[number], row: string, nativeId: string): Ref =>
+    name === 'row'
+      ? { harnuSessionId: row }
+      : name === 'native id'
+        ? { nativeId }
+        : { harnuSessionId: row, nativeId }
+
+  it.each(
+    names.flatMap((name) => (['closed', 'exited'] as const).map((previous) => ({ name, previous })))
+  )('its previous session ($previous) asks, by its $name', async ({ name, previous }) => {
+    const row = newRow()
+    const old = await open(row)
+    close(old)
+    if (previous === 'exited') old.exit()
+    const p = await startAgain(row)
+    askAs(refOf(name, row, old.native), 'late')
+    await expectNoneAnswerable('late')
+    p.bind()
+    ask(p.native, 'running')
+    expect(shown()).toEqual(['running'])
+    await expectNoneAnswerable('late')
+  })
+
+  it.each(
+    names.flatMap((name) =>
+      (['handshake', 'spawn'] as const).flatMap((at) =>
+        [false, true].map((bound) => ({ name, at, bound }))
+      )
+    )
+  )(
+    'its failed launch asks, by its $name, failed at its $at, id bound first: $bound',
+    async ({ name, at, bound }) => {
+      const failing = await start(newRow())
+      if (bound) failing.bind()
+      await failing.failAt(at)
+      const p = await startAgain(failing.row)
+      askAs(refOf(name, failing.row, failing.native), 'late')
+      await expectNoneAnswerable('late')
+      p.bind()
+      ask(p.native, 'running')
+      expect(shown()).toEqual(['running'])
+      await expectNoneAnswerable('late')
+    }
+  )
+
+  it('its failed launch asks by its row once the new process has its id', async () => {
+    const failing = await start(newRow())
+    await failing.failAt('handshake')
+    const p = await open(failing.row)
+    askAs({ harnuSessionId: failing.row }, 'late')
+    ask(p.native, 'running')
+    expect(shown()).toEqual(['running'])
+    await expectNoneAnswerable('late')
+  })
+
+  it('its previous process ended with no id and asks by its row', async () => {
+    const row = newRow()
+    const old = await startAgain(row)
+    close(old)
+    old.exit()
+    await startAgain(row)
+    askAs({ harnuSessionId: row }, 'late')
+    await expectNoneAnswerable('late')
+  })
+
+  it("its id comes while another row's resume of that session is in flight, which then fails", async () => {
+    const p = await startAgain(newRow())
+    const failing = await start(newRow(), p.native)
+    p.bind()
+    ask(p.native, 'mine')
+    await failing.failAt('handshake')
+    ask(p.native, 'mine, later')
+    expect(shown()).toEqual(['mine', 'mine, later'])
+    p.exit()
+    expect(rows()).toEqual([])
+  })
+})
+
+describe('requests that wait for a launch', () => {
+  it('a closed session resumed by another row shows what it asked while it started', async () => {
+    const old = await open(newRow())
+    close(old)
+    old.exit()
+    const resuming = await start(newRow(), old.native)
+    ask(old.native, 'early')
+    expect(shown()).toEqual([])
+    await resuming.wire()
+    expect(shown()).toEqual(['early'])
+  })
+
+  it('a cancel takes only the request it names', async () => {
+    const starting = await start(newRow())
+    starting.bind()
+    ask(starting.native, 'cancelled')
+    ask(starting.native, 'kept')
+    cancel(starting.native, 'cancelled')
+    await starting.wire()
+    expect(shown()).toEqual(['kept'])
+  })
+})
+
 describe('two launches of one row that both run', () => {
   it('the end of one leaves the row bound to the other, with its requests', async () => {
     const row = newRow()
