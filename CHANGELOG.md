@@ -48,6 +48,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The dot of a new tab is now to the left of its name,** where a session's status dot is, in place of the tab's icon. Session tabs show it too: an idle session's dot turns accent.
 - **Groundwork for agent clients that ask for approvals over their own connection:** a request waits in **Needs you** only while Harnu runs the session that asked. One from a session you closed, or from a start that failed, no longer leaves a row you could still allow. Nothing is visible yet: no client asks this way until Codex CLI support lands.
 
+### Fixed
+
+- A session you close, dismiss or restart while it is still starting, or whose folder goes away meanwhile, no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
+
 ## 2026-12-28
 
 ### Added

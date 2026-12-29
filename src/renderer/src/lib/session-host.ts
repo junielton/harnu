@@ -40,7 +40,6 @@ import { useSessionsStore } from '../stores/sessions'
 import { getMcpApi } from '../stores/command-dispatch'
 import { resolveSpawnSpec } from '../components/spawn-spec'
 import { useThemeStore } from '../stores/theme'
-import { useClientsStore } from '../stores/clients'
 import { useUiStore } from '../stores/ui'
 import { usePrStackStore } from '../stores/pr-stack'
 import { parseGithubPrUrl } from '../../../main/github-remote'
@@ -154,10 +153,17 @@ interface Host {
 /** Every live terminal, keyed by session id. */
 const liveTerminals = new Map<string, LiveTerminal>()
 
-/** A create in flight. A close marks it: it then starts nothing, and kills what main answers. */
+/**
+ * A create in flight: its launch can take seconds, and its row can go away meanwhile. A close marks
+ * it: it then starts nothing, and kills what main answers.
+ */
 interface PendingCreate {
   closed: boolean
   done: Promise<LiveTerminal | undefined>
+  /** The id main knows the launch by. */
+  launchedAs: string
+  /** The id its row took while it started (T545 F5). */
+  movedTo?: string
 }
 
 /** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
@@ -500,7 +506,7 @@ function createOnce(
 ): Promise<LiveTerminal | undefined> {
   const prior = creatingTerminals.get(sessionId)
   if (prior && !prior.closed) return prior.done
-  const state = { closed: false }
+  const state: Omit<PendingCreate, 'done'> = { closed: false, launchedAs: sessionId }
   const start = (): Promise<LiveTerminal | undefined> =>
     createLiveTerminal(sessionId, into, state, wakeGesture)
   const pending: PendingCreate = Object.assign(state, {
@@ -508,7 +514,8 @@ function createOnce(
   })
   creatingTerminals.set(sessionId, pending)
   void pending.done.finally(() => {
-    if (creatingTerminals.get(sessionId) === pending) creatingTerminals.delete(sessionId)
+    const key = pending.movedTo ?? sessionId
+    if (creatingTerminals.get(key) === pending) creatingTerminals.delete(key)
   })
   return pending.done
 }
@@ -516,9 +523,11 @@ function createOnce(
 async function createLiveTerminal(
   sessionId: string,
   into: Host,
-  pending: { closed: boolean },
+  pending: Omit<PendingCreate, 'done'>,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
+  // A second start can be closed while it waits for the first one to answer.
+  if (pending.closed) return undefined
   // Before the first await, and before the xterm: the light is up in the tick that asked.
   const bootId = startBoot(sessionId)
   let live: LiveTerminal | undefined
@@ -536,7 +545,7 @@ async function buildLiveTerminal(
   sessionId: string,
   into: Host,
   bootId: number | undefined,
-  pending: { closed: boolean },
+  pending: Omit<PendingCreate, 'done'>,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
   const sessions = useSessionsStore()
@@ -577,10 +586,7 @@ async function buildLiveTerminal(
   }
 
   // Pure spawn decision (kind + claudeSessionId + one-shot bootOverride), see `spawn-spec.ts`.
-  const client = useClientsStore().infoFor(sessionEntry?.provider)
-  const spec = resolveSpawnSpec(sessionEntry, sessionId, {
-    returnsOwnId: client?.manifest?.mintsSessionId === false
-  })
+  const spec = resolveSpawnSpec(sessionEntry, sessionId)
   const cwd = sessionEntry?.projectPath
 
   // BUG-59: start the agent correlation window at the moment the PTY spawns, not at enqueue.
@@ -636,10 +642,36 @@ async function buildLiveTerminal(
     return undefined
   }
 
+  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
   const live = wireLiveTerminal(sessionId, t, ptyId, into, bootId)
   launched(false)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
+  if (pending.movedTo !== undefined) moveLiveTerminal(live, pending.movedTo)
   return live
+}
+
+/** Let go of a terminal that is still on its way: main starts nothing for it. False when there is none. */
+function dropCreating(sessionId: string): boolean {
+  const pending = creatingTerminals.get(sessionId)
+  if (!pending || pending.closed) return false
+  pending.closed = true
+  window.api.ptyCancelCreate(pending.launchedAs)
+  return true
+}
+
+/** A synthetic got its real uuid (U-1.6): move the same live terminal under the new key. */
+function moveLiveTerminal(live: LiveTerminal, toId: string): void {
+  const sessions = useSessionsStore()
+  const fromId = live.sessionId
+  liveTerminals.delete(fromId)
+  liveTerminals.set(toId, live)
+  live.sessionId = toId
+  sessions.unregisterLiveSession(fromId)
+  sessions.registerLiveSession(toId)
+  rekeyInjectionWatchdog(fromId, toId)
+  unregisterWriter(fromId)
+  registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
+  window.api.ptyRekey(fromId, toId)
 }
 
 /**
@@ -1381,7 +1413,7 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   const otherSelected = !!selected && selected !== live.sessionId
   if (live.hostId === hostId && host.primary && !onStrip && !otherSelected) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
-  sessions.clearHibernated(sessionId)
+  sessions.clearHibernated(live.sessionId)
 }
 
 /** The session whose terminal is in host `hostId` right now, or null. */
@@ -1507,16 +1539,15 @@ export function installSessionHost(): void {
     // Before the early return: a boot that failed has a record and no terminal.
     boots.delete(sessionId)
     // No terminal yet: the launch is still being prepared, and must not end up running (D3-1).
-    const pending = creatingTerminals.get(sessionId)
-    if (pending) {
-      pending.closed = true
-      window.api.ptyCancelCreate(sessionId)
-    }
+    dropCreating(sessionId)
     const live = liveTerminals.get(sessionId)
     if (!live) return
     disposeLiveTerminal(live)
     liveTerminals.delete(sessionId)
   })
+
+  // Rows that went away with their folder: a start nobody can see any more is let go.
+  sessions.registerRowsGoneHandler((ids) => ids.forEach(dropCreating))
 
   /**
    * Restart a session's `claude` (`reloadSession`): dispose, and respawn right away when it is
@@ -1524,7 +1555,12 @@ export function installSessionHost(): void {
    */
   sessions.registerReloadHandler(async (sessionId: string) => {
     const live = liveTerminals.get(sessionId)
-    const shownIn = live?.hostId ?? null
+    let shownIn = live?.hostId ?? null
+    if (!live && creatingTerminals.has(sessionId)) {
+      // Still starting: start it over where it is asked for. Out of sight it is new already.
+      shownIn = [...hosts.values()].find((h) => h.want === sessionId)?.id ?? null
+      if (shownIn) dropCreating(sessionId)
+    }
     if (live) {
       disposeLiveTerminal(live)
       liveTerminals.delete(sessionId)
@@ -1546,24 +1582,23 @@ export function installSessionHost(): void {
     sessions.markHibernated(sessionKey)
   })
 
-  // A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
   sessions.registerMigrateHandler((fromId: string, toId: string) => {
     const live = liveTerminals.get(fromId)
-    if (!live) return
-    liveTerminals.delete(fromId)
-    liveTerminals.set(toId, live)
-    live.sessionId = toId
+    const pending = creatingTerminals.get(fromId)
+    const starting = pending !== undefined && !pending.closed
+    if (!live && !starting) return
     const boot = boots.get(fromId)
     if (boot) {
       boots.delete(fromId)
       boots.set(toId, boot)
     }
-    sessions.unregisterLiveSession(fromId)
-    sessions.registerLiveSession(toId)
-    rekeyInjectionWatchdog(fromId, toId)
-    unregisterWriter(fromId)
-    registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
-    window.api.ptyRekey(fromId, toId)
+    if (live) moveLiveTerminal(live, toId)
+    else if (starting) {
+      // Moved once it is there: main still knows it by the id it was launched with.
+      pending.movedTo = toId
+      creatingTerminals.delete(fromId)
+      creatingTerminals.set(toId, pending)
+    }
     for (const host of hosts.values()) {
       if (host.want !== fromId) continue
       host.want = toId

@@ -2667,16 +2667,21 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     }
   })
 
-  it('T545 F5: a folder that goes away names its rows, so one that is starting is let go', async () => {
+  // BUG-13: only once nothing runs or starts in it; until then the folder and its rows stay.
+  it('T545 F5: a folder that goes away names its rows', async () => {
     const store = useSessionsStore()
     await store.init()
     const gone: string[][] = []
     store.registerRowsGoneHandler((ids) => gone.push(ids))
     const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
     store.onFolderRemoved({ path: ALPHA })
+    expect(gone).toEqual([])
+    store.beginLaunch(row)(true)
+    store.onFolderRemoved({ path: ALPHA })
     expect(gone).toEqual([[row]])
     await flushDebounce()
     const again = store.createNewSession(ALPHA)!
+    store.beginLaunch(again)(true)
     cb.onProjectRemoved!({ slug: encodePathToSlug(ALPHA) })
     expect(gone).toEqual([[row], [again]])
   })

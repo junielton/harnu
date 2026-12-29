@@ -118,6 +118,7 @@ describe('Codex CLI contract', () => {
       'posture-survives-attach',
       'quiet-until-resumed',
       'total-after-resume',
+      'running-turn-listed',
       'subagent-thread-id'
     ])
     // Every one was seen on the tested version, not only on the spike's.

@@ -737,6 +737,11 @@ describe('the tokens of a turn, across a lost connection', () => {
     await tick()
     usage(1_300)
     expect(turnTokens()).toBe(300)
+    await adapter.interrupt!({ harnuSessionId: 'row-1' })
+    expect(server.frames.findLast((f) => f.method === 'turn/interrupt')?.params).toEqual({
+      threadId: 'thr-1',
+      turnId: 't2'
+    })
   })
 
   it('interrupt stops the turn that runs now, not the one that was lost', async () => {

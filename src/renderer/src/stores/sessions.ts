@@ -363,6 +363,10 @@ export interface Session {
    * the binding is spent when the process ends and the row may be opened again after that.
    */
   boundNativeId?: string
+  /** T545 F5: that id came from the client, so it names a session that exists. */
+  idFromClient?: boolean
+  /** T545 F5: a terminal started for this new row, so its first prompt may have run. */
+  launched?: boolean
   /**
    * For synthetic sessions created via `createForkedSession`: the
    * `sessionId` of the source session this fork branches from. Read by
@@ -1569,6 +1573,23 @@ export const useSessionsStore = defineStore('sessions', () => {
     return () => {
       closeHandlers.delete(fn)
     }
+  }
+
+  /** Told the rows that left the model with their folder, not closed one by one (T545 F5). */
+  const rowsGoneHandlers = new Set<(sessionIds: string[]) => void>()
+
+  function registerRowsGoneHandler(fn: (sessionIds: string[]) => void): () => void {
+    rowsGoneHandlers.add(fn)
+    return () => {
+      rowsGoneHandlers.delete(fn)
+    }
+  }
+
+  /** Drop a folder and its rows from the live model. */
+  function dropFolder(idx: number): void {
+    const [folder] = folders.value.splice(idx, 1)
+    const ids = folder?.sessions.map((s) => s.sessionId) ?? []
+    for (const fn of rowsGoneHandlers) fn(ids)
   }
 
   /**
@@ -4178,12 +4199,14 @@ export const useSessionsStore = defineStore('sessions', () => {
 
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
     // A dead one (completed/failed) is skipped — see doc comment above. A synthetic of another
-    // client is never the answer to this one's ask (T545 D3).
+    // client is never the answer to this one's ask (T545 D3). Neither is one whose client already named
+    // its session (T545 F5): it reads as new until the client lists it, but it is not blank.
     const existing = folder.sessions.find(
       (s) =>
         s.synthetic === true &&
         s.taskState !== 'completed' &&
         s.taskState !== 'failed' &&
+        s.idFromClient !== true &&
         s.provider === provider
     )
     if (existing) {
@@ -7022,12 +7045,13 @@ export const useSessionsStore = defineStore('sessions', () => {
    * (it is sent before the process exists); if the transcript's row is already in the model, the
    * row named by the binding takes it now.
    */
-  function applyIdentityBound(key: string, sid: string): void {
+  function applyIdentityBound(key: string, sid: string, idFromClient: boolean): void {
     if (typeof key !== 'string' || typeof sid !== 'string' || key === sid) return
     bindIdentity(key, sid)
     const row = findSessionById(key)
     if (!row || row.synthetic !== true) return
     row.boundNativeId = sid
+    row.idFromClient = idFromClient
     const landed = findSessionById(sid)
     if (!landed || landed.synthetic === true) return
     const c = claimFor(sid)
@@ -7182,7 +7206,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     const holds = folders.value[idx]?.sessions.some((s) =>
       isRunningSession(s, livePtySessionIds.value)
     )
-    if (idx !== -1 && !holds) folders.value.splice(idx, 1)
+    if (idx !== -1 && !holds) dropFolder(idx)
     if (selectedId.value) {
       const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
       if (!stillExists) selectedId.value = null
@@ -7351,7 +7375,7 @@ export const useSessionsStore = defineStore('sessions', () => {
           if (folder && isRunningFolder(folder, buildClassifyCtx())) void reloadModelDebounced()
           else if (folder) {
             const idx = folders.value.indexOf(folder)
-            if (idx !== -1) folders.value.splice(idx, 1)
+            if (idx !== -1) dropFolder(idx)
           }
           if (selectedId.value) {
             const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
@@ -7634,7 +7658,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // Subscribed before the pull, so a binding sent meanwhile is not lost; the pull only adds.
     if (typeof window.api.onIdentityBound === 'function') {
       cleanupFns.push(
-        window.api.onIdentityBound((b) => applyIdentityBound(b.harnuSessionId, b.nativeId))
+        window.api.onIdentityBound((b) =>
+          applyIdentityBound(b.harnuSessionId, b.nativeId, b.idFromClient)
+        )
       )
     }
     // T545 C5: "no signal" and `unknown`, streamed as they flip; the pull re-hydrates a reload.
@@ -7656,7 +7682,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       void window.api
         .identityBindings()
         .then((list) => {
-          for (const b of list ?? []) applyIdentityBound(b.harnuSessionId, b.nativeId)
+          for (const b of list ?? [])
+            applyIdentityBound(b.harnuSessionId, b.nativeId, b.idFromClient)
         })
         .catch(() => {})
     }
@@ -7894,6 +7921,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     registerMigrateHandler,
     takeOperatorPick,
     registerReloadHandler,
+    registerRowsGoneHandler,
     markSessionExited,
     beginLaunch,
     toggleFolder,

@@ -83,6 +83,7 @@ export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'thread/list', usedBy: f5('the session listing') },
   { method: 'thread/loaded/list', usedBy: f5('the threads the server holds') },
   { method: 'thread/unsubscribe', usedBy: f5('letting a thread go') },
+  { method: 'thread/turns/list', usedBy: f5('the last turn, after a lost connection') },
   { method: 'turn/start', usedBy: `${RPC} (T545 F10): a message into a session` },
   { method: 'turn/interrupt', usedBy: f5('stopping a turn') }
 ]
@@ -192,6 +193,12 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     claim:
       'After `thread/resume` Codex sends `thread/tokenUsage/updated` with the count so far, before any turn.',
     evidence: `${RECHECKED}, S8`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'running-turn-listed',
+    claim: '`thread/turns/list` with `limit: 1` returns the last turn, also while it runs.',
+    evidence: `${RECHECKED}, adapter.mjs`,
     recheck: RECHECK_R
   },
   {
