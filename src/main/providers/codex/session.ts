@@ -358,7 +358,13 @@ export function openCodexSession(
   }
 
   function close(): Promise<void> {
-    silent = true
+    if (!silent) {
+      // Its open requests end here: the host keeps rows of a session that is opened again at once. What
+      // the session does now is the host's to say, so nothing is told of its state.
+      fold = undefined
+      approvals.drop()
+      silent = true
+    }
     closing ??= (async () => {
       offExit()
       client.close()

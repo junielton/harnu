@@ -43,8 +43,10 @@ export function createThreadFollow(deps: {
   read(threadId: string): Promise<unknown>
   opened(thread: OpenedThread): void
 }): ThreadFollow {
-  /** Counts what the terminal opened, so an answer that comes late never undoes a later move. */
-  let seen = 0
+  /** What was heard, in order, and the last of it that said where the terminal is: an answer that comes
+   *  late never undoes a later move, and a thread that is not the operator's undoes none. */
+  let heard = 0
+  let settled = 0
   /** thread → how many of Harnu's own joins still owe their snapshot. */
   const own = new Map<string, number>()
 
@@ -52,11 +54,11 @@ export function createThreadFollow(deps: {
     void own.set(threadId, Math.max(0, (own.get(threadId) ?? 0) + by))
 
   async function look(threadId: string): Promise<void> {
-    const mine = seen
+    const mine = ++heard
     const thread = obj(await deps.read(threadId))
-    if (mine === seen && isOperators(thread)) {
-      deps.opened({ id: threadId, kind: 'earlier', status: thread.status })
-    }
+    if (mine <= settled || !isOperators(thread)) return
+    settled = mine
+    deps.opened({ id: threadId, kind: 'earlier', status: thread.status })
   }
 
   return {
@@ -66,7 +68,7 @@ export function createThreadFollow(deps: {
         const thread = obj(p.thread)
         const { id, status } = thread
         if (typeof id !== 'string' || thread.threadSource !== 'user' || !isOperators(thread)) return
-        seen++
+        settled = ++heard
         deps.opened({ id, kind: thread.forkedFromId ? 'forked' : 'new', status })
         return
       }
@@ -77,15 +79,15 @@ export function createThreadFollow(deps: {
       const { threadId } = p
       if (!snapshot || typeof threadId !== 'string') return
       if (own.get(threadId)) return owed(threadId, -1)
-      seen++
+      if (threadId === deps.current()) settled = ++heard
       // Codex may not know it, or say nothing: the row stays where it is.
-      if (threadId !== deps.current()) look(threadId).catch(() => {})
+      else look(threadId).catch(() => {})
     },
     joining: (threadId) => owed(threadId, 1),
     notJoined: (threadId) => owed(threadId, -1),
     lost() {
       own.clear()
-      seen++
+      settled = ++heard
     }
   }
 }
