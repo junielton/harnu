@@ -924,23 +924,20 @@ describe('a server that dies', () => {
   })
 })
 
-describe('what Codex asks', () => {
-  it.each([
-    'item/tool/requestUserInput',
-    'mcpServer/elicitation/request',
-    'item/commandExecution/requestApproval',
-    'item/fileChange/requestApproval',
-    'item/permissions/requestApproval',
-    'something/of/tomorrow'
-  ])('%s gets no frame back: the operator answers in the terminal', async (method) => {
-    await adapter.launch(req('row-1'))
-    const [server] = codex.started
-    const sent = server.frames.length
-    server.ask(0, method, { threadId: 'thr-1', turnId: 'turn-1', itemId: 'i' })
-    await tick()
-    expect(server.frames).toHaveLength(sent)
-    expect(events.filter((e) => e.type.startsWith('approval'))).toEqual([])
-  })
+// The three requests the Inbox answers are in codex-session-approvals.test.ts.
+describe('what else Codex asks', () => {
+  it.each(['item/tool/requestUserInput', 'mcpServer/elicitation/request', 'something/of/tomorrow'])(
+    '%s gets no frame back: the operator answers in the terminal',
+    async (method) => {
+      await adapter.launch(req('row-1'))
+      const [server] = codex.started
+      const sent = server.frames.length
+      server.ask(0, method, { threadId: 'thr-1', turnId: 'turn-1', itemId: 'i' })
+      await tick()
+      expect(server.frames).toHaveLength(sent)
+      expect(events.filter((e) => e.type.startsWith('approval'))).toEqual([])
+    }
+  )
 })
 
 describe('interrupt', () => {

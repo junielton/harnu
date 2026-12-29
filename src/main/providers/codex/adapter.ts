@@ -63,7 +63,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   instructionInjection: 'none', // 'append' after F5
   mcpRegistration: 'none', // 'launch' after F5
   headless: false, // F9
-  answersApprovals: false, // F5, through F2's event rows
+  answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
   externalSessions: 'none', // 'all' after F5 (D-7)
   receivesMessages: false, // F10
   subagents: 'none',
@@ -209,6 +209,9 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     resume: (req) => open(req, req.nativeId),
     async interrupt(ref): Promise<void> {
       await sessions.find(ref)?.interrupt()
+    },
+    async answerApproval(ref, requestId, answer) {
+      return sessions.find(ref)?.answer(requestId, answer) ?? 'expired'
     },
     release: (ref) => sessions.release(ref)
   }

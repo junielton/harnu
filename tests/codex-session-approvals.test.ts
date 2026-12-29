@@ -27,7 +27,7 @@ beforeEach(async () => {
 afterEach(() => h.adapter.dispose())
 
 const rows = () => h.of('approval.requested')
-const gone = (): string[] => h.of('approval.resolved').map((e) => `${e.requestId}:${e.outcome}`)
+const gone = (): string[] => h.of('approval.resolved').map((e) => `${e.requestId}:${e.by}`)
 const answer = (requestId: string, what: 'allow-once' | 'deny' | 'allow-always') =>
   h.adapter.answerApproval!(REF, requestId, what)
 async function asked(n = 1): Promise<string> {
@@ -171,7 +171,7 @@ describe('a lost connection', () => {
     s.askCommand(1, 'thr-1', { itemId: 'call_2' })
     const second = await asked(2)
     server.dropConnections()
-    expect(gone()).toEqual([`${rows()[0].requestId}:cancelled`, `${second}:cancelled`])
+    expect(gone().sort()).toEqual(['1:cancelled', '2:cancelled'])
     expect(await answer(second, 'allow-once')).toBe('expired')
     await tick(20)
     expect(s.answers()).toEqual([])

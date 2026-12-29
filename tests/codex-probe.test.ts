@@ -7,6 +7,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CODEX_MANIFEST_DEFAULTS } from '../src/main/providers/codex/adapter'
 import {
+  missingCodexDeclared,
+  type CodexSurface
+} from '../src/main/providers/codex/contract/surface'
+import snapshot from '../src/main/providers/codex/contract/surface.json'
+import {
   applyCodexGates,
   codexOffGates,
   createCodexProber,
@@ -115,6 +120,19 @@ describe('the Codex probe', () => {
       answersApprovals: false,
       launch: { effort: false, postures: [] }
     })
+  })
+
+  it.each([
+    ['serverRequests', 'item/commandExecution/requestApproval'],
+    ['serverRequests', 'item/fileChange/requestApproval'],
+    ['serverRequests', 'item/permissions/requestApproval'],
+    ['notifications', 'serverRequest/resolved']
+  ] as const)('answering from the Inbox is off without %s %s (T545 F5)', (list, method) => {
+    const surface = structuredClone(snapshot) as CodexSurface
+    surface.protocol[list] = surface.protocol[list].filter((m) => m !== method)
+    const gates = codexOffGates(missingCodexDeclared(surface))
+    expect(CODEX_MANIFEST_DEFAULTS.answersApprovals).toBe(true)
+    expect(applyCodexGates(CODEX_MANIFEST_DEFAULTS, gates).answersApprovals).toBe(false)
   })
 
   it('a failed probe falls back to the defaults, unchecked, and is not stored', async () => {
