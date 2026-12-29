@@ -15,6 +15,7 @@ import {
   zoomCanvasBy
 } from './canvas/canvas-graph'
 import { toX6Cells } from './canvas/canvas-cells'
+import { OWN_TITLE_ATTR } from './canvas/canvas-label'
 import CanvasViewControls from './canvas/CanvasViewControls.vue'
 import { readCanvasPalette } from './canvas/canvas-theme'
 import { buildMemoryGraphDocumentInSlices, memoryGraphView } from '../lib/memory-graph'
@@ -126,11 +127,18 @@ function hoverText(id: string): string | null {
   return `${t(`memoryPane.graph.kind.${kind}`)} · ${node.title}`
 }
 
+/** The canvas puts a cut label in `title`; marked, the node keeps the graph's text instead. */
+function setHoverTitle(container: Element, text: string): void {
+  container.setAttribute(OWN_TITLE_ATTR, '')
+  container.setAttribute('title', text)
+}
+
 function retitle(): void {
   if (!graph) return
   for (const node of graph.getNodes()) {
     const text = hoverText(node.id)
-    if (text) graph.findViewByCell(node)?.container.setAttribute('title', text)
+    const view = text ? graph.findViewByCell(node) : null
+    if (text && view) setHoverTitle(view.container, text)
   }
 }
 
@@ -163,7 +171,7 @@ function ensureGraph(): Graph {
   })
   graph.on('view:mounted', ({ view }) => {
     const text = view.cell.isNode() ? hoverText(view.cell.id) : null
-    if (text) view.container.setAttribute('title', text)
+    if (text) setHoverTitle(view.container, text)
   })
   graph.on('node:click', ({ node }) => void openPage(node.id))
   graph.on('scale', ({ sx }) => (zoomPct.value = Math.round(sx * 100)))
