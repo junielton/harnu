@@ -9,7 +9,8 @@
  *   listed once per read, not once per file.
  * - AC-2: concurrent `listMissionViews` calls for the same roots share one read.
  * - AC-3: hibernation does no synchronous file I/O for missions.
- * - AC-4: scale: 300 files of ~100 KB, a second read with no change reads no file.
+ * - AC-4: scale: 300 files of ~100 KB, a second read with no change reads no file (and is < 10 ms,
+ *   in the perf suite).
  * - AC-5: a change to a file shows on the next read.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -105,8 +106,8 @@ const spy = <T extends { mockRestore: () => void }>(s: T): T => {
 }
 
 describe('readAllMissions cache (AC-1, AC-4, AC-5)', () => {
-  // The time half of AC-4 (a warm read costs at most 10% of a cold one) is a wall-clock ratio, which
-  // load on the warm reads breaks: it lives in `tests/perf/mission-read-cache.perf.ts`.
+  // The time half of AC-4 (a warm read takes less than 10 ms) is a wall-clock budget, which load
+  // breaks: it lives in `tests/perf/mission-read-cache.perf.ts`.
   it('AC-4: a second read of 300 files of ~100 KB, with no change, reads no file and lists once', async () => {
     seed(300, 100_000)
     const { readAllMissions } = await import('../src/main/missions/store')
