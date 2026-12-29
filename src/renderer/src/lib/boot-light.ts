@@ -1,7 +1,7 @@
 /**
  * The boot light (design.md §6 "Boot light"): what a terminal pane shows while its CLI session boots.
- * This module holds the boot record's type, the light's outline and the lines under the chevron;
- * `session-host.ts` owns every record and `BootLight.vue` draws.
+ * This module holds the boot record's type, the light's outline, the lines and words of the skeleton and the
+ * height of its rows; `session-host.ts` owns every record and `BootLight.vue` draws.
  */
 
 import { TERMINAL_INSET } from './terminal-inset'
@@ -10,20 +10,15 @@ import { TERMINAL_INSET } from './terminal-inset'
 export interface SessionBoot {
   id: number
   done: boolean
+  /** The height of one of the terminal's rows, in CSS pixels: an estimate until the terminal draws. */
+  rowHeight: number
 }
 
-/** How long a boot lasts before the chevron and the lines show, so a fast one never flashes them. */
-export const BOOT_MARK_DELAY_MS = 150
+/** How long a boot lasts before the lines show, so a fast one never flashes them. */
+export const BOOT_LINES_DELAY_MS = 150
 
-/** When the layer goes if its fade never ends (a hidden group runs no transition). */
-export const BOOT_EXIT_FALLBACK_MS = 600
-
-/** The chevron's outline on a 24 unit grid: every corner has the same 1.2 radius, the inner one included. */
-export const CHEVRON_PATH =
-  'M9.8485 5.1515 L15.8485 11.1515 A1.2 1.2 0 0 1 15.8485 12.8485 L9.8485 18.8485 A1.2 1.2 0 0 1 8.1515 17.1515 L12.4545 12.8485 A1.2 1.2 0 0 0 12.4545 11.1515 L8.1515 6.8485 A1.2 1.2 0 0 1 9.8485 5.1515 Z'
-
-/** The part of that grid the chevron takes. */
-export const CHEVRON_VIEWBOX = '6 3 12 18'
+/** When the layer goes if its fade never ends (a hidden group runs no transition): past the longest fade. */
+export const BOOT_EXIT_FALLBACK_MS = 1200
 
 /** Two edges, in CSS pixels from the island's left. */
 export interface Span {
@@ -97,21 +92,23 @@ export function bootLightPath({ width, height, rule, tab, view }: BootShape): st
   return rounded([[xl, 1], [xr, 1], [xr, rule], ...terminal, ...rest])
 }
 
-/** The lines' row, in CSS pixels. */
-export const BOOT_LINE_ROW_PX = 20
-
 /** How long the lines take to be written, however many there are. */
 export const BOOT_LINES_WRITE_MS = 480
 
-/** The smallest body that has lines: under it there is no room to keep them clear of the chevron. */
-const BOOT_LINES_MIN = { width: 320, height: 260 }
-
-/** The bars' widths, one per row, in percent of the terminal inside its inset. 0 is an empty row. */
+/** The lines' widths, one per row, in percent of the terminal inside its inset. 0 is an empty row. */
 export const BOOT_LINE_WIDTHS = [
-  34, 0, 38, 0, 25, 14, 0, 62, 29, 0, 16, 11, 0, 27, 0, 48, 53, 0, 20, 13
+  58, 91, 84, 96, 43, 0, 77, 94, 88, 62, 97, 35, 0, 89, 71, 95, 82, 54, 0, 93, 68, 86, 97, 47
 ]
 
-/** One bar: where it is, how wide (percent) and when it is written, in ms. */
+/** The words a line is broken into, in CSS pixels, taken in order down the pane. */
+export const BOOT_WORD_WIDTHS = [63, 108, 45, 81, 135, 54, 90, 36, 117, 72, 99, 45, 144, 63, 81]
+
+const WORD_GAP = 8
+
+/** What is left of a row takes one more word only when it is wider than this. */
+const WORD_MIN = 16
+
+/** One line: its row, how wide (percent) and when it is written, in ms. */
 export interface BootLine {
   row: number
   width: number
@@ -119,23 +116,65 @@ export interface BootLine {
   duration: number
 }
 
-/** How many rows of lines a body of this size has: none when it is too small. */
-export function bootLineCount(width: number, height: number): number {
-  if (width < BOOT_LINES_MIN.width || height < BOOT_LINES_MIN.height) return 0
-  return Math.floor((height - TERMINAL_INSET.top) / BOOT_LINE_ROW_PX)
+/** One bar of a line, in CSS pixels from the left of the terminal's inset. */
+export interface BootWord {
+  row: number
+  x: number
+  width: number
 }
 
-/** The bars of `rows` rows, written one after the other at one speed, so a longer bar takes longer. */
+/** How many rows of `rowHeight` fit in a body this tall, under the terminal's top inset. */
+export function bootLineCount(height: number, rowHeight: number): number {
+  if (rowHeight <= 0) return 0
+  // The tolerance keeps a row that fits exactly when the row is not a whole number of pixels.
+  return Math.max(0, Math.floor((height - TERMINAL_INSET.top) / rowHeight + 1e-6))
+}
+
+/** The lines of `rows` rows, written one after the other at one speed, so a longer line takes longer. */
 export function bootLines(rows: number): BootLine[] {
-  const bars = Array.from({ length: rows }, (_, row) => ({
+  const lines = Array.from({ length: rows }, (_, row) => ({
     row,
     width: BOOT_LINE_WIDTHS[row % BOOT_LINE_WIDTHS.length]
-  })).filter((bar) => bar.width > 0)
-  const total = bars.reduce((sum, bar) => sum + bar.width, 0)
+  })).filter((line) => line.width > 0)
+  const total = lines.reduce((sum, line) => sum + line.width, 0)
   let written = 0
-  return bars.map((bar) => {
+  return lines.map((line) => {
     const delay = (BOOT_LINES_WRITE_MS * written) / total
-    written += bar.width
-    return { ...bar, delay, duration: (BOOT_LINES_WRITE_MS * bar.width) / total }
+    written += line.width
+    return { ...line, delay, duration: (BOOT_LINES_WRITE_MS * line.width) / total }
   })
+}
+
+/** The words of `lines` in a terminal `width` wide inside its inset. The last one of a line is cut at its end. */
+export function bootWords(lines: BootLine[], width: number): BootWord[] {
+  const words: BootWord[] = []
+  for (const line of lines) {
+    let x = 0
+    let left = Math.round((width * line.width) / 100)
+    while (left > WORD_MIN) {
+      const word = Math.min(left, BOOT_WORD_WIDTHS[words.length % BOOT_WORD_WIDTHS.length])
+      words.push({ row: line.row, x, width: word })
+      x += word + WORD_GAP
+      left -= word + WORD_GAP
+    }
+  }
+  return words
+}
+
+/**
+ * The height of a row before the terminal has a screen to read it from: the font's line box (1.32 times the
+ * size for the bundled font, at the terminal's line height of 1) in whole device pixels, as xterm snaps it.
+ */
+export function estimateRowHeight(fontSize: number, pixelRatio: number): number {
+  return Math.ceil(Math.round(fontSize * 1.32) * pixelRatio) / pixelRatio
+}
+
+/**
+ * The height of a row as the terminal draws it, or null while it draws none: its screen is exactly as tall as
+ * its rows, with the DOM and with the GPU renderer.
+ */
+export function drawnRowHeight(term: { element?: HTMLElement; rows: number }): number | null {
+  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen')
+  const height = screen ? parseFloat(screen.style.height) : NaN
+  return height > 0 && term.rows > 0 ? height / term.rows : null
 }

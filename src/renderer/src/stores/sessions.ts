@@ -3549,6 +3549,7 @@ export const useSessionsStore = defineStore('sessions', () => {
    * an open view out from under the operator.
    */
   function select(id: string): void {
+    operatorPick = id
     useUiStore().closeAllTakeovers()
     // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
     useTabsStore().releaseFolderView()
@@ -3556,6 +3557,16 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (folder) followFolderSelection(folder.path)
     selectedId.value = id
     selectedFolderPath.value = null
+  }
+
+  // The session `select` picked last, until the tab sync reads it. The app's own writes to `selectedId` never set it.
+  let operatorPick: string | null = null
+
+  /** Whether the operator picked `id` (`select`) since the last call: only then may its terminal take the keyboard. */
+  function takeOperatorPick(id: string | null): boolean {
+    const picked = id !== null && operatorPick === id
+    operatorPick = null
+    return picked
   }
 
   /**
@@ -4006,7 +4017,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       // tab forward; when the selection did change, its watcher already does, and the layout is written once. It is
       // loaded lazily: the tab sync reaches the terminal hosts (xterm), which the store's own imports stay clear of.
       if (unchanged)
-        void import('../lib/tab-sync').then((m) => m.showSessionTab(existing.sessionId))
+        void import('../lib/tab-sync').then((m) => m.showSessionTab(existing.sessionId, true))
       return existing.sessionId
     }
 
@@ -7579,6 +7590,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     registerCloseHandler,
     registerPutAwayHandler,
     registerMigrateHandler,
+    takeOperatorPick,
     registerReloadHandler,
     markSessionExited,
     toggleFolder,

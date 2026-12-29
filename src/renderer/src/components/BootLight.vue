@@ -1,20 +1,18 @@
 <script setup lang="ts">
 /**
  * The boot light (design.md §6 "Boot light"), drawn by a tab group over its island while the session it shows
- * boots: a light around the active tab and the terminal, the Harnu chevron in the centre and lines written
- * down the terminal behind it. It takes no clicks, focus or keys.
+ * boots: a light around the active tab and the terminal, and lines written down the terminal, one on each of
+ * its rows. It takes no clicks, focus or keys.
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   BOOT_EXIT_FALLBACK_MS,
-  BOOT_LINE_ROW_PX,
+  BOOT_LINES_DELAY_MS,
   BOOT_LINES_WRITE_MS,
-  BOOT_MARK_DELAY_MS,
-  CHEVRON_PATH,
-  CHEVRON_VIEWBOX,
   bootLightPath,
   bootLineCount,
   bootLines,
+  bootWords,
   type BootLine,
   type BootShape,
   type SessionBoot
@@ -27,12 +25,12 @@ const props = defineProps<{
   island: HTMLElement | null
 }>()
 
-/** Reduced motion: a still chevron and still lines, no light and no fade. Read once. */
+/** Reduced motion: still lines, no light and no fade. Read once. */
 const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
 // Mounted on a boot that already ended (the steady state of a live session): render nothing.
 const gone = ref(props.boot.done)
-const markOn = ref(false)
+const linesOn = ref(false)
 
 interface Measure {
   shape: BootShape
@@ -40,22 +38,25 @@ interface Measure {
 }
 const measured = shallowRef<Measure | null>(null)
 
-/** The bars still being written: their covers. A bar with none is drawn written. */
+/** The lines still being written: their covers. A line with none is drawn written. */
 const covers = shallowRef<BootLine[]>([])
-/** When the covers go: a little after the last bar, so the frame the animation started late is in. */
+/** When the covers go: a little after the last line, so the frame the animation started late is in. */
 const COVERS_GONE_MS = BOOT_LINES_WRITE_MS + 100
 
 const rows = computed(() => {
   const body = measured.value?.body
-  return body ? bootLineCount(body.width, body.height) : 0
+  return body ? bootLineCount(body.height, props.boot.rowHeight) : 0
 })
 const lines = computed(() => bootLines(rows.value))
+
+/** The lines are on screen: what decides how long the exit takes. */
+const written = computed(() => linesOn.value && lines.value.length > 0)
 
 // A row that leaves never comes back to be written, and a row that arrives has no cover.
 watch(rows, (count) => (covers.value = covers.value.filter((line) => line.row < count)))
 
 let writtenTimer: ReturnType<typeof setTimeout> | null = null
-let markTimer: ReturnType<typeof setTimeout> | null = null
+let linesTimer: ReturnType<typeof setTimeout> | null = null
 let exitTimer: ReturnType<typeof setTimeout> | null = null
 let resize: ResizeObserver | null = null
 let changes: MutationObserver | null = null
@@ -132,19 +133,19 @@ function follow(): void {
   measure()
 }
 
-/** 150 ms in: the chevron enters and the lines start being written. */
-function showMark(): void {
-  markOn.value = true
+/** 150 ms in: the lines start being written. */
+function showLines(): void {
+  linesOn.value = true
   if (still) return
   covers.value = lines.value
   writtenTimer = setTimeout(() => (covers.value = []), COVERS_GONE_MS)
 }
 
-/** Stop what is still to happen on screen. The covers stay as they are: gone early, they would show a bar. */
+/** Stop what is still to happen on screen. The covers stay as they are: gone early, they would show a line. */
 function clearEntry(): void {
-  if (markTimer !== null) clearTimeout(markTimer)
+  if (linesTimer !== null) clearTimeout(linesTimer)
   if (writtenTimer !== null) clearTimeout(writtenTimer)
-  markTimer = null
+  linesTimer = null
   writtenTimer = null
 }
 
@@ -162,7 +163,7 @@ function remove(): void {
 
 onMounted(() => {
   if (gone.value) return
-  markTimer = setTimeout(showMark, BOOT_MARK_DELAY_MS)
+  linesTimer = setTimeout(showLines, BOOT_LINES_DELAY_MS)
   follow()
 })
 
@@ -215,44 +216,46 @@ const backdrop = computed(() => {
   }
 })
 
-/** The box of the lines: the terminal inside its inset, as tall as their rows. */
+/** The box of the lines: the terminal inside its inset, as tall as its rows. */
 const linesBox = computed(() => ({
   top: `${TERMINAL_INSET.top}px`,
   left: `${TERMINAL_INSET.x}px`,
   right: `${TERMINAL_INSET.x}px`,
-  height: `${rows.value * BOOT_LINE_ROW_PX}px`
+  height: `${rows.value * props.boot.rowHeight}px`
 }))
 
 /** A bar is 8px high in the middle of its row. */
-const BAR = { top: 6, height: 8 }
+const BAR_HEIGHT = 8
+const barTop = (row: number): number =>
+  row * props.boot.rowHeight + (props.boot.rowHeight - BAR_HEIGHT) / 2
 
-/** The grey and the glow are seen only through the bars. Percent widths follow the pane by themselves. */
+/** The grey and the glow are seen only through the words. */
 const linesMask = computed(() => {
-  const rects = lines.value
+  const inset = (measured.value?.body.width ?? 0) - TERMINAL_INSET.x * 2
+  const rects = bootWords(lines.value, inset)
     .map(
-      (l) =>
-        `<rect y="${l.row * BOOT_LINE_ROW_PX + BAR.top}" width="${l.width}%" height="${BAR.height}" rx="4"/>`
+      (w) =>
+        `<rect x="${w.x}" y="${barTop(w.row)}" width="${w.width}" height="${BAR_HEIGHT}" rx="4"/>`
     )
     .join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">${rects}</svg>`
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
 })
 
-/** A cover is 1px bigger than its bar on every side, so no edge of the bar shows before its turn. */
+/**
+ * One cover over a whole line, 1px bigger than its bars so no edge shows before its turn. A percent width
+ * follows the pane by itself.
+ */
 function coverStyle(line: BootLine): Record<string, string> {
   return {
-    top: `${line.row * BOOT_LINE_ROW_PX + BAR.top - 1}px`,
+    top: `${barTop(line.row) - 1}px`,
     left: '-1px',
     width: `calc(${line.width}% + 2px)`,
-    height: `${BAR.height + 2}px`,
+    height: `${BAR_HEIGHT + 2}px`,
     animationDelay: `${line.delay}ms`,
     animationDuration: `${line.duration}ms`
   }
 }
-
-const chevronMask = `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${CHEVRON_VIEWBOX}"><path d="${CHEVRON_PATH}"/></svg>`
-)}")`
 </script>
 
 <template>
@@ -262,44 +265,30 @@ const chevronMask = `url("data:image/svg+xml,${encodeURIComponent(
     aria-hidden="true"
     data-boot-light
     :data-leaving="boot.done ? '' : undefined"
+    :data-written="written ? '' : undefined"
     @transitionend.self="faded"
   >
     <div
       v-if="backdrop"
-      class="boot-light-backdrop absolute flex items-center justify-center overflow-hidden bg-bg"
+      class="boot-light-backdrop absolute overflow-hidden bg-bg"
       :style="backdrop"
       data-boot-backdrop
     >
-      <!-- Before the chevron, so it stays in front of them. -->
-      <div v-if="markOn && lines.length" class="boot-lines absolute inset-0" data-boot-lines>
-        <div class="absolute" :style="linesBox">
-          <div
-            class="boot-lines-shape absolute inset-0 overflow-hidden bg-border"
-            :style="{ maskImage: linesMask }"
-            data-boot-shape
-          >
-            <div v-if="!still" class="boot-lines-glow" data-boot-glow />
-          </div>
-          <div
-            v-for="line in covers"
-            :key="line.row"
-            class="boot-lines-cover absolute bg-bg"
-            :style="coverStyle(line)"
-            data-boot-cover
-          />
-        </div>
-      </div>
-      <div v-if="markOn" class="boot-mark relative h-28 w-[75px] shrink-0" data-boot-mark>
-        <svg class="h-full w-full fill-accent" :viewBox="CHEVRON_VIEWBOX">
-          <path :d="CHEVRON_PATH" fill-opacity="0.28" />
-        </svg>
+      <div v-if="written" class="absolute" :style="linesBox" data-boot-lines>
         <div
-          v-if="!still"
-          class="boot-mark-shine absolute inset-0 overflow-hidden"
-          :style="{ maskImage: chevronMask }"
+          class="boot-lines-shape absolute inset-0 overflow-hidden bg-border"
+          :style="{ maskImage: linesMask }"
+          data-boot-shape
         >
-          <div class="boot-mark-sweep h-full" />
+          <div v-if="!still" class="boot-lines-glow" data-boot-glow />
         </div>
+        <div
+          v-for="line in covers"
+          :key="line.row"
+          class="boot-lines-cover absolute bg-bg"
+          :style="coverStyle(line)"
+          data-boot-cover
+        />
       </div>
     </div>
     <div

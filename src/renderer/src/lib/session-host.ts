@@ -72,7 +72,7 @@ import { useHelpersStore } from '../stores/helpers'
 import { i18n } from '../i18n'
 import { hostViews, sessionsOnScreen } from './visible-sessions'
 import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
-import type { SessionBoot } from './boot-light'
+import { drawnRowHeight, estimateRowHeight, type SessionBoot } from './boot-light'
 
 /**
  * Per-session live state. The Terminal, its PTY and its IPC cleanups stay alive even when the
@@ -203,18 +203,42 @@ function startBoot(sessionId: string): number | undefined {
     return undefined
   }
   const id = ++bootCounter
-  boots.set(sessionId, { id, done: false })
+  const size = useSettingsStore().terminalFontSize
+  const rowHeight = estimateRowHeight(size, window.devicePixelRatio || 1)
+  boots.set(sessionId, { id, done: false, rowHeight })
   return id
+}
+
+/** A boot by its own id, under the session id it has now. */
+function bootById(bootId: number): [string, SessionBoot] | undefined {
+  for (const entry of boots) if (entry[1].id === bootId) return entry
+  return undefined
 }
 
 /** End a boot. Found by its own id, so it still works after the session id changed. */
 function endBoot(bootId: number | undefined): void {
   if (bootId === undefined) return
-  for (const [sessionId, boot] of boots) {
-    if (boot.id !== bootId) continue
-    if (!boot.done) boots.set(sessionId, { id: bootId, done: true })
-    return
+  const [sessionId, boot] = bootById(bootId) ?? []
+  if (sessionId !== undefined && boot && !boot.done) boots.set(sessionId, { ...boot, done: true })
+}
+
+/**
+ * While the boot lasts, keep its row height at what `t` draws: the skeleton's lines sit on those rows, and a
+ * zoom or another screen changes them. Returns the read, for the moment the terminal is first sized.
+ */
+function followRowHeight(bootId: number | undefined, t: Terminal): () => void {
+  if (bootId === undefined) return () => {}
+  const read = (): void => {
+    const [sessionId, boot] = bootById(bootId) ?? []
+    // Over: nothing follows the terminal, and the fading lines stay where they are.
+    if (sessionId === undefined || !boot || boot.done) return drawing?.dispose()
+    const rowHeight = drawnRowHeight(t)
+    if (rowHeight !== null && rowHeight !== boot.rowHeight) {
+      boots.set(sessionId, { ...boot, rowHeight })
+    }
   }
+  const drawing = t.onRender?.(read)
+  return read
 }
 
 /**
@@ -487,6 +511,7 @@ async function buildLiveTerminal(
   const host = into.el
   const t = newTerminal()
   t.open(host)
+  const readRowHeight = followRowHeight(bootId, t)
   await nextTick()
 
   // Measure only once the bundled Nerd Font is loaded, or the cell width is the fallback's.
@@ -501,6 +526,7 @@ async function buildLiveTerminal(
   if (real && (real.cols !== t.cols || real.rows !== t.rows)) {
     t.resize(real.cols, real.rows)
   }
+  readRowHeight()
 
   const prefs = sessions.getPrefs(sessionId)
   const sessionEntry = sessions.allSessions.find((s) => s.sessionId === sessionId)
@@ -1297,7 +1323,11 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   }
   // A keyboard user walking a tab strip with the arrows keeps the focus there until Enter.
   const onStrip = (document.activeElement as Element | null)?.closest?.('[role="tablist"]')
-  if (live.hostId === hostId && host.primary && !onStrip) live.term.focus()
+  // BUG-21: nor from the selection. Another folder mounts on the session it showed last before the clicked one's tab
+  // comes forward; its `focusin` would select it. With none selected (a folder), the session shown is about to be (D-3).
+  const selected = sessions.selectedId
+  const otherSelected = !!selected && selected !== live.sessionId
+  if (live.hostId === hostId && host.primary && !onStrip && !otherSelected) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
   sessions.clearHibernated(sessionId)
 }

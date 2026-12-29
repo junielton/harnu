@@ -54,6 +54,7 @@ import {
   type MainToHost,
   type WindowToHost
 } from '../src/main/pty-host/protocol'
+import { ptyOutput } from './helpers/pty-output'
 import { handWorkers } from './helpers/screen-worker'
 
 const KIB = 1024
@@ -204,7 +205,7 @@ describe('the holds of a PTY', () => {
     const proc = h.spawned[0] as FakeProc
     const flood = (): void => {
       for (let i = 0; i < 400 && !proc.paused; i++) {
-        proc.emit('x'.repeat(64 * KIB))
+        proc.emit(ptyOutput(64 * KIB))
         vi.advanceTimersByTime(0)
       }
     }

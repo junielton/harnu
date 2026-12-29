@@ -17,10 +17,19 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A second sidebar, on the right.** `⌘⌥B` / `Ctrl+Alt+B`, or **View → Toggle Right Sidebar**, shows and hides it, also while a terminal has the focus. Drag its left edge to resize it, and double-click the edge to reset the width. It starts hidden, remembers its width and whether it is open, and hides with the left one while a tab group is expanded to the window. It is empty for now.
 
 ## 2026-12-22
+## 2026-12-28
 
-### Changed
+### Added
 
-- **A starting session's pane is less empty.** When the start takes more than a moment, grey lines are now written down the terminal behind the Harnu chevron, with a glow in your theme's accent colour going down them until Claude Code draws. A very small pane shows only the chevron, and with reduced motion the lines are still. At the first output the lines, the chevron and the light now fade out together, so the terminal comes up smoothly.
+- **A starting session's pane is no longer blank.** Clicking a session with no running process used to leave its pane empty until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment grey lines, broken into words and set on the terminal's own rows, are written down the pane with a soft glow going down them. At the first output the light and the lines dissolve into the text. They take no clicks or keys, and with reduced motion you get only still lines.
+
+## 2026-12-23
+
+### Fixed
+
+- **Clicking a session in another folder opens that session.** It could open the session the folder had shown last instead, when that one's terminal was still running. Clicking a session that isn't the selected one also gives it the keyboard, including when it sits in another split group.
+
+## 2026-12-22
 
 ### Fixed
 
@@ -29,12 +38,6 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
 - **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
 - **Toast buttons are lined up and easier to hit.** The action and the X sit on the same line as the toast's title, and both have a larger click area.
-
-## 2026-12-21
-
-### Added
-
-- **A light while a session starts.** Clicking a session with no running process used to leave its pane blank until Claude Code drew. A light in your theme's accent colour now runs around the session's tab and terminal, and when the start takes more than a moment the Harnu chevron appears in the centre. Both leave as soon as the first output arrives, so nothing covers the text. They take no clicks or keys, and with reduced motion you get only a still chevron.
 
 ## 2026-12-18
 
