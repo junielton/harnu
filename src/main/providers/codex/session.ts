@@ -10,12 +10,13 @@
  * its thread again. When it cannot, or the server ends on its own, the session says so once and stays
  * silent until the host lets go of it.
  *
- * Harnu answers no request of Codex's here: the operator does, in the terminal (approvals are the next
- * pull request's).
+ * What Codex asks is the operator's to answer, in the terminal or from the Inbox
+ * (`session-approvals.ts`). Nothing else here answers a request.
  */
 import type {
   AdapterEvent,
   AdapterLogger,
+  ApprovalAnswer,
   LaunchRequest,
   ServerPort
 } from '../../../shared/agent-adapter'
@@ -28,6 +29,7 @@ import {
   type CodexSocket
 } from './rpc-client'
 import { codexServerKey, codexServerSpec } from './server-spec'
+import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { threadName, threadResumeParams, threadStartParams } from './thread-params'
 
@@ -56,6 +58,11 @@ export interface CodexSession {
   readonly ready: Promise<string>
   /** Stop the turn that runs; nothing when none does. */
   interrupt(): Promise<void>
+  /** Send the operator's answer to a request, unless it is settled or gone. */
+  answer(
+    requestId: string,
+    answer: ApprovalAnswer
+  ): 'allowed' | 'denied' | 'expired' | 'already-settled'
   /**
    * Close the connection and let go of the server, also while the session starts (`ready` then
    * rejects). Resolves when the server is gone. A session that fails to start closes itself.
@@ -83,7 +90,7 @@ async function step<T>(sentence: string, run: () => Promise<T>): Promise<T> {
 }
 
 interface ThreadAnswer {
-  thread?: { id?: unknown; status?: unknown }
+  thread?: { id?: unknown; status?: unknown; parentThreadId?: unknown }
 }
 
 interface TurnsAnswer {
@@ -101,12 +108,18 @@ export function openCodexSession(
   let threadId: string | undefined
   /** Set once the session is told; until then what Codex says is held. */
   let fold: ThreadFold | undefined
-  let held: CodexNotification[] = []
+  let held: Array<() => void> = []
   /** The session said it is lost, or was let go: nothing more is told. */
   let silent = false
   let closing: Promise<void> | undefined
   let droppedRejoins = 0
   let acquired: Promise<unknown> = Promise.resolve()
+
+  /** Now, or once the session is told. */
+  const onceTold = (run: () => void): void => {
+    if (fold) run()
+    else if (held.length < MAX_HELD) held.push(run)
+  }
 
   const tell = (events: AdapterEvent[]): void => {
     if (!silent) for (const e of events) deps.emit(e)
@@ -125,16 +138,36 @@ export function openCodexSession(
       })
       c.notify('initialized')
     },
-    onNotification(n) {
-      if (fold) tell(fold.fold(n))
-      else if (held.length < MAX_HELD) held.push(n)
-    },
-    onServerRequest: () => {},
+    onNotification: (n) => onceTold(() => heard(n)),
+    onServerRequest: (r) => onceTold(() => void approvals.asked(r)),
+    onLost: () => approvals.lost(),
     onState(change) {
       if (change === 'gave-up') lost()
       else if (change === 'reconnected') void rejoin()
     }
   })
+
+  const approvals = createSessionApprovals({
+    own: () => ({
+      threadId: threadId as string,
+      ref: { harnuSessionId: row, nativeId: threadId as string }
+    }),
+    cwd: req.cwd,
+    async parentOf(id) {
+      const { thread } = await client.request<ThreadAnswer>('thread/read', { threadId: id })
+      const parent = thread?.parentThreadId
+      return typeof parent === 'string' ? parent : null
+    },
+    respond: (request, result) => client.respond(request, result),
+    emit: tell,
+    asking: (on) => fold && tell(fold.asking(on)),
+    now
+  })
+
+  function heard(n: CodexNotification): void {
+    if (fold) tell(fold.fold(n))
+    approvals.note(n)
+  }
 
   const offExit = deps.servers.onExit((exit) => {
     if (exit.key === key && !exit.expected) lost()
@@ -143,6 +176,7 @@ export function openCodexSession(
   /** Nobody can say what the thread does now. Before the session is told, the open itself fails. */
   function lost(): void {
     if (silent || !fold || threadId === undefined) return
+    approvals.lost()
     const head = { ref: { harnuSessionId: row, nativeId: threadId }, at: now() }
     tell([
       { ...head, type: 'provider.error', kind: 'disconnected' },
@@ -248,11 +282,10 @@ export function openCodexSession(
       // count of a resumed one.
       ...(resumeId === undefined
         ? [{ ...head, type: 'telemetry.updated' as const, telemetry: { sessionTokens: 0 } }]
-        : []),
-      ...held.flatMap((n) => threadFold.fold(n))
+        : [])
     ])
-    held = []
     fold = threadFold
+    for (const run of held.splice(0)) run()
     return id
   }
 
@@ -271,6 +304,7 @@ export function openCodexSession(
       if (silent || turnId === undefined) return
       await client.request('turn/interrupt', { threadId, turnId })
     },
+    answer: (requestId, answer) => (silent ? 'expired' : approvals.answer(requestId, answer)),
     close
   }
 }
