@@ -18,8 +18,10 @@ const obj = (v: unknown): Obj | null =>
 
 export interface FileUpdateChange {
   path: string
-  kind: { type: string; move_path?: string | null }
+  kind: { type: string; move_path?: string | null; [more: string]: unknown }
   diff: string
+  /** What this version of Harnu does not know. The row shows it. */
+  [more: string]: unknown
 }
 
 /** The file changes of the items in progress: the request to apply them names only its item. */
@@ -109,17 +111,32 @@ function commandInput(p: Obj): Obj | null {
   return { command: p.command, cwd: text(p.cwd), ...more }
 }
 
+/** The arguments of a row, in order. A name that is taken gets a number: none hides another. */
+function named(entries: Array<[string, unknown]>): Obj {
+  const shown = new Map<string, unknown>()
+  for (const [name, value] of entries) {
+    let key = name
+    for (let n = 2; shown.has(key); n++) key = `${name} (${n})`
+    shown.set(key, value)
+  }
+  return Object.fromEntries(shown)
+}
+
 function fileChangeInput(p: Obj, items: ItemChanges): Obj | null {
   const changes = items.of(p.threadId, p.itemId)
   if (!changes) return null
-  const shown = new Map<string, string>()
-  for (const { path, kind, diff } of changes) {
-    const name = `${kind.type} ${path}${kind.move_path ? ` → ${kind.move_path}` : ''}`
-    let key = name
-    for (let n = 2; shown.has(key); n++) key = `${name} (${n})`
-    shown.set(key, diff)
-  }
-  return { ...rest(p, [...NAMES, 'reason']), ...Object.fromEntries(shown) }
+  return named([
+    ...Object.entries(rest(p, [...NAMES, 'reason'])),
+    ...changes.flatMap((change): Array<[string, unknown]> => {
+      const { path, kind, diff } = change
+      const name = `${kind.type} ${path}${kind.move_path ? ` → ${kind.move_path}` : ''}`
+      const more = [
+        ...Object.entries(rest(kind, ['type', 'move_path'])).map(([k, v]) => [`kind.${k}`, v]),
+        ...Object.entries(rest(change, ['path', 'kind', 'diff']))
+      ]
+      return [[name, diff], ...more.map(([k, v]): [string, unknown] => [`${name}: ${k}`, v])]
+    })
+  ])
 }
 
 /**
@@ -131,11 +148,11 @@ function permissionsInput(p: Obj): Obj | null {
   if (asked.length === 0) return null
   const more = rest(p, [...NAMES, 'reason', 'cwd', 'permissions'])
   if (more.environmentId === 'local') delete more.environmentId
-  return {
-    cwd: text(p.cwd),
-    ...more,
-    ...Object.fromEntries(asked.map(([k, v]) => [k, JSON.stringify(v, null, 2)]))
-  }
+  return named([
+    ['cwd', text(p.cwd)],
+    ...asked.map(([k, v]): [string, unknown] => [k, JSON.stringify(v, null, 2)]),
+    ...Object.entries(more)
+  ])
 }
 
 const COMMAND = 'item/commandExecution/requestApproval'

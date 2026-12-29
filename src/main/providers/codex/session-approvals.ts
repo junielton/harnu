@@ -9,6 +9,7 @@
  * stands only for a session Harnu runs.
  */
 import { realpath } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import type {
   AdapterEvent,
   ApprovalAnswer,
@@ -62,8 +63,12 @@ type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : {}
 
-/** A folder with its links resolved; as it is when there is nothing to resolve. */
-const resolved = (path: string): Promise<string> => realpath(path).catch(() => path)
+/**
+ * A folder with its links resolved; as it is when there is nothing to resolve. One that is not absolute
+ * says nothing: Harnu's own folder is not where Codex would look for it.
+ */
+const resolved = async (path: string): Promise<string> =>
+  isAbsolute(path) ? realpath(path).catch(() => path) : path
 
 interface Open {
   request: CodexServerRequest
@@ -156,7 +161,7 @@ export function createSessionApprovals(deps: SessionApprovalsDeps): SessionAppro
       open.set(id, mine)
       const own = await sessionThread(threadId)
       const input = event.input === null ? null : { ...obj(event.input) }
-      if (typeof input?.cwd === 'string' && input.cwd) input.cwd = await resolved(input.cwd)
+      if (typeof input?.cwd === 'string') input.cwd = await resolved(input.cwd)
       const folder = await sessionCwd
       // Settled, lost or left meanwhile.
       if (open.get(id) !== mine) return
