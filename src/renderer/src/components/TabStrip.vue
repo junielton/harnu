@@ -4,7 +4,8 @@
  * then `+` (new things), the empty part, the split button and the dots (the folder's views) at the right end (S-10).
  * The close button keeps its 16px at rest and only fades in, so nothing in the strip moves under the pointer. Past the
  * minimum tab width the tab list scrolls and keeps the active tab in view; `+`, split and the dots sit outside the
- * scrolling list and never move. A double click on the empty part of the strip maximizes the group; on a session
+ * scrolling list and never move. A tab an agent opened behind the active one carries the dot in its glyph slot, a fill
+ * and one shine; an end of the list lights while such a tab is hidden past it (tab-attention S-1). A double click on the empty part of the strip maximizes the group; on a session
  * tab's title it renames the session. The corner strip shows a hidden sidebar back and, on macOS, clears the window
  * buttons; the empty part of a top strip drags the window there.
  */
@@ -46,7 +47,15 @@ import { useHelpersStore, isAgentTerminalPane } from '../stores/helpers'
 import { headerTitle } from '../lib/browser-pane'
 import { isPaneTab } from '../lib/pane-tabs'
 import { isViewTab } from '../lib/view-tab-layout'
-import { pinPreviewTab, unseenAgentTabs } from '../lib/pane-tab-sync'
+import {
+  markKey,
+  pinPreviewTab,
+  shineWaiting,
+  takeShine,
+  unseenAgentTabs,
+  windowOnView
+} from '../lib/pane-tab-sync'
+import { isInView, tabAttention, type ListEnd, type TabBox } from '../lib/tab-attention'
 import { PANE_GLYPH, paneTabText, type PaneGlyph } from '../lib/tab-view'
 import type { TabLayout } from '../lib/tab-layout'
 import { useSessionsStore, type Session } from '../stores/sessions'
@@ -103,8 +112,10 @@ interface TabView {
   kind: string
   /** A terminal tab an agent can reach: the chip's inputs. */
   chip: { origin?: 'agent'; ownerSessionId: string | null; exited: boolean } | null
-  /** Opened by an agent and not shown yet. */
+  /** Opened or written to by an agent and not seen yet. */
   unseen: boolean
+  /** An unseen tab whose glyph slot draws the dot: in place of an icon, or of a session's plain idle dot. */
+  newDot: boolean
   /** A session tab whose title renames the session on a double click. */
   renamable: boolean
   /** The focused session's active tab, in a mission: it carries the mission pill. */
@@ -179,6 +190,7 @@ function paneView(id: string, tab: Tab, on: boolean): TabView {
     kind: tab.kind,
     chip,
     unseen: unseenAgentTabs.value.has(id),
+    newDot: unseenAgentTabs.value.has(id),
     renamable: false,
     mission: false,
     preview
@@ -191,6 +203,15 @@ function terminalIndex(s: Session): number {
     ? sessions.terminalsForFolder(folder).findIndex((x) => x.sessionId === s.sessionId)
     : -1
 }
+
+/** A session keeps its own glyph: only the plain idle dot, or a shell's icon, gives way to the new tab's dot. */
+function withDot(view: TabView): TabView {
+  const unseen = isUnseen(view.id)
+  return { ...view, unseen, newDot: unseen && (view.dot === null || view.dot === 'idle') }
+}
+
+/** Whether an agent's tab of this strip is still unseen. */
+const isUnseen = (id: string): boolean => unseenAgentTabs.value.has(markKey(props.folder ?? '', id))
 
 const views = computed<TabView[]>(() =>
   props.group.tabOrder.map((id) => {
@@ -205,13 +226,23 @@ const views = computed<TabView[]>(() =>
       kind: 'session',
       chip: null,
       unseen: false,
+      newDot: false,
       renamable: false,
       mission: false,
       preview: false
     }
     if (!s) {
       const title = t('tabs.missing')
-      return { ...base, id, sessionId, title, tooltip: title, terminal: false, dot: null, on }
+      return withDot({
+        ...base,
+        id,
+        sessionId,
+        title,
+        tooltip: title,
+        terminal: false,
+        dot: null,
+        on
+      })
     }
     if (s.isShellTerminal) {
       const n = terminalIndex(s)
@@ -219,18 +250,27 @@ const views = computed<TabView[]>(() =>
       const dot = terminalGlyph(s, sessions)
       if (n < 0) {
         const title = t('tabs.terminal')
-        return { ...base, id, sessionId, title, tooltip: title, terminal: true, dot, on }
+        return withDot({
+          ...base,
+          id,
+          sessionId,
+          title,
+          tooltip: title,
+          terminal: true,
+          dot,
+          on
+        })
       }
       const client = sessions.unmanagedClientOf(s.sessionId)
       const { label: title, tooltip } = terminalView({ client, n: n + 1, t })
-      return { ...base, id, sessionId, title, tooltip, terminal: true, dot, on }
+      return withDot({ ...base, id, sessionId, title, tooltip, terminal: true, dot, on })
     }
     const dot = rowGlyph(s, sessions)
     const title = sessionTitle(s, sessions.allSessions, t) || t('session.unnamed')
     // The mission store follows the focused session: its active tab carries the pill (spec "Mission pill").
     const mission =
       on && s.sessionId === sessions.selectedId && !!missions.v4MissionForSession(s.sessionId)
-    return {
+    return withDot({
       ...base,
       id,
       sessionId,
@@ -242,7 +282,7 @@ const views = computed<TabView[]>(() =>
       on,
       renamable: true,
       mission
-    }
+    })
   })
 )
 
@@ -296,6 +336,127 @@ watch(
   { immediate: true }
 )
 
+/* ---- What an agent's tab does in the strip (tab-attention S-1) --------------------------------------------------- */
+
+/** The tabs whose shine is playing. */
+const shining = ref<ReadonlySet<string>>(new Set())
+/** What the two ends of the list show. */
+const ends = ref<{ left: ListEnd; right: ListEnd }>({ left: 'none', right: 'none' })
+
+function boxOf(list: HTMLElement, el: HTMLElement): TabBox {
+  return { id: el.dataset.tabId!, left: el.offsetLeft - list.offsetLeft, width: el.offsetWidth }
+}
+
+const reducedMotion = (): boolean =>
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+
+/**
+ * Light the ends of the list and start or drop the shines, from what is drawn now. A shine starts when its tab is in
+ * view in a strip that is on screen; it goes when its tab becomes active or the strip leaves the screen, and runs to
+ * its end when the tab is scrolled out.
+ */
+function attend(): void {
+  const list = listEl.value
+  if (!list) return
+  const boxes = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')]
+    .filter((el) => isUnseen(el.dataset.tabId!) && el.dataset.tabId !== props.group.activeTabId)
+    .map((el) => boxOf(list, el))
+  const seen = tabAttention(list, boxes)
+  if (seen.left !== ends.value.left || seen.right !== ends.value.right) {
+    ends.value = { left: seen.left, right: seen.right }
+  }
+
+  const onScreen = !props.covered && windowOnView.value && list.clientWidth > 0
+  const next = new Set(
+    onScreen
+      ? [...shining.value].filter(
+          (id) => id !== props.group.activeTabId && props.group.tabOrder.includes(id)
+        )
+      : []
+  )
+  if (onScreen) {
+    for (const id of seen.inView) {
+      if (takeShine(markKey(props.folder ?? '', id)) && !reducedMotion()) next.add(id)
+    }
+  }
+  if (next.size !== shining.value.size || [...next].some((id) => !shining.value.has(id))) {
+    shining.value = next
+  }
+}
+
+/**
+ * Once what changed is drawn: one microtask after the tick, so every scroll the same flush asked for (the active tab
+ * brought into view, the place kept when a tab is added) is done before the strip reads what is in view. Read any
+ * earlier, a tab about to be scrolled out would take its shine where nobody sees it.
+ */
+function scheduleAttend(): void {
+  void nextTick(() => queueMicrotask(attend))
+}
+
+watch(
+  [
+    () => props.group.tabOrder.join('\n'),
+    () => props.group.activeTabId,
+    () => props.covered,
+    unseenAgentTabs,
+    shineWaiting,
+    windowOnView
+  ],
+  scheduleAttend
+)
+
+// Session tab ids repeat per folder: a strip given another folder drops its shines.
+watch(
+  () => props.folder,
+  () => (shining.value = new Set())
+)
+
+function endShine(id: string): void {
+  const next = new Set(shining.value)
+  next.delete(id)
+  shining.value = next
+}
+
+/*
+ * A tab added out of sight moves nothing (spec "Too many tabs"). The browser does not anchor a horizontal list, so
+ * the first tab in view keeps its place by hand: its position is read before the list draws the new tab, and the
+ * difference goes to `scrollLeft` once it is drawn.
+ */
+watch(
+  () => ({ folder: props.folder, order: [...props.group.tabOrder] }),
+  ({ folder, order }, was) => {
+    const list = listEl.value
+    const before = was.order
+    if (!list || folder !== was.folder || list.scrollWidth <= list.clientWidth) return
+    const added = order.filter((id) => !before.includes(id))
+    if (added.length === 0 || added.includes(props.group.activeTabId ?? '')) return
+    const anchor = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')].find(
+      (el) => order.includes(el.dataset.tabId!) && isInView(list, boxOf(list, el))
+    )
+    if (!anchor) return
+    const left = anchor.offsetLeft
+    const scrolled = list.scrollLeft
+    void nextTick(() => {
+      const moved = anchor.offsetLeft - left
+      if (moved !== 0) list.scrollLeft = scrolled + moved
+    })
+  }
+)
+
+/** A tab's width changes on its own (a late page title, the mission pill, the agent chip): look again. */
+let tabsObserver: ResizeObserver | null = null
+function watchTabs(): void {
+  if (!tabsObserver) return
+  tabsObserver.disconnect()
+  for (const el of listEl.value?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? []) {
+    tabsObserver.observe(el)
+  }
+}
+watch(
+  () => props.group.tabOrder.join('\n'),
+  () => void nextTick(watchTabs)
+)
+
 /** The list's width the last time it had one; 0 until it is first laid out. */
 let listWidth = 0
 let listObserver: ResizeObserver | null = null
@@ -314,7 +475,10 @@ function watchActiveTab(): void {
 }
 onMounted(() => {
   const list = listEl.value
+  scheduleAttend()
   if (!list || typeof ResizeObserver === 'undefined') return
+  tabsObserver = new ResizeObserver(() => attend())
+  watchTabs()
   activeObserver = new ResizeObserver(() => {
     const el = activeTabEl()
     if (!el) return
@@ -329,10 +493,12 @@ onMounted(() => {
   listObserver = new ResizeObserver(() => {
     const now = list.clientWidth
     // A hidden strip (width 0) keeps the width it had, so coming back shown moves nothing.
-    if (now === 0) return
-    const reveal = now < listWidth || listWidth === 0
-    listWidth = now
-    if (reveal) revealActive()
+    if (now !== 0) {
+      const reveal = now < listWidth || listWidth === 0
+      listWidth = now
+      if (reveal) revealActive()
+    }
+    attend()
   })
   listObserver.observe(list)
 })
@@ -341,6 +507,8 @@ onBeforeUnmount(() => {
   listObserver = null
   activeObserver?.disconnect()
   activeObserver = null
+  tabsObserver?.disconnect()
+  tabsObserver = null
 })
 
 /** Set by an arrow key: the tab it shows takes the keyboard focus once the strip draws it active. */
@@ -625,110 +793,134 @@ const showSidebarTitle = computed(() =>
       class="flex min-w-0 flex-1 items-center self-stretch [container-type:inline-size]"
       data-strip-tabs-area
     >
-      <div
-        ref="listEl"
-        class="tab-list -mb-px flex min-w-0 items-center self-stretch overflow-x-auto overflow-y-hidden"
-        role="tablist"
-        :aria-label="$t('tabs.list')"
-        data-tab-list
-        @wheel="onWheel"
-      >
+      <!-- The list and its two ends: the ends stand over the list's edges and never scroll with it. -->
+      <div class="relative -mb-px flex min-w-0 self-stretch">
         <div
-          v-for="tab in views"
-          :key="tab.id"
-          class="group/tab relative flex min-w-[96px] max-w-[min(240px,calc(100cqw-52px))] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
-          :class="[
-            tab.on ? 'shrink-0 bg-bg text-text' : 'text-text-3 hover:text-text',
-            tab.on && active ? 'tab-bar' : '',
-            isShort(tab.title) ? 'shrink-0' : '',
-            // A tab with the mission pill keeps one width, so a count that changes never moves the strip.
-            tab.mission ? 'w-[240px]' : ''
-          ]"
-          role="tab"
-          :aria-selected="tab.on"
-          :title="tab.tooltip"
-          :tabindex="tab.on ? 0 : -1"
-          data-tab
-          :data-tab-id="tab.id"
-          :data-session-id="tab.sessionId ?? undefined"
-          :data-tab-kind="tab.kind"
-          :data-tab-preview="tab.preview ? '' : undefined"
-          :data-tab-unseen="tab.unseen ? '' : undefined"
-          :data-active-group="tab.on && active ? '' : undefined"
-          :data-dragging="dragged === tab.id ? '' : undefined"
-          @pointerdown.left="onTabPress($event, tab.id)"
-          @mousedown.left.prevent="onTabPick(tab.id)"
-          @mousedown.middle.prevent
-          @mousedown.right.prevent
-          @mouseup.middle.prevent
-          @auxclick="onTabAux($event, tab.id)"
-          @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"
-          @dblclick="onTabDblClick(tab)"
-          @keydown.enter="onTabEnter($event, tab.id)"
-          @keydown="onTabKey($event, tab.id)"
+          ref="listEl"
+          class="tab-list flex min-w-0 items-center self-stretch overflow-x-auto overflow-y-hidden"
+          role="tablist"
+          :aria-label="$t('tabs.list')"
+          data-tab-list
+          @wheel="onWheel"
+          @scroll="attend"
         >
-          <span
-            class="grid size-3 shrink-0 place-items-center"
-            data-tab-glyph
-            :data-state="tab.dot ?? undefined"
-            aria-hidden="true"
+          <div
+            v-for="tab in views"
+            :key="tab.id"
+            class="group/tab relative flex min-w-[96px] max-w-[min(240px,calc(100cqw-52px))] cursor-pointer items-center gap-1.5 self-stretch border-r border-border pl-2.5 pr-[5px]"
+            :class="[
+              tab.on
+                ? 'shrink-0 bg-bg text-text'
+                : tab.unseen
+                  ? 'bg-accent-soft text-text-2 hover:text-text'
+                  : 'text-text-3 hover:text-text',
+              tab.on && active ? 'tab-bar' : '',
+              isShort(tab.title) ? 'shrink-0' : '',
+              // A tab with the mission pill keeps one width, so a count that changes never moves the strip.
+              tab.mission ? 'w-[240px]' : ''
+            ]"
+            role="tab"
+            :aria-selected="tab.on"
+            :title="tab.tooltip"
+            :tabindex="tab.on ? 0 : -1"
+            data-tab
+            :data-tab-id="tab.id"
+            :data-session-id="tab.sessionId ?? undefined"
+            :data-tab-kind="tab.kind"
+            :data-tab-preview="tab.preview ? '' : undefined"
+            :data-tab-unseen="tab.unseen ? '' : undefined"
+            :data-active-group="tab.on && active ? '' : undefined"
+            :data-dragging="dragged === tab.id ? '' : undefined"
+            @pointerdown.left="onTabPress($event, tab.id)"
+            @mousedown.left.prevent="onTabPick(tab.id)"
+            @mousedown.middle.prevent
+            @mousedown.right.prevent
+            @mouseup.middle.prevent
+            @auxclick="onTabAux($event, tab.id)"
+            @contextmenu.prevent="onTabMenu($event, tab.id, tab.sessionId ?? null)"
+            @dblclick="onTabDblClick(tab)"
+            @keydown.enter="onTabEnter($event, tab.id)"
+            @keydown="onTabKey($event, tab.id)"
           >
-            <component :is="tab.glyph" v-if="tab.glyph" :size="12" :stroke-width="1.75" />
-            <Terminal v-else-if="tab.terminal && !tab.dot" :size="12" :stroke-width="1.75" />
-            <SessionStatusDot v-else-if="tab.dot" :glyph="tab.dot" :show-hint="false" />
-          </span>
-          <span
-            v-if="editingId === tab.id"
-            class="min-w-0 flex-1 cursor-text truncate rounded-xs bg-surface-2 outline-none ring-1 ring-accent-line"
-            contenteditable="true"
-            spellcheck="false"
-            data-tab-title
-            @mousedown.stop
-            @dblclick.stop
-            @keydown="onTitleKey"
-            @blur="endRename(true)"
-          />
-          <span
-            v-else
-            class="min-w-0 truncate"
-            :class="[tab.mission ? 'flex-1' : '', tab.preview ? 'italic' : '']"
-            data-tab-title
-            @dblclick.stop="onTitleDblClick(tab)"
-            >{{ tab.title }}</span
-          >
-          <!-- The focused session's mission (S-10): its pill opens the Mission dropdown under it. -->
-          <MissionPill v-if="tab.mission && tab.sessionId" :session-id="tab.sessionId" />
-          <!-- An agent can reach this terminal: who, doing what, and Disconnect (T474 U1). Renders nothing otherwise. -->
-          <AgentConnectionChip
-            v-if="tab.chip"
-            :terminal-id="tab.id"
-            :origin="tab.chip.origin"
-            :owner-session-id="tab.chip.ownerSessionId"
-            :exited="tab.chip.exited"
-            @mousedown.stop
-          />
-          <!-- Opened or written to by an agent and not seen since (tabs shell S-7). -->
-          <span
-            v-if="tab.unseen"
-            class="size-1.5 shrink-0 rounded-full bg-accent"
-            role="img"
-            :aria-label="$t('tabs.pane.agentNew')"
-            :title="$t('tabs.pane.agentNew')"
-            data-tab-mark
-          />
-          <button
-            type="button"
-            class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"
-            :class="{ 'opacity-100': tab.on }"
-            :title="closeTitle(tab)"
-            :aria-label="$t('tabs.closeNamed', { name: tab.title })"
-            data-tab-close
-            @mousedown.stop.prevent
-            @click.stop="emit('close', tab.id)"
-          >
-            <X :size="11" :stroke-width="2" />
-          </button>
+            <span
+              class="grid size-3 shrink-0 place-items-center"
+              data-tab-glyph
+              :data-state="tab.dot ?? undefined"
+              :title="tab.newDot && tab.kind !== 'session' ? $t('tabs.pane.agentNew') : undefined"
+              aria-hidden="true"
+            >
+              <!-- Opened or written to by an agent and not seen since: the dot takes the slot (tabs shell S-7). -->
+              <span v-if="tab.newDot" class="size-1.5 rounded-full bg-accent" data-tab-new-dot />
+              <component :is="tab.glyph" v-else-if="tab.glyph" :size="12" :stroke-width="1.75" />
+              <Terminal v-else-if="tab.terminal && !tab.dot" :size="12" :stroke-width="1.75" />
+              <SessionStatusDot v-else-if="tab.dot" :glyph="tab.dot" :show-hint="false" />
+            </span>
+            <span v-if="tab.unseen" class="sr-only">{{ $t('tabs.pane.agentNew') }}</span>
+            <span
+              v-if="editingId === tab.id"
+              class="min-w-0 flex-1 cursor-text truncate rounded-xs bg-surface-2 outline-none ring-1 ring-accent-line"
+              contenteditable="true"
+              spellcheck="false"
+              data-tab-title
+              @mousedown.stop
+              @dblclick.stop
+              @keydown="onTitleKey"
+              @blur="endRename(true)"
+            />
+            <span
+              v-else
+              class="min-w-0 truncate"
+              :class="[tab.mission ? 'flex-1' : '', tab.preview ? 'italic' : '']"
+              data-tab-title
+              @dblclick.stop="onTitleDblClick(tab)"
+              >{{ tab.title }}</span
+            >
+            <!-- The focused session's mission (S-10): its pill opens the Mission dropdown under it. -->
+            <MissionPill v-if="tab.mission && tab.sessionId" :session-id="tab.sessionId" />
+            <!-- An agent can reach this terminal: who, doing what, and Disconnect (T474 U1). Renders nothing otherwise. -->
+            <AgentConnectionChip
+              v-if="tab.chip"
+              :terminal-id="tab.id"
+              :origin="tab.chip.origin"
+              :owner-session-id="tab.chip.ownerSessionId"
+              :exited="tab.chip.exited"
+              @mousedown.stop
+            />
+            <button
+              type="button"
+              class="grid size-4 shrink-0 place-items-center rounded-xs text-text-3 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease) group-hover/tab:opacity-100 hover:bg-border-2 hover:text-text focus-visible:opacity-100"
+              :class="{ 'opacity-100': tab.on }"
+              :title="closeTitle(tab)"
+              :aria-label="$t('tabs.closeNamed', { name: tab.title })"
+              data-tab-close
+              @mousedown.stop.prevent
+              @click.stop="emit('close', tab.id)"
+            >
+              <X :size="11" :stroke-width="2" />
+            </button>
+            <!-- One shine per opening, over the whole tab; it goes when its second pass ends. -->
+            <span
+              v-if="!tab.on && shining.has(tab.id)"
+              class="tab-shine"
+              aria-hidden="true"
+              data-tab-shine
+            >
+              <span class="tab-shine-band" data-tab-shine-band @animationend="endShine(tab.id)" />
+            </span>
+          </div>
         </div>
+        <span
+          class="tab-end tab-end--left"
+          :data-end="ends.left"
+          data-tab-end="left"
+          aria-hidden="true"
+        />
+        <span
+          class="tab-end tab-end--right"
+          :data-end="ends.right"
+          data-tab-end="right"
+          aria-hidden="true"
+        />
       </div>
       <!-- `+` follows the last tab and stays at the list's right edge when the list scrolls. -->
       <span class="ml-1 flex shrink-0">

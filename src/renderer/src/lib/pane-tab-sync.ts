@@ -9,7 +9,7 @@
  * - Closing a pane tab is closing the pane: its own close runs (a dirty file asks first), then the tab goes.
  * - A session tab follows its session from a synthetic id to the real one.
  */
-import { nextTick, ref, shallowReactive } from 'vue'
+import { nextTick, ref, shallowReactive, watch, type WatchStopHandle } from 'vue'
 import { i18n } from '../i18n'
 import { useHelpersStore, type AnyHelperPane, type PaneListener } from '../stores/helpers'
 import { useSessionsStore } from '../stores/sessions'
@@ -62,11 +62,48 @@ export function tabBodyOf(folder: string, groupId: string): HTMLElement | null {
 /** Tabs an agent opened or wrote to that the operator has not seen since. */
 export const unseenAgentTabs = ref<ReadonlySet<string>>(new Set())
 
+/**
+ * The openings that wait for their shine (spec tab-attention S-1): an agent opening a tab that was not unseen and is not
+ * the one a group shows. The strip that shows it takes it when the shine starts (`takeShine`), so a shine cut short is
+ * not played again. A tab seen, closed or made active first drops out and never shines.
+ */
+export const shineWaiting = ref<ReadonlySet<string>>(new Set())
+
+function setShineWaiting(id: string, on: boolean): boolean {
+  if (shineWaiting.value.has(id) === on) return false
+  const next = new Set(shineWaiting.value)
+  if (on) next.add(id)
+  else next.delete(id)
+  shineWaiting.value = next
+  return true
+}
+
+/** Start `id`'s shine: true when its opening was waiting for one. */
+export function takeShine(id: string): boolean {
+  return setShineWaiting(id, false)
+}
+
+/**
+ * The key a tab's mark is kept under. A pane tab's id is unique; a session tab's (`t-<n>`) is minted per folder, so its
+ * mark carries the folder too: without it, one folder's `t-2` would light another's.
+ */
+export function markKey(folder: string, tabId: string): string {
+  const session = useTabsStore().layouts[folder]?.tabs[tabId]?.kind === 'session'
+  return session ? `${folder}\n${tabId}` : tabId
+}
+
+/** The folder and tab id of a session tab's key; `null` for a pane tab's id. */
+function sessionMark(key: string): { folder: string; tabId: string } | null {
+  const cut = key.lastIndexOf('\n')
+  return cut < 0 ? null : { folder: key.slice(0, cut), tabId: key.slice(cut + 1) }
+}
+
 /** When each marked tab got its mark (wall clock for its age, a counter for the order: two marks can share a ms). */
 const markedAt = ref<ReadonlyMap<string, { at: number; seq: number }>>(new Map())
 let markSeq = 0
 
 function markUnseen(id: string, on: boolean): void {
+  if (!on) setShineWaiting(id, false)
   const has = unseenAgentTabs.value.has(id)
   if (has === on) return
   const next = new Set(unseenAgentTabs.value)
@@ -98,9 +135,11 @@ export interface UnseenAgentTab {
 export function unseenAgentTabList(folders: readonly string[]): UnseenAgentTab[] {
   const layouts = useTabsStore().layouts
   const listed: Array<UnseenAgentTab & { seq: number }> = []
-  for (const tabId of unseenAgentTabs.value) {
-    const stamp = markedAt.value.get(tabId)
-    const folder = folders.find((f) => !!layouts[f]?.tabs[tabId])
+  for (const key of unseenAgentTabs.value) {
+    const stamp = markedAt.value.get(key)
+    const own = sessionMark(key)
+    const tabId = own?.tabId ?? key
+    const folder = folders.find((f) => (!own || f === own.folder) && !!layouts[f]?.tabs[tabId])
     if (folder && stamp) listed.push({ folder, tabId, at: stamp.at, seq: stamp.seq })
   }
   return listed
@@ -129,10 +168,16 @@ function windowLooks(): boolean {
   return typeof document === 'undefined' || document.visibilityState !== 'hidden'
 }
 
+/**
+ * {@link windowLooks}, for whoever has to hear it change (a strip waiting to shine). It turns true only after the tabs
+ * on show are marked seen, so those drop their shine and only the others play.
+ */
+export const windowOnView = ref(true)
+
 /** The window came back: every tab a group shows uncovered is seen now. */
 function windowBack(): void {
-  if (!windowLooks()) return
-  for (const id of seenByGroup.values()) markTabSeen(id)
+  if (windowLooks()) for (const id of seenByGroup.values()) markTabSeen(id)
+  windowOnView.value = windowLooks()
 }
 
 let windowWatched = false
@@ -146,8 +191,10 @@ function watchWindow(): void {
   })
   window.addEventListener('blur', () => {
     windowFocused = false
+    windowOnView.value = false
   })
   document.addEventListener('visibilitychange', windowBack)
+  windowOnView.value = windowLooks()
 }
 
 /**
@@ -160,8 +207,9 @@ export function reportShownTab(folder: string, groupId: string, tabId: string | 
     seenByGroup.delete(key)
     return
   }
-  seenByGroup.set(key, tabId)
-  if (windowLooks()) markTabSeen(tabId)
+  const mark = markKey(folder, tabId)
+  seenByGroup.set(key, mark)
+  if (windowLooks()) markTabSeen(mark)
 }
 
 /** Whether a group shows `tabId` uncovered right now, in a window the operator can see. */
@@ -174,6 +222,17 @@ export function isTabSeen(tabId: string): boolean {
 /** Mark `tabId` unless the operator sees it now. */
 function markUnlessSeen(tabId: string): void {
   if (!isTabSeen(tabId)) markUnseen(tabId, true)
+}
+
+/**
+ * An agent opened `tabId`: marked unless seen, and, when that is a new mark on a tab no group shows, it waits for its
+ * shine. A tab still unseen had its opening already, so an agent that opens it ten times gets one shine.
+ */
+function markOpening(folder: string, tabId: string): void {
+  const key = markKey(folder, tabId)
+  if (unseenAgentTabs.value.has(key)) return
+  markUnlessSeen(key)
+  if (unseenAgentTabs.value.has(key) && !isShown(folder, tabId)) setShineWaiting(key, true)
 }
 
 /** An agent wrote to `tabId` (typed in a terminal, drove a browser): marked unless seen. Unknown ids are ignored. */
@@ -362,12 +421,12 @@ const listener: PaneListener = {
           tabs.update(folder, (l) =>
             how.preview ? focusTab(l, pane.id) : pinTab(focusTab(l, pane.id), pane.id)
           )
-        } else if (how.mark) markUnlessSeen(pane.id)
+        } else if (how.mark) markOpening(folder, pane.id)
         return
       }
       if (!how.focus) {
         placeForAgent(folder, input)
-        if (how.mark && tabs.layoutOf(folder).tabs[pane.id]) markUnlessSeen(pane.id)
+        if (how.mark && tabs.layoutOf(folder).tabs[pane.id]) markOpening(folder, pane.id)
         return
       }
       if (how.preview && !how.beside) {
@@ -402,7 +461,7 @@ const listener: PaneListener = {
         const tab = Object.values(tabs.layoutOf(folder).tabs).find(
           (t) => t.kind === 'session' && t.target === sessionId
         )
-        if (tab) markUnlessSeen(tab.id)
+        if (tab) markOpening(folder, tab.id)
         return
       }
       tabs.update(folder, (l) => (how.beside ? openBeside(l, input) : openTab(l, input)))
@@ -470,6 +529,7 @@ export function closePaneTab(folder: string, tabId: string): void {
 /* ---- Install ------------------------------------------------------------------------------------------------ */
 
 let installedFor: object | null = null
+let stopLayoutWatch: WatchStopHandle | null = null
 
 /** Wire the helpers store to the tab layouts, once per helpers store (a fresh Pinia replaces the wiring). */
 export function installPaneTabSync(): void {
@@ -479,6 +539,30 @@ export function installPaneTabSync(): void {
   ready.clear()
   helpers.setPaneListener(listener)
   watchWindow()
+  // A tab that becomes its group's shown one never shines, also when no strip is mounted to see it happen. A session
+  // tab that is closed takes its mark with it: the next tab of the folder can be minted with the same id.
+  const tabs = useTabsStore()
+  stopLayoutWatch?.()
+  stopLayoutWatch = watch(
+    () =>
+      Object.entries(tabs.layouts)
+        .flatMap(([folder, l]) =>
+          Object.values(l.groups).map((g) => `${folder}|${g.activeTabId}|${g.tabOrder.join()}`)
+        )
+        .join(';'),
+    () => {
+      for (const [folder, l] of Object.entries(tabs.layouts)) {
+        for (const g of Object.values(l.groups)) {
+          if (g.activeTabId) setShineWaiting(markKey(folder, g.activeTabId), false)
+        }
+      }
+      for (const key of unseenAgentTabs.value) {
+        const own = sessionMark(key)
+        const layout = own && tabs.layouts[own.folder]
+        if (own && layout && !layout.tabs[own.tabId]) markUnseen(key, false)
+      }
+    }
+  )
   // What an agent writes to a tab marks it (spec "Opened by an agent"): a terminal it typed in, a page it drove.
   window.api?.onTerminalActivity?.((e) => {
     if (e.kind === 'write') markAgentWrite(e.terminalId)
