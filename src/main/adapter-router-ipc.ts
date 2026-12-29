@@ -50,6 +50,8 @@ import { join } from 'node:path'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
+import { observeRouted } from './detect/task-state-hub'
+import { resolveSessionAlias } from './pty'
 import { messagePromptPort } from './message-delivery'
 
 /** One `identity.bound`, as the renderer reads it. */
@@ -102,6 +104,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   })
   installSignalMonitor(signals)
   addRouterSink((routed) => signals.observe(routed))
+  // T545 F5: the state of a client without hooks, for the dot and everything else that reads it.
+  addRouterSink((routed) => observeRouted(routed, getWindow, resolveSessionAlias))
   // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
   addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())

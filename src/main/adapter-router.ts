@@ -396,6 +396,9 @@ export function ingestHook(provider: ProviderId, input: HookInput): RoutedEvent[
   return adapter.foldHook(input).flatMap((ev) => router.route(provider, ev))
 }
 
+/** T545 F5: whether `provider`'s state comes from its hooks, through {@link ingestHook}. */
+export const readsHooks = (provider: ProviderId): boolean => isHookSource(adapterFor(provider))
+
 /** Drop what a provider's hook fold remembers for a native id (its process is gone). */
 export function forgetHook(provider: ProviderId, nativeId: string): void {
   const adapter = adapterFor(provider)
