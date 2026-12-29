@@ -21,7 +21,8 @@ import {
   getTaskState,
   getTaskStates,
   observeRouted,
-  resetHubForTests
+  resetHubForTests,
+  taskStatesOfLive
 } from '../src/main/detect/task-state-hub'
 import { sessionAddress } from '../src/main/adapter-router'
 
@@ -76,9 +77,15 @@ describe('a client without hooks', () => {
         payload: { sessionId: 'synthetic-1', taskState: 'working', event: 'state.changed', ts: 7 }
       }
     ])
+    // An observer names it by its address, as for a client with hooks (review of #528).
     expect(observed).toEqual([
-      { sessionId: 'synthetic-1', taskState: 'working', event: 'state.changed', ts: 7 }
+      { sessionId: 'codex:thr-1', taskState: 'working', event: 'state.changed', ts: 7 }
     ])
+    expect(getTaskState('codex:thr-1')).toBeUndefined() // no binding here: the row is not its id
+    expect(taskStatesOfLive(new Set(['synthetic-1']))).toEqual({
+      'synthetic-1': 'working',
+      'codex:thr-1': 'working'
+    })
   })
 
   it('a row that was re-keyed is named by the key it has now', () => {
@@ -88,9 +95,10 @@ describe('a client without hooks', () => {
     expect(sends[0].payload.sessionId).toBe('thr-1')
   })
 
-  it('a session Harnu did not launch is kept under its address', () => {
+  it('a session Harnu did not launch is kept under the key of its listed row', () => {
     route(state('working'), 'codex', { nativeId: 'thr-7' })
-    expect([...getTaskStates().keys()]).toEqual(['codex:thr-7'])
+    expect([...getTaskStates().keys()]).toEqual(['thr-7'])
+    expect(getTaskState('codex:thr-7')).toBe('working')
   })
 
   it.each([
