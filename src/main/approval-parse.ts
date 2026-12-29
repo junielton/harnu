@@ -9,6 +9,7 @@
  * never does: its `/hook` never parks a call.
  */
 import type { ApprovalAnswer as AdapterApprovalAnswer, SessionRef } from '../shared/agent-adapter'
+import { hasHiddenChars, visibleText } from '../shared/visible-text'
 
 /**
  * Why a pending approval left the queue: ADR-0028 §3's `approval.resolved.by`. Harnu's own Inbox
@@ -138,7 +139,8 @@ export function parseEventApproval(
 ): PendingApprovalWire {
   const input = normalizeInput(e.input)
   const toolInput = input ?? {}
-  const view = callView(e.provider, e.tool, input, e.sessionCwd)
+  const read = callView(e.provider, e.tool, input, e.sessionCwd)
+  const view = read === 'whole' && hasHiddenChars(e.reason ?? '') ? 'part' : read
   const cwd = input ? (e.input as Record<string, unknown>).cwd : undefined
   const answers: Array<'allow' | 'deny'> = []
   if (view !== 'unreadable' && e.options.includes('allow-once')) answers.push('allow')
@@ -195,9 +197,16 @@ function shownArg(toolName: string, toolInput: Record<string, string>): string |
   return key !== undefined && Object.hasOwn(toolInput, key) ? key : Object.keys(toolInput)[0]
 }
 
+const ABSOLUTE = /^(\/|\\\\|[A-Za-z]:[\\/])/
+
+/** Whether a call's folder is the one its session runs in. Only an absolute folder says which it is. */
+export const isOwnFolder = (cwd: string | undefined, sessionCwd: string | undefined): boolean =>
+  cwd !== undefined && cwd === sessionCwd && ABSOLUTE.test(cwd)
+
 /**
  * Whether the call line ({@link toolSummary}, uncut) shows all of a call. PURE, never throws. An empty
- * value is not on the line, so an argument with one counts as hidden.
+ * value is not on the line, so an argument with one counts as hidden. A call with a character nobody can
+ * see, in any name or value, is never whole: the row shows it as an escape, and is opened first.
  *
  * T545 F5: with `sessionCwd` the row also names the call's folder (`cwd`), which counts as shown when it
  * is the session's own. Any other folder, an empty one or none counts as hidden.
@@ -212,10 +221,8 @@ export function callView(
   const arg = shownArg(toolName, toolInput)
   const shown = arg !== undefined && toolInput[arg] !== '' ? arg : undefined
   const harmless = HARMLESS_ARGS.get(provider)?.get(toolName) ?? []
-  const ownFolder =
-    sessionCwd !== undefined && sessionCwd !== '' && toolInput.cwd === sessionCwd
-      ? 'cwd'
-      : undefined
+  if ([toolName, ...Object.entries(toolInput).flat()].some(hasHiddenChars)) return 'part'
+  const ownFolder = isOwnFolder(toolInput.cwd, sessionCwd) ? 'cwd' : undefined
   if (sessionCwd !== undefined && ownFolder === undefined) return 'part'
   const isShown = (k: string): boolean => k === shown || k === ownFolder || harmless.includes(k)
   return Object.keys(toolInput).every(isShown) ? 'whole' : 'part'
@@ -230,7 +237,8 @@ function truncate(s: string, maxLen: number): string {
 /**
  * The short, readable summary of a tool call (e.g. `bash(rm -rf build)`, `github-create_pr(repo=x)`).
  * Truncates the argument at `maxLen`. PURE: the raw technical tool name verbatim, never an i18n key.
- * Falls back to the bare tool name when there is no argument. Never throws.
+ * Falls back to the bare tool name when there is no argument. A character nobody can see is an escape
+ * ({@link visibleText}). Never throws.
  */
 export function toolSummary(
   toolName: string,
@@ -245,6 +253,7 @@ export function toolSummary(
       : key === PRIMARY_ARG[toolName]
         ? toolInput[key]
         : `${key}=${toolInput[key]}`
-  if (arg === undefined || arg === '') return toolName
-  return `${toolName}(${truncate(arg, maxLen)})`
+  const name = visibleText(toolName)
+  if (arg === undefined || arg === '') return name
+  return `${name}(${truncate(visibleText(arg), maxLen)})`
 }

@@ -8,7 +8,7 @@ describe('a character nobody can see', () => {
     ['its end', '\u202c', '202C'],
     ['an isolate', '\u2066', '2066'],
     ['a right-to-left mark', '\u200f', '200F'],
-    ['the Arabic letter mark', '\u061c', '061C'],
+    ['the Arabic letter mark', '\u061c', '61C'],
     ['a zero-width space', '\u200b', '200B'],
     ['a zero-width joiner in a word', '\u200d', '200D'],
     ['a word joiner', '\u2060', '2060'],

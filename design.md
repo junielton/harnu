@@ -10333,9 +10333,9 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   request, in the pure core (`callView`), for hook rows and event rows alike, and sends it on the wire:
   - **whole** — the line above shows everything that counts. **Allow** and **Deny** at once.
     A client that names its session's folder has the call's own folder on the folder line, so that argument
-    counts as shown when the two are the same (links resolved), and only then.
+    counts as shown when the two are the same (links resolved) and absolute, and only then.
   - **part** — some argument is not on the line (a second argument, a hidden empty one, another folder than
-    the session's). The actions are
+    the session's), or the call has a character nobody can see (below). The actions are
     **Show full call** and **Deny**; no Allow exists, so none can be focused or reached by keyboard.
     Opening lists **every** argument (but the folder, which has its line), by name, with its whole value, inside the row (between the
     lines above and the actions), and only then does Allow appear (still only if the client takes it).
@@ -10367,6 +10367,17 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
   actions, which wrap **upward** (`flex-wrap: wrap-reverse`), so it stays on the bottom line at the left.
   A capped section scrolls by the height the row gained, so the button keeps its place on screen. The
   second click of a double click does nothing (`event.detail > 1`).
+- **One gesture answers one row.** An answered row leaves at once and the next one takes its place under
+  the pointer, so Allow and Deny ignore every click of a double click but the first (`event.detail > 1`),
+  also when the first one was somewhere else. A key press (`detail` 0) always answers.
+- **A character nobody can see is shown.** In everything the client sent (the call, the folder, the reason,
+  the session's name, each argument's name and value, the `aria-label`s) a character that draws nothing, turns
+  the direction of the text or only looks like a space is written as an escape in the text's own style:
+  `sh ./\u{202E}txt.cod`. That is every control and format character, line and paragraph separator, filler and
+  joiner, and every space but the plain one. Newlines and tabs stay as they are, and so does what people write:
+  accents, right-to-left letters, and an emoji with the joiners that belong to it. A call that has such a
+  character anywhere (its reason included, the session's name not) is **part**: Show full call comes first. One
+  place decides both (`src/shared/visible-text.ts`), for every client.
 
 - **Short window (hook rows only):** a hook row waits **3.5 s** for an answer (the shared Inbox window), well inside
   each client's own hook limit. With no answer in time, or on any error, Harnu answers nothing and the

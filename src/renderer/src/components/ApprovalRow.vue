@@ -14,7 +14,8 @@ import { Check, X } from '@lucide/vue'
 import { useCompanionStore } from '../stores/companion'
 import { useSessionsStore } from '../stores/sessions'
 import { useClientsStore } from '../stores/clients'
-import { toolSummary } from '../../../main/approval-parse'
+import { isOwnFolder, toolSummary } from '../../../main/approval-parse'
+import { visibleText } from '../../../shared/visible-text'
 import type { PendingApprovalWire } from '../../../preload'
 
 type EnrichedApproval = PendingApprovalWire & { folderAlias: string; sessionSummary: string }
@@ -35,8 +36,8 @@ const clientName = computed(
 const contextLine = computed(() =>
   [
     clientName.value,
-    props.approval.folderAlias,
-    props.approval.sessionSummary,
+    visibleText(props.approval.folderAlias),
+    visibleText(props.approval.sessionSummary),
     outside.value ? t('approvalInbox.row.outside') : ''
   ]
     .filter(Boolean)
@@ -80,15 +81,16 @@ const folderLine = computed(() => {
   const { sessionCwd, cwd, toolInput } = props.approval
   if (sessionCwd === undefined || !Object.hasOwn(toolInput ?? {}, 'cwd')) return null
   if (!cwd) return { own: false, text: t('approvalInbox.noFolder', { client: clientName.value }) }
-  const own = cwd === sessionCwd
-  return { own, text: t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: cwd }) }
+  const own = isOwnFolder(cwd, sessionCwd)
+  const text = t(`approvalInbox.${own ? 'folder' : 'otherFolder'}`, { folder: visibleText(cwd) })
+  return { own, text }
 })
 
-/** Every argument, but the folder when {@link folderLine} names it. */
+/** Every argument, but the folder when {@link folderLine} names it. Name and value as they are drawn. */
 const args = computed(() =>
-  Object.entries(props.approval.toolInput ?? {}).filter(
-    ([name]) => name !== 'cwd' || folderLine.value === null
-  )
+  Object.entries(props.approval.toolInput ?? {})
+    .filter(([name]) => name !== 'cwd' || folderLine.value === null)
+    .map((arg) => arg.map(visibleText))
 )
 
 /**
@@ -125,11 +127,13 @@ const answerOrder = computed(() =>
   partial.value ? (['deny', 'allow'] as const) : (['allow', 'deny'] as const)
 )
 
-function allow(): void {
-  void sessions.resolveApproval(props.approval.requestId, 'allow')
-}
-function deny(): void {
-  void sessions.resolveApproval(props.approval.requestId, 'deny')
+/**
+ * One gesture answers one row: an answered row leaves at once, and the second click of a double click
+ * lands on the next one. A key press has `detail` 0.
+ */
+function respond(e: MouseEvent, decision: 'allow' | 'deny'): void {
+  if (e.detail > 1) return
+  void sessions.resolveApproval(props.approval.requestId, decision)
 }
 function openSession(): void {
   // T83 S0: nothing to close any more — the rail is a column, so jumping to the
@@ -195,7 +199,9 @@ function openSession(): void {
         class="text-text-3 [overflow-wrap:anywhere]"
         style="font-size: 11px; line-height: 1.4"
       >
-        {{ $t('approvalInbox.reason', { client: clientName, reason: approval.reason }) }}
+        {{
+          $t('approvalInbox.reason', { client: clientName, reason: visibleText(approval.reason) })
+        }}
       </p>
       <p
         v-if="unreadable"
@@ -261,9 +267,12 @@ function openSession(): void {
             class="inline-flex items-center bg-green-soft text-green transition hover:opacity-80"
             style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
             :aria-label="
-              $t('approvalInbox.allowAria', { tool: command, folder: approval.folderAlias })
+              $t('approvalInbox.allowAria', {
+                tool: command,
+                folder: visibleText(approval.folderAlias)
+              })
             "
-            @click="allow"
+            @click="respond($event, 'allow')"
           >
             <Check :size="13" :stroke-width="2" />{{ $t('approvalInbox.allow') }}
           </button>
@@ -273,9 +282,12 @@ function openSession(): void {
             class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
             style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
             :aria-label="
-              $t('approvalInbox.denyAria', { tool: command, folder: approval.folderAlias })
+              $t('approvalInbox.denyAria', {
+                tool: command,
+                folder: visibleText(approval.folderAlias)
+              })
             "
-            @click="deny"
+            @click="respond($event, 'deny')"
           >
             <X :size="13" :stroke-width="2" />{{ $t('approvalInbox.deny') }}
           </button>
