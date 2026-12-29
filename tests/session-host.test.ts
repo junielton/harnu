@@ -158,8 +158,10 @@ function fakeApi() {
     paneScreenDetach: vi.fn(),
     shellOpenExternal: vi.fn(),
     explorerResolve: vi.fn(),
-    foldersLoad: vi.fn(async () => []),
-    userProjectsList: vi.fn(async () => [])
+    // A folder that goes away asks for the list again; no answer keeps the rows the test made.
+    foldersLoad: vi.fn(() => new Promise<never>(() => {})),
+    userProjectsList: vi.fn(() => new Promise<never>(() => {})),
+    orchestratorListArmed: vi.fn(() => new Promise<never>(() => {}))
   }
   return {
     api,
@@ -603,7 +605,7 @@ describe('a row that goes away while it starts (T545 F5)', () => {
       held[0].done('pty-9')
       await shown
       expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']])
-      expect(host.livePtyIdFor(id)).toBeUndefined()
+      expect(host.livePtyIdFor(id)).toBeNull()
       nothingLeft(host, el)
     })
   }
@@ -614,7 +616,7 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     held[0].done('pty-9')
     await shown
     expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']])
-    expect(host.livePtyIdFor(id)).toBeUndefined()
+    expect(host.livePtyIdFor(id)).toBeNull()
     nothingLeft(host, el)
   })
 
@@ -655,11 +657,12 @@ describe('a row that goes away while it starts (T545 F5)', () => {
       provider: 'codex'
     })
     const id = res.ok ? res.sessionId : ''
+    sessions.enqueueAgentBoot(id)
     await vi.waitFor(() => expect(held).toHaveLength(1))
     sessions.closeSession(id)
     held[0].done('pty-9')
     await vi.waitFor(() => expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']]))
-    expect(host.livePtyIdFor(id)).toBeUndefined()
+    expect(host.livePtyIdFor(id)).toBeNull()
   })
 
   it('archived and opened again while it starts: one process, the new one, after the old is gone', async () => {
@@ -703,7 +706,7 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     held[0].done('pty-9')
     await shown
     expect(host.livePtyIdFor('real-1')).toBe('pty-9')
-    expect(host.livePtyIdFor(id)).toBeUndefined()
+    expect(host.livePtyIdFor(id)).toBeNull()
     expect(host.sessionInHost('A')).toBe('real-1')
     expect(env.api.ptyRekey).toHaveBeenCalledWith(id, 'real-1')
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()

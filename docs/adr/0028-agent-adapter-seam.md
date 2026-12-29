@@ -178,7 +178,8 @@ Decisions inside the vocabulary:
   `telemetry.updated.sessionTokens`, a running total: the telemetry store takes it when the state enters `working` or
   `needs-input`, and shows the total now less that. So an adapter that sends it also says what a session had before its
   first turn (Codex: 0 for a new thread; it tells a resumed one's count itself). A turn whose start is not known shows
-  no number.
+  no number, and an adapter that may have missed a turn's start (its connection was lost) says so with
+  `turnTokensKnown: false`, until it knows better or sees the next turn begin.
 - **The state of a client without hooks reaches the hub through the router** (added by T545 F5, `observeRouted`). It is
   kept under the key the row has now, which the renderer, the fleet snapshot and the PTY's prune ask by, and its edge is
   named `state.changed`, so no observer takes it for one of Claude's hooks. A client with hooks (`isHookSource`) is
@@ -338,8 +339,16 @@ its live process runs, and that session keeps its pending requests. A failed lau
 gives up the binding it made.
 
 **A new row opened again resumes the session it had, when its client names its own sessions** (added by T545 F5). The
-binding is spent when the process ends, so the row keeps the id. A second launch would start another session and send
-the first prompt again. A client that takes Harnu's id is launched as before, since that id may name no session yet.
+binding is spent when the process ends, so the row keeps the id, and whether the client chose it (`idFromClient`, sent
+with every `identity.bound` from the client's static manifest). The row never asks a probed manifest: a probe may not have
+answered, or may have failed. A second launch would start another session and send the first prompt again. A row whose
+terminal started and that never got an id starts afresh without its prompt, since nobody can say whether the prompt ran.
+A client that takes Harnu's id is launched as before, since that id may name no session yet. For the same reason only a
+row whose client chose the id stops counting as a blank new row.
+
+**A launch whose row went away is stopped as soon as it is there** (T545 F5, every client). Closing, dismissing or
+restarting a row, or removing its folder, can come while the launch still runs. The host then kills the process when
+main returns it, and a new launch of the same row waits for that.
 
 How this departs from the RFC's command list, and why:
 
@@ -455,7 +464,7 @@ sessions it cannot attribute are not shown as top-level rows.
 
 **`telemetry.updated`.** One event carrying a `TelemetryReading`: the fields of `SessionTelemetry` that are not
 Claude's status-line plumbing (`contextPercent`, `contextWindowSize`, `costUsd` with a `costScope` of `turn` or
-`session`, `sessionTokens` (T545 F5), `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
+`session`, `sessionTokens` and `turnTokensKnown` (T545 F5), `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
 per field and keys rate limits by provider, since they are account-wide. Claude's status line
 (`parseStatusLineBlob`) and the companion part become the Claude adapter's sources of this event; nothing above
 the line reads a status line. A client other than Claude has records of its own in the store (T545 F5): they reach the
@@ -627,8 +636,9 @@ from the spike:
   `approval.requested` opens a row and what an adapter owes the Inbox; §4 says a failed launch's request opens no row,
   and that a row stays bound to a session that runs.
 - **2026-12-29, T545 F5 (Codex launch):** §3 says how the state of a client without hooks reaches the hub and how the
-  tokens of a turn are counted; §4 says what a new row opened again resumes; §6 says which environment a server gets;
-  §8 gives `TelemetryReading` a `sessionTokens`.
+  tokens of a turn are counted; §4 says what a new row opened again resumes, and what becomes of a launch whose row
+  went away; §6 says which environment a server gets;
+  §8 gives `TelemetryReading` a `sessionTokens` and a `turnTokensKnown`.
 
 ### 11. IPC: rename once, no alias layer
 

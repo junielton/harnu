@@ -39,6 +39,7 @@ import {
   listsOnlyOwnSessions,
   livenessCountsFromFor,
   MANIFEST_WARM_DELAY_MS,
+  mintsSessionIdFor,
   probeManifest
 } from './adapter-registry'
 import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
@@ -62,6 +63,8 @@ export interface IdentityBoundWire {
   nativeId: string
   /** The address the session is known by from now on (the bare id for Claude). */
   address: string
+  /** The client named the session itself, so the id names one that exists. False: Harnu chose the id. */
+  idFromClient: boolean
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
@@ -83,7 +86,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     const wire: IdentityBoundWire = {
       harnuSessionId: event.harnuSessionId,
       nativeId: event.nativeId,
-      address: address || sessionAddress(provider, event.nativeId)
+      address: address || sessionAddress(provider, event.nativeId),
+      idFromClient: !mintsSessionIdFor(provider)
     }
     win.webContents.send('adapter:identity-bound', wire)
   })
@@ -127,7 +131,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     adapterBindings().map((b) => ({
       harnuSessionId: b.harnuSessionId,
       nativeId: b.nativeId,
-      address: sessionAddress(b.provider, b.nativeId)
+      address: sessionAddress(b.provider, b.nativeId),
+      idFromClient: !mintsSessionIdFor(b.provider)
     }))
   )
   const log = {

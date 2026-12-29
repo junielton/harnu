@@ -20,6 +20,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Groundwork for agent clients that ask for approvals over their own connection:** a request waits in **Needs you** only while Harnu runs the session that asked. One from a session you closed, or from a start that failed, no longer leaves a row you could still allow. Nothing is visible yet: no client asks this way until Codex CLI support lands.
 
+### Fixed
+
+- A session you close, dismiss or restart while it is still starting, or whose folder goes away meanwhile, no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
+
 ## 2026-12-27
 
 ### Fixed

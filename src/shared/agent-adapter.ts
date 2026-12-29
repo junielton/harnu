@@ -77,6 +77,11 @@ export interface TelemetryReading {
    * tokens of one turn are a difference, computed above the adapter line (§3).
    */
   sessionTokens?: number
+  /**
+   * T545 F5: false when the client cannot say where its last turn began, so that turn has no count
+   * (true takes it back). The next turn the client sees begin is counted again.
+   */
+  turnTokensKnown?: boolean
   costUsd?: number
   /** Required with `costUsd`: whether the cost covers this turn or the whole session. */
   costScope?: 'turn' | 'session'

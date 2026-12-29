@@ -108,7 +108,7 @@ function adapterTelemetry(key: string, s: AdapterSession, atMs: number): Session
     contextPercent: contextPercent !== undefined ? Math.round(contextPercent) : null,
     contextWindowSize: reading.contextWindowSize ?? null,
     turnTokens:
-      sessionTokens !== undefined && turnBase !== undefined
+      sessionTokens !== undefined && turnBase !== undefined && reading.turnTokensKnown !== false
         ? Math.max(0, sessionTokens - turnBase)
         : null,
     exceeds200k: false,
@@ -249,7 +249,10 @@ export function createTelemetryStore(deps: TelemetryStoreDeps): TelemetryStore {
         s.atMs = deps.now()
       } else {
         const running = event.state === 'working' || event.state === 'needs-input'
-        if (running && !s.inTurn) s.turnBase = s.reading.sessionTokens
+        if (running && !s.inTurn) {
+          s.turnBase = s.reading.sessionTokens
+          delete s.reading.turnTokensKnown
+        }
         s.inTurn = running
       }
       if (s.atMs !== undefined) scheduleEmit()

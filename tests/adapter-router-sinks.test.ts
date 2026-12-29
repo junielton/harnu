@@ -7,11 +7,18 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { realTmpdir } from './helpers/tmp'
 
-const h = vi.hoisted(() => ({ userData: '', rekeyed: {} as Record<string, string> }))
+const h = vi.hoisted(() => ({
+  userData: '',
+  rekeyed: {} as Record<string, string>,
+  handlers: {} as Record<string, () => unknown>
+}))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => h.userData, getAppPath: () => h.userData },
   BrowserWindow: class {},
-  ipcMain: { handle: () => {}, on: () => {} }
+  ipcMain: {
+    handle: (name: string, fn: () => unknown) => void (h.handlers[name] = fn),
+    on: () => {}
+  }
 }))
 vi.mock('../src/main/settings', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -48,7 +55,12 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
     make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,
     defaults: RETURNED_MANIFEST
   })
-  registerAdapterRouter(() => null)
+  const sent: Array<[string, unknown]> = []
+  const win = {
+    isDestroyed: () => false,
+    webContents: { send: (...args: [string, unknown]) => void sent.push(args) }
+  }
+  registerAdapterRouter(() => win as never)
   await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
   const { emit } = start.mock.calls[0][0]
   const head = { ref: { harnuSessionId: 'synthetic-1', nativeId: 'n-1' }, at: Date.now() }
@@ -65,6 +77,16 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
   expect(getTelemetryPayload().perSession).toMatchObject([
     { sessionId: 'synthetic-1', turnTokens: 1200 }
   ])
+
+  // The row learns that its client named the session, live and after a page reload.
+  const wire = {
+    harnuSessionId: 'synthetic-1',
+    nativeId: 'n-1',
+    address: 'fake-ctx:n-1',
+    idFromClient: true
+  }
+  expect(sent).toContainEqual(['adapter:identity-bound', wire])
+  expect(h.handlers['adapter:bindings']()).toEqual([wire])
 
   // Its row took another key: the numbers follow it.
   h.rekeyed['synthetic-1'] = 'real-1'

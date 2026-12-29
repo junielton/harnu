@@ -130,15 +130,8 @@ function resumeBootOverride(o: ClaudeBootConfig | undefined): ClaudeBootConfig |
  *  - plain synthetic → fresh `claude`, carrying its one-shot `bootOverride`
  *  - real entry → `claude --resume <uuid>`
  *  - unknown id → a bare shell (defensive; mostly dead today)
- *
- * `returnsOwnId`: the row's client names its own sessions (its manifest's `mintsSessionId` is false).
- * Its id then always names a session that exists, so a new row that has one is opened again by it.
  */
-export function resolveSpawnSpec(
-  sessionEntry: Session | undefined,
-  sessionId: string,
-  { returnsOwnId = false }: { returnsOwnId?: boolean } = {}
-): SpawnSpec {
+export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: string): SpawnSpec {
   // A folder terminal is an explicit shell — checked first so it can never be
   // mistaken for a resumable/forkable Claude session.
   if (sessionEntry?.isShellTerminal) {
@@ -167,8 +160,12 @@ export function resolveSpawnSpec(
     const o = sessionEntry.bootOverride
     const posture = POSTURES.find((p) => p === o?.permissionMode)
     // T545 F5: its process ended and the row is opened again. A new launch would lose the
-    // conversation and run the first prompt a second time.
-    const resumeNativeId = returnsOwnId ? sessionEntry.boundNativeId : undefined
+    // conversation and run the first prompt a second time. Only the row is asked: what its client can
+    // do may not be known yet. An id Harnu chose may name no session, so that row starts as before; a
+    // row that ran and never got an id starts afresh, without the prompt.
+    const { boundNativeId, idFromClient, launched } = sessionEntry
+    const resumeNativeId = idFromClient === true ? boundNativeId : undefined
+    const promptMayHaveRun = launched === true && boundNativeId === undefined
     return {
       kind: 'shell',
       agent: {
@@ -178,7 +175,7 @@ export function resolveSpawnSpec(
         ...(posture ? { posture } : {}),
         ...(resumeNativeId !== undefined
           ? { resumeNativeId }
-          : o?.prePrompt
+          : o?.prePrompt && !promptMayHaveRun
             ? { prompt: o.prePrompt }
             : {}),
         // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.

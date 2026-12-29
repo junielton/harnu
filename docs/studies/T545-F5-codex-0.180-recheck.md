@@ -84,10 +84,13 @@ this setting"). An operator who has it gets a failed launch. The value still wor
 ## Harnu's own adapter
 
 `SCENARIOS=adapter.mjs ./run.sh` bundles `src/main/providers/codex/adapter.ts` and `server-port.ts` and drives them as the
-app does, 17 of 17: two launches at once keep two threads; the state goes idle, working, needs input, working, idle over a
+app does, 21 of 21: two launches at once keep two threads; the state goes idle, working, needs input, working, idle over a
 turn whose approval is answered in the terminal; the turn's tokens are counted, also after a resume; a close and a park
 leave no server and no process; the parked thread comes back in a new server with its history in the terminal; `interrupt`
-ends a turn; a killed server is told once. A launch took about 620 ms with two at a time, and a resume 75 ms. The numbers are in
+ends a turn; a killed server is told once. Four of the checks cut Harnu's connection: `thread/turns/list` with `limit: 1`
+gives the last turn, also while it runs; a cut within one turn keeps its count; when a turn ends and the next begins during
+the cut, the footer shows no count (before the fix it showed 2,046, the two turns together); the turn after that counts
+again. A launch took about 620 ms with two at a time, and a resume 75 ms. The numbers are in
 `evals/t545-codex/results/0.180.0/2026-12-29-adapter.json`.
 
 ## The operator's `~/.codex`

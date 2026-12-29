@@ -86,6 +86,10 @@ interface ThreadAnswer {
   thread?: { id?: unknown; status?: unknown }
 }
 
+interface TurnsAnswer {
+  data?: Array<{ id?: unknown }>
+}
+
 export function openCodexSession(
   deps: CodexSessionDeps,
   { bin, socketPath, req, resumeId }: CodexSessionOpen
@@ -158,6 +162,7 @@ export function openCodexSession(
       })
       droppedRejoins = 0
       tell(fold.rejoined(answer?.thread?.status))
+      void checkLastTurn(fold)
     } catch (err) {
       if (silent) return
       // Dropped again: the client is already reconnecting, and calls this once more or gives up.
@@ -165,6 +170,18 @@ export function openCodexSession(
       if (dropped && ++droppedRejoins < MAX_REJOINS) return
       deps.log.warn(`[codex] could not join a thread again: ${reason(err)}`)
       lost()
+    }
+  }
+
+  /** Whether a turn went by unseen: its tokens must not be added to the last one's. */
+  async function checkLastTurn(of: ThreadFold): Promise<void> {
+    try {
+      const answer = await client.request<TurnsAnswer>('thread/turns/list', { threadId, limit: 1 })
+      const id = answer?.data?.[0]?.id
+      tell(of.lastTurnIs(typeof id === 'string' ? id : undefined))
+    } catch (err) {
+      // The session goes on; its last turn shows no count, and the next one does.
+      if (!silent) deps.log.warn(`[codex] could not read a thread's last turn: ${reason(err)}`)
     }
   }
 

@@ -24,8 +24,13 @@ export interface ThreadFold {
   fold(n: CodexNotification): AdapterEvent[]
   /** The `thread.status` of an answer: a client that joins a running thread hears no change of it. */
   status(status: unknown): AdapterEvent[]
-  /** The same, from the answer that joins the thread again after a lost connection. */
+  /**
+   * The same, from the answer that joins the thread again after a lost connection. A turn may have
+   * ended and another begun meanwhile, so the last one has no count until {@link lastTurnIs}.
+   */
   rejoined(status: unknown): AdapterEvent[]
+  /** After {@link rejoined}: the thread's last turn, as Codex lists it. */
+  lastTurnIs(id: string | undefined): AdapterEvent[]
   /** The id of the turn that runs now. */
   activeTurn(): string | undefined
 }
@@ -93,6 +98,10 @@ export function createThreadFold(o: {
 }): ThreadFold {
   let state: SessionState | undefined
   let turn: string | undefined
+  /** The last turn this session heard begin. */
+  let lastTurn: string | undefined
+  /** A connection was lost, and nobody knows yet whether `lastTurn` is still the last. */
+  let checking = false
   /** A system error inside a turn, waiting for the reason that follows it. */
   let failing = false
   let usage: UsageReading | undefined
@@ -138,6 +147,12 @@ export function createThreadFold(o: {
     return [{ ...head(), type: 'telemetry.updated', telemetry }]
   }
 
+  const counts = (turnTokensKnown: boolean): AdapterEvent => ({
+    ...head(),
+    type: 'telemetry.updated',
+    telemetry: { turnTokensKnown }
+  })
+
   return {
     fold({ method, params }) {
       const p = obj(params)
@@ -148,6 +163,8 @@ export function createThreadFold(o: {
         case 'turn/started': {
           const id = obj(p.turn).id
           turn = typeof id === 'string' ? id : undefined
+          lastTurn = turn
+          checking = false
           return []
         }
         case 'error':
@@ -171,7 +188,17 @@ export function createThreadFold(o: {
     rejoined(raw) {
       // The end of a turn, and the reason of a failure, went to nobody while the connection was down.
       if (obj(raw).type !== 'active') turn = undefined
-      return status(raw)
+      checking = true
+      // After the state: a turn that begins with it was not seen to begin.
+      return [...status(raw), counts(false)]
+    },
+    lastTurnIs(id) {
+      if (!checking) return []
+      checking = false
+      if (id === lastTurn) return [counts(true)]
+      lastTurn = id
+      if (state === 'working' || state === 'needs-input') turn = id
+      return []
     },
     activeTurn: () => turn
   }

@@ -328,10 +328,24 @@ S7).
       the same thread, without its first prompt; a turn that ended or failed while the connection was down is told; a
       connection that drops again while it joins the thread is not given up at once; a tool policy is refused.
 
-**Known limit, for tasks 3.2 and 4.1:** `/new` typed in Codex's terminal moves the terminal to another thread, and
-Harnu stays on the first (seen on 0.180.0). The dot then says idle while Codex works, the footer keeps the old numbers,
-and opening the row again goes back to the first thread. `/resume` in the terminal was not tried and should behave the
-same. Following it means binding a running row to a new thread, which nothing in the host does yet.
+- [x] From the second session's check:
+  - A row that goes away while it starts (closed, dismissed, restarted, its folder removed) leaves no server and no
+    terminal. The fault was in the shared host, so the fix holds for every client.
+  - An ended row is opened again from what the row itself knows, never from a client probe that may be missing. When
+    nobody can tell whether the first prompt ran, it is not sent again.
+  - The New session dialog starts a second Codex session in a folder that has one.
+  - After a lost connection, `thread/turns/list` says which turn is the last one. A turn whose start was missed shows no
+    count.
+
+**Known limits:**
+
+- `/new` typed in Codex's terminal moves the terminal to another thread, and Harnu stays on the first (seen on 0.180.0).
+  The dot then says idle while Codex works or waits, the footer keeps the old numbers, and opening the row again goes
+  back to the first thread. `/resume` in the terminal was not tried and should behave the same. Task 3.6 fixes it.
+- **D5 of the second session's check:** the footer shows no context or tokens until Harnu has probed Codex: up to about 15 s after
+  Harnu starts, or for as long as the probe fails. A session started from the dialog's client menu does not meet it.
+- **D6 of the same check:** if the window's page reloads (a crash; there is no menu item for it), the Codex row disappears
+  while its server and terminal run on until Harnu quits.
 
 **Acceptance criteria** (mission step 2):
 
@@ -419,13 +433,31 @@ thread and for every thread below it, else `null`.
 - [ ] Test first: that row leaves when the parent session ends, is closed, or loses its connection, and when the child's
       request is resolved. The same holds after another launch of the client has failed.
 - [ ] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
-      no answer; the terminal's prompt still asks. A thread opened with `/new` in the terminal is one of these.
+      no answer; the terminal's prompt still asks. A thread opened with `/new` in the terminal is not one of these: it
+      becomes the session's own (task 3.6).
 - [ ] R8 found that Codex sends the child's id. The link comes in an item of the parent thread, before the request:
       `item/completed` of a `collabAgentToolCall` (`senderThreadId`, `receiverThreadIds`), or `item/started` of a
       `subAgentActivity` (`agentThreadId`) when `multi_agent_v2` is on. Codex sends no `thread/started` for a subagent. For
       a request whose link was missed, `thread/read` on its thread gives `parentThreadId`: ask before giving up.
 - [ ] While a subagent waits, the session's own thread can be `idle` (R8). The dot must still say `needs-input` while a
       row of the session is open. Test first.
+
+### Task 3.6: The row follows its terminal to another thread
+
+`/new` in Codex's terminal opens another thread on the same server. A request of that thread is one the operator must
+see, so the row has to be on it before any approval row can be right.
+
+- [ ] First, live on the pinned version: record what the server tells Harnu's connection when the terminal runs `/new`,
+      and when it runs `/resume`, and how that differs from a subagent's thread. If nothing tells them apart, stop and
+      report: a row must never follow a subagent.
+- [ ] Test first: after `/new` the row is bound to the new thread, with one `identity.bound` and no second row. The dot
+      and the footer are the new thread's, and its first turn counts from zero.
+- [ ] Test first: a request of the new thread opens a row at this session, and Allow and Deny answer it. An open request
+      of the thread that was left is dropped, and a late answer to it is refused.
+- [ ] Test first: closing the row and opening it again resumes the new thread. The first prompt is not sent.
+- [ ] Test first: a subagent's thread, and a thread of another session, never move the row.
+- [ ] The host binds a running row to a new native id for this. Today it does not, so the ADR (§4) says when it may, and
+      the known limits L-1 to L-6 are checked again for it.
 
 **A limit to state in the pull request:** Codex says nothing when an answer loses a race (F1 S3). If the operator
 answers in the terminal and in the Inbox within the same instant, Harnu can report the Inbox's answer although the
@@ -440,7 +472,9 @@ terminal's won. Both are the operator's own clicks.
 5. A file change row shows the changes, or offers no Allow.
 6. The client reports when an answer was too late.
 7. A subagent's request shows at its parent session, and its row leaves with that session.
-8. CI is green.
+8. After `/new` in Codex's terminal, the row shows the new thread's state, tokens and approvals, and opening it again
+   returns to that thread.
+9. CI is green.
 
 ---
 
@@ -458,8 +492,6 @@ terminal's won. Both are the operator's own clicks.
       binding asks again. The 10 minutes are this plan's choice: a start costs about 50 ms and 80 MB (F1 S10), and a
       fresh Codex home fetches its plugin list.
 - [ ] A session with no turn yet keeps its row, which comes from the binding.
-- [ ] Decide what a row does when its terminal moves to another thread (`/new`, `/resume`; the known limit of pull
-      request 2): follow it, or say that Harnu no longer sees the session. A wrong "idle" must not stay.
 - [ ] Once Codex is listed, a running row is re-keyed to its thread id. Move its task state in the hub and its record in
       the telemetry store to the new key in `pty:rekey`, before the renderer asks `hooks:stateFor`. Until then no Codex row
       is ever re-keyed. Test: the dot and the token chip stay through the move.
