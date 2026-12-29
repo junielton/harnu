@@ -1,9 +1,12 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   CODEX_BEHAVIOUR_PINS,
-  CODEX_DECLARED_FLAGS
+  CODEX_DECLARED_CLIENT_REQUESTS,
+  CODEX_DECLARED_FLAGS,
+  CODEX_DECLARED_NOTIFICATIONS,
+  CODEX_DECLARED_SERVER_REQUESTS
 } from '../src/main/providers/codex/contract/contract'
 import {
   buildCodexSurface,
@@ -119,7 +122,11 @@ describe('Codex CLI contract', () => {
       'quiet-until-resumed',
       'total-after-resume',
       'running-turn-listed',
-      'subagent-thread-id'
+      'subagent-thread-id',
+      'new-thread-source',
+      'opened-thread-snapshot',
+      'empty-thread-needs-name',
+      'pending-request-sent-again'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F5')
@@ -128,5 +135,20 @@ describe('Codex CLI contract', () => {
   it('Harnu passes no setting on the server’s command line, so none is declared (T545 F5)', () => {
     const flags = CODEX_DECLARED_FLAGS.map((f) => f.flag)
     expect(flags).toEqual(['--remote', '--listen', '--version'])
+  })
+
+  it('every method the adapter names is declared', () => {
+    const dir = join(__dirname, '../src/main/providers/codex')
+    const code = readdirSync(dir)
+      .filter((f) => f.endsWith('.ts') && f !== 'rpc-client.ts') // its list is of what it drops
+      .map((f) => readFileSync(join(dir, f), 'utf8'))
+      .join('\n')
+    const named = [...code.matchAll(/'((?:thread|turn|item|serverRequest)\/[A-Za-z/]+)'/g)]
+    const declared = [
+      ...CODEX_DECLARED_CLIENT_REQUESTS,
+      ...CODEX_DECLARED_SERVER_REQUESTS,
+      ...CODEX_DECLARED_NOTIFICATIONS
+    ].map((m) => m.method)
+    expect([...new Set(named.map((m) => m[1]))].filter((m) => !declared.includes(m))).toEqual([])
   })
 })
