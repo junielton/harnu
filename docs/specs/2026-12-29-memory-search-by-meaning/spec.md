@@ -1,0 +1,279 @@
+---
+status: draft
+tier: large
+---
+
+# Memory finds a note asked for in other words, and stays fast at any size
+
+## Problem
+
+Chapter 6 of the memory upgrade. A 2026-12 comparison with ai-memory v3.8.1 found Harnu's search
+behind on four rows. This spec owns them, and row R18 (embeddings) with them.
+
+| row | today                                                                                                                                | closed by              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| R14 | Ranking is by words (`src/main/mcp/memory-words-core.ts`). A question in other words misses; a large memory is the harder case.      | AC-6, AC-7, AC-10; D-1 |
+| N3  | On a copy of the real memory, 7 of 40 reworded questions are right.                                                                  | AC-6, AC-7, AC-10; D-1 |
+| N4  | Every query reads and cuts every page: 0.6 s at 3,600 real pages, 1.25 s at 8,100 (`queryMemory` in `src/main/mcp/memory-store.ts`). | AC-2 to AC-5, AC-8     |
+| R15 | Search over past sessions finds typed prompts only, not answers or tool output.                                                      | AC-11 to AC-13; D-4    |
+| R18 | No embeddings.                                                                                                                       | D-1                    |
+
+**What `also` does not move.** The parity benchmark asks one query, as written, so its reworded score stays as it is: that part of R14 and N3 is open until D-1.
+
+### Measured on invented data, before the design
+
+Set: 180 invented pages and 45 decision entries (225 items); 40 questions (20 English, 10
+Portuguese, 10 Portuguese about an English note), each plain and reworded to share almost no content
+word with its answer (7 of 463 words still do). The large set adds 2,000 pages recombined from the
+notes that answer nothing. "Right" is the answer in the first five. A model wrote the rewordings;
+a second small model, seeing only each question, wrote five keyword phrasings for it. Vectors are
+per chunk of a page, best chunk wins; fusion is reciprocal rank fusion (RRF).
+
+| one call                                 | plain, 225 | reworded, 225 | plain, 2,225 | reworded, 2,225 |
+| ---------------------------------------- | ---------- | ------------- | ------------ | --------------- |
+| words (today)                            | 39         | **0**         | 37           | **0**           |
+| words + 5 phrasings (the S-4 merge rule) | 40         | **33**        | 38           | **24**          |
+| multilingual-e5-small vectors alone      | 40         | 9             | 33           | 0               |
+| MiniLM-L12 multilingual vectors alone    | 39         | 11            | 39           | 2               |
+| words + e5                               | 40         | 12            | 37           | 1               |
+| words + MiniLM                           | 40         | 12            | 39           | 2               |
+| phrasings + e5                           | 40         | 28            | 37           | 17              |
+| phrasings + MiniLM                       | 40         | 36            | 40           | 22              |
+| found by phrasings or by either model    | —          | 33            | —            | 25              |
+
+The merge was measured on page lists, with its protected pages taken as those missing no word; capping them at 3 changed no number.
+
+- **No model wins clearly.** Keyword phrasings find at least three times what a model alone finds, and a model
+  adds nothing they miss on the small set and one question on the large one. Fused with the
+  phrasings, MiniLM gains 3 on the small set and loses 2 on the large one; e5 loses 5 and 7.
+- **This set flatters the phrasings.** On the real memory they took 7 of 40 to 12 (one), 14 (three)
+  and 18 (five), counted as "right in any one of them". Expect real gains, not 33 of 40.
+- **It is hard on vectors at 2,225**, where the added pages are near copies in topic. At 225 there is
+  no such noise, and they still find 9 to 11.
+
+The models, for D-1 (int8 ONNX, run in Electron 45's own Node with `onnxruntime-node` 1.21 and no
+native rebuild; 20-core Linux, 4 threads):
+
+| model                                                     | download | RAM, loaded | per chunk to index        | per query |
+| --------------------------------------------------------- | -------- | ----------- | ------------------------- | --------- |
+| `intfloat/multilingual-e5-small` (MIT), 512 tokens        | 135 MB   | +400 MB     | 12 to 33 ms (4,139: 61 s) | 3 to 4 ms |
+| `paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0), 128 | 135 MB   | +400 MB     | 7 to 25 ms (5,582: 50 s)  | 1 to 4 ms |
+
+Speed, on invented pages of 13 KB where every page holds the query's words (worst case):
+
+| pages          | today, median | longest main-process stall | kept word index (prototype): query, first build, extra memory |
+| -------------- | ------------- | -------------------------- | ------------------------------------------------------------- |
+| 3,600 (50 MB)  | 1.0 to 1.3 s  | 53 ms                      | 17 ms, 2.3 s, 152 MB                                          |
+| 8,100 (113 MB) | 2.3 to 3.1 s  | 48 ms                      | 58 ms, 5.3 s, 260 MB                                          |
+
+The prototype times the word index alone, not the whole call (links, as-written match, entries).
+
+Most of a query today (about 70 % of CPU samples) folds and cuts into words text that did not
+change. Reading the files is the small part.
+
+Request atoms:
+
+- R-1 A note is found when asked for in other words, in English and Portuguese (rows R14, N3).
+- R-2 Search stays fast at any size, and never blocks the main process (row N4).
+- R-3 Search over past sessions finds what was answered and what a command printed (row R15).
+
+## Goals
+
+- G-1 An agent gets the right note in one call although it, or the note, used other words.
+- G-2 The second search of a large memory takes well under a fifth of a second.
+- G-3 "What did you tell me about that?" and "what did that command print?" return an answer.
+
+**Non-goals:**
+
+- NG-1 No embeddings, vector index, SQLite or downloaded model (R-1). D-1 says when that changes.
+- NG-2 One reworded `query` with no `also` finds what it finds today (R-1): nothing that matches by
+  words can join two texts that share none. Stemming stays out (tried in chapter 5: 5 won, 5 lost).
+- NG-3 No index on disk and no new file format (R-2), so no ADR: ADR-0024's "markdown is the truth,
+  an index is derived" holds as it is.
+- NG-4 Nothing is written or captured here (R-3): formats and writing are the capture spec's.
+
+**Anti-goals:** a faster search that answers differently than today's; a kept index that shows an old
+page after another session edited it; a memory answer that grows without the caller asking.
+
+**Privacy.** Nothing new leaves the machine, except that a reply excerpt reaches the asking session,
+and so its model provider, as past prompts do today (D-4). No screen changes; `design.md` is
+untouched; no layout moves.
+
+### The real-memory run (the leader, after S-4)
+
+On a temporary copy of the real memory, never the original, counts only in any report: (1) the 40
+holdout and 40 reworded questions as today, one call each; (2) the same with `also` filled by a small
+model that sees only the question; report right in the first five pages and line, decisions apart
+from the rest, plus first-query and warm times. Today: 7 of 40 reworded (decisions 6 of 20).
+
+### Earlier decisions, reopened and kept
+
+| decision                                                         | why it was made                   | verdict after measuring                                            |
+| ---------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------ |
+| U2 NG-3, U3 NG-1, U4 NG-1, PRD T618 §5: no embeddings            | Recall target not yet missed.     | Kept: the two small models do not beat phrasings. Reopened in D-1. |
+| U4 NG-1: no SQLite; the lexical layer stays the existing matcher | Keep the markdown the only truth. | Kept. The new index is in memory and matches exactly as today.     |
+
+### What already exists
+
+| work                                                  | verdict            | why                                                                                 |
+| ----------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------- |
+| PR #708 (memory upgrade)                              | reused             | This branch's base. Every code line cited is from it.                               |
+| PR #690, #653 (`tool-catalog.ts`, `tool-handlers.ts`) | untouched          | We add one input field and text; whoever lands second rebases.                      |
+| PR #528, #631, #240, #55, #717                        | untouched          | No search file. Nothing here is specific to one agent CLI.                          |
+| card T192 and its spec (FTS5, entities, graph)        | superseded in part | The graph shipped in U4. S-2 and S-3 give the speed FTS5 was for, with no database. |
+| card T194                                             | untouched          | Closed by U4.                                                                       |
+| card BUG-384 (graph empty over a symlink)             | untouched          | The graph view, not search.                                                         |
+| specs t193, t195, t196                                | untouched          | Lifecycle, handoff and bootstrap: the write side.                                   |
+| capture spec (`kept-records`, `command-log v1`)       | reused             | Its formats. It says ranking past text belongs here.                                |
+| parity spec (`memory-parity-public-set`)              | reused             | The corpus format AC-7 measures with.                                               |
+| safe-store spec S-11 (cold pages last)                | follows            | It edits `memory-rank-core.ts` after our S-4.                                       |
+
+## Slices
+
+Order by what the user feels: S-1 (free) and S-2 then S-3 (every search) run in parallel; then S-4,
+then S-5. Waits on other chapter 6 specs: S-4 on S-1 and S-2 of
+`docs/specs/2026-12-29-memory-parity-proof/spec.md` (AC-7's corpus); S-5 on S-3 and S-4 of
+`docs/specs/2026-12-29-memory-capture-gaps/spec.md`. S-11 of
+`docs/specs/2026-12-29-memory-safe-store/spec.md` starts after S-4.
+
+### S-1 · Ask again with other words
+
+The free first step. `memory_query`'s description and the server instructions say: when nothing
+answers, ask again with other words, and in the other language. The sentence goes in the first 500
+characters of the description and in the `memory_query` line of the instructions, because clients
+cut both at about 2 KB (the description is 1,814 characters today).
+
+- depends-on: —
+- substrate: worktree
+- files-may-touch: `src/main/mcp/tool-catalog.ts`, `src/main/mcp/instructions.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `tests/memory-query-hint.test.ts`, `CHANGELOG.md`
+- produces: retry-hint
+- consumes: —
+- acs: AC-1
+
+### S-2 · A page is cut into words once
+
+Each page is cut once into a kept form: for every word, each place it stands (line and order,
+camel-case parts included), beside the page's text as written and folded. A search looks words up
+instead of cutting pages again. How it is laid out is the builder's choice: AC-2 fixes the answers,
+AC-4 and AC-5 the cost. This slice changes no behaviour.
+
+- depends-on: —
+- substrate: worktree
+- files-may-touch: `src/main/mcp/memory-words-core.ts`, `tests/memory-words-kept.test.ts`, `tests/fixtures/memory-search/golden/`
+- produces: kept-page-form
+- consumes: —
+- acs: AC-2
+
+### S-3 · Keep it, and reuse it
+
+The kept forms stay in the main process, one cache per memory root (the global memory included),
+shared by the repo's worktrees; 450 MB at most over all roots, the least recently used root dropped
+first, and released by D-3. A warm query reads no unchanged file except those it quotes: text,
+entries and the link index are kept too. Each query checks every file's size, modification time and
+change time and re-reads what changed, for words and links alike (today `updateLinkIndex` compares
+only size and modification time). A query answers from the pages as it found them when it started;
+two first queries build once. Building and searching pause every 64 pages, as today. Nothing is
+written to disk, so "rebuild" is the next query after a start. **The first query costs the build**:
+about twice today's, once. The answers are today's, byte for byte.
+
+- depends-on: S-2
+- substrate: worktree
+- files-may-touch: `src/main/mcp/memory-page-cache.ts`, `src/main/mcp/memory-store.ts`, `scripts/memory-query-speed.mjs`, `tests/memory-page-cache.test.ts`, `docs/user/project-memory.md`, `CHANGELOG.md`
+- produces: page-cache
+- consumes: kept-page-form
+- gated-by: D-2, D-3
+- acs: AC-3, AC-4, AC-5
+
+### S-4 · Other words in one call
+
+`memory_query` takes `also`: up to five more phrasings (each at most 200 characters; blanks and
+repeats ignored), made by the calling agent. The field's description asks for it on a question in
+plain words, with other words than the question's and in the other language. Each phrasing is ranked
+exactly as a query, over the same single read, to 20 pages. Then:
+
+1. From the `query` list, pages where it stands as written, or whose best passage lacks none of its
+   words, at most 3, move to the top in their order.
+2. All others are ordered by RRF (sum of 1/(60 + rank), rank from 1) over all the lists; a tie goes
+   to the earlier list's order. The answer is cut at `limit`.
+3. A row's fields come from the first list that holds the page. Its `matches` take the best line of
+   each list in turn, then the second of each, no line twice, so a phrasing that found another entry
+   of `decisions.md` shows it. Today's budget (8 lines a page, 50 an answer) is applied once, after
+   the merge; the one-line cut for a page missing words applies only when it misses words in every
+   list. `truncated` says a found line was left out; `missing` stays relative to `query`.
+
+Without `also`, the answer is today's. `tests/fixtures/memory-search/also.jsonl` holds the phrasings
+AC-7 uses: a session given only the questions, never the pages, writes and commits it before any S-4
+code.
+
+- depends-on: S-1, S-3
+- substrate: worktree
+- files-may-touch: `src/main/mcp/memory-also-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/tool-catalog.ts`, `src/main/mcp/tool-handlers.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `scripts/memory-query-also-check.mjs`, `tests/memory-query-also.test.ts`, `tests/fixtures/memory-search/also.jsonl`, `CHANGELOG.md`, `src/main/mcp/memory-rank-core.ts`, `scripts/memory-query-speed.mjs`
+- produces: also-query
+- consumes: page-cache, retry-hint, existing:memory-parity-public-set
+- acs: AC-6, AC-7, AC-8, AC-9, AC-10
+
+### S-5 · Past sessions: answers and command output
+
+Both searches use a page's word rules (accents folded, camel-case parts), each phrasing of `also`
+searches as a query does, and the lists are merged by S-4's rule.
+
+- **Commands** (the capture spec's `commands`, at most 3): command and output are one text, matched
+  as a prompt is, ranked by match with the newest breaking ties, instead of newest first. Every
+  matching record is ranked, however old. A log that was rewritten or shrank (Forget, the folder
+  switch, the 100 MB trim) is read again whole: an erased record is never returned. Whatever is kept
+  in memory for this is at most 250 MB and is released by D-3.
+- **Answers.** No spec keeps what Claude replied (the capture spec excludes it). **Missing field:
+  `reply` on a kept prompt record**: the last main-chain assistant text before the next typed prompt,
+  masked by the capture mask and then cut at 2,000 characters, with `PROMPT_INDEX_SCHEMA` one above
+  the capture spec's. Prompt and reply are matched as one text; `text` stays the prompt's excerpt;
+  `reply`, at most 240 characters around the match, appears only when the reply holds a word of the
+  query. Still at most 5 quotes. In this repo that is 1,852 replies, 1.9 MB beside 1.2 MB of
+  prompts. D-4 says who writes it: if the approved capture spec has no such field, this slice adds
+  it, on top of the capture slice that produces `kept-records`.
+
+- depends-on: S-4
+- substrate: worktree
+- files-may-touch: `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/prompt-index.ts`, `src/main/mcp/command-search-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `scripts/memory-query-speed.mjs`, `tests/memory-past-search.test.ts`, `docs/harnu-features.md`, `docs/user/agent-control.md`, `CHANGELOG.md`, `src/main/mcp/command-log.ts`
+- produces: past-search
+- consumes: also-query, existing:kept-records, existing:command-log
+- gated-by: D-4
+- acs: AC-11, AC-12, AC-13
+
+## Acceptance criteria
+
+`scripts/memory-query-speed.mjs --check` writes its own invented pages (13 KB each, all holding the
+query's words) to a temporary folder, runs the app's `queryMemory` with past sessions as the handler
+does, and prints first and warm median, longest event-loop stall and extra memory (RSS after a forced
+collection). It times `queryMemory` of commit `cc8d1f6b1` on the same pages first: where that warm
+median at 8,100 pages is over 3.1 s, the time limits grow by the same ratio. The idle time is a
+parameter, so the release is checked in seconds. It exits non-zero past a limit.
+
+| id    | statement                                                                                                                                                                                                                                                                                                                                                                                    | proof                                                                 | refines/inherits | covers   |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------- | -------- |
+| AC-1  | `memory_query`'s description and the server instructions tell the agent to ask again with other words and in the other language when nothing answers, in the first 500 characters of the description and in the `memory_query` line; the awareness doc says so and its marker rises.                                                                                                         | test:tests/memory-query-hint.test.ts::tells the agent to ask again    | —                | R-1      |
+| AC-2  | For 200 queries over an invented memory with decisions, camel-case words, identifiers, accents and links, the answers are byte-identical to those recorded from commit `cc8d1f6b1` before the change.                                                                                                                                                                                        | test:tests/memory-words-kept.test.ts::answers as the recorded ones    | —                | R-2      |
+| AC-3  | A page added, edited or deleted by another writer, also an edit that keeps size and modification time, is reflected by the very next query, in pages, lines, links and superseded marks.                                                                                                                                                                                                     | test:tests/memory-page-cache.test.ts::sees another writer at once     | AC-2             | R-2      |
+| AC-4  | With past sessions off, a warm query takes at most 100 ms median at 3,600 pages and 150 ms at 8,100 (today 1.0 to 1.3 s and 2.3 to 3.1 s).                                                                                                                                                                                                                                                   | script:node scripts/memory-query-speed.mjs --check                    | AC-2             | R-2      |
+| AC-5  | The first query takes at most 2.5 times today's; no stall passes 80 ms (today 53); extra memory is at most 450 MB at 8,100 pages; after the idle time it is released and the next query answers.                                                                                                                                                                                             | script:node scripts/memory-query-speed.mjs --check                    | AC-4             | R-2      |
+| AC-6  | With `also`, at most 3 full matches lead and the rest follows S-4's rule; more full matches than `limit` do not push out a phrasing's best page; in a `decisions.md` of several entries, the entry only a phrasing finds is among the matches; one budget of 8 lines a page and 50 an answer; blanks and repeats are ignored, a sixth phrasing refused; without `also` the answer is AC-2's. | test:tests/memory-query-also.test.ts::merges the lists                | AC-2             | R-1      |
+| AC-7  | On the parity public pages with filler to 3,600: with the committed phrasings, at least 40 % of reworded page questions are right in the first five (today near 0) and at least 25 % of the Portuguese ones; plain ones reach 85 %, and with `also` at least as many of them are right as without.                                                                                           | script:node scripts/memory-query-also-check.mjs                       | AC-6             | R-1      |
+| AC-8  | A warm query with five phrasings takes at most 300 ms median at 8,100 pages, with one read of the memory.                                                                                                                                                                                                                                                                                    | script:node scripts/memory-query-speed.mjs --check                    | AC-4             | R-2      |
+| AC-9  | `memory_query`'s description stays under 2,048 characters, its `also` field asks for other words and the other language, and S-1 and S-4 together grow the definition (name, description, input schema as compact JSON) by at most 600 characters.                                                                                                                                           | test:tests/memory-query-also.test.ts::the definition stays small      | —                | R-1      |
+| AC-10 | On an isolated app instance, fresh sessions are each asked one of 8 reworded questions about a seeded memory, 3 of them in Portuguese about English notes; in at least 6, the first `memory_query` carries `also` and the answer given is right.                                                                                                                                             | record:probe                                                          | AC-1             | R-1      |
+| AC-11 | From a transcript to the answer: the index build keeps `reply`, and a word found only in it returns its prompt with `reply`, at most 240 characters, masked, also after the transcript is deleted, never for a blocked folder.                                                                                                                                                               | test:tests/memory-past-search.test.ts::finds what was answered        | —                | R-3      |
+| AC-12 | Commands come best match first, then newest, at most 3, `also` applied; a word typed without its accent finds the accented one; an old best match is found behind 1,000 weaker ones; with 5 MB of prompts and replies and a full 100 MB log, a warm query takes at most 500 ms more than with past sessions off (today the word rules take 0.7 s to match 100 MB).                           | script:node scripts/memory-query-speed.mjs --check                    | AC-8             | R-2, R-3 |
+| AC-13 | After Forget, a folder switch-off or the size trim, the next query returns none of the erased records.                                                                                                                                                                                                                                                                                       | test:tests/memory-past-search.test.ts::never returns an erased record | AC-12            | R-3      |
+
+## Open decisions
+
+| id  | question                                                                                                                                                                   | options                                                                                                                                                                                                                  | default         | status |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- | ------ |
+| D-1 | Ship a local embedding model (R-1; rows R18, N3)? Without one, a single reworded query with no shared word finds nothing, and the parity benchmark asks exactly one query. | (a) no; if its first run shows ai-memory ahead on reworded questions beyond the margin, write a follow-on spec and ADR 0033; (b) add one now: 135 MB download, +400 MB RAM, a new dependency; (c) as (b), off by default | (a)             | open   |
+| D-2 | Where does the word index live (R-2)?                                                                                                                                      | in memory only · saved under the memory's `.index/` · `node:sqlite` FTS5 on disk (other matching rules, needs an ADR)                                                                                                    | in memory only  | open   |
+| D-3 | How long is it kept (R-2)?                                                                                                                                                 | dropped after 30 minutes idle · while the app runs                                                                                                                                                                       | 30 minutes idle | open   |
+| D-4 | Are Claude's replies kept and quoted to the asking session (R-3)? Without them "what did you answer?" has no result.                                                       | (a) yes, the capture spec adds `reply` to its kept record and lifts its NG-2 for this; S-5 adds it if that spec does not · (b) no, row R15 stays open for answers                                                        | (a)             | open   |
+
+## Amendments · Deviations
+
+| date | kind | what changed | by  |
+| ---- | ---- | ------------ | --- |
