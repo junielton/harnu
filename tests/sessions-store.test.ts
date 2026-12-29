@@ -2601,8 +2601,8 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     delete (globalThis as unknown as { window?: unknown }).window
   })
 
-  const boundTo = (key: string, sid: string): void =>
-    cb.onIdentityBound!({ harnuSessionId: key, nativeId: sid, address: sid })
+  const boundTo = (key: string, sid: string, idFromClient = false): void =>
+    cb.onIdentityBound!({ harnuSessionId: key, nativeId: sid, address: sid, idFromClient })
   const land = async (...sids: string[]): Promise<void> => {
     disk = [
       folder(
@@ -2639,12 +2639,46 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     const store = useSessionsStore()
     await store.init()
     const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
-    boundTo(row, 'thr-1')
+    boundTo(row, 'thr-1', true)
     // The end of the process spends the binding, and the row can still be opened again.
     cb.onIdentityReleased!({ harnuSessionId: row })
-    expect(store.findSessionById(row)?.boundNativeId).toBe('thr-1')
-    boundTo(row, 'thr-2')
+    expect(store.findSessionById(row)).toMatchObject({ boundNativeId: 'thr-1', idFromClient: true })
+    boundTo(row, 'thr-2', true)
     expect(store.findSessionById(row)?.boundNativeId).toBe('thr-2')
+  })
+
+  it('T545 F5: a row that already holds a session is no blank new row, so a second one starts', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const ask = (provider?: string): string =>
+      store.createNewSession(ALPHA, undefined, undefined, provider ? { provider } : undefined)!
+    const first = ask('codex')
+    expect(ask('codex')).toBe(first) // blank until its client names a session
+    boundTo(first, 'thr-1', true)
+    const second = ask('codex')
+    expect(second).not.toBe(first)
+    expect(store.selectedId).toBe(second)
+    expect(ask('codex')).toBe(second)
+    // A client that runs on the id Harnu chose is bound before anything is typed: still blank.
+    for (const provider of ['copilot', undefined]) {
+      const row = ask(provider)
+      boundTo(row, `id-${provider}`)
+      expect(ask(provider)).toBe(row)
+    }
+  })
+
+  it('T545 F5: a folder that goes away names its rows, so one that is starting is let go', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const gone: string[][] = []
+    store.registerRowsGoneHandler((ids) => gone.push(ids))
+    const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+    store.onFolderRemoved({ path: ALPHA })
+    expect(gone).toEqual([[row]])
+    await flushDebounce()
+    const again = store.createNewSession(ALPHA)!
+    cb.onProjectRemoved!({ slug: encodePathToSlug(ALPHA) })
+    expect(gone).toEqual([[row], [again]])
   })
 
   it('T545 D3: a new session of another client is stamped with its client, and never reuses a Claude synthetic', async () => {
