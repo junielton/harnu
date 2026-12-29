@@ -9,7 +9,10 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
+import { connect as netConnect } from 'node:net'
+import { EventEmitter } from 'node:events'
 import { build } from 'esbuild'
+import WebSocket from 'ws'
 import * as L from './lib.mjs'
 
 const pexec = promisify(execFile)
@@ -59,6 +62,31 @@ async function harnu() {
   return import(pathToFileURL(outfile).href)
 }
 
+/** Harnu's connection, with a cable to pull: while `line.cut`, open ones are gone and none opens. */
+const line = { cut: false, open: new Set() }
+function openSocket(socketPath) {
+  if (line.cut) {
+    const dead = new EventEmitter()
+    setImmediate(() => {
+      dead.emit('error', new Error('connect ECONNREFUSED'))
+      dead.emit('close')
+    })
+    return Object.assign(dead, { send() {}, close() {} })
+  }
+  const ws = new WebSocket('ws://localhost/', { createConnection: () => netConnect(socketPath) })
+  line.open.add(ws)
+  ws.on('close', () => line.open.delete(ws))
+  return {
+    on: (event, fn) => ws.on(event, event === 'message' ? (data) => fn(data.toString('utf8')) : fn),
+    send: (text) => ws.send(text),
+    close: () => ws.close()
+  }
+}
+function cut() {
+  line.cut = true
+  for (const ws of line.open) ws.terminate()
+}
+
 /** Every process of ours: this one's descendants, and the groups the servers led. */
 async function processesOf(pids) {
   const { stdout } = await pexec('ps', ['-axo', 'pid=,pgid=,command='])
@@ -98,7 +126,11 @@ try {
     cachePath: () => null,
     send: () => {}
   })
-  adapter = h.createCodexAdapter({ log: () => {} })
+  adapter = h.createCodexAdapter({
+    log: () => {},
+    openSocket,
+    reconnectDelaysMs: Array(200).fill(100)
+  })
   await adapter.start({
     dataDir: userData,
     servers: port,
@@ -203,13 +235,70 @@ try {
     { start, total, turn: footer('row-b').turnTokens }
   )
 
+  // ── A lost connection ──────────────────────────────────────────────────────────────────────────
+  const sock = again.spec.args.find((a) => a.startsWith('unix://')).slice('unix://'.length)
+  const witness = await L.connect(sock, 'witness')
+  await witness.request('thread/resume', { threadId: b.nativeId, excludeTurns: true })
+  const lastTurn = async () =>
+    (await witness.request('thread/turns/list', { threadId: b.nativeId, limit: 1 })).data[0]
+  const seen = (method) =>
+    witness.log.filter((e) => e.dir === 'in' && e.msg?.method === method).length
+  const totalOf = () => of('row-b').findLast((e) => e.type === 'telemetry.updated').telemetry
+  const shown = []
+  const watch = setInterval(() => shown.push(footer('row-b')?.turnTokens ?? null), 20)
+
+  let from = totalOf().sessionTokens
+  await L.tuiSubmit('live-b2', 'SLOW 3000')
+  await until('the turn to cut into', () => states('row-b').at(-1) === 'working')
+  const running = await lastTurn()
+  check('Codex lists the turn that runs', running?.status === 'inProgress', running)
+  cut()
+  await L.sleep(500)
+  line.cut = false
+  await until('its end', () => ends('row-b').length === 2)
+  check(
+    'a connection lost and found within a turn keeps its count',
+    footer('row-b').turnTokens > 0 && footer('row-b').turnTokens === totalOf().sessionTokens - from,
+    { from, total: totalOf(), turn: footer('row-b').turnTokens }
+  )
+
+  from = totalOf().sessionTokens
+  await L.tuiSubmit('live-b2', 'SLOW 1500')
+  await until('the turn that ends unseen', () => states('row-b').at(-1) === 'working')
+  cut()
+  const doneBefore = seen('turn/completed')
+  const startedBefore = seen('turn/started')
+  await until('its unseen end', () => seen('turn/completed') > doneBefore)
+  await L.tuiSubmit('live-b2', 'SLOW 3000')
+  await until('the unseen start', () => seen('turn/started') > startedBefore)
+  shown.length = 0
+  line.cut = false
+  await until('the end of the second', () => ends('row-b').length === 3)
+  await L.sleep(300)
+  check(
+    'a turn whose start was missed has no count, never the sum of two',
+    shown.slice(5).every((n) => n === null || n === 0) && footer('row-b').turnTokens === null,
+    { from, total: totalOf().sessionTokens, shown: [...new Set(shown)] }
+  )
+
+  from = totalOf().sessionTokens
+  await L.tuiSubmit('live-b2', 'and one more')
+  await until('the turn after it', () => ends('row-b').length === 4)
+  check(
+    'the turn after that counts again',
+    footer('row-b').turnTokens > 0 && footer('row-b').turnTokens === totalOf().sessionTokens - from,
+    { from, total: totalOf(), turn: footer('row-b').turnTokens }
+  )
+  clearInterval(watch)
+  witness.ws.close()
+
   // ── Interrupt ──────────────────────────────────────────────────────────────────────────────────
   await L.tuiSubmit('live-b2', 'SLOW 15000')
   await until('the slow turn', () => states('row-b').at(-1) === 'working')
   await until('its start', async () => {
     await adapter.interrupt({ harnuSessionId: 'row-b' })
     await L.sleep(300)
-    return ends('row-b').length === 2
+    return ends('row-b').length === 5
   })
   check('interrupt ends the turn', states('row-b').at(-1) === 'idle', states('row-b'))
 

@@ -55,6 +55,8 @@ export class FakeServer {
   readonly holders = new Set<string>()
   /** Every frame Harnu sent, in order. */
   readonly frames: Array<{ id?: number | string; method?: string; params?: Params }> = []
+  /** The turns that started here, oldest first. A test adds one Harnu was not told of. */
+  readonly turns: string[] = []
   constructor(
     readonly codex: FakeCodex,
     readonly spec: ServerSpec,
@@ -62,6 +64,7 @@ export class FakeServer {
   ) {}
   /** Tell every client something, as Codex does. */
   notify(method: string, params: unknown): void {
+    if (method === 'turn/started') this.turns.push((params as { turn: { id: string } }).turn.id)
     for (const s of [...this.sockets]) s.feed({ method, params })
   }
   /** Ask the clients something. */
@@ -101,6 +104,9 @@ export class FakeCodex {
     this.on('thread/resume', (c) => c.reply(this.threadAnswer(String(c.params.threadId))))
     this.on('thread/name/set', (c) => c.reply({}))
     this.on('turn/interrupt', (c) => c.reply({}))
+    this.on('thread/turns/list', (c) =>
+      c.reply({ data: c.server.turns.slice(-1).map((id) => ({ id })), nextCursor: null })
+    )
   }
 
   threadAnswer(id: string, status: unknown = { type: 'idle' }): unknown {

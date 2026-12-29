@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { realTmpdir } from './helpers/tmp'
 
-const h = vi.hoisted(() => ({ userData: '' }))
+const h = vi.hoisted(() => ({ userData: '', rekeyed: {} as Record<string, string> }))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => h.userData, getAppPath: () => h.userData },
   BrowserWindow: class {},
@@ -17,6 +17,10 @@ vi.mock('../src/main/settings', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readExperimentalClientsSetting: async () => undefined
 }))
+vi.mock('../src/main/pty', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveSessionAlias: (key: string) => h.rekeyed[key] ?? key
+}))
 vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   knownProviders: () => ['fake-ctx'],
@@ -25,6 +29,7 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
 
 import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
 import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { routeAdapterEvent } from '../src/main/adapter-router'
 import { registerAdapterRouter } from '../src/main/adapter-router-ipc'
 import { getTaskState } from '../src/main/detect/task-state-hub'
 import { getTelemetryPayload } from '../src/main/telemetry-store'
@@ -60,4 +65,22 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
   expect(getTelemetryPayload().perSession).toMatchObject([
     { sessionId: 'synthetic-1', turnTokens: 1200 }
   ])
+
+  // Its row took another key: the numbers follow it.
+  h.rekeyed['synthetic-1'] = 'real-1'
+  for (const telemetry of [{ sessionTokens: 1200 }, { contextPercent: 40 }]) {
+    emit({ ...head, type: 'telemetry.updated', telemetry } as AdapterEvent)
+  }
+  expect(getTelemetryPayload().perSession).toContainEqual(
+    expect.objectContaining({ sessionId: 'real-1', contextPercent: 40 })
+  )
+
+  // Claude's numbers come from its status line, never from here.
+  routeAdapterEvent('claude', {
+    ref: { nativeId: 'claude-1' },
+    at: Date.now(),
+    type: 'telemetry.updated',
+    telemetry: { sessionTokens: 7 }
+  })
+  expect(getTelemetryPayload().perSession.map((t) => t.sessionId)).not.toContain('claude-1')
 })

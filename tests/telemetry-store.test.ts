@@ -427,6 +427,38 @@ describe('a client that reports through its adapter (T545 F5)', () => {
     expect(turnTokens(s)).toBe(200)
   })
 
+  it('a session that starts again forgets the numbers of the last run', () => {
+    const s = rig()
+    start(s)
+    tokens(s, 0)
+    state(s, 'working')
+    tokens(s, 900)
+    start(s)
+    expect(only(s.getTelemetryPayload(), ROW)).toBeUndefined()
+    tokens(s, 900) // Codex's count so far, after a resume
+    expect(turnTokens(s)).toBeNull()
+  })
+
+  it('a turn whose start the client missed has no number, until it says it knows', () => {
+    const s = rig()
+    const knows = (turnTokensKnown: boolean): void =>
+      s.ingestAdapter(ROW, { ...head, type: 'telemetry.updated', telemetry: { turnTokensKnown } })
+    start(s)
+    tokens(s, 0)
+    state(s, 'working')
+    tokens(s, 500)
+    knows(false)
+    expect(turnTokens(s)).toBeNull()
+    knows(true)
+    expect(turnTokens(s)).toBe(500)
+    knows(false)
+    state(s, 'idle')
+    expect(turnTokens(s)).toBeNull()
+    state(s, 'working')
+    tokens(s, 620)
+    expect(turnTokens(s)).toBe(120)
+  })
+
   it('a turn whose start was never counted has no number', () => {
     const s = rig()
     start(s)

@@ -3,8 +3,10 @@
  * and against a scripted app-server (`fakes/codex-server.ts`). No Codex runs here.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { realTmpdir } from './helpers/tmp'
+import { createTelemetryStore } from '../src/main/telemetry-store'
 import { createCodexAdapter } from '../src/main/providers/codex/adapter'
 import type { CodexProbeDeps } from '../src/main/providers/codex/probe'
 import type { AdapterEvent, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
@@ -40,6 +42,8 @@ let codex: FakeCodex
 let events: AdapterEvent[]
 let adapter: AgentAdapter
 let dirs: string[]
+/** Every line the adapter logged. */
+let logged: string[]
 
 async function setup(
   opts: {
@@ -52,6 +56,8 @@ async function setup(
   codex = opts.codex ?? new FakeCodex()
   events = []
   dirs = []
+  logged = []
+  const line = (m: string): void => void logged.push(m)
   adapter = createCodexAdapter({
     prober: prober(opts.prober),
     openSocket: codex.openSocket,
@@ -63,7 +69,7 @@ async function setup(
   await adapter.start({
     emit: (e) => events.push(e),
     dataDir: '/ud',
-    log: { info: () => {}, warn: () => {}, error: () => {} },
+    log: { info: line, warn: line, error: line },
     runFile: async () => ({ stdout: '', stderr: '' }),
     servers: codex.servers
   })
@@ -509,7 +515,10 @@ describe('identity.bound', () => {
     // A lost connection comes back: the session is the same one.
     codex.on('thread/resume', (c) => c.reply(codex.threadAnswer(id)))
     server.dropConnections()
-    await vi.waitFor(() => expect(server.methods().at(-1)).toBe('thread/resume'))
+    const joins = server.methods().filter((m) => m === 'thread/resume').length
+    await vi.waitFor(() =>
+      expect(server.methods().filter((m) => m === 'thread/resume')).toHaveLength(joins + 1)
+    )
     await tick()
     expect(bound()).toHaveLength(1)
     expect(ofRow('row-1').filter((e) => e.type === 'session.started')).toHaveLength(1)
@@ -530,7 +539,10 @@ describe('a lost connection', () => {
     server.dropConnections()
     await vi.waitFor(() => expect(statesOf('row-1')).toEqual(['idle', 'working']))
     // Only the thread's id: a setting changed in the terminal meanwhile stays.
-    expect(server.frames.at(-1)?.params).toEqual({ threadId: 'thr-1', excludeTurns: true })
+    expect(server.frames.findLast((f) => f.method === 'thread/resume')?.params).toEqual({
+      threadId: 'thr-1',
+      excludeTurns: true
+    })
     server.notify(...statusNote('thr-1', 'idle'))
     expect(statesOf('row-1').at(-1)).toBe('idle')
   })
@@ -554,9 +566,8 @@ describe('a lost connection', () => {
     turnStarts()
     server.dropConnections()
     await vi.waitFor(() => expect(statesOf('row-1').at(-1)).toBe('idle'))
-    const sent = server.frames.length
     await adapter.interrupt!({ harnuSessionId: 'row-1' })
-    expect(server.frames).toHaveLength(sent)
+    expect(server.methods()).not.toContain('turn/interrupt')
     server.notify(...statusNote('thr-1', 'systemError'))
     expect(statesOf('row-1').at(-1)).toBe('failed')
   })
@@ -585,6 +596,25 @@ describe('a lost connection', () => {
     expect(ofRow('row-1').filter((e) => e.type === 'provider.error')).toHaveLength(1)
   })
 
+  it('may come and go all day: only drops in a row count', async () => {
+    let dropNext = true
+    codex.on('thread/resume', (c) => {
+      dropNext = !dropNext
+      if (!dropNext) return server.dropConnections()
+      c.reply(codex.threadAnswer('thr-1'))
+    })
+    for (let i = 1; i <= 6; i++) {
+      server.dropConnections()
+      // Dropped once while it joined, then joined.
+      await vi.waitFor(() =>
+        expect(server.methods().filter((m) => m === 'thread/resume')).toHaveLength(2 * i)
+      )
+      await tick()
+    }
+    expect(statesOf('row-1')).toEqual(['idle'])
+    expect(ofRow('row-1').filter((e) => e.type === 'provider.error')).toEqual([])
+  })
+
   it('that cannot join again is told once', async () => {
     codex.on('thread/resume', (c) => c.fail('gone'))
     server.dropConnections()
@@ -593,6 +623,176 @@ describe('a lost connection', () => {
     expect(ofRow('row-1').filter((e) => e.type === 'provider.error')).toMatchObject([
       { kind: 'disconnected' }
     ])
+  })
+})
+
+describe('the tokens of a turn, across a lost connection', () => {
+  let server: FakeServer
+  /** What the footer shows, from the events as the app hands them on. */
+  const turnTokens = (): number | null | undefined => {
+    const store = createTelemetryStore({
+      now: () => 1,
+      captureFleet: () => {},
+      cachePath: () => null,
+      send: () => {}
+    })
+    for (const e of ofRow('row-1')) store.ingestAdapter('row-1', e)
+    store.close()
+    return store.getTelemetryPayload().perSession[0]?.turnTokens
+  }
+  const usage = (total: number): void =>
+    server.notify('thread/tokenUsage/updated', {
+      threadId: 'thr-1',
+      turnId: 'any',
+      tokenUsage: { total: { totalTokens: total }, last: { totalTokens: 1 } }
+    })
+  const startTurn = (id: string): void => {
+    server.notify('turn/started', { threadId: 'thr-1', turn: { id } })
+    server.notify(...statusNote('thr-1', 'active'))
+  }
+  const endTurn = (id: string): void => {
+    server.notify(...statusNote('thr-1', 'idle'))
+    server.notify('turn/completed', { threadId: 'thr-1', turn: { id, status: 'completed' } })
+  }
+  /** Drop the connection, let `meanwhile` happen at the server, and join again. */
+  async function lose(status: 'active' | 'idle', meanwhile = (): void => {}): Promise<void> {
+    codex.on('thread/resume', (c) =>
+      c.reply(codex.threadAnswer('thr-1', { type: status, activeFlags: [] }))
+    )
+    const joins = (): number => server.methods().filter((m) => m === 'thread/resume').length
+    const before = joins()
+    server.dropConnections()
+    meanwhile()
+    await vi.waitFor(() => expect(joins()).toBe(before + 1))
+    await tick()
+  }
+
+  beforeEach(async () => {
+    await adapter.launch(req('row-1', { posture: 'ask' }))
+    server = codex.started[0]
+  })
+
+  it('a turn that ends while the next begins: no number, and the one after counts', async () => {
+    startTurn('t1')
+    usage(1_000)
+    await lose('active', () => server.turns.push('t2'))
+    usage(2_050) // the count so far, as Codex sends it after a resume
+    expect(turnTokens()).toBeNull()
+    usage(2_300)
+    endTurn('t2')
+    expect(turnTokens()).toBeNull()
+    startTurn('t3')
+    usage(2_400)
+    expect(turnTokens()).toBe(100)
+  })
+
+  it('the same turn, still running or just over, keeps its count', async () => {
+    startTurn('t1')
+    usage(1_000)
+    await lose('active')
+    usage(1_500)
+    expect(turnTokens()).toBe(1_500)
+    await lose('idle')
+    usage(1_700)
+    expect(turnTokens()).toBe(1_700)
+  })
+
+  it('a whole turn that nobody saw is not added to the last one', async () => {
+    startTurn('t1')
+    usage(1_000)
+    endTurn('t1')
+    await lose('idle', () => server.turns.push('t2'))
+    usage(1_800)
+    expect(turnTokens()).toBeNull()
+  })
+
+  it('a turn that began unseen has no number', async () => {
+    startTurn('t1')
+    usage(1_000)
+    endTurn('t1')
+    await lose('active', () => server.turns.push('t2'))
+    usage(1_800)
+    expect(turnTokens()).toBeNull()
+  })
+
+  it('no number while Codex cannot say which turn it is', async () => {
+    startTurn('t1')
+    usage(1_000)
+    codex.on('thread/turns/list', (c) => c.fail('not now'))
+    await lose('active')
+    usage(2_000)
+    expect(turnTokens()).toBeNull()
+    expect(statesOf('row-1').at(-1)).toBe('working')
+  })
+
+  it('a turn that begins while Harnu asks is the one it saw begin', async () => {
+    startTurn('t1')
+    usage(1_000)
+    endTurn('t1')
+    const asked = holdAnswers('thread/turns/list')
+    await lose('idle')
+    usage(1_000)
+    startTurn('t2')
+    asked[0].reply({ data: [{ id: 't1' }], nextCursor: null })
+    await tick()
+    usage(1_300)
+    expect(turnTokens()).toBe(300)
+  })
+
+  it('interrupt stops the turn that runs now, not the one that was lost', async () => {
+    startTurn('t1')
+    await lose('active', () => server.turns.push('t2'))
+    await adapter.interrupt!({ harnuSessionId: 'row-1' })
+    expect(server.frames.findLast((f) => f.method === 'turn/interrupt')?.params).toEqual({
+      threadId: 'thr-1',
+      turnId: 't2'
+    })
+  })
+})
+
+describe('what stays private', () => {
+  it('asks for no experimental API', async () => {
+    await adapter.launch(req('row-1'))
+    expect(codex.started[0].frames[0]).toMatchObject({
+      method: 'initialize',
+      params: { capabilities: { experimentalApi: false } }
+    })
+  })
+
+  it('the first prompt is in no log line, whether the launch works, fails, or is lost', async () => {
+    const prompt = 'the merger with Acme is on Friday'
+    await adapter.launch(req('row-1', { prompt }))
+    codex.on('thread/resume', (c) => c.fail('gone'))
+    codex.started[0].dropConnections()
+    await vi.waitFor(() => expect(statesOf('row-1').at(-1)).toBe('unknown'))
+    codex.on('thread/start', (c) => c.fail('no model'))
+    await failure(adapter.launch(req('row-2', { prompt })))
+    codex.refuseServer = new Error('spawn failed')
+    await failure(adapter.launch(req('row-3', { prompt })))
+    await tick(20)
+    expect(logged.length).toBeGreaterThan(0)
+    expect(logged.join('\n')).not.toContain('merger')
+  })
+
+  it('only the operator can open the folder of the sockets, also one that was there before', async () => {
+    const dataDir = mkdtempSync(join(realTmpdir(), 'codex-dir-'))
+    try {
+      mkdirSync(join(dataDir, 'codex'))
+      chmodSync(join(dataDir, 'codex'), 0o755)
+      const own = createCodexAdapter({ prober: prober(), openSocket: codex.openSocket })
+      await own.start({
+        emit: () => {},
+        dataDir,
+        log: { info: () => {}, warn: () => {}, error: () => {} },
+        runFile: async () => ({ stdout: '', stderr: '' }),
+        servers: codex.servers
+      })
+      await own.launch(req('row-1'))
+      expect(statSync(join(dataDir, 'codex')).mode & 0o777).toBe(0o700)
+      await own.dispose()
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true })
+    }
   })
 })
 
