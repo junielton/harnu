@@ -8,6 +8,7 @@ the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` 
 | File                  | What it is                                                                                                                                                           |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scenarios.mjs`       | The checks S1 to S10. Writes `results/<date>-run.json` and the JSON-RPC transcripts of Harnu's connection under `results/transcripts/`, scrubbed of paths.           |
+| `recheck.mjs`         | The checks R1 to R8 of T545 F5, against 0.180.0. Each has a home of its own; they run side by side. Writes `<date>-recheck.json`.                                    |
 | `lib.mjs`             | An isolated Codex home per check, the app-server Harnu starts, the TUI in `tmux`, process bookkeeping.                                                               |
 | `rpc.mjs`             | The JSON-RPC client: request ids, server requests answered later, notifications, a delta counter and the optional delta filter.                                      |
 | `ws-unix.mjs`         | A dependency-free WebSocket client over a Unix socket. `app-server --listen unix://PATH` speaks WebSocket on the socket, not newline-delimited JSON.                 |
@@ -22,7 +23,12 @@ the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` 
 The recorded transcripts under `results/transcripts/` were made on Codex CLI 0.174.0 and are kept as recorded.
 The tested version is now 0.180.0 (T545 F4); every message in them was checked against its protocol schema.
 
-Run it with `SPIKE_DIR=<scratch folder> ./run.sh` (Codex CLI 0.174.0 on `PATH`, `tmux`, Node 22+). Every Codex
+**The 0.180.0 run** (T545 F5) is in `results/0.180.0/`, and its write-up is
+`docs/studies/T545-F5-codex-0.180-recheck.md`. To write another one, name its folder with `RESULTS_DIR`. The checks R1 to
+R8 run with `SCENARIOS=recheck.mjs OUTSIDE_DIR=<a folder outside /tmp and $TMPDIR> ./run.sh`: what must be outside the
+sandbox goes to `OUTSIDE_DIR`. `MOCK_PORT` and `TMUX_SOCK` let two runs go at once.
+
+Run it with `SPIKE_DIR=<scratch folder> ./run.sh` (Codex CLI on `PATH`, `tmux`, Node 22+). Every Codex
 process, `codex --version` included, runs with `HOME` and `CODEX_HOME` under `$SPIKE_DIR`; nothing reads or writes
 the user's `~/.codex`. A hook is trusted only through the TUI's `/hooks` screen inside that scratch home, never by
 writing the trust record or by a bypass flag. The harness stops only the processes and the `tmux -L t545f1` server
