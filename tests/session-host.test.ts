@@ -727,7 +727,24 @@ describe('an ended row of another client, opened again (T545 F5)', () => {
     })
     const id = res.ok ? res.sessionId : ''
     const row = sessions.findSessionById(id)!
-    return { host, row, open: () => host.showInHost('A', id) }
+    /** The launch of `open` waits; `during` runs meanwhile, then the row is restarted. */
+    const restartWhileStarting = async (during: () => void, end: 'opens' | 'fails') => {
+      let settleFirst = (): void => {}
+      env.api.ptyCreate.mockImplementationOnce(
+        () =>
+          new Promise<string>((done, fail) => {
+            settleFirst = () => (end === 'opens' ? done('pty-old') : fail(new Error('no terminal')))
+          })
+      )
+      const shown = host.showInHost('A', id)
+      await vi.waitFor(() => expect(launches()).toHaveLength(1))
+      during()
+      sessions.reloadSession(id)
+      settleFirst()
+      await shown
+      await vi.waitFor(() => expect(launches()).toHaveLength(2))
+    }
+    return { host, row, open: () => host.showInHost('A', id), restartWhileStarting }
   }
 
   // No client was probed in this file: what the row knows is all there is.
@@ -749,6 +766,53 @@ describe('an ended row of another client, opened again (T545 F5)', () => {
     await host.showInHost('A', null)
     await open()
     expect(launches()[1]).toEqual({ provider: 'antigravity' })
+  })
+
+  // Codex names the session before its terminal is there.
+  it('a launch bound to its session whose terminal never opened: the next one resumes it, with the prompt', async () => {
+    const { host, row, open } = await dispatched('codex')
+    env.api.ptyCreate.mockImplementationOnce(async () => {
+      Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true })
+      throw new Error('no terminal')
+    })
+    await open()
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[1]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1', prompt: PROMPT })
+    env.exit('pty-1')
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[2]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1' })
+  })
+
+  it('restarted while it starts, and its terminal did open: the prompt is sent once', async () => {
+    const { row, restartWhileStarting } = await dispatched('codex')
+    await restartWhileStarting(
+      () => Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true }),
+      'opens'
+    )
+    expect(launches()).toEqual([
+      { provider: 'codex', prompt: PROMPT },
+      { provider: 'codex', resumeNativeId: 'thr-1' }
+    ])
+  })
+
+  it('the same with no id yet: the prompt is sent once', async () => {
+    const { restartWhileStarting } = await dispatched('antigravity')
+    await restartWhileStarting(() => {}, 'opens')
+    expect(launches()).toEqual([
+      { provider: 'antigravity', prompt: PROMPT },
+      { provider: 'antigravity' }
+    ])
+  })
+
+  it('restarted while it starts, and no terminal opened: the new one has the prompt', async () => {
+    const { row, restartWhileStarting } = await dispatched('codex')
+    await restartWhileStarting(
+      () => Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true }),
+      'fails'
+    )
+    expect(launches()[1]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1', prompt: PROMPT })
   })
 
   it('a launch that failed sent nothing, so the prompt goes with the next one', async () => {

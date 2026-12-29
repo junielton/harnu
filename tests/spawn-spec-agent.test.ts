@@ -128,6 +128,10 @@ describe('a new session of another client, opened again (T545 F5)', () => {
     expect(agent).toMatchObject({ prompt: 'migrate the database' })
     expect(agent).not.toHaveProperty('resumeNativeId')
   })
+  it('one bound to its session whose terminal never opened resumes it, with the prompt still to send', () => {
+    const { agent } = resolveSpawnSpec(ended({ launched: undefined }), SYN)
+    expect(agent).toMatchObject({ resumeNativeId: 'thr-1', prompt: 'migrate the database' })
+  })
   it('a client that takes the id Harnu chose starts as before: the id may name no session yet', () => {
     const { agent } = resolveSpawnSpec(ended({ provider: 'copilot', idFromClient: false }), SYN)
     expect(agent).toMatchObject({ provider: 'copilot', prompt: 'migrate the database' })
