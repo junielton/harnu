@@ -133,6 +133,8 @@ As for the other clients, **Allow appears only once you can see everything it wo
 | A change to files                                                              | **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only. |
 | More permissions for the rest of the turn                                      | **Show full call** lists them. Allow gives them for this turn only.                                         |
 
+- **In the first seconds after Harnu starts** a request can show as "Needs your input" only. Its buttons come once Harnu
+  has checked which Codex version you have.
 - **A subagent's request** shows under the session that started it, and leaves with that session.
 - **If Harnu loses its connection to Codex**, its rows leave and nothing is answered; Codex's terminal still asks.
   Once connected again, a request that still waits comes back as a new row. One of a subagent does not: answer it
