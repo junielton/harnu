@@ -177,9 +177,12 @@ clear of L-5 and L-6 by returning the thread id from `launch`. Task 2.3 has the 
 
 ### Task 2.1: Recheck the spike on 0.180, before any adapter code
 
-- [ ] Run `evals/t545-codex/run.sh` against Codex 0.180.0 in a scratch home, S1 to S10 as they stand.
-- [ ] Add and run the checks below. Write each result, with its payload, in the new study.
-- [ ] **If one of S1 to S9 fails, stop, set a blocker on the step and report.** Do not take a fallback silently.
+- [x] Run `evals/t545-codex/run.sh` against Codex 0.180.0 in a scratch home, S1 to S10 as they stand.
+- [x] Add and run the checks below. Write each result, with its payload, in the new study.
+- [x] **If one of S1 to S9 fails, stop, set a blocker on the step and report.** Do not take a fallback silently.
+
+**Done 2026-12-29: every check passes** ([study](../studies/T545-F5-codex-0.180-recheck.md)). No fallback is taken. The
+steps below that name a check (R2, R3, R6, R8) were changed by it.
 
 | Id  | New check                                                                                                                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -219,6 +222,8 @@ export function threadName(req: LaunchRequest): string
       settings decide; model and effort are sent only when set; a posture the manifest does not list throws.
 - [ ] `threadName` is the first line of the first prompt, cut to 60 characters, else the folder's name.
 - [ ] Extra arguments go to the terminal's argv after Harnu's own, as for the other clients.
+- [ ] `thread/resume` also sends `excludeTurns: true`: Harnu does not read the history, and Codex marks sending it whole as
+      deprecated (recheck, R6).
 
 | Posture     | `approvalPolicy` | `sandbox`            |
 | ----------- | ---------------- | -------------------- |
@@ -258,7 +263,8 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
       id in the `thread/start` answer; an answer with no id rejects; an answer to `thread/resume` that names another thread
       rejects, and binds nothing.
 - [ ] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
-- [ ] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then the prompt.
+- [ ] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then `--` and the
+      prompt. Without `--` a prompt that starts with a dash is read as a flag (recheck, R3).
 - [ ] The manifest turns on `resume`, `launch.effort`, the three postures, `usage: 'live'` and
       `toolRestriction: 'sandbox'`. `answersApprovals` stays off until pull request 3.
 
@@ -276,6 +282,9 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
 | `notLoaded`, or the connection is lost                    | `unknown`                       |
 
 - [ ] The recorded S3 transcript folds to working, needs-input, working, idle, with no repeated state.
+- [ ] The `thread/resume` answer's `thread.status` goes through the same fold, after a resume and after a reconnect: a
+      client that joins a running thread gets no `thread/status/changed` (recheck, R6).
+- [ ] A notification of another thread, a subagent's, changes nothing here: only the session's own thread sets its state.
 - [ ] `usageLimitExceeded` and `rateLimitExceeded` map to `rate_limit`, `serverOverloaded` to `overloaded`,
       `unauthorized` to `auth`, the spend limits to `billing`, any other to `unknown`.
 - [ ] The hub stores and forwards the state of a client that has no hook source, once. A client with hooks still goes
@@ -291,6 +300,8 @@ S7).
       no window it sends no percentage, never a guess.
 - [ ] The telemetry store gains `ingestAdapter(address, reading)`. Codex's rate limits never mix with Claude's in the
       fleet figure: they are account-wide per client (ADR-0028 §8).
+- [ ] After a resume, Codex sends `thread/tokenUsage/updated` at once with the thread's `total` so far (recheck, S8). It
+      is the count the next turn starts from, never tokens of a turn.
 - [ ] The footer shows the tokens of the turn: `total` now minus `total` when the turn started, computed above the
       adapter line (ADR-0028 §3), never by adding up `last`. `SessionTelemetry` and the footer have no token field today: write the chip
       in `design.md` §6 first, then both locale files.
@@ -366,10 +377,13 @@ connection closes, before any retry; `respond(request, result): 'sent' | 'stale'
 ### Task 3.4: Answers, answers given in Codex, and a lost connection
 
 - [ ] `allow-once` answers `{ decision: 'accept' }` and `deny` answers `{ decision: 'decline' }`. Permission requests use
-      the shape R5 finds, for this turn only.
+      the shape R5 found, for this turn only: `{ permissions: <the requested ones>, scope: 'turn' }` allows, and
+      `{ permissions: {}, scope: 'turn' }` denies. There is no `decision` field.
 - [ ] `answerApproval` returns `already-settled` when `serverRequest/resolved` came first, `expired` when `respond` says
       `stale`, and `allowed` or `denied` only when the answer was sent.
-- [ ] `serverRequest/resolved` closes the row: `provider-ui` while the turn runs, `cancelled` once it has ended.
+- [ ] `serverRequest/resolved` closes the row: `provider-ui` while the turn runs, `cancelled` once it has ended. Codex sends
+      it after `turn/completed` when Harnu interrupts the turn, and before it when the operator presses Esc in the terminal
+      (R6), so both orders need a test.
 - [ ] On `lost`, every open row of the session goes before any retry. After a reconnect the adapter subscribes to the
       thread again; a request Codex sends again opens a new row under a new token.
 - [ ] `answersApprovals` turns on. It turns off again when the probe misses a declared method (F4's gate).
@@ -389,7 +403,12 @@ thread and for every thread below it, else `null`.
       request is resolved. The same holds after another launch of the client has failed.
 - [ ] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
       no answer; the terminal's prompt still asks.
-- [ ] If R8 finds that Codex sends the parent's id, keep the tests and make the mapping the identity.
+- [ ] R8 found that Codex sends the child's id. The link comes in an item of the parent thread, before the request:
+      `item/completed` of a `collabAgentToolCall` (`senderThreadId`, `receiverThreadIds`), or `item/started` of a
+      `subAgentActivity` (`agentThreadId`) when `multi_agent_v2` is on. Codex sends no `thread/started` for a subagent. For
+      a request whose link was missed, `thread/read` on its thread gives `parentThreadId`: ask before giving up.
+- [ ] While a subagent waits, the session's own thread can be `idle` (R8). The dot must still say `needs-input` while a
+      row of the session is open. Test first.
 
 **A limit to state in the pull request:** Codex says nothing when an answer loses a race (F1 S3). If the operator
 answers in the terminal and in the Inbox within the same instant, Harnu can report the Inbox's answer although the

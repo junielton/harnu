@@ -1,0 +1,1172 @@
+{
+  "date": "2026-12-29T12:50:19.687Z",
+  "codex": "codex-cli 0.180.0",
+  "platform": "darwin arm64",
+  "results": {
+    "R5": {
+      "pass": true,
+      "summary": "allow for one turn: { permissions: <the ones asked for>, scope: \"turn\" }; deny: { permissions: {}, scope: \"turn\" }",
+      "evidence": {
+        "allow": {
+          "request": {
+            "method": "item/permissions/requestApproval",
+            "params": {
+              "threadId": "01a2c1d9-b4b8-74d1-862b-da7536bea7dc",
+              "turnId": "01a2c1d9-b710-7753-83f9-d9dce54da88f",
+              "itemId": "call_4",
+              "environmentId": "local",
+              "startedAtMs": 1798548600636,
+              "cwd": "$SPIKE_DIR/r5/proj",
+              "reason": "the recheck writes outside",
+              "permissions": {
+                "network": null,
+                "fileSystem": {
+                  "read": null,
+                  "write": ["$OUTSIDE/r5"],
+                  "entries": [
+                    {
+                      "path": {
+                        "type": "path",
+                        "path": "$OUTSIDE/r5"
+                      },
+                      "access": "write"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "answer": {
+            "permissions": {
+              "network": null,
+              "fileSystem": {
+                "read": null,
+                "write": ["$OUTSIDE/r5"],
+                "entries": [
+                  {
+                    "path": {
+                      "type": "path",
+                      "path": "$OUTSIDE/r5"
+                    },
+                    "access": "write"
+                  }
+                ]
+              }
+            },
+            "scope": "turn"
+          },
+          "resolved": true,
+          "otherRequests": [],
+          "wrote": true,
+          "turn": "completed",
+          "reply": "done: "
+        },
+        "nextTurn": {
+          "wrote": false,
+          "reply": "done: touch: ~/Repositories/harnu/.claude/worktrees/feat-T545-F5b-code"
+        },
+        "deny": {
+          "request": {
+            "method": "item/permissions/requestApproval",
+            "params": {
+              "threadId": "01a2c1d9-b4b8-74d1-862b-da7536bea7dc",
+              "turnId": "01a2c1d9-b828-7d93-be6c-e250a0a11ffa",
+              "itemId": "call_14",
+              "environmentId": "local",
+              "startedAtMs": 1798548600960,
+              "cwd": "$SPIKE_DIR/r5/proj",
+              "reason": "the recheck writes outside",
+              "permissions": {
+                "network": null,
+                "fileSystem": {
+                  "read": null,
+                  "write": ["$OUTSIDE/r5"],
+                  "entries": [
+                    {
+                      "path": {
+                        "type": "path",
+                        "path": "$OUTSIDE/r5"
+                      },
+                      "access": "write"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "answer": {
+            "permissions": {},
+            "scope": "turn"
+          },
+          "resolved": true,
+          "otherRequests": [],
+          "wrote": false,
+          "turn": "completed",
+          "reply": "done: touch: ~/Repositories/harnu/.claude/worktrees/feat-T545-F5b-code"
+        },
+        "toolOutputsTheModelGot": [
+          "{\"permissions\":{\"network\":null,\"file_system\":{\"write\":[\"$OUTSIDE/r5\"]}},\"scope\":\"turn\"}",
+          "Chunk ID: a058ea\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
+          "{\"permissions\":{\"network\":null,\"file_system\":null},\"scope\":\"turn\"}",
+          "Chunk ID: 02857a\nWall time: 0.0000 seconds\nProcess exited with code 1\nOriginal token count: 35\nOutput:\ntouch: $OUTSIDE/r5/deny: Operation not permitted\n"
+        ]
+      }
+    },
+    "R7": {
+      "pass": true,
+      "summary": "item/started with the changes came before the request in 4 of 4; patchUpdated: 0 by default, 2 with apply_patch_streaming_events on",
+      "evidence": {
+        "byDefault": [
+          {
+            "prompt": "PATCH ~/Repositories/har",
+            "turn": "completed",
+            "startedFirst": true,
+            "request": {
+              "threadId": "01a2c1d9-b4b1-7822-a5e6-8d38ac1660d8",
+              "turnId": "01a2c1d9-b6dd-7803-b819-21e08d4bfc2d",
+              "itemId": "call_1",
+              "startedAtMs": 1798548600619,
+              "reason": null,
+              "grantRoot": null
+            },
+            "changesAtStart": [
+              {
+                "path": "$OUTSIDE/r7/a.txt",
+                "kind": {
+                  "type": "add"
+                },
+                "diff": "spike 1\n"
+              }
+            ],
+            "patchUpdated": [],
+            "changesAtEnd": ["add"]
+          },
+          {
+            "prompt": "PATCHTEXT \"*** Begin Patch\\n*** Add File",
+            "turn": "completed",
+            "startedFirst": true,
+            "request": {
+              "threadId": "01a2c1d9-b4b1-7822-a5e6-8d38ac1660d8",
+              "turnId": "01a2c1d9-b768-76a3-bfde-ffc135402ea1",
+              "itemId": "call_8",
+              "startedAtMs": 1798548600741,
+              "reason": null,
+              "grantRoot": null
+            },
+            "changesAtStart": [
+              {
+                "path": "$OUTSIDE/r7/gone.txt",
+                "kind": {
+                  "type": "delete"
+                },
+                "diff": "bye\n"
+              },
+              {
+                "path": "$OUTSIDE/r7/new.txt",
+                "kind": {
+                  "type": "add"
+                },
+                "diff": "new\n"
+              },
+              {
+                "path": "$OUTSIDE/r7/old.txt",
+                "kind": {
+                  "type": "update",
+                  "move_path": null
+                },
+                "diff": "@@ -1,2 +1,2 @@\n one\n-two\n+three\n"
+              }
+            ],
+            "patchUpdated": [],
+            "changesAtEnd": ["delete", "add", "update"]
+          },
+          {
+            "prompt": "PATCHSTREAM ~/Repositori",
+            "turn": "completed",
+            "startedFirst": true,
+            "request": {
+              "threadId": "01a2c1d9-b4b1-7822-a5e6-8d38ac1660d8",
+              "turnId": "01a2c1d9-b82c-7381-8f56-2e5b5d941877",
+              "itemId": "call_13",
+              "startedAtMs": 1798548601253,
+              "reason": null,
+              "grantRoot": null
+            },
+            "changesAtStart": [
+              {
+                "path": "$OUTSIDE/r7/s.txt",
+                "kind": {
+                  "type": "add"
+                },
+                "diff": "line 0 of 13\nline 1 of 13\nline 2 of 13\nline 3 of 13\nline 4 of 13\nline 5 of 13\n"
+              }
+            ],
+            "patchUpdated": [],
+            "changesAtEnd": ["add"]
+          }
+        ],
+        "withStreamingEvents": [
+          {
+            "prompt": "PATCHSTREAM ~/Repositori",
+            "turn": "completed",
+            "startedFirst": true,
+            "request": {
+              "threadId": "01a2c1d9-b4ba-7ee1-85a0-891898de6282",
+              "turnId": "01a2c1d9-b6fa-7503-a5ac-908fa9d306a2",
+              "itemId": "call_3",
+              "startedAtMs": 1798548600944,
+              "reason": null,
+              "grantRoot": null
+            },
+            "changesAtStart": [
+              {
+                "path": "$OUTSIDE/r7s/s.txt",
+                "kind": {
+                  "type": "add"
+                },
+                "diff": "line 0 of 3\nline 1 of 3\nline 2 of 3\nline 3 of 3\nline 4 of 3\nline 5 of 3\n"
+              }
+            ],
+            "patchUpdated": [
+              {
+                "beforeRequest": true,
+                "afterStarted": false,
+                "sameItem": true,
+                "files": ["add 0"]
+              },
+              {
+                "beforeRequest": true,
+                "afterStarted": false,
+                "sameItem": true,
+                "files": ["add 72"]
+              }
+            ],
+            "changesAtEnd": ["add"]
+          }
+        ]
+      }
+    },
+    "R1": {
+      "pass": true,
+      "summary": "the server listens on, and the TUI attaches to, a socket path that holds a space",
+      "evidence": {
+        "socketPath": "$SPIKE_DIR/r1/Application Support/codex/0a1b2c3d.sock",
+        "bytes": 95,
+        "turn": "completed"
+      }
+    },
+    "R2": {
+      "pass": true,
+      "summary": "config.model_reasoning_effort sets the effort the model is asked for, also from the TUI",
+      "evidence": {
+        "answers": {
+          "plain": null,
+          "high": "high",
+          "resumedAsItWas": "high",
+          "resumedWithLow": "low"
+        },
+        "effortInTheModelRequest": {
+          "R2 plain": "medium",
+          "R2 high from the TUI": "high",
+          "R2 resumed as it was": "high",
+          "R2 low after a resume": "low"
+        },
+        "turnContexts": [
+          {
+            "approval": "on-request",
+            "sandbox": "workspace-write",
+            "model": "spike-mock",
+            "effort": "high"
+          },
+          {
+            "approval": "on-request",
+            "sandbox": "workspace-write",
+            "model": "spike-mock",
+            "effort": "high"
+          },
+          {
+            "approval": "on-request",
+            "sandbox": "workspace-write",
+            "model": "spike-mock",
+            "effort": "low"
+          }
+        ]
+      }
+    },
+    "R6": {
+      "pass": true,
+      "summary": "an interrupted turn resolves its request; after a reconnect and thread/resume the request is sent again",
+      "evidence": {
+        "interrupted": [
+          {
+            "method": "item/completed",
+            "threadId": "01a2c1d9-b4bd-77d3-bd1b-f218b421522e",
+            "item": "commandExecution:call_5"
+          },
+          {
+            "method": "thread/tokenUsage/updated",
+            "threadId": "01a2c1d9-b4bd-77d3-bd1b-f218b421522e"
+          },
+          {
+            "method": "account/rateLimits/updated"
+          },
+          {
+            "method": "thread/status/changed",
+            "threadId": "01a2c1d9-b4bd-77d3-bd1b-f218b421522e",
+            "status": {
+              "type": "idle"
+            }
+          },
+          {
+            "method": "turn/completed",
+            "threadId": "01a2c1d9-b4bd-77d3-bd1b-f218b421522e",
+            "turn": "interrupted"
+          },
+          {
+            "method": "serverRequest/resolved",
+            "threadId": "01a2c1d9-b4bd-77d3-bd1b-f218b421522e",
+            "requestId": 0
+          }
+        ],
+        "escapedInTheTui": [
+          {
+            "method": "serverRequest/resolved",
+            "threadId": "01a2c1d9-b970-71e2-abfe-c2eca4a1a4b0",
+            "requestId": 1
+          },
+          {
+            "method": "thread/status/changed",
+            "threadId": "01a2c1d9-b970-71e2-abfe-c2eca4a1a4b0",
+            "status": {
+              "type": "active",
+              "activeFlags": []
+            }
+          },
+          {
+            "method": "item/completed",
+            "threadId": "01a2c1d9-b970-71e2-abfe-c2eca4a1a4b0",
+            "item": "commandExecution:call_42"
+          },
+          {
+            "method": "thread/tokenUsage/updated",
+            "threadId": "01a2c1d9-b970-71e2-abfe-c2eca4a1a4b0"
+          },
+          {
+            "method": "thread/status/changed",
+            "threadId": "01a2c1d9-b970-71e2-abfe-c2eca4a1a4b0",
+            "status": {
+              "type": "idle"
+            }
+          },
+          {
+            "method": "turn/completed",
+            "threadId": "01a2c1d9-b970-71e2-abfe-c2eca4a1a4b0",
+            "turn": "interrupted"
+          }
+        ],
+        "reconnect": {
+          "firstId": 2,
+          "requestsBeforeResume": 0,
+          "sentAgain": {
+            "id": 2,
+            "sameParams": true
+          },
+          "resumeStatus": {
+            "type": "active",
+            "activeFlags": ["waitingOnApproval"]
+          },
+          "inboundOrder": [
+            {
+              "answer": 1
+            },
+            {
+              "method": "remoteControl/status/changed",
+              "status": "disabled"
+            },
+            {
+              "method": "deprecationNotice"
+            },
+            {
+              "answer": 2
+            },
+            {
+              "method": "thread/tokenUsage/updated",
+              "threadId": "01a2c1d9-c410-7c92-bd91-2f22c57f38fc"
+            },
+            {
+              "method": "thread/goal/cleared",
+              "threadId": "01a2c1d9-c410-7c92-bd91-2f22c57f38fc"
+            },
+            {
+              "method": "item/commandExecution/requestApproval",
+              "id": 2,
+              "threadId": "01a2c1d9-c410-7c92-bd91-2f22c57f38fc",
+              "itemId": "call_50"
+            }
+          ],
+          "ran": true,
+          "resolvedAfterAnswer": [
+            {
+              "method": "serverRequest/resolved",
+              "threadId": "01a2c1d9-c410-7c92-bd91-2f22c57f38fc",
+              "requestId": 2
+            }
+          ]
+        },
+        "secondTurnWhilePending": {
+          "answer": {
+            "turnId": "01a2c1d9-ca89-7e70-af73-6781860225b4",
+            "sameTurn": true
+          },
+          "seen": []
+        }
+      }
+    },
+    "R8": {
+      "pass": true,
+      "summary": "a subagent's request carries its own thread id. By default a notification had linked it to its parent before the request in 5 of 5; with multi_agent_v2 on, subAgentActivity linked it before its first turn: true",
+      "evidence": {
+        "byDefault": {
+          "sessionThread": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+          "linkBeforeFirstTurn": true,
+          "firstLink": {
+            "method": "item/completed",
+            "item": {
+              "type": "collabAgentToolCall",
+              "id": "call_20",
+              "tool": "spawnAgent",
+              "status": "completed",
+              "senderThreadId": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+              "receiverThreadIds": ["01a2c1d9-b92c-7570-873f-06de59751b93"],
+              "prompt": "ESC touch r8-0",
+              "model": "spike-mock",
+              "reasoningEffort": "medium",
+              "agentsStates": {
+                "01a2c1d9-b92c-7570-873f-06de59751b93": {
+                  "status": "pendingInit",
+                  "message": null
+                }
+              },
+              "startedAtMs": 1798548601132,
+              "completedAtMs": 1798548601350
+            }
+          },
+          "rows": [
+            {
+              "depth": 1,
+              "request": {
+                "method": "item/commandExecution/requestApproval",
+                "threadId": "01a2c1d9-b92c-7570-873f-06de59751b93",
+                "command": "/bin/zsh -lc 'touch r8-0'"
+              },
+              "carriesTheSessionsId": false,
+              "links": [
+                {
+                  "by": "item/completed collabAgentToolCall",
+                  "child": "01a2c1d9-b92c-7570-873f-06de59751b93",
+                  "parent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+                  "beforeTheRequest": true
+                }
+              ],
+              "chainBefore": [
+                "01a2c1d9-b92c-7570-873f-06de59751b93 < 01a2c1d9-b4b8-7f90-8d85-84d58614095b"
+              ],
+              "threadReadParent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+              "sessionStatusWhileItWaits": {
+                "type": "idle"
+              },
+              "ran": true
+            },
+            {
+              "depth": 1,
+              "request": {
+                "method": "item/commandExecution/requestApproval",
+                "threadId": "01a2c1d9-ba72-7a13-853c-469b73975086",
+                "command": "/bin/zsh -lc 'touch r8-1'"
+              },
+              "carriesTheSessionsId": false,
+              "links": [
+                {
+                  "by": "item/completed collabAgentToolCall",
+                  "child": "01a2c1d9-ba72-7a13-853c-469b73975086",
+                  "parent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+                  "beforeTheRequest": true
+                }
+              ],
+              "chainBefore": [
+                "01a2c1d9-ba72-7a13-853c-469b73975086 < 01a2c1d9-b4b8-7f90-8d85-84d58614095b"
+              ],
+              "threadReadParent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+              "sessionStatusWhileItWaits": {
+                "type": "idle"
+              },
+              "ran": true
+            },
+            {
+              "depth": 1,
+              "request": {
+                "method": "item/commandExecution/requestApproval",
+                "threadId": "01a2c1d9-baea-7461-af71-cc54adbff276",
+                "command": "/bin/zsh -lc 'touch r8-2'"
+              },
+              "carriesTheSessionsId": false,
+              "links": [
+                {
+                  "by": "item/completed collabAgentToolCall",
+                  "child": "01a2c1d9-baea-7461-af71-cc54adbff276",
+                  "parent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+                  "beforeTheRequest": true
+                }
+              ],
+              "chainBefore": [
+                "01a2c1d9-baea-7461-af71-cc54adbff276 < 01a2c1d9-b4b8-7f90-8d85-84d58614095b"
+              ],
+              "threadReadParent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+              "sessionStatusWhileItWaits": {
+                "type": "idle"
+              },
+              "ran": true
+            },
+            {
+              "depth": 1,
+              "request": {
+                "method": "item/commandExecution/requestApproval",
+                "threadId": "01a2c1d9-bb6e-78a1-ab3b-e5aa1c675834",
+                "command": "/bin/zsh -lc 'touch r8-3'"
+              },
+              "carriesTheSessionsId": false,
+              "links": [
+                {
+                  "by": "item/completed collabAgentToolCall",
+                  "child": "01a2c1d9-bb6e-78a1-ab3b-e5aa1c675834",
+                  "parent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+                  "beforeTheRequest": true
+                }
+              ],
+              "chainBefore": [
+                "01a2c1d9-bb6e-78a1-ab3b-e5aa1c675834 < 01a2c1d9-b4b8-7f90-8d85-84d58614095b"
+              ],
+              "threadReadParent": "01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+              "sessionStatusWhileItWaits": {
+                "type": "idle"
+              },
+              "ran": true
+            },
+            {
+              "depth": 2,
+              "request": {
+                "method": "item/commandExecution/requestApproval",
+                "threadId": "01a2c1d9-bc43-78d2-853d-f6e10cf40e04",
+                "command": "/bin/zsh -lc 'touch r8-grand'"
+              },
+              "carriesTheSessionsId": false,
+              "links": [
+                {
+                  "by": "item/completed collabAgentToolCall",
+                  "child": "01a2c1d9-bc43-78d2-853d-f6e10cf40e04",
+                  "parent": "01a2c1d9-bc01-7633-b2f7-d10c19c39efc",
+                  "beforeTheRequest": true
+                }
+              ],
+              "chainBefore": [
+                "01a2c1d9-bc01-7633-b2f7-d10c19c39efc < 01a2c1d9-b4b8-7f90-8d85-84d58614095b",
+                "01a2c1d9-bc43-78d2-853d-f6e10cf40e04 < 01a2c1d9-bc01-7633-b2f7-d10c19c39efc"
+              ],
+              "threadReadParent": "01a2c1d9-bc01-7633-b2f7-d10c19c39efc",
+              "sessionStatusWhileItWaits": {
+                "type": "idle"
+              },
+              "ran": true
+            }
+          ],
+          "childNotifications": [
+            "thread/status/changed",
+            "turn/started",
+            "item/started",
+            "item/completed",
+            "item/commandExecution/requestApproval",
+            "serverRequest/resolved",
+            "thread/tokenUsage/updated",
+            "turn/completed"
+          ]
+        },
+        "multiAgentV2": {
+          "sessionThread": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+          "linkBeforeFirstTurn": true,
+          "firstLink": {
+            "method": "item/started",
+            "item": {
+              "type": "subAgentActivity",
+              "model": "spike-mock",
+              "reasoningEffort": "medium",
+              "id": "call_19",
+              "kind": "started",
+              "agentThreadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+              "agentPath": "/root/task_0",
+              "startedAtMs": 1798548601339,
+              "completedAtMs": null
+            }
+          },
+          "rows": [
+            {
+              "depth": 1,
+              "request": null,
+              "seen": [
+                {
+                  "method": "thread/status/changed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "status": {
+                    "type": "active",
+                    "activeFlags": []
+                  }
+                },
+                {
+                  "method": "turn/started",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "turn": "inProgress"
+                },
+                {
+                  "method": "item/started",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "userMessage:01a2c1d9-b8ff-7d90-ac89-771e493332cb"
+                },
+                {
+                  "method": "item/completed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "userMessage:01a2c1d9-b8ff-7d90-ac89-771e493332cb"
+                },
+                {
+                  "method": "item/started",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "subAgentActivity:call_19"
+                },
+                {
+                  "method": "thread/status/changed",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "status": {
+                    "type": "idle"
+                  }
+                },
+                {
+                  "method": "item/completed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "subAgentActivity:call_19"
+                },
+                {
+                  "method": "thread/tokenUsage/updated",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1"
+                },
+                {
+                  "method": "account/rateLimits/updated"
+                },
+                {
+                  "method": "thread/status/changed",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "status": {
+                    "type": "active",
+                    "activeFlags": []
+                  }
+                },
+                {
+                  "method": "turn/started",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "turn": "inProgress"
+                },
+                {
+                  "method": "item/started",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "agentMessage:msg_22"
+                },
+                {
+                  "method": "item/completed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "agentMessage:msg_22"
+                },
+                {
+                  "method": "thread/tokenUsage/updated",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1"
+                },
+                {
+                  "method": "account/rateLimits/updated"
+                },
+                {
+                  "method": "item/started",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "item": "agentMessage:msg_24"
+                },
+                {
+                  "method": "thread/status/changed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "status": {
+                    "type": "idle"
+                  }
+                },
+                {
+                  "method": "turn/completed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "turn": "completed"
+                },
+                {
+                  "method": "item/completed",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "item": "agentMessage:msg_24"
+                },
+                {
+                  "method": "thread/tokenUsage/updated",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240"
+                },
+                {
+                  "method": "account/rateLimits/updated"
+                },
+                {
+                  "method": "item/started",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "subAgentActivity:subagent-completed-01a2c1d9-b9fb-75f1-a193-84db9f1a6f53"
+                },
+                {
+                  "method": "thread/status/changed",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "status": {
+                    "type": "idle"
+                  }
+                },
+                {
+                  "method": "turn/completed",
+                  "threadId": "01a2c1d9-b91e-7b93-9b84-dd0528389240",
+                  "turn": "completed"
+                },
+                {
+                  "method": "item/completed",
+                  "threadId": "01a2c1d9-b4b6-7b11-9022-c3e4761734d1",
+                  "item": "subAgentActivity:subagent-completed-01a2c1d9-b9fb-75f1-a193-84db9f1a6f53"
+                }
+              ]
+            }
+          ],
+          "childNotifications": [
+            "thread/status/changed",
+            "turn/started",
+            "item/started",
+            "item/completed",
+            "thread/tokenUsage/updated",
+            "turn/completed"
+          ]
+        }
+      }
+    },
+    "R3": {
+      "pass": true,
+      "summary": "`resume <id> \"<prompt>\"` runs the prompt once on that thread; `--` lets it start with a dash",
+      "evidence": {
+        "plain": {
+          "argvAfterTheId": ["R3 first prompt, two words"],
+          "turnsOnTheThread": 1,
+          "turnsElsewhere": 0,
+          "modelRequests": 1
+        },
+        "dashed": {
+          "argvAfterTheId": ["--", "-R3 starts with a dash"],
+          "turnsOnTheThread": 1,
+          "turnsElsewhere": 0,
+          "modelRequests": 1
+        },
+        "flags": {
+          "argvAfterTheId": ["--no-alt-screen", "--", "R3 after a flag\nand a second line"],
+          "turnsOnTheThread": 1,
+          "turnsElsewhere": 0,
+          "modelRequests": 1
+        }
+      }
+    },
+    "R4": {
+      "pass": true,
+      "summary": "after the TUI attaches, and after a resume, each turn runs under the posture Harnu set: 10 of 10",
+      "evidence": {
+        "cases": [
+          {
+            "saved": "never + danger-full-access",
+            "posture": "ask",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "attached": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "resumed": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "afterResume": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "turnContexts": [
+              "on-request + workspace-write",
+              "on-request + workspace-write",
+              "on-request + workspace-write"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 1
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "never + danger-full-access",
+            "posture": "read-only",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "attached": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "resumed": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "afterResume": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "turnContexts": [
+              "on-request + read-only",
+              "on-request + read-only",
+              "on-request + read-only"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 1
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "never + danger-full-access",
+            "posture": "read-only-never",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "attached": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "resumed": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "afterResume": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "turnContexts": ["never + read-only", "never + read-only", "never + read-only"],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "never + danger-full-access",
+            "posture": "bypass",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "attached": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "resumed": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "afterResume": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "turnContexts": [
+              "never + danger-full-access",
+              "never + danger-full-access",
+              "never + danger-full-access"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": true,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "outsideWriteAfterResume": {
+              "ran": true,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "never + danger-full-access",
+            "posture": "none",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "attached": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "resumed": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "afterResume": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "turnContexts": [
+              "never + danger-full-access",
+              "never + danger-full-access",
+              "never + danger-full-access"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": true,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "outsideWriteAfterResume": {
+              "ran": true,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "on-request + read-only",
+            "posture": "ask",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "attached": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "resumed": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "afterResume": {
+              "approvalPolicy": "on-request",
+              "sandbox": "workspaceWrite"
+            },
+            "turnContexts": [
+              "on-request + workspace-write",
+              "on-request + workspace-write",
+              "on-request + workspace-write"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 1
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "on-request + read-only",
+            "posture": "read-only",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "attached": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "resumed": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "afterResume": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "turnContexts": [
+              "on-request + read-only",
+              "on-request + read-only",
+              "on-request + read-only"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 1
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "on-request + read-only",
+            "posture": "read-only-never",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "attached": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "resumed": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "afterResume": {
+              "approvalPolicy": "never",
+              "sandbox": "readOnly"
+            },
+            "turnContexts": ["never + read-only", "never + read-only", "never + read-only"],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "on-request + read-only",
+            "posture": "bypass",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "attached": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "resumed": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "afterResume": {
+              "approvalPolicy": "never",
+              "sandbox": "dangerFullAccess"
+            },
+            "turnContexts": [
+              "never + danger-full-access",
+              "never + danger-full-access",
+              "never + danger-full-access"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": true,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "outsideWriteAfterResume": {
+              "ran": true,
+              "asked": 0
+            }
+          },
+          {
+            "saved": "on-request + read-only",
+            "posture": "none",
+            "holds": true,
+            "started": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "attached": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "resumed": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "afterResume": {
+              "approvalPolicy": "on-request",
+              "sandbox": "readOnly"
+            },
+            "turnContexts": [
+              "on-request + read-only",
+              "on-request + read-only",
+              "on-request + read-only"
+            ],
+            "settingsUpdates": [],
+            "outsideWrite": {
+              "ran": false,
+              "asked": 0
+            },
+            "escalatedWrite": {
+              "ran": false,
+              "asked": 1
+            },
+            "outsideWriteAfterResume": {
+              "ran": false,
+              "asked": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}
