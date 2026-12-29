@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-29T13:09:59.418Z",
+  "date": "2026-12-29T14:19:28.134Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "two launches at once get two threads": {
       "pass": true,
-      "detail": ["01a2c1eb-d4d8-7673-8000-2feca0a24c81", "01a2c1eb-d4f4-7d10-8283-5b4024d2696f"]
+      "detail": ["01a2c22b-4868-7562-97c4-f4b6b2f7db53", "01a2c22b-4868-7ba0-89ac-7b102ad027b5"]
     },
     "each row is bound once, to its own answer": {
       "pass": true
@@ -13,16 +13,16 @@
       "pass": true,
       "detail": [
         {
-          "key": "codex:row-b",
-          "pid": 97005,
+          "key": "codex:row-a",
+          "pid": 51639,
           "holders": 1,
-          "startedAt": 1798549787681
+          "startedAt": 1798553946105
         },
         {
-          "key": "codex:row-a",
-          "pid": 97006,
+          "key": "codex:row-b",
+          "pid": 51640,
           "holders": 1,
-          "startedAt": 1798549787681
+          "startedAt": 1798553946105
         }
       ]
     },
@@ -61,7 +61,7 @@
           "fiveHour": null,
           "sevenDay": null
         },
-        "updatedAtMs": 1798549789854
+        "updatedAtMs": 1798553948090
       }
     },
     "no server is left after a close and a park": {
@@ -104,7 +104,7 @@
           "fiveHour": null,
           "sevenDay": null
         },
-        "updatedAtMs": 1798549793065
+        "updatedAtMs": 1798553951308
       }
     },
     "the turn after it counts only its own tokens": {
@@ -123,30 +123,105 @@
         "turn": 1018
       }
     },
+    "Codex lists the turn that runs": {
+      "pass": true,
+      "detail": {
+        "id": "01a2c22b-6367-7ab0-8c17-1dea7b68dcd0",
+        "clientTurnId": null,
+        "rootTurnId": "01a2c22b-6367-7ab0-8c17-1dea7b68dcd0",
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "01a2c22b-636d-77b3-9fe8-7a4bb5426a6d",
+            "clientId": "7a098e10-d32b-41ec-88d8-f6a4757cb329",
+            "content": [
+              {
+                "type": "text",
+                "text": "SLOW 3000",
+                "text_elements": []
+              }
+            ],
+            "startedAtMs": 1798553953133,
+            "completedAtMs": 1798553953133
+          }
+        ],
+        "itemsView": "summary",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1798553953,
+        "completedAt": null,
+        "durationMs": null,
+        "metadata": null
+      }
+    },
+    "a connection lost and found within a turn keeps its count": {
+      "pass": true,
+      "detail": {
+        "from": 2032,
+        "total": {
+          "sessionTokens": 3052,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.39473684210526316
+        },
+        "turn": 1020
+      }
+    },
+    "a turn whose start was missed has no count, never the sum of two": {
+      "pass": true,
+      "detail": {
+        "from": 3052,
+        "total": 5098,
+        "shown": [0, null]
+      }
+    },
+    "the turn after that counts again": {
+      "pass": true,
+      "detail": {
+        "from": 5098,
+        "total": {
+          "sessionTokens": 6124,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.39705882352941174
+        },
+        "turn": 1026
+      }
+    },
     "interrupt ends the turn": {
       "pass": true,
-      "detail": ["idle", "working", "idle", "working", "idle"]
+      "detail": [
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle"
+      ]
     },
     "a server that dies is told once": {
       "pass": true,
       "detail": [
         {
-          "t": 1798549795230,
+          "t": 1798553963946,
           "ref": {
             "harnuSessionId": "row-b",
-            "nativeId": "01a2c1eb-d4f4-7d10-8283-5b4024d2696f"
+            "nativeId": "01a2c22b-4868-7ba0-89ac-7b102ad027b5"
           },
-          "at": 1798549795230,
+          "at": 1798553963946,
           "type": "provider.error",
           "kind": "disconnected"
         },
         {
-          "t": 1798549795230,
+          "t": 1798553963946,
           "ref": {
             "harnuSessionId": "row-b",
-            "nativeId": "01a2c1eb-d4f4-7d10-8283-5b4024d2696f"
+            "nativeId": "01a2c22b-4868-7ba0-89ac-7b102ad027b5"
           },
-          "at": 1798549795230,
+          "at": 1798553963946,
           "type": "state.changed",
           "state": "unknown"
         }
@@ -157,7 +232,7 @@
     }
   },
   "facts": {
-    "launchMs": [619, 621],
+    "launchMs": [516, 462],
     "tokensRowA": [
       {
         "sessionTokens": 0
@@ -173,7 +248,7 @@
         "contextPercent": 0.39318885448916413
       }
     ],
-    "resumeMs": 75,
+    "resumeMs": 66,
     "serverPids": 3
   }
 }
