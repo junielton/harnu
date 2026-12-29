@@ -75,7 +75,7 @@ describe('a call with one needs the full call opened first', () => {
 
   it('what people write needs nothing more', () => {
     const input = { command: 'echo "olá שלום 👩‍💻"\n\tls', cwd: OWN }
-    expect(event({ input, reason: 'para ver 👍🏽' }).view).toBe('whole')
+    expect(event({ input, reason: 'déjà vu 👍🏽' }).view).toBe('whole')
   })
 
   it('the short summary, which a notification can show, has the escape too', () => {
