@@ -56,7 +56,7 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
   ]
   for (const e of events) emit({ ...head, ...e } as AdapterEvent)
 
-  expect(getTaskState('synthetic-1')?.state).toBe('working')
+  expect(getTaskState('synthetic-1')).toBe('working')
   expect(getTelemetryPayload().perSession).toMatchObject([
     { sessionId: 'synthetic-1', turnTokens: 1200 }
   ])

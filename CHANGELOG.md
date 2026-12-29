@@ -14,7 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- Experimental: Harnu can start and resume a Codex CLI session, off and hidden by default. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. You still answer Codex's approval prompts in its terminal, and past Codex sessions are not listed yet.
+- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits, and the conversation goes on. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. You still answer Codex's approval prompts in its terminal, and past Codex sessions are not listed yet.
 
 ### Changed
 

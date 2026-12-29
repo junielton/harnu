@@ -324,6 +324,14 @@ S7).
 - [x] A server that exits on its own emits `provider.error { kind: 'disconnected' }` and `unknown`, once.
 - [x] A live pass in a scratch home with the mock model (extend `evals/t545-codex/`): start two sessions together, run a
       turn, close, resume with history, and count the processes left (zero).
+- [x] From the final review: a server starts with the login shell's PATH; a new row whose Codex quit is opened again on
+      the same thread, without its first prompt; a turn that ended or failed while the connection was down is told; a
+      connection that drops again while it joins the thread is not given up at once; a tool policy is refused.
+
+**Known limit, for tasks 3.2 and 4.1:** `/new` typed in Codex's terminal moves the terminal to another thread, and
+Harnu stays on the first (seen on 0.180.0). The dot then says idle while Codex works, the footer keeps the old numbers,
+and opening the row again goes back to the first thread. `/resume` in the terminal was not tried and should behave the
+same. Following it means binding a running row to a new thread, which nothing in the host does yet.
 
 **Acceptance criteria** (mission step 2):
 
@@ -411,7 +419,7 @@ thread and for every thread below it, else `null`.
 - [ ] Test first: that row leaves when the parent session ends, is closed, or loses its connection, and when the child's
       request is resolved. The same holds after another launch of the client has failed.
 - [ ] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
-      no answer; the terminal's prompt still asks.
+      no answer; the terminal's prompt still asks. A thread opened with `/new` in the terminal is one of these.
 - [ ] R8 found that Codex sends the child's id. The link comes in an item of the parent thread, before the request:
       `item/completed` of a `collabAgentToolCall` (`senderThreadId`, `receiverThreadIds`), or `item/started` of a
       `subAgentActivity` (`agentThreadId`) when `multi_agent_v2` is on. Codex sends no `thread/started` for a subagent. For
@@ -450,6 +458,8 @@ terminal's won. Both are the operator's own clicks.
       binding asks again. The 10 minutes are this plan's choice: a start costs about 50 ms and 80 MB (F1 S10), and a
       fresh Codex home fetches its plugin list.
 - [ ] A session with no turn yet keeps its row, which comes from the binding.
+- [ ] Decide what a row does when its terminal moves to another thread (`/new`, `/resume`; the known limit of pull
+      request 2): follow it, or say that Harnu no longer sees the session. A wrong "idle" must not stay.
 - [ ] Once Codex is listed, a running row is re-keyed to its thread id. Move its task state in the hub and its record in
       the telemetry store to the new key in `pty:rekey`, before the renderer asks `hooks:stateFor`. Until then no Codex row
       is ever re-keyed. Test: the dot and the token chip stay through the move.

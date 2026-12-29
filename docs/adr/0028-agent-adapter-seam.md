@@ -337,6 +337,10 @@ fail, or run and end first. When no launch of the row is left in flight, the hos
 its live process runs, and that session keeps its pending requests. A failed launch that leaves nothing running
 gives up the binding it made.
 
+**A new row opened again resumes the session it had, when its client names its own sessions** (added by T545 F5). The
+binding is spent when the process ends, so the row keeps the id. A second launch would start another session and send
+the first prompt again. A client that takes Harnu's id is launched as before, since that id may name no session yet.
+
 How this departs from the RFC's command list, and why:
 
 - **`injectInstructions`, `registerMcpServer` and `restrictTools` fold into `LaunchRequest`.** Every known
@@ -420,7 +424,8 @@ decided: OpenCode 2 has no endpoint that lists connected clients and no attach o
 2. When the user's own per-user background service is running, the adapter **prefers it** (with the consent in §7).
 3. A server Harnu starts through the port (§4) lives until its last holder lets go, it exits on its own, or Harnu
    quits. `serve --stdio` is one case of this, where the parent's life is the hold. On quit every server's process
-   group gets SIGKILL at once, with no grace period. (Amended by T545 F3.)
+   group gets SIGKILL at once, with no grace period. (Amended by T545 F3.) It starts with the same environment as
+   the terminal, the login shell's PATH included. (Amended by T545 F5.)
 4. `release` acts on the session's PTY, Harnu's routing and the adapter's hold on its server. For park and resume
    the spike showed the first two are enough (check 5). (Amended by T545 F3.)
 
@@ -622,7 +627,8 @@ from the spike:
   `approval.requested` opens a row and what an adapter owes the Inbox; §4 says a failed launch's request opens no row,
   and that a row stays bound to a session that runs.
 - **2026-12-29, T545 F5 (Codex launch):** §3 says how the state of a client without hooks reaches the hub and how the
-  tokens of a turn are counted; §8 gives `TelemetryReading` a `sessionTokens`.
+  tokens of a turn are counted; §4 says what a new row opened again resumes; §6 says which environment a server gets;
+  §8 gives `TelemetryReading` a `sessionTokens`.
 
 ### 11. IPC: rename once, no alias layer
 

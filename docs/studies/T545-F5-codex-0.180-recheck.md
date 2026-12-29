@@ -96,3 +96,19 @@ Names, sizes and times only, 8,443 entries, before and after. No entry changed d
 `models_cache.json` and `logs_2.sqlite-wal`. The first changed exactly 270 s after its last change, which is the refresh
 interval of the operator's own daemon (F1 found the same); that daemon was running, and no harness process has that folder
 as its home.
+
+## In Harnu's window
+
+A second, isolated Harnu with a scratch home, the mock model and only the system's PATH, as when it is opened from the
+Dock. The login shell of the scratch home knows where `node` and `codex` are.
+
+| Step                                | Seen                                                          |
+| ----------------------------------- | ------------------------------------------------------------- |
+| New session                         | idle, one server                                              |
+| A turn that asks for a command      | working, needs input (also in Needs attention), working, idle |
+| Footer                              | `0%` of the context and the tokens of the latest turn         |
+| `/quit` before any turn, open again | no server while closed; the same thread after                 |
+| `/quit` after a turn, open again    | the same thread, its history on screen, the prompt sent once  |
+| The first turn after a resume       | no token count: the start of the count is not known           |
+| `/new` in the terminal, then a turn | **the dot stays idle**: Harnu does not follow the terminal    |
+| Close the row                       | no server and no process left                                 |

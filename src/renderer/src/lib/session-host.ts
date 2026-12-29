@@ -30,6 +30,7 @@ import { useSessionsStore } from '../stores/sessions'
 import { getMcpApi } from '../stores/command-dispatch'
 import { resolveSpawnSpec } from '../components/spawn-spec'
 import { useThemeStore } from '../stores/theme'
+import { useClientsStore } from '../stores/clients'
 import { useUiStore } from '../stores/ui'
 import { usePrStackStore } from '../stores/pr-stack'
 import { parseGithubPrUrl } from '../../../main/github-remote'
@@ -396,7 +397,10 @@ async function createLiveTerminal(
   }
 
   // Pure spawn decision (kind + claudeSessionId + one-shot bootOverride), see `spawn-spec.ts`.
-  const spec = resolveSpawnSpec(sessionEntry, sessionId)
+  const client = useClientsStore().infoFor(sessionEntry?.provider)
+  const spec = resolveSpawnSpec(sessionEntry, sessionId, {
+    returnsOwnId: client?.manifest?.mintsSessionId === false
+  })
   const cwd = sessionEntry?.projectPath
 
   // BUG-59: start the agent correlation window at the moment the PTY spawns, not at enqueue.

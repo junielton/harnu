@@ -21,6 +21,7 @@ import type {
 } from '../../../shared/agent-adapter'
 import { CODEX_PROVIDER_ID } from './provider-id'
 import {
+  CodexRpcError,
   createCodexRpcClient,
   type CodexNotification,
   type CodexRpcClient,
@@ -62,6 +63,9 @@ export interface CodexSession {
   close(): Promise<void>
 }
 
+/** Connections in a row that may drop while the session joins its thread again. */
+const MAX_REJOINS = 5
+
 /** What Codex can say before a session's id is known; its server serves this one session. */
 const MAX_HELD = 512
 
@@ -97,6 +101,7 @@ export function openCodexSession(
   /** The session said it is lost, or was let go: nothing more is told. */
   let silent = false
   let closing: Promise<void> | undefined
+  let droppedRejoins = 0
   let acquired: Promise<unknown> = Promise.resolve()
 
   const tell = (events: AdapterEvent[]): void => {
@@ -151,9 +156,13 @@ export function openCodexSession(
         threadId,
         excludeTurns: true
       })
-      tell(fold.status(answer?.thread?.status))
+      droppedRejoins = 0
+      tell(fold.rejoined(answer?.thread?.status))
     } catch (err) {
       if (silent) return
+      // Dropped again: the client is already reconnecting, and calls this once more or gives up.
+      const dropped = err instanceof CodexRpcError && err.code === 'DISCONNECTED'
+      if (dropped && ++droppedRejoins < MAX_REJOINS) return
       deps.log.warn(`[codex] could not join a thread again: ${reason(err)}`)
       lost()
     }
