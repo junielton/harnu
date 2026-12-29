@@ -470,77 +470,74 @@ describe('failed launch: its own early request', () => {
   })
 })
 
-describe('two launches of one row, one fails after it got its id', () => {
+// The PTY host runs one launch of a session key at a time: a second open awaits it, or returns the live
+// PTY. A second launch of one row beside another process of it needs a re-key: the row's first name is
+// then free, while the process it was started for still carries it.
+describe('two opens of one row share its launch', () => {
   it.each(['handshake', 'spawn'] as const)(
-    'the other already runs: it keeps the row, fails at the %s',
+    'it fails at the %s after it got its id: neither leaves a request or a binding',
     async (at) => {
       const row = newRow()
       const one = await start(row)
-      const two = await start(row)
-      const running = await one.wire()
+      const second = createPty(row)
+      second.catch(() => {})
+      one.bind()
+      ask(one.native, 'of the failed one')
+      await one.failAt(at)
+      await expect(second).rejects.toThrow()
+      expect(bindingOf(row)).toBeUndefined()
+      ask(one.native, 'of the failed one, later')
+      await expectNoneAnswerable('of the failed one', 'of the failed one, later')
+    }
+  )
+
+  it('it wires: both get the one session, with its requests', async () => {
+    const row = newRow()
+    const one = await start(row)
+    const second = createPty(row)
+    one.bind()
+    ask(one.native, 'mine')
+    const running = await one.wire()
+    expect(await second).toBe(running.id)
+    expect(bindingOf(row)).toBe(running.native)
+    expect(shown()).toEqual(['mine'])
+    running.exit()
+    expect(rows()).toEqual([])
+  })
+})
+
+describe('a launch of a row beside the re-keyed process it once started, failing after it got its id', () => {
+  it.each(['handshake', 'spawn'] as const)(
+    'the running session keeps its rows and gets no second binding, fails at the %s',
+    async (at) => {
+      const row = newRow()
+      const running = await open(row)
       ask(running.native, 'pending')
+      rekey(row, running.native)
+      const two = await start(row)
       two.bind()
       ask(two.native, 'of the failed one')
       ask(running.native, 'meanwhile')
       await two.failAt(at)
-      expect(bindingOf(row)).toBe(running.native)
+      expect(adapterBindings().filter((b) => b.provider === S)).toEqual([])
       ask(running.native, 'later')
       expect(shown()).toEqual(['pending', 'meanwhile', 'later'])
       ask(two.native, 'of the failed one, later')
       await expectNoneAnswerable('of the failed one', 'of the failed one, later')
       running.exit()
       expect(rows()).toEqual([])
-      expect(routed.at(-1)).toMatchObject({
-        address: `${S}:${running.native}`,
-        event: { type: 'session.ended' }
-      })
     }
   )
 
-  it.each([
-    ['the failed one bound last', false],
-    ['the failed one bound first', true]
-  ] as const)('both still starting, %s', async (_name, failedFirst) => {
-    const row = newRow()
-    const one = await start(row)
-    const two = await start(row)
-    if (failedFirst) two.bind()
-    one.bind()
-    if (!failedFirst) two.bind()
-    ask(one.native, 'mine')
-    ask(two.native, 'of the failed one')
-    await two.failAt('handshake')
-    await expectNoneAnswerable('of the failed one')
-    const running = await one.wire()
-    expect(bindingOf(row)).toBe(running.native)
-    expect(shown()).toEqual(['mine'])
-  })
-
   it('the failed one never bound, and asked while the other ran', async () => {
     const row = newRow()
-    const one = await start(row)
+    const running = await open(row)
+    rekey(row, running.native)
     const two = await start(row)
-    const running = await one.wire()
     ask(two.native, 'of the failed one')
     ask(running.native, 'mine')
     await two.failAt('handshake')
     expect(shown()).toEqual(['mine'])
-    expect(bindingOf(row)).toBe(running.native)
-  })
-
-  it('a re-keyed running session keeps its rows and gets no second binding', async () => {
-    const row = newRow()
-    const one = await start(row)
-    const two = await start(row)
-    const running = await one.wire()
-    ask(running.native, 'pending')
-    rekey(row, running.native)
-    two.bind()
-    await two.failAt('handshake')
-    expect(shown()).toEqual(['pending'])
-    expect(adapterBindings().filter((b) => b.provider === S)).toEqual([])
-    running.exit()
-    expect(rows()).toEqual([])
   })
 })
 
@@ -567,13 +564,12 @@ describe('failed resume during an exit (R2-2)', () => {
     }
   )
 
-  it('one of two launches of the row fails, the other wires as another session', async () => {
+  it('a relaunch of the row fails, the next one wires as another session', async () => {
     const old = await leftBehind()
     const failing = await start(old.key, old.native)
-    const wiring = await start(old.key, uid())
     old.exit()
     await failing.failAt('handshake')
-    const running = await wiring.wire()
+    const running = await open(old.key, uid())
     ask(running.native, 'running')
     expect(shown()).toEqual(['running'])
     await expectNoneAnswerable('old')
@@ -647,19 +643,17 @@ describe('a session whose id Harnu learns only after its process started', () =>
   )
 })
 
-describe('two launches of one row that both run', () => {
-  it('the end of one leaves the row bound to the other, with its requests', async () => {
+describe('two processes of one row that both run', () => {
+  it('the end of one leaves the other its requests', async () => {
     const row = newRow()
-    const one = await start(row)
-    const two = await start(row)
-    const first = await one.wire()
-    const second = await two.wire()
+    const first = await open(row)
+    rekey(row, first.native)
+    const second = await open(row)
     ask(first.native, 'first')
     ask(second.native, 'second')
     expect(shown()).toEqual(['first', 'second'])
     second.exit()
     expect(shown()).toEqual(['first'])
-    expect(bindingOf(row)).toBe(first.native)
     first.exit()
     expect(rows()).toEqual([])
   })
