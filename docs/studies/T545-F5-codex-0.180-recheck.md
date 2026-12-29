@@ -73,7 +73,8 @@ parent thread can be `idle`: the subagent's own status is the one that says `wai
 3. **After a resume or a reconnect the state comes from the answer's `thread.status`** (2.4). Codex sent no
    `thread/status/changed` when a client joined a running thread.
 4. **`thread/tokenUsage/updated` follows a resume at once** with the thread's `total` so far (2.5). It is the count the
-   next turn starts from.
+   next turn starts from. This is a thread opened in a new server; a client that joins a running server again between turns
+   gets no total (see below).
 5. **Permission answers** use the R5 shape (3.4).
 6. **`serverRequest/resolved` can come after the turn ended or before** (3.4): R6 above.
 7. **The parent link comes from the agent items,** with `thread/read` when it was missed (3.5).
@@ -84,13 +85,15 @@ this setting"). An operator who has it gets a failed launch. The value still wor
 ## Harnu's own adapter
 
 `SCENARIOS=adapter.mjs ./run.sh` bundles `src/main/providers/codex/adapter.ts` and `server-port.ts` and drives them as the
-app does, 21 of 21: two launches at once keep two threads; the state goes idle, working, needs input, working, idle over a
+app does, 26 of 26: two launches at once keep two threads; the state goes idle, working, needs input, working, idle over a
 turn whose approval is answered in the terminal; the turn's tokens are counted, also after a resume; a close and a park
 leave no server and no process; the parked thread comes back in a new server with its history in the terminal; `interrupt`
-ends a turn; a killed server is told once. Four of the checks cut Harnu's connection: `thread/turns/list` with `limit: 1`
+ends a turn; a killed server is told once. Nine of the checks cut Harnu's connection: `thread/turns/list` with `limit: 1`
 gives the last turn, also while it runs; a cut within one turn keeps its count; when a turn ends and the next begins during
 the cut, the footer shows no count (before the fix it showed 2,046, the two turns together); the turn after that counts
-again. A launch took about 620 ms with two at a time, and a resume 75 ms. The numbers are in
+again. When a whole turn passes during the cut, Codex sends no new total on the way back, so the next turn shows no count
+(before the fix 2,058 for a turn of 1,030). A second cut in a turn whose start was missed brings no sum back (before the fix
+2,070). After both, the following turn counts again. A launch took about 620 ms with two at a time, and a resume 75 ms. The numbers are in
 `evals/t545-codex/results/0.180.0/2026-12-29-adapter.json`.
 
 ## The operator's `~/.codex`

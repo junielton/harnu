@@ -25,8 +25,8 @@ export interface ThreadFold {
   /** The `thread.status` of an answer: a client that joins a running thread hears no change of it. */
   status(status: unknown): AdapterEvent[]
   /**
-   * The same, from the answer that joins the thread again after a lost connection. A turn may have
-   * ended and another begun meanwhile, so the last one has no count until {@link lastTurnIs}.
+   * The same, from the answer that joins the thread again after a lost connection. Turns may have
+   * ended and begun meanwhile, so the last one has no count until {@link lastTurnIs} says otherwise.
    */
   rejoined(status: unknown): AdapterEvent[]
   /** After {@link rejoined}: the thread's last turn, as Codex lists it. */
@@ -55,6 +55,9 @@ const ERROR_KINDS: ReadonlyMap<unknown, ProviderErrorKind> = new Map([
 
 const errorKind = (turnError: unknown): ProviderErrorKind =>
   ERROR_KINDS.get(obj(turnError).codexErrorInfo) ?? 'unknown'
+
+/** The states a turn runs in: the telemetry store counts from the change into one of them. */
+const RUNNING: ReadonlyArray<SessionState | undefined> = ['working', 'needs-input']
 
 const WAITING_FLAGS: readonly unknown[] = ['waitingOnApproval', 'waitingOnUserInput']
 
@@ -98,20 +101,42 @@ export function createThreadFold(o: {
 }): ThreadFold {
   let state: SessionState | undefined
   let turn: string | undefined
-  /** The last turn this session heard begin. */
-  let lastTurn: string | undefined
-  /** A connection was lost, and nobody knows yet whether `lastTurn` is still the last. */
+  /** The last turn this session heard begin. One it only found in Codex's list is never it. */
+  let heard: string | undefined
+  /** A connection was lost, and nobody knows yet whether `heard` is still the last turn. */
   let checking = false
+  /**
+   * Whether the running total lacks tokens used while the connection was down. Codex does not send it
+   * again when a client joins between turns: the next one it sends has them.
+   */
+  let behind: 'no' | 'maybe' | 'yes' = 'no'
+  /** The turn that is shown was heard to begin, on a total that was not behind. */
+  let counted = true
+  /** What the telemetry store was told last; a turn that begins sets it back to true. */
+  let told = true
   /** A system error inside a turn, waiting for the reason that follows it. */
   let failing = false
   let usage: UsageReading | undefined
 
   const head = (): { ref: SessionRef; at: number } => ({ ref: o.ref, at: o.now() })
 
+  /** Say whether the shown turn has a count, when that changed. */
+  function count(): AdapterEvent[] {
+    const turnTokensKnown = counted && !checking && behind === 'no'
+    if (turnTokensKnown === told) return []
+    told = turnTokensKnown
+    return [{ ...head(), type: 'telemetry.updated', telemetry: { turnTokensKnown } }]
+  }
+
   function move(next: SessionState): AdapterEvent[] {
     if (next === state) return []
+    const begins = RUNNING.includes(next) && !RUNNING.includes(state)
     state = next
-    return [{ ...head(), type: 'state.changed', state: next }]
+    const event: AdapterEvent = { ...head(), type: 'state.changed', state: next }
+    if (!begins) return [event]
+    counted = behind === 'no'
+    told = true
+    return [event, ...count()]
   }
 
   function fail(kind: ProviderErrorKind): AdapterEvent[] {
@@ -144,14 +169,9 @@ export function createThreadFold(o: {
       const used = num(obj(tokenUsage.last).totalTokens)
       if (used !== undefined) telemetry.contextPercent = Math.min(100, (used / window) * 100)
     }
-    return [{ ...head(), type: 'telemetry.updated', telemetry }]
+    behind = 'no'
+    return [{ ...head(), type: 'telemetry.updated', telemetry }, ...count()]
   }
-
-  const counts = (turnTokensKnown: boolean): AdapterEvent => ({
-    ...head(),
-    type: 'telemetry.updated',
-    telemetry: { turnTokensKnown }
-  })
 
   return {
     fold({ method, params }) {
@@ -163,9 +183,11 @@ export function createThreadFold(o: {
         case 'turn/started': {
           const id = obj(p.turn).id
           turn = typeof id === 'string' ? id : undefined
-          lastTurn = turn
+          heard = turn
           checking = false
-          return []
+          // Whether a turn went by before this one can no longer be asked.
+          if (behind === 'maybe') behind = 'yes'
+          return count()
         }
         case 'error':
           return failing && p.willRetry !== true ? fail(errorKind(p.error)) : []
@@ -186,19 +208,24 @@ export function createThreadFold(o: {
     },
     status,
     rejoined(raw) {
+      // A turn that ran when the connection dropped went on unheard; with none, another may have run.
+      if (turn !== undefined) behind = 'yes'
+      else if (behind === 'no') behind = 'maybe'
+      checking = true
       // The end of a turn, and the reason of a failure, went to nobody while the connection was down.
       if (obj(raw).type !== 'active') turn = undefined
-      checking = true
-      // After the state: a turn that begins with it was not seen to begin.
-      return [...status(raw), counts(false)]
+      return [...status(raw), ...count()]
     },
     lastTurnIs(id) {
       if (!checking) return []
       checking = false
-      if (id === lastTurn) return [counts(true)]
-      lastTurn = id
-      if (state === 'working' || state === 'needs-input') turn = id
-      return []
+      const missed = id !== heard
+      if (behind === 'maybe') behind = missed ? 'yes' : 'no'
+      if (missed) {
+        counted = false
+        if (RUNNING.includes(state)) turn = id
+      }
+      return count()
     },
     activeTurn: () => turn
   }

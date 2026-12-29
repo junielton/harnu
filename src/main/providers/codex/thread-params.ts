@@ -11,9 +11,8 @@ interface CodexPosture {
 }
 
 /**
- * How Codex spells each posture it has. `read-only` awaits the operator's word on its approval
- * policy (`on-request` asks before a write leaves the sandbox; `never` lets it fail), so the
- * manifest does not offer it yet: this line and `CODEX_POSTURES` in `adapter.ts` are all it takes.
+ * How Codex spells each posture it has. In `read-only` a plain write fails in the sandbox and nobody
+ * is asked; `on-request` (the operator's choice) has Codex ask before it runs a command outside it.
  */
 const POSTURES: Partial<Record<Posture, CodexPosture>> = {
   ask: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },

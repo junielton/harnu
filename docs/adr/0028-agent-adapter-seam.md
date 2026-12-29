@@ -179,7 +179,8 @@ Decisions inside the vocabulary:
   `needs-input`, and shows the total now less that. So an adapter that sends it also says what a session had before its
   first turn (Codex: 0 for a new thread; it tells a resumed one's count itself). A turn whose start is not known shows
   no number, and an adapter that may have missed a turn's start (its connection was lost) says so with
-  `turnTokensKnown: false`, until it knows better or sees the next turn begin.
+  `turnTokensKnown: false`, until it knows better or sees the next turn begin. When the total itself may lack tokens used
+  meanwhile, the adapter says so again as that next turn begins, for the turn would be counted from too low a total.
 - **The state of a client without hooks reaches the hub through the router** (added by T545 F5, `observeRouted`). It is
   kept under the key the row has now, which the renderer, the fleet snapshot and the PTY's prune ask by, and its edge is
   named `state.changed`, so no observer takes it for one of Claude's hooks. A client with hooks (`isHookSource`) is
@@ -350,7 +351,8 @@ row whose client chose the id stops counting as a blank new row.
 
 **A launch whose row went away is stopped as soon as it is there** (T545 F5, every client). Closing, dismissing or
 restarting a row, or removing its folder, can come while the launch still runs. The host then kills the process when
-main returns it, and a new launch of the same row waits for that.
+main returns it, and a new launch of the same row waits for that. A folder that a reload of the model no longer finds
+counts too; a row that only moved to another folder, or took its real id, does not.
 
 How this departs from the RFC's command list, and why:
 
