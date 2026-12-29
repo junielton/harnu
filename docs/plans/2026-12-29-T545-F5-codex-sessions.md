@@ -106,7 +106,7 @@ export interface SessionHolds {
   starts(provider: ProviderId): boolean
 }
 export function setSessionHolds(h: SessionHolds): void // installed once, by pty.ts
-export function noteStraySession(provider: ProviderId): void
+export function noteStraySession(provider: ProviderId, row: string): void
 export function reviewApprovals(): void // a launch settled, or a process ended
 // adapter-router.ts
 export const noteKnownSession: (provider: ProviderId, nativeId: string) => void
@@ -123,7 +123,23 @@ export const noteKnownSession: (provider: ProviderId, nativeId: string) => void
 events of a launch or resume; emit nothing more for a row once its launch has thrown.
 
 **Side effect to know about:** after any launch of a client fails, a request for a session Harnu never knew opens no
-row until Harnu restarts. With one server per session (D-3) no such request can reach Harnu.
+row until Harnu restarts. One server per session (D-3) does not rule such a request out: a Codex subagent is a thread of
+its own on the same server (`Thread.parentThreadId` in the 0.180 schema), and every approval request carries a
+`threadId`. Which id a subagent's request carries is not known yet: R8 in task 2.1 finds out, and task 3.5 addresses it
+to the parent session.
+
+**Known limits.** The second session's check of pull request 1 found the first four; its names are in brackets. None is
+reachable today, because no shipped client raises approvals as events. They are not fixed. Pull request 2 must keep clear of
+L-1 to L-4 with one launch in flight per row, one row per thread, and `identity.bound` emitted once per launch. It must keep
+clear of L-5 by returning the thread id from `launch`.
+
+| Limit                                                                                                                                                                                        | What would make it reachable                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| **L-1 (D-3).** Two launches of one row are in flight; one runs and moves to a new id, then the other fails. The row goes back to the old id, and the running session's requests are refused. | A duplicate launch of a row, and a client that moves a session to a new id during it. |
+| **L-2 (D-4).** Three launches of one row: two run, the third fails. Both processes end up with one id, and the first loses its requests.                                                     | Three overlapping launches of one row.                                                |
+| **L-3 (D-5).** A session still starting loses its early request when another row's resume of the same id fails meanwhile.                                                                    | Two rows on one session id, during a launch.                                          |
+| **L-4 (D-6).** A process ends while another row is resuming the same session. A request the starting one already raised is dropped.                                                          | Two rows on one session id, one ending while the other resumes.                       |
+| **L-5.** Two launches of one row overlap. One runs with no id yet, the other binds the row and fails. A request of the failed one can still open a row that Allow answers.                   | A client that returns no id from `launch`, and a duplicate launch of a row.           |
 
 **Acceptance criteria:**
 
@@ -164,15 +180,16 @@ row until Harnu restarts. With one server per session (D-3) no such request can 
 - [ ] Add and run the checks below. Write each result, with its payload, in the new study.
 - [ ] **If one of S1 to S9 fails, stop, set a blocker on the step and report.** Do not take a fallback silently.
 
-| Id  | New check                                                                                                                                      |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | `codex --remote unix://<path>` accepts a socket path that holds a space.                                                                       |
-| R2  | `config: { model_reasoning_effort }` on `thread/start` sets the effort (`ThreadStartParams` has no effort field).                              |
-| R3  | `codex --remote … resume <id> "<prompt>"` runs the prompt once on that thread.                                                                 |
-| R4  | After the terminal attaches, `approvalPolicy` and `sandbox` are still the ones Harnu set.                                                      |
-| R5  | The answer shape of `item/permissions/requestApproval` (the committed schema holds requests only), for allow and for deny.                     |
-| R6  | What `serverRequest/resolved` looks like after a turn change, and whether a pending request is sent again after a reconnect.                   |
-| R7  | `item/started` with the file changes always arrives before `item/fileChange/requestApproval`, and what `item/fileChange/patchUpdated` changes. |
+| Id  | New check                                                                                                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | `codex --remote unix://<path>` accepts a socket path that holds a space.                                                                                            |
+| R2  | `config: { model_reasoning_effort }` on `thread/start` sets the effort (`ThreadStartParams` has no effort field).                                                   |
+| R3  | `codex --remote … resume <id> "<prompt>"` runs the prompt once on that thread.                                                                                      |
+| R4  | After the terminal attaches, `approvalPolicy` and `sandbox` are still the ones Harnu set.                                                                           |
+| R5  | The answer shape of `item/permissions/requestApproval` (the committed schema holds requests only), for allow and for deny.                                          |
+| R6  | What `serverRequest/resolved` looks like after a turn change, and whether a pending request is sent again after a reconnect.                                        |
+| R7  | `item/started` with the file changes always arrives before `item/fileChange/requestApproval`, and what `item/fileChange/patchUpdated` changes.                      |
+| R8  | Which `threadId` a subagent's approval request carries, the child's or the parent's, and what links the child to its parent before that request (`parentThreadId`). |
 
 ### Task 2.2: The server and the thread parameters
 
@@ -343,6 +360,22 @@ connection closes, before any retry; `respond(request, result): 'sent' | 'stale'
 - [ ] `answersApprovals` turns on. It turns off again when the probe misses a declared method (F4's gate).
 - [ ] Live, with the mock model: Allow creates the file, Deny does not, and an answer in the terminal clears the row.
 
+### Task 3.5: A subagent's approval belongs to its parent session
+
+A row stands only for a session Harnu runs, and Harnu runs the parent. Under the child's own id, a request opens a row
+that stays after the session ends, or opens none once any launch of the client has failed.
+
+**Produces:** `sessionThread(threadId: string): string | null` in `session.ts`: the session's own thread id for that
+thread and for every thread below it, else `null`.
+
+- [ ] Test first: a request under a child's `threadId` is emitted with the parent's thread id as its native id and opens
+      a row at the parent session. Allow and Deny answer the child's request, by its token.
+- [ ] Test first: that row leaves when the parent session ends, is closed, or loses its connection, and when the child's
+      request is resolved. The same holds after another launch of the client has failed.
+- [ ] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
+      no answer; the terminal's prompt still asks.
+- [ ] If R8 finds that Codex sends the parent's id, keep the tests and make the mapping the identity.
+
 **A limit to state in the pull request:** Codex says nothing when an answer loses a race (F1 S3). If the operator
 answers in the terminal and in the Inbox within the same instant, Harnu can report the Inbox's answer although the
 terminal's won. Both are the operator's own clicks.
@@ -355,7 +388,8 @@ terminal's won. Both are the operator's own clicks.
 4. A command in another folder needs the full call opened first.
 5. A file change row shows the changes, or offers no Allow.
 6. The client reports when an answer was too late.
-7. CI is green.
+7. A subagent's request shows at its parent session, and its row leaves with that session.
+8. CI is green.
 
 ---
 
@@ -431,6 +465,7 @@ The part most likely to grow: no client gets either through the shared launch co
 | R5 finds no shape that grants for one turn        | Permission rows offer Deny only (3.2, 3.4).                                                                               |
 | R6 shows no resend after a reconnect              | After a loss the operator answers in the terminal; the row does not come back (3.4).                                      |
 | R7 shows a request can come before its changes    | That row has no Allow, as choice 2 says (3.2).                                                                            |
+| R8 shows no link from a child to its parent       | Stop and report: a subagent's request could not be placed, and would be answered in the terminal only (3.5).              |
 | S6 fails: `config` does not scope MCP to a thread | One server per session still isolates it, but the way in is open again: stop and report, since `-c` was ruled out (4.3).  |
 
 ## Not in F5
