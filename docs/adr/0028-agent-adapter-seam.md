@@ -174,7 +174,17 @@ Decisions inside the vocabulary:
   adapter emits when its stream drops.
 - **`turn.completed.usage.scope` is required** (spike change 6). OpenCode 2 reports per-session totals
   (`session.usage.updated`, cumulative); Claude reports per turn. A per-turn view of a `session` reading is a
-  difference computed above the line, never by the adapter.
+  difference computed above the line, never by the adapter. The footer's number (T545 F5) comes from
+  `telemetry.updated.sessionTokens`, a running total: the telemetry store takes it when the state enters `working` or
+  `needs-input`, and shows the total now less that. So an adapter that sends it also says what a session had before its
+  first turn (Codex: 0 for a new thread; it tells a resumed one's count itself). A turn whose start is not known shows
+  no number, and an adapter that may have missed a turn's start (its connection was lost) says so with
+  `turnTokensKnown: false`, until it knows better or sees the next turn begin. When the total itself may lack tokens used
+  meanwhile, the adapter says so again as that next turn begins, for the turn would be counted from too low a total.
+- **The state of a client without hooks reaches the hub through the router** (added by T545 F5, `observeRouted`). It is
+  kept under the key the row has now, which the renderer, the fleet snapshot and the PTY's prune ask by, and its edge is
+  named `state.changed`, so no observer takes it for one of Claude's hooks. A client with hooks (`isHookSource`) is
+  skipped there: its state still comes through `ingestHook` alone. `unknown` drops the last state.
 - **`telemetry.updated`, `session.metadata.updated` and `subagent.*`** are the three events the RFC left to this
   ADR; they are settled in §8.
 - **An `approval.requested` opens an Inbox row only for a session Harnu runs** (added by T545 F5). A server can
@@ -195,6 +205,8 @@ Decisions inside the vocabulary:
     refused once that row has stood for more than one session, because old and new cannot be told apart: it was bound
     to two, or it was started again after a session, a failed launch or a process that ended before its id came.
   - Name both ids in the events of a launch or a resume, so a row whose binding is not there yet is still found.
+  - Emit `identity.bound` on every launch and every resume. The Inbox records a session only from that event, so a resume
+    that skips it leaves its rows open after the process exits.
   - Emit nothing more for a row once its `launch` or `resume` has thrown. A late `identity.bound` cannot be told apart
     from a session that really moved to a new id.
 
@@ -327,6 +339,21 @@ fail, or run and end first. When no launch of the row is left in flight, the hos
 its live process runs, and that session keeps its pending requests. A failed launch that leaves nothing running
 gives up the binding it made.
 
+**A new row opened again resumes the session it had, when its client names its own sessions** (added by T545 F5). The
+binding is spent when the process ends, so the row keeps the id, and whether the client chose it (`idFromClient`, sent
+with every `identity.bound` from the client's static manifest). The row never asks a probed manifest: a probe may not have
+answered, or may have failed. A second launch would start another session and send the first prompt again. The
+prompt goes along only while no terminal of the row ever opened, which the host notes as soon as main returns one, also
+for a launch it then stops. So a launch that failed after its client named the session is resumed with the prompt, and a
+row whose terminal opened and that never got an id starts afresh without it, since nobody can say whether it ran.
+A client that takes Harnu's id is launched as before, since that id may name no session yet. For the same reason only a
+row whose client chose the id stops counting as a blank new row.
+
+**A launch whose row went away is stopped as soon as it is there** (T545 F5, every client). Closing, dismissing or
+restarting a row, or removing its folder, can come while the launch still runs. The host then kills the process when
+main returns it, and a new launch of the same row waits for that. A folder that a reload of the model no longer finds
+counts too; a row that only moved to another folder, or took its real id, does not.
+
 How this departs from the RFC's command list, and why:
 
 - **`injectInstructions`, `registerMcpServer` and `restrictTools` fold into `LaunchRequest`.** Every known
@@ -410,7 +437,8 @@ decided: OpenCode 2 has no endpoint that lists connected clients and no attach o
 2. When the user's own per-user background service is running, the adapter **prefers it** (with the consent in §7).
 3. A server Harnu starts through the port (§4) lives until its last holder lets go, it exits on its own, or Harnu
    quits. `serve --stdio` is one case of this, where the parent's life is the hold. On quit every server's process
-   group gets SIGKILL at once, with no grace period. (Amended by T545 F3.)
+   group gets SIGKILL at once, with no grace period. (Amended by T545 F3.) It starts with the same environment as
+   the terminal, the login shell's PATH included. (Amended by T545 F5.)
 4. `release` acts on the session's PTY, Harnu's routing and the adapter's hold on its server. For park and resume
    the spike showed the first two are enough (check 5). (Amended by T545 F3.)
 
@@ -440,10 +468,11 @@ sessions it cannot attribute are not shown as top-level rows.
 
 **`telemetry.updated`.** One event carrying a `TelemetryReading`: the fields of `SessionTelemetry` that are not
 Claude's status-line plumbing (`contextPercent`, `contextWindowSize`, `costUsd` with a `costScope` of `turn` or
-`session`, `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
+`session`, `sessionTokens` and `turnTokensKnown` (T545 F5), `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
 per field and keys rate limits by provider, since they are account-wide. Claude's status line
 (`parseStatusLineBlob`) and the companion part become the Claude adapter's sources of this event; nothing above
-the line reads a status line. A provider that sends no telemetry leaves the footer empty for its rows, and
+the line reads a status line. A client other than Claude has records of its own in the store (T545 F5): they reach the
+footer, and never the fleet figure, usage history or the cache on disk. A provider that sends no telemetry leaves the footer empty for its rows, and
 `usage: 'none'` hides the usage panels.
 
 **`session.metadata.updated`.** One event carrying `{ title?, branch?, model?, cwd? }`, each optional, so that no
@@ -610,6 +639,10 @@ from the spike:
 - **2026-12-29, T545 F5:** §2's buffer never holds an event of a session Harnu already knew; §3 says when an
   `approval.requested` opens a row and what an adapter owes the Inbox; §4 says a failed launch's request opens no row,
   and that a row stays bound to a session that runs.
+- **2026-12-29, T545 F5 (Codex launch):** §3 says how the state of a client without hooks reaches the hub and how the
+  tokens of a turn are counted; §4 says what a new row opened again resumes, and what becomes of a launch whose row
+  went away; §6 says which environment a server gets;
+  §8 gives `TelemetryReading` a `sessionTokens` and a `turnTokensKnown`.
 
 ### 11. IPC: rename once, no alias layer
 

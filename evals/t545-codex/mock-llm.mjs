@@ -12,6 +12,10 @@
 //   CALL <ns/name> <json> -> a function call by name, optionally inside a namespace (MCP tools)
 //   STREAM <n>           -> n text deltas, 5 ms apart (S10)
 //   SLOW <ms> ...        -> wait before the first event, then go on with the rest
+//   PATCHTEXT <json>     -> apply_patch with the patch text of a JSON string
+//   PATCHSTREAM <file>   -> the PATCH call, its input sent as deltas first
+//   FAIL <code>          -> response.failed with that error code
+//   A >>> B              -> A, then B once A's output came back (T545 F5 recheck)
 //   anything else        -> "ok"
 // After a tool output comes back, the model answers "done: <first 80 chars of the output>".
 import http from 'node:http'
@@ -30,6 +34,19 @@ function textOf(item) {
   if (Array.isArray(item.content)) return item.content.map((c) => c.text || '').join('')
   return ''
 }
+
+// How many tool outputs came back since the turn's user text: the step of an "A >>> B" script.
+function outputsSinceUser(input) {
+  let n = 0
+  for (let i = input.length - 1; i >= 0; i--) {
+    const it = input[i]
+    if (it.type === 'message' && it.role === 'user' && !textOf(it).startsWith('<')) break
+    if (/_output$/.test(it.type || '')) n++
+  }
+  return n
+}
+
+const defsSeen = new Set()
 
 function lastUserText(input) {
   for (let i = input.length - 1; i >= 0; i--) {
@@ -72,9 +89,20 @@ const server = http.createServer((req, res) => {
     )
     const k = ++n
     const thread = req.headers['session_id'] || req.headers['x-codex-window-id'] || ''
+    // The definition of the tools the recheck calls, once each.
+    for (const t of (j.tools || []).flatMap((t) => (t.type === 'namespace' ? t.tools : [t])))
+      if (
+        /^(spawn_agent|request_permissions)$/.test(t.name || '') &&
+        !defsSeen.has(JSON.stringify(t))
+      ) {
+        defsSeen.add(JSON.stringify(t))
+        log({ toolDef: t })
+      }
     log({
       k,
       thread,
+      model: j.model,
+      effort: j.reasoning?.effort,
       lastType: last.type,
       user: user.slice(0, 200),
       toolOutput: last.output
@@ -90,7 +118,11 @@ const server = http.createServer((req, res) => {
     send(res, { type: 'response.created', response: { id: respId } })
     let script = user
     const slow = /^SLOW (\d+)\s*;?\s*(.*)$/s.exec(script)
-    const afterTool = /_output$/.test(last.type || '')
+    const steps = script.split(' >>> ')
+    const step = outputsSinceUser(input)
+    const nextStep = steps.length > 1 && step < steps.length
+    const afterTool = /_output$/.test(last.type || '') && !nextStep
+    if (nextStep) script = steps[step]
     if (slow && !afterTool) {
       await sleep(Number(slow[1]))
       script = slow[2]
@@ -132,6 +164,33 @@ const server = http.createServer((req, res) => {
           input: `*** Begin Patch\n*** Add File: ${m[1]}\n+spike ${k}\n*** End Patch\n`
         }
       })
+    } else if ((m = /^PATCHTEXT (".*")$/s.exec(script))) {
+      patchCall(res, k, JSON.parse(m[1]))
+    } else if ((m = /^PATCHSTREAM (\S+)$/.exec(script))) {
+      const lines = Array.from({ length: 6 }, (_, i) => `+line ${i} of ${k}\n`)
+      const text = `*** Begin Patch\n*** Add File: ${m[1]}\n${lines.join('')}*** End Patch\n`
+      const item = { type: 'custom_tool_call', id: 'ctc_' + k, call_id: 'call_' + k }
+      send(res, {
+        type: 'response.output_item.added',
+        item: { ...item, name: 'apply_patch', input: '' }
+      })
+      for (const line of text.split(/(?<=\n)/)) {
+        send(res, {
+          type: 'response.custom_tool_call_input.delta',
+          item_id: item.id,
+          call_id: item.call_id,
+          delta: line
+        })
+        await sleep(30)
+      }
+      patchCall(res, k, text)
+    } else if ((m = /^FAIL (\S+)$/.exec(script))) {
+      send(res, {
+        type: 'response.failed',
+        response: { id: respId, error: { code: m[1], message: 'the mock failed on purpose' } }
+      })
+      res.end()
+      return
     } else if ((m = /^CALL (\S+) (\{.*\})$/s.exec(script))) {
       // "namespace/name" calls a tool inside a namespace (MCP servers are offered as one).
       const [ns, name] = m[1].includes('/') ? m[1].split('/') : [undefined, m[1]]
@@ -170,6 +229,19 @@ function message(res, k, text) {
       id: 'msg_' + k,
       role: 'assistant',
       content: [{ type: 'output_text', text }]
+    }
+  })
+}
+
+function patchCall(res, k, input) {
+  send(res, {
+    type: 'response.output_item.done',
+    item: {
+      type: 'custom_tool_call',
+      id: 'ctc_' + k,
+      call_id: 'call_' + k,
+      name: 'apply_patch',
+      input
     }
   })
 }

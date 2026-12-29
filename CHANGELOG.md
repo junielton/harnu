@@ -12,9 +12,17 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-29
 
+### Added
+
+- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. You still answer Codex's approval prompts in its terminal, and past Codex sessions are not listed yet.
+
 ### Changed
 
 - **Groundwork for agent clients that ask for approvals over their own connection:** a request waits in **Needs you** only while Harnu runs the session that asked. One from a session you closed, or from a start that failed, no longer leaves a row you could still allow. Nothing is visible yet: no client asks this way until Codex CLI support lands.
+
+### Fixed
+
+- A session you close, dismiss or restart while it is still starting, or whose folder goes away meanwhile (a worktree removed outside Harnu, too), no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
 
 ## 2026-12-27
 

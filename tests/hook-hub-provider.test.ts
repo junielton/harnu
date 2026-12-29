@@ -33,3 +33,25 @@ describe('a provider-route hook in the hub', () => {
     expect(getTaskState(`copilot:${ID}`)).toBe('idle')
   })
 })
+
+describe('a Claude turn that fails', () => {
+  it('tells the renderer why, and when the limit resets', () => {
+    const sent: unknown[] = []
+    const win = {
+      isDestroyed: () => false,
+      webContents: { send: (_: string, p: unknown) => sent.push(p) }
+    }
+    handleBridgeEvent(
+      { sessionId: ID, event: 'StopFailure', ts: 5, failureReason: 'rate_limit', resetsAt: 99 },
+      () => win as never
+    )
+    expect(sent).toEqual([
+      expect.objectContaining({
+        sessionId: ID,
+        taskState: 'failed',
+        failureReason: 'rate_limit',
+        resetsAt: 99
+      })
+    ])
+  })
+})

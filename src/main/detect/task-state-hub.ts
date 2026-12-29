@@ -24,6 +24,7 @@ import {
   bindHookIdentity,
   forgetHook,
   ingestHook,
+  readsHooks,
   resetAdapterRouterForTests,
   type RoutedEvent
 } from '../adapter-router'
@@ -74,6 +75,8 @@ export interface BridgeEvent {
 // reported it; the liveness axis (T13): `pruneTaskState` drops a dead session's state and the MCP
 // disclosure filters to live sessions only.
 const states = new Map<string, TaskState>()
+/** T545 F5: why a session without hooks fails, from its `provider.error` until the state it explains. */
+const failureKinds = new Map<string, ProviderErrorKind>()
 
 /**
  * The hook bridge belongs to the provider a bare session id means (Claude Code), the only
@@ -123,6 +126,7 @@ const ended = new Set<string>()
 export function resetHubForTests(): void {
   deps = defaultDeps
   states.clear()
+  failureKinds.clear()
   resetAdapterRouterForTests()
   ended.clear()
   taskEventObservers.clear()
@@ -150,6 +154,7 @@ export function getTaskState(sessionId: string): TaskState | undefined {
  */
 export function pruneTaskState(sessionId: string): void {
   states.delete(sessionId)
+  failureKinds.delete(sessionId)
   forgetHook(HOOK_PROVIDER, sessionId)
   ended.delete(sessionId)
 }
@@ -299,8 +304,6 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
   }
   if (next === undefined) return
   states.set(ev.sessionId, next)
-  // T79 S2: forward the folded edge to in-main observers (the auto-digest
-  // engine) BEFORE the renderer send. An observer throw never breaks the fold.
   // `resetsAt` stays the bridge's: ADR-0028 §3's `provider.error` carries no reset time.
   const failure =
     next === 'failed'
@@ -309,34 +312,83 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
           resetsAt: ev.resetsAt
         }
       : {}
-  if (taskEventObservers.size > 0) {
-    const edge: HookTaskEvent = {
-      sessionId: ev.sessionId,
-      taskState: next,
-      event: ev.event,
-      ts: ev.ts,
-      ...failure,
+  const edge = { sessionId: ev.sessionId, taskState: next, event: ev.event, ts: ev.ts, ...failure }
+  fanOut(
+    {
+      ...edge,
       source: ev.source,
       ...(ev.payload !== undefined ? { payload: ev.payload } : {}),
       ...(ev.agentId !== undefined ? { agentId: ev.agentId } : {})
-    }
-    for (const obs of taskEventObservers) {
-      try {
-        obs(edge)
-      } catch (err) {
-        console.error('[hook-bridge] task-event observer threw', err)
-      }
+    },
+    { ...edge, source: ev.source },
+    getWindow
+  )
+}
+
+/**
+ * T79 S2: the folded edge goes to the in-main observers (the auto-digest engine) BEFORE the renderer.
+ * An observer throw never breaks the fold. `wire` is what the renderer may see of it.
+ */
+function fanOut(
+  edge: HookTaskEvent,
+  wire: Omit<HookTaskEvent, 'payload' | 'agentId'>,
+  getWindow: () => BrowserWindow | null
+): void {
+  for (const obs of taskEventObservers) {
+    try {
+      obs(edge)
+    } catch (err) {
+      console.error('[hook-bridge] task-event observer threw', err)
     }
   }
   const win = getWindow()
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('claude:hook', {
-      sessionId: ev.sessionId,
-      taskState: next,
-      event: ev.event,
-      ts: ev.ts,
-      ...failure,
-      source: ev.source
-    })
+  if (win && !win.isDestroyed()) win.webContents.send('claude:hook', wire)
+}
+
+/**
+ * T545 F5: what the router delivered for a client that has no hooks (its adapter reads a server). A
+ * client with hooks is skipped: {@link ingest} already stored and forwarded the same events.
+ *
+ * The state is kept under the key the session's row has now (`keyOf`, which follows a re-key), because
+ * that is what the renderer, the fleet snapshot and the PTY's prune ask by. The edge is named
+ * `state.changed`, never after a hook of Claude's: the observers that act on a hook's name read
+ * Claude's own transcript.
+ */
+export function observeRouted(
+  { provider, address, event }: RoutedEvent,
+  getWindow: () => BrowserWindow | null,
+  keyOf: (harnuSessionId: string) => string
+): void {
+  if (
+    event.type !== 'state.changed' &&
+    event.type !== 'provider.error' &&
+    event.type !== 'session.ended'
+  )
+    return
+  if (readsHooks(provider)) return
+  const row = event.ref.harnuSessionId
+  const key = row !== undefined ? keyOf(row) : address
+  if (!key || deps.isHibernated(key)) return
+  if (event.type === 'provider.error') {
+    failureKinds.set(key, event.kind)
+    return
   }
+  const kind = failureKinds.get(key)
+  failureKinds.delete(key)
+  if (event.type === 'session.ended' || event.state === 'unknown') {
+    // `unknown` reaches the row as the adapter layer's own signal (`session-signal.ts`).
+    states.delete(key)
+    return
+  }
+  states.set(key, event.state)
+  const edge = {
+    sessionId: key,
+    taskState: event.state,
+    event: event.type,
+    ts: event.at,
+    ...(event.state === 'failed'
+      ? { failureReason: kind !== undefined ? failureReasonOf(kind) : 'unknown' }
+      : {})
+  } satisfies HookTaskEvent
+  fanOut(edge, edge, getWindow)
 }

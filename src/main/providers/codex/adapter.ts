@@ -1,19 +1,26 @@
 /**
- * The Codex CLI adapter (T545 F4, ADR-0028 and the Codex plan). Experimental, and hidden while off:
- * the registry lists it only while the `experimentalClients` flag names `codex`, so with the flag
+ * The Codex CLI adapter (T545 F4 and F5, ADR-0028 and the Codex plan). Experimental, and hidden while
+ * off: the registry lists it only while the `experimentalClients` flag names `codex`, so with the flag
  * off nothing here runs.
  *
- * F4 brought the contract, the probed manifest and the protocol client (`rpc-client.ts`). It
- * launches nothing: F5 does, and until then the manifest claims nothing that is not wired (the D1
- * rule). Codex returns its own thread id (`thread/start`), so `mintsSessionId` is false for good.
+ * Every session runs on an app-server of its own, started through the host's `ServerPort`
+ * (`server-spec.ts`). Harnu starts or resumes the thread there (`session.ts`), and the terminal is
+ * Codex's own TUI attached to that server. Codex returns the thread's id, so `mintsSessionId` is
+ * false for good and a row is bound from the answer of its own launch.
+ *
+ * The manifest claims nothing that is not wired (the D1 rule).
  */
+import { randomUUID } from 'node:crypto'
+import { chmod, mkdir } from 'node:fs/promises'
 import { app } from 'electron'
 import type {
   AdapterContext,
   AgentAdapter,
   CapabilityManifest,
   ClientStatics,
-  LaunchResult
+  LaunchRequest,
+  LaunchResult,
+  Posture
 } from '../../../shared/agent-adapter'
 import { providerProbeStore } from '../probe-store'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
@@ -21,6 +28,10 @@ import { CODEX_TESTED_RANGE } from './contract/contract'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
 import { CODEX_PROVIDER_ID } from './provider-id'
+import type { CodexSocket } from './rpc-client'
+import { codexSocketDir, codexSocketPath, codexTerminalArgs } from './server-spec'
+import { openCodexSession } from './session'
+import { createCodexSessionRegistry } from './session-registry'
 import { parseCodexVersion } from './version'
 
 export { CODEX_PROVIDER_ID } from './provider-id'
@@ -33,17 +44,20 @@ export const CODEX_CLIENT_STATICS: ClientStatics = {
   settings: null
 }
 
+/** The postures Codex is offered with; `thread-params.ts` says what each one sends. */
+const CODEX_POSTURES: Posture[] = ['ask', 'read-only', 'bypass']
+
 /** Every gated capability off until its unit lands (plan F4). `probe()` only switches things off. */
 export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   provider: CODEX_PROVIDER_ID,
   testedRange: { ...CODEX_TESTED_RANGE },
   withinTestedRange: true,
-  mintsSessionId: false, // no id on thread/start's request; Harnu binds from its answer (F3, F5)
-  resume: false, // F5
+  mintsSessionId: false, // no id on thread/start's request; Harnu binds from its answer
+  resume: true,
   fork: false, // F5 tests it
   transcriptTruth: false,
-  usage: 'none', // 'live' after F5
-  toolRestriction: 'none', // 'sandbox' after F5
+  usage: 'live',
+  toolRestriction: 'sandbox',
   toolRestrictionExact: false,
   toolCallGate: 'none', // 'per-call' after F6
   instructionInjection: 'none', // 'append' after F5
@@ -53,8 +67,8 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   externalSessions: 'none', // 'all' after F5 (D-7)
   receivesMessages: false, // F10
   subagents: 'none',
-  liveness: { firstEventMs: 10_000, countsFrom: 'launch' }, // provisional; measured in F5
-  launch: { models: 'free-text', effort: false, postures: [] }, // effort and postures after F5
+  liveness: { firstEventMs: 10_000, countsFrom: 'launch' }, // its first event comes with the launch
+  launch: { models: 'free-text', effort: true, postures: CODEX_POSTURES },
   extensions: []
 }
 
@@ -62,6 +76,19 @@ export interface CodexAdapterDeps {
   /** The probe's dependencies; the real CLI, spawn runner and probe store by default. */
   prober?: CodexProbeDeps
   log?: (line: string) => void
+  openSocket?: (socketPath: string) => CodexSocket
+  requestTimeoutMs?: number
+  reconnectDelaysMs?: readonly number[]
+  /** How long a resume waits for the row that still holds the thread. */
+  handoverMs?: number
+  /** Makes the sockets' folder, for the operator alone. */
+  prepareSocketDir?: (dir: string) => Promise<void>
+}
+
+/** Whoever can connect to a session's socket drives that session, so only the operator can reach it. */
+async function privateDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  await chmod(dir, 0o700)
 }
 
 function defaultProbeDeps(log: (line: string) => void): CodexProbeDeps {
@@ -85,8 +112,85 @@ function defaultProbeDeps(log: (line: string) => void): CodexProbeDeps {
 
 export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
   const log = deps.log ?? ((line: string): void => console.log(line))
-  const prober = createCodexProber(deps.prober ?? defaultProbeDeps(log))
+  const probeDeps = deps.prober ?? defaultProbeDeps(log)
+  const prober = createCodexProber(probeDeps)
+  const prepareSocketDir = deps.prepareSocketDir ?? privateDir
+  const sessions = createCodexSessionRegistry(
+    deps.handoverMs !== undefined ? { handoverMs: deps.handoverMs } : {}
+  )
   let ctx: AdapterContext | null = null
+
+  /** The binary to run, or a throw that says what is missing, before anything starts. */
+  async function check(req: LaunchRequest): Promise<string> {
+    const bin = await probeDeps.resolveCommand()
+    if (!bin) {
+      throw new Error(
+        `Harnu could not find Codex CLI. Install it with "${CODEX_CLIENT_STATICS.installCommand}", then try again.`
+      )
+    }
+    const manifest = await prober.probe(CODEX_MANIFEST_DEFAULTS)
+    if (!manifest.resume) {
+      // A new session needs it too: the terminal attaches to the thread Harnu started.
+      throw new Error(
+        'This Codex CLI cannot open a session from Harnu: its help no longer lists `resume --remote`.'
+      )
+    }
+    if (req.posture && !manifest.launch.postures.includes(req.posture)) {
+      throw new Error(`Codex CLI has no "${req.posture}" posture in Harnu.`)
+    }
+    // `toolRestriction: 'sandbox'` is the posture's sandbox. Rules per tool have no Codex form.
+    if (req.toolPolicy !== undefined) {
+      throw new Error('Codex CLI sessions cannot start under a tool policy yet')
+    }
+    if (req.effort && !manifest.launch.effort) throw new Error('This Codex CLI takes no effort.')
+    return bin
+  }
+
+  async function open(req: LaunchRequest, resumeId?: string): Promise<LaunchResult> {
+    const host = ctx
+    const servers = host?.servers
+    if (!host || !servers) throw new Error('Codex CLI sessions need a running Harnu.')
+    let terminal: { command: string; socketPath: string } | undefined
+    const nativeId = await sessions.start(req.harnuSessionId, async (claim) => {
+      const bin = await check(req)
+      await claim.replaceEarlier()
+      if (resumeId !== undefined) await claim.thread(resumeId)
+      // A new path each time: a socket a crash left behind is never in the way.
+      const socketPath = codexSocketPath(host.dataDir, randomUUID())
+      await prepareSocketDir(codexSocketDir(host.dataDir))
+      terminal = { command: bin, socketPath }
+      return openCodexSession(
+        {
+          servers,
+          log: host.log,
+          emit: (event) => host.emit(event),
+          clientVersion: app.getVersion(),
+          ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
+          ...(deps.requestTimeoutMs !== undefined
+            ? { requestTimeoutMs: deps.requestTimeoutMs }
+            : {}),
+          ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
+        },
+        { bin, socketPath, req, ...(resumeId !== undefined ? { resumeId } : {}) }
+      )
+    })
+    const { command, socketPath } = terminal!
+    return {
+      nativeId,
+      spec: {
+        command,
+        args: codexTerminalArgs({
+          socketPath,
+          nativeId,
+          ...(req.extraArgs ? { extraArgs: req.extraArgs } : {}),
+          ...(req.prompt ? { prompt: req.prompt } : {})
+        }),
+        cwd: req.cwd,
+        env: {},
+        secretEnv: []
+      }
+    }
+  }
 
   return {
     id: CODEX_PROVIDER_ID,
@@ -96,16 +200,16 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     },
     async start(context): Promise<void> {
       ctx = context
-      ctx.log.info('[codex adapter] started; sessions come with F5')
     },
     async dispose(): Promise<void> {
       ctx = null
+      await sessions.releaseAll()
     },
-    async launch(): Promise<LaunchResult> {
-      throw new Error('Codex CLI sessions are not available yet.')
+    launch: (req) => open(req),
+    resume: (req) => open(req, req.nativeId),
+    async interrupt(ref): Promise<void> {
+      await sessions.find(ref)?.interrupt()
     },
-    async release(): Promise<void> {
-      // Nothing is launched, so there is nothing to release.
-    }
+    release: (ref) => sessions.release(ref)
   }
 }

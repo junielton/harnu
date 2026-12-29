@@ -40,6 +40,8 @@ F4 unit plans of 2026-12-21; the 0.180.0 protocol schema in `tests/fixtures/code
 4. **No `-c` flags.** Harnu's settings go in the `config` field of `thread/start`. Codex marks `-c` deprecated.
 5. **Sign-in:** builders use a fake model and a scratch Codex home, never `~/.codex`. A check with the operator's real
    account is optional, and the operator runs it.
+6. **Read-only posture:** offered, with the approval policy `on-request` (2.2).
+7. **The session list is reused for up to 10 minutes** while no Codex session runs (4.1).
 
 ## What the code does not do today
 
@@ -128,18 +130,19 @@ its own on the same server (`Thread.parentThreadId` in the 0.180 schema), and ev
 `threadId`. Which id a subagent's request carries is not known yet: R8 in task 2.1 finds out, and task 3.5 addresses it
 to the parent session.
 
-**Known limits.** The second session's check of pull request 1 found the first four; its names are in brackets. None is
+**Known limits.** The second session's checks of pull request 1 found all but L-5; its names are in brackets. None is
 reachable today, because no shipped client raises approvals as events. They are not fixed. Pull request 2 must keep clear of
 L-1 to L-4 with one launch in flight per row, one row per thread, and `identity.bound` emitted once per launch. It must keep
-clear of L-5 by returning the thread id from `launch`.
+clear of L-5 and L-6 by returning the thread id from `launch`. Task 2.3 has the steps and tests for all of it.
 
-| Limit                                                                                                                                                                                        | What would make it reachable                                                          |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **L-1 (D-3).** Two launches of one row are in flight; one runs and moves to a new id, then the other fails. The row goes back to the old id, and the running session's requests are refused. | A duplicate launch of a row, and a client that moves a session to a new id during it. |
-| **L-2 (D-4).** Three launches of one row: two run, the third fails. Both processes end up with one id, and the first loses its requests.                                                     | Three overlapping launches of one row.                                                |
-| **L-3 (D-5).** A session still starting loses its early request when another row's resume of the same id fails meanwhile.                                                                    | Two rows on one session id, during a launch.                                          |
-| **L-4 (D-6).** A process ends while another row is resuming the same session. A request the starting one already raised is dropped.                                                          | Two rows on one session id, one ending while the other resumes.                       |
-| **L-5.** Two launches of one row overlap. One runs with no id yet, the other binds the row and fails. A request of the failed one can still open a row that Allow answers.                   | A client that returns no id from `launch`, and a duplicate launch of a row.           |
+| Limit                                                                                                                                                                                                                          | What would make it reachable                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| **L-1 (D-3).** Two launches of one row are in flight; one runs and moves to a new id, then the other fails. The row goes back to the old id, and the running session's requests are refused.                                   | A duplicate launch of a row, and a client that moves a session to a new id during it. |
+| **L-2 (D-4).** Three launches of one row: two run, the third fails. Both processes end up with one id, and the first loses its requests.                                                                                       | Three overlapping launches of one row.                                                |
+| **L-3 (D-5).** A session still starting loses its early request when another row's resume of the same id fails meanwhile.                                                                                                      | Two rows on one session id, during a launch.                                          |
+| **L-4 (D-6).** A process ends while another row is resuming the same session. A request the starting one already raised is dropped.                                                                                            | Two rows on one session id, one ending while the other resumes.                       |
+| **L-5.** Two launches of one row overlap. One runs with no id yet, the other binds the row and fails. A request of the failed one can still open a row that Allow answers. The running session can also lose its own requests. | A client that returns no id from `launch`, and a duplicate launch of a row.           |
+| **L-6 (D-7).** A process learns its id while another row's resume of that same id is in flight, and its row moves to another id before that resume fails. The process's requests stay refused.                                 | A client that returns no id from `launch`, and two rows on one session id.            |
 
 **Acceptance criteria:**
 
@@ -176,9 +179,12 @@ clear of L-5 by returning the thread id from `launch`.
 
 ### Task 2.1: Recheck the spike on 0.180, before any adapter code
 
-- [ ] Run `evals/t545-codex/run.sh` against Codex 0.180.0 in a scratch home, S1 to S10 as they stand.
-- [ ] Add and run the checks below. Write each result, with its payload, in the new study.
-- [ ] **If one of S1 to S9 fails, stop, set a blocker on the step and report.** Do not take a fallback silently.
+- [x] Run `evals/t545-codex/run.sh` against Codex 0.180.0 in a scratch home, S1 to S10 as they stand.
+- [x] Add and run the checks below. Write each result, with its payload, in the new study.
+- [x] **If one of S1 to S9 fails, stop, set a blocker on the step and report.** Do not take a fallback silently.
+
+**Done 2026-12-29: every check passes** ([study](../studies/T545-F5-codex-0.180-recheck.md)). No fallback is taken. The
+steps below that name a check (R2, R3, R6, R8) were changed by it.
 
 | Id  | New check                                                                                                                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -212,12 +218,14 @@ export function threadResumeParams(
 export function threadName(req: LaunchRequest): string
 ```
 
-- [ ] Tests, `codex-server-spec`: the argv is exactly `['app-server', '--listen', 'unix://<path>']`, with no `-c`; the
+- [x] Tests, `codex-server-spec`: the argv is exactly `['app-server', '--listen', 'unix://<path>']`, with no `-c`; the
       key is `codex:<row id>`; a socket path over 100 bytes throws an error that names the folder.
-- [ ] Tests, `codex-thread-params`: postures map as in the table; no posture sends neither field, so Codex's own
+- [x] Tests, `codex-thread-params`: postures map as in the table; no posture sends neither field, so Codex's own
       settings decide; model and effort are sent only when set; a posture the manifest does not list throws.
-- [ ] `threadName` is the first line of the first prompt, cut to 60 characters, else the folder's name.
-- [ ] Extra arguments go to the terminal's argv after Harnu's own, as for the other clients.
+- [x] `threadName` is the first line of the first prompt, cut to 60 characters, else the folder's name.
+- [x] Extra arguments go to the terminal's argv after Harnu's own, as for the other clients.
+- [x] `thread/resume` also sends `excludeTurns: true`: Harnu does not read the history, and Codex marks sending it whole as
+      deprecated (recheck, R6).
 
 | Posture     | `approvalPolicy` | `sandbox`            |
 | ----------- | ---------------- | -------------------- |
@@ -225,32 +233,55 @@ export function threadName(req: LaunchRequest): string
 | `read-only` | `on-request`     | `read-only`          |
 | `bypass`    | `never`          | `danger-full-access` |
 
-The main plan leaves the approval policy of `read-only` open. `on-request` is this plan's choice: a write outside the
-sandbox then needs the operator's click instead of failing without a question.
+The main plan leaves the approval policy of `read-only` open; the operator chose `on-request`. Codex then asks before it
+runs a command outside the sandbox. A plain file write still fails in the sandbox with nobody asked, under `on-request` as
+under `never` (recheck, R4).
 
 ### Task 2.3: Launch and resume
 
 **Consumes:** `ServerPort.acquire`, `createCodexRpcClient`, Task 2.2. **Produces:** `openCodexSession(…)` in
-`session.ts`, with `threadId`, `interrupt()` and `close()`.
+`session.ts`, with `ready` (the thread's id), `interrupt()` and `close()`.
 
 Order inside `launch`: probe → `servers.acquire(spec, row id)` → connect (`initialize`, `initialized`) →
-`thread/start` → emit `identity.bound` → `thread/name/set` → return the terminal's spec and `nativeId`. `resume` does
-the same with `thread/resume`, and emits `session.started` and `identity.bound` with both ids.
+`thread/start` → `thread/name/set` → emit `session.started` and `identity.bound` with both ids, then what Codex said
+meanwhile → return the terminal's spec and `nativeId`. `resume` does the same with `thread/resume` and no name.
 
-- [ ] Two launches in one folder at once each bind to the id in their own answer, in either order of answers.
-- [ ] A notification that arrives before the `thread/start` answer is replayed to the right row.
-- [ ] A failure at each step (server, handshake, `thread/start`, `thread/name/set`) rejects with a sentence a person can
+**Changed while building:** the plan emitted `identity.bound` before `thread/name/set`. Harnu now tells nothing until the
+terminal can open the thread, so a launch that fails at any step leaves no event behind: no "no signal" row and no
+session bound to a thread nobody can open. `session-registry.ts` holds which row runs which thread. A resume of a thread
+another row still runs waits up to 2 s for that row to close, because a restart closes and reopens at once, then rejects.
+
+- [x] Two launches in one folder at once each bind to the id in their own answer, in either order of answers.
+- [x] A notification that arrives before the `thread/start` answer is replayed to the right row.
+- [x] A failure at each step (server, handshake, `thread/start`, `thread/name/set`) rejects with a sentence a person can
       act on, closes the connection, and emits nothing afterwards, even when an answer arrives late.
-- [ ] The host's `release(row, 'stop')` after a failed launch stops the server.
-- [ ] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
-- [ ] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then the prompt.
-- [ ] The manifest turns on `resume`, `launch.effort`, the three postures, `usage: 'live'` and
-      `toolRestriction: 'sandbox'`. `answersApprovals` stays off until pull request 3.
+- [x] The host's `release(row, 'stop')` after a failed launch stops the server.
+- [x] **One launch in flight per row** (keeps clear of L-1, L-2 and L-5). Test: a second `launch` or `resume` of a row
+      whose first has not settled rejects at once, starts no server, sends no frame and emits nothing; the first one still
+      binds and returns. Once the first has settled, either way, and was released, the row can launch again. The host calls
+      `release` for a launch that threw: test that the refused call's release does not stop the first one's server.
+- [x] **One row per thread** (L-3, L-4 and L-6). Test: `resume` of a thread another row holds, whether that row is live or
+      still starting, rejects with a sentence that says it is already open, and leaves the other row's server, connection
+      and events alone. After that row is released, the same resume works. Two resumes of one thread in the same tick: one
+      wins.
+- [x] **`identity.bound` once per launch.** Test: `launch` and `resume` each emit it exactly once, with both ids, also when
+      `thread/started` for the same thread arrives before or after the answer, and never again for the life of the session,
+      a reconnect included.
+- [x] **The thread id comes back from `launch` and `resume`** as `LaunchResult.nativeId` (L-5 and L-6). Test: it equals the
+      id in the `thread/start` answer; an answer with no id rejects; an answer to `thread/resume` that names another thread
+      rejects, and binds nothing.
+- [x] `item/tool/requestUserInput`, `mcpServer/elicitation/request` and an unknown request get no frame back.
+- [x] The terminal's argv is `['--remote', 'unix://<path>', 'resume', <id>]`, then extra arguments, then `--` and the
+      prompt. Without `--` a prompt that starts with a dash is read as a flag (recheck, R3).
+- [x] The manifest turns on `resume`, `launch.effort`, the postures `ask`, `read-only` and `bypass`, `usage: 'live'`
+      and `toolRestriction: 'sandbox'`. `answersApprovals` stays off until pull request 3. No screen offers Codex's postures
+      yet: the launch form shows what the client's settings descriptor declares, and Codex gets its own in F8.
 
 ### Task 2.4: State, and its way to the dot
 
-**Produces:** `createThreadFold()` in `thread-events.ts`: `(n: CodexNotification) => AdapterEvent[]`; and
-`observeRouted(routed: RoutedEvent)` in the hub, added as a router sink.
+**Produces:** `createThreadFold()` in `thread-events.ts`: `fold(n: CodexNotification)` and `status(threadStatus)` give
+`AdapterEvent[]`, and `activeTurn()` the running turn's id; and `observeRouted(routed, getWindow, keyOf)` in the hub,
+added as a router sink.
 
 | Notification                                              | State                           |
 | --------------------------------------------------------- | ------------------------------- |
@@ -260,10 +291,16 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
 | `systemError`, or `turn/completed` with `failed`          | `failed`, with `provider.error` |
 | `notLoaded`, or the connection is lost                    | `unknown`                       |
 
-- [ ] The recorded S3 transcript folds to working, needs-input, working, idle, with no repeated state.
-- [ ] `usageLimitExceeded` and `rateLimitExceeded` map to `rate_limit`, `serverOverloaded` to `overloaded`,
+A failed turn says `systemError` first and its reason after, in `error` and `turn/completed` (seen on 0.180.0, 5 of 5). So
+inside a turn `failed` waits for the reason, and is told once.
+
+- [x] The recorded S3 transcript folds to working, needs-input, working, idle, with no repeated state.
+- [x] The `thread/resume` answer's `thread.status` goes through the same fold, after a resume and after a reconnect: a
+      client that joins a running thread gets no `thread/status/changed` (recheck, R6).
+- [x] A notification of another thread, a subagent's, changes nothing here: only the session's own thread sets its state.
+- [x] `usageLimitExceeded` and `rateLimitExceeded` map to `rate_limit`, `serverOverloaded` to `overloaded`,
       `unauthorized` to `auth`, the spend limits to `billing`, any other to `unknown`.
-- [ ] The hub stores and forwards the state of a client that has no hook source, once. A client with hooks still goes
+- [x] The hub stores and forwards the state of a client that has no hook source, once. A client with hooks still goes
       through `ingestHook` only: `tests/golden-corpus-events.test.ts` passes unedited.
 
 ### Task 2.5: Tokens in the footer
@@ -271,24 +308,53 @@ the same with `thread/resume`, and emits `session.started` and `identity.bound` 
 `thread/tokenUsage/updated` arrives once per model response: `last` is that response and `total` the whole thread (F1
 S7).
 
-- [ ] `turn.completed` carries `total` as `usage` with `scope: 'session'`.
-- [ ] `telemetry.updated` carries the context window and `last.totalTokens / modelContextWindow` as the percentage; with
+- [x] `turn.completed` carries `total` as `usage` with `scope: 'session'`.
+- [x] `telemetry.updated` carries the context window and `last.totalTokens / modelContextWindow` as the percentage; with
       no window it sends no percentage, never a guess.
-- [ ] The telemetry store gains `ingestAdapter(address, reading)`. Codex's rate limits never mix with Claude's in the
+- [x] The telemetry store gains `ingestAdapter(key, event)`, by the key the row has now. Codex's rate limits never mix with Claude's in the
       fleet figure: they are account-wide per client (ADR-0028 §8).
-- [ ] The footer shows the tokens of the turn: `total` now minus `total` when the turn started, computed above the
+- [x] After a resume, Codex sends `thread/tokenUsage/updated` at once with the thread's `total` so far (recheck, S8). It
+      is the count the next turn starts from, never tokens of a turn.
+- [x] The footer shows the tokens of the turn: `total` now minus `total` when the turn started, computed above the
       adapter line (ADR-0028 §3), never by adding up `last`. `SessionTelemetry` and the footer have no token field today: write the chip
       in `design.md` §6 first, then both locale files.
 
 ### Task 2.6: Interrupt, release and a server that dies
 
-- [ ] `interrupt` sends `turn/interrupt { threadId, turnId }` for the active turn, and nothing when none runs.
-- [ ] `release(ref, why)` closes the connection and lets go of the server, for `stop` and `park`; `servers()` is empty
+- [x] `interrupt` sends `turn/interrupt { threadId, turnId }` for the active turn, and nothing when none runs.
+- [x] `release(ref, why)` closes the connection and lets go of the server, for `stop` and `park`; `servers()` is empty
       after it, and a second call does nothing.
-- [ ] After `release(ref, 'park')`, `resume` starts a new server and the same thread id is bound.
-- [ ] A server that exits on its own emits `provider.error { kind: 'disconnected' }` and `unknown`, once.
-- [ ] A live pass in a scratch home with the mock model (extend `evals/t545-codex/`): start two sessions together, run a
+- [x] After `release(ref, 'park')`, `resume` starts a new server and the same thread id is bound.
+- [x] A server that exits on its own emits `provider.error { kind: 'disconnected' }` and `unknown`, once.
+- [x] A live pass in a scratch home with the mock model (extend `evals/t545-codex/`): start two sessions together, run a
       turn, close, resume with history, and count the processes left (zero).
+- [x] From the final review: a server starts with the login shell's PATH; a new row whose Codex quit is opened again on
+      the same thread, without its first prompt; a turn that ended or failed while the connection was down is told; a
+      connection that drops again while it joins the thread is not given up at once; a tool policy is refused.
+
+- [x] From the second session's check:
+  - A row that goes away while it starts (closed, dismissed, restarted, its folder removed) leaves no server and no
+    terminal. The fault was in the shared host, so the fix holds for every client. A worktree removed outside Harnu has no
+    event of its own: the next reload of the model lacks it, and says which rows went with it.
+  - An ended row is opened again from what the row itself knows, never from a client probe that may be missing. When
+    nobody can tell whether the first prompt ran, it is not sent again. A launch whose terminal never opened sent
+    nothing, so the next one carries the prompt.
+  - The New session dialog starts a second Codex session in a folder that has one.
+  - After a lost connection, `thread/turns/list` says which turn is the last one. A turn whose start was missed shows no
+    count, also after a second loss. Codex does not send the total again when Harnu joins between turns, so when tokens
+    were used unheard, the next turn has no count either, and the one after it does.
+
+**Known limits:**
+
+- `/new` typed in Codex's terminal moves the terminal to another thread, and Harnu stays on the first (seen on 0.180.0).
+  The dot then says idle while Codex works or waits, the footer keeps the old numbers, and opening the row again goes
+  back to the first thread. Because of that idle, quitting Harnu or "Restart now" can end a working Codex turn without
+  asking (read in the code, not tried). `/resume` in the terminal was not tried and should behave the same. Task 3.6
+  fixes it.
+- **D5 of the second session's check:** the footer shows no context or tokens until Harnu has probed Codex: up to about 15 s after
+  Harnu starts, or for as long as the probe fails. A session started from the dialog's client menu does not meet it.
+- **D6 of the same check:** if the window's page reloads (a crash; there is no menu item for it), the Codex row disappears
+  while its server and terminal run on until Harnu quits.
 
 **Acceptance criteria** (mission step 2):
 
@@ -351,10 +417,13 @@ connection closes, before any retry; `respond(request, result): 'sent' | 'stale'
 ### Task 3.4: Answers, answers given in Codex, and a lost connection
 
 - [ ] `allow-once` answers `{ decision: 'accept' }` and `deny` answers `{ decision: 'decline' }`. Permission requests use
-      the shape R5 finds, for this turn only.
+      the shape R5 found, for this turn only: `{ permissions: <the requested ones>, scope: 'turn' }` allows, and
+      `{ permissions: {}, scope: 'turn' }` denies. There is no `decision` field.
 - [ ] `answerApproval` returns `already-settled` when `serverRequest/resolved` came first, `expired` when `respond` says
       `stale`, and `allowed` or `denied` only when the answer was sent.
-- [ ] `serverRequest/resolved` closes the row: `provider-ui` while the turn runs, `cancelled` once it has ended.
+- [ ] `serverRequest/resolved` closes the row: `provider-ui` while the turn runs, `cancelled` once it has ended. Codex sends
+      it after `turn/completed` when Harnu interrupts the turn, and before it when the operator presses Esc in the terminal
+      (R6), so both orders need a test.
 - [ ] On `lost`, every open row of the session goes before any retry. After a reconnect the adapter subscribes to the
       thread again; a request Codex sends again opens a new row under a new token.
 - [ ] `answersApprovals` turns on. It turns off again when the probe misses a declared method (F4's gate).
@@ -373,8 +442,32 @@ thread and for every thread below it, else `null`.
 - [ ] Test first: that row leaves when the parent session ends, is closed, or loses its connection, and when the child's
       request is resolved. The same holds after another launch of the client has failed.
 - [ ] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
-      no answer; the terminal's prompt still asks.
-- [ ] If R8 finds that Codex sends the parent's id, keep the tests and make the mapping the identity.
+      no answer; the terminal's prompt still asks. A thread opened with `/new` in the terminal is not one of these: it
+      becomes the session's own (task 3.6).
+- [ ] R8 found that Codex sends the child's id. The link comes in an item of the parent thread, before the request:
+      `item/completed` of a `collabAgentToolCall` (`senderThreadId`, `receiverThreadIds`), or `item/started` of a
+      `subAgentActivity` (`agentThreadId`) when `multi_agent_v2` is on. Codex sends no `thread/started` for a subagent. For
+      a request whose link was missed, `thread/read` on its thread gives `parentThreadId`: ask before giving up.
+- [ ] While a subagent waits, the session's own thread can be `idle` (R8). The dot must still say `needs-input` while a
+      row of the session is open. Test first.
+
+### Task 3.6: The row follows its terminal to another thread
+
+`/new` in Codex's terminal opens another thread on the same server. A request of that thread is one the operator must
+see, so the row has to be on it before any approval row can be right.
+
+- [ ] First, live on the pinned version: record what the server tells Harnu's connection when the terminal runs `/new`,
+      and when it runs `/resume`, and how that differs from a subagent's thread. If nothing tells them apart, stop and
+      report: a row must never follow a subagent.
+- [ ] Test first: after `/new` the row is bound to the new thread, with one `identity.bound` and no second row. The dot
+      and the footer are the new thread's, and its first turn counts from zero.
+- [ ] Test first: a request of the new thread opens a row at this session, and Allow and Deny answer it. An open request
+      of the thread that was left is dropped, and a late answer to it is refused.
+- [ ] Test first: closing the row and opening it again resumes the new thread. The first prompt is not sent.
+- [ ] Test first: while the new thread works, quitting Harnu and "Restart now" ask first, as for any working session.
+- [ ] Test first: a subagent's thread, and a thread of another session, never move the row.
+- [ ] The host binds a running row to a new native id for this. Today it does not, so the ADR (§4) says when it may, and
+      the known limits L-1 to L-6 are checked again for it.
 
 **A limit to state in the pull request:** Codex says nothing when an answer loses a race (F1 S3). If the operator
 answers in the terminal and in the Inbox within the same instant, Harnu can report the Inbox's answer although the
@@ -389,7 +482,9 @@ terminal's won. Both are the operator's own clicks.
 5. A file change row shows the changes, or offers no Allow.
 6. The client reports when an answer was too late.
 7. A subagent's request shows at its parent session, and its row leaves with that session.
-8. CI is green.
+8. After `/new` in Codex's terminal, the row shows the new thread's state, tokens and approvals, and opening it again
+   returns to that thread.
+9. CI is green.
 
 ---
 
@@ -404,9 +499,12 @@ terminal's won. Both are the operator's own clicks.
       `sessionExists` uses `thread/read`: `'unknown'` when no server answers, never `false`.
 - [ ] It reuses any live session's server. With none, it starts one for the listing and lets it go afterwards. The host
       asks every 30 s, so with no live session the adapter answers from its last result for 10 minutes; a Rescan or a new
-      binding asks again. The 10 minutes are this plan's choice: a start costs about 50 ms and 80 MB (F1 S10), and a
+      binding asks again. The operator approved the 10 minutes: a start costs about 50 ms and 80 MB (F1 S10), and a
       fresh Codex home fetches its plugin list.
 - [ ] A session with no turn yet keeps its row, which comes from the binding.
+- [ ] Once Codex is listed, a running row is re-keyed to its thread id. Move its task state in the hub and its record in
+      the telemetry store to the new key in `pty:rekey`, before the renderer asks `hooks:stateFor`. Until then no Codex row
+      is ever re-keyed. Test: the dot and the token chip stay through the move.
 
 ### Task 4.2: Fork, only if a test proves it
 

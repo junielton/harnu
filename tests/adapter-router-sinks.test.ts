@@ -1,0 +1,128 @@
+/**
+ * T545 F5: what `registerAdapterRouter` wires. An event an adapter emits reaches the dot
+ * (`session:task-state`, through the hub) and the footer (the telemetry store) of the row that runs it.
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
+import { realTmpdir } from './helpers/tmp'
+
+const h = vi.hoisted(() => ({
+  userData: '',
+  rekeyed: {} as Record<string, string>,
+  handlers: {} as Record<string, () => unknown>
+}))
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => h.userData, getAppPath: () => h.userData },
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (name: string, fn: () => unknown) => void (h.handlers[name] = fn),
+    on: () => {}
+  }
+}))
+vi.mock('../src/main/settings', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readExperimentalClientsSetting: async () => undefined
+}))
+vi.mock('../src/main/pty', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveSessionAlias: (key: string) => h.rekeyed[key] ?? key
+}))
+vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  knownProviders: () => ['fake-ctx', 'fake-minted'],
+  cleanupDisabledClients: async () => {}
+}))
+
+import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
+import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { routeAdapterEvent } from '../src/main/adapter-router'
+import { registerAdapterRouter } from '../src/main/adapter-router-ipc'
+import { getTaskState } from '../src/main/detect/task-state-hub'
+import { getTelemetryPayload } from '../src/main/telemetry-store'
+import { RETURNED_MANIFEST } from './fakes/returned-id-adapter'
+
+let unregister = (): void => {}
+afterEach(() => {
+  unregister()
+  rmSync(h.userData, { recursive: true, force: true })
+})
+
+it("an adapter's state and tokens reach the row that runs the session", async () => {
+  h.userData = mkdtempSync(join(realTmpdir(), 'router-sinks-'))
+  const start = vi.fn(async (_ctx: AdapterContext) => {})
+  // A second client, that runs on the id Harnu gives it.
+  const startMinted = vi.fn(async (_ctx: AdapterContext) => {})
+  const minted = { ...RETURNED_MANIFEST, provider: 'fake-minted', mintsSessionId: true }
+  const undo = [
+    registerFactoryForTests('fake-ctx', {
+      make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,
+      defaults: RETURNED_MANIFEST
+    }),
+    registerFactoryForTests('fake-minted', {
+      make: () => ({ id: 'fake-minted', start: startMinted, probe: async () => minted }) as never,
+      defaults: minted
+    })
+  ]
+  unregister = () => undo.forEach((fn) => fn())
+  const sent: Array<[string, unknown]> = []
+  const win = {
+    isDestroyed: () => false,
+    webContents: { send: (...args: [string, unknown]) => void sent.push(args) }
+  }
+  registerAdapterRouter(() => win as never)
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+  const { emit } = start.mock.calls[0][0]
+  const head = { ref: { harnuSessionId: 'synthetic-1', nativeId: 'n-1' }, at: Date.now() }
+  const events = [
+    { type: 'session.started', provider: 'fake-ctx', cwd: '/w' },
+    { type: 'identity.bound', harnuSessionId: 'synthetic-1', nativeId: 'n-1' },
+    { type: 'telemetry.updated', telemetry: { sessionTokens: 0 } },
+    { type: 'state.changed', state: 'working' },
+    { type: 'telemetry.updated', telemetry: { sessionTokens: 1200 } }
+  ]
+  for (const e of events) emit({ ...head, ...e } as AdapterEvent)
+
+  expect(getTaskState('synthetic-1')).toBe('working')
+  expect(getTelemetryPayload().perSession).toMatchObject([
+    { sessionId: 'synthetic-1', turnTokens: 1200 }
+  ])
+
+  // The row learns that its client named the session, live and after a page reload.
+  const wire = {
+    harnuSessionId: 'synthetic-1',
+    nativeId: 'n-1',
+    address: 'fake-ctx:n-1',
+    idFromClient: true
+  }
+  expect(sent).toContainEqual(['adapter:identity-bound', wire])
+  expect(h.handlers['adapter:bindings']()).toEqual([wire])
+
+  // An id Harnu chose may name no session yet, so the row must not resume it.
+  await vi.waitFor(() => expect(startMinted).toHaveBeenCalledTimes(1))
+  const ref = { harnuSessionId: 'synthetic-2', nativeId: 'm-1' }
+  const emitMinted = startMinted.mock.calls[0][0].emit
+  emitMinted({ ref, at: 1, type: 'session.started', provider: 'fake-minted', cwd: '/w' })
+  emitMinted({ ref, at: 1, type: 'identity.bound', ...ref })
+  const mintedWire = { ...ref, address: 'fake-minted:m-1', idFromClient: false }
+  expect(sent).toContainEqual(['adapter:identity-bound', mintedWire])
+  expect(h.handlers['adapter:bindings']()).toEqual([wire, mintedWire])
+
+  // Its row took another key: the numbers follow it.
+  h.rekeyed['synthetic-1'] = 'real-1'
+  for (const telemetry of [{ sessionTokens: 1200 }, { contextPercent: 40 }]) {
+    emit({ ...head, type: 'telemetry.updated', telemetry } as AdapterEvent)
+  }
+  expect(getTelemetryPayload().perSession).toContainEqual(
+    expect.objectContaining({ sessionId: 'real-1', contextPercent: 40 })
+  )
+
+  // Claude's numbers come from its status line, never from here.
+  routeAdapterEvent('claude', {
+    ref: { nativeId: 'claude-1' },
+    at: Date.now(),
+    type: 'telemetry.updated',
+    telemetry: { sessionTokens: 7 }
+  })
+  expect(getTelemetryPayload().perSession.map((t) => t.sessionId)).not.toContain('claude-1')
+})

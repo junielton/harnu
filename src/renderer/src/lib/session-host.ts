@@ -134,8 +134,17 @@ interface Host {
 /** Every live terminal, keyed by session id. */
 const liveTerminals = new Map<string, LiveTerminal>()
 
+/** A terminal on its way: its launch can take seconds, and its row can go away meanwhile. */
+interface Creating {
+  done: Promise<LiveTerminal | undefined>
+  /** Nobody wants it any more: its process is stopped as soon as it is there. */
+  dropped: boolean
+  /** The id its row took while it started. */
+  movedTo?: string
+}
+
 /** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
-const creatingTerminals = new Map<string, Promise<LiveTerminal | undefined>>()
+const creatingTerminals = new Map<string, Creating>()
 
 /** Every registered host, by id. */
 const hosts = new Map<string, Host>()
@@ -364,8 +373,10 @@ function attachResizeObserver(live: LiveTerminal, host: HTMLElement): void {
 async function createLiveTerminal(
   sessionId: string,
   into: Host,
+  creating: Creating,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
+  if (creating.dropped) return undefined
   const sessions = useSessionsStore()
   const settings = useSettingsStore()
   const host = into.el
@@ -390,7 +401,7 @@ async function createLiveTerminal(
   const sessionEntry = sessions.allSessions.find((s) => s.sessionId === sessionId)
 
   // A cloud/bridge stub with no local transcript cannot be resumed (BUG-198 G4).
-  if (isSpawnRefused(sessionEntry)) {
+  if (creating.dropped || isSpawnRefused(sessionEntry)) {
     t.dispose()
     return undefined
   }
@@ -427,18 +438,75 @@ async function createLiveTerminal(
     })
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    useUiStore().pushToast({
-      kind: 'danger',
-      title: i18n.global.t('terminalPane.spawnFailed'),
-      description: message
-    })
+    if (!creating.dropped) {
+      useUiStore().pushToast({
+        kind: 'danger',
+        title: i18n.global.t('terminalPane.spawnFailed'),
+        description: message
+      })
+    }
+    t.dispose()
+    return undefined
+  }
+  // Also when it was dropped: the terminal opened, so its first prompt may have run.
+  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
+  if (creating.dropped) {
+    window.api.ptyDestroy(ptyId)
     t.dispose()
     return undefined
   }
 
   const live = wireLiveTerminal(sessionId, t, ptyId, into)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
+  if (creating.movedTo !== undefined) moveLiveTerminal(live, creating.movedTo)
   return live
+}
+
+/**
+ * The terminal on its way for `sessionId`, started here if there is none. One that was dropped is
+ * waited for first, so a row never has two processes.
+ */
+function startTerminal(
+  sessionId: string,
+  into: Host,
+  wakeGesture?: 'select' | 'peer-message'
+): Promise<LiveTerminal | undefined> {
+  const before = creatingTerminals.get(sessionId)
+  if (before && !before.dropped) return before.done
+  const creating: Creating = { done: Promise.resolve(undefined), dropped: false }
+  creating.done = (async () => {
+    await before?.done.catch(() => {})
+    return createLiveTerminal(sessionId, into, creating, wakeGesture)
+  })()
+  creatingTerminals.set(sessionId, creating)
+  void creating.done.finally(() => {
+    const key = creating.movedTo ?? sessionId
+    if (creatingTerminals.get(key) === creating) creatingTerminals.delete(key)
+  })
+  return creating.done
+}
+
+/** Let go of a terminal that is still on its way. False when there is none. */
+function dropCreating(sessionId: string): boolean {
+  const creating = creatingTerminals.get(sessionId)
+  if (!creating || creating.dropped) return false
+  creating.dropped = true
+  return true
+}
+
+/** A synthetic got its real uuid (U-1.6): move the same live terminal under the new key. */
+function moveLiveTerminal(live: LiveTerminal, toId: string): void {
+  const sessions = useSessionsStore()
+  const fromId = live.sessionId
+  liveTerminals.delete(fromId)
+  liveTerminals.set(toId, live)
+  live.sessionId = toId
+  sessions.unregisterLiveSession(fromId)
+  sessions.registerLiveSession(toId)
+  rekeyInjectionWatchdog(fromId, toId)
+  unregisterWriter(fromId)
+  registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
+  window.api.ptyRekey(fromId, toId)
 }
 
 /**
@@ -1037,14 +1105,8 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   // Clear the host (or move the terminal in) before a create opens into it.
   reconcile()
   if (!live) {
-    let pending = creatingTerminals.get(sessionId)
-    if (!pending) {
-      // BUG-70 §4: a selection IS the operator's wake gesture.
-      pending = createLiveTerminal(sessionId, host, 'select')
-      creatingTerminals.set(sessionId, pending)
-      void pending.finally(() => creatingTerminals.delete(sessionId))
-    }
-    live = await pending
+    // BUG-70 §4: a selection IS the operator's wake gesture.
+    live = await startTerminal(sessionId, host, 'select')
     if (!live) return
     // Staleness guard (T17): whoever asks for it now gets it; a host that moved on does not.
     reconcile()
@@ -1053,7 +1115,7 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   const onStrip = (document.activeElement as Element | null)?.closest?.('[role="tablist"]')
   if (live.hostId === hostId && host.primary && !onStrip) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
-  sessions.clearHibernated(sessionId)
+  sessions.clearHibernated(live.sessionId)
 }
 
 /** The session whose terminal is in host `hostId` right now, or null. */
@@ -1137,13 +1199,7 @@ async function drainBgBoot(): Promise<void> {
         if (viaWake) wakeIds.add(id)
         break
       }
-      let pending = creatingTerminals.get(id)
-      if (!pending) {
-        pending = createLiveTerminal(id, host, viaWake ? 'peer-message' : undefined)
-        creatingTerminals.set(id, pending)
-        void pending.finally(() => creatingTerminals.delete(id))
-      }
-      const live = await pending
+      const live = await startTerminal(id, host, viaWake ? 'peer-message' : undefined)
       if (!live) continue // spawn failed (toasted) — the reaper surfaces it as FAILED
       reconcile()
     }
@@ -1166,11 +1222,15 @@ export function installSessionHost(): void {
 
   // Close: dispose the session's terminal (⌘W selection close does not come here).
   sessions.registerCloseHandler((sessionId: string) => {
+    dropCreating(sessionId)
     const live = liveTerminals.get(sessionId)
     if (!live) return
     disposeLiveTerminal(live)
     liveTerminals.delete(sessionId)
   })
+
+  // Rows that went away with their folder: a start nobody can see any more is let go.
+  sessions.registerRowsGoneHandler((ids) => ids.forEach(dropCreating))
 
   /**
    * Restart a session's `claude` (`reloadSession`): dispose, and respawn right away when it is
@@ -1178,7 +1238,12 @@ export function installSessionHost(): void {
    */
   sessions.registerReloadHandler(async (sessionId: string) => {
     const live = liveTerminals.get(sessionId)
-    const shownIn = live?.hostId ?? null
+    let shownIn = live?.hostId ?? null
+    if (!live && creatingTerminals.has(sessionId)) {
+      // Still starting: start it over where it is asked for. Out of sight it is new already.
+      shownIn = [...hosts.values()].find((h) => h.want === sessionId)?.id ?? null
+      if (shownIn) dropCreating(sessionId)
+    }
     if (live) {
       disposeLiveTerminal(live)
       liveTerminals.delete(sessionId)
@@ -1197,19 +1262,16 @@ export function installSessionHost(): void {
     sessions.markHibernated(sessionKey)
   })
 
-  // A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
   sessions.registerMigrateHandler((fromId: string, toId: string) => {
     const live = liveTerminals.get(fromId)
-    if (!live) return
-    liveTerminals.delete(fromId)
-    liveTerminals.set(toId, live)
-    live.sessionId = toId
-    sessions.unregisterLiveSession(fromId)
-    sessions.registerLiveSession(toId)
-    rekeyInjectionWatchdog(fromId, toId)
-    unregisterWriter(fromId)
-    registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
-    window.api.ptyRekey(fromId, toId)
+    const creating = creatingTerminals.get(fromId)
+    if (live) moveLiveTerminal(live, toId)
+    else if (creating && !creating.dropped) {
+      // Moved once it is there: main still knows it by the id it was launched with.
+      creating.movedTo = toId
+      creatingTerminals.delete(fromId)
+      creatingTerminals.set(toId, creating)
+    } else return
     for (const host of hosts.values()) {
       if (host.want !== fromId) continue
       host.want = toId

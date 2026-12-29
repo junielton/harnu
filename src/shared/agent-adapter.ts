@@ -72,6 +72,17 @@ export interface RateLimitReading {
 export interface TelemetryReading {
   contextPercent?: number
   contextWindowSize?: number
+  /**
+   * T545 F5: every token the session has used so far, for a client that reports a running total. The
+   * tokens of one turn are a difference, computed above the adapter line (§3).
+   */
+  sessionTokens?: number
+  /**
+   * T545 F5: false when the client cannot say where its last turn began, so that turn has no count
+   * (true takes it back). The next turn the client sees begin is counted again, unless it says false
+   * once more after that turn's state.
+   */
+  turnTokensKnown?: boolean
   costUsd?: number
   /** Required with `costUsd`: whether the cost covers this turn or the whole session. */
   costScope?: 'turn' | 'session'

@@ -977,7 +977,7 @@ try {
 } finally {
   await L.cleanup()
   const day = new Date().toISOString().slice(0, 10)
-  const outDir = path.join(L.HERE, 'results')
+  const outDir = L.RESULTS_DIR
   await fs.mkdir(path.join(outDir, 'transcripts'), { recursive: true })
   // Even `codex --version` writes under $CODEX_HOME (arg0 helper folders, codex-rs/arg0/src/lib.rs),
   // so it too runs with a scratch HOME and CODEX_HOME.
@@ -986,7 +986,7 @@ try {
   const { stdout: ver } = await import('node:child_process').then((cp) =>
     import('node:util').then((u) =>
       u.promisify(cp.execFile)('codex', ['--version'], {
-        env: { ...process.env, HOME: verHome, CODEX_HOME: path.join(verHome, 'codex-home') }
+        env: L.codexEnv({ home: verHome, codexHome: path.join(verHome, 'codex-home') })
       })
     )
   )

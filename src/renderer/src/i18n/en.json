@@ -2258,6 +2258,7 @@
     "windowCountdown": "·{time}",
     "a11yModel": "Model {model}",
     "a11yContext": "{pct}% context used",
+    "a11yTokens": "Tokens of the latest turn: {tokens}",
     "a11yBranch": "On branch {branch}",
     "a11yEffort": "Effort {level}",
     "a11yCost": "Session cost {cost}",

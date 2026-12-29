@@ -30,6 +30,8 @@ import {
 } from './session-signal'
 import { serverPort } from './server-port'
 import { runFile } from './spawn-runner'
+import { ingestAdapterTelemetry } from './telemetry-store'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   adapterFor,
   cleanupDisabledClients,
@@ -37,6 +39,7 @@ import {
   listsOnlyOwnSessions,
   livenessCountsFromFor,
   MANIFEST_WARM_DELAY_MS,
+  mintsSessionIdFor,
   probeManifest
 } from './adapter-registry'
 import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
@@ -50,6 +53,8 @@ import { join } from 'node:path'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
+import { observeRouted } from './detect/task-state-hub'
+import { resolveSessionAlias } from './pty'
 import { messagePromptPort } from './message-delivery'
 
 /** One `identity.bound`, as the renderer reads it. */
@@ -58,6 +63,8 @@ export interface IdentityBoundWire {
   nativeId: string
   /** The address the session is known by from now on (the bare id for Claude). */
   address: string
+  /** The client named the session itself, so the id names one that exists. False: Harnu chose the id. */
+  idFromClient: boolean
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
@@ -79,7 +86,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     const wire: IdentityBoundWire = {
       harnuSessionId: event.harnuSessionId,
       nativeId: event.nativeId,
-      address: address || sessionAddress(provider, event.nativeId)
+      address: address || sessionAddress(provider, event.nativeId),
+      idFromClient: !mintsSessionIdFor(provider)
     }
     win.webContents.send('adapter:identity-bound', wire)
   })
@@ -102,6 +110,15 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   })
   installSignalMonitor(signals)
   addRouterSink((routed) => signals.observe(routed))
+  // T545 F5: the state of a client without hooks, for the dot and everything else that reads it.
+  addRouterSink((routed) => observeRouted(routed, getWindow, resolveSessionAlias))
+  // T545 F5: its context and tokens, for the footer. Claude's come from the status line.
+  addRouterSink(({ provider, address, event }) => {
+    if (provider === DEFAULT_SESSION_PROVIDER) return
+    const row = event.ref.harnuSessionId
+    const key = row !== undefined ? resolveSessionAlias(row) : address
+    if (key) ingestAdapterTelemetry(key, event)
+  })
   // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
   addDropSink((_provider, rows) => signals.noteDropped(rows))
   ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
@@ -114,7 +131,8 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     adapterBindings().map((b) => ({
       harnuSessionId: b.harnuSessionId,
       nativeId: b.nativeId,
-      address: sessionAddress(b.provider, b.nativeId)
+      address: sessionAddress(b.provider, b.nativeId),
+      idFromClient: !mintsSessionIdFor(b.provider)
     }))
   )
   const log = {

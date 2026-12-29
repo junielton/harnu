@@ -14,7 +14,6 @@ import {
 } from '../src/main/adapter-registry'
 import { startAdapterRouter } from '../src/main/adapter-router'
 import { runFile } from '../src/main/spawn-runner'
-import type { LaunchRequest } from '../src/shared/agent-adapter'
 
 const flag = vi.hoisted(() => ({ on: false }))
 
@@ -59,28 +58,24 @@ describe('Codex CLI in the registry', () => {
     expect(codexRuns).toEqual([])
   })
 
-  it('with the flag on, it is listed, ids are not minted and launch refuses', async () => {
+  it('with the flag on, it is listed, and ids are not minted', () => {
     flag.on = true
     expect(knownProviders()).toContain('codex')
     expect(mintsSessionIdFor('codex')).toBe(false)
-    const adapter = adapterFor('codex')
-    expect(adapter.displayName).toBe('Codex CLI')
-    await expect(adapter.launch({} as LaunchRequest)).rejects.toThrow(
-      'Codex CLI sessions are not available yet.'
-    )
+    expect(adapterFor('codex').displayName).toBe('Codex CLI')
   })
 
-  it('the static defaults claim nothing F4 does not wire', () => {
+  it('the static defaults claim what F5 wires so far, and nothing else', () => {
     expect(CODEX_MANIFEST_DEFAULTS).toEqual({
       provider: 'codex',
       testedRange: { min: '0.180.0', max: '0.180.0' },
       withinTestedRange: true,
       mintsSessionId: false,
-      resume: false,
+      resume: true,
       fork: false,
       transcriptTruth: false,
-      usage: 'none',
-      toolRestriction: 'none',
+      usage: 'live',
+      toolRestriction: 'sandbox',
       toolRestrictionExact: false,
       toolCallGate: 'none',
       instructionInjection: 'none',
@@ -91,7 +86,7 @@ describe('Codex CLI in the registry', () => {
       receivesMessages: false,
       subagents: 'none',
       liveness: { firstEventMs: 10_000, countsFrom: 'launch' },
-      launch: { models: 'free-text', effort: false, postures: [] },
+      launch: { models: 'free-text', effort: true, postures: ['ask', 'read-only', 'bypass'] },
       extensions: []
     })
   })

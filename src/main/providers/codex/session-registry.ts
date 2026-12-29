@@ -1,0 +1,154 @@
+/**
+ * Which row runs which Codex thread (T545 F5). Two rules keep the Approval Inbox exact, since it
+ * reads a session by its row and its thread: a row starts one session at a time, and a thread is open
+ * in one row at a time.
+ *
+ * A restart closes a terminal and opens the session again at once, so a thread can still be held by a
+ * row whose end the host has not told yet. The new row waits for it a moment, and always for its
+ * server: two servers never run one thread.
+ */
+import type { CodexSession } from './session'
+
+export interface Claim {
+  readonly row: string
+  /** Take the thread, or throw when another row keeps it. */
+  thread(id: string): Promise<void>
+  /** End an earlier session of the same row that the host has not released. */
+  replaceEarlier(): Promise<void>
+}
+
+interface Entry {
+  row: string
+  threadId?: string
+  phase: 'starting' | 'live' | 'closing'
+  session?: CodexSession
+  ended: Promise<void>
+  settleEnded: () => void
+}
+
+/** How long a new row waits for a running one to be let go of. */
+const HANDOVER_MS = 2_000
+
+const ALREADY_STARTING = 'This Codex session is already starting. Wait for it to open.'
+const ALREADY_OPEN =
+  'This Codex session is already open in Harnu. Close it there first, or continue in that one.'
+
+export interface CodexSessionRegistry {
+  /**
+   * Run one launch of `row`: `open` gets the row's claim, and the session it returns is the row's until
+   * it is released. Resolves with the thread's id. Throws at once when the row is starting already.
+   */
+  start(row: string, open: (claim: Claim) => Promise<CodexSession>): Promise<string>
+  /** The running session a reference names. */
+  find(ref: { harnuSessionId?: string; nativeId?: string }): CodexSession | undefined
+  /** Close the row's session. Resolves when its server is gone; nothing when it runs none. */
+  release(ref: { harnuSessionId?: string; nativeId?: string }): Promise<void>
+  releaseAll(): Promise<void>
+}
+
+export function createCodexSessionRegistry(
+  opts: { handoverMs?: number } = {}
+): CodexSessionRegistry {
+  const handoverMs = opts.handoverMs ?? HANDOVER_MS
+  /** More than one of a row only while a launch replaces an earlier session of it. */
+  const entries = new Set<Entry>()
+  /** Counts `releaseAll`, so a launch that had no session yet then opens none. */
+  let generation = 0
+
+  function add(row: string): Entry {
+    let settleEnded = (): void => {}
+    const ended = new Promise<void>((resolve) => (settleEnded = resolve))
+    const entry: Entry = { row, phase: 'starting', ended, settleEnded }
+    entries.add(entry)
+    return entry
+  }
+
+  function drop(entry: Entry): void {
+    entries.delete(entry)
+    entry.settleEnded()
+  }
+
+  async function end(entry: Entry): Promise<void> {
+    if (entry.phase === 'closing') return entry.ended
+    entry.phase = 'closing'
+    try {
+      await entry.session?.close()
+    } finally {
+      drop(entry)
+    }
+  }
+
+  async function takeThread(mine: Entry, id: string): Promise<void> {
+    for (;;) {
+      const other = [...entries].find((e) => e !== mine && e.threadId === id)
+      if (!other) {
+        mine.threadId = id
+        return
+      }
+      if (other.phase === 'starting') throw new Error(ALREADY_OPEN)
+      if (other.phase === 'live') {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        await Promise.race([
+          other.ended,
+          new Promise((resolve) => (timer = setTimeout(resolve, handoverMs)))
+        ])
+        clearTimeout(timer)
+        if ((other.phase as Entry['phase']) === 'live') throw new Error(ALREADY_OPEN)
+      }
+      await other.ended
+    }
+  }
+
+  /** The entry a reference names, by row first. A starting one is its launch's own to end. */
+  function named(ref: { harnuSessionId?: string; nativeId?: string }): Entry | undefined {
+    const all = [...entries].filter((e) => e.phase !== 'starting')
+    return (
+      all.find((e) => e.row === ref.harnuSessionId) ??
+      (ref.nativeId !== undefined ? all.find((e) => e.threadId === ref.nativeId) : undefined)
+    )
+  }
+
+  return {
+    async start(row, open) {
+      if ([...entries].some((e) => e.row === row && e.phase === 'starting')) {
+        throw new Error(ALREADY_STARTING)
+      }
+      const mine = add(row)
+      const born = generation
+      try {
+        const session = await open({
+          row,
+          thread: (id) => takeThread(mine, id),
+          async replaceEarlier() {
+            const earlier = [...entries].filter((e) => e !== mine && e.row === row)
+            await Promise.all(earlier.map(end))
+          }
+        })
+        mine.session = session
+        if (born !== generation) void session.close()
+        mine.threadId = await session.ready
+        mine.phase = 'live'
+        return mine.threadId
+      } catch (err) {
+        // The row and the thread stay taken until the server is gone; the caller does not wait for it.
+        end(mine).catch(() => {})
+        throw err
+      }
+    },
+    find: (ref) => {
+      const entry = named(ref)
+      return entry?.phase === 'live' ? entry.session : undefined
+    },
+    async release(ref) {
+      const entry = named(ref)
+      if (entry) await end(entry)
+    },
+    async releaseAll() {
+      generation++
+      await Promise.all(
+        // A starting one fails now, and its own launch ends it.
+        [...entries].map((e) => (e.phase === 'starting' ? e.session?.close() : end(e)))
+      )
+    }
+  }
+}

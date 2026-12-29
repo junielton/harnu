@@ -92,3 +92,49 @@ describe('resolveSpawnSpec for a new session of another client (T545 D3)', () =>
     ).toBe('claude-new')
   })
 })
+
+describe('a new session of another client, opened again (T545 F5)', () => {
+  const SYN = 'synthetic-0b8f2c4e'
+  const ended = (over: Partial<Session> = {}): Session =>
+    row({
+      sessionId: SYN,
+      synthetic: true,
+      provider: 'codex',
+      launched: true,
+      boundNativeId: 'thr-1',
+      idFromClient: true,
+      bootOverride: { effort: 'high', permissionMode: 'bypass', prePrompt: 'migrate the database' },
+      ...over
+    })
+
+  it('resumes the session its client named, under the same posture, and never sends the first prompt again', () => {
+    expect(resolveSpawnSpec(ended(), SYN)).toEqual({
+      kind: 'shell',
+      agent: { provider: 'codex', effort: 'high', posture: 'bypass', resumeNativeId: 'thr-1' }
+    })
+  })
+  it('one that ran and never got an id starts as new, without the prompt: it may have run', () => {
+    const { agent } = resolveSpawnSpec(
+      ended({ boundNativeId: undefined, idFromClient: undefined }),
+      SYN
+    )
+    expect(agent).toEqual({ provider: 'codex', effort: 'high', posture: 'bypass' })
+  })
+  it('one whose terminal never started still has its prompt to send', () => {
+    const { agent } = resolveSpawnSpec(
+      ended({ boundNativeId: undefined, idFromClient: undefined, launched: undefined }),
+      SYN
+    )
+    expect(agent).toMatchObject({ prompt: 'migrate the database' })
+    expect(agent).not.toHaveProperty('resumeNativeId')
+  })
+  it('one bound to its session whose terminal never opened resumes it, with the prompt still to send', () => {
+    const { agent } = resolveSpawnSpec(ended({ launched: undefined }), SYN)
+    expect(agent).toMatchObject({ resumeNativeId: 'thr-1', prompt: 'migrate the database' })
+  })
+  it('a client that takes the id Harnu chose starts as before: the id may name no session yet', () => {
+    const { agent } = resolveSpawnSpec(ended({ provider: 'copilot', idFromClient: false }), SYN)
+    expect(agent).toMatchObject({ provider: 'copilot', prompt: 'migrate the database' })
+    expect(agent).not.toHaveProperty('resumeNativeId')
+  })
+})

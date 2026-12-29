@@ -13,7 +13,10 @@ export const HERE = path.dirname(new URL(import.meta.url).pathname)
 export const SPIKE_DIR = process.env.SPIKE_DIR
 if (!SPIKE_DIR) throw new Error('SPIKE_DIR must be set (a scratch folder outside ~/.codex)')
 export const MOCK_PORT = Number(process.env.MOCK_PORT || 47930)
-export const TMUX_SOCK = 't545f1'
+export const TMUX_SOCK = process.env.TMUX_SOCK || 't545f1'
+// Where a run writes its results and transcripts. A recheck names a folder of its own, so the recorded
+// 0.174.0 run stays as it was recorded.
+export const RESULTS_DIR = process.env.RESULTS_DIR || path.join(HERE, 'results')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const started = [] // child processes this harness started, killed in cleanup()
@@ -69,9 +72,13 @@ ${extraToml}`
   return d
 }
 
+// No CODEX_* or OPENAI_* variable of the caller goes along: one could name a real home or a key.
 export function codexEnv(d, extra = {}) {
+  const base = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !/^(CODEX|OPENAI)_/.test(k))
+  )
   return {
-    ...process.env,
+    ...base,
     HOME: d.home,
     CODEX_HOME: d.codexHome,
     RUST_LOG: process.env.RUST_LOG || 'warn',
@@ -89,7 +96,8 @@ export async function startServer(d, sockName, { args = [], env = {} } = {}) {
   const child = spawn('codex', ['app-server', '--listen', 'unix://' + sock, ...args], {
     cwd: d.proj,
     env: codexEnv(d, env),
-    stdio: ['ignore', logFh.fd, logFh.fd]
+    stdio: ['ignore', logFh.fd, logFh.fd],
+    detached: true // a process group of its own: its `git` children outlive a pid-only stop
   })
   started.push(child)
   child.on('exit', () => logFh.close().catch(() => {}))
@@ -122,12 +130,21 @@ export async function connect(sock, name = 'harnu-2', opts = {}) {
   return c
 }
 
+function signalGroup(child, signal) {
+  try {
+    process.kill(-child.pid, signal)
+  } catch {
+    // the whole group is gone
+  }
+}
+
 export async function stopChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode) return
+  if (!child?.pid) return
+  const gone = child.exitCode !== null || child.signalCode
   const done = new Promise((r) => child.once('exit', r))
-  child.kill('SIGTERM')
-  await Promise.race([done, sleep(5000)])
-  if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL')
+  signalGroup(child, 'SIGTERM')
+  if (!gone) await Promise.race([done, sleep(5000)])
+  signalGroup(child, 'SIGKILL')
 }
 
 export async function rssKb(pid) {
