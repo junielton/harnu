@@ -108,6 +108,9 @@ export const CODEX_DECLARED_NOTIFICATIONS: readonly DeclaredMethod[] = [
   { method: 'turn/completed', usedBy: f5('session state') },
   { method: 'item/started', usedBy: f5('activity') },
   { method: 'item/completed', usedBy: f5('activity') },
+  { method: 'item/fileChange/patchUpdated', usedBy: f5('the changes an approval row shows') },
+  { method: 'thread/goal/cleared', usedBy: f5('the terminal opened another thread') },
+  { method: 'thread/goal/updated', usedBy: f5('the terminal opened another thread') },
   { method: 'thread/tokenUsage/updated', usedBy: f5('usage') },
   {
     method: 'serverRequest/resolved',
@@ -205,6 +208,34 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
     id: 'subagent-thread-id',
     claim: 'What a subagent does is told under its own thread id, never the parent’s.',
     evidence: `${RECHECKED}, R8`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'new-thread-source',
+    claim:
+      '`/new`, `/clear` and `/fork` send `thread/started` with `threadSource: "user"`; the threads Codex starts for itself are ephemeral, and a subagent gets no `thread/started`.',
+    evidence: `${RECHECKED}, R9`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'opened-thread-snapshot',
+    claim:
+      'A client that opens a thread, Harnu included, causes one `thread/goal/cleared`, or a `thread/goal/updated` with no turn. With the goals feature off nothing is sent.',
+    evidence: `${RECHECKED}, R9`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'empty-thread-needs-name',
+    claim:
+      'A thread with neither a turn nor a name cannot be resumed; after `thread/name/set` it can.',
+    evidence: `${RECHECKED}, R9`,
+    recheck: RECHECK_R
+  },
+  {
+    id: 'pending-request-sent-again',
+    claim:
+      '`thread/resume` sends a pending request again with its item, also to a client that was still subscribed.',
+    evidence: `${RECHECKED}, R6 and R9`,
     recheck: RECHECK_R
   }
 ]
