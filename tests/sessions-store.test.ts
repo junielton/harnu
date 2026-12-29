@@ -2635,6 +2635,18 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     })
   })
 
+  it('T545 F5: a new row keeps the id its client gave it after its process ended', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+    boundTo(row, 'thr-1')
+    // The end of the process spends the binding, and the row can still be opened again.
+    cb.onIdentityReleased!({ harnuSessionId: row })
+    expect(store.findSessionById(row)?.boundNativeId).toBe('thr-1')
+    boundTo(row, 'thr-2')
+    expect(store.findSessionById(row)?.boundNativeId).toBe('thr-2')
+  })
+
   it('T545 D3: a new session of another client is stamped with its client, and never reuses a Claude synthetic', async () => {
     const store = useSessionsStore()
     await store.init()

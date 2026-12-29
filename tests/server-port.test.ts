@@ -110,7 +110,7 @@ describe('the server port', () => {
         if (!accepting) throw new Error('refused')
       },
       unlink: unlink as unknown as ServerPortDeps['unlink'],
-      baseEnv: () => ({ PATH: '/bin', A: 'base' }),
+      baseEnv: async () => ({ PATH: '/bin', A: 'base' }),
       now: () => Date.now(),
       killGroup: killGroup as unknown as ServerPortDeps['killGroup'],
       log: { info: log, warn: log, error: log }
