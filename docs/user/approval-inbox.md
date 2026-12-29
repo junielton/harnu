@@ -4,7 +4,7 @@ When a Claude session (or any agent acting through Harnu's [control server](agen
 
 ## Needs you
 
-**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls (they expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
+**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)), and so is a request a Codex CLI session waits on (see [Codex requests](#codex-requests-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls and requests (Copilot's and Antigravity's expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
 
 Three things open it, and each one also expands the sidebar if you had collapsed it:
 
@@ -112,6 +112,38 @@ no question, no delay.
   it off; Antigravity then answers its approvals in its own terminal and Needs you shows none.
 - **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,
   and a resumed conversation also runs the hooks of the folder it started in.
+
+## Codex requests (experimental)
+
+With the experimental Codex client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+a request of a Codex CLI session Harnu started shows in **Needs you** and in Codex's own terminal at the same
+time. Answer it in either place. It waits as long as you need: there is no time limit.
+
+- **Allow** lets this one request through. **Deny** refuses it, and Codex goes on without it. To allow a kind of
+  command for good, answer in Codex's terminal, which has that choice.
+- **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
+- **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
+
+As for the other clients, **Allow appears only once you can see everything it would let through**:
+
+| Request                                                                        | What the row offers                                                                                         |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| A command in the session's own folder                                          | **Allow** and **Deny** at once.                                                                             |
+| A command in another folder, or with anything more to it (such as network use) | **Show full call** and **Deny**. Allow appears after you open it.                                           |
+| A change to files                                                              | **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only. |
+| More permissions for the rest of the turn                                      | **Show full call** lists them. Allow gives them for this turn only.                                         |
+
+- **A subagent's request** shows under the session that started it, and leaves with that session.
+- **If Harnu loses its connection to Codex**, its rows leave and nothing is answered; Codex's terminal still asks.
+  Once connected again, a request that still waits comes back as a new row. One of a subagent does not: answer it
+  in the terminal.
+- **Only the conversation on screen asks here.** After `/new` or `/resume` in the terminal, a request of the
+  conversation you left has no row until you return to it. Neither has one from a `/side` chat.
+- **Other questions stay in the terminal.** When Codex asks you to choose something, or an MCP server asks for input,
+  the row says the session needs your input, and a click opens it.
+
+If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
+not tell Harnu which one that was.
 
 ## Where this fits together
 

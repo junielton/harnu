@@ -380,7 +380,7 @@ S7).
 **Produces:** `onState?: (s: 'lost' | 'reconnected' | 'gave-up' | 'closed') => void`, with `lost` fired when a ready
 connection closes, before any retry; `respond(request, result): 'sent' | 'stale'`, and the same for `respondError`.
 
-- [ ] `lost` fires once per loss and never after `close()`. An answer to a request of an earlier connection, or a second
+- [x] `lost` fires once per loss and never after `close()`. An answer to a request of an earlier connection, or a second
       answer to one request, returns `stale` and sends nothing. The existing `codex-rpc-client` cases stay unedited.
 
 ### Task 3.2: Three requests become rows
@@ -395,39 +395,39 @@ connection closes, before any retry; `respond(request, result): 'sent' | 'stale'
 | `item/fileChange/requestApproval`       | `apply_patch`         | Each file, its kind and its diff, from the item with the same id, plus `grantRoot` when set. No changes, or an empty list: no Allow. |
 | `item/permissions/requestApproval`      | `request_permissions` | The folder and every permission asked for. Always needs Show full call.                                                              |
 
-- [ ] A command request passes on, as arguments that count as hidden: a `kind` other than `command` (`writeStdin` sends
+- [x] A command request passes on, as arguments that count as hidden: a `kind` other than `command` (`writeStdin` sends
       input to a terminal that is already open), `networkApprovalContext`, an `environmentId` other than `local`, and
       **every key this plan does not name**.
-- [ ] These are dropped, because plain Allow does not apply them: `commandActions`, `availableDecisions`,
+- [x] These are dropped, because plain Allow does not apply them: `commandActions`, `availableDecisions`,
       `proposedExecpolicyAmendment`, `proposedNetworkPolicyAmendments`. `reason` is shown and does not count as hidden.
-- [ ] Changes are kept per item from `item/started` (and `patchUpdated`, after R7) and forgotten at `item/completed` and
+- [x] Changes are kept per item from `item/started` (and `patchUpdated`, after R7) and forgotten at `item/completed` and
       at the end of the turn. A diff is never cut. Changes over 256 KiB count as unreadable: no Allow.
-- [ ] Every other server request returns `null`, opens no row and gets no answer.
+- [x] Every other server request returns `null`, opens no row and gets no answer.
 
 ### Task 3.3: The folder on a command row
 
 **Produces:** an optional `sessionCwd?: string` on `approval.requested`, and `cwd` always on the row.
 
-- [ ] `callView` counts `cwd` as shown when it is the session's own folder, and as hidden for any other folder, a
+- [x] `callView` counts `cwd` as shown when it is the session's own folder, and as hidden for any other folder, a
       missing one or an empty one. The adapter resolves links in both paths first, so `/tmp` and `/private/tmp` match.
-- [ ] The row shows the folder for every command, in one place whether the call is open or closed. `design.md` first.
-- [ ] A client that sends no `sessionCwd` behaves as today: `tests/approval-call-view.test.ts` and
+- [x] The row shows the folder for every command, in one place whether the call is open or closed. `design.md` first.
+- [x] A client that sends no `sessionCwd` behaves as today: `tests/approval-call-view.test.ts` and
       `tests/approval-row-full-call.test.ts` pass unedited.
 
 ### Task 3.4: Answers, answers given in Codex, and a lost connection
 
-- [ ] `allow-once` answers `{ decision: 'accept' }` and `deny` answers `{ decision: 'decline' }`. Permission requests use
+- [x] `allow-once` answers `{ decision: 'accept' }` and `deny` answers `{ decision: 'decline' }`. Permission requests use
       the shape R5 found, for this turn only: `{ permissions: <the requested ones>, scope: 'turn' }` allows, and
       `{ permissions: {}, scope: 'turn' }` denies. There is no `decision` field.
-- [ ] `answerApproval` returns `already-settled` when `serverRequest/resolved` came first, `expired` when `respond` says
+- [x] `answerApproval` returns `already-settled` when `serverRequest/resolved` came first, `expired` when `respond` says
       `stale`, and `allowed` or `denied` only when the answer was sent.
-- [ ] `serverRequest/resolved` closes the row: `provider-ui` while the turn runs, `cancelled` once it has ended. Codex sends
+- [x] `serverRequest/resolved` closes the row: `provider-ui` while the turn runs, `cancelled` once it has ended. Codex sends
       it after `turn/completed` when Harnu interrupts the turn, and before it when the operator presses Esc in the terminal
       (R6), so both orders need a test.
-- [ ] On `lost`, every open row of the session goes before any retry. After a reconnect the adapter subscribes to the
+- [x] On `lost`, every open row of the session goes before any retry. After a reconnect the adapter subscribes to the
       thread again; a request Codex sends again opens a new row under a new token.
-- [ ] `answersApprovals` turns on. It turns off again when the probe misses a declared method (F4's gate).
-- [ ] Live, with the mock model: Allow creates the file, Deny does not, and an answer in the terminal clears the row.
+- [x] `answersApprovals` turns on. It turns off again when the probe misses a declared method (F4's gate).
+- [x] Live, with the mock model: Allow creates the file, Deny does not, and an answer in the terminal clears the row.
 
 ### Task 3.5: A subagent's approval belongs to its parent session
 
@@ -437,18 +437,18 @@ that stays after the session ends, or opens none once any launch of the client h
 **Produces:** `sessionThread(threadId: string): string | null` in `session.ts`: the session's own thread id for that
 thread and for every thread below it, else `null`.
 
-- [ ] Test first: a request under a child's `threadId` is emitted with the parent's thread id as its native id and opens
+- [x] Test first: a request under a child's `threadId` is emitted with the parent's thread id as its native id and opens
       a row at the parent session. Allow and Deny answer the child's request, by its token.
-- [ ] Test first: that row leaves when the parent session ends, is closed, or loses its connection, and when the child's
+- [x] Test first: that row leaves when the parent session ends, is closed, or loses its connection, and when the child's
       request is resolved. The same holds after another launch of the client has failed.
-- [ ] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
+- [x] A child of a child resolves to the same session. A thread with no known link to the session opens no row and gets
       no answer; the terminal's prompt still asks. A thread opened with `/new` in the terminal is not one of these: it
       becomes the session's own (task 3.6).
-- [ ] R8 found that Codex sends the child's id. The link comes in an item of the parent thread, before the request:
+- [x] R8 found that Codex sends the child's id. The link comes in an item of the parent thread, before the request:
       `item/completed` of a `collabAgentToolCall` (`senderThreadId`, `receiverThreadIds`), or `item/started` of a
       `subAgentActivity` (`agentThreadId`) when `multi_agent_v2` is on. Codex sends no `thread/started` for a subagent. For
       a request whose link was missed, `thread/read` on its thread gives `parentThreadId`: ask before giving up.
-- [ ] While a subagent waits, the session's own thread can be `idle` (R8). The dot must still say `needs-input` while a
+- [x] While a subagent waits, the session's own thread can be `idle` (R8). The dot must still say `needs-input` while a
       row of the session is open. Test first.
 
 ### Task 3.6: The row follows its terminal to another thread
@@ -456,17 +456,17 @@ thread and for every thread below it, else `null`.
 `/new` in Codex's terminal opens another thread on the same server. A request of that thread is one the operator must
 see, so the row has to be on it before any approval row can be right.
 
-- [ ] First, live on the pinned version: record what the server tells Harnu's connection when the terminal runs `/new`,
+- [x] First, live on the pinned version: record what the server tells Harnu's connection when the terminal runs `/new`,
       and when it runs `/resume`, and how that differs from a subagent's thread. If nothing tells them apart, stop and
       report: a row must never follow a subagent.
-- [ ] Test first: after `/new` the row is bound to the new thread, with one `identity.bound` and no second row. The dot
+- [x] Test first: after `/new` the row is bound to the new thread, with one `identity.bound` and no second row. The dot
       and the footer are the new thread's, and its first turn counts from zero.
-- [ ] Test first: a request of the new thread opens a row at this session, and Allow and Deny answer it. An open request
+- [x] Test first: a request of the new thread opens a row at this session, and Allow and Deny answer it. An open request
       of the thread that was left is dropped, and a late answer to it is refused.
-- [ ] Test first: closing the row and opening it again resumes the new thread. The first prompt is not sent.
-- [ ] Test first: while the new thread works, quitting Harnu and "Restart now" ask first, as for any working session.
-- [ ] Test first: a subagent's thread, and a thread of another session, never move the row.
-- [ ] The host binds a running row to a new native id for this. Today it does not, so the ADR (§4) says when it may, and
+- [x] Test first: closing the row and opening it again resumes the new thread. The first prompt is not sent.
+- [x] Test first: while the new thread works, quitting Harnu and "Restart now" ask first, as for any working session.
+- [x] Test first: a subagent's thread, and a thread of another session, never move the row.
+- [x] The host binds a running row to a new native id for this. Today it does not, so the ADR (§4) says when it may, and
       the known limits L-1 to L-6 are checked again for it.
 
 **A limit to state in the pull request:** Codex says nothing when an answer loses a race (F1 S3). If the operator

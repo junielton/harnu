@@ -209,6 +209,13 @@ Decisions inside the vocabulary:
     that skips it leaves its rows open after the process exits.
   - Emit nothing more for a row once its `launch` or `resume` has thrown. A late `identity.bound` cannot be told apart
     from a session that really moved to a new id.
+  - Give a request of a subagent the native id of the session Harnu runs. Under the subagent's own id nothing ends its
+    row when the session ends. A request whose session is not known opens no row and gets no answer.
+  - Send `sessionCwd`, the folder the session runs in, and the call's own folder as `input.cwd`, links resolved in both.
+    The Inbox then counts the folder as shown only when the two are the same, and the row names it. An adapter that sends
+    no `sessionCwd` keeps the rule of the other clients.
+  - Resolve every open request as `cancelled` when its connection is lost, before any retry. An answer that could not be
+    sent is `expired`, never `allowed` or `denied`.
 
 ### 4. Commands out
 
@@ -338,6 +345,20 @@ row in flight, only the last to fail disarms and releases the row.
 fail, or run and end first. When no launch of the row is left in flight, the host binds the row again to the session
 its live process runs, and that session keeps its pending requests. A failed launch that leaves nothing running
 gives up the binding it made.
+
+**A running row can move to another session of its client** (added by T545 F5). A client's own terminal can open another
+session on the same process: `/new` in Codex. The adapter then emits a second `identity.bound` for the row, and the host
+takes the new id for the running process, so the state, the tokens, the requests and the next resume are the new
+session's. It may do so only when all of this holds:
+
+- the row's own process runs, and no launch of the row is in flight (the host ignores the id otherwise: it is the launch's);
+- the operator opened the session in the row's terminal, and the client says so. A subagent's session, one the client
+  opens for itself and one nobody can place never move a row;
+- no other row holds the session, and the row keeps holding the ones it left until it closes, so two rows never stand
+  for one session.
+
+The adapter resolves the left session's open requests as `cancelled` first. The Inbox does the same for the address that
+was left, and refuses what still comes from it.
 
 **A new row opened again resumes the session it had, when its client names its own sessions** (added by T545 F5). The
 binding is spent when the process ends, so the row keeps the id, and whether the client chose it (`idFromClient`, sent
@@ -643,6 +664,8 @@ from the spike:
   tokens of a turn are counted; §4 says what a new row opened again resumes, and what becomes of a launch whose row
   went away; §6 says which environment a server gets;
   §8 gives `TelemetryReading` a `sessionTokens` and a `turnTokensKnown`.
+- **2026-12-29, T545 F5 (Codex approvals):** §3 adds `sessionCwd` and `reason` to `approval.requested` and says how an
+  adapter tells a subagent's request and a lost connection; §4 says when a running row moves to another session.
 
 ### 11. IPC: rename once, no alias layer
 

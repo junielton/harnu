@@ -14,11 +14,13 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. You still answer Codex's approval prompts in its terminal, and past Codex sessions are not listed yet.
+- Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
+- **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
+- **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
 
 ### Changed
 
-- **Groundwork for agent clients that ask for approvals over their own connection:** a request waits in **Needs you** only while Harnu runs the session that asked. One from a session you closed, or from a start that failed, no longer leaves a row you could still allow. Nothing is visible yet: no client asks this way until Codex CLI support lands.
+- **Groundwork for agent clients that ask for approvals over their own connection:** a request waits in **Needs you** only while Harnu runs the session that asked. One from a session you closed, or from a start that failed, no longer leaves a row you could still allow. Codex CLI is the first client that asks this way.
 
 ### Fixed
 
