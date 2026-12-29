@@ -9,6 +9,7 @@ the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` 
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scenarios.mjs`       | The checks S1 to S10. Writes `results/<date>-run.json` and the JSON-RPC transcripts of Harnu's connection under `results/transcripts/`, scrubbed of paths.           |
 | `recheck.mjs`         | The checks R1 to R8 of T545 F5, against 0.180.0. Each has a home of its own; they run side by side. Writes `<date>-recheck.json`.                                    |
+| `adapter.mjs`         | Harnu's own Codex adapter and server port (bundled from `src/main/`) against the installed Codex: T545 F5, task 2.6. Writes `<date>-adapter.json`.                   |
 | `lib.mjs`             | An isolated Codex home per check, the app-server Harnu starts, the TUI in `tmux`, process bookkeeping.                                                               |
 | `rpc.mjs`             | The JSON-RPC client: request ids, server requests answered later, notifications, a delta counter and the optional delta filter.                                      |
 | `ws-unix.mjs`         | A dependency-free WebSocket client over a Unix socket. `app-server --listen unix://PATH` speaks WebSocket on the socket, not newline-delimited JSON.                 |

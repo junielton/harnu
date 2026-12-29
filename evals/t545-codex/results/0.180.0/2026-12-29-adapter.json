@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-29T13:09:59.418Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "two launches at once get two threads": {
+      "pass": true,
+      "detail": ["01a2c1eb-d4d8-7673-8000-2feca0a24c81", "01a2c1eb-d4f4-7d10-8283-5b4024d2696f"]
+    },
+    "each row is bound once, to its own answer": {
+      "pass": true
+    },
+    "each has a server of its own": {
+      "pass": true,
+      "detail": [
+        {
+          "key": "codex:row-b",
+          "pid": 97005,
+          "holders": 1,
+          "startedAt": 1798549787681
+        },
+        {
+          "key": "codex:row-a",
+          "pid": 97006,
+          "holders": 1,
+          "startedAt": 1798549787681
+        }
+      ]
+    },
+    "only the operator can reach the sockets": {
+      "pass": true,
+      "detail": "700"
+    },
+    "the dot goes idle, working, needs input, working, idle": {
+      "pass": true,
+      "detail": ["idle", "working", "needs-input", "working", "idle"]
+    },
+    "the other row only works": {
+      "pass": true,
+      "detail": ["idle", "working", "idle"]
+    },
+    "the footer counts the turn": {
+      "pass": true,
+      "detail": {
+        "sessionId": "row-a",
+        "cwd": null,
+        "modelId": "",
+        "modelName": "",
+        "costUsd": null,
+        "linesAdded": null,
+        "linesRemoved": null,
+        "durationMs": null,
+        "contextPercent": 0,
+        "contextWindowSize": 258400,
+        "turnTokens": 2028,
+        "exceeds200k": false,
+        "effortLevel": null,
+        "thinkingEnabled": false,
+        "outputStyle": null,
+        "pr": null,
+        "rateLimits": {
+          "fiveHour": null,
+          "sevenDay": null
+        },
+        "updatedAtMs": 1798549789854
+      }
+    },
+    "no server is left after a close and a park": {
+      "pass": true
+    },
+    "and no process": {
+      "pass": true,
+      "detail": []
+    },
+    "and nothing was said about it": {
+      "pass": true,
+      "detail": []
+    },
+    "the parked session is the same thread": {
+      "pass": true
+    },
+    "its terminal shows the history": {
+      "pass": true
+    },
+    "the count so far is no turn": {
+      "pass": true,
+      "detail": {
+        "sessionId": "row-b",
+        "cwd": null,
+        "modelId": "",
+        "modelName": "",
+        "costUsd": null,
+        "linesAdded": null,
+        "linesRemoved": null,
+        "durationMs": null,
+        "contextPercent": 0,
+        "contextWindowSize": 258400,
+        "turnTokens": null,
+        "exceeds200k": false,
+        "effortLevel": null,
+        "thinkingEnabled": false,
+        "outputStyle": null,
+        "pr": null,
+        "rateLimits": {
+          "fiveHour": null,
+          "sevenDay": null
+        },
+        "updatedAtMs": 1798549793065
+      }
+    },
+    "the turn after it counts only its own tokens": {
+      "pass": true,
+      "detail": {
+        "start": {
+          "sessionTokens": 1014,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.39241486068111453
+        },
+        "total": {
+          "sessionTokens": 2032,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.3939628482972136
+        },
+        "turn": 1018
+      }
+    },
+    "interrupt ends the turn": {
+      "pass": true,
+      "detail": ["idle", "working", "idle", "working", "idle"]
+    },
+    "a server that dies is told once": {
+      "pass": true,
+      "detail": [
+        {
+          "t": 1798549795230,
+          "ref": {
+            "harnuSessionId": "row-b",
+            "nativeId": "01a2c1eb-d4f4-7d10-8283-5b4024d2696f"
+          },
+          "at": 1798549795230,
+          "type": "provider.error",
+          "kind": "disconnected"
+        },
+        {
+          "t": 1798549795230,
+          "ref": {
+            "harnuSessionId": "row-b",
+            "nativeId": "01a2c1eb-d4f4-7d10-8283-5b4024d2696f"
+          },
+          "at": 1798549795230,
+          "type": "state.changed",
+          "state": "unknown"
+        }
+      ]
+    },
+    "no server is left at the end": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "launchMs": [619, 621],
+    "tokensRowA": [
+      {
+        "sessionTokens": 0
+      },
+      {
+        "sessionTokens": 1012,
+        "contextWindowSize": 258400,
+        "contextPercent": 0.39164086687306504
+      },
+      {
+        "sessionTokens": 2028,
+        "contextWindowSize": 258400,
+        "contextPercent": 0.39318885448916413
+      }
+    ],
+    "resumeMs": 75,
+    "serverPids": 3
+  }
+}
