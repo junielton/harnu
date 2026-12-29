@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-29T20:56:02.382Z",
+  "date": "2026-12-29T21:13:49.531Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "Deny is told as denied": {
@@ -8,14 +8,21 @@
     "a file change shows its file and its text": {
       "pass": true,
       "detail": {
-        "add $OUTSIDE/change.txt": "spike 7\n"
+        "add $OUTSIDE/change.txt": "spike 5\n"
       }
+    },
+    "a cut connection drops the row": {
+      "pass": true
+    },
+    "a click after it allows nothing": {
+      "pass": true,
+      "detail": "expired"
     },
     "a subagent’s request is its parent session’s": {
       "pass": true,
       "detail": {
         "harnuSessionId": "subagent",
-        "nativeId": "01a2c396-7caa-74b1-9a07-5e92799f9441"
+        "nativeId": "01a2c3a6-c444-7050-acec-b4faf8e8cce0"
       }
     },
     "its dot says needs input": {
@@ -28,16 +35,13 @@
     "Allow writes the file": {
       "pass": true
     },
-    "a cut connection drops the row": {
+    "a server that dies drops the row": {
       "pass": true
     },
-    "a click after it allows nothing": {
+    "and a click then allows nothing": {
       "pass": true
     },
     "and the subagent’s command runs": {
-      "pass": true
-    },
-    "a server that dies drops the row": {
       "pass": true
     },
     "once connected again the request opens a row of its own": {
@@ -99,10 +103,13 @@
       "pass": true,
       "detail": {
         "harnuSessionId": "follow",
-        "nativeId": "01a2c396-86b6-7b83-a8a0-e2c265f3250d"
+        "nativeId": "01a2c3a6-cf26-7ce2-92d1-7429783c1200"
       }
     },
     "and the dot follows it": {
+      "pass": true
+    },
+    "Allow answers the new thread’s request": {
       "pass": true
     },
     "its command runs, the left one does not": {
@@ -113,7 +120,7 @@
     },
     "and the first prompt is not sent again": {
       "pass": true,
-      "detail": "\n  >_ OpenAI Codex (v0.180.0)\n     $SPIKE/proj\n\n\n› hello again\n\n\n• ok\n\n  Worked for <1s • 17:55\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE/proj · proj\n  ← for agents · ? for shortcuts\n"
+      "detail": "\n  >_ OpenAI Codex (v0.180.0)\n     $SPIKE/proj\n\n\n› hello again\n\n\n• ok\n\n  Worked for <1s • 18:13\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n› Ask Codex to do anything\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  spike-mock default · $SPIKE/proj · proj\n  ← for agents · ? for shortcuts\n"
     },
     "and closing the session leaves its command not run": {
       "pass": true
@@ -122,18 +129,18 @@
       "pass": true,
       "detail": {
         "bound": [
-          "01a2c396-7caa-7900-a6cd-0a9bedf02a74",
-          "01a2c396-86b6-7b83-a8a0-e2c265f3250d",
-          "01a2c396-7caa-7900-a6cd-0a9bedf02a74"
+          "01a2c3a6-c479-7fe2-8ac5-e5a39ded505a",
+          "01a2c3a6-cf26-7ce2-92d1-7429783c1200",
+          "01a2c3a6-c479-7fe2-8ac5-e5a39ded505a"
         ],
-        "first": "01a2c396-7caa-7900-a6cd-0a9bedf02a74"
+        "first": "01a2c3a6-c479-7fe2-8ac5-e5a39ded505a"
       }
     },
     "whose waiting request opens a row": {
       "pass": true,
       "detail": {
         "harnuSessionId": "follow",
-        "nativeId": "01a2c396-7caa-7900-a6cd-0a9bedf02a74"
+        "nativeId": "01a2c3a6-c479-7fe2-8ac5-e5a39ded505a"
       }
     },
     "that Deny answers": {
@@ -148,15 +155,15 @@
   },
   "facts": {
     "change": {
-      "add $OUTSIDE/change.txt": "spike 7\n"
+      "add $OUTSIDE/change.txt": "spike 5\n"
     },
     "request": {
-      "t": 1798577750468,
+      "t": 1798578817560,
       "ref": {
         "harnuSessionId": "allow",
-        "nativeId": "01a2c396-7ca9-7a62-ab4b-853086dd2957"
+        "nativeId": "01a2c3a6-c444-71e2-8948-2029f062942a"
       },
-      "at": 1798577750468,
+      "at": 1798578817560,
       "type": "approval.requested",
       "requestId": "1",
       "tool": "shell",
@@ -190,11 +197,11 @@
         "fiveHour": null,
         "sevenDay": null
       },
-      "updatedAtMs": 1798577754967
+      "updatedAtMs": 1798578822088
     },
     "resumeScreen": [
       "• ok",
-      "  Worked for <1s • 17:55",
+      "  Worked for <1s • 18:13",
       "› SLOW 1500 ; ESC touch left.txt",
       "    ▸ 2 tool calls · Running touch left.txt",
       "  Would you like to run the following command?",

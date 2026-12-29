@@ -251,7 +251,7 @@ try {
   await adapter.release({ harnuSessionId: 'row-b' }, 'stop')
   check('no server is left at the end', port.servers().length === 0)
   check(
-    'and no process',
+    'and no process after the last one',
     (await processesOf(d.root, pids)).length === 0,
     await processesOf(d.root, pids)
   )

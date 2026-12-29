@@ -129,7 +129,7 @@ const scenarios = {
     process.kill(server.pid, 'SIGKILL')
     await until('the row to go', () => s.gone(q.requestId))
     check('a server that dies drops the row', s.gone(q.requestId) === 'cancelled')
-    check('a click after it allows nothing', (await s.answer(q, 'allow-once')) !== 'allowed')
+    check('and a click then allows nothing', (await s.answer(q, 'allow-once')) !== 'allowed')
   },
   async subagent() {
     const s = await session('subagent')
@@ -181,7 +181,7 @@ const scenarios = {
     const q = await s.request()
     check('a request of the new thread is the row’s', q.ref.nativeId === next, q.ref)
     check('and the dot follows it', states('follow').at(-1) === 'needs-input')
-    check('Allow answers it', (await s.answer(q, 'allow-once')) === 'allowed')
+    check('Allow answers the new thread’s request', (await s.answer(q, 'allow-once')) === 'allowed')
     await s.ended(n + 1)
     check('its command runs, the left one does not', inProj('next.txt') && !inProj('left.txt'))
     await until('the count', () => footer('follow')?.turnTokens > 0)
