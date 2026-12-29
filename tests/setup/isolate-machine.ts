@@ -13,8 +13,9 @@
  * included, so it is left alone. A test that needs one of these values sets it itself.
  */
 import { mkdtempSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { realTmpdir } from '../helpers/tmp'
 
 if (!process.env.HARNU_WITH_CLI && !process.env.HARNU_WITH_CLI_LIVE) {
   // Electron downloads its binary on first `require`: keep the real download cache, which CI
@@ -27,7 +28,7 @@ if (!process.env.HARNU_WITH_CLI && !process.env.HARNU_WITH_CLI_LIVE) {
     process.env.electron_config_cache ??= join(caches, 'electron')
   }
 
-  const home = mkdtempSync(join(process.env.HARNU_TEST_TMP_ROOT ?? tmpdir(), 'home-'))
+  const home = mkdtempSync(join(process.env.HARNU_TEST_TMP_ROOT ?? realTmpdir(), 'home-'))
 
   // Unset, these fall back to the home folder.
   for (const name of ['SHELL', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']) {
