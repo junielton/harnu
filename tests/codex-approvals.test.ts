@@ -161,6 +161,38 @@ describe('a file change', () => {
     expect(row.toolInput).toMatchObject({ grantRoot: '/etc', until: 'forever' })
   })
 
+  it('shows what Harnu does not know inside one change', () => {
+    const odd = {
+      path: '/x',
+      kind: { type: 'update', move_path: null, mode: '0777' },
+      diff: '@@',
+      sudo: true,
+      note: null
+    }
+    const { toolInput } = rowOf(request(), withChanges([ADD, odd]))
+    expect(toolInput).toEqual({
+      [`add ${CWD}/a.txt`]: 'hello\n',
+      'update /x': '@@',
+      'update /x: kind.mode': '0777',
+      'update /x: sudo': 'true'
+    })
+  })
+
+  it('no name hides another', () => {
+    const { toolInput } = rowOf(
+      request({ [`add ${CWD}/a.txt`]: 'top' }),
+      withChanges([ADD, { ...(ADD as object), sudo: 1 }, { ...(ADD as object), sudo: 2 }])
+    )
+    expect(Object.values(toolInput).sort()).toEqual([
+      '1',
+      '2',
+      'hello\n',
+      'hello\n',
+      'hello\n',
+      'top'
+    ])
+  })
+
   it.each([
     ['no item was seen', none],
     ['its list is empty', withChanges([])],
@@ -210,6 +242,16 @@ describe('the changes of an item', () => {
     expect(textOf(items, 'thr-1')).toBe('new')
   })
 
+  it('that can no longer be shown take the ones before with them', () => {
+    const items = createItemChanges()
+    items.note(started('thr-1', 'call_9', 'old'))
+    items.note({
+      method: 'item/fileChange/patchUpdated',
+      params: { ...ids, changes: [change('/x', { type: 'link' }, 'new')] }
+    })
+    expect(items.of('thr-1', 'call_9')).toBeNull()
+  })
+
   it.each([
     ['its end', { method: 'item/completed', params: { ...ids, item: { id: 'call_9' } } }],
     ['the end of its turn', { method: 'turn/completed', params: { ...ids, turn: {} } }]
@@ -238,6 +280,21 @@ describe('a permission request', () => {
     expect(JSON.parse(row.toolInput.network)).toEqual(PERMISSIONS.network)
     expect(JSON.parse(row.toolInput.fileSystem)).toEqual(PERMISSIONS.fileSystem)
     expect(rowOf(request({ permissions: { network: { enabled: true } } })).view).toBe('part')
+  })
+
+  it('needs opening also when it asks for one thing, in the session’s own folder', () => {
+    const row = rowOf(request({ permissions: { network: { enabled: true } } }))
+    expect(Object.keys(row.toolInput)).toEqual(['cwd', 'network'])
+    expect(row.view).toBe('part')
+  })
+
+  it('shows a key Harnu does not know, also one named like a permission or the folder', () => {
+    const { toolInput } = rowOf(
+      request({ until: 'forever', network: 'all', permissions: { ...PERMISSIONS, cwd: '/etc' } })
+    )
+    expect(toolInput).toMatchObject({ cwd: CWD, until: 'forever' })
+    expect(Object.values(toolInput)).toEqual(expect.arrayContaining(['all', '"/etc"']))
+    expect(JSON.parse(toolInput.network)).toEqual(PERMISSIONS.network)
   })
 
   it('shows a permission Harnu does not know', () => {

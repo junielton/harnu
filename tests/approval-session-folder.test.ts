@@ -28,6 +28,18 @@ describe('the folder of a call', () => {
     expect(view({ command: 'ls', cwd: '' }, '')).toBe('part')
   })
 
+  it.each([['.'], ['work/example-web'], ['~/example-web']])(
+    'a folder that is not absolute (%s) is never the session’s own',
+    (cwd) => {
+      expect(view({ command: 'ls', cwd }, cwd)).toBe('part')
+    }
+  )
+
+  it('a Windows folder is absolute too', () => {
+    const own = 'C:\\work\\example-web'
+    expect(view({ command: 'ls', cwd: own }, own)).toBe('whole')
+  })
+
   it('the rest of the call still counts', () => {
     expect(view({ command: 'ls', cwd: OWN, kind: 'writeStdin' }, OWN)).toBe('part')
   })

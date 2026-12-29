@@ -429,6 +429,18 @@ describe('event rows from the router', () => {
       expect(pending()).toEqual([])
     })
 
+    it('and one that was refused opens none when the client takes answers later', async () => {
+      await swap({}, { answersApprovals: false })
+      ask()
+      await swap({})
+      routeAdapterEvent(P, requested('row-1', 't-1', '8'))
+      bind('row-2', 't-2') // what waits is judged again
+      expect(pending()).toHaveLength(1)
+      expect(await respond({ requestId: pending()[0].requestId, decision: 'allow' })).toEqual({
+        ok: true
+      })
+    })
+
     it('for a client not probed yet, and the sink never probes it', async () => {
       const probe = vi.fn(async () => {
         throw new Error('probed')

@@ -1,0 +1,65 @@
+/** A character nobody can see is shown as an escape; text people write stays as it is (T545 F5). */
+import { describe, expect, it } from 'vitest'
+import { hasHiddenChars, visibleText } from '../src/shared/visible-text'
+
+describe('a character nobody can see', () => {
+  it.each([
+    ['a right-to-left override', '\u202e', '202E'],
+    ['its end', '\u202c', '202C'],
+    ['an isolate', '\u2066', '2066'],
+    ['a right-to-left mark', '\u200f', '200F'],
+    ['the Arabic letter mark', '\u061c', '061C'],
+    ['a zero-width space', '\u200b', '200B'],
+    ['a zero-width joiner in a word', '\u200d', '200D'],
+    ['a word joiner', '\u2060', '2060'],
+    ['a byte order mark', '\ufeff', 'FEFF'],
+    ['a soft hyphen', '\u00ad', 'AD'],
+    ['a combining grapheme joiner', '\u034f', '34F'],
+    ['a variation selector with no emoji', '\ufe0f', 'FE0F'],
+    ['a tag letter', '\u{e0061}', 'E0061'],
+    ['a Hangul filler', '\u3164', '3164'],
+    ['an empty braille cell', '\u2800', '2800'],
+    ['a space that is not one', '\u00a0', 'A0'],
+    ['a line separator', '\u2028', '2028'],
+    ['an escape', '\u001b', '1B'],
+    ['a backspace', '\b', '8'],
+    ['a carriage return', '\r', 'D'],
+    ['a C1 control', '\u0085', '85'],
+    ['half a character', '\ud800', 'D800']
+  ])('is shown: %s', (_, char, code) => {
+    expect(hasHiddenChars(`a${char}b`)).toBe(true)
+    expect(visibleText(`a${char}b`)).toBe(`a\\u{${code}}b`)
+  })
+
+  it('every one of them, wherever it is', () => {
+    expect(visibleText('\u202e\u202ex\u200b')).toBe('\\u{202E}\\u{202E}x\\u{200B}')
+  })
+})
+
+describe('what people write stays as it is', () => {
+  it.each([
+    ['plain text', 'sh -c \'rm -rf ./build\' && echo "$HOME"'],
+    ['newlines and tabs', 'a\n\tb\n'],
+    ['accents, also combining ones', 'São João, café, cafe\u0301'],
+    ['Arabic and Hebrew', 'مرحبا بالعالم שלום עולם'],
+    ['a pointed Hebrew word and an Arabic verse sign', 'שָׁלוֹם \u06dd'],
+    ['Hindi, Thai and Chinese', 'नमस्ते สวัสดี 你好,世界'],
+    ['emoji', '👍 ❤️ 👩‍💻 👨‍👩‍👧 👍🏽 🏳️‍🌈 🇧🇷 1️⃣ 🏴󠁧󠁢󠁥󠁮󠁧󠁿'],
+    ['an escape someone typed', 'printf "\\u{202E}"'],
+    ['nothing', '']
+  ])('%s', (_, text) => {
+    expect(hasHiddenChars(text)).toBe(false)
+    expect(visibleText(text)).toBe(text)
+  })
+
+  it('an emoji does not hide what stands beside it', () => {
+    expect(visibleText('👩‍💻\u200d')).toBe('👩‍💻\\u{200D}')
+  })
+})
+
+it('256 KiB takes no time to speak of', () => {
+  const text = 'const señal = "👩‍💻"; // \u200b\n'.repeat(9_000)
+  const from = performance.now()
+  visibleText(text)
+  expect(performance.now() - from).toBeLessThan(1_000)
+})

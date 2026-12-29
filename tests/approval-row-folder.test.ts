@@ -59,6 +59,11 @@ describe('the folder line', () => {
     expect(folder(w)).toBe('codex did not say which folder this runs in.')
   })
 
+  it('never calls a folder that is not absolute the session’s own', () => {
+    const w = mountRow({ cwd: '.', sessionCwd: '.', toolInput: { command: 'ls', cwd: '.' } })
+    expect(folder(w)).toBe("Folder: . (not this session's)")
+  })
+
   it('is the same line once the call is open, and the only place that names it', async () => {
     const w = mountRow({ cwd: '/etc', toolInput: { command: 'ls', cwd: '/etc' }, view: 'part' })
     const closed = folder(w)

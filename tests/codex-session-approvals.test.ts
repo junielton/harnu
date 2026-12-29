@@ -80,6 +80,54 @@ describe('a request', () => {
     }
   })
 
+  it('shows where a link in the command’s folder leads', async () => {
+    const root = mkdtempSync(join(realTmpdir(), 'codex-links-'))
+    try {
+      for (const d of ['own', 'other']) mkdirSync(join(root, d))
+      symlinkSync(join(root, 'other'), join(root, 'own', 'link'))
+      await h.adapter.launch(launchReq('row-2', join(root, 'own')))
+      script(h.codex.started[1]).askCommand(0, 'thr-2', { cwd: join(root, 'own', 'link') })
+      await asked()
+      expect(rows()[0].input).toMatchObject({ cwd: join(root, 'other') })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each([['.'], ['src']])(
+    'a folder that is not absolute (%s) stays as Codex said it',
+    async (cwd) => {
+      s.askCommand(0, 'thr-1', { cwd })
+      await asked()
+      expect(rows()[0].input).toMatchObject({ cwd })
+    }
+  )
+
+  it('that comes before the session is told is told after it', async () => {
+    h.codex.on('thread/name/set', (c) => {
+      script(c.server).askCommand(0, 'thr-2')
+      c.reply({})
+    })
+    await h.adapter.launch(launchReq('row-2', CWD))
+    await asked()
+    const order = h.events
+      .filter((e) => e.ref?.nativeId === 'thr-2')
+      .map((e) => e.type)
+      .filter((t) => t === 'identity.bound' || t === 'approval.requested')
+    expect(order).toEqual(['identity.bound', 'approval.requested'])
+  })
+
+  it('sent again on the same connection has one row, the new one', async () => {
+    s.askCommand(0, 'thr-1')
+    const first = await asked()
+    s.askCommand(0, 'thr-1')
+    const second = await asked(2)
+    expect(gone()).toEqual([`${first}:cancelled`])
+    expect(await answer(first, 'allow-once')).toBe('expired')
+    expect(await answer(second, 'allow-once')).toBe('allowed')
+    expect(s.answers()).toEqual([[0, { decision: 'accept' }]])
+  })
+
   it('one settled before it could be told is never told', async () => {
     s.askCommand(0, 'thr-1')
     s.resolved(0, 'thr-1')
