@@ -220,6 +220,12 @@ describe('launch', () => {
     expect(events).toEqual([])
   })
 
+  it('refuses a tool policy: Harnu cannot hold Codex to one', async () => {
+    const toolPolicy = { rules: [] }
+    expect(await failure(adapter.launch(req('row-1', { toolPolicy })))).toContain('tool policy')
+    expect(codex.started).toHaveLength(0)
+  })
+
   it('without Codex installed it says how to get it', async () => {
     await setup({ prober: { resolveCommand: async () => null } })
     expect(await failure(adapter.launch(req('row-1')))).toMatch(
@@ -527,6 +533,56 @@ describe('a lost connection', () => {
     expect(server.frames.at(-1)?.params).toEqual({ threadId: 'thr-1', excludeTurns: true })
     server.notify(...statusNote('thr-1', 'idle'))
     expect(statesOf('row-1').at(-1)).toBe('idle')
+  })
+
+  const turnStarts = (): void => {
+    server.notify('turn/started', { threadId: 'thr-1', turn: { id: 'turn-7' } })
+    server.notify(...statusNote('thr-1', 'active', []))
+  }
+
+  it('a turn that failed meanwhile is told: its reason will not come', async () => {
+    turnStarts()
+    codex.on('thread/resume', (c) => c.reply(codex.threadAnswer('thr-1', { type: 'systemError' })))
+    server.dropConnections()
+    await vi.waitFor(() => expect(statesOf('row-1').at(-1)).toBe('failed'))
+    expect(ofRow('row-1').filter((e) => e.type === 'provider.error')).toMatchObject([
+      { kind: 'unknown' }
+    ])
+  })
+
+  it('a turn that ended meanwhile is over: nothing to interrupt, and a later error is told', async () => {
+    turnStarts()
+    server.dropConnections()
+    await vi.waitFor(() => expect(statesOf('row-1').at(-1)).toBe('idle'))
+    const sent = server.frames.length
+    await adapter.interrupt!({ harnuSessionId: 'row-1' })
+    expect(server.frames).toHaveLength(sent)
+    server.notify(...statusNote('thr-1', 'systemError'))
+    expect(statesOf('row-1').at(-1)).toBe('failed')
+  })
+
+  it('that drops again while it joins is joined by the next one', async () => {
+    let drops = 1
+    codex.on('thread/resume', (c) => {
+      if (drops-- > 0) return server.dropConnections()
+      c.reply(codex.threadAnswer('thr-1', { type: 'active', activeFlags: [] }))
+    })
+    server.dropConnections()
+    await vi.waitFor(() => expect(statesOf('row-1')).toEqual(['idle', 'working']))
+    expect(ofRow('row-1').filter((e) => e.type === 'provider.error')).toEqual([])
+  })
+
+  it('that drops at every join is given up, once', async () => {
+    let joins = 0
+    codex.on('thread/resume', () => {
+      joins++
+      server.dropConnections()
+    })
+    server.dropConnections()
+    await vi.waitFor(() => expect(statesOf('row-1').at(-1)).toBe('unknown'))
+    await tick(20)
+    expect(joins).toBe(5)
+    expect(ofRow('row-1').filter((e) => e.type === 'provider.error')).toHaveLength(1)
   })
 
   it('that cannot join again is told once', async () => {
