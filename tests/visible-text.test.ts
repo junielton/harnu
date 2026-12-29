@@ -40,7 +40,7 @@ describe('what people write stays as it is', () => {
   it.each([
     ['plain text', 'sh -c \'rm -rf ./build\' && echo "$HOME"'],
     ['newlines and tabs', 'a\n\tb\n'],
-    ['accents, also combining ones', 'São João, café, cafe\u0301'],
+    ['accents, also combining ones', 'Ångström, naïve café, cafe\u0301'],
     ['Arabic and Hebrew', 'مرحبا بالعالم שלום עולם'],
     ['a pointed Hebrew word and an Arabic verse sign', 'שָׁלוֹם \u06dd'],
     ['Hindi, Thai and Chinese', 'नमस्ते สวัสดี 你好,世界'],
