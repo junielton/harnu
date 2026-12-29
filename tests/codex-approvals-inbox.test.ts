@@ -261,6 +261,33 @@ describe('a row goes, and no click answers it', () => {
   })
 })
 
+describe('a session restarted with a request open', () => {
+  /** The host starts the session again before the old terminal has told its end. */
+  it.each([
+    ['while the new one opens', true],
+    ['once the new one runs', false]
+  ])('its row goes, the old terminal ending %s', async (_, early) => {
+    const p = await open()
+    p.s.askCommand(3, p.thread, own())
+    const [row] = await shown(1)
+    h.listeners.get('pty:destroy')!({}, p.ptyId)
+    const again = open(p.row, p.thread)
+    if (early) p.exit()
+    const next = await again
+    p.exit()
+    await tick(20)
+    expect(list()).toEqual([])
+    expect(await click(row.requestId, 'allow')).toMatchObject({ ok: false })
+    expect(p.s.answers()).toEqual([])
+    // And the new one's request is its own.
+    next.s.askCommand(3, next.thread, own())
+    const [fresh] = await shown(1)
+    expect(await click(fresh.requestId, 'deny')).toMatchObject({ ok: true })
+    expect(next.s.answers()).toEqual([[3, { decision: 'decline' }]])
+    expect(p.s.answers()).toEqual([])
+  })
+})
+
 describe('/new in the terminal', () => {
   it('its requests open rows at this session, and the click goes to them', async () => {
     const p = await open()

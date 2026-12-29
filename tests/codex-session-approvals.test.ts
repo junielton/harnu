@@ -193,6 +193,15 @@ describe('a lost connection', () => {
     expect(s.answers()).toEqual([[0, { decision: 'decline' }]])
   })
 
+  it('letting go of the session takes its rows, and says nothing of its state', async () => {
+    s.askCommand(0, 'thr-1')
+    await asked()
+    const before = h.states().length
+    void h.adapter.release(REF, 'stop')
+    expect(gone()).toEqual(['1:cancelled'])
+    expect(h.states()).toHaveLength(before)
+  })
+
   it('letting go of the session answers nothing', async () => {
     s.askCommand(0, 'thr-1')
     await asked()

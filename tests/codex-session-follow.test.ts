@@ -306,6 +306,24 @@ describe('/resume and /fork', () => {
     expect(boundTo()).toEqual(['thr-1', 'old-2'])
   })
 
+  it('a subagent opened while a thread is looked up does not undo the move', async () => {
+    known['old-1'] = {}
+    known['kid-1'] = { parentThreadId: 'thr-1' }
+    let answer = (): void => {}
+    h.codex.on('thread/read', (c) => {
+      const id = String(c.params.threadId)
+      const go = (): void => c.reply({ thread: { id, ephemeral: false, ...known[id] } })
+      if (id === 'old-1') answer = go
+      else go()
+    })
+    s.opened('old-1')
+    s.opened('kid-1')
+    await tick()
+    answer()
+    await joined('old-1')
+    expect(boundTo()).toEqual(['thr-1', 'old-1'])
+  })
+
   it('back to the thread the row is on cancels a move that is being looked up', async () => {
     known['old-1'] = {}
     s.opened('old-1')
