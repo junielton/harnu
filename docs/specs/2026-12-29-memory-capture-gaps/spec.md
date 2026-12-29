@@ -45,6 +45,7 @@ Request atoms:
 - R-7 Paths can be left out of capture (row R28).
 - R-8 A user who deletes on purpose can still make the kept text disappear.
 - R-9 The mask raises no false alarm on ordinary prose and code.
+- R-10 What Claude answered to a typed prompt can be found again (row R15, the search spec).
 
 ### Earlier decisions reopened
 
@@ -56,18 +57,18 @@ Request atoms:
 
 ### What already exists
 
-| work                               | verdict            | why                                                                                               |
-| ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------- |
-| PR #708 (memory upgrade)           | reused             | It is this branch's head; every line cited is from it.                                            |
-| PR #55 (T450 secret scrubber spec) | untouched          | A mod that masks before the transcript is stored. It shares the shape list, no file.              |
-| PR #690, #528, #653                | untouched          | No capture file among their files. New records here carry no Claude-only field.                   |
-| BUG-312 (rare secret shapes)       | superseded in part | "One pass is enough" moves into S-1. The rest stays on the card.                                  |
-| BUG-365, BUG-375, BUG-250, BUG-367 | untouched          | Not needed to close a row. Slash commands are not typed turns, so BUG-367's polls gain no digest. |
-| T857 (redact, do not drop)         | reused             | Already in the code.                                                                              |
-| T196 (seed memory from git)        | untouched          | History from the repository, not from sessions.                                                   |
-| specs t192, t193                   | untouched          | Search and lifecycle.                                                                             |
-| spec t195                          | superseded         | Already marked so; its "commit only" gate is not what the code does.                              |
-| spec "memory search by meaning"    | agreed seam        | Being written beside this one; it owns search. S-4 adds `command-log v1`; the second rebases.     |
+| work                               | verdict            | why                                                                                                |
+| ---------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| PR #708 (memory upgrade)           | reused             | It is this branch's head; every line cited is from it.                                             |
+| PR #55 (T450 secret scrubber spec) | untouched          | A mod that masks before the transcript is stored. It shares the shape list, no file.               |
+| PR #690, #528, #653                | untouched          | No capture file among their files. New records here carry no Claude-only field.                    |
+| BUG-312 (rare secret shapes)       | superseded in part | "One pass is enough" moves into S-1. The rest stays on the card.                                   |
+| BUG-365, BUG-375, BUG-250, BUG-367 | untouched          | Not needed to close a row. Slash commands are not typed turns, so BUG-367's polls gain no digest.  |
+| T857 (redact, do not drop)         | reused             | Already in the code.                                                                               |
+| T196 (seed memory from git)        | untouched          | History from the repository, not from sessions.                                                    |
+| specs t192, t193                   | untouched          | Search and lifecycle.                                                                              |
+| spec t195                          | superseded         | Already marked so; its "commit only" gate is not what the code does.                               |
+| spec "memory search by meaning"    | agreed seam        | It owns search; this spec owns every written record: S-3 keeps `reply`, S-4 adds `command-log v1`. |
 
 ## Goals
 
@@ -81,7 +82,8 @@ Request atoms:
 
 - NG-1 Pages already on disk are neither rewritten nor masked when `memory_read` or `memory_query`
   returns them (R-1; D-8).
-- NG-2 No assistant replies and no output of tools other than Bash is kept (R-4; D-5).
+- NG-2 No output of tools other than Bash is kept, and of what Claude wrote only the last reply to
+  each typed prompt (S-3) (R-4, R-10; D-5).
 - NG-3 No scan for random-looking strings with no name or prefix (R-1, R-9); ai-memory declares the same.
 - NG-4 No change to ranking or matching of past text (R-4): the search spec owns it.
 - NG-5 Path rules do not filter prose: typed prompts and answers are not path-filtered (R-7).
@@ -94,19 +96,26 @@ subjects; kept text of a folder the operator switched off.
 
 ## Slices
 
-Order: **S-1 first** (every other slice uses its mask). Then two lanes that share no code file and
-run in parallel: **S-2 → S-5** and **S-3 → S-4**. Then **S-6** (after S-4) and **S-7** (after S-4 and
-S-5), also in parallel. `CHANGELOG.md`, `docs/user/project-memory.md` and the marker of
-`docs/harnu-features.md` are appended by several slices; the later one rebases.
+Order: **S-1 first** (every other slice uses its mask). Then two lanes, **S-2 → S-5** and
+**S-3 → S-4**, then **S-6**, **S-7** and **S-8**. Waits across specs are in
+`docs/plans/2026-12-29-memory-chapter-6.md`. No slice edits `CHANGELOG.md`, `docs/harnu-features.md`
+or `docs/user/`: a slice with something to say there also adds
+`docs/plans/memory-chapter-6-fragments/C-S-<n>.md`, and the chapter's docs slice writes them. Every
+string and `design.md` rule comes from the first-use spec's S-1; a string it could not know is added
+by the slice that needs it and said in its report. Both locale
+files are then always allowed to it.
 
 ### S-1 · One mask on every copy
 
 One exported `maskCapture` (the narrow mask, then the wide one), used at every place that copies
-transcript or git text into memory, state, an injected block or a consolidation input.
+transcript or git text into memory, state, an injected block or a consolidation input. The injected
+boot block is rendered by `renderBootBlock` in `handoff-core.ts` (body, prompt rows, branch names),
+so `handoff-injection.ts` needs no edit. It raises
+`PROMPT_INDEX_SCHEMA` to 5.
 
 - depends-on: —
 - substrate: worktree
-- files-may-touch: `src/main/mcp/secret-patterns.ts`, `src/main/mcp/prompt-mask-core.ts`, `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/digest-core.ts`, `src/main/mcp/digest-transcript.ts`, `src/main/mcp/digest-engine.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `src/main/handoff-injection.ts`, `src/main/memory-digest.ts`, `src/main/memory-runner/core.ts`, `tests/capture-mask.test.ts`, `tests/digest-redaction.test.ts`, `tests/secret-patterns.test.ts`, `tests/memory-prompt-mask.test.ts`
+- files-may-touch: `src/main/mcp/secret-patterns.ts`, `src/main/mcp/prompt-mask-core.ts`, `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/digest-core.ts`, `src/main/mcp/digest-transcript.ts`, `src/main/mcp/digest-engine.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `src/main/memory-digest.ts`, `src/main/memory-runner/core.ts`, `tests/capture-mask.test.ts`, `tests/digest-redaction.test.ts`, `tests/secret-patterns.test.ts`, `tests/memory-prompt-mask.test.ts`
 - produces: capture-mask
 - consumes: —
 - acs: AC-1, AC-2, AC-3, AC-4
@@ -150,7 +159,7 @@ leaves a `brief` or `local only` page out, as it leaves an old page with no sign
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/mcp/digest-core.ts`, `src/main/mcp/digest-transcript.ts`, `src/main/mcp/digest-engine.ts`, `src/main/mcp/digest-import.ts`, `src/main/mcp/digest-state.ts`, `src/main/gc/gc-orphan-digest.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `src/main/memory-runner/runtime.ts`, `tests/mcp-digest-core.test.ts`, `tests/digest-engine.test.ts`, `tests/memory-import.test.ts`, `tests/gc-orphans-digest.test.ts`, `docs/harnu-features.md`
+- files-may-touch: `src/main/mcp/digest-core.ts`, `src/main/mcp/digest-transcript.ts`, `src/main/mcp/digest-engine.ts`, `src/main/mcp/digest-import.ts`, `src/main/mcp/digest-state.ts`, `src/main/gc/gc-orphan-digest.ts`, `src/main/mcp/handoff-core.ts`, `src/main/memory-handoff.ts`, `src/main/memory-runner/runtime.ts`, `tests/mcp-digest-core.test.ts`, `tests/digest-engine.test.ts`, `tests/memory-import.test.ts`, `tests/gc-orphans-digest.test.ts`, `src/main/mcp/digest-io.ts`, `src/main/memory-digest.ts`
 - produces: digest-gate
 - consumes: capture-mask
 - gated-by: D-1, D-2
@@ -163,19 +172,23 @@ has such records, and answers from them without marking itself stale. The prompt
 and `PROMPT_INDEX_SCHEMA` to 6: present transcripts are read again from the start, kept records are
 masked again, never dropped. A file that does not parse is set aside, never overwritten. A build only
 visits repositories that still list sessions, so the first build after start, and after a switch
-changes, also visits every kept file and erases what is off. The Memory pane gets one row under the
-timeline, only when something is kept: "{n} deleted sessions are still searchable · **Forget**", with
-an inline **Forget / Cancel**. It sits in the foot below the scroll body, so nothing moves.
-`design.md` §6 "Memory pane" gains it. One **Forget** per repository; the user guide says which folder
-to delete for a repository that was moved or removed.
+changes, also visits every kept file and erases what is off. **Forget** and the count of kept sessions are calls of the prompt index, one repository each
+(S-8 puts them on screen); the user guide says which folder to delete for a repository that was moved
+or removed.
+
+**The reply.** A kept prompt record gains `reply`: the last main-chain assistant text before the next
+typed prompt, masked by `maskCapture` and then cut at 2,000 characters. It is kept, masked again and
+erased with its prompt, by the same Forget and the same switch. Nothing reads it here: the search
+spec's S-5 does, and its D-4 decides whether it is written at all. In this repo that is 1,852
+replies, 1.9 MB beside 1.2 MB of prompts.
 
 - depends-on: S-1
 - substrate: worktree
-- files-may-touch: `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/prompt-index.ts`, `src/main/memory-ipc.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryPane.vue`, `src/renderer/src/components/MemoryKeptStrip.vue`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `design.md`, `tests/memory-prompt-index.test.ts`, `tests/memory-kept-strip.test.ts`
+- files-may-touch: `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/prompt-index.ts`, `tests/memory-prompt-index.test.ts`, `tests/memory-kept-forget.test.ts`
 - produces: kept-records
 - consumes: capture-mask
 - gated-by: D-3, D-4
-- acs: AC-9, AC-10, AC-11
+- acs: AC-9, AC-10, AC-20
 
 ### S-4 · What a command printed
 
@@ -194,11 +207,14 @@ part of it is `env` or `printenv` alone, `export -p` or `kubectl get secret`. Pa
 `;` and `&` separate. The list is the second line of defence; the mask is the first.
 
 `memory_query` gains `commands: [{ sessionId, at, command, output, failed }]`, at most 3, newest
-first, none with `prompts: false` or `scope: "global"`.
+first, none with `prompts: false` or `scope: "global"`, and none for a session that gets no prompt
+search (`reader`, `worker` and `verifier` of the every-session spec's S-2). The tool's description belongs to the search
+spec's S-1, which writes this spec's sentence, verbatim: "Past shell commands and their output come
+back under `commands`."
 
 - depends-on: S-3
 - substrate: worktree
-- files-may-touch: `src/main/mcp/command-log.ts`, `src/main/mcp/prompt-index.ts`, `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/mcp/tool-catalog.ts`, `src/main/memory-ipc.ts`, `tests/command-log.test.ts`, `tests/memory-prompt-index.test.ts`, `docs/harnu-features.md`
+- files-may-touch: `src/main/mcp/command-log.ts`, `src/main/mcp/prompt-index.ts`, `src/main/mcp/prompt-index-core.ts`, `src/main/mcp/memory-store.ts`, `src/main/mcp/tool-handlers.ts`, `src/main/memory-ipc.ts`, `tests/command-log.test.ts`, `tests/memory-prompt-index.test.ts`
 - produces: command-log
 - consumes: kept-records, capture-mask
 - gated-by: D-5, D-6
@@ -209,11 +225,12 @@ first, none with `prompts: false` or `scope: "global"`.
 At app start, before the digest engine writes anything, Harnu notes each listed repository whose
 memory holds no digest page. For each, once, it imports the 25 newest sessions that pass the gate
 through the existing importer, marked `· local only ·`, **without** `requested`, so a session that
-ran while its folder was off stays out. No model call, one Activity notice that names the Memory pane.
+ran while its folder was off stays out. No model call, one Activity notice that names the Memory pane. It is a function of the importer
+(`digest-import.ts`), so the parity adapter can call it.
 
 - depends-on: S-2
 - substrate: worktree
-- files-may-touch: `src/main/mcp/digest-import.ts`, `src/main/mcp/digest-engine.ts`, `src/main/mcp/digest-core.ts`, `src/main/mcp/digest-state.ts`, `src/main/memory-digest.ts`, `src/main/memory-import-ipc.ts`, `tests/memory-import.test.ts`, `docs/harnu-features.md`
+- files-may-touch: `src/main/mcp/digest-import.ts`, `src/main/mcp/digest-engine.ts`, `src/main/mcp/digest-core.ts`, `src/main/mcp/digest-state.ts`, `src/main/memory-digest.ts`, `src/main/memory-import-ipc.ts`, `tests/memory-import.test.ts`
 - produces: first-open-import
 - consumes: digest-gate
 - gated-by: D-7
@@ -224,11 +241,11 @@ ran while its folder was off stays out. No model call, one Activity notice that 
 Settings → Memory gets one switch, **Capture sessions by default** (on). Off: a folder is captured
 only when its folder-menu switch is on. The hint says, before the click, that turning it off also
 erases the kept text of folders that are not on. Turning it back on records when, as the folder
-switch does. `design.md` §6 "Memory (Settings → Memory)" gains it.
+switch does.
 
 - depends-on: S-4
 - substrate: worktree
-- files-may-touch: `src/main/session-digests.ts`, `src/main/memory-ipc.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryLocationPane.vue`, `src/renderer/src/i18n/en.json`, `src/renderer/src/i18n/pt-BR.json`, `design.md`, `tests/session-digests-switch.test.ts`
+- files-may-touch: `src/main/session-digests.ts`, `src/main/memory-ipc.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryLocationPane.vue`, `tests/session-digests-switch.test.ts`
 - produces: —
 - consumes: kept-records, command-log
 - gated-by: D-9
@@ -242,35 +259,50 @@ paths leave the digest's file list and `hot.md`'s files.
 
 - depends-on: S-4, S-5
 - substrate: worktree
-- files-may-touch: `src/main/mcp/capture-ignore.ts`, `src/main/mcp/command-log.ts`, `src/main/mcp/digest-core.ts`, `src/main/memory-handoff.ts`, `tests/capture-ignore.test.ts`
+- files-may-touch: `src/main/mcp/capture-ignore.ts`, `src/main/mcp/command-log.ts`, `src/main/mcp/digest-core.ts`, `src/main/memory-handoff.ts`, `tests/capture-ignore.test.ts`, `src/main/mcp/digest-engine.ts`
 - produces: —
 - consumes: command-log, first-open-import
 - gated-by: D-10
 - acs: AC-19
 
+### S-8 · The kept-sessions row
+
+A component for one row, shown only when something is kept: "{n} deleted sessions are still
+searchable · **Forget**", with an inline **Forget / Cancel**, and the two calls behind it (the count,
+and S-3's Forget). This slice does not mount it: the first-use spec's S-5 places it in the Memory
+pane's foot, below the scroll body, so nothing moves.
+
+- depends-on: S-3
+- substrate: worktree
+- files-may-touch: `src/main/memory-ipc.ts`, `src/preload/index.ts`, `src/renderer/src/components/MemoryKeptStrip.vue`, `tests/memory-kept-strip.test.ts`
+- produces: kept-row
+- consumes: kept-records
+- acs: AC-11
+
 ## Acceptance criteria
 
-| id    | statement                                                                                                                                                                                                                                                                                    | proof                                                                      | refines/inherits | covers |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------- | ------ |
-| AC-1  | `maskCapture` leaves no part of the secret value for every shape listed under S-1.                                                                                                                                                                                                           | test:tests/capture-mask.test.ts::hides every listed shape                  | —                | R-1    |
-| AC-2  | With each shape in every copied source (typed prompt, answer, question answer, recap and away summaries, last prompt, open question, title, branch, commit subject, file path, mission, card and decision text), no page, state file, index, injected block or consolidation input holds it. | test:tests/digest-redaction.test.ts::no listed shape survives any write    | AC-1             | R-1    |
-| AC-3  | Every line listed under S-1 comes out unchanged by the rule stated there, and the prompt mask's existing untouched table stays green.                                                                                                                                                        | test:tests/capture-mask.test.ts::leaves the listed lines                   | AC-1             | R-9    |
-| AC-4  | A memory write holding a new fixed format is refused; one pass hides what two would; 5 MB of near-matches takes under 2 s (0.65 s today); `PROMPT_INDEX_SCHEMA` is at least 5.                                                                                                               | test:tests/secret-patterns.test.ts::new formats refuse a write             | AC-1             | R-1    |
-| AC-5  | A 1-turn answered session with no commit leaves a `brief` page by the end edge, the catch-up, the import and Cleanup's orphan digest; with a commit it leaves a full one; slash commands, `!` lines and program prompts alone leave nothing.                                                 | test:tests/digest-engine.test.ts::a short session leaves a brief page      | —                | R-2    |
-| AC-6  | Writing a brief page leaves `hot.md`'s last session and in-flight lines as they were, and consolidation sends neither it nor its transcript.                                                                                                                                                 | test:tests/digest-engine.test.ts::a brief page moves and sends nothing     | AC-5             | R-2    |
-| AC-7  | A catch-up pass takes full sessions before brief ones.                                                                                                                                                                                                                                       | test:tests/digest-engine.test.ts::full sessions are caught up first        | AC-5             | R-2    |
-| AC-8  | A session with a brief page that grew to 3 turns while Harnu was closed gets its full page, by catch-up and by import.                                                                                                                                                                       | test:tests/digest-engine.test.ts::a brief page does not block the full one | AC-5             | R-2    |
-| AC-9  | Starting from a schema-5 index: a long prompt is re-read at 16,000; after the transcript is deleted, two rebuilds and no session left in the repository, a search returns it with no `building` flag; an unparsable file is not overwritten.                                                 | test:tests/memory-prompt-index.test.ts::keeps prompts of a gone file       | —                | R-3    |
-| AC-10 | **Forget** removes every record of gone transcripts in that repository and nothing else; switching the folder off removes them too, also when no session of that repository is listed.                                                                                                       | test:tests/memory-kept-strip.test.ts::forget removes only gone sessions    | —                | R-8    |
-| AC-11 | The row appears only when something is kept, the timeline above it does not move, and the user guide no longer says deleting a transcript removes its prompts.                                                                                                                               | capture:memory-pane@kept-sessions                                          | AC-10            | R-8    |
-| AC-12 | A Bash call, main or subagent, is recorded once, masked before the head-and-tail cut (a secret across each cut leaves no part), also when its result arrives after a pass; over 100 MB the oldest go.                                                                                        | test:tests/command-log.test.ts::records a masked excerpt under the cap     | AC-1             | R-4    |
-| AC-13 | `cat app/.env`, `env \| grep X` and `kubectl get secret -o yaml` are recorded with no output; `env X=1 npm test` and `cat README.md` keep theirs.                                                                                                                                            | test:tests/command-log.test.ts::withholds output for secret sources        | AC-12            | R-1    |
-| AC-14 | `memory_query` for a word found only in a command's output returns that command, excerpt and session, also after the transcript is deleted, in under 1 s over a full log (20 MB parses in 48 ms today).                                                                                      | test:tests/memory-prompt-index.test.ts::answers what a command printed     | AC-12            | R-4    |
-| AC-15 | A blocked folder's commands are never returned; **Forget** and the folder switch erase command records as they do prompts.                                                                                                                                                                   | test:tests/command-log.test.ts::forget and switches erase the log          | AC-10            | R-8    |
-| AC-16 | An empty memory gets its 25 newest passing sessions once, `local only`, with no model call and one notice; a second start, a memory with digests and a folder that is or was off then write nothing of those.                                                                                | test:tests/memory-import.test.ts::an empty memory fills once               | AC-5             | R-5    |
-| AC-17 | With the default off, no digest, prompt or command of a folder not turned on is stored by any route and kept ones are erased; turning it on captures only sessions active after.                                                                                                             | test:tests/session-digests-switch.test.ts::default off captures nothing    | —                | R-6    |
-| AC-18 | Settings → Memory shows the switch and its hint about erasing.                                                                                                                                                                                                                               | capture:settings/memory@capture-off                                        | AC-17            | R-6    |
-| AC-19 | A command naming an ignored path is not recorded, and the path appears in no digest file list and no `hot.md`.                                                                                                                                                                               | test:tests/capture-ignore.test.ts::an ignored path is left out             | AC-12            | R-7    |
+| id    | statement                                                                                                                                                                                                                                                                                           | proof                                                                      | refines/inherits | covers    |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------- | --------- |
+| AC-1  | `maskCapture` leaves no part of the secret value for every shape listed under S-1.                                                                                                                                                                                                                  | test:tests/capture-mask.test.ts::hides every listed shape                  | —                | R-1       |
+| AC-2  | With each shape in every copied source (typed prompt, reply, answer, question answer, recap and away summaries, last prompt, open question, title, branch, commit subject, file path, mission, card and decision text), no page, state file, index, injected block or consolidation input holds it. | test:tests/digest-redaction.test.ts::no listed shape survives any write    | AC-1             | R-1       |
+| AC-3  | Every line listed under S-1 comes out unchanged by the rule stated there, and the prompt mask's existing untouched table stays green.                                                                                                                                                               | test:tests/capture-mask.test.ts::leaves the listed lines                   | AC-1             | R-9       |
+| AC-4  | A memory write holding a new fixed format is refused; one pass hides what two would; 5 MB of near-matches takes under 2 s (0.65 s today); `PROMPT_INDEX_SCHEMA` is at least 5.                                                                                                                      | test:tests/secret-patterns.test.ts::new formats refuse a write             | AC-1             | R-1       |
+| AC-5  | A 1-turn answered session with no commit leaves a `brief` page by the end edge, the catch-up, the import and Cleanup's orphan digest; with a commit it leaves a full one; slash commands, `!` lines and program prompts alone leave nothing.                                                        | test:tests/digest-engine.test.ts::a short session leaves a brief page      | —                | R-2       |
+| AC-6  | Writing a brief page leaves `hot.md`'s last session and in-flight lines as they were, and consolidation sends neither it nor its transcript.                                                                                                                                                        | test:tests/digest-engine.test.ts::a brief page moves and sends nothing     | AC-5             | R-2       |
+| AC-7  | A catch-up pass takes full sessions before brief ones.                                                                                                                                                                                                                                              | test:tests/digest-engine.test.ts::full sessions are caught up first        | AC-5             | R-2       |
+| AC-8  | A session with a brief page that grew to 3 turns while Harnu was closed gets its full page, by catch-up and by import.                                                                                                                                                                              | test:tests/digest-engine.test.ts::a brief page does not block the full one | AC-5             | R-2       |
+| AC-9  | Starting from a schema-5 index: a long prompt is re-read at 16,000; after the transcript is deleted, two rebuilds and no session left in the repository, a search returns it with no `building` flag; an unparsable file is not overwritten.                                                        | test:tests/memory-prompt-index.test.ts::keeps prompts of a gone file       | —                | R-3       |
+| AC-10 | **Forget** removes every record of gone transcripts in that repository and nothing else; switching the folder off removes them too, also when no session of that repository is listed.                                                                                                              | test:tests/memory-kept-forget.test.ts::forget removes only gone sessions   | —                | R-8       |
+| AC-11 | The row renders only when something is kept, and **Forget** asks once, inline, before it calls.                                                                                                                                                                                                     | test:tests/memory-kept-strip.test.ts::shows only when something is kept    | AC-10            | R-8       |
+| AC-12 | A Bash call, main or subagent, is recorded once, masked before the head-and-tail cut (a secret across each cut leaves no part), also when its result arrives after a pass; over 100 MB the oldest go.                                                                                               | test:tests/command-log.test.ts::records a masked excerpt under the cap     | AC-1             | R-4       |
+| AC-13 | `cat app/.env`, `env \| grep X` and `kubectl get secret -o yaml` are recorded with no output; `env X=1 npm test` and `cat README.md` keep theirs.                                                                                                                                                   | test:tests/command-log.test.ts::withholds output for secret sources        | AC-12            | R-1       |
+| AC-14 | `memory_query` for a word found only in a command's output returns that command, excerpt and session, also after the transcript is deleted, in under 1 s over a full log (20 MB parses in 48 ms today).                                                                                             | test:tests/memory-prompt-index.test.ts::answers what a command printed     | AC-12            | R-4       |
+| AC-15 | A blocked folder's commands are never returned, nor any to a session without prompt search; **Forget** and the folder switch erase command records as they do prompts.                                                                                                                              | test:tests/command-log.test.ts::forget and switches erase the log          | AC-10            | R-8       |
+| AC-16 | An empty memory gets its 25 newest passing sessions once, `local only`, with no model call and one notice; a second start, a memory with digests and a folder that is or was off then write nothing of those.                                                                                       | test:tests/memory-import.test.ts::an empty memory fills once               | AC-5             | R-5       |
+| AC-17 | With the default off, no digest, prompt or command of a folder not turned on is stored by any route and kept ones are erased; turning it on captures only sessions active after.                                                                                                                    | test:tests/session-digests-switch.test.ts::default off captures nothing    | —                | R-6       |
+| AC-18 | Settings → Memory shows the switch and its hint about erasing.                                                                                                                                                                                                                                      | capture:settings/memory@capture-off                                        | AC-17            | R-6       |
+| AC-19 | A command naming an ignored path is not recorded, and the path appears in no digest file list and no `hot.md`.                                                                                                                                                                                      | test:tests/capture-ignore.test.ts::an ignored path is left out             | AC-12            | R-7       |
+| AC-20 | After the transcript is deleted, the kept record of an answered prompt holds its `reply`, masked before the cut and at most 2,000 characters; Forget and the folder switch erase it.                                                                                                                | test:tests/memory-prompt-index.test.ts::keeps the reply with its prompt    | AC-9             | R-10, R-8 |
 
 ## Open decisions
 
