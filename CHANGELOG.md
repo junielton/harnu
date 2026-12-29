@@ -24,6 +24,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
+- **Approval rows show characters you cannot see.** In a Copilot, Antigravity or Codex request, a character that reverses the text, takes no width or only looks like a space is written out (for example `\u{202E}`), so one command can no longer read as another. Such a request needs **Show full call** before **Allow** appears.
+- **A double click on Allow or Deny answers one request.** Before, its second click could answer the next row, which had moved under the pointer.
 - A session you close, dismiss or restart while it is still starting, or whose folder goes away meanwhile (a worktree removed outside Harnu, too), no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
 
 ## 2026-12-27

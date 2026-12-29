@@ -59,6 +59,14 @@ A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Ha
 - **The call has more than the line shows** (a second argument, a file edit's old and new text): the row has **Show full call** and **Deny**. Opening it lists every argument by name with its whole value, and then **Allow** appears. It appears after **Deny**, so the opened row reads **Deny**, **Allow**: Allow never takes the spot where Deny was. Opening answers nothing and does not open the session. For example, `github-delete_repo(reason=tidy)` opens to `reason: tidy` and `repo: org/www`.
 - **Harnu cannot read the call** (its arguments are not in a form it understands, or no tool is named): the row says so and offers **Deny** only. To allow it, let the row time out and answer in the client's own prompt.
 
+- **The call has a character you cannot see**: Harnu writes it out, so a character that reverses the text shows as
+  `\u{202E}`, and the row has **Show full call** and **Deny** first. Such characters can make one command read as another:
+  marks that change the direction of the text, zero-width and control characters, and spaces that are not plain spaces.
+  Accents, right-to-left scripts and emoji show as usual. A few languages, such as Persian and Hindi, use some of these
+  marks in ordinary words: they are written out too, and cost you one more click.
+
+A double click answers one row only, never the row that takes its place.
+
 A few arguments that change nothing about what runs do not count: Antigravity's `WaitMsBeforeAsync` and `toolSummary` on a command. The opened row lists them too.
 
 The 3.5 seconds include the time you spend reading an opened call. If they run out, the client asks you itself.
@@ -124,7 +132,8 @@ time. Answer it in either place. It waits as long as you need: there is no time 
 - **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
 - **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
 
-As for the other clients, **Allow appears only once you can see everything it would let through**:
+As for the other clients, **Allow appears only once you can see everything it would let through**. A character you cannot
+see is written out here too, in the request, its folder and Codex's reason, and such a request needs **Show full call** first:
 
 | Request                                                                        | What the row offers                                                                                         |
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
