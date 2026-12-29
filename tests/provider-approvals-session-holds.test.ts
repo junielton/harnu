@@ -728,6 +728,9 @@ describe('a row started again, whose new process has no id yet', () => {
     await failing.failAt('handshake')
     ask(p.native, 'mine, later')
     expect(shown()).toEqual(['mine', 'mine, later'])
+    // Every launch that settles looks at the open rows again.
+    await (await start(newRow())).failAt('handshake')
+    expect(shown()).toEqual(['mine', 'mine, later'])
     p.exit()
     expect(rows()).toEqual([])
   })

@@ -20,7 +20,7 @@ import type {
   SessionRef
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { addRouterSink, sessionAddress } from './adapter-router'
+import { adapterBindings, addRouterSink, sessionAddress } from './adapter-router'
 import { adapterFor, clientInfos, knownProviders, probeManifest } from './adapter-registry'
 import type { HookDecision, NormalizedHook } from './hook-source'
 import { createApprovalInbox, type ApprovalInbox } from './provider-approvals-core'
@@ -93,9 +93,25 @@ export function setSessionHolds(h: SessionHolds): void {
  */
 const strays = new Set<ProviderId>()
 
-/** T545 F5: from now on a request of `provider` for a session Harnu never knew opens no row. */
-export function noteStraySession(provider: ProviderId): void {
+/**
+ * Rows that stood for more than one session: bound to two, or started again after a launch that failed or
+ * a process that ended before its id came. An event that names only the row does not say which one.
+ */
+const ambiguousRows = new Set<string>()
+
+function noteAmbiguousRow(row: string): void {
+  ambiguousRows.add(row)
+  if (ambiguousRows.size > ROW_ADDRESSES_CAP)
+    ambiguousRows.delete(ambiguousRows.values().next().value as string)
+}
+
+/**
+ * T545 F5: `row` had a session whose id Harnu may never learn. From now on a request of `provider` for a
+ * session Harnu never knew opens no row, and neither does one that names only this row.
+ */
+export function noteStraySession(provider: ProviderId, row: string): void {
   strays.add(provider)
+  noteAmbiguousRow(row)
 }
 
 let inbox: ApprovalInbox | null = null
@@ -148,8 +164,6 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
   const rowAddresses = new Map<string, string>()
   /** Address → the row last bound to it: the sessions Harnu knew. */
   const addressRows = new Map<string, string>()
-  /** Rows that were bound to more than one session: an event that names only the row is ambiguous. */
-  const reboundRows = new Set<string>()
   /** Requests that wait for a launch in flight, or for a row's id, in the order they came. */
   let waiting: Array<{ provider: ProviderId; event: ApprovalRequested }> = []
 
@@ -160,9 +174,15 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
     return rowAddresses.get(row) ?? row
   }
 
-  /** Whether the row's process, which had no id, was just bound to the address. */
+  /**
+   * Whether the row's process, whose id the PTY host has not taken yet, is bound to the address. Only the
+   * router knows: `rowAddresses` still holds the row's previous session, or its failed launch's.
+   */
   const justBound = (row: string, address: string): boolean =>
-    holds?.row(row) === 'unbound' && rowAddresses.get(row) === address
+    holds?.row(row) === 'unbound' &&
+    adapterBindings().some(
+      (b) => b.harnuSessionId === row && sessionAddress(b.provider, b.nativeId) === address
+    )
 
   /** What to do with a client's request now: a row stands only for a session Harnu runs. */
   function verdict(provider: ProviderId, ref: SessionRef): 'open' | 'wait' | 'refuse' {
@@ -171,7 +191,11 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
     const state = row === undefined ? undefined : holds.row(row)
     if (ref.nativeId === undefined) {
       if (state === 'starting') return 'wait'
-      return state === 'none' || reboundRows.has(row as string) ? 'refuse' : 'open'
+      if (state === 'none' || ambiguousRows.has(row as string)) return 'refuse'
+      // The process has no id yet, but the row had a session before it: either may be asking.
+      const last = rowAddresses.get(row as string)
+      const either = state === 'unbound' && last !== undefined && !justBound(row as string, last)
+      return either ? 'refuse' : 'open'
     }
     const address = sessionAddress(provider, ref.nativeId)
     if (holds.runs(address)) return 'open'
@@ -239,9 +263,7 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
       remember(rowAddresses, row, routed)
       remember(addressRows, routed, row)
       if (previous !== undefined && previous !== routed) {
-        reboundRows.add(row)
-        if (reboundRows.size > ROW_ADDRESSES_CAP)
-          reboundRows.delete(reboundRows.values().next().value as string)
+        noteAmbiguousRow(row)
         // The row now runs another session: an end that names the row can no longer reach the requests
         // of the one before. They stay while another process of Harnu's runs it, or is about to.
         if (!holds?.runs(previous) && !holds?.resumes(previous)) inbox?.cancelEventsFor(previous)
@@ -294,9 +316,9 @@ export function cancelApprovalEvents(address: string): void {
 }
 
 /**
- * T545 F5: a launch settled or a process ended, so what Harnu runs may have changed. Drops the event rows of every session
- * Harnu knew and no longer runs, and judges again the requests that waited for it. It answers nothing,
- * and a held hook call stays.
+ * T545 F5: a launch settled or a process ended, so what Harnu runs may have changed. Drops the event rows
+ * of every session Harnu knew and no longer runs, and judges again the requests that waited for it. It
+ * answers nothing, and a held hook call stays.
  */
 export function reviewApprovals(): void {
   review?.()
@@ -310,4 +332,5 @@ export function closeProviderApprovals(): void {
   unsubscribeRouter = null
   review = null
   strays.clear()
+  ambiguousRows.clear()
 }

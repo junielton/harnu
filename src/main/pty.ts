@@ -1912,7 +1912,7 @@ function failLaunch(launch: LaunchGuard): boolean {
   const row = launch.launchingHolder
   if (row !== undefined) {
     launch.failedRow = row
-    if (launch.launchingProvider !== undefined) noteStraySession(launch.launchingProvider)
+    if (launch.launchingProvider !== undefined) noteStraySession(launch.launchingProvider, row)
     releaseHolder(launch)
     launch.endsRow = !rowIsHeld(row)
   }
@@ -2676,7 +2676,7 @@ async function createPtyUnguarded(
       if (rec.agent) {
         const { provider, harnuSessionId } = rec.agent
         // T545 F5: it ended before Harnu learned its id, and a shared server may still ask for it.
-        if (rec.agent.nativeId === null) noteStraySession(provider)
+        if (rec.agent.nativeId === null) noteStraySession(provider, harnuSessionId)
         // T545 F3: read before `session.ended` is routed, which drops the row's binding.
         const nativeId = adapterBindings().find(
           (b) => b.provider === provider && b.harnuSessionId === harnuSessionId
