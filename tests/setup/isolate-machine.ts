@@ -1,0 +1,42 @@
+/**
+ * Keep unit tests off the developer's machine. Runs in the worker before every test file
+ * (`setupFiles` of `vitest.config.mts` only: the perf and Playwright configs keep the real
+ * environment).
+ *
+ * - No `SHELL`, so `captureLoginPath` returns null instead of running `$SHELL -lic`, and
+ *   `defaultShell` falls back to `/bin/bash`.
+ * - An empty home folder per test file, under the run's temp root, so nothing reads the real
+ *   `~/.claude` and no file sees what another one left there.
+ * - No global or system git config.
+ *
+ * A real-CLI run (`HARNU_WITH_CLI`, `HARNU_WITH_CLI_LIVE`) asks for the real machine, sign-in
+ * included, so it is left alone. A test that needs one of these values sets it itself.
+ */
+import { mkdtempSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+if (!process.env.HARNU_WITH_CLI && !process.env.HARNU_WITH_CLI_LIVE) {
+  // Electron downloads its binary on first `require`: keep the real download cache, which CI
+  // restores too. Windows finds it through `LOCALAPPDATA`, which stays.
+  if (process.platform !== 'win32') {
+    const caches =
+      process.platform === 'darwin'
+        ? join(homedir(), 'Library', 'Caches')
+        : (process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'))
+    process.env.electron_config_cache ??= join(caches, 'electron')
+  }
+
+  const home = mkdtempSync(join(process.env.HARNU_TEST_TMP_ROOT ?? tmpdir(), 'home-'))
+
+  // Unset, these fall back to the home folder.
+  for (const name of ['SHELL', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']) {
+    delete process.env[name]
+  }
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null'
+  process.env.GIT_CONFIG_SYSTEM = '/dev/null'
+  // Git older than 2.32 ignores the two above.
+  process.env.GIT_CONFIG_NOSYSTEM = '1'
+}

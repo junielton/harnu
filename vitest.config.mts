@@ -14,6 +14,8 @@ export default defineConfig({
     globals: false,
     // One temp root per run, removed at the end: see the file.
     globalSetup: ['tests/setup/tmp-root.ts'],
+    // No login shell, real home folder or git config in a unit test: see the file.
+    setupFiles: ['tests/setup/isolate-machine.ts'],
     // Vitest 5 turned `clearMocks` on by default (a `vi.clearAllMocks()` before
     // every test). Keep the 2.x behavior the suite was written against.
     clearMocks: false,
