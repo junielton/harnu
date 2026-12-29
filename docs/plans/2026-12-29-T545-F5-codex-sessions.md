@@ -259,7 +259,8 @@ S7).
       no window it sends no percentage, never a guess.
 - [ ] The telemetry store gains `ingestAdapter(address, reading)`. Codex's rate limits never mix with Claude's in the
       fleet figure: they are account-wide per client (ADR-0028 §8).
-- [ ] The footer shows the session's tokens. `SessionTelemetry` and the footer have no token field today: write the chip
+- [ ] The footer shows the tokens of the turn: `total` now minus `total` when the turn started, computed above the
+      adapter line (ADR-0028 §3), never by adding up `last`. `SessionTelemetry` and the footer have no token field today: write the chip
       in `design.md` §6 first, then both locale files.
 
 ### Task 2.6: Interrupt, release and a server that dies
@@ -277,7 +278,7 @@ S7).
 1. The spike's checks pass on Codex 0.180.
 2. Two sessions started together each keep their own thread.
 3. The dot goes working, needs input, idle over one turn.
-4. The footer shows the session's tokens.
+4. The footer shows the tokens of the turn.
 5. A closed or parked session leaves no server running, and a parked session resumes with its history. "Parked" here
    means released for a park; Harnu does not park Codex sessions by itself (see the table above).
 6. No test wrote anything under the user's Codex home (names and times compared before and after).
