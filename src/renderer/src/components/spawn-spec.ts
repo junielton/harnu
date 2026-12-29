@@ -130,8 +130,15 @@ function resumeBootOverride(o: ClaudeBootConfig | undefined): ClaudeBootConfig |
  *  - plain synthetic → fresh `claude`, carrying its one-shot `bootOverride`
  *  - real entry → `claude --resume <uuid>`
  *  - unknown id → a bare shell (defensive; mostly dead today)
+ *
+ * `returnsOwnId`: the row's client names its own sessions (its manifest's `mintsSessionId` is false).
+ * Its id then always names a session that exists, so a new row that has one is opened again by it.
  */
-export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: string): SpawnSpec {
+export function resolveSpawnSpec(
+  sessionEntry: Session | undefined,
+  sessionId: string,
+  { returnsOwnId = false }: { returnsOwnId?: boolean } = {}
+): SpawnSpec {
   // A folder terminal is an explicit shell — checked first so it can never be
   // mistaken for a resumable/forkable Claude session.
   if (sessionEntry?.isShellTerminal) {
@@ -159,6 +166,9 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
     // `permissionMode`, as a generic posture) and the first prompt.
     const o = sessionEntry.bootOverride
     const posture = POSTURES.find((p) => p === o?.permissionMode)
+    // T545 F5: its process ended and the row is opened again. A new launch would lose the
+    // conversation and run the first prompt a second time.
+    const resumeNativeId = returnsOwnId ? sessionEntry.boundNativeId : undefined
     return {
       kind: 'shell',
       agent: {
@@ -166,7 +176,11 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
         ...(o?.model ? { model: o.model } : {}),
         ...(o?.effort ? { effort: o.effort } : {}),
         ...(posture ? { posture } : {}),
-        ...(o?.prePrompt ? { prompt: o.prePrompt } : {}),
+        ...(resumeNativeId !== undefined
+          ? { resumeNativeId }
+          : o?.prePrompt
+            ? { prompt: o.prePrompt }
+            : {}),
         // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.
         ...(sessionEntry.clientOptions
           ? { options: JSON.parse(JSON.stringify(sessionEntry.clientOptions)) }

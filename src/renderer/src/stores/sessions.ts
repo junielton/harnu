@@ -359,6 +359,11 @@ export interface Session {
   /** BUG-13: a launch being prepared, or the last one, which failed (`beginLaunch`). */
   launch?: 'pending' | 'failed'
   /**
+   * T545 F5: the id this new row's client gave its session (`identity.bound`). Kept on the row, since
+   * the binding is spent when the process ends and the row may be opened again after that.
+   */
+  boundNativeId?: string
+  /**
    * For synthetic sessions created via `createForkedSession`: the
    * `sessionId` of the source session this fork branches from. Read by
    * `TerminalPane` to spawn with kind `'claude-fork'` and forward the
@@ -7022,6 +7027,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     bindIdentity(key, sid)
     const row = findSessionById(key)
     if (!row || row.synthetic !== true) return
+    row.boundNativeId = sid
     const landed = findSessionById(sid)
     if (!landed || landed.synthetic === true) return
     const c = claimFor(sid)

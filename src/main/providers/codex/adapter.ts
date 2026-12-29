@@ -141,6 +141,10 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     if (req.posture && !manifest.launch.postures.includes(req.posture)) {
       throw new Error(`Codex CLI has no "${req.posture}" posture in Harnu.`)
     }
+    // `toolRestriction: 'sandbox'` is the posture's sandbox. Rules per tool have no Codex form.
+    if (req.toolPolicy !== undefined) {
+      throw new Error('Codex CLI sessions cannot start under a tool policy yet')
+    }
     if (req.effort && !manifest.launch.effort) throw new Error('This Codex CLI takes no effort.')
     return bin
   }

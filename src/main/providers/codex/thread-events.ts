@@ -24,6 +24,8 @@ export interface ThreadFold {
   fold(n: CodexNotification): AdapterEvent[]
   /** The `thread.status` of an answer: a client that joins a running thread hears no change of it. */
   status(status: unknown): AdapterEvent[]
+  /** The same, from the answer that joins the thread again after a lost connection. */
+  rejoined(status: unknown): AdapterEvent[]
   /** The id of the turn that runs now. */
   activeTurn(): string | undefined
 }
@@ -166,6 +168,11 @@ export function createThreadFold(o: {
       }
     },
     status,
+    rejoined(raw) {
+      // The end of a turn, and the reason of a failure, went to nobody while the connection was down.
+      if (obj(raw).type !== 'active') turn = undefined
+      return status(raw)
+    },
     activeTurn: () => turn
   }
 }

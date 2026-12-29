@@ -22,7 +22,7 @@ import type {
   ServerPort,
   ServerSpec
 } from '../shared/agent-adapter'
-import { sanitizeSpawnEnv } from './appimage-env'
+import { spawnEnvOnce } from './appimage-env'
 import { spawnChild, type SpawnedChild } from './spawn-runner'
 
 export type ServerPortErrorCode =
@@ -49,8 +49,8 @@ export interface ServerPortDeps {
   /** Resolves when a connection to the socket succeeds; rejects otherwise. Closes it at once. */
   probe: (path: string) => Promise<void>
   unlink: (path: string) => Promise<void>
-  /** The sanitized environment a child inherits (`sanitizeSpawnEnv(process.env, { execPath })`). */
-  baseEnv: () => Record<string, string>
+  /** The environment a child inherits: sanitized, with the login shell's PATH (`spawnEnvOnce`). */
+  baseEnv: () => Promise<Record<string, string>>
   now: () => number
   /** Signals the process group `pid` leads: `process.kill(-pid, signal)`, an `ESRCH` swallowed. */
   killGroup: (pid: number, signal: NodeJS.Signals) => void
@@ -228,6 +228,7 @@ export function createServerPort(deps: ServerPortDeps): ServerPort & ServerPortC
   /** Check the path, spawn, and watch the child. The outcome arrives through `server.ready`. */
   async function start(server: Server): Promise<void> {
     const { key, process: proc, socketPath } = server.spec
+    const env = await deps.baseEnv()
     const taken = await deps.exists(socketPath)
     if (server.phase !== 'starting') return
     if (taken) {
@@ -242,7 +243,7 @@ export function createServerPort(deps: ServerPortDeps): ServerPort & ServerPortC
     }
     const child = deps.spawn(proc.command, proc.args, {
       cwd: proc.cwd,
-      env: { ...deps.baseEnv(), ...proc.env },
+      env: { ...env, ...proc.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       group: true
     })
@@ -398,7 +399,8 @@ export function realServerPortDeps(): ServerPortDeps {
         socket.once('error', reject)
       }),
     unlink,
-    baseEnv: () => sanitizeSpawnEnv(process.env, { execPath: process.execPath }),
+    // An app opened from the Dock never read the login shell's PATH, where `node` and the CLIs are.
+    baseEnv: () => spawnEnvOnce(),
     now: () => Date.now(),
     killGroup: (pid, signal) => {
       try {
