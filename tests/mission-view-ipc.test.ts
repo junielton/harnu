@@ -216,7 +216,9 @@ beforeEach(async () => {
   vi.resetModules()
   ipc = await import('../src/main/mission-ipc')
 })
-afterEach(() => {
+afterEach(async () => {
+  // `vi.resetModules()` drops the module, not its write timer: write now, into this test's userData.
+  await (await import('../src/main/mission-link-cache')).flushLinkCache()
   rmSync(root, { recursive: true, force: true })
   rmSync(ud, { recursive: true, force: true })
 })

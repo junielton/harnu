@@ -362,9 +362,14 @@ describe('persist and rebuild', () => {
       await boot()
     })
 
-    afterEach(() => {
+    /** Resolves once every run on its way has been counted, and nothing is left to start. */
+    const settled = async (): Promise<void> =>
+      (await import('../../src/main/scheduler-shell')).whenSchedulerSettled()
+
+    afterEach(async () => {
       stop?.()
       stop = null
+      await settled()
       vi.useRealTimers()
     })
 
@@ -381,10 +386,7 @@ describe('persist and rebuild', () => {
       const { id } = await save('counted', { folders: [folders[0], folders[1]] })
       // `claude` is missing, so each run is recorded as a failure without a process.
       await call('automations:runNow', id)
-      await vi.waitFor(async () => {
-        const [a] = (await call<AutomationList>('automations:list')).items
-        expect(a.days.at(-1)?.failed).toBe(2)
-      })
+      await settled()
       const reads = vi.spyOn(fs, 'readFile')
       const [a] = (await call<AutomationList>('automations:list')).items
       expect(reads.mock.calls.filter(([p]) => String(p).includes('scheduler-runs'))).toEqual([])
@@ -399,10 +401,9 @@ describe('persist and rebuild', () => {
     it('keeps the counts over a restart, even with the run file gone', async () => {
       const { id } = await save('kept')
       await call('automations:runNow', id)
-      await vi.waitFor(async () => {
-        const [a] = (await call<AutomationList>('automations:list')).items
-        expect(a.days.at(-1)?.failed).toBe(1)
-      })
+      await settled()
+      const [a] = (await call<AutomationList>('automations:list')).items
+      expect(a.days.at(-1)?.failed).toBe(1)
       const before = (await call<AutomationList>('automations:list')).items[0].days
       await fs.rm(runsFile(id))
       await restart()
@@ -450,10 +451,9 @@ describe('persist and rebuild', () => {
     it('deleting an automation removes its counts', async () => {
       const { id } = await save('gone')
       await call('automations:runNow', id)
-      await vi.waitFor(async () => {
-        const [a] = (await call<AutomationList>('automations:list')).items
-        expect(a.days.at(-1)?.failed).toBe(1)
-      })
+      await settled()
+      const [a] = (await call<AutomationList>('automations:list')).items
+      expect(a.days.at(-1)?.failed).toBe(1)
       await call('automations:delete', id)
       for (const fn of h.quit) fn()
       const onDisk = JSON.parse(await fs.readFile(daysFile(), 'utf8')) as DayCountsFile
@@ -477,10 +477,9 @@ describe('persist and rebuild', () => {
     ])('deleting through %s removes its counts (delta 2)', async (_door, del) => {
       const { id } = await save('gone')
       await call('automations:runNow', id)
-      await vi.waitFor(async () => {
-        const [a] = (await call<AutomationList>('automations:list')).items
-        expect(a.days.at(-1)?.failed).toBe(1)
-      })
+      await settled()
+      const [a] = (await call<AutomationList>('automations:list')).items
+      expect(a.days.at(-1)?.failed).toBe(1)
       await del(id)
       for (const fn of h.quit) fn()
       const onDisk = JSON.parse(await fs.readFile(daysFile(), 'utf8')) as DayCountsFile
@@ -491,10 +490,9 @@ describe('persist and rebuild', () => {
       const shell = await import('../../src/main/scheduler-shell')
       const { id } = await save('moved', { folders: [folders[0], folders[1]] })
       await call('automations:runNow', id)
-      await vi.waitFor(async () => {
-        const [a] = (await call<AutomationList>('automations:list')).items
-        expect(a.days.at(-1)?.failed).toBe(2)
-      })
+      await settled()
+      const [a] = (await call<AutomationList>('automations:list')).items
+      expect(a.days.at(-1)?.failed).toBe(2)
       shell.moveAutomationDays(folders[0], folders[2], [id])
       shell.dropAutomationDays(id, folders[1])
       for (const fn of h.quit) fn()
@@ -505,28 +503,23 @@ describe('persist and rebuild', () => {
     /** Run every project of `id` once and wait until `n` runs are counted today. */
     async function runAndCount(id: string, n: number): Promise<void> {
       await call('automations:runNow', id)
-      await vi.waitFor(async () => {
-        const a = (await call<AutomationList>('automations:list')).items.find((x) => x.id === id)
-        const today = a?.days.at(-1)
-        expect((today?.failed ?? 0) + (today?.skipped ?? 0)).toBe(n)
-      })
+      await settled()
+      const a = (await call<AutomationList>('automations:list')).items.find((x) => x.id === id)
+      const today = a?.days.at(-1)
+      expect((today?.failed ?? 0) + (today?.skipped ?? 0)).toBe(n)
     }
 
     /**
-     * Delete `folder` and run it once, so its project pauses and a folder-gone row appears. A run is
-     * counted before its tick has ended, and Run now skips a project that is still busy: ask again
-     * until it names the folder among those it will run.
+     * Delete `folder` and run it once, so its project pauses and a folder-gone row appears.
      */
     async function goneRow(id: string, folder: string): Promise<string> {
       await fs.rm(folder, { recursive: true, force: true })
-      await vi.waitFor(async () => {
-        expect(await call<string[]>('automations:runNow', id, folder)).toContain(folder)
-      })
+      await settled()
+      expect(await call<string[]>('automations:runNow', id, folder)).toContain(folder)
       const rowId = `folder-gone:${folder}`
-      await vi.waitFor(async () => {
-        const rows = await call<Array<{ id: string }>>('automations:needs')
-        expect(rows.map((r) => r.id)).toContain(rowId)
-      })
+      await settled()
+      const rows = await call<Array<{ id: string }>>('automations:needs')
+      expect(rows.map((r) => r.id)).toContain(rowId)
       return rowId
     }
 

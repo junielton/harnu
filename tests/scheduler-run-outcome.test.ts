@@ -285,7 +285,14 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     calls = await workerCalls(mod)
   })
 
-  afterEach(() => {
+  /** Resolves once every run on its way has its process, and every ended run is recorded. */
+  const settled = async (): Promise<void> =>
+    (await import('../src/main/scheduler-shell')).whenSchedulerSettled()
+
+  afterEach(async () => {
+    const mod = await import('../src/main/scheduler-shell')
+    mod.stopSchedulerTicker()
+    await settled()
     rmSync(h.userDataDir, { recursive: true, force: true })
   })
 
@@ -301,9 +308,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     const [worker] = await save(baseDraft(ghostFolder))
     await runNow(worker.id)
 
-    await vi.waitFor(() => {
-      if (bridge.dispatch.mock.calls.length === 0) throw new Error('notify not sent yet')
-    })
+    await settled()
+    expect(bridge.dispatch.mock.calls.length).not.toBe(0)
 
     expect(h.spawn).not.toHaveBeenCalled()
     const [command, payload] = bridge.dispatch.mock.calls[0] as [string, Record<string, unknown>]
@@ -331,10 +337,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     expect(child.kill.mock.calls[0][0]).toBe('SIGTERM')
 
     child.emit('exit', null)
-    await vi.waitFor(async () => {
-      const runs = await runsFor(worker.id)
-      if (runs.length === 0) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).not.toBe(0)
     const runs = await runsFor(worker.id)
     expect(runs[0].status).toBe('timeout')
   })
@@ -348,9 +352,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.hookBlob = '{"hooks":{}}'
     const [worker] = await save(baseDraft(h.userDataDir))
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
 
     const argv = h.spawn.mock.calls[0][1] as string[]
     const at = argv.indexOf('--session-id')
@@ -370,9 +373,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     ).not.toBeNull()
 
     child.emit('exit', 0)
-    await vi.waitFor(async () => {
-      if ((await runsFor(worker.id)).length < 1) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).toBeGreaterThanOrEqual(1)
   })
 
   // S-2's verifier found the order unpinned: the run's session id must already be in the set at the
@@ -387,14 +389,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     })
     const [worker] = await save(baseDraft(h.userDataDir))
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     expect(seenAtSpawn).toEqual([true])
     child.emit('exit', 0)
-    await vi.waitFor(async () => {
-      if ((await runsFor(worker.id)).length < 1) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).toBeGreaterThanOrEqual(1)
   })
 
   it('every tick gets its own session id', async () => {
@@ -403,26 +403,22 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.spawn.mockReturnValueOnce(a).mockReturnValueOnce(b)
     const [worker] = await save(baseDraft(h.userDataDir))
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     a.emit('exit', 0)
-    await vi.waitFor(async () => {
-      if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).not.toBe(0)
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length < 2) throw new Error('second not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).toBeGreaterThanOrEqual(2)
     const sidOf = (i: number): string => {
       const argv = h.spawn.mock.calls[i][1] as string[]
       return argv[argv.indexOf('--session-id') + 1]
     }
     expect(sidOf(0)).not.toBe(sidOf(1))
     b.emit('exit', 0)
-    await vi.waitFor(async () => {
-      if ((await runsFor(worker.id)).length < 2) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).toBeGreaterThanOrEqual(2)
   })
 
   it('stop() kills a live tick and records `stopped`', async () => {
@@ -431,18 +427,15 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     const [worker] = await save(baseDraft(h.userDataDir))
     await runNow(worker.id)
 
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
 
     await calls.stop(worker.id)
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
 
     child.emit('exit', null)
-    await vi.waitFor(async () => {
-      const runs = await runsFor(worker.id)
-      if (runs.length === 0) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).not.toBe(0)
     const runs = await runsFor(worker.id)
     expect(runs[0].status).toBe('stopped')
   })
@@ -456,9 +449,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     const [worker] = await save(baseDraft(h.userDataDir, { mode: 'act' }))
     await runNow(worker.id)
 
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     const argv = h.spawn.mock.calls[0][1] as string[]
     expect(argv).toContain('--settings')
     expect(argv[argv.indexOf('--settings') + 1]).toBe('{"hooks":{"Stop":[]}}')
@@ -470,9 +462,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     const [worker] = await save(baseDraft(h.userDataDir, { mode: 'act' }))
     await runNow(worker.id)
 
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     expect(h.spawn.mock.calls[0][1] as string[]).not.toContain('--settings')
   })
 
@@ -484,14 +475,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.spawn.mockReturnValue(child)
     const [worker] = await save(baseDraft(h.userDataDir, { mode: 'observe', prompt: 'run /hooky' }))
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     child.stdout.emit('data', JSON.stringify({ type: 'result', result: 'ok' }))
     child.emit('exit', 0)
-    await vi.waitFor(async () => {
-      if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).not.toBe(0)
     const runs = (await runsFor(worker.id)) as Array<{ status: string; denials: string[] }>
     expect(runs[0].status).toBe('ok')
     expect(runs[0].denials).toContain('rejected skill: /hooky (declares hooks)')
@@ -503,14 +492,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     h.spawn.mockReturnValue(child)
     const [worker] = await save(baseDraft(h.userDataDir, { mode: 'act' }))
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     child.stdout.emit('data', JSON.stringify({ type: 'result', result: 'ok' }))
     child.emit('exit', 0)
-    await vi.waitFor(async () => {
-      if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).not.toBe(0)
     const runs = (await runsFor(worker.id)) as Array<{ denials: string[] }>
     expect(h.stageModes).toEqual(['act'])
     expect(runs[0].denials.join(' ')).not.toContain('rejected skill')
@@ -529,16 +516,13 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       })
     )
     await runNow(worker.id)
-    await vi.waitFor(() => {
-      if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-    })
+    await settled()
+    expect(h.spawn.mock.calls.length).not.toBe(0)
     child.stdout.emit('data', JSON.stringify({ type: 'result', result: 'ok' }))
     child.emit('exit', 0)
 
-    await vi.waitFor(async () => {
-      const runs = await runsFor(worker.id)
-      if (runs.length === 0) throw new Error('run not recorded yet')
-    })
+    await settled()
+    expect((await runsFor(worker.id)).length).not.toBe(0)
     const runs = await runsFor(worker.id)
     expect(runs[0].denials).toContain('rejected rule: Bash(rm -rf /)')
     expect(runs[0].denials).toContain('rejected rule: Bash(git status)')
@@ -568,14 +552,11 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       await runNow(worker.id)
       // Wait for THIS tick's spawn, not for any spawn: emitting on a child the
       // runner has not yet wired its listeners to drops the events silently.
-      await vi.waitFor(() => {
-        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned yet')
-      })
+      await settled()
+      expect(h.spawn.mock.calls.length).not.toBe(spawnsBefore)
       finish(child)
-      await vi.waitFor(async () => {
-        const runs = await runsFor(worker.id)
-        if (runs.length === 0) throw new Error('run not recorded yet')
-      })
+      await settled()
+      expect((await runsFor(worker.id)).length).not.toBe(0)
       return { workerId: worker.id }
     }
 
@@ -609,9 +590,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
         baseDraft(h.userDataDir, { notifyOn: 'failure' }),
         failWith('command not found: claude', 127)
       )
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       const [payload] = notifyCalls()
       expect(payload.folderPath).toBe(h.userDataDir)
       expect(String(payload.title)).toContain('Test worker')
@@ -632,9 +612,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       })
       child.emit('exit', null)
 
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       expect((await runsFor(worker.id))[0].status).toBe('timeout')
       expect(String(notifyCalls()[0].description)).toContain('timeout')
     })
@@ -646,9 +625,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
 
     it('an `ok` tick under `every` reaches notify.push, carrying what the worker said', async () => {
       await tickTo(baseDraft(h.userDataDir, { notifyOn: 'every' }), succeed('PR 292 opened'))
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       expect(String(notifyCalls()[0].description)).toBe('PR 292 opened')
     })
 
@@ -666,17 +644,15 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
     // one you cannot, and it is chosen at the call site — not by `shouldNotifyRun`.
     it('a successful run is dispatched as `info`', async () => {
       await tickTo(baseDraft(h.userDataDir, { notifyOn: 'every' }), succeed('all good'))
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       expect(notifyCalls()[0].kind).toBe('info')
     })
 
     it('a failed run is dispatched as `warning`', async () => {
       await tickTo(baseDraft(h.userDataDir, { notifyOn: 'every' }), failWith('boom', 1))
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       expect(notifyCalls()[0].kind).toBe('warning')
     })
 
@@ -689,9 +665,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
         baseDraft(h.userDataDir, { notifyOn: 'failure', failureStreak: 2 }),
         failWith('boom', 1)
       )
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       const calls = notifyCalls()
       expect(calls).toHaveLength(1)
       expect(calls[0].descriptionKey).toBe('scheduler.notice.pausedFailures')
@@ -711,9 +686,8 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
         baseDraft(h.userDataDir, { notifyOn: 'failure', failureStreak: 1 }),
         failWith('boom', 1)
       )
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       const calls = notifyCalls()
       expect(calls).toHaveLength(1)
       expect(calls[0].descriptionKey).toBeUndefined()
@@ -737,14 +711,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       h.spawn.mockReturnValue(child)
       const [worker] = await save(baseDraft(h.userDataDir, over))
       await runNow(worker.id)
-      await vi.waitFor(() => {
-        if (h.spawn.mock.calls.length === 0) throw new Error('not spawned yet')
-      })
+      await settled()
+      expect(h.spawn.mock.calls.length).not.toBe(0)
       child.stdout.emit('data', Buffer.from(said(result)))
       child.emit('exit', 0)
-      await vi.waitFor(async () => {
-        if ((await runsFor(worker.id)).length === 0) throw new Error('run not recorded yet')
-      })
+      await settled()
+      expect((await runsFor(worker.id)).length).not.toBe(0)
       return h.spawn.mock.calls[0][1] as string[]
     }
 
@@ -761,17 +733,15 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
         summary: 'Fixed the lint',
         result: 'Ran eslint.'
       })
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       expect(String(notifyCalls()[0].description)).toBe('Ran eslint.')
     })
 
     it('`found` notifies a useful run', async () => {
       await tickSaying({ notifyOn: 'found' }, 'Opened PR 12.\nresult: Opened PR 12')
-      await vi.waitFor(() => {
-        if (notifyCalls().length === 0) throw new Error('notify not dispatched yet')
-      })
+      await settled()
+      expect(notifyCalls().length).not.toBe(0)
       expect(String(notifyCalls()[0].description)).toBe('Opened PR 12.')
       expect(String(notifyCalls()[0].description)).not.toContain('result:')
     })
@@ -816,16 +786,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       const runsBefore = (await runsFor(id)).length
       h.spawn.mockReturnValue(child)
       await runNow(id)
-      await vi.waitFor(() => {
-        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned yet')
-      })
+      await settled()
+      expect(h.spawn.mock.calls.length).not.toBe(spawnsBefore)
       child.stdout.emit('data', Buffer.from(stdout))
       child.emit('exit', code)
-      await vi.waitFor(async () => {
-        if ((await runsFor(id)).length === runsBefore) throw new Error('run not recorded yet')
-      })
-      // The run is appended before the worker's new state is saved; let that land too.
-      await new Promise((r) => setTimeout(r, 20))
+      await settled()
+      expect((await runsFor(id)).length).not.toBe(runsBefore)
     }
 
     it('AC-1: five network failures leave it enabled, streak 0, on a transient back-off; a success clears it', async () => {
@@ -887,15 +853,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       expect(w.paused).toBeUndefined()
       expect(w.failureStreak).toBe(0)
       expect(w.enabled).toBe(true)
-      await vi.waitFor(() => {
-        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('Try again did not run it')
-      })
+      await settled()
+      expect(h.spawn.mock.calls.length).not.toBe(spawnsBefore)
       child.stdout.emit('data', Buffer.from(OK_RESULT))
       child.emit('exit', 0)
-      await vi.waitFor(async () => {
-        if ((await runsFor(worker.id)).length < 4) throw new Error('run not recorded yet')
-      })
-      await new Promise((r) => setTimeout(r, 20))
+      await settled()
+      expect((await runsFor(worker.id)).length).toBeGreaterThanOrEqual(4)
     })
 
     it('a pause notice under the same key is said once, even after Try again', async () => {
@@ -905,15 +868,12 @@ describe('registerScheduler — the runner (mocked spawn)', () => {
       h.spawn.mockReturnValue(child)
       const spawnsBefore = h.spawn.mock.calls.length
       await calls.tryAgain(worker.id)
-      await vi.waitFor(() => {
-        if (h.spawn.mock.calls.length === spawnsBefore) throw new Error('not spawned')
-      })
+      await settled()
+      expect(h.spawn.mock.calls.length).not.toBe(spawnsBefore)
       child.stdout.emit('data', Buffer.from(SIGNED_OUT))
       child.emit('exit', 1)
-      await vi.waitFor(async () => {
-        if ((await runsFor(worker.id)).length < 2) throw new Error('run not recorded yet')
-      })
-      await new Promise((r) => setTimeout(r, 20))
+      await settled()
+      expect((await runsFor(worker.id)).length).toBeGreaterThanOrEqual(2)
       expect((await listWorkers())[0].paused?.why).toBe('sign-in')
       expect(notices()).toHaveLength(1)
     })

@@ -305,6 +305,15 @@ let leftStewards: LeftSteward[] = []
 const liveTicks = new Map<string, LiveTick>()
 /** Runs between "start it" and their process, by the same key: they hold a slot too. */
 const starting = new Set<string>()
+/** Work that outlives the call that started it: a run on its way to a process, or being recorded. */
+const settling = new Set<Promise<unknown>>()
+
+/** Count `work` as under way. A rejection still reaches whoever holds the returned promise. */
+function track<T>(work: Promise<T>): Promise<T> {
+  const tracked: Promise<T> = work.finally(() => settling.delete(tracked))
+  settling.add(tracked)
+  return tracked
+}
 let bridgeRef: CommandBridge | null = null
 let tickerHandle: ReturnType<typeof setInterval> | null = null
 /**
@@ -770,8 +779,10 @@ function finishLiveTick(key: string, exitCode: number | null): void {
     run = runFromResult(id, live.startedAt, endedAt, live.stdout, exitCode ?? 1, { asked: true })
   }
   // The tail is enough to classify, and bounds the regex work on a chatty tick.
-  void completeTick(live.worker, run, live, live.skillRejections, live.stdout.slice(-20_000)).then(
-    serveQueue
+  void track(
+    completeTick(live.worker, run, live, live.skillRejections, live.stdout.slice(-20_000)).then(
+      serveQueue
+    )
   )
 }
 
@@ -779,7 +790,11 @@ function finishLiveTick(key: string, exitCode: number | null): void {
  * Start one tick for `worker` (one project of an automation). Never called for a project already
  * running or starting — the callers check, so this function can stay a straight line.
  */
-async function startTick(worker: Worker, run: EventRun = {}): Promise<void> {
+function startTick(worker: Worker, run: EventRun = {}): Promise<void> {
+  return track(claimAndSpawn(worker, run))
+}
+
+async function claimAndSpawn(worker: Worker, run: EventRun): Promise<void> {
   // A store this Harnu may not write could not record the outcome, so nothing runs from it.
   if (automationsStore?.readOnly) return
   const key = runKey(worker.id, worker.folder, run.subject)
@@ -801,7 +816,11 @@ interface EventRun {
  * Start a run the engine did not plan (Run now, Try again): it consumes what was due, as a planned
  * one does when it is planned.
  */
-async function startManual(worker: Worker): Promise<void> {
+function startManual(worker: Worker): Promise<void> {
+  return track(claimManual(worker))
+}
+
+async function claimManual(worker: Worker): Promise<void> {
   const key = projectKey(worker.id, worker.folder)
   starting.add(key)
   const now = Date.now()
@@ -966,12 +985,14 @@ async function spawnTick(worker: Worker, key: string, trigger?: RunTrigger): Pro
     l.settled = true
     clearTimeout(l.timeoutHandle)
     releaseTickSpawn(l)
-    void completeTick(
-      worker,
-      runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
-      l,
-      l.skillRejections
-    ).then(serveQueue)
+    void track(
+      completeTick(
+        worker,
+        runForOutcome(worker.id, startedAt, Date.now(), 'error', String(err), true),
+        l,
+        l.skillRejections
+      ).then(serveQueue)
+    )
   })
   child.on('exit', (code) => {
     dropRunConfig()
@@ -2425,6 +2446,19 @@ function listenForResume(on: boolean): void {
   } catch {
     // No power monitor (a headless run of this module): the next beat catches up.
   }
+}
+
+/**
+ * Test seam: resolves once no look, run start or run record is under way. A process that is still
+ * running is not waited for. Call it after {@link stopSchedulerTicker}, which stops only the timers.
+ */
+export async function whenSchedulerSettled(): Promise<void> {
+  let looked: Promise<unknown>
+  do {
+    looked = engineQueue
+    await looked
+    await Promise.allSettled([...settling])
+  } while (settling.size > 0 || looked !== engineQueue)
 }
 
 /** Test/quit hook — never called by production code paths otherwise. */

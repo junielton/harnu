@@ -16,7 +16,7 @@
  * This file replaces the one that tested the six `campaign_*` verbs and `mission_create`'s chapter binding
  * (Campaign ch.3a); those verbs no longer exist.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { promises as fs, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import * as path from 'node:path'
@@ -77,6 +77,7 @@ import { registerMcpServer, closeMcpServer } from '../src/main/mcp/server'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { buildMissionV4View } from '../src/main/mission-ipc'
 import { realTmpdir } from './helpers/tmp'
+import { flushLinkCache } from '../src/main/mission-link-cache'
 
 const OWNER = '11111111-2222-4333-8444-555555555555'
 /** The owner of the frozen chapter missions and the campaign: the session that may read them. */
@@ -140,7 +141,6 @@ async function fakeRepo(): Promise<{ main: string; worktree: string }> {
 
 beforeAll(async () => {
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-campaign-ud-'))
-  ;({ main, worktree } = await fakeRepo())
   blockedMain = (await fakeRepo()).main
   h.denied = [blockedMain]
   await registerMcpServer(() => null, {
@@ -164,6 +164,11 @@ beforeAll(async () => {
   )
 })
 
+// A repo per test: one that creates a mission must not leave it for a test that expects none.
+beforeEach(async () => {
+  ;({ main, worktree } = await fakeRepo())
+})
+
 afterAll(async () => {
   await client?.close().catch(() => {})
   await closeMcpServer()
@@ -176,6 +181,9 @@ function tree(dir: string): Record<string, string> {
   const out: Record<string, string> = {}
   const walk = (sub: string): void => {
     for (const e of readdirSync(path.join(dir, sub), { withFileTypes: true })) {
+      // Every MCP call is audited, and the audit ring persists on its own debounce: not a byte a
+      // read verb wrote itself.
+      if (e.name === 'mcp-audit.json') continue
       const rel = path.join(sub, e.name)
       const abs = path.join(dir, rel)
       if (e.isDirectory()) {
@@ -290,6 +298,8 @@ describe('a campaign file already on disk stays a record, and still reads (what 
     const root = (await fakeRepo()).main
     await seedV3(root)
     const before = tree(root)
+    // The link cache writes on a timer: an earlier test's write must land before this listing.
+    await flushLinkCache()
     const userDataBefore = tree(h.userDataDir)
 
     // 1) The Mission pane: the chapter mission by its own id, and the campaign as one mission by its id.
@@ -337,6 +347,8 @@ describe('a campaign file already on disk stays a record, and still reads (what 
     // Nothing was written: the campaign and the missions are byte-identical, and no v4 record appeared.
     expect(tree(root)).toEqual(before)
     expect(existsSync(path.join(root, '.harnu', 'missions-v4'))).toBe(false)
+    // Anything these reads left pending would be written here.
+    await flushLinkCache()
     expect(tree(h.userDataDir)).toEqual(userDataBefore)
   })
 

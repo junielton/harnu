@@ -149,7 +149,7 @@ class FakeChild extends EventEmitter {
   kill = vi.fn()
 }
 
-let stopShell: (() => void) | null = null
+let stopShell: (() => Promise<void>) | null = null
 
 /** Boot the real shell on an `automations.json` holding `automations`, at the fake time `now`. */
 async function bootApp(
@@ -178,7 +178,11 @@ async function bootApp(
   const store = await import('../../src/main/scheduler-store')
   const dispatch = vi.fn(async () => ({}))
   shell.registerScheduler(() => null, { dispatch } as never)
-  stopShell = shell.stopSchedulerTicker
+  stopShell = async () => {
+    shell.stopSchedulerTicker()
+    // A run still on its way would spawn into the next test's `h.spawn` (BUG-22).
+    await shell.whenSchedulerSettled()
+  }
   await shell.whenSchedulerLoaded()
   await shell.listWorkersForAgent() // waits for the boot to finish
   const folderState = async (folder: string, id = 'a1') =>
@@ -217,9 +221,8 @@ async function finishAll(app: Awaited<ReturnType<typeof bootApp>>, failing: stri
     child.stdout.emit('data', JSON.stringify({ type: 'result', result: failed ? 'boom' : 'ok' }))
     child.emit('exit', failed ? 1 : 0)
   }
-  await vi.waitFor(async () => expect((await app.runs()).length).toBe(before + live.length))
-  // The run is appended before the project's new state is saved; let that land too.
-  await new Promise((r) => setTimeout(r, 30))
+  await app.shell.whenSchedulerSettled()
+  expect((await app.runs()).length).toBe(before + live.length)
 }
 
 async function projectFolders(...names: string[]): Promise<string[]> {
@@ -232,8 +235,8 @@ async function tmpUserData(): Promise<void> {
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-engine-'))
 }
 
-afterEach(() => {
-  stopShell?.()
+afterEach(async () => {
+  await stopShell?.()
   stopShell = null
   vi.useRealTimers()
 })
@@ -382,8 +385,8 @@ describe('resume', () => {
     // Asleep for two hours; one of the two runs ends before the first beat after the wake.
     vi.setSystemTime(at('10:00'))
     ;(h.spawn.mock.results[0].value as FakeChild).emit('exit', 0)
-    await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(3))
-    // `waitFor` moves the fake clock a little, so the beat's own time is read here.
+    await app.shell.whenSchedulerSettled()
+    expect(h.spawn).toHaveBeenCalledTimes(3)
     const beatAt = Date.now() + BEAT
     await app.beat()
 
@@ -402,7 +405,8 @@ describe('resume', () => {
 
     vi.setSystemTime(local(7, 10, 0))
     h.power.get('resume')!()
-    await vi.waitFor(() => expect(h.spawn).toHaveBeenCalledTimes(1))
+    await app.shell.whenSchedulerSettled()
+    expect(h.spawn).toHaveBeenCalledTimes(1)
     await app.beat()
 
     expect(h.spawn).toHaveBeenCalledTimes(1)
@@ -595,7 +599,8 @@ describe('per project', () => {
     ])
 
     expect(await app.shell.runAutomationNow('a1', api)).toEqual([api])
-    await vi.waitFor(() => expect(spawnedIn()).toEqual([api]))
+    await app.shell.whenSchedulerSettled()
+    expect(spawnedIn()).toEqual([api])
     await finishAll(app)
 
     await app.shell.putAutomation('a1', (prev) => ({
@@ -618,7 +623,8 @@ describe('per project', () => {
       }
     }))
     await app.shell.tryAgain('a1')
-    await vi.waitFor(() => expect(spawnedIn()).toEqual([api, api]))
+    await app.shell.whenSchedulerSettled()
+    expect(spawnedIn()).toEqual([api, api])
     expect(await app.folderState(api)).toMatchObject({ failureStreak: 0 })
   })
 })
@@ -744,7 +750,8 @@ describe('queue', () => {
     const child = h.spawn.mock.results[0].value as FakeChild
     child.emit('exit', 0)
 
-    await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders)))
+    await app.shell.whenSchedulerSettled()
+    expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders))
     expect((await app.folderState(folders[2])).pending).toBeUndefined()
     expect((await app.runs()).map((r) => r.status)).not.toContain('skipped')
   })
@@ -756,14 +763,16 @@ describe('queue', () => {
 
     const firstTwo = inAnyOrder(folders.slice(0, 2))
     expect(await app.shell.runAutomationNow('a1')).toEqual(folders)
-    await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(firstTwo))
+    await app.shell.whenSchedulerSettled()
+    expect(inAnyOrder(spawnedIn())).toEqual(firstTwo)
     await app.beat()
     expect(inAnyOrder(spawnedIn())).toEqual(firstTwo)
 
     const child = h.spawn.mock.results[0].value as FakeChild
     child.emit('exit', 0)
 
-    await vi.waitFor(() => expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders)))
+    await app.shell.whenSchedulerSettled()
+    expect(inAnyOrder(spawnedIn())).toEqual(inAnyOrder(folders))
   })
 })
 
@@ -964,8 +973,8 @@ describe('delta 1', () => {
     await expect(app.shell.runAutomationNow('a1')).rejects.toThrow(/version 99/)
     const c = await calls(app)
     await expect(c.save({ id: 'a1', name: 'x' })).rejects.toThrow(/version 99/)
-    // A run on boot would be started in the background: give it time to show itself.
-    await new Promise((r) => setTimeout(r, 200))
+    // A run on boot would be started in the background: wait for anything under way.
+    await app.shell.whenSchedulerSettled()
 
     expect(h.spawn).not.toHaveBeenCalled()
     expect(await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8')).toBe(file)

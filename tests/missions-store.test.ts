@@ -49,6 +49,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // A test that failed mid-advance leaves its store polling: nothing of it may reach the next one.
+  vi.clearAllTimers()
   vi.useRealTimers()
 })
 
@@ -535,19 +537,34 @@ describe('useMissionsStore — owed-to-operator cue', () => {
     store.ensureStarted()
     await vi.advanceTimersByTimeAsync(0)
     expect(playNotificationSound).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(29 * 60 * 1000) // 87 polls, all silent
-    expect(list.mock.calls.length).toBeGreaterThan(80)
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000) // real polls, all silent
+    expect(list.mock.calls.length).toBeGreaterThan(5)
     expect(playNotificationSound).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(2 * 60 * 1000) // the poll past 30 min
+
+    // The back-off runs for hours: jump the clock and let one poll see it, instead of replaying them.
+    const pollAfter = async (minutes: number): Promise<void> => {
+      vi.setSystemTime(Date.now() + minutes * 60 * 1000)
+      await vi.advanceTimersByTimeAsync(20_000)
+    }
+    await pollAfter(26) // short of 30 min
+    expect(playNotificationSound).toHaveBeenCalledTimes(1)
+    await pollAfter(3) // past it
     expect(playNotificationSound).toHaveBeenCalledTimes(2)
     expect(requestAttention).toHaveBeenCalledTimes(2)
     // The re-nudge replaces the one grouped entry in place (BUG-173 S4).
     expect(useNotificationsStore().list).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(50 * 60 * 1000) // 1 h is the next wait
-    expect(playNotificationSound).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(11 * 60 * 1000)
-    expect(playNotificationSound).toHaveBeenCalledTimes(3)
-    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000) // 2 h + 4 h, then silence
+    // Each next wait is longer: 1 h, 2 h, 4 h.
+    for (const [wait, cues] of [
+      [60, 3],
+      [120, 4],
+      [240, 5]
+    ]) {
+      await pollAfter(wait - 5)
+      expect(playNotificationSound).toHaveBeenCalledTimes(cues - 1)
+      await pollAfter(6)
+      expect(playNotificationSound).toHaveBeenCalledTimes(cues)
+    }
+    await pollAfter(24 * 60) // then silence
     expect(playNotificationSound).toHaveBeenCalledTimes(5)
   })
 
@@ -559,7 +576,8 @@ describe('useMissionsStore — owed-to-operator cue', () => {
     store.ensureStarted()
     await vi.advanceTimersByTimeAsync(0)
     expect(playNotificationSound).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000)
+    vi.setSystemTime(Date.now() + 12 * 60 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(playNotificationSound).toHaveBeenCalledTimes(1)
   })
 
