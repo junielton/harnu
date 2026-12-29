@@ -1,0 +1,38 @@
+/* Verbatim subset of the default (dark) theme: src/renderer/src/styles/themes.css @theme, plus font and radius tokens of main.css. */
+:root {
+  --color-bg: #17120e;
+  --color-sidebar: #211c18;
+  --color-surface: #251f1b;
+  --color-surface-2: #29231f;
+  --color-border: #302a25;
+  --color-border-2: #38312c;
+  --color-text: #faf8f6;
+  --color-text-2: #ada59d;
+  --color-text-3: #948b80;
+  --color-text-4: #8e867e;
+  --color-text-disabled: #4a423c;
+  --color-accent: #8090b4;
+  --color-accent-soft: rgba(128, 144, 180, 0.12);
+  --color-accent-line: rgba(128, 144, 180, 0.35);
+  --color-accent-ink: #17120e;
+  --color-red: #d1717c;
+  --color-red-soft: rgba(209, 113, 124, 0.1);
+  --color-red-line: rgba(209, 113, 124, 0.3);
+  --color-warning: #c08a3e;
+  --color-warning-soft: rgba(192, 138, 62, 0.1);
+  --color-warning-line: rgba(192, 138, 62, 0.3);
+  --color-green: #7a9455;
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+  --dur-fast: 100ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono:
+    'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-xs: 3px;
+  --text-eyebrow: 10.5px;
+}
