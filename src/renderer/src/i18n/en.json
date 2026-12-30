@@ -1104,7 +1104,14 @@
         "title": "Restore an older version?",
         "body": "{count} line of the current {page} would go. History keeps it, so you can bring it back. | {count} lines of the current {page} would go. History keeps them, so you can bring them back.",
         "run": "Restore",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "titleCheck": "Check before restoring",
+        "changed": "It changed since you were asked, so nothing was written.",
+        "otherProject": "This history may be another project's. Check before you bring it into {project}.",
+        "nothing": "Nothing of the current {page} would go.",
+        "would": "These pages would come back:",
+        "bring-back": "{page} is brought back",
+        "join": "{page} gets its lost entries back"
       },
       "held": "{count} page disappeared. It is kept here. | {count} pages disappeared. They are kept here.",
       "heldMixed": "{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.",
@@ -1112,7 +1119,45 @@
       "acceptRemoval": "Accept removal",
       "acceptRemovalHint": "History records these pages as they are now. Older versions stay.",
       "acceptRemovalFailed": "Couldn't accept the removal. Try again.",
-      "emptyHolds": "The history holds {count} page, last saved {when}. | The history holds {count} pages, last saved {when}."
+      "emptyHolds": "The history holds {count} page, last saved {when}. | The history holds {count} pages, last saved {when}.",
+      "tryAgain": "Try again",
+      "dismiss": "Dismiss",
+      "notFollowed": "The memory stays inside its project; a tracked link is not followed: {link}.",
+      "notChecked": "Couldn't check the link {link}. Try again.",
+      "writtenBefore": "These were written before it stopped.",
+      "accepted": "Removal accepted.",
+      "acceptMissing": "The memory folder is missing, so nothing was accepted. Restore memory first.",
+      "leftSome": "{count} page was left as it is: | {count} pages were left as they are:",
+      "showPages": "Pages ({count})",
+      "cameBack": {
+        "decisions": "{count} decision came back | {count} decisions came back",
+        "entries": "{count} entry came back | {count} entries came back"
+      },
+      "leftOutWhy": {
+        "too-big": "over 20 MB",
+        "nested-repo": "a repository of its own",
+        "unreadable": "can't be read",
+        "not-a-file": "not a file",
+        "broken-link": "a link to nothing",
+        "outside": "leads out of the memory",
+        "in-the-way": "stands where a kept page was"
+      },
+      "why": {
+        "no-history": "Nothing is recorded yet, so there is nothing to bring back. Try again once a page is written.",
+        "no-git": "History is off: git is not installed on this computer. Install it, then try again.",
+        "snapshot-failed": "Harnu couldn't save the current text first, so nothing was written.",
+        "busy": "The history is busy with another save or restore. If one was stopped halfway, this can last up to 5 minutes. Try again then.",
+        "unknown-change": "That change is no longer in the history. Pick a row from the list as it is now.",
+        "no-earlier-version": "That change added the page, so there is no earlier version. Pick an older row.",
+        "left-out": "{page} is not kept in history as it is now, so it was not written over. Make it smaller or readable, then try again.",
+        "link": "{page}: a link is not followed or written over. Put a file there, then try again.",
+        "in-the-way": "{page}: something that is not a file stands there. Move it away, then try again.",
+        "changed": "{page} changed while it was being restored, so it was left as it is. Try again.",
+        "write-failed": "{page} couldn't be written. Check the disk, then try again.",
+        "unreadable": "{page} couldn't be read, so it was left as it is. Check its permissions, then try again.",
+        "too-many-versions": "{page} was written from its kept version and its newest 500. Older entries may be missing: check its rows in History.",
+        "folder": "Harnu doesn't know this folder anymore. Add it to the sidebar again."
+      }
     },
     "backup": {
       "save": "Save backup…",
