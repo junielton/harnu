@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { managedSettingsPaths } from '../companion/external-install-core'
+import { openPlain } from './files'
 import type { NetworkFacts } from './gate-core'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -53,8 +54,14 @@ const variablesName = (env: unknown): boolean =>
 /** Whether `test` holds for the file. One that is there and cannot be read may say anything. */
 async function says(file: string, test: (text: string) => boolean): Promise<boolean> {
   try {
-    // A property list of macOS may be binary, with a zero before every letter.
-    return test((await fs.readFile(file, 'utf8')).replaceAll('\0', ''))
+    const handle = await openPlain(file)
+    if (!handle) return true
+    try {
+      // A property list of macOS may be binary, with a zero before every letter.
+      return test((await handle.readFile('utf8')).replaceAll('\0', ''))
+    } finally {
+      await handle.close()
+    }
   } catch (e) {
     return !['ENOENT', 'ENOTDIR'].includes(errorCode(e) ?? '')
   }
@@ -114,19 +121,24 @@ const fold = (p: string): string =>
     .toLowerCase()
     .replace(/^\/system\/volumes\/data(?=\/)/, '')
 
-/**
- * Where `named` leads, one link at a time, or null when any step of the way lies in `mayWrite`: a bot could
- * put a link there that leads to another socket, Docker's for one, and have it opened at its next start.
- */
-async function leadsTo(named: string, mayWrite: readonly string[]): Promise<string | null> {
+/** Whether `at` lies in one of `roots`, or is one. */
+export const inOneOf = (roots: readonly string[], at: string): boolean =>
+  roots.some((root) => within(fold(root), fold(at)))
+
+/** Where `named` leads, one link at a time, or null when `refused` says so of a step on the way. */
+export async function leadsTo(
+  named: string,
+  refused: (at: string, isLink: boolean) => boolean
+): Promise<string | null> {
   const parts = (p: string): string[] => p.split(path.sep).filter(Boolean)
   let left = parts(path.normalize(named))
   let at: string = path.sep
   for (let links = 0; left.length > 0;) {
     const next = path.join(at, left[0])
-    if (mayWrite.some((root) => within(fold(root), fold(next)))) return null
     left = left.slice(1)
-    if (!(await fs.lstat(next)).isSymbolicLink()) {
+    const isLink = (await fs.lstat(next)).isSymbolicLink()
+    if (refused(next, isLink)) return null
+    if (!isLink) {
       at = next
       continue
     }
@@ -162,7 +174,8 @@ export async function sshAgentSocket(
   if (platform !== 'darwin' || !named || !path.isAbsolute(named)) return null
   if (mayWrite.some(mayAddLibrary)) return null
   try {
-    const at = await leadsTo(named, [...mayWrite, ...SANDBOX_TEMP])
+    // A bot could put a link there that leads to another socket, Docker's for one, and have it opened at its next start.
+    const at = await leadsTo(named, (step) => inOneOf([...mayWrite, ...SANDBOX_TEMP], step))
     // The setting is a path, but nothing in it may ever be read as a pattern.
     if (at === null || /[*?[\]{}]/.test(at)) return null
     const s = await fs.lstat(at)
