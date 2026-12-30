@@ -43,6 +43,7 @@
  */
 
 import { canonicalizeSessionIdArgs } from './session-id-args'
+import type { ZodObject, ZodRawShape, ZodType } from 'zod'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
@@ -127,6 +128,8 @@ import { foldersForAutomationId, setObserverMcpConfigWriter } from '../scheduler
 import {
   mintScopedBearer,
   scopeCallRefusal,
+  narrowInstructions,
+  narrowVerbText,
   verbsOf,
   isRunScope,
   scopedAllowedTools,
@@ -1945,6 +1948,15 @@ async function applyInheritDiscoveryScope(
 
 // ---- SDK server + transport wiring ------------------------------------------
 
+/** The same arguments, each of those named described anew. */
+function redescribed<S>(schema: S, params: Record<string, string>): S {
+  const object = schema as unknown as ZodObject<ZodRawShape>
+  const shape = Object.entries(params).map(
+    ([name, said]) => [name, (object.shape[name] as ZodType).describe(said)] as const
+  )
+  return object.extend(Object.fromEntries(shape)) as unknown as S
+}
+
 /** Register every catalog tool on a fresh {@link McpServer}. Dispatches through {@link WIRED_TOOLS} — the `handler`-enriched array — never the raw `MCP_TOOLS`. */
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
@@ -1952,11 +1964,13 @@ function registerTools(server: McpServer, caller?: McpCaller): void {
   const offered = caller?.kind === 'scoped' ? new Set(verbsOf(caller.scope)) : undefined
   for (const def of WIRED_TOOLS) {
     if (offered && !offered.has(def.op)) continue
+    // Memory S-2: a role that only reads is told of the two reads as they are for it.
+    const text = caller?.kind === 'scoped' ? narrowVerbText(caller.scope, def.op) : undefined
     server.registerTool(
       def.name,
       {
-        description: def.description,
-        inputSchema: def.inputSchema,
+        description: text?.description ?? def.description,
+        inputSchema: text ? redescribed(def.inputSchema, text.params) : def.inputSchema,
         // T93: opt a core verb out of `claude`'s default MCP-tool deferral so the
         // session sees it on turn 1 (no ToolSearch round-trip). The rest stay
         // deferred — the client reads this `_meta` key off the tools/list entry.
@@ -1991,7 +2005,11 @@ async function openSession(caller?: McpCaller): Promise<StreamableHTTPServerTran
   // resolved from the live Settings locale at initialize time.
   const server = new McpServerCtor(
     { name: MCP_SERVER_NAME, version: '1' },
-    { instructions: buildHarnuMcpInstructions(memoryLanguageLine(appLocale())) }
+    {
+      instructions:
+        (caller?.kind === 'scoped' ? narrowInstructions(caller.scope) : undefined) ??
+        buildHarnuMcpInstructions(memoryLanguageLine(appLocale()))
+    }
   )
   registerTools(server, caller)
   await server.connect(transport)

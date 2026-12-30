@@ -71,7 +71,7 @@ import {
   tickSessionsReady
 } from './automations/tick-sessions'
 import { linkRunSession } from './automations/run-ledger'
-import { noteSessionRekey, noteSpawnedSessionId } from './mcp/session-boot'
+import { noteSessionRekey, noteSpawnedSessionId, spawnedSessionId } from './mcp/session-boot'
 import type { SpawnOwner } from './companion/session-table'
 import { PtySessionIndex } from './pty-session-index'
 import {
@@ -1984,6 +1984,9 @@ async function createPtyUnguarded(
      */
     let runWithheld = false
     if (kind === 'claude-new') {
+      // "Retry boot" runs the same row again, after its one-shot notes were taken or ran out: what
+      // was written down for the row and for its first attempt still says what it holds.
+      const before = opts.sessionKey ? spawnedSessionId(opts.sessionKey) : undefined
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
       if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
@@ -1992,6 +1995,7 @@ async function createPtyUnguarded(
           prompt: opts.bootOverride?.prePrompt
         })
       }
+      if (!scopedSpawn && before) scopedSpawn = (await scopedSessionFor(before))?.spawn
       if (scopedSpawn) {
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
@@ -2008,13 +2012,14 @@ async function createPtyUnguarded(
           agentControlled: !!opts.agentControlled,
           prompt: opts.bootOverride?.prePrompt
         })
-        if (run) {
+        const marked = [opts.sessionKey, before].some((k) => !!k && isWithheldSession(k))
+        if (run || marked) {
           runWithheld = true
           effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
           if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
           await noteRunSpawnedSession(effectiveClaudeSessionId)
           // T90: its writes are the run's own.
-          linkRunSession(effectiveClaudeSessionId, run)
+          if (run) linkRunSession(effectiveClaudeSessionId, run)
         }
       }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
@@ -2124,15 +2129,22 @@ async function createPtyUnguarded(
             ...(runWithheld ? {} : { memory: true as const })
           }
         : undefined
+    const source = carried ? await sessionRecord(carried) : undefined
+    await tickSessionsReady()
+    // A session never comes back with more than it started with: one that held less than the full
+    // server keeps that in every copy of it. The step and run stores name those older than the record.
+    const capped =
+      !!(scopedSpawn || runWithheld || source?.capped || source?.reader) ||
+      (!!carried &&
+        !opts.readOnly &&
+        (isWithheldSession(carried) || !!(await scopedSessionFor(carried))))
     // A `create_session` child with no step is a `reader` from its start, and its record carries
     // that to a resume or a fork. A run's session is never one.
     const reader =
       !opts.readOnly &&
       !scopedSpawn &&
       !runWithheld &&
-      (kind === 'claude-new'
-        ? !!opts.agentControlled
-        : !!carried && !!(await sessionRecord(carried))?.reader)
+      (kind === 'claude-new' ? !!opts.agentControlled : !!source?.reader)
     const readerArgs =
       reader && recordId
         ? await scopedMcpArgsProvider({
@@ -2203,7 +2215,7 @@ async function createPtyUnguarded(
       // Prepend Harnu's app-managed --mcp-config (when the MCP server is enabled)
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
       // S-12: never for a session a run started, whoever spawns or resumes it.
-      args = orderMcpArgs(runWithheld ? [] : mcpArgsProvider(), spawnCfg.args)
+      args = orderMcpArgs(capped ? readerArgs : mcpArgsProvider(), spawnCfg.args)
     }
     // Every argv injector runs INSIDE `withOptionArgs`, which hands them only the
     // OPTION portion and re-appends the bare `--` + positional pre-prompt tail
@@ -2228,13 +2240,14 @@ async function createPtyUnguarded(
         : opts.spawnedBy === 'agent'
           ? 'dispatched'
           : 'yours'
-      if (kind === 'claude-resume') void noteSessionResumed(recordId, asked)
+      const holdsLess = capped || reader
+      if (kind === 'claude-resume') void noteSessionResumed(recordId, asked, holdsLess)
       // Anything else is new: a fork copies its source's origin, unless this caller is stricter.
       else
         void noteSessionStarted(
           recordId,
           stored === 'spawned' || asked === 'yours' ? stored : asked,
-          reader
+          { reader, capped: holdsLess }
         )
     }
     companionPlan = await companionSpawnProvider({
