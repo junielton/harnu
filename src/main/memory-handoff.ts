@@ -59,7 +59,7 @@ import {
 } from './mcp/memory-core'
 import { entriesOf, localDate, parseEntries } from './mcp/memory-entries'
 import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
-import { memoryChecks } from './memory-checks'
+import { checkMemoryWithIds, type PageIds } from './memory-checks'
 import { baseDetail, type MemoryFlag } from './mcp/memory-checks-core'
 import { maskCapture } from './mcp/prompt-mask-core'
 import { cachedPrInputs, landedPrs } from './missions/facts'
@@ -659,25 +659,16 @@ export async function flagsForRead(
   { waitMs = FLAGS_WAIT_MS, readable }: { waitMs?: number; readable?: ReadonlySet<string> } = {}
 ): Promise<MemoryFlag[]> {
   let timer: NodeJS.Timeout | undefined
-  const late = new Promise<MemoryFlag[]>((resolve) => {
-    timer = setTimeout(resolve, Math.max(0, waitMs), [])
+  const late = new Promise<{ flags: MemoryFlag[]; ids: PageIds }>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, waitMs), { flags: [], ids: new Map() })
   })
-  const flags = await Promise.race([memoryChecks(memoryDir, checkout), late])
+  const { flags, ids } = await Promise.race([checkMemoryWithIds(memoryDir, checkout), late])
   clearTimeout(timer)
   if (!readable) return flags
 
-  const own = flags.filter((f) => readable.has(f.page))
-  const ids = new Set<string>()
-  if (own.some((f) => f.other)) {
-    for (const page of readable) {
-      const content = await read(path.join(memoryDir, `${page}.md`))
-      if (content === null) continue
-      for (const e of entriesOf({ page, content: content.replace(/^\uFEFF/, '') }))
-        ids.add(e.meta.id)
-    }
-  }
-  return own
-    .filter((f) => !f.other || ids.has(f.other))
+  const known = new Set([...readable].flatMap((page) => ids.get(page) ?? []))
+  return flags
+    .filter((f) => readable.has(f.page) && (!f.other || known.has(f.other)))
     .map((f) => ({ ...f, detail: baseDetail(f.detail) }))
 }
 

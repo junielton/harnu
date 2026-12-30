@@ -11,7 +11,7 @@
  * only does the effect.
  */
 
-import { dropEndedDecisions, notesPage, replaceNotes } from './handoff-core'
+import { dropEndedDecisions, notesPage, replaceNotes, unmarkDecisionRows } from './handoff-core'
 import { constants, promises as fs, type Dirent, type Stats } from 'node:fs'
 import * as path from 'node:path'
 import { probeGitMeta } from '../git-probe'
@@ -896,11 +896,13 @@ async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> 
     }
 
     // `hot.md` is derived: an append replaces the text between its Notes markers and nothing
-    // else. A page from before the handoff has none, and becomes a Notes-only page.
+    // else. A page from before the handoff has none, and becomes a Notes-only page. A row that
+    // came back with the mark it was read with is stored without it: the flag may be gone by now.
+    const notes = unmarkDecisionRows(input.entry.trim())
     const content =
       parsed.value.mode === 'replace'
-        ? (replaceNotes(previous, input.entry.trim()) ??
-          `${notesPage(input.entry.trim())}\n${renderProvenance(provenance)}\n`)
+        ? (replaceNotes(previous, notes) ??
+          `${notesPage(notes)}\n${renderProvenance(provenance)}\n`)
         : buildMemoryWrite({
             existing: previous,
             entry: input.entry,
