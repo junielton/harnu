@@ -6946,7 +6946,9 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   folder that is a tracked link says so in the failure's place; a failure, or that link, has **Try again** beside it.
 - **Held pages** replace the state line with a box in the consolidation line's anatomy: "2 pages disappeared. They
   are kept here." ("… disappeared or lost most of their text" when one only shrank), **Restore memory** (accent) and
-  **Accept removal** (plain, its tooltip "History records these pages as they are now. Older versions stay.").
+  **Accept removal** (plain, reading "Accept removal of {count} pages", its tooltip "History records these pages as they are now. Older versions stay."). It
+  accepts what the box showed and nothing else: when what is held changed meanwhile, nothing is accepted, the box shows
+  the new number, the foot says so, and it is pressed again.
 - **List:** newest first under day headings (`.eyebrow`, `--text-4`: Today, Yesterday, the date), one row per change: the time (mono
   `tabular-nums` 10.5px `--text-4`), the page as a text button ("Show only {page}") over the word **added**,
   **changed** or **removed** (**restored** when a restore wrote the page), and **Restore previous** at the right, its

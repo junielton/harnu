@@ -1119,7 +1119,7 @@
       "held": "{count} página sumiu. Ela está guardada aqui. | {count} páginas sumiram. Elas estão guardadas aqui.",
       "heldMixed": "{count} página sumiu ou perdeu quase todo o texto. Ela está guardada aqui. | {count} páginas sumiram ou perderam quase todo o texto. Elas estão guardadas aqui.",
       "restoreAll": "Restaurar memória",
-      "acceptRemoval": "Aceitar remoção",
+      "acceptRemoval": "Aceitar a remoção de {count} página | Aceitar a remoção de {count} páginas",
       "acceptRemovalHint": "O histórico passa a registrar estas páginas como estão agora. As versões antigas continuam.",
       "acceptRemovalFailed": "Não deu para aceitar a remoção. Tente de novo.",
       "emptyHolds": "O histórico guarda {count} página, salva pela última vez {when}. | O histórico guarda {count} páginas, salvas pela última vez {when}.",
@@ -1173,7 +1173,8 @@
         "noGit": "o git não foi encontrado. Instale o git e tente de novo.",
         "other": "{line}.",
         "unknown": "não foi possível gravar o histórico."
-      }
+      },
+      "acceptChanged": "O que está guardado mudou, então nada foi aceito. Confira o número e aperte de novo."
     },
     "backup": {
       "save": "Salvar backup…",
