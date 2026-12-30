@@ -11,7 +11,8 @@
  * set aside. Another Harnu may write the same files, so a file is replaced only under its lock and
  * only if it is still the one that was read.
  *
- * The digest switch decides whose prompts exist, and it is asked again for every answer. No
+ * The digest switch, a folder's own or the default for one that has none, decides whose prompts
+ * exist, and it is asked again for every answer. No
  * Electron here: what only the app knows comes in as {@link PromptIndexDeps}.
  *
  * The command log (`command-log.ts`) is built, answered, erased and forgotten from here, so one
@@ -67,6 +68,8 @@ export interface PromptIndexDeps {
   refusal(source: DigestSource): Promise<DigestRefusal | null>
   /** Changes whenever the switch does. */
   switchStamp(): Promise<string>
+  /** Whether a folder with no value of its own is captured; taken for yes when left out. */
+  captureByDefault?(): Promise<boolean>
   now?(): number
   /** The most a repository's command log takes; {@link LOG_MAX_BYTES} when left out. */
   commandLogMaxBytes?: number
@@ -100,6 +103,11 @@ export interface PromptIndex {
    * written; it is then as it was.
    */
   forget(checkout: string): Promise<number | null>
+  /**
+   * Erases, of every repository, what the switch refuses now. Rejects when a part could not be
+   * written: that part then still holds it, until a later build gets through.
+   */
+  eraseRefused(): Promise<void>
   /** Resolves once no build is waiting or running. */
   settled(): Promise<void>
   /** Ends the build in progress without writing, and takes no other. */
@@ -325,10 +333,11 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     checkout: string
   ): Promise<IndexedSession | null> {
     const { sessionId, transcriptPath: path, folder } = session
-    if ((await refusal(folder, checkout, null)) === 'off') return null
     /** The record as it is, the only copy left, unless the switch refuses it. */
     const kept = async (): Promise<IndexedSession | null> =>
       old?.prompts.length && !(await refusalOf(old.folder, checkout, old.lastAt)) ? old : null
+    // Nothing is read of it here; what was kept may come from a folder that is on.
+    if ((await refusal(folder, checkout, null)) === 'off') return kept()
     // Taken before the read: what is written meanwhile shows as a change next time.
     const stat = await statOrNull(path)
     if (!stat) return kept()
@@ -550,11 +559,14 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const left: string[] = []
     let rows = 0
     let refused = false
+    // Off by default, a row that says no folder is not known to be of one that is on.
+    const dropsUnplaced = (await deps.captureByDefault?.()) === false
     for (const line of raw.split('\n').filter(Boolean)) {
       const folder = lineField(line, 'folder')
       if (folder === null) {
         // What cannot be placed goes with whatever is refused; the head line stays.
         if (lineField(line, 'checkout') !== null) left.push(line)
+        else refused ||= dropsUnplaced
       } else if (await refusalOf(folder, checkout ?? folder, lineField(line, 'lastAt'))) {
         refused = true
       } else {
@@ -585,16 +597,20 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     })
   }
 
-  /** A switch turned during a build has not been asked of what was written before it. */
-  async function build(key: string): Promise<void> {
+  /**
+   * A switch turned during a build has not been asked of what was written before it. True when
+   * everything was looked at and written.
+   */
+  async function build(key: string): Promise<boolean> {
     for (let tries = 0; tries < WRITE_TRIES && !closed; tries++) {
       const stamp = await deps.switchStamp()
-      await buildOnce(key)
-      if ((await deps.switchStamp()) === stamp) return
+      const whole = await buildOnce(key)
+      if ((await deps.switchStamp()) === stamp) return whole
     }
+    return false
   }
 
-  async function buildOnce(key: string): Promise<void> {
+  async function buildOnce(key: string): Promise<boolean> {
     const only = key === EVERY ? null : key
     const listed = await deps.sessions()
     const repos = await byRepository(listed, only)
@@ -624,7 +640,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     }
     const built = new Map<string, string>()
     for (const [checkout, repo] of repos) {
-      if (closed) return
+      if (closed) return false
       built.set(hashOf(checkout), checkout)
       await attempt(checkout, () => buildRepository(checkout, repo, complete))
       await attemptCommands(checkout, repo.sessions)
@@ -633,14 +649,14 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     // A repository that lists no session is looked at only here: by every pass of all of them, and
     // by the first build after the start and after the switch changes.
     const stamp = await deps.switchStamp()
-    if (only && stamp === visited) return
+    if (only && stamp === visited) return whole
     const names = await fs.readdir(deps.dir()).catch((): string[] => [])
     const hashes = [
       ...names.flatMap((name) => OWN_FILE.exec(name)?.[1] ?? []),
       ...(await commands.hashes())
     ]
     for (const hash of new Set(hashes)) {
-      if (closed) return
+      if (closed) return false
       await attempt(hash, async () => {
         const checkout =
           built.get(hash) ??
@@ -656,6 +672,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       })
     }
     if (whole) visited = stamp
+    return whole
   }
 
   /** The prompts these transcripts hold now; null when one of them cannot be read. */
@@ -838,15 +855,24 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     return run
   }
 
-  /** In the builds' own line, so that none of them writes back what was just erased. */
-  function forget(checkout: string): Promise<number | null> {
-    const run = tail.then(() => erase(checkout))
+  /** In the builds' own line, so that none of them writes back what `work` just erased. */
+  function inLine<T>(work: () => Promise<T>): Promise<T> {
+    const run = tail.then(work)
     tail = run.then(
       () => undefined,
       () => undefined
     )
     return run
   }
+
+  const forget = (checkout: string): Promise<number | null> => inLine(() => erase(checkout))
+
+  /** A build of every repository is what erases what the switch refuses. */
+  const eraseRefused = (): Promise<void> =>
+    inLine(async () => {
+      const whole = !closed && (await build(EVERY))
+      if (!whole) throw new Error('not everything could be erased')
+    })
 
   // ---- Search ------------------------------------------------------------------
 
@@ -958,6 +984,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   return {
     keptSessions,
     forget,
+    eraseRefused,
     refresh: (checkout) => refresh(checkout),
     async refreshFolder(folder) {
       const probe = await probeGitIdentity(folder)
@@ -999,6 +1026,11 @@ export function keptPromptSessions(checkout: string): Promise<number> {
 /** {@link PromptIndex.forget} of the app's index; rejects where nothing can be erased. */
 export function forgetKeptPrompts(checkout: string): Promise<number | null> {
   return live ? live.forget(checkout) : Promise.reject(new Error('there is no prompt index'))
+}
+
+/** {@link PromptIndex.eraseRefused} of the app's index; rejects where nothing can be erased. */
+export function eraseRefusedPrompts(): Promise<void> {
+  return live ? live.eraseRefused() : Promise.reject(new Error('there is no prompt index'))
 }
 
 /** What `memory_query` adds for this repository; nothing where no index was set up. */
