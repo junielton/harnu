@@ -371,6 +371,17 @@ describe('the Notes a terminal session is given', () => {
       }
     ],
     [
+      'the page is committed on another branch only',
+      async () => {
+        git('checkout', '-q', '-b', 'theirs')
+        commit(PAGE, committedPage(PLANTED))
+        git('checkout', '-q', 'main')
+        mkdirSync(memoryDir, { recursive: true })
+        writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
+        await derive()
+      }
+    ],
+    [
       'the page is only staged',
       async () => {
         writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
