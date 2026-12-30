@@ -6,8 +6,8 @@
 
 - A short session where you asked something and got an answer now leaves a brief digest, marked
   `brief`, so you can find that question later. It shows in the Memory pane's Timeline like any
-  other digest. It never changes `hot.md` and is never sent to memory consolidation. Ask something more and the same
-  digest is updated. Once the
+  other digest. It never changes `hot.md` and is never sent to memory consolidation. Ask something more and the
+  same digest is updated. Once the
   session has a commit or three messages from you, its next digest is a full one.
 
 ### Changed
