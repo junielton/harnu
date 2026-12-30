@@ -19,6 +19,7 @@ import { readdir, rm } from 'node:fs/promises'
 import * as os from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { findGitBehindLauncher } from './direct-git'
 
 /** A root's name; anything else under the parent is not ours to remove. */
 const ROOT_NAME = /^(\d+)-[A-Za-z0-9]{6}$/
@@ -79,6 +80,9 @@ export default async function setup(): Promise<() => Promise<void>> {
   const root = openRoot()
   await sweepStaleRoots(join(root, '..'))
   for (const name of ['TMPDIR', 'TEMP', 'TMP', 'HARNU_TEST_TMP_ROOT']) process.env[name] = root
+  // Looked up once per run; `isolate-machine.ts` puts it in the PATH of the unit suite only.
+  const gitDir = findGitBehindLauncher()
+  if (gitDir) process.env.HARNU_TEST_GIT_DIR = gitDir
   return async () => {
     await removeRoot(root).catch((err) => console.warn(`[tmp-root] ${root} was not removed:`, err))
   }
