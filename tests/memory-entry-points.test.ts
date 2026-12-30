@@ -1,0 +1,403 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent, h } from 'vue'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { i18n } from '@renderer/i18n'
+import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
+import TabStripMenu from '../src/renderer/src/components/TabStripMenu.vue'
+import { useStripMenus } from '../src/renderer/src/composables/useStripMenus'
+import { useMemoryAnnounce } from '../src/renderer/src/composables/useMemoryAnnounce'
+import { STRIP_MENU_ICONS } from '../src/renderer/src/lib/strip-menu-icons'
+import { installTabSync, folderOnScreen } from '../src/renderer/src/lib/tab-sync'
+import { installPaneTabSync } from '../src/renderer/src/lib/pane-tab-sync'
+import { openTab } from '../src/renderer/src/lib/tab-layout'
+import { useSessionsStore } from '../src/renderer/src/stores/sessions'
+import { useUiStore } from '../src/renderer/src/stores/ui'
+import { useTabsStore } from '../src/renderer/src/stores/tabs'
+import { useHelpersStore } from '../src/renderer/src/stores/helpers'
+import { useNotificationsStore } from '../src/renderer/src/stores/notifications'
+import { claimMemoryAnnouncement } from '../src/main/memory-announce'
+import type { FolderEntry } from '../src/preload'
+
+/**
+ * Memory first use S-2 (spec `docs/specs/2026-12-29-memory-first-use/spec.md`, AC-2 to AC-4): every way into the
+ * project memory ends with the pane on screen. "On screen" is read the way `App.vue` draws the main area: no full-area
+ * view over it, no Folder View instead of the tabs, and the memory tab is the one the active group shows.
+ */
+
+const WEB = '/work/example-web'
+const API = '/work/example-api'
+
+const NOW = new Date().toISOString()
+
+function session(id: string, projectPath: string) {
+  return {
+    sessionId: id,
+    summary: id,
+    firstPrompt: '',
+    modified: NOW,
+    status: 'idle',
+    taskState: 'idle',
+    fullPath: `/home/u/.claude/projects/x/${id}.jsonl`,
+    resumable: true,
+    projectPath
+  }
+}
+
+const DISK = [
+  { path: WEB, alias: 'example-web', sessions: [session('w1', WEB)] },
+  { path: API, alias: 'example-api', sessions: [session('a1', API)] }
+] as unknown as FolderEntry[]
+
+interface World {
+  disk: FolderEntry[]
+  pinned: string[]
+  hidden: string[]
+  /** Tab layouts "on disk", as main keeps them. */
+  layouts: Map<string, unknown>
+  /** The fake home the announcement is claimed in: shared by every start, as `~` is. */
+  home: string
+}
+
+let world: World
+let wrappers: VueWrapper[] = []
+
+function api() {
+  const known: Record<string, unknown> = {
+    foldersLoad: vi.fn(async () => world.disk),
+    userProjectsList: vi.fn(async () => ({
+      projects: world.pinned.map((path) => ({ path })),
+      hiddenPaths: [...world.hidden]
+    })),
+    orchestratorListArmed: vi.fn(async () => []),
+    probeGit: vi.fn(async () => []),
+    getPathForFile: vi.fn(() => null),
+    githubPullsUrl: vi.fn(async () => null),
+    tabLayoutsGet: vi.fn(async (folder: string) => world.layouts.get(folder) ?? null),
+    tabLayoutsSet: vi.fn((folder: string, layout: unknown) => {
+      world.layouts.set(folder, JSON.parse(JSON.stringify(layout)))
+    }),
+    helpersGet: vi.fn(async () => null),
+    memoryClaimAnnouncement: vi.fn(() => claimMemoryAnnouncement(world.home))
+  }
+  return new Proxy(known, {
+    get: (target, key: string) =>
+      target[key] ?? (key.startsWith('on') ? () => () => {} : vi.fn(async () => undefined))
+  })
+}
+
+/** One start of the app: fresh stores over the same disk and home. */
+async function start(): Promise<void> {
+  for (const w of wrappers) w.unmount()
+  wrappers = []
+  document.body.innerHTML = ''
+  setActivePinia(createPinia())
+  ;(window as unknown as { api: unknown }).api = api()
+  await useSessionsStore().reloadModel()
+  installTabSync()
+  installPaneTabSync()
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+}
+
+/** The repository whose memory the operator is looking at, or null when no memory pane is on screen. */
+function memoryOnScreen(): string | null {
+  if (useUiStore().activeView) return null
+  const folder = folderOnScreen(useSessionsStore())
+  if (!folder) return null
+  const tabs = useTabsStore()
+  if (tabs.isFolderViewHeld(folder)) return null
+  const layout = tabs.layouts[folder]
+  const shown = layout?.groups[layout.activeGroupId]?.activeTabId
+  const tab = shown ? layout!.tabs[shown] : undefined
+  return tab?.kind === 'memory' ? (tab.target ?? null) : null
+}
+
+/** The memory tabs of a folder's layout. */
+function memoryTabs(folder: string): string[] {
+  const layout = useTabsStore().layouts[folder]
+  return Object.values(layout?.tabs ?? {})
+    .filter((t) => t.kind === 'memory')
+    .map((t) => t.target ?? '')
+}
+
+function click(el: Element | null): void {
+  expect(el).not.toBeNull()
+  ;(el as HTMLElement).click()
+}
+
+/** The dots of a tab strip, wired as `TabStrip.vue` and `TabWindowStrip.vue` wire them. */
+function mountDots(folder: string): void {
+  const Host = defineComponent({
+    setup() {
+      const menus = useStripMenus()
+      return () =>
+        h(TabStripMenu, {
+          kind: 'views',
+          label: 'Views',
+          icon: STRIP_MENU_ICONS.explorer,
+          icons: STRIP_MENU_ICONS,
+          folder,
+          onSelect: (id: Parameters<typeof menus.run>[2]) => {
+            const layout = useTabsStore().layoutOf(folder)
+            menus.run(folder, layout.activeGroupId, id)
+          }
+        })
+    }
+  })
+  wrappers.push(mount(Host, { attachTo: document.body, global: { plugins: [i18n] } }))
+}
+
+/** The two clicks: the dots, then "Project memory". */
+async function memoryFromDots(): Promise<void> {
+  click(document.querySelector('[data-strip-menu-trigger="views"]'))
+  await settle()
+  click(document.querySelector('[data-strip-menu="views"] [data-menu-item="project-memory"]'))
+  await settle()
+}
+
+async function folderMenu(path: string): Promise<void> {
+  wrappers.push(mount(FolderMenu, { attachTo: document.body, global: { plugins: [i18n] } }))
+  useUiStore().openFolderMenu({ projectPath: path, x: 10, y: 10 } as never)
+  await settle()
+}
+
+const TOP_ROW = '[role="menu"] > [data-menu-item="project-memory"]'
+
+beforeEach(async () => {
+  localStorage.clear()
+  world = {
+    disk: DISK,
+    pinned: [],
+    hidden: [],
+    layouts: new Map(),
+    home: await mkdtemp(join(tmpdir(), 'memory-entry-'))
+  }
+  await start()
+})
+
+afterEach(async () => {
+  for (const w of wrappers) w.unmount()
+  wrappers = []
+  document.body.innerHTML = ''
+  await rm(world.home, { recursive: true, force: true })
+})
+
+describe('the dots of a tab strip', () => {
+  it("the dots menu puts the folder's memory on screen", async () => {
+    // No session selected, no tab open, the Folder View showing.
+    useSessionsStore().selectFolder(WEB)
+    await settle()
+    mountDots(WEB)
+    click(document.querySelector('[data-strip-menu-trigger="views"]'))
+    await settle()
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[data-strip-menu="views"] [data-menu-item]')
+    ].map((el) => el.dataset.menuItem)
+    expect(rows.slice(0, 2)).toEqual(['roadmap', 'project-memory'])
+    const row = document.querySelector('[data-menu-item="project-memory"]')!
+    expect(row.textContent).toContain('Project memory')
+    click(row)
+    await settle()
+    expect(memoryOnScreen()).toBe(WEB)
+  })
+
+  it('with a session selected, over the session tab', async () => {
+    useSessionsStore().select('w1')
+    await settle()
+    mountDots(WEB)
+    await memoryFromDots()
+    expect(memoryOnScreen()).toBe(WEB)
+  })
+
+  it('brings forward a pane already open behind another tab, and never opens a second', async () => {
+    useSessionsStore().select('w1')
+    await settle()
+    mountDots(WEB)
+    await memoryFromDots()
+    useTabsStore().update(WEB, (l) =>
+      openTab(l, { kind: 'file', target: `${WEB}/notes.md`, openedBy: 'operator' })
+    )
+    await settle()
+    expect(memoryOnScreen()).toBeNull()
+    await memoryFromDots()
+    expect(memoryOnScreen()).toBe(WEB)
+    expect(memoryTabs(WEB)).toEqual([WEB])
+  })
+})
+
+describe('the folder menu', () => {
+  it('the folder menu opens memory from the top level', async () => {
+    useSessionsStore().select('w1')
+    await settle()
+    // Another folder's row, while a session of example-web is selected.
+    await folderMenu(API)
+    const top = [...document.querySelector('[role="menu"]')!.children].map(
+      (el) => (el as HTMLElement).dataset.menuItem ?? '|'
+    )
+    expect(top[top.indexOf('roadmap') + 1]).toBe('project-memory')
+    document
+      .querySelector('[role="menu"] > [data-menu-item="folder-settings"]')!
+      .dispatchEvent(new MouseEvent('mouseenter'))
+    await settle()
+    expect(
+      document.querySelector('[data-flyout="folder-settings"] [data-menu-item="project-memory"]')
+    ).toBeNull()
+    click(document.querySelector(TOP_ROW))
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+  })
+
+  it('with no session selected it shows the folder it was opened on', async () => {
+    useSessionsStore().selectFolder(WEB)
+    await settle()
+    await folderMenu(API)
+    click(document.querySelector(TOP_ROW))
+    await settle()
+    expect(folderOnScreen(useSessionsStore())).toBe(API)
+    expect(memoryOnScreen()).toBe(API)
+  })
+
+  it('with nothing selected at all', async () => {
+    useSessionsStore().clearSelection()
+    await settle()
+    await folderMenu(API)
+    click(document.querySelector(TOP_ROW))
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+  })
+
+  it('closes a full-area view that covers the tabs', async () => {
+    useSessionsStore().select('w1')
+    await settle()
+    useUiStore().openCleanup()
+    await folderMenu(WEB)
+    click(document.querySelector(TOP_ROW))
+    await settle()
+    expect(memoryOnScreen()).toBe(WEB)
+  })
+
+  it('works on a hidden and renamed folder', async () => {
+    world.hidden = [API]
+    world.disk = [DISK[0], { ...DISK[1], alias: 'payments' }]
+    await start()
+    useSessionsStore().select('w1')
+    await settle()
+    await folderMenu(API)
+    click(document.querySelector(TOP_ROW))
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+  })
+
+  it('reuses the saved pane of a folder not visited since the start', async () => {
+    useSessionsStore().selectFolder(API)
+    await settle()
+    useHelpersStore().addMemoryHelper(API, API)
+    await settle()
+    await start()
+    await folderMenu(API)
+    click(document.querySelector(TOP_ROW))
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+    expect(memoryTabs(API)).toEqual([API])
+  })
+})
+
+describe('the one-time announcement', () => {
+  function announce(): void {
+    const Host = defineComponent({
+      setup() {
+        useMemoryAnnounce()
+        return () => h('div')
+      }
+    })
+    wrappers.push(mount(Host, { global: { plugins: [i18n] } }))
+  }
+  const announced = () =>
+    useUiStore().toasts.filter((t) => t.title === 'Harnu keeps a memory of each project')
+
+  it('the announcement shows once and opens a visible pane', async () => {
+    useSessionsStore().clearSelection()
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(1)
+    const [toast] = announced()
+    expect(toast).toMatchObject({
+      kind: 'info',
+      timeoutMs: 0,
+      description: 'What was decided and where you left off.',
+      action: { label: 'Open memory' }
+    })
+    // Not kept in Activity, where its button would do nothing.
+    expect(useNotificationsStore().records.map((r) => r.title)).not.toContain(toast.title)
+
+    await toast.action!.handler()
+    await settle()
+    expect(memoryOnScreen()).not.toBeNull()
+
+    // A later start shows none, also when this one was never closed (a crash).
+    await start()
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(0)
+  })
+
+  it('a new installation with no folder waits for one', async () => {
+    world.disk = []
+    await start()
+    announce()
+    await settle()
+    expect(announced()).toHaveLength(0)
+    expect(window.api.memoryClaimAnnouncement).not.toHaveBeenCalled()
+    world.disk = DISK
+    await useSessionsStore().reloadModel()
+    await settle()
+    expect(announced()).toHaveLength(1)
+  })
+
+  it('two instances that start at once show one between them', async () => {
+    const claims = await Promise.all([
+      claimMemoryAnnouncement(world.home),
+      claimMemoryAnnouncement(world.home)
+    ])
+    expect(claims.sort()).toEqual([false, true])
+  })
+
+  it('opens the selected folder, else the first pinned one', async () => {
+    world.pinned = [API]
+    await start()
+    announce()
+    await settle()
+    useSessionsStore().clearSelection()
+    await announced()[0].action!.handler()
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+
+    useSessionsStore().select('w1')
+    await settle()
+    await announced()[0].action!.handler()
+    await settle()
+    expect(memoryOnScreen()).toBe(WEB)
+  })
+
+  it('never opens a hidden folder', async () => {
+    world.pinned = [WEB, API]
+    world.hidden = [WEB]
+    await start()
+    useSessionsStore().clearSelection()
+    announce()
+    await settle()
+    await announced()[0].action!.handler()
+    await settle()
+    expect(memoryOnScreen()).toBe(API)
+  })
+})
