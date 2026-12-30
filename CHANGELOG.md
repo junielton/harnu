@@ -12,12 +12,20 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Added
+
+- **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row.
+- **Experimental: fork a Codex session** from its row's right-click menu. You get a copy with the history; the original stays as it was.
+- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets. It has no Harnu agent verbs yet.
+
 ### Changed
 
+- **A Codex session that gives no sign of life shows "no signal" after 5 seconds** instead of 10, from ten timed starts.
 - **Approval rows say once that a file has Windows line endings.** In an opened Copilot or Codex file edit whose lines all end in CRLF, the row says "Windows line endings (CRLF)" above the text. Text with mixed line endings shows each carriage return as `\u{D}`.
 
 ### Fixed
 
+- **Approval rows write out one more hidden carriage return**, the one right before "No newline at end of file" in a file edit with Windows line endings.
 - **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
 
 ## 2026-12-29

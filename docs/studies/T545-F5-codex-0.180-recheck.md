@@ -139,6 +139,31 @@ without the first prompt. The numbers are in `evals/t545-codex/results/0.180.0/2
 **Found here:** after a reconnect Codex does not send a **subagent's** waiting request again. Its row is gone, and the
 terminal's prompt still answers it.
 
+## L1 to L5: past sessions, Harnu's settings and forks
+
+Added for pull request 4 (2026-12-30). `SCENARIOS=listing.mjs ./run.sh`, results in `2026-12-30-listing.json`. **All pass.**
+Like every check here, each ran in a scratch home with the mock model.
+
+| Check | What it asks                                                             | Result                                                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L1    | Can a second server list the threads of a running one?                   | **Yes.** `thread/list` gives every thread with a turn, also one started in a plain terminal. A thread with no turn is not listed, and neither is one of `codex exec`. `thread/read` of an unknown id says `thread not loaded: <id>`.                   |
+| L2    | Do Harnu's instructions and an HTTP MCP server reach a thread?           | **Yes,** with `developerInstructions` and `config['mcp_servers.harnu']` (`url`, `bearer_token_env_var`). The token is in no file and no argument list. A server started without the token still runs turns.                                            |
+| L3    | Does `thread/fork` work from another server, with the source still open? | **Yes.** The copy has an id of its own, the history on screen, and the source's name. The source keeps its file, name, time and turns, and takes its next turn as before. The copy has no token count before its first turn.                           |
+| L4    | What does a thread started outside Harnu get when Harnu resumes it?      | **The MCP server at once, the instructions only after a compaction.** Codex writes a thread's instructions into its history once, so a thread that has turns keeps what it began with. A named thread with no turn takes them on its resume.           |
+| L5    | Can a command that Codex runs read the MCP token?                        | **Yes, unless told otherwise.** A command gets the server's environment. `config['shell_environment_policy.set.<NAME>'] = ''` empties that one variable and keeps the operator's own rules. **A thread opened with `/new` does not take the setting.** |
+
+- A thread opened with `/new` in the terminal gets neither the instructions nor the MCP server, since Codex starts it
+  and not Harnu. It gets the MCP server when its row is opened again.
+- An MCP tool without `readOnlyHint` makes Codex's terminal ask before each call.
+- **L5 is why Harnu gives Codex no MCP server yet.** The operator decides how the token is kept from the commands.
+
+## Ten cold launches
+
+The start deadline (`liveness.firstEventMs`), measured in an isolated Harnu window on 2026-12-30, one launch at a time,
+from `ptyCreate` to `identity.bound` in the window: 492, 240, 175, 294, 342, 292, 258, 270, 284 and 256 ms. The machine
+was busy (load average 65 to 83), and the first launch was the first ever in that Codex home. The slowest is taken as
+p99: 3 × 492 ms, rounded up to 5 s as for Antigravity, is **5 s**. Results: `2026-12-30-launches.json`.
+
 ## The operator's `~/.codex`
 
 Names, sizes and times only, 8,443 entries, before and after. No entry changed during S1 to S10. Over the R runs two did,
@@ -164,3 +189,20 @@ Dock. The login shell of the scratch home knows where `node` and `codex` are.
 | Open an ended row before any probe  | the same thread; its first prompt ran once                                                |
 | A second new session in the folder  | a new row, a thread and a server of its own                                               |
 | Close a row that is still starting  | its server and terminal go; the other sessions stay                                       |
+
+**On 2026-12-30** (pull request 4), again with a scratch `HOME` and `CODEX_HOME`, read back from the environment of the
+app's process:
+
+| Step                                       | Seen                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| New session and a first turn               | the model is given Harnu's text once, beside Codex's own                                              |
+| Allow, Deny, and an answer in the terminal | the file appears only after Allow or a yes in the terminal; the row leaves each time                  |
+| `/new`, then a turn                        | the row is the new conversation, and the one before has a row of its own; no conversation shows twice |
+| Harnu quits and starts again               | every conversation is listed; opening one shows its history                                           |
+| `/quit`                                    | the row stays and its server is gone                                                                  |
+| Fork session                               | the copy opens with the history and takes a turn                                                      |
+| A Codex started in a plain terminal        | its row shows by itself, about 25 s after its turn, while another Codex session ran in Harnu          |
+
+**Found here, not Codex's:** choosing **Fork session** while a terminal has the focus makes the row but leaves the old
+session on screen; click the new row to start it. Closing the menu hands the focus back to the terminal, which selects
+its tab again. The code is shared by every client and was there before.

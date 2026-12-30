@@ -11,6 +11,7 @@ the harness as a second JSON-RPC client and the vendor TUI attached in a `tmux` 
 | `recheck.mjs`         | The checks R1 to R9 of T545 F5, against 0.180.0. Each has a home of its own; they run side by side. Writes `<date>-recheck.json`.                                               |
 | `adapter.mjs`         | Harnu's own Codex adapter and server port (bundled from `src/main/`) against the installed Codex: T545 F5, task 2.6. Writes `<date>-adapter.json`.                              |
 | `approvals.mjs`       | Codex's requests answered through the same adapter: Inbox, terminal, lost connection, subagent, `/new` and `/resume` (T545 F5, pull request 3). Writes `<date>-approvals.json`. |
+| `listing.mjs`         | The checks L1 to L5 of T545 F5, pull request 4: listing, Harnu's instructions and MCP server, a fork, and who can read the MCP token. Writes `<date>-listing.json`.             |
 | `harnu.mjs`           | What those two share: Harnu's code bundled, a connection a check can cut, the events per row.                                                                                   |
 | `lib.mjs`             | An isolated Codex home per check, the app-server Harnu starts, the TUI in `tmux`, process bookkeeping.                                                                          |
 | `rpc.mjs`             | The JSON-RPC client: request ids, server requests answered later, notifications, a delta counter and the optional delta filter.                                                 |
@@ -30,6 +31,7 @@ The tested version is now 0.180.0 (T545 F4); every message in them was checked a
 `docs/studies/T545-F5-codex-0.180-recheck.md`. To write another one, name its folder with `RESULTS_DIR`. The checks R1 to
 R9, and `approvals.mjs`, run with `SCENARIOS=recheck.mjs OUTSIDE_DIR=<a folder outside /tmp and $TMPDIR> ./run.sh`: what must be outside the
 sandbox goes to `OUTSIDE_DIR`. `MOCK_PORT` and `TMUX_SOCK` let two runs go at once.
+`2026-12-30-launches.json` holds ten timed launches made by hand in an isolated Harnu window.
 
 Run it with `SPIKE_DIR=<scratch folder> ./run.sh` (Codex CLI on `PATH`, `tmux`, Node 22+). Every Codex
 process, `codex --version` included, runs with `HOME` and `CODEX_HOME` under `$SPIKE_DIR`; nothing reads or writes

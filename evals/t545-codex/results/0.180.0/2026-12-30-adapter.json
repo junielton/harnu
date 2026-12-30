@@ -1,0 +1,305 @@
+{
+  "date": "2026-12-30T13:07:54.724Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "two launches at once get two threads": {
+      "pass": true,
+      "detail": ["01a2c70f-e24e-72b2-aab9-8f5c82c7bc15", "01a2c70f-e24f-7811-9e18-f2190e21d321"]
+    },
+    "each row is bound once, to its own answer": {
+      "pass": true
+    },
+    "each has a server of its own": {
+      "pass": true,
+      "detail": [
+        {
+          "key": "codex:row-a",
+          "pid": 42822,
+          "holders": 1,
+          "startedAt": 1798636036294
+        },
+        {
+          "key": "codex:row-b",
+          "pid": 42823,
+          "holders": 1,
+          "startedAt": 1798636036298
+        }
+      ]
+    },
+    "only the operator can reach the sockets": {
+      "pass": true,
+      "detail": "700"
+    },
+    "the dot goes idle, working, needs input, working, idle": {
+      "pass": true,
+      "detail": ["idle", "working", "needs-input", "working", "idle"]
+    },
+    "the other row only works": {
+      "pass": true,
+      "detail": ["idle", "working", "idle"]
+    },
+    "the footer counts the turn": {
+      "pass": true,
+      "detail": {
+        "sessionId": "row-a",
+        "cwd": null,
+        "modelId": "",
+        "modelName": "",
+        "costUsd": null,
+        "linesAdded": null,
+        "linesRemoved": null,
+        "durationMs": null,
+        "contextPercent": 0,
+        "contextWindowSize": 258400,
+        "turnTokens": 2028,
+        "exceeds200k": false,
+        "effortLevel": null,
+        "thinkingEnabled": false,
+        "outputStyle": null,
+        "pr": null,
+        "rateLimits": {
+          "fiveHour": null,
+          "sevenDay": null
+        },
+        "updatedAtMs": 1798636039434
+      }
+    },
+    "no server is left after a close and a park": {
+      "pass": true
+    },
+    "and no process": {
+      "pass": true,
+      "detail": []
+    },
+    "and nothing was said about it": {
+      "pass": true,
+      "detail": []
+    },
+    "the parked session is the same thread": {
+      "pass": true
+    },
+    "its terminal shows the history": {
+      "pass": true
+    },
+    "the count so far is no turn": {
+      "pass": true,
+      "detail": {
+        "sessionId": "row-b",
+        "cwd": null,
+        "modelId": "",
+        "modelName": "",
+        "costUsd": null,
+        "linesAdded": null,
+        "linesRemoved": null,
+        "durationMs": null,
+        "contextPercent": 0,
+        "contextWindowSize": 258400,
+        "turnTokens": null,
+        "exceeds200k": false,
+        "effortLevel": null,
+        "thinkingEnabled": false,
+        "outputStyle": null,
+        "pr": null,
+        "rateLimits": {
+          "fiveHour": null,
+          "sevenDay": null
+        },
+        "updatedAtMs": 1798636042966
+      }
+    },
+    "the turn after it counts only its own tokens": {
+      "pass": true,
+      "detail": {
+        "start": {
+          "sessionTokens": 1014,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.39241486068111453
+        },
+        "total": {
+          "sessionTokens": 2032,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.3939628482972136
+        },
+        "turn": 1018
+      }
+    },
+    "Codex lists the turn that runs": {
+      "pass": true,
+      "detail": {
+        "id": "01a2c710-0435-7d63-ac8e-4524132f3ce7",
+        "clientTurnId": null,
+        "rootTurnId": "01a2c710-0435-7d63-ac8e-4524132f3ce7",
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "01a2c710-0453-75b0-b4d9-0f1ef3506409",
+            "clientId": "4024bbc6-05a6-4448-8325-f2d052e559d6",
+            "content": [
+              {
+                "type": "text",
+                "text": "SLOW 3000",
+                "text_elements": []
+              }
+            ],
+            "startedAtMs": 1798636045397,
+            "completedAtMs": 1798636045397
+          }
+        ],
+        "itemsView": "summary",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1798636045,
+        "completedAt": null,
+        "durationMs": null,
+        "metadata": null
+      }
+    },
+    "a connection lost and found within a turn keeps its count": {
+      "pass": true,
+      "detail": {
+        "from": 2032,
+        "total": {
+          "sessionTokens": 3052,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.39473684210526316
+        },
+        "turn": 1020
+      }
+    },
+    "a turn whose start was missed has no count, never the sum of two": {
+      "pass": true,
+      "detail": {
+        "from": 3052,
+        "total": 5098,
+        "shown": [0, null]
+      }
+    },
+    "the turn after that counts again": {
+      "pass": true,
+      "detail": {
+        "from": 5098,
+        "total": {
+          "sessionTokens": 6124,
+          "contextWindowSize": 258400,
+          "contextPercent": 0.39705882352941174
+        },
+        "turn": 1026
+      }
+    },
+    "after a whole turn was missed the last count is gone": {
+      "pass": true,
+      "detail": {
+        "known": 6124,
+        "real": 7152,
+        "turn": null
+      }
+    },
+    "the turn after a missed one has no count, never the sum of two": {
+      "pass": true,
+      "detail": {
+        "real": 1030,
+        "turn": null,
+        "unheard": 6124,
+        "shown": [null]
+      }
+    },
+    "the one after that counts again": {
+      "pass": true,
+      "detail": {
+        "real": 1032,
+        "turn": 1032
+      }
+    },
+    "a second loss brings no sum back": {
+      "pass": true,
+      "detail": {
+        "stillRuns": true,
+        "shown": [null],
+        "turn": null
+      }
+    },
+    "and the turn after it counts": {
+      "pass": true,
+      "detail": {
+        "real": 1038,
+        "turn": 1038
+      }
+    },
+    "interrupt ends the turn": {
+      "pass": true,
+      "detail": [
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle",
+        "working",
+        "idle"
+      ]
+    },
+    "a server that dies is told once": {
+      "pass": true,
+      "detail": [
+        {
+          "t": 1798636070335,
+          "ref": {
+            "harnuSessionId": "row-b",
+            "nativeId": "01a2c70f-e24f-7811-9e18-f2190e21d321"
+          },
+          "at": 1798636070335,
+          "type": "provider.error",
+          "kind": "disconnected"
+        },
+        {
+          "t": 1798636070335,
+          "ref": {
+            "harnuSessionId": "row-b",
+            "nativeId": "01a2c70f-e24f-7811-9e18-f2190e21d321"
+          },
+          "at": 1798636070335,
+          "type": "state.changed",
+          "state": "unknown"
+        }
+      ]
+    },
+    "no server is left at the end": {
+      "pass": true
+    },
+    "and no process after the last one": {
+      "pass": true,
+      "detail": []
+    }
+  },
+  "facts": {
+    "launchMs": [1614, 1626],
+    "tokensRowA": [
+      {
+        "sessionTokens": 0
+      },
+      {
+        "sessionTokens": 1012,
+        "contextWindowSize": 258400,
+        "contextPercent": 0.39164086687306504
+      },
+      {
+        "sessionTokens": 2028,
+        "contextWindowSize": 258400,
+        "contextPercent": 0.39318885448916413
+      }
+    ],
+    "resumeMs": 225,
+    "serverPids": 3
+  }
+}

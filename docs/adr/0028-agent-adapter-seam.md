@@ -438,6 +438,7 @@ How this departs from the RFC's command list, and why:
 | OpenCode 2  | 10 s | The event stream is open before launch, and `session.created` arrived within milliseconds in the spike. A server Harnu starts was listening before the harness's fixed 3 s wait ended (the listen itself was not timed), so 10 s covers a cold server. |
 | Copilot     | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
 | Antigravity | 10 s | Measured (T545 E4, agy 1.5.30): ten cold launches, ptyCreate to the first hook, p99 2381 ms, so 3 × p99 rounded up to 5 s. The first event is the `SessionStart` hook, which fires on the first prompt (A6), so M counts from the first prompt.        |
+| Codex       | 5 s  | Measured (T545 F5, Codex 0.180.0): ten cold launches, ptyCreate to `identity.bound`, 492 ms at most, so 3 × that rounded up to 5 s. The first event is Codex's answer to `thread/start` or `thread/resume`, on Harnu's own connection.                 |
 
 Where M starts is declared too (`liveness.countsFrom`, added in T545 E5): `launch` (the default) or
 `first-prompt`. A `first-prompt` client is armed at the first Enter Harnu writes into its PTY, or at launch when
@@ -669,6 +670,13 @@ from the spike:
   §8 gives `TelemetryReading` a `sessionTokens` and a `turnTokensKnown`.
 - **2026-12-29, T545 F5 (Codex approvals):** §3 adds `sessionCwd` and `reason` to `approval.requested` and says how an
   adapter tells a subagent's request and a lost connection; §4 says when a running row moves to another session.
+- **2026-12-30, T545 F5 (Codex listing):** Codex lists its sessions through a server: a running one, or one started for
+  the question, whose answer then stands for 10 minutes. A row that moves to another session takes its state and tokens
+  along, and the session it left is listed by itself. `fork` is a way to launch (`fork` beside `launch` and `resume`), offered where the
+  manifest says so. `instructionInjection` decides whether a launch carries Harnu's instructions
+  (`LaunchRequest.instructions`), so Copilot and Antigravity launch as before. §5 has Codex's measured deadline.
+  `mcpRegistration` stays `none` for Codex: a command it runs can read its server's environment, the token included
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), and the operator decides what to do about that.
 
 ### 11. IPC: rename once, no alias layer
 
