@@ -1163,3 +1163,16 @@ describe('a search that names no file', () => {
     ).toEqual([])
   })
 })
+
+describe('what was left out before is left out still', () => {
+  it('keeps no output where an interpreter and the whole environment share a command', () => {
+    expect(
+      all([
+        'node build.js && grep -rn "process.env" src',
+        `cat > x.py <<'EOF'\nimport os\nprint(os.environ)\nEOF\npython3 x.py`,
+        'echo "run gh auth token"',
+        'grep -rn "gh auth token" docs'
+      ])
+    ).toEqual([])
+  })
+})
