@@ -1263,3 +1263,92 @@ describe('the operator’s own instructions', () => {
     expect(JSON.stringify([spec, codex.started[0].spec])).not.toContain('billing')
   })
 })
+
+describe('Harnu’s MCP server', () => {
+  const TOKEN = 'ses_only-for-this-test'
+  const URL = 'http://127.0.0.1:4100/mcp'
+  const mcp = { name: 'harnu', url: URL, headers: { Authorization: `Bearer ${TOKEN}` } }
+  const HIDDEN = { 'shell_environment_policy.set.HARNU_MCP_TOKEN': '' }
+  const REGISTERED = {
+    'mcp_servers.harnu': { url: URL, bearer_token_env_var: 'HARNU_MCP_TOKEN' },
+    ...HIDDEN
+  }
+  const says = (mcp_servers: unknown, layers: unknown = [{ config: {} }]): void =>
+    codex.on('config/read', (c) => c.reply({ config: { mcp_servers }, origins: {}, layers }))
+  const opens = {
+    'thread/start': (over = {}) => adapter.launch(req('row-1', { mcp, ...over })),
+    'thread/resume': (over = {}) => resume('row-1', 'thr-7', { mcp, ...over }),
+    'thread/fork': (over = {}) =>
+      adapter.fork!({ ...req('row-1', { mcp, ...over }), fromNativeId: 'thr-7' })
+  }
+  const ways = Object.keys(opens) as Array<keyof typeof opens>
+  const params = (): Record<string, unknown> =>
+    codex.started.at(-1)!.frames.find((f) => (ways as string[]).includes(f.method ?? ''))!.params!
+
+  it.each(ways)(
+    '%s: the server, by a token in the environment, hidden from commands',
+    async (way) => {
+      says({ mine: { command: 'node' } })
+      await opens[way]({ effort: 'high' })
+      expect(params().config).toEqual({ model_reasoning_effort: 'high', ...REGISTERED })
+      expect(codex.started[0].spec.process).toMatchObject({
+        env: { HARNU_MCP_TOKEN: TOKEN },
+        secretEnv: ['HARNU_MCP_TOKEN']
+      })
+    }
+  )
+
+  it('the token is in no frame, on no command line, in no log line and in nothing told', async () => {
+    says({})
+    const { spec } = await opens['thread/start']()
+    const server = codex.started[0]
+    const { args, command } = server.spec.process
+    expect(JSON.stringify([server.frames, spec, args, command, logged, events])).not.toContain(
+      TOKEN
+    )
+  })
+
+  it('a session without it gets no token, and its commands’ environment stays the operator’s', async () => {
+    await adapter.launch(req('row-1', { effort: 'high' }))
+    expect(codex.started[0].spec.process).toMatchObject({ env: {}, secretEnv: [] })
+    expect(params().config).toEqual({ model_reasoning_effort: 'high' })
+  })
+
+  describe.each(ways)('on %s, an operator’s own server named harnu stays theirs', (way) => {
+    const theirs = { command: 'my-harnu', env: { KEY: 'theirs-not-ours' } }
+    const cases: Array<[string, () => void]> = [
+      ['in use', () => says({ harnu: theirs })],
+      ['switched off', () => says({ harnu: { ...theirs, enabled: false } })],
+      [
+        'in the config of a project that is not trusted yet',
+        () => says({}, [{ config: { mcp_servers: { harnu: theirs } }, disabledReason: 'no' }])
+      ],
+      ['when the read fails', () => codex.on('config/read', (c) => c.fail('theirs-not-ours'))],
+      ['when the read is not answered', () => codex.on('config/read', () => {})],
+      ['when the answer has no config', () => codex.on('config/read', (c) => c.reply(null))],
+      ['when it names no layers', () => says({}, null)],
+      ['when a layer is not one', () => says({}, [null])],
+      ['when its servers are no table', () => says('theirs-not-ours')]
+    ]
+    it.each(cases)(
+      '%s: Harnu’s is left out, the token stays hidden, it says so',
+      async (_, script) => {
+        script()
+        await opens[way]()
+        expect(params().config).toEqual(HIDDEN)
+        expect(logged.join('\n')).toMatch(/MCP server/)
+        expect(logged.join('\n')).not.toContain('theirs-not-ours')
+      }
+    )
+  })
+
+  it('the config is read once for the instructions and the server', async () => {
+    says({})
+    await opens['thread/start']({ instructions: 'You run inside Harnu.' })
+    expect(codex.started[0].methods().filter((m) => m === 'config/read')).toHaveLength(1)
+    expect(params()).toMatchObject({
+      config: REGISTERED,
+      developerInstructions: 'You run inside Harnu.'
+    })
+  })
+})
