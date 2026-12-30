@@ -211,8 +211,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
 
     await test.step('the dots follow a zoom and keep their size', async () => {
       await page.keyboard.press('Escape')
-      await setZoom(1.5)
       await clickLine('e-2')
+      // Zoomed with the arrow already selected: the dots shown have to follow.
+      await setZoom(1.5)
       for (const end of ['source', 'target'] as const) {
         await expectDotOnEnd('e-2', end, end === 'source' ? 'n-a' : 'n-c')
         expect((await boxOf(dot('e-2', end))).width).toBeLessThanOrEqual(8.5)
