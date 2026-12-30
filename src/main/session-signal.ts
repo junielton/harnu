@@ -272,17 +272,45 @@ export function noteSessionSign(nativeId: string): void {
   monitor?.noteSign(nativeId)
 }
 
+/** Rows whose line being typed starts with `/`: how many characters it holds. Cleared at the Enter. */
+const slashLines = new Map<string, number>()
+/** Rows with another kind of line begun, so a later `/` is not its first character. */
+const plainLines = new Set<string>()
+
 /**
  * T545 E5 (plan D-4 (b)): bytes Harnu wrote into an agent's PTY. Looked at only for a provider whose
- * M counts from the first prompt; an Enter in them starts that row's M. Nothing of the bytes is kept
- * or logged: one `includes` and, at most, one timer.
+ * M counts from the first prompt; an Enter in them starts that row's M, unless the line is a `/`
+ * command, which the client answers itself with no hook (review of #528). Nothing of the bytes is
+ * logged or kept but that one fact and the command's length, until the Enter.
  */
 export function noteAgentInput(
   agent: { provider: ProviderId; harnuSessionId: string } | undefined,
   data: string
 ): void {
   if (!agent || !monitor || !monitor.countsFromPrompt(agent.provider)) return
-  if (data.includes('\r')) monitor.noteSubmit(agent.harnuSessionId)
+  const row = agent.harnuSessionId
+  // eslint-disable-next-line no-control-regex -- escape sequences (keys, paste marks) are not text
+  for (const ch of data.replace(/\x1b(?:\[[0-9;?<]*[ -/]*[@-~]|O.|.)?/g, '')) {
+    const slash = slashLines.get(row)
+    if (ch === '\r') {
+      slashLines.delete(row)
+      plainLines.delete(row)
+      if (slash !== undefined) continue
+      monitor.noteSubmit(row)
+      return
+    }
+    if (ch === '\x7f' || ch === '\b') {
+      if (slash !== undefined && slash > 1) slashLines.set(row, slash - 1)
+      else slashLines.delete(row)
+    } else if (ch === '\x03' || ch === '\x15') {
+      slashLines.delete(row)
+      plainLines.delete(row)
+    } else if (ch >= ' ') {
+      if (slash !== undefined) slashLines.set(row, slash + 1)
+      else if (ch === '/' && !plainLines.has(row)) slashLines.set(row, 1)
+      else plainLines.add(row)
+    }
+  }
 }
 
 export function signalSnapshot(): SessionSignalWire[] {

@@ -237,6 +237,17 @@ describe('noteAgentInput: the PTY write path', () => {
     expect(submits).toEqual(['row-1', 'row-1'])
   })
 
+  it('a `/` command starts no clock; the prompt after it does (review of #528)', () => {
+    const { m, armed } = installed()
+    m.observe({ provider: 'antigravity', address: 'x', event: started('antigravity', 'row-1') })
+    for (const ch of '/rename docs\r') noteAgentInput(agy, ch)
+    noteAgentInput(agy, '\x1b[200~/model\x1b[201~\r')
+    expect(armed).toEqual([])
+    // An erased `/` is not a command, and a path in a prompt is not one either.
+    for (const ch of '/\x7fread /etc/hosts\r') noteAgentInput(agy, ch)
+    expect(armed).toEqual([TEST_DEADLINE_MS])
+  })
+
   it('a paste holding several lines counts once', () => {
     const { m, submits } = installed()
     m.observe({ provider: 'antigravity', address: 'x', event: started('antigravity', 'row-1') })
