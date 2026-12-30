@@ -14,8 +14,10 @@ const h = vi.hoisted(() => ({
   userDataDir: '',
   repo: '',
   denied: false,
-  /** While set, `git log` does not answer. */
-  hold: null as Promise<void> | null
+  /** While set, the checks' `git log` does not answer. */
+  hold: null as Promise<void> | null,
+  /** Set once the held `git log` has been asked for. */
+  asked: false
 }))
 
 vi.mock('electron', () => ({
@@ -44,10 +46,11 @@ vi.mock('../src/main/spawn-runner', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/main/spawn-runner')>()
   return {
     ...real,
-    runFile: (file: string, args: string[], opts: object) =>
-      h.hold && args.includes('log')
-        ? h.hold.then(() => real.runFile(file, args, opts))
-        : real.runFile(file, args, opts)
+    runFile: (file: string, args: string[], opts: object) => {
+      if (!h.hold || !args.includes('--diff-filter=DR')) return real.runFile(file, args, opts)
+      h.asked = true
+      return h.hold.then(() => real.runFile(file, args, opts))
+    }
   }
 })
 
@@ -55,12 +58,23 @@ import { handleToolCall } from '../src/main/mcp/server'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { dismissMemoryFlag, memoryChecks } from '../src/main/memory-checks'
-import { queryMemory, readMemoryDefault, recallForScope } from '../src/main/mcp/memory-store'
+import {
+  appendMemoryEntry,
+  queryMemory,
+  readMemoryDefault,
+  recallForScope
+} from '../src/main/mcp/memory-store'
 import { windowPage } from '../src/main/mcp/memory-window-core'
 import { renderEntryMeta, type EntryMeta } from '../src/main/mcp/memory-entries'
 import { renderTypedPage } from '../src/main/mcp/memory-pages-core'
-import { memoryDirFor, renderProvenance } from '../src/main/mcp/memory-core'
-import { BOOT_BLOCK_MAX_CHARS, renderBootBlock } from '../src/main/mcp/handoff-core'
+import { MEMORY_READ_MAX_BYTES, memoryDirFor, renderProvenance } from '../src/main/mcp/memory-core'
+import { narrowVerbText, type Scope } from '../src/main/mcp/scope'
+import {
+  BOOT_BLOCK_MAX_CHARS,
+  checkMarks,
+  markDecisionRows,
+  renderBootBlock
+} from '../src/main/mcp/handoff-core'
 import { createHandoffWriter } from '../src/main/memory-handoff'
 import { createSessionStartInjection } from '../src/main/handoff-injection'
 import { agentBrief, BRIEF_MAX_CHARS } from '../src/main/handoff-brief'
@@ -636,5 +650,179 @@ describe('a flag never tells of an entry the caller may not read', () => {
       expect(text).toContain('FOLDER_NOT_ALLOWED')
       expect(text).not.toContain(GONE)
     }
+  })
+})
+
+// ---- The closing list of the check ---------------------------------------------
+
+const MARK = ' (check: code-gone)'
+const marksIn = (text: string): number => text.split('(check:').length - 1
+const handoffRow = (id: string): string => `- ${id} · Widgets keep the old loader ([[decisions]])`
+
+describe('the limits hold with several flagged entries', () => {
+  it('a window that starts or ends on an edge line of a flagged entry carries its flag', async () => {
+    await flagged()
+    const gone = (await memoryChecks(memoryDir, repo)).find((f) => f.entryId === GONE)!
+    const ids = async (extra: object): Promise<string[]> =>
+      flagsOf(await readPage('decisions', undefined, extra)).map((f) => f.entryId)
+    expect(await ids({ from_line: gone.endLine })).toContain(GONE)
+    expect(await ids({ from_line: gone.endLine + 1 })).not.toContain(GONE)
+    expect(await ids({ before_line: gone.startLine + 1 })).toEqual([GONE])
+  })
+
+  it('the page-less read stays within its bytes', async () => {
+    await flagged()
+    const rows = Array.from({ length: 150 }, () => handoffRow(GONE)).join('\n')
+    await file('.harnu/memory/hot.md', `# Hot\n\n${rows}\n`)
+    for (let i = 0; i < 80; i++) {
+      await file(
+        `.harnu/memory/roadmap/card-${i}.md`,
+        `---\nid: T${i}\ntitle: ${'A long card title '.repeat(6)}${i}\nstatus: in-progress\n---\n\nBody.\n`
+      )
+    }
+    const text = await call('memory_read', {})
+    expect(text).toContain('cardsOmitted')
+    expect(text).toContain(MARK)
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MEMORY_READ_MAX_BYTES)
+  })
+
+  it('a hot window stays within max_chars', async () => {
+    await flagged()
+    const page = `# Hot\n\n${[GONE, GONE, GONE].map(handoffRow).join('\n')}\n${'x'.repeat(600)}\n`
+    await file('.harnu/memory/hot.md', page)
+    const content = async (max: number): Promise<string> =>
+      (JSON.parse(await readPage('hot', undefined, { max_chars: max })) as { content: string })
+        .content
+    expect(await content(page.length)).toBe(windowPage('hot', page, {}).content)
+    const one = await content(page.length + MARK.length)
+    expect(marksIn(one)).toBe(1)
+    expect(one.length).toBeLessThanOrEqual(page.length + MARK.length)
+  })
+
+  it('two flagged rows of a handoff share the room of one mark', () => {
+    const page = [GONE, CLASH_A].map(handoffRow).join('\n')
+    const marks = new Map([
+      [GONE, 'code-gone'],
+      [CLASH_A, 'code-gone']
+    ])
+    expect(markDecisionRows(page, marks, page.length + MARK.length)).toBe(
+      `${handoffRow(GONE)}${MARK}\n${handoffRow(CLASH_A)}`
+    )
+  })
+
+  it('two flagged rows of a brief share the room of one mark', async () => {
+    await initRepo()
+    // Titles that share no word, so that neither clashes with the other.
+    const entry = (id: string, title: string): Seed => ({
+      id,
+      title,
+      meta: { watches: ['src/old.ts', 'widgets'] }
+    })
+    const seeds = (pad: number): Seed[] => [
+      entry(GONE, `Loader ${'y'.repeat(pad)}`),
+      entry(CLASH_A, 'Panels open on the right')
+    ]
+    await decisionsPage(...seeds(10))
+    await warm()
+    const both = await brief()
+    expect(both.split(MARK).length - 1).toBe(2)
+    await decisionsPage(...seeds(10 + BRIEF_MAX_CHARS - both.length + MARK.length))
+    await warm()
+    const one = await brief()
+    expect(one.length).toBe(BRIEF_MAX_CHARS)
+    expect(marksIn(one)).toBe(1)
+  })
+
+  it('a kind is said once, however many flags of it an entry has', () => {
+    const of = (kind: string): { entryId: string; kind: string } => ({ entryId: GONE, kind })
+    expect(checkMarks([of('clash'), of('clash'), of('code-gone')])).toEqual(
+      new Map([[GONE, 'clash, code-gone']])
+    )
+  })
+})
+
+describe('a check that never answers is waited for 150 ms', { timeout: 30_000 }, () => {
+  const realTimeout = setTimeout
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Waits on real time until `ok`; the ceiling is against a hang only. */
+  async function settled(ok: () => boolean): Promise<void> {
+    for (let i = 0; i < 2000 && !ok(); i++) await new Promise((r) => realTimeout(r, 5))
+    expect(ok()).toBe(true)
+  }
+
+  /** `run` with the timers held, against a check git never answers. */
+  function held<T>(run: () => Promise<T>): { done: boolean; value?: T } {
+    h.asked = false
+    h.hold = new Promise<void>(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const call: { done: boolean; value?: T } = { done: false }
+    void run().then((value) => Object.assign(call, { done: true, value }))
+    return call
+  }
+
+  it.each([
+    ['a read', () => readPage('decisions')],
+    ['the boot handoff', () => booted()],
+    ['the brief', () => brief()]
+  ])('%s', async (_name, run) => {
+    await initRepo()
+    await decisionsPage(SEEDS.gone, SEEDS.fine)
+    await derive()
+    const call = held<string>(run)
+    await settled(() => h.asked)
+    await vi.advanceTimersByTimeAsync(150)
+    await settled(() => call.done)
+    expect(call.value).toContain(run.toString().includes('readPage') ? '"ok":true' : GONE)
+    expect(call.value).not.toContain('(check:')
+    expect(call.value).not.toContain('"flags"')
+  })
+
+  it('a brief with nothing to mark does not wait at all', async () => {
+    await initRepo()
+    // Watched, so the checks are asked, and matching nothing of the branch's work.
+    await decisionsPage({ id: GONE, title: 'Old loader', meta: { watches: ['src/old.ts'] } })
+    const call = held(brief)
+    await settled(() => call.done)
+    expect(call.value).toBe('')
+  })
+})
+
+describe('what a narrow role is given and told', () => {
+  it('its pages are read once per call', async () => {
+    await flagged()
+    const reads = vi.spyOn(fs, 'readFile')
+    const flags = flagsOf(await readPage('decisions', 'reader'))
+    const again = reads.mock.calls.filter(([f]) => String(f).endsWith('gotcha-late.md'))
+    reads.mockRestore()
+    expect(flags.some((f) => f.other)).toBe(true)
+    expect(again).toHaveLength(0)
+  })
+
+  it.each(['reader', 'worker', 'verifier'] as const)('a %s is told what `flags` are', (role) => {
+    const { scope } = callerOf(role) as { scope: Scope }
+    const said = narrowVerbText(scope, 'memory_read')!.description
+    for (const word of ['`flags`', '`expired`', '`code-gone`', '`clash`']) {
+      expect(said).toContain(word)
+    }
+  })
+})
+
+describe('a mark written back into hot', () => {
+  it('is taken off a decision row, and off nothing else', async () => {
+    await initRepo()
+    const row = `${handoffRow(GONE)} · expires=2027-03-20`
+    const prose = 'We said (check: twice) here.'
+    await appendMemoryEntry({
+      memoryDir,
+      page: 'hot',
+      entry: `${row} (check: code-gone, clash)\n${handoffRow(CLASH_A)} (check: clash)\n${prose}`,
+      author: 'agent',
+      now: NOW
+    })
+    const hot = await fs.readFile(path.join(memoryDir, 'hot.md'), 'utf8')
+    expect(hot).toContain(`${row}\n${handoffRow(CLASH_A)}\n${prose}`)
   })
 })
