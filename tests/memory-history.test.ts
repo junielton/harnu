@@ -46,7 +46,7 @@ import {
   quitMemoryHistory,
   registerMemoryHistory
 } from '../src/main/memory-history'
-import { clonedMemoryLink } from '../src/main/mcp/memory-folder-link'
+import { trackedMemoryLink } from '../src/main/mcp/memory-folder-link'
 import { centralMemoryFolderName } from '../src/main/mcp/memory-core'
 import { runFile } from '../src/main/spawn-runner'
 import { noteMemoryWrite } from '../src/main/mcp/memory-write-note'
@@ -1795,7 +1795,7 @@ describe('a memory folder that is itself a link', () => {
     await fs.symlink(to, path.join(repo, at))
   }
 
-  /** The link committed to the repository that holds it, as a clone would bring it. */
+  /** A link that git tracks: added to the repository that holds it and committed. */
   function track(repo: string, at: string): void {
     git(repo, 'add', '-f', at)
     git(repo, 'commit', '-qm', 'a link')
@@ -1930,12 +1930,12 @@ describe('a memory folder that is itself a link', () => {
   it('the answer on its own: the person own, or tracked, and no history is taken', async () => {
     const { repo, dir } = await newRepo('asked-alone')
     await put(dir, 'hot.md', 'one\n')
-    expect(await clonedMemoryLink(dir)).toBeNull()
+    expect(await trackedMemoryLink(dir)).toBeNull()
     await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
-    expect(await clonedMemoryLink(dir)).toBeNull()
+    expect(await trackedMemoryLink(dir)).toBeNull()
     track(repo, '.harnu/memory')
 
-    expect(await clonedMemoryLink(dir)).toEqual({ link: '.harnu/memory', why: 'tracked' })
+    expect(await trackedMemoryLink(dir)).toEqual({ link: '.harnu/memory', why: 'tracked' })
     await expect(fs.stat(path.join(home, '.harnu', 'history'))).rejects.toThrow()
   })
 
@@ -1958,7 +1958,7 @@ describe('a memory folder that is itself a link', () => {
     const { repo, dir } = await ready('not-asked')
     await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
 
-    expect(await unanswered(() => clonedMemoryLink(dir))).toEqual({
+    expect(await unanswered(() => trackedMemoryLink(dir))).toEqual({
       link: '.harnu/memory',
       why: 'unknown'
     })
@@ -1970,7 +1970,7 @@ describe('a memory folder that is itself a link', () => {
     await linkAway(repo, 'docs/memory', path.join(root, 'private', 'folder'))
     track(repo, '.harnu')
 
-    expect(await unanswered(() => clonedMemoryLink(dir), 1)).toEqual({
+    expect(await unanswered(() => trackedMemoryLink(dir), 1)).toEqual({
       link: '.harnu',
       why: 'tracked'
     })
@@ -1985,7 +1985,7 @@ describe('a memory folder that is itself a link', () => {
         ? Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }))
         : stat(file, options)) as typeof fs.stat)
 
-    expect(await clonedMemoryLink(dir)).toEqual({ link: '.harnu/memory', why: 'unknown' })
+    expect(await trackedMemoryLink(dir)).toEqual({ link: '.harnu/memory', why: 'unknown' })
   })
 
   it('on a full disk the answer and the status still come', async () => {
@@ -1998,7 +1998,7 @@ describe('a memory folder that is itself a link', () => {
       if (!there) await fs.rm(path.join(home, '.harnu', 'history-empty'), { recursive: true })
       const write = vi.spyOn(fs, 'writeFile').mockRejectedValue(full)
       try {
-        expect(await clonedMemoryLink(dir)).toBeNull()
+        expect(await trackedMemoryLink(dir)).toBeNull()
         expect((await historyStatus(dir)).notFollowed).toBeNull()
         if (there) expect(write).not.toHaveBeenCalled()
       } finally {
