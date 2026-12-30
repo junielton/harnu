@@ -162,9 +162,16 @@ function cut(text: string, max: number): string {
   return text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF@]$/, '')
 }
 
-/** A text as the model reads it and as every overlap check compares it: masked before any cut. */
+/** No more of a text that is cut short is masked than this: a tool result can be 24 MiB. */
+const CUT_TEXT_READ_MAX = 64 * 1024
+
+/**
+ * A text as the model reads it and as every overlap check compares it: masked before the cut to
+ * `max`, which only a text far past it is shortened for.
+ */
 function stagedText(text: string, max = Infinity): string {
-  return noMentions(cut(maskFound(normalizeBreaks(text)), max)).replace(FENCE_START, ' ')
+  const read = max < Infinity ? cut(text, CUT_TEXT_READ_MAX) : text
+  return noMentions(cut(maskFound(normalizeBreaks(read)), max)).replace(FENCE_START, ' ')
 }
 
 /** A header value: staged, on one line. */
