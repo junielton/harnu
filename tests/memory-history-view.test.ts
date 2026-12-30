@@ -765,10 +765,12 @@ describe('what the first pass missed', () => {
     await history()
     await press(q('[data-act="more"]'))
     expect(historyRows()).toHaveLength(2)
-    await press(restoreOf(1))
+    const pressed = restoreOf(1)!
+    pressed.focus()
+    await press(pressed)
     expect(historyRows()).toHaveLength(2)
-    // The last button of the list is gone with the last hundred: the keyboard is not lost.
-    expect(document.activeElement).not.toBe(document.body)
+    // The row is the same one still, so the keyboard has not moved.
+    expect(document.activeElement).toBe(pressed)
   })
 
   it('the keyboard stays in the pane when the button it is on goes', async () => {
