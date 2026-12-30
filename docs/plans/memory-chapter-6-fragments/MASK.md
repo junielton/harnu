@@ -49,10 +49,7 @@ value of 16 characters or more that looks like a key is hidden there.
 Beside the name of a setting, such as `AUTH_HEADER` or `AUTH_URL`, a value shorter than 16
 characters, an address with no user in it and plain words stay. Anything else is hidden.
 
-Some ways of passing a password are not recognised, among them `mysqladmin password X`,
-`smbclient //host/share X -U name`, `gh secret set NAME -b"X"`, `sudo --user root --stdin`,
-`PGPASSWORD=${PW:-X}`, `$(cat <<< X)`, `rar`, `openssl passwd` and `curl -U`. A default is also
-missed when a comment or a blank line stands between `||` and the value.
+Some ways of passing a password are not recognised, among them `mysqladmin password X`, `smbclient //host/share X -U name`, `gh secret set NAME -b"X"`, `sudo --user root --stdin`, `$(cat <<< X)`, `rar`, `openssl passwd` and `curl -U`. A default is also missed when a comment or a blank line stands between `||` and the value. A default written inside the variable of a setting, as in `PGPASSWORD=${PW:-X}`, is not hidden.
 
 Replace the sentence "A default written on the same line as such code
 (`process.env.API_KEY || \"…\"`) is hidden." with:
