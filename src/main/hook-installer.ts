@@ -80,12 +80,13 @@ function makeHandler(
  * Harnu did not launch, such as `claude` in your own terminal. They are `command` hooks on every
  * transport, since the CLI skips `http` hooks there. What Harnu launches has {@link BOOT_HOOK_ENV} set
  * and speaks through its own per-session hooks, so there these do nothing. With Harnu closed the start
- * goes on and nothing is printed.
+ * goes on and nothing is printed. The `cat` takes the input `curl` did not: a command that exits
+ * without reading it is reported as a failed hook.
  */
 function startEntries(port: number, token: string): MatcherEntry[] {
   const handler = (event: string): Handler => ({
     type: 'command',
-    command: `[ -n "$${BOOT_HOOK_ENV}" ] || curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- http://127.0.0.1:${port}/hook/${token}/${event}/global || true`,
+    command: `[ -n "$${BOOT_HOOK_ENV}" ] || curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- http://127.0.0.1:${port}/hook/${token}/${event}/global || true; cat >/dev/null || true`,
     timeout: HOOK_TIMEOUT_S,
     [SENTINEL]: SENTINEL_VERSION
   })
