@@ -149,6 +149,12 @@ function verifierProblems(skill: string): string[] {
     )
   )
     out.push('the scoped credential does not list the verifier verbs')
+  if (
+    !/`memory_read` and `memory_query`, for this repository's decisions and typed pages only \(a verifier a run started has neither\)/.test(
+      all
+    )
+  )
+    out.push('what a verifier can read is not said')
   if (!/Never pass a `sessionId`: the credential's id is used/.test(all))
     out.push('a scoped verifier may pass a session id')
   if (!/A subagent passes the leader's, from its prompt, never its own `agent-<…>` id/.test(all))
@@ -339,6 +345,11 @@ describe('the verifier settles criteria one by one, and the watchdog has no stew
   it('every verifier pin fails on a text that says the opposite', () => {
     const skill = readSkill('delivery-verifier')
     const mutations: Mutation[] = [
+      {
+        find: "for this repository's decisions and typed pages only",
+        replace: 'for every page of the memory',
+        reports: 'what a verifier can read is not said'
+      },
       {
         find: 'Only a criterion with `by: session` is yours to settle',
         replace: 'Every criterion of the step is yours to settle',
