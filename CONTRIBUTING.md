@@ -158,7 +158,7 @@ dependency is missing from it.
 Every PR runs [`.github/workflows/ci.yml`](./.github/workflows/ci.yml). Beyond typecheck,
 lint, test and build, these gates fail fast so slips don't reach review:
 
-- **Formatting** — `npm run format:check` (`prettier --check .`) must be clean; run
+- **Formatting** — `npm run format:check` (`prettier --check .`, cached) must be clean; run
   `npm run format` before pushing.
 - **i18n parity** — `en.json` and `pt-BR.json` must share the same keys; the gate lists any
   missing key by name and file (`node scripts/ci/i18n-parity.mjs`).
