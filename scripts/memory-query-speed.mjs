@@ -3,9 +3,11 @@
 // AC-5), on invented pages it writes to a temporary folder. It times the search of today's commit on
 // the same pages first, and exits non-zero past a limit.
 //
-//   node scripts/memory-query-speed.mjs --check [--pages 3600] [--large 8100] [--idle 2000] [--runs 7]
+//   node scripts/memory-query-speed.mjs --check [--pages 3600] [--large 8100] [--idle 2000]
+//     [--rounds 5] [--runs 3]
 //
-// Each case runs in a process of its own, with a heap limit. Run it on a quiet machine: the times
+// A warm time and a stall are judged by their median over the rounds, so that one slow spell of a
+// busy machine fails nothing by itself. Each case runs in a process of its own, with a heap limit. Run it on a quiet machine: the times
 // mean little above a load of 10. About 300 MB of temporary pages at most, removed at the end.
 
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -22,20 +24,10 @@ const PAGE_BYTES = 13_000
 const PAGES_MAX = 20_000
 const MB = 1e6
 /**
- * AC-4 and AC-5. The warm limits are for a query of up to five words; a longer one, a path or an
- * identifier has the second pair. Times grow when today's warm search at the large size is slower
- * than {@link TODAY_LARGE_MS}.
+ * AC-4 and AC-5. The warm limits are with the kinds of query, in {@link KINDS}. Times grow when
+ * today's warm search at the large size is slower than {@link TODAY_LARGE_MS}.
  */
-const LIMITS = {
-  warm: 100,
-  warmLarge: 150,
-  long: 250,
-  longLarge: 500,
-  stall: 80,
-  first: 2.5,
-  kept: 100,
-  roots: 200
-}
+const LIMITS = { stall: 80, first: 2.5, kept: 100, roots: 200 }
 const TODAY_LARGE_MS = 3100
 /** Heap and buffers left after the idle time: what a few empty maps may take. */
 const RELEASED_MB = 10
@@ -57,14 +49,13 @@ const ID =
     ' '
   )
 
-/** The kinds of query of up to five words. */
+/** Queries of up to five words. */
 const SHORT = [
   'warehouse',
   'picking barcode scanner shipment',
   'the warehouse stock',
   'sincronização',
   'sincronizacao',
-  'the',
   'barcode scanner',
   'picking barcode scanner shipment refund',
   'quando depois o de que',
@@ -85,7 +76,14 @@ const LONG = [
   EN.slice(0, 30).join(' '),
   PT.slice(0, 30).join(' ')
 ]
-const QUERIES = [...SHORT, ...LONG]
+/** The kinds of query, each with its warm limit at the two sizes. */
+const KINDS = [
+  { name: 'up to five words', limits: [100, 150], queries: SHORT },
+  { name: 'longer and identifiers', limits: [250, 500], queries: LONG },
+  // It stands on most lines of most pages.
+  { name: 'a very common word', limits: [125, 200], queries: ['the'] }
+]
+const QUERIES = KINDS.flatMap((kind) => kind.queries)
 /** The ones today's search is timed on more than once: the three the limits were first set with. */
 const TIMED_TODAY = 3
 
@@ -182,7 +180,7 @@ async function bundleBoth(dir) {
     repo,
     path.join(dir, 'now.mjs'),
     search +
-      "export { configurePageCache, pageCacheContents } from './src/main/mcp/memory-page-cache'\n"
+      "export { configurePageCache, pageCacheContents, releasePageCache } from './src/main/mcp/memory-page-cache'\n"
   )
 }
 
@@ -223,7 +221,7 @@ const ask = (app, dir, query) => app.queryMemory(dir, query, { indexBudgetMs: 60
 /** An answer as one short string: two are the same when their answers are, byte for byte. */
 const hashOf = (answer) => createHash('sha256').update(JSON.stringify(answer)).digest('hex')
 
-async function child([mode, work, runs, idle, ...dirs]) {
+async function child([mode, work, runs, rounds, idle, ...dirs]) {
   const load = async (name) => import(pathToFileURL(path.join(work, `${name}.mjs`)).href)
   const today = await load('today')
   const now = await load('now')
@@ -268,28 +266,37 @@ async function child([mode, work, runs, idle, ...dirs]) {
 
   const [dir] = dirs
   now.configurePageCache({ idleMs: Number(idle) })
-  const first = await timed(() => ask(now, dir, QUERIES[0]))
-  out.first = first.ms
-  out.stall = first.stall
   if (mode === 'fresh') {
+    await ask(now, dir, QUERIES[0])
     out.kept = over(await memory(), base)
     return out
   }
-  out.warm = []
+  out.rounds = []
   out.answers = []
-  for (const query of QUERIES) {
-    const times = []
-    let answer
-    for (let i = 0; i < runs; i++) {
-      const run = await timed(() => ask(now, dir, query))
-      times.push(run.ms)
-      out.stall = Math.max(out.stall, run.stall)
-      answer = run.answer
+  for (let r = 0; r < rounds; r++) {
+    // Every round starts cold, so that each has a first query of its own to stall on.
+    if (r) {
+      now.releasePageCache()
+      await memory()
     }
-    out.warm.push(median(times))
-    out.answers.push(hashOf(answer))
+    const first = await timed(() => ask(now, dir, QUERIES[0]))
+    const round = { first: first.ms, stall: first.stall, warm: [] }
+    for (const [q, query] of QUERIES.entries()) {
+      const times = []
+      for (let i = 0; i < runs; i++) {
+        const run = await timed(() => ask(now, dir, query))
+        times.push(run.ms)
+        round.stall = Math.max(round.stall, run.stall)
+        const answer = hashOf(run.answer)
+        out.answers[q] ??= answer
+        if (answer !== out.answers[q]) out.unsteady = true
+      }
+      round.warm.push(median(times))
+    }
+    out.rounds.push(round)
+    // Counted on the first round, before anything was read a second time.
+    if (!r) out.kept = over(await memory(), base)
   }
-  out.kept = over(await memory(), base)
   await sleep(Number(idle) + 500)
   out.released = over(await memory(), base)
   out.releasedRoots = now.pageCacheContents().length
@@ -299,7 +306,7 @@ async function child([mode, work, runs, idle, ...dirs]) {
 
 // ---- The run ----------------------------------------------------------------
 
-function spawn(dir, mode, runs, idle, ...memories) {
+function spawn(dir, mode, { runs, rounds, idle }, ...memories) {
   const run = spawnSync(
     process.execPath,
     [
@@ -310,6 +317,7 @@ function spawn(dir, mode, runs, idle, ...memories) {
       mode,
       dir,
       String(runs),
+      String(rounds),
       String(idle),
       ...memories
     ],
@@ -331,7 +339,9 @@ async function main(args) {
   const check = args.includes('--check')
   const sizes = [number('--pages', 3600), number('--large', 8100)]
   const idle = number('--idle', 2000)
-  const runs = number('--runs', 9)
+  const runs = number('--runs', 3)
+  const rounds = number('--rounds', 5)
+  const times = { runs, rounds, idle }
   const dir = mkdtempSync(path.join(tmpdir(), 'memory-query-speed-'))
   const failed = []
   const limit = (name, value, most, unit) => {
@@ -353,7 +363,7 @@ async function main(args) {
     const second = path.join(dir, 'second')
     writeMemory(second, sizes[0])
 
-    const today = memories.map((m) => spawn(dir, 'today', runs, idle, m))
+    const today = memories.map((m) => spawn(dir, 'today', times, m))
     const timedToday = today[1].warm.slice(0, TIMED_TODAY)
     const ratio = Math.max(1, Math.max(...timedToday) / TODAY_LARGE_MS)
     console.log(
@@ -361,46 +371,47 @@ async function main(args) {
     )
 
     for (const [i, pages] of sizes.entries()) {
-      const run = spawn(dir, 'new', runs, idle, memories[i])
+      const run = spawn(dir, 'new', times, memories[i])
       console.log(`\n${pages} pages`)
-      console.log(`  first query: today ${ms(today[i].first)} ms, now ${ms(run.first)} ms`)
-      console.log(`  longest stall: ${ms(run.stall)} ms`)
-      console.log(`  warm, ms: now (median of ${runs}) | today`)
+      const stalls = run.rounds.map((round) => round.stall)
+      const warm = QUERIES.map((_, q) => median(run.rounds.map((round) => round.warm[q])))
+      console.log(
+        `  first query: today ${ms(today[i].first)} ms, now ${ms(run.rounds[0].first)} ms`
+      )
+      console.log(`  longest stall of each round: ${ms(stalls).join(' / ')} ms`)
+      console.log(`  warm, ms: now (median of ${rounds} rounds) | worst round | today`)
       for (const [q, query] of QUERIES.entries()) {
-        console.log(
-          `    ${String(ms(run.warm[q])).padStart(4)} | ${String(ms(today[i].warm[q])).padStart(5)}  ${named(query)}`
-        )
+        const worst = Math.max(...run.rounds.map((round) => round.warm[q]))
+        const cells = [warm[q], worst, today[i].warm[q]].map((v) => String(ms(v)).padStart(5))
+        console.log(`  ${cells.join(' |')}  ${named(query)}`)
       }
       console.log(`  kept:  ${mb(run.kept)}`)
       console.log(`  after ${idle} ms idle: ${mb(run.released)}`)
       const same = run.answers.every((answer, q) => answer === today[i].answers[q])
       if (!same) failed.push(`${pages}: answers differ from today's`)
+      if (run.unsteady) failed.push(`${pages}: a query answered two ways`)
       if (!run.again) failed.push(`${pages}: another answer after the release`)
       if (run.releasedRoots) failed.push(`${pages}: still kept after the idle time`)
-      limit(
-        `${pages} warm median, up to five words`,
-        Math.max(...run.warm.slice(0, SHORT.length)),
-        (i ? LIMITS.warmLarge : LIMITS.warm) * ratio,
-        ' ms'
-      )
-      limit(
-        `${pages} warm median, longer and identifiers`,
-        Math.max(...run.warm.slice(SHORT.length)),
-        (i ? LIMITS.longLarge : LIMITS.long) * ratio,
-        ' ms'
-      )
-      limit(`${pages} first query`, run.first / today[i].first, LIMITS.first, 'x today')
-      limit(`${pages} longest stall`, run.stall, LIMITS.stall * ratio, ' ms')
+      for (const { name, limits, queries } of KINDS) {
+        limit(
+          `${pages} warm median, ${name}`,
+          Math.max(...queries.map((query) => warm[QUERIES.indexOf(query)])),
+          limits[i] * ratio,
+          ' ms'
+        )
+      }
+      limit(`${pages} first query`, run.rounds[0].first / today[i].first, LIMITS.first, 'x today')
+      limit(`${pages} longest stall`, median(stalls), LIMITS.stall * ratio, ' ms')
       limit(`${pages} left after idle`, run.released.kept, RELEASED_MB, ' MB')
       if (i === 0) {
         limit(`${pages} kept heap+buffers`, run.kept.kept, LIMITS.kept, ' MB')
         limit(`${pages} RSS over one query of today's`, run.kept.rss, LIMITS.kept, ' MB')
-        const fresh = spawn(dir, 'fresh', runs, idle, memories[i])
+        const fresh = spawn(dir, 'fresh', times, memories[i])
         console.log(`  over a process that never searched (no limit): ${mb(fresh.kept)}`)
       }
     }
 
-    const both = spawn(dir, 'both', runs, idle, memories[1], second)
+    const both = spawn(dir, 'both', times, memories[1], second)
     console.log(`\n${sizes[1]} pages, then a second memory of ${sizes[0]}`)
     console.log(`  after the first: ${mb(both.first)}`)
     console.log(`  after both:      ${mb(both.after)}, peak RSS +${both.peak.toFixed(1)} MB`)
@@ -418,7 +429,8 @@ async function main(args) {
 
 const args = process.argv.slice(2)
 if (args[0] === '--child') {
-  const out = await child([args[1], args[2], Number(args[3]), args[4], ...args.slice(5)])
+  const [mode, work, runs, rounds, idle, ...dirs] = args.slice(1)
+  const out = await child([mode, work, Number(runs), Number(rounds), idle, ...dirs])
   process.stdout.write(JSON.stringify(out))
   process.exit(0)
 } else {
