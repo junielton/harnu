@@ -496,3 +496,185 @@ describe('keeps what a person relies on', () => {
     }
   })
 })
+
+// ---- A very long page beside short ones ---------------------------------------
+
+/** Invented: a whole sentence as asked, the text that answers it, and its content words. */
+const ASKED: readonly [string, string, string[]][] = [
+  [
+    'why does the ferry office close the ticket window before the last crossing',
+    'The ticket window shuts early: the clerk must count the cash before the final crossing leaves.',
+    ['ferry', 'office', 'ticket', 'window', 'crossing']
+  ],
+  [
+    'how long should the bakery proof the rye dough on a cold morning',
+    'On a cold morning the rye dough rests two hours longer before it goes in.',
+    ['bakery', 'proof', 'rye', 'dough', 'morning']
+  ],
+  [
+    'what happens when a library member returns a damaged atlas late',
+    'A damaged atlas is assessed first; the late fee waits until the member hears the result.',
+    ['library', 'member', 'damaged', 'atlas', 'late']
+  ],
+  [
+    'who waters the greenhouse seedlings during the summer holiday week',
+    'During the holiday week the night guard waters the seedlings in the greenhouse.',
+    ['waters', 'greenhouse', 'seedlings', 'summer', 'holiday']
+  ],
+  [
+    'why was the blue choir robe order cancelled after the fitting',
+    'The robe order was dropped once the fitting showed the blue cloth ran small.',
+    ['blue', 'choir', 'robe', 'order', 'fitting']
+  ],
+  [
+    'where do we keep the spare lantern fuses for the harbor festival',
+    'Spare fuses for every lantern sit in the red chest under the festival stage.',
+    ['spare', 'lantern', 'fuses', 'harbor', 'festival']
+  ],
+  [
+    'when must the orchard crew cover the young pear trees against frost',
+    'The crew covers the young trees as soon as frost is forecast below minus two.',
+    ['orchard', 'crew', 'young', 'pear', 'frost']
+  ],
+  [
+    'how does the clinic reschedule a vaccine visit after a fridge failure',
+    'After a fridge failure the clinic moves each vaccine visit by one week and calls ahead.',
+    ['clinic', 'reschedule', 'vaccine', 'visit', 'fridge']
+  ],
+  [
+    'why did the museum move the clock exhibit away from the south window',
+    'The clock exhibit left the south window because the sun warped its wooden case.',
+    ['museum', 'clock', 'exhibit', 'south', 'window']
+  ],
+  [
+    'which printer does the theatre use for the matinee programme sheets',
+    'Matinee programme sheets come off the small printer in the theatre box office.',
+    ['printer', 'theatre', 'matinee', 'programme', 'sheets']
+  ]
+]
+const PLAIN = 'the a of and to is it on for with'.split(' ')
+const NOISE =
+  'meeting notes schedule supply volunteer budget roster room key list form sign date table chair map route stock shelf label bin paper pen lamp'.split(
+    ' '
+  )
+
+/** Invented prose, the same for the same seed. */
+function writer(seed: number): {
+  sentence: (words: number, pool: string[]) => string
+  filler: (sentences: number) => string
+} {
+  let state = seed
+  const next = (): number => {
+    state = (Math.imul(state, 48271) >>> 0) % 2147483647
+    return state / 2147483647
+  }
+  const pick = (list: string[]): string => list[Math.floor(next() * list.length)]
+  const sentence = (words: number, pool: string[]): string => {
+    const text = Array.from({ length: words }, () => pick(next() < 0.4 ? PLAIN : pool)).join(' ')
+    return `${text[0].toUpperCase()}${text.slice(1)}.`
+  }
+  const filler = (sentences: number): string =>
+    Array.from({ length: sentences }, () => sentence(12, NOISE)).join('\n')
+  return { sentence, filler }
+}
+
+/** Short pages, each about two words of one question: eight for each question. */
+function shortPages({ sentence, filler }: ReturnType<typeof writer>): Record<string, string> {
+  const pages: Record<string, string> = {}
+  for (let i = 0; i < 80; i++) {
+    const words = ASKED[i % ASKED.length][2]
+    const two = [words[i % 5], words[(i + 2) % 5]]
+    pages[`sessions/2099-01-01-note-${i}`] = note(
+      `Note ${i}`,
+      `${sentence(14, [...two, ...two, ...NOISE])}\n${sentence(10, [...two, ...NOISE])}\nThe ${two[0]} and the ${two[1]}.`,
+      filler(30 + (i % 7) * 20)
+    )
+  }
+  return pages
+}
+
+/** A page of many sections, `answers` standing each under a heading of its own among the rest. */
+function longPage(
+  { sentence, filler }: ReturnType<typeof writer>,
+  title: string,
+  sections: number,
+  body: number,
+  answers: string[]
+): string {
+  const every = Math.floor(sections / answers.length)
+  return note(
+    title,
+    ...Array.from({ length: sections }, (_, i) => {
+      const answer = i % every === 1 ? answers[(i - 1) / every] : undefined
+      return answer
+        ? `## Ruling ${i}\n\n${answer}\n${filler(body)}`
+        : `## ${sentence(3, NOISE)}\n\n${sentence(14, NOISE)}\n${filler(body)}`
+    })
+  )
+}
+
+describe('weighs a very long page by its best passage too', () => {
+  const placeOf = async (dir: string, question: string, page: string): Promise<number> =>
+    names(await queryMemory(dir, question, { limit: 20 })).indexOf(page) + 1
+
+  it('keeps the page that answers a whole sentence in the first five, however long it is', async () => {
+    const prose = writer(7)
+    const long = ['decisions', 'sessions/2099-01-01-handbook']
+    const dir = await memory({
+      ...shortPages(prose),
+      [long[0]]: longPage(
+        prose,
+        'Decisions',
+        300,
+        22,
+        ASKED.slice(0, 5).map(([, a]) => a)
+      ),
+      [long[1]]: longPage(
+        prose,
+        'Handbook',
+        200,
+        18,
+        ASKED.slice(5).map(([, a]) => a)
+      )
+    })
+    for (const [at, [question]] of ASKED.entries()) {
+      const place = await placeOf(dir, question, long[at < 5 ? 0 : 1])
+      expect(place, question).toBeGreaterThan(0)
+      expect(place, question).toBeLessThanOrEqual(5)
+    }
+  })
+
+  /**
+   * The five questions' answers in one page of `times` the average length, among the short pages:
+   * the step between a page weighed whole and one weighed by its best passage too is at four.
+   */
+  const ofTimes = async (times: number): Promise<string> => {
+    const prose = writer(7)
+    const short = shortPages(prose)
+    const around = Object.values(short).reduce((sum, page) => sum + page.length, 0)
+    const count = Object.keys(short).length
+    const target = (times * around) / (count + 1 - times)
+    let page = longPage(
+      prose,
+      'Handbook',
+      40,
+      2,
+      ASKED.slice(5).map(([, a]) => a)
+    )
+    page += '\n## Appendix\n\n'
+    while (page.length < target) page += `${prose.sentence(12, NOISE)}\n`
+    expect(page.length / ((around + page.length) / (count + 1))).toBeCloseTo(times, 1)
+    return memory({ ...short, ['sessions/2099-01-01-handbook']: page })
+  }
+
+  it('finds the answer in the first five just under and just over the step', async () => {
+    for (const times of [3.8, 4.2]) {
+      const dir = await ofTimes(times)
+      for (const [question] of ASKED.slice(5)) {
+        const place = await placeOf(dir, question, 'sessions/2099-01-01-handbook')
+        expect(place, `${times}: ${question}`).toBeGreaterThan(0)
+        expect(place, `${times}: ${question}`).toBeLessThanOrEqual(5)
+      }
+    }
+  })
+})
