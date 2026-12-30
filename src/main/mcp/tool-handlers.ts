@@ -233,6 +233,7 @@ import {
   resolveMemoryLocation,
   type MemoryQueryAnswer
 } from './memory-store'
+import { readAlso } from './memory-also-core'
 import {
   globalRoot,
   newestFirst,
@@ -827,11 +828,14 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     prompts?: boolean
     scope?: 'repo' | 'global' | 'all'
   }
+  const also = readAlso(query, args.also)
+  if (!also.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: also.detail })
   const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
   if (durableOnly(ctx)) {
     // No global memory, no prompts, no index written.
     const only = new Set(await listDurablePages(memoryDir))
     const own = await queryMemory(memoryDir, query, {
+      also: also.also,
       graph,
       limit,
       persist: false,
@@ -849,6 +853,7 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
   // An observe run may write nothing, so its search does not store the index it refreshes.
   const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
   const answer = await queryMemory(memoryDir, query, {
+    also: also.also,
     graph,
     limit,
     persist,
