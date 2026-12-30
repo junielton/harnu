@@ -10,9 +10,15 @@ import { DATA_DIR } from '../data-dir'
 import { runFile } from '../spawn-runner'
 import { createPageFile } from './atomic-write'
 
-/** `link`, from the project's top folder: `.harnu`, `.harnu/memory`, or one they lead through. */
+/**
+ * A link the memory folder is not followed through. `tracked`: git tracks it. `unknown`: git could
+ * not be asked, being missing, broken or too slow. A reader or writer tells the two apart; the
+ * history follows neither. `link` is from the project's top folder: `.harnu`, `.harnu/memory`, or
+ * one they lead through.
+ */
 export interface NotFollowed {
   link: string
+  why: 'tracked' | 'unknown'
 }
 
 /** All the questions of one look at the project together: they are small, or they never answer. */
@@ -43,10 +49,15 @@ export const emptyHooks = (): string => path.join(emptyDir(), 'hooks')
 /** For the one question of what is tracked: a project another user owns still answers it. */
 const ownerConfig = (): string => path.join(emptyDir(), 'config-any-owner')
 
+/** Once: on a full disk, what is already there is enough to ask git a question. */
+async function writeOnce(file: string, text: string): Promise<void> {
+  if (!(await statMaybe(file))) await createPageFile(file, text, 0o600)
+}
+
 export async function ensureEmpty(): Promise<void> {
   await fs.mkdir(emptyHooks(), { recursive: true })
-  await fs.writeFile(emptyConfig(), '')
-  await createPageFile(ownerConfig(), '[safe]\n\tdirectory = *\n', 0o600)
+  await writeOnce(emptyConfig(), '')
+  await writeOnce(ownerConfig(), '[safe]\n\tdirectory = *\n')
 }
 
 /** The machine's own git set-up, and whatever `GIT_*` Harnu inherited, stay out. */
@@ -137,9 +148,9 @@ async function repoOf(folder: string): Promise<string | null> {
 }
 
 /**
- * The link the memory folder is reached by when git tracks it, or cannot say: it is not followed,
- * wherever it leads. A person's own link is followed. Null for any other folder than
- * `<project>/.harnu/memory`.
+ * The link the memory folder is reached by when it is not followed, wherever it leads: git tracks
+ * it, or could not be asked. A person's own link is followed. Null then, and for any other folder
+ * than `<project>/.harnu/memory`. It never throws.
  */
 export async function clonedMemoryLink(
   memoryDir: string,
@@ -151,19 +162,23 @@ export async function clonedMemoryLink(
   const project = await fs.realpath(path.dirname(parent)).catch(() => null)
   if (!project) return null
   const links = await linksOnTheWay(project, [DATA_DIR, 'memory'])
+  let unasked: NotFollowed | null = null
   // Any tracked link on the way refuses; the one nearest its end is the one named.
   for (const link of links.reverse()) {
+    const named = path.relative(project, link).split(path.sep).join('/')
     // Asked of the repository that holds the link.
-    const repo = await repoOf(path.dirname(link))
-    if (!repo) continue
-    await ensureEmpty()
-    const at = path.relative(repo, link).split(path.sep).join('/')
-    const tracked = await ask(
-      repo,
-      ['-c', 'core.fsmonitor=false', 'ls-files', '--', `:(icase,literal)${at}`],
-      { GIT_CONFIG_GLOBAL: ownerConfig() }
-    )
-    if (tracked !== '') return { link: path.relative(project, link).split(path.sep).join('/') }
+    const repo = await repoOf(path.dirname(link)).catch(() => undefined)
+    if (repo === null) continue
+    // A file of ours that cannot be written is git's to judge, by answering or not.
+    await ensureEmpty().catch(() => {})
+    const at = repo && path.relative(repo, link).split(path.sep).join('/')
+    const tracked = repo
+      ? await ask(repo, ['-c', 'core.fsmonitor=false', 'ls-files', '--', `:(icase,literal)${at}`], {
+          GIT_CONFIG_GLOBAL: ownerConfig()
+        })
+      : null
+    if (tracked === null) unasked ??= { link: named, why: 'unknown' }
+    else if (tracked !== '') return { link: named, why: 'tracked' }
   }
-  return null
+  return unasked
 }
