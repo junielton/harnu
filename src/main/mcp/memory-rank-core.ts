@@ -93,6 +93,8 @@ export function afterSuccessors<T>(
   pageOf: (item: T) => string,
   successorOf: (page: string) => string | undefined
 ): T[] {
+  // Most lists hold no replaced page, and keep their order.
+  if (items.every((item) => successorOf(pageOf(item)) === undefined)) return [...items]
   const present = new Set(items.map(pageOf))
   const waiting = new Map<string, T[]>()
   const out: T[] = []
@@ -299,9 +301,22 @@ function titleMatch(page: string, content: string, entry: PageEntry): MemoryMatc
  * added take at most {@link LINK_SHARE} of the places (rounded down), so linked pages never hide the
  * words. The scores and the order stay: this only picks which pages are kept.
  */
-function keepPages(ranked: readonly RankedPage[], hits: number, limit: number): RankedPage[] {
+function keepPages<T extends Pick<RankedPage, 'via'>>(
+  ranked: readonly T[],
+  hits: number,
+  limit: number
+): T[] {
   let linkRoom = limit - Math.min(hits, limit - Math.floor(limit * LINK_SHARE))
   return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, limit)
+}
+
+/** A page in its place, before its row is made. */
+interface Placed {
+  page: string
+  via: RankedPage['via']
+  from?: string[]
+  group: number
+  score: number
 }
 
 /** The pages of one query in order, and what their rows of matches are cut from. */
@@ -348,10 +363,15 @@ export function budgetMatches(rows: readonly MatchRow[]): RankedMatch[] {
 
 export function rankList(input: RankInput): RankedList {
   const exact = new Set(input.hits.filter((h) => isExact(input.query, h)).map((h) => h.page))
-  const groupOf = (h: PageHits): number => pageGroup(h, exact.has(h.page), !!input.ended?.(h.page))
-  const lexical = [...input.hits].sort(
-    (a, b) => groupOf(a) - groupOf(b) || b.weight - a.weight || byText(a.page, b.page)
+  // A page's group is asked once, not at every comparison.
+  const keyed = input.hits.map((hits) => ({
+    hits,
+    group: pageGroup(hits, exact.has(hits.page), !!input.ended?.(hits.page))
+  }))
+  keyed.sort(
+    (a, b) => a.group - b.group || b.hits.weight - a.hits.weight || byText(a.hits.page, b.hits.page)
   )
+  const lexical = keyed.map(({ hits }) => hits)
   const found = new Map(lexical.map((hits, at) => [hits.page, { hits, rank: at + 1 }]))
   const linked =
     input.graph && input.index
@@ -369,17 +389,13 @@ export function rankList(input: RankInput): RankedList {
     return Number(((TIERS[kind] ?? OTHER_TIER) * sum).toFixed(4))
   }
 
-  const all: RankedPage[] = lexical.map(({ page, title, kind, lines, missing }) => ({
+  // What orders the pages. A row is made only for a page the answer keeps.
+  const all: Placed[] = keyed.map(({ hits: { page, kind }, group }) => ({
     page,
-    title: clipTitle(title),
-    kind,
-    scope: scopeOf(page),
     via: 'hit',
-    hits: lines.length,
-    score: score(page, kind),
-    ...(missing ? { missing } : {})
+    group,
+    score: score(page, kind)
   }))
-  const groups = new Map(lexical.map((hits) => [hits.page, groupOf(hits)]))
   const claim = (page: string): number => {
     const hits = found.get(page)?.hits
     if (!hits) return 0
@@ -388,29 +404,43 @@ export function rankList(input: RankInput): RankedList {
   for (const [page, { from }] of linked) {
     const entry = input.index?.pages[page]
     if (found.has(page) || !entry) continue
-    const { title, kind } = entry
     // A page with only some of the words brings no neighbour in ahead of a page with words, even
     // one that a page with them all reaches too.
-    groups.set(page, from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0)
+    const group = from.some((seed) => lacks(found.get(seed)!.hits)) ? LINK_LAST : 0
+    all.push({ page, via: 'link', from, group, score: score(page, entry.kind) })
+  }
+  all.sort((a, b) => a.group - b.group || b.score - a.score || byText(a.page, b.page))
+  const ordered = afterSuccessors(all, (row) => row.page, replacing(claim, input.successorOf))
+
+  const rowOf = ({ page, via, from, score }: Placed): RankedPage => {
+    if (via === 'hit') {
+      const { title, kind, lines, missing } = found.get(page)!.hits
+      return {
+        page,
+        title: clipTitle(title),
+        kind,
+        scope: scopeOf(page),
+        via,
+        hits: lines.length,
+        score,
+        ...(missing ? { missing } : {})
+      }
+    }
+    const { title, kind } = input.index!.pages[page]
     const missing = input.missingOf?.(page) ?? []
-    all.push({
+    return {
       page,
       title: clipTitle(title),
       kind,
       scope: scopeOf(page),
-      via: 'link',
+      via,
       from,
       hits: 0,
-      score: score(page, kind),
+      score,
       ...(missing.length ? { missing } : {})
-    })
+    }
   }
-  all.sort(
-    (a, b) =>
-      groups.get(a.page)! - groups.get(b.page)! || b.score - a.score || byText(a.page, b.page)
-  )
-  const ordered = afterSuccessors(all, (row) => row.page, replacing(claim, input.successorOf))
-  const pages = keepPages(ordered, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT)
+  const pages = keepPages(ordered, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT).map(rowOf)
 
   return {
     pages,
