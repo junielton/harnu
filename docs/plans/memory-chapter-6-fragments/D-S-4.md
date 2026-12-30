@@ -17,7 +17,7 @@ On the project memory page, in the "History" section, before what D-S-2 and D-S-
 
 - Open it with the clock button beside reload in the Memory pane. **Back** returns to the tab you were on. It is not a tab.
 - Each row is one change to one page: when, which page, and whether it was added, changed, removed or restored. Click a page name to see only its changes. The list shows 100 rows at a time, with **Show older changes** under them.
-- **Restore previous** writes the page as it was before that change. A page that a row added, and a change a link was part of, have no button. The restore gets a row of its own, marked restored; pressing its button asks before it undoes the restore. A second click of a double-click does nothing, and for a second after the rows move a click on them does nothing either.
+- **Restore previous** writes the page as it was before that change. A page that a row added, and a change a link was part of, have no button. The restore gets a row of its own, marked restored; pressing its button asks before it undoes the restore. A second click of a double-click does nothing, and for two seconds after a restore neither does another click on the same spot.
 - **This project** and **Every project** switch between this project's history and the global memory's.
 - The line at the top says when the history was last saved, or why it could not be saved and what to do, and names the files that are not kept, with the reason.
 - While pages are held back or a save failed, the History button is warning-coloured; its tooltip says why. Pages held in the global memory colour it too.
