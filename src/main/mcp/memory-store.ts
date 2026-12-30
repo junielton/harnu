@@ -1548,7 +1548,7 @@ export async function queryMemory(
   }
   const hits: PageHits[] = (await search.found(entryOf, turn)).map((found) => {
     const { kind, title } = entryOf(found.page, searched.get(found.page)!)
-    // Not a spread, which would quote every hit: only the shown pages need their lines.
+    // The hit is the target, so no page is quoted here: a spread of it would quote every one.
     return Object.assign(found, { kind, title })
   })
 
