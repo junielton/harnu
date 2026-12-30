@@ -33,7 +33,7 @@ import {
   type Within
 } from './command-search-core'
 import { canLookUp, lookUp } from './past-words-core'
-import { createLogWords } from './past-words-index'
+import { createLogWords, type LogPiece } from './past-words-index'
 import { keptOutput, masked, maskedCommand, withholdsOutput } from './command-withhold'
 import { digestTargetAllowed, type DigestRefusal } from './digest-core'
 import { readTranscriptLines } from './digest-io'
@@ -464,11 +464,20 @@ const foldersOf = (line: Buffer): [string | undefined, string | undefined] => [
   fieldIn(line.subarray(-2048), 'cwd')
 ]
 
-/** Where a line stands in the log, and the time it was found with. */
+/** Where a line stands in the log, the time it was found with, and whose folders it names. */
 interface Place {
   offset: number
   length: number
   time: number
+  folder: number
+  cwd: number
+}
+
+/** A time as {@link timeAt} gives it, written out again. */
+function written(time: number): string {
+  const d = String(time).padStart(15, '0')
+  const at = (from: number, to: number): string => d.slice(from, to)
+  return `20${at(0, 2)}-${at(2, 4)}-${at(4, 6)}T${at(6, 8)}:${at(8, 10)}:${at(10, 12)}.${at(12, 15)}Z`
 }
 
 /** `refused` is erased and not taken in; `unknown` is not taken in, and stays where it is. */
@@ -941,23 +950,28 @@ export function createCommandLog(deps: CommandLogDeps): {
    * One read of the open log, ranked. `whole` is false when the deadline or the app's end stopped it.
    */
   async function rank(
+    checkout: string,
     file: string,
     log: FileHandle,
     words: readonly string[],
     queries: readonly (readonly number[])[],
     deadline: number,
     denied: ((folder: string) => boolean) | undefined
-  ): Promise<{ lists: Ranked<Place>[][]; read: number; whole: boolean }> {
+  ): Promise<{ lists: Ranked<Place>[][]; read: number; whole: boolean; stale: boolean }> {
     const ranked = ranking<Place>(words.length, queries, RANKED_MAX)
-    const blocked = new Map<string, boolean>()
-    const no = (dir: string | undefined): boolean => {
-      if (!dir || !denied) return false
-      let known = blocked.get(dir)
-      if (known === undefined) blocked.set(dir, (known = denied(dir)))
-      return known
+    /** The folders records name, by number; 0 is none. */
+    const names = ['']
+    const numbers = new Map<string, number>()
+    const numberOf = (dir: string | undefined): number => {
+      if (dir === undefined) return 0
+      let number = numbers.get(dir)
+      if (number === undefined) numbers.set(dir, (number = names.push(dir) - 1))
+      return number
     }
-    /** Whether a record ran in a blocked folder, asked before it takes a place in a list. */
-    const out = (line: Buffer): boolean => !!denied && foldersOf(line).some(no)
+    /** Of each line that was read: its folders and its time. */
+    const read1: number[] = []
+    const read2: number[] = []
+    const readTimes: number[] = []
     const scan = lineScanner(words)
     let buffer = Buffer.allocUnsafe(READ_BYTES)
     let read = 0
@@ -989,17 +1003,35 @@ export function createCommandLog(deps: CommandLogDeps): {
           carried = have
           continue
         }
-        const lines = scan(
+        // The first line of the file is its head.
+        const head = at ? 0 : 1
+        const before = readTimes.length - head
+        for (let line = 0, start = 0; start < end; line++) {
+          const stop = buffer.indexOf(10, start)
+          if (line >= head) {
+            const text = buffer.subarray(start, stop)
+            const [folder, cwd] = foldersOf(text)
+            read1.push(numberOf(folder))
+            read2.push(numberOf(cwd))
+            readTimes.push(timeAt(text, 0))
+          }
+          start = stop + 1
+        }
+        scan(
           buffer.subarray(0, end),
-          (_line, start, stop, mask) => {
-            if (out(buffer.subarray(start, stop))) return
-            const time = timeAt(buffer, start)
-            ranked.add(mask, time, { offset: at + start, length: stop - start, time })
+          (line, start, stop, mask) => {
+            const i = before + line
+            const time = readTimes[i]
+            ranked.add(mask, time, {
+              offset: at + start,
+              length: stop - start,
+              time,
+              folder: read1[i],
+              cwd: read2[i]
+            })
           },
           commandAndOutput
         )
-        // The first line of the file is its head.
-        ranked.count(at ? lines : lines - 1)
         buffer.copy(buffer, 0, end, have)
         carried = have - end
         await deps.pause()
@@ -1009,34 +1041,101 @@ export function createCommandLog(deps: CommandLogDeps): {
     // What the pieces in memory hold is looked up there; what they do not is read.
     const needles = words.map((word) => Buffer.from(word))
     const covered = canLookUp(needles) ? await logWords.covered(file, log) : null
+    /** The pieces that were looked at, with the numbers here of the folders they name. */
+    const looked: { piece: LogPiece; here: number[] }[] = []
     if (covered) {
       await readFrom(0, covered.from)
+      const here = covered.dirs.map((dir) => numberOf(dir || undefined))
       const width = Math.max(1, Math.ceil(words.length / 32))
-      for (const { at, piece, times, starts, folders, cwds } of covered.pieces) {
+      for (const held of covered.pieces) {
         if (late()) break
+        const { at, piece, times, starts, folders, cwds } = held
         const masks = new Uint32Array(piece.lines * width)
         lookUp(piece, needles, masks, width)
         for (let line = 0; line < piece.lines; line++) {
-          let held = 0
-          for (let slot = 0; slot < width; slot++) held |= masks[line * width + slot]
-          if (!held) continue
-          if (no(covered.dirs[folders[line]]) || no(covered.dirs[cwds[line]])) continue
-          const length = starts[line + 1] - starts[line] - 1
+          let any = 0
+          for (let slot = 0; slot < width; slot++) any |= masks[line * width + slot]
+          if (!any) continue
           ranked.add(masks.subarray(line * width, (line + 1) * width), times[line], {
             offset: at + starts[line],
-            length,
-            time: times[line]
+            length: starts[line + 1] - starts[line] - 1,
+            time: times[line],
+            folder: here[folders[line]],
+            cwd: here[cwds[line]]
           })
         }
-        ranked.count(piece.lines)
+        looked.push({ piece: held, here })
         read = covered.to
         await deps.pause()
       }
     }
     if (whole) await readFrom(covered?.to ?? 0, Infinity)
-    // The next search looks up what this one had to read.
-    if (!covered || read > covered.to) void logWords.build(file)
-    return { lists: await ranked.lists(deps.pause), read, whole }
+    // The next search looks up what this one had to read, or what room there is for again.
+    if (!covered || read > covered.to || logWords.wantsMore(file)) void logWords.build(file)
+
+    /** Every line looked at: its folders and its time. */
+    const each = (line: (folder: number, cwd: number, time: number) => void): void => {
+      for (const { piece, here } of looked) {
+        const { times, folders, cwds } = piece
+        for (let i = 0; i < times.length; i++) line(here[folders[i]], here[cwds[i]], times[i])
+      }
+      for (let i = 0; i < readTimes.length; i++) line(read1[i], read2[i], readTimes[i])
+    }
+    // Who may be seen is decided now, folder by folder and by this query, before anything is
+    // counted: a record that may not be seen takes no place and weighs on no word.
+    const from = await seenFrom(checkout, names, each, denied)
+    let visible = 0
+    each((folder, cwd, time) => {
+      if (time >= from[folder] && time >= from[cwd]) visible++
+    })
+    ranked.count(visible)
+    let stale = false
+    const lists = await ranked.lists(deps.pause, ({ folder, cwd, time }) => {
+      if (time >= from[folder] && time >= from[cwd]) return true
+      // Refused by the switch, not only blocked for this asker: what is kept is out of date.
+      stale ||= !denied?.(names[folder]) && !denied?.(names[cwd])
+      return false
+    })
+    return { lists, read, whole, stale }
+  }
+
+  /**
+   * For each folder of `names`, the time its records are seen from: 0 all of them, Infinity none.
+   * Each folder is asked about once; one whose switch was turned back on, for where that was.
+   */
+  async function seenFrom(
+    checkout: string,
+    names: readonly string[],
+    each: (line: (folder: number, cwd: number, time: number) => void) => void,
+    denied: ((folder: string) => boolean) | undefined
+  ): Promise<number[]> {
+    const from = [0]
+    for (let number = 1; number < names.length; number++) {
+      const dir = names[number]
+      if (denied?.(dir)) {
+        from.push(Infinity)
+        continue
+      }
+      const refusal = await deps.refusalOf(dir, checkout, null)
+      if (refusal !== 'before-on') {
+        from.push(refusal === null ? 0 : Infinity)
+        continue
+      }
+      const times: number[] = []
+      each((folder, cwd, time) => {
+        if (folder === number || cwd === number) times.push(time)
+      })
+      times.sort((a, b) => a - b)
+      let low = 0
+      let high = times.length
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if ((await deps.refusalOf(dir, checkout, written(times[middle]))) === null) high = middle
+        else low = middle + 1
+      }
+      from.push(times[low] ?? Infinity)
+    }
+    return from
   }
 
   async function search(
@@ -1051,6 +1150,8 @@ export function createCommandLog(deps: CommandLogDeps): {
     )
     const out: CommandSearch = { commands: [], stale: false, incomplete: false }
     const file = logOf(checkout)
+    // Also for a search that looks nothing up: what the log no longer holds is let go.
+    await logWords.check(file)
     if (!words.length || !(await statOrNull(file))) return out
     const head = await headOf(file)
     if (head?.checkout !== checkout) return out
@@ -1061,7 +1162,8 @@ export function createCommandLog(deps: CommandLogDeps): {
       const log = await fs.open(file, 'r').catch(() => null)
       if (!log) return out
       try {
-        const { lists, read, whole } = await rank(file, log, words, queries, deadline, denied)
+        const ran = await rank(checkout, file, log, words, queries, deadline, denied)
+        const { lists, read, whole } = ran
         const merged = mergeLists(
           lists,
           (item) => item.record.offset,
@@ -1069,7 +1171,7 @@ export function createCommandLog(deps: CommandLogDeps): {
         )
         const refused = judge(checkout)
         const commands: CommandHit[] = []
-        let stale = false
+        let { stale } = ran
         for (const { record: place } of merged) {
           if (commands.length === ANSWER_COMMANDS_MAX) break
           const bytes = Buffer.allocUnsafe(place.length + 1)
