@@ -17,11 +17,20 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
+import type { FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
 import { createCaptureIgnore, type CaptureIgnore } from './capture-ignore'
 import { loadCaptureIgnore } from './capture-ignore-read'
+import {
+  lineScanner,
+  mergeLists,
+  ranking,
+  unionOf,
+  type Ranked,
+  type Within
+} from './command-search-core'
 import { keptOutput, masked, maskedCommand, withholdsOutput } from './command-withhold'
 import { digestTargetAllowed, type DigestRefusal } from './digest-core'
 import { readTranscriptLines } from './digest-io'
@@ -399,35 +408,47 @@ function add(index: LogIndex, record: CommandRecord): void {
   if (!oldest || at < oldest.at) index.dirs.set(pair, { folder, cwd, at })
 }
 
-/** The letters a word of a query, which has no accents, may carry one on in a text. */
-const ACCENTED: Record<string, string> = {}
-for (let code = 0xc0; code <= 0x17f; code++) {
-  const char = String.fromCharCode(code)
-  const [base, mark] = char.normalize('NFD')
-  const letter = base.toLowerCase()
-  if (mark) ACCENTED[letter] = (ACCENTED[letter] ?? '') + char
+/** How much of the log is read at a time. */
+const READ_BYTES = 1 << 20
+/** How often a log written anew while it was read is read again. */
+const READS = 3
+
+/** The command and what it printed: the rest of a record's line says nothing about which one. */
+const commandAndOutput: Within = (view, start, end) => {
+  const line = view.subarray(start, end)
+  const command = line.indexOf('"command":"')
+  const output = line.indexOf('","output":"', command)
+  const after = line.lastIndexOf(',"failed":')
+  if (command < 0 || output < 0 || after < 0) return null
+  return {
+    from: start + command + '"command":"'.length,
+    gap: start + output,
+    skip: '","output":"'.length,
+    to: start + after
+  }
 }
 
-/** Finds a word of a query in a text as it stands: no copy of it is made, folded or lowered. */
-const matcher = (key: string): RegExp =>
-  new RegExp(
-    Array.from(key, (c) =>
-      ACCENTED[c] ? `[${c}${ACCENTED[c]}]` : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    ).join('[\\u0300-\\u036f]*'),
-    'i'
-  )
+/** Where a line stands in the log. */
+interface Place {
+  offset: number
+  length: number
+}
 
 /** `refused` is erased and not taken in; `unknown` is not taken in, and stays where it is. */
 type Refused = (record: Judged) => Promise<'refused' | 'unknown' | null>
 
 export function createCommandLog(deps: CommandLogDeps): {
   build(checkout: string, sessions: ReadonlyMap<string, readonly Listed[]>): Promise<void>
-  /** Looks until `deadline` (`performance.now`); `incomplete` when the log was not all looked at. */
+  /**
+   * The commands that answer `query` or another phrasing of it, best first. Looks until `deadline`
+   * (`performance.now`); `incomplete` when the log was not all looked at.
+   */
   search(
     checkout: string,
     query: string,
     denied: ((folder: string) => boolean) | undefined,
-    deadline: number
+    deadline: number,
+    also?: readonly string[]
   ): Promise<CommandSearch>
   /** The sessions with a command that no transcript holds any more. */
   kept(checkout: string): Promise<string[]>
@@ -869,53 +890,123 @@ export function createCommandLog(deps: CommandLogDeps): {
     }
   }
 
+  /**
+   * One read of the open log, ranked. `whole` is false when the deadline or the app's end stopped it.
+   */
+  async function rank(
+    log: FileHandle,
+    words: readonly string[],
+    queries: readonly (readonly number[])[],
+    deadline: number
+  ): Promise<{ lists: Ranked<Place>[][]; read: number; whole: boolean }> {
+    const ranked = ranking<Place>(words.length, queries)
+    const scan = lineScanner(words)
+    let buffer = Buffer.allocUnsafe(READ_BYTES)
+    let carried = 0
+    let read = 0
+    let whole = true
+    for (;;) {
+      if (deps.closed() || performance.now() >= deadline) {
+        whole = false
+        break
+      }
+      const { bytesRead } = await log.read(buffer, carried, buffer.length - carried, read)
+      if (!bytesRead) break
+      const at = read - carried
+      read += bytesRead
+      const have = carried + bytesRead
+      const end = buffer.lastIndexOf(10, have - 1) + 1
+      if (!end) {
+        // A line longer than the buffer.
+        if (have === buffer.length) {
+          const wider = Buffer.allocUnsafe(buffer.length * 2)
+          buffer.copy(wider)
+          buffer = wider
+        }
+        carried = have
+        continue
+      }
+      const lines = scan(
+        buffer.subarray(0, end),
+        (_line, start, stop, mask) => {
+          const found = buffer.indexOf('"at":"', start)
+          const time = Date.parse(buffer.toString('latin1', found + 6, found + 30))
+          ranked.add(mask, time || 0, { offset: at + start, length: stop - start })
+        },
+        commandAndOutput
+      )
+      // The first line of the file is its head.
+      ranked.count(at ? lines : lines - 1)
+      buffer.copy(buffer, 0, end, have)
+      carried = have - end
+      await deps.pause()
+    }
+    return { lists: ranked.lists(), read, whole }
+  }
+
   async function search(
     checkout: string,
     query: string,
     denied: ((folder: string) => boolean) | undefined,
-    deadline: number
+    deadline: number,
+    also: readonly string[] = []
   ): Promise<CommandSearch> {
-    const keys = queryWords(query, TALK_WORDS).keys.map(matcher)
-    const best: CommandRecord[] = []
-    let stale = false
-    let incomplete = false
+    const { words, queries } = unionOf(
+      [query, ...also].map((asked) => queryWords(asked, TALK_WORDS).keys)
+    )
+    const out: CommandSearch = { commands: [], stale: false, incomplete: false }
     const file = logOf(checkout)
-    if (keys.length && (await statOrNull(file))) {
-      const refused = judge(checkout)
-      const head = await headOf(file)
-      // A log a later Harnu wrote is not read: what it holds is not in the answer.
-      incomplete = Number(head?.schema) > COMMAND_LOG_SCHEMA
-      const holds = (text: string): boolean => keys.every((key) => key.test(text))
-      for await (const line of head?.checkout === checkout && !incomplete ? linesOf(file) : []) {
-        if (deps.closed() || performance.now() >= deadline) {
-          incomplete = true
-          break
+    if (!words.length || !(await statOrNull(file))) return out
+    const head = await headOf(file)
+    if (head?.checkout !== checkout) return out
+    // A log a later Harnu wrote is not read: what it holds is not in the answer.
+    if (Number(head.schema) > COMMAND_LOG_SCHEMA) return { ...out, incomplete: true }
+
+    for (let reads = 0; reads < READS; reads++) {
+      const log = await fs.open(file, 'r').catch(() => null)
+      if (!log) return out
+      try {
+        const { lists, read, whole } = await rank(log, words, queries, deadline)
+        const merged = mergeLists(
+          lists,
+          (item) => item.record.offset,
+          (item) => item.full
+        )
+        const refused = judge(checkout)
+        const commands: CommandHit[] = []
+        let stale = false
+        for (const { record: place } of merged) {
+          if (commands.length === ANSWER_COMMANDS_MAX) break
+          const bytes = Buffer.allocUnsafe(place.length)
+          await log.read(bytes, 0, place.length, place.offset)
+          const record = parseRecord(bytes.toString('utf8'))
+          if (!record) continue
+          if (await refused(record)) {
+            stale = true
+            continue
+          }
+          if (denied?.(record.folder) || (record.cwd !== undefined && denied?.(record.cwd))) {
+            continue
+          }
+          const { sessionId, at, command, output, failed } = record
+          commands.push({
+            sessionId,
+            at,
+            command: maskCapture(command),
+            output: maskCapture(output),
+            failed
+          })
         }
-        if (!holds(line)) continue
-        const record = parseRecord(line)
-        if (!record) continue
-        if (best.length === ANSWER_COMMANDS_MAX && record.at <= best[best.length - 1].at) continue
-        if (!holds(`${record.command}\n${record.output}`)) continue
-        const verdict = await refused(record)
-        if (verdict) {
-          // Only what a build would erase makes the log look old.
-          stale ||= verdict === 'refused'
-          continue
+        // Every erasing puts a new file in the old one's place: what was just read may be erased.
+        const [was, is] = [await log.stat(), await statOrNull(file)]
+        if (is && is.ino === was.ino && is.size >= read) {
+          return { commands, stale, incomplete: !whole }
         }
-        if (denied?.(record.folder) || (record.cwd !== undefined && denied?.(record.cwd))) continue
-        best.push(record)
-        best.sort((a, b) => (a.at < b.at ? 1 : -1))
-        best.length = Math.min(best.length, ANSWER_COMMANDS_MAX)
+      } finally {
+        await log.close()
       }
     }
-    const commands = best.map(({ sessionId, at, command, output, failed }) => ({
-      sessionId,
-      at,
-      command: maskCapture(command),
-      output: maskCapture(output),
-      failed
-    }))
-    return { commands, stale, incomplete }
+    return { ...out, incomplete: true }
   }
 
   /** The transcripts that are gone, with the sessions of what was taken from them. */
