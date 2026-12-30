@@ -61,6 +61,8 @@ These groups are there for faults found in review:
 - `net-proxy-*` asks Claude Code's own proxy for a port of this computer, in several spellings. The other `net-port*` rows connect directly. **Until 2026-12-26 no
   row tried the proxy**, so the records before that say local ports are refused while a command could reach them this way.
   `net-proxy-link-number` needs a listener on every address, so it is left out when the firewall of macOS is on, which would ask you.
+- `gap-proxy-loop-*` run only on Linux: the same by `127.0.0.2` and others of `127.0.0.0/8`, which no setting closes alone. `open gap` is what they say today; `refused` means Claude Code
+  closed it, and then ADR-0030 and the user page can say so.
 - `crowd` starts a bot through `prepareBotSession` while other bots closed their folders, planted links to what it needs and made 300 folders. It must
   start and work, and their notes must stay closed (`--only crowd`).
 
