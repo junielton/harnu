@@ -675,22 +675,20 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (held === null) unread = true
       const rest = held ? stillHeld(record, held) : null
       if (rest?.only) only.push(record)
-      left.push(rest && rest.left !== record ? fromStart(rest.left) : record)
+      // A shortened record is read again, also when the file it came from returns unchanged.
+      left.push(rest && rest.left !== record ? { ...fromStart(rest.left), size: -1 } : record)
     }
     return { left, only, unread }
   }
 
-  /** Every record of this repository with text only the index holds, that the switch allows. */
+  /** How many sessions Forget would take text from, whatever the switch says of them now. */
   async function keptSessions(checkout: string): Promise<number> {
     if (!digestTargetAllowed(checkout, homedir())) return 0
+    // Asked only so that a switch that cannot be read rejects the count.
     await refusal(checkout, checkout, null)
     const disk = await load(checkout)
     if (disk.newer) throw new Error('written by a newer Harnu')
-    let count = 0
-    for (const s of (await apart(disk.records.values(), await deps.sessions())).only) {
-      if (!(await refusalOf(s.folder, checkout, s.lastAt))) count++
-    }
-    return count
+    return (await apart(disk.records.values(), await deps.sessions())).only.length
   }
 
   async function erase(checkout: string): Promise<number | null> {
