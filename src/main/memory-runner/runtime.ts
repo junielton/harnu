@@ -34,6 +34,7 @@ import {
   PROPOSALS_MAX,
   applyDecision,
   bodyHash,
+  liveOn,
   matchSupersede,
   mergeRollup,
   planRollup,
@@ -88,7 +89,7 @@ import {
 } from './seam'
 import {
   listDigests,
-  readLiveTargets,
+  readStandingTargets,
   sessionOf,
   foldersOfSession,
   lastMessageOfSession,
@@ -843,7 +844,7 @@ async function settleProposals(
   const done = { applied: 0, parked: 0, refused: 0 }
   if (pending.length === 0) return { ...done, halted: null }
   const own = await pagesFrom(memoryDir, new Set(pending.map((p) => p.content.digest!)))
-  const live = (await readLiveTargets(memoryDir)).filter((t) => !own.has(t.page))
+  const standing = (await readStandingTargets(memoryDir)).filter((t) => !own.has(t.page))
   // A page with no log line yet is one a restart cut off right after it was written.
   const written = await pagesByProposal(memoryDir)
   const settle = async (p: Proposal): Promise<void> => {
@@ -861,7 +862,7 @@ async function settleProposals(
       spans: content.spans
     }
     const proposal = asProposal(content)
-    const match = matchSupersede(proposal, live)
+    const match = matchSupersede(proposal, liveOn(standing, content.date!))
     const refuse = async (code: 'DUPLICATE' | 'WRITE_FAILED'): Promise<void> => {
       done.refused++
       await appendLines(memoryDir, [
@@ -923,7 +924,7 @@ async function apply(
   const tally: Tally = { proposed: raw.length, applied: 0, parked: 0, refused: 0 }
   const { memoryDir } = job.location
   const digest = job.staged.digestPage
-  const live = await readLiveTargets(memoryDir)
+  const live = liveOn(await readStandingTargets(memoryDir), job.staged.date)
   const seen = new Set<string>()
   const lines: Omit<NewLine, 'id'>[] = []
   for (const [index, proposal] of raw.entries()) {

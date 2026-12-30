@@ -12,7 +12,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseProvenanceLine, resolveMemoryCheckout, type MemoryAuthor } from '../mcp/memory-core'
-import { isExpired, localDate, parseEntries } from '../mcp/memory-entries'
+import { localDate, parseEntries } from '../mcp/memory-entries'
 import { parseTypedPage, TYPED_TITLE_MAX, typedPageKind } from '../mcp/memory-pages-core'
 import type { TranscriptEntry } from '../transcript-truth'
 import {
@@ -20,7 +20,8 @@ import {
   buildTickInput,
   type LiveTarget,
   type StagedInput,
-  type TickSignals
+  type TickSignals,
+  liveOn
 } from './core'
 import { answeredElsewhere } from './models'
 import { fleetProjectsRoot, getFleetFolders, readFrom, readLastMessageAt } from './seam'
@@ -107,12 +108,21 @@ function entryHash(lines: string[]): string {
 const authorOf = (author: MemoryAuthor | undefined): LiveTarget['author'] =>
   author === 'human' || author === 'worker' ? author : 'agent'
 
+/** The targets of `memoryDir` still there on `day`. */
+export async function readLiveTargets(
+  memoryDir: string,
+  day = localDate(Date.now())
+): Promise<LiveTarget[]> {
+  return liveOn(await readStandingTargets(memoryDir), day)
+}
+
 /**
  * What a proposal can repeat or replace: the addressable entries of `decisions.md` and the typed
- * pages, without the retracted ones, the ones a live successor replaced and the ones that ended.
+ * pages, without the retracted ones and the ones a live successor replaced. One that ended is
+ * among them: {@link liveOn} judges that by the date of the digest.
  */
-export async function readLiveTargets(memoryDir: string, now = Date.now()): Promise<LiveTarget[]> {
-  const found: { target: LiveTarget; supersededBy?: string; expires?: string }[] = []
+export async function readStandingTargets(memoryDir: string): Promise<LiveTarget[]> {
+  const found: { target: LiveTarget; supersededBy?: string }[] = []
   const retracted = new Set<string>()
 
   const decisions = (await readPage(memoryDir, path.join(memoryDir, 'decisions.md'))) ?? ''
@@ -122,8 +132,8 @@ export async function readLiveTargets(memoryDir: string, now = Date.now()): Prom
     const stamp = parseProvenanceLine(lines[entry.endLine - 1])
     found.push({
       supersededBy: entry.meta.supersededBy,
-      expires: entry.meta.expires,
       target: {
+        expires: entry.meta.expires,
         id: entry.meta.id,
         page: 'decisions',
         kind: 'decision',
@@ -149,8 +159,8 @@ export async function readLiveTargets(memoryDir: string, now = Date.now()): Prom
     }
     found.push({
       supersededBy: f.superseded_by,
-      expires: f.expires,
       target: {
+        expires: f.expires,
         id: f.id,
         page: `pages/${stem}`,
         kind: f.kind,
@@ -163,11 +173,7 @@ export async function readLiveTargets(memoryDir: string, now = Date.now()): Prom
     })
   }
 
-  const today = localDate(now)
-  return found
-    .filter((s) => !s.supersededBy || retracted.has(s.supersededBy))
-    .filter((s) => !isExpired(s, today))
-    .map((s) => s.target)
+  return found.filter((s) => !s.supersededBy || retracted.has(s.supersededBy)).map((s) => s.target)
 }
 
 /**
@@ -347,7 +353,7 @@ export async function stageDigest(i: {
     : await listedTranscript(sessionId, (folder) => inRepo(folder, checkout))
   // One that cannot even be looked at is as good as not there: the digest is staged alone.
   const file = listed && (await isPlain(listed).catch(() => false)) ? listed : null
-  const candidates = await readLiveTargets(i.memoryDir)
+  const candidates = await readLiveTargets(i.memoryDir, date)
   const input = await withTranscript(file, (transcript) =>
     buildTickInput({
       repo: path.basename(checkout),
