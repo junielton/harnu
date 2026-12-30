@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import CanvasPropertiesPanel from '../src/renderer/src/components/CanvasPropertiesPanel.vue'
+import CanvasPanelPopover from '../src/renderer/src/components/CanvasPanelPopover.vue'
 import {
   CANVAS_STYLE_KEYS,
   CANVAS_STYLE_VALUES,
@@ -478,5 +479,50 @@ describe('CanvasPropertiesPanel: the Heads group', () => {
     expect(count()).toBe(0)
     seen.mockRestore()
     gone.mockRestore()
+  })
+})
+
+describe('CanvasPanelPopover: taken down while it holds the keyboard', () => {
+  const open = async () => {
+    const pane = document.createElement('div')
+    pane.setAttribute('data-canvas-viewport', '')
+    pane.tabIndex = 0
+    const anchor = document.createElement('button')
+    pane.append(anchor)
+    document.body.append(pane)
+    const w = mount(CanvasPanelPopover, {
+      props: { anchor },
+      slots: { default: '<button data-testid="inside">inside</button>' }
+    })
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="inside"]')!.focus()
+    return { w, pane, anchor }
+  }
+
+  it('gives it back to its button', async () => {
+    const { w, pane, anchor } = await open()
+    w.unmount()
+    await flushPromises()
+    expect(document.activeElement).toBe(anchor)
+    pane.remove()
+  })
+
+  it('gives it to the pane when the button is gone', async () => {
+    const { w, pane, anchor } = await open()
+    anchor.remove()
+    w.unmount()
+    await flushPromises()
+    expect(document.activeElement).toBe(pane)
+    pane.remove()
+  })
+
+  it('leaves it alone after a press elsewhere', async () => {
+    const { w, pane, anchor } = await open()
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    w.unmount()
+    await flushPromises()
+    expect(document.activeElement).not.toBe(anchor)
+    expect(document.activeElement).not.toBe(pane)
+    pane.remove()
   })
 })

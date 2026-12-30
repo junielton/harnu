@@ -861,7 +861,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
         await setZoom(zoom)
         const pill = await pillBox('e-1')
         const hidden = {
-          x: centre(pill).x + (labelAt === 0 ? -1 : 1) * pill.width * 0.3,
+          // Within the 12px of the outline that a text under a shape still takes.
+          x: centre(pill).x + (labelAt === 0 ? -1 : 1) * Math.min(pill.width * 0.3, 10),
           y: centre(pill).y
         }
         expect(
@@ -1433,6 +1434,153 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(reverse).toBeDisabled()
       await expect(reverse).toHaveAttribute('title', 'Reverse arrow')
     })
+  })
+
+  test('reverse follows the ends of the arrow', async () => {
+    test.setTimeout(150_000)
+    const reverse = pane().getByTestId('canvas-action-reverse')
+    const E_X: SavedEdge = { id: 'e-x', source: 'n-d', target: 'n-a', origin: 'agent' }
+    const taken = async (when: string): Promise<void> => {
+      await expect(reverse, when).toBeDisabled()
+      await expect(reverse, when).toHaveAttribute('title', 'An arrow already goes the other way')
+    }
+    const free = async (when: string): Promise<void> => {
+      await expect(reverse, when).toBeEnabled()
+      await expect(reverse, when).toHaveAttribute('title', 'Reverse arrow')
+    }
+    const moveSource = async (edge: string, to: string): Promise<void> => {
+      const from = centre(await boxOf(dot(edge, 'source')))
+      await drag(from, centre(await nodeBox(to)))
+    }
+    const ends = async (id: string): Promise<[string, string]> => {
+      const edge = (await saveAndRead()).edges.find((e) => e.id === id)!
+      return [edge.source, edge.target]
+    }
+
+    await test.step('an end moved makes the opposite arrow appear', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_X] })
+      await clickLine('e-x')
+      await free('from the diamond to the first box')
+      await moveSource('e-x', 'n-b')
+      await taken('now the opposite of e-1')
+      await page.keyboard.press('Control+z')
+      await free('after undo')
+      await page.keyboard.press('Control+Shift+Z')
+      await taken('after redo')
+      expect(await ends('e-x')).toEqual(['n-b', 'n-a'])
+    })
+
+    await test.step('an end moved makes it go away, and Reverse works', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_BACK] })
+      await clickLine('e-back')
+      await taken('the opposite of e-1')
+      await moveSource('e-back', 'n-d')
+      await free('it leaves the diamond now')
+      await page.keyboard.press('Control+z')
+      await taken('after undo')
+      await page.keyboard.press('Control+Shift+Z')
+      await free('after redo')
+      await reverse.click()
+      expect(await ends('e-back')).toEqual(['n-a', 'n-d'])
+    })
+
+    await test.step('the opposite arrow is deleted', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_BACK] })
+      await clickLine('e-1')
+      await page.keyboard.press('Delete')
+      await clickLine('e-back')
+      await free('alone')
+      await page.keyboard.press('Control+z')
+      await expect.poll(async () => (await saveAndRead()).edges.length).toBe(2)
+      await page.keyboard.press('Escape')
+      await clickLine('e-back')
+      await taken('it is back')
+    })
+
+    await test.step('a session writes', async () => {
+      await showBoard({ ...BOARD, edges: [E1, E_BACK] })
+      await clickLine('e-back')
+      await taken('before the write')
+      const res = await mcp.call('draw_canvas', {
+        folder,
+        ops: [{ op: 'update_edge', id: 'e-1', target: 'n-d' }]
+      })
+      expect(res.ok).toBe(true)
+      await expect(reverse, 'the board is read again').toHaveCount(0)
+      await settled()
+      shown = { ...BOARD, edges: [{ ...E1, target: 'n-d' }, E_BACK] }
+      await clickLine('e-back')
+      await free('no arrow goes the other way any more')
+    })
+  })
+
+  test('gives a text under a shape the press only near the outline', async () => {
+    test.setTimeout(150_000)
+    const board = {
+      ...BOARD,
+      // 30 apart, with a text far wider than the gap: it lies under both boxes.
+      nodes: [node('n-a', 'box', 0, 0, 140, 60), node('n-b', 'box', 170, 0, 140, 60)],
+      edges: [{ ...E1, label: 'a text that is much wider than the gap it sits in' }]
+    }
+    for (const zoom of [0.5, 1, 1.5] as const) {
+      /** A point `deep` screen px inside the right side of `n-a`, on the arrow's line. */
+      const inside = async (deep: number): Promise<Point> => {
+        await showBoard(board)
+        await setZoom(zoom)
+        const box = await nodeBox('n-a')
+        const at = { x: box.x + box.width - deep, y: box.y + box.height / 2 }
+        const pill = await pillBox('e-1')
+        expect(pill.x, `zoom ${zoom}: the text reaches that far`).toBeLessThan(at.x - 1)
+        expect(
+          await page.evaluate(
+            ({ x, y }) =>
+              document.elementFromPoint(x, y)?.closest('.x6-node')?.getAttribute('data-cell-id'),
+            at
+          )
+        ).toBe('n-a')
+        return at
+      }
+
+      const near = await inside(10)
+      expect(await cursorAt(near), `zoom ${zoom}, 10px inside: the text`).toBe('grab')
+      const shape = await nodeBox('n-a')
+      await drag(near, { x: near.x + 20, y: near.y })
+      expect(await nodeBox('n-a'), `zoom ${zoom}, 10px inside: the box stays`).toEqual(shape)
+
+      const deep = await inside(14)
+      expect(await cursorAt(deep), `zoom ${zoom}, 14px inside: the shape`).not.toBe('grab')
+      const before = await nodeBox('n-a')
+      await drag(deep, { x: deep.x, y: deep.y + 60 })
+      await expect
+        .poll(async () => (await nodeBox('n-a')).y, `zoom ${zoom}, 14px inside: the box moves`)
+        .toBeGreaterThan(before.y + 20)
+
+      const middle = await inside(70 * zoom)
+      await page.mouse.dblclick(middle.x, middle.y)
+      await expect(
+        pane().getByTestId('diagram-rename-input'),
+        `zoom ${zoom}: a double-click in the middle names the box`
+      ).toHaveValue('n-a')
+      await page.keyboard.press('Escape')
+    }
+  })
+
+  test('gives the keyboard back when a session closes the popover of the heads', async () => {
+    await showBoard()
+    await clickLine('e-1')
+    await pane().getByTestId('canvas-head-end').click()
+    const popover = page.getByTestId('canvas-panel-popover')
+    await expect(popover.getByTestId('canvas-head-option-arrow')).toBeFocused()
+    const res = await mcp.call('draw_canvas', {
+      folder,
+      ops: [{ op: 'update_node', id: 'n-c', label: 'read again' }]
+    })
+    expect(res.ok).toBe(true)
+    await expect(popover).toHaveCount(0)
+    await expect(pane().locator('[data-canvas-viewport]')).toBeFocused()
+    await page.keyboard.press('a')
+    await expect(pane().getByTestId('canvas-tool-arrow')).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('v')
   })
 })
 

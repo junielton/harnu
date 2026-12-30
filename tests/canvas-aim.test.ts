@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   aimAt,
   aimSide,
+  outlineDepth,
   outlineDistance,
   refusesEnd,
   type AimShape
@@ -105,5 +106,21 @@ describe('refusesEnd', () => {
 
   it('takes the shape the end is already on', () => {
     expect(refusesEnd('b', 'target', arrow, others)).toBe(false)
+  })
+})
+
+describe('outlineDepth', () => {
+  it('is how far inside the drawn outline a point is, and 0 outside', () => {
+    expect(outlineDepth(box('a', 0, 0), { x: 90, y: 30 })).toBe(10)
+    expect(outlineDepth(box('a', 0, 0), { x: 50, y: 30 })).toBe(30)
+    expect(outlineDepth(box('a', 0, 0), { x: 120, y: 30 })).toBe(0)
+  })
+
+  it('follows the side of a diamond and the curve of an ellipse', () => {
+    // The middle of a diamond is half a diagonal from each side; its empty corner is outside.
+    expect(outlineDepth(diamond, { x: 50, y: 50 })).toBeCloseTo(Math.hypot(25, 25))
+    expect(outlineDepth(diamond, { x: 100, y: 0 })).toBe(0)
+    expect(outlineDepth(ellipse, { x: 95, y: 30 })).toBeCloseTo(5, 0)
+    expect(outlineDepth(ellipse, { x: 50, y: 30 })).toBeCloseTo(30, 0)
   })
 })
