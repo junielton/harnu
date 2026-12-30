@@ -93,8 +93,8 @@ async function linkTarget(file: string, hops = 0): Promise<string> {
   if (hops === MAX_LINK_HOPS) {
     throw Object.assign(new Error(`ELOOP: too many links at ${file}`), { code: 'ELOOP' })
   }
-  // A file not made yet: its folder is resolved the same way, and the link never joined as text.
-  const next = path.isAbsolute(to) ? to : `${await fs.realpath(path.dirname(file))}${path.sep}${to}`
+  // A file not made yet: the link is never joined as text, and `realpath` reads its folder.
+  const next = path.isAbsolute(to) ? to : `${path.dirname(file)}${path.sep}${to}`
   const parent = await fs.realpath(path.dirname(next))
   return linkTarget(path.join(parent, path.basename(next)), hops + 1)
 }
