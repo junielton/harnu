@@ -44,6 +44,7 @@ import { ANTIGRAVITY_LAUNCH_CATALOG } from './launch-catalog'
 import { antigravityConfigDescriptor } from './config-descriptor'
 import {
   antigravitySessionExists,
+  createConversationIndex,
   listAntigravitySessions,
   type OwnedConversation
 } from './session-store'
@@ -206,6 +207,8 @@ export function createAntigravityAdapter(
   const prober = createAntigravityProber(probeDeps)
   const resolveCommand = deps.resolveCommand ?? probeDeps.resolveCommand
   const storeRoot = deps.storeRoot ?? (() => antigravityBrainDir())
+  /** What the last listing found, so the next one asks about less (`session-store.ts`). */
+  const index = createConversationIndex()
   let ctx: AdapterContext | null = null
   /**
    * T545 E5 (plan D-11 (b)): the folder of every row this adapter launched or resumed. `agy` keeps a
@@ -611,7 +614,7 @@ export function createAntigravityAdapter(
      * store lists none; a store Harnu cannot read rejects, so the fleet keeps what it showed.
      */
     listSessions(req) {
-      return listAntigravitySessions(storeRoot(), owned(), req)
+      return listAntigravitySessions(storeRoot(), owned(), req, process.platform, index)
     },
     /** One `stat` of `brain/<id>/`; never the SQLite. */
     async sessionExists(ref): Promise<boolean | 'unknown'> {

@@ -191,6 +191,22 @@ The boot check issues its 4,096 `stat` calls at once and stays inside the limit,
 
 The load average rose from 4 to 17 during these runs: the samples show the vitest worker itself, `fseventsd` (the fixtures' file creation) and `OrbStack` in two samples (`load-sampler-ledger.txt`). Raw lines are in `ledger-1.jsonl` to `ledger-5.jsonl`. These owner names changed `own-session-ledger.ts` only, which no case of the 15 runs runs.
 
+## After the review of #653 (2026-12-30)
+
+On one CI run the listing refresh spent 284 ms of CPU (limit 250) and the boot check held the thread 79 ms (limit 50); a re-run of the same code passed. Both jobs were made cheaper and no threshold moved:
+
+- **Listing refresh:** it remembers the folder times of the last listing. Each refresh reads the store's folder names once, then asks one `stat` for each of the newest 1,000 conversations, a tenth of the rest, and any it holds no time for. An old conversation's time can lag by up to ten refreshes; a new or deleted folder shows at once.
+- **Boot check:** batches of 500 with a pause between them, instead of 4,096 checks at once.
+- **First listing after start:** it still asks about every conversation, so it has a case of its own, judged by its busy run like Copilot's.
+
+One run on the same machine, at reference scale. The figures before are the medians above:
+
+| Case                                | Busy run, ms (before) | CPU, ms (before) | fs calls (before) |
+| ----------------------------------- | --------------------- | ---------------- | ----------------- |
+| `main/antigravity-sessions-refresh` | 7.9 (8.5)             | 37 (175.9)       | 1,699 (10,003)    |
+| `main/antigravity-boot-prune`       | 2.2 (27.3)            | 47 (69.8)        | 4,096 (4,096)     |
+| `main/antigravity-first-listing`    | 7.3 (no case)         | 129 (no case)    | 9,001 (no case)   |
+
 ## Every Antigravity job that grows with conversations, rows or folders
 
 A _row_ is a launched session whose process is still running: when the process ends, or Harnu parks the session, what the adapter, the router and the signal monitor held for the row is dropped. So the per-row jobs grow with running sessions, not with every launch of the day (the adapter's map is also capped at 4,096). The fleet lists at most 1,000 of a client's conversations.

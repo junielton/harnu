@@ -152,6 +152,7 @@ has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 | Case                                | Owner                              | Runs                 |
 | ----------------------------------- | ---------------------------------- | -------------------- |
 | `main/antigravity-sessions-refresh` | `adapter:antigravity.list`         | every 30 s           |
+| `main/antigravity-first-listing`    | `adapter:antigravity.list`         | once at start        |
 | `main/antigravity-boot-watch`       | `adapter:antigravity.boot-watch`   | once per launch      |
 | `main/antigravity-hook-burst`       | `adapter:antigravity.hook:<event>` | once per hook event  |
 | `main/antigravity-launch-prep`      | `adapter:antigravity.launch`       | once per launch      |
@@ -160,7 +161,8 @@ has a perf case in `tests/perf/antigravity-cases.ts` (T545 E10):
 | `main/antigravity-boot-prune`       | `adapter:antigravity.boot-check`   | once at start        |
 | `main/antigravity-ledger-note`      | `adapter:antigravity.ledger-save`  | per new conversation |
 
-The last three are the own-session ledger (`own-session-ledger.ts`, T545 E5), run at its cap of 4,096
+The first listing is boot work with its own file (`tests/perf/antigravity-first-listing.perf.ts`), judged by its
+busy run only. The last three are the own-session ledger (`own-session-ledger.ts`, T545 E5), run at its cap of 4,096
 conversations. Its file holds every client, so reading it names no adapter.
 
 An owner times the synchronous part of a segment only (`withOwner`): the `hooks.json` parse inside a launch or a

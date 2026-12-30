@@ -7,8 +7,9 @@
  *
  *  - `main/antigravity-sessions-refresh`: the 30 s listing timer in `adapter-sessions.ts`, for this
  *    client: the manifest probe (a stat of the binary and a read of `hooks.json`), the join of the
- *    bound conversations, one stat per conversation, and the swap into a fleet that already holds
- *    every Claude session.
+ *    bound conversations, one stat for each of the newest 1,000 and a tenth of the rest, and the swap
+ *    into a fleet that already holds every Claude session. The first listing after start asks about
+ *    every conversation and has its own file (`antigravity-first-listing.perf.ts`).
  *  - `main/antigravity-boot-watch`: "no signal" armed at a launch with its first prompt and stopped by
  *    the first hook, once per live session.
  *  - `main/antigravity-hook-burst`: for each live session, its `SessionStart` with the reply that
@@ -140,7 +141,7 @@ const refreshCase: PerfCase = {
   id: 'main/antigravity-sessions-refresh',
   thread: 'main',
   fixture: { antigravity: true },
-  describes: `Antigravity listing refresh (every 30 s): probes the binary and hooks.json, one stat per bound conversation, keeps ${MAX_SESSIONS} rows, swaps them into the fleet`,
+  describes: `Antigravity listing refresh (every 30 s): probes the binary and hooks.json, one stat for each of the newest 1,000 conversations and a tenth of the rest, keeps ${MAX_SESSIONS} rows, swaps them into the fleet`,
   async prepare(ctx) {
     const { adapter } = await rigFor(ctx.fixture)
     // Held rows are the only ones a client with no outside sessions shows.

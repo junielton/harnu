@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
-/** Paths whose `stat` fails as a denied folder does (EPERM), on every platform. */
+/** Paths whose `stat` or `readdir` fails as a denied folder does (EPERM), on every platform. */
 const denied = vi.hoisted(() => new Set<string>())
 /** Every path `stat` was asked about. */
 const statted = vi.hoisted((): string[] => [])
@@ -23,7 +23,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
       }
       return real.stat(...args)
-    }) as typeof real.stat
+    }) as typeof real.stat,
+    readdir: (async (...args: Parameters<typeof real.readdir>) => {
+      if (denied.has(String(args[0]))) {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return real.readdir(...args)
+    }) as typeof real.readdir
   }
 })
 import {

@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Antigravity CLI (experimental): Harnu does less work with a long list of conversations**, both at start and each time it refreshes the list. A conversation outside the newest 1,000 can take a few minutes to show a new time.
 - **Experimental: a queued message to a Copilot CLI session says what it waits for.** When the session is idle but its prompt can't take the notice, the sending session is now told whether the prompt holds unsent text, can't be read, or is busy, instead of just "unknown".
 - **Experimental: read-only automations on Copilot CLI run in a Copilot home of Harnu's own.** A folder you trusted in Copilot loads that repository's own hooks and MCP servers, commands included, even in a read-only run. Harnu's runs now use a separate Copilot home where no folder is trusted, so none of those load, and the runs no longer show in the sidebar as sessions to resume. Your Copilot sign-in still applies when it is in the system's credential store.
 

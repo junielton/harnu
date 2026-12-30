@@ -16,6 +16,7 @@
  */
 import { promises as nodeFs } from 'node:fs'
 import { dirname } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ProviderId } from '../shared/agent-adapter'
 import { adapterOwner, withOwner } from './monitor/stall-owner'
 import type { RoutedEvent } from './adapter-router'
@@ -24,6 +25,12 @@ import type { RoutedEvent } from './adapter-router'
 export const OWN_LEDGER_FILE = 'own-sessions.json'
 /** The most entries kept per client: the router's own binding cap. */
 export const OWN_LEDGER_CAP = 4096
+/**
+ * The boot check asks about this many conversations at once, then pauses so the event loop goes idle
+ * (P1): the cap's worth in one go held the main thread 79 ms on a CI machine.
+ */
+const CHECK_BATCH = 500
+const CHECK_GAP_MS = 8
 
 export interface OwnSessionEntry {
   nativeId: string
@@ -210,21 +217,31 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     async prune(provider, exists) {
       const t = byProvider.get(provider)
       if (!t || t.size === 0) return 0
-      const gone: string[] = []
-      // Issuing every check at once is the synchronous work here (P9).
-      const checks = withOwner(adapterOwner(provider, 'boot-check'), 'job', () =>
-        [...t.keys()].map(async (id) => {
-          try {
-            if ((await exists(id)) === false) gone.push(id)
-          } catch {
-            // Could not check: keep it.
-          }
-        })
-      )
-      await Promise.all(checks)
-      for (const id of gone) t.delete(id)
-      if (gone.length > 0) save(provider)
-      return gone.length
+      const kept = [...t.values()]
+      const gone: OwnSessionEntry[] = []
+      for (let at = 0; at < kept.length; at += CHECK_BATCH) {
+        if (at > 0) await sleep(CHECK_GAP_MS)
+        // Issuing a batch of checks is the synchronous work here (P9).
+        const checks = withOwner(adapterOwner(provider, 'boot-check'), 'job', () =>
+          kept.slice(at, at + CHECK_BATCH).map(async (e) => {
+            try {
+              if ((await exists(e.nativeId)) === false) gone.push(e)
+            } catch {
+              // Could not check: keep it.
+            }
+          })
+        )
+        await Promise.all(checks)
+      }
+      let dropped = 0
+      for (const e of gone) {
+        // Bound again while the check ran: a new entry, which the answer was not about.
+        if (t.get(e.nativeId) !== e) continue
+        t.delete(e.nativeId)
+        dropped++
+      }
+      if (dropped > 0) save(provider)
+      return dropped
     },
     async flush() {
       // A save queued while one runs rides the next write: wait until nothing new is queued.
