@@ -156,7 +156,7 @@ async function repoOf(folder: string): Promise<string | null> {
  * it, or could not be asked. A person's own link is followed. Null then, and for any other folder
  * than `<project>/.harnu/memory`. It never throws.
  */
-export async function clonedMemoryLink(
+export async function trackedMemoryLink(
   memoryDir: string,
   ask: Ask = asker()
 ): Promise<NotFollowed | null> {

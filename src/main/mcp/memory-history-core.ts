@@ -18,7 +18,7 @@ import { centralMemoryFolderName, isCentralMemoryFolderName, WHERE_FILE } from '
 import { globalRoot } from './memory-global-store'
 import {
   asker,
-  clonedMemoryLink,
+  trackedMemoryLink,
   emptyConfig,
   emptyHooks,
   ensureEmpty,
@@ -729,7 +729,7 @@ async function snapshot(dir: string, asked: Asked): Promise<SnapshotOutcome> {
   const ask = asker()
   const real = await realpathOf(dir)
   // Before anything else: nothing already kept is touched.
-  const way = await clonedMemoryLink(dir, ask)
+  const way = await trackedMemoryLink(dir, ask)
   if (way) {
     refused.set(gitDir, way)
     return 'not-followed'
@@ -1078,7 +1078,7 @@ export async function historyStatus(memoryDir: string): Promise<HistoryStatus> {
   await finishClear(gitDir)
   // Never another project's pages as this one's to restore, even before a snapshot.
   const ask = asker()
-  const tracked = await clonedMemoryLink(dir, ask)
+  const tracked = await trackedMemoryLink(dir, ask)
   const project = await serializeByKey(queues, gitDir, () => faceProject(dir, ask)).catch(
     () => null
   )
