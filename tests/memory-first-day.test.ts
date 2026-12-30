@@ -313,7 +313,13 @@ describe('the first day', () => {
   it('says summaries in every sentence of the strip, in both languages', () => {
     const words = (node: object): string[] =>
       Object.values(node).flatMap((v) => (typeof v === 'string' ? [v] : words(v as object)))
-    for (const said of [...words(en.memoryPane.import), ...words(ptBR.memoryPane.import)])
+    // The strip and the line also say why nothing runs while the switch file cannot be read,
+    // and the folder menu's toast is titled with the same thing.
+    const borrowed = [en, ptBR].flatMap((m) => [
+      m.memoryPane.injection.digestsUnreadable,
+      m.folderMenu.sessionDigestsStopped
+    ])
+    for (const said of [en, ptBR].flatMap((m) => words(m.memoryPane.import)).concat(borrowed))
       expect(said).not.toMatch(/digest/i)
   })
 })
