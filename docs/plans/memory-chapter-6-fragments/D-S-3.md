@@ -24,6 +24,7 @@ On the project memory page, in the "History" section (the words for the buttons 
 - A restore takes a snapshot before it writes anything. If that snapshot cannot be taken (no `git`, a full disk, another Harnu at work), nothing is written.
 - Restoring one page writes it as it was before the change you pick. When that change is not the page's latest one, Harnu first says how many lines of the page as it is now would go, and asks.
 - Restoring the memory brings back what was held. A page that grows by entries (`decisions.md`, a session page, a lesson) gets every entry it has had since it was last whole, each once, with the newest words and any "replaced by" mark. That includes entries you cut on purpose; Harnu says how many came back.
+- Entries are compared by their words, so a page that an editor only reformatted (spacing, line breaks, list marks, emphasis) is the same page: nothing is held for it and nothing comes back twice.
 - Text on such a page that belongs to no entry comes from the last whole version and the newest one, not from every version in between.
 - After **Accept removal**, nothing from before it comes back by itself, `hot.md` included. An older version can still be restored from the history list.
 - A page that is rewritten whole (`hot.md` and the rest) keeps the text it has. When it has none left, it gets the newest earlier version that has some.
