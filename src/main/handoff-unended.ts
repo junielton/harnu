@@ -6,7 +6,7 @@
  * of the operator's own that Harnu saw start and never saw end, that no process is running, that the
  * CLI did not close itself, of this repository and branch, active in the last week and after the
  * handoff was written, and with something to say: a typed prompt (a slash command counts with
- * three words or more after it), an edited file, or a command that failed or never answered. Its
+ * three words or more after it), an edited file, or a command not known to have succeeded. Its
  * transcript is read from the end; what is not read in time is left out.
  */
 import { promises as fs } from 'node:fs'
@@ -60,6 +60,8 @@ interface Prompt {
   text: string
   /** Text of a reply was written after it. */
   answered: boolean
+  /** Known only from the queue, which the session never took it from. */
+  queued?: boolean
 }
 
 interface Tail {
@@ -94,20 +96,52 @@ interface Row {
   entrypoint?: string
   isSidechain?: boolean
   uuid?: string
-  message?: { id?: string; content?: unknown }
-  attachment?: { type?: string; prompt?: unknown }
+  origin?: { kind?: string }
+  message?: { id?: string; model?: string; content?: unknown }
+  attachment?: { type?: string; commandMode?: string; prompt?: unknown }
+  /** Beside a tool's result: the task a command was moved to when it did not wait for its end. */
+  toolUseResult?: { backgroundTaskId?: unknown }
   /** Of a `queue-operation` line: what happened to a message typed while the CLI was busy. */
   operation?: string
   content?: unknown
 }
 
 const NO_RESULT = 'no result recorded'
+/** What the CLI's notice calls the end of a background task, in the recap's words. */
+const ENDS: Record<string, string> = {
+  completed: 'succeeded',
+  failed: 'failed',
+  killed: 'stopped',
+  stopped: 'stopped'
+}
 
-/** How a command ended; a background one's result only says that it started. */
-function outcomeOf(failed: boolean | undefined, background: boolean): string {
+/**
+ * How a command ended. The result of one sent to the background (asked for, a new message, a
+ * timeout, ctrl+b) only says that it went there: its end is what a later notice tells, if any.
+ */
+function outcomeOf(failed: boolean | undefined, background: boolean, end?: string): string {
   if (failed === undefined) return NO_RESULT
   if (failed) return 'failed'
-  return background ? 'started in the background' : 'succeeded'
+  if (!background) return 'succeeded'
+  return `sent to the background, ${end ? `then ${end}` : 'its end is not known'}`
+}
+
+/** The call a background task's notice is about, and how it says the task ended. */
+function noticeOf(row: Row): { call: string; end: string } | undefined {
+  const text =
+    row.type === 'queue-operation'
+      ? row.content
+      : row.origin?.kind === 'task-notification'
+        ? row.message?.content
+        : row.attachment?.commandMode === 'task-notification'
+          ? row.attachment.prompt
+          : undefined
+  if (typeof text !== 'string' || !text.startsWith('<task-notification>')) return undefined
+  // The summary quotes the command's description, which may hold any tag.
+  const head = text.split('<summary>')[0]
+  const call = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(head)?.[1]
+  const end = ENDS[/<status>([^<]+)<\/status>/.exec(head)?.[1] ?? '']
+  return call && end ? { call, end } : undefined
 }
 
 /**
@@ -200,6 +234,8 @@ export async function readTail(
     let command: Tail['command']
     /** Results are met before their calls, reading backwards. */
     const failed = new Map<string, boolean>()
+    const background = new Set<string>()
+    const ends = new Map<string, string>()
     let replyId: string | undefined
     const parts: string[] = []
     // A reply is given only whole: its later parts alone could start inside a private key.
@@ -220,6 +256,8 @@ export async function readTail(
       // The closing line the CLI writes on its way out, newer than any message: it ended.
       if (!last && row?.type === 'cost-state') return null
       if (!row || row.isSidechain) continue
+      const notice = noticeOf(row)
+      if (notice && !ends.has(notice.call)) ends.set(notice.call, notice.end)
       if (row.type === 'queue-operation') {
         if (row.operation === 'popAll') takenBack = true
         else if (row.operation === 'remove') removed.push(row.content)
@@ -232,7 +270,9 @@ export async function readTail(
             for (const text of texts) take(delivered, text)
           }
           // Typed and never handed over: a "stop" the session never saw.
-          else for (const text of texts) if (!take(delivered, text)) add({ text, answered: false })
+          else
+            for (const text of texts)
+              if (!take(delivered, text)) add({ text, answered: false, queued: true })
         }
         continue
       }
@@ -252,12 +292,16 @@ export async function readTail(
         add({ text, answered: replyId !== undefined })
         replyWhole ||= replyId !== undefined
       }
+      // An API error, or a filler the CLI wrote itself, is nobody's reply.
+      if (row.type === 'assistant' && row.message?.model === '<synthetic>') continue
       const content = row.message?.content
       const blocks = Array.isArray(content) ? (content as Block[]) : []
       if (row.type === 'user') {
         for (const b of blocks)
-          if (b.type === 'tool_result' && b.tool_use_id)
+          if (b.type === 'tool_result' && b.tool_use_id) {
             failed.set(b.tool_use_id, b.is_error === true)
+            if (row.toolUseResult?.backgroundTaskId) background.add(b.tool_use_id)
+          }
       } else if (row.type === 'assistant') {
         const id = row.message?.id ?? row.uuid ?? ''
         if (replyId !== undefined && id !== replyId) replyWhole = true
@@ -271,7 +315,11 @@ export async function readTail(
           if (SHELL_TOOLS.has(b.name) && !command && typeof b.input?.command === 'string')
             command = {
               text: b.input.command,
-              outcome: outcomeOf(failed.get(b.id), b.input.run_in_background === true)
+              outcome: outcomeOf(
+                failed.get(b.id),
+                background.has(b.id) || b.input.run_in_background === true,
+                ends.get(b.id)
+              )
             }
           const edited = b.input?.file_path ?? b.input?.notebook_path
           // Only an edit that is known to have happened.
@@ -309,8 +357,8 @@ function worthSaying({ prompts, files, command }: Tail): boolean {
   return (
     prompts.some((p) => asksSomething(p.text)) ||
     files.length > 0 ||
-    command?.outcome === 'failed' ||
-    command?.outcome === NO_RESULT
+    // Failed, never answered, or in the background with no success told.
+    command?.outcome.endsWith('succeeded') === false
   )
 }
 
@@ -414,7 +462,10 @@ function render(id: string, tail: Tail, handoffAt: number): string {
   const reply = tailOf(tail.reply).trim()
   // Typed after the last reply: said apart, so that a "stop" cannot read as handled.
   const label = reply ? 'Typed after it, not answered' : 'Typed, not answered'
-  const open = oldest.filter((p) => !p.answered).map((p) => `${label}: ${line(p)}`)
+  // A queue line has no author, so a message found only there is not said to have been typed.
+  const open = oldest
+    .filter((p) => !p.answered)
+    .map((p) => `${p.queued ? 'Queued, not delivered' : label}: ${line(p)}`)
   if (reply) {
     const title = 'Its last reply (end), each line marked with ">":'
     const rest = [...head, ...body, title, ...open, close].join('\n').length + 1

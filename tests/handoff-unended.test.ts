@@ -561,7 +561,7 @@ describe('what is never guessed', () => {
         result('b1')
       ]
     })
-    expect(await recap()).toContain('npm run build (started in the background)')
+    expect(await recap()).toContain('npm run build (sent to the background, its end is not known)')
   })
 
   it('the command after a reply that is only partly read is still given', async () => {
