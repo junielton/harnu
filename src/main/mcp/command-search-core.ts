@@ -49,7 +49,7 @@ const roomFor = <T extends Int32Array | Uint32Array>(array: T, length: number): 
  * Folds one text after another into the same memory: lower case, accents gone. A full log is a
  * hundred chunks, so nothing is made anew for each.
  */
-function folder(): (text: Buffer) => { view: Buffer; shifts: Int32Array; shifted: number } {
+export function folder(): (text: Buffer) => { view: Buffer; shifts: Int32Array; shifted: number } {
   let out = Buffer.alloc(0)
   let out32 = new Uint32Array(0)
   /** Where each two-byte character that may fold starts. */
@@ -120,7 +120,7 @@ const plain = (byte: number): boolean =>
   (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90)
 
 /** Whether the character that starts at `at` is part of a word. */
-function wordAt(view: Buffer, at: number): boolean {
+export function wordAt(view: Buffer, at: number): boolean {
   const byte = view[at]
   return byte < 0x80 ? plain(byte) : LETTER_OR_DIGIT.test(view.toString('utf8', at, at + 4))
 }
@@ -130,7 +130,7 @@ const escaped = (byte: number): boolean =>
   byte === 98 || byte === 102 || byte === 110 || byte === 114 || byte === 116
 
 /** Whether a word goes on up to `at`. An escape of JSON ends one. */
-function wordBefore(view: Buffer, at: number): boolean {
+export function wordBefore(view: Buffer, at: number): boolean {
   if (at === 0) return false
   let start = at - 1
   if (view[start] >= 0x80) {
@@ -147,7 +147,7 @@ const upper = (byte: number): boolean => byte >= 65 && byte <= 90
 const lower = (byte: number): boolean => byte >= 97 && byte <= 122
 
 /** Whether a part of a name in camel case starts at `at` of the text as written. */
-const partAt = (text: Buffer, at: number): boolean =>
+export const partAt = (text: Buffer, at: number): boolean =>
   upper(text[at]) && (!upper(text[at - 1]) || lower(text[at + 1]))
 
 /**
