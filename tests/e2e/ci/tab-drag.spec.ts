@@ -191,9 +191,13 @@ const typedLog = (sessionId: string): string => {
   const p = join(home, `typed-${sessionId}.log`)
   return existsSync(p) ? readFileSync(p, 'utf8') : ''
 }
+/** Counts calls (lines), not appearances: one call names its session twice, after `--resume` and in the boot hook's URL. */
 const starts = (sessionId: string): number => {
   const p = join(home, 'claude-calls.log')
-  return existsSync(p) ? readFileSync(p, 'utf8').split(sessionId).length - 1 : 0
+  if (!existsSync(p)) return 0
+  return readFileSync(p, 'utf8')
+    .split('\n')
+    .filter((call) => call.includes(sessionId)).length
 }
 
 function call(store: string, action: string, ...args: unknown[]): Promise<unknown> {
