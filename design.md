@@ -6617,7 +6617,10 @@ way in or a Memory tab is already on screen: **"Harnu keeps a memory of each pro
 **Open memory** and the usual dismiss. It opens the pane of the selected folder, else of the first pinned one,
 passing over a folder whose directory is gone; with no folder to open, the toast waits, and
 **Open memory** leaves it up. It shows
-once, ever, and is **not** kept in the Activity bell, where its button would do nothing. Keys: `memoryPane.announce.*`.
+once, ever, and is **not** kept in the Activity bell, where its button would do nothing. A toast that stays
+must not lie over another screen's controls: while a full-screen view or a modal dialog is up this one is not drawn,
+and it comes back 300 ms after the screen is clear, so it never flashes between two of them. It is still shown only
+once, and no other toast behaves this way. Keys: `memoryPane.announce.*`.
 
 **Header (title bar, 24px).** Reuses the "Pane header" (`h-6`, `--surface`,
 `border-bottom --border`, header = resize handle). Left to right: `notebook-text` icon
