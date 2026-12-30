@@ -13,7 +13,7 @@
  * board facts and is written all the same.
  *
  * Every copied value is sanitized (control characters out, secrets masked) before the core sees
- * it, and a row that still trips the secrets check is left out.
+ * it. The mask and the write lint give one answer, so no row is checked a second time.
  */
 
 import { createHash } from 'node:crypto'
@@ -57,7 +57,6 @@ import {
 import { entriesOf, parseEntries } from './mcp/memory-entries'
 import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
 import { maskCapture } from './mcp/prompt-mask-core'
-import { findSecret } from './mcp/secret-patterns'
 import { cachedPrInputs, landedPrs } from './missions/facts'
 import { openEntry } from './missions/guard'
 import type { MissionLink, MissionV4, StepV4 } from './missions/model'
@@ -133,8 +132,6 @@ async function listPages(dir: string): Promise<string[]> {
 
 /** A copied value fit to write: masked. */
 const clean = (text: string): string => maskCapture(text)
-/** Whether a row is safe to write (the backstop behind {@link clean}). */
-const safe = (...texts: string[]): boolean => texts.every((t) => findSecret(t) === null)
 
 // ---- Git ----------------------------------------------------------------------
 
@@ -227,7 +224,6 @@ async function gatherGit(
   state.files = [...files]
     .filter(([file]) => !ownFile(file))
     .map(([file, churn]) => ({ path: clean(file), ...churn }))
-    .filter((f) => safe(f.path))
     .sort((a, b) => b.added + b.deleted - (a.added + a.deleted) || a.path.localeCompare(b.path))
 
   if (fork) {
@@ -307,7 +303,7 @@ async function specQuestions(
     if (cells.length < 3 || !cells.at(-1)!.toLowerCase().startsWith('open')) continue
     out.push({ id: clean(cells[0]), text: clean(cells[1]), origin: `spec ${clean(slug)}, open` })
   }
-  return out.filter((q) => safe(q.id, q.text, q.origin))
+  return out
 }
 
 // ---- Missions -----------------------------------------------------------------
@@ -708,14 +704,14 @@ async function derive(
           }
         }
       : {}),
-    ...(pr && safe(pr.title) ? { pr } : {}),
+    ...(pr ? { pr } : {}),
     files: state?.files ?? [],
-    next: next && safe(next.text) ? next : null,
+    next,
     lastSession,
-    questions: questions.filter((q) => safe(q.text)),
-    failed: [...mission.surprises, ...(state?.reverts ?? [])].filter((f) => safe(f.text)),
-    decisions: decisions.map((d) => ({ ...d, text: clean(d.text) })).filter((d) => safe(d.text)),
-    inFlight: inFlight.filter((r) => safe(r.branch, r.title)),
+    questions,
+    failed: [...mission.surprises, ...(state?.reverts ?? [])],
+    decisions: decisions.map((d) => ({ ...d, text: clean(d.text) })),
+    inFlight,
     notes: ''
   }
 

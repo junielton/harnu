@@ -75,6 +75,12 @@ const COMMON: [string, string, string, string][] = [
     '        - name: LOG_LEVEL\n          value: debug'
   ],
   [
+    'Kubernetes on two lines',
+    `        - name: DB_${PASSWORD}\n          value: ${VALUE}`.replace('\\n', '\n'),
+    VALUE,
+    '        - name: LOG_LEVEL\n          value: debug'.replace('\\n', '\n')
+  ],
+  [
     'PHP define',
     `define('DB_${PASSWORD}', '${VALUE}');`,
     VALUE,
@@ -305,6 +311,14 @@ describe('the first prompt the reader cuts', () => {
     // What the cut left of the value: nothing of it may be there.
     for (let i = 0; i + 12 <= secret.length; i++)
       expect(title).not.toContain(secret.slice(i, i + 12))
+  })
+
+  it('hides a short token in a URL user position, not an account name', () => {
+    const short = j('wbh28', 'HRZvi', 'qKp47')
+    const url = `https://${short}:x-oauth-basic@host.example.invalid/r.git`
+    expect(maskCapture(url)).not.toContain(short)
+    const account = 'postgres://app_user_2024:[redacted:url-password]@db.example.invalid/app'
+    expect(maskCapture(account)).toBe(account)
   })
 
   it('is the same as before when there is nothing to hide', () => {
