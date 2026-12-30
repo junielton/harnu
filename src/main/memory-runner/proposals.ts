@@ -33,6 +33,7 @@ import { noteMemoryWrite } from '../mcp/memory-write-note'
 import {
   bodyHash,
   evidenceLinks,
+  liveOn,
   matchSupersede,
   normalizedTitle,
   stripHidden,
@@ -41,7 +42,7 @@ import {
   type Refusal,
   type ValidProposal
 } from './core'
-import { readLiveTargets } from './stage'
+import { readStandingTargets } from './stage'
 
 export type ProposalState =
   'proposed' | 'applied' | 'parked' | 'refused' | 'accepted' | 'rejected' | 'edited' | 'reverted'
@@ -553,7 +554,7 @@ export function listLane(memoryDir: string): Promise<Lane> {
     const read = await reconcile(memoryDir)
     const proposals = await readProposals(memoryDir)
     const pages = read ?? (await typedPages(memoryDir))
-    const candidates = liveIndex(await readLiveTargets(memoryDir))
+    const candidates = liveIndex(await readStandingTargets(memoryDir))
     const named = async (id: string): Promise<{ title: string; entry: boolean }> => {
       const found = await findMemoryEntry(memoryDir, id)
       return { title: found?.title ?? id, entry: found?.page === 'decisions' }
@@ -570,7 +571,7 @@ export function listLane(memoryDir: string): Promise<Lane> {
     const parked: LaneRow[] = []
     for (const p of [...proposals.values()].filter((x) => x.state === 'parked')) {
       const proposal = asProposal(p.content)
-      const match = matchSupersede(proposal, candidates(proposal))
+      const match = matchSupersede(proposal, liveOn(candidates(proposal), p.content.date!))
       const target = targetOf(match)
       parked.push({
         ...(await about(p)),
@@ -698,7 +699,7 @@ export function acceptProposal(memoryDir: string, a: Accept): Promise<ActionResu
     const p = (await readProposals(memoryDir)).get(a.id)
     if (p?.shared) return no('SHARED_ID')
     if (p?.state !== 'parked') return no('GONE')
-    const live = await readLiveTargets(memoryDir)
+    const live = liveOn(await readStandingTargets(memoryDir), p.content.date!)
     const proposal = asProposal(p.content)
     const match = matchSupersede(proposal, live)
     const target = targetOf(match)
