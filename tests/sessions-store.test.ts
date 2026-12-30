@@ -2745,6 +2745,114 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     expect(migrated).toEqual([[s1, 'N1']])
   })
 
+  describe('T545 F5: a Codex terminal that went on with another conversation', () => {
+    const codexRow = (sessionId: string, over: Partial<DiskSession> = {}): DiskSession =>
+      session({ sessionId, provider: 'codex', fullPath: '', projectPath: ALPHA, ...over })
+    const BETA = '/repos/beta'
+    const lists = async (alpha: string[], beta: string[] = []): Promise<void> => {
+      disk = [
+        folder(
+          ALPHA,
+          alpha.map((id) => codexRow(id))
+        ),
+        folder(
+          BETA,
+          beta.map((id) => codexRow(id, { projectPath: BETA }))
+        )
+      ]
+      cb.onFleetChanged!({ version: 2, slugs: [], full: true })
+      await flushDebounce()
+    }
+    const open = async (...alpha: string[]) => {
+      disk = [
+        folder(
+          ALPHA,
+          alpha.map((id) => codexRow(id))
+        )
+      ]
+      const store = useSessionsStore()
+      await store.init()
+      store.select('T1')
+      const migrated: [string, string][] = []
+      store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+      return { store, migrated }
+    }
+
+    it('keeps its row until the new one is listed, then moves to it, once', async () => {
+      const { store, migrated } = await open('T1')
+      cb.onHook!({ sessionId: 'T1', taskState: 'working', event: 'state.changed', ts: 1 })
+      boundTo('T1', 'T2', true)
+      await lists(['T1'])
+      expect(migrated).toEqual([])
+      // What opening the row again must follow, also after the listing was read once more.
+      expect(store.findSessionById('T1')).toMatchObject({ boundNativeId: 'T2', idFromClient: true })
+      await lists(['T2', 'T1'])
+      expect(migrated).toEqual([['T1', 'T2']])
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T2'])
+      expect(store.selectedId).toBe('T2')
+      // The row it left is a past session again.
+      expect(store.findSessionById('T1')).toMatchObject({ taskState: undefined })
+      expect(store.findSessionById('T1')?.boundNativeId).toBeUndefined()
+      await lists(['T2', 'T1'])
+      expect(migrated).toHaveLength(1)
+    })
+
+    it('moves at once to one that is listed already, in whichever folder', async () => {
+      const { store, migrated } = await open('T1', 'T2')
+      boundTo('T1', 'T2', true)
+      expect(migrated).toEqual([['T1', 'T2']])
+      expect(store.selectedId).toBe('T2')
+      await lists(['T1', 'T2'], ['T3'])
+      boundTo('T2', 'T3', true)
+      expect(migrated.at(-1)).toEqual(['T2', 'T3'])
+      expect(store.selectedId).toBe('T3')
+    })
+
+    it('a row that moved while another is selected leaves the selection alone', async () => {
+      const { store } = await open('T1', 'T2', 'T5')
+      store.select('T5')
+      boundTo('T1', 'T2', true)
+      expect(store.selectedId).toBe('T5')
+    })
+
+    it('a new row whose conversation is listed in another folder is not shown twice', async () => {
+      const { store, migrated } = await open('T1')
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      await lists(['T1'], ['T3'])
+      expect(migrated).toEqual([[row, 'T3']])
+      expect(rowsOf(store)).toEqual(['T1'])
+      expect(rowsOf(store, BETA)).toEqual(['T3'])
+    })
+
+    it('back on the conversation of its own row, it follows nothing any more', async () => {
+      const { store, migrated } = await open('T1')
+      boundTo('T1', 'T2', true)
+      boundTo('T1', 'T1', true)
+      expect(store.findSessionById('T1')?.boundNativeId).toBeUndefined()
+      await lists(['T1', 'T2'])
+      expect(migrated).toEqual([])
+    })
+
+    it('a request of a listed conversation is at its row', async () => {
+      const { store } = await open('T1')
+      cb.onApprovalPending!({
+        requestId: 'r1',
+        sessionId: 'codex:T1',
+        provider: 'codex',
+        cwd: ALPHA,
+        sessionCwd: ALPHA,
+        toolName: 'shell',
+        toolInput: {},
+        summary: 'shell(ls)',
+        view: 'whole',
+        createdAtMs: 1,
+        deadlineMs: null
+      })
+      expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: 'T1' })
+    })
+  })
+
   it("T545 E1: an agent's session on a client that returns its own id stays unbound until its first hook binds it, then materializes", async () => {
     const store = useSessionsStore()
     await store.init()
