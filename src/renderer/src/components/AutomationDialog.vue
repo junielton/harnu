@@ -453,7 +453,15 @@ const addableFolders = computed(() =>
 function addProject(path: string): void {
   if (!draft.value || !path || atProjectLimit.value || draft.value.folders.includes(path)) return
   draft.value.folders = [...draft.value.folders, path]
+  draft.value.chosen = [...(draft.value.chosen ?? []), path]
 }
+
+/** The projects of a bot's routine that lead elsewhere now, until they are picked again. */
+const movedProjects = computed(() =>
+  Object.entries(editing.value?.moved ?? {})
+    .filter(([path]) => draft.value?.folders.includes(path) && !draft.value.chosen?.includes(path))
+    .map(([path, real]) => ({ path, real }))
+)
 
 function removeProject(path: string): void {
   if (!draft.value) return
@@ -1084,6 +1092,14 @@ const SMALL_BUTTON =
               </button>
             </span>
           </div>
+          <p
+            v-for="m in movedProjects"
+            :key="m.path"
+            data-test="moved-project"
+            :class="[REFUSAL, 'break-words']"
+          >
+            {{ t('automations.form.movedProject', m) }}
+          </p>
           <template v-if="placeFixed" />
           <p v-else-if="atProjectLimit" :class="HINT">
             {{ t('scheduler.settings.projectsLimit') }}

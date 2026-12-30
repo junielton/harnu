@@ -156,6 +156,11 @@ export interface Automation {
     | { kind: 'worker'; goal: string; brief: string; finish: FinishKind; limits: Limits }
   /** 1 to 20 projects. */
   folders: string[]
+  /**
+   * A bot's routine: the real path each project led to when the operator chose it, by its name in `folders`. A start
+   * needs it to lead there still, so only a new choice changes it (`keepChosen`). One without it has none kept.
+   */
+  realFolders?: Record<string, string>
   mode: 'observe' | 'act'
   model: string
   effort: Effort
@@ -190,6 +195,11 @@ export interface Bot {
   home: 'general' | 'repo'
   /** general: `~/Harnu/bots/<slug>`; repo: the project's folder (`botHome` gives the home). */
   folder: string
+  /**
+   * The real path `folder` led to when the operator chose it. A start needs it to lead there still, so only a new
+   * choice changes it. One that was made before Harnu kept it has none.
+   */
+  real?: string
   /** From the name when the bot is created, and never changed. */
   slug: string
   hue?: string

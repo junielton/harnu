@@ -26,7 +26,7 @@ import type { Bot, RemovedBot } from '../automations/types'
 import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
-import { botFolders, installGitGuard, isRepoOf, isTracked, recordBotWork } from './git-guard'
+import { botFolders, installGitGuard, isRepoOf, recordBotWork } from './git-guard'
 import {
   holdToStart,
   homeAnswers,
@@ -74,6 +74,7 @@ export type BotRefusalKey =
   | 'homeGone'
   | 'homeFailed'
   | 'linkedFolder'
+  | 'linkedChoice'
   | 'storeUnread'
   | 'gateLost'
   | 'gone'
@@ -107,7 +108,9 @@ const ENGLISH: Record<BotRefusalKey, string> = {
   homeGone: '{path} is missing, so {bot} does not run. Save its instructions to create it again.',
   homeFailed: 'Harnu cannot read or create {path}, so {bot} does not run.',
   linkedFolder:
-    '{path} goes through the link {link}, which a bot can have made, so {bot} does not run. Put the folder back. If the link is yours, use its target.',
+    '{path} is not the folder you chose any more: it leads to {real} now. So {bot} does not run. Put the folder back, or choose it again in the form.',
+  linkedChoice:
+    '{path} goes through the link {link}. A bot can have made it, or it leads to a folder with your SSH keys. Choose a folder with no link on the way.',
   storeUnread: 'Harnu could not read its automations, so bots do not start.',
   gateLost:
     '{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.',
@@ -198,6 +201,7 @@ const CODES: Record<BotRefusalKey, string> = {
   homeGone: 'BOT_HOME_GONE',
   homeFailed: 'BOT_HOME_FAILED',
   linkedFolder: 'BOT_FOLDER_LINKED',
+  linkedChoice: 'BOT_FOLDER_LINKED',
   storeUnread: 'BOT_STORE_UNREAD',
   gateLost: 'BOT_GATE_LOST',
   gone: 'BOT_GONE',
@@ -252,8 +256,8 @@ export function whyNotStarted(e: unknown): string {
 
 /** The process of a session that was ready did not start: the system refused, or {@link enterFolder} did. */
 export const startFailed = (ready: BotReady, e: unknown): BotRefusal =>
-  e instanceof BotLink
-    ? refuse('linkedFolder', { bot: ready.bot.name, path: e.path, link: e.link })
+  e instanceof NotChosen
+    ? notChosen(ready.bot, e)
     : refuse('startFailed', { bot: ready.bot.name, reason: whyNotStarted(e) })
 
 /**
@@ -357,39 +361,96 @@ async function nearestFolder(p: string): Promise<string> {
 const within = (root: string, p: string): boolean =>
   p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
 
-/** On the way to the folder `path` is a link that a bot can have made. */
-class BotLink extends Error {
+/** The way to `path` does not lead to the folder the operator chose, but to `real`. */
+class NotChosen extends Error {
   constructor(
     readonly path: string,
-    readonly link: string
+    readonly real: string
   ) {
-    super(`a bot can have made the link ${link}`)
+    super(`${path} leads to ${real}, which nobody chose`)
   }
+}
+const notChosen = (bot: Pick<Bot, 'name'>, { path: at, real }: NotChosen): BotRefusal =>
+  refuse('linkedFolder', { bot: bot.name, path: at, real })
+
+/** A folder the operator chose, by its name, and the real path it led to then. None: from before Harnu kept it. */
+interface Chosen {
+  name: string
+  real?: string
 }
 
 /**
- * The real path of `named`, looked for one link at a time. Throws {@link BotLink} for a link in one of `places`: a
- * bot could have put it there in place of a folder, and have another bot work where it leads. And for one that git
- * tracks, wherever it is: a bot could have committed it.
+ * What the operator chose for `bot`: its project, or the folder of the general homes, and the projects of its
+ * routines; with `routine`, only that one's.
  */
-async function wayTo(named: string, places: readonly string[]): Promise<string> {
-  let link: string | undefined
-  const others: string[] = []
-  // A bot cannot put a link in the place of the folder it works in itself (measured), only in it.
-  const refused = (step: string, isLink: boolean): boolean => {
-    if (isLink && inOneOf(places, path.dirname(step))) link = step
-    else if (isLink) others.push(step)
-    return link !== undefined
+function chosenFor(store: Pick<BotStore, 'automations'>, bot: Bot, routine?: string): Chosen[] {
+  const up = (p: string): string => (bot.home === 'repo' ? p : path.dirname(p))
+  const own = { name: up(bot.folder), ...(isPath(bot.real) ? { real: up(bot.real) } : {}) }
+  const projects = store.automations
+    .filter((a) => a.ownerBot === bot.id && (routine === undefined || a.id === routine))
+    .flatMap((a) =>
+      a.folders
+        .filter((f) => f !== bot.folder)
+        .map((f) => ({ name: path.resolve(f), real: a.realFolders?.[f] }))
+    )
+  return [own, ...projects]
+}
+
+/**
+ * The links on the way to `named`, each looked at once, and where the way ends; null after too many of them. A
+ * step that cannot be looked at counts as a folder, and `error` says why: the links before it and after it count.
+ */
+async function linksTo(
+  named: string
+): Promise<{ links: string[]; end: string | null; error?: unknown }> {
+  const links: string[] = []
+  let error: unknown
+  const end = await leadsTo(
+    named,
+    (step, isLink) => (isLink && links.push(step), false),
+    (step) =>
+      lookAt(step).catch((e) => {
+        error ??= e
+        return { isSymbolicLink: () => false }
+      })
+  )
+  return { links, end, ...(error !== undefined ? { error } : {}) }
+}
+
+/** Whether the folder with the operator's SSH keys is `real`, or in it. */
+const holdsKeys = async (real: string): Promise<boolean> =>
+  within(real, await nameOf(path.join(homedir(), '.ssh')))
+
+/**
+ * The real path of `named`, when it is still what the operator chose. The nearest of `chosen` that it is or lies in
+ * must lead where it led when they chose it, and below that no link may be on the way: not even one of theirs, since
+ * nobody can tell whose a link is. With nothing chosen, or no real path kept, there may be no link on the way at all.
+ * Else it throws {@link NotChosen}.
+ */
+async function wayTo(named: string, chosen: readonly Chosen[]): Promise<string> {
+  const full = path.resolve(named)
+  const over = chosen.filter((c) => within(c.name, full))
+  const name = over.reduce((a, c) => (c.name.length > a.length ? c.name : a), '')
+  const reals = over.flatMap((c) => (c.name === name && isPath(c.real) ? [c.real] : []))
+  let start = full
+  if (name !== '') {
+    const way = await linksTo(name)
+    const end = way.end ?? way.links[0]
+    const now = await fs.realpath(end).catch(() => end)
+    // Where a step cannot be looked at, `now` is no more than a spelling.
+    const is = (r: string): boolean =>
+      r === now || (way.error !== undefined && inOneOf([r], now) && inOneOf([now], r))
+    const linked = way.links.length > 0
+    const same = reals.length > 0 ? reals.some(is) : !linked
+    if (!same || (linked && (await holdsKeys(now)))) throw new NotChosen(name, now)
+    start = path.join(now, path.relative(name, full))
   }
-  const way = leadsTo(named, refused, lookAt)
-  await way.catch(() => {}) // the links before a step that cannot be looked at count too
-  for (const step of others) if (link === undefined && (await isTracked(step))) link = step
-  if (link !== undefined) throw new BotLink(named, link)
-  const at = await way
-  if (at === null) throw Object.assign(new Error('too many links'), { code: 'ELOOP' })
-  const real = await fs.realpath(at)
+  const { links, error } = await linksTo(start)
+  if (links.length > 0) throw new NotChosen(named, await nameOf(start))
+  if (error !== undefined) throw error
+  const real = await fs.realpath(start)
   // Not another spelling of the same folder: it was swapped just now.
-  if (!inOneOf([at], real) || !inOneOf([real], at)) throw new BotLink(named, at)
+  if (!inOneOf([start], real) || !inOneOf([real], start)) throw new NotChosen(named, real)
   return real
 }
 
@@ -401,52 +462,106 @@ async function wayTo(named: string, places: readonly string[]): Promise<string> 
 async function botPlaces(store: Pick<BotStore, 'bots' | 'automations'>): Promise<string[]> {
   installGitGuard(await nearestReal(app.getPath('userData')))
   const tmp = process.env.CLAUDE_CODE_TMPDIR
-  const sure = [
-    ...SANDBOX_TEMP,
-    await nearestReal(path.join(homedir(), '.npm', '_logs')),
-    ...(tmp ? [path.join(await nearestReal(tmp), `claude-${process.getuid?.() ?? 0}`)] : []),
-    ...(await botFolders()),
-    ...[...seen.values()].flatMap((r) => placesIn(r))
+  const named: Chosen[] = [
+    ...store.bots.map((b) => ({ name: b.folder, real: b.real })),
+    ...store.automations.flatMap((a) =>
+      a.ownerBot === undefined
+        ? []
+        : a.folders.map((name) => ({ name, real: a.realFolders?.[name] }))
+    )
   ]
-  const named = [
-    ...store.bots.flatMap((b) => [botHome(b), ...(b.home === 'repo' ? [b.folder] : [])]),
-    ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
+  const there = named.map((c) => (isPath(c.real) ? c.real : wayTo(c.name, []).catch(() => null)))
+  return [
+    ...new Set([
+      ...SANDBOX_TEMP,
+      await nearestReal(path.join(homedir(), '.npm', '_logs')),
+      ...(tmp ? [path.join(await nearestReal(tmp), `claude-${process.getuid?.() ?? 0}`)] : []),
+      ...(await botFolders()),
+      ...[...seen.values()].flatMap((r) => placesIn(r)),
+      ...(await Promise.all(there)).filter((p) => p !== null)
+    ])
   ]
-  const there = await Promise.all(named.map((p) => wayTo(p, sure).catch(() => null)))
-  return [...new Set([...sure, ...there.filter((p) => p !== null)])]
+}
+
+/** The first link on the way to `p` that lies where a bot can write, or null. */
+export async function botLinkOn(p: string): Promise<string | null> {
+  const places = await botPlaces((await storeNow()) ?? { bots: [], automations: [] })
+  return (await linksTo(p)).links.find((l) => inOneOf(places, path.dirname(l))) ?? null
 }
 
 /**
- * Why `bot` does not start in `folder`, or with its home where it is: a link of a bot's may be on the way. Null also
+ * The first link on the way to `real`, which was a real path once, so the link came later; or null. Null as well where
+ * no bot has ever worked: then none made it.
+ */
+export async function newLinkOn(real: string): Promise<string | null> {
+  installGitGuard(await nearestReal(app.getPath('userData')))
+  if ((await botFolders()).length === 0 && seen.size === 0) return null
+  return (await linksTo(real)).links[0] ?? null
+}
+
+/**
+ * The real path of `folder`, which the operator chooses for `bot` now; undefined when it is not there. A link that a
+ * bot can have made, and one that leads to the operator's SSH keys, is no choice of theirs.
+ */
+export async function chooseFolder(
+  bot: Pick<Bot, 'name'>,
+  folder: string
+): Promise<string | BotRefusal | undefined> {
+  const { links, end } = await linksTo(path.resolve(folder))
+  const real = end === null ? undefined : await fs.realpath(end).catch(() => undefined)
+  const toKeys = links.length > 0 && end !== null && (await holdsKeys(await nameOf(end)))
+  const link = (await botLinkOn(folder)) ?? (toKeys || end === null ? links[0] : undefined)
+  return link === undefined ? real : refuse('linkedChoice', { bot: bot.name, path: folder, link })
+}
+
+/** The same for the folder of `bot` itself: from there to its notes no link may be on the way either. */
+export async function choosePlace(bot: Bot): Promise<string | BotRefusal | undefined> {
+  const real = await chooseFolder(bot, bot.folder)
+  if (typeof real !== 'string' || bot.home === 'general') return real
+  const at = path.dirname(botHome({ ...bot, folder: real }))
+  const [link] = (await linksTo(at)).links
+  return link === undefined ? real : refuse('linkedChoice', { bot: bot.name, path: at, link })
+}
+
+/** The projects of the routine `a` that lead elsewhere than when the operator chose them, and where to. */
+export async function movedFolders(
+  store: Pick<BotStore, 'bots' | 'automations'>,
+  a: StoredAutomation
+): Promise<Record<string, string>> {
+  const bot = store.bots.find((b) => b.id === a.ownerBot)
+  if (!bot || bot.home === 'repo') return {}
+  const chosen = chosenFor(store, bot, a.id)
+  const all = await Promise.all(
+    a.folders.map((f) =>
+      wayTo(f, chosen).then(
+        () => [],
+        (e) => (e instanceof NotChosen ? [[f, e.real] as const] : [])
+      )
+    )
+  )
+  return Object.fromEntries(all.flat())
+}
+
+/**
+ * Why `bot` does not start in `folder`, or with its home where it is: the way there leads elsewhere now. Null also
  * when that cannot be told now: a start looks again and says so.
  */
 export async function linkOnWay(
   store: BotStore,
   bot: Bot,
-  folder?: string
+  folder?: string,
+  routine?: string
 ): Promise<BotRefusal | null> {
-  try {
-    const places = await botPlaces(store)
-    // `readBotHome` looks at the home itself.
-    for (const p of [path.dirname(botHome(bot)), ...(folder !== undefined ? [folder] : [])])
-      await wayTo(p, places).catch((e) => {
-        if (e instanceof BotLink) throw e
-      })
-    return null
-  } catch (e) {
-    if (!(e instanceof BotLink)) return null
-    return refuse('linkedFolder', { bot: bot.name, path: e.path, link: e.link })
+  const chosen = chosenFor(store, bot, routine)
+  // `readBotHome` looks at the home itself.
+  for (const p of [path.dirname(botHome(bot)), ...(folder !== undefined ? [folder] : [])]) {
+    const no = await wayTo(p, chosen).then(
+      () => null,
+      (e) => (e instanceof NotChosen ? notChosen(bot, e) : null)
+    )
+    if (no) return no
   }
-}
-
-/** The link on the way to `p` that a bot can have made, or null. Of `p`, what is not there yet leads nowhere. */
-export async function botLinkOn(p: string): Promise<string | null> {
-  const store = await storeNow()
-  const places = await botPlaces(store ?? { bots: [], automations: [] })
-  return wayTo(p, places).then(
-    () => null,
-    (e) => (e instanceof BotLink ? e.link : null)
-  )
+  return null
 }
 
 export interface RepoFacts {
@@ -957,6 +1072,8 @@ export interface BotReady {
   column: BotColumn
   gate: Gate
   bot: Bot
+  /** The routine this is a run of. */
+  routine?: string
   /** What Harnu adds to its system prompt; absent for a child. */
   context?: string
   /** Its own `--mcp-config`, when it has verbs and the control server is up. */
@@ -993,10 +1110,15 @@ const needsSandbox = (column: BotColumn): boolean =>
 /**
  * Before a start, and only then: open the folders another bot may have closed on the way to this bot's home and
  * to `folder`, where a session of it works. A bot can do that in its own project and in the folders it works in.
- * Nothing is opened, and the refusal comes back, when a link of a bot's may be on the way.
+ * Nothing is opened, and the refusal comes back, when the way leads elsewhere than the operator chose.
  */
-async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<BotRefusal | null> {
-  const linked = await linkOnWay(store, bot, folder)
+async function openWaysOf(
+  store: BotStore,
+  bot: Bot,
+  folder?: string,
+  routine?: string
+): Promise<BotRefusal | null> {
+  const linked = await linkOnWay(store, bot, folder, routine)
   if (linked) return linked
   const projects = [
     ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
@@ -1011,10 +1133,14 @@ async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<B
 }
 
 /** The same for a routine, whose folder is looked for before anything else. */
-export async function openForRoutine(botId: string, folder: string): Promise<void> {
+export async function openForRoutine(
+  botId: string,
+  folder: string,
+  routine: string
+): Promise<void> {
   const store = await storeNow()
   const bot = store?.bots.find((b) => b.id === botId)
-  if (store && bot) await openWaysOf(store, bot, folder)
+  if (store && bot) await openWaysOf(store, bot, folder, routine)
 }
 
 /**
@@ -1028,7 +1154,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   if (!bot) return refuse('gone')
   const no = (key: BotRefusalKey, at = ''): BotRefusal => refuse(key, { bot: bot.name, path: at })
 
-  const linked = await openWaysOf(store, bot, start.folder)
+  const linked = await openWaysOf(store, bot, start.folder, start.automationId)
   if (linked) return linked
   const found = await readBotHome(bot)
   if (!found.ok) return no(found.error, found.path)
@@ -1056,10 +1182,10 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const userData = await nearestReal(app.getPath('userData'))
     installGitGuard(userData)
     at = botHome(bot)
-    const places = await botPlaces(store)
-    const home = await wayTo(at, places)
+    const chosen = chosenFor(store, bot, start.automationId)
+    const home = await wayTo(at, chosen)
     at = start.folder
-    const workFolder = await wayTo(at, places)
+    const workFolder = await wayTo(at, chosen)
     // A repository a bot made for itself is none of Harnu's: its start goes on without one.
     const repo = await repoFacts(workFolder).catch((e): RepoFacts => {
       if (errorCode(e) === 'BOT_CAN_WRITE') return { worktrees: [] }
@@ -1173,8 +1299,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const mcpConfigPath = config ? await fs.realpath(config) : undefined
 
     // Nothing is written in the folder, nor written down, when it was swapped since.
-    if ((await wayTo(workFolder, places)) !== workFolder)
-      throw new BotLink(start.folder, workFolder)
+    const last = await wayTo(start.folder, chosen)
+    if (last !== workFolder) throw new NotChosen(start.folder, last)
     // Before the folders count as a bot's: after that nothing old is copied.
     for (const root of new Set([mine.mainCheckout ?? workFolder, workFolder]))
       await dataDirReady(root)
@@ -1190,13 +1316,13 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       column,
       gate,
       bot,
+      ...(start.automationId ? { routine: start.automationId } : {}),
       ...(context !== undefined ? { context } : {}),
       ...(mcpConfigPath ? { mcpConfigPath } : {}),
       ...(missing ? { sandbox: missing } : {})
     }
   } catch (e) {
-    if (e instanceof BotLink)
-      return refuse('linkedFolder', { bot: bot.name, path: start.folder, link: e.link })
+    if (e instanceof NotChosen) return notChosen(bot, e)
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
     if (e instanceof TooManyHomes) return no('tooManyHomes', e.path)
     if (e instanceof TooManyFiles)
@@ -1227,15 +1353,17 @@ async function dropGate(gate: Gate): Promise<void> {
 export async function enterFolder(ready: BotReady): Promise<string> {
   const store = await storeNow()
   if (!store) throw new Error('Harnu could not read its automations')
-  const places = await botPlaces(store)
-  await wayTo(botHome(ready.bot), places)
-  await wayTo(ready.folder, places)
+  const bot = store.bots.find((b) => b.id === ready.bot.id) ?? ready.bot
+  const chosen = chosenFor(store, bot, ready.routine)
+  await wayTo(botHome(bot), chosen)
+  const now = await wayTo(ready.folder, chosen)
+  if (now !== ready.workFolder) throw new NotChosen(ready.folder, now)
   try {
     const { name, done } = await holdToStart(ready.workFolder)
     ready.leave = done
     return name
   } catch (e) {
-    throw isBadHome(e) ? new BotLink(ready.folder, ready.workFolder) : e
+    throw isBadHome(e) ? new NotChosen(ready.folder, await nameOf(ready.folder)) : e
   }
 }
 
@@ -1354,9 +1482,8 @@ export async function openTalk(botId: string): Promise<OpenedTalk | BotRefusal> 
   const bot = store.bots.find((b) => b.id === botId)
   if (!bot) return refuse('gone')
   const sessionId = randomUUID()
-  // The sidebar names a project by its real path.
-  const folder =
-    bot.home === 'repo' ? await nearestReal(bot.folder).catch(() => bot.folder) : botHome(bot)
+  // The sidebar names a project by its real path: where it led when the operator chose it.
+  const folder = bot.home === 'repo' ? (bot.real ?? bot.folder) : botHome(bot)
   const ready = await prepareBotSession({
     botId,
     kind: 'talk',
@@ -1396,12 +1523,12 @@ export async function botRefusal(botId: string): Promise<BotRefusal | null> {
 }
 
 /** Whether what `r` says of a folder can still be so. The next start says for sure. */
-export async function stillHolds(botId: string, r: BotRefusal): Promise<boolean> {
+export async function stillHolds(botId: string, r: BotRefusal, routine: string): Promise<boolean> {
   if (r.key === 'tooManyHomes') return stillTooMany(r)
   if (r.key !== 'linkedFolder') return true
   const store = await storeNow()
   const bot = store?.bots.find((b) => b.id === botId)
-  return !store || !bot || (await linkOnWay(store, bot, r.params.path)) !== null
+  return !store || !bot || (await linkOnWay(store, bot, r.params.path, routine)) !== null
 }
 
 const stillTooMany = (r: BotRefusal): Promise<boolean> =>

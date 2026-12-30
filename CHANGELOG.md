@@ -15,7 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Fixed
 
 - **A key behind a second link is closed to bots again.** When a link in `~/.ssh` led through another link of yours, such as a linked `~/secrets` folder, a bot could read the key if you had ever used Claude in your home folder. Now only links in places where a bot has worked are left out. A link whose path goes up with `..` after another link is followed correctly too.
-- **A bot can no longer send another bot out of its folder with a link.** If a bot put a link in the place of the folder where another bot's routine works, the routine ran where the link led, also in your home folder. Now it does not start, also when the link came with a commit you pulled. The message names the folder and the link, and the routine goes on by itself when the folder is back.
+- **A bot can no longer send another bot out of its folder with a link.** If a bot put a link in the place of the folder where another bot's routine works, the routine ran where the link led, also in your home folder. Harnu now keeps where a folder really is when you choose it, and a bot starts only there. If the folder leads somewhere else later, also after a pull, nothing runs until you put it back or choose it again in the form.
 - **A named pipe in a project no longer holds up Harnu.** A bot, or any program, could put one in the place of a `.git` file. A bot's start then waited for ever, and all of Harnu could freeze.
 - **The message about a linked folder with too many files says what to do.** When a link in `~/.ssh` leads to a folder with more than 10,000 files that a bot needs, it now names the folder and the link, and what to remove.
 

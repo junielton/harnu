@@ -26,6 +26,7 @@ import {
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
 import {
+  choosePlace,
   linkOnWay,
   openTalk,
   sandboxLine,
@@ -52,7 +53,7 @@ export type BotRefusal = {
   ok: false
   field?: BotField
   error: string
-  /** `bots:talk` only: what fills the sentence of `error`, and a second line. */
+  /** What fills the sentence of `error`, and for `bots:talk` a second line. */
   params?: Record<string, string>
   more?: BotLine
 }
@@ -79,8 +80,10 @@ export interface BotRow {
   /** Proposal files that break a rule, or are more than Harnu reads. */
   unread: number
   blocked?: 'badHome' | 'homeGone' | 'homeFailed' | 'linkedFolder' | 'storeUnread'
-  /** `linkedFolder` only: the folder above its home, and the link on the way to it. */
-  way?: { path: string; link: string }
+  /** `linkedFolder` only: the folder, and where it leads now. */
+  way?: { path: string; real: string }
+  /** `linkedFolder` only: where its own folder leads now, when the operator can choose that. */
+  leads?: string
 }
 
 /** What the automation dialog sends to create an automation, without folder and owner. */
@@ -95,15 +98,18 @@ export interface BotDraft {
   who?: string
   connectors: string[]
   newRoutines: RoutineDraft[]
+  /** The operator chose the folder of a bot that exists again: where the form said that it leads. */
+  chosen?: string
 }
 
 export type BotSaved = { ok: true; row: BotRow }
 export type BotAnswered = { ok: true; proposal: BotProposal }
 
-const refuse = (error: string, field?: BotField): BotRefusal => ({
+const refuse = (error: string, field?: BotField, params?: Record<string, string>): BotRefusal => ({
   ok: false,
   ...(field ? { field } : {}),
-  error
+  error,
+  ...(params ? { params } : {})
 })
 
 /** The most `bots:get` reads of a `bot.md` edited by hand. */
@@ -124,6 +130,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
   const { botProposals } = await readBots()
   const useful = lastUseful([...runs.values()].flat())
   const linked = stored.readOnly ? null : await linkOnWay(stored, bot)
+  const leads = linked && (await choosePlace(bot))
   const blocked = stored.readOnly
     ? 'storeUnread'
     : linked
@@ -148,7 +155,8 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     proposals: botProposals.filter((p) => p.botId === bot.id && isWaiting(p)),
     unread,
     ...(blocked ? { blocked } : {}),
-    ...(linked ? { way: { path: linked.params.path, link: linked.params.link } } : {})
+    ...(linked ? { way: { path: linked.params.path, real: linked.params.real } } : {}),
+    ...(typeof leads === 'string' ? { leads } : {})
   }
 }
 
@@ -207,6 +215,18 @@ async function botFrom(d: BotDraft, bots: readonly Bot[]): Promise<Bot | BotRefu
 
 const isRefusal = (x: Bot | BotRefusal): x is BotRefusal => 'ok' in x
 
+/** Where the folder of `bot` leads, now that the operator chooses it, or why it is no choice. */
+async function placeChosen(bot: Bot, chosen?: string): Promise<{ real?: string } | BotRefusal> {
+  const real = await choosePlace(bot)
+  if (typeof real === 'object') return refuse(real.key, 'home', real.params)
+  // Not what the form said when they chose it.
+  if (chosen !== undefined && real !== chosen) {
+    const now = { bot: bot.name, path: bot.folder, real: real ?? bot.folder }
+    return refuse('linkedFolder', 'home', now)
+  }
+  return real === undefined ? {} : { real }
+}
+
 async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
   const d = (raw ?? {}) as BotDraft
   const { bots, readOnly } = await readBots()
@@ -228,10 +248,20 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
   }
 
   let undo = async (): Promise<void> => {}
+  // Before anything is written there.
+  const chooses = d.id === undefined || typeof d.chosen === 'string'
+  let place = chooses ? await placeChosen(bot, d.chosen) : {}
+  if ('ok' in place) return place
   if (d.id === undefined) {
     const made = await createHome(home, d.who as string)
     if (!made.ok) return refuse(made.error, made.error === 'homeTaken' ? 'name' : 'home')
     undo = made.undo
+    // A general bot's folder is there only now.
+    place = await placeChosen(bot)
+    if ('ok' in place) {
+      await undo()
+      return place
+    }
   } else {
     // A home can be made again; the project it is in cannot.
     if (bot.home === 'repo' && !(await isFolder(bot.folder))) return refuse('homeFailed', 'home')
@@ -240,17 +270,20 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
   }
 
   try {
-    await transactBots((s) => {
-      const had = s.bots ?? []
-      return {
-        next: {
-          ...s,
-          bots: d.id === undefined ? [...had, bot] : had.map((b) => (b.id === bot.id ? bot : b)),
-          automations: [...s.automations, ...routines]
-        },
-        result: null
-      }
-    })
+    await transactBots(
+      (s) => {
+        const had = s.bots ?? []
+        return {
+          next: {
+            ...s,
+            bots: d.id === undefined ? [...had, bot] : had.map((b) => (b.id === bot.id ? bot : b)),
+            automations: [...s.automations, ...routines]
+          },
+          result: null
+        }
+      },
+      chooses ? { bot: { id: bot.id, ...place } } : undefined
+    )
   } catch (e) {
     await undo()
     if (isAutomationsReadOnly(e)) return refuse('storeUnread')

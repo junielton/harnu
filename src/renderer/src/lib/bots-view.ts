@@ -186,8 +186,9 @@ export const causeOf = (err: unknown): string =>
 
 /** What `bots:save` gets for a new routine: the dialog's draft without folder and owner. */
 export function routineToSave(draft: AutomationDraft): RoutineDraft {
-  const { id: _id, folders: _folders, ...rest } = draftToSave(draft)
+  const { id: _id, folders: _folders, chosen: _chosen, ...rest } = draftToSave(draft)
   void _id
   void _folders
+  void _chosen
   return JSON.parse(JSON.stringify(rest)) as RoutineDraft
 }
