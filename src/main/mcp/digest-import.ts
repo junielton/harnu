@@ -2,7 +2,7 @@
  * The import of digests for the sessions from before capture. The operator's: which sessions of a
  * memory qualify, what the run would do, and the run itself, one session at a time, stoppable.
  * Harnu's own ({@link importFirstOpen}): once per repository, the newest sessions into a memory
- * that holds no digest. Either way the page is built and written by the digest engine
+ * that holds no digest, kept local until a person asks for them. Either way the page is built and written by the digest engine
  * ({@link ./digest-engine}), through the same write door as a live digest.
  */
 
@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
+import { atomicWriteFile } from './atomic-write'
 import { ownersOfRemovedFolders } from './removed-folder-owner'
 import { DIGEST_GATE, briefSource, digestTargetAllowed, digestWorth } from './digest-core'
 import { LONG_IDLE_MS, type ImportArgs, type ImportOutcome } from './digest-engine'
@@ -27,7 +28,7 @@ import {
 import { hasDigestFile } from './digest-state'
 import type { TranscriptFacts } from './digest-transcript'
 import { formatMemoryDate, resolveMemoryCheckout } from './memory-core'
-import { resolveMemoryLocation } from './memory-store'
+import { resolveMemoryLocation, withPageFileLock } from './memory-store'
 
 /** A session of the fleet model, as the import reads it. */
 export interface ImportSession {
@@ -116,6 +117,8 @@ export interface ImporterDeps {
   now(): number
   /** Gives the rest of the app its turn between two sessions. */
   turn(): Promise<void>
+  /** The home folder, where the sessions kept local are noted; without it there are none. */
+  home?: string
 }
 
 export interface DigestImporter {
@@ -252,6 +255,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       setting: { enabled: boolean; since?: string }
       /** Its brief page is already written. */
       brief: boolean
+      /** It has a page of the fill's to take the mark off. */
+      lift: boolean
     }[] = []
     for (const s of all) {
       if (job.stop) break
@@ -265,16 +270,19 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
         : (await present.get(s.folder)) === checkout
       if (!mine && !unchecked) continue
       seen.add(s.sessionId)
+      // One the fill kept local is asked for again here: importing it takes the mark off.
+      const kept = deps.home !== undefined && (await isKeptLocal(deps.home, s.sessionId))
       // A brief page is no digest: the session is read, and it may have grown into a full one.
       const page =
         hasDigestFile(digests, s.sessionId) && (await hasSessionDigest(memoryDir, s.sessionId))
-      if (page === true) add(skipped, 'has-digest')
+      const lift = kept && !!page
+      if (page === true && !lift) add(skipped, 'has-digest')
       else if (unchecked) add(skipped, 'unchecked')
       else if (isRunning(s, live, deps.now())) add(skipped, 'running')
       else {
         const setting = await deps.setting(s.folder, removed ? checkout : undefined)
         if (!setting.enabled) add(skipped, 'off')
-        else toRead.push({ s, gone: removed, setting, brief: page === 'brief' })
+        else toRead.push({ s, gone: removed, setting, brief: page === 'brief', lift })
       }
     }
 
@@ -282,7 +290,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     const total = toRead.length
     for (let i = 0; i < total && !job.stop; i++) {
       set(checkout, { phase: 'scanning', done: i, total })
-      const { s, gone, setting, brief } = toRead[i]!
+      const { s, gone, setting, brief, lift } = toRead[i]!
       const { facts } = await readTranscriptFacts(s.transcriptPath)
       await deps.turn()
       // The live rule. A git call stands for a commit: whether it is its own is read at the write.
@@ -291,7 +299,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       const worth = digestWorth({ committed, userTurns, answered })
       const held = worth === 'brief' && brief ? await findBriefEntry(memoryDir, s.sessionId) : null
       // A brief page that no longer tells the session as it is gets rewritten.
-      if (!worth || (held && (held.full || held.from === briefSource(facts)))) {
+      if (!lift && (!worth || (held && (held.full || held.from === briefSource(facts))))) {
         add(skipped, worth ? 'has-digest' : 'too-short')
         continue
       }
@@ -299,9 +307,9 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       const lastMessageAt = (await readLastMessageAt(s.transcriptPath)) ?? undefined
       // A git call only guesses at a commit: the write is asked what it would do, so that the
       // number on screen is the number it writes.
-      if (committed) {
+      if (committed && !lift) {
         const outcome = await deps.importSession({ ...args, lastMessageAt, dryRun: true })
-        if (outcome === 'too-short' || outcome === 'has-digest') {
+        if (outcome === 'too-short' || outcome === 'has-digest' || outcome === 'unchecked') {
           add(skipped, outcome)
           continue
         }
@@ -374,6 +382,18 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     job.stop = false
     set(checkout, { phase: 'running', done: 0, total })
 
+    /** A session kept local loses its mark first; the pages it already has are then its import. */
+    const importOne = async (args: ImportArgs): Promise<ImportOutcome> => {
+      const { home } = deps
+      const lift = home !== undefined && (await isKeptLocal(home, args.sessionId))
+      if (lift) {
+        const { memoryDir } = await resolveMemoryLocation(checkout)
+        await liftLocal(home, memoryDir, args.sessionId)
+      }
+      const outcome = await deps.importSession(args)
+      return lift && outcome === 'has-digest' ? 'written' : outcome
+    }
+
     for (let i = 0; i < total; i++) {
       if (i > 0) await deps.turn()
       const switched = await gate(folder)
@@ -392,7 +412,7 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       try {
         outcome = isRunning(args, await deps.liveIds(), deps.now())
           ? 'running'
-          : await deps.importSession(args)
+          : await importOne(args)
       } catch (err) {
         console.error('[memory-digest] import failed', err)
         outcome = 'failed'
@@ -447,6 +467,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
 
 /** How many sessions an empty memory is given, newest first (D-7). */
 export const FIRST_OPEN_SESSIONS = 25
+/** A fill that was cut goes on at later starts: this many in all, the first one included. */
+const FIRST_OPEN_STARTS = 3
 /** The repositories the notice names; the rest are counted. */
 const NAMED_REPOSITORIES = 3
 
@@ -464,28 +486,63 @@ export type FirstOpenDeps = Pick<
   ImporterDeps,
   'sessions' | 'liveIds' | 'setting' | 'importSession' | 'indexImported' | 'now' | 'turn'
 > & {
-  /** The home folder, where what was noted is kept. */
+  /** The home folder, where what was noted and done is kept. */
   home: string
-  /** A folder nobody's past sessions are read from. `repository`: asked of a whole one. */
-  leftOut(folder: string, repository: boolean): Promise<boolean>
-  /** The app is closing: no further repository is begun. */
+  /** A folder nobody's past sessions are read from: a repository, or a session's own. */
+  leftOut(folder: string): Promise<boolean>
+  /** The app is closing: nothing further is written. */
   stopped(): boolean
-  notify(notice: FirstOpenNotice): void
+  /** False when it could not be posted: the next start says it. */
+  notify(notice: FirstOpenNotice): unknown
+  /** The process filling; this one when not said. */
+  self?: number
 }
 
-/** One file per repository under the home folder, which every instance of the app shares. */
-const noteFile = (home: string, checkout: string): string =>
-  join(home, '.harnu', 'first-import', createHash('sha256').update(checkout).digest('hex'))
+/** Under the home folder, which every instance of the app shares. */
+const fillDir = (home: string): string => join(home, '.harnu', 'first-import')
+const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex')
+/** One name per repository: its note, its claim and its starts. */
+const noteFile = (home: string, checkout: string): string => join(fillDir(home), hashOf(checkout))
+/** One file per session the fill wrote and no person has asked for since. */
+const localFile = (home: string, sessionId: string): string =>
+  join(fillDir(home), 'local', hashOf(sessionId))
+
+/** Whether the session's pages are never sent. */
+export const isKeptLocal = (home: string, sessionId: string): Promise<boolean> =>
+  exists(localFile(home, sessionId))
 
 /** Creates the file unless it is there: true for the one caller that made it. */
 async function createOnce(file: string, text: string): Promise<boolean> {
+  await fs.mkdir(dirname(file), { recursive: true })
   try {
     await fs.writeFile(file, text, { flag: 'wx' })
     return true
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false
+    // A disk that refused the words must not leave the name taken.
+    await fs.rm(file, { force: true }).catch(() => {})
     throw err
   }
+}
+
+/** A person asked for the session: its pages, and the ones it gets from now on, are ordinary. */
+async function liftLocal(home: string, memoryDir: string, sessionId: string): Promise<void> {
+  for (const dir of ['sessions', 'archive']) {
+    const names = await fs.readdir(join(memoryDir, dir)).catch((): string[] => [])
+    for (const name of names.filter((n) => hasDigestFile([n], sessionId))) {
+      const file = join(memoryDir, dir, name)
+      await withPageFileLock(file, async () => {
+        const page = await fs.readFile(file, 'utf8')
+        const next = page.replace(/^(_Session .*?) · local only( · )/gm, '$1$2')
+        if (next === page) return
+        const { mode, atime, mtime } = await fs.stat(file)
+        await atomicWriteFile(file, next, mode & 0o777)
+        // The page keeps its session's time: pages are read newest first.
+        await fs.utimes(file, atime, mtime)
+      })
+    }
+  }
+  await fs.rm(localFile(home, sessionId), { force: true })
 }
 
 /**
@@ -501,16 +558,91 @@ export async function noteMemory(
   let answer = await read()
   if (answer === null) {
     const now = (await holdsDigest(at.memoryDir)) ? 'held' : 'empty'
-    await fs.mkdir(dirname(file), { recursive: true })
     answer = (await createOnce(file, now)) ? now : await read()
   }
   return answer === 'empty' ? 'empty' : 'held'
+}
+
+/** A repository's fill: what its first start chose, and what became of each one. */
+interface FillClaim {
+  /** The sessions to fill from, newest first, never chosen again. */
+  sessions: string[]
+  /** `written`: a page of the fill's. `dropped`: none is due. The others are still to do. */
+  settled: Record<string, 'written' | 'dropped'>
+  done?: true
+  /** Said, or nothing to say any more. */
+  told?: true
+}
+
+const claimFile = (home: string, checkout: string): string => `${noteFile(home, checkout)}.fill`
+
+async function readClaim(home: string, checkout: string): Promise<FillClaim | null> {
+  let text: string
+  try {
+    text = await fs.readFile(claimFile(home, checkout), 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
+  try {
+    const claim = JSON.parse(text) as FillClaim
+    if (Array.isArray(claim.sessions) && claim.settled) return claim
+  } catch {
+    // Said below.
+  }
+  // A damaged claim ends the fill: a page twice is worse than one missing.
+  return { sessions: [], settled: {}, done: true, told: true }
+}
+
+const saveClaim = (home: string, checkout: string, claim: FillClaim): Promise<void> =>
+  atomicWriteFile(claimFile(home, checkout), JSON.stringify(claim), 0o600)
+
+const writtenOf = (claim: FillClaim): number =>
+  Object.values(claim.settled).filter((s) => s === 'written').length
+
+const startFile = (home: string, checkout: string, n: number): string =>
+  `${noteFile(home, checkout)}.start-${n}`
+
+/** The starts counted so far, and whether another process still runs the newest one. */
+async function startsOf(
+  home: string,
+  checkout: string,
+  self: number
+): Promise<{ starts: number; elsewhere: boolean }> {
+  for (let starts = FIRST_OPEN_STARTS; starts > 0; starts--) {
+    const pid = Number(
+      await fs.readFile(startFile(home, checkout, starts), 'utf8').catch(() => NaN)
+    )
+    if (Number.isNaN(pid)) continue
+    let elsewhere = pid > 0 && pid !== self
+    try {
+      if (elsewhere) process.kill(pid, 0)
+    } catch {
+      elsewhere = false
+    }
+    return { starts, elsewhere }
+  }
+  return { starts: 0, elsewhere: false }
+}
+
+/** A file in the memory itself, gone with it: an erased memory ends its fill. */
+const begunFile = (memoryDir: string): string => join(memoryDir, '.index', 'first-import')
+
+async function markBegun(memoryDir: string): Promise<void> {
+  const dir = join(memoryDir, '.index')
+  await fs.mkdir(dir, { recursive: true })
+  // A link there could lead anywhere.
+  if (!(await fs.lstat(dir)).isDirectory()) throw new Error('.index is not a directory')
+  await createOnce(join(dir, '.gitignore'), '*\n')
+  await createOnce(begunFile(memoryDir), '')
 }
 
 interface PastSession {
   s: ImportSession
   /** Its folder is no longer there. */
   gone: boolean
+  /** Git did not say whose that removed folder was. */
+  unchecked?: true
 }
 
 /** The listed sessions by the checkout whose memory serves them, the newest first. */
@@ -532,55 +664,134 @@ async function byCheckout(
   const out = new Map<string, PastSession[]>()
   for (const s of all) {
     const owner = owners.get(s.folder)
-    const checkout = owner?.kind === 'owner' ? owner.checkout : present.get(s.folder)
-    if (!checkout || (only && checkout !== only)) continue
-    const list = out.get(checkout) ?? []
-    list.push({ s, gone: !!owner })
-    out.set(checkout, list)
+    const past: PastSession = { s, gone: !!owner }
+    let checkouts = [present.get(s.folder)]
+    if (owner?.kind === 'owner') checkouts = [owner.checkout]
+    else if (owner?.kind === 'unchecked') {
+      checkouts = owner.checkouts
+      past.unchecked = true
+    } else if (owner) checkouts = []
+    for (const checkout of checkouts) {
+      if (!checkout || (only && checkout !== only)) continue
+      out.set(checkout, [...(out.get(checkout) ?? []), past])
+    }
   }
   return out
 }
 
-/** Writes the newest sessions that pass the digest gate; answers how many pages it wrote. */
-async function fillMemory(
+/** One chosen session: what became of it, `pending` when a later start is to try again. */
+async function fillSession(
   deps: FirstOpenDeps,
   checkout: string,
+  past: PastSession | undefined
+): Promise<'written' | 'dropped' | 'pending'> {
+  // Its transcript is gone, or its removed folder turned out to be another's.
+  if (!past) return 'dropped'
+  if (past.unchecked) return 'pending'
+  const { s, gone } = past
+  if (isRunning(s, await deps.liveIds(), deps.now())) return 'dropped'
+  if (await deps.leftOut(s.folder)) return 'dropped'
+  const setting = await deps.setting(s.folder, gone ? checkout : undefined)
+  // The file's time is never before the last activity, so this refuses none too early.
+  if (!setting.enabled || (setting.since && s.mtimeMs < Date.parse(setting.since))) return 'dropped'
+  const lastMessageAt = (await readLastMessageAt(s.transcriptPath)) ?? undefined
+  // Noted before the write: no page of the fill's exists that is not known to be kept local.
+  const mine = localFile(deps.home, s.sessionId)
+  const earlier = !(await createOnce(mine, ''))
+  const outcome = await deps.importSession({
+    ...importArgs(s, checkout, gone),
+    lastMessageAt,
+    automatic: true
+  })
+  // `has-digest` after an earlier try: its page was written and the start cut before saying so.
+  if (outcome === 'written' || (outcome === 'has-digest' && earlier)) return 'written'
+  if (outcome !== 'has-digest' && outcome !== 'too-short' && outcome !== 'off') return 'pending'
+  if (!earlier) await fs.rm(mine, { force: true })
+  return 'dropped'
+}
+
+/**
+ * Goes through what the claim chose until {@link FIRST_OPEN_SESSIONS} have their page, noting each
+ * one as it goes. True when none is left for a later start.
+ */
+async function fillMemory(
+  deps: FirstOpenDeps,
+  at: { checkout: string; memoryDir: string },
+  claim: FillClaim,
   sessions: readonly PastSession[]
-): Promise<number> {
-  const seen = new Set<string>()
+): Promise<boolean> {
+  const byId = new Map(sessions.map((p) => [p.s.sessionId, p]))
   let taken = 0
+  let left = 0
   let written = 0
-  for (const { s, gone } of sessions) {
-    if (taken >= FIRST_OPEN_SESSIONS || deps.stopped()) break
-    if (seen.has(s.sessionId)) continue
-    seen.add(s.sessionId)
-    try {
-      if (isRunning(s, await deps.liveIds(), deps.now())) continue
-      if (await deps.leftOut(s.folder, false)) continue
-      const setting = await deps.setting(s.folder, gone ? checkout : undefined)
-      // The file's time is never before the last activity, so this refuses none too early.
-      if (!setting.enabled || (setting.since && s.mtimeMs < Date.parse(setting.since))) continue
-      const lastMessageAt = (await readLastMessageAt(s.transcriptPath)) ?? undefined
-      const outcome = await deps.importSession({
-        ...importArgs(s, checkout, gone),
-        lastMessageAt,
-        automatic: true
-      })
-      if (outcome === 'written') written++
-      // One that could not be written still has its place, so a failing memory ends the fill.
-      if (outcome !== 'too-short' && outcome !== 'off') taken++
-    } catch (err) {
+  for (const id of claim.sessions) {
+    if (taken >= FIRST_OPEN_SESSIONS) break
+    if (claim.settled[id]) {
+      if (claim.settled[id] === 'written') taken++
+      continue
+    }
+    if (deps.stopped()) {
+      left++
+      break
+    }
+    if (!(await exists(begunFile(at.memoryDir)))) {
+      claim.told = true
+      return true
+    }
+    const outcome = await fillSession(deps, at.checkout, byId.get(id)).catch((err) => {
       console.warn('[memory-digest] past session not imported', err)
-      taken++
+      return 'pending' as const
+    })
+    // One that could not be written keeps its place, so a failing memory ends the pass.
+    if (outcome !== 'dropped') taken++
+    if (outcome === 'pending') left++
+    else {
+      claim.settled[id] = outcome
+      if (outcome === 'written') written++
+      await saveClaim(deps.home, at.checkout, claim)
     }
     await deps.turn()
   }
   if (written > 0) {
-    await deps.indexImported(checkout).catch((err) => {
+    await deps.indexImported(at.checkout).catch((err) => {
       console.warn('[memory-digest] link index not updated after the import', err)
     })
   }
-  return written
+  return left === 0
+}
+
+/**
+ * One start of a repository's fill: the first one chooses, a later one goes on. Answers the pages
+ * written now, or null when another instance is at it.
+ */
+async function fillRepository(
+  deps: FirstOpenDeps,
+  at: { checkout: string; memoryDir: string },
+  sessions: readonly PastSession[]
+): Promise<number | null> {
+  const self = deps.self ?? process.pid
+  let claim = await readClaim(deps.home, at.checkout)
+  const { starts, elsewhere } = await startsOf(deps.home, at.checkout, self)
+  if (elsewhere) return null
+  if (claim?.done) return 0
+  // A switch nobody can read stops every write: no start is counted, the next one asks again.
+  await deps.setting(at.checkout)
+  const start = starts + 1
+  if (start <= FIRST_OPEN_STARTS) {
+    if (!(await createOnce(startFile(deps.home, at.checkout, start), String(self)))) return null
+  }
+  if (!claim) {
+    claim = { sessions: [...new Set(sessions.map((p) => p.s.sessionId))], settled: {} }
+    await markBegun(at.memoryDir)
+    await saveClaim(deps.home, at.checkout, claim)
+  }
+  const before = writtenOf(claim)
+  const complete = start > FIRST_OPEN_STARTS || (await fillMemory(deps, at, claim, sessions))
+  if (complete || (start === FIRST_OPEN_STARTS && !deps.stopped())) {
+    claim.done = true
+    await saveClaim(deps.home, at.checkout, claim)
+  }
+  return writtenOf(claim) - before
 }
 
 function firstOpenNotice(checkouts: readonly string[], count: number): FirstOpenNotice {
@@ -591,53 +802,83 @@ function firstOpenNotice(checkouts: readonly string[], count: number): FirstOpen
     folderPath: checkouts[0]!,
     kind: 'info',
     title: 'Past sessions added to memory',
-    description: `Past sessions of ${folder} added to its memory: ${count}. Open Project memory to read them.`,
+    description: `Past sessions of ${folder} added to its memory: ${count}. They were added on this computer only, no model read them. Open Project memory to read them.`,
     titleKey: 'scheduler.notice.memoryImportTitle',
     descriptionKey: 'scheduler.notice.memoryImportBody',
     params: { folder, count }
   }
 }
 
+/** One notice for every repository whose fill has ended with pages and was not said yet. */
+async function sayFilled(deps: FirstOpenDeps, checkouts: readonly string[]): Promise<void> {
+  const unsaid: { checkout: string; claim: FillClaim }[] = []
+  let count = 0
+  for (const checkout of checkouts) {
+    const claim = await readClaim(deps.home, checkout)
+    if (!claim?.done || claim.told || writtenOf(claim) === 0) continue
+    unsaid.push({ checkout, claim })
+    count += writtenOf(claim)
+  }
+  // A quit posts nothing: the next start says it.
+  if (unsaid.length === 0 || deps.stopped()) return
+  const names = unsaid.map((u) => u.checkout)
+  if ((await deps.notify(firstOpenNotice(names, count))) === false) return
+  for (const { checkout, claim } of unsaid) {
+    await saveClaim(deps.home, checkout, { ...claim, told: true })
+  }
+}
+
+/** The repositories being filled by this process: a pid says nothing within one. */
+const filling = new Set<string>()
+
 /**
- * Gives each listed repository whose memory holds no digest its past sessions, once for good:
- * the {@link FIRST_OPEN_SESSIONS} newest that pass the gate, marked `local only`, with no model
- * call, and one notice for all of them. Each repository is noted first and claimed right before it
- * is filled, so a quit leaves the ones not reached for the next start and never fills one twice.
+ * Gives each listed repository whose memory holds no digest its past sessions: the
+ * {@link FIRST_OPEN_SESSIONS} newest that pass the gate, marked `local only`, with no model call,
+ * and one notice. What is to fill is fixed at a repository's first start; a fill cut by a quit, a
+ * kill, git without an answer or a disk that refused goes on at the next ones, up to
+ * {@link FIRST_OPEN_STARTS} in all, and never writes a page twice or brings a deleted one back.
  * With `folder`, only its repository. Answers the pages written.
  */
 export async function importFirstOpen(deps: FirstOpenDeps, folder?: string): Promise<number> {
   const only = folder === undefined ? undefined : await checkoutOf(folder)
   const repositories = await byCheckout(deps, only)
-  const empty: string[] = []
+  const empty: { checkout: string; memoryDir: string }[] = []
   for (const checkout of repositories.keys()) {
     try {
       // The memory's own folder is never created again, and never in an unsafe place.
       if (!digestTargetAllowed(checkout, homedir()) || !(await exists(checkout))) continue
-      if (await deps.leftOut(checkout, true)) continue
-      const at = await resolveMemoryLocation(checkout)
-      if ((await noteMemory(at, deps.home)) === 'empty') empty.push(checkout)
+      if (await deps.leftOut(checkout)) continue
+      const { memoryDir } = await resolveMemoryLocation(checkout)
+      const at = { checkout, memoryDir }
+      if ((await noteMemory(at, deps.home)) === 'empty') empty.push(at)
     } catch (err) {
       console.warn('[memory-digest] memory not noted', err)
     }
     await deps.turn()
   }
 
-  const filled: string[] = []
+  const held: string[] = []
   let written = 0
-  for (const checkout of empty) {
-    if (deps.stopped()) break
-    await deps.turn()
-    try {
-      // A switch nobody can read stops every write: nothing is claimed, the next start asks again.
-      await deps.setting(checkout)
-      if (!(await createOnce(`${noteFile(deps.home, checkout)}.done`, ''))) continue
-      const pages = await fillMemory(deps, checkout, repositories.get(checkout)!)
-      if (pages > 0) filled.push(checkout)
-      written += pages
-    } catch (err) {
-      console.warn('[memory-digest] past sessions not imported', err)
+  try {
+    for (const at of empty) {
+      if (deps.stopped()) break
+      await deps.turn()
+      const key = `${deps.home}\0${at.checkout}`
+      if (filling.has(key)) continue
+      filling.add(key)
+      try {
+        const pages = await fillRepository(deps, at, repositories.get(at.checkout)!)
+        if (pages !== null) held.push(at.checkout)
+        else filling.delete(key)
+        written += pages ?? 0
+      } catch (err) {
+        filling.delete(key)
+        console.warn('[memory-digest] past sessions not imported', err)
+      }
     }
+    await sayFilled(deps, held)
+  } finally {
+    for (const checkout of held) filling.delete(`${deps.home}\0${checkout}`)
   }
-  if (written > 0) deps.notify(firstOpenNotice(filled, written))
   return written
 }

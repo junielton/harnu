@@ -93,7 +93,10 @@ function session(n: number, folder: string, hoursAgo: number): void {
 const pages = (repo: string): string[] => {
   const dir = join(memoryDirFor(repo), 'sessions')
   try {
-    return readdirSync(dir).map((n) => readFileSync(join(dir, n), 'utf8'))
+    // A write in flight leaves its `.tmp` beside the pages: it is no page.
+    return readdirSync(dir)
+      .filter((n) => n.endsWith('.md'))
+      .map((n) => readFileSync(join(dir, n), 'utf8'))
   } catch {
     return []
   }
@@ -123,6 +126,10 @@ function start(projects: object = {}, dispatch?: () => Promise<void>): void {
   })
   registerDigestEngine()
 }
+
+/** The fill's notices. A catch-up an earlier test left running can post a failure of its own. */
+const said = (): unknown[] =>
+  notices.filter((n) => (n.payload as { kind?: string }).kind === 'info')
 
 /** The pages of the session numbered `n`. */
 const pagesOf = (repo: string, n: number): string[] =>
@@ -213,8 +220,8 @@ describe('the running app', () => {
     })
 
     await vi.advanceTimersByTimeAsync(6_000)
-    await steps(1_000, () => notices.length > 0)
-    expect(notices).toMatchObject([{ payload: { params: { count: 1 } } }])
+    await steps(1_000, () => said().length > 0)
+    expect(said()).toMatchObject([{ payload: { params: { count: 1 } } }])
     expect(pagesOf(repo, 1).map(digestMark)).toEqual(['local only'])
     expect([...pagesOf(repo, 2), ...pagesOf(repo, 3), ...pagesOf(repo, 4)]).toEqual([])
   }, 60_000)
@@ -224,7 +231,7 @@ describe('the running app', () => {
     session(1, repo, 1)
     start()
     await vi.advanceTimersByTimeAsync(6_000)
-    await steps(1_000, () => notices.length > 0)
+    await steps(1_000, () => said().length > 0)
 
     hub.edge!({ sessionId: sid(1), event: 'SessionEnd', ts: Date.now() })
     await steps(
@@ -257,9 +264,9 @@ describe('the running app', () => {
     await vi.advanceTimersByTimeAsync(6_000)
     await steps(1_000, () => refused > 0)
     await vi.advanceTimersByTimeAsync(60_000)
-    await steps(200, () => notices.length > 0)
+    await steps(200, () => said().length > 0)
     expect(refused).toBe(3)
-    expect(notices).toHaveLength(1)
+    expect(said()).toHaveLength(1)
   }, 60_000)
 
   it('stops with the app, and goes on at the next start', async () => {
@@ -271,12 +278,15 @@ describe('the running app', () => {
     closeDigestEngine()
     await steps(300, () => pages(repo).length === 8)
     expect(pages(repo).length).toBeLessThan(8)
-    expect(notices).toEqual([])
+    expect(said()).toEqual([])
+    // Nothing further was even tried: a session is noted as kept local right before its write.
+    const noted = join(userData.dir, '.harnu', 'first-import', 'local')
+    expect(readdirSync(noted).length).toBeLessThan(8)
 
     registerDigestEngine()
     await vi.advanceTimersByTimeAsync(6_000)
-    await steps(1_000, () => notices.length > 0)
+    await steps(1_000, () => said().length > 0)
     expect(pages(repo)).toHaveLength(8)
-    expect(notices).toMatchObject([{ payload: { params: { count: 8 } } }])
+    expect(said()).toMatchObject([{ payload: { params: { count: 8 } } }])
   }, 60_000)
 })

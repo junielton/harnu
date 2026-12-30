@@ -630,13 +630,13 @@ async function borrowedQuote(
   return undefined
 }
 
-/** The newest digests the handoff reads, imported and brief ones left out. */
+/** The newest digests the handoff reads, imported and marked ones left out. */
 async function capturedDigests(memoryDir: string, files: readonly string[]): Promise<string[]> {
   const out: string[] = []
   for (const file of files) {
     if (out.length === DIGESTS_SCANNED) break
     const content = (await read(path.join(memoryDir, file))) ?? ''
-    if (!isImportedDigest(content) && digestMark(content) !== 'brief') out.push(file)
+    if (!isImportedDigest(content) && digestMark(content) === null) out.push(file)
   }
   return out
 }
@@ -735,8 +735,10 @@ async function derive(
     }
   }
   const captured = await capturedDigests(memoryDir, digests)
+  // A later session's model reads what `hot.md` quotes: never from a page kept local (S-5).
+  const marked = !!own && digestMark((await read(path.join(memoryDir, own))) ?? '') !== null
   const lastSession =
-    (own && (await quotable(sessionId)) ? await ownQuote(memoryDir, own) : undefined) ??
+    (own && !marked && (await quotable(sessionId)) ? await ownQuote(memoryDir, own) : undefined) ??
     (await borrowedQuote(
       memoryDir,
       captured.filter((f) => f !== own),
