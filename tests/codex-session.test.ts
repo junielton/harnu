@@ -1151,3 +1151,95 @@ describe('fork (task 4.2)', () => {
     expect(codex.servers.servers()).toEqual([])
   })
 })
+
+/**
+ * Codex takes `developerInstructions` in place of `developer_instructions` of its config, so Harnu
+ * sends the operator's text with its own. What `config/read` says is as 0.180.0 answered (L6).
+ */
+describe('the operator’s own instructions', () => {
+  const OWN = 'Never touch the billing folder.'
+  const HARNU = 'You run inside Harnu.'
+  const BOTH = `${OWN}\n\n${HARNU}`
+  const layer = (type: string, text?: string, disabledReason?: string) => ({
+    name: { type },
+    config: text === undefined ? {} : { developer_instructions: text },
+    ...(disabledReason ? { disabledReason } : {})
+  })
+  const says = (text: unknown, layers: unknown = [layer('user')]): void =>
+    codex.on('config/read', (c) =>
+      c.reply({ config: { developer_instructions: text }, origins: {}, layers })
+    )
+  const told = { instructions: HARNU }
+  const opens = {
+    'thread/start': () => adapter.launch(req('row-1', told)),
+    'thread/resume': () => resume('row-1', 'thr-7', told),
+    'thread/fork': () => adapter.fork!({ ...req('row-1', told), fromNativeId: 'thr-7' })
+  }
+  const ways = Object.keys(opens) as Array<keyof typeof opens>
+  /** What the thread was opened with. */
+  const sent = (): unknown =>
+    codex.started.at(-1)!.frames.find((f) => (ways as string[]).includes(f.method ?? ''))!.params!
+      .developerInstructions
+  const reads = (): unknown[] =>
+    codex.started.at(-1)!.frames.flatMap((f) => (f.method === 'config/read' ? [f.params] : []))
+
+  it.each(ways)('come first on %s, and Harnu’s after them', async (way) => {
+    says(OWN)
+    await opens[way]()
+    expect(sent()).toBe(BOTH)
+    // Seen from the session's folder: a project's own text goes before the one of the home config.
+    expect(reads()).toEqual([{ cwd: CWD, includeLayers: true }])
+  })
+
+  it.each([undefined, null, '', ' \n'])('with none (%j), Harnu’s go alone', async (none) => {
+    says(none)
+    await opens['thread/start']()
+    expect(sent()).toBe(HARNU)
+  })
+
+  it('Harnu without any reads no config', async () => {
+    await adapter.launch(req('row-1'))
+    expect(reads()).toEqual([])
+  })
+
+  describe.each(ways)('on %s, when Harnu cannot tell what they are', (way) => {
+    const unreadable: Array<[string, () => void]> = [
+      ['the read fails', () => codex.on('config/read', (c) => c.fail(`bad line: ${OWN}`))],
+      ['the read is not answered', () => codex.on('config/read', () => {})],
+      ['the answer is empty', () => codex.on('config/read', (c) => c.reply(null))],
+      ['it has no config', () => codex.on('config/read', (c) => c.reply({ layers: [] }))],
+      ['the text is no text', () => says({ file: 'rules.md' })],
+      ['it names no layers', () => says(OWN, null)],
+      ['a layer is not one', () => says(OWN, [null])],
+      // Starting a session can switch such a layer on, and then its text is the one Codex uses.
+      [
+        'a project that is not trusted yet has its own',
+        () => says(OWN, [layer('project', 'Ask first.', 'not trusted'), layer('user', OWN)])
+      ],
+      [
+        'also an empty one',
+        () => says(OWN, [layer('project', '', 'not trusted'), layer('user', OWN)])
+      ]
+    ]
+    it.each(unreadable)('%s: Harnu’s are left out, and the session opens', async (_, script) => {
+      script()
+      await opens[way]()
+      expect(sent()).toBeUndefined()
+      expect(logged.join('\n')).toMatch(/instructions/)
+      expect(logged.join('\n')).not.toMatch(/billing|Ask first/)
+    })
+  })
+
+  it('a project that is not trusted and has none changes nothing', async () => {
+    says(OWN, [layer('project', undefined, 'not trusted'), layer('user', OWN)])
+    await opens['thread/start']()
+    expect(sent()).toBe(BOTH)
+  })
+
+  it('are in no log line and on no command line', async () => {
+    says(OWN)
+    const { spec } = await opens['thread/start']()
+    expect(logged.join('\n')).not.toContain('billing')
+    expect(JSON.stringify([spec, codex.started[0].spec])).not.toContain('billing')
+  })
+})
