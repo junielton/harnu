@@ -97,6 +97,10 @@ UUID here, as in the app.
 | The same, after the next start of Harnu (the probe finds the port taken)     | gone; one handoff                         |
 | A stopped listener (`SIGSTOP`), time to the first model request, median of 3 | 6119 ms; 5096 ms without the two commands |
 
+A port that answers but is not a Harnu loses only these two command lines: it may be held by a Harnu
+from before the reply, still running. With the `http` hooks left on it, the program's HTML answer did
+not reach the context.
+
 So a stopped Harnu adds 1.0 s. The other 5 s are the `http` hooks an install had before this slice.
 
 `curl -sfq` still reads `~/.curlrc` (checked: `include` there put headers in the output), because

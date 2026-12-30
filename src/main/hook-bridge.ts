@@ -242,7 +242,8 @@ export function startHookServer(
         res.end(body)
       }
       // What the installer asks a port before it keeps another instance's hooks: a fixed word.
-      if (req.method === 'GET' && req.url === IDENTITY_PATH && req.headers.origin === undefined) {
+      const asks = req.method === 'GET' && req.url === IDENTITY_PATH && !req.headers.origin
+      if (asks && isLoopbackHostname(hostnameOfAuthority(req.headers.host ?? ''))) {
         res.writeHead(200, { 'content-type': 'text/plain' })
         res.end(IDENTITY_REPLY)
         return

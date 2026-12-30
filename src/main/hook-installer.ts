@@ -34,8 +34,8 @@ export const IDENTITY_PATH = '/harnu'
 export const IDENTITY_REPLY = 'harnu-hook-bridge'
 /** How long a port is given to answer, when the installer asks who holds it. */
 const PROBE_MS = 1_000
-/** A bridge's per-boot token: what tells an entry of ours from a hook that only looks like one. */
-const BRIDGE_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** A line of {@link startEntries}. */
+const START_COMMAND = /\/\/127\.0\.0\.1:\d+\/hook\/[^/]+\/(?:SessionStart|Recap)\/global(?![\w-])/
 
 export type Transport = 'http' | 'command'
 
@@ -199,7 +199,7 @@ export interface ReconcileOpts {
   ourToken?: string
   /** Remove our handlers whose port is in this set (stale peers from dead instances). */
   deadPorts?: ReadonlySet<number>
-  /** Ports another program holds: remove only the handlers that carry a bridge's token. */
+  /** Ports no Harnu answers on but something listens on: remove only the start lines. */
   takenPorts?: ReadonlySet<number>
 }
 
@@ -226,7 +226,7 @@ export function reconcileHooks(
     if (ourToken != null && hookToken(h) === ourToken) return true
     const port = hookPort(h)
     if (port == null) return false
-    return !!deadPorts?.has(port) || (!!takenPorts?.has(port) && isBridgeToken(hookToken(h)))
+    return !!deadPorts?.has(port) || (!!takenPorts?.has(port) && isStartLine(h))
   }
   const out: HookConfig = {}
   if (src) {
@@ -248,7 +248,8 @@ export function reconcileHooks(
   return result
 }
 
-const isBridgeToken = (token: string | null): boolean => !!token && BRIDGE_TOKEN.test(token)
+const isStartLine = (h: Handler): boolean =>
+  h.type === 'command' && typeof h.command === 'string' && START_COMMAND.test(h.command)
 
 /** True if something accepts TCP connections on a loopback port. */
 function accepts(port: number): Promise<boolean> {
@@ -289,8 +290,9 @@ function answersAsHarnu(port: number): Promise<boolean> {
 
 /**
  * The other instances' ports that no Harnu answers on, for {@link reconcileHooks}: `dead` where
- * nothing listens, `taken` where another program does. That program would be heard in every terminal
- * session if the entries of the instance that left the port behind stayed.
+ * nothing listens, `taken` where something does. A program that took such a port would be heard at
+ * the start of every terminal session, so the start lines on it go. The rest of those entries stays:
+ * it may be a Harnu from before this reply, still running, and that one has no start line.
  */
 export async function probeHookPorts(
   settings: Record<string, unknown>,
