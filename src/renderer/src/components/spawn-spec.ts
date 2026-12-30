@@ -190,6 +190,7 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
           ? { options: JSON.parse(JSON.stringify(sessionEntry.clientOptions)) }
           : {})
       },
+      ...(sessionEntry.agentControlled === true ? { agentControlled: true } : {}),
       ...spawnedByField(sessionEntry)
     }
   }
