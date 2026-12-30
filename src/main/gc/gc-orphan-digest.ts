@@ -177,10 +177,33 @@ interface Pending {
 /**
  * What short sessions turned out to be worth where git had to be asked, by everything that decides
  * it: the transcript's path, size and time, the owning repo and where its branch points. Memory
- * only, so a gather that finds nothing new reads no transcript again.
+ * only, so a gather that finds nothing new reads no transcript again. In the order of use.
  */
-const worths = new Map<string, DigestWorth | null>()
+const worths = new Map<string, { worth: DigestWorth | null; gather: number }>()
 const WORTHS_MAX = 2_000
+let gathers = 0
+
+function recall(key: string, gather: number): DigestWorth | null | undefined {
+  const kept = worths.get(key)
+  if (!kept) return undefined
+  // Entered again, which keeps the map in the order of use.
+  worths.delete(key)
+  worths.set(key, { worth: kept.worth, gather })
+  return kept.worth
+}
+
+/**
+ * Past the bound, the answer unused for longest goes. One this gather used stays, and the new one
+ * is not kept: dropping it would have the next gather ask about every session again.
+ */
+function remember(key: string, worth: DigestWorth | null, gather: number): void {
+  if (worths.size >= WORTHS_MAX) {
+    const [oldest, kept] = worths.entries().next().value!
+    if (kept.gather === gather) return
+    worths.delete(oldest)
+  }
+  worths.set(key, { worth, gather })
+}
 
 /**
  * The gather step (D-4): for every item, finds its owning repo, counts the sessions worth a page
@@ -204,6 +227,7 @@ export async function digestOrphans(
     refused: undefined as { why: DigestRefusal; sessions: number } | undefined
   }))
   const pending: Pending[] = []
+  const gather = ++gathers
   /** Each branch's tip, asked once a gather. */
   const tips = new Map<string, Promise<string | null>>()
   const tipOf = (home: string, branch: string): Promise<string | null> => {
@@ -268,13 +292,12 @@ export async function digestOrphans(
         const { transcriptPath, memoryFolder, mtimeMs } = args
         const tip = branch ? await tipOf(memoryFolder, branch) : null
         const key = [transcriptPath, file.size, mtimeMs, memoryFolder, branch, tip].join('\0')
-        worth = worths.get(key)
+        worth = recall(key, gather)
         if (worth === undefined) {
           // A session whose git cannot be asked is guessed at, and asked again: that fails closed.
           worth = await deps.worth(args).then(
             (known) => {
-              if (worths.size >= WORTHS_MAX) worths.clear()
-              worths.set(key, known)
+              remember(key, known, gather)
               return known
             },
             () => undefined
