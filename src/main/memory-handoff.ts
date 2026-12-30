@@ -32,6 +32,7 @@ import {
   handoffNotes,
   isTypedHandoff,
   lastConclusionFromDigest,
+  digestMark,
   isImportedDigest,
   isRecoveredDigest,
   lastSessionFromDigest,
@@ -531,12 +532,13 @@ async function borrowedQuote(
   return undefined
 }
 
-/** The newest digests the handoff reads, imported ones left out. */
+/** The newest digests the handoff reads, imported and brief ones left out. */
 async function capturedDigests(memoryDir: string, files: readonly string[]): Promise<string[]> {
   const out: string[] = []
   for (const file of files) {
     if (out.length === DIGESTS_SCANNED) break
-    if (!isImportedDigest((await read(path.join(memoryDir, file))) ?? '')) out.push(file)
+    const content = (await read(path.join(memoryDir, file))) ?? ''
+    if (!isImportedDigest(content) && digestMark(content) !== 'brief') out.push(file)
   }
   return out
 }

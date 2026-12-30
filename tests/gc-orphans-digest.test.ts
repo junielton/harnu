@@ -80,6 +80,7 @@ function engineOver(): DigestEngine {
       resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId),
     subagentTranscripts: async (sid) => listSubagentTranscripts(fx.transcriptOf(sid), sid),
     commitFileStats,
+    hasDigest: (folder, sid) => hasSessionDigest(memoryDirFor(folder), sid),
     now: () => REPLAY,
     setTimer: () => {
       throw new Error('no timer')
@@ -227,15 +228,21 @@ describe('digestTranscriptInto', () => {
     engine.close()
   })
 
-  it('writes nothing for a transcript below the gate', async () => {
+  it('writes a brief page, once, for a one-turn transcript', async () => {
     const engine = engineOver()
-    await engine.digestTranscriptInto({
+    const one = {
       folder: fx.gone,
       ...args('feature-x'),
       sessionId: id('a100000a'),
       transcriptPath: fx.transcriptOf(id('a100000a'))
-    })
-    expect(existsSync(join(memoryDirFor(fx.repo), 'sessions'))).toBe(false)
+    }
+    const dir = join(memoryDirFor(fx.repo), 'sessions')
+    await engine.digestTranscriptInto(one)
+    const [name] = await fs.readdir(dir)
+    const page = await fs.readFile(join(dir, name!), 'utf8')
+    expect(page).toContain(' · brief · recovered from a removed folder · ')
+    await engine.digestTranscriptInto(one)
+    expect(await fs.readFile(join(dir, name!), 'utf8')).toBe(page)
     engine.close()
   })
 })
@@ -308,14 +315,14 @@ describe('digestOrphans', () => {
     const calls: string[] = []
     const [out] = await digestOrphans([goneItem()], realDeps(engine, calls))
 
-    // a1000009 (5 turns) is digested; a100000a (1 turn) is not counted.
-    expect(calls).toEqual([id('a1000009')])
-    expect(out!.digest).toEqual({ done: 1, total: 1, home: fx.repo })
+    // a1000009 (5 turns) gets a full page, then a100000a (1 turn) a brief one.
+    expect(calls).toEqual([id('a1000009'), id('a100000a')])
+    expect(out!.digest).toEqual({ done: 2, total: 2, home: fx.repo })
     const dir = join(memoryDirFor(fx.repo), 'sessions')
     const names = await fs.readdir(dir)
     const mine = names.filter((n) => /-a1000009\.md$/.test(n))
     expect(mine).toHaveLength(1)
-    expect(names.some((n) => /-a100000a\.md$/.test(n))).toBe(false)
+    expect(names.filter((n) => /-a100000a\.md$/.test(n))).toHaveLength(1)
     const text = await fs.readFile(join(dir, mine[0]!), 'utf8')
     const header = text.split('\n').find((l) => l.startsWith('_Session `a1000009`'))
     expect(header).toMatch(/· evidence: orphan_$/)
@@ -327,7 +334,7 @@ describe('digestOrphans', () => {
     const again: string[] = []
     const [second] = await digestOrphans([goneItem()], realDeps(engine, again))
     expect(again).toEqual([])
-    expect(second!.digest).toEqual({ done: 1, total: 1, home: fx.repo })
+    expect(second!.digest).toEqual({ done: 2, total: 2, home: fx.repo })
     expect(await fs.readdir(dir)).toEqual(names)
     engine.close()
   })
@@ -343,9 +350,11 @@ describe('digestOrphans', () => {
 
       const [out] = await digestOrphans([goneItem()], realDeps(engine, calls))
 
-      expect(calls).toEqual([])
-      expect(out!.digest).toEqual({ done: 1, total: 1, home: fx.repo })
-      expect(existsSync(join(memoryDirFor(fx.repo), 'sessions'))).toBe(false)
+      // Only the one-turn session is left to write.
+      expect(calls).toEqual([id('a100000a')])
+      expect(out!.digest).toEqual({ done: 2, total: 2, home: fx.repo })
+      const written = await fs.readdir(join(memoryDirFor(fx.repo), 'sessions'))
+      expect(written.filter((n) => /-a1000009\.md$/.test(n))).toEqual([])
       engine.close()
     }
   )
@@ -404,7 +413,7 @@ describe('digestOrphans', () => {
     }
     const [out] = await digestOrphans([goneItem()], deps)
     expect(calls).toEqual([])
-    expect(out!.digest).toEqual({ done: 0, total: 1, home: null })
+    expect(out!.digest).toEqual({ done: 0, total: 2, home: null })
   })
 })
 

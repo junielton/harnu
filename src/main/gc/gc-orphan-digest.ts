@@ -7,8 +7,16 @@
 
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
-import { DIGEST_GATE, type DigestRefusal, type DigestSource } from '../mcp/digest-core'
+import {
+  DIGEST_GATE,
+  digestWorth,
+  type DigestRefusal,
+  type DigestSource,
+  type DigestWorth,
+  type HasDigest
+} from '../mcp/digest-core'
 import { readTranscriptFacts } from '../mcp/digest-io'
+import { gitWindows } from '../mcp/digest-transcript'
 import type { OrphanTranscriptItem } from './gc-orphan-transcripts'
 
 /** The most sessions one gather digests, across every item. */
@@ -100,8 +108,8 @@ export interface OrphanDigestDeps {
   probe: OwnerProbe
   sessionsOf(item: OrphanTranscriptItem): Promise<OrphanSessionFile[]>
   inspect(file: OrphanSessionFile): Promise<SessionInfo>
-  /** Whether the session already has a digest in `home`'s memory. */
-  hasDigest(home: string, sessionId: string): Promise<boolean>
+  /** What `home`'s memory holds of the session: a digest, only a brief page, or nothing. */
+  hasDigest(home: string, sessionId: string): Promise<HasDigest>
   /**
    * Why a session gets no digest (its folder's switch), so that the gather asks for none and can
    * say so. The digest write refuses on its own either way.
@@ -126,6 +134,9 @@ export interface OrphanDigestDeps {
 export interface SessionInfo {
   userTurns: number
   gitBranch: string | null
+  /** A git call that could make a commit, and a typed prompt with its answer. */
+  ranGit?: boolean
+  answered?: boolean
   /** The session's last activity; absent or null when the transcript does not say. */
   lastAt?: string | null
 }
@@ -135,12 +146,15 @@ interface Pending {
   file: OrphanSessionFile
   branch: string | null
   home: string
+  worth: DigestWorth
+  userTurns: number
 }
 
 /**
- * The gather step (D-4): for every item, finds its owning repo, counts the sessions that reach
- * `minUserTurns` and those that already have a digest there, then digests the rest, at most
- * `maxPerGather` across all items, oldest transcript first. The returned items carry
+ * The gather step (D-4): for every item, finds its owning repo, counts the sessions worth a page
+ * ({@link digestWorth}) and those that already have it there, then digests the rest, at most
+ * `maxPerGather` across all items, full ones first and then oldest transcript first. The returned
+ * items carry
  * `digest: { done, total, home }`, counted after the digests landed; an item with no owning repo
  * keeps `done: 0`. A failure on one session never stops the others.
  */
@@ -158,6 +172,11 @@ export async function digestOrphans(
     refused: undefined as { why: DigestRefusal; sessions: number } | undefined
   }))
   const pending: Pending[] = []
+  // Under the turn gate a brief page is all the session may ever get, a git call or not.
+  const has = async (home: string, sessionId: string, userTurns: number): Promise<boolean> => {
+    const page = await deps.hasDigest(home, sessionId).catch(() => false as const)
+    return page === true || (page === 'brief' && userTurns < min)
+  }
 
   for (const [i, row] of rows.entries()) {
     row.home = await ownerRepoFor(row.item.folder, deps.repoPaths, deps.probe).catch(() => null)
@@ -176,10 +195,14 @@ export async function digestOrphans(
       } catch {
         continue
       }
-      if (info.userTurns < min) continue
+      const worth = digestWorth(
+        { committed: !!info.ranGit, userTurns: info.userTurns, answered: info.answered },
+        { ...DIGEST_GATE, minUserTurns: min }
+      )
+      if (!worth) continue
       row.total++
       if (!row.home) continue
-      if (await yes(() => deps.hasDigest(row.home!, file.sessionId))) {
+      if (await has(row.home, file.sessionId, info.userTurns)) {
         row.done++
         continue
       }
@@ -187,13 +210,19 @@ export async function digestOrphans(
         .refusal?.({ folder: row.item.folder, ownerRepo: row.home, lastAt: info.lastAt ?? null })
         .catch(() => null)
       if (why) row.refused = { why, sessions: (row.refused?.sessions ?? 0) + 1 }
-      else pending.push({ row: i, file, branch: info.gitBranch, home: row.home })
+      else {
+        const { gitBranch: branch, userTurns } = info
+        pending.push({ row: i, file, branch, home: row.home, worth, userTurns })
+      }
     }
   }
 
   if (deps.digest) {
     pending.sort(
-      (a, b) => a.file.mtimeMs - b.file.mtimeMs || (a.file.sessionId < b.file.sessionId ? -1 : 1)
+      (a, b) =>
+        Number(a.worth === 'brief') - Number(b.worth === 'brief') ||
+        a.file.mtimeMs - b.file.mtimeMs ||
+        (a.file.sessionId < b.file.sessionId ? -1 : 1)
     )
     for (const p of pending.slice(0, max)) {
       try {
@@ -209,7 +238,7 @@ export async function digestOrphans(
         console.warn('[gc] orphan digest failed', err instanceof Error ? err.message : err)
       }
       // The engine skips quietly (an unsafe root, a refused write), so the file is the truth.
-      if (await yes(() => deps.hasDigest(p.home, p.file.sessionId))) rows[p.row]!.done++
+      if (await has(p.home, p.file.sessionId, p.userTurns)) rows[p.row]!.done++
     }
   }
 
@@ -289,7 +318,9 @@ export async function inspectOrphanTranscript(file: OrphanSessionFile): Promise<
   } finally {
     await fh?.close().catch(() => undefined)
   }
-  const answer = { userTurns: facts.userTurns, gitBranch, lastAt: facts.lastAt }
+  const { userTurns, answered, lastAt } = facts
+  const ranGit = gitWindows(facts, Date.now()).length > 0
+  const answer = { userTurns, gitBranch, ranGit, answered, lastAt }
   if (inspected.size >= INSPECTED_MAX) inspected.clear()
   inspected.set(key, answer)
   return answer
