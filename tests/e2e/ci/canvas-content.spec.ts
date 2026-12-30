@@ -407,6 +407,7 @@ test.describe('canvas box content by hand (S-1)', () => {
         await toggle.click()
         const panel = pane().locator('[data-canvas-panel]')
         await expectInside(panel, `${locale}: panel`)
+        expect(await gapUnder(panel), `${locale}: under the panel`).toBeGreaterThanOrEqual(11.5)
         expect(await Promise.all(fixed.map(boxOf)), `${locale}: the panel moved nothing`).toEqual(
           before
         )
@@ -437,6 +438,32 @@ test.describe('canvas box content by hand (S-1)', () => {
     } finally {
       await small.evaluate((el) => (el as HTMLElement).remove())
       await setLocale('en')
+    }
+  })
+
+  test('the icon popover follows the pane', async () => {
+    await showBoard()
+    await select('n-two')
+    await iconButton().click()
+    await expect(picker()).toBeVisible()
+
+    const short = await page.addStyleTag({
+      content: '[data-testid="diagram-pane"] { height: 260px !important; flex: none !important; }'
+    })
+    try {
+      await expect.poll(() => gapUnder(picker())).toBeGreaterThanOrEqual(11.5)
+    } finally {
+      await short.evaluate((el) => (el as HTMLElement).remove())
+    }
+
+    // Narrow enough for the panel to fold away, and its Icon button with it.
+    const narrow = await page.addStyleTag({
+      content: '[data-testid="diagram-pane"] { width: 320px !important; flex: none !important; }'
+    })
+    try {
+      await expect(picker()).toBeHidden()
+    } finally {
+      await narrow.evaluate((el) => (el as HTMLElement).remove())
     }
   })
 
@@ -814,6 +841,13 @@ const textOf = (id: string, text: string): Locator =>
 
 const iconFrame = (id: string): Locator =>
   pane().locator(`g.x6-node[data-cell-id="${id}"] [data-canvas-icon-frame]`)
+
+/** How far above the bottom of the pane it ends. */
+async function gapUnder(locator: Locator): Promise<number> {
+  const inner = await boxOf(locator)
+  const outer = await boxOf(pane())
+  return outer.y + outer.height - (inner.y + inner.height)
+}
 
 /** Where it is drawn. It retries: the pane redraws on its own when the file changes. */
 async function boxOf(locator: Locator): Promise<Box> {
