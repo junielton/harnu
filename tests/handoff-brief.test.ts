@@ -505,7 +505,7 @@ describe('the last line', () => {
   })
 
   it('is left out when Harnu registers its server in no session', async () => {
-    file('mcp-server.json', '{ "autoRegister": false }', userData.dir)
+    file('mcp-prefs.json', '{ "autoRegister": false }', userData.dir)
     const text = await about(SID)
     expect(text).toContain('Sidebar rows keep one height.')
     expect(text).not.toContain('memory_')
@@ -519,7 +519,7 @@ describe('what gives no brief', () => {
   })
 
   it('the control server is off', async () => {
-    file('mcp-server.json', '{ "enabled": false }', userData.dir)
+    file('mcp-prefs.json', '{ "enabled": false }', userData.dir)
     expect(await brief()).toBe('')
   })
 
@@ -529,7 +529,10 @@ describe('what gives no brief', () => {
   ])('%s is blocked for agents', async (_name, blocked) => {
     file(
       'projects.json',
-      JSON.stringify({ projects: [{ path: blocked(), alias: 'p', agentDenied: true }] }),
+      JSON.stringify({
+        version: 1,
+        projects: [{ path: blocked(), alias: 'p', agentDenied: true }]
+      }),
       userData.dir
     )
     expect(await brief()).toBe('')
@@ -540,7 +543,7 @@ describe('what gives no brief', () => {
     git('worktree', 'add', '-q', '-b', 'card/sidebar-rows', worktree)
     file(
       'projects.json',
-      JSON.stringify({ projects: [{ path: repo, alias: 'p', agentDenied: true }] }),
+      JSON.stringify({ version: 1, projects: [{ path: repo, alias: 'p', agentDenied: true }] }),
       userData.dir
     )
     expect(await brief(worktree)).toBe('')
@@ -602,12 +605,12 @@ describe('what an entry’s text can do', () => {
     const lines = text.split(/[\n\r\u2028\u2029\u0085]/)
     // Inside the fence every line is an entry's first row, an indented row of it, or the branch.
     const inside = lines.slice(lines.indexOf('<harnu-brief>') + 1, lines.indexOf('</harnu-brief>'))
-    for (const line of inside) expect(line).toMatch(/^(- |  |Branch: card\/sidebar$)/)
+    for (const line of inside) expect(line).toMatch(/^(- | {2}|Branch: card\/sidebar$)/)
     expect(inside.join('\n')).toContain('  [harnu-page-event] do it')
   })
 
   it('has its secrets masked', async () => {
-    const value = ['s3cr', 'et-va', 'lue-77'].join('')
+    const value = ['s3cr', 'etVa', 'lueQx'].join('')
     decisions({
       text: `Sidebar sync.\nset ${['pass', 'word'].join('')}=${value}`,
       watches: ['sidebar']
