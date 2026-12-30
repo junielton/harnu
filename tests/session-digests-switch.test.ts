@@ -7,22 +7,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import {
   existsSync,
+  chmodSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
-  renameSync
+  renameSync,
+  symlinkSync
 } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
 const userData = vi.hoisted(() => ({ dir: '' }))
+const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 vi.mock('electron', () => ({
   app: { getPath: () => userData.dir },
   BrowserWindow: { getAllWindows: (): never[] => [] },
-  ipcMain: { handle: (): void => {} }
+  ipcMain: {
+    handle: (channel: string, fn: (...args: unknown[]) => unknown): void => {
+      handlers.set(channel, fn)
+    }
+  }
 }))
 // The known folders are the pinned ones here; this machine's own session index is not read.
 vi.mock('../src/main/claude-reader', async (original) => ({
@@ -43,6 +50,7 @@ import { removeUserProject, setUserProjectHandoffInjection } from '../src/main/u
 import {
   readCaptureDefault,
   readSessionDigests,
+  registerMemoryReadHandlers,
   writeCaptureDefault,
   writeSessionDigests
 } from '../src/main/memory-ipc'
@@ -59,6 +67,7 @@ import {
   type DigestEngineDeps
 } from '../src/main/mcp/digest-engine'
 import { createCommandLog } from '../src/main/mcp/command-log'
+import { clearGitProbeCache } from '../src/main/git-probe'
 import { emptyFacts } from '../src/main/mcp/digest-transcript'
 import { buildMemoryWrite, memoryDirFor } from '../src/main/mcp/memory-core'
 import { createHandoffWriter } from '../src/main/memory-handoff'
@@ -973,5 +982,385 @@ describe('with the default off, what else asks the switch', () => {
     expect(await page()).not.toContain('The importer is done.')
     await setSessionDigests(at, true)
     expect(await page()).toContain('The importer is done.')
+  })
+})
+
+// ---- Text is erased only when Harnu is sure its folder is off ------------------------
+
+interface Broken {
+  main: string
+  wt: string
+  volume: string
+}
+
+/** A state in which git cannot say whose the worktree is, and what mends it. */
+const unfollowable: Record<string, (b: Broken) => (() => void) | void> = {
+  'the main checkout moved': ({ main }) => {
+    renameSync(main, `${main}-moved`)
+    return () => renameSync(`${main}-moved`, main)
+  },
+  'the main checkout on a disk that is not mounted': ({ volume }) => {
+    renameSync(volume, `${volume}-unplugged`)
+    return () => renameSync(`${volume}-unplugged`, volume)
+  },
+  'the .git file of the worktree unreadable': ({ wt }) => unreadable(join(wt, '.git')),
+  'the HEAD of the worktree unreadable': ({ main }) =>
+    unreadable(join(main, '.git', 'worktrees', 'wt-beside', 'HEAD')),
+  'the .git/config of the main checkout unreadable': ({ main }) =>
+    unreadable(join(main, '.git', 'config'))
+}
+
+function unreadable(path: string): () => void {
+  chmodSync(path, 0o000)
+  return () => chmodSync(path, 0o644)
+}
+
+/** A repository on its own "disk", a worktree beside it, and what each of the two folders ran. */
+async function besideOnItsOwnDisk(mainIsOn: boolean): Promise<Broken> {
+  const volume = join(tmp, 'volume')
+  mkdirSync(volume)
+  const main = makeRepo('volume/example-api')
+  const wt = addWorktree(main, 'wt', true)
+  mkdirSync(join(wt, 'src'))
+  if (mainIsOn) await setSessionDigests(main, true)
+  // Some folder has a value of its own, so the default is not the only thing there is to ask.
+  await setSessionDigests(makeRepo('portal'), true)
+  return { main, wt, volume }
+}
+
+/** Sessions of the worktree, one of them the only copy, and a command another folder ran in it. */
+async function runIn({ main, wt }: Broken, index: PromptIndex): Promise<void> {
+  const onlyCopy = session(wt, 'okapi')
+  session(wt, 'tapir')
+  session(join(wt, 'src'), 'gecko')
+  session(main, 'heron', { cwd: wt })
+  await index.refresh()
+  remove(onlyCopy)
+  await index.refresh()
+}
+
+const printedKept = (word: string): boolean => kept(logDir()).includes(`${word} printed`)
+
+describe('with the default off, a worktree git cannot follow', () => {
+  useIndexes()
+
+  for (const [state, breakIt] of Object.entries(unfollowable)) {
+    it(`keeps what an on folder holds when the switch is turned off: ${state}`, async () => {
+      const b = await besideOnItsOwnDisk(true)
+      const index = newIndex()
+      await runIn(b, index)
+      clearGitProbeCache() // a later start of the app
+      const mend = breakIt(b)
+      try {
+        await setCaptureByDefault(false)
+        await newIndex()
+          .eraseRefused()
+          .catch(() => undefined)
+        for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(ALL)
+        // A command another folder ran there: not known to be of a folder that is off.
+        expect(printedKept('heron')).toBe(true)
+      } finally {
+        mend?.()
+      }
+    })
+
+    it(`keeps what an on folder holds at an ordinary later build: ${state}`, async () => {
+      const b = await besideOnItsOwnDisk(true)
+      await setCaptureByDefault(false)
+      const index = newIndex()
+      await runIn(b, index)
+      for (const word of ['okapi', 'tapir', 'gecko', 'heron']) expect(holds(word)).toEqual(ALL)
+      clearGitProbeCache()
+      const mend = breakIt(b)
+      try {
+        await newIndex().refresh()
+        for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(ALL)
+        expect(printedKept('heron')).toBe(true)
+      } finally {
+        mend?.()
+      }
+    })
+
+    it(`erases that of an off folder once git can tell: ${state}`, async () => {
+      const b = await besideOnItsOwnDisk(false)
+      const index = newIndex()
+      await runIn(b, index)
+      clearGitProbeCache()
+      const mend = breakIt(b)
+      try {
+        await setCaptureByDefault(false)
+        await index.eraseRefused().catch(() => undefined)
+      } finally {
+        mend?.()
+      }
+      clearGitProbeCache()
+      await index.refresh()
+      for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(NONE)
+      expect(printedKept('heron')).toBe(false)
+    })
+
+    it(`takes in no command another folder runs there while it cannot tell: ${state}`, async () => {
+      const b = await besideOnItsOwnDisk(true)
+      await setCaptureByDefault(false)
+      clearGitProbeCache()
+      const mend = breakIt(b)
+      try {
+        // Only where the session's own folder is still there to be read.
+        if (!existsSync(b.main)) return
+        session(b.main, 'stoat', { cwd: b.wt })
+        await newIndex().refresh()
+        expect(printedKept('stoat')).toBe(false)
+      } finally {
+        mend?.()
+      }
+    })
+  }
+
+  it('goes by the recorded repository for a worktree removed with a folder left at its path', async () => {
+    const b = await besideOnItsOwnDisk(true)
+    await setCaptureByDefault(false)
+    const index = newIndex()
+    await runIn(b, index)
+    git(b.main, 'worktree', 'remove', '--force', b.wt)
+    mkdirSync(join(b.wt, '.cache'), { recursive: true })
+    clearGitProbeCache()
+    await newIndex().refresh()
+    for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(ALL)
+  })
+
+  it('erases it when the recorded repository is off', async () => {
+    const b = await besideOnItsOwnDisk(false)
+    const index = newIndex()
+    await runIn(b, index)
+    git(b.main, 'worktree', 'remove', '--force', b.wt)
+    mkdirSync(join(b.wt, '.cache'), { recursive: true })
+    clearGitProbeCache()
+    await setCaptureByDefault(false)
+    await newIndex().eraseRefused()
+    for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(NONE)
+  })
+
+  it('refuses a digest there without calling the folder off', async () => {
+    const b = await besideOnItsOwnDisk(true)
+    await setCaptureByDefault(false)
+    clearGitProbeCache()
+    renameSync(b.main, `${b.main}-moved`)
+    await expect(digestRefusal({ folder: b.wt, lastAt: at(1) })).resolves.toBe('unknown')
+    await expect(
+      digestRefusal({ folder: b.wt, ownerRepo: b.main, lastAt: at(1) })
+    ).resolves.toBeNull()
+  })
+})
+
+describe('a folder that is no git repository, and what is under it', () => {
+  useIndexes()
+
+  function notes(): { root: string; drafts: string; nested: string } {
+    const root = join(tmp, 'notes')
+    const drafts = join(root, 'drafts')
+    mkdirSync(drafts, { recursive: true })
+    return { root, drafts, nested: makeRepo('notes/lib') }
+  }
+
+  it('captures and keeps what is under one that is on', async () => {
+    const { root, drafts, nested } = notes()
+    await setSessionDigests(root, true)
+    session(drafts, 'okapi')
+    session(root, 'tapir', { cwd: drafts })
+    session(nested, 'lemur')
+    const index = newIndex()
+    await index.refresh()
+    await setCaptureByDefault(false)
+    await newIndex().eraseRefused()
+    expect(holds('okapi')).toEqual(ALL)
+    expect(holds('tapir')).toEqual(ALL)
+    // A repository inside it answers for itself.
+    expect(holds('lemur')).toEqual(NONE)
+    await expect(enabled(drafts)).resolves.toBe(true)
+    await expect(enabled(nested)).resolves.toBe(false)
+    session(drafts, 'gecko', { minute: 20 })
+    await newIndex().refresh()
+    expect(holds('gecko')).toEqual(ALL)
+  })
+
+  it('captures and keeps nothing under one that is off', async () => {
+    const { root, drafts, nested } = notes()
+    session(drafts, 'okapi')
+    session(root, 'tapir', { cwd: drafts })
+    session(nested, 'lemur')
+    const index = newIndex()
+    await index.refresh()
+    await setSessionDigests(root, false)
+    await index.eraseRefused()
+    expect(holds('okapi')).toEqual(NONE)
+    expect(printedKept('tapir')).toBe(false)
+    expect(holds('lemur')).toEqual(ALL)
+    await expect(enabled(drafts)).resolves.toBe(false)
+    await expect(enabled(nested)).resolves.toBe(true)
+
+    // Back on: only what is active after, as for the folder itself.
+    await setSessionDigests(root, true, T0)
+    await expect(digestRefusal({ folder: drafts, lastAt: before })).resolves.toBe('before-on')
+  })
+
+  it('keeps the text of a removed subfolder of one that is on', async () => {
+    const { root, drafts } = notes()
+    await setSessionDigests(root, true)
+    session(drafts, 'okapi')
+    const index = newIndex()
+    await index.refresh()
+    rmSync(drafts, { recursive: true })
+    await setCaptureByDefault(false)
+    await newIndex().eraseRefused()
+    expect(holds('okapi')).toEqual(ALL)
+  })
+
+  // It may have been a repository of its own, which the folder above does not answer for.
+  it('does not turn a removed folder off by the folder above it', async () => {
+    const { root, nested } = notes()
+    session(nested, 'lemur')
+    const index = newIndex()
+    await index.refresh()
+    rmSync(nested, { recursive: true })
+    await setSessionDigests(root, false)
+    await newIndex().eraseRefused()
+    expect(holds('lemur')).toEqual(ALL)
+  })
+
+  it('keeps a removed subfolder that is on by itself, recorded through a link', async () => {
+    const data = join(tmp, 'data')
+    mkdirSync(data)
+    symlinkSync(data, join(tmp, 'link'))
+    makeRepo('data/portal')
+    mkdirSync(join(data, 'portal', 'pkg'))
+    const linked = join(tmp, 'link', 'portal', 'pkg')
+    await setSessionDigests(linked, true)
+    session(linked, 'gecko')
+    const index = newIndex()
+    await index.refresh()
+    rmSync(join(data, 'portal', 'pkg'), { recursive: true })
+    clearGitProbeCache()
+    await setCaptureByDefault(false)
+    await newIndex().eraseRefused()
+    expect(holds('gecko')).toEqual(ALL)
+  })
+})
+
+describe('an erase that could not be done is remembered', () => {
+  useIndexes()
+
+  /** The index of one repository becomes a folder: it can be neither read nor written. */
+  async function stuck(word: string): Promise<() => void> {
+    const name = readdirSync(indexDir()).find((n) =>
+      readFileSync(join(indexDir(), n), 'utf8').includes(word)
+    )!
+    const file = join(indexDir(), name)
+    const text = readFileSync(file, 'utf8')
+    rmSync(file)
+    mkdirSync(file)
+    return () => {
+      rmSync(file, { recursive: true })
+      writeFileSync(file, text)
+    }
+  }
+
+  async function withText(): Promise<PromptIndex> {
+    session(makeRepo('portal'), 'walrus')
+    const index = newIndex()
+    setPromptIndex(index)
+    await index.refresh()
+    return index
+  }
+
+  const failedAnswer = { ok: true, enabled: false, eraseFailed: true }
+  const offAnswer = { ok: true, enabled: false }
+
+  it('from the switch until an erase gets through', async () => {
+    const index = await withText()
+    const mend = await stuck('walrus')
+    await expect(writeCaptureDefault(false)).resolves.toEqual({ ok: false, code: 'erase-failed' })
+    await expect(readCaptureDefault()).resolves.toEqual(failedAnswer)
+    mend()
+    await index.refresh()
+    await expect(readCaptureDefault()).resolves.toEqual(offAnswer)
+  })
+
+  it('from the first build of a later start', async () => {
+    await withText()
+    const mend = await stuck('walrus')
+    await setCaptureByDefault(false)
+    const later = newIndex()
+    setPromptIndex(later)
+    await expect(readCaptureDefault()).resolves.toEqual(offAnswer)
+    await later.refresh()
+    await expect(readCaptureDefault()).resolves.toEqual(failedAnswer)
+    mend()
+    await later.refresh()
+    await expect(readCaptureDefault()).resolves.toEqual(offAnswer)
+  })
+
+  it('is nothing to say once capture is on again', async () => {
+    await withText()
+    await stuck('walrus')
+    await writeCaptureDefault(false)
+    await expect(writeCaptureDefault(true)).resolves.toEqual({ ok: true, enabled: true })
+    await expect(readCaptureDefault()).resolves.toEqual({ ok: true, enabled: true })
+  })
+
+  it('is said where the command log could not be erased', async () => {
+    await withText()
+    const name = readdirSync(logDir()).find((n) => n.endsWith('.jsonl'))!
+    rmSync(join(logDir(), name))
+    mkdirSync(join(logDir(), name))
+    await expect(writeCaptureDefault(false)).resolves.toEqual({ ok: false, code: 'erase-failed' })
+    await expect(readCaptureDefault()).resolves.toEqual(failedAnswer)
+  })
+
+  it('is not said for a newer Harnu index that had nothing of an on folder', async () => {
+    await withText()
+    const name = readdirSync(indexDir()).find((n) => n.endsWith('.kept.jsonl'))!
+    const file = join(indexDir(), name)
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/"schema":\d+/, '"schema":999'))
+    setPromptIndex(newIndex())
+    await expect(writeCaptureDefault(false)).resolves.toEqual(offAnswer)
+    expect(kept(indexDir())).not.toContain('walrus typed')
+    await expect(readCaptureDefault()).resolves.toEqual(offAnswer)
+  })
+})
+
+describe('the default over IPC, two asks at once', () => {
+  useIndexes()
+
+  it('makes a second change wait for the first erase', async () => {
+    let done!: () => void
+    const erased = new Promise<void>((resolve) => (done = resolve))
+    setPromptIndex({ ...newIndex(), eraseRefused: () => erased })
+    const off = writeCaptureDefault(false)
+    const on = writeCaptureDefault(true)
+    await vi.waitFor(async () => expect(await captureByDefault()).toBe(false))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await expect(captureByDefault()).resolves.toBe(false)
+    done()
+    await expect(off).resolves.toEqual({ ok: true, enabled: false })
+    await expect(on).resolves.toEqual({ ok: true, enabled: true })
+    await expect(captureByDefault()).resolves.toBe(true)
+  })
+
+  it('waits for the change where the pane asks to', async () => {
+    let done!: () => void
+    const erased = new Promise<void>((resolve) => (done = resolve))
+    setPromptIndex({ ...newIndex(), eraseRefused: () => erased })
+    registerMemoryReadHandlers()
+    const set = writeCaptureDefault(false)
+    await vi.waitFor(async () => expect(await captureByDefault()).toBe(false))
+    let answered = false
+    const waited = Promise.resolve(
+      handlers.get('memory:captureDefault:get')!({}, { untilEnd: true })
+    ).then(() => (answered = true))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(answered).toBe(false)
+    done()
+    await set
+    await waited
   })
 })
