@@ -582,7 +582,7 @@ function wireLiveTerminal(sessionId: string, t: Terminal, ptyId: string, into: H
       sessions.unregisterLiveSession(live.sessionId)
       unregisterWriter(live.sessionId)
       if (shouldMarkExited(evt.reason)) {
-        sessions.markSessionExited(sessionId, evt.exitCode)
+        sessions.markSessionExited(evt.endsItsRow ? live.sessionId : sessionId, evt.exitCode)
       }
     })
   )

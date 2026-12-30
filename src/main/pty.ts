@@ -132,6 +132,7 @@ import {
   addRouterSink,
   cancelAdapterLaunch,
   noteKnownSession,
+  readsHooks,
   releaseAdapterBinding,
   releaseAdapterSession,
   routeAdapterEvent,
@@ -2671,7 +2672,8 @@ async function createPtyUnguarded(
         id,
         exitCode: evt.exitCode,
         signal: evt.signal,
-        reason
+        reason,
+        ...(rec.agent && !readsHooks(rec.agent.provider) ? { endsItsRow: true } : {})
       })
       const r = ptys.get(id)
       if (r?.flush.timer) clearTimeout(r.flush.timer)

@@ -162,7 +162,9 @@ Like every check here, each ran in a scratch home with the mock model.
 The start deadline (`liveness.firstEventMs`), measured in an isolated Harnu window on 2026-12-30, one launch at a time,
 from `ptyCreate` to `identity.bound` in the window: 492, 240, 175, 294, 342, 292, 258, 270, 284 and 256 ms. The machine
 was busy (load average 65 to 83), and the first launch was the first ever in that Codex home. The slowest is taken as
-p99: 3 × 492 ms, rounded up to 5 s as for Antigravity, is **5 s**. Results: `2026-12-30-launches.json`.
+p99: 3 × 492 ms, rounded up to 5 s as for Antigravity, is **5 s**. Results: `2026-12-30-launches.json`. The clock starts
+when the adapter tells `session.started`, which is after Codex answered, so a hang at the start shows as a launch error
+and not as "no signal" (ADR-0028 §5).
 
 ## The operator's `~/.codex`
 

@@ -84,14 +84,14 @@ Settings → Clients does not list Codex yet: add `"experimentalClients": ["code
 
 **Past sessions are in the sidebar.** Your Codex conversations show under their folder, also the ones you started in your own terminal. Click one to open it again with its history on screen. A conversation appears once it has its first turn; one you made with `codex exec` does not appear. While a Codex session runs in Harnu, the list is checked every 30 seconds. While none runs, Harnu asks Codex again after 10 minutes, or at once when you rescan, because each question starts a Codex server for a moment. Listing never changes a conversation.
 
-**The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and opening the row again returns to it. The conversation you left gets a row of its own once Codex lists it. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses:
+**The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and opening the row again returns to it. The conversation you left gets a row of its own once Codex lists it. While that Codex still runs, clicking the row it left says that the session is already open: go back to it with `/resume` in the same terminal, or quit that Codex first. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses:
 
 - a `/resume` while Codex's `goals` feature is switched off in your Codex settings;
 - a conversation you open in the few seconds in which Harnu reconnects to Codex.
 
 The row then stays on the conversation it had until you open another.
 
-**Fork session**, in the row's right-click menu, makes a copy of the conversation and opens it as a new session. The original stays as it was. The copy has the same name as the original until you rename it.
+**Fork session**, in the row's right-click menu, makes a copy of the conversation in a new row and opens it. If the session you came from stays on screen, click the new row: the copy is made when it opens. The original stays as it was. The copy has the same name as the original until you rename it.
 
 **Codex is told that it runs inside Harnu**, with the same text a Claude Code session gets, next to Codex's own instructions. A conversation you started outside Harnu, or with `/new` in the terminal, keeps the instructions it began with. Once you have opened its row, it gets Harnu's text when Codex next compacts it.
 

@@ -20,7 +20,8 @@ guard and the cost in the footer. What is yours: your requests to run a command,
 permissions show in **Needs you** and in your terminal at once, with no time limit, and the user answers in
 either; a request that asks them to choose something shows only in the terminal. The session's dot, its context
 and its tokens follow the conversation on screen, also after `/new` or `/resume`; a conversation opened that way
-may not have this text. The user finds past Codex conversations in the sidebar, opens one by clicking it, and
+may not have this text. The user finds past Codex conversations in the sidebar, opens one by clicking it (one
+that a running Codex left with `/new` opens only after that Codex quits, or with `/resume` in it), and
 copies one with **Fork session** in its right-click menu.
 
 **Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's

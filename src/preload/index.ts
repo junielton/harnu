@@ -745,6 +745,11 @@ interface PtyExitEvent {
    * must gate on this. Absent means `'natural'` (back-compat wire shape).
    */
   reason?: PtyExitReason
+  /**
+   * T545 F5: this client has no hook that tells the end of a session, so the exit itself ends the row
+   * its terminal has now, which is not always the one it was opened from.
+   */
+  endsItsRow?: boolean
 }
 
 // Multiplexed PTY IPC payloads — see `findings/05-ipc-streaming-perf.md` §3.
@@ -763,6 +768,7 @@ interface PtyExitPayload {
   exitCode: number
   signal?: number
   reason?: PtyExitReason
+  endsItsRow?: boolean
 }
 
 /** One live PTY as enumerated by `pty:list` (re-adoption on renderer mount). */
@@ -804,7 +810,8 @@ ipcRenderer.on('pty:exit', (_e, payload: PtyExitPayload) => {
   const evt: PtyExitEvent = {
     exitCode: payload.exitCode,
     signal: payload.signal,
-    reason: payload.reason
+    reason: payload.reason,
+    endsItsRow: payload.endsItsRow
   }
   for (const cb of set) cb(evt)
 })

@@ -242,7 +242,14 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     async answerApproval(ref, requestId, answer) {
       return sessions.find(ref)?.answer(requestId, answer) ?? 'expired'
     },
-    release: (ref) => sessions.release(ref),
+    async release(ref) {
+      try {
+        await sessions.release(ref)
+      } finally {
+        // An answer borrowed while it started knows nothing of what it did.
+        listing.forget()
+      }
+    },
     // The whole list in one answer: there is no next page to ask for.
     listSessions: async (req) => ({ sessions: await listing.list(req), cursor: '' }),
     sessionExists: async ({ nativeId }) =>
