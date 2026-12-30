@@ -33,6 +33,8 @@ const DIFF_OWN = /(?<![^\n])@@ -[\d,]+ \+[\d,]+ @@.*\n|\n\\ No newline at end of
  * the endings are CRLF.
  */
 export function fromCrlf(text: string, isDiff = false): string | null {
+  // The break before that marker is the diff's, so a carriage return there ends no line of the file.
+  if (isDiff && text.includes('\r\n\\ No newline at end of file')) return null
   const ofFile = isDiff ? text.replace(DIFF_OWN, '') : text
   if (!ofFile.includes('\r\n') || /(?<!\r)\n/.test(ofFile)) return null
   return text.replaceAll('\r\n', '\n')
