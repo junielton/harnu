@@ -526,6 +526,28 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
     expect(wrote.at(-1)).toMatch(/^project_root_markers = \["a\\"b\\\\c","d\\u007f","ü"\]\n/)
   })
 
+  it('goes by the highest settings that have it: the operator’s before those for every user', async () => {
+    const { top } = marked()
+    const layer = (type: string, names?: string[]): unknown => ({
+      name: { type, file: `/x/${type}.toml` },
+      config: names ? { project_root_markers: names } : {},
+      disabledReason: null
+    })
+    const was = codex.scripted('config/read')
+    const start = async (layers: unknown[], row: string): Promise<string> => {
+      codex.on('config/read', (c) =>
+        world.isSecond(c) ? was(c) : c.reply({ config: { projects: null }, layers })
+      )
+      return launch(top, { harnuSessionId: row }).then(
+        () => 'started',
+        (e: Error) => e.message
+      )
+    }
+    expect(await start([layer('user', []), layer('system', ['.hg'])], 'row-1')).toBe('started')
+    expect(await start([layer('user', ['.hg']), layer('system', [])], 'row-2')).toMatch(RUN_CODEX)
+    expect(await start([layer('user'), layer('system', ['.hg'])], 'row-3')).toMatch(RUN_CODEX)
+  })
+
   it('says that the settings cannot be read, where they cannot', async () => {
     const { top } = marked()
     const bad = [

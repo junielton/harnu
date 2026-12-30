@@ -303,12 +303,26 @@ async function markedFrom(folder: string, markers: string[]): Promise<string | n
   return null
 }
 
-/** The projects' settings files, from this folder up, that `message` can be about. */
-async function projectFiles(folder: string, message: string): Promise<string[]> {
+/** The files of the settings that are no project's. */
+function ownFiles(answer: unknown): string[] {
+  const layers = isTable(answer) && Array.isArray(answer.layers) ? answer.layers : []
+  return layers.flatMap((layer: unknown) => {
+    const name = isTable(layer) && isTable(layer.name) ? layer.name : {}
+    return name.type !== 'project' && typeof name.file === 'string' ? [name.file] : []
+  })
+}
+
+/**
+ * The projects' settings files, from this folder up, that `message` can be about. `readable`: what Codex
+ * says without a project, so no file in there is the one.
+ */
+async function projectFiles(folder: string, message: string, readable: unknown): Promise<string[]> {
+  const real = (path: string): Promise<string> => realpath(path).catch(() => path)
+  const own = await Promise.all(ownFiles(readable).map(real))
   const files: string[] = []
   for (const at of upFrom(folder)) {
     const file = join(at, '.codex', 'config.toml')
-    if (await exists(file)) files.push(file)
+    if ((await exists(file)) && !own.includes(await real(file))) files.push(file)
   }
   const named = files.filter((file) => message.includes(file))
   return named.length > 0 ? named : files
@@ -447,11 +461,9 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
       if (!(err instanceof CodexRpcError && err.code === 'RPC_ERROR')) throw err
       // It answered: a line it cannot read. Asking again would not help. Without the project it can say
       // whether that is in the operator's own file.
-      const inProject = await question.configOfUser().then(
-        () => true,
-        () => false
-      )
-      throw new Unreadable(inProject ? await projectFiles(await realpath(cwd), err.message) : [])
+      const readable = await question.configOfUser().catch(() => null)
+      if (readable === null) throw new Unreadable()
+      throw new Unreadable(await projectFiles(await realpath(cwd), err.message, readable))
     })
     const how = writes(posture, operators)
     if (how === 'never') return undefined
