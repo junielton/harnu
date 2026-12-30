@@ -853,11 +853,11 @@ export function createCommandLog(deps: CommandLogDeps): {
         if (record.at > state.floor && (await refused(record)) === null) records.push(record)
       }
       const waiting: OpenCall[] = []
-      const held = new Set(cursor?.open.map((call) => call.id))
+      const waited = new Set(cursor?.open.map((call) => call.id))
       for (const call of open.values()) {
         const verdict = await refused({ folder, ...call })
         // One that was already waiting is kept text: not being able to tell takes it away from no one.
-        if (verdict === null || (verdict === 'unknown' && held.has(call.id))) waiting.push(call)
+        if (verdict === null || (verdict === 'unknown' && waited.has(call.id))) waiting.push(call)
       }
       const mark = await deps.markOf(path, offset)
       state.cursors[path] = { sessionId, folder, size, mtimeMs, offset, mark, open: waiting }
