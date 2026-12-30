@@ -69,11 +69,6 @@ export interface SessionRead {
   keyOpen?: string
   /** The reply as read so far, unmasked, until {@link endRead} or the next prompt takes it. */
   said?: { text: string; at: string }
-  /**
-   * The time of the prompt the transcript ends with, when that is not the latest one here: kept
-   * prompts it no longer holds come after. Empty when it holds none.
-   */
-  openAt?: string
 }
 
 export interface IndexedSession extends SessionRead {
@@ -175,12 +170,10 @@ function foldReply(entry: Obj, into: SessionRead): void {
 
 /** Gives the reply read so far to the prompt it answers, masked as a whole and then cut. */
 export function endRead(into: SessionRead): SessionRead {
-  const { said, openAt, prompts } = into
-  const open =
-    openAt === undefined ? prompts.length - 1 : prompts.findLastIndex((p) => p.at === openAt)
-  if (said && prompts[open]) {
-    const reply = cutText(maskCapture(said.text), REPLY_MAX_CHARS)
-    prompts[open] = { ...prompts[open], reply, replyAt: said.at }
+  const last = into.prompts.at(-1)
+  if (last && into.said) {
+    const reply = cutText(maskCapture(into.said.text), REPLY_MAX_CHARS)
+    into.prompts[into.prompts.length - 1] = { ...last, reply, replyAt: into.said.at }
   }
   delete into.said
   return into
@@ -232,18 +225,14 @@ export function withKept<T extends SessionRead>(into: T, other: SessionRead): T 
   const prompts = [...merged, ...rest.map(remasked)]
     .sort((a, b) => byText(a.at, b.at))
     .slice(-SESSION_PROMPTS_MAX)
-  const open = into.openAt ?? into.prompts.at(-1)?.at ?? ''
   const times = (...all: (string | null)[]): string[] =>
     all.filter((t): t is string => t !== null).sort()
-  const out: T = {
+  return {
     ...into,
     prompts,
     firstAt: times(into.firstAt, other.firstAt)[0] ?? null,
     lastAt: times(into.lastAt, other.lastAt).at(-1) ?? null
   }
-  if (prompts.length && prompts[prompts.length - 1].at !== open) out.openAt = open
-  else delete out.openAt
-  return out
 }
 
 /** Folds transcript lines into `into`, which it returns. {@link endRead} closes the read. */
@@ -267,7 +256,6 @@ export function foldPromptLines(lines: Iterable<string>, into: SessionRead): Ses
     if (text === null || at === null) continue
     endRead(into)
     into.prompts.push({ at, text: cutText(text, PROMPT_MAX_CHARS) })
-    delete into.openAt
     if (into.prompts.length > SESSION_PROMPTS_MAX) into.prompts.shift()
   }
   return into
@@ -319,7 +307,6 @@ export async function serializeIndex(
         firstAt: s.firstAt,
         lastAt: s.lastAt,
         ...(s.keyOpen !== undefined ? { keyOpen: s.keyOpen } : {}),
-        ...(s.openAt !== undefined ? { openAt: s.openAt } : {}),
         ...(s.refused ? { refused: true } : {}),
         // Last, so a line cut short still says which folder it came from.
         prompts: s.prompts.map(({ at, text, reply, replyAt }) => ({
