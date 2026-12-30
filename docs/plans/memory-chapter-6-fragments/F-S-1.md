@@ -8,6 +8,10 @@
   languages.
 - The memory consolidation dialog says how to turn it off without opening a menu: press Turn off in
   the review tab of Project memory.
+- In Portuguese, memory consolidation is now turned on and off with the same words as the rest of the
+  app ("Ligar" and "Desligar").
+- The command palette entry for Project memory no longer ends with an ellipsis, like the menus.
+- Accepting a lesson for every project now says "Shared with every project".
 
 ## docs/user/project-memory.md
 
