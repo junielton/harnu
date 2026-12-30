@@ -278,6 +278,20 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     return p ? { x: p.x, y: p.y } : null
   }
 
+  /**
+   * The arrow whose text covers `p`, by the rectangle of its pill on the board: a text near an end
+   * is half under the shape, which is drawn over it, and a press there is still the text's.
+   */
+  function textAt(g: Graph, p: Point): string | null {
+    const at = g.localToClient(p.x, p.y)
+    let found: string | null = null
+    for (const edge of g.getEdges()) {
+      const pill = g.findViewByCell(edge)?.container.querySelector('[data-canvas-pill]')
+      if (pill && pointInRect(at, pill.getBoundingClientRect())) found = edge.id
+    }
+    return found
+  }
+
   function sceneAt(g: Graph, target: Element, p: Point): PressScene {
     const zoom = g.zoom()
     const selected = selectedArrows(g)
@@ -314,7 +328,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     }
     return {
       dots,
-      label: target.closest('.x6-edge-label') ? cellOf('.x6-edge') : null,
+      label: target.closest('.x6-edge-label') ? cellOf('.x6-edge') : textAt(g, p),
       handle: !!target.closest('.x6-widget-transform-resize'),
       port: target.closest('[magnet="true"]') ? shape : null,
       shape,

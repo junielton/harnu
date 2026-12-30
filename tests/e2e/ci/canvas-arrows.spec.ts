@@ -917,7 +917,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await write('kept by an export')
       await pane().getByTestId('diagram-export').click()
       await expect(input, 'the button leaves the keyboard where it was').toBeFocused()
-      await page.getByRole('menuitem', { name: 'Copy as PNG', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Copy image', exact: true }).click()
       await expect(input).toHaveCount(0)
       await expect.poll(() => labelText('e-1')).toBe('kept by an export')
       await expect(dirty).toHaveCount(1)
@@ -930,7 +930,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(input).toHaveCount(0)
       await expect(pane(), 'unsaved edits keep it open').toBeVisible()
       await expect(dirty).toHaveCount(1)
-      expect(await labelText('e-1')).toBe('kept by a close')
+      await expect.poll(() => labelText('e-1')).toBe('kept by a close')
     })
   })
 
