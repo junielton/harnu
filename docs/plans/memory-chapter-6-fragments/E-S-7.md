@@ -14,5 +14,5 @@ Nothing: the benchmark is a developer tool run from the repository.
 
 ## docs/reports/memory-parity/
 
-`baseline.md` holds ai-memory's half only. Its second column (`--with capture-assistant`) is never judged:
+`baseline.md` holds ai-memory's half only. Its runs with `--with capture-assistant` or `--with no-embeddings` are never judged:
 the verdict command reads the default result files.
