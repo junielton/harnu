@@ -7,9 +7,9 @@
 - A repository whose memory has no session digest yet gets its past sessions by itself, once: the 25
   newest ones, at start, with no model call. They stay on your computer: their pages are marked
   `local only`, what those sessions add later and their forks too, and nothing of them is sent to
-  memory consolidation until you import them yourself. In a repository filled this way, anything
-  holding words from before that moment stays on your computer the same way. One Activity notice says
-  how many were added.
+  memory consolidation until you import them yourself. In a repository where pages were added this
+  way, what is written from then on about words from before that moment stays on your computer too.
+  One Activity notice says how many were added.
 
 ### Fixed
 
@@ -36,11 +36,12 @@ Activity notice says how many pages were added and to which repositories.
 
 What it adds stays on your computer. The pages are marked `local only`, and so is everything those
 sessions add afterwards: [memory consolidation](#memory-consolidation) does not send them and
-`hot.md` does not quote them. The same holds for a fork of one of them, and for any session of that
-repository that holds words from before Harnu filled it (a session that was running then, say, or
-one older than the 25). That ends for a session when you import it with
-[Import older sessions](#importing-older-sessions), which says before you press **Import** that a
-model may read what you import when consolidation is on.
+`hot.md` does not quote them. The same holds for a fork of one of them. And once Harnu has added
+pages to a repository, anything it writes there from then on that holds words from before that moment
+stays on your computer too (a session that was running then, say, or one older than the 25); a page
+written earlier and not touched since stays as it was. All of this ends for a session when you import
+it with [Import older sessions](#importing-older-sessions), which says before you press **Import**
+that a model may read what you import when consolidation is on.
 
 It happens once per repository, and the sessions are chosen the first time. If the work is cut short
 (you quit, Harnu is stopped, git does not answer, the disk refuses), the next starts go on with the
@@ -68,6 +69,7 @@ imports them** (and its bold title) with (bump the marker):
 
 **Older sessions have no digest, apart from a new repository's newest ones.** Digests start when
 capture does. A repository whose memory had none is given its 25 newest past sessions once, at app
-start, marked `· local only ·`, and so are every later entry of those sessions, their forks and any
-entry of that repository holding words from before the fill: never sent to a model or quoted in
-`hot.md` until the operator imports the session.
+start, marked `· local only ·`, and so are every later entry of those sessions, their forks and,
+where that fill wrote a page, any entry written from then on that holds words from before it:
+consolidation never sends them and `hot.md` does not quote them until the operator imports the
+session.

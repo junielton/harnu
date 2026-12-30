@@ -610,19 +610,26 @@ async function readClaim(home: string, checkout: string): Promise<FillClaim | nu
 const saveClaim = (home: string, checkout: string, claim: FillClaim): Promise<void> =>
   atomicWriteFile(claimFile(home, checkout), JSON.stringify(claim), 0o600)
 
-/** When the repository's fill began; null when it was never filled. */
+const writtenOf = (claim: FillClaim): number =>
+  Object.values(claim.settled).filter((s) => s === 'written').length
+
+/**
+ * When the repository's fill began; null when it was never filled. One that ended without a page
+ * filled nothing; one still going on counts as filled.
+ */
 async function fillBegan(home: string, checkout: string): Promise<number | null> {
   const claim = await readClaim(home, checkout)
   if (!claim) return null
-  // A damaged claim says no time: the last one it was saved is never earlier.
-  return claim.began ?? (await fs.stat(claimFile(home, checkout))).mtimeMs
+  // A damaged claim says neither its time nor its pages: filled, as of the last time it was saved.
+  if (claim.began === undefined) return (await fs.stat(claimFile(home, checkout))).mtimeMs
+  return claim.done && writtenOf(claim) === 0 ? null : claim.began
 }
 
 /**
  * Whether the pages of this session are never sent (S-5): one the fill wrote, a fork of one at any
- * depth, and, in a repository that was filled, one holding words from before the fill began. Once
- * true it is noted, so it holds for the session's later entries and for its own forks. A person's
- * request for the session ends it for that session.
+ * depth, and, in a repository the fill wrote a page in, one holding words from before the fill
+ * began. Once true it is noted, so it holds for the session's later entries and for its own forks.
+ * A person's request for the session ends it for that session.
  */
 export async function keepsLocal(
   home: string,
@@ -643,9 +650,6 @@ export async function keepsLocal(
   if (local) await createOnce(localFile(home, sessionId), '')
   return local
 }
-
-const writtenOf = (claim: FillClaim): number =>
-  Object.values(claim.settled).filter((s) => s === 'written').length
 
 const startFile = (home: string, checkout: string, n: number): string =>
   `${noteFile(home, checkout)}.start-${n}`
