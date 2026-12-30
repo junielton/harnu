@@ -9,6 +9,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { realTmpdir } from './helpers/tmp'
+import type { PtyNote } from '../src/main/pty-host/client'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -32,7 +33,9 @@ const h = vi.hoisted(() => ({
   /** Set to make the next `spawn` throw, as node-pty does when posix_spawnp fails. */
   failNextSpawn: false,
   /** Set to hold the next `resolveClaudeBootArgs` until the promise it returns resolves. */
-  holdBootArgs: undefined as Promise<void> | undefined
+  holdBootArgs: undefined as Promise<void> | undefined,
+  /** What `pty.ts` does with a note of the PTY host: a write that went on the window's data port. */
+  note: undefined as ((note: PtyNote) => void) | undefined
 }))
 
 vi.mock('electron', () => ({
@@ -179,6 +182,12 @@ vi.mock('../src/main/agent-launch', async (importOriginal) => ({
     }
   }
 }))
+vi.mock('../src/main/pty-host/client', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onNote: (listener: (note: PtyNote) => void): void => {
+    h.note = listener
+  }
+}))
 vi.mock('../src/main/appimage-env', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   loginPathOnce: async (): Promise<string | null> => h.loginPath
@@ -321,6 +330,26 @@ describe('an experimental agent client in the PTY host', () => {
     await create({ agent: { provider: 'copilot' }, sessionKey: 'synthetic-d7-operator' })
     expect(scopes).toHaveLength(1)
     expect(pty.launchedWithMessageTool('synthetic-d7-operator')).toBe(false)
+  })
+
+  // The window's keys reach the PTY host on its data port, never `pty:write`: the notice guard must
+  // count them all the same.
+  it('T545 D7: an operator key counts by either route; pointer motion by neither', async () => {
+    const pty = await import('../src/main/pty')
+    pty.setRecipientConfigWriter(async () => '/u/recipient.json')
+    const id = await create({
+      agent: { provider: 'copilot' },
+      sessionKey: 'synthetic-d7-port',
+      spawnedBy: 'agent'
+    })
+    const note = (data: string): void =>
+      h.note!({ kind: 'write', id, data, operator: true, at: Date.now() })
+    note('x')
+    expect(pty.operatorWritesTo(id)).toBe(1)
+    h.listeners.get('pty:write')!({}, id, 'y', true)
+    expect(pty.operatorWritesTo(id)).toBe(2)
+    note('\x1b[<35;40;12M')
+    expect(pty.operatorWritesTo(id)).toBe(2)
   })
 
   it('a row key becomes the harnu session id, owns the session, and dedupes a second open', async () => {

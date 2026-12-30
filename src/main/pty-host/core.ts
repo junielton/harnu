@@ -58,6 +58,8 @@ interface Incarnation {
   paused: boolean
   /** Whether the process has printed anything yet. */
   printed: boolean
+  /** Writes the window sent on its port, each told to main in a note. */
+  portWrites: number
   /** Windows: resize marks waiting for the first output. */
   deferredMarks: { cols: number; rows: number }[]
 }
@@ -540,6 +542,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       heldByCopy: false,
       paused: false,
       printed: false,
+      portWrites: 0,
       deferredMarks: []
     }
     incarnations.set(incarnation, inc)
@@ -761,7 +764,8 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
           incarnation: inc.incarnation,
           data: message.data,
           operator: message.operator === true,
-          at: Date.now()
+          at: Date.now(),
+          count: ++inc.portWrites
         })
         handle({
           type: 'write',
@@ -871,6 +875,7 @@ export function createPtyHostCore(port: HostPort, options: PtyHostCoreOptions = 
       case 'write': {
         const inc = running(message)
         if (!inc) return
+        if (message.ifPortWrites !== undefined && message.ifPortWrites !== inc.portWrites) return
         if (message.operator) {
           flusher.noteInput(inc.id, performance.now())
           weigh(inc.id)

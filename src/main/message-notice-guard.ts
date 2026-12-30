@@ -16,6 +16,10 @@
  * otherwise the answer is `stranded`: the notice may still be at the prompt, and the sender is told so.
  * A screen whose barrier timed out is stale and reads as unknown.
  *
+ * The window's keys go straight to the PTY host, which tells main of each one, so a key can reach the
+ * PTY before main counts it. Enter and Ctrl+U are therefore written `unlessTyped`: the host drops them
+ * when such a key is ahead of them, and the checks after them then see the key or the notice still there.
+ *
  * Every wait is bounded: 2.5 s for the paste to show, 0.6 s per Enter (two at most), 3 s for the hooks
  * after a composer that changed, 1 s for a clear.
  */
@@ -44,7 +48,8 @@ export interface NoticeGuardDeps {
    * pressed after the paste may not be drawn yet, so the screen alone cannot rule them out.
    */
   operatorWrites(ptyId: string): number
-  write(ptyId: string, data: string): void
+  /** `unlessTyped`: dropped when a window write main has not counted yet reached the PTY first. */
+  write(ptyId: string, data: string, unlessTyped?: boolean): void
   sleep(ms: number): Promise<void>
   now(): number
 }
@@ -196,7 +201,7 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
       const c = await look()
       if (c === null) return 'gone'
       if (touched() || !holds(c, line)) return 'stranded'
-      deps.write(ptyId, '\x15')
+      deps.write(ptyId, '\x15', true)
       const after = await until((x) => x.kind === 'empty', NOTICE_CLEAR_MS)
       if (after === null) return 'gone'
       return after.kind === 'empty' && !touched() ? 'busy' : 'stranded'
@@ -214,7 +219,7 @@ export function createNoticeGuard(deps: NoticeGuardDeps): NoticeGuard {
       if (i > 0 && taken(c)) return 'pasted'
       if (touched()) return 'stranded'
       if (!idle() || !holds(c, line)) return withdraw()
-      deps.write(ptyId, '\r')
+      deps.write(ptyId, '\r', true)
       // Only a turn that started proves the Enter was taken: a composer that changed may hold the
       // operator's key after the notice, or a late redraw.
       const after = await until((x) => taken(x) || !holds(x, line), NOTICE_ENTER_MS)

@@ -919,6 +919,53 @@ describe('what main keeps hearing', () => {
     expect(viaNote.size).toEqual({ cols: 1, rows: 40 })
   })
 
+  it('writeUnlessTyped is dropped while a write of the window is still on its way to main', async () => {
+    // Main's end of the control route holds what the host says until the test lets it through.
+    const pair = createPortPair(hop)
+    createPtyHostCore(pair.host)
+    let hold = false
+    const held: (() => void)[] = []
+    const client = createPtyHostClient({
+      ...pair.main,
+      onMessage: (listener) =>
+        pair.main.onMessage((message) => {
+          if (hold) held.push(() => listener(message))
+          else listener(message)
+        })
+    })
+    const channel = new MessageChannel()
+    client.connectWindow(1, hostEndOf(channel.port1))
+    const pty = client.spawn('sh', [], { ptyId: 'a' })
+    await pty.whenSpawned
+    pty.start()
+    const rendererPort = windowEndOf(channel.port2)
+    rendererPort.onMessage(() => {})
+    rendererPort.postMessage({ v: V, type: 'hello', link: 1 })
+    await settle()
+    client.cutover(1, [])
+    await settle()
+
+    pty.writeUnlessTyped('1')
+    await settle()
+    hold = true
+    rendererPort.postMessage({ v: V, type: 'write', id: 'a', data: 'k', operator: true })
+    await settle()
+    pty.writeUnlessTyped('2')
+    await settle()
+    hold = false
+    for (const release of held) release()
+    pty.writeUnlessTyped('3')
+    await settle()
+    channel.port1.close()
+    channel.port2.close()
+
+    expect(proc(0).ops.filter((op) => op.startsWith('write:'))).toEqual([
+      'write:1',
+      'write:k',
+      'write:3'
+    ])
+  })
+
   it('a requested size is recorded at once and the applied size only on success', async () => {
     const pair = createPortPair(hop)
     createPtyHostCore(pair.host)

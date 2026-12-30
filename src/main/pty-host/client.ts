@@ -79,6 +79,11 @@ export interface IPty {
   start(): void
   /** `operator`: a key the operator typed, which opens the echo fast path. */
   write(data: string, operator?: boolean): void
+  /**
+   * A write the host drops when the window has written something on its data port that main has not
+   * been told of yet (T545 D7). Nothing says it was dropped but the note of that write.
+   */
+  writeUnlessTyped(data: string): void
   resize(cols: number, rows: number): void
   kill(): void
   /** Each source holds on its own: the process runs while none does. Default: the renderer's. */
@@ -177,6 +182,8 @@ interface Process {
   spawnTimer: ReturnType<typeof setTimeout> | null
   spawned(pid: number): void
   failed(error: Error): void
+  /** The window's writes on the data port, as far as main has been told. */
+  portWrites: number
   /** Set once the spawn was given up on: called when the process is known not to run. */
   gone: (() => void) | null
   /** Spawned under an id that already had a process: a session being started again. */
@@ -401,8 +408,12 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
               }
             : { kind: 'resize', id: message.id, cols: message.cols, rows: message.rows }
         const proc = processes.get(message.incarnation)
-        if (proc) deliver(proc, () => noteListener(note))
-        else noteListener(note)
+        const tell = (): void => {
+          if (proc && message.type === 'wrote') proc.portWrites = message.count
+          noteListener(note)
+        }
+        if (proc) deliver(proc, tell)
+        else tell()
       }
     }
   }
@@ -462,6 +473,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       onExit: none,
       start: none,
       write: none,
+      writeUnlessTyped: none,
       resize: none,
       kill: none,
       pause: none,
@@ -493,6 +505,7 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
       spawnTimer: null,
       spawned: (value) => spawned(value),
       failed: (error) => failed(error),
+      portWrites: 0,
       gone: null,
       respawn: latest.has(id)
     }
@@ -540,6 +553,8 @@ export function createPtyHostClient(port: MainPort): PtyHostClient {
         proc.waiting = null
       },
       write: (data, operator) => post({ type: 'write', ...to, data, operator: operator === true }),
+      writeUnlessTyped: (data) =>
+        post({ type: 'write', ...to, data, operator: false, ifPortWrites: proc.portWrites }),
       resize: (cols, rows) => post({ type: 'resize', ...to, cols, rows }),
       kill: () => post({ type: 'kill', ...to }),
       pause: (source = 'renderer') => post({ type: 'pause', ...to, source }),

@@ -914,7 +914,8 @@ describe('the app when its host is lost', () => {
       incarnation,
       data: 'ls\r',
       operator: true,
-      at
+      at,
+      count: 1
     })
     await settled()
     expect(terminalRegistry.get('h-note')).toMatchObject({ lastOperatorWriteAt: at })

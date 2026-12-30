@@ -98,7 +98,7 @@ describe('the notice delivery in main', () => {
       writes: [] as string[],
       ops: 0,
       stale: false,
-      onWrite: (data: string): void => {
+      onWrite: (data: string, _unlessTyped?: boolean): void => {
         if (data === PASTE) h.composer = { kind: 'text', text: LINE }
         else if (data === '\r') {
           h.composer = { kind: 'empty' }
@@ -118,9 +118,9 @@ describe('the notice delivery in main', () => {
       screenOf: () => (start.screen === false ? undefined : screen),
       composerOf: () => h.composer,
       operatorWrites: () => h.ops,
-      write: (_p, data) => {
+      write: (_p, data, unlessTyped) => {
         h.writes.push(data)
-        h.onWrite(data)
+        h.onWrite(data, unlessTyped)
       },
       sleep: async (ms) => void (now += ms),
       now: () => now
@@ -280,6 +280,23 @@ describe('the notice delivery in main', () => {
     }
     expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
     expect(h.writes).toEqual([PASTE])
+  })
+
+  // The window's key reached the PTY host first and main has not been told yet: the host drops the
+  // Enter and the clear, so neither can send or erase that key.
+  it('a key main has not heard of yet: the dropped Enter is not repeated and nothing is cleared', async () => {
+    const { g, h } = rig()
+    const dropped: string[] = []
+    h.onWrite = (data, unlessTyped) => {
+      if (data === PASTE) h.composer = { kind: 'text', text: LINE }
+      else if (unlessTyped) {
+        dropped.push(data)
+        h.ops++ // the note of the key arrives after the host dropped the write
+      }
+    }
+    expect(await g.deliver('key', 'pty-1', LINE)).toBe('stranded')
+    expect(dropped).toEqual(['\r'])
+    expect(h.writes).toEqual([PASTE, '\r'])
   })
 
   // Probe P3: the operator's key lands between a missed Enter and the clear: Ctrl+U never goes out.

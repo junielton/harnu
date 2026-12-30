@@ -1010,11 +1010,13 @@ addRouterSink(({ provider, event }) => {
 /**
  * T545 D7: write bytes Harnu itself chose into a live terminal (a message notice, through the guard in
  * `message-notice-guard.ts`). Not the operator's keystrokes: nothing here stamps their typing signal.
+ * `unlessTyped`: the PTY host drops it when the window has just written something main has not heard of.
  */
-export function writeHarnuBytes(ptyId: string, data: string): void {
+export function writeHarnuBytes(ptyId: string, data: string, unlessTyped = false): void {
   const rec = ptys.get(ptyId)
   if (!rec) return
-  rec.pty.write(data)
+  if (unlessTyped) rec.pty.writeUnlessTyped(data)
+  else rec.pty.write(data)
   // T545 E5: an Enter Harnu wrote can be a client's first prompt (its "no signal" clock).
   noteAgentInput(rec.agent, data)
 }
