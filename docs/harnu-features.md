@@ -14,7 +14,8 @@ around the session that you can use and refer the user to.
 **If you are Codex CLI, not Claude Code.** Harnu gives you this same text, which is written for Claude Code. You
 have the `harnu` verbs below **only if your tools list them** (Codex shows them under `mcp__harnu`). A session the
 user started in a folder that is not blocked has them. One an agent started does not (until the user opens it after
-a restart of Harnu, or forks it), one an automation started never does, and neither does a conversation opened with
+a restart of Harnu, or forks it), one an automation started never does (a fork of it has none either, until the
+user closes that fork and opens it again), and neither does a conversation opened with
 `/new`, `/clear`, `/fork` or `/resume` in your terminal. Without them, read every verb below as something you
 cannot do, say so when the user asks for one, and leave results where they can be read (a commit, a pull request,
 your reply). To get them back after `/new`, the user quits Codex and opens the row again. With them:
@@ -39,7 +40,11 @@ terminal. The session's dot, its context and its tokens follow the conversation 
 sidebar, opens one by clicking it (one that a running Codex left with `/new` opens only after that Codex quits, or
 with `/resume` in it), and copies one with **Fork session** in its right-click menu. If Harnu says that Codex does
 not trust a folder yet, the user runs `codex` once in the folder it names, answers, and starts the session again;
-once per repository, its worktrees included (a bare repository or a submodule needs it per worktree).
+once per repository, its worktrees included (a bare repository or a submodule needs it per worktree). Where the
+message names an entry of Codex's `config.toml` instead, the user changes that entry. If you started that session
+yourself, with `create_session`, you do not see this message: after about 60 s you get `SPAWN_NOT_MATERIALIZED`,
+the same as for a slow start, and the reason shows only in Harnu's window. So when a Codex session you started
+ends that way, do not start it again; ask the user to open its row and do what the message there says.
 
 **Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's
 Approval Inbox: the **Needs you** section at the bottom of the sidebar, folded until

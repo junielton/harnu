@@ -461,7 +461,7 @@ When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow
 **When a Codex session gets no verbs:**
 
 - an agent or a roadmap card started it, until Harnu restarts. As with Claude Code, a fork you make of it, and the session itself when you open it after a restart, do get the verbs;
-- an automation started it, itself or with a card it approved. It never gets them, not after a restart and not in a fork;
+- an automation started it, itself or with a card it approved. It never gets them, also not after a restart or when its first start failed and you start it again. A fork you make of it opens without them too, but counts as your own session: once you close that fork and open it again, it gets them;
 - its folder is blocked for agents, or lies in a blocked one;
 - the control server, or **Auto-register in new sessions**, is off in Settings → Control server;
 - your own Codex settings already have an MCP server named `harnu`, also a switched-off one. Yours stays as it is. Rename it if you want Harnu's.
