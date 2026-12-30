@@ -167,7 +167,12 @@ export async function readTranscriptTruth(
 }
 
 /** Run a git command in `cwd`; returns stdout, or `null` on ANY failure. */
-async function runGit(cwd: string, args: string[]): Promise<string | null> {
+async function runGit(
+  cwd: string,
+  args: string[],
+  /** Called when git gave no answer: a timeout, a signal or a start that failed. */
+  failed?: () => void
+): Promise<string | null> {
   try {
     const { stdout } = await runFile('git', ['-C', cwd, ...args], {
       timeout: GIT_TIMEOUT_MS,
@@ -175,7 +180,10 @@ async function runGit(cwd: string, args: string[]): Promise<string | null> {
       maxBuffer: GIT_MAX_BUFFER
     })
     return stdout
-  } catch {
+  } catch (err) {
+    // A plain non-zero exit is git saying no; anything else is no answer at all.
+    const { code, killed } = err as { code?: unknown; killed?: boolean }
+    if (typeof code !== 'number' || killed) failed?.()
     return null
   }
 }
@@ -204,8 +212,10 @@ export async function gatherGitEvidence(
    */
   untilUnixSec?: number
 ): Promise<GitEvidence> {
-  const inside = await runGit(folder, ['rev-parse', '--is-inside-work-tree'])
-  if (inside === null || inside.trim() !== 'true') return { kind: 'not-a-repo' }
+  let failure: { failed?: true } = {}
+  const fail = (): void => void (failure = { failed: true })
+  const inside = await runGit(folder, ['rev-parse', '--is-inside-work-tree'], fail)
+  if (inside === null || inside.trim() !== 'true') return { kind: 'not-a-repo', ...failure }
 
   const past = untilUnixSec !== undefined
   const dirty = async (): Promise<number> => {
@@ -214,10 +224,11 @@ export async function gatherGitEvidence(
     return statusRaw ? countPorcelain(statusRaw) : 0
   }
 
-  const headRaw = await runGit(folder, ['rev-parse', '--verify', `${rev}^{commit}`])
+  const headRaw = await runGit(folder, ['rev-parse', '--verify', `${rev}^{commit}`], fail)
   const head = headRaw?.trim() || null
   if (!head) {
-    return { kind: 'repo', head: null, commits: [], fileStats: [], dirtyCount: await dirty() }
+    const none = { head: null, commits: [], fileStats: [], dirtyCount: await dirty() }
+    return { kind: 'repo', ...none, ...failure }
   }
 
   const logRaw = await runGit(folder, [
@@ -228,6 +239,8 @@ export async function gatherGitEvidence(
     ...(past ? [`--since=${isoOf(sinceUnixSec)}`, `--until=${isoOf(untilUnixSec)}`] : []),
     head
   ])
+  // The log of a commit that resolved has no way to say no.
+  if (logRaw === null) fail()
   const allCommits = logRaw ? parseGitLog(logRaw) : []
   const commits = baselineHead
     ? commitsAfter(allCommits, baselineHead)
@@ -244,7 +257,7 @@ export async function gatherGitEvidence(
     if (numstatRaw) fileStats = parseNumstat(numstatRaw)
   }
 
-  return { kind: 'repo', head, commits, fileStats, dirtyCount: await dirty() }
+  return { kind: 'repo', head, commits, fileStats, dirtyCount: await dirty(), ...failure }
 }
 
 /**
