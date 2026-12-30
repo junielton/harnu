@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lintSecrets } from '../src/main/mcp/memory-core'
+import { PROMPT_INDEX_SCHEMA } from '../src/main/mcp/prompt-index-core'
 import { maskCapture } from '../src/main/mcp/prompt-mask-core'
 import { expectLinear, UP_TO_5_MB } from './helpers/linear-time'
 import { j } from './helpers/secret-fixtures'
@@ -367,3 +368,57 @@ describe('the defaults and counts named in BUG-395 hold', () => {
 })
 
 const redacted = '[redacted:credential-default]'
+
+describe('a tool named inside a quoted string', () => {
+  const password = j('Zq9', 'xLm2', 'Ra7', 'vT4')
+
+  it('reads no password past the quote that closes the string', () => {
+    const lines = [
+      "grep 'sshpass -p ' deploy.sh && echo 'done'",
+      'echo "start it with mysql -p" >> notes.md && echo "ok"',
+      'rg "openssl enc -k" src "docs"',
+      "run('zip -P ', name)",
+      "run('zip -P ', 'name')",
+      "run(f'zip -P ', name, 'out')",
+      "exec('sshpass -p ', 'ssh', 'host')",
+      "['htpasswd -b', 'users', 'admin', 'none']",
+      "echo 'ldapsearch -w' | wc -c",
+      'git commit -m "docs: redis-cli -a" --author "bot"',
+      'zip -P {password} out.zip notes.txt'
+    ]
+    expect(lines.filter((line) => maskCapture(line) !== line)).toEqual([])
+  })
+
+  it('still hides one written inside the string', () => {
+    const lines = [
+      `ssh host 'mysql -u root -p${password}' && echo ok`,
+      `bash -c "sshpass -p '${password}' ssh host"`,
+      `bash -c "echo ${password} | sudo -S true"`,
+      `it's run with zip -P ${password} out.zip`,
+      `the line isn't long: mysql -p'${password}' shop`,
+      `run \`redis-cli -a ${password}\` in the container`
+    ]
+    expect(lines.map(maskCapture)).toEqual(
+      lines.map((line) => line.replace(password, '[redacted:credential]'))
+    )
+  })
+})
+
+describe('a command line whose words run on', () => {
+  it('is read once, whatever names a tool inside them', { timeout: 120_000 }, () => {
+    const units = ['/zip', 'zip(', 'zip $(', 'zip a$(', 'echo $( ', 'zip "', "' zip ", '" zip -P ']
+    for (const unit of units)
+      for (const prefix of ['', '"'])
+        expectLinear(
+          maskCapture,
+          (size) => prefix + unit.repeat(Math.ceil(size / unit.length)),
+          prefix + unit
+        )
+  })
+})
+
+describe('a changed pattern', () => {
+  it('raises PROMPT_INDEX_SCHEMA, so what was kept is masked again', () => {
+    expect(PROMPT_INDEX_SCHEMA).toBeGreaterThan(6)
+  })
+})
