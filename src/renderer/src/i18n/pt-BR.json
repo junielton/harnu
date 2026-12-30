@@ -1039,12 +1039,14 @@
         "clash": "Duas decisões podem se contradizer",
         "clashEntries": "Duas entradas podem se contradizer",
         "code-gone": "Algo citado sumiu",
-        "expired": "Passou da validade"
+        "expired": "Passou da validade",
+        "badDate": "A data final não pode ser lida"
       },
       "chip": {
         "clash": "Conflito",
         "code-gone": "Código sumiu",
-        "expired": "Vencida"
+        "expired": "Vencida",
+        "badDate": "Data inválida"
       },
       "older": "Antiga:",
       "newer": "Nova:",
@@ -1055,6 +1057,8 @@
       "dismissHint": "As sessões também deixam de ver este aviso",
       "dismissFailed": "Não deu para dispensar o aviso. Tente de novo.",
       "entryGone": "Essa entrada não existe mais.",
+      "retry": "Tentar de novo",
+      "badDate": "A data final não é uma data (AAAA-MM-DD), então a entrada nunca vence.",
       "fixHint": "Para corrigir, peça a uma sessão."
     },
     "history": {

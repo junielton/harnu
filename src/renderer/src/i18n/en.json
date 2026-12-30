@@ -1039,12 +1039,14 @@
         "clash": "Two decisions may disagree",
         "clashEntries": "Two entries may disagree",
         "code-gone": "Something it names is gone",
-        "expired": "Past its date"
+        "expired": "Past its date",
+        "badDate": "Its end date cannot be read"
       },
       "chip": {
         "clash": "Conflict",
         "code-gone": "Code gone",
-        "expired": "Expired"
+        "expired": "Expired",
+        "badDate": "Bad date"
       },
       "older": "Older:",
       "newer": "Newer:",
@@ -1055,6 +1057,8 @@
       "dismissHint": "Sessions stop seeing this flag too",
       "dismissFailed": "Couldn't dismiss that flag. Try again.",
       "entryGone": "That entry is gone.",
+      "retry": "Try again",
+      "badDate": "Its end date is not a date (YYYY-MM-DD), so it never ends.",
       "fixHint": "To fix one, ask a session."
     },
     "history": {

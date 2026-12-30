@@ -275,8 +275,19 @@ async function readPages(memoryDir: string, names: string[]): Promise<MemoryFile
 
 // ---- Cached answer ----------------------------------------------------------------
 
+/** What the pane says of one entry. */
+interface Named {
+  page: string
+  title: string
+  validFrom: string
+  expires?: string
+  /** Its place among the standing entries: what two entries of one day are ordered by. */
+  order: number
+}
+
 interface Answer extends MemoryChecks {
   ids: PageIds
+  named: ReadonlyMap<string, Named>
   /** The paths flagged as gone: one made again must drop its flag with no commit. */
   gonePaths: string[]
   retryAt?: number
@@ -309,12 +320,20 @@ async function compute(
   const { gone, codeChecked, retryAt } = await goneWatches(checkout, head, watches, until)
   const flags = await applyRules({ files, today, gone }, standing)
   const ids = new Map<string, string[]>()
-  for (const { page, entry } of standing) {
+  const named = new Map<string, Named>()
+  for (const [order, { page, entry }] of standing.entries()) {
     const of = ids.get(page)
     if (of) of.push(entry.meta.id)
     else ids.set(page, [entry.meta.id])
+    named.set(entry.meta.id, {
+      page,
+      title: entry.title.slice(0, TITLE_MAX),
+      validFrom: entry.meta.validFrom ?? '',
+      expires: entry.meta.expires,
+      order
+    })
   }
-  return { flags, ids, codeChecked, retryAt, gonePaths: [...gone.keys()] }
+  return { flags, ids, named, codeChecked, retryAt, gonePaths: [...gone.keys()] }
 }
 
 async function answerFor(memoryDir: string, checkout: string, now: number): Promise<Answer> {
@@ -438,6 +457,22 @@ export async function dismissMemoryFlag(
 
 // ---- What the callers ask -------------------------------------------------------
 
+/** The flags still shown, with the reading they came from. It throws when the pages cannot be checked. */
+async function shown(memoryDir: string, checkout: string, now: number): Promise<Answer> {
+  try {
+    const answer = await answerFor(memoryDir, checkout, now)
+    const { dismissed } = await readDismissed(path.join(memoryDir, DISMISSED)).catch(() => ({
+      dismissed: [] as Dismissal[]
+    }))
+    const hidden = new Set(dismissed.map(dismissalKey))
+    return { ...answer, flags: capFlags(answer.flags.filter((f) => !hidden.has(dismissalKey(f)))) }
+  } catch (err) {
+    console.warn('[memory] checks failed:', (err as Error).message)
+    answers.delete(`${memoryDir}\0${checkout}`)
+    throw err
+  }
+}
+
 /**
  * {@link checkMemory}, with the ids each page holds, from the same reading of the pages: a caller
  * that may read only some of them need not read them again.
@@ -448,19 +483,9 @@ export async function checkMemoryWithIds(
   now: number = Date.now()
 ): Promise<MemoryChecks & { ids: PageIds }> {
   try {
-    const { flags, ids, codeChecked } = await answerFor(memoryDir, checkout, now)
-    const { dismissed } = await readDismissed(path.join(memoryDir, DISMISSED)).catch(() => ({
-      dismissed: [] as Dismissal[]
-    }))
-    const hidden = new Set(dismissed.map(dismissalKey))
-    return {
-      flags: capFlags(flags.filter((f) => !hidden.has(dismissalKey(f)))),
-      ids,
-      codeChecked
-    }
-  } catch (err) {
-    console.warn('[memory] checks failed:', (err as Error).message)
-    answers.delete(`${memoryDir}\0${checkout}`)
+    const { flags, ids, codeChecked } = await shown(memoryDir, checkout, now)
+    return { flags, ids, codeChecked }
+  } catch {
     return { flags: [], ids: new Map(), codeChecked: false }
   }
 }
@@ -485,4 +510,102 @@ export async function memoryChecks(
   now?: number
 ): Promise<MemoryFlag[]> {
   return (await checkMemory(memoryDir, checkout, now)).flags
+}
+
+// ---- The operator's list --------------------------------------------------------
+
+/** The longest title a row carries. */
+const TITLE_MAX = 300
+
+/** One entry a row names, and the file that holds it. */
+export interface CheckedEntry {
+  id: string
+  page: string
+  title: string
+  file: string
+}
+
+/** One thing to look at: a flag, or the two of a clash. */
+export interface CheckRow {
+  /** What a Dismiss sends back. */
+  flag: Pick<MemoryFlag, 'entryId' | 'kind' | 'detail' | 'other'>
+  /** The entries this row flags. */
+  entryIds: string[]
+  /** The older and then the newer of a clash, else the flagged one. */
+  entries: CheckedEntry[]
+  /** The watched path that is gone, and where a rename took it. */
+  path?: string
+  movedTo?: string
+  /** The last day of an expired entry; absent when what was written is no date. */
+  expires?: string
+}
+
+export interface CheckList {
+  rows: CheckRow[]
+  /** Missing code is then not checked. */
+  gitMissing: boolean
+}
+
+/** The sentences of `goneDetail`, read back into the path and, for a rename, the new one. */
+const GONE =
+  /^(?:(.+) was renamed to (.+)|(.+) was deleted|files under (.+\/) were deleted or moved) on \S+$/
+
+let gitFound = false
+
+/**
+ * Whether there is no git at all. It is asked until git is found once, and again whenever a check
+ * could not be made, so that both an install and a removal are seen.
+ */
+async function gitMissing(codeChecked: boolean): Promise<boolean> {
+  if (codeChecked && gitFound) return false
+  gitFound = await runFile('git', ['--version'], {
+    timeout: GIT_TIMEOUT_MS,
+    windowsHide: true
+  }).then(
+    () => true,
+    () => false
+  )
+  return !gitFound
+}
+
+/**
+ * {@link checkMemory} as the pane lists it, with each entry's title. Unlike it, this throws when the
+ * pages cannot be checked: the pane says so.
+ */
+export async function memoryCheckList(
+  memoryDir: string,
+  checkout: string,
+  now: number = Date.now()
+): Promise<CheckList> {
+  const { flags, named, codeChecked } = await shown(memoryDir, checkout, now)
+  const missing = await gitMissing(codeChecked)
+  const entry = (id: string): CheckedEntry => {
+    const { page, title } = named.get(id)!
+    return { id, page, title, file: path.join(memoryDir, `${page}.md`) }
+  }
+  const age = (id: string): string => {
+    const { validFrom, order } = named.get(id)!
+    return `${validFrom} ${String(order).padStart(9, '0')}`
+  }
+
+  const rows = new Map<string, CheckRow>()
+  for (const { entryId, kind, detail, other } of flags) {
+    const said = baseDetail(detail)
+    const pair = other ? [entryId, other].sort((a, b) => age(a).localeCompare(age(b))) : [entryId]
+    const key = `${pair.join(' ')}\n${kind}\n${said}`
+    const row = rows.get(key)
+    if (row) {
+      if (!row.entryIds.includes(entryId)) row.entryIds.push(entryId)
+      continue
+    }
+    const gone = kind === 'code-gone' ? GONE.exec(said) : null
+    rows.set(key, {
+      flag: { entryId, kind, detail, ...(other ? { other } : {}) },
+      entryIds: [entryId],
+      entries: pair.map(entry),
+      ...(gone ? { path: gone[1] ?? gone[3] ?? gone[4], movedTo: gone[2] } : {}),
+      ...(kind === 'expired' ? { expires: named.get(entryId)!.expires } : {})
+    })
+  }
+  return { rows: [...rows.values()], gitMissing: missing }
 }

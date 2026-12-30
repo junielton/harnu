@@ -15,8 +15,10 @@ withDefaults(
     collapsible?: boolean
     /** One line for the title of a row that cannot be folded. A foldable row always has one. */
     clip?: boolean
+    /** The chip of a row that says something needs a look. */
+    tone?: 'warning'
   }>(),
-  { open: false, collapsible: true, clip: false }
+  { open: false, collapsible: true, clip: false, tone: undefined }
 )
 defineEmits<{ toggle: [] }>()
 defineSlots<{ default?: () => unknown; cells?: () => unknown }>()
@@ -50,7 +52,12 @@ defineSlots<{ default?: () => unknown; cells?: () => unknown }>()
           >{{ title }}</span
         >
         <span
-          class="shrink-0 rounded-xs border border-border bg-surface px-1.5 py-px text-eyebrow text-text-3"
+          class="shrink-0 rounded-xs border px-1.5 py-px text-eyebrow"
+          :class="
+            tone === 'warning'
+              ? 'border-warning-line bg-warning-soft text-warning'
+              : 'border-border bg-surface text-text-3'
+          "
           >{{ kind }}</span
         >
       </component>

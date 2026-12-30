@@ -6853,9 +6853,16 @@ chip in `--warning` — "Two decisions may disagree" ("Two entries may disagree"
 names is gone" / **Code gone**, "Past its date" / **Expired** — then its facts (11px `--text-4`: "Older: …" and
 "Newer: …" with each entry's title as a text button; the entry's title and the path, "Moved to {path}" after a rename;
 "Expired on {date}"), then **Open** (the entry) and **Dismiss**, whose tooltip says "Sessions stop seeing this flag
-too". The open list ends with **"To fix one, ask a session."** (11px `--text-4`). Without `git` the closed checks line is two such lines from
+too". The open list ends with **"To fix one, ask a session."** (11px `--text-4`). A clash is one row for its two entries;
+**Open** takes the newer. **Open** on a decision goes to the decisions tab, at the entry; on a typed page it opens the
+page in a Markdown pane; an entry that is no longer there says "That entry is gone." under the line (12px `--warning`,
+`role="status"`) and the list is read again. An end date that is no date is not an end that passed: "Its end date
+cannot be read" / **Bad date**, with "Its end date is not a date (YYYY-MM-DD), so it never ends.". The warning chip is
+the shared row's `tone="warning"` (`--warning-line`, `--warning-soft`, `--warning`). Titles and paths are one line each,
+cut with an ellipsis and whole in `title`. Without `git` the closed checks line is two such lines from
 the first paint, the second reading "Missing code is not checked: git is not installed on this computer.". While the check runs:
-"Checking entries…"; when it fails: "Couldn't check the entries."; a dismiss that fails says so in its row. No badge,
+"Checking entries…"; when it fails: "Couldn't check the entries." and a **Try again** text link on the same line; a
+dismiss that fails says so in its row. No badge,
 toast, Needs you row or Activity entry. Keys: `memoryPane.checks.*`.
 
 **Body (scroll, `padding 14px 16px`).**
