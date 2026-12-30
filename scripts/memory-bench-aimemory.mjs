@@ -92,6 +92,16 @@ const NOTES = [
 const stop = (why, next) => new Error(`${why}\nNext: ${next}`)
 const RUN_FETCH = 'run npm run memory:parity -- --fetch'
 
+/** What `--with` can switch on: nothing that is on by default, and nothing that is judged. */
+const CAPTURE_ASSISTANT = 'capture-assistant'
+export const OPTIONS = [CAPTURE_ASSISTANT]
+
+const CAPTURE_NOTE =
+  "ai-memory's assistant capture is switched on (--with capture-assistant), " +
+  'which is not its default, and these numbers are not judged: the server runs with ' +
+  'AI_MEMORY_CAPTURE_ASSISTANT=true and the stop hook with --capture-assistant, which keeps up ' +
+  "to 2 KB of each turn's final reply."
+
 /** What the result says when the history did not come from ai-memory's own automatic import. */
 const BY_HAND =
   'history imported by its own backfill command, run by hand, because its automatic import ' +
@@ -490,7 +500,7 @@ find /data -type f -not -path '/data/models/*' -not -path '/data/.claude/*' \
 // ---- the adapter -------------------------------------------------------------------------------
 
 export async function create(context, deps = {}) {
-  const { workDir, log, now, sessions, pages = [], history: historyWay } = context
+  const { workDir, log, now, sessions, pages = [], history: historyWay, with: option } = context
   const {
     docker = spawnDocker,
     pins = loadPins(),
@@ -501,6 +511,10 @@ export async function create(context, deps = {}) {
   if (historyWay !== undefined && historyWay !== 'by-hand') {
     throw stop(`ai-memory has no history way "${historyWay}"`, 'use --history by-hand or none.')
   }
+  if (option !== undefined && !OPTIONS.includes(option)) {
+    throw stop(`ai-memory has no option "${option}"`, `use --with ${OPTIONS.join(', ')} or none.`)
+  }
+  const keepsReplies = option === CAPTURE_ASSISTANT
   checkPins(pins)
   const modelDir = path.join(cacheDir, pins.model.name)
   await checkModel(pins, modelDir)
@@ -652,6 +666,7 @@ export async function create(context, deps = {}) {
       '--cpu-shares',
       String(CPU_SHARES),
       ...cpuSet(),
+      ...(keepsReplies ? ['--env', 'AI_MEMORY_CAPTURE_ASSISTANT=true'] : []),
       '--mount',
       `type=volume,src=${volume},dst=/data`,
       image
@@ -774,6 +789,7 @@ export async function create(context, deps = {}) {
       ...data
     }
     const command = ['ai-memory', 'hook', '--event', event, '--agent', 'claude-code']
+    if (keepsReplies && event === 'stop') command.push('--capture-assistant')
     return exec(command, { cwd, env: HOOK_ENV, input: JSON.stringify(payload) })
   }
   const starting = (at, source = 'startup') => ({
@@ -900,6 +916,23 @@ export async function create(context, deps = {}) {
     await until(complete, what, next, { ms: 2000, times: 60 })
   }
 
+  /** With the option on, a reply that was not kept would repeat the default under another name. */
+  async function mustHaveReplies(sent) {
+    const gaps = []
+    for (const { id, sessionId, replies } of sent) {
+      if (!replies) continue
+      const args = { session_id: sessionId, kinds: ['stop'], limit: 200 }
+      const { observations = [] } = JSON.parse(await call('memory_read_session_observations', args))
+      const kept = observations.filter((o) => !['', 'stop'].includes((o.body ?? '').trim())).length
+      if (kept < replies) gaps.push(`${id}: kept ${kept} of ${replies} replies`)
+    }
+    if (gaps.length === 0) return
+    throw stop(
+      `ai-memory did not keep the replies although assistant capture is on (${gaps.join('; ')})`,
+      'check `capture_assistant` and `hook --capture-assistant` at the pinned version.'
+    )
+  }
+
   /**
    * A model that does not load is only a warning to ai-memory, which then searches by words alone
    * and would be scored as if that were its best.
@@ -1019,7 +1052,7 @@ export async function create(context, deps = {}) {
     return { json: result.stdout, ms: Number(/__ms (\d+)/.exec(result.stderr)[1]) }
   }
 
-  const notes = [...NOTES]
+  const notes = [...NOTES, ...(keepsReplies ? [CAPTURE_NOTE] : [])]
 
   return {
     version: pins.version,
@@ -1128,7 +1161,8 @@ export async function create(context, deps = {}) {
         const count = (kind) => events.filter((e) => e.event === kind).length
         const prompts = count('user-prompt-submit')
         const tools = count('post-tool-use')
-        playedSent.push({ id: session.id, sessionId: own.sessionId, prompts, tools })
+        const replies = events.filter((e) => e.data.last_assistant_message).length
+        playedSent.push({ id: session.id, sessionId: own.sessionId, prompts, tools, replies })
       }
       lastEnd = written.endedAt
       if (session.end === 'compact') goingOn = { ...own, at: events.at(-1).at }
@@ -1152,6 +1186,7 @@ export async function create(context, deps = {}) {
       }
       // A session cut off in a turn has its events sent by now: all of it must be there.
       await mustHaveStored([...historySent, ...playedSent])
+      if (keepsReplies) await mustHaveReplies(playedSent)
       if (pagesSent) await mustHaveEmbedded(pagesSent)
       // Its own jobs that are due start within a minute of the server.
       await sleep(70_000)
