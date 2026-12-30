@@ -1,0 +1,438 @@
+/**
+ * Memory chapter 6 D-S-1 (spec docs/specs/2026-12-29-memory-safe-store/spec.md, AC-1 and AC-2):
+ * a memory page is written whole or not at all, links, modes and names survive a write, and the
+ * memories Harnu uses are announced for the history that follows. Real files under a tmp dir; a
+ * write is cut short by making `writeFile` stop half way.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+
+vi.mock('electron', () => ({
+  app: { getPath: (): string => realTmpdir(), isPackaged: false, getAppPath: () => process.cwd() },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+
+import {
+  appendMemoryEntry,
+  queryMemory,
+  readMemoryForFolder,
+  regenerateIndex,
+  resolveMemoryLocation,
+  updateRollupPage,
+  writeHandoffPage
+} from '../src/main/mcp/memory-store'
+import { hasSessionDigest, listDigestNames } from '../src/main/mcp/digest-io'
+import { onMemoryNote } from '../src/main/mcp/memory-write-note'
+import {
+  acceptProposal,
+  proposeGlobalPage,
+  rejectProposal,
+  retireGlobalPage
+} from '../src/main/mcp/memory-global-store'
+import {
+  archiveCardFile,
+  createCardFile,
+  deleteCardFile,
+  replaceCardBodyCore,
+  restoreCardFile,
+  writeCardFields
+} from '../src/main/roadmap-ipc'
+import { realTmpdir } from './helpers/tmp'
+
+const NOW = Date.parse('2026-11-02T10:00:00Z')
+const SESSION = 'sessions/2026-11-02-abcdef12'
+/** A temporary file as a write that died with the process would leave it. */
+const LEFTOVER = '.decisions.md.4242.0f8fad5b-d9cb-469f-a165-70867728950e.tmp'
+
+let root: string
+let dir: string
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-atomic-'))
+  dir = path.join(root, 'memory')
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await fs.rm(root, { recursive: true, force: true })
+})
+
+async function append(page: string, entry: string, extra: Record<string, unknown> = {}) {
+  return appendMemoryEntry({
+    memoryDir: dir,
+    page,
+    entry,
+    author: 'agent',
+    now: NOW,
+    ...extra
+  })
+}
+
+const read = (file: string): Promise<string> => fs.readFile(path.join(dir, file), 'utf8')
+
+/** Every file under `at`, relative and sorted. */
+async function filesUnder(at: string): Promise<string[]> {
+  const entries = await fs.readdir(at, { recursive: true, withFileTypes: true })
+  return entries
+    .filter((e) => !e.isDirectory())
+    .map((e) => path.relative(at, path.join(e.parentPath, e.name)))
+    .sort()
+}
+
+const temps = async (at: string): Promise<string[]> =>
+  (await filesUnder(at)).filter((f) => f.endsWith('.tmp'))
+
+/** The next write of a file whose name holds `name` stops half way, as on a full disk. */
+function failHalfWay(name: string): void {
+  const real = fs.writeFile.bind(fs)
+  vi.spyOn(fs, 'writeFile').mockImplementation(async (file, data, options) => {
+    if (!path.basename(String(file)).includes(name)) return real(file, data, options)
+    const text = String(data)
+    await real(file, text.slice(0, Math.floor(text.length / 2)), options)
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+  })
+}
+
+describe('AC-1', () => {
+  it('a failed write keeps the old page', async () => {
+    await append('decisions', '## Poll every minute')
+    await append(SESSION, 'first half of the day')
+    const decisions = await read('decisions.md')
+    const session = await read(`${SESSION}.md`)
+    const index = await read('index.md')
+
+    failHalfWay('decisions.md')
+    await expect(append('decisions', '## Wake on events')).rejects.toThrow('ENOSPC')
+    vi.restoreAllMocks()
+    expect(await read('decisions.md')).toBe(decisions)
+
+    failHalfWay('abcdef12.md')
+    await expect(append(SESSION, 'second half')).rejects.toThrow('ENOSPC')
+    vi.restoreAllMocks()
+    expect(await read(`${SESSION}.md`)).toBe(session)
+
+    failHalfWay('index.md')
+    await expect(regenerateIndex(dir, NOW)).rejects.toThrow('ENOSPC')
+    vi.restoreAllMocks()
+    expect(await read('index.md')).toBe(index)
+
+    expect(await temps(dir)).toEqual([])
+  })
+
+  it('a new page that fails half way is no page at all', async () => {
+    await append('decisions', '## Seed')
+    const before = await filesUnder(dir)
+
+    failHalfWay('2026-11-02-abcdef12.md')
+    await expect(append(SESSION, 'a digest')).rejects.toThrow('ENOSPC')
+    vi.restoreAllMocks()
+
+    failHalfWay('gotcha-')
+    await expect(
+      append('pages/gotcha-new', 'it bites', { title: 'Sharp edge', evidence: ['[[decisions]]'] })
+    ).rejects.toThrow('ENOSPC')
+    vi.restoreAllMocks()
+
+    expect(await filesUnder(dir)).toEqual(before)
+  })
+
+  it('a scaffold that fails half way leaves no half page', async () => {
+    failHalfWay('decisions.md')
+    await expect(append('hot', 'where we are')).rejects.toThrow('ENOSPC')
+    vi.restoreAllMocks()
+    expect((await filesUnder(dir)).filter((f) => f.includes('decisions'))).toEqual([])
+  })
+
+  it('a card write that fails half way keeps the old card', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    await createCardFile(folder, 'T1-card', '---\nid: T1\nstatus: backlog\n---\nbody\n')
+    const file = path.join(folder, '.harnu', 'memory', 'roadmap', 'T1-card.md')
+    const before = await fs.readFile(file, 'utf8')
+
+    failHalfWay('T1-card.md')
+    expect(await writeCardFields(folder, 'T1-card', { status: 'ready' })).toMatchObject({
+      ok: false
+    })
+    expect((await createCardFile(folder, 'T2-card', '---\nid: T2\n---\nbody')).ok).toBe(true)
+    vi.restoreAllMocks()
+
+    failHalfWay('T3-card.md')
+    expect((await createCardFile(folder, 'T3-card', '---\nid: T3\n---\nbody')).ok).toBe(false)
+    vi.restoreAllMocks()
+
+    expect(await fs.readFile(file, 'utf8')).toBe(before)
+    expect((await fs.readdir(path.dirname(file))).sort()).toEqual(['T1-card.md', 'T2-card.md'])
+  })
+
+  it('a temporary file never shows, and an old one is removed by the next write there', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    const { memoryDir } = await resolveMemoryLocation(folder)
+    dir = memoryDir
+    await append('decisions', '## Poll every minute')
+    const young = path.join(dir, 'sessions', `.${path.basename(SESSION)}.md.7.${uuid(1)}.tmp`)
+    const old = path.join(dir, LEFTOVER)
+    const operators = path.join(dir, '.notes.tmp')
+    await fs.writeFile(young, 'UNSEEN half digest')
+    await fs.writeFile(old, 'UNSEEN half page')
+    await fs.writeFile(operators, 'mine')
+    const hourAgo = new Date(Date.now() - 2 * 3_600_000)
+    await fs.utimes(old, hourAgo, hourAgo)
+    await fs.utimes(operators, hourAgo, hourAgo)
+
+    await regenerateIndex(dir, NOW)
+    expect(await read('index.md')).not.toContain('tmp')
+    expect((await queryMemory(dir, 'UNSEEN')).matches).toEqual([])
+    expect((await readMemoryForFolder(folder)).timeline).toEqual([])
+    expect(await hasSessionDigest(dir, 'abcdef12-0000-0000-0000-000000000000')).toBe(false)
+
+    // The next run of the app: a memory is swept again only after a while.
+    vi.spyOn(Date, 'now').mockReturnValue(NOW + 365 * 86_400_000)
+    await append('decisions', '## Wake on events')
+    await append(SESSION, 'a digest')
+    const left = await temps(dir)
+    expect(left).not.toContain(LEFTOVER)
+    expect(left).toContain('.notes.tmp')
+  })
+})
+
+/** A UUID nobody else has, built at run time. */
+function uuid(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+}
+
+/** `dir/file` replaced by a link to `root/elsewhere/<name>`, holding what the file held. */
+async function linkAway(file: string): Promise<string> {
+  const at = path.join(dir, file)
+  const target = path.join(root, 'elsewhere', file.replace(/\//g, '-'))
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  await fs.rename(at, target)
+  await fs.symlink(path.relative(path.dirname(at), target), at)
+  return target
+}
+
+const isLink = async (file: string): Promise<boolean> =>
+  (await fs.lstat(path.join(dir, file))).isSymbolicLink()
+
+const modeOf = async (file: string): Promise<number> => (await fs.stat(file)).mode & 0o777
+
+describe('AC-2', () => {
+  it('links, modes and names survive', async () => {
+    await append('decisions', '## Poll every minute')
+    await append(SESSION, 'first half')
+    await writeHandoffPage({ memoryDir: dir, now: NOW, build: () => '# hot\n' })
+
+    const pages = ['decisions.md', `${SESSION}.md`, 'hot.md', 'index.md']
+    const targets: string[] = []
+    for (const page of pages) {
+      const target = await linkAway(page)
+      await fs.chmod(target, 0o600)
+      targets.push(target)
+    }
+
+    await append('decisions', '## Wake on events')
+    await append(SESSION, 'second half')
+    await writeHandoffPage({ memoryDir: dir, now: NOW, build: () => '# hot again\n' })
+
+    for (const page of pages) expect(await isLink(page), page).toBe(true)
+    for (const target of targets) expect(await modeOf(target), target).toBe(0o600)
+    expect(await fs.readFile(targets[0], 'utf8')).toContain('## Wake on events')
+    expect(await fs.readFile(targets[1], 'utf8')).toContain('second half')
+    expect(await fs.readFile(targets[2], 'utf8')).toBe('# hot again\n')
+    expect(await temps(root)).toEqual([])
+  })
+
+  it('a link to a page not made yet is written through, not replaced', async () => {
+    await append('decisions', '## Seed')
+    const target = path.join(root, 'elsewhere', 'digest.md')
+    await fs.mkdir(path.dirname(target))
+    await fs.symlink(target, path.join(dir, `${SESSION}.md`))
+
+    await append(SESSION, 'through the link')
+
+    expect(await isLink(`${SESSION}.md`)).toBe(true)
+    expect(await fs.readFile(target, 'utf8')).toContain('through the link')
+  })
+
+  it('a card keeps its link and mode, through a field and a body write', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    await createCardFile(folder, 'T1-card', '---\nid: T1\nstatus: backlog\n---\nbody\n')
+    dir = path.join(folder, '.harnu', 'memory')
+    const target = await linkAway('roadmap/T1-card.md')
+    await fs.chmod(target, 0o600)
+
+    await writeCardFields(folder, 'T1-card', { status: 'ready' })
+    await replaceCardBodyCore(folder, 'T1-card', 'a new body')
+    await append('roadmap/T1-card', 'a note')
+
+    expect(await isLink('roadmap/T1-card.md')).toBe(true)
+    expect(await modeOf(target)).toBe(0o600)
+    const card = await fs.readFile(target, 'utf8')
+    expect(card).toContain('status: ready')
+    expect(card).toContain('a new body')
+    expect(card).toContain('a note')
+  })
+
+  it('a rollup page keeps its mode', async () => {
+    await append('decisions', '## Seed')
+    await updateRollupPage(dir, '2026-W44', () => 'one\n')
+    const file = path.join(dir, 'sessions', 'rollup-2026-W44.md')
+    await fs.chmod(file, 0o600)
+    await updateRollupPage(dir, '2026-W44', () => 'two\n')
+    expect(await modeOf(file)).toBe(0o600)
+  })
+
+  for (const links of ['with', 'without'] as const) {
+    it(`two typed pages of one title never replace each other, ${links} hard links`, async () => {
+      if (links === 'without') {
+        vi.spyOn(fs, 'link').mockRejectedValue(
+          Object.assign(new Error('EPERM: no hard links here'), { code: 'EPERM' })
+        )
+      }
+      await append('decisions', '## Seed')
+      // A file the index of names does not know of yet: only the create itself can see it.
+      await fs.mkdir(path.join(dir, 'pages'), { recursive: true })
+      const readdir = fs.readdir.bind(fs)
+      const typed = (body: string) =>
+        append('pages/gotcha-new', body, { title: 'Sharp edge', evidence: ['[[decisions]]'] })
+      const first = await typed('first body')
+      vi.spyOn(fs, 'readdir').mockImplementation((async (at: string, options?: object) =>
+        String(at).endsWith('pages') ? [] : readdir(at, options as never)) as typeof fs.readdir)
+      const second = await typed('second body')
+      vi.restoreAllMocks()
+
+      if (!first.ok || !second.ok) throw new Error('setup')
+      expect(second.file).not.toBe(first.file)
+      expect(await read(first.file)).toContain('first body')
+      expect(await read(second.file)).toContain('second body')
+      expect(await temps(dir)).toEqual([])
+    })
+  }
+
+  it('a 0-byte digest page does not count as a digest, and the next write fills it', async () => {
+    const id = 'abcdef12-0000-0000-0000-000000000000'
+    await append('decisions', '## Seed')
+    await fs.writeFile(path.join(dir, `${SESSION}.md`), '')
+    expect(await hasSessionDigest(dir, id)).toBe(false)
+    expect(await listDigestNames(dir)).toEqual([])
+
+    await append(SESSION, 'a digest at last')
+    expect(await hasSessionDigest(dir, id)).toBe(true)
+    expect(await listDigestNames(dir)).toEqual(['2026-11-02-abcdef12.md'])
+  })
+})
+
+describe('the notes the history listens to', () => {
+  let resolved: string[]
+  let written: string[]
+  let off: () => void
+
+  beforeEach(() => {
+    resolved = []
+    written = []
+    off = onMemoryNote({ resolved: (d) => resolved.push(d), written: (d) => written.push(d) })
+  })
+  afterEach(() => off())
+
+  /** `run` tells of exactly the memory `at`. */
+  async function notes(at: string, run: () => Promise<unknown>): Promise<void> {
+    written.length = 0
+    await run()
+    expect([...new Set(written)]).toEqual([at])
+  }
+
+  it('a memory is told of once, when it is first resolved, to a late listener too', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    const { memoryDir } = await resolveMemoryLocation(folder)
+    await resolveMemoryLocation(folder)
+    expect(resolved.filter((d) => d === memoryDir)).toEqual([memoryDir])
+
+    const late: string[] = []
+    onMemoryNote({ resolved: (d) => late.push(d) })()
+    expect(late).toContain(memoryDir)
+  })
+
+  it('the memory store tells of every page write, and of none that failed', async () => {
+    await notes(dir, () => append('decisions', '## One'))
+    await notes(dir, () => append(SESSION, 'a digest'))
+    await notes(dir, () =>
+      append('pages/gotcha-new', 'it bites', { title: 'Sharp edge', evidence: ['[[decisions]]'] })
+    )
+    await notes(dir, () => writeHandoffPage({ memoryDir: dir, now: NOW, build: () => '# hot\n' }))
+    await notes(dir, () => updateRollupPage(dir, '2026-W44', () => 'week\n'))
+
+    written.length = 0
+    await writeHandoffPage({ memoryDir: dir, now: NOW, build: () => null })
+    failHalfWay('decisions.md')
+    await expect(append('decisions', '## Two')).rejects.toThrow('ENOSPC')
+    expect(written).toEqual([])
+  })
+
+  it('the card writer tells of each write, removal and restore', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    const at = path.join(folder, '.harnu', 'memory')
+    await notes(at, () => createCardFile(folder, 'T1-card', '---\nid: T1\n---\nbody\n'))
+    await notes(at, () => writeCardFields(folder, 'T1-card', { status: 'ready' }))
+    await notes(at, () => replaceCardBodyCore(folder, 'T1-card', 'a new body'))
+    await notes(at, () => archiveCardFile(folder, 'T1-card'))
+    await notes(at, () => restoreCardFile(folder, 'T1-card'))
+    await notes(at, () => deleteCardFile(folder, 'T1-card'))
+  })
+
+  it('the global store tells of a proposal, a reject, an accept and a retire', async () => {
+    const home = path.join(root, 'home')
+    const global = path.join(home, '.harnu', 'memory')
+    const checkout = path.join(root, 'repo')
+    await fs.mkdir(checkout, { recursive: true })
+    await fs.mkdir(home, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: checkout })
+    const memoryDir = path.join(checkout, '.harnu', 'memory')
+    const propose = async (title: string): Promise<string> => {
+      const made = await appendMemoryEntry({
+        memoryDir,
+        page: 'pages/rule-new',
+        entry: 'Write the whole file, then rename it.',
+        author: 'agent',
+        title,
+        evidence: ['[[decisions]]'],
+        now: NOW
+      })
+      if (!made.ok) throw new Error(made.detail)
+      written.length = 0
+      const res = await proposeGlobalPage(global, {
+        page: made.page,
+        memoryDir,
+        checkout,
+        home,
+        proposedBy: 'agent',
+        now: new Date(NOW)
+      })
+      if (!res.ok) throw new Error(res.detail)
+      return res.proposalId
+    }
+
+    let id = ''
+    const proposed = async (title: string): Promise<void> => {
+      id = await propose(title)
+      expect([...new Set(written)]).toEqual([global])
+    }
+    await proposed('Atomic writes')
+    await notes(global, () => rejectProposal(global, id))
+    await proposed('Rename last')
+    let page = ''
+    await notes(global, async () => {
+      const res = await acceptProposal(global, id, { now: new Date(NOW), home })
+      if (!res.ok) throw new Error(res.detail)
+      page = res.page
+    })
+    await notes(global, () => retireGlobalPage(global, page))
+  })
+})
