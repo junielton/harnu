@@ -62,6 +62,12 @@ const CANNOT_TELL =
   'Harnu could not find out whether Codex CLI trusts this folder, so it did not start the session. ' +
   'Try again. A read-only session starts as it is.'
 
+const PARTLY = (left: string[]): string =>
+  "Codex CLI's settings trust only a part of the .codex folders that count here, so Harnu did not start a session " +
+  "that can write. To start it, trust the rest too: in Codex CLI's config.toml, " +
+  `${left.map((folder) => `[projects.${tomlString(folder)}]`).join(' and ')} needs trust_level = "trusted". ` +
+  'A read-only session starts as it is.'
+
 /** An answer nobody has seen before. */
 class Unclear extends Error {
   override name = 'Unclear'
@@ -88,8 +94,15 @@ function listIn(answer: unknown): TrustList {
   )
 }
 
-/** For each `.codex` folder that counts here: why Codex leaves its settings out, or null. */
-function projectLayers(answer: unknown): Array<string | null> {
+interface ProjectLayer {
+  /** The folder whose `.codex` it is, when Codex says so. */
+  folder: string | null
+  /** Why Codex leaves its settings out, or null. */
+  why: string | null
+}
+
+/** The `.codex` folders that count here. */
+function projectLayers(answer: unknown): ProjectLayer[] {
   const layers = isTable(answer) ? answer.layers : undefined
   if (!Array.isArray(layers)) throw unclear()
   return layers.flatMap((layer: unknown) => {
@@ -97,7 +110,8 @@ function projectLayers(answer: unknown): Array<string | null> {
     if (layer.name.type !== 'project') return []
     const why = layer.disabledReason ?? null
     if (why !== null && typeof why !== 'string') throw unclear()
-    return [why]
+    const at = layer.name.dotCodexFolder
+    return [{ folder: typeof at === 'string' && isAbsolute(at) ? dirname(at) : null, why }]
   })
 }
 
@@ -184,8 +198,9 @@ function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): 
    */
   async function project(cwd: string): Promise<string | null> {
     await write({})
-    const [why] = projectLayers(await read(cwd))
-    if (why === undefined) return saved(cwd)
+    const [layer] = projectLayers(await read(cwd))
+    if (!layer) return saved(cwd)
+    const { why } = layer
     const named = why && ADD_TO_TRUST.exec(why)?.[1]
     // Running codex in the folder itself asks about the right project too.
     return named && isAbsolute(named) ? named : cwd
@@ -211,7 +226,7 @@ const FOLDER = /^trust-[0-9a-f]{8}$/
 async function expected({ read, says, saved }: Questions, control: string): Promise<boolean> {
   try {
     const layers = projectLayers(await read(control))
-    if (layers.length !== 1 || layers[0] === null) return false
+    if (layers.length !== 1 || layers[0].why === null) return false
     return (await says(control)) === 'unknown' && (await saved(control)) === control
   } catch (err) {
     if (err instanceof Unclear) return false
@@ -226,10 +241,14 @@ async function verdict(
 ): Promise<string | undefined> {
   const { cwd, list } = o
   const layers = projectLayers(await to.read(cwd))
-  const loaded = layers.filter((why) => why === null).length
-  if (layers.length > 0 && loaded === layers.length) return undefined
-  // Asking on would load the settings of the part that is trusted.
-  if (loaded > 0) throw unclear()
+  const left = layers.filter(({ why }) => why !== null)
+  if (layers.length > 0 && left.length === 0) return undefined
+  if (left.length < layers.length) {
+    // Asking on would load the settings of the part that is trusted.
+    const folders = left.flatMap(({ folder }) => folder ?? [])
+    if (folders.length < left.length) throw unclear()
+    return PARTLY(folders)
+  }
   const said = await to.says(cwd)
   if (said === 'trusted') {
     if (layers.length > 0) throw unclear()
