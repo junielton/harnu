@@ -131,7 +131,8 @@ describe('Codex CLI contract', () => {
       'fork-leaves-source',
       'instructions-beside-codex',
       'own-instructions-replaced',
-      'start-trusts-the-folder'
+      'start-trusts-the-folder',
+      'one-writer'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F5')
