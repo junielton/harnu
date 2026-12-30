@@ -9,7 +9,7 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { lockPath, main } from '../scripts/memory-bench-parity.mjs'
 import { median } from '../scripts/memory-bench-score.mjs'
@@ -766,6 +766,28 @@ describe('the parity runner', () => {
     writeFileSync(lockFile, '999999999')
     await main(args, deps)
     expect(existsSync(lockFile)).toBe(false)
+  })
+
+  it('refuses a second run while one goes on, in whichever folder the lock is', async () => {
+    const lockDir = tmp()
+    let began = (): void => {}
+    let release = (): void => {}
+    const started = new Promise<void>((done) => (began = done))
+    const going = new Promise<void>((done) => (release = done))
+    const first = fake({ over: { nextStart: () => (began(), going) } })
+    const second = fake()
+    const args = ['--tool', 'harnu', '--set', writeSet(), '--pages', '6']
+    const deps = { log: quiet, print: quiet, lockDir }
+    const running = main(args, { ...deps, load: first.load })
+    await Promise.race([started, running])
+    await expect(main(args, { ...deps, load: second.load })).rejects.toThrow(/another run/)
+    expect(second.calls).toEqual([])
+    release()
+    await running
+    expect(existsSync(lockPath(lockDir))).toBe(false)
+    // The same file name in the folder handed in; with none, the place every real run shares.
+    expect(lockPath(lockDir)).toBe(join(lockDir, basename(lockPath())))
+    if (process.platform !== 'win32') expect(dirname(lockPath())).toBe('/tmp')
   })
 
   it('opens the shell before closing with --shell, and downloads only on --fetch', async () => {

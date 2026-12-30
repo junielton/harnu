@@ -276,16 +276,22 @@ for (const name of ['lookup', 'resolve']) dns[name] = () => stop(name)
 dns.promises.lookup = async () => stop('lookup')
 `
     )
+    // A lock folder of the test's own: a comparison run beside it neither stops it nor is stopped.
+    const lockDir = join(box, 'lock-dir')
+    mkdirSync(lockDir)
+    const mine = lockPath(lockDir)
     const driver = join(box, 'run.mjs')
     writeFileSync(
       driver,
       `import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { lockPath, main } from ${JSON.stringify(join(ROOT, 'scripts/memory-bench-parity.mjs'))}
-// The lock at its real place: nothing is injected.
-const held = () => existsSync(lockPath()) && readFileSync(lockPath(), 'utf8') === String(process.pid)
+// Only the lock's folder is handed in: the runner names the file and takes it as in any run.
+const lockDir = ${JSON.stringify(lockDir)}
+const mine = lockPath(lockDir)
+const held = () => existsSync(mine) && readFileSync(mine, 'utf8') === String(process.pid)
 const seen = []
 const argv = process.argv.slice(2)
-const deps = { log: (message) => (seen.push(held()), console.error(message)) }
+const deps = { lockDir, log: (message) => (seen.push(held()), console.error(message)) }
 if (argv[0] === '--fail') {
   argv.shift()
   deps.load = async () => ({
@@ -400,16 +406,13 @@ try {
         if (/^(open|openat|openat2|creat)$/.test(name) || writes) {
           touched.push(...whole.filter((p) => inside(p, forbidden)))
         }
-        // The one write outside the work folder the run does not ask for: its lock.
-        const outside = (p: string): boolean =>
-          p.startsWith('/') && !inside(p, allowed) && p !== lockPath()
-        if (writes) written.push(...whole.filter(outside))
+        if (writes) written.push(...whole.filter((p) => p.startsWith('/') && !inside(p, allowed)))
       }
       expect(touched).toEqual([])
       expect(written).toEqual([])
       const locked = readFileSync(trace, 'utf8')
         .split('\n')
-        .filter((line) => line.includes(`"${lockPath()}"`))
+        .filter((line) => line.includes(`"${mine}"`))
       expect(locked.some((line) => /O_CREAT\|O_EXCL/.test(line))).toBe(true)
       expect(locked.some((line) => /unlink/.test(line))).toBe(true)
       // The trace was read: the runs' own writes are in it.
