@@ -443,7 +443,12 @@ export function openCodexSession(
     const opened = await keepingOwn()
     // Only a new thread saves trust. Last before the start, so little can change in between.
     if (forkId === undefined && resumeId === undefined) {
-      await deps.mayStart({ cwd: req.cwd, posture: req.posture, config: ownConfig })
+      await deps.mayStart({
+        cwd: req.cwd,
+        posture: req.posture,
+        config: ownConfig,
+        configOfUser: () => client.request('config/read', { cwd: '/', includeLayers: true })
+      })
     }
     if (forkId !== undefined) return forkThread(opened, forkId)
     if (resumeId === undefined) {

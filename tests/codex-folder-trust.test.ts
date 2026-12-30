@@ -335,8 +335,10 @@ describe('a new session that could write', () => {
     async (_, names, reasons) => {
       const repo = dir('repo', '.codex', 'pkg/.codex', 'mid/.codex')
       const cwd = join(repo, 'pkg')
-      world.folders.set(cwd, { project: repo, codex: true })
       const at = reasons.length === 2 ? ['.', 'pkg'] : ['.', 'mid', 'pkg']
+      // The operator's Codex sees the same folders.
+      const above = at.filter((n) => n !== 'pkg').map((n) => join(repo, n))
+      world.folders.set(cwd, { project: repo, codex: true, above })
       world.twist = (c, a) =>
         c.method === 'config/read' && c.params.cwd === cwd
           ? {
@@ -386,6 +388,7 @@ describe('a new session that could write', () => {
     expect(starts()).toBe(1)
     await adapter.release({ harnuSessionId: 'row-1' })
     mkdirSync(join(home, '.git'))
+    writeFileSync(join(home, '.git/HEAD'), 'ref: refs/heads/main\n')
     expect(await refusal(launch(home))).toMatch(RUN_CODEX)
     expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
   })
@@ -557,6 +560,7 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
       await adapter.release({ harnuSessionId: 'row-1' })
     }
     expect(starts()).toBe(2)
+    expect(wrote.filter((w) => w.includes('project_root_markers'))).toEqual([])
   })
 
   it.each([[[]], [['config']], [['objects', 'refs']]])(
