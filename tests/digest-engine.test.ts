@@ -1065,6 +1065,10 @@ describe('brief pages: a short session leaves a digest too', () => {
       const s = await w.session(sid(1), scheduled)
       expect(await w.orphans([s])).toMatchObject({ done: 1, total: 1 })
       expect(header(await w.page(sid(1)))).not.toContain('brief')
+      // A command that only reads is no commit, read or not.
+      const read = await w.session(sid(2), { command: 'git merge-base main HEAD' })
+      expect(await w.orphans([read])).toMatchObject({ done: 1, total: 1 })
+      expect(header(await w.page(sid(2)))).toContain(' · brief · ')
     } finally {
       await w.done()
     }
