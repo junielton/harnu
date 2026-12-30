@@ -1835,7 +1835,9 @@ export async function queryMemory(
     const lists: RankedList[] = []
     for (const search of searches) {
       await turn()
-      lists.push(rankList(await rankInput(search, QUERY_LIMIT_MAX)))
+      // The merge takes the successor step, once: a list's ranks are those without it.
+      const input = await rankInput(search, QUERY_LIMIT_MAX)
+      lists.push(rankList({ ...input, successorOf: undefined }))
     }
     ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, main.missingOf, successorOf)
   }
