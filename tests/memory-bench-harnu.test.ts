@@ -17,6 +17,8 @@ import { userInfo } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { create, quotesOf } from '../scripts/memory-bench-harnu.mjs'
+import { makeFiller } from '../scripts/memory-bench-filler.mjs'
+import { lockPath } from '../scripts/memory-bench-parity.mjs'
 import { loadSet, sessionUuid } from '../scripts/memory-bench-corpus.mjs'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -52,6 +54,23 @@ type Question = { id: string; ask: string; gold: string; text: string }
 type Page = { page: string }
 type Result = { ms?: unknown; metrics: Record<string, unknown>; [key: string]: unknown }
 const byAge = <T extends Line>(lines: T[]): T[] => [...lines].sort((a, b) => b.daysAgo - a.daysAgo)
+
+/** An adapter over the seed set, with something of the app replaced. */
+async function overSeed(plant: object = {}) {
+  const set = await loadSet(SEED)
+  const adapter = await create(
+    {
+      workDir: tmp(),
+      codeDir: ROOT,
+      log: () => {},
+      now: Date.now(),
+      sessions: set.sessions,
+      pages: set.pages
+    },
+    plant
+  )
+  return { set, adapter }
+}
 
 describe('the Harnu adapter', () => {
   it('answers as the app does and catches up only at the next start', async () => {
@@ -149,6 +168,51 @@ describe('the Harnu adapter', () => {
     expect(process.env.HOME).toBe(env.HOME)
   }, 300_000)
 
+  it('files each digest under the day of its session', async () => {
+    const { set, adapter } = await overSeed()
+    try {
+      const session = set.sessions.find((s: Line) => s.id === 'frost-fix') as Line
+      expect(session.daysAgo).toBeGreaterThan(1)
+      await adapter.playSession(session)
+      const { memoryDir } = await adapter.app.resolveMemoryLocation(adapter.repo)
+      const [page] = readdirSync(join(memoryDir, 'sessions'))
+      const { startedAt, endedAt } = adapter.played
+      const days = [startedAt, endedAt].map((at) => adapter.app.localDate(new Date(at).getTime()))
+      expect(days).toContain(page.slice(0, 10))
+    } finally {
+      await adapter.close()
+    }
+  }, 120_000)
+
+  it('counts what an agent must read to reach the text of the big page', async () => {
+    const { set, adapter } = await overSeed()
+    try {
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+      const small = byAge(set.pages as Line[]).filter((p) => !('supersedes' in p))
+      await adapter.seedPages(small.filter((p) => !('contradicts' in p)).slice(0, 2))
+      expect(await adapter.cost()).not.toHaveProperty('readPageNext')
+
+      const big = makeFiller(set, 5).find((p: Line) => p.id === 'big')
+      await adapter.seedPages([big])
+      const tool = adapter.app.WIRED_TOOLS.find((t: { name: string }) => t.name === 'memory_read')
+      const read = async (more: object): Promise<string> => {
+        const args = { folder: adapter.repo, page: `pages/${big.kind}-big`, ...more }
+        const ctx = { folder: adapter.repo, folders: [], denyFolders: [] }
+        return (await tool.handler(tool.inputSchema.parse(args), ctx)).content[0].text
+      }
+      const first = await read({})
+      // The default window stops before the body: front matter only.
+      expect(first).not.toContain(big.body.slice(0, 40))
+      const second = await read({ from_line: JSON.parse(first).nextLine })
+      expect(second).toContain(big.body.slice(0, 40))
+      const cost = await adapter.cost()
+      expect(cost.readPage).toBe(first.length)
+      expect(cost.readPageNext).toBe(second.length)
+    } finally {
+      await adapter.close()
+    }
+  }, 120_000)
+
   it('reads prompts, their replies and commands as quotes, on a checkout with and without them', () => {
     expect(quotesOf({ prompts: [{ text: 'a' }, { text: 'b' }] })).toEqual(['a', 'b'])
     expect(
@@ -215,10 +279,31 @@ dns.promises.lookup = async () => stop('lookup')
     const driver = join(box, 'run.mjs')
     writeFileSync(
       driver,
-      `import { main } from ${JSON.stringify(join(ROOT, 'scripts/memory-bench-parity.mjs'))}
-await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock'))} })
+      `import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { lockPath, main } from ${JSON.stringify(join(ROOT, 'scripts/memory-bench-parity.mjs'))}
+// The lock at its real place: nothing is injected.
+const held = () => existsSync(lockPath()) && readFileSync(lockPath(), 'utf8') === String(process.pid)
+const seen = []
+const argv = process.argv.slice(2)
+const deps = { log: (message) => (seen.push(held()), console.error(message)) }
+if (argv[0] === '--fail') {
+  argv.shift()
+  deps.load = async () => ({
+    create: async () => {
+      seen.push(held())
+      throw new Error('planted failure')
+    }
+  })
+}
+try {
+  await main(argv, deps)
+} finally {
+  writeFileSync(${JSON.stringify(join(box, 'lock.json'))}, JSON.stringify({ seen, left: held() }))
+}
 `
     )
+    const lockSeen = (): { seen: boolean[]; left: boolean } =>
+      JSON.parse(readFileSync(join(box, 'lock.json'), 'utf8'))
 
     const ran = (program: string, args: string[]): boolean =>
       spawnSync(program, args, { stdio: 'ignore' }).status === 0
@@ -227,11 +312,12 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
     const traced = ran('strace', ['-f', '-qq', '-o', '/dev/null', 'true'])
     const pages = readFileSync(join(PUBLIC, 'pages.jsonl'), 'utf8').trim().split('\n').length + 20
 
-    const run = async (name: string, strace: boolean): Promise<Result> => {
+    const run = async (name: string, strace: boolean, fail: string[] = []): Promise<Result> => {
       const file = join(out, `${name}.json`)
       let argv = [
         process.execPath,
         driver,
+        ...fail,
         ...['--tool', 'harnu', '--set', 'public', '--pages', String(pages), '--out', file]
       ]
       if (strace && traced) {
@@ -275,7 +361,14 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
     }
 
     const first = await run('first', true)
+    // Held while the run goes on, and gone once it ends.
+    expect(lockSeen().seen).toContain(true)
+    expect(lockSeen().left).toBe(false)
     const second = await run('second', false)
+    // Gone too when the run fails.
+    await expect(run('failed', false, ['--fail'])).rejects.toThrow(/planted failure/)
+    expect(lockSeen()).toEqual({ seen: [true], left: false })
+    expect(existsSync(join(out, 'failed.json'))).toBe(false)
     expect(butForMs(second)).toEqual(butForMs(first))
     expect(Object.keys(first.metrics).length).toBeGreaterThan(10)
 
@@ -307,10 +400,18 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
         if (/^(open|openat|openat2|creat)$/.test(name) || writes) {
           touched.push(...whole.filter((p) => inside(p, forbidden)))
         }
-        if (writes) written.push(...whole.filter((p) => p.startsWith('/') && !inside(p, allowed)))
+        // The one write outside the work folder the run does not ask for: its lock.
+        const outside = (p: string): boolean =>
+          p.startsWith('/') && !inside(p, allowed) && p !== lockPath()
+        if (writes) written.push(...whole.filter(outside))
       }
       expect(touched).toEqual([])
       expect(written).toEqual([])
+      const locked = readFileSync(trace, 'utf8')
+        .split('\n')
+        .filter((line) => line.includes(`"${lockPath()}"`))
+      expect(locked.some((line) => /O_CREAT\|O_EXCL/.test(line))).toBe(true)
+      expect(locked.some((line) => /unlink/.test(line))).toBe(true)
       // The trace was read: the runs' own writes are in it.
       expect(readFileSync(trace, 'utf8')).toContain(runTmp)
     }
@@ -327,4 +428,98 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
       create({ ...context, workDir: fake }, { realHome: join(fake, 'me') })
     ).rejects.toThrow(/real home/)
   }, 900_000)
+})
+
+// What the app does when something of it breaks: it answers with less, and says so only in a field
+// of the answer or in a log. A run that scored that would call a broken part a miss.
+describe('the Harnu adapter: a failure is never a miss', () => {
+  type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
+  const state = { broken: false }
+  const fail = (): never => {
+    throw new Error('planted')
+  }
+  /** The app with one tool's handler replaced once `state.broken` is set. */
+  const withTool = (name: string, instead: (answer: Any) => Any) => (app: Any) => ({
+    ...app,
+    WIRED_TOOLS: app.WIRED_TOOLS.map((tool: Any) =>
+      tool.name !== name
+        ? tool
+        : {
+            ...tool,
+            handler: async (...args: Any[]) => {
+              const answer = await tool.handler(...args)
+              return state.broken ? instead(answer) : answer
+            }
+          }
+    )
+  })
+  const changed = (change: object) => (answer: Any) => {
+    const body = { ...JSON.parse(answer.content[0].text), ...change }
+    return { ...answer, content: [{ type: 'text', text: JSON.stringify(body) }] }
+  }
+
+  async function run(plant: object, work: (adapter: Any, set: Any) => Promise<void>) {
+    state.broken = false
+    const { set, adapter } = await overSeed(plant)
+    try {
+      await work(adapter, set)
+    } finally {
+      await adapter.close()
+    }
+  }
+
+  it('stops at a search whose prompt search fails', async () => {
+    const index = (deps: Any) => ({
+      ...deps,
+      refusal: (...args: Any[]) => (state.broken ? fail() : deps.refusal(...args))
+    })
+    await run({ index }, async (adapter) => {
+      await adapter.nextStart()
+      await expect(adapter.search('tariff rounding')).resolves.toHaveProperty('units')
+      state.broken = true
+      await expect(adapter.search('tariff rounding')).rejects.toThrow(/promptIndex "unavailable"/)
+    })
+  }, 120_000)
+
+  it('stops at a search whose link index was cut at its time limit', async () => {
+    await run({ app: withTool('memory_query', changed({ graph: 'unavailable' })) }, async (a) => {
+      await a.nextStart()
+      state.broken = true
+      await expect(a.search('tariff rounding')).rejects.toThrow(
+        /link index was cut at its time limit.*quiet machine/
+      )
+    })
+  }, 120_000)
+
+  it('stops at a call that gets no answer in time', async () => {
+    const never = () => new Promise(() => {})
+    const plant = { app: withTool('memory_query', never), callLimitMs: 10_000 }
+    await run(plant, async (adapter) => {
+      await adapter.nextStart()
+      state.broken = true
+      await expect(adapter.search('tariff rounding')).rejects.toThrow(/memory_query.*no answer/)
+    })
+  }, 120_000)
+
+  it('stops at the next start when a digest fails', async () => {
+    const engine = (deps: Any) => ({
+      ...deps,
+      writeDigest: (...args: Any[]) => (state.broken ? fail() : deps.writeDigest(...args))
+    })
+    await run({ engine }, async (adapter, set) => {
+      await adapter.playSession(set.sessions.find((s: Line) => s.id === 'map-import'))
+      state.broken = true
+      await expect(adapter.nextStart()).rejects.toThrow(/digest failed.*planted/)
+    })
+  }, 120_000)
+
+  it('stops when the memory checks never look at the code', async () => {
+    const app = (real: Any) => ({
+      ...real,
+      checkMemory: async () => ({ flags: [], ids: new Map(), codeChecked: false })
+    })
+    await run({ app, checkPauseMs: 1 }, async (adapter) => {
+      await expect(adapter.findings()).rejects.toThrow(/codeChecked/)
+    })
+  }, 120_000)
 })
