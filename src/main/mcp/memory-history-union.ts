@@ -63,6 +63,43 @@ export const words = (text: string): string =>
     .filter(Boolean)
     .join(' ')
 
+/** The lines of a block, each by its words. */
+export const foldedLines = (block: string): string[] => block.split('\n').map(words)
+
+/**
+ * The lines written in `before` (those Harnu writes aside), and how many of them `after` no longer
+ * has. This runs at every snapshot and folding costs time: an append leaves every line as it was,
+ * and nothing is then cut or folded. A line that is not there as it was is looked for by its words,
+ * in the entries that changed: a page that was only reformatted has lost nothing.
+ */
+export function linesLost(
+  before: string,
+  after: string,
+  seed: string,
+  fold: (block: string) => string[] = foldedLines
+): { written: number; lost: number } {
+  const scaffold = new Set(seed.split('\n'))
+  const kept = new Set(after.split('\n'))
+  const written = before
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('>') && !scaffold.has(line))
+  const missing = written.filter((line) => !kept.has(line))
+  if (missing.length === 0) return { written: written.length, lost: 0 }
+
+  const blocksOf = (text: string): string[] => {
+    const { head, entries, tail } = partsOf(text, seed)
+    return [head, ...entries, tail].filter(Boolean)
+  }
+  const had = new Set(blocksOf(before))
+  const changed = new Set(
+    blocksOf(after)
+      .filter((block) => !had.has(block))
+      .flatMap(fold)
+  )
+  const lost = fold(missing.join('\n')).filter((line) => line !== '' && !changed.has(line))
+  return { written: written.length, lost: lost.length }
+}
+
 /** What tells whether a paragraph is in `text`, by its words. */
 function reader(text: string): (paragraph: string) => boolean {
   const lines = new Set(text.split('\n').map(words))
