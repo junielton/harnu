@@ -400,6 +400,63 @@ describe('what never moves the row', () => {
   })
 })
 
+describe('/resume into a session that was quit a moment ago', () => {
+  let gone: () => void
+  let b: ReturnType<typeof script>
+  /** Row 1 is let go of, and its server takes its time; row 2 opens that thread in its terminal. */
+  beforeEach(async () => {
+    await h.adapter.dispose()
+    const stopped = new Promise<void>((r) => (gone = r))
+    h = await codexHarness({}, { stopped: () => stopped })
+    h.codex.on('thread/read', (c) =>
+      c.reply({
+        thread: {
+          id: c.params.threadId,
+          parentThreadId: null,
+          ephemeral: false,
+          status: { type: 'idle' }
+        }
+      })
+    )
+    h.codex.on('thread/resume', (c) => c.reply(h.codex.threadAnswer(String(c.params.threadId))))
+    for (const row of ['row-1', 'row-2']) await h.adapter.launch(launchReq(row, CWD))
+    script(h.codex.started[0]).askCommand(7, 'thr-1')
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    void h.adapter.release({ harnuSessionId: 'row-1' }, 'stop')
+    b = script(h.codex.started[1])
+    b.opened('thr-1')
+    await tick()
+  })
+  afterEach(() => gone())
+
+  it('moves the row at once', () => {
+    expect(h.of('identity.bound').at(-1)).toMatchObject({
+      harnuSessionId: 'row-2',
+      nativeId: 'thr-1'
+    })
+  })
+
+  it('a request is of the row that runs it now, and of no other', async () => {
+    b.askCommand(8, 'thr-1')
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    expect(rows()[1].ref).toEqual({ harnuSessionId: 'row-2', nativeId: 'thr-1' })
+    expect(h.of('approval.resolved').map((e) => e.ref.harnuSessionId)).toEqual(['row-1'])
+    // Also when only the thread is named: the one being let go of has it too.
+    const { requestId } = rows()[1]
+    expect(await h.adapter.answerApproval!({ nativeId: 'thr-1' }, requestId, 'allow-once')).toBe(
+      'allowed'
+    )
+    expect(b.answers()).toEqual([[8, { decision: 'accept' }]])
+  })
+
+  it('no third row opens it, before or after the first server is gone', async () => {
+    const third = h.adapter.resume!({ ...launchReq('row-3', CWD), nativeId: 'thr-1' })
+    gone()
+    await expect(third).rejects.toThrow(/already open/)
+    expect(h.codex.started).toHaveLength(2)
+  })
+})
+
 describe('after a move', () => {
   beforeEach(async () => {
     s.threadStarted('new-1')
