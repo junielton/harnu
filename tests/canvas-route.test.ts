@@ -212,6 +212,40 @@ describe('ends and pills', () => {
   })
 })
 
+describe('a stored label place', () => {
+  const pill = { width: 60, height: 24 }
+  // Two arrows between the same two nodes, 33px apart: their pills cannot both be in the middle.
+  const nodes = [node('a', 0, 0), node('b', 0, 200)]
+  const pair = (second: Partial<RouteArrow> = {}, layout?: 'down'): Record<string, Route> =>
+    route({
+      nodes,
+      arrows: [
+        { ...arrow('a', 'b'), pill },
+        { ...arrow('b', 'a'), pill, ...second }
+      ],
+      ...(layout ? { layout } : {})
+    })
+  const lines = (r: Record<string, Route>): unknown =>
+    Object.values(r).map(({ labelAt: _labelAt, ...line }) => line)
+
+  it('wins over the seven spots, and the other labels keep clear of it', () => {
+    const free = pair()
+    expect(free['a-b'].labelAt).toBe(0.5)
+    expect(free['b-a'].labelAt).not.toBe(0.5)
+
+    const stored = pair({ labelAt: 0.5 })
+    expect(stored['b-a'].labelAt).toBe(0.5)
+    // The first of the file gives way, and no line moves.
+    expect(stored['a-b'].labelAt).not.toBe(0.5)
+    expect(lines(stored)).toEqual(lines(free))
+  })
+
+  it('is kept as it is, off the seven spots and in a board that reads down', () => {
+    expect(pair({ labelAt: 0.91 })['b-a'].labelAt).toBe(0.91)
+    expect(pair({ labelAt: 0 }, 'down')['b-a'].labelAt).toBe(0)
+  })
+})
+
 describe('arrows stay apart (AC-24)', () => {
   const small = (id: string, x: number, y: number): RouteNode => node(id, x, y, 132, 56)
   const nodes = [
