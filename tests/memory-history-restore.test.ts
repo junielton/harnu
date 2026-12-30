@@ -1005,6 +1005,75 @@ describe('all that was ever kept', () => {
   }, 900_000)
 })
 
+// ---- What is held, and what accepting it accepts ------------------------------------------------
+
+const heldPaths = async (dir: string): Promise<string[]> =>
+  (await historyStatus(dir)).held.map((h) => h.path).sort()
+
+describe('a memory whose last pages went', () => {
+  it.each([
+    ['its two first pages', ['decisions.md', 'hot.md'], false],
+    ['its only page, with a card left', ['pages/concept-queue.md'], true]
+  ])('%s: held, whatever their number', async (_, pages, card) => {
+    const { dir } = await newRepo()
+    for (const page of pages) await put(dir, page, `invented text of ${page}\n`)
+    if (card) await put(dir, 'roadmap/T1-card.md', 'a card\n')
+    await put(dir, 'index.md', 'an index\n')
+    await snapshotMemory(dir)
+    for (const page of pages) await fs.rm(path.join(dir, page))
+    await snapshotMemory(dir)
+
+    expect(await heldPaths(dir)).toEqual(pages)
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    for (const page of pages) expect(await read(dir, page)).toBe(`invented text of ${page}\n`)
+  })
+
+  it('cards alone are not pages: their removal is not held', async () => {
+    const { dir } = await newRepo()
+    await put(dir, 'roadmap/T1-card.md', 'a card\n')
+    await snapshotMemory(dir)
+    await fs.rm(path.join(dir, 'roadmap'), { recursive: true })
+    await snapshotMemory(dir)
+
+    expect(await heldPaths(dir)).toEqual([])
+  })
+})
+
+describe('Accept removal accepts what was seen', () => {
+  const lost = ['hot.md', 'notes/latin.md', 'pages/concept-queue.md', 'decisions.md']
+
+  it('accepts nothing once more is held than was shown', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    for (const page of lost) await fs.rm(path.join(dir, page))
+    await snapshotMemory(dir)
+    const { heldToken } = await historyStatus(dir)
+    // One more goes, and no run has seen it yet.
+    await fs.rm(path.join(dir, 'sessions/2026-11-01-abcd1234.md'))
+
+    expect(await acceptRemoval(dir, heldToken)).toBe('confirm')
+    const now = await historyStatus(dir)
+    expect(now.held.map((h) => h.path)).toContain('sessions/2026-11-01-abcd1234.md')
+    expect(now.heldToken).not.toBe(heldToken)
+    for (const page of lost) expect(hgit(dir, 'show', `HEAD:${page}`)).not.toBe('')
+
+    expect(await acceptRemoval(dir, now.heldToken)).toBe('committed')
+    expect(await heldPaths(dir)).toEqual([])
+  })
+
+  it('takes the token of a folder that is gone', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(dir, { recursive: true })
+
+    expect(await acceptRemoval(dir, 'not what was shown')).toBe('confirm')
+    expect(hgit(dir, 'show', 'HEAD:hot.md')).not.toBe('')
+    const { heldToken } = await historyStatus(dir)
+    expect(await acceptRemoval(dir, heldToken)).toBe('committed')
+    expect(await heldPaths(dir)).toEqual([])
+  })
+})
+
 // ---- Nothing is written without a snapshot ----------------------------------------------------
 
 describe('when the snapshot before a restore cannot be made', () => {
@@ -1493,6 +1562,21 @@ describe('others at work during a restore', () => {
     expect(await fs.readdir(outside)).toEqual([])
   })
 
+  it.each([
+    [4, false],
+    [6, true]
+  ])('a restore lock of a live process, %i minutes old, is stale: %s', async (minutes, stale) => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(dir, { recursive: true })
+    const lock = path.join(historyDirFor(dir), 'harnu-restore.lock')
+    await fs.writeFile(lock, `${process.ppid}\n`)
+    const then = new Date(Date.now() - minutes * 60_000)
+    await fs.utimes(lock, then, then)
+
+    expect((await restoreMemory(dir)).ok).toBe(stale)
+  })
+
   it('a restore lock older than ten minutes is nobody’s, whoever has its number', async () => {
     const { dir } = await newRepo()
     const was = await memory(dir)
@@ -1763,7 +1847,17 @@ describe('the IPC doors', () => {
     await fs.rm(path.join(dir, 'roadmap/T1-card.md'))
     await fs.rm(path.join(dir, 'sessions/2026-11-01-abcd1234.md'))
     await fs.rm(path.join(dir, 'hot.md'))
-    expect(await ask('memoryHistory:acceptRemoval', at)).toMatchObject({
+    // Without the token of what was shown, nothing is accepted: the answer shows it.
+    const shown = (await ask('memoryHistory:acceptRemoval', at)) as {
+      token: string
+      would: { path: string; what: string }[]
+    }
+    expect(shown).toMatchObject({ ok: false, why: 'confirm' })
+    expect(shown.would).toContainEqual({ path: 'hot.md', what: 'missing' })
+    expect(await ask('memoryHistory:status', at)).toMatchObject({
+      status: { heldToken: shown.token }
+    })
+    expect(await ask('memoryHistory:acceptRemoval', { ...at, token: shown.token })).toEqual({
       ok: true,
       outcome: 'committed'
     })
