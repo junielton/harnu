@@ -39,6 +39,7 @@ import {
   tabOfPane
 } from './pane-tabs'
 import { floatGapPx } from './float-gap'
+import { giveKeyboardBack } from './code-editor/give-keyboard-back'
 
 /* ---- Group bodies: where the pane layer teleports each pane ------------------------------------------------- */
 
@@ -302,7 +303,7 @@ function keepFocus(change: () => void): void {
   const giveBack = (): void => {
     const now = doc.activeElement
     if (now !== had && (now === null || now === doc.body) && had.isConnected) {
-      had.focus({ preventScroll: true })
+      giveKeyboardBack(had)
     }
   }
   void nextTick(giveBack)

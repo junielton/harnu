@@ -12,6 +12,7 @@ import { useTabsStore } from '../stores/tabs'
 import { resizeSplit, type LayoutNode } from '../lib/tab-layout'
 import { clampDividerRatio, minSizeOf } from '../lib/tab-groups'
 import { floatGapPx } from '../lib/float-gap'
+import { giveKeyboardBack } from '../lib/code-editor/give-keyboard-back'
 import TabGroup from './TabGroup.vue'
 import TabPaneLayer from './TabPaneLayer.vue'
 import TabDropOverlay from './TabDropOverlay.vue'
@@ -50,7 +51,7 @@ function shapeOf(node: LayoutNode): string {
 function keepKeyboard(el: HTMLElement, framesLeft = 10): void {
   const now = document.activeElement
   if (now && now !== document.body) return
-  if (el.isConnected) el.focus({ preventScroll: true })
+  if (el.isConnected) giveKeyboardBack(el)
   else if (framesLeft > 0) requestAnimationFrame(() => keepKeyboard(el, framesLeft - 1))
 }
 
