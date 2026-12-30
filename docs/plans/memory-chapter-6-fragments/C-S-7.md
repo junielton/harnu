@@ -56,8 +56,10 @@ left out. The listed paths are also left out of the file list of session digests
 - a listed name stands in any other quoted text with blanks, as in a commit message or `psql -c`;
 - a program that prints files (`git show` and `git blame` included) is handed a variable, names by
   `xargs`, or a wildcard that could reach a listed path, or runs after a `cd` into a variable;
-- a search that leaves file names out (`grep -rh`, `rg -I`) walks the whole checkout, or a folder a
-  line of your list starts from;
+- a search over folders, or `git diff`, `show` or `log -p`, does not say whose text it prints: told
+  to leave file names out (`grep -rh`, `rg -I`), over any folder, or piped into anything but `head`,
+  `tail`, `sort`, `uniq`, `wc`, `less`, `cat` or `tee`, since a `grep`, `cut`, `sed` or `awk` after
+  it can take the names away. This holds as soon as your project has a list, whatever it lists;
 - the output names a listed path, as a search, a diff, a status or a listing does;
 - a line of your list has a wildcard and a space or a letter outside English, and `git`, a search or
   a listing printed a line Harnu cannot read a name in.
@@ -73,12 +75,11 @@ check against your list is left out; an output too long to check is not kept.
 - It works on paths, not on what is written about them. What you typed, the answers, commit
   subjects, notes, and what a session tells itself after its context is compacted can still name a
   listed path.
-- What a program reads without naming it is recorded as it printed it, unless that shows the path:
-  a test run, file names cut away on the way (`| cut -d: -f2`, `git diff | grep '^+'`, `tar -xO`),
-  or `grep -rh` over one subfolder that holds a listed file.
-- A path reached by another name is not recognised: through a link inside the project, glued to a
-  flag of more than one letter (`-xfvault-data/x`), as WSL writes it (`/mnt/c/…`), with its accents
-  stored another way (macOS), or shortened by `git` to `.../`.
+- These can keep a listed file's text: `tar -xO`; a program that reads the file without naming it,
+  such as a test run; a diff whose header `tail` cut off, or that was written to a file and filtered
+  from there; a link inside the project; a flag glued to the path (`-xfvault-data/x`); the path as
+  WSL writes it (`/mnt/c/…`); or the path with its accents stored another way (macOS).
+- A path `git` shortened to `.../` is not recognised.
 - A `#` after a pattern on the same line is part of the pattern, not a comment.
 - Inside a nested repository or a submodule, paths are read from its top, and its own list, if it
   has one, is used in place of the project's.
