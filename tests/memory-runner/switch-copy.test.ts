@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '../../src/renderer/src/i18n/en.json'
 import ptBR from '../../src/renderer/src/i18n/pt-BR.json'
 import { i18n } from '../../src/renderer/src/i18n'
+import { noticeI18nOf } from '../../src/renderer/src/stores/command-router'
 import { useSessionsStore } from '../../src/renderer/src/stores/sessions'
 
 /**
@@ -220,6 +221,15 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
 describe('every state of the Memory chapter has its words', () => {
   /** A line of each new or renamed screen, by the key the slice that draws it reads. */
   const words: Record<string, string> = {
+    'scheduler.notice.memoryImportBody':
+      'Past sessions of {folder} added to its memory: {count}. Open Project memory to read them.',
+    'scheduler.notice.memoryImportTitle': 'Past sessions added to memory',
+    'keybindings.actions.folder_projectMemory': 'Project memory',
+    'memoryPane.global.toast.accepted': 'Shared with every project',
+    'memoryPane.global.refused.PROPOSAL_ACCEPTED':
+      'This one was already accepted. Press Accept again to clear this copy. To take its page away, open Shared with every project and press Retire.',
+    'memoryPane.history.buttonHeldMixed':
+      'History: {count} page disappeared or lost most of its text | History: {count} pages disappeared or lost most of their text',
     'memoryPane.tab.hot': 'now',
     'memoryPane.tab.timeline': 'sessions',
     'memoryPane.tab.review': 'review',
@@ -232,15 +242,17 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.import.dismiss': 'Dismiss',
     'memoryPane.turnOn': 'Turn on',
     'memoryPane.turnOnFailed': "Couldn't turn it on. Try again.",
-    'memoryPane.injection.notGiven': 'New sessions are not given this note in this folder.',
+    'memoryPane.injection.notGiven':
+      'New sessions in this folder are not given the “where we left off” note.',
     'memoryPane.injection.bothOff':
-      'Session digests are off for this folder, and new sessions are not given this note.',
-    'memoryPane.empty.off': 'Session digests are off for this folder, so nothing is being written.',
+      'Session summaries are off for this folder, and new sessions are not given the “where we left off” note.',
+    'memoryPane.empty.off':
+      'Session summaries are off for this folder, so nothing is being written.',
     'memoryPane.review.off':
       'Off for this project. Harnu can read past sessions and propose decisions and rules.',
     'memoryPane.review.turnOn': 'Turn on…',
     'memoryPane.review.turnOff': 'Turn off',
-    'memoryPane.review.turnFailed': "Couldn't change consolidation. Try again.",
+    'memoryPane.review.turnFailed': "Couldn't turn this on or off. Try again.",
     'memoryPane.review.thisProject': 'This project',
     'memoryPane.review.everyProject': 'Every project · from {folder} · saves as {page}',
     'memoryPane.review.nothing': 'Nothing waits for you.',
@@ -257,7 +269,7 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.checks.failed': "Couldn't check the entries.",
     'memoryPane.checks.title.clash': 'Two decisions may disagree',
     'memoryPane.checks.title.clashEntries': 'Two entries may disagree',
-    'memoryPane.checks.title.code-gone': 'A named file is gone',
+    'memoryPane.checks.title.code-gone': 'Something it names is gone',
     'memoryPane.checks.title.expired': 'Past its date',
     'memoryPane.checks.chip.clash': 'Conflict',
     'memoryPane.checks.chip.code-gone': 'Code gone',
@@ -279,7 +291,7 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.history.back': 'Back',
     'memoryPane.history.scope.label': 'History of',
     'memoryPane.history.scope.project': 'This project',
-    'memoryPane.history.scope.global': 'Global',
+    'memoryPane.history.scope.global': 'Every project',
     'memoryPane.history.lastSaved': 'Last saved {when}.',
     'memoryPane.history.neverSaved': 'Not saved yet.',
     'memoryPane.history.when.today': 'today at {time}',
@@ -306,7 +318,8 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.history.restored': 'Restored {page}',
     'memoryPane.history.restoredAll': '{count} page restored | {count} pages restored',
     'memoryPane.history.restoredNone': 'Nothing to restore.',
-    'memoryPane.history.restoreFailed': "Couldn't restore. Nothing was written.",
+    'memoryPane.history.restoreFailed':
+      "Couldn't finish restoring. History still has the earlier text.",
     'memoryPane.history.restoreNoSnapshot':
       "Harnu couldn't save the current text first, so nothing was written.",
     'memoryPane.history.confirm.title': 'Restore an older version?',
@@ -329,7 +342,7 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.backup.restore': 'Restore from backup…',
     'memoryPane.backup.clear': 'Clear history…',
     'memoryPane.backup.clearBlocked':
-      'Not while pages are held back or the folder is missing: history holds the only copy.',
+      "You can't clear it while pages are missing: history has the only copy.",
     'memoryPane.backup.saving': 'Saving backup…',
     'memoryPane.backup.restoring': 'Restoring from backup…',
     'memoryPane.backup.clearing': 'Clearing history…',
@@ -340,11 +353,12 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.backup.saveFailed': "Couldn't save the backup.",
     'memoryPane.backup.restored':
       '{count} page brought back from the backup | {count} pages brought back from the backup',
-    'memoryPane.backup.restoredNone': 'Every page in that backup is already here.',
+    'memoryPane.backup.restoredNone': 'No page was missing, so nothing was written.',
     'memoryPane.backup.badFile': 'That file is not a memory backup.',
-    'memoryPane.backup.restoreFailed': "Couldn't restore from that backup. Nothing was written.",
+    'memoryPane.backup.restoreFailed':
+      "Couldn't finish restoring. History still has the earlier text.",
     'memoryPane.backup.confirm.titleProject': "Clear this project's history?",
-    'memoryPane.backup.confirm.titleGlobal': 'Clear the global history?',
+    'memoryPane.backup.confirm.titleGlobal': 'Clear the history of what every project shares?',
     'memoryPane.backup.confirm.body':
       "This removes every earlier version, so a page you deleted can no longer be brought back. Today's pages stay. A backup file you saved before still holds the old text.",
     'memoryPane.backup.confirm.run': 'Clear history',
@@ -356,23 +370,20 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.kept.forget': 'Forget',
     'memoryPane.kept.forgetHint': 'Erase what was kept from deleted sessions',
     'memoryPane.kept.confirm':
-      'Forget it? Its prompts and command output are erased for good. Digest pages stay. | Forget them? Their prompts and command output are erased for good. Digest pages stay.',
+      "Forget it? Its prompts, Claude's replies and command output are erased for good. Session summaries stay. | Forget them? Their prompts, Claude's replies and command output are erased for good. Session summaries stay.",
     'memoryPane.kept.cancel': 'Cancel',
     'memoryPane.kept.forgetting': 'Forgetting…',
     'memoryPane.kept.failed': "Couldn't forget. Try again.",
     'memoryLocation.capture.eyebrow': 'Capture',
     'memoryLocation.capture.label': 'Capture sessions by default',
     'memoryLocation.capture.hint':
-      'Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts and command output kept from every other folder.',
+      "Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts, Claude's replies and command output kept from every other folder.",
     'memoryLocation.capture.failed': "Couldn't change the capture setting. Try again.",
     'approvalInbox.memory.lessons':
-      '{count} lesson for every project waits for you | {count} lessons for every project wait for you',
+      '{count} lesson to share with every project waits for you | {count} lessons to share with every project wait for you',
     'approvalInbox.memory.lessonsFrom': 'from {folder}',
-    'approvalInbox.memory.openLessons': 'Open the lessons waiting for every project'
+    'approvalInbox.memory.openLessons': 'Open the lessons waiting for you'
   }
-  /** The same word in both languages. */
-  const sameInBoth = ['memoryPane.history.scope.global']
-
   const read = (locale: unknown, key: string): unknown =>
     key.split('.').reduce<unknown>((at, part) => (at as Menu | undefined)?.[part], locale)
   const placeholders = (text: string): string[] => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort()
@@ -387,9 +398,11 @@ describe('every state of the Memory chapter has its words', () => {
       const translated = read(ptBR, key)
       expect([key, typeof translated]).toEqual([key, 'string'])
       const value = translated as string
-      expect([key, placeholders(value)]).toEqual([key, placeholders(text)])
-      expect([key, value.split(' | ').length]).toEqual([key, text.split(' | ').length])
-      if (!sameInBoth.includes(key)) expect([key, value === text]).toEqual([key, false])
+      expect([key, value.split(' | ').map(placeholders)]).toEqual([
+        key,
+        text.split(' | ').map(placeholders)
+      ])
+      expect([key, value === text]).toEqual([key, false])
     }
   })
 
@@ -429,9 +442,35 @@ describe('every state of the Memory chapter has its words', () => {
       '**The checks line.**',
       'Roadmap board, Project memory, PR stack',
       'Capture sessions by default',
-      'lesson for every project'
+      'lesson to share with every project',
+      '**First day.**',
+      '**Tab strip (',
+      '**The "now" line',
+      'ends with a "Turn on" button',
+      'then says what it would have said',
+      '**The consolidation line, on and off.**',
+      '**The kept-sessions row (',
+      '**History view (',
+      '**Restore memory**',
+      '**Accept removal**',
+      '**Save backup…**',
+      'History: a page disappeared or lost most of its text',
+      '**This project / Every project**',
+      'a toggle button (`chevron-right`',
+      '"Replaces “…”"',
+      '**source digest**',
+      'Something it names is gone'
     ])
       expect([said, design.includes(said)]).toEqual([said, true])
     expect(design).not.toContain('hot · decisions · timeline')
+  })
+
+  it('keys the import notice where main-built notices can be translated', () => {
+    const keys = {
+      titleKey: 'scheduler.notice.memoryImportTitle',
+      descriptionKey: 'scheduler.notice.memoryImportBody'
+    }
+    const params = { folder: 'example-web', count: 25 }
+    expect(noticeI18nOf({ ...keys, params })).toEqual({ ...keys, params })
   })
 })
