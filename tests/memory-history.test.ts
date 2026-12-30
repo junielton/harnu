@@ -827,7 +827,7 @@ async function ready(name: string): Promise<{ repo: string; dir: string }> {
 describe('one bad path never stops the rest', () => {
   /** `from` moved out of the memory, and a link to it left in its place. */
   async function moveOut(dir: string, from: string): Promise<string> {
-    const out = path.join(path.dirname(path.dirname(dir)), `out-${from.replace(/\W+/g, '-')}`)
+    const out = path.join(dir, `stash-${from.replace(/\W+/g, '-')}`)
     await fs.rename(path.join(dir, from), out)
     await fs.symlink(out, path.join(dir, from))
     return out
@@ -926,8 +926,9 @@ describe('one bad path never stops the rest', () => {
   })
 
   it('linked content is kept by its content', async () => {
-    const { repo, dir } = await ready('linked-page')
-    const out = path.join(repo, 'elsewhere.md')
+    const { dir } = await ready('linked-page')
+    const out = path.join(dir, 'stash', 'elsewhere.md')
+    await fs.mkdir(path.dirname(out))
     await fs.rename(path.join(dir, 'decisions.md'), out)
     await fs.symlink(out, path.join(dir, 'decisions.md'))
     await fs.symlink(dir, path.join(dir, 'loop'))
@@ -1231,6 +1232,8 @@ describe('a link is followed only inside the memory and its project', () => {
       await fs.mkdir(process.env.HOME)
       expect(await snapshotMemory(dir)).toBe('committed')
       await put(path.join(root, 'private'), 'notes.md', 'the person own notes\n')
+      await put(repo, '.env', 'an invented setting of the project\n')
+      git(dir, 'init', '-q')
 
       const links: Record<string, string> = {
         above: path.join('..', '..'),
@@ -1238,6 +1241,9 @@ describe('a link is followed only inside the memory and its project', () => {
         'climbed-there': path.relative(path.join(dir, 'pages'), '/'),
         'git-dir': path.join(repo, '.git'),
         'git-file.md': path.join(repo, '.git', 'config'),
+        'own-git.md': path.join(dir, '.git', 'config'),
+        'project-env.md': path.join(repo, '.env'),
+        'project-file.md': path.join(repo, 'code.txt'),
         history: path.join(process.env.HOME, '.harnu', 'history'),
         'holds-history': path.join(process.env.HOME),
         'other.md': path.join(root, 'private', 'notes.md'),
@@ -1290,7 +1296,7 @@ describe('a link is followed only inside the memory and its project', () => {
     expect(await leftOut(dir)).toEqual([])
   })
 
-  it('a memory in central storage may link into the project it says it belongs to', async () => {
+  it('a memory in central storage does not link into the project it names', async () => {
     const { repo } = await newRepo('central-project')
     const dir = path.join(root, 'central', 'memory-of-it')
     await put(dir, 'where.md', `- **Project:** \`${repo}\`\n`)
@@ -1298,7 +1304,7 @@ describe('a link is followed only inside the memory and its project', () => {
 
     expect(await snapshotMemory(dir)).toBe('committed')
 
-    expect(kept(dir, 'code.md')).toBe('code\n')
+    expect(await leftOut(dir)).toEqual(['code.md outside'])
   })
 
   it('a memory folder that holds the history is not read', async () => {
@@ -1466,4 +1472,136 @@ describe('what is asked of the project', () => {
       vi.mocked(runFile).mockImplementation(real)
     }
   }, 30_000)
+})
+
+describe('a memory folder that is itself a link', () => {
+  const OWN = 'the person own file\n'
+  const ownBlob = createHash('sha1').update(`blob ${OWN.length}\0${OWN}`).digest('hex')
+
+  /** `at` (`.harnu` or `.harnu/memory`) moved to `to`, and a link to it left where it was. */
+  async function linkAway(repo: string, at: string, to: string): Promise<void> {
+    await fs.mkdir(path.dirname(to), { recursive: true })
+    await fs.rename(path.join(repo, at), to)
+    await fs.symlink(to, path.join(repo, at))
+  }
+
+  /** The link committed to the repository that holds it, as a clone would bring it. */
+  function track(repo: string, at: string): void {
+    git(repo, 'add', '-f', at)
+    git(repo, 'commit', '-qm', 'a link')
+  }
+
+  /** Nothing is taken, the status says why, and what was kept is as it was. */
+  async function notFollowed(dir: string, link: string): Promise<void> {
+    const head = hgit(dir, 'rev-parse', 'HEAD').trim()
+
+    expect(await snapshotMemory(dir)).toBe('not-followed')
+    expect(await acceptRemoval(dir)).toBe('not-followed')
+
+    expect(await historyStatus(dir)).toMatchObject({
+      notFollowed: { link },
+      folderMissing: false,
+      held: []
+    })
+    expect(hgit(dir, 'rev-parse', 'HEAD').trim()).toBe(head)
+    expect(() => hgit(dir, 'cat-file', '-e', ownBlob)).toThrow()
+  }
+
+  it.each([
+    ['.harnu/memory', 'own.md'],
+    ['.harnu', 'memory/own.md']
+  ])('%s, a tracked link out of the project, is not followed', async (at, own) => {
+    const { repo, dir } = await ready('tracked-out')
+    const to = path.join(root, 'private', 'folder')
+    await linkAway(repo, at, to)
+    track(repo, at)
+    await put(to, own, OWN)
+
+    await notFollowed(dir, at)
+  })
+
+  it('a link reached through another tracked link is asked about too', async () => {
+    const { repo, dir } = await ready('chain')
+    await linkAway(repo, '.harnu', path.join(repo, 'docs'))
+    const to = path.join(root, 'private', 'folder')
+    await linkAway(repo, 'docs/memory', to)
+    track(repo, '.harnu')
+    track(repo, 'docs/memory')
+    await put(to, 'own.md', OWN)
+
+    await notFollowed(dir, 'docs/memory')
+  })
+
+  it('a link tracked by a repository inside the project is asked of that one', async () => {
+    const { repo, dir } = await ready('inner-repo')
+    git(path.join(repo, '.harnu'), 'init', '-q')
+    const to = path.join(root, 'private', 'folder')
+    await linkAway(repo, '.harnu/memory', to)
+    track(path.join(repo, '.harnu'), 'memory')
+    await put(to, 'own.md', OWN)
+
+    await notFollowed(dir, '.harnu/memory')
+  })
+
+  it.each([
+    ['its top folder', path.join('..')],
+    ['its git folder', path.join('..', '.git')]
+  ])('a tracked link into the project that leads to %s is not followed', async (_, to) => {
+    const { repo, dir } = await ready('to-the-top')
+    await fs.rm(dir, { recursive: true })
+    await fs.symlink(to, dir)
+    track(repo, '.harnu/memory')
+
+    expect(await snapshotMemory(dir)).toBe('not-followed')
+  })
+
+  it('a tracked link that stays inside the project is followed', async () => {
+    const { repo, dir } = await ready('tracked-inside')
+    await linkAway(repo, '.harnu/memory', path.join(repo, 'docs', 'memory'))
+    track(repo, '.harnu/memory')
+    await put(dir, 'pages/new.md', 'new\n')
+
+    await stillKeeps(dir, 'inside')
+
+    expect(kept(dir, 'pages/new.md')).toBe('new\n')
+    expect((await historyStatus(dir)).notFollowed).toBeNull()
+  })
+
+  it('a link of a project without git is the person own, and followed', async () => {
+    const { repo, dir } = await newRepo('no-git')
+    await fs.rm(path.join(repo, '.git'), { recursive: true })
+    await put(dir, 'hot.md', 'one\n')
+    await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
+
+    expect(await snapshotMemory(dir)).toBe('committed')
+    expect(kept(dir, 'hot.md')).toBe('one\n')
+  })
+
+  it('a git that cannot answer means not followed, this time', async () => {
+    const { repo, dir } = await ready('no-answer')
+    await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
+    const real = vi.mocked(runFile).getMockImplementation()!
+    vi.mocked(runFile).mockImplementation(((file, args, options) =>
+      args.includes('ls-files')
+        ? Promise.reject(new Error('timed out'))
+        : real(file, args, options)) as typeof runFile)
+    try {
+      await notFollowed(dir, '.harnu/memory')
+    } finally {
+      vi.mocked(runFile).mockImplementation(real)
+    }
+    expect(await snapshotMemory(dir)).toBe('unchanged')
+  })
+
+  it('without such a link, git is not asked what it tracks', async () => {
+    const { repo, dir } = await ready('no-link')
+    vi.mocked(runFile).mockClear()
+
+    await snapshotMemory(dir)
+    await linkAway(repo, '.harnu/memory', path.join(repo, 'docs', 'memory'))
+    await snapshotMemory(dir)
+
+    const asked = vi.mocked(runFile).mock.calls.filter(([, args]) => args.includes('ls-files'))
+    expect(asked).toEqual([])
+  })
 })
