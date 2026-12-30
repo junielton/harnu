@@ -209,9 +209,12 @@ import {
   getHookBridgeEndpoint,
   getTaskStates,
   setMissionSummaryHandler,
-  setSessionStartHandler
+  setSessionStartHandler,
+  setRecapHandler
 } from './hook-bridge'
-import { createSessionStartInjection } from './handoff-injection'
+import { createRecapInjection, createSessionStartInjection } from './handoff-injection'
+import { BOOT_HOOK_ENV } from './hook-settings-blob'
+import { configureSessionRecords } from './session-records'
 import { registerCompanionHost, closeCompanionHost } from './companion/host'
 import {
   initTerminalLedger,
@@ -646,6 +649,10 @@ process.on('unhandledRejection', (reason) => {
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('dev.harnu.app')
 
+  // Memory chapter 6: every child inherits it, so a global `SessionStart` hook stays quiet for what
+  // Harnu launches (`pty.ts` takes it off where the per-session hook does not speak).
+  process.env[BOOT_HOOK_ENV] = '1'
+
   // T697: the stall monitor starts first so every IPC handler and interval registered after this
   // line names itself when it holds the main thread. `HARNU_STALL_MONITOR=off` switches it off.
   if (!isStallMonitorDisabled()) {
@@ -701,6 +708,8 @@ app.whenReady().then(async () => {
   void configureTickSessionStore(app.getPath('userData'), {
     transcriptGone: async (sid) => (await fleetTranscriptLocator().lookup(sid)).state === 'missing'
   })
+  // Who started each session (BUG-390), read back before any spawn is judged; a spawn awaits it.
+  void configureSessionRecords(app.getPath('userData'))
   // S-3b: every PTY runs in a utility process of its own, started here, before anything can ask for
   // one. With `HARNU_PTY_HOST` unset the process runs; `0` is a no-op here and the core stays in this process.
   startAppPtyHost(
@@ -901,6 +910,7 @@ app.whenReady().then(async () => {
       setMissionSummaryHandler(answerMissionSummaryHook)
       // Memory U2: what an operator session is given as context when it starts.
       setSessionStartHandler(createSessionStartInjection())
+      setRecapHandler(createRecapInjection())
       // T5: a `gh pr create` in a dispatched session moves its card to Review at once.
       setPrCreateHandler((body) => handlePrCreateHook(body, defaultPrWatchDeps()))
       // T90: a run session's tool hooks feed the run ledger, so its own writes never restart it.

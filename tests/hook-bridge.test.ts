@@ -839,9 +839,7 @@ describe('the seam of the two SessionStart hooks', () => {
     )
     // A session whose directory moved inside the project is still found by its id.
     expect(await boot(port, 'inject', 'resume', { cwd: join(repo, 'sub') })).toBeDefined()
-    await expect(transcriptOf(join(repo, 'sub'), SID, true)).resolves.toBe(
-      join(dir, `${SID}.jsonl`)
-    )
+    await expect(transcriptOf(join(repo, 'sub'), SID)).resolves.toBe(join(dir, `${SID}.jsonl`))
   })
 
   it('a start and an end are recorded, and a /clear inherits the origin', async () => {
