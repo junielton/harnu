@@ -309,7 +309,7 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
             :data-testid="`canvas-action-${action.id}`"
             type="button"
             :class="[BTN, action.disabled ? 'text-text-disabled' : IDLE]"
-            :title="$t(action.label)"
+            :title="$t(action.hint ?? action.label)"
             :aria-label="$t(action.label)"
             :disabled="action.disabled"
             @mousedown.stop

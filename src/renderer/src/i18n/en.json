@@ -384,6 +384,8 @@
     },
     "actions": {
       "group": "Actions",
+      "reverse": "Reverse arrow",
+      "reverseTaken": "An arrow already goes the other way",
       "autoTextPlace": "Automatic text place"
     },
     "layers": {

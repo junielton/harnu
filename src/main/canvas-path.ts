@@ -86,3 +86,24 @@ export function mergeCanvasPath(
   void _path
   return Object.keys(rest).length > 0 ? rest : undefined
 }
+
+/** What reversing needs of an arrow, in the file or on the board. */
+export interface ArrowEnds {
+  source: string
+  target: string
+  props?: Props
+}
+
+/**
+ * The arrow turned round: it leaves the shape it reached and reaches the one it left. The one
+ * function behind "Reverse arrow" and behind a session that swaps both ends. A stored label place
+ * is measured from the other end, so the label does not move on a line that does not. The heads
+ * belong to the start and the end of the arrow, so they stay where they are in `props`.
+ */
+export function reverseArrow(arrow: ArrowEnds): ArrowEnds {
+  const { labelAt } = readCanvasPath(arrow.props)
+  // Rounded, so that two reversals give the number back.
+  const from = labelAt === undefined ? undefined : Math.round((1 - labelAt) * 1e12) / 1e12
+  const props = from === undefined ? arrow.props : mergeCanvasPath(arrow.props, { labelAt: from })
+  return { source: arrow.target, target: arrow.source, ...(props ? { props } : {}) }
+}

@@ -363,6 +363,9 @@ function wireEditing(g: Graph): void {
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
   g.on('node:change:size', restyled)
+  // An arrow that comes or goes changes what an action of another one can do.
+  g.on('edge:added', restyled)
+  g.on('edge:removed', restyled)
 }
 
 function refreshHistoryFlags(): void {

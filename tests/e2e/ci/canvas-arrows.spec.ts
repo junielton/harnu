@@ -1313,8 +1313,10 @@ test.describe('canvas arrows by hand (S-2)', () => {
 
   test('reverses an arrow', async () => {
     test.setTimeout(150_000)
+    // A level line with a router of its own: the same line whichever way the arrow points.
     const placed = {
       ...E1,
+      router: 'manhattan',
       props: { style: { tone: 'green', stroke: 'dashed' }, path: { labelAt: 0.2 } }
     }
     const board = { ...BOARD, edges: [placed, E2] }
@@ -1376,6 +1378,18 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await nearShape('target', 'n-b', 'reversed again')
       await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
       expect(ends((await saveAndRead()).edges[0])).toEqual(['n-a', 'n-b'])
+    })
+
+    await test.step('an automatic arrow is routed again for its new direction', async () => {
+      await showBoard()
+      await clickLine('e-1')
+      const forward = await linePathD('e-1')
+      await reverse.click()
+      await nearShape('source', 'n-b', 'it leaves the second box')
+      await nearShape('target', 'n-a', 'and reaches the first')
+      // Against the flow of the board, so it goes round it.
+      expect(await linePathD('e-1')).not.toBe(forward)
+      await expectLabelOnLine('e-1', 0.5)
     })
 
     await test.step('a session that swaps both ends gets the same file', async () => {

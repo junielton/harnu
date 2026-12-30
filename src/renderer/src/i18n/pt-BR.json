@@ -384,6 +384,8 @@
     },
     "actions": {
       "group": "Ações",
+      "reverse": "Inverter seta",
+      "reverseTaken": "Já existe uma seta no sentido contrário",
       "autoTextPlace": "Posição automática do texto"
     },
     "layers": {
