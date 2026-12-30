@@ -358,8 +358,8 @@ describe('orders by rare words and by length', () => {
     expect(names(answer)[0]).toBe(id('rare'))
   })
 
-  it('does not put a very long page first for holding every common word', async () => {
-    const dir = await memory({
+  const inPassing = async (): Promise<string> =>
+    memory({
       ...common(),
       [id('long')]: note(
         'Long',
@@ -368,8 +368,19 @@ describe('orders by rare words and by length', () => {
       ),
       [id('short')]: note('Short', 'delta alpha beta.')
     })
-    const answer = await queryMemory(dir, 'delta gamma beta alpha', { graph: false })
+
+  it('does not put a very long page first for holding every common word', async () => {
+    // `epsilon` is on no page: no page holds every word, so length is evened out.
+    const answer = await queryMemory(await inPassing(), 'delta gamma beta alpha epsilon', {
+      graph: false,
+      limit: 20
+    })
     expect(names(answer).indexOf(id('short'))).toBeLessThan(names(answer).indexOf(id('long')))
+  })
+
+  it('keeps a long page that lacks no word of the query before a page that lacks one', async () => {
+    const answer = await queryMemory(await inPassing(), 'delta gamma beta alpha', { graph: false })
+    expect(names(answer)[0]).toBe(id('long'))
   })
 
   it('keeps a page with the query as written before every page without it', async () => {
