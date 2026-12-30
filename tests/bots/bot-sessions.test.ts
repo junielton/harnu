@@ -2475,6 +2475,20 @@ describe('what a session with a shell may reach on this computer', () => {
     }
   })
 
+  it('a link in `~/.ssh` to the project closes the keys in it, and the bot still works there', async () => {
+    const rex = await bot()
+    const key = path.join(repo, 'deploy')
+    await fs.writeFile(key, '-----BEGIN OPENSSH PRIVATE KEY-----\n')
+    await fs.mkdir(path.join(root, '.ssh'))
+    await fs.symlink(repo, path.join(root, '.ssh/project'))
+    const s = await terminal(startOf(rex))
+    const { sandbox } = JSON.parse(settingsText(s.args)) as {
+      sandbox: { filesystem: { denyRead: string[] } }
+    }
+    expect(sandbox.filesystem.denyRead).toContain(key)
+    expect(sandbox.filesystem.denyRead).not.toContain(repo)
+  }, 30_000)
+
   it('a read-only routine has no word of it', async () => {
     await bot()
     const at = await agent('agent')

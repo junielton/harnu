@@ -306,6 +306,38 @@ describe('the keys of SSH', () => {
     )
   })
 
+  it('and so is where a link in a subfolder of it leads, a file or a whole folder', async () => {
+    const file = await put(path.join(root, 'dotfiles/one'))
+    const inFolder = await put(path.join(root, 'dotfiles/keys/deep/work'))
+    const other = await put(path.join(root, 'dotfiles/other'))
+    await fs.mkdir(path.join(root, '.ssh/a/b'), { recursive: true })
+    await fs.symlink(file, path.join(root, '.ssh/a/b/one'))
+    await fs.symlink(path.join(root, 'dotfiles/keys'), path.join(root, '.ssh/a/keys'))
+    // A loop, and a way back into the folder itself, end nothing and add nothing.
+    await fs.symlink(path.join(root, '.ssh'), path.join(root, '.ssh/a/b/up'))
+    const list = await privateFiles({ userData: data })
+    for (const p of [file, inFolder]) expect(covers(list, p), p).toBe(true)
+    expect(covers(list, other)).toBe(false)
+    expect(list).toContainEqual({ path: path.join(root, 'dotfiles/keys'), kind: 'folder' })
+  })
+
+  it('a link to a folder the bot needs closes the private keys in it, not the folder', async () => {
+    const project = path.join(root, 'work/project')
+    const key = await put(path.join(project, 'deploy'), '-----BEGIN OPENSSH PRIVATE KEY-----\n')
+    const code = await put(path.join(project, 'src/a.ts'))
+    const readme = await put(path.join(project, 'README.md'))
+    await fs.mkdir(path.join(root, '.ssh'))
+    for (const [name, to] of [
+      ['project', project],
+      ['above', path.dirname(project)],
+      ['home', root]
+    ])
+      await fs.symlink(to, path.join(root, '.ssh', name))
+    const list = await privateFiles({ userData: data, needs: [project] })
+    expect(covers(list, key)).toBe(true)
+    for (const p of [code, readme, project, root]) expect(covers(list, p), p).toBe(false)
+  })
+
   it('a name the sandbox would read as a pattern opens nothing, and other odd names do', async () => {
     const patterns = ['*.pub', 'b?.pub', 'c[X].pub', 'd[.pub', 'e].pub']
     const plain = ['f{X,Y}.pub', 'g\\X.pub', 'h X.pub']
