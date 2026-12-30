@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+// Rows and verdict of the memory parity comparison (spec
+// docs/specs/2026-12-29-memory-parity-proof/spec.md, "The verdict rule").
+//
+//   node scripts/memory-bench-rows.mjs --harnu <result> --theirs <result> --verdicts <file>
+//
+// `--harnu` and `--theirs` are given once per size: accuracy and text sizes are judged on the
+// result with 3,600 pages, speed on the ones with 3,600 and 8,100. The 41 rows come from
+// docs/reports/memory-parity/rows.json. A `bench` row is computed from the two result files; a
+// `probe` or `read` row is typed in the verdicts file with its evidence. A `decision` is written
+// as `docs/specs/<dir>/spec.md#D-n`. Exit 0 only when no row is `worse` and none is `unknown`.
+// Owners in rows.json are the chapter's specs: A every-session, B search, C capture,
+// D safe-store, E parity proof, F first use.
+
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseHeader, splitRow, splitSections } from './ci/spec-gate-core.mjs'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+
+export const ROW_IDS = [
+  ...Array.from({ length: 36 }, (_, i) => `R${String(i + 1).padStart(2, '0')}`),
+  'R19b',
+  'N1',
+  'N2',
+  'N3',
+  'N4'
+]
+const JUDGED_PAGES = 3600
+const SPEED_PAGES = [3600, 8100]
+const VERDICTS = ['better', 'equal', 'worse', 'by-choice', 'unknown']
+const EVIDENCE = { bench: ['bench', 'probe'], probe: ['probe'], read: ['probe', 'read'] }
+// ai-memory on these rows needs a signed-in client, so reading its code is allowed.
+const THEIRS_MAY_READ = ['N1', 'N2']
+// Keys that come from a search exist once per track: as written, and `agent.` in front.
+const SEARCH_KEY = /^(?:right\.|ms\.|cases\.(?:short|toolOutput|history|excluded|expired)$)/
+
+// ---------------------------------------------------------------- results
+
+function indexResults(files, tool) {
+  const byPages = new Map()
+  for (const r of files) {
+    if (r?.schema !== 1) throw new Error(`a ${tool} result has a schema other than 1`)
+    if (r.tool !== tool) throw new Error(`expected tool "${tool}", got "${r.tool}"`)
+    if (!r.metrics) throw new Error(`a ${tool} result has no metrics`)
+    if (byPages.has(r.pages)) throw new Error(`two ${tool} results with ${r.pages} pages`)
+    for (const field of ['set', 'commit', 'version']) {
+      if (r[field] !== files[0][field]) throw new Error(`${tool} results differ in ${field}`)
+    }
+    byPages.set(r.pages, r.metrics)
+  }
+  return byPages
+}
+
+const isNumber = (v) => typeof v === 'number' && Number.isFinite(v)
+
+/** One key at one size, judged by its own rule. `shown` is what each side measured. */
+function judgeKey(key, ours, theirs) {
+  const name = key.replace(/^agent\./, '')
+  const show = (m) => {
+    if (m === undefined) return 'missing'
+    if (m === 'unsupported') return m
+    const value = Array.isArray(m.value) ? `[${m.value.join(', ')}]` : m.value
+    return m.of === undefined ? `${value}` : `${value}/${m.of}`
+  }
+  const out = (verdict) => ({
+    verdict,
+    harnu: `${key} ${show(ours)}`,
+    theirs: `${key} ${show(theirs)}`
+  })
+
+  if (ours === undefined || theirs === undefined) return out('unknown')
+  if (ours === 'unsupported' || theirs === 'unsupported') {
+    return out(ours === theirs ? 'equal' : ours === 'unsupported' ? 'worse' : 'better')
+  }
+  const h = ours.value
+  const a = theirs.value
+  // `worse(x, y)`: x is behind y by more than this key's margin. `better` is the other way round.
+  let worse
+  if (name === 'secrets.leaked') {
+    if (!Array.isArray(h) || !Array.isArray(a)) return out('unknown')
+    // A shape only one side leaves readable. This also covers "more shapes in total".
+    worse = (x, y) => x.some((shape) => !y.includes(shape))
+  } else {
+    if (!isNumber(h) || !isNumber(a)) return out('unknown')
+    if (name === 'ms.p50') worse = (x, y) => x > 1.25 * y && x - y > 100
+    else if (name.startsWith('chars.')) worse = (x, y) => x > 1.25 * y
+    else {
+      // A count of cases: both tools must have been asked the same, non-empty subset.
+      if (!(ours.of > 0) || ours.of !== theirs.of) return out('unknown')
+      const margin = name.startsWith('right.') ? Math.max(2, ours.of / 20) : 0
+      worse = (x, y) => x < y - margin
+    }
+  }
+  return out(worse(h, a) ? 'worse' : worse(a, h) ? 'better' : 'equal')
+}
+
+/** A bench row: every key, on every track and size it is measured at. */
+function judgeBench(row, harnu, theirs) {
+  const parts = row.keys.flatMap((key) => {
+    const tracks = SEARCH_KEY.test(key) ? [key, `agent.${key}`] : [key]
+    const sizes = key === 'ms.p50' ? SPEED_PAGES : [JUDGED_PAGES]
+    return sizes.flatMap((pages) =>
+      tracks.map((track) => {
+        const part = judgeKey(track, harnu.get(pages)?.[track], theirs.get(pages)?.[track])
+        if (sizes.length === 1) return part
+        return { ...part, harnu: `${part.harnu} @${pages}`, theirs: `${part.theirs} @${pages}` }
+      })
+    )
+  })
+  const has = (v) => parts.some((p) => p.verdict === v)
+  return {
+    verdict: ['worse', 'unknown', 'better'].find(has) ?? 'equal',
+    harnu: parts.map((p) => p.harnu).join('; '),
+    theirs: parts.map((p) => p.theirs).join('; ')
+  }
+}
+
+// ---------------------------------------------------------------- decisions
+
+/** The status cell of a decision an approved spec marks as resolved, else `null`. */
+function resolvedStatus(ref, readSpec) {
+  const m = /^(docs\/specs\/[^/#]+\/spec\.md)#(D-\d+)$/.exec(ref ?? '')
+  const content = m && readSpec(m[1])
+  if (!content) return null
+  const { header, bodyStart } = parseHeader(content)
+  if (header?.status !== 'approved') return null
+  const { sections } = splitSections(content.split('\n'), bodyStart)
+  let columns = null
+  for (const { line } of sections.get('open decisions') ?? []) {
+    if (!line.trim().startsWith('|')) continue
+    const cells = splitRow(line)
+    if (!columns) columns = cells.map((c) => c.toLowerCase())
+    else if (cells[columns.indexOf('id')] === m[2]) {
+      const status = cells[columns.indexOf('status')] ?? ''
+      return /^(?:resolved|decided)\b/i.test(status) ? status : null
+    }
+  }
+  return null
+}
+
+// ---------------------------------------------------------------- rows
+
+function judgeRow(row, entry, results, readSpec) {
+  const computed = row.evidence === 'bench' ? judgeBench(row, results.harnu, results.theirs) : null
+  const refused = []
+  for (const who of ['harnu', 'theirs']) {
+    const given = entry?.[who]
+    if (!given) {
+      if (!computed) refused.push(`no ${who} evidence`)
+      continue
+    }
+    const allowed = [...EVIDENCE[row.evidence]]
+    if (who === 'theirs' && THEIRS_MAY_READ.includes(row.row)) allowed.push('read')
+    if (!allowed.includes(given.kind)) {
+      refused.push(`\`${given.kind}\` is not evidence for ${who} on this row`)
+    } else if (!computed && !given.text?.trim()) refused.push(`${who} evidence is empty`)
+  }
+
+  const typed = entry?.verdict
+  let verdict = computed?.verdict ?? (VERDICTS.includes(typed) ? typed : 'unknown')
+  const notes = []
+  if (computed && typed && typed !== 'by-choice') {
+    refused.push('a bench verdict is computed, never typed')
+  }
+  if (typed === 'by-choice') {
+    const status = resolvedStatus(entry.decision, readSpec)
+    if (!status) refused.push('by-choice needs a resolved decision of an approved spec')
+    else if (verdict !== 'unknown') {
+      notes.push(`${entry.decision}: ${status}`)
+      if (computed) notes.push(`measured: ${verdict}`)
+      verdict = 'by-choice'
+    }
+  }
+  // A refusal never hides a number that already says worse.
+  if (refused.length && !(computed && verdict === 'worse')) verdict = 'unknown'
+
+  return {
+    row: row.row,
+    title: row.title,
+    verdict,
+    harnu: computed?.harnu ?? evidenceText(entry?.harnu),
+    theirs: computed?.theirs ?? evidenceText(entry?.theirs),
+    note: [...notes, ...refused].join('; ')
+  }
+}
+
+const evidenceText = (given) => (given ? `${given.kind}: ${given.text ?? ''}` : 'none')
+
+/**
+ * @param {{ rows: object[], results: { harnu: object[], theirs: object[] }, verdicts: object[],
+ *   readSpec: (path: string) => string | null }} input  parsed JSON, nothing read from disk here
+ */
+export function judge({ rows, results, verdicts, readSpec }) {
+  const ids = rows.map((r) => r.row)
+  if (ids.length !== ROW_IDS.length || ROW_IDS.some((id) => !ids.includes(id))) {
+    throw new Error('rows.json must hold the 41 rows R01 to R36, R19b and N1 to N4')
+  }
+  const byRow = new Map()
+  for (const entry of verdicts) {
+    if (!ids.includes(entry.row)) throw new Error(`verdicts name an unknown row: ${entry.row}`)
+    if (byRow.has(entry.row)) throw new Error(`verdicts name row ${entry.row} twice`)
+    byRow.set(entry.row, entry)
+  }
+  const indexed = {
+    harnu: indexResults(results.harnu, 'harnu'),
+    theirs: indexResults(results.theirs, 'ai-memory')
+  }
+  const [ourSet, theirSet] = [results.harnu[0]?.set, results.theirs[0]?.set]
+  if (results.harnu.length && results.theirs.length && ourSet !== theirSet) {
+    throw new Error(`the two tools ran on a different set: ${ourSet} and ${theirSet}`)
+  }
+
+  const out = rows.map((row) => judgeRow(row, byRow.get(row.row), indexed, readSpec))
+  const counts = { worse: 0, equal: 0, better: 0, 'by-choice': 0, unknown: 0 }
+  for (const r of out) counts[r.verdict]++
+  return { rows: out, counts, ok: counts.worse === 0 && counts.unknown === 0 }
+}
+
+export function render({ rows, counts, ok }) {
+  const cell = (text) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|')
+  const line = (cells) => `| ${cells.map(cell).join(' | ')} |`
+  const listed = (verdict) =>
+    rows
+      .filter((r) => r.verdict === verdict)
+      .map((r) => r.row)
+      .join(', ') || 'none'
+  return [
+    line(['row', 'title', 'verdict', 'Harnu', 'ai-memory', 'note']),
+    line(Array(6).fill('---')),
+    ...rows.map((r) => line([r.row, r.title, r.verdict, r.harnu, r.theirs, r.note])),
+    '',
+    Object.entries(counts)
+      .map(([verdict, n]) => `${verdict} ${n}`)
+      .join(' · '),
+    ok ? 'not inferior' : `worse: ${listed('worse')}\nunknown: ${listed('unknown')}`
+  ].join('\n')
+}
+
+// ---------------------------------------------------------------- CLI
+
+function main(argv) {
+  const files = { harnu: [], theirs: [], verdicts: [] }
+  for (let i = 0; i < argv.length; i += 2) {
+    const name = argv[i].replace(/^--/, '')
+    if (!Object.hasOwn(files, name) || argv[i + 1] === undefined) {
+      throw new Error(
+        `bad argument: ${argv[i]}\nusage: memory-bench-rows --harnu <result> --theirs <result> --verdicts <file>`
+      )
+    }
+    files[name].push(argv[i + 1])
+  }
+  const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
+  const outcome = judge({
+    rows: json(resolve(ROOT, 'docs/reports/memory-parity/rows.json')),
+    results: { harnu: files.harnu.map(json), theirs: files.theirs.map(json) },
+    verdicts: files.verdicts.flatMap(json),
+    readSpec: (path) => {
+      try {
+        return readFileSync(resolve(ROOT, path), 'utf8')
+      } catch {
+        return null
+      }
+    }
+  })
+  console.log(render(outcome))
+  process.exitCode = outcome.ok ? 0 : 1
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main(process.argv.slice(2))
+  } catch (err) {
+    console.error(err.message)
+    process.exitCode = 1
+  }
+}
