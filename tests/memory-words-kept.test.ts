@@ -39,8 +39,8 @@ vi.mock('../src/main/mcp/memory-words-core', async (load) => {
   const cuts = new Map<string, ReturnType<typeof core.cutPage>>()
   return {
     ...core,
-    wordSearch: (query: string, asking?: ReadonlySet<string>) => {
-      const search = core.wordSearch(query, asking)
+    wordSearch: (...args: Parameters<typeof core.wordSearch>) => {
+      const search = core.wordSearch(...args)
       return {
         ...search,
         read: (file: { page: string; content: string }) => {
