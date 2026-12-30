@@ -2152,4 +2152,21 @@ describe('a short session is never consolidated', () => {
     expect(await beat(r, HOUR + 5_000)).toMatchObject({ status: 'ok', digest: short })
     expect(calls()[1]!.stdin).toContain('Quokkas')
   })
+
+  it('keeps a whole page back when one of its entries is local only', async () => {
+    const r = await repo('example-web')
+    await pin(r)
+    talked(r, 2, 'Keep one file per note.')
+    talked(r, 3, 'Wombats are kept local.')
+    const local = marked(r, 3, 'local only')
+    fs.appendFileSync(path.join(r.memoryDir, 'sessions', local), entry(3, ''))
+    await turn(r, true)
+    const full = digest(r, TODAY, 2)
+
+    expect(await beat(r)).toMatchObject({ status: 'ok', digest: full })
+    await beat(r, HOUR + 5_000)
+    expect(calls()).toHaveLength(1)
+    expect(calls()[0]!.stdin).not.toContain(local.slice(0, -3))
+    expect(calls()[0]!.stdin).not.toContain('Wombats')
+  })
 })
