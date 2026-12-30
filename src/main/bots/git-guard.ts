@@ -174,6 +174,30 @@ async function find(dir: string): Promise<Repo | null> {
   }
 }
 
+/**
+ * Whether the repository whose common git folder is `gitDir` (a real path) is the one of `folder`. A `.git` can name
+ * any repository, and a bot can write one. So it counts only when it is that git folder itself, or when the git
+ * folder names it back: a worktree in its `gitdir`, a submodule in `core.worktree`. One that `git init
+ * --separate-git-dir` keeps apart names nothing back. False when it cannot be told.
+ */
+export async function isRepoOf(folder: string, gitDir: string): Promise<boolean> {
+  const repo = await find(folder)
+  if (!repo || repo.common !== gitDir) return false
+  // A bot that takes the `.git` of its folder away gets the repository above, a home folder kept in git for example.
+  const all = await known()
+  if (repo.at !== folder && under(all, folder) && !under(all, repo.at)) return false
+  if (repo.gitDir === path.join(repo.at, '.git')) return true
+  if (repo.linked) {
+    const back = (await readPlain(path.join(repo.gitDir, 'gitdir'))).trim()
+    const dot = path.resolve(repo.gitDir, back)
+    return path.basename(dot) === '.git' && (await nearestReal(path.dirname(dot))) === repo.at
+  }
+  const config = path.join(gitDir, 'config')
+  const args = ['config', '--file', config, '--no-includes', '--get', 'core.worktree']
+  const { stdout } = await runFile('git', args, { unguarded: true, timeout: 10_000 })
+  return (await nearestReal(path.resolve(gitDir, stdout.replace(/\r?\n$/, '')))) === repo.at
+}
+
 /** The paths a config includes. The gate keeps `config` itself from the bot, so this cannot change under us. */
 async function included(config: string): Promise<string[]> {
   const text = await fs.readFile(config, 'utf8').catch(() => '')

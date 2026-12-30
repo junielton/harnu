@@ -25,7 +25,7 @@ import type { Bot, RemovedBot } from '../automations/types'
 import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
-import { botFolders, installGitGuard, recordBotWork } from './git-guard'
+import { botFolders, installGitGuard, isRepoOf, recordBotWork } from './git-guard'
 import {
   homeAnswers,
   isBadHome,
@@ -353,6 +353,17 @@ async function realWorktrees(repo: RepoFacts): Promise<string[]> {
   if (!gitDir) return []
   const are = await Promise.all(worktrees.map((w) => isWorktreeOf(gitDir, w).catch(() => false)))
   return worktrees.filter((_w, i) => are[i])
+}
+
+/**
+ * What of `repo` counts as a place where a bot of `folder` works: nothing when the repository is not that folder's
+ * ({@link isRepoOf}). The main checkout is where the git folder is: git was asked for it a moment after.
+ */
+async function worksIn(repo: RepoFacts, folder: string): Promise<RepoFacts> {
+  const { gitDir } = repo
+  if (!gitDir || !(await isRepoOf(folder, gitDir).catch(() => false))) return { worktrees: [] }
+  const mainCheckout = path.basename(gitDir) === '.git' ? path.dirname(gitDir) : gitDir
+  return { gitDir, mainCheckout, worktrees: await realWorktrees(repo) }
 }
 
 const GIT_TIMEOUT_MS = 10_000
@@ -925,6 +936,7 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       if (errorCode(e) === 'BOT_CAN_WRITE') return { worktrees: [] }
       throw e
     })
+    const mine = await worksIn(repo, workFolder)
     const named = store.bots.filter((b) => b.id !== bot.id).map(botHome)
     const projects = [
       ...(await knownFolders(userData)),
@@ -955,7 +967,11 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     // The agent stays closed when its socket lies in any folder Harnu knows. A link in `~/.ssh` is followed unless
     // it leads on through a folder where a bot really can write: a wider list would leave the operator's keys open.
     const mayWrite = await real([...bots, ...projects])
-    const didWrite = await real([...bots, workFolder, ...(await botFolders())])
+    const didWrite = await real([
+      ...[home, ...otherHomes, workFolder],
+      ...(mine.gitDir ? [mine.gitDir] : []),
+      ...(await botFolders())
+    ])
     const privatePaths = await privateFiles({ userData, ...claudeAt, needs, mayWrite: didWrite })
     const network = await networkFacts({ env, ...claudeAt, mayWrite })
 
@@ -1026,9 +1042,9 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const mcpConfigPath = config ? await fs.realpath(config) : undefined
 
     // Before the folders count as a bot's: after that nothing old is copied.
-    for (const root of new Set([repo.mainCheckout ?? workFolder, workFolder]))
+    for (const root of new Set([mine.mainCheckout ?? workFolder, workFolder]))
       await dataDirReady(root)
-    await recordBotWork({ ...repo, workFolder, home, worktrees: await realWorktrees(repo) })
+    await recordBotWork({ gitDir: repo.gitDir, ...mine, workFolder, home })
     if (!start.resumes) {
       at = recordsRoot()
       await writeRecord(userData, bot.id, record, start.sessionId)
