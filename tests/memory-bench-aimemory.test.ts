@@ -1035,7 +1035,10 @@ describe('memory-bench-aimemory', () => {
         .map((name) => `https://models.invalid/minilm/${name}`)
         .sort()
     )
-    expect(fake.calls.map((c) => c.args)).toEqual([
+    // Apart from asking where the daemon is, the pinned image is all docker is told to do.
+    const asking = ['context', 'version']
+    const told = fake.calls.map((c) => c.args).filter((a) => !asking.includes(a[0]))
+    expect(told).toEqual([
       ['pull', IMAGE],
       ['pull', IMAGE]
     ])
