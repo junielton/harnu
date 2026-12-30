@@ -201,9 +201,9 @@ function staysInside(dir: string, page: string, target: string): boolean {
 }
 
 /**
- * Put `bytes` at `page`, over what `now` saw there. A page that was not there is created and never
- * over anything; one that was is replaced by a rename, which never writes through a link. False
- * when something else came to stand there.
+ * Put `bytes` at `page`, over what `now` saw there, after one last look: false when something else
+ * came to stand there. A page that was not there is created and never over anything; one that was
+ * is replaced by a rename, which never writes through a link.
  */
 async function write(
   dir: string,
@@ -212,6 +212,12 @@ async function write(
   bytes: Buffer,
   now: There
 ): Promise<boolean> {
+  const still = await look(dir, page)
+  const same =
+    typeof now === 'string'
+      ? still === now
+      : typeof still !== 'string' && still.bytes.equals(now.bytes)
+  if (!same) return false
   const file = path.join(dir, page)
   await mkdirDataDir(path.dirname(file))
   if (typeof now !== 'string') {
