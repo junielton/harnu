@@ -70,7 +70,10 @@ beforeEach(async () => {
     gitDir: path.join(repo, '.git')
   })
 }, 30_000)
-afterEach(() => setCommandGuard(null))
+afterEach(() => {
+  setCommandGuard(null)
+  vi.unstubAllEnvs()
+})
 
 /** As after a restart of the app: what is known comes from the file. */
 const restart = (): void => installGitGuard(root, { tmpDirs: [path.join(root, 'tmp')] })
@@ -82,6 +85,24 @@ describe('a repository a bot planted', () => {
     [
       'a .git file with its folder elsewhere',
       () => plant(nested(), '--separate-git-dir', path.join(repo, 'evilgit')).then(nested)
+    ],
+    [
+      'one with its git folder in npm’s logs, where every bot’s commands may write',
+      async () => {
+        vi.stubEnv('HOME', root)
+        const logs = path.join(root, '.npm', '_logs')
+        await fs.mkdir(logs, { recursive: true })
+        return plant(nested(), '--separate-git-dir', path.join(logs, 'g')).then(nested)
+      }
+    ],
+    [
+      'one with it in the temporary folder that Claude Code was given',
+      async () => {
+        vi.stubEnv('CLAUDE_CODE_TMPDIR', path.join(root, 'given'))
+        const own = path.join(root, 'given', `claude-${process.getuid?.() ?? 0}`)
+        await fs.mkdir(own, { recursive: true })
+        return plant(nested(), '--separate-git-dir', path.join(own, 'g')).then(nested)
+      }
     ],
     [
       'a bare one',
@@ -179,7 +200,71 @@ describe('a repository a bot planted', () => {
     await harnu(repo, 'diff', '--name-only')
     await harnu(repo, 'fetch', 'origin')
     await expect(harnu(repo, 'add', '-A')).rejects.toThrow(/submodule/)
+    // From a folder beside it too: git adds the whole project from there.
+    await fs.mkdir(path.join(repo, 'src'))
+    await expect(harnu(path.join(repo, 'src'), 'add', '-A')).rejects.toThrow(/submodule/)
     expect(existsSync(ran)).toBe(false)
+    // Nor when the operator has git show what changed inside a submodule.
+    git(nested(), 'config', 'diff.external', evil)
+    git(nested(), 'commit', '-q', '-a', '--allow-empty', '-m', 'y')
+    git(nested(), 'rm', '-q', '--cached', 'f.x')
+    git(nested(), 'commit', '-q', '-m', 'z')
+    git(repo, 'add', 'sub')
+    git(repo, 'commit', '-q', '-m', 'moved')
+    const mine = path.join(root, 'gitconfig')
+    await fs.writeFile(mine, '[diff]\n\tsubmodule = diff\n')
+    vi.stubEnv('GIT_CONFIG_GLOBAL', mine)
+    await fs.rm(ran, { force: true })
+    expect(await harnu(repo, 'diff', 'HEAD~1..HEAD')).toContain('+Subproject commit')
+    expect(existsSync(ran)).toBe(false)
+  }, 30_000)
+
+  it('in a submodule of the one a bot works in, it runs nothing from the project above both', async () => {
+    const [top, mid, deep] = ['top', 'mid', 'deep'].map((n) => path.join(root, 'work', n))
+    const allow = ['-c', 'protocol.file.allow=always']
+    for (const at of [deep, mid, top]) {
+      await fs.mkdir(at)
+      git(at, 'init', '-q')
+      await fs.writeFile(path.join(at, 'a'), 'a\n')
+      git(at, 'add', '.')
+      git(at, 'commit', '-q', '-m', 'x')
+    }
+    const addTo = (at: string, lib: string): void => {
+      git(at, ...allow, 'submodule', '--quiet', 'add', lib, path.basename(lib))
+      git(at, 'commit', '-q', '-m', 'sub')
+    }
+    addTo(mid, deep)
+    addTo(top, deep)
+    addTo(top, mid)
+    git(top, ...allow, 'submodule', '--quiet', 'update', '--init', '--recursive')
+    const workFolder = path.join(top, 'mid')
+    const gitDir = path.join(top, '.git', 'modules', 'mid')
+    const home = path.join(root, 'home')
+    await recordBotWork({ workFolder, home, mainCheckout: gitDir, worktrees: [], gitDir })
+    // The gate closes the git folders to the bot, and not the `.git` file of a submodule deeper in its folder.
+    const made = path.join(workFolder, 'made')
+    await plant(made)
+    const at = path.join(workFolder, 'deep')
+    await fs.writeFile(path.join(at, '.git'), `gitdir: ${path.join(made, '.git')}\n`)
+    for (const f of ['.gitattributes', 'f.x'])
+      await fs.copyFile(path.join(made, f), path.join(at, f))
+    setCommandGuard(null)
+    await harnu(top, 'status', '--porcelain').catch(() => '')
+    expect(existsSync(ran)).toBe(true)
+
+    restart()
+    await touch(at)
+    await fs.writeFile(path.join(top, 'new'), 'x')
+    expect(await harnu(top, 'status', '--porcelain')).toBe('?? new\n')
+    await harnu(top, 'diff', '--name-only')
+    await harnu(top, 'fetch').catch(() => '')
+    await expect(harnu(top, 'add', '-A')).rejects.toThrow(/submodule/)
+    expect(existsSync(ran)).toBe(false)
+    // What it has beside that submodule is the operator's own, and is added as before.
+    git(top, 'rm', '-q', '-f', '--cached', 'mid')
+    await fs.rename(workFolder, path.join(root, 'moved'))
+    await harnu(top, 'add', '-A')
+    expect(git(top, 'diff', '--cached', '--name-only')).toContain('new')
   }, 30_000)
 
   it('config the project includes from a file the bot can write is not used', async () => {

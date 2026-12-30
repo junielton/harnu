@@ -63,7 +63,7 @@ import {
   TooManyHomes,
   Unlisted
 } from './private-files'
-import { inOneOf, leadsTo, networkFacts, SANDBOX_TEMP } from './network'
+import { inOneOf, leadsTo, networkFacts, sandboxPlaces } from './network'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
@@ -480,7 +480,6 @@ async function wayTo(named: string, chosen: readonly Chosen[]): Promise<string> 
  */
 async function botPlaces(store: Pick<BotStore, 'bots' | 'automations'>): Promise<string[]> {
   installGitGuard(await nearestReal(app.getPath('userData')))
-  const tmp = process.env.CLAUDE_CODE_TMPDIR
   const named: Chosen[] = [
     ...store.bots.map((b) => ({ name: b.folder, real: b.real })),
     ...store.automations.flatMap((a) =>
@@ -492,9 +491,7 @@ async function botPlaces(store: Pick<BotStore, 'bots' | 'automations'>): Promise
   const there = named.map((c) => (isPath(c.real) ? c.real : wayTo(c.name, []).catch(() => null)))
   return [
     ...new Set([
-      ...SANDBOX_TEMP,
-      await nearestReal(path.join(homedir(), '.npm', '_logs')),
-      ...(tmp ? [path.join(await nearestReal(tmp), `claude-${process.getuid?.() ?? 0}`)] : []),
+      ...(await sandboxPlaces()),
       ...(await botFolders()),
       ...[...seen.values()].flatMap((r) => placesIn(r)),
       ...(await Promise.all(there)).filter((p) => p !== null)
