@@ -46,7 +46,11 @@ import {
   serializeCopilotDecision
 } from './hook-events'
 import type { HookSource } from '../../hook-source'
-import { copilotHookLaunch, type CopilotHookLaunchFiles } from './hook-launch'
+import {
+  copilotAutomationHome,
+  copilotHookLaunch,
+  type CopilotHookLaunchFiles
+} from './hook-launch'
 import { copilotTickArgs, validateCopilotModel } from './headless-args'
 import { copilotMessageLine } from './message-line'
 import { readCopilotComposer } from './composer-screen'
@@ -149,6 +153,8 @@ export interface CopilotAdapterDeps {
    * none.
    */
   hookLaunch?: () => Promise<CopilotHookLaunchFiles | null>
+  /** The `COPILOT_HOME` of an automation run. See {@link copilotAutomationHome}. */
+  automationHome?: () => Promise<string>
   log?: (line: string) => void
 }
 
@@ -378,7 +384,12 @@ export function createCopilotAdapter(
         command,
         args: copilotTickArgs(req.tick),
         cwd: req.cwd,
-        env: { COPILOT_AUTO_UPDATE: 'false' },
+        env: {
+          COPILOT_AUTO_UPDATE: 'false',
+          COPILOT_HOME: await (deps.automationHome ?? copilotAutomationHome)(),
+          // `true` in the operator's environment would trust the folder, and load its hooks.
+          COPILOT_ALLOW_ALL: 'false'
+        },
         secretEnv: []
       }
     },

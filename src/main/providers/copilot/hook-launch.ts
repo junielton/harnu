@@ -6,6 +6,7 @@
  * own UI.
  */
 import { app } from 'electron'
+import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { currentHookEndpoint } from '../../hook-endpoint-file'
 import { writeCopilotPlugin } from './hook-plugin'
@@ -13,6 +14,19 @@ import { writeCopilotPlugin } from './hook-plugin'
 export interface CopilotHookLaunchFiles {
   pluginDir: string
   endpointFile: string
+}
+
+/**
+ * The `COPILOT_HOME` of automation runs (review of #528), kept apart from the operator's own. Copilot
+ * loads a folder's hooks and MCP servers, commands included, once that home's `trustedFolders` names
+ * the folder, and no flag turns them off; no folder is ever trusted in this one. The runs' sessions
+ * land here too, so they never show in the sidebar. The sign-in is in the system credential store,
+ * which a separate home shares (A4 checks).
+ */
+export async function copilotAutomationHome(): Promise<string> {
+  const dir = join(app.getPath('userData'), 'copilot', 'automation-home')
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  return dir
 }
 
 export async function copilotHookLaunch(

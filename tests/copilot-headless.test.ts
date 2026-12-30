@@ -162,7 +162,8 @@ describe('validateCopilotModel', () => {
 describe('the adapter', () => {
   const adapter = createCopilotAdapter({
     resolveCommand: async () => '/usr/local/bin/copilot',
-    resolveVersion: async () => '1.0.124'
+    resolveVersion: async () => '1.0.124',
+    automationHome: async () => '/ud/copilot/automation-home'
   })
 
   it("never passes the worker's effort: Copilot refuses to start when the model takes none (live 1.0.124)", () => {
@@ -175,7 +176,7 @@ describe('the adapter', () => {
     expect(COPILOT_MANIFEST_DEFAULTS.headless).toBe(true)
   })
 
-  it('runHeadless with a tick plan is copilotTickArgs, with auto-update off in the env', async () => {
+  it('runHeadless with a tick plan is copilotTickArgs, auto-update off, in a home where no folder is trusted', async () => {
     const p = plan()
     const spec = await adapter.runHeadless!({
       cwd: '/work/example-web',
@@ -188,7 +189,11 @@ describe('the adapter', () => {
       command: '/usr/local/bin/copilot',
       args: copilotTickArgs(p),
       cwd: '/work/example-web',
-      env: { COPILOT_AUTO_UPDATE: 'false' },
+      env: {
+        COPILOT_AUTO_UPDATE: 'false',
+        COPILOT_HOME: '/ud/copilot/automation-home',
+        COPILOT_ALLOW_ALL: 'false'
+      },
       secretEnv: []
     })
   })
