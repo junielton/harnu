@@ -485,7 +485,12 @@ describe('any provider through the manifest', () => {
 
 describe('which verbs act again', () => {
   /** Run `calls` over one session and count how many reach the verb's handler (the rest are replays). */
-  async function actedTimes(op: string, args: Record<string, unknown>, calls = 2): Promise<number> {
+  async function actedTimes(
+    op: string,
+    args: Record<string, unknown>,
+    calls = 2,
+    bearer?: string
+  ): Promise<number> {
     const def = WIRED_TOOLS.find((t) => t.op === op)!
     const real = def.handler!
     let acted = 0
@@ -494,7 +499,7 @@ describe('which verbs act again', () => {
       return { content: [{ type: 'text', text: JSON.stringify({ ok: true, n: acted }) }] }
     }
     try {
-      const own = await connectAs(await bearerIn((await spawn()).config!))
+      const own = await connectAs(bearer ?? (await bearerIn((await spawn()).config!)))
       for (let i = 0; i < calls; i++) {
         const r = await call(own, op, { folder: repo, ...args })
         expect(r.isError, r.text).toBe(false)
@@ -575,5 +580,18 @@ describe('which verbs act again', () => {
     expect(await actedTimes('draw_canvas', box)).toBe(1)
     expect(await actedTimes('walk_open', { script: { title: 'x' } })).toBe(1)
     expect(await actedTimes('browser_open', { url: 'http://localhost:3000/' })).toBe(1)
+  })
+
+  it('with nobody proven to be calling, browser_open of a URL acts every time', async () => {
+    // Two sessions on the shared credential are one caller to the server: neither is "the same session".
+    const url = { url: 'http://localhost:3000/shared' }
+    expect(await actedTimes('browser_open', url, 2, serverToken)).toBe(2)
+    expect(await actedTimes('browser_open', { ...url, idempotencyKey: 'k' }, 2, serverToken)).toBe(
+      2
+    )
+    // The two other verbs that answer from memory keep doing so.
+    const box = { ops: [{ op: 'add_node', shape: 'box', label: 'Shared' }] }
+    expect(await actedTimes('draw_canvas', box, 2, serverToken)).toBe(1)
+    expect(await actedTimes('walk_open', { script: { title: 'shared' } }, 2, serverToken)).toBe(1)
   })
 })

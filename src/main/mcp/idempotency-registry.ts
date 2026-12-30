@@ -102,6 +102,9 @@ export function callIdFor(
 ): string | undefined {
   const replayable = typeof def.replayable === 'function' ? def.replayable(args) : def.replayable
   if (!def.mutates || replayable === false) return undefined
+  // Only the same session's repeat of a URL open is answered from memory: with nobody proven, no two
+  // calls are known to be the same session's, so each one opens (artifacts S-1).
+  if (def.op === 'browser_open' && !opener) return undefined
   const key = args.idempotencyKey
   return deriveCallId(
     def.op,

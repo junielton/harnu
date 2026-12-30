@@ -132,8 +132,9 @@ writers): an identical call is never applied twice. If the original is still run
 retry returns `CALL_IN_FLIGHT` — wait a moment, then retry. If it already succeeded you get
 the SAME result back; if it failed, the retry re-actuates for real. The verbs that show something
 differ: `open_file`, and `browser_open` with `path` or `html`, act every time and reuse the tab;
-`draw_canvas`, `walk_open` and `browser_open` with a `url` answer your own repeat from memory (not
-another session's, and not once that pane or tab was closed).
+`draw_canvas`, `walk_open` and `browser_open` with a `url` answer your own repeat from memory, not
+another session's. `browser_open` does so only when Harnu can tell which session calls (else every
+`url` call opens), and not once that pane or tab was closed.
 
 **If the user turned on "Ask before agent actions"** (Settings → Control server, off
 by default), every mutating verb comes back as a confirm instead of running. That is
