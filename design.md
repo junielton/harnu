@@ -6631,9 +6631,10 @@ button; **reload** (`rotate-ccw`, forces a bypass of the TTL cache → rereads d
 **The history button.** `history` icon, 12px, in the header just before reload, always there, `aria-pressed` while the
 History view is open. Its tooltip and `aria-label` are **"History"**. While pages are held back the icon is
 `--warning` and the tooltip says why ("History: 2 pages disappeared", or "History: a page disappeared or lost most of
-its text" when one of them only shrank); while the last snapshot failed it is `--warning` with "History: the last save
-failed" (held wins). Colour and tooltip only: its size and place never change. It opens
-the History view (below); there is no history tab. Keys: `memoryPane.history.title`, `.buttonHeld`, `.buttonHeldMixed`, `.buttonFailed`.
+its text" when one of them only shrank). Pages held in the memory of every project warn the same way ("History:
+2 pages of every project disappeared"). While the last snapshot failed it is `--warning` with "History: the last save
+failed" (this project's held pages win, then every project's). Colour and tooltip only: its size and place never change. It opens
+the History view (below); there is no history tab. Keys: `memoryPane.history.title`, `.buttonHeld`, `.buttonHeldMixed`, `.buttonHeldGlobal`, `.buttonHeldGlobalMixed`, `.buttonFailed`.
 
 **Tab strip (now · decisions · sessions · graph · review).** Below the header, a `border-b --border`
 strip (`bg-bg`, `px-2`), `role=tablist`. **Always these five**, in this order, in every folder. Each tab:
@@ -6938,24 +6939,33 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
 `SegmentedControl` `size=sm` **This project / Every project**; the state line; the list.
 
 - **State line** (11px `--text-3`): "Last saved today at 09:41." ("yesterday at …", "{date} at …", "Not saved yet."),
-  or the failure in `--warning`, "The last save failed: {reason}". The reason is the error's first line, without the file path of a system error. Files left out follow on their own line, "Not kept
+  or the failure in `--warning`, "The last save failed: {reason}". The reason is in plain words with a next step for
+  what Harnu knows: no permission, a full disk, a lock left behind, git not found. Anything else is git's last line.
+  Never the command that failed, and of an absolute path only the name at its end. Files left out follow on their own line, "Not kept
   in history: {files}.". Each file has its reason in parentheses ("over 20 MB"). A memory
   folder that is a tracked link says so in the failure's place; a failure, or that link, has **Try again** beside it.
 - **Held pages** replace the state line with a box in the consolidation line's anatomy: "2 pages disappeared. They
   are kept here." ("… disappeared or lost most of their text" when one only shrank), **Restore memory** (accent) and
   **Accept removal** (plain, its tooltip "History records these pages as they are now. Older versions stay.").
-- **List:** newest first under day headings (eyebrow: Today, Yesterday, the date), one row per change: the time (mono
+- **List:** newest first under day headings (`.eyebrow`, `--text-4`: Today, Yesterday, the date), one row per change: the time (mono
   `tabular-nums` 10.5px `--text-4`), the page as a text button ("Show only {page}") over the word **added**,
-  **changed** or **removed**, and **Restore previous** at the right, its column kept empty on an added row. 100 rows,
+  **changed** or **removed** (**restored** when a restore wrote the page), and **Restore previous** at the right, its
+  column kept empty on an added row. The button's accessible name says which: "Restore previous: {page}, {when}". 100 rows,
   then **Show older changes**. A filtered list says "Showing {page} only." with **Show all pages**.
 - **Restoring** is one press, and one at a time: the pressed button reads **Restoring…** at the same width, the others
   are `aria-disabled`. It asks first, in a `Dialog` `size="sm"` with **Cancel** (focused) and **Restore**, only for an
-  older change of a page ("Restore an older version?", how many lines of the current page would go) or a history that
-  may be another project's ("Check before restoring", with the pages that would come back). A yes that no longer holds
-  asks again with the new numbers. Hover and loading move nothing.
+  older change of a page ("Restore an older version?", how many lines of the current page would go), a page whose
+  newest change is a restore ("Undo the restore?", **Undo restore**) or a history that may be another project's
+  ("Check before restoring", with the pages that would come back). A question about one page names the version: "{page}
+  goes back to how it was before the change made {when}." A yes that no longer holds asks again with the new numbers.
+  The list is read again when a question comes, so what caused it shows. Hover and loading move nothing.
+- **A second click does nothing.** No button here that writes (nor the empty pane's, nor **Try again**) takes the second
+  click of a double-click, the import strip's rule. A restore adds a row on top, so the rows also move under a still
+  pointer: for one second after the top row changes, a row's **Restore previous** takes no pointer press. The keyboard
+  is never held back.
 - **How it ended** is said in the pane's foot (`MemoryRestoreSaid.vue`), above the import strip, where it moves no row:
   `--surface`, `border-t --border`, 11px, at most 180px high and scrolling, with **Dismiss** (16px cell). A success is
-  `role="status"`; a failure is `--warning` and `role="alert"`, with its own sentence and, where pressing again can
+  told through a `role="status"` region that is there before it has words; a failure is `--warning` and `role="alert"`, with its own sentence and, where pressing again can
   help, **Try again**. It lists the pages left with their reason and, per page of entries, how many came back ("12
   decisions came back"); over three other pages fold under **Pages ({count})**. No toast. Leaving the view, or looking
   at another memory, drops it.
@@ -6974,8 +6984,10 @@ and **memory empty** (`data.exists === false` → title + body `memoryPane.empty
 memory yet still shows the empty state, never an error. With digests off for the folder, the body is instead "Session
 summaries are off for this folder, so nothing is being written." with a primary **Turn on**, which stays with the
 failure sentence when a press left something off. While the history holds
-pages, it is "The history holds 42 pages, last saved yesterday at 18:02." with a primary **Restore memory** and
-**Restore from backup…**; this wins over the digests-off body. Today's empty sessions list (S2's digest doesn't run
+pages back (`held`, the list Restore memory brings back), it is "The history holds 42 pages, last saved yesterday at
+18:02." with a primary **Restore memory** and **Restore from backup…**; this wins over the digests-off body. With
+nothing held but a page removed and still gone (board cards and `index.md` apart), one line, "The history has pages
+that were removed.", with **Open history**, stands above the body. Today's empty sessions list (S2's digest doesn't run
 yet) falls to `memoryPane.timelineEmpty`.
 
 **Persistence.** Reproducible only from the `folder` → **persists** in `helpers.json`

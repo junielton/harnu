@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft } from '@lucide/vue'
 import {
   historyDay,
   historyTime,
   historyWhen,
+  ignoreSecondClick,
   type MemoryRestore
 } from '../composables/useMemoryRestore'
 import type { HistoryRow, HistoryStatus, MemoryScope } from '../../../preload'
@@ -42,6 +43,11 @@ const status = ref<HistoryStatus | null>(null)
 const rows = ref<HistoryRow[]>([])
 const next = ref<string | null>(null)
 
+/** Rows that moved under a still pointer take no press from it for this long. */
+const MOVED_MS = 1000
+let movedAt = -Infinity
+const topOf = (list: HistoryRow[]): string => `${list[0]?.commit}:${list[0]?.page}`
+
 /** The list asked last: an older answer is dropped. */
 let asked = 0
 onUnmounted(() => asked++)
@@ -77,6 +83,7 @@ async function load(): Promise<void> {
       return
     }
     const held = focused()
+    if (rows.value.length && topOf(rows.value) !== topOf(list.rows)) movedAt = Date.now()
     rows.value = list.rows
     next.value = list.next
     status.value = res.status
@@ -133,6 +140,11 @@ watch(
   () => props.revision,
   () => void load()
 )
+// A question means the page moved on: the rows behind it show the change that did it.
+watch(
+  () => props.restore.ask.value,
+  (asked) => asked && void load()
+)
 
 // ---- The keyboard ---------------------------------------------------------------
 
@@ -187,10 +199,22 @@ function restoring(row: HistoryRow): boolean {
   return request?.kind === 'page' && request.commit === row.commit && request.page === row.page
 }
 
-function restorePage(row: HistoryRow): void {
-  const { commit, page } = row
-  void props.restore.run({ kind: 'page', scope: target(), commit, page })
+function restorePage(event: MouseEvent, row: HistoryRow): void {
+  // A key is on the button it is on: only a pointer, `detail` above 0, is caught by moved rows.
+  if (event.detail > 0 && Date.now() - movedAt < MOVED_MS) return
+  const { commit, page, at } = row
+  // The newest row of a page is a restore: pressing it undoes that, which is asked first.
+  const undo = !!row.restored && rows.value.find((r) => r.page === page) === row
+  void props.restore.run({ kind: 'page', scope: target(), commit, page, at, ...(undo && { undo }) })
 }
+
+const restoreName = (row: HistoryRow): string =>
+  restoring(row)
+    ? t('memoryPane.history.restoring')
+    : t('memoryPane.history.restoreNamed', {
+        page: row.page,
+        when: historyWhen(row.at, locale.value, t)
+      })
 
 // ---- Where it stands ------------------------------------------------------------
 
@@ -210,10 +234,32 @@ const trouble = computed(() => {
     return t(`memoryPane.history.${why === 'unknown' ? 'notChecked' : 'notFollowed'}`, { link })
   }
   if (!s.lastFailure) return ''
-  // The first line, and of a system error not the path it could not use.
-  const reason = s.lastFailure.message.split('\n')[0].replace(/, \w+ '.*$/, '')
-  return t('memoryPane.history.saveFailed', { reason })
+  return t('memoryPane.history.saveFailed', { reason: whyNotSaved(s.lastFailure.message) })
 })
+
+/** The reasons of git, and of the system under it, that have words and a next step of their own. */
+const REASONS: [string, RegExp][] = [
+  ['noGit', /spawn git ENOENT/],
+  ['diskFull', /no space left|ENOSPC|disk quota|EDQUOT/i],
+  ['permission', /permission denied|insufficient permission|read-only file|EACCES|EPERM|EROFS/i],
+  ['lock', /\.lock'?: File exists|another git process|cannot lock ref/i]
+]
+/** The folders of an absolute path, Unix or Windows: only the name after them is shown. */
+const FOLDERS = /(?<![\w.~])(?:[A-Za-z]:)?[\\/](?:[^\\/'":\n]*[\\/])+/g
+
+/** Why a save failed, without the command that failed or where its files are. */
+function whyNotSaved(message: string): string {
+  const known = REASONS.find(([, reason]) => reason.test(message))
+  if (known) return t(`memoryPane.history.failedWhy.${known[0]}`)
+  const line = message
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('Command failed:'))
+    .pop()
+  if (!line) return t('memoryPane.history.failedWhy.unknown')
+  const plain = line.replace(/^(fatal|error|warning): /, '').replace(FOLDERS, '')
+  return t('memoryPane.history.failedWhy.other', { line: plain.replace(/\.$/, '') })
+}
 
 const saved = computed(() => {
   const at = status.value?.lastSnapshotAt
@@ -227,12 +273,10 @@ const leftOut = computed(() => {
   const named = files.map((f) => `${f.path} (${t(`memoryPane.history.leftOutWhy.${f.why}`)})`)
   return t('memoryPane.history.leftOut', { files: named.join(', ') })
 })
-
-const id = useId()
 </script>
 
 <template>
-  <div ref="root" data-testid="memory-history">
+  <div ref="root" data-testid="memory-history" @click.capture="ignoreSecondClick">
     <button
       type="button"
       class="flex items-center rounded-xs text-text-3 hover:text-text"
@@ -352,13 +396,13 @@ const id = useId()
         }}
       </p>
 
-      <template v-for="(day, d) in days" :key="day.label">
-        <h3 class="text-eyebrow text-text-4" style="margin: 12px 0 4px" data-testid="history-day">
+      <template v-for="day in days" :key="day.label">
+        <h3 class="eyebrow text-text-4" style="margin: 12px 0 4px" data-testid="history-day">
           {{ day.label }}
         </h3>
         <ul class="flex flex-col" style="gap: 4px">
           <li
-            v-for="(row, i) in day.rows"
+            v-for="row in day.rows"
             :key="`${row.commit}:${row.page}`"
             class="flex flex-wrap items-center rounded-sm border border-border"
             style="gap: 4px 8px; min-height: 32px; padding: 3px 8px"
@@ -372,7 +416,6 @@ const id = useId()
             {{ ' ' }}
             <span class="flex min-w-0 items-baseline" style="flex: 1 1 160px; gap: 6px">
               <button
-                :id="`${id}-${d}-${i}`"
                 type="button"
                 class="min-w-0 truncate rounded-xs text-left text-text hover:underline"
                 style="font-size: 12px"
@@ -384,7 +427,7 @@ const id = useId()
               </button>
               {{ ' ' }}
               <span class="shrink-0 text-text-4" style="font-size: 11px">{{
-                t(`memoryPane.history.change.${row.change}`)
+                t(`memoryPane.history.change.${row.restored ? 'restored' : row.change}`)
               }}</span>
               {{ ' ' }}
             </span>
@@ -396,9 +439,9 @@ const id = useId()
               :data-testid="restorable(row) ? undefined : 'history-restore-space'"
               :aria-hidden="restorable(row) ? undefined : true"
               :tabindex="restorable(row) ? undefined : -1"
-              :aria-describedby="`${id}-${d}-${i}`"
+              :aria-label="restorable(row) ? restoreName(row) : undefined"
               :aria-disabled="(restorable(row) && busy) || undefined"
-              @click="restorable(row) && restorePage(row)"
+              @click="restorable(row) && restorePage($event, row)"
             >
               <!-- Both labels share a cell, so the button keeps its width while it works. -->
               <span class="grid whitespace-nowrap">
