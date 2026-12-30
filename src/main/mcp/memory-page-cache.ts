@@ -99,6 +99,8 @@ interface Held {
    * let go as the links took the memory over its limit, so it is not cut again either.
    */
   passed?: 'room' | 'links'
+  /** What a page passed over for room takes when kept, once it was cut and did not fit. */
+  cost?: number
   stamp: Stamp
   bytes: number
   /** The part of `bytes` that the page's links take. */
@@ -378,19 +380,22 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
     }
     const links = entryBytes(about.entry)
     const passed = known && held.passed === 'links' ? 'links' : 'room'
+    let cost = known ? held.cost : undefined
     // Over the limit for sure: it is not cut, only to be thrown away.
     const cut =
-      passed === 'room' && makeRoom(bytes + PAGE_EXTRA + links, root) ? cutPage(content) : undefined
+      passed === 'room' && makeRoom(bytes + (cost ?? PAGE_EXTRA + links), root)
+        ? cutPage(content)
+        : undefined
     if (cut) {
       const cached = { ...about, kept: cut }
-      const cost = keptBytes(cut) + PAGE_EXTRA + links
+      cost = keptBytes(cut) + PAGE_EXTRA + links
       if (keep(page, { page: cached, stamp: as, bytes: cost, links })) {
         pages.push(cached)
         continue
       }
     }
     pages.push({ ...about, content })
-    next.set(page, { stamp: as, bytes: 0, links: 0, passed })
+    next.set(page, { stamp: as, bytes: 0, links: 0, passed, cost })
   }
   // Judged on the whole memory: the links are what takes it over, so the pages past the limit go.
   if (linksPass(bytes, linkBytes)) {
