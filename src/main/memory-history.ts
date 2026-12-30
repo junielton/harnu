@@ -1,7 +1,7 @@
 /**
  * When the memory history is taken (memory safe store S-2): the first time a memory is resolved,
  * at app start for the pinned folders and the global root, 2 s after a Harnu write, every 10
- * minutes and at quit. A memory that quit could not take comes first at the next start.
+ * minutes when the folder changed, and at quit. A memory that quit could not take comes first at the next start.
  * What a snapshot is lives in `mcp/memory-history-core.ts`.
  */
 
@@ -25,7 +25,8 @@ const chains = new Map<string, Promise<void>>()
 let stop: (() => void) | null = null
 let running = false
 
-function take(key: string): void {
+/** `sweeping`: a memory that is as its last snapshot left it is passed by. */
+function take(key: string, sweeping = false): void {
   if (queued.has(key)) return
   queued.add(key)
   const run = (chains.get(key) ?? Promise.resolve())
@@ -33,7 +34,7 @@ function take(key: string): void {
       queued.delete(key)
       const dir = memories.get(key)
       // Another instance was at work: what this run was for is still to be kept.
-      if (!dir || (await snapshotMemory(dir)) !== 'busy') return
+      if (!dir || (await snapshotMemory(dir, { ifChanged: sweeping })) !== 'busy') return
       if (running) arm(dir, DEBOUNCE_MS)
       else await oweSnapshot(dir)
     })
@@ -66,7 +67,8 @@ export async function registerMemoryHistory(): Promise<void> {
     written: (dir) => arm(dir, DEBOUNCE_MS)
   })
   const sweep = setInterval(() => {
-    for (const key of memories.keys()) take(key)
+    // A hand edit needs no window, so it looks without one too.
+    for (const key of memories.keys()) take(key, true)
   }, SWEEP_MS)
   sweep.unref?.()
   stop = () => {
@@ -99,7 +101,7 @@ export async function quitMemoryHistory(): Promise<void> {
   const all = [...new Set([...waiting, ...memories.keys()])]
   // Recorded before they are taken: one that the deadline cuts is not forgotten.
   const taken = Promise.all(all.map((key) => oweSnapshot(memories.get(key)!))).then(() => {
-    all.forEach(take)
+    all.forEach((key) => take(key))
     return memoryHistoryIdle()
   })
   let deadline: NodeJS.Timeout | undefined
