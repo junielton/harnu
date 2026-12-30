@@ -381,7 +381,8 @@ describe('pty:create — a step session that is resumed keeps its scoped verbs (
   it('a fork of a worker is a new session: it does not inherit the credential', async () => {
     const sid = await startWorker({ agentControlled: true, spawnedBy: 'agent' })
     const argv = await spawnArgv({ kind: 'claude-fork', claudeSessionId: sid })
-    expect(argv[argv.indexOf('--mcp-config') + 1]).toBe(MCP_CONFIG)
+    // It does inherit that an agent started it (BUG-390): no server at all.
+    expect(argv).not.toContain('--mcp-config')
   })
 
   it('a read-only companion resuming a worker transcript never takes its credential', async () => {
