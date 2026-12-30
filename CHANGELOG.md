@@ -16,6 +16,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Canvas arrows can be moved by hand.** A selected arrow shows a dot on each end; drag a dot onto another shape to move that end there. The shape lights up as you get close, the arrow keeps its label and style, and one undo puts it back. Letting go on empty board changes nothing.
 - A session can move an arrow's ends too, with `update_edge` taking `source` and `target`, instead of deleting the arrow and drawing another.
+- **Write on a canvas arrow.** Double-click the arrow or its label, or press **Enter** with one arrow selected, and type on the line itself. **Enter** or a click elsewhere keeps the text, **Esc** throws it away, and an empty text removes the label.
+- **Slide an arrow's label.** In Select, drag a label along its own line; it stays there when the shapes move and after you reopen the board. **Automatic text place**, in the new **Actions** group of the Properties panel, gives the spot back to Harnu.
+- A session can set where a label sits, with `path: { labelAt }` on `add_edge` and `update_edge`.
 
 ### Changed
 
