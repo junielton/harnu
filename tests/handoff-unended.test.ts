@@ -252,6 +252,13 @@ describe('the recap of a session that died', () => {
       await dead(id, { origin })
     }
     expect(await recap()).toBe('')
+
+    // And what one of yours quotes is masked.
+    const token = j(['gh', 'p_'].join(''), body(36, 'aB3dE5fG7h'))
+    await dead('44444444-4444-4444-8444-444444444444', { rows: [prompt(`push with ${token}`)] })
+    const masked = await recap()
+    expect(masked).toContain('[redacted')
+    expect(masked).not.toContain(token)
   })
 
   it('invented secrets are masked, in every part', async () => {
@@ -524,5 +531,32 @@ describe('a transcript read from its end', () => {
     closeSync(fd)
     await noteSessionStarted(DEAD, 'yours')
     expect(await recap()).not.toContain('SECOND-PART')
+  })
+})
+
+describe('what is never guessed', () => {
+  it('a background command has no outcome yet', async () => {
+    await dead(DEAD, {
+      rows: [
+        prompt(TASK),
+        use('b1', 'Bash', { command: 'npm run build', run_in_background: true }),
+        result('b1')
+      ]
+    })
+    expect(await recap()).toContain('npm run build (started in the background)')
+  })
+
+  it('the command after a reply that is only partly read is still given', async () => {
+    const file = transcriptFile(DEAD, repo)
+    mkdirSync(dirname(file), { recursive: true })
+    const fd = openSync(file, 'w')
+    ftruncateSync(fd, 40 * 1024 * 1024)
+    const rows = [say('a1', 'SECOND-PART'), use('t1', 'Bash', { command: 'NEAR-COMMAND' })]
+    writeSync(fd, `\n${stamp(rows, {})}\n`, 40 * 1024 * 1024)
+    closeSync(fd)
+    await noteSessionStarted(DEAD, 'yours')
+    const given = await recap()
+    expect(given).toContain('NEAR-COMMAND')
+    expect(given).not.toContain('SECOND-PART')
   })
 })
