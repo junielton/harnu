@@ -19,6 +19,23 @@ export const EVIDENCE_MAX = 5
 /** Longest title, in characters. */
 export const TYPED_TITLE_MAX = 120
 
+// ---- The fields a person may write by hand (safe store S-7) ------------------
+
+/** True for `YYYY-MM-DD` naming a day the calendar has. */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const time = Date.parse(`${value}T00:00:00Z`)
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
+}
+
+/** An `expires` as written, or undefined when it cannot be read: then it is not there. */
+export const readExpires = (raw: string): string | undefined =>
+  isCalendarDate(raw) ? raw : undefined
+
+/** A `contradicts` as written (one entry id, in any capitals), or undefined. */
+export const readContradicts = (raw: string): string | undefined =>
+  /^e-[0-9a-f]{8}$/i.test(raw) ? raw.toLowerCase() : undefined
+
 /** `<kind>-<slug>`: the slug is lowercase ASCII words joined by single dashes. */
 const TYPED_NAME = new RegExp(`^(${TYPED_PAGE_KINDS.join('|')})-[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
@@ -71,10 +88,14 @@ export interface TypedPageFields {
   title: string
   /** `YYYY-MM-DD`. */
   valid_from: string
+  /** `YYYY-MM-DD`: the last day the page holds. */
+  expires?: string
   author: MemoryAuthor
   /** 1..5 `[[<page id>]]` links. */
   evidence: string[]
   watches?: string[]
+  /** The id of an entry this one disagrees with and does not replace. */
+  contradicts?: string
   supersedes?: string
   /** Written only by a later supersede. */
   superseded_by?: string
@@ -131,10 +152,12 @@ export function renderTypedPage(fields: TypedPageFields, body: string): string {
     `kind: ${fields.kind}`,
     `title: ${scalar(fields.title)}`,
     `valid_from: ${fields.valid_from}`,
+    ...(fields.expires ? [`expires: ${fields.expires}`] : []),
     `author: ${fields.author}`,
     `evidence: [${fields.evidence.map(singleQuoted).join(', ')}]`
   ]
   if (fields.watches?.length) out.push(`watches: [${fields.watches.map(flowItem).join(', ')}]`)
+  if (fields.contradicts) out.push(`contradicts: ${fields.contradicts}`)
   if (fields.supersedes) out.push(`supersedes: ${fields.supersedes}`)
   if (fields.superseded_by) out.push(`superseded_by: ${fields.superseded_by}`)
   if (fields.retracted) out.push(`retracted: ${fields.retracted}`)
@@ -227,6 +250,20 @@ export function parseTypedPage(content: string): TypedPage | null {
   }
   const watches = list('watches')
   if (watches.length > 0) fields.watches = watches
+  // Added by hand as often as by a write: any capitals, and a space before the colon.
+  const byHand = <T>(key: string, parse: (raw: string) => T | undefined): T | undefined => {
+    const line = new RegExp(`^${key}\\s*:(.*)$`, 'i')
+    let found: T | undefined
+    for (let i = 1; i < end; i++) {
+      const value = line.exec(lines[i])?.[1]
+      if (value !== undefined) found = parse(unquote(value)) ?? found
+    }
+    return found
+  }
+  const expires = byHand('expires', readExpires)
+  if (expires) fields.expires = expires
+  const contradicts = byHand('contradicts', readContradicts)
+  if (contradicts) fields.contradicts = contradicts
   if (text('supersedes')) fields.supersedes = text('supersedes')
   if (text('superseded_by')) fields.superseded_by = text('superseded_by')
   if (text('retracted')) fields.retracted = text('retracted')
