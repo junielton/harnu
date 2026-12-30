@@ -1101,7 +1101,7 @@ describe('comparing two versions of a page by their words', () => {
     const reformatted = compare(many.map((e, i) => (i === 7 ? e.replace('* ', '- ') : e)))
     expect(reformatted.lost).toBe(0)
     for (const { folded } of [reworded, reformatted]) {
-      // The entry as it was, as it is, and the seed.
+      // The lines that went, and the entry as it is now.
       expect(folded.length).toBeLessThanOrEqual(3)
     }
   })
