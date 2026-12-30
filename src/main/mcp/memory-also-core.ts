@@ -89,7 +89,7 @@ export function mergeRanked(
     })
   }
   const leads = own.pages
-    .filter((row) => row.via === 'hit' && isFullMatch(own.hits.get(row.page)!))
+    .filter((row) => row.via === 'hit' && isFullMatch(own.hitOf(row.page)!))
     .slice(0, LEADS_MAX)
     .map((row) => row.page)
   const sums = new Map([...held].map(([page, { ranks }]) => [page, fused(ranks)]))
@@ -101,7 +101,7 @@ export function mergeRanked(
   const whole = chosen.some((page) => page.in.some(({ row }) => row.via === 'hit' && !row.missing))
   const rows = chosen.map((page) => {
     const { missing: _, ...first } = page.in[0].row
-    const hit = own.hits.get(first.page)
+    const hit = own.hitOf(first.page)
     const missing = hit ? (hit.missing ?? []) : missingOf(first.page)
     // Each list's best line, then each list's second, none twice.
     const each = page.in.map(({ list, row }) => list.linesOf(row))
@@ -121,7 +121,7 @@ export function mergeRanked(
   const shown = new Map(rows.map(({ page }) => [page.page, new Set<number>()]))
   for (const match of matches) shown.get(match.page)!.add(match.line)
   const truncated = lists.some((list) => {
-    for (const hit of list.hits.values()) {
+    for (const hit of list.hits) {
       const lines = shown.get(hit.page)
       if (!lines || hit.lines.some((line) => !lines.has(line))) return true
     }
