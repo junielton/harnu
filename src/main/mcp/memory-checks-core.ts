@@ -24,6 +24,16 @@ export interface MemoryFlag {
   detail: string
   /** The other entry of a clash. */
   other?: string
+  /** What the operator's screen says of it, as written. No agent is given it. */
+  seen?: Pick<GonePath, 'path' | 'movedTo'> & { expires?: string }
+}
+
+/** A watched path that is gone: the sentence an agent reads, and the path or paths as written. */
+export interface GonePath {
+  detail: string
+  path: string
+  /** Where a rename took it. */
+  movedTo?: string
 }
 
 interface Located {
@@ -204,15 +214,15 @@ export function headHolds(tree: HeadTree, watch: string): boolean {
  * deleted or renamed; null when the history never held it. A rename is followed to the last name.
  * It is a fact with its day, not a verdict: the entry may record that very removal.
  */
-export function goneDetail(watch: string, history: GitHistory, tree: HeadTree): string | null {
+export function goneDetail(watch: string, history: GitHistory, tree: HeadTree): GonePath | null {
   const { changes, from, folders } = history
   const name = trimPath(watch)
   let at = watch.endsWith('/') ? undefined : from.get(name)?.[0]
   if (at === undefined) {
     const under = folders.get(name)
-    return under === undefined
-      ? null
-      : `files under ${plain(name)}/ were deleted or moved on ${changes[under].date}`
+    if (under === undefined) return null
+    const detail = `files under ${plain(name)}/ were deleted or moved on ${changes[under].date}`
+    return { detail, path: `${name}/` }
   }
   // Only a newer change can move on what this one made, so the walk goes one way and ends.
   for (let to = changes[at].to; to; to = changes[at].to) {
@@ -223,8 +233,8 @@ export function goneDetail(watch: string, history: GitHistory, tree: HeadTree): 
   }
   const { to, date } = changes[at]
   return to && tree.paths.has(fold(to))
-    ? `${plain(name)} was renamed to ${plain(to)} on ${date}`
-    : `${plain(name)} was deleted on ${date}`
+    ? { detail: `${plain(name)} was renamed to ${plain(to)} on ${date}`, path: name, movedTo: to }
+    : { detail: `${plain(name)} was deleted on ${date}`, path: name }
 }
 
 // ---- clash ------------------------------------------------------------------
@@ -346,8 +356,8 @@ export interface CheckInput {
   files: readonly MemoryFile[]
   /** `YYYY-MM-DD`, the local day. */
   today: string
-  /** The sentence for each watched path (as written) that is gone. */
-  gone: ReadonlyMap<string, string>
+  /** Each watched path (as the entry wrote it) that is gone. */
+  gone: ReadonlyMap<string, GonePath>
 }
 
 /** A few milliseconds of comparisons. */
@@ -381,7 +391,7 @@ export function* flagPieces(
     const { entry } = found
     if (isExpired(entry.meta, today)) {
       const detail = `its last day was ${entry.meta.expires}`
-      flags.push({ ...at(found), kind: 'expired', detail })
+      flags.push({ ...at(found), kind: 'expired', detail, seen: { expires: entry.meta.expires } })
       continue
     }
     if (!entry.meta.expires && unreadable(found)) {
@@ -389,8 +399,13 @@ export function* flagPieces(
       flags.push({ ...at(found), kind: 'expired', detail })
     }
     // Two spellings of one path read as one sentence, and so as one flag.
-    for (const detail of new Set((entry.meta.watches ?? []).map((w) => gone.get(w)))) {
-      if (detail) flags.push({ ...at(found), kind: 'code-gone', detail })
+    const said = new Map<string, GonePath>()
+    for (const watch of entry.meta.watches ?? []) {
+      const path = gone.get(watch)
+      if (path) said.set(path.detail, path)
+    }
+    for (const { detail, path, movedTo } of said.values()) {
+      flags.push({ ...at(found), kind: 'code-gone', detail, seen: { path, movedTo } })
     }
     live.push({
       found,
