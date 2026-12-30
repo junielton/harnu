@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, promises as fs, statSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -1260,6 +1261,41 @@ describe('how large a load may be', () => {
     })
     expect(await load(dir, file)).toEqual({ ok: false, why: 'disk-full' })
     full.mockRestore()
+  })
+})
+
+describe('a backup that a load would refuse', () => {
+  /** A save over a file that stands there, with what a load takes handed in. */
+  async function refusedSave(dir: string, limit: number, why: string): Promise<void> {
+    const file = backupFile()
+    await fs.writeFile(file, 'the earlier backup')
+    expect(await saveBackup(dir, file, { global: false, limit })).toEqual({ ok: false, why })
+    expect(await fs.readFile(file, 'utf8')).toBe('the earlier backup')
+    expect((await fs.readdir(root)).filter((n) => n.includes('memory.bundle'))).toEqual([
+      'memory.bundle'
+    ])
+  }
+
+  it('is not written when the pages are over what a load takes', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    vi.mocked(runFile).mockClear()
+    await refusedSave(dir, 100, 'too-big')
+    expect(vi.mocked(runFile).mock.calls.some(([, args]) => args.includes('bundle'))).toBe(false)
+    expect(await saveBackup(dir, backupFile(), PROJECT)).toMatchObject({ ok: true })
+  })
+
+  it('is not put there when old versions make the file over what a load takes', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const large = randomBytes(300_000).toString('base64')
+    await versions(dir, 'hot.md', [large, 'short again\n'])
+    await refusedSave(dir, 100_000, 'history-too-big')
+    // What the words say to do is what helps.
+    expect(await clear(dir)).toEqual({ ok: true })
+    expect(await saveBackup(dir, backupFile(), { global: false, limit: 100_000 })).toMatchObject({
+      ok: true
+    })
   })
 })
 

@@ -6987,7 +6987,8 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   list's scope, in the foot anatomy (buttons only, right-aligned, wrapping at 320px), under the result of the last one
   and above the import strip. While one runs, its label says so ("Saving backup…") in a width that does not change and
   all three are `aria-disabled`. **Save backup…** has a tooltip: the file holds every kept version, so a secret removed
-  from a page is still in it. A closed file dialog says nothing. **Restore from backup…** of a file from another memory
+  from a page is still in it. A closed file dialog says nothing. A memory too large to load back is not saved: one
+  sentence says why and what to do, without **Try again**. **Restore from backup…** of a file from another memory
   asks first, with the pages that would come back under that heading, one name per line. A backup in another git format
   is refused with what to do, without **Try again**. Clear history is `aria-disabled` while the folder is missing or
   anything is held, its tooltip "You can't clear it while pages are missing or cut short: history has the only copy of

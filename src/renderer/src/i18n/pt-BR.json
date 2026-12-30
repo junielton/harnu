@@ -1217,6 +1217,8 @@
       "saveInside": "Não dá para salvar dentro da memória ou do histórico. Escolha outro lugar.",
       "saveFull": "O disco está cheio. Libere espaço ou salve em outro lugar.",
       "saveElsewhere": "Veja se você pode gravar ali ou escolha outro lugar.",
+      "saveTooBig": "Nenhum backup foi salvo: esta memória é grande demais para restaurar, então copie a pasta dela para guardá-la.",
+      "saveHistoryTooBig": "Nenhum backup foi salvo: as versões anteriores o fazem passar de 1 GB, e Limpar histórico as remove.",
       "badFileNext": "Escolha um arquivo feito com “Salvar backup…”.",
       "newer": "Um Harnu mais novo salvou este backup, então nada foi carregado. Atualize o Harnu e tente de novo.",
       "otherFormat": "Este backup foi feito com outro formato do git e não pode ser juntado a este histórico.",
