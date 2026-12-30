@@ -217,4 +217,72 @@ function written(): Case[] {
   return out
 }
 
-export const OLD_CASES: readonly Case[] = [...commands(), ...pipes(), ...written()]
+/** `${inside}`, without a template string reading it. */
+const expand = (inside: string): string => j('$', '{', inside, '}')
+
+/** Expansions, substitutions and backticks: some hold the password, some say where it is. */
+function shell(): Case[] {
+  const forms: ((value: string) => string)[] = [
+    (v) => expand(`PW:-${v}`),
+    (v) => expand(`P:=${v}`),
+    (v) => expand(`P-${v}`),
+    (v) => expand(`P=${v}`),
+    (v) => expand(`P:+${v}`),
+    (v) => expand(`P+${v}`),
+    (v) => expand(`A:-${expand(`B:-${v}`)}`),
+    (v) => `$(echo ${v})`,
+    (v) => `$(printf %s ${v})`,
+    (v) => j('`', v, '`'),
+    (v) => j('`echo ', v, '`')
+  ]
+  const glued: ((line: string) => string)[] = [
+    (l) => l,
+    (l) => `CMD="${l}"`,
+    (l) => `ExecStart=${l}`,
+    (l) => `"command": "${l}"`,
+    (l) => `alias db='${l}`,
+    (l) => `**${l.split(' ')[0]}** ${l.slice(l.indexOf(' ') + 1)}`,
+    (l) => `the ${l.split(' ')[0]}: ${l.slice(l.indexOf(' ') + 1)}`
+  ]
+  const out: Case[] = []
+  for (const { program, rest, flag } of TOOLS)
+    for (const form of forms)
+      for (const around of glued)
+        for (const quote of ['', '"']) {
+          const line = `${program}${rest} -u admin ${flag}${quote}${form(PLAIN)}${quote}`
+          out.push({ text: around(line), value: PLAIN })
+        }
+  return out
+}
+
+/** Long values that are no key by their look, beside the name of a setting. */
+function settings(): Case[] {
+  const values = [
+    `Basic ${j('aB3+dE', '/fG6hI', '9jK2lM5=')}`,
+    j('aB3+dE', '/fG6hI', '9jK2lM5='),
+    `abc#def=${PLAIN}`,
+    `${PLAIN}:${PLAIN}`,
+    'correct horse battery staple',
+    'openid profile email offline_access',
+    '/api/auth/refresh/session',
+    'auth.example.invalid/oauth/token'
+  ]
+  const out: Case[] = []
+  for (const name of ['AUTH_HEADER', 'SECRET_URL', 'AUTH_COOKIE', 'AUTH_SCOPE'])
+    for (const value of values)
+      for (const text of [
+        `env('${name}', '${value}')`,
+        `os.getenv("${name}", "${value}")`,
+        `const k = process.env.${name} || '${value}'`
+      ])
+        out.push({ text, value, name })
+  return out
+}
+
+export const OLD_CASES: readonly Case[] = [
+  ...commands(),
+  ...pipes(),
+  ...written(),
+  ...shell(),
+  ...settings()
+]
