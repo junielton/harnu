@@ -59,7 +59,8 @@ left out. The listed paths are also left out of the file list of session digests
 - a search over folders, or `git diff`, `show` or `log -p`, does not say whose text it prints: told
   to leave file names out (`grep -rh`, `rg -I`), over any folder, or piped into anything but `head`,
   `tail`, `sort`, `uniq`, `wc`, `less`, `cat` or `tee`, since a `grep`, `cut`, `sed` or `awk` after
-  it can take the names away. This holds as soon as your project has a list, whatever it lists;
+  it can take the names away. A diff loses its output through `tail` too, which can cut its header
+  off. This holds as soon as your project has a list, whatever it lists;
 - the output names a listed path, as a search, a diff, a status or a listing does;
 - a line of your list has a wildcard and a space or a letter outside English, and `git`, a search or
   a listing printed a line Harnu cannot read a name in.
@@ -76,9 +77,9 @@ check against your list is left out; an output too long to check is not kept.
   subjects, notes, and what a session tells itself after its context is compacted can still name a
   listed path.
 - These can keep a listed file's text: `tar -xO`; a program that reads the file without naming it,
-  such as a test run; a diff whose header `tail` cut off, or that was written to a file and filtered
-  from there; a link inside the project; a flag glued to the path (`-xfvault-data/x`); the path as
-  WSL writes it (`/mnt/c/…`); or the path with its accents stored another way (macOS).
+  such as a test run; a diff written to a file and filtered from there; a link inside the project; a
+  flag glued to the path (`-xfvault-data/x`); the path as WSL writes it (`/mnt/c/…`); or the path
+  with its accents stored another way (macOS).
 - A path `git` shortened to `.../` is not recognised.
 - A `#` after a pattern on the same line is part of the pattern, not a comment.
 - Inside a nested repository or a submodule, paths are read from its top, and its own list, if it

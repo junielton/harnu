@@ -124,46 +124,64 @@ const KEEPS_NAMES: ReadonlySet<string> = new Set('head tail sort uniq wc less ca
 /** What may stand before the program of a simple command. */
 const BEFORE_PROGRAM = /^(?:[A-Za-z_]\w*=.*|command|builtin|time|sudo)$/
 
+/** What a command reads of many files. `tail` cuts a diff's header away, not a search's names. */
+type Source = 'diff' | 'search' | null
+
 /** A search over folders, or git printing what files hold. */
-function readsFiles(words: readonly Word[], fed: boolean): boolean {
+function readsFiles(words: readonly Word[], fed: boolean): Source {
   const names = namesOf(words)
   const has = (word: RegExp): boolean => words.some((w) => word.test(w.text))
   if (names.includes('git')) {
-    if (has(/^(?:diff|show|grep)$/) || (has(/^log$/) && has(/^(?:-p|-u|--patch)$/))) return true
+    if (has(/^(?:diff|show)$/) || (has(/^log$/) && has(/^(?:-p|-u|--patch)$/))) return 'diff'
+    if (has(/^grep$/)) return 'search'
   }
   // Fed by a pipe and not handed names, these search the pipe.
-  if (names.some((n) => /^(?:rg|ag|ack)$/.test(n))) return !fed || names.includes('xargs')
-  return (
+  if (names.some((n) => /^(?:rg|ag|ack)$/.test(n))) {
+    return !fed || names.includes('xargs') ? 'search' : null
+  }
+  const walks =
     names.some((n) => /^[efz]?grep$/.test(n)) &&
     (names.includes('xargs') || has(/^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--(?:dereference-)?recursive)$/))
-  )
+  return walks ? 'search' : null
 }
 
 const namesLeftOut = (words: readonly Word[]): boolean =>
   words.some((w) => /^(?:-[a-zA-Z]*h[a-zA-Z]*|--no-?filename)$/.test(w.text)) ||
   (namesOf(words).includes('rg') && words.some((w) => /^-[a-zA-Z]*I/.test(w.text)))
 
-/** A command such as `bash -c` that runs one of those. */
-const wraps = (words: readonly Word[], depth: number): boolean =>
-  depth < 4 &&
-  innerCommands(words).some((inner) => {
+/** Of two sources, the one a pipe can take more from. */
+const worse = (a: Source, b: Source): Source => (a === 'diff' ? a : (b ?? a))
+
+/** What a command such as `bash -c` runs of those. */
+function wrapped(words: readonly Word[], depth: number): Source {
+  let source: Source = null
+  if (depth >= 4) return source
+  for (const inner of innerCommands(words)) {
     const read = shellParts(inner)
-    return !!read?.parts.some((w) => readsFiles(w, read.piped.has(w)) || wraps(w, depth + 1))
-  })
+    for (const part of read?.parts ?? []) {
+      source = worse(source, readsFiles(part, read!.piped.has(part)))
+      source = worse(source, wrapped(part, depth + 1))
+    }
+  }
+  return source
+}
 
 /**
  * A search or a diff over files whose output does not show whose text it prints: told to leave the
  * names out, or piped into a program that can take them away.
  */
 export function losesNames(parts: readonly Word[][], piped: ReadonlySet<Word[]>): boolean {
-  let source = false
+  let source: Source = null
   for (const words of parts) {
     const fed = piped.has(words as Word[])
     const program = words.find((w) => !BEFORE_PROGRAM.test(w.text))?.text ?? ''
-    if (source && fed && !KEEPS_NAMES.has(basename(program))) return true
+    const keeps = KEEPS_NAMES.has(basename(program))
+    if (source && fed && !(keeps && !(source === 'diff' && basename(program) === 'tail'))) {
+      return true
+    }
     const reads = readsFiles(words, fed)
     if (reads && namesLeftOut(words)) return true
-    source ||= reads || wraps(words, 0)
+    source = worse(source, worse(reads, wrapped(words, 0)))
   }
   return false
 }
