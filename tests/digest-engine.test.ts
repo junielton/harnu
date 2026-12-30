@@ -642,6 +642,8 @@ interface Told {
   answered?: boolean
   /** A `git commit` call, with its commit in the repository. */
   commit?: boolean
+  /** A `git commit` call that left no commit behind. */
+  ranGit?: true
   /** Fields of every user line, as a program's prompt carries them. */
   by?: Record<string, unknown>
   branch?: string
@@ -704,7 +706,7 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
       const answer = `Answer ${i} of ${id.slice(0, 8)}: it is set in the config.`
       push('assistant', { id: `m${i}`, content: [{ type: 'text', text: answer }] }, i * 10 + 1)
     })
-    if (told.commit) {
+    if (told.commit || told.ranGit) {
       const call = {
         type: 'tool_use',
         id: 'g1',
@@ -713,6 +715,8 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
       }
       push('assistant', { id: 'mg', content: [call] }, 0)
       push('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'g1' }] }, 0)
+    }
+    if (told.commit) {
       commits.push({
         hash: 'c'.repeat(40),
         shortHash: 'ccccccc',
@@ -947,6 +951,21 @@ describe('brief pages: a short session leaves a digest too', () => {
       // A full page is never followed by a brief one, and is a digest the import counts.
       expect(await w.importIt(second)).toBe('has-digest')
       reopened.close()
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('the catch-up does not repeat a brief page an import wrote', async () => {
+    const w = await briefWorld()
+    try {
+      // A git call stands for a commit until git is read, so the catch-up picks the session.
+      const s = await w.session(sid(1), { ranGit: true })
+      expect(await w.importIt(s)).toBe('written')
+      const once = await w.page(sid(1))
+      expect(header(once)).toContain(' · brief · ')
+      await w.engine.catchUp([s])
+      expect(await w.page(sid(1))).toBe(once)
     } finally {
       await w.done()
     }
