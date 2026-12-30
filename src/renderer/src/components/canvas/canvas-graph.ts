@@ -241,8 +241,8 @@ export function createCanvasGraph(opts: CreateCanvasGraphOptions): Graph {
     // right button in EVERY tool. A keyboard modifier would not do: shift is
     // add-to-selection and ctrl/meta are zoom and multi-select.
     panning: editable ? { enabled: true, eventTypes: ['rightMouseDown'] } : { enabled: true },
-    // Ctrl/Cmd-wheel only: a bare wheel belongs to whatever is scrolling around
-    // the pane, and stealing it makes the canvas fight the helper stack.
+    // The wheel zooms with Ctrl/Cmd only (a pinch sends the same); a bare wheel moves
+    // the board, in `useCanvasScroll.ts`.
     mousewheel: {
       enabled: true,
       modifiers: ['ctrl', 'meta'],

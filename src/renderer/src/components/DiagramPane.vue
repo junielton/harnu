@@ -15,6 +15,7 @@ import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
+import { useCanvasScroll } from '../composables/useCanvasScroll'
 import { useCanvasContent } from '../composables/useCanvasContent'
 import CanvasIconPicker from './CanvasIconPicker.vue'
 import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
@@ -248,6 +249,7 @@ const errorMessage = computed<string>(() =>
 )
 
 // ── The graph ─────────────────────────────────────────────────────────────
+const rootEl = ref<HTMLDivElement | null>(null)
 const hostEl = ref<HTMLElement | null>(null)
 /** The host's parent — the element whose size actually tracks the pane. */
 const bodyEl = ref<HTMLElement | null>(null)
@@ -367,6 +369,8 @@ function wireEditing(g: Graph): void {
   }
   // An open field stays on its box while the board moves under it.
   for (const event of ['scale', 'translate', 'resize']) g.on(event, () => repositionRename())
+  // The percentage follows every zoom, whoever asked.
+  g.on('scale', syncZoom)
   g.on('history:undo', restyled)
   g.on('history:redo', restyled)
   g.on('node:change:size', restyled)
@@ -564,6 +568,8 @@ const { onPaste, onDragOver, onDrop } = useCanvasImages({
   selectOnly,
   onFailed: () => ui.pushToast({ kind: 'danger', title: t('diagramPane.imageFailed') })
 })
+
+useCanvasScroll({ graph, rootEl, bodyEl, hostEl })
 
 useCanvasKeys({
   graph,
@@ -1269,7 +1275,6 @@ function onClose(): void {
 // T486 U5b — a region of the pane focus ring: F6 focuses its canvas body (where its own keys live), `pane.close`
 // runs the header X's close (the discard guard holds). The root draws the design.md §6
 // "Pane focus" outline while focus is inside.
-const rootEl = ref<HTMLDivElement | null>(null)
 useFocusRegion(props.pane.id, rootEl, {
   focus: () => focusBody(),
   close: onClose

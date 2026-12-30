@@ -6845,8 +6845,8 @@ pans nor scales — the anatomy the PR Stack canvas already established (§PR St
 → Floating controls): `bg-surface border-border`, `--shadow-pop`, `--radius`, 26px
 buttons. It holds **Fit** (`scan`), **zoom −** (`minus`), the current percentage
 (`--text-4`, tabular-nums, non-interactive), **zoom +** (`plus`). Zoom is clamped to
-**0.2–3**; the wheel zooms with `ctrl`/`meta` held and the canvas pans on drag, so a
-plain scroll gesture never fights the pane's own scrolling.
+**0.2–3**; the wheel zooms with `ctrl`/`meta` held, and the percentage shows every zoom,
+whoever asked for it. A plain scroll moves the board ("Scrolling the board").
 
 **Fit to view (canvas map S-1).** Runs on first open and on the Fit button. A board that opens
 behind another tab has no size yet: its first fit runs when the tab is first shown, once. It leaves **40px**
@@ -6926,7 +6926,7 @@ is the contract for the pane and for `canvas-tools.ts`:
   on an edge counts as a press on blank board and never selects the edge (the Eraser
   erases it). A selected node's resize handles show only in Select; switching to any
   other tool hides them.
-- Right-button drag pans in every tool; `ctrl`/`⌘` + wheel zooms (0.2–3), unchanged.
+- Right-button drag pans in every tool; `ctrl`/`⌘` + wheel zooms (0.2–3).
 - **Eraser mark (`.canvas-erase-mark`).** A node or edge the eraser has crossed but not yet
   deleted is drawn dimmed: the marked cell gets `opacity: 0.3`, no other change. It is
   removed when the stroke is cancelled and on release the marked cells are deleted. No new
@@ -6934,6 +6934,23 @@ is the contract for the pane and for `canvas-tools.ts`:
 
 Panning on a plain left drag is now the Hand tool's job (or `Space` held) rather than
 a held button; the right-button drag is kept so nobody loses the old habit.
+
+**Scrolling the board.** With the pointer over the board, the wheel, or two fingers on a
+touchpad, moves the board by the distance the system reports, on screen, on both axes at once,
+in the system's own direction. `Shift` with a wheel that only reports up and down moves it
+sideways. A device that reports lines counts 16px on screen for a line; one that reports pages
+counts the height of the pane for a page. It works in every tool, with or without the focus in
+the pane, and adds no undo step and no unsaved mark. There are no scroll bars.
+
+- **Over the board** is the board and what is drawn on it, resize handles included. A scroll,
+  with or without `ctrl`/`⌘`, over what floats on the board (the toolbar and its hint, the zoom
+  buttons, the panel, a menu, a popover, an open text field) neither moves nor zooms it. While
+  something is being dragged, the whole pane counts as the board.
+- **During a drag** (a shape, a resize, an arrow or its end, a new shape, a selection box) the
+  moving end stays under the pointer; the corner a new shape or a selection box started from
+  stays on its point of the board. A Hand, `Space` or right-button pan goes on from where the
+  scroll left it. The Eraser marks nothing from a scroll; the next move marks.
+- An open field stays open, and on its box.
 
 **Node styles (T536 U3).** A node carries an optional `style` of seven keys, written to the
 file as the spelling in the first column. A key that is absent renders as its default, so

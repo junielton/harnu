@@ -91,7 +91,9 @@ In a very narrow pane the toolbar wraps onto extra rows underneath rather than r
 - **Hold Space and drag** to pan, from any tool. Letting go of Space puts you back on the tool you were using. The toolbar keeps showing that tool while you pan.
 - **Right-click and drag** to pan, in every tool.
 - Or pick the **Hand** tool and drag.
-- **Ctrl** (or **⌘**) **+ scroll** to zoom. A plain scroll is left alone deliberately, so the canvas never fights the pane you are scrolling.
+- **Scroll** to move the board: the mouse wheel, or two fingers on a touchpad, up, down and sideways. Hold **Shift** to move sideways with an ordinary wheel. It works in every tool, and also while you are dragging: the shape, arrow or selection box you are pulling stays under the pointer.
+- **Ctrl** (or **⌘**) **+ scroll**, or a pinch, to zoom at the pointer. The percentage beside the zoom buttons follows.
+- A scroll over the toolbar, the zoom buttons, the panel, a menu or a text field you are typing in leaves the board where it is.
 - The floating cluster in the top-left has **Fit to view**, **zoom out**, the current percentage, and **zoom in**.
 
 Fit leaves a 40 px margin all round, and keeps every shape below the toolbar and the hint under it. A board too large to fit even at the smallest zoom (20%) is centred at that zoom.
