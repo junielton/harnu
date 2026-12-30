@@ -78,7 +78,7 @@ type RulePath = CredentialPath
 /** `opens`: names in a closed folder that commands may still read, and the file tools may not. */
 export type PrivatePath = CredentialPath & { opens?: readonly string[] }
 
-const NOTES = ['memory', 'journal', 'proposals'] as const
+export const NOTES = ['memory', 'journal', 'proposals'] as const
 const FILE_TOOLS = ['Edit', 'Write'] as const
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Skill', ...FILE_TOOLS] as const
 const SHELL_TOOLS = [

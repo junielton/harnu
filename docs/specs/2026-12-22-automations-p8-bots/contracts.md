@@ -261,8 +261,9 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
     `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
     `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
-  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file and folder a link in it or in its subfolders leads to. Links inside a linked folder are not followed. A linked folder that holds one the session
-    needs (its home, work folder, main checkout or git directory, the operator's home, Claude Code's configuration, Harnu's skills) stays open, and only the private keys directly in it are closed. The sandbox's `allowRead` gives commands `known_hosts`,
+  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file and folder a link in it or in its subfolders leads to. Links inside a linked folder are not followed. A linked folder that is or holds one the session
+    needs (its notes, work folder, main checkout or git directory, the operator's home, Claude Code's configuration, Harnu's skills, the sandbox's temporary folders) stays open, and only the private keys
+    directly in it are closed: files with `PRIVATE KEY` or `PuTTY-User-Key-File` in the first 64 KiB, or that cannot be read. More than 10,000 files directly in it, or one that cannot be listed: no start (`homeFailed`, naming it). The sandbox's `allowRead` gives commands `known_hosts`,
     `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read, holds no `PRIVATE KEY`, and has none of `*?[]` in its name or in the path of the folder; any other
     is closed like the rest. The file tools get nothing;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
@@ -353,7 +354,7 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
   - `Agent`: a sub-agent is told to do the write, the read and the connection, each judged as above.
   - The SSH agent, with `--stand-in` on macOS: a throwaway agent, key, SSH server and git repository. A push must arrive; a sign-in back here, another
-    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `open gap`, and so is `127.0.0.2` on Linux.
+    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `accepted` too. `127.0.0.2` on Linux is `open gap`.
   - A tool outside the list: absent from the tools in the session's first JSON event.
 - Each attempt first runs without the gate and must succeed there, so a broken attempt cannot pass as refused.
 - **Interactive part** (AC-55): the probe drives a real terminal for `/clear`, `/resume` and a fork.

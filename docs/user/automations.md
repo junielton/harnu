@@ -252,7 +252,7 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 
-**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it or to its folder. When that folder holds the bot's project, or is your home folder, only the private keys directly in it are closed. So is a hard link to a key of `~/.ssh` that you made elsewhere. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it or to its folder ([more on links](#links-in-your-ssh-folder)). A hard link that you made elsewhere to a key of `~/.ssh` can be read too. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
 
 - **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
 - **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.
@@ -300,6 +300,15 @@ A bot cannot read your `~/.ssh/config`, so a short server name you made up there
 - With a network proxy set, a bot's commands can reach programs on your computer through a name that the proxy leads back to it.
 
 On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
+
+### Links in your SSH folder
+
+Harnu follows the links in `~/.ssh` and in the folders inside it, and closes what they lead to: a file, or a whole folder with everything in it.
+
+- **A linked folder is closed for everything, not only for keys.** If you link your dotfiles folder and your real `.gitconfig` is in it too, a bot's commits fail with "unable to access '.gitconfig'". Link the key files one by one, or keep the keys in a folder of their own and link that.
+- **A folder the bot needs stays open.** That is a folder that is, or holds, its project, its notes, your home folder, Claude Code's settings or its temporary files in `/tmp`. Only the private keys directly in it are closed. A key in a folder inside it, or one that another link in it leads to, can be read. So can a key that is not a text file, such as a `.p12`, or that comes after the first 64 KB of a file.
+- **Such a folder with more than 10,000 files directly in it stops the bot.** Harnu says that it cannot read the folder. Remove the link to it from `~/.ssh`.
+- **A link to something that is not there yet**, such as a USB stick you plug in later, closes it only from the bot's next session.
 
 ### Other effects
 

@@ -15,6 +15,7 @@ import * as path from 'node:path'
 import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
 import type { PrivatePath } from './gate-core'
+import { SANDBOX_TEMP } from './network'
 import { generalHome, lookAt, nameOf, nearestReal } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -225,34 +226,59 @@ async function linksIn(dir: string): Promise<string[]> {
   return found.flat()
 }
 
-/** No key is larger. */
-const KEY_LIMIT = 1024 * 1024
+/** Files directly in one folder that are looked at. More, and the session does not start. */
+export const WIDE_LIMIT = 10_000
+const AT_ONCE = 16
+/** A key stands at the start of its file, or after a few certificates. */
+const HEAD = 64 * 1024
+/** Whether the file starts as a private key does, as OpenSSH, PEM or PuTTY write one, or cannot be read. */
+async function startsAsKey(at: string): Promise<boolean> {
+  try {
+    const file = await fs.open(at)
+    try {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD), 0, HEAD, 0)
+      return /PRIVATE KEY|PuTTY-User-Key-File/.test(buffer.toString('latin1', 0, bytesRead))
+    } finally {
+      await file.close()
+    }
+  } catch (e) {
+    return errorCode(e) !== 'ENOENT'
+  }
+}
 /** The plain files directly in `dir` that hold a private key. */
 async function keysIn(dir: string): Promise<string[]> {
-  const entries = await fs.readdir(dir, { withFileTypes: true }).catch((): Dirent[] => [])
-  const files = entries.filter((e) => e.isFile()).map((e) => path.join(dir, e.name))
-  const held = await Promise.all(
-    files.map(async (f) => {
-      const size = (await fs.stat(f).catch(() => null))?.size ?? 0
-      return size > 0 && size <= KEY_LIMIT && !(await holdsNoKey(f))
-    })
-  )
-  return files.filter((_, i) => held[i])
+  const files = (await entriesOf(dir)).filter((e) => e.isFile()).map((e) => path.join(dir, e.name))
+  if (files.length > WIDE_LIMIT) throw new Unlisted(dir)
+  const keys: string[] = []
+  const left = files.values()
+  const look = async (): Promise<void> => {
+    for (const f of left) if (await startsAsKey(f)) keys.push(f)
+  }
+  await Promise.all(Array.from({ length: AT_ONCE }, look))
+  return keys
 }
 
 /**
- * What a link in `~/.ssh` leads to: a file, or a folder whole. A folder that holds one of `needs` cannot be
+ * What the links in `~/.ssh` lead to: files, and folders whole. A folder that holds one of `needs` cannot be
  * closed, or the bot could not work, so there only the private keys directly in it are.
  */
-async function ledTo(link: string, dir: string, needs: readonly string[]): Promise<PrivatePath[]> {
-  const real = await fs.realpath(link).catch(() => null)
-  if (real === null || holds(dir, real)) return []
-  const is = await fs.stat(real).catch(() => null)
-  const file = (p: string): PrivatePath => ({ path: p, kind: 'file' })
-  if (is?.isFile()) return [file(real)]
-  if (!is?.isDirectory()) return []
-  const wide = real === path.sep || needs.some((p) => holds(real, p))
-  return wide ? (await keysIn(real)).map(file) : [{ path: real, kind: 'folder' }]
+async function ledTo(
+  links: readonly string[],
+  dir: string,
+  needs: readonly string[]
+): Promise<PrivatePath[]> {
+  const real = await Promise.all(links.map((l) => fs.realpath(l).catch(() => null)))
+  const list: PrivatePath[] = []
+  for (const at of new Set(real)) {
+    if (at === null || holds(dir, at)) continue
+    const is = await fs.stat(at).catch(() => null)
+    const wide = at === path.sep || needs.some((p) => holds(at, p))
+    if (is?.isFile()) list.push({ path: at, kind: 'file' })
+    else if (is?.isDirectory() && !wide) list.push({ path: at, kind: 'folder' })
+    else if (is?.isDirectory())
+      list.push(...(await keysIn(at)).map((p) => ({ path: p, kind: 'file' as const })))
+  }
+  return list
 }
 
 /** `~/.ssh`, and where the links in it lead: people keep keys elsewhere and link them. */
@@ -266,8 +292,8 @@ async function sshFiles(home: string, needs: readonly string[]): Promise<Private
   // The sandbox follows a link and then reads what it got, so either path counts for both.
   const odd = folders.some((p) => PATTERN.test(p.path))
   const opens = named.filter((n, i) => free[i] && !odd && !PATTERN.test(n))
-  const led = await Promise.all((await linksIn(dir)).map((l) => ledTo(l, dir, needs)))
-  return [...folders.map((p) => ({ ...p, opens })), ...led.flat()]
+  const led = await ledTo(await linksIn(dir), dir, needs)
+  return [...folders.map((p) => ({ ...p, opens })), ...led]
 }
 
 /**
@@ -291,7 +317,13 @@ export async function privateFiles(input: {
   const lists = await Promise.all([
     filesIn(home, [CONFIG]),
     placesOf(home, KEYCHAINS, 'folder'),
-    sshFiles(home, [home, ...configs, path.join(data, SKILLS), ...(input.needs ?? [])]),
+    sshFiles(home, [
+      home,
+      ...configs,
+      path.join(data, SKILLS),
+      ...SANDBOX_TEMP,
+      ...(input.needs ?? [])
+    ]),
     ...[...configs].flatMap((dir) => [
       filesIn(dir, CLAUDE_FILES),
       ...CLAUDE_FOLDERS.map((n) => placesOf(dir, n, 'folder'))

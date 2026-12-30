@@ -2489,6 +2489,26 @@ describe('what a session with a shell may reach on this computer', () => {
     expect(sandbox.filesystem.denyRead).not.toContain(repo)
   }, 30_000)
 
+  it('links in `~/.ssh` to what a bot’s work needs close none of it', async () => {
+    const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
+    const notes = ['memory', 'journal', 'proposals'].map((n) => path.join(eve.home, n))
+    for (const p of notes) await fs.mkdir(p, { recursive: true })
+    const temp = await fs.realpath('/tmp')
+    // The main checkout and git's folder, for a session in a linked worktree.
+    const needed = [temp, repo, path.join(repo, '.git'), worktree, eve.home, ...notes]
+    const not = path.join(root, 'keys')
+    await fs.mkdir(not)
+    await fs.mkdir(path.join(root, '.ssh'))
+    for (const [i, p] of [...needed, not].entries())
+      await fs.symlink(p, path.join(root, `.ssh/l${i}`))
+    const s = await child(eve, uuid(1), worktree)
+    const { sandbox } = JSON.parse(settingsText(s.args)) as {
+      sandbox: { filesystem: { denyRead: string[] } }
+    }
+    expect(sandbox.filesystem.denyRead).toContain(not)
+    expect(needed.filter((p) => sandbox.filesystem.denyRead.includes(p))).toEqual([])
+  }, 30_000)
+
   it('a read-only routine has no word of it', async () => {
     await bot()
     const at = await agent('agent')
