@@ -42,34 +42,47 @@ function toSegment(p: Point, a: Point, b: Point): number {
 const toOutline = (p: Point, corners: Point[]): number =>
   Math.min(...corners.map((c, i) => toSegment(p, c, corners[(i + 1) % corners.length])))
 
-/** Distance from `p` to the drawn outline of a shape; 0 anywhere inside it. */
-export function outlineDistance(shape: AimShape, p: Point): number {
+/** Whether `p` is inside the drawn outline of a shape, and how far it is from it either way. */
+function measure(shape: AimShape, p: Point): { inside: boolean; distance: number } {
   const rx = shape.width / 2
   const ry = shape.height / 2
   const cx = shape.x + rx
   const cy = shape.y + ry
   if (shape.outline === 'rect') {
-    return Math.hypot(Math.max(0, Math.abs(p.x - cx) - rx), Math.max(0, Math.abs(p.y - cy) - ry))
+    const dx = Math.abs(p.x - cx) - rx
+    const dy = Math.abs(p.y - cy) - ry
+    return dx <= 0 && dy <= 0
+      ? { inside: true, distance: Math.min(-dx, -dy) }
+      : { inside: false, distance: Math.hypot(Math.max(0, dx), Math.max(0, dy)) }
   }
   const u = Math.abs(p.x - cx) / (rx || 1)
   const v = Math.abs(p.y - cy) / (ry || 1)
   if (shape.outline === 'diamond') {
-    if (u + v <= 1) return 0
-    return toOutline(p, [
+    const corners = [
       { x: cx, y: shape.y },
       { x: shape.x + shape.width, y: cy },
       { x: cx, y: shape.y + shape.height },
       { x: shape.x, y: cy }
-    ])
+    ]
+    return { inside: u + v <= 1, distance: toOutline(p, corners) }
   }
-  if (u * u + v * v <= 1) return 0
-  return toOutline(
-    p,
-    Array.from({ length: ELLIPSE_STEPS }, (_, i) => {
-      const angle = (i / ELLIPSE_STEPS) * Math.PI * 2
-      return { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) }
-    })
-  )
+  const curve = Array.from({ length: ELLIPSE_STEPS }, (_, i) => {
+    const angle = (i / ELLIPSE_STEPS) * Math.PI * 2
+    return { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) }
+  })
+  return { inside: u * u + v * v <= 1, distance: toOutline(p, curve) }
+}
+
+/** Distance from `p` to the drawn outline of a shape; 0 anywhere inside it. */
+export function outlineDistance(shape: AimShape, p: Point): number {
+  const { inside, distance } = measure(shape, p)
+  return inside ? 0 : distance
+}
+
+/** How far inside the drawn outline of a shape `p` is; 0 anywhere outside it. */
+export function outlineDepth(shape: AimShape, p: Point): number {
+  const { inside, distance } = measure(shape, p)
+  return inside ? distance : 0
 }
 
 /**

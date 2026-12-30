@@ -18,7 +18,8 @@ import {
   aimAt,
   aimSide,
   refusesEnd,
-  type AimShape
+  type AimShape,
+  outlineDepth
 } from '../components/canvas/canvas-aim'
 import { isDrawGesture } from '../components/canvas/canvas-edit'
 import type { CanvasTool } from '../components/canvas/canvas-tools'
@@ -326,9 +327,12 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
         selected: selected.includes(edge)
       })
     }
+    // A shape is drawn over every arrow, so a text under the pointer's shape is hidden there.
+    const over = shape === null ? undefined : aimShapes(g).find((s) => s.id === shape)
     return {
       dots,
       label: target.closest('.x6-edge-label') ? cellOf('.x6-edge') : textAt(g, p),
+      textDepth: over ? outlineDepth(over, p) * zoom : 0,
       handle: !!target.closest('.x6-widget-transform-resize'),
       port: target.closest('[magnet="true"]') ? shape : null,
       shape,

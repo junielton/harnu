@@ -8,6 +8,8 @@ export type ArrowEnd = 'source' | 'target'
 export const END_DOT_REACH = 10
 /** How far a line can be taken from, on each side. */
 export const LINE_REACH = 8
+/** How far inside a shape's outline a text lying under it still takes the press. */
+export const TEXT_UNDER_REACH = 12
 /** Two lines this close to equally far are a tie, and the selected one wins it. */
 const LINE_TIE = 0.5
 
@@ -16,6 +18,8 @@ export interface PressScene {
   dots: { edge: string; end: ArrowEnd; distance: number }[]
   /** The arrow whose label is under the pointer. */
   label: string | null
+  /** How far inside the outline of a shape drawn over that label the pointer is. */
+  textDepth?: number
   /** A resize handle of the selected shape is under the pointer. */
   handle: boolean
   /** The shape whose port is under the pointer. */
@@ -43,7 +47,9 @@ export function pressTakes(scene: PressScene): PressTake {
     .filter((d) => d.distance <= END_DOT_REACH)
     .sort((a, b) => a.distance - b.distance)[0]
   if (dot) return { kind: 'end', edge: dot.edge, end: dot.end }
-  if (scene.label !== null) return { kind: 'label', edge: scene.label }
+  if (scene.label !== null && (scene.textDepth ?? 0) <= TEXT_UNDER_REACH) {
+    return { kind: 'label', edge: scene.label }
+  }
   if (scene.handle) return { kind: 'handle' }
   if (scene.port !== null) return { kind: 'port', node: scene.port }
   if (scene.shape !== null) return { kind: 'shape', node: scene.shape }

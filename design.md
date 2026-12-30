@@ -7067,7 +7067,8 @@ none of it is saved or appears in a picture or an export.
   120ms `--ease`.
 - **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
   within 10px; an arrow's label, by its rectangle on the board, so also where a shape is drawn over
-  it; a resize handle of the selected shape; one of the four ports of
+  it, but there only up to 12px on screen inside the shape's outline (further in, the shape takes
+  the press); a resize handle of the selected shape; one of the four ports of
   a shape; a shape, the topmost where two overlap; an arrow's line, within 8px on each side; a
   frame's outline or name; blank board. Where two lines are in reach the nearest wins, and on a
   tie the selected one. A press taken for an arrow never reaches the board, so near a line no

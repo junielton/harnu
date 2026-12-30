@@ -357,5 +357,6 @@ The operator also settles R-9 in the test build of each package. D-8, D-9 and D-
 
 ## Amendments · Deviations
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind      | what changed                                                                                                                                                                                                                          | by                 |
+| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| 2026-12-30 | amendment | "What a press takes": the text of an arrow that lies under a shape takes the press only up to 12 px on screen inside the shape's outline; further in, the shape does. Without it a hidden text took a press at the centre of a shape. | the leader session |
