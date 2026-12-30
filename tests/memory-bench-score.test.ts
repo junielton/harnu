@@ -643,6 +643,10 @@ describe('the parity runner', () => {
     git('commit', '-q', '-m', 'one')
     const head = git('rev-parse', 'HEAD')
     expect((await bench(fake(), ['--code', code])).commit).toBe(head)
+    // A result written where reports go is not a change of the code: the next size keeps its commit.
+    mkdirSync(join(code, 'docs/reports'), { recursive: true })
+    writeFileSync(join(code, 'docs/reports/harnu-3600.json'), '{}')
+    expect((await bench(fake(), ['--code', code])).commit).toBe(head)
     writeFileSync(join(code, 'a.txt'), 'two\n')
     expect((await bench(fake(), ['--code', code])).commit).toBe(`${head}-dirty`)
   })
