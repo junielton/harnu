@@ -1222,7 +1222,7 @@
       "otherFormat": "This backup was made with another git format and cannot be joined with this history.",
       "otherFormatNext": "It loads only where this memory has no history yet, with a git that knows its format. Or choose another file.",
       "damaged": "This backup is cut short or damaged, so nothing was loaded. Copy it again, or choose another file.",
-      "tooBig": "That file is too big to be a memory backup, so nothing was loaded. Choose another file.",
+      "tooBig": "That backup is too big to restore.",
       "unreadable": "That file couldn't be read. Check that it is still there and that you may open it.",
       "loadFull": "The disk is full, so nothing was loaded. Free some space, then try again.",
       "clearNext": "Check the disk, then try again.",
