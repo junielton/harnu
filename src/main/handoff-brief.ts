@@ -19,8 +19,8 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { repoRoot } from './data-dir'
-import { defaultBase, refOf } from './memory-handoff'
-import { rankDecisions, type DecisionEntry } from './mcp/handoff-core'
+import { defaultBase, flagsForRead, refOf } from './memory-handoff'
+import { checkMarks, rankDecisions, type DecisionEntry } from './mcp/handoff-core'
 import { fenced } from './mcp/fence-core'
 import { COMMON_WORDS } from './mcp/memory-common-words'
 import { entriesOf, localDate, looksLikePath, retractedIds } from './mcp/memory-entries'
@@ -361,6 +361,11 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   const record = holder === sessionId ? own : await sessionRecord(holder)
   const step = (await scopedSessionFor(holder)) ?? (await scopedSessionFor(sessionId))
 
+  // The flags of what this session may read, waited for no longer than git and the board.
+  const flags = flagsForRead(memoryDir, checkout, {
+    waitMs: WAIT_MS,
+    readable: new Set(files.map((f) => f.page))
+  })
   // Git and the titles start together: a slow git takes nothing from the titles' time.
   const deadline = Date.now() + WAIT_MS
   const git = until(deadline, defaultBase(cwd), '').then(async (base) => ({
@@ -386,6 +391,7 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   const tail = (await holdsReads(record, !!step)) ? [CLOSE, READS_LINE] : [CLOSE]
   let room = BRIEF_MAX_CHARS - [...head, ...tail].join('\n').length
   const rows: string[] = []
+  const given: string[] = []
   const byId = new Map(entries.map((e) => [`${e.page} ${e.meta.id}`, e]))
   for (const { page, id } of ranked(entries, retractedIds(files), work, localDate(Date.now()))) {
     if (rows.length === ENTRIES_MAX) break
@@ -393,8 +399,18 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
     // Whole or not at all: a shorter one further down may still fit.
     if (!row || row.length + 1 > room) continue
     rows.push(row)
+    given.push(id)
     room -= row.length + 1
   }
+  // The marks come last, in the room the entries left: no entry is dropped or cut for one.
+  const marks = checkMarks(await flags)
+  given.forEach((id, i) => {
+    const kinds = marks.get(id)
+    const mark = ` (check: ${kinds})`
+    if (!kinds || mark.length > room) return
+    rows[i] = rows[i].replace(/(?=\n|$)/, mark)
+    room -= mark.length
+  })
   return rows.length > 0 ? [...head, ...rows, ...tail].join('\n') : ''
 }
 

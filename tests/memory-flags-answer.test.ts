@@ -199,7 +199,8 @@ async function initRepo(): Promise<void> {
 async function flagged(): Promise<void> {
   await initRepo()
   await decisionsPage(SEEDS.gone, SEEDS.clashA, SEEDS.clashB, SEEDS.fine)
-  await gotcha('pages/gotcha-late', GOTCHA, { watches: ['src/old.ts'] })
+  // `widgets` as well, so the brief picks it.
+  await gotcha('pages/gotcha-late', GOTCHA, { watches: ['src/old.ts', 'widgets'] })
   await warm()
 }
 
