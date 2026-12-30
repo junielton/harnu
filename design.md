@@ -6898,14 +6898,14 @@ the zoom cluster: `bg-surface`, 1px `--border`, `--shadow-pop`, `--radius`.
 **Per-tool gestures (T536 U1).** The pointer does what the active tool says. This table
 is the contract for the pane and for `canvas-tools.ts`:
 
-| Tool                              | Click blank                                     | Drag on blank                                                                                                                     | Press on a node                                                              | Drag on a node                                                                                                |
-| --------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Select**                        | clear selection                                 | **rubberband select** (no modifier); `shift`+drag adds to the selection                                                           | select it; `shift`+click **or** `ctrl`/`⌘`+click toggles it in the selection | move it (and the rest of the selection)                                                                       |
-| **Hand**                          | nothing                                         | pan                                                                                                                               | nothing                                                                      | pan (nodes do not move)                                                                                       |
-| **Rectangle / Diamond / Ellipse** | place a default-size shape centred on the click | draw it to the drag's footprint (floored at 48×32)                                                                                | same as blank: shapes may overlap                                            | same as blank                                                                                                 |
-| **Arrow**                         | nothing                                         | nothing (no free arrows in v1; the hint reads "Drag from one shape to another")                                                   | start an arrow from that node                                                | rubber-band line follows the pointer; release on another node creates a bound edge, release elsewhere cancels |
-| **Text**                          | place a `text` node with the rename input open  | same as click (drag size ignored)                                                                                                 | if the node is a `text`, edit it; else place a new text on top               | —                                                                                                             |
-| **Eraser**                        | nothing                                         | every node and edge the pointer crosses is marked (dimmed); release deletes them all as **one** undo step; `Esc` mid-drag cancels | delete it                                                                    | as drag on blank                                                                                              |
+| Tool                              | Click blank                                     | Drag on blank                                                                                                                     | Press on a node                                                              | Drag on a node                                                                                       |
+| --------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Select**                        | clear selection                                 | **rubberband select** (no modifier); `shift`+drag adds to the selection                                                           | select it; `shift`+click **or** `ctrl`/`⌘`+click toggles it in the selection | move it (and the rest of the selection)                                                              |
+| **Hand**                          | nothing                                         | pan                                                                                                                               | nothing                                                                      | pan (nodes do not move)                                                                              |
+| **Rectangle / Diamond / Ellipse** | place a default-size shape centred on the click | draw it to the drag's footprint (floored at 48×32)                                                                                | same as blank: shapes may overlap                                            | same as blank                                                                                        |
+| **Arrow**                         | nothing                                         | nothing (no free arrows in v1; the hint reads "Drag from one shape to another")                                                   | start an arrow from that shape, or from a shape within 24px                  | the arrow follows the pointer; release on a shape that takes it connects, release elsewhere drops it |
+| **Text**                          | place a `text` node with the rename input open  | same as click (drag size ignored)                                                                                                 | if the node is a `text`, edit it; else place a new text on top               | —                                                                                                    |
+| **Eraser**                        | nothing                                         | every node and edge the pointer crosses is marked (dimmed); release deletes them all as **one** undo step; `Esc` mid-drag cancels | delete it                                                                    | as drag on blank                                                                                     |
 
 - **Double-click blank** in Select places a text node (Excalidraw idiom).
 - **Double-click a node** renames it in Select, Hand and Arrow. In Rectangle, Diamond, Ellipse and
@@ -6914,14 +6914,14 @@ is the contract for the pane and for `canvas-tools.ts`:
   Eraser the first press deletes the node.
 - A newly created shape opens its rename input immediately; an empty commit on a **text**
   node removes it, on a framed shape keeps it unlabelled.
-- The Arrow tool starts from anywhere on a node, not only from the four ports. The hover
-  ports stay, and dragging from a port still creates an edge in Select mode.
-- **Arrow preview.** While an arrow is in flight, a 1.5px dashed `--accent-line` line runs
-  from the source node's centre to the pointer. It is an overlay above the board, never a
-  graph cell, so it never enters the undo history; it disappears on release, `Esc`, a
-  tool switch and a window blur. The edge a release creates is the same accent edge a
-  port drag creates in Select. A release on blank board, on the source node, or on a
-  node the source already points at creates nothing.
+- The Arrow tool starts from anywhere on a shape, or within 24px of one, not only from the
+  four ports. The hover ports stay, and dragging from a port still creates an edge in Select
+  mode, under the same rules.
+- **Drawing an arrow.** From the first move the arrow itself, with its head, follows the
+  pointer ("Editing arrows by hand"). It is never an undo step, never dirties the board and
+  never reaches a Save; it disappears on release, `Esc`, a tool switch and a window blur. A
+  release that connects adds one operator arrow, in one undo step. A release anywhere else
+  creates nothing.
 - **Edges and resize handles outside Select.** In Hand, Rectangle, Text and Arrow, a press
   on an edge counts as a press on blank board and never selects the edge (the Eraser
   erases it). A selected node's resize handles show only in Select; switching to any
@@ -7028,8 +7028,46 @@ pills" below). Width stays 1.5px, except for `motion: flow` (2.5px, "Board look"
 would draw exactly like `default`. `muted` uses `--text-3`, not the node `muted` stroke
 (`--border`), which is near-invisible as a 1.5px line on `--bg` in the dark themes. The
 arrowhead takes the line's colour and is never dashed. The label's pill takes the arrow's
-colour ("Arrow pills"). A **selected arrow** shows X6's edge selection box, the
-same treatment as a selected node.
+colour ("Arrow pills"). A **selected arrow** shows a dot on each end and no box ("Editing
+arrows by hand").
+
+**Editing arrows by hand.** Every size, distance and dot below is in **screen pixels** and does
+not change with the zoom. It all works in Select, except where the Arrow tool is named.
+Component: `CanvasArrowOverlay.vue`, an SVG above the board that draws what it is given (the
+end dots, the lit outline, the aim dot), over the pure `canvas/canvas-press.ts` (what a press
+takes) and `canvas/canvas-aim.ts` (which shape takes an end). Nothing it draws is a cell, so
+none of it is saved or appears in a picture or an export.
+
+- **Selected arrow.** The line keeps its colour, width and motion. X6's box around it is hidden
+  with CSS; its element stays, because the selection is read from it. A hollow dot sits exactly
+  on each end, over the arrowhead: 8px across, `--bg` fill, 1.5px `--accent` stroke. With several
+  arrows selected each shows its end dots, and they cannot be dragged.
+- **Dot under the pointer.** An `--accent` circle 20px across at 35% opacity fades in behind it,
+  120ms `--ease`.
+- **What a press takes** (Select, left button), in this order: an end dot of the selected arrow,
+  within 10px; an arrow's label; a resize handle of the selected shape; one of the four ports of
+  a shape; a shape, the topmost where two overlap; an arrow's line, within 8px on each side; a
+  frame's outline or name; blank board. Where two lines are in reach the nearest wins, and on a
+  tie the selected one. A press taken for an arrow never reaches the board, so near a line no
+  selection band starts and no text is placed. A click selects the arrow; `shift`, `ctrl` or `⌘`
+  click adds or removes it. Dragging a line does nothing.
+- **Cursor.** `grab` over a dot or a label, `grabbing` while an end is dragged, `pointer` over a
+  line.
+- **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
+  outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
+  the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside
+  it). The shape under the pointer decides alone, even when it refuses; otherwise the nearest one
+  that accepts wins. Two shapes refuse and do not light: the one at the arrow's other end, and one
+  that would repeat an arrow already going the same way between the same two shapes. A frame is
+  never a shape here: its inside is blank board. Within 14px of the middle of a side, an
+  `--accent` dot 10px across shows there; it only helps aim, Harnu still chooses the side.
+- **Moving an end.** Over blank board the tip stays under the pointer and the arrow is one straight
+  line from the other shape's outline. Over a shape that accepts, the arrow is drawn as it will be
+  after the release, which connects it and keeps its id, label, style and other end, in one undo
+  step. Released anywhere else (blank board, a frame's inside, a shape that refuses, the shape it
+  was on, outside the pane), or on `Esc`, the end goes back and there is nothing to undo.
+- **Drawing an arrow** (Arrow tool, or a port in Select) aims the same way. In the Arrow tool the
+  shape that would start the arrow also lights before the press.
 
 **Board look (canvas map S-2).** A board drawn by a session reads as a picture: boxes with an
 icon and a subtitle, frames around phases, arrows that go around things, labels in pills and a
@@ -7185,7 +7223,8 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
 the node itself, `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
 cancels). Drag from a node's **port** — four 4px `--accent`-ringed dots on `--bg`,
 hidden until the pointer is on that node, and never present on a bare `text`
-annotation — to draw a bound edge, routed as "Arrow routing". `Delete`/`Backspace` removes the selection,
+annotation — to draw a bound edge, aimed as "Editing arrows by hand" and routed as "Arrow
+routing". `Delete`/`Backspace` removes the selection,
 `⌘/Ctrl-Z` / `⌘/Ctrl-Shift-Z` undo and redo, `⌘/Ctrl-D` duplicates, `⌘/Ctrl-A` selects
 all, `⌘/Ctrl-S` saves, `Esc` clears the selection. Every shortcut is gated on the focus
 being inside **this** pane, because several canvases can be open at once.
