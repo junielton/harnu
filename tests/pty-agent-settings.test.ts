@@ -163,6 +163,19 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
     })
   })
 
+  it('a control server that cannot give one does not stop the session', async () => {
+    pty.setClientMcpProvider(async () => {
+      throw new Error('the folders could not be read')
+    })
+    try {
+      const { mcp, instructions } = await open()
+      expect(mcp).toBeUndefined()
+      expect(instructions).toBe(DOC)
+    } finally {
+      pty.setClientMcpProvider(async () => undefined)
+    }
+  })
+
   it('a session an agent started gets them too, as a Claude one does', async () => {
     expect((await open({ spawnedBy: 'agent' })).instructions).toContain(DOC)
   })
