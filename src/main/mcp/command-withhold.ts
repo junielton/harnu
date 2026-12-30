@@ -201,9 +201,19 @@ interface Word {
   /** An unquoted glob or brace. */
   glob: boolean
   brace: boolean
+  /** Quoted or escaped before its `=`: a word, never an assignment. */
+  odd?: boolean
 }
 
 const blank = (text = ''): Word => ({ text, expands: false, vars: [], glob: false, brace: false })
+
+/** Where a simple command stands. */
+interface Place {
+  /** The operators since the one before it. */
+  before: string
+  /** Inside a substitution or parentheses. */
+  nested: boolean
+}
 
 interface Heredoc {
   end: string
@@ -212,14 +222,21 @@ interface Heredoc {
 }
 
 /** A command's simple commands as words, its substitutions apart; null when it cannot be read. */
-function shellParts(
-  command: string
-): { parts: Word[][]; bodies: Heredoc[]; text: string[] } | null {
+function shellParts(command: string): {
+  parts: Word[][]
+  places: Map<Word[], Place>
+  bodies: Heredoc[]
+  text: string[]
+} | null {
   const parts: Word[][] = []
+  const places = new Map<Word[], Place>()
+  let ops = ''
+  let parens = 0
   const bodies: Heredoc[] = []
   const text: string[] = []
   const pending: Heredoc[] = []
-  const frames: { part: Word[]; word: Word | null; quote: string; close: string }[] = []
+  const frames: { part: Word[]; word: Word | null; quote: string; close: string; ops: string }[] =
+    []
   let part: Word[] = []
   let word: Word | null = null
   let quote = ''
@@ -230,14 +247,19 @@ function shellParts(
   }
   const cut = (): void => {
     flush()
-    if (part.length) parts.push(part)
+    if (part.length) {
+      parts.push(part)
+      places.set(part, { before: ops, nested: frames.length > 0 || parens > 0 })
+      ops = ''
+    }
     part = []
   }
   const open = (close: string): void => {
     here().expands = true
     // The word stands for something not known, also where it is read again as a command.
     here().text += '$_'
-    frames.push({ part, word, quote, close })
+    frames.push({ part, word, quote, close, ops })
+    ops = ''
     part = []
     word = null
     quote = ''
@@ -245,6 +267,7 @@ function shellParts(
   const shut = (): void => {
     cut()
     const outer = frames.pop()!
+    ops = outer.ops
     part = outer.part
     word = outer.word
     quote = outer.quote
@@ -256,7 +279,10 @@ function shellParts(
       if (c === "'") quote = ''
       else here().text += c
     } else if (c === '\\') {
-      if (next !== '\n') here().text += next
+      if (next !== '\n') {
+        if (!here().text.includes('=')) here().odd = true
+        here().text += next
+      }
       i++
     } else if (c === '`') {
       if (frames[frames.length - 1]?.close === '`') shut()
@@ -274,11 +300,15 @@ function shellParts(
       else here().text += c
     } else if (c === '"' || c === "'") {
       quote = c
-      here()
+      if (!here().text.includes('=')) here().odd = true
     } else if (c === ')' && frames[frames.length - 1]?.close === ')') {
       shut()
     } else if ('|;&()\n'.includes(c)) {
       cut()
+      // The `&` of a redirection is no operator.
+      if (!(c === '&' && (/[<>]/.test(command[i - 1] ?? '') || next === '>'))) ops += c
+      if (c === '(') parens++
+      if (c === ')') parens = Math.max(0, parens - 1)
       if (c !== '\n') continue
       // The bodies of the heredocs of this line follow it.
       for (const doc of pending.splice(0)) {
@@ -318,7 +348,7 @@ function shellParts(
   }
   if (quote || frames.length) return null
   cut()
-  return { parts, bodies, text }
+  return { parts, places, bodies, text }
 }
 
 const namesOf = (words: readonly Word[]): string[] => words.map((w) => basename(w.text))
@@ -644,6 +674,279 @@ function namesSecret(words: readonly Word[]): boolean {
   )
 }
 
+// ---- A variable the command sets itself -----------------------------------------------
+
+/** What may stand before the name of a command. */
+const LEADERS: ReadonlySet<string> = new Set(
+  '! { } - then do else elif if while until time builtin command noglob nocorrect fi done esac'.split(
+    ' '
+  )
+)
+const OPENERS: ReadonlySet<string> = new Set(['if', 'while', 'until', 'for', 'select', 'case', '{'])
+const CLOSERS: ReadonlySet<string> = new Set(['fi', 'done', 'esac', '}'])
+/** After one of these, what any variable holds cannot be told. */
+const UNSETTLES = /^(?:eval|source|\.|set|shopt|trap|let|coproc|enable|case)$/
+/** These set the variables they are given by name. */
+const SETS_BY_NAME =
+  /^(?:read|mapfile|readarray|getopts|unset|export|readonly|declare|typeset|local)$/
+/** The shell sets or changes these by itself. */
+const SHELL_OWN =
+  /^(?:_|REPLY|OPTARG|OPTIND|RANDOM|SRANDOM|SECONDS|LINENO|EPOCH\w*|BASH\w*|FUNCNAME|PIPESTATUS|UID|EUID|PPID|HOSTNAME|SHLVL)$/
+/** Folders whose name says nothing of a secret. */
+const HARMLESS_FOLDERS = ['HOME', 'PWD', 'OLDPWD', 'TMPDIR']
+const A_FOLDER = '/d'
+const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/
+const REFERENCE = /\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g
+/** The most words one word with loop variables in it is taken to stand for. */
+const MOST_VALUES = 64
+
+type Known = ReadonlyMap<string, readonly string[]>
+
+/**
+ * Every text a word with variables in it may stand for; null when one of them is not known, or when
+ * the word holds anything else that expands.
+ */
+function expanded(text: string, refs: number | null, known: Known): string[] | null {
+  const names = [...text.matchAll(REFERENCE)].map((m) => m[1] ?? m[2])
+  if ((refs !== null && names.length !== refs) || !names.every((name) => known.has(name))) {
+    return null
+  }
+  let out = ['']
+  let last = 0
+  for (const match of text.matchAll(REFERENCE)) {
+    const values = known.get(match[1] ?? match[2])!
+    if (out.length * values.length > MOST_VALUES) return null
+    const between = text.slice(last, match.index)
+    out = out.flatMap((head) => values.map((value) => head + between + value))
+    last = match.index + match[0].length
+  }
+  const tail = text.slice(last)
+  out = out.map((head) => head + tail)
+  return out.some((word) => word.includes('$')) ? null : out
+}
+
+/** The word as the shell would read it, or as it is where that cannot be told. */
+function written(word: Word, known: Known): Word[] {
+  if (!word.expands) return [word]
+  const texts = expanded(word.text, word.vars.length, known)
+  if (!texts) return [word]
+  const typedBrace = word.brace && /\{/.test(word.text.replace(REFERENCE, ''))
+  return texts.map((text) => ({
+    text,
+    expands: false,
+    vars: [],
+    glob: word.glob || /[*?[]/.test(text),
+    brace: typedBrace
+  }))
+}
+
+/** A glob is only believed where what it matches is named to be code or a document. */
+const plainText = (value: string): boolean =>
+  value.split(/\s+/).every((piece) => !/[*?[]/.test(piece) || SOURCE_PATH.test(basename(piece)))
+
+/** What an assignment gives its variable; null when that cannot be told. */
+function valueOf(word: Word, known: Known): string | null {
+  let value = word.text.slice(word.text.indexOf('=') + 1)
+  if (word.expands) {
+    // How many of the word's `$` are its value's cannot be told apart, so all must be its own.
+    const texts = expanded(value, word.vars.length, known)
+    if (texts?.length !== 1) return null
+    value = texts[0]
+  } else if (value.includes('$')) return null
+  value = value.replace(/^~(?=\/|$)/, A_FOLDER)
+  return plainText(value) ? value : null
+}
+
+/** The values `for NAME in …` gives, whose words must all be plain. */
+function loopValues(words: readonly Word[], known: Known): string[] | null {
+  const given = words.flatMap((word) => written(word, known))
+  if (given.some((w) => w.expands || w.brace || !plainText(w.text))) return null
+  const values = given.flatMap((w) => w.text.split(/\s+/)).filter(Boolean)
+  return values.length && values.length <= MOST_VALUES ? values : null
+}
+
+/** The text of every `((…))` and `$[…]`: to the end of the command where one does not close. */
+function arithmetic(command: string): string[] {
+  const out: string[] = []
+  for (const { 0: opener, index } of command.matchAll(/\(\(|\$\[/g)) {
+    const [up, down] = opener === '((' ? ['(', ')'] : ['[', ']']
+    let depth = 0
+    let end = index
+    while (end < command.length) {
+      if (command[end] === up) depth++
+      if (command[end] === down && --depth === 0) break
+      end++
+    }
+    out.push(command.slice(index, end))
+  }
+  return out
+}
+
+/** How often each name is set, and every other word, which may set one by name. */
+function settings(command: string, parts: readonly Word[][]) {
+  const set = new Map<string, number>()
+  const bare = new Set<string>()
+  const count = (name: string, by = 1): void => void set.set(name, (set.get(name) ?? 0) + by)
+  for (const part of parts) {
+    const header = part.findIndex((w) => !LEADERS.has(w.text))
+    const loop = part[header]?.text === 'for' ? header + 1 : -1
+    part.forEach((word, i) => {
+      const assigned = ASSIGNMENT.exec(word.text)
+      const element = /^([A-Za-z_]\w*)\[/.exec(word.text)
+      // `+=` adds to what was there, which is a second setting; so is an element of an array.
+      if (assigned) count(assigned[1], assigned[2] ? 2 : 1)
+      else if (element) count(element[1], 2)
+      else if (i === loop) count(word.text)
+      else bare.add(word.text)
+    })
+  }
+  // Arithmetic can set any name written in it.
+  for (const span of arithmetic(command)) {
+    for (const [name] of span.matchAll(/[A-Za-z_]\w*/g)) bare.add(name)
+  }
+  // `${F:=x}` sets, and the other forms make something else of the value.
+  for (const [, name] of command.matchAll(/\$\{[#!]?([A-Za-z_]\w*)(?![\w}])/g)) count(name, 2)
+  return { set, bare }
+}
+
+/** How a simple command is joined to the one before it. */
+function joint(before: string): 'and' | 'or' | 'pipe' | 'new' | 'same' {
+  const operators = before.replace(/[()]/g, '')
+  if (operators.includes('&&')) return 'and'
+  if (operators.includes('||')) return 'or'
+  if (operators.includes('|')) return 'pipe'
+  return /[;&\n]/.test(operators) ? 'new' : 'same'
+}
+
+/** Whether what stands before `after` runs apart from the shell that goes on. */
+const runsApart = (before: string): boolean =>
+  before.replace(/\|\|/g, '').includes('|') || before.replace(/&&/g, '').includes('&')
+
+const REDIRECTION = /^(?:<|>|<<<)$/
+
+/** Where the name of a command is, past keywords, options of theirs, assignments and redirections. */
+function nameAt(words: readonly Word[]): number {
+  let led = false
+  for (let i = 0; i < words.length; i++) {
+    const { text } = words[i]
+    if (REDIRECTION.test(text)) {
+      // `>>` is two words, and then comes what is written to.
+      while (REDIRECTION.test(words[i + 1]?.text ?? '')) i++
+      i++
+    } else if (LEADERS.has(text)) led = true
+    else if (!ASSIGNMENT.test(text) && !/^(?:\d+|<<)$/.test(text) && !(led && text[0] === '-')) {
+      return i
+    }
+  }
+  return -1
+}
+
+/**
+ * The command's words with the variables it sets itself written in, or null where none is. A
+ * variable is believed only when the command sets it once, before the use, outside every branch,
+ * loop, subshell and function, to plain text or to other such variables; and never one whose name
+ * says it holds a secret.
+ */
+function withKnownValues(
+  command: string,
+  read: { parts: Word[][]; places: Map<Word[], Place> }
+): Word[][] | null {
+  const { set, bare } = settings(command, read.parts)
+  const known = new Map<string, readonly string[]>()
+  for (const name of HARMLESS_FOLDERS) {
+    if (!set.has(name) && !bare.has(name)) known.set(name, [A_FOLDER])
+  }
+  const believed = (name: string): boolean =>
+    set.get(name) === 1 &&
+    !bare.has(name) &&
+    !SHELL_OWN.test(name) &&
+    !HARMLESS_FOLDERS.includes(name) &&
+    !secretVariable(name) &&
+    !holdsSecretName(name)
+  // Set behind an `&&`: known only as far as that list goes.
+  const passing = new Set<string>()
+  const expire = (): void => {
+    for (const name of passing) known.delete(name)
+    passing.clear()
+  }
+  const give = (name: string, values: readonly string[], conditional: boolean): void => {
+    if (!believed(name)) return
+    known.set(name, values)
+    if (conditional) passing.add(name)
+  }
+  let depth = 0
+  let chain: 'sure' | 'conditional' | 'dead' = 'sure'
+  let onlySets = true
+  let changed = false
+  const out: Word[][] = []
+  for (const [n, part] of read.parts.entries()) {
+    const { before, nested } = read.places.get(part)!
+    if (!nested) {
+      const how = joint(before)
+      if (how === 'new') {
+        expire()
+        chain = 'sure'
+      } else if (how === 'or') {
+        expire()
+        chain = 'dead'
+      } else if (how === 'and' && !onlySets && chain === 'sure') chain = 'conditional'
+    }
+    // Inside a substitution nothing that a list may still take away is used.
+    const seen = nested ? new Map([...known].filter(([name]) => !passing.has(name))) : known
+    const words = part.flatMap((word) => written(word, seen))
+    changed ||= words.some((word) => !part.includes(word))
+    out.push(words)
+
+    const start = nameAt(words)
+    const name = words[start]
+    // What a subshell or a substitution runs cannot set the shell's variables, whatever it is.
+    if (name && ((name.expands && !nested) || UNSETTLES.test(name.text))) return null
+    if (part.some((w) => /^IFS(?:\+?=|$)/.test(w.text))) return null
+    if (name && (SETS_BY_NAME.test(name.text) || /^printf?$/.test(name.text))) {
+      const rest = words.slice(start + 1)
+      const prints = /^printf?$/.test(name.text)
+      const byName = !prints || rest.some((w) => w.text.startsWith('-v'))
+      // A name may be written into its option (`-vNAME`, `-aNAME`), where it is not seen.
+      const attached = prints ? /^-v./ : /^-[A-Za-z]*a./
+      if (byName && rest.some((w) => attached.test(w.text))) return null
+      // A name that is not written out may be any name; an option may change what is set.
+      if (byName && rest.some((w) => w.expands && !ASSIGNMENT.test(w.text))) return null
+      if (/^(?:declare|typeset|local)$/.test(name.text) && rest.some((w) => w.text[0] === '-')) {
+        return null
+      }
+    }
+
+    const sets = /^(?:export|readonly)$/.test(part[0].text) ? part.slice(1) : part
+    const assigns = sets.length > 0 && sets.every((w) => !w.odd && ASSIGNMENT.test(w.text))
+    // After `()` stands the body of a function, which has not run.
+    if (!nested && depth === 0 && chain !== 'dead' && !before.includes('()')) {
+      const next = read.parts.slice(n + 1).find((p) => !read.places.get(p)!.nested)
+      const apart = joint(before) === 'pipe' || runsApart(next ? read.places.get(next)!.before : '')
+      const conditional = chain === 'conditional'
+      if (assigns && !apart) {
+        for (const word of sets) {
+          const value = valueOf(word, known)
+          if (value !== null) give(ASSIGNMENT.exec(word.text)![1], [value], conditional)
+        }
+      } else if (part[0].text === 'for' && part[2]?.text === 'in') {
+        const values = loopValues(part.slice(3), known)
+        if (values) give(part[1].text, values, conditional)
+      }
+    }
+    // `&&` after anything that can fail, a subshell or a substitution too, is a branch.
+    onlySets = !nested && assigns && !sets.some((w) => w.text.includes('$_'))
+
+    for (const { text } of part) {
+      if (OPENERS.has(text)) depth++
+      if (CLOSERS.has(text)) depth--
+      if (!LEADERS.has(text)) break
+    }
+    if (part[0].text === 'function' && part.some((w) => w.text === '{')) depth++
+    if (depth < 0) return null
+  }
+  return changed ? out : null
+}
+
 // ---- The rule ------------------------------------------------------------------------
 
 export type WithholdReason =
@@ -665,6 +968,34 @@ function namesSecretFile(flat: string): boolean {
  */
 export function withholdReason(command: string, depth = 0): WithholdReason | null {
   const flat = command.replace(/\\\n/g, '').replace(/["'\\]/g, '')
+  const said = flatReason(flat)
+  if (said) return said
+  const read = shellParts(command)
+  if (!read) return 'unreadable'
+  const known = withKnownValues(command, read)
+  if (!known) return partsReason(read, read.parts, depth)
+  const spaced = known.some((part) => part.some((w) => !w.expands && /\s/.test(w.text)))
+  // A value with blanks in it is one word quoted and several bare: both are judged.
+  const split = (part: Word[]): Word[] =>
+    part.flatMap((w) =>
+      /\s/.test(w.text) && !w.expands
+        ? w.text
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((text) => ({ ...w, text }))
+        : [w]
+    )
+  for (const parts of spaced ? [known, known.map(split)] : [known]) {
+    const why =
+      flatReason(parts.map((part) => part.map((w) => w.text).join(' ')).join('\n')) ??
+      partsReason(read, parts, depth)
+    if (why) return why
+  }
+  return null
+}
+
+/** What a command's text says without being taken apart. */
+function flatReason(flat: string): WithholdReason | null {
   if (namesSecretFile(flat)) return 'secret-file'
   const segments = flat.split(/[|;&\n()`]|\$\(/)
   if (segments.some(dumps)) return 'environment'
@@ -672,11 +1003,18 @@ export function withholdReason(command: string, depth = 0): WithholdReason | nul
   if (segments.some((line) => PHRASES.some((each) => each.every((re) => re.test(line))))) {
     return 'settings'
   }
-  const read = shellParts(command)
-  if (!read) return 'unreadable'
-  if (read.parts.some(printsSettings)) return 'settings'
-  if (read.parts.some(readsEnvironment)) return 'environment'
-  for (const inner of read.parts.flatMap(innerCommands)) {
+  return null
+}
+
+/** What the simple commands say, and what they hand on. */
+function partsReason(
+  read: { bodies: Heredoc[]; text: string[] },
+  parts: readonly Word[][],
+  depth: number
+): WithholdReason | null {
+  if (parts.some(printsSettings)) return 'settings'
+  if (parts.some(readsEnvironment)) return 'environment'
+  for (const inner of parts.flatMap(innerCommands)) {
     if (depth >= MAX_NESTING) return 'unreadable'
     const why = withholdReason(inner, depth + 1)
     if (why) return why
@@ -695,8 +1033,8 @@ export function withholdReason(command: string, depth = 0): WithholdReason | nul
       if (used.some(([, name]) => secretVariable(name))) return 'unknown-read'
     }
   }
-  if (read.parts.some(reads)) return 'unknown-read'
-  return read.parts.some(namesSecret) ? 'secret-name' : null
+  if (parts.some(reads)) return 'unknown-read'
+  return parts.some(namesSecret) ? 'secret-name' : null
 }
 
 export const withholdsOutput = (command: string): boolean => withholdReason(command) !== null
