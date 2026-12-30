@@ -530,6 +530,9 @@ export async function searchPrompts(
 const wordsOfEach = (phrasings: readonly string[]): string[][] =>
   phrasings.map((phrasing) => queryWords(phrasing, ASKING_WORDS).keys)
 
+/** How much of the prompts and replies is searched between two pauses. */
+const SCAN_CHARS = 1 << 19
+
 /** A JSON line, so a line break of the text is an escape and one record is one line. */
 const asLine = (text: string): string => `${JSON.stringify(text)}\n`
 
@@ -552,27 +555,38 @@ export async function rankPrompts(
   const own = queries[0]
 
   const records: { session: IndexedSession; prompt: Prompt }[] = []
-  const lines: string[] = []
-  for (const session of sessions) {
-    for (const prompt of session.prompts) {
-      if (records.length && records.length % PAGES_PER_PAUSE === 0) await pause()
-      records.push({ session, prompt })
-      lines.push(
-        asLine(prompt.reply === undefined ? prompt.text : `${prompt.text}\n${prompt.reply}`)
-      )
-    }
-  }
   const ranked = ranking<number>(words.length, queries)
   const masks = new Map<number, number[]>()
-  const chunk = Buffer.from(lines.join(''))
-  await pause()
-  ranked.count(
-    lineScanner(words)(chunk, (line, _start, _end, mask) => {
-      masks.set(line, Array.from(mask))
-      ranked.add(mask, Date.parse(records[line].prompt.at), line)
-    })
-  )
-  await pause()
+  const scan = lineScanner(words)
+  let lines: string[] = []
+  let length = 0
+  let scanned = 0
+  /** Searches the records not yet searched: a few at a time, so the process is given back. */
+  const search = async (): Promise<void> => {
+    const first = scanned
+    scanned = records.length
+    ranked.count(
+      scan(Buffer.from(lines.join('')), (line, _start, _end, mask) => {
+        masks.set(first + line, Array.from(mask))
+        ranked.add(mask, Date.parse(records[first + line].prompt.at), first + line)
+      })
+    )
+    lines = []
+    length = 0
+    await pause()
+  }
+  for (const session of sessions) {
+    for (const prompt of session.prompts) {
+      records.push({ session, prompt })
+      const line = asLine(
+        prompt.reply === undefined ? prompt.text : `${prompt.text}\n${prompt.reply}`
+      )
+      lines.push(line)
+      length += line.length
+      if (length >= SCAN_CHARS) await search()
+    }
+  }
+  if (lines.length) await search()
 
   interface Group {
     holders: FoundPrompt[]
@@ -602,7 +616,7 @@ export async function rankPrompts(
     (holders) => !holders[0].missing
   )
   const taken = new Set(leading.map((holders) => holders[0].prompt.text))
-  const [first, ...others] = ranked.lists()
+  const [first, ...others] = await ranked.lists(pause)
   const lists: Group[][] = [
     [...leading.map((holders) => ({ holders, full: true, held: '' })), ...groupsOf(first, taken)],
     ...others.map((list) => groupsOf(list, new Set()))

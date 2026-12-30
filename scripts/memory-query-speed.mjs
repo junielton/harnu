@@ -148,7 +148,19 @@ const PAST = [
   { query: 'zzqqxx' },
   { query: 'picking barcode scanner shipment refund' },
   { query: 'the warehouse stock' },
-  ...PHRASED
+  // Only words that stand in most records: the most there is to weigh.
+  { query: 'the a of and to is we it' },
+  ...PHRASED,
+  {
+    query: 'the of and',
+    also: [
+      'to is we it a',
+      'de que não também',
+      'então está isso porque',
+      'quando depois o é',
+      'the a to we'
+    ]
+  }
 ]
 /** The ones today's search is timed on more than once: the three the limits were first set with. */
 const TIMED_TODAY = 3
@@ -417,6 +429,7 @@ const over = (now, base) => ({ rss: (now.rss - base.rss) / MB, kept: (now.kept -
 
 /** `run`'s time, and the longest the event loop went without a turn while it ran. */
 async function timed(run) {
+  const used = process.cpuUsage()
   let stall = 0
   let last = performance.now()
   const beat = setInterval(() => {
@@ -424,7 +437,6 @@ async function timed(run) {
     stall = Math.max(stall, now - last)
     last = now
   }, 1)
-  const used = process.cpuUsage()
   const started = performance.now()
   const answer = await run()
   const ms = performance.now() - started
@@ -518,18 +530,23 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
     for (const each of PAST) {
       const without = []
       const withPast = []
+      const cpu = { without: [], with: [] }
       let stall = 0
       let answer
       for (let r = 0; r < Number(rounds); r++) {
-        without.push((await timed(() => search(each, false))).ms)
+        const off = await timed(() => search(each, false))
+        without.push(off.ms)
+        cpu.without.push(off.cpu)
         const run = await timed(() => search(each, true))
         withPast.push(run.ms)
+        cpu.with.push(run.cpu)
         stall = Math.max(stall, run.stall)
         answer = run.answer
       }
       out.queries.push({
         without: median(without),
         with: median(withPast),
+        cpu: median(cpu.with) - median(cpu.without),
         stall,
         prompts: answer.prompts?.length ?? 0,
         commands: answer.commands?.length ?? 0,
@@ -714,10 +731,10 @@ async function main(args) {
       console.log(
         `\npast sessions: ${held.prompts} prompts with replies, ${held.records} commands in ${(held.bytes / MB).toFixed(1)} MB (load ${loadavg()[0].toFixed(1)})`
       )
-      console.log(`  warm over ${sizes[0]} pages, ms: without | with | added | stall`)
+      console.log(`  warm over ${sizes[0]} pages, ms: without | with | added | added CPU | stall`)
       for (const [q, { query, also }] of PAST.entries()) {
         const row = run.queries[q]
-        const cells = [row.without, row.with, row.with - row.without, row.stall]
+        const cells = [row.without, row.with, row.with - row.without, row.cpu, row.stall]
         console.log(
           `  ${cells.map((v) => String(ms(v)).padStart(5)).join(' |')}  ${also ? 'five phrasings: ' : ''}${named(query)}`
         )
