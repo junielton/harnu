@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref, type ShallowRef } from 'vue'
 import type { Edge, Graph, Node } from '@antv/x6'
+import { readCanvasPath } from '../../../main/canvas-path'
 import { isCanvasFrame, operatorEdgeSpec } from '../components/canvas/canvas-graph'
 import { CANVAS_DERIVED_CHANGE } from '../components/canvas/canvas-cells'
 import { routeCanvasNow } from '../components/canvas/canvas-routing'
@@ -163,7 +164,9 @@ function previewToPoint(edge: Edge, end: ArrowEnd, other: string, p: Point): voi
   edge.setRouter({ name: 'normal' }, DERIVED)
   edge.setConnector({ name: 'normal' }, DERIVED)
   const label = edge.getLabelAt(0)
-  if (label) edge.setLabelAt(0, { ...label, position: { distance: 0.5 } }, DERIVED)
+  if (!label) return
+  const distance = readCanvasPath((edge.getData() as { props?: unknown }).props).labelAt ?? 0.5
+  edge.setLabelAt(0, { ...label, position: { distance } }, DERIVED)
 }
 
 /** The arrow as it will be after a release on `node`: routed, unless it has its own router. */

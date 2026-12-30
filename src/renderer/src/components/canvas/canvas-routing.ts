@@ -8,6 +8,7 @@
  */
 import type { CanvasDocument } from '../../../../main/canvas-core'
 import type { Edge, Graph, Node } from '@antv/x6'
+import { readCanvasPath } from '../../../../main/canvas-path'
 import { CANVAS_DERIVED_CHANGE, FRAME_CELL_SHAPE } from './canvas-cells'
 import { measureWith } from './canvas-label'
 import {
@@ -93,7 +94,8 @@ function arrowOf(edge: Edge, fontFamily: string): RouteArrow {
           pill: {
             width: measureWith(PILL_FONT_SIZE, fontFamily)(label) + PILL_PADDING,
             height: PILL_HEIGHT
-          }
+          },
+          ...readCanvasPath(data.props)
         }
       : {})
   }
