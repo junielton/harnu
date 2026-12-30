@@ -10,7 +10,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { mkdirDataDir } from './data-dir'
 import { atomicWriteBytes, createPageFile } from './mcp/atomic-write'
-import { clonedMemoryLink } from './mcp/memory-folder-link'
+import { trackedMemoryLink } from './mcp/memory-folder-link'
 import { globalRoot } from './mcp/memory-global-store'
 import {
   acceptedAt,
@@ -507,7 +507,7 @@ async function refused(dir: string): Promise<RestoreRefusal | null> {
 
 /** The answer for a memory folder the restore does not follow. */
 async function moved(dir: string, written?: Written[]): Promise<RestoreRefusal> {
-  const link = (await clonedMemoryLink(dir))?.link ?? path.basename(dir)
+  const link = (await trackedMemoryLink(dir))?.link ?? path.basename(dir)
   return { ok: false, why: 'not-followed', link, ...(written && { written }) }
 }
 
