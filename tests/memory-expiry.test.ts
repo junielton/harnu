@@ -39,7 +39,13 @@ import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { createConfirmCore, type ConfirmCore, type ConfirmWire } from '../src/main/mcp/confirm-core'
 import { writeMcpAsk } from '../src/main/mcp/prefs'
 import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
-import { appendMemoryEntry, queryMemory, recallForScope } from '../src/main/mcp/memory-store'
+import {
+  appendMemoryEntry,
+  queryMemory,
+  readMemoryDefault,
+  readMemoryPage,
+  recallForScope
+} from '../src/main/mcp/memory-store'
 import { isLive, localDate, mintEntryId, parseEntries } from '../src/main/mcp/memory-entries'
 import { parseTypedPage } from '../src/main/mcp/memory-pages-core'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
@@ -218,6 +224,47 @@ describe('expires (AC-15)', () => {
     expect(given(TOMORROW)).not.toContain('Old way')
     // Only a decision row is ever left out.
     expect(given(TOMORROW)).toContain('a note that quotes')
+  })
+
+  it('memory_read with no page leaves an ended row out; a named read gives the file', async () => {
+    const kept = '- a note that quotes ([[decisions]]) · expires=2001-01-01'
+    const row = `- e-00000001 · Old way ([[decisions]]) · expires=${TODAY}`
+    await fs.mkdir(memoryDir, { recursive: true })
+    await fs.writeFile(path.join(memoryDir, 'hot.md'), `## Recent decisions\n${row}\n${kept}\n`)
+    const hot = async (now: number): Promise<string> =>
+      String((await readMemoryDefault(memoryDir, undefined, now))?.memory.hot)
+
+    expect(await hot(at(10, 23, 59))).toContain('Old way')
+    expect(await hot(at(11, 0, 0))).not.toContain('Old way')
+    expect(await hot(at(11))).toContain('a note that quotes')
+    const stored = await readMemoryPage(memoryDir, 'hot')
+    expect(JSON.stringify(stored)).toContain('Old way')
+    expect(await read('hot.md')).toContain(row)
+  })
+
+  it('the boot block drops an ended row of a file with CRLF', () => {
+    const hot = `## Recent decisions\r\n- e-00000001 · Old way ([[decisions]]) · expires=${TODAY}\r\n- e-00000002 · Kept ([[decisions]])\r\n`
+    const given = renderBootBlock({
+      sessionId: SID,
+      source: 'startup',
+      cwd: '/x',
+      today: TOMORROW,
+      hot
+    })
+    expect(given).toContain('Kept')
+    expect(given).not.toContain('Old way')
+  })
+
+  it('a typed page reads a date with a YAML comment after it', () => {
+    const expires = (line: string): string | undefined =>
+      parseTypedPage(
+        `---\nid: e-00000001\nkind: rule\ntitle: T\nvalid_from: ${TODAY}\n${line}\nauthor: agent\n---\nText.\n`
+      )?.fields.expires
+    expect(expires('expires: 2027-03-31 # end of Q1')).toBe('2027-03-31')
+    expect(expires("expires: '2027-03-31'\t# end of Q1")).toBe('2027-03-31')
+    expect(expires('expires: next week # soon')).toBeUndefined()
+    // No space before it: YAML reads it as part of the value.
+    expect(expires('expires: 2027-03-31#Q1')).toBeUndefined()
   })
 
   it('a field written by hand counts, and one that cannot be read is ignored', async () => {
