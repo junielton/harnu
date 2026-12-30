@@ -1,5 +1,6 @@
 /**
- * The per-folder switch of the session digests, on by default.
+ * The per-folder switch of what Harnu captures of a session (its digest, and the text it keeps), and
+ * the default a folder with no value of its own follows, on unless the operator turns it off.
  *
  * It lives in its own file, `<userData>/session-digests.json`, not on the folder's sidebar record:
  * that record goes when a worktree is removed, and Cleanup's digest of the removed worktree's
@@ -24,8 +25,16 @@ interface StoredSwitch {
 }
 
 interface SwitchFile {
-  version: 1
+  /**
+   * 2 while capture is off by default. A Harnu that reads version 1 only takes that for a file it
+   * cannot read and writes nothing, so it cannot capture what the default leaves out.
+   */
+  version: 1 | 2
   folders: Record<string, StoredSwitch>
+  /** Said by every version 2 file, so that no other file of that version is taken for one. */
+  captureByDefault?: false
+  /** When the default last went back on; only beside version 1. */
+  since?: string
 }
 
 /** What holds for one folder. */
@@ -62,7 +71,7 @@ function isSwitchFile(value: unknown): value is SwitchFile {
   const file = value as SwitchFile
   return (
     isObject(file) &&
-    file.version === 1 &&
+    (file.version === 1 || (file.version === 2 && file.captureByDefault === false)) &&
     isObject(file.folders) &&
     Object.values(file.folders).every((s) => isObject(s) && typeof s.enabled === 'boolean')
   )
@@ -91,12 +100,16 @@ async function readFile(): Promise<SwitchFile> {
   }
 }
 
+/** What holds where no folder says anything. */
+const byDefault = ({ version, since }: SwitchFile): SessionDigestSetting =>
+  version === 2 ? { enabled: false } : { enabled: true, ...(since ? { since } : {}) }
+
 async function lookUp(
   file: SwitchFile,
   folder: string,
   ownerRepo?: string
 ): Promise<SessionDigestSetting> {
-  if (Object.keys(file.folders).length === 0) return { enabled: true }
+  if (Object.keys(file.folders).length === 0) return byDefault(file)
   const at = (dir: string): StoredSwitch | undefined => file.folders[dir]
 
   const key = await normalizePath(folder)
@@ -119,12 +132,12 @@ async function lookUp(
   const inMain = at(await normalizePath(main))
   if (inMain) return inMain
   if (ownerRepo) return lookUp(file, ownerRepo)
-  return { enabled: true }
+  return byDefault(file)
 }
 
 /**
  * The switch of `folder`: its own value or the nearest one above it in the same checkout, else the
- * main checkout's, else on.
+ * main checkout's, else the default.
  */
 export async function sessionDigestSetting(
   folder: string,
@@ -133,20 +146,50 @@ export async function sessionDigestSetting(
   return lookUp(await readFile(), folder, ownerRepo)
 }
 
+/** Writes the file anew as `edit` leaves it, one writer at a time. */
+async function change(edit: (file: SwitchFile) => Promise<void>): Promise<void> {
+  await withFileLock(filePath(), async () => {
+    const file = await readFile()
+    await edit(file)
+    await fs.mkdir(app.getPath('userData'), { recursive: true })
+    await atomicWriteFile(filePath(), `${JSON.stringify(file, null, 2)}\n`, 0o600)
+  })
+}
+
 /** Set the folder's own value. Turning it back on records the moment. */
 export async function setSessionDigests(
   folder: string,
   enabled: boolean,
   now: number = Date.now()
 ): Promise<void> {
-  await withFileLock(filePath(), async () => {
-    const file = await readFile()
+  await change(async (file) => {
     const key = await normalizePath(folder)
     const before = await lookUp(file, key)
     const since = !enabled ? undefined : before.enabled ? before.since : new Date(now).toISOString()
     file.folders[key] = { enabled, ...(since ? { since } : {}) }
-    await fs.mkdir(app.getPath('userData'), { recursive: true })
-    await atomicWriteFile(filePath(), `${JSON.stringify(file, null, 2)}\n`, 0o600)
+  })
+}
+
+/** Whether a folder with no value of its own is captured. */
+export async function captureByDefault(): Promise<boolean> {
+  return (await readFile()).version === 1
+}
+
+/** Set the default. Turning it back on records the moment, as a folder's switch does. */
+export async function setCaptureByDefault(
+  enabled: boolean,
+  now: number = Date.now()
+): Promise<void> {
+  await change(async (file) => {
+    if (enabled === (file.version === 1)) return
+    file.version = enabled ? 1 : 2
+    if (enabled) {
+      file.since = new Date(now).toISOString()
+      delete file.captureByDefault
+    } else {
+      file.captureByDefault = false
+      delete file.since
+    }
   })
 }
 

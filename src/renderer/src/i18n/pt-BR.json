@@ -1403,7 +1403,11 @@
       "eyebrow": "Captura",
       "label": "Capturar sessões por padrão",
       "hint": "Desligado: só são capturadas as pastas em que você escolheu “{item}”. Desligar também apaga os prompts, as respostas do Claude e as saídas de comando guardados de todas as outras pastas.",
-      "failed": "Não deu para mudar a captura. Tente de novo."
+      "failed": "Não deu para mudar a captura. Tente de novo.",
+      "stays": "Os resumos de sessão já escritos continuam.",
+      "working": "Apagando o texto guardado…",
+      "eraseFailed": "A captura está desligada, mas parte do texto guardado não foi apagada. O Harnu tenta de novo na próxima abertura.",
+      "eraseAgain": "Apagar de novo"
     }
   },
   "newFolder": {
