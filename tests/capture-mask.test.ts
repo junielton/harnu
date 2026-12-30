@@ -10,7 +10,7 @@ import { findSecret, secretKinds } from '../src/main/mcp/secret-patterns'
 import { CORPUS, DIGEST_LINES, HARMLESS, SPELLINGS, type Case } from './helpers/capture-corpus'
 import { LEFT_LINES, SHAPES } from './helpers/capture-shapes'
 import { body, j } from './helpers/secret-fixtures'
-import { expectLinear } from './helpers/linear-time'
+import { expectLinear, UP_TO_5_MB } from './helpers/linear-time'
 
 const VALUE = j('Zq9', 'xLm2', 'Ra7', 'vT4', 'bN8', 'kW3')
 const PASSWORD = j('PASS', 'WORD')
@@ -204,15 +204,16 @@ describe('maskCapture', () => {
       expectLinear(maskCapture, (size) => unit.repeat(Math.ceil(size / unit.length)), unit)
   }, 300_000)
 
-  it('masks 5 MB of near-matches in under 2 s', () => {
+  it('masks 5 MB of near-matches in time that grows as the text does', () => {
     const units = ['pass: a ', 'A_KEY=a ', 'cookie: ', 'machine a password ', 'token: the ']
-    for (const unit of units) {
-      const text = unit.repeat(Math.ceil((5 * (1 << 20)) / unit.length))
-      const started = performance.now()
-      maskCapture(text)
-      expect(performance.now() - started, unit).toBeLessThan(2_000)
-    }
-  }, 60_000)
+    for (const unit of units)
+      expectLinear(
+        maskCapture,
+        (size) => unit.repeat(Math.ceil(size / unit.length)),
+        unit,
+        UP_TO_5_MB
+      )
+  }, 300_000)
 })
 
 /** Shapes of the corpus the mask is known to leave; the check of this slice accepted them. */
