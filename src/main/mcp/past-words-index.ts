@@ -96,25 +96,34 @@ export const pastBuilds = async (): Promise<void> => {
   while (building.size) await Promise.all(building)
 }
 
-const DEFAULTS = { bytes: LOG_BYTES_MAX, ceiling: CEILING, piece: PIECE_BYTES, idleMs: IDLE_MS }
+const DEFAULTS = {
+  bytes: LOG_BYTES_MAX,
+  ceiling: CEILING,
+  least: ROOM_MIN,
+  piece: PIECE_BYTES,
+  idleMs: IDLE_MS
+}
 let limits = DEFAULTS
 /** Other limits, for a test or a measurement; with none, the app's. The prompts' pieces go. */
 export function configurePastWords(next: Partial<typeof limits> = {}): void {
   limits = { ...DEFAULTS, ...next }
   dropPrompts()
+  promptNeed = 0
 }
 
-/** What the pieces of the prompts take. */
+/** What the pieces of the prompts take, and what they last needed, held or not. */
 let promptBytes = 0
+let promptNeed = 0
 /** What the pieces may take now, pages being kept. */
 const allowed = (): number =>
   Math.max(0, Math.min(limits.bytes, limits.ceiling - pageCacheBytes() * PAGE_GROWTH))
 /** Whether there is room for the pieces of prompts. */
-const promptsFit = (): boolean => allowed() > Math.max(ROOM_MIN, promptBytes)
+const promptsFit = (): boolean => allowed() > Math.max(limits.least, promptNeed)
 /** What is left for the pieces of logs. */
 const room = (): number => Math.max(0, allowed() - promptBytes)
 let held: () => number = () => 0
-/** What the pieces take, counted. */
+/** What the pieces take, counted: of the logs, and of everything. */
+export const pastLogBytes = (): number => held()
 export const pastBytes = (): number => promptBytes + held()
 
 export function createLogWords(deps: LogWordsDeps): {
@@ -156,7 +165,7 @@ export function createLogWords(deps: LogWordsDeps): {
         state.cut = room()
       }
     }
-    if (!promptsFit()) dropPrompts()
+    if (promptBytes > allowed()) dropPrompts()
   }
   onPagesGrown(trim)
   held = () => [...logs.values()].reduce((all, state) => all + state.bytes, 0)
@@ -285,7 +294,7 @@ export function createLogWords(deps: LogWordsDeps): {
     },
     build(file) {
       let running = builds.get(file)
-      if (!running && room() < ROOM_MIN) return Promise.resolve()
+      if (!running && room() < limits.least) return Promise.resolve()
       if (!running) {
         running = last
           .then(() => (deps.closed() ? undefined : run(file)))
@@ -379,7 +388,9 @@ export function promptWords(checkout: string): PromptWords {
           for (const piece of pieces) bytes += pieceBytes(piece)
         }
       }
+      promptNeed = bytes
       promptBytes = bytes
+      if (bytes > allowed()) dropPrompts()
     }
   }
 }
