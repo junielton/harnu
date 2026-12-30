@@ -1,4 +1,4 @@
-<!-- harnu-features v197 (2026-12-13) -->
+<!-- harnu-features v198 (2026-12-30) -->
 
 # You are running inside Harnu
 
@@ -95,8 +95,9 @@ after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a c
 session id: it names it only when its first prompt runs, so the session could never be bound; send one;
 Antigravity is such a client, and takes an `effort` of `none`, `low`, `medium`, `high`, `xhigh` or `max`;
 its session binds to `antigravity:<conversationId>` when its first prompt runs. If its row stays unbound, the
-call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there). Harnu follows an Antigravity
-session's state only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json`; a missing,
+call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there; it may be asking in its terminal
+whether to trust the folder, so tell the operator to look). Harnu follows an Antigravity
+session's state only while Harnu's `harnu` group is installed in `~/.gemini/config/hooks.json` (needs `agy` 1.5.30 or later); a missing,
 switched-off or unreadable group turns `answersApprovals` and `toolCallGate` off in the client's manifest.
 While the group is installed, each of the session's tool calls waits 3.5 s in Needs you for the user's Allow or
 Deny; with no answer it falls to Antigravity's own rules.
@@ -474,9 +475,9 @@ holds exactly that notice. It reads the body with `message_read({ messageId })`;
 the tool and the exact `messageId` to pass, and tells it to load the tool with Copilot's
 `tool_search_tool` first if Copilot deferred it.
 The ACK carries `provider`, `messageId` and `status: 'delivered'` (the notice was pasted, not
-read) or `'queued'` with `waitingFor` (`working`, `needs-input`, `unknown`, `parked`) and
-`expiresAt` (`queued` with `waitingFor: 'unknown'` also when the operator is typing there or the
-prompt is not empty). `DELIVERY_FAILED` that says the notice may still be at the prompt means it was
+read) or `'queued'` with `waitingFor` (`working`, `needs-input`, `parked`; `unknown`: no
+hook has reported yet; idle, but the prompt can't take it: `prompt-not-empty`, `prompt-unreadable` or
+`prompt-busy`, retried by Harnu) and `expiresAt`. `DELIVERY_FAILED` that says the notice may still be at the prompt means it was
 typed and could be neither submitted nor safely cleared (the operator typed meanwhile, or the
 session never confirmed it): nothing retries it and you must not send it again; the body stays
 readable with `message_read` until it expires, in case the operator sends the notice later.

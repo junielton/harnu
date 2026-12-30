@@ -47,7 +47,7 @@ Claude Code handles its own permission prompts in the session's terminal. Harnu 
 
 ## Copilot and Antigravity tool calls (experimental)
 
-A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the whole call (for example `bash(npm run migrate -- --step 3)`), never cut short, and under it the client, the folder and the session, then **Allow** and **Deny**:
+A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the tool and its main argument in full (for example `bash(npm run migrate -- --step 3)`, or the file an edit writes to), and under it the client, the folder and the session, then **Allow** and **Deny**. It does not show a call's other arguments, such as the text an edit writes: to read those, let the call fall to the client's own prompt. A new row plays the "needs you" sound and raises a notification, under your notification settings, unless the session was already waiting for you:
 
 - **Allow** runs the call.
 - **Deny** blocks it, and the client shows "Denied in Harnu" beside it.
@@ -90,6 +90,8 @@ Antigravity has no way to give hooks to one session only, so Harnu adds **one gr
 Antigravity's global hooks file**, `~/.gemini/config/hooks.json`. Harnu edits only that group: other
 groups, comments and spacing stay as they were, and Harnu never touches a file it cannot read as JSON.
 It adds the group when Harnu starts with the client on, and removes it when you turn the client off.
+This needs `agy` 1.5.30 or later. An older one reads Harnu's "no decision" as a refusal, so there Harnu
+adds no group (and removes its own), and Antigravity answers approvals in its own terminal.
 The group runs in every `agy` on your machine, but in one Harnu did not start it does nothing at once:
 no question, no delay.
 
