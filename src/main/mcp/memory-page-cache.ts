@@ -94,8 +94,11 @@ interface Stamp {
 interface Held {
   /** Unset for a file that is no page, and for a page there was no room for. */
   page?: CachedPage
-  /** A page there was no room for: read again each time, and a change only when its file does. */
-  passed?: boolean
+  /**
+   * A page that is not held: read again each time, and a change only when its file does. `links`:
+   * let go as the links took the memory over its limit, so it is not cut again either.
+   */
+  passed?: 'room' | 'links'
   stamp: Stamp
   bytes: number
   /** The part of `bytes` that the page's links take. */
@@ -331,7 +334,6 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
   let linkBytes = 0
   let changed = false
   const keep = (page: string, held: Held): boolean => {
-    if (linksPass(bytes + held.bytes, linkBytes + held.links)) return false
     if (!makeRoom(bytes + held.bytes, root)) return false
     next.set(page, held)
     bytes += held.bytes
@@ -371,12 +373,10 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
       regular: stamp.regular
     }
     const links = entryBytes(about.entry)
-    // Over a limit for sure: it is not cut, only to be thrown away.
-    const least = PAGE_EXTRA + links
+    const passed = known && held.passed === 'links' ? 'links' : 'room'
+    // Over the limit for sure: it is not cut, only to be thrown away.
     const cut =
-      !linksPass(bytes + least, linkBytes + links) && makeRoom(bytes + least, root)
-        ? cutPage(content)
-        : undefined
+      passed === 'room' && makeRoom(bytes + PAGE_EXTRA + links, root) ? cutPage(content) : undefined
     if (cut) {
       const cached = { ...about, kept: cut }
       const cost = keptBytes(cut) + PAGE_EXTRA + links
@@ -386,7 +386,17 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
       }
     }
     pages.push({ ...about, content })
-    next.set(page, { stamp: as, bytes: 0, links: 0, passed: true })
+    next.set(page, { stamp: as, bytes: 0, links: 0, passed })
+  }
+  // Judged on the whole memory: the links are what takes it over, so the pages past the limit go.
+  if (linksPass(bytes, linkBytes)) {
+    for (const [page, held] of [...next].reverse()) {
+      if (bytes <= limits.oneBytes) break
+      if (!held.page) continue
+      next.set(page, { stamp: held.stamp, bytes: 0, links: 0, passed: 'links' })
+      bytes -= held.bytes
+      linkBytes -= held.links
+    }
   }
 
   if (changed || next.size !== root.pages.size) {
