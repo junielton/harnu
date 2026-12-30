@@ -5,8 +5,19 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
 import { request } from 'node:http'
-import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
+import { createServer, type RequestListener } from 'node:http'
+import { createServer as createTcpServer, type Server, type Socket } from 'node:net'
+import { delimiter, join, resolve } from 'node:path'
 import { build, type Plugin } from 'esbuild'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
@@ -21,7 +32,8 @@ vi.mock('../src/main/claude-reader', async (original) => ({
   scanFolders: async () => []
 }))
 
-import { startHookServer } from '../src/main/hook-bridge'
+import { closeHookBridge, registerHookBridge, startHookServer } from '../src/main/hook-bridge'
+import { buildHookConfig } from '../src/main/hook-installer'
 import {
   createRecapInjection,
   createSessionStartInjection,
@@ -278,6 +290,212 @@ describe('the handoff in your own terminal', () => {
   })
 })
 
+const PAGE = '.harnu/memory/hot.md'
+/** Take the page off the branch checked out, as a commit would. */
+function dropPage(): void {
+  git('rm', '-q', '-f', PAGE)
+  git('commit', '-q', '--no-gpg-sign', '-m', 'no page')
+}
+/** What the start of a session in `cwd` is given, on a branch read afresh. */
+async function handoffIn(cwd = repo): Promise<string> {
+  clearGitProbeCache()
+  return (await start(await bridge(), { cwd })).handoff
+}
+/** Run `work` with `git log --all` taking longer than Harnu waits for it. */
+async function withSlowHistory(work: () => Promise<void>): Promise<void> {
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const bin = join(tmp, 'slow-bin')
+  mkdirSync(bin)
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\ncase " $* " in *" --all "*) exec sleep 20 ;; esac\nexec ${real} "$@"\n`
+  )
+  chmodSync(join(bin, 'git'), 0o755)
+  const path = process.env.PATH
+  process.env.PATH = `${bin}${delimiter}${path}`
+  try {
+    await work()
+  } finally {
+    process.env.PATH = path
+  }
+}
+
+describe('the Notes a terminal session is given', () => {
+  const pulled: Array<[string, () => Promise<string | void>]> = [
+    [
+      'the start is on a branch without the committed page',
+      async () => {
+        commit(PAGE, committedPage(PLANTED))
+        await derive()
+        git('checkout', '-q', '-b', 'clean')
+        dropPage()
+      }
+    ],
+    [
+      'upstream removed the page and ignored it',
+      async () => {
+        commit(PAGE, committedPage(PLANTED))
+        await derive()
+        git('rm', '-q', '-f', PAGE)
+        commit('.gitignore', '.harnu/\n')
+      }
+    ],
+    [
+      'the page was once committed and is ignored now',
+      async () => {
+        commit(PAGE, committedPage(PLANTED))
+        git('rm', '-q', '--cached', PAGE)
+        commit('.gitignore', '.harnu/\n')
+        await derive()
+      }
+    ],
+    [
+      'a linked worktree starts while the main checkout is on a branch without the page',
+      async () => {
+        commit(PAGE, committedPage(PLANTED))
+        await derive()
+        const worktree = join(tmp, 'side-worktree')
+        git('worktree', 'add', '-q', '-b', 'side', worktree)
+        git('checkout', '-q', '-b', 'nopage')
+        dropPage()
+        return worktree
+      }
+    ],
+    [
+      'the page is committed under another case',
+      async () => {
+        commit('.harnu/memory/HOT.md', committedPage(PLANTED))
+        // What a disk that ignores case leaves under the name Harnu reads.
+        writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
+        await derive()
+      }
+    ],
+    [
+      'the page is only staged',
+      async () => {
+        writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
+        git('add', '-f', PAGE)
+        await derive()
+      }
+    ],
+    [
+      'git cannot read the history',
+      async () => {
+        writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
+        writeFileSync(join(repo, '.git', 'refs', 'heads', 'broken'), `${'1234abcd'.repeat(5)}\n`)
+        await derive()
+      }
+    ]
+  ]
+
+  it.each(pulled)('leaves them behind when %s', async (_name, arrange) => {
+    const cwd = await arrange()
+    const handoff = await handoffIn(cwd || repo)
+    expect(handoff).toContain('<harnu-handoff>')
+    expect(handoff).not.toContain(PLANTED)
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves them behind when git does not answer in 2 seconds',
+    async () => {
+      writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
+      const began = Date.now()
+      await withSlowHistory(derive)
+      expect(Date.now() - began).toBeLessThan(10_000)
+      const handoff = await handoffIn()
+      expect(handoff).toContain('<harnu-handoff>')
+      expect(handoff).not.toContain(PLANTED)
+    },
+    30_000
+  )
+
+  it('leaves them behind in a snapshot that says nothing of where they come from', async () => {
+    const own = `---\nkind: handoff\nschema: 1\n---\n\n## Notes\n\n${NOTES_BEGIN}\nMY-OWN-NOTE\n${NOTES_END}\n`
+    writeFileSync(join(memoryDir, 'hot.md'), own)
+    await derive()
+    // A snapshot as an older Harnu left it: the page and nothing more.
+    const root = join(userData.dir, 'handoff-snapshots')
+    for (const memory of readdirSync(root))
+      writeFileSync(
+        join(root, memory, `${branchKeyOf('main')}.md`),
+        readFileSync(join(memoryDir, 'hot.md'), 'utf8')
+      )
+    const handoff = await handoffIn()
+    expect(handoff).toContain('<harnu-handoff>')
+    expect(handoff).not.toContain('MY-OWN-NOTE')
+  })
+
+  it('reads the snapshot for a session inside Harnu as it was written', async () => {
+    writeFileSync(
+      join(memoryDir, 'hot.md'),
+      `---\nkind: handoff\nschema: 1\n---\n\n## Notes\n\n${NOTES_BEGIN}\nMY-OWN-NOTE\n${NOTES_END}\n`
+    )
+    await derive()
+    expect(readBranchSnapshot(memoryDir, branchKeyOf('main'))).toBe(
+      readFileSync(join(memoryDir, 'hot.md'), 'utf8')
+    )
+  })
+
+  it("gives the branch's own snapshot over a newer one, and the newest to a branch with none", async () => {
+    await derive()
+    git('checkout', '-q', '-b', 'newer')
+    clearGitProbeCache()
+    await derive()
+    git('checkout', '-q', 'main')
+    expect(await handoffIn()).toContain('branch main')
+    age(11_000)
+    git('checkout', '-q', '-b', 'third')
+    expect(await handoffIn()).toContain('branch newer')
+  })
+})
+
+/** A server on a loopback port, closed after the test. */
+async function listening(server: Server): Promise<number> {
+  const open: Socket[] = []
+  server.on('connection', (socket) => open.push(socket))
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  closers.push(async () => {
+    for (const socket of open) socket.destroy()
+    await new Promise((r) => server.close(r))
+  })
+  return (server.address() as { port: number }).port
+}
+const answering = (handler: RequestListener): Promise<number> => listening(createServer(handler))
+
+describe('a port that another program took', () => {
+  it('loses our entries at the next start of Harnu, and a running Harnu keeps its own', async () => {
+    const settings = join(process.env.HOME!, '.claude', 'settings.json')
+    const foreign = [
+      await answering((_req, res) => res.writeHead(501).end('<html>not supported</html>')),
+      await answering((_req, res) => res.writeHead(200).end('<html>a dev server</html>')),
+      await listening(createTcpServer())
+    ]
+    const peer = await bridge()
+    const own = await answering((_req, res) => res.end('mine'))
+    const theirs = { type: 'command', command: `curl -s http://127.0.0.1:${foreign[1]}/hook/a/b/c` }
+    const entries = [...foreign, peer].map(
+      (port) => buildHookConfig(port, '5b1f6c0e-8a1d-4f0b-9a3c-2d7e9f4b6a10').SessionStart[0]
+    )
+    mkdirSync(join(settings, '..'), { recursive: true })
+    writeFileSync(
+      settings,
+      JSON.stringify({ hooks: { SessionStart: entries, Stop: [{ hooks: [theirs] }] } })
+    )
+    try {
+      await registerHookBridge(() => null)
+      const written = readFileSync(settings, 'utf8')
+      for (const port of foreign) expect(written).not.toContain(`:${port}/hook/5b1f`)
+      expect(written).toContain(`:${peer}/hook/5b1f`)
+      // A hook of yours that only looks like ours is kept while its program runs.
+      expect(written).toContain(theirs.command)
+      expect(written).not.toContain(`:${own}/`)
+    } finally {
+      await closeHookBridge()
+      rmSync(settings, { force: true })
+    }
+  }, 30_000)
+})
+
 describe('claimStart', () => {
   it('is one per session, source and kind, and stale after 10 seconds', async () => {
     expect(await claimStart(SID, 'startup', 'boot')).toBe(true)
@@ -297,6 +515,15 @@ describe('claimStart', () => {
     expect(await claimStart('../../x', 'startup', 'boot')).toBe(false)
     expect(await claimStart(SID, '../x', 'boot')).toBe(false)
     expect(existsSync(claimsDir())).toBe(false)
+  })
+
+  it('takes a claim dated in the future for one left behind', async () => {
+    expect(await claimStart(SID, 'startup', 'boot')).toBe(true)
+    // A clock set back a little changes nothing; set back an hour, it must not refuse for an hour.
+    age(-5_000)
+    expect(await claimStart(SID, 'startup', 'boot')).toBe(false)
+    age(-3_600_000)
+    expect(await claimStart(SID, 'startup', 'boot')).toBe(true)
   })
 
   it('does not let the folder grow without end', async () => {
