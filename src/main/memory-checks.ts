@@ -3,8 +3,9 @@
  * paths that are not on disk, keeps the answer until something it came from changes, and holds the
  * operator's dismissals in `checks-dismissed.json`. The rules are `mcp/memory-checks-core.ts`.
  *
- * Git is asked only when a watched path is missing, once per `HEAD`, with bounded time and output.
- * A call that fails leaves the path unflagged.
+ * Git is asked only when a watched path is missing, once per `HEAD`, with bounded time and output,
+ * and a caller waits at most 5 s for it. A call that fails leaves the path unflagged and is made
+ * again a minute later, at the soonest.
  */
 
 import { promises as fs } from 'node:fs'
@@ -12,18 +13,23 @@ import * as path from 'node:path'
 import { resolveGitdir } from './git-probe'
 import { writePageFile } from './mcp/atomic-write'
 import {
-  checkFlags,
+  baseDetail,
+  capFlags,
   dismissalKey,
+  flagPieces,
   goneDetail,
   headHolds,
-  parseGitChanges,
+  parseGitHistory,
   parseHeadTree,
+  standingEntries,
   watchedPaths,
   watchTarget,
+  type CheckInput,
   type Dismissal,
-  type GitChange,
+  type GitHistory,
   type HeadTree,
-  type MemoryFlag
+  type MemoryFlag,
+  type Standing
 } from './mcp/memory-checks-core'
 import type { MemoryFile } from './mcp/memory-core'
 import { localDate } from './mcp/memory-entries'
@@ -41,9 +47,29 @@ export interface MemoryChecks {
 
 const GIT_TIMEOUT_MS = 15_000
 const GIT_MAX_BYTES = 32 << 20
+/** The longest a caller waits for git; a slower call goes on, and a later caller gets it. */
+const CALLER_WAIT_MS = 5_000
+/** A failed call is not an answer: it is made again, this long after at the soonest. */
+const RETRY_MS = 60_000
+/** Above this many entries the event loop gets a turn between pieces of the work. */
+const TURN_ABOVE = 2_000
 
 const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoException).code
 const read = (file: string): Promise<string | null> => fs.readFile(file, 'utf8').catch(() => null)
+const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+/** `work`, or `late` when it has not answered by `until`. The work is not stopped. */
+async function by<T, L>(until: number, work: Promise<T>, late: L): Promise<T | L> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<L>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, until - performance.now()), late)
+  })
+  try {
+    return await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 // ---- Git ----------------------------------------------------------------------
 
@@ -65,11 +91,35 @@ async function git(checkout: string, args: string[]): Promise<string | null> {
   }
 }
 
+/** One git question: its answer is kept, a failure only holds off the next try. */
+interface Question<T> {
+  answer?: Promise<T | null>
+  failedAt?: number
+}
+
+function ask<T>(question: Question<T>, run: () => Promise<T | null>): Promise<T | null> {
+  if (question.answer) return question.answer
+  if (question.failedAt !== undefined && Date.now() - question.failedAt < RETRY_MS) {
+    return Promise.resolve(null)
+  }
+  const answer = run().then((out) => {
+    if (out === null) {
+      question.answer = undefined
+      question.failedAt = Date.now()
+    }
+    return out
+  })
+  question.answer = answer
+  return answer
+}
+
+const revParses = new Map<string, Question<string>>()
+
 /**
  * The commit `HEAD` is on, read from git's own files so that a cached answer costs no process. Null
- * without a repository or a commit.
+ * without a repository or a commit, or when git does not say.
  */
-async function headCommit(checkout: string): Promise<string | null> {
+async function headCommit(checkout: string, until: number): Promise<string | null> {
   const dotGit = path.join(checkout, '.git')
   const stat = await fs.stat(dotGit).catch(() => null)
   if (!stat) return null
@@ -90,47 +140,56 @@ async function headCommit(checkout: string): Promise<string | null> {
       .find((line) => line.trimEnd().endsWith(` ${ref}`))
     if (packed) return packed.slice(0, packed.indexOf(' '))
   }
-  // Another ref store (reftable), or a branch with no commit yet.
-  return (await git(checkout, ['rev-parse', '--verify', '-q', 'HEAD']))?.trim() || null
+  // Another ref store (reftable), or a branch with no commit yet. It is asked at each call, since
+  // nothing here tells when the answer changed.
+  let question = revParses.get(checkout)
+  if (!question) revParses.set(checkout, (question = {}))
+  const asked = ask(question, async () => {
+    const out = await git(checkout, ['rev-parse', '--verify', '-q', 'HEAD'])
+    return out?.trim() || null
+  }).then((commit) => {
+    question.answer = undefined
+    return commit
+  })
+  return by(until, asked, null)
 }
 
 interface History {
   head: string
-  tree?: Promise<HeadTree | null>
-  changes?: Promise<GitChange[] | null>
+  tree: Question<HeadTree>
+  changes: Question<GitHistory>
 }
 
 const histories = new Map<string, History>()
 
 function historyAt(checkout: string, head: string): History {
   let known = histories.get(checkout)
-  if (known?.head !== head) histories.set(checkout, (known = { head }))
+  if (known?.head !== head) histories.set(checkout, (known = { head, tree: {}, changes: {} }))
   return known
 }
 
-const headTree = (checkout: string, head: string): Promise<HeadTree | null> =>
-  (historyAt(checkout, head).tree ??= git(checkout, [
-    'ls-tree',
-    '-r',
-    '-t',
-    '-z',
-    '--full-tree',
-    head
-  ]).then((out) => (out === null ? null : parseHeadTree(out))))
+const headTree = (checkout: string, { head, tree }: History): Promise<HeadTree | null> =>
+  ask(tree, async () => {
+    const out = await git(checkout, ['ls-tree', '-r', '-t', '-z', '--full-tree', head])
+    return out === null ? null : parseHeadTree(out)
+  })
 
 /** No pathspec: with one, git reads a rename as a removal. */
-const headChanges = (checkout: string, head: string): Promise<GitChange[] | null> =>
-  (historyAt(checkout, head).changes ??= git(checkout, [
-    'log',
-    '--diff-filter=DR',
-    '--name-status',
-    '-M',
-    '-z',
-    '--format=',
-    '--topo-order',
-    '--no-show-signature',
-    head
-  ]).then((out) => (out === null ? null : parseGitChanges(out))))
+const headHistory = (checkout: string, { head, changes }: History): Promise<GitHistory | null> =>
+  ask(changes, async () => {
+    const out = await git(checkout, [
+      'log',
+      '--diff-filter=DR',
+      '--name-status',
+      '-M',
+      '-z',
+      '--format=%x01%cs',
+      '--topo-order',
+      '--no-show-signature',
+      head
+    ])
+    return out === null ? null : parseGitHistory(out)
+  })
 
 const onDisk = (checkout: string, watch: string): Promise<boolean> =>
   fs.lstat(path.join(checkout, watchTarget(watch))).then(
@@ -139,30 +198,49 @@ const onDisk = (checkout: string, watch: string): Promise<boolean> =>
     (err) => !['ENOENT', 'ENOTDIR'].includes(codeOf(err) ?? '')
   )
 
-/** The sentence for each watched path that is gone, and whether git answered everything asked. */
-async function goneWatches(
-  checkout: string,
-  head: string | null,
-  watches: string[]
-): Promise<{ gone: Map<string, string>; codeChecked: boolean }> {
-  const gone = new Map<string, string>()
-  if (head === null) return { gone, codeChecked: false }
-  const present = await Promise.all(watches.map((w) => onDisk(checkout, w)))
-  const missing = watches.filter((_, i) => !present[i])
-  if (missing.length === 0) return { gone, codeChecked: true }
+interface Gone {
+  /** The sentence for each watched path that is gone. */
+  gone: Map<string, string>
+  /** Whether git answered everything asked. */
+  codeChecked: boolean
+  /** When an answer git did not give is due to be asked for again. */
+  retryAt?: number
+}
 
-  const tree = await headTree(checkout, head)
-  if (!tree) return { gone, codeChecked: false }
+const unasked = (retryAt?: number): Gone => ({ gone: new Map(), codeChecked: false, retryAt })
+
+/** What `HEAD` and its history say of the paths that are not on disk. */
+async function askHistory(checkout: string, head: string, missing: string[]): Promise<Gone> {
+  const history = historyAt(checkout, head)
+  const failed = ({ failedAt }: { failedAt?: number }): Gone => unasked(failedAt! + RETRY_MS)
+  const gone = new Map<string, string>()
+
+  const tree = await headTree(checkout, history)
+  if (!tree) return failed(history.tree)
   const left = missing.filter((w) => !headHolds(tree, w))
   if (left.length === 0) return { gone, codeChecked: true }
 
-  const changes = await headChanges(checkout, head)
-  if (!changes) return { gone, codeChecked: false }
+  const changes = await headHistory(checkout, history)
+  if (!changes) return failed(history.changes)
   for (const watch of left) {
     const detail = goneDetail(watch, changes, tree)
     if (detail) gone.set(watch, detail)
   }
   return { gone, codeChecked: true }
+}
+
+async function goneWatches(
+  checkout: string,
+  head: string | null,
+  watches: string[],
+  until: number
+): Promise<Gone> {
+  if (head === null) return unasked()
+  const present = await Promise.all(watches.map((w) => onDisk(checkout, w)))
+  const missing = watches.filter((_, i) => !present[i])
+  if (missing.length === 0) return { gone: new Map(), codeChecked: true }
+  // A call still running has not failed: the next caller joins it, at once if it has answered.
+  return by(until, askHistory(checkout, head, missing), unasked(0))
 }
 
 // ---- The pages ------------------------------------------------------------------
@@ -197,24 +275,41 @@ async function readPages(memoryDir: string, names: string[]): Promise<MemoryFile
 interface Answer extends MemoryChecks {
   /** The paths flagged as gone: one made again must drop its flag with no commit. */
   gonePaths: string[]
+  retryAt?: number
 }
 
 const answers = new Map<string, { key: string; answer: Promise<Answer> }>()
+
+/** The rules, pausing between pieces when there are many entries. */
+async function applyRules(input: CheckInput, standing: Standing): Promise<MemoryFlag[]> {
+  const pieces = flagPieces(input, standing)
+  for (;;) {
+    const piece = pieces.next()
+    if (piece.done) return piece.value
+    if (standing.length > TURN_ABOVE) await turn()
+  }
+}
 
 async function compute(
   memoryDir: string,
   checkout: string,
   head: string | null,
   names: string[],
-  today: string
+  today: string,
+  until: number
 ): Promise<Answer> {
   const files = await readPages(memoryDir, names)
-  const { gone, codeChecked } = await goneWatches(checkout, head, watchedPaths(files, today))
-  return { flags: checkFlags({ files, today, gone }), codeChecked, gonePaths: [...gone.keys()] }
+  const standing = standingEntries(files)
+  if (standing.length > TURN_ABOVE) await turn()
+  const watches = watchedPaths(standing, today)
+  const { gone, codeChecked, retryAt } = await goneWatches(checkout, head, watches, until)
+  const flags = await applyRules({ files, today, gone }, standing)
+  return { flags, codeChecked, retryAt, gonePaths: [...gone.keys()] }
 }
 
 async function answerFor(memoryDir: string, checkout: string, now: number): Promise<Answer> {
-  const [head, pages] = await Promise.all([headCommit(checkout), checkedPages(memoryDir)])
+  const until = performance.now() + CALLER_WAIT_MS
+  const [head, pages] = await Promise.all([headCommit(checkout, until), checkedPages(memoryDir)])
   const today = localDate(now)
   const slot = `${memoryDir}\0${checkout}`
   const key = `${head}|${today}|${pages.stamp}`
@@ -222,10 +317,11 @@ async function answerFor(memoryDir: string, checkout: string, now: number): Prom
   const kept = answers.get(slot)
   if (kept?.key === key) {
     const answer = await kept.answer
+    const due = answer.retryAt !== undefined && Date.now() >= answer.retryAt
     const back = await Promise.all(answer.gonePaths.map((w) => onDisk(checkout, w)))
-    if (!back.includes(true)) return answer
+    if (!due && !back.includes(true)) return answer
   }
-  const fresh = compute(memoryDir, checkout, head, pages.names, today)
+  const fresh = compute(memoryDir, checkout, head, pages.names, today, until)
   answers.set(slot, { key, answer: fresh })
   return fresh
 }
@@ -308,8 +404,10 @@ export async function dismissMemoryFlag(
   flag: Pick<MemoryFlag, 'entryId' | 'kind' | 'detail' | 'other'>
 ): Promise<void> {
   const { entryId, kind, detail, other } = flag
-  const wanted: Dismissal[] = [{ entryId, kind, detail }]
-  if (other) wanted.push({ entryId: other, kind, detail })
+  // Without the count of the flags behind it, which changes while the flag does not.
+  const said = baseDetail(detail)
+  const wanted: Dismissal[] = [{ entryId, kind, detail: said }]
+  if (other) wanted.push({ entryId: other, kind, detail: said })
   const file = path.join(memoryDir, DISMISSED)
 
   await locked(memoryDir, async () => {
@@ -343,7 +441,7 @@ export async function checkMemory(
     }))
     const hidden = new Set(dismissed.map(dismissalKey))
     return {
-      flags: flags.filter((f) => !hidden.has(dismissalKey(f))).map((f) => ({ ...f })),
+      flags: capFlags(flags.filter((f) => !hidden.has(dismissalKey(f)))),
       codeChecked
     }
   } catch (err) {
