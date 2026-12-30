@@ -813,4 +813,17 @@ describe('what the running app showed', () => {
     expect(text.indexOf('pages/written.md')).toBeLessThan(text.indexOf('left as it is'))
     expect(text.indexOf('left as it is')).toBeLessThan(text.indexOf('pages/blocked.md'))
   })
+
+  it('says why a save failed without the path the system error carries', async () => {
+    status = statusOf({
+      lastFailure: {
+        at: NOW,
+        message: "EACCES: permission denied, open '/home/example/.harnu/history/a.git/x.tmp'"
+      }
+    })
+    await history()
+    const line = q('[data-testid="history-state"]')!.textContent!
+    expect(line).toContain('The last save failed: EACCES: permission denied')
+    expect(line).not.toContain('/home/')
+  })
 })
