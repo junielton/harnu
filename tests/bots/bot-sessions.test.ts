@@ -2480,6 +2480,21 @@ describe('what a session with a shell may reach on this computer', () => {
     }
   })
 
+  it('starts with the agent closed when its socket is reached through a folder Harnu knows, also where no bot worked', async () => {
+    const at = await agent('agent')
+    const folder = path.join(root, 'work', 'other')
+    await fs.mkdir(folder, { recursive: true })
+    await fs.symlink(at, path.join(folder, 'hop'))
+    process.env.SSH_AUTH_SOCK = path.join(folder, 'hop')
+    const rex = await bot()
+    expect(networkOf(await terminal(startOf(rex)))!.allowUnixSockets).toEqual(opened(at))
+    await fs.writeFile(
+      path.join(h.userDataDir, 'projects.json'),
+      JSON.stringify({ version: 1, projects: [{ path: folder }] })
+    )
+    expect(networkOf(await terminal(startOf(rex)))).not.toHaveProperty('allowUnixSockets')
+  })
+
   it('a link in `~/.ssh` to the project closes the keys in it, and the bot still works there', async () => {
     const rex = await bot()
     const key = path.join(repo, 'deploy')
@@ -2514,21 +2529,150 @@ describe('what a session with a shell may reach on this computer', () => {
     expect(await start(max, folder)).not.toContain(programs)
   }, 30_000)
 
-  it('nor does one in its home, in the folder it starts in for the first time, or in git’s folder', async () => {
+  it('nor does one in its home, in the folder it starts in for the first time, or in its git folder', async () => {
     const programs = path.join(root, 'bin')
     await fs.mkdir(programs)
-    await fs.mkdir(path.join(root, '.ssh'))
-    const apart = path.join(root, 'work', 'apart')
-    const gits = path.join(root, 'gits')
-    git(root, 'init', '-q', '--separate-git-dir', gits, apart)
-    const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
-    const ada = await bot({ name: 'Ada', folder: apart, newRoutines: [] })
-    for (const [i, dir] of [path.join(eve.home, 'memory'), apart, gits].entries()) {
-      await fs.symlink(programs, path.join(dir, 'made'))
-      await fs.symlink(path.join(dir, 'made'), path.join(root, `.ssh/l${i}`))
+    const madeIn = async (dirs: string[]): Promise<void> => {
+      await fs.rm(path.join(root, '.ssh'), { recursive: true, force: true })
+      await fs.mkdir(path.join(root, '.ssh'))
+      for (const [i, dir] of dirs.entries()) {
+        await fs.symlink(programs, path.join(dir, 'made'))
+        await fs.symlink(path.join(dir, 'made'), path.join(root, `.ssh/l${i}`))
+      }
     }
-    expect(readClosed(await terminal({ ...startOf(ada), cwd: apart }))).not.toContain(programs)
-  }, 30_000)
+    const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
+    await madeIn([path.join(eve.home, 'memory')])
+    const rex = await bot()
+    expect(readClosed(await terminal(startOf(rex)))).not.toContain(programs)
+
+    // A worktree of a bare repository, and a submodule: each git folder has a name of its own.
+    const bare = path.join(root, 'bare')
+    const tree = path.join(root, 'work', 'tree')
+    git(root, 'clone', '-q', '--bare', repo, bare)
+    git(bare, 'worktree', 'add', '-q', '--detach', tree)
+    const top = path.join(root, 'work', 'top')
+    git(root, 'init', '-q', top)
+    git(top, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo, 'sub')
+    await fs.mkdir(path.join(tree, 'below'))
+    for (const [folder, gitDir] of [
+      [path.join(tree, 'below'), bare],
+      [path.join(top, 'sub'), path.join(top, '.git/modules/sub')]
+    ]) {
+      const ada = await bot({ name: path.basename(folder), folder, newRoutines: [] })
+      await madeIn([folder, gitDir])
+      const closed = readClosed(await terminal({ ...startOf(ada), cwd: folder }))
+      expect(closed, folder).not.toContain(programs)
+    }
+  }, 60_000)
+
+  describe('a `.git` that names a repository which does not name the folder', () => {
+    let key = ''
+    let app = ''
+    /** Harnu runs no git for a bot in a repository under a tmp folder, and all of the test is in one. */
+    const notInTmp = async (): Promise<void> => {
+      const { installGitGuard } = await import('../../src/main/bots/git-guard')
+      installGitGuard(h.userDataDir, { tmpDirs: [path.join(root, 'tmp')] })
+    }
+    beforeEach(async () => {
+      await notInTmp()
+      key = path.join(root, 'vault', 'id_work')
+      app = path.join(repo, 'app')
+      await fs.mkdir(app)
+      await fs.mkdir(path.dirname(key))
+      await fs.writeFile(key, 'made up')
+      await fs.mkdir(path.join(root, '.ssh'))
+    })
+    /** The operator's second link to the key, in `dir`, and the one in `~/.ssh` that leads through it. */
+    const through = async (dir: string): Promise<void> => {
+      await fs.symlink(path.dirname(key), path.join(dir, 'secrets'))
+      await fs.symlink(path.join(dir, 'secrets/id_work'), path.join(root, '.ssh/id_work'))
+    }
+    const recorded = async (): Promise<string[]> =>
+      (await fs.readFile(path.join(h.userDataDir, 'bot-folders'), 'utf8'))
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => (JSON.parse(l) as { at: string }).at)
+
+    it.each<[string, string, string]>([
+      ['another repository', 'work/ops', 'work/ops/.git'],
+      ['a worktree of another repository', 'work/ops', 'work/ops/.git/worktrees/ops-w1'],
+      ['that worktree, for a link in it', 'work/ops-w1', 'work/ops/.git/worktrees/ops-w1'],
+      ['a submodule of it', 'work/ops/.git/modules/sub', 'work/ops/.git/modules/sub'],
+      ['a git folder kept apart', 'gits', 'gits'],
+      ['the home folder, itself a repository', '.', '.git']
+    ])(
+      'opens no key to any bot: %s',
+      async (_what, dir, named) => {
+        const ops = path.join(root, 'work', 'ops')
+        git(root, 'clone', '-q', repo, ops)
+        git(ops, 'worktree', 'add', '-q', '--detach', path.join(root, 'work', 'ops-w1'))
+        git(ops, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo, 'sub')
+        git(root, 'init', '-q', '--separate-git-dir', path.join(root, 'gits'), 'work/apart')
+        git(root, 'init', '-q')
+        await through(path.join(root, dir))
+        const rex = await bot()
+        const zoe = await bot({ name: 'Zoe', folder: app, newRoutines: [] })
+        const allClosed = async (when: string): Promise<void> => {
+          for (const [made, cwd] of [
+            [zoe, app],
+            [rex, repo],
+            [zoe, app]
+          ] as const) {
+            const s = await terminal({ ...startOf(made), cwd })
+            expect(readClosed(s), `${cwd}, ${when}`).toContain(key)
+          }
+          expect((await recorded()).filter((at) => !inIt(repo, at))).toEqual([])
+        }
+        const inIt = (r: string, p: string): boolean =>
+          p === r || p.startsWith(r + path.sep) || p === worktree
+        await allClosed('before')
+        await fs.writeFile(path.join(app, '.git'), `gitdir: ${path.join(root, named)}\n`)
+        await allClosed('as a file')
+        await fs.rm(path.join(app, '.git'))
+        await fs.symlink(path.join(root, named), path.join(app, '.git'))
+        await allClosed('as a link')
+        await fs.rm(path.join(app, '.git'))
+        await boot()
+        await notInTmp()
+        await allClosed('gone, after a restart')
+      },
+      60_000
+    )
+
+    it('nor does a bot that takes away the `.git` of its worktree, when the home folder is a repository', async () => {
+      git(root, 'init', '-q')
+      await through(root)
+      const rex = await bot()
+      const ada = await bot({ name: 'Ada', folder: worktree, newRoutines: [] })
+      for (const gone of [false, true]) {
+        if (gone) await fs.rm(path.join(worktree, '.git'))
+        for (const [made, cwd] of [
+          [ada, worktree],
+          [rex, repo],
+          [ada, worktree]
+        ] as const)
+          expect(readClosed(await terminal({ ...startOf(made), cwd })), cwd).toContain(key)
+      }
+      expect(await recorded()).not.toContain(root)
+    }, 30_000)
+
+    it('a git folder kept apart is no place of a bot’s either, and git still works there', async () => {
+      const { runFile } = await import('../../src/main/spawn-runner')
+      const gits = path.join(root, 'gits')
+      const folder = path.join(root, 'work', 'apart')
+      git(root, 'init', '-q', '--separate-git-dir', gits, folder)
+      await through(gits)
+      const ada = await bot({ name: 'Ada', folder, newRoutines: [] })
+      for (let i = 0; i < 2; i++) {
+        const s = await terminal({ ...startOf(ada), cwd: folder })
+        expect(readClosed(s)).toContain(key)
+        expect(readClosed(s)).not.toContain(gits)
+        expect(denied(s.args)).toContain(`Edit(/${path.join(gits, 'config')})`)
+        const { stdout } = await runFile('git', ['-C', folder, 'status', '--porcelain'])
+        expect(stdout).toBe('?? .harnu/\n')
+      }
+    }, 30_000)
+  })
 
   it('a second link of the operator’s is followed, also when Claude ever ran in the home folder', async () => {
     const real = path.join(root, 'vault', 'id_work')
