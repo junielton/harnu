@@ -10,11 +10,11 @@
  *    learning live in the repo's MAIN checkout, shared by every worktree.
  */
 
-import { statSync } from 'node:fs'
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
+import { constants, statSync } from 'node:fs'
+import { mkdir, stat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { DATA_DIR } from '../shared/data-dir'
-import { readPlain, readPlainSync } from './plain-file'
+import { openPlain, readPlain, readPlainSync } from './plain-file'
 import { runFile } from './spawn-runner'
 
 export { DATA_DIR }
@@ -332,7 +332,7 @@ async function excludeRules(root: string): Promise<void> {
   const run = prior.then(async () => {
     let existing = ''
     try {
-      existing = await readFile(file, 'utf8')
+      existing = await readPlain(file)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
@@ -341,7 +341,13 @@ async function excludeRules(root: string): Promise<void> {
     if (missing.length === 0) return
     await mkdir(path.dirname(file), { recursive: true })
     const lead = existing.length > 0 && !existing.endsWith('\n') ? '\n' : ''
-    await appendFile(file, `${lead}${missing.join('\n')}\n`, 'utf8')
+    const out = await openPlain(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT)
+    if (!out) throw new Error(`not a plain file: ${file}`)
+    try {
+      await out.appendFile(`${lead}${missing.join('\n')}\n`, 'utf8')
+    } finally {
+      await out.close()
+    }
   })
   excludeWrites.set(
     commonDir,
