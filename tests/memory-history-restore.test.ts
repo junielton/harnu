@@ -33,7 +33,7 @@ vi.mock('../src/main/spawn-runner', async (original) => {
   return { ...real, runFile: vi.fn(real.runFile) }
 })
 
-import { appendMemoryEntry, ensureScaffold } from '../src/main/mcp/memory-store'
+import { appendMemoryEntry, DECISIONS_SEED, ensureScaffold } from '../src/main/mcp/memory-store'
 import { globalRoot } from '../src/main/mcp/memory-global-store'
 import {
   acceptRemoval,
@@ -42,6 +42,7 @@ import {
   snapshotMemory
 } from '../src/main/mcp/memory-history-core'
 import { packHistory } from '../src/main/mcp/memory-history-pack'
+import { foldedLines, linesLost } from '../src/main/mcp/memory-history-union'
 import { listHistory, restoreMemory, restorePage } from '../src/main/memory-history-restore'
 import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
 import { runFile } from '../src/main/spawn-runner'
@@ -1071,6 +1072,38 @@ describe('Accept removal accepts what was seen', () => {
     const { heldToken } = await historyStatus(dir)
     expect(await acceptRemoval(dir, heldToken)).toBe('committed')
     expect(await heldPaths(dir)).toEqual([])
+  })
+})
+
+// ---- What it costs to compare two versions ------------------------------------------------------
+
+describe('comparing two versions of a page by their words', () => {
+  const entry = (n: number): string =>
+    `## Choice ${n}\n* reason _number_ ${n}\n\n> provenance: author=agent · at=2026-11-02`
+  const page = (entries: string[]): string => `${DECISIONS_SEED}\n${entries.join('\n\n')}\n`
+  const many = Array.from({ length: 200 }, (_, i) => entry(i))
+  /** The lines lost, and the entries that had to be folded to tell. */
+  const compare = (after: string[]): { lost: number; folded: string[] } => {
+    const fold = vi.fn(foldedLines)
+    const { lost } = linesLost(page(many), page(after), DECISIONS_SEED, fold)
+    return { lost, folded: fold.mock.calls.map(([block]) => block) }
+  }
+
+  it('folds no more than one entry for an append', () => {
+    const { lost, folded } = compare([...many, entry(200)])
+    expect(lost).toBe(0)
+    expect(folded.length).toBeLessThanOrEqual(1)
+  })
+
+  it('folds only the entry that changed, however it changed', () => {
+    const reworded = compare(many.map((e, i) => (i === 7 ? e.replace('reason', 'motive') : e)))
+    expect(reworded.lost).toBe(1)
+    const reformatted = compare(many.map((e, i) => (i === 7 ? e.replace('* ', '- ') : e)))
+    expect(reformatted.lost).toBe(0)
+    for (const { folded } of [reworded, reformatted]) {
+      // The entry as it was, as it is, and the seed.
+      expect(folded.length).toBeLessThanOrEqual(3)
+    }
   })
 })
 
