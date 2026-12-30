@@ -747,8 +747,8 @@ describe('all that was ever kept', () => {
 
   it('200 versions of a page kept by hand give at most two of it', async () => {
     const { dir } = await newRepo()
-    await memory(dir)
-    const seed = await read(dir, 'decisions.md').then((t) => t.slice(0, t.indexOf('## ')))
+    await ensureScaffold(dir, NOW)
+    const seed = await read(dir, 'decisions.md')
     const lines = (tag: string, n: number): string =>
       Array.from({ length: n }, (_, i) => `- ${tag} decision number ${i} of the queue\n`).join('')
     const whole = `${seed}${lines('old', 2500)}\nA note from before.\n`
@@ -808,13 +808,13 @@ describe('all that was ever kept', () => {
   it('the history’s own commit of a restore names the pages, not their text', async () => {
     const { dir } = await newRepo()
     await memory(dir)
-    await lose(dir)
+    const full = await read(dir, 'decisions.md')
+    await put(dir, 'decisions.md', full.slice(0, full.indexOf('## Keep the queue')))
+    await snapshotMemory(dir)
+    await kept(dir, '## After the cut\nInvented.')
     await restoreMemory(dir)
 
-    const message = hgit(dir, 'log', '-1', '--format=%B')
-    expect(message).toContain('decisions.md')
-    expect(message).toContain('pages/concept-queue.md')
-    expect(message).not.toContain('Poll every')
+    expect(hgit(dir, 'log', '-1', '--format=%B')).toBe('restore\n\ndecisions.md\n\n')
   })
 
   it('a hot.md that got text while the restore was planning is left as it is', async () => {
