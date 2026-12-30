@@ -30,7 +30,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { scanFolders } from './claude-reader'
 import { addTaskEventObserver } from './hook-bridge'
-import { sanitizeQuoted } from './mcp/secret-patterns'
+import { maskCapture } from './mcp/prompt-mask-core'
 import { appendMemoryEntry, resolveMemoryLocation, refreshLinkIndex } from './mcp/memory-store'
 import { appLocale } from './app-locale'
 import { createHandoffWriter } from './memory-handoff'
@@ -119,7 +119,7 @@ export async function writeDigest(
     entry,
     author: 'agent',
     // The stamp prints the branch: a secret in its name is redacted like the digest's (S-1b, D-5).
-    ...(branch ? { branch: sanitizeQuoted(branch) } : {}),
+    ...(branch ? { branch: maskCapture(branch) } : {}),
     sessionId,
     ...(loc.mode === 'central' ? { backlink: { sourcePath: loc.checkout } } : {}),
     // Once a run (`indexImported`): the refresh lists every page, and a run writes hundreds.
