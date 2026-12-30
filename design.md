@@ -6873,7 +6873,8 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
 
 - **State line** (11px `--text-3`): "Last saved today at 09:41." ("yesterday at …", "{date} at …", "Not saved yet."),
   or the failure in `--warning`, "The last save failed: {reason}". Files left out follow on their own line, "Not kept
-  in history: {files}.".
+  in history: {files}.". Each file has its reason in parentheses ("over 20 MB"). A memory
+  folder that is a tracked link says so in the failure's place; a failure, or that link, has **Try again** beside it.
 - **Held pages** replace the state line with a box in the consolidation line's anatomy: "2 pages disappeared. They
   are kept here." ("… disappeared or lost most of their text" when one only shrank), **Restore memory** (accent) and
   **Accept removal** (plain, its tooltip "History records these pages as they are now. Older versions stay.").
@@ -6881,11 +6882,17 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   `tabular-nums` 10.5px `--text-4`), the page as a text button ("Show only {page}") over the word **added**,
   **changed** or **removed**, and **Restore previous** at the right, its column kept empty on an added row. 100 rows,
   then **Show older changes**. A filtered list says "Showing {page} only." with **Show all pages**.
-- **Restoring** is one press. Only an older change of a page asks first, in a `Dialog` `size="sm"` ("Restore an older
-  version?", how many lines of the current page would go, Cancel and **Restore**). A toast says what came back. A
-  restore that failed stays in the view as `role="alert"`: "Couldn't finish restoring. History still has the earlier
-  text."; only when the current text could not be saved first does it say that nothing was written. Hover and loading
-  move nothing.
+- **Restoring** is one press, and one at a time: the pressed button reads **Restoring…** at the same width, the others
+  are `aria-disabled`. It asks first, in a `Dialog` `size="sm"` with **Cancel** (focused) and **Restore**, only for an
+  older change of a page ("Restore an older version?", how many lines of the current page would go) or a history that
+  may be another project's ("Check before restoring", with the pages that would come back). A yes that no longer holds
+  asks again with the new numbers. Hover and loading move nothing.
+- **How it ended** is said in the pane's foot (`MemoryRestoreSaid.vue`), above the import strip, where it moves no row:
+  `--surface`, `border-t --border`, 11px, at most 180px high and scrolling, with **Dismiss** (16px cell). A success is
+  `role="status"`; a failure is `--warning` and `role="alert"`, with its own sentence and, where pressing again can
+  help, **Try again**. It lists the pages left with their reason and, per page of entries, how many came back ("12
+  decisions came back"); over three other pages fold under **Pages ({count})**. No toast. Leaving the view, or looking
+  at another memory, drops it.
 - **Foot:** **Save backup…**, **Restore from backup…** and **Clear history…**, acting on the list's scope, in the
   foot anatomy (buttons only, wrapping at 320px). Clear history is `aria-disabled` while the folder is missing or
   anything is held, its tooltip "You can't clear it while pages

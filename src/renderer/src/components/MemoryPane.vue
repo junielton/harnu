@@ -2,23 +2,27 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
-import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
+import { ArrowUpRight, GitBranch, History, NotebookText, RotateCcw } from '@lucide/vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { pageProse, useMemoryStore } from '../stores/memory'
 import { useMemoryImportStore } from '../stores/memory-import'
 import { useSessionsStore } from '../stores/sessions'
+import { historyWhen, useMemoryRestore } from '../composables/useMemoryRestore'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import Button from './ui/Button.vue'
 import MemoryImportStrip from './MemoryImportStrip.vue'
 import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryReview from './MemoryReview.vue'
-import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
+import MemoryHistoryView from './MemoryHistoryView.vue'
+import MemoryRestoreSaid from './MemoryRestoreSaid.vue'
+import type { HelperPane, HistoryStatus, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
  * Folder-backed project-memory viewer pane (T79 S3, design.md §6 — Memory pane).
  * The non-PTY twin of `MarkdownPane`: owns the pane chrome (header +
- * reload/close/resize) and a tab strip (**hot · decisions · timeline · graph · review**), reads
+ * reload/close/resize, and the button that puts the history in the tab's place) and a tab strip
+ * (**hot · decisions · timeline · graph · review**), reads
  * the repo's memory through the confined `memory:read` IPC (via `useMemoryStore`,
  * shared with the folder-hover cue), and renders each page via the reusable
  * `MarkdownRenderer`. The timeline is the default view of the `sessions/` digests
@@ -72,9 +76,90 @@ watch(
 )
 
 function selectTab(next: Tab): void {
+  if (historyOpen.value) void closeHistory(next === tab.value)
   tab.value = next
   if (next === 'review') void memory.loadConsolidation(paneFolder.value)
 }
+
+// Memory safe store S-4: the history takes the tab's place, and the tab stays as it was.
+const historyOpen = ref(false)
+const restore = useMemoryRestore()
+/** Where this folder's history stands, for the header's button and the empty pane. */
+const history = ref<HistoryStatus | null>(null)
+/** The tab's scroll while the history is in its place. */
+let tabScroll = 0
+
+async function loadHistory(): Promise<void> {
+  const folder = paneFolder.value
+  let next: HistoryStatus | null = null
+  try {
+    const res = await window.api.memoryHistoryStatus({ folder })
+    if (res.ok) next = res.status
+  } catch {
+    // Unknown: the button stays as it is when nothing is wrong, and the view says more.
+  }
+  if (folder === paneFolder.value) history.value = next
+}
+
+/** What the header's button warns of: pages held back, else a save that did not happen. */
+const historyAlert = computed<string | null>(() => {
+  const s = history.value
+  if (!s?.enabled) return null
+  const count = s.held.length
+  if (count) {
+    const key = s.held.some((h) => h.why === 'emptied') ? 'buttonHeldMixed' : 'buttonHeld'
+    return t(`memoryPane.history.${key}`, { count }, count)
+  }
+  return s.lastFailure || s.notFollowed ? t('memoryPane.history.buttonFailed') : null
+})
+
+/** What the empty pane says when the history can bring the memory back. */
+const historyHolds = computed<string | null>(() => {
+  const s = history.value
+  if (!s?.enabled || !s.pages) return null
+  const when = s.lastSnapshotAt ? historyWhen(s.lastSnapshotAt, locale.value, t) : ''
+  return t('memoryPane.history.emptyHolds', { count: s.pages, when }, s.pages)
+})
+
+async function openHistory(): Promise<void> {
+  if (historyOpen.value) return closeHistory(true)
+  // A hidden scroller may forget where it was.
+  tabScroll = bodyEl.value?.scrollTop ?? 0
+  historyOpen.value = true
+}
+
+/** Leaves the view; `back` puts the tab where it was scrolled to. */
+async function closeHistory(back: boolean): Promise<void> {
+  historyOpen.value = false
+  restore.reset()
+  void loadHistory()
+  await nextTick()
+  if (bodyEl.value) bodyEl.value.scrollTop = back ? tabScroll : 0
+}
+
+async function onHistoryBack(): Promise<void> {
+  await closeHistory(true)
+  historyButton.value?.focus()
+}
+
+/** The scroller on screen: the tab's, or the history's. */
+function focusBody(): void {
+  const el = historyOpen.value ? historyEl.value : bodyEl.value
+  el?.focus()
+}
+
+// A restore wrote, or may have: the pane reads the memory again, and no session is told to.
+watch(
+  () => restore.changed.value,
+  async () => {
+    const held = document.activeElement
+    graphRevision.value++
+    await load(true)
+    // The empty pane's button goes with the memory it brought back.
+    await nextTick()
+    if (held && !held.isConnected) focusBody()
+  }
+)
 
 type ViewState =
   { status: 'loading' } | { status: 'ready'; data: MemoryPaneData } | { status: 'error' }
@@ -96,11 +181,14 @@ async function load(force = false): Promise<void> {
   void memory.loadLane(folder)
   void memory.loadGlobal()
   // Read together, so the marker is there on the first paint and nothing moves under it.
+  const stands = loadHistory()
   const [data] = await Promise.all([
     memory.load(folder, { force }),
     memory.loadInjection(folder),
     memory.loadSessionDigests(folder)
   ])
+  // Only the empty pane says it: a memory that is there does not wait for its history.
+  if (data && !data.exists) await stands
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
@@ -119,7 +207,11 @@ onUnmounted(() => unsubscribe.forEach((off) => typeof off === 'function' && off(
 watch(
   () => paneFolder.value,
   (next, prev) => {
-    if (next && next !== prev) void load()
+    if (!next || next === prev) return
+    historyOpen.value = false
+    restore.reset()
+    history.value = null
+    void load()
   }
 )
 
@@ -300,7 +392,7 @@ const graphRevision = ref(0)
 const boardShown = computed(() => tab.value === 'graph' && data.value?.exists === true)
 
 function reload(): void {
-  if (boardShown.value) graphRevision.value++
+  if (boardShown.value || historyOpen.value) graphRevision.value++
   void load(true)
 }
 
@@ -344,8 +436,10 @@ function onClose(): void {
 // "Pane focus" outline while focus is inside.
 const rootEl = ref<HTMLDivElement | null>(null)
 const bodyEl = ref<HTMLDivElement | null>(null)
+const historyEl = ref<HTMLDivElement | null>(null)
+const historyButton = ref<HTMLButtonElement | null>(null)
 useFocusRegion(props.pane.id, rootEl, {
-  focus: () => bodyEl.value?.focus(),
+  focus: focusBody,
   close: onClose
 })
 </script>
@@ -365,6 +459,23 @@ useFocusRegion(props.pane.id, rootEl, {
       <NotebookText :size="12" :stroke-width="1.6" class="shrink-0 text-text-3" />
       <span class="min-w-0 flex-1 truncate" :title="paneFolder">{{ folderName }}</span>
       <button
+        ref="historyButton"
+        class="flex shrink-0 items-center justify-center rounded transition hover:bg-surface-2"
+        :class="[
+          historyAlert ? 'text-warning' : 'text-text-3 hover:text-text',
+          { 'bg-surface-2': historyOpen }
+        ]"
+        style="width: 18px; height: 18px"
+        :title="historyAlert ?? $t('memoryPane.history.title')"
+        :aria-label="historyAlert ?? $t('memoryPane.history.title')"
+        :aria-pressed="historyOpen"
+        data-testid="memory-history-button"
+        @mousedown.stop
+        @click="openHistory"
+      >
+        <History :size="12" :stroke-width="1.5" />
+      </button>
+      <button
         class="flex shrink-0 items-center justify-center rounded text-text-3 transition hover:bg-surface-2 hover:text-text"
         style="width: 18px; height: 18px"
         :title="$t('memoryPane.reload')"
@@ -382,9 +493,9 @@ useFocusRegion(props.pane.id, rootEl, {
         v-for="tb in TABS"
         :key="tb"
         role="tab"
-        :aria-selected="tab === tb"
+        :aria-selected="!historyOpen && tab === tb"
         class="relative whitespace-nowrap transition-colors"
-        :class="tab === tb ? 'text-text' : 'text-text-3 hover:text-text-2'"
+        :class="!historyOpen && tab === tb ? 'text-text' : 'text-text-3 hover:text-text-2'"
         style="padding: 6px 6px; font-size: 11.5px"
         @click="selectTab(tb)"
       >
@@ -398,18 +509,37 @@ useFocusRegion(props.pane.id, rootEl, {
           >{{ waiting }}</span
         >
         <span
-          v-if="tab === tb"
+          v-if="!historyOpen && tab === tb"
           class="absolute inset-x-1 bottom-0 bg-accent"
           style="height: 1.5px"
         />
       </button>
     </div>
 
+    <!-- The history takes the tab's place, in a scroller of its own. -->
     <div
+      v-if="historyOpen"
+      ref="historyEl"
+      class="no-default-ring scrollable min-h-0 flex-1 overflow-y-auto outline-none"
+      tabindex="-1"
+      style="padding: 14px 16px"
+    >
+      <MemoryHistoryView
+        :folder="paneFolder"
+        :restore="restore"
+        :revision="graphRevision"
+        @back="onHistoryBack"
+        @read="loadHistory"
+      />
+    </div>
+
+    <div
+      v-show="!historyOpen"
       ref="bodyEl"
       class="no-default-ring min-h-0 flex-1 outline-none"
       :class="boardShown ? 'overflow-hidden' : 'scrollable overflow-y-auto'"
       tabindex="-1"
+      data-testid="memory-body"
       :style="boardShown ? undefined : 'padding: 14px 16px'"
     >
       <!-- review: what waits also before the repository has memory files -->
@@ -439,8 +569,28 @@ useFocusRegion(props.pane.id, rootEl, {
         <div class="text-text-2" style="font-size: 12.5px; font-weight: 600">
           {{ $t('memoryPane.empty.title') }}
         </div>
+        <!-- What the history holds comes first: it is what brings the memory back. -->
+        <template v-if="historyHolds">
+          <div
+            class="text-text-3"
+            style="font-size: 11.5px; max-width: 280px; line-height: 1.5; margin-bottom: 4px"
+          >
+            {{ historyHolds }}
+          </div>
+          <Button
+            size="xs"
+            variant="primary"
+            data-act="restore-all"
+            :class="{ 'opacity-40': restore.running.value }"
+            :aria-disabled="!!restore.running.value || undefined"
+            @click="restore.run({ kind: 'memory', scope: { folder: paneFolder } })"
+          >
+            {{ $t('memoryPane.history.restoreAll') }}
+          </Button>
+        </template>
         <!-- Two lines held while it has a button under it, so a failure does not move it. -->
         <div
+          v-if="!historyHolds"
           :class="turnOnFailed ? 'text-warning' : 'text-text-3'"
           :role="turnOnFailed ? 'alert' : undefined"
           style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
@@ -454,7 +604,7 @@ useFocusRegion(props.pane.id, rootEl, {
                 : $t('memoryPane.empty.body')
           }}
         </div>
-        <Button v-if="emptyTurnOn" size="xs" variant="primary" @click="turnOn">
+        <Button v-if="emptyTurnOn && !historyHolds" size="xs" variant="primary" @click="turnOn">
           {{ $t('memoryPane.turnOn') }}
         </Button>
         <div
@@ -467,12 +617,14 @@ useFocusRegion(props.pane.id, rootEl, {
       </div>
 
       <!-- graph: the pages that link to each other (memory U4) -->
-      <MemoryGraphView
-        v-else-if="tab === 'graph'"
-        :folder="paneFolder"
-        :worktree-path="worktreePath"
-        :revision="graphRevision"
-      />
+      <template v-else-if="tab === 'graph'">
+        <MemoryGraphView
+          v-if="!historyOpen"
+          :folder="paneFolder"
+          :worktree-path="worktreePath"
+          :revision="graphRevision"
+        />
+      </template>
 
       <!-- hot / decisions: rendered markdown, or a per-tab empty note -->
       <template v-else-if="tab === 'hot' || tab === 'decisions'">
@@ -579,8 +731,10 @@ useFocusRegion(props.pane.id, rootEl, {
     </div>
 
     <div ref="footEl" class="shrink-0">
+      <MemoryRestoreSaid :restore="restore" @spent="focusBody" />
       <MemoryImportStrip
         v-if="showImport"
+        v-show="!historyOpen"
         :folder="paneFolder"
         @imported="reload"
         @closed="onImportClosed"
