@@ -821,7 +821,8 @@ export function createDigestEngine(
       { at, branch: branch && maskCapture(branch) }
     )
     // 'before-on' comes back only for a digest nobody asked for, and is the switch's answer too.
-    if (wrote === 'before-on') return 'off'
+    // 'unknown' cannot be told from off by the one who asked: nothing was written either way.
+    if (wrote === 'before-on' || wrote === 'unknown') return 'off'
     return wrote
   }
 

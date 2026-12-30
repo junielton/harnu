@@ -18,7 +18,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
 import { createCaptureIgnore, type CaptureIgnore } from './capture-ignore'
 import { loadCaptureIgnore } from './capture-ignore-read'
@@ -251,6 +251,13 @@ interface State {
   cursors: Record<string, Cursor>
 }
 
+/** What the switch is asked of one record. */
+interface Judged {
+  folder: string
+  at: string
+  cwd?: string
+}
+
 /** What the log holds, without the text. */
 interface LogIndex {
   key: string
@@ -259,8 +266,8 @@ interface LogIndex {
   ids: Set<string>
   /** Transcript, then call id, then session. */
   from: Map<string, Map<string, string>>
-  /** Each folder a record is judged by, with its oldest time. */
-  dirs: Map<string, string>
+  /** Each pair of folders a record is judged by, with its oldest time. */
+  dirs: Map<string, Judged>
   bytes: number
   damaged: boolean
 }
@@ -272,11 +279,21 @@ export interface CommandSearch {
   incomplete: boolean
 }
 
+type AskSwitch = (
+  folder: string,
+  checkout: string,
+  lastAt: string | null,
+  elsewhere?: boolean
+) => Promise<DigestRefusal | null>
+
+/** A file a later Harnu wrote: nothing is added to it, and it is not replaced. */
+export class NewerFile extends Error {}
+
 export interface CommandLogDeps {
   dir(): string
-  /** The digest switch, as the prompt index asks it. */
-  refusal(folder: string, checkout: string, lastAt: string | null): Promise<DigestRefusal | null>
-  refusalOf(folder: string, checkout: string, lastAt: string | null): Promise<DigestRefusal | null>
+  /** The digest switch, as the prompt index asks it; `elsewhere` as {@link DigestSource} says. */
+  refusal: AskSwitch
+  refusalOf: AskSwitch
   /** Changes when a switch does; left out, a switch is taken not to turn during a build. */
   switchStamp?(): Promise<string>
   /** The prompt index's lock of one repository. */
@@ -376,11 +393,10 @@ function add(index: LogIndex, record: CommandRecord): void {
   let held = index.from.get(record.from)
   if (!held) index.from.set(record.from, (held = new Map()))
   held.set(record.toolUseId, record.sessionId)
-  for (const dir of [record.folder, record.cwd]) {
-    if (dir === undefined) continue
-    const oldest = index.dirs.get(dir)
-    if (oldest === undefined || record.at < oldest) index.dirs.set(dir, record.at)
-  }
+  const { folder, cwd, at } = record
+  const pair = `${folder}\0${cwd ?? ''}`
+  const oldest = index.dirs.get(pair)
+  if (!oldest || at < oldest.at) index.dirs.set(pair, { folder, cwd, at })
 }
 
 /** The letters a word of a query, which has no accents, may carry one on in a text. */
@@ -401,7 +417,8 @@ const matcher = (key: string): RegExp =>
     'i'
   )
 
-type Refused = (record: { folder: string; at: string; cwd?: string }) => Promise<boolean>
+/** `refused` is erased and not taken in; `unknown` is not taken in, and stays where it is. */
+type Refused = (record: Judged) => Promise<'refused' | 'unknown' | null>
 
 export function createCommandLog(deps: CommandLogDeps): {
   build(checkout: string, sessions: ReadonlyMap<string, readonly Listed[]>): Promise<void>
@@ -431,23 +448,32 @@ export function createCommandLog(deps: CommandLogDeps): {
     )
 
   /**
-   * Whether the switch refuses a record, asked once per folder and boundary: what is refused at one
+   * What the switch says of a record, asked once per folder and boundary: what is refused at one
    * time is refused at every earlier one.
    */
   function judge(checkout: string): Refused {
-    const known = new Map<string, { no: string; yes: string }>()
-    const at = async (dir: string, time: string): Promise<boolean> => {
-      let edge = known.get(dir)
-      if (!edge) known.set(dir, (edge = { no: '', yes: '~' }))
-      if (time <= edge.no) return true
-      if (time >= edge.yes) return false
-      const refused = (await deps.refusalOf(dir, checkout, time)) !== null
-      if (refused) edge.no = time
+    const known = new Map<string, { no: string; yes: string; unknown?: true }>()
+    const at = async (dir: string, time: string, elsewhere: boolean): ReturnType<Refused> => {
+      const key = `${elsewhere}\0${dir}`
+      let edge = known.get(key)
+      if (!edge) known.set(key, (edge = { no: '', yes: '~' }))
+      if (edge.unknown) return 'unknown'
+      if (time <= edge.no) return 'refused'
+      if (time >= edge.yes) return null
+      const said = await deps.refusalOf(dir, checkout, time, elsewhere)
+      if (said === 'unknown') {
+        edge.unknown = true
+        return 'unknown'
+      }
+      if (said) edge.no = time
       else edge.yes = time
-      return refused
+      return said ? 'refused' : null
     }
-    return async ({ folder, at: time, cwd }) =>
-      (await at(folder, time)) || (cwd !== undefined && (await at(cwd, time)))
+    return async ({ folder, at: time, cwd }) => {
+      const own = await at(folder, time, false)
+      if (own === 'refused' || cwd === undefined) return own
+      return (await at(cwd, time, !cwd.startsWith(folder + sep))) ?? own
+    }
   }
 
   /** What the log holds, read again only when the file changed; null when there is none. */
@@ -527,7 +553,8 @@ export function createCommandLog(deps: CommandLogDeps): {
       const folder = lineField(line, 'folder')
       if (folder === null) return null
       const cwd = lineField(line, 'cwd') ?? undefined
-      return (await refused({ folder, cwd, at: lineField(line, 'at') ?? '0' })) ? null : line
+      const said = await refused({ folder, cwd, at: lineField(line, 'at') ?? '0' })
+      return said === 'refused' ? null : line
     }
 
   async function holdsRefused(path: string, refused: Refused): Promise<boolean> {
@@ -567,11 +594,11 @@ export function createCommandLog(deps: CommandLogDeps): {
         return
       }
       let dirty = index.damaged
-      for (const [folder, at] of index.dirs) dirty ||= await refused({ folder, at })
+      for (const pair of index.dirs.values()) dirty ||= (await refused(pair)) === 'refused'
       if (index.schema > COMMAND_LOG_SCHEMA) {
         const head = JSON.stringify(await headOf(file))
         if (dirty) await rewrite(file, head, allowed(refused), turned)
-        throw new Error('the command log was written by a newer Harnu')
+        throw new NewerFile('the command log was written by a newer Harnu')
       }
       const stale = index.masks < PROMPT_INDEX_SCHEMA
       if (!dirty && !stale) return
@@ -696,20 +723,20 @@ export function createCommandLog(deps: CommandLogDeps): {
     await fs.chmod(deps.dir(), 0o700).catch(() => undefined)
     await settle(checkout, refused)
     const state = await readState(checkout)
-    const off = async (folder: string): Promise<boolean> =>
-      (await deps.refusal(folder, checkout, null)) === 'off'
+    const said = (folder: string): Promise<DigestRefusal | null> =>
+      deps.refusal(folder, checkout, null)
     let changed = false
 
     // What waits for its result is kept text too.
     for (const [path, cursor] of Object.entries(state.cursors)) {
-      if (await off(cursor.folder)) {
+      if ((await said(cursor.folder)) === 'off') {
         delete state.cursors[path]
         changed = true
         continue
       }
       const open: OpenCall[] = []
       for (const call of cursor.open) {
-        if (!(await refused({ folder: cursor.folder, ...call }))) open.push(call)
+        if ((await refused({ folder: cursor.folder, ...call })) !== 'refused') open.push(call)
       }
       changed ||= open.length !== cursor.open.length
       cursor.open = open
@@ -767,7 +794,9 @@ export function createCommandLog(deps: CommandLogDeps): {
       const cursor = state.cursors[path]
       const same = cursor?.sessionId === sessionId && cursor.folder === folder
       if (same && cursor.size === size && cursor.mtimeMs === mtimeMs) continue
-      if (await off(folder)) continue
+      const switched = await said(folder)
+      // Unknown is left unread too: its cursor does not move, so it is read once git can tell.
+      if (switched === 'off' || switched === 'unknown') continue
       // A list that cannot be applied leaves everything out: nothing is read, so that what is
       // there is read once the list is put right.
       if ((await load(folder, folder)).all) continue
@@ -821,11 +850,14 @@ export function createCommandLog(deps: CommandLogDeps): {
       }
       for (const [i, record] of found.entries()) {
         if (i % BATCH === BATCH - 1) await deps.pause()
-        if (record.at > state.floor && !(await refused(record))) records.push(record)
+        if (record.at > state.floor && (await refused(record)) === null) records.push(record)
       }
       const waiting: OpenCall[] = []
+      const held = new Set(cursor?.open.map((call) => call.id))
       for (const call of open.values()) {
-        if (!(await refused({ folder, ...call }))) waiting.push(call)
+        const verdict = await refused({ folder, ...call })
+        // One that was already waiting is kept text: not being able to tell takes it away from no one.
+        if (verdict === null || (verdict === 'unknown' && held.has(call.id))) waiting.push(call)
       }
       const mark = await deps.markOf(path, offset)
       state.cursors[path] = { sessionId, folder, size, mtimeMs, offset, mark, open: waiting }
@@ -864,8 +896,10 @@ export function createCommandLog(deps: CommandLogDeps): {
         if (!record) continue
         if (best.length === ANSWER_COMMANDS_MAX && record.at <= best[best.length - 1].at) continue
         if (!holds(`${record.command}\n${record.output}`)) continue
-        if (await refused(record)) {
-          stale = true
+        const verdict = await refused(record)
+        if (verdict) {
+          // Only what a build would erase makes the log look old.
+          stale ||= verdict === 'refused'
           continue
         }
         if (denied?.(record.folder) || (record.cwd !== undefined && denied?.(record.cwd))) continue
@@ -890,7 +924,7 @@ export function createCommandLog(deps: CommandLogDeps): {
     const sessions = new Set<string>()
     const index = await indexOf(checkout)
     if (index && index.schema > COMMAND_LOG_SCHEMA) {
-      throw new Error('the command log was written by a newer Harnu')
+      throw new NewerFile('the command log was written by a newer Harnu')
     }
     for (const [path, held] of index?.from ?? []) {
       if (path && !(await gone(path))) continue
