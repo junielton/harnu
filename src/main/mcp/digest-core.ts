@@ -259,8 +259,10 @@ export type GitEvidence =
       commits: DigestCommit[]
       fileStats: DigestFileStat[]
       dirtyCount: number
+      /** A query did not get git's answer: what is here may not be so. */
+      failed?: true
     }
-  | { kind: 'not-a-repo' }
+  | { kind: 'not-a-repo'; failed?: true }
   | { kind: 'unavailable' } // the folder is gone (orphan); S-5
   | { kind: 'branch-gone' } // an import: the session's branch no longer resolves
   | { kind: 'not-found' } // an import: it ran git, and its branch holds no commit of its own
