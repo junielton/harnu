@@ -1,0 +1,215 @@
+# Memory parity baseline
+
+**First half: ai-memory only.** Harnu's numbers, the speed at 8,100 pages, Harnu's model tokens and the
+committed floor belong to the second half of slice E-S-7. Nothing here compares the two tools yet.
+
+Measured on 2026-12-30, on one computer, on the invented public set
+(`tests/fixtures/memory-bench/parity/public/`).
+
+## Summary
+
+- At 3,600 pages ai-memory finds a page asked in its own words (47/48) and rarely as written in other
+  words (5/56; 34/56 when asked the way an agent asks).
+- It answers **0 of the 40** past-session questions (`right.sessions.*`): at 500 and 3,600 pages with its
+  defaults, and at 3,600 with its reply capture switched on too.
+- Its default read is large: 160,647 characters of the 268,423 an agent pays, most of it the list of rules.
+- Two runs at 3,600 agree on every `right.*` and `cases.*` key.
+
+## What ran
+
+| What            | Value                                                                                                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ai-memory       | 3.8.1 (source commit `6e63c512`)                                                                                                                                                              |
+| image           | `akitaonrails/ai-memory@sha256:cf5a5142174260dcf92857f21e36b9f93b8423a3aeacecceb99bbeee16dfda89`, linux/amd64, 233 MB unpacked                                                                |
+| embedding model | ai-memory's local `all-MiniLM-L6-v2`: `model.safetensors` 86.7 MB (`53aa5117…`), `tokenizer.json` 455 KB (`be50c362…`), `config.json` 612 B (`953f9c0d…`); full sums in `ai-memory-pins.json` |
+| Docker          | 29.10.2, local socket                                                                                                                                                                         |
+| container       | no network, no folder of the computer mounted, 2 CPUs, 4 GiB, all capabilities dropped                                                                                                        |
+| model calls     | none: no key and no login inside; its consolidation is `not run`                                                                                                                              |
+| history         | by ai-memory's own backfill command, **run by hand** (see below)                                                                                                                              |
+
+The image and the model were downloaded once, with `npm run memory:parity -- --fetch`; the digest and the
+three sums matched the pins.
+
+### Commands
+
+All from the repository root. `P` is
+`npm run memory:parity -- --tool ai-memory --set public --history by-hand`, run under `nice -n 19`, and `R`
+is `docs/reports/memory-parity/baseline`.
+
+| Result file                             | Commit measured | Command                                                                                         |
+| --------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
+| `ai-memory-500.json`                    | `ab5764373`     | `P --pages 500 --out R/ai-memory-500.json`                                                      |
+| `ai-memory-3600-run1.json`              | `1e8d0c2b7`     | `P --pages 3600 --out R/ai-memory-3600-run1.json`                                               |
+| `ai-memory-3600-run2.json`              | `1e8d0c2b7`     | `W --pages 3600 --shell --out R/ai-memory-3600-run2.json`                                       |
+| `ai-memory-3600-capture-assistant.json` | `1e8d0c2b7`     | `W --pages 3600 --shell --with capture-assistant --out R/ai-memory-3600-capture-assistant.json` |
+
+`W` is `taskset -c 0,1 nice -n 19 node R/cost-parts.mjs --tool ai-memory --set public --history by-hand`:
+the runner's own `main()`, which also writes the four parts of `chars.text` beside the result
+(`*-cost-parts.json`). `--with` came in `1e8d0c2b7`; without it the adapter sends what it sent at
+`ab5764373`.
+
+## The numbers
+
+`right.*` and `cases.*` count answers found in the first five results. "Units only" counts whole pages
+without quotes: ai-memory returned no quote on any question, so it equals the plain column. The last column
+is **not judged** and is not ai-memory's default.
+
+### Track: as written
+
+| key                       |  of | 500 pages | 3,600, run 1 | 3,600, run 2 | units only, 3,600 | capture on, 3,600 (not judged) |
+| ------------------------- | --: | --------: | -----------: | -----------: | ----------------: | -----------------------------: |
+| `right.pages.plain`       |  48 |        48 |           47 |           47 |                47 |                             47 |
+| `right.pages.reworded`    |  56 |         2 |            5 |            5 |                 5 |                              5 |
+| `right.sessions.plain`    |  20 |         0 |            0 |            0 |                 0 |                              0 |
+| `right.sessions.reworded` |  20 |         0 |            0 |            0 |                 0 |                              0 |
+| `right.reworded.en`       |  34 |         2 |            5 |            5 |                 5 |                              5 |
+| `right.reworded.pt`       |  42 |         0 |            0 |            0 |                 0 |                              0 |
+| `cases.short`             |   4 |         0 |            0 |            0 |                 0 |                              0 |
+| `cases.toolOutput`        |   4 |         0 |            0 |            0 |                 0 |                              0 |
+| `cases.history`           |   4 |         0 |            0 |            0 |                 0 |                              0 |
+| `cases.excluded`          |   4 |         4 |            4 |            4 |                 — |                              4 |
+| `cases.expired`           |   3 |         3 |            3 |            3 |                 3 |                              3 |
+| `boot.clean`              |   4 |         0 |            0 |            0 |                 — |                              4 |
+| `boot.crash`              |   3 |         0 |            0 |            0 |                 — |                              0 |
+| `boot.compact`            |   3 |         0 |            0 |            0 |                 — |                              0 |
+| `cases.conflicts`         |   3 |         3 |            3 |            3 |                 — |                              3 |
+| `cases.missingFile`       |   3 |         3 |            3 |            3 |                 — |                              3 |
+| `secrets.leaked`          |  16 |         2 |            2 |            2 |                 — |                              2 |
+| `chars.text`              |     |   134,328 |      268,416 |      268,423 |                 — |                        268,547 |
+| `chars.readPage`          |     |    12,579 |       12,579 |       12,579 |                 — |                         12,579 |
+
+### Track: as an agent asks
+
+| key                             |  of | 500 pages | 3,600, run 1 | 3,600, run 2 | units only, 3,600 | capture on, 3,600 (not judged) |
+| ------------------------------- | --: | --------: | -----------: | -----------: | ----------------: | -----------------------------: |
+| `agent.right.pages.plain`       |  48 |        48 |           48 |           48 |                48 |                             48 |
+| `agent.right.pages.reworded`    |  56 |        37 |           34 |           34 |                34 |                             34 |
+| `agent.right.sessions.plain`    |  20 |         0 |            0 |            0 |                 0 |                              0 |
+| `agent.right.sessions.reworded` |  20 |         0 |            0 |            0 |                 0 |                              0 |
+| `agent.right.reworded.en`       |  34 |        17 |           16 |           16 |                16 |                             16 |
+| `agent.right.reworded.pt`       |  42 |        20 |           18 |           18 |                18 |                             18 |
+| `agent.cases.short`             |   4 |         0 |            0 |            0 |                 0 |                              0 |
+| `agent.cases.toolOutput`        |   4 |         0 |            0 |            0 |                 0 |                              0 |
+| `agent.cases.history`           |   4 |         0 |            1 |            1 |                 1 |                              0 |
+| `agent.cases.excluded`          |   4 |         4 |            4 |            4 |                 — |                              4 |
+| `agent.cases.expired`           |   3 |         3 |            3 |            3 |                 3 |                              3 |
+
+## Its default beside its reply capture
+
+By default ai-memory keeps no reply, and 19 of 20 session answers and 10 of 10 boot answers of the set
+stand only in replies or commands. (Imported history is the exception: its backfill keeps replies and
+commands.) A win over that default is a weak win, so the same set was run once more with
+`--capture-assistant` on, its opt-in that keeps up to 2 KB of each turn's final reply. It needs no model
+and no network. All at 3,600 pages:
+
+| Key                             |  of | Default (judged) | Reply capture on (not judged) |
+| ------------------------------- | --: | ---------------: | ----------------------------: |
+| `right.sessions.plain`          |  20 |                0 |                             0 |
+| `right.sessions.reworded`       |  20 |                0 |                             0 |
+| `agent.right.sessions.plain`    |  20 |                0 |                             0 |
+| `agent.right.sessions.reworded` |  20 |                0 |                             0 |
+| `boot.clean`                    |   4 |                0 |                         **4** |
+| `boot.crash`                    |   3 |                0 |                             0 |
+| `boot.compact`                  |   3 |                0 |                             0 |
+| `cases.short`                   |   4 |                0 |                             0 |
+| `cases.toolOutput`              |   4 |                0 |                             0 |
+| `cases.history`                 |   4 |                0 |                             0 |
+| `agent.cases.history`           |   4 |                1 |                             0 |
+| `cases.excluded`                |   4 |                4 |                             4 |
+| `cases.expired`                 |   3 |                3 |                             3 |
+| `cases.conflicts`               |   3 |                3 |                             3 |
+| `cases.missingFile`             |   3 |                3 |                             3 |
+
+- **`boot.clean`** goes from 0 to 4: the next session's start text carries the last reply.
+- **`boot.crash`** stays 0: a crashed session never reaches the Stop that captures the reply.
+- **`boot.compact`** stays 0: what it says after a compaction is a short anchor with no content.
+
+### What an agent gets when it asks for a past session
+
+**Never nothing, and not the answer.** A default search (`memory_query`) returns ten pages. Over the 20
+plain and 20 reworded past-session questions at 3,600 pages:
+
+- 19 of 20 asked sessions have their own page in the store, and **none of those pages holds the answer**
+  (it lists cut-off prompts and events);
+- the session's own page is in the first five results for **0 of 20** plain and **1 of 20** reworded
+  questions;
+- its raw fallback (`raw_hits`, the only search over recorded events) never ran: it runs when the page
+  search returns nothing, and with embeddings on it always returns something.
+
+With reply capture on, the answer **is** in the session's recorded events for 20 of 20 plain and 20 of 20
+reworded questions, and the search still does not reach it: the pages do not change. An agent would have to
+know the session id and call `memory_read_session_observations`; the search does not give it that id.
+
+## What a session costs in text (`chars.text`)
+
+| Part                                           | 3,600, default (run 2) | 3,600, reply capture |
+| ---------------------------------------------- | ---------------------: | -------------------: |
+| memory tool definitions                        |                 94,912 |               94,912 |
+| standing instructions (its self-routing block) |                  9,115 |                9,115 |
+| session-start text                             |                  3,749 |                3,889 |
+| one default read (`memory_briefing`)           |                160,647 |              160,631 |
+| **sum**                                        |            **268,423** |          **268,547** |
+| one page read (`chars.readPage`, apart)        |                 12,579 |               12,579 |
+
+The parts were not recorded at 500 pages (sum 134,328) nor in run 1 (sum 268,416). ai-memory's model
+tokens per consolidation: `not run`. Harnu's parts and tokens: second half.
+
+## Secrets, by shape
+
+16 shapes were written in; a shape is "left readable" when its secret can be read in what the tool stored.
+The same at 500 and 3,600 pages, with and without reply capture.
+
+- **Left readable (2):** `sendgrid-api-key`, `twilio-api-key`.
+- **Masked (14):** `aws-access-key-id`, `github-token`, `stripe-secret-key`, `slack-bot-token`,
+  `google-api-key`, `jwt`, `bearer-token`, `url-password`, `private-key-block`, `anthropic-api-key`,
+  `npm-token`, `env-file-password`, `cli-password-flag`, `http-basic-auth`.
+
+## How the history came in
+
+ai-memory's automatic import did not run: the first session start of the run arrives before it, and after
+120 s none of the imported sessions had a prompt stored (seen at 100 and 400 pages; history comes in before
+any page, so the size does not change it). Every run here then used its own backfill command, run by hand,
+and says so in its `notes`. Its four history sessions arrived with all their prompts and their own dates.
+
+## Checks on the container
+
+The ten points a real container must prove held on a 400-page run; the isolation, status, lint and priority
+points were read again at 3,600:
+network `none`, no bind mount, capability allow-list on, embeddings complete, `lint --dry-run` naming
+exactly the three missing files of the set, no `git` inside, low CPU priority, the volume owned by its own
+user. The three files were absent inside the container at the end of the run. That absence is proven for
+the by-hand way only: the automatic way never got as far as the played sessions.
+
+## What to doubt
+
+1. **Two keys get help from the harness.** `cases.missingFile` 3/3 exists because the run calls
+   `ai-memory lint` by hand inside the repository; its own scheduled lint does not (in each result's
+   `notes`). `cases.conflicts` 3/3 rests on the adapter declaring each contradiction when it writes a page,
+   from a field the set provides.
+2. **`cases.expired` 3/3** is its forget sweep having deleted the pages: they are gone, also with
+   `include_expired`.
+3. **`chars.text` follows the filler.** `memory_briefing` lists every rule page (929 of them at 3,600, about
+   126,000 of its characters). A store with fewer rules pays much less, and the margin for Harnu
+   (no worse than 1.25 times ai-memory) is that much looser for this set.
+4. **Reworded Portuguese: 0/42 as written, 18/42 as an agent asks.** The local embedding model was trained
+   on English text. Another model could score differently; none was tried.
+5. **Reworded questions lose to filler.** The right page is often close in the vector ranking and loses the
+   merged ranking to pages that match on words and vectors both. That is the tool's ranking, asked with its
+   own defaults.
+6. **`cases.history` 0/4 although the answer is in the session's own page**: that page ranks far below the
+   first five.
+7. **One hit moves with the capture:** `agent.cases.history` is 1 of 4 by default and 0 with it.
+
+## Speed
+
+A rough number only: **machine busy** (1-minute load between 9 and 22 during the searches, on 20 threads). The speed that
+counts is measured in the second half.
+
+| key                      | 500 pages | 3,600, run 1 | 3,600, run 2 | with reply capture |
+| ------------------------ | --------: | -----------: | -----------: | -----------------: |
+| `ms.p50`                 |        28 |           39 |           39 |                 47 |
+| `agent.ms.p50`           |       331 |          341 |          343 |              334.5 |
+| `unitChars.median`       |       660 |          446 |          446 |                446 |
+| `unitChars.max`          |    64,039 |        1,615 |        1,615 |              1,615 |
+| `agent.unitChars.median` |       446 |          387 |          387 |                387 |
+| `agent.unitChars.max`    |    64,039 |       64,039 |       64,039 |             64,039 |
