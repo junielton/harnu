@@ -8,7 +8,8 @@
   button beside it, and for that project it stays only in the sessions tab and in an empty memory, also
   after a restart. It also leaves the other tabs once an import has nothing left to take.
 - Where session summaries or the note for new sessions are off for a folder, the Memory pane now has a
-  **Turn on** button in place, instead of a sentence naming a menu.
+  **Turn on** button in place, instead of a sentence naming a menu. A memory with nothing in it yet
+  has that button when session summaries are off.
 
 ## docs/user/project-memory.md
 
