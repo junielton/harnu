@@ -686,7 +686,16 @@ from the spike:
   ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), so Codex never gets Harnu's own token. Each launch gets a
   random bearer that the control server knows only in memory and refuses once the session's process, terminal or
   server is gone, or Harnu is. It grants what an ordinary client may do; the server fills in the session's own id and
-  records its calls under it. Codex's config hides the variable from commands, except in a thread its terminal opens.
+  records its calls under it. Codex's config hides the variable from commands, except in a thread its terminal opens. A command outside
+  the sandbox can also read it from the server's process, and so can the operator's own `notify` and hooks. A session
+  an automation's run started is kept without the server by its address (`codex:<id>`), also after a restart and in a
+  fork. `LaunchRequest.mcp.leftOut` is how an adapter says that a session starts without the server after all: the
+  bearer ends there.
+- **2026-12-30, T545 F5 (Codex folder trust):** a new Codex session that could write starts only where the operator
+  trusts the folder. Codex has no request that tells, so the adapter asks a second Codex, for a moment, in a home of
+  Harnu's own that holds only the operator's list ([study](../studies/T545-F5-codex-0.180-recheck.md), T1). It adds
+  133 ms at the median; the 5 s of §5 stand. `ServerSpec.ownEnv` gives such a server none of the operator's
+  environment but what finds programs.
 
 ### 11. IPC: rename once, no alias layer
 

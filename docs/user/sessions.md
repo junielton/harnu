@@ -82,6 +82,8 @@ What is hidden comes from what the installed client says it supports, so a newer
 
 Settings → Clients does not list Codex yet: add `"experimentalClients": ["codex"]` to [Harnu's own settings.json](settings.md#experimental-clients) and restart Harnu. Then pick Codex CLI in the New session dialog.
 
+**A folder Codex does not trust yet.** Plain `codex` asks whether you trust a folder; started by Harnu it would trust it without a question. So Harnu starts no new session that could write there. It says which folder it is: open a terminal in it, run `codex` once and answer, then start the session again, with **+ New session** or from the row that is already there. You do not have to restart Harnu. Once per repository is enough: every worktree of it, wherever it is, starts from then on. An exception is a repository that git does not keep in a folder named `.git` (a bare repository, a submodule, one made with `--separate-git-dir`): there Codex wants an answer for each worktree. If your Codex settings mark the folder as untrusted, Harnu says that instead. A read-only session, a past conversation and a fork open without this.
+
 **Past sessions are in the sidebar.** Your Codex conversations show under their folder, also the ones you started in your own terminal. Click one to open it again with its history on screen. A conversation that is open in a plain terminal cannot be opened in Harnu at the same time, nor for about a minute after you quit it there: Codex keeps it that long. **Fork session** works meanwhile. A conversation appears once it has its first turn; one you made with `codex exec` does not appear. While a Codex session runs in Harnu, the list is checked every 30 seconds. While none runs, Harnu asks Codex again after 10 minutes, or at once when you rescan, because each question starts a Codex server for a moment. Listing never changes a conversation.
 
 **The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and opening the row again returns to it. The conversation you left gets a row of its own once Codex lists it. While that Codex still runs, clicking the row it left says that the session is already open: go back to it with `/resume` in the same terminal, or quit that Codex first. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses:
@@ -95,7 +97,7 @@ The row then stays on the conversation it had until you open another.
 
 **Codex is told that it runs inside Harnu**, with the same text a Claude Code session gets. It comes after your own `developer_instructions`, from your Codex settings or from those of a project you trust. If Harnu cannot tell which of yours count, it leaves its own text out: when your Codex settings cannot be read, or when the folder has `developer_instructions` of its own and Codex does not trust it yet. A conversation you started outside Harnu, or with `/new` in the terminal, keeps the instructions it began with, and so does a fork. Once you have opened its row, it gets Harnu's text when Codex next compacts it.
 
-**Codex can use Harnu's verbs**, such as opening a file beside your work or reading project memory. It asks you in its terminal before each one. See [Harnu's verbs in a Codex session](agent-control.md#harnus-verbs-in-a-codex-session-experimental) for when a session has none, and for what a command can see after `/new`.
+**Codex can use Harnu's verbs**, such as opening a file beside your work or reading project memory. As a rule it asks you in its terminal first; with full access and no approvals (**Bypass**) it does not. See [Harnu's verbs in a Codex session](agent-control.md#harnus-verbs-in-a-codex-session-experimental) for that, for when a session has none, and for what a command can see.
 
 **Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental).
 
@@ -103,9 +105,9 @@ The row then stays on the conversation it had until you open another.
 
 What does not work yet:
 
-- A session an agent started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). No Codex session can work a mission step or get a message from another session.
+- A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). No Codex session can work a mission step or get a message from another session.
 - Harnu does not check Codex's tool calls the way it does for an [Orchestrator](agent-control.md) session.
-- Roadmap cards and automations cannot run on Codex.
+- An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), but not one that is a mission step.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
 - The New session dialog has no options for Codex (a model, or a posture such as Read only). A session runs with what your own Codex settings say about approvals and the sandbox.
 - The rows show no cost, no subagents and no transcript copy.

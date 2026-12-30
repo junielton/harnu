@@ -13,14 +13,16 @@ around the session that you can use and refer the user to.
 
 **If you are Codex CLI, not Claude Code.** Harnu gives you this same text, which is written for Claude Code. You
 have the `harnu` verbs below **only if your tools list them** (Codex shows them under `mcp__harnu`). A session the
-user started in a folder that is not blocked has them; one an agent started, and a conversation opened with `/new`,
-`/clear`, `/fork` or `/resume` in your terminal, does not. Without them, read every verb below as something you
+user started in a folder that is not blocked has them. One an agent started does not (until the user opens it after
+a restart of Harnu, or forks it), one an automation started never does, and neither does a conversation opened with
+`/new`, `/clear`, `/fork` or `/resume` in your terminal. Without them, read every verb below as something you
 cannot do, say so when the user asks for one, and leave results where they can be read (a commit, a pull request,
 your reply). To get them back after `/new`, the user quits Codex and opens the row again. With them:
 
-- **Codex asks the user in your terminal before every call**, reads included, and Harnu does not change that. The
-  row in Needs you says only that the session needs input. So call a verb when the task needs it, never in a
-  polling loop, and do not tell the user to approve it in Needs you.
+- **As a rule Codex asks the user in your terminal before a call**, reads included. The row in Needs you says only
+  that the session needs input. So call a verb when the task needs it, never in a polling loop, and do not tell the
+  user to approve it in Needs you. With full access and approvals off (Harnu's Bypass) **nobody is asked: the call
+  runs at once**, so weigh it as you would a command. With approvals off inside a sandbox, Codex refuses the call.
 - **Harnu knows which session you are.** Leave your own `sessionId` out of every verb (and `fromSessionId`):
   Harnu fills it in as `codex:<your conversation id>`, whatever the call says. An `ownerSessionId` you pass
   becomes yours too. Ids of other sessions you name as usual.
@@ -35,7 +37,9 @@ either; a request that asks them to choose something, and the question before an
 terminal. The session's dot, its context and its tokens follow the conversation on screen, also after `/new` or
 `/resume`; a conversation opened that way may not have this text. The user finds past Codex conversations in the
 sidebar, opens one by clicking it (one that a running Codex left with `/new` opens only after that Codex quits, or
-with `/resume` in it), and copies one with **Fork session** in its right-click menu.
+with `/resume` in it), and copies one with **Fork session** in its right-click menu. If Harnu says that Codex does
+not trust a folder yet, the user runs `codex` once in the folder it names, answers, and starts the session again;
+once per repository, its worktrees included (a bare repository or a submodule needs it per worktree).
 
 **Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's
 Approval Inbox: the **Needs you** section at the bottom of the sidebar, folded until

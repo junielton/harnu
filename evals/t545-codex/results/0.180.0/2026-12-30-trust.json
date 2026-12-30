@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-30T17:27:53.423Z",
+  "date": "2026-12-30T18:49:45.027Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "trusted: repository starts": {
@@ -7,14 +7,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 430,
-          "id": "01a2c7f8-ed3a-7561-add9-ec1a0d0b6a56",
+          "ms": 472,
+          "id": "01a2c843-92fd-7903-91ac-4f2a21664166",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 210,
-          "id": "01a2c7f8-f9ca-7172-9ec2-0daba1559ef6",
+          "ms": 274,
+          "id": "01a2c843-9fc3-7890-ba70-774ee2ec01bb",
           "saved": false
         }
       ]
@@ -24,14 +24,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 212,
-          "id": "01a2c7f9-0659-79a1-b405-43b881f1eb7c",
+          "ms": 577,
+          "id": "01a2c843-acf7-70d0-8251-2f2a6e231d84",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 220,
-          "id": "01a2c7f9-12f1-7111-ad95-43d2a352e5f6",
+          "ms": 369,
+          "id": "01a2c843-ba81-7eb1-9b6b-4988421aea4b",
           "saved": false
         }
       ]
@@ -41,14 +41,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 216,
-          "id": "01a2c7f9-1f7f-7c52-8eeb-d35ef6548dd9",
+          "ms": 423,
+          "id": "01a2c843-c7ff-78a0-a0e8-f438e481bd6e",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 457,
-          "id": "01a2c7f9-2c9f-72e1-8def-93542f72b9e1",
+          "ms": 454,
+          "id": "01a2c843-d558-7a31-88ea-8ff4162b8d64",
           "saved": false
         }
       ]
@@ -58,14 +58,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 266,
-          "id": "01a2c7f9-39c8-7933-8443-701c551fb850",
+          "ms": 282,
+          "id": "01a2c843-e298-7d90-b960-10b543e9ed50",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 266,
-          "id": "01a2c7f9-468c-70f2-b870-c0a85782c06f",
+          "ms": 306,
+          "id": "01a2c843-ef78-7253-94dd-52068a2c1b98",
           "saved": false
         }
       ]
@@ -75,14 +75,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 265,
-          "id": "01a2c7f9-534f-71c2-8239-6cabac761a16",
+          "ms": 538,
+          "id": "01a2c843-fca9-7411-99ed-d4b632345b83",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 210,
-          "id": "01a2c7f9-5fdc-71a2-ad54-9ddda2e59b42",
+          "ms": 1635,
+          "id": "01a2c844-0c9e-7281-909b-4c2e65a5864a",
           "saved": false
         }
       ]
@@ -92,14 +92,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 213,
-          "id": "01a2c7f9-6c6a-7d12-af24-aafe9a9461da",
+          "ms": 651,
+          "id": "01a2c844-1d89-75f2-b4dd-e520d699dd98",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 212,
-          "id": "01a2c7f9-78f9-70e2-8310-2c3b81a512e5",
+          "ms": 267,
+          "id": "01a2c844-2aa8-7fd2-9b07-1261d6ad7d81",
           "saved": false
         }
       ]
@@ -109,14 +109,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 210,
-          "id": "01a2c7f9-8585-74f2-854e-9efe47ccd25a",
+          "ms": 223,
+          "id": "01a2c844-373c-78c3-b093-24b855039844",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 217,
-          "id": "01a2c7f9-9217-71f1-862b-95dbe4faf7c4",
+          "ms": 433,
+          "id": "01a2c844-440f-7a60-8a37-77de68f049c6",
           "saved": false
         }
       ]
@@ -126,14 +126,14 @@
       "detail": [
         {
           "said": "started",
-          "ms": 212,
-          "id": "01a2c7f9-9ea7-70a0-b046-40aa259fe32a",
+          "ms": 256,
+          "id": "01a2c844-5147-7a40-9427-09b3bf1730f1",
           "saved": false
         },
         {
           "said": "started",
-          "ms": 211,
-          "id": "01a2c7f9-ab34-7bc1-9eef-a901871de607",
+          "ms": 318,
+          "id": "01a2c844-5e1d-7590-8746-a035b9d29394",
           "saved": false
         }
       ]
@@ -155,8 +155,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 81,
-        "id": "01a2c7f9-d182-7ed3-9f31-2880ac14f23f",
+        "ms": 348,
+        "id": "01a2c844-8569-7da2-8d0b-ed67ecde91e2",
         "saved": false
       }
     },
@@ -177,8 +177,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 81,
-        "id": "01a2c7f9-f6e1-79c3-b226-e6bf267a5bfc",
+        "ms": 93,
+        "id": "01a2c844-ac2d-72a1-9c3c-cc1175526011",
         "saved": false
       }
     },
@@ -199,8 +199,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 79,
-        "id": "01a2c7fa-1beb-7e80-a30b-33451824993e",
+        "ms": 216,
+        "id": "01a2c844-d1be-78f1-b454-3e9e0de68c68",
         "saved": false
       }
     },
@@ -221,8 +221,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 79,
-        "id": "01a2c7fa-40fe-7f12-8da2-274e23b93d7c",
+        "ms": 140,
+        "id": "01a2c844-f88a-7650-8453-e61dfb1be82d",
         "saved": false
       }
     },
@@ -243,8 +243,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 78,
-        "id": "01a2c7fa-660f-7131-97b7-50c761ebfff8",
+        "ms": 101,
+        "id": "01a2c845-1ef7-7441-8bdd-b19b9eb8f544",
         "saved": false
       }
     },
@@ -265,8 +265,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 82,
-        "id": "01a2c7fa-8b27-7ee1-a8e1-aab413467002",
+        "ms": 296,
+        "id": "01a2c845-4490-7b73-9b9f-248f026d03f9",
         "saved": false
       }
     },
@@ -287,8 +287,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 135,
-        "id": "01a2c7fa-b072-7be1-a36c-614dd4e13467",
+        "ms": 79,
+        "id": "01a2c845-6b16-7d63-a977-40132f535837",
         "saved": false
       }
     },
@@ -309,8 +309,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 132,
-        "id": "01a2c7fa-d632-7522-ad80-3f53178a6733",
+        "ms": 135,
+        "id": "01a2c845-9147-7e81-b734-6773975abdbe",
         "saved": false
       }
     },
@@ -332,7 +332,7 @@
       "detail": {
         "said": "started",
         "ms": 122,
-        "id": "01a2c7fa-fbe4-7863-86d8-126e361595ed",
+        "id": "01a2c845-b6bd-72e0-8ca4-7fc3b06b06a6",
         "saved": false
       }
     },
@@ -353,8 +353,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 121,
-        "id": "01a2c7fb-218f-7ae1-b53f-a8f57410911c",
+        "ms": 149,
+        "id": "01a2c845-dcfd-7b03-acf6-b8ab668aa187",
         "saved": false
       }
     },
@@ -362,8 +362,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 264,
-        "id": "01a2c7fb-2e48-7452-94f3-712ed5453ca1",
+        "ms": 275,
+        "id": "01a2c845-e9d9-7e91-a09c-bac37cffdbe1",
         "saved": false
       }
     },
@@ -371,8 +371,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 214,
-        "id": "01a2c7fb-3ad8-7813-91dd-e8d5ac6a6778",
+        "ms": 351,
+        "id": "01a2c845-f6a6-7b81-a4c4-0be18ce7230f",
         "saved": false
       }
     },
@@ -380,8 +380,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 209,
-        "id": "01a2c7fb-4764-7282-9a8c-230676c32ccd",
+        "ms": 267,
+        "id": "01a2c846-03ba-70d2-8d64-f5118fd205ee",
         "saved": false
       }
     },
@@ -389,8 +389,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 267,
-        "id": "01a2c7fb-542c-76c1-927b-7f0199539341",
+        "ms": 269,
+        "id": "01a2c846-1087-7bd1-b46d-bd4fcc315dfd",
         "saved": false
       }
     },
@@ -398,8 +398,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 263,
-        "id": "01a2c7fb-60f0-7022-b3fc-eb502522885a",
+        "ms": 212,
+        "id": "01a2c846-1d14-7152-9f4e-cba4a29d515c",
         "saved": false
       }
     },
@@ -407,8 +407,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 273,
-        "id": "01a2c7fb-6db9-7012-95fd-0b566036f1c1",
+        "ms": 265,
+        "id": "01a2c846-29d9-7432-b35b-1dc82af3a25a",
         "saved": false
       }
     },
@@ -416,8 +416,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 263,
-        "id": "01a2c7fb-7a7f-7a73-8dcf-d2f78a038c56",
+        "ms": 265,
+        "id": "01a2c846-369e-7b00-8912-2603691f5939",
         "saved": false
       }
     },
@@ -425,8 +425,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 267,
-        "id": "01a2c7fb-8745-75e2-bed2-1ad591970de8",
+        "ms": 268,
+        "id": "01a2c846-4367-7f63-a5d1-0315b310ccda",
         "saved": false
       }
     },
@@ -434,8 +434,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 248,
-        "id": "01a2c7fb-9403-7ac3-9257-a13060aa2d87",
+        "ms": 249,
+        "id": "01a2c846-5026-7a71-932b-760e254f9de9",
         "saved": false
       }
     },
@@ -443,8 +443,38 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 248,
-        "id": "01a2c7fb-a0b6-7142-9392-d35a5f301f9c",
+        "ms": 252,
+        "id": "01a2c846-5cdd-76a0-bcb1-1d6c96ce7c8b",
+        "saved": false
+      }
+    },
+    "a second worktree of an ordinary repository: starts": {
+      "pass": true,
+      "detail": {
+        "said": "started",
+        "ms": 213,
+        "id": "01a2c846-698b-7c71-8985-80cece444694",
+        "saved": false
+      }
+    },
+    "a second worktree of a bare repository not named .git: named itself": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/elsewhere/second-store.bare yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "a second worktree of a repository with --separate-git-dir: named itself": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/elsewhere/second-sep yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "saved": false
+      }
+    },
+    "a second worktree of a submodule: named itself": {
+      "pass": true,
+      "detail": {
+        "said": "Codex CLI does not trust $SPIKE/w/elsewhere/second-module yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
         "saved": false
       }
     },
@@ -463,8 +493,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 131,
-        "id": "01a2c7fb-b9ac-7533-9fe4-5138619af36f",
+        "ms": 78,
+        "id": "01a2c846-a825-73f1-a51c-d3b9bd49cce3",
         "saved": false
       }
     },
@@ -479,8 +509,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 135,
-        "id": "01a2c7fb-d2ae-7863-ad8e-0880ef342246",
+        "ms": 77,
+        "id": "01a2c846-c0ed-7fd3-9aab-12b81366dcfb",
         "saved": false
       }
     },
@@ -488,8 +518,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 199,
-        "id": "01a2c7fb-df3e-7f50-8ef0-2396f7fa823a",
+        "ms": 257,
+        "id": "01a2c846-cdb3-7b70-801a-c1db86d103bc",
         "saved": false
       }
     },
@@ -497,8 +527,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 266,
-        "id": "01a2c7fb-ebfb-7cc1-a090-324422f89a9c",
+        "ms": 256,
+        "id": "01a2c846-da71-7773-a271-b36f05a0fae7",
         "saved": false
       }
     },
@@ -506,8 +536,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 123,
-        "id": "01a2c7fb-f832-79a2-90c5-d169bcadad70",
+        "ms": 74,
+        "id": "01a2c846-e69d-7061-a217-c8070f73fa13",
         "saved": false
       }
     },
@@ -529,8 +559,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 210,
-        "id": "01a2c7fc-39c6-74b1-b56c-40c38f662d8d",
+        "ms": 211,
+        "id": "01a2c847-2902-74f1-ae37-0cca01e0aa83",
         "saved": false
       }
     },
@@ -548,8 +578,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 193,
-        "id": "01a2c7fc-586d-7770-9feb-2a10432a3de6",
+        "ms": 190,
+        "id": "01a2c847-47b3-7df1-b9ec-193614b43d92",
         "saved": false
       }
     },
@@ -578,8 +608,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 80,
-        "id": "01a2c7fc-8c15-70e0-ac9f-26036b3fd88c",
+        "ms": 77,
+        "id": "01a2c847-7bae-7b02-a8b1-3a6b6878459d",
         "saved": false
       }
     },
@@ -587,8 +617,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 80,
-        "id": "01a2c7fc-981f-74b1-b7bc-3787eee37e6d",
+        "ms": 135,
+        "id": "01a2c847-87ee-7f62-a691-bc94bf3b952b",
         "saved": false
       }
     },
@@ -596,8 +626,8 @@
       "pass": true,
       "detail": {
         "said": "started",
-        "ms": 223,
-        "id": "01a2c7fc-a4bb-7ce3-ab0e-082c79f1d66e",
+        "ms": 273,
+        "id": "01a2c847-94b4-73a3-bda3-7f1e3b7f80f0",
         "saved": false
       }
     },
@@ -641,9 +671,9 @@
     "ten starts with the check stay below the 5 s deadline": {
       "pass": true,
       "detail": {
-        "withTheCheck": [207, 209, 210, 223, 224, 264, 264, 266, 275, 276],
-        "without": [76, 76, 77, 77, 77, 79, 80, 84, 110, 120],
-        "added": 166
+        "withTheCheck": [210, 211, 262, 264, 264, 264, 265, 265, 266, 279],
+        "without": [79, 129, 131, 131, 131, 131, 132, 132, 133, 135],
+        "added": 133
       }
     },
     "no path of the list is in a warning": {
@@ -670,7 +700,7 @@
     "the folder with Codex's own home, a repository: not started": {
       "pass": true,
       "detail": {
-        "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t3/own-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/te/own-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
         "saved": false
       }
     },
@@ -703,6 +733,12 @@
       "no git, an empty .codex": "$SPIKE/w/dot-only",
       "no git, a .codex, through a link": "$SPIKE/w/dot-link"
     },
+    "secondWorktree": {
+      "an ordinary repository": "starts",
+      "a bare repository not named .git": "asked about again",
+      "a repository with --separate-git-dir": "asked about again",
+      "a submodule": "asked about again"
+    },
     "question": {
       "a worktree": [
         "Folder access",
@@ -725,9 +761,9 @@
       ]
     },
     "ms": {
-      "withTheCheck": [207, 209, 210, 223, 224, 264, 264, 266, 275, 276],
-      "without": [76, 76, 77, 77, 77, 79, 80, 84, 110, 120],
-      "added": 166
+      "withTheCheck": [210, 211, 262, 264, 264, 264, 265, 265, 266, 279],
+      "without": [79, 129, 131, 131, 131, 131, 132, 132, 133, 135],
+      "added": 133
     },
     "network": {
       "withHarnusSettings": [],
