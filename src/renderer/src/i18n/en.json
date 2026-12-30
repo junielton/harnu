@@ -785,7 +785,7 @@
     },
     "empty": {
       "title": "No project memory yet",
-      "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session digests. It shows up here once a session records something.",
+      "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session summaries. It shows up here once a session records something.",
       "off": "Session summaries are off for this folder, so nothing is being written."
     },
     "injection": {
@@ -800,7 +800,7 @@
     },
     "hotEmpty": "Nothing here yet. This is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
-    "timelineEmpty": "No session digests yet — they appear here as sessions wrap up.",
+    "timelineEmpty": "No session summaries yet — they appear here as sessions wrap up.",
     "openSession": "Open session",
     "sessionNotFound": "That session isn't loaded.",
     "import": {
@@ -847,19 +847,19 @@
       "noGit": "No git",
       "orphan": "Recovered",
       "noCommitsHint": "Written from the conversation alone: no commit is attributed to the session.",
-      "noGitHint": "This folder is not a git repository, so the digest has no git evidence.",
+      "noGitHint": "This folder is not a git repository, so the summary has no git evidence.",
       "orphanHint": "Recovered from a removed folder's transcript before Cleanup could trash it."
     },
     "sweep": {
       "never": "No sweep yet. The first one runs when the repository is quiet.",
-      "rollupStuck": "Old digests could not be moved. Check {path}; Harnu tries again the next day.",
+      "rollupStuck": "Old summaries could not be moved. Check {path}; Harnu tries again the next day.",
       "ok": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you",
       "okRefused": "Consolidated session {session}: {proposed} proposed, {applied} applied, {parked} waiting for you, {refused} refused",
       "error": "Session {session} was not consolidated: the call failed",
       "timeout": "Session {session} was not consolidated: the call took too long",
       "stopped": "Stopped on session {session}: someone started working here",
       "otherModel": "{n} session left out: it was not answered by Anthropic directly, or its transcript could not be read | {n} sessions left out: they were not answered by Anthropic directly, or their transcripts could not be read",
-      "digestsOffIn": "Not run: session digests are off in the folder “{folder}”.",
+      "digestsOffIn": "Not run: session summaries are off in the folder “{folder}”.",
       "settingsUnreadableIn": "Not run: a Claude settings file in the folder “{folder}” cannot be read. Fix it, and consolidation runs again.",
       "transcriptsUnreadableIn": "Not run: Harnu cannot open the folder “{folder}”, so it cannot tell who answered in the sessions waiting. Consolidation waits until it can.",
       "otherProviderIn": "Not run: the folder “{folder}” uses another provider. For now, consolidation can only use the account claude is signed in with.",
@@ -871,7 +871,7 @@
         "daily-budget": "Paused for today: this repository's daily budget is reached",
         "global-budget": "Paused for today: the daily budget of all repositories is reached",
         "consolidation-off": "Consolidation is off",
-        "digests-off": "Not run: session digests are off for this folder.",
+        "digests-off": "Not run: session summaries are off for this folder.",
         "blocked": "Paused: agents are blocked in this folder",
         "state-unreadable": "Paused for today: the saved state of consolidation could not be read",
         "other-provider": "Not run: this folder uses another provider. For now, consolidation can only use the account claude is signed in with.",
@@ -927,7 +927,7 @@
       "back": "Back to proposals",
       "titleLabel": "Title",
       "bodyLabel": "Text",
-      "source": "Source digest {name}",
+      "source": "Source summary {name}",
       "digestMissing": "the file is missing",
       "pageGone": "That page could not be read.",
       "refused": {
