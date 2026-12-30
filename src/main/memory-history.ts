@@ -1,7 +1,8 @@
 /**
  * When the memory history is taken (memory safe store S-2): the first time a memory is resolved,
  * at app start for the pinned folders and the global root, 2 s after a Harnu write, every 10
- * minutes and at quit. A memory that quit could not take comes first at the next start. What a snapshot is lives in `mcp/memory-history-core.ts`.
+ * minutes and at quit. A memory that quit could not take comes first at the next start.
+ * What a snapshot is lives in `mcp/memory-history-core.ts`.
  */
 
 import { globalRoot } from './mcp/memory-global-store'
@@ -18,8 +19,8 @@ const QUIT_MS = 2_000
 const memories = new Map<string, string>()
 const timers = new Map<string, NodeJS.Timeout>()
 const queued = new Set<string>()
-/** One snapshot at a time, so that a start with many folders does not start as many gits. */
-let chain: Promise<void> = Promise.resolve()
+/** A queue for each memory: one that waits holds no other up. Git has its own limit. */
+const chains = new Map<string, Promise<void>>()
 /** Ends the listening and the sweep. */
 let stop: (() => void) | null = null
 let running = false
@@ -27,7 +28,7 @@ let running = false
 function take(key: string): void {
   if (queued.has(key)) return
   queued.add(key)
-  chain = chain
+  const run = (chains.get(key) ?? Promise.resolve())
     .then(async () => {
       queued.delete(key)
       const dir = memories.get(key)
@@ -37,6 +38,7 @@ function take(key: string): void {
       else await oweSnapshot(dir)
     })
     .catch((err) => console.warn('[memory history] a snapshot was not taken:', err))
+  chains.set(key, run)
 }
 
 /** A snapshot of `dir` in `ms`. One already waiting is left as it is, so writes cannot postpone it. */
@@ -82,7 +84,9 @@ export async function registerMemoryHistory(): Promise<void> {
 }
 
 /** Settles when the snapshots asked for so far are taken. */
-export const memoryHistoryIdle = (): Promise<void> => chain
+export async function memoryHistoryIdle(): Promise<void> {
+  await Promise.all(chains.values())
+}
 
 /** Stop, and take what is waiting and what a hand changed since the last sweep: 2 s at most. */
 export async function quitMemoryHistory(): Promise<void> {
@@ -96,7 +100,7 @@ export async function quitMemoryHistory(): Promise<void> {
   // Recorded before they are taken: one that the deadline cuts is not forgotten.
   const taken = Promise.all(all.map((key) => oweSnapshot(memories.get(key)!))).then(() => {
     all.forEach(take)
-    return chain
+    return memoryHistoryIdle()
   })
   let deadline: NodeJS.Timeout | undefined
   await Promise.race([
