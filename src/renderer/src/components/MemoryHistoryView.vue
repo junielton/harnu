@@ -11,6 +11,7 @@ import {
 } from '../composables/useMemoryRestore'
 import type { HistoryRow, HistoryStatus, MemoryScope } from '../../../preload'
 import MemoryRowButton from './MemoryRowButton.vue'
+import MemoryBackupFoot from './MemoryBackupFoot.vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 
 /**
@@ -23,6 +24,8 @@ const props = defineProps<{
   restore: MemoryRestore
   /** Counts the pane's reloads. */
   revision: number
+  /** Where the backup buttons stand: the pane's foot. */
+  foot?: HTMLElement | null
 }>()
 const emit = defineEmits<{
   back: []
@@ -42,6 +45,8 @@ const state = ref<'loading' | 'ready' | 'error'>('loading')
 const status = ref<HistoryStatus | null>(null)
 const rows = ref<HistoryRow[]>([])
 const next = ref<string | null>(null)
+/** Whether git is there, as last read: the foot does not blink while another scope is read. */
+const gitThere = ref(false)
 
 /** The list asked last: an older answer is dropped. */
 let asked = 0
@@ -81,6 +86,7 @@ async function load(): Promise<void> {
     rows.value = list.rows
     next.value = list.next
     status.value = res.status
+    gitThere.value = res.status.enabled
     state.value = 'ready'
     moreFailed.value = false
     emit('read')
@@ -212,6 +218,8 @@ const restoreName = (row: HistoryRow): string =>
 // ---- Where it stands ------------------------------------------------------------
 
 const held = computed(() => status.value?.held ?? [])
+/** History has the only copy of a held page, or of a folder that is gone. */
+const unclearable = computed(() => !!status.value?.folderMissing || held.value.length > 0)
 const heldText = computed(() => {
   const count = held.value.length
   const key = held.value.some((h) => h.why === 'emptied') ? 'heldMixed' : 'held'
@@ -475,5 +483,15 @@ const leftOut = computed(() => {
         </p>
       </div>
     </template>
+
+    <Teleport v-if="foot && gitThere" :to="foot">
+      <MemoryBackupFoot
+        strip
+        :restore="restore"
+        :scope="target()"
+        :blocked="unclearable"
+        :waiting="!status"
+      />
+    </Teleport>
   </div>
 </template>
