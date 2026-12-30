@@ -15,7 +15,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Added
 
 - Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
-- **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
+- **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Before you open it, a file change names its files and a permission request names what it asks for. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
 - **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
 
 ### Changed
@@ -23,6 +23,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Antigravity CLI (experimental): Harnu does less work with a long list of conversations**, both at start and each time it refreshes the list. A conversation outside the newest 1,000 can take a few minutes to show a new time.
 - **Experimental: a queued message to a Copilot CLI session says what it waits for.** When the session is idle but its prompt can't take the notice, the sending session is now told whether the prompt holds unsent text, can't be read, or is busy, instead of just "unknown".
 - **Experimental: read-only automations on Copilot CLI run in a Copilot home of Harnu's own.** A folder you trusted in Copilot loads that repository's own hooks and MCP servers, commands included, even in a read-only run. Harnu's runs now use a separate Copilot home where no folder is trusted, so none of those load, and the runs no longer show in the sidebar as sessions to resume. Your Copilot sign-in still applies when it is in the system's credential store.
+- **Approval rows say once that a file has Windows line endings.** In an opened Copilot or Codex file edit whose lines all end in CRLF, the row says "Windows line endings (CRLF)" above the text. Text with mixed line endings shows each carriage return as `\u{D}`.
 
 ### Fixed
 
@@ -38,6 +39,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The Usage dashboard chart keeps its scale in view when you scroll.** On ranges of 30 days or more, the y axis labels and the dashed lines moved away with the columns and ended up on top of the bars. The labels now have their own space to the right of the chart, and the lines always cover the part you are looking at. This applies to Cost, Tokens, Rate-limit % and Sessions.
 - **The tallest bars in the Usage dashboard chart are drawn at their real height.** They used to shrink to make room for their labels, so a $110 day and a $141 day could look the same. Every bar now starts at zero and lines up with the dashed lines, on every range, and long totals no longer run into the bars.
 - **The window no longer stops answering while you type in a file with an agent at work.** Typing fast on a slow or busy computer could pile up work faster than the window drew it, until it froze for tens of seconds and an agent's request timed out. Each key now costs far less, most of all with browser panes open. The text cursor stays solid while you type and blinks again when you pause.
+- **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
 
 ## 2026-12-29
 
@@ -52,7 +54,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Fixed
 
-- **Approval rows show characters you cannot see.** In a Copilot, Antigravity or Codex request, a character that reverses the text, takes no width or only looks like a space is written out (for example `\u{202E}`), so one command can no longer read as another. Such a request needs **Show full call** before **Allow** appears.
+- **Approval rows write out hidden characters.** In a Copilot, Antigravity or Codex request, control and invisible formatting characters, spaces other than the plain one, and private-use or unassigned characters are written out (for example `\u{202E}`). Such a request needs **Show full call** before **Allow** appears.
 - **A double click on Allow or Deny answers one request.** Before, its second click could answer the next row, which had moved under the pointer.
 - A session you close, dismiss or restart while it is still starting, or whose folder goes away meanwhile (a worktree removed outside Harnu, too), no longer keeps running unseen until Harnu quits. Harnu stops it as soon as it has started. This holds for every client.
 
