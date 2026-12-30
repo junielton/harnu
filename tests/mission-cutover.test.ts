@@ -136,10 +136,13 @@ function repoTree(): Record<string, string> {
   return out
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   h.userDataDir = mkdtempSync(path.join(realTmpdir(), 'harnu-cutover-ud-'))
   ud = h.userDataDir
-})
+  // The cold import of the main modules takes seconds: paid here, not by whichever test runs first.
+  await import('../src/main/mission-ipc')
+  await import('../src/main/mcp/tool-handlers')
+}, 60_000)
 afterAll(() => rmSync(ud, { recursive: true, force: true }))
 
 beforeEach(() => {
@@ -215,7 +218,7 @@ describe('every record opens in the pane and the v3 file stays', () => {
     expect(refused.text).toMatch(/^MISSION_CLOSED:/)
     expect(repoTree()).toEqual(afterDoor)
     expect(v3Tree()).toEqual(before)
-  }, 60_000)
+  })
 
   it('a session that leads several v3 missions is shown one of them, the most recently written, never an error', async () => {
     seedV3()
@@ -723,7 +726,7 @@ describe('delta 1 · a mission pending close is waiting on the operator in the p
     const close = reply.detail.waiting.items.find((i) => i.kind === 'close')
     expect(close, JSON.stringify(reply.detail.waiting.items)).toBeDefined()
     expect(close).toMatchObject({ requested: true })
-  }, 60_000)
+  })
 })
 
 describe('delta 1 · Your move files one card per waiting item of a v4 record, and an upgrade closes nothing', () => {

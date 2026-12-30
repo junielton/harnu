@@ -299,9 +299,13 @@ function rng(seed: number): () => number {
   }
 }
 
+// A walk that outlives its time limit would go on driving the stores and the DOM of the tests after
+// it, so both walks have a limit fit for a loaded machine and stop once their test is over.
 describe('a random walk of closes and focuses', () => {
-  it('only a close of the tab in front of the active group, or of the focused session, moves the selection', async () => {
-    for (let seed = 1; seed <= 40; seed++) {
+  it('only a close of the tab in front of the active group, or of the focused session, moves the selection', async ({
+    signal
+  }) => {
+    for (let seed = 1; seed <= 40 && !signal.aborted; seed++) {
       setActivePinia(createPinia())
       stubApi()
       installTabSync()
@@ -343,7 +347,7 @@ describe('a random walk of closes and focuses', () => {
       tabs.layouts[FOLDER] = layout
       focusTabOf(FOLDER, idOf(layout, 'session', ids[1]))
       await flushPromises()
-      for (let step = 0; step < 30; step++) {
+      for (let step = 0; step < 30 && !signal.aborted; step++) {
         const before = tabs.layoutOf(FOLDER)
         const all = Object.keys(before.tabs)
         if (all.length === 0) break
@@ -390,7 +394,7 @@ describe('a random walk of closes and focuses', () => {
         else expect(id === null || hasTab, `${where}: a session with no tab is selected`).toBe(true)
       }
     }
-  })
+  }, 30_000)
 })
 
 /*
@@ -401,14 +405,16 @@ describe('a random walk of closes and focuses', () => {
  * group shows a session, that is the selected one.
  */
 describe('a random walk of middle clicks, tab menus, reopens and drags (tabs shell S-11)', () => {
-  it('every way a tab moves or goes keeps the footer and the selected row on what the operator is on', async () => {
+  it('every way a tab moves or goes keeps the footer and the selected row on what the operator is on', async ({
+    signal
+  }) => {
     const { closeOtherTabsOf, dropTabOf, restoreLayoutOf } =
       await import('../src/renderer/src/lib/tab-sync')
     const { forgetClosedTabs, reopenClosedTab, watchClosedTabs } =
       await import('../src/renderer/src/lib/tab-reopen')
     const area = { x: 0, y: 0, width: 10, height: 10 }
     const edges = ['left', 'right', 'top', 'bottom'] as const
-    for (let seed = 1; seed <= 30; seed++) {
+    for (let seed = 1; seed <= 30 && !signal.aborted; seed++) {
       setActivePinia(createPinia())
       stubApi()
       installTabSync()
@@ -456,7 +462,7 @@ describe('a random walk of middle clicks, tab menus, reopens and drags (tabs she
         openView: () => {},
         newShellNotice: () => void opened++
       }
-      for (let step = 0; step < 30; step++) {
+      for (let step = 0; step < 30 && !signal.aborted; step++) {
         const before = tabs.layoutOf(FOLDER)
         const all = Object.keys(before.tabs)
         const groupIds = Object.keys(before.groups)

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, writeFile, appendFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -373,7 +373,8 @@ describe('folder scope and session resolution — AC-4', () => {
   const fileA = (): string => join(dir, `${SID_A}.jsonl`)
   const fileB = (): string => join(dir, `${SID_B}.jsonl`)
 
-  beforeAll(async () => {
+  // One set of transcripts per test: the last ones rewrite them.
+  beforeEach(async () => {
     dir = await mkdtemp(join(realTmpdir(), 'harnu-links-'))
     await writeFile(
       fileA(),
@@ -417,7 +418,7 @@ describe('folder scope and session resolution — AC-4', () => {
     ] as unknown as FolderEntry[]
   })
 
-  afterAll(async () => {
+  afterEach(async () => {
     await rm(dir, { recursive: true, force: true })
   })
 

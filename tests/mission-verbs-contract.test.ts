@@ -425,45 +425,6 @@ afterAll(async () => {
   await fs.rm(h.userDataDir, { recursive: true, force: true })
 })
 
-describe('mission_* contract (design §4 ACKs, one call per verb)', () => {
-  it('covers every mission_* op the catalog declares — add a CONTRACT row with each new verb', () => {
-    const declared = MCP_OPS.filter((op) => op.startsWith('mission_'))
-    expect(CONTRACT.map((r) => r.op).sort()).toEqual([...declared].sort())
-  })
-
-  // Sequential on purpose: later rows address the mission/step earlier rows made.
-  for (const row of CONTRACT) {
-    it(`${row.op}: the call passes schema + gate and its ACK matches design §4`, async () => {
-      const def = toolByName(row.op)!
-      await row.setup?.(state)
-      const raw = row.call(state)
-      // 1. what the MCP SDK validates on the way in
-      const input = def.inputSchema.parse(raw) as Record<string, unknown>
-      // 2. the gate's translation + structural validation (server.ts plucks the folder)
-      const gateFolder = typeof input.folder === 'string' ? input.folder : undefined
-      const gate = parseToolInput(row.op, buildPlanInput(row.op, input, gateFolder))
-      expect(gate.ok, JSON.stringify(gate)).toBe(true)
-      // 3. the wired handler
-      const res = await handlers[row.op](input, {
-        folder: gateFolder ?? '',
-        folders: [],
-        denyFolders: [],
-        bridge: undefined
-      })
-      if (row.refuses) {
-        expect(res.isError, res.content[0]?.text).toBe(true)
-        expect(res.content[0]?.text).toMatch(row.refuses)
-        return
-      }
-      expect(res.isError, res.content[0]?.text).not.toBe(true)
-      const payload = JSON.parse(res.content[0].text!) as Record<string, unknown>
-      const checked = row.ack!.safeParse(payload)
-      expect(checked.success, JSON.stringify(checked.error?.issues)).toBe(true)
-      row.capture?.(payload, state)
-    })
-  }
-})
-
 /** Every file under the repo's v4 missions dir, with its bytes: to prove a refusal wrote nothing. */
 async function missionsSnapshot(root: string): Promise<Record<string, string>> {
   const dir = path.join(root, '.harnu', 'missions-v4')
@@ -474,23 +435,65 @@ async function missionsSnapshot(root: string): Promise<Record<string, string>> {
   return out
 }
 
-// Runs after the scenario above, so the rows that address a mission have one.
-describe('mission_* contract — a blocked repo refuses every verb, from any worktree', () => {
-  for (const row of CONTRACT) {
-    it(`${row.op}: FOLDER_NOT_ALLOWED when the resolved main checkout is blocked`, async () => {
-      const before = await missionsSnapshot(state.folder)
-      const res = await handlers[row.op](row.call({ ...state, folder: detachedWorktree }), {
-        folder: detachedWorktree,
-        folders: [],
-        denyFolders: [state.folder],
-        bridge: undefined
-      })
-      expect(res.isError).toBe(true)
-      // Every verb, the one that refuses by design (`mission_update_step`) included, is stopped by the folder gate.
-      expect(res.content[0]?.text).toMatch(/^FOLDER_NOT_ALLOWED/)
-      expect(await missionsSnapshot(state.folder)).toEqual(before)
+// Sequential on purpose: later rows address the mission and the step earlier rows made, and the
+// blocked repo refusals run after them so there is a mission on disk to leave untouched.
+describe('mission_* contract, in order', { shuffle: false }, () => {
+  describe('mission_* contract (design §4 ACKs, one call per verb)', () => {
+    it('covers every mission_* op the catalog declares — add a CONTRACT row with each new verb', () => {
+      const declared = MCP_OPS.filter((op) => op.startsWith('mission_'))
+      expect(CONTRACT.map((r) => r.op).sort()).toEqual([...declared].sort())
     })
-  }
+
+    for (const row of CONTRACT) {
+      it(`${row.op}: the call passes schema + gate and its ACK matches design §4`, async () => {
+        const def = toolByName(row.op)!
+        await row.setup?.(state)
+        const raw = row.call(state)
+        // 1. what the MCP SDK validates on the way in
+        const input = def.inputSchema.parse(raw) as Record<string, unknown>
+        // 2. the gate's translation + structural validation (server.ts plucks the folder)
+        const gateFolder = typeof input.folder === 'string' ? input.folder : undefined
+        const gate = parseToolInput(row.op, buildPlanInput(row.op, input, gateFolder))
+        expect(gate.ok, JSON.stringify(gate)).toBe(true)
+        // 3. the wired handler
+        const res = await handlers[row.op](input, {
+          folder: gateFolder ?? '',
+          folders: [],
+          denyFolders: [],
+          bridge: undefined
+        })
+        if (row.refuses) {
+          expect(res.isError, res.content[0]?.text).toBe(true)
+          expect(res.content[0]?.text).toMatch(row.refuses)
+          return
+        }
+        expect(res.isError, res.content[0]?.text).not.toBe(true)
+        const payload = JSON.parse(res.content[0].text!) as Record<string, unknown>
+        const checked = row.ack!.safeParse(payload)
+        expect(checked.success, JSON.stringify(checked.error?.issues)).toBe(true)
+        row.capture?.(payload, state)
+      })
+    }
+  })
+
+  // Runs after the scenario above, so the rows that address a mission have one.
+  describe('mission_* contract — a blocked repo refuses every verb, from any worktree', () => {
+    for (const row of CONTRACT) {
+      it(`${row.op}: FOLDER_NOT_ALLOWED when the resolved main checkout is blocked`, async () => {
+        const before = await missionsSnapshot(state.folder)
+        const res = await handlers[row.op](row.call({ ...state, folder: detachedWorktree }), {
+          folder: detachedWorktree,
+          folders: [],
+          denyFolders: [state.folder],
+          bridge: undefined
+        })
+        expect(res.isError).toBe(true)
+        // Every verb, the one that refuses by design (`mission_update_step`) included, is stopped by the folder gate.
+        expect(res.content[0]?.text).toMatch(/^FOLDER_NOT_ALLOWED/)
+        expect(await missionsSnapshot(state.folder)).toEqual(before)
+      })
+    }
+  })
 })
 
 // ---- Missions v4 S-40 (AC-89): the catalog is the fate table's sixteen --------------------------

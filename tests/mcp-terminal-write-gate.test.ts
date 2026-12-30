@@ -246,6 +246,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   h.procs.length = 0
   h.optedIn = [h.open]
+  h.denied = [blocked]
   wires = []
   confirm = createConfirmCore({
     send: (wire) => {

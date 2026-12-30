@@ -1,11 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs, mkdtempSync } from 'node:fs'
 import * as path from 'node:path'
 
 /**
  * The `<userData>` the store writes into. Minted before the electron mock so the
- * mocked `app.getPath` can close over it — every test in this file shares one
- * directory, matching the module's own process-lifetime cache.
+ * mocked `app.getPath` can close over it. Every test gets its own directory and
+ * its own copy of the module, which caches what it read for the process lifetime.
  */
 const USER_DATA = vi.hoisted(() => ({
   dir: ''
@@ -19,13 +19,6 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 
-import {
-  readAgentSpeechPrefs,
-  readSpeechCommand,
-  writeAgentSpeechFolder,
-  writeAgentSpeechGlobal,
-  writeSpeechCommand
-} from '../src/main/speech'
 import { resolveAgentSpeechEnabled } from '../src/main/speech-gate-core'
 import { realTmpdir } from './helpers/tmp'
 
@@ -54,11 +47,25 @@ async function onDisk(): Promise<Record<string, unknown>> {
   return JSON.parse(await fs.readFile(prefsFile(), 'utf8'))
 }
 
-beforeAll(() => {
+let readAgentSpeechPrefs: typeof import('../src/main/speech').readAgentSpeechPrefs
+let readSpeechCommand: typeof import('../src/main/speech').readSpeechCommand
+let writeAgentSpeechFolder: typeof import('../src/main/speech').writeAgentSpeechFolder
+let writeAgentSpeechGlobal: typeof import('../src/main/speech').writeAgentSpeechGlobal
+let writeSpeechCommand: typeof import('../src/main/speech').writeSpeechCommand
+
+beforeEach(async () => {
   USER_DATA.dir = mkdtempSync(path.join(realTmpdir(), 'harnu-voice-prefs-'))
+  vi.resetModules()
+  ;({
+    readAgentSpeechPrefs,
+    readSpeechCommand,
+    writeAgentSpeechFolder,
+    writeAgentSpeechGlobal,
+    writeSpeechCommand
+  } = await import('../src/main/speech'))
 })
 
-afterAll(async () => {
+afterEach(async () => {
   await fs.rm(USER_DATA.dir, { recursive: true, force: true })
 })
 
@@ -83,6 +90,8 @@ describe('the agent-speech store', () => {
   })
 
   it('clearing a folder override returns it to inheritance and drops the key', async () => {
+    await writeAgentSpeechFolder(MUTED, false)
+    await writeAgentSpeechGlobal(true)
     await writeAgentSpeechFolder(MUTED, null)
     const raw = (await onDisk()).agentSpeech as { folders: Record<string, unknown> }
     expect(MUTED in raw.folders).toBe(false)
@@ -101,6 +110,7 @@ describe('the agent-speech store', () => {
 
   it('changing the TTS command no longer erases the voice overrides', async () => {
     // The regression: the pre-T238 `writeSpeechCommand` wrote `{ command }` alone.
+    await writeAgentSpeechGlobal(true)
     await writeAgentSpeechFolder(MUTED, false)
     await writeSpeechCommand('espeak-ng')
 
@@ -111,6 +121,7 @@ describe('the agent-speech store', () => {
   })
 
   it('and setting a voice override no longer erases the command', async () => {
+    await writeSpeechCommand('espeak-ng')
     await writeAgentSpeechGlobal(false)
     expect(await readSpeechCommand()).toBe('espeak-ng')
     expect((await onDisk()).command).toBe('espeak-ng')

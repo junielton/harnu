@@ -30,6 +30,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { createBudgetTracker } from '../src/main/github-budget-core'
 import { githubBudget } from '../src/main/github-budget-tracker'
 import { OBSERVE_MCP_ALLOW, OBSERVE_MCP_DENY } from '../src/main/scheduler-core'
 
@@ -52,6 +53,9 @@ const bucket = (remaining: number, limit = 5000) => ({
 
 beforeEach(() => {
   spawned.gh = 0
+  // The handler reads this one object, so give it a fresh tracker's state: a pause or a count stays
+  // with the test that made it.
+  Object.assign(githubBudget, createBudgetTracker())
   githubBudget.setPrefs({
     version: 1,
     threshold: 15,

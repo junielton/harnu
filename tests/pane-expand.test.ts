@@ -338,6 +338,7 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -1109,14 +1110,15 @@ describe('reduced motion', () => {
   })
 
   it('the store honours the media query: no flag and no freeze when the OS asks for reduced motion', async () => {
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    const matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query.includes('prefers-reduced-motion'),
       media: query,
       addEventListener: () => {},
       removeEventListener: () => {},
       addListener: () => {},
       removeListener: () => {}
-    })) as unknown as typeof window.matchMedia
+    }))
+    vi.stubGlobal('matchMedia', matchMedia)
     const { ids } = await mountApp()
     const layout = useLayoutStore()
     await expandActiveGroup()

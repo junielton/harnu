@@ -164,6 +164,25 @@ afterAll(async () => {
   await closeMcpServer()
 })
 
+/** The decision that replaces the steward one. Two describes read it, so no test can own the write. */
+let next: Record<string, unknown>
+
+beforeAll(async () => {
+  const old = await ok('memory_append', {
+    folder: main,
+    page: 'decisions',
+    entry: '## Poll the steward every minute',
+    watches: ['src/main/scheduler-core.ts']
+  })
+  next = await ok('memory_append', {
+    folder: main,
+    page: 'decisions',
+    entry: '## Wake the steward on events',
+    watches: ['src/main/scheduler-core.ts'],
+    supersedes: old.entryId
+  })
+})
+
 describe('AC-6.3 — recall at create', () => {
   it('mission_create lists the decisions whose watches overlap its scope — and not the others', async () => {
     await ok('memory_append', {
@@ -211,19 +230,6 @@ describe('AC-6.3 — recall at create', () => {
   })
 
   it('a superseded decision is not recalled; its successor is', async () => {
-    const old = await ok('memory_append', {
-      folder: main,
-      page: 'decisions',
-      entry: '## Poll the steward every minute',
-      watches: ['src/main/scheduler-core.ts']
-    })
-    const next = await ok('memory_append', {
-      folder: main,
-      page: 'decisions',
-      entry: '## Wake the steward on events',
-      watches: ['src/main/scheduler-core.ts'],
-      supersedes: old.entryId
-    })
     expect(next.entryId).toMatch(/^e-[0-9a-f]{8}$/)
     const ack = await ok('mission_create', {
       folder: main,
