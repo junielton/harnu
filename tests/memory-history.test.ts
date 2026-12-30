@@ -1503,6 +1503,144 @@ describe('a project that waits for git', () => {
   }, 30_000)
 })
 
+describe('a sweep that finds nothing changed', () => {
+  /** `run` a minute from now, when what was just written is old enough to be told by its stats. */
+  async function later<T>(run: () => Promise<T>): Promise<T> {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    try {
+      return await run()
+    } finally {
+      now.mockRestore()
+    }
+  }
+
+  /** A memory already taken, its files settled. */
+  async function settled(name: string): Promise<{ repo: string; dir: string }> {
+    const at = await ready(name)
+    expect(await later(() => snapshotMemory(at.dir))).toBe('unchanged')
+    vi.mocked(runFile).mockClear()
+    return at
+  }
+
+  const sweep = (dir: string) => later(() => snapshotMemory(dir, { ifChanged: true }))
+  const stateOf = (dir: string) =>
+    fs.stat(path.join(historyDirFor(dir), 'harnu-state.json')).then((s) => `${s.ino}:${s.mtimeMs}`)
+
+  it('starts no git and writes nothing', async () => {
+    const { dir } = await settled('idle')
+    const state = await stateOf(dir)
+    const write = vi.spyOn(fs, 'writeFile')
+
+    expect(await sweep(dir)).toBe('unchanged')
+    expect(await sweep(dir)).toBe('unchanged')
+
+    expect(runFile).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    expect(await stateOf(dir)).toBe(state)
+  })
+
+  it('takes what a hand changed, added or removed', async () => {
+    const { dir } = await settled('by-hand')
+
+    // As long as what was there.
+    await put(dir, 'roadmap/T1-card.md', 'A CARD\n')
+    expect(await sweep(dir)).toBe('committed')
+    expect(kept(dir, 'roadmap/T1-card.md')).toBe('A CARD\n')
+    await put(dir, 'pages/concept-new.md', 'new\n')
+    expect(await sweep(dir)).toBe('committed')
+    await fs.unlink(path.join(dir, 'pages/concept-new.md'))
+    expect(await sweep(dir)).toBe('committed')
+    expect(tracked(dir)).not.toContain('pages/concept-new.md')
+  })
+
+  it('a file changed a moment ago is read again', async () => {
+    const { dir } = await ready('fresh')
+    vi.mocked(runFile).mockClear()
+
+    expect(await snapshotMemory(dir, { ifChanged: true })).toBe('unchanged')
+
+    expect(runFile).toHaveBeenCalled()
+  })
+
+  it('a run that failed is tried again, though nothing changed', async () => {
+    const { dir } = await settled('failed-once')
+    const real = vi.mocked(runFile).getMockImplementation()!
+    vi.mocked(runFile).mockImplementation(((file, args, options) =>
+      args.includes('ls-tree')
+        ? Promise.reject(new Error('git broke'))
+        : real(file, args, options)) as typeof runFile)
+    try {
+      expect(await later(() => snapshotMemory(dir))).toBe('failed')
+    } finally {
+      vi.mocked(runFile).mockImplementation(real)
+    }
+
+    expect(await sweep(dir)).toBe('unchanged')
+    expect((await historyStatus(dir)).lastFailure).toBeNull()
+  })
+
+  it('a history that is gone is made again', async () => {
+    const { dir } = await settled('history-gone')
+    await fs.rm(historyDirFor(dir), { recursive: true })
+
+    expect(await sweep(dir)).toBe('committed')
+  })
+
+  it('a missing memory folder is looked into once, and its return is seen', async () => {
+    const { dir } = await settled('folder-gone')
+    const away = path.join(root, 'away')
+    await fs.rename(dir, away)
+
+    expect(await sweep(dir)).toBe('missing')
+    vi.mocked(runFile).mockClear()
+    expect(await sweep(dir)).toBe('missing')
+    expect(runFile).not.toHaveBeenCalled()
+
+    await fs.rename(away, dir)
+    expect(await sweep(dir)).toBe('unchanged')
+    expect(runFile).toHaveBeenCalled()
+  })
+
+  it('a folder that now leads elsewhere is asked about before it is looked into', async () => {
+    const { repo, dir } = await settled('led-away')
+    const to = path.join(root, 'private', 'folder')
+    await fs.mkdir(path.dirname(to), { recursive: true })
+    await fs.rename(dir, path.join(root, 'aside'))
+    await fs.mkdir(to)
+    await put(to, 'own.md', 'not the memory\n')
+    await fs.symlink(to, dir)
+    git(repo, 'add', '-f', '.harnu/memory')
+    git(repo, 'commit', '-qm', 'link')
+    const readdir = vi.spyOn(fs, 'readdir')
+
+    expect(await sweep(dir)).toBe('not-followed')
+
+    expect(readdir.mock.calls.map(([at]) => String(at)).filter((at) => at.startsWith(to))).toEqual(
+      []
+    )
+  })
+
+  it('the 10-minute timer is such a sweep', async () => {
+    const { repo, dir } = await newRepo('timer')
+    await put(dir, 'hot.md', 'one\n')
+    fakeTimers()
+    await later(async () => {
+      await registerMemoryHistory()
+      await resolveMemoryLocation(repo)
+      await pass(0)
+    })
+    expect(kept(dir, 'hot.md')).toBe('one\n')
+    vi.mocked(runFile).mockClear()
+
+    await later(() => pass(10 * 60_000))
+    expect(runFile).not.toHaveBeenCalled()
+
+    await put(dir, 'hot.md', 'by hand\n')
+    await later(() => pass(10 * 60_000))
+    expect(kept(dir, 'hot.md')).toBe('by hand\n')
+  })
+})
+
 describe('what is held stays held', () => {
   it('a removal, while its path is left out', async () => {
     const { dir } = await heldCard('held-covered')
