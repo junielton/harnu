@@ -565,3 +565,80 @@ describe('where the fields sit', () => {
     expect(name.top + name.height).toBeLessThanOrEqual(subTop + 0.01)
   })
 })
+
+// ── AC-5, third step (delta 1) ──────────────────────────────────────────────
+describe('a box grows no wider than it needs', () => {
+  const from = { width: 132, height: 52 }
+
+  it('a short subtitle makes a small box taller, not wider', () => {
+    expect(grownBoxSize(content({ label: 'Plan', subtitle: 'under the box' }), from)).toEqual({
+      width: 132,
+      height: 57
+    })
+  })
+
+  it('goes back to the narrowest width that holds the subtitle', () => {
+    // 25 letters are 150 wide; the text area is the width less 24.
+    const subtitle = 'x'.repeat(25)
+    expect(grownBoxSize(content({ label: 'Plan', subtitle }), from)).toEqual({
+      width: 174,
+      height: 57
+    })
+  })
+
+  it('keeps a long name whole on the lines the new height holds', () => {
+    const c = content({ label: words(12) })
+    const got = grownBoxSize(c, from)
+    expect(got.height).toBe(92)
+    expect(got.width).toBeLessThan(280)
+    expect(boxLayout({ ...c, ...got }).truncated).toBe(false)
+    expect(boxLayout({ ...c, width: got.width - 1, height: got.height }).truncated).toBe(true)
+  })
+
+  it('stays at the limit for a subtitle the limit cuts, beside an icon or not', () => {
+    const subtitle = 'x'.repeat(100)
+    expect(grownBoxSize(content({ label: 'Hi', subtitle }), from)).toEqual({
+      width: 280,
+      height: 57
+    })
+    expect(grownBoxSize(content({ label: 'Hi', subtitle, icon: true }), from)).toEqual({
+      width: 316,
+      height: 57
+    })
+  })
+
+  it('leaves room for an icon beside the text', () => {
+    // With an icon beside the text the area is the width less 60; "under the box" is 78.
+    expect(
+      grownBoxSize(content({ label: 'Plan', subtitle: 'under the box', icon: true }), from)
+    ).toEqual({ width: 138, height: 57 })
+  })
+
+  it('goes back to the box’s own width with the icon above the text', () => {
+    const c = content({ label: words(24), icon: true })
+    const got = grownBoxSize(c, from)
+    expect(got.height).toBe(159)
+    expect(got.width).toBeLessThan(316)
+    const layout = boxLayout({ ...c, ...got })
+    expect(layout.truncated).toBe(false)
+    expect(layout.icon!.y).toBeLessThan(layout.name.y)
+    expect(layout.icon!.x + 16 / 2).toBeCloseTo(got.width / 2, 0)
+  })
+
+  it.each([
+    ['a short subtitle', 'Plan', 'ok'],
+    ['a medium subtitle', 'Plan', 'under the box'],
+    ['a long subtitle', 'Plan', 'x'.repeat(60)],
+    ['a long name', 'Run the integration tests', 'under the box'],
+    ['a name that wraps', words(12), 'under the box']
+  ])('gives the same size in either order: %s', (_case, label, subtitle) => {
+    const icon = content({ label, icon: true })
+    const sub = content({ label, subtitle })
+    const both = content({ label, subtitle, icon: true })
+    for (const size of [from, { width: 160, height: 56 }]) {
+      const iconFirst = grownBoxSize(both, grownBoxSize(icon, size))
+      const subtitleFirst = grownBoxSize(both, grownBoxSize(sub, size))
+      expect(iconFirst).toEqual(subtitleFirst)
+    }
+  })
+})
