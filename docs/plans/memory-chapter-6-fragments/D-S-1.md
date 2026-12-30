@@ -12,4 +12,6 @@ Nothing to say: no verb, answer or affordance changes.
 
 ## docs/user/
 
-On the project memory page, one sentence: "Memory pages are saved whole or not at all, so an interrupted write cannot leave a half page. A page you made read-only is left as it is."
+On the project memory page, one paragraph:
+
+"Memory pages are saved whole or not at all, so an interrupted write cannot leave a half page. Making a file read-only protects only some of it: a session cannot add to a read-only decisions page, session page or `hot.md`, nor add anything while `index.md` is read-only. Harnu still replaces a read-only file when it updates a card, marks an entry superseded or retracted, rewrites a weekly rollup or the handoff in `hot.md`, and when you press Save in the Memory pane. A memory folder you cannot write in makes the write fail with an error. A page you linked elsewhere keeps following a symbolic link, not a hard link."
