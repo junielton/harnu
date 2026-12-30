@@ -83,14 +83,7 @@ export type Standing = ReturnType<typeof standingEntries>
 
 const isBlank = (value: string): boolean => /^(|null|~|''|"")$/i.test(value)
 
-/** The `> entry:` line of every entry on a page, by id; the last one wins, as in the parser. */
-function entryLines(content: string): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const [line, id] of content.matchAll(/^[ \t]*> entry:[ \t]*(e-[0-9a-f]{8}).*$/gm)) {
-    out.set(id, line.trimEnd())
-  }
-  return out
-}
+const ENTRY_LINE = /^[ \t]*> entry:[ \t]*e-[0-9a-f]{8}/
 
 /** Whether a `> entry:` line gives `expires` a value, which the parser then could not read. */
 function lineSaysExpires(line: string): boolean {
@@ -373,7 +366,7 @@ export function* flagPieces(
 ): Generator<void, MemoryFlag[]> {
   const flags: MemoryFlag[] = []
   const live: Array<{ found: Located; subject: Subject }> = []
-  const lines = new Map<string, Map<string, string>>()
+  const lines = new Map<string, string[]>()
   const at = ({ page, entry }: Located): Omit<MemoryFlag, 'kind' | 'detail'> => ({
     entryId: entry.meta.id,
     page,
@@ -383,8 +376,10 @@ export function* flagPieces(
   const unreadable = ({ page, content, entry }: Located): boolean => {
     if (page.startsWith('pages/')) return frontMatterSaysExpires(content)
     let ofPage = lines.get(page)
-    if (!ofPage) lines.set(page, (ofPage = entryLines(content)))
-    return lineSaysExpires(ofPage.get(entry.meta.id) ?? '')
+    if (!ofPage) lines.set(page, (ofPage = content.match(/[^\n]*\n?/g)!))
+    // The entry's own `> entry:` line, the last of them as in the parser: an id may stand twice.
+    const own = ofPage.slice(entry.startLine - 1, entry.endLine).filter((l) => ENTRY_LINE.test(l))
+    return lineSaysExpires(own.pop()?.trimEnd() ?? '')
   }
 
   for (const found of standing) {
