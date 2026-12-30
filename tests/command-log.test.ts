@@ -1218,7 +1218,11 @@ describe('a variable the command itself sets to plain text', () => {
         'F=src/*.ts; wc -l $F',
         'F=a.txt; cat < $F',
         'LOG=out.log; npm run build > $LOG 2>&1; tail -20 $LOG',
-        'F=a.txt; cat "$F" 2>&1 | grep -c walrus; G=b.txt; cat $G'
+        'F=a.txt; cat "$F" 2>&1 | grep -c walrus; G=b.txt; cat $G',
+        'echo $((1+2)); F=a.txt; cat $F',
+        'i=0; ((i++)); F=a.txt; cat $F',
+        'F=a.txt; echo $(( $(wc -l < b.txt) + (2*3) )); cat $F',
+        'F=a.txt; x=$($CLI version); cat $F'
       ])
     ).toEqual([])
   })
@@ -1279,6 +1283,13 @@ describe('a variable the command itself sets to plain text', () => {
         'F=a.txt; printf -v F %s b; cat $F',
         'F=a.txt; declare -n R=F; R=b; cat $F',
         'F=a.txt; unset F; cat $F',
+        '(false) && F=a.txt; cat $F',
+        'x=$(false) && F=a.txt; cat $F',
+        '((0)) && F=a.txt; cat $F',
+        'F=a.txt; ((F++)); cat $F',
+        'F=a.txt; : $[F=1]; cat $F',
+        'F=a.txt; x=$(( (1+2) * F )); cat $F',
+        'F=a.txt; (( x )) ; eval y; cat $F',
         'F=a.txt; F[0]=$S; cat $F',
         'F=a.txt; F[1]+=x; cat $F',
         'F=a.txt; command -p source x; cat $F',
