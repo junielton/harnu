@@ -1,18 +1,33 @@
 /**
- * Env-bound shell of the digest import: the live deps of {@link ./mcp/digest-import} and the one
- * IPC channel the Memory pane drives it with. A run lives here, so closing the pane leaves it
- * going; each change is pushed to the windows as `memory:import:changed`.
+ * Env-bound shell of the digest import: the live deps of {@link ./mcp/digest-import}, the one
+ * IPC channel the Memory pane drives it with, and the fill of empty memories the digest engine runs
+ * at start. A run lives here, so closing the pane leaves it going; each change is pushed to the
+ * windows as `memory:import:changed`.
  */
 
-import { BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { scanFolders } from './claude-reader'
-import { importOlderSession, indexImported, memoryCheckout } from './memory-digest'
+import {
+  importOlderSession,
+  indexImported,
+  memoryCheckout,
+  postMemoryNotice,
+  setFirstOpenPass
+} from './memory-digest'
 import { confine, type MemoryDenyCode } from './memory-ipc'
-import { createDigestImporter, importSessions, type ImportState } from './mcp/digest-import'
+import {
+  createDigestImporter,
+  importFirstOpen,
+  importSessions,
+  type ImporterDeps,
+  type ImportState
+} from './mcp/digest-import'
+import { isFolderDenied } from './mcp/permission-core'
 import { parseRegistryEntry, sessionsRegistryDir } from './session-registry-watch'
 import { sessionDigestSetting } from './session-digests'
+import { normalizePath, readUserProjects } from './user-projects'
 
 /** The pause between two sessions, so typing and painting get their turn. */
 const TURN_MS = 10
@@ -41,8 +56,24 @@ async function liveIds(): Promise<ReadonlySet<string>> {
   return out
 }
 
+/**
+ * A folder the operator blocked for agents is never filled by itself; neither is a repository they
+ * hid, which is not listed. Read once, for one pass.
+ */
+async function leftOutFolders(): Promise<
+  (folder: string, repository: boolean) => Promise<boolean>
+> {
+  const { projects, hiddenPaths } = await readUserProjects()
+  const blocked = projects.filter((p) => p.agentDenied).map((p) => p.path)
+  return async (folder, repository) => {
+    const path = await normalizePath(folder)
+    if (repository && hiddenPaths?.includes(path)) return true
+    return isFolderDenied(path, blocked, app.getPath('home'))
+  }
+}
+
 export function registerMemoryImportHandlers(): void {
-  const importer = createDigestImporter({
+  const deps: ImporterDeps = {
     sessions: async () => importSessions(await scanFolders()),
     liveIds,
     setting: sessionDigestSetting,
@@ -50,7 +81,17 @@ export function registerMemoryImportHandlers(): void {
     indexImported,
     now: () => Date.now(),
     turn: () => new Promise((resolve) => setTimeout(resolve, TURN_MS))
-  })
+  }
+  setFirstOpenPass(async (stopped) =>
+    importFirstOpen({
+      ...deps,
+      home: app.getPath('home'),
+      leftOut: await leftOutFolders(),
+      stopped,
+      notify: (notice) => void postMemoryNotice(notice)
+    })
+  )
+  const importer = createDigestImporter(deps)
   importer.onChange((checkout, state) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send('memory:import:changed', { checkout, state })
