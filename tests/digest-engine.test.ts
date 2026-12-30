@@ -35,8 +35,10 @@ import {
 import {
   gatherGitEvidence,
   hasSessionDigest,
+  findBriefEntry,
   holdsDigest,
-  readTranscriptFacts
+  readTranscriptFacts,
+  replaceBriefEntry
 } from '../src/main/mcp/digest-io'
 import { digestMark } from '../src/main/mcp/handoff-core'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
@@ -651,6 +653,10 @@ interface Told {
   ranGit?: true
   /** Another git command, run with no commit behind it. */
   command?: string
+  /** A further answer at the end, with no prompt before it. */
+  more?: string
+  /** A typed prompt at the end that has no answer yet. */
+  pending?: string
   /** Fields of every user line, as a program's prompt carries them. */
   by?: Record<string, unknown>
   branch?: string
@@ -686,12 +692,16 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
       dirtyCount: 0
     })),
     writeDigest: vi.fn(async (_folder: string, page: string, entry: string, id: string) => {
+      const branch = branches.get(id) ?? 'main'
+      const by = { author: 'agent' as const, at: '2026-11-03', branch, sessionId: id }
+      if (await replaceBriefEntry(memory, page, entry, by)) return { ok: true as const }
       await mkdir(join(memory, 'sessions'), { recursive: true })
       const stamp = `> provenance: author=harnu · at=2026-11-03 · branch=${branches.get(id) ?? 'main'} · session=${id}`
       await appendFile(join(memory, `${page}.md`), `${entry}\n${stamp}\n\n`)
       return { ok: true as const }
     }),
     hasDigest: vi.fn((_folder: string, id: string) => hasSessionDigest(memory, id)),
+    heldBrief: vi.fn((_folder: string, id: string) => findBriefEntry(memory, id)),
     ...over
   })
   const engine = createDigestEngine(f.deps)
@@ -731,6 +741,9 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
         subject: 'fix: the limit'
       })
     }
+    if (told.more)
+      push('assistant', { id: 'mm', content: [{ type: 'text', text: told.more }] }, 900)
+    if (told.pending) push('user', { role: 'user', content: told.pending }, typed.length * 10)
     await writeFile(file(id), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
     const mtimeMs = NOW - (told.quiet ?? 30) * 60_000
     await utimes(file(id), mtimeMs / 1000, mtimeMs / 1000)
@@ -775,6 +788,7 @@ async function briefWorld(over: Partial<DigestEngineDeps> = {}) {
       sessionsOf: async () => sessions,
       inspect: inspectOrphanTranscript,
       hasDigest: (home, id) => hasSessionDigest(memoryDirFor(home), id),
+      heldBrief: (home, id) => findBriefEntry(memoryDirFor(home), id),
       digest: (a) => engine.digestTranscriptInto(a),
       worth: (a) => engine.orphanWorth(a)
     })
@@ -1140,6 +1154,138 @@ describe('brief pages: a short session leaves a digest too', () => {
       await mkdir(join(w.memory, 'sessions', '2026-11-03-b0000002.md'))
       expect(await hasSessionDigest(w.memory, sid(2))).toBe(true)
       expect(await holdsDigest(w.memory)).toBe(true)
+    } finally {
+      await w.done()
+    }
+  })
+
+  const second = 'Where is the second limit set?'
+  const two = { typed: ['Where is the retry limit set?', second] }
+
+  it('a brief page tells the session as it is now, by every path', async () => {
+    const w = await briefWorld()
+    try {
+      const edgeOf = (s: CatchUpSession, event: string, state: string) =>
+        w.engine.onTaskEdge(edge(s.sessionId, event, state))
+      const paths: [string, (s: CatchUpSession) => unknown][] = [
+        ['end', (s) => edgeOf(s, 'SessionEnd', 'completed')],
+        ['compaction', (s) => edgeOf(s, 'PreCompact', 'completed')],
+        [
+          'idle',
+          async (s) => {
+            await edgeOf(s, 'Stop', 'idle')
+            for (const [handle, t] of [...w.timers]) {
+              if (t.ms === LONG_IDLE_MS) await w.fire(handle)
+            }
+          }
+        ],
+        ['catch-up', (s) => w.engine.catchUp([s])],
+        ['import', (s) => w.importIt(s)],
+        ['Cleanup', (s) => w.orphans([s])]
+      ]
+      for (const [i, [name, write]] of paths.entries()) {
+        const id = sid(i + 1)
+        await edgeOf(await w.session(id), 'SessionEnd', 'completed')
+        const grown = await w.session(id, two)
+        await write(grown)
+        const page = await w.page(id)
+        expect(entries(page), name).toBe(1)
+        expect(page, name).toContain('Answer 1 of')
+        await write(grown)
+        expect(await w.page(id), name).toBe(page)
+      }
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a brief page is rewritten for a new prompt or answer, and for nothing else', async () => {
+    const w = await briefWorld()
+    try {
+      const end = () => w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const files = () => readdir(join(w.memory, 'sessions'))
+      await w.session(sid(1))
+      await end()
+      const first = await w.page(sid(1))
+      await w.session(sid(1), { pending: second })
+      await end()
+      const asked = await w.page(sid(1))
+      expect(asked).not.toBe(first)
+      expect(entries(asked)).toBe(1)
+      await w.session(sid(1), two)
+      await end()
+      const answered = await w.page(sid(1))
+      expect(entries(answered)).toBe(1)
+      expect(answered).toContain('Answer 1 of')
+
+      // A day later: nothing new writes nothing, and something new stays on the same page.
+      w.deps.now = () => NOW + 24 * 3_600_000
+      await end()
+      expect(await w.page(sid(1))).toBe(answered)
+      await w.session(sid(1), { ...two, more: 'It moved to limits.ts.' })
+      await end()
+      expect(await w.page(sid(1))).toContain('It moved to limits.ts.')
+      expect(entries(await w.page(sid(1)))).toBe(1)
+      expect(await files()).toHaveLength(1)
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a brief entry a person edited is kept, and the new one goes below', async () => {
+    const w = await briefWorld()
+    try {
+      const end = () => w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      const pageFile = async (): Promise<string> => {
+        const [name] = await readdir(join(w.memory, 'sessions'))
+        return join(w.memory, 'sessions', name!)
+      }
+      await w.session(sid(1))
+      await end()
+      const file = await pageFile()
+      const mine = (await readFile(file, 'utf8')).replace('set in the config', 'set in limits.ts')
+      await writeFile(file, mine)
+
+      await w.session(sid(1), two)
+      await end()
+      let page = await w.page(sid(1))
+      expect(entries(page)).toBe(2)
+      expect(page.startsWith(mine.trimEnd())).toBe(true)
+
+      // The entry added below is as Harnu wrote it, so it is the one rewritten.
+      await w.session(sid(1), { ...two, more: 'And it is three.' })
+      await end()
+      page = await w.page(sid(1))
+      expect(entries(page)).toBe(2)
+      expect(page).toContain('set in limits.ts')
+      expect(page).toContain('And it is three.')
+
+      // A note a person wrote under it keeps it too.
+      await appendFile(await pageFile(), 'My own note.\n')
+      await w.session(sid(1), { ...two, more: 'And now four.' })
+      await end()
+      page = await w.page(sid(1))
+      expect(entries(page)).toBe(3)
+      expect(page).toContain('My own note.')
+    } finally {
+      await w.done()
+    }
+  })
+
+  it('a page that holds a full entry is never rewritten', async () => {
+    const w = await briefWorld()
+    try {
+      const end = () => w.engine.onTaskEdge(edge(sid(1), 'SessionEnd', 'completed'))
+      await w.session(sid(1))
+      await end()
+      const [name] = await readdir(join(w.memory, 'sessions'))
+      const file = join(w.memory, 'sessions', name!)
+      const full = '_Session `b0000001` · ended · auto-digest · evidence: commits_'
+      const both = `# Before\n\n${full}\n\n${await readFile(file, 'utf8')}`
+      await writeFile(file, both)
+      await w.session(sid(1), two)
+      await end()
+      expect(await readFile(file, 'utf8')).toBe(both)
     } finally {
       await w.done()
     }
