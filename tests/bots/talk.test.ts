@@ -56,8 +56,10 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('node-pty', () => ({
-  spawn: (command: string, args: string[], opts: { cwd?: string }): unknown => {
-    h.terminals.push({ command, args: [...args], cwd: opts.cwd })
+  spawn: (first: string, all: string[], opts: { cwd?: string }): unknown => {
+    // `env PWD=<folder>` goes before a bot's program, and becomes it.
+    const [command, ...args] = first === '/usr/bin/env' ? all.slice(1) : [first, ...all]
+    h.terminals.push({ command, args, cwd: opts.cwd })
     const nothing = (): void => {}
     return {
       pid: 4242,

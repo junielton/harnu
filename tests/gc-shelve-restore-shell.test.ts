@@ -195,7 +195,7 @@ describe('createShelveRestorer.ensure', () => {
     h.verify.value = { ok: false, reason: 'head-moved', message: 'x' }
     const out = await createShelveRestorer(h.deps).ensure(entry.worktreePath)
     const link = path.join(path.dirname(entry.worktreePath), 'link')
-    expect(out).toMatchObject({ status: 'failed', reason: 'path-exists' })
+    expect(out).toMatchObject({ status: 'failed', reason: 'linked-folder' })
     expect(out).toHaveProperty('message', expect.stringContaining(`${link} is a link that a bot`))
     expect(h.calls).toEqual(['lock'])
     expect(h.store.file.entries).toHaveLength(1)
