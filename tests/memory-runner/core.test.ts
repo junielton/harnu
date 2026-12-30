@@ -1198,6 +1198,33 @@ describe('planted fixture yields three decisions and one supersede', () => {
     raw: proposals
   })
 
+  it("judges what ended by the date of each digest of one run, a person's rule too", () => {
+    const title = 'One file per note'
+    const body = 'Each note is stored in its own file on disk.'
+    const rule = live('e-00000001', {
+      kind: 'rule',
+      title,
+      author: 'human',
+      bodyHash: bodyHash(body),
+      expires: '2026-11-02'
+    })
+    const on = (date: string): { staged: StagedInput; raw: RawProposal[] } => ({
+      staged: { ...evidenceStage(), date },
+      raw: [one({ kind: 'rule', title, body })]
+    })
+    const outcomes = simulateSweep(
+      [on('2026-11-01'), on('2026-11-02'), on('2026-11-03')],
+      [rule],
+      off
+    )
+    // Before the end and on the last day it is still there; after it the same may be said again.
+    expect(outcomes.map((o) => [o.result, o.reason])).toEqual([
+      ['refuse', 'DUPLICATE'],
+      ['refuse', 'DUPLICATE'],
+      ['park', 'rule']
+    ])
+  })
+
   it('refuses, parks and caps as a tick does, and changes nothing it was given', () => {
     const existing = live('e-00000001', { title: 'The search box sits above the list' })
     const given = [existing]
