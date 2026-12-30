@@ -2063,6 +2063,9 @@ async function createPtyUnguarded(
         )
       }
       const workerStart = claimed
+      // "Retry boot" runs the same row again, after its one-shot notes were taken or ran out: what
+      // was written down for the row and for its first attempt still says what it holds.
+      const before = opts.sessionKey ? spawnedSessionId(opts.sessionKey) : undefined
       // A card a manifest drain or the board dispatches for a step is `spawnedBy: 'agent'` without being
       // `agentControlled`: it takes the note too (Missions v4 S-26), so it holds its step's verbs only.
       let run: string | undefined
@@ -2077,6 +2080,7 @@ async function createPtyUnguarded(
       // Automations P6: a session a worker started holds no Harnu verbs at all, a step card included,
       // so it can neither start a worker nor write as one.
       if (run?.startsWith('worker:')) scopedSpawn = undefined
+      if (!scopedSpawn && before) scopedSpawn = (await scopedSessionFor(before))?.spawn
       if (scopedSpawn) {
         effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
         // BUG-296: main knows the real id from here on, whatever row the renderer later binds it to.
@@ -2088,26 +2092,20 @@ async function createPtyUnguarded(
       // S-12: a spawn a run asked for left a note (`create_session` by folder, a drained card by its
       // boot prompt). Its id is minted here and in the run set before the process starts, so not even
       // its first event can trigger an automation.
-      // Automations P6: a worker's own session is in the run set too (no session trigger) and is never
-      // given `harnu.mcp.json`; it holds the credential of its job instead. Its id is minted here for
-      // the same reason a run's is.
-      if (workerStart) {
-        runWithheld = true
-        const minted = effectiveClaudeSessionId ?? randomUUID()
-        effectiveClaudeSessionId = minted
-        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, minted)
-        workerJob = workerStart.job
-        if (workerJob) await noteWorkerSession(minted, workerJob)
-        else await noteRunSpawnedSession(minted)
-        workerSpawned = () => workerStart.spawned(minted)
-      }
-      if (run) {
-        runWithheld = true
-        effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
-        if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
-        await noteRunSpawnedSession(effectiveClaudeSessionId)
-        // T90: its writes are the run's own.
-        linkRunSession(effectiveClaudeSessionId, run)
+      if ((opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
+        const run = takeRunSpawn(opts.cwd ?? '', Date.now(), {
+          agentControlled: !!opts.agentControlled,
+          prompt: opts.bootOverride?.prePrompt
+        })
+        const marked = [opts.sessionKey, before].some((k) => !!k && isWithheldSession(k))
+        if (run || marked) {
+          runWithheld = true
+          effectiveClaudeSessionId = effectiveClaudeSessionId ?? randomUUID()
+          if (opts.sessionKey) noteSpawnedSessionId(opts.sessionKey, effectiveClaudeSessionId)
+          await noteRunSpawnedSession(effectiveClaudeSessionId)
+          // T90: its writes are the run's own.
+          if (run) linkRunSession(effectiveClaudeSessionId, run)
+        }
       }
     } else if (kind === 'claude-resume' && opts.claudeSessionId && !opts.readOnly) {
       // BUG-6: a session Harnu started for a step comes back as a plain resume, whoever resumes it. It
@@ -2218,15 +2216,22 @@ async function createPtyUnguarded(
             ...(runWithheld ? {} : { memory: true as const })
           }
         : undefined
+    const source = carried ? await sessionRecord(carried) : undefined
+    await tickSessionsReady()
+    // A session never comes back with more than it started with: one that held less than the full
+    // server keeps that in every copy of it. The step and run stores name those older than the record.
+    const capped =
+      !!(scopedSpawn || runWithheld || source?.capped || source?.reader) ||
+      (!!carried &&
+        !opts.readOnly &&
+        (isWithheldSession(carried) || !!(await scopedSessionFor(carried))))
     // A `create_session` child with no step is a `reader` from its start, and its record carries
     // that to a resume or a fork. A run's session is never one.
     const reader =
       !opts.readOnly &&
       !scopedSpawn &&
       !runWithheld &&
-      (kind === 'claude-new'
-        ? !!opts.agentControlled
-        : !!carried && !!(await sessionRecord(carried))?.reader)
+      (kind === 'claude-new' ? !!opts.agentControlled : !!source?.reader)
     const readerArgs =
       reader && recordId
         ? await scopedMcpArgsProvider({
@@ -2313,7 +2318,7 @@ async function createPtyUnguarded(
       // Prepend Harnu's app-managed --mcp-config (when the MCP server is enabled)
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
       // S-12: never for a session a run started, whoever spawns or resumes it.
-      args = orderMcpArgs(runWithheld ? [] : mcpArgsProvider(), spawnCfg.args)
+      args = orderMcpArgs(capped ? readerArgs : mcpArgsProvider(), spawnCfg.args)
     }
     // Every argv injector runs INSIDE `withOptionArgs`, which hands them only the
     // OPTION portion and re-appends the bare `--` + positional pre-prompt tail
@@ -2338,13 +2343,14 @@ async function createPtyUnguarded(
         : opts.spawnedBy === 'agent'
           ? 'dispatched'
           : 'yours'
-      if (kind === 'claude-resume') void noteSessionResumed(recordId, asked)
+      const holdsLess = capped || reader
+      if (kind === 'claude-resume') void noteSessionResumed(recordId, asked, holdsLess)
       // Anything else is new: a fork copies its source's origin, unless this caller is stricter.
       else
         void noteSessionStarted(
           recordId,
           stored === 'spawned' || asked === 'yours' ? stored : asked,
-          reader
+          { reader, capped: holdsLess }
         )
     }
     companionPlan = await companionSpawnProvider({
