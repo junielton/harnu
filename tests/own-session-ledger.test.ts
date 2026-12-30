@@ -215,6 +215,44 @@ describe('the own-session ledger', () => {
     await l.flush()
   })
 
+  it('asks about the kept conversations in batches, with a turn of the event loop between them', async () => {
+    const l = make()
+    await l.load()
+    const ids = Array.from(
+      { length: 1_200 },
+      (_, n) => `5a1e0c3e-0000-4000-8000-${String(n).padStart(12, '0')}`
+    )
+    for (const id of ids) l.note('antigravity', id, '/w')
+    const asked: string[] = []
+    let askedAtFirstTurn = -1
+    setTimeout(() => (askedAtFirstTurn = asked.length), 0)
+
+    const dropped = await l.prune('antigravity', async (id) => {
+      asked.push(id)
+      return id !== ids[700]
+    })
+
+    expect(askedAtFirstTurn).toBeGreaterThan(0)
+    expect(askedAtFirstTurn).toBeLessThanOrEqual(500)
+    expect(asked).toEqual(ids)
+    expect(dropped).toBe(1)
+    expect(l.ids('antigravity').has(ids[700])).toBe(false)
+    await l.flush()
+  })
+
+  it('keeps a conversation bound again while the check runs', async () => {
+    const l = make()
+    await l.load()
+    l.note('antigravity', A, '/w')
+    const dropped = await l.prune('antigravity', async () => {
+      l.note('antigravity', A, '/again')
+      return false
+    })
+    expect(dropped).toBe(0)
+    expect(l.entries('antigravity').map((e) => e.cwd)).toEqual(['/again'])
+    await l.flush()
+  })
+
   it('hands out copies', async () => {
     const l = make()
     await l.load()

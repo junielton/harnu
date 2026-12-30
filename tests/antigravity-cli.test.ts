@@ -9,6 +9,7 @@ import { realTmpdir } from './helpers/tmp'
 import {
   agyBinaryStamp,
   findAgyPath,
+  resolveAntigravityVersion,
   runAgy,
   type AgyPathDeps
 } from '../src/main/providers/antigravity/cli'
@@ -68,16 +69,20 @@ describe('agy --version', () => {
 
 describe('where agy keeps its files (P-2: everything follows HOME)', () => {
   it('spells the paths under ~/.gemini', () => {
-    expect(antigravityHome({}, HOME)).toBe(posix.join(HOME, '.gemini'))
-    expect(antigravityConfigDir({}, HOME)).toBe(posix.join(HOME, '.gemini', 'config'))
-    expect(antigravityHooksFile({}, HOME)).toBe(posix.join(HOME, '.gemini', 'config', 'hooks.json'))
-    expect(antigravityCliDir({}, HOME)).toBe(posix.join(HOME, '.gemini', 'antigravity-cli'))
-    expect(antigravityBrainDir({}, HOME)).toBe(
+    expect(antigravityHome({}, HOME, 'linux')).toBe(posix.join(HOME, '.gemini'))
+    expect(antigravityConfigDir({}, HOME, 'linux')).toBe(posix.join(HOME, '.gemini', 'config'))
+    expect(antigravityHooksFile({}, HOME, 'linux')).toBe(
+      posix.join(HOME, '.gemini', 'config', 'hooks.json')
+    )
+    expect(antigravityCliDir({}, HOME, 'linux')).toBe(
+      posix.join(HOME, '.gemini', 'antigravity-cli')
+    )
+    expect(antigravityBrainDir({}, HOME, 'linux')).toBe(
       posix.join(HOME, '.gemini', 'antigravity-cli', 'brain')
     )
   })
   it('follows HOME from the environment when it is set', () => {
-    expect(antigravityHome({ HOME: '/tmp/scratch' }, HOME)).toBe('/tmp/scratch/.gemini')
+    expect(antigravityHome({ HOME: '/tmp/scratch' }, HOME, 'linux')).toBe('/tmp/scratch/.gemini')
   })
 })
 
@@ -151,5 +156,20 @@ posixOnly('running agy', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the installed version (T545 E7, Settings → Clients)', () => {
+  it.skipIf(process.platform === 'win32')('is what `agy --version` prints', async () => {
+    const dir = mkdtempSync(join(realTmpdir(), 'harnu-agy-version-'))
+    const bin = join(dir, 'agy')
+    writeFileSync(bin, '#!/bin/sh\necho 1.6.1\n')
+    chmodSync(bin, 0o755)
+    expect(await resolveAntigravityVersion(async () => bin)).toBe('1.6.1')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('is null when there is no binary', async () => {
+    expect(await resolveAntigravityVersion(async () => null)).toBeNull()
   })
 })

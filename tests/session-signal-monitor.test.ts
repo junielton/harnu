@@ -185,3 +185,203 @@ describe('an early event dropped before the binding (T545 E1, ADR-0028 §2)', ()
     expect(changes).toHaveLength(1)
   })
 })
+
+// T545 E8: an adapter says a session started without Harnu's environment doc. It is a fact about the
+// session, carried beside the signals, and never a sign of life from the client.
+describe('a session that started without the environment doc', () => {
+  const missed = {
+    ref: { harnuSessionId: 'synthetic-1' },
+    at: 1,
+    type: 'session.metadata.updated',
+    metadata: { environmentDoc: 'missed' }
+  } as AdapterEvent
+  const startedOnly = { ...started, ref: { harnuSessionId: 'synthetic-1' } } as AdapterEvent
+
+  it('is flagged, and still counts as not heard', () => {
+    const h = harness()
+    h.route(startedOnly)
+    h.route(missed)
+    expect(h.changes).toEqual([
+      { harnuSessionId: 'synthetic-1', noSignal: false, unknown: false, noDoc: true }
+    ])
+    expect(h.m.snapshot()).toEqual(h.changes)
+    h.fire()
+    expect(h.changes.at(-1)).toMatchObject({ noSignal: true, noDoc: true })
+  })
+
+  it('keeps the flag when the row binds and when it is heard, under both ids', () => {
+    const h = harness()
+    h.route(startedOnly)
+    h.route(missed)
+    h.route(bound)
+    expect(h.changes.at(-1)).toMatchObject({ nativeId: 'n-1', noDoc: true })
+    h.route(state('working'))
+    expect(h.m.snapshot()).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        noDoc: true
+      }
+    ])
+  })
+
+  it('is cleared when the session ends, and when the row is launched again', () => {
+    const h = harness()
+    h.route(startedOnly)
+    h.route(missed)
+    h.route(startedOnly)
+    expect(h.changes.at(-1)).toEqual({
+      harnuSessionId: 'synthetic-1',
+      noSignal: false,
+      unknown: false
+    })
+    h.route(missed)
+    h.route({
+      ref: { harnuSessionId: 'synthetic-1' },
+      at: 2,
+      type: 'session.ended'
+    } as AdapterEvent)
+    expect(h.m.snapshot()).toEqual([])
+    expect(h.changes.at(-1)).not.toHaveProperty('noDoc')
+  })
+})
+
+// T545 E10 (delta 3): a row launched without Harnu's endpoint stays marked for the life of its process.
+describe('a session launched with no way for Harnu to answer it', () => {
+  const launched = { ...started, ref: { harnuSessionId: 'synthetic-1' } } as AdapterEvent
+  const inClient = {
+    ref: { harnuSessionId: 'synthetic-1' },
+    at: 1,
+    type: 'session.metadata.updated',
+    metadata: { approvals: 'client' }
+  } as AdapterEvent
+
+  it('is marked, keeps the mark when it binds and is heard, and survives a reload', () => {
+    const h = harness()
+    h.route(launched)
+    h.route(inClient)
+    expect(h.changes).toEqual([
+      { harnuSessionId: 'synthetic-1', noSignal: false, unknown: false, approvalsInClient: true }
+    ])
+    h.route(bound)
+    h.route(state('working'))
+    expect(h.m.snapshot()).toEqual([
+      {
+        harnuSessionId: 'synthetic-1',
+        nativeId: 'n-1',
+        noSignal: false,
+        unknown: false,
+        approvalsInClient: true
+      }
+    ])
+  })
+
+  it('a relaunch or the end of the process decides again', () => {
+    const h = harness()
+    h.route(launched)
+    h.route(inClient)
+    h.route(launched)
+    expect(h.m.snapshot()).toEqual([])
+    h.route(inClient)
+    h.route({
+      ref: { harnuSessionId: 'synthetic-1' },
+      at: 2,
+      type: 'session.ended'
+    } as AdapterEvent)
+    expect(h.m.snapshot()).toEqual([])
+    expect(h.changes.at(-1)).not.toHaveProperty('approvalsInClient')
+  })
+})
+
+// T545 E10: a row that moved to its native id X can be relaunched as row X while the old process, still
+// under its first row S, has not exited. What S reports from then on must not speak for X.
+describe('a row relaunched under its native id before the old process ended', () => {
+  const X = 'n-1'
+  const at = (harnuSessionId: string, rest: Record<string, unknown>): AdapterEvent =>
+    ({
+      ref: { harnuSessionId, nativeId: X },
+      at: 1,
+      provider: 'claude',
+      cwd: '/w',
+      ...rest
+    }) as never
+  const launch = (row: string): AdapterEvent => at(row, { type: 'session.started' })
+  const bind = (row: string): AdapterEvent =>
+    at(row, { type: 'identity.bound', harnuSessionId: row, nativeId: X })
+  const mark = (row: string, metadata: Record<string, string>): AdapterEvent =>
+    ({
+      ref: { harnuSessionId: row },
+      at: 1,
+      type: 'session.metadata.updated',
+      metadata
+    }) as AdapterEvent
+  const end = (row: string): AdapterEvent =>
+    ({ ref: { harnuSessionId: row }, at: 2, type: 'session.ended' }) as AdapterEvent
+
+  /** The flags as the renderer keeps them: each wire written under both ids it names. */
+  function shown(changes: SessionSignalWire[]): Map<string, Partial<SessionSignalWire>> {
+    const out = new Map<string, Partial<SessionSignalWire>>()
+    for (const { harnuSessionId, nativeId, ...flags } of changes) {
+      for (const id of [harnuSessionId, nativeId]) {
+        if (id === undefined) continue
+        if (Object.values(flags).some(Boolean)) out.set(id, flags)
+        else out.delete(id)
+      }
+    }
+    return out
+  }
+
+  it("the old process's end clears its own flags and keeps the new row's", () => {
+    const h = harness()
+    h.route(launch('synthetic-1'))
+    h.route(bind('synthetic-1'))
+    h.route(mark('synthetic-1', { environmentDoc: 'missed' }))
+    h.route(launch(X))
+    h.route(bind(X))
+    h.route(mark(X, { approvals: 'client' }))
+    h.route(end('synthetic-1'))
+
+    expect([...shown(h.changes)]).toEqual([
+      [X, { noSignal: false, unknown: false, approvalsInClient: true }]
+    ])
+    expect(h.m.snapshot().map((w) => w.harnuSessionId)).toEqual([X])
+  })
+
+  it("the old row's missed M does not write over the new row's flags", () => {
+    const h = harness()
+    h.route(launch('synthetic-1'))
+    h.route(bind('synthetic-1'))
+    h.route(launch(X))
+    h.route(bind(X))
+    h.route(mark(X, { approvals: 'client' }))
+    // Only the old row's clock runs out: it was armed first.
+    const [id, timer] = [...h.timers][0]
+    h.timers.delete(id)
+    timer.fn()
+
+    expect(shown(h.changes).get('synthetic-1')).toMatchObject({ noSignal: true })
+    expect(shown(h.changes).get(X)).toEqual({
+      noSignal: false,
+      unknown: false,
+      approvalsInClient: true
+    })
+  })
+
+  it("the new row does not start with the old row's flags, live or after a reload", () => {
+    const h = harness()
+    h.route(launch('synthetic-1'))
+    h.route(bind('synthetic-1'))
+    h.route(mark('synthetic-1', { environmentDoc: 'missed' }))
+    h.route(launch(X))
+    h.route(bind(X))
+
+    expect(shown(h.changes).has(X)).toBe(false)
+    expect(shown(h.m.snapshot()).has(X)).toBe(false)
+    expect(shown(h.changes).get('synthetic-1')).toMatchObject({ noDoc: true })
+
+    h.route(end('synthetic-1'))
+    expect(shown(h.changes).size).toBe(0)
+  })
+})

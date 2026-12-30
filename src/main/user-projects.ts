@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import { removeHelpersForWorktree } from './helpers-store'
 import { removeTabLayouts } from './tab-layouts-store'
+import { runningIn, type RunningProcess } from './running-processes'
 import { SHELVED_FILE, readShelvedForUpdate } from './gc/shelve-store'
 import {
   insideAny,
@@ -1759,10 +1760,10 @@ export interface RemoveGhostFolderSuccess {
 }
 
 /** Refusal shape returned by {@link removeGhostFolder}. */
-export interface RemoveGhostFolderFailure {
-  ok: false
-  error: 'DIRECTORY_STILL_EXISTS' | 'FOLDER_UNKNOWN'
-}
+export type RemoveGhostFolderFailure =
+  | { ok: false; error: 'DIRECTORY_STILL_EXISTS' | 'FOLDER_UNKNOWN' }
+  /** BUG-13: Harnu still runs, or is starting, these in the folder or under it. */
+  | { ok: false; error: 'SESSIONS_RUNNING'; running: RunningProcess[] }
 
 export type RemoveGhostFolderResult = RemoveGhostFolderSuccess | RemoveGhostFolderFailure
 
@@ -1774,9 +1775,10 @@ export type RemoveGhostFolderResult = RemoveGhostFolderSuccess | RemoveGhostFold
  * guardrail): this function can clean up Harnu's own bookkeeping of a
  * directory that's already gone, but it never touches disk or git state, and
  * it never hides a folder whose data is still reachable. Refuses with
- * `DIRECTORY_STILL_EXISTS` otherwise, and with `FOLDER_UNKNOWN` when the path
- * is neither pinned/hidden in `projects.json` NOR known via live session
- * transcripts (`scanFolders`) — nothing to clean up.
+ * `DIRECTORY_STILL_EXISTS` otherwise, with `SESSIONS_RUNNING` while a session or terminal Harnu
+ * runs (or is starting) sits in the folder or under it (BUG-13: nothing is killed, the folder
+ * stays listed), and with `FOLDER_UNKNOWN` when the path is neither pinned/hidden in
+ * `projects.json` NOR known via live session transcripts (`scanFolders`) — nothing to clean up.
  *
  * On success: unpins + unhides the path (whichever applied) and emits
  * `folders:removed` on `getWindow()`'s window (PRD D4) so the renderer's
@@ -1813,6 +1815,10 @@ async function reconcileGhost(
   known: Awaited<ReturnType<typeof scanFolders>>,
   shelved: ShelvedLookup | null
 ): Promise<RemoveGhostFolderResult> {
+  // BUG-13: every door that drops a sidebar row ends here, so this one check covers them all.
+  const running = await runningIn(normalizedPath)
+  if (running.length > 0) return { ok: false, error: 'SESSIONS_RUNNING', running }
+
   const wasPinned = file.projects.some((p) => p.path === normalizedPath)
   const wasHidden = (file.hiddenPaths ?? []).includes(normalizedPath)
   const knownEntry = known.find((f) => f.path === normalizedPath)

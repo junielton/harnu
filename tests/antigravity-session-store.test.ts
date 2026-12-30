@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { realTmpdir } from './helpers/tmp'
 
-/** Paths whose `stat` fails as a denied folder does (EPERM), on every platform. */
+/** Paths whose `stat` or `readdir` fails as a denied folder does (EPERM), on every platform. */
 const denied = vi.hoisted(() => new Set<string>())
 /** Every path `stat` was asked about. */
 const statted = vi.hoisted((): string[] => [])
@@ -23,7 +23,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
       }
       return real.stat(...args)
-    }) as typeof real.stat
+    }) as typeof real.stat,
+    readdir: (async (...args: Parameters<typeof real.readdir>) => {
+      if (denied.has(String(args[0]))) {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return real.readdir(...args)
+    }) as typeof real.readdir
   }
 })
 import {
@@ -141,6 +147,24 @@ describe('listAntigravitySessions', () => {
       { cwd: '/work/b' }
     )
     expect(page.sessions.map((s) => s.nativeId)).toEqual([F2])
+  })
+
+  // T545 E10 (plan E10-2): Windows compares folders with no regard to case or a trailing slash.
+  it('matches a Windows folder the Windows way, and a POSIX one exactly', async () => {
+    const win = await listAntigravitySessions(
+      FIXTURE_ROOT,
+      [owned(F1, 'C:\\work\\x\\')],
+      { cwd: 'c:/work/x' },
+      'win32'
+    )
+    expect(win.sessions.map((s) => s.nativeId)).toEqual([F1])
+    const posix = await listAntigravitySessions(
+      FIXTURE_ROOT,
+      [owned(F1, '/work/x')],
+      { cwd: '/work/X' },
+      'linux'
+    )
+    expect(posix.sessions).toEqual([])
   })
 
   it('pages with a cursor', async () => {

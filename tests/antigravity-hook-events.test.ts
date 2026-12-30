@@ -7,7 +7,11 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  ANTIGRAVITY_FORCE_ASK,
   STOP_NOT_IDLE_EVENT,
+  antigravityInjectReply,
+  antigravityUnreadableReply,
+  checkAntigravityShape,
   createAntigravityHookFold,
   normalizeAntigravityHook,
   serializeAntigravityDecision
@@ -96,16 +100,15 @@ describe('normalizeAntigravityHook', () => {
     expect(normalizeAntigravityHook('Stop', wrap({ ...stop, fullyIdle: false }))?.event).toBe(
       STOP_NOT_IDLE_EVENT
     )
+    // T545 E6: without the field the body is not the pinned shape, so it is dropped.
     const { fullyIdle: _drop, ...noField } = stop
-    expect(normalizeAntigravityHook('Stop', wrap(noField))?.event).toBe(STOP_NOT_IDLE_EVENT)
+    expect(normalizeAntigravityHook('Stop', wrap(noField))).toBeNull()
   })
 
-  it('a PreToolUse with no toolCall still gates, with no tool fields', () => {
+  // T545 E6 replaces E4's reading (it gated with no tool fields): never half-read into an Inbox row.
+  it('a PreToolUse with no toolCall is not a body Harnu reads', () => {
     const { toolCall: _drop, ...ev } = fixture('baseline.PreToolUse')
-    const n = normalizeAntigravityHook('PreToolUse', wrap(ev))
-    expect(n?.gate).toBe('PreToolUse')
-    expect(n?.body.tool_name).toBeUndefined()
-    expect(n?.body.tool_input).toBeUndefined()
+    expect(normalizeAntigravityHook('PreToolUse', wrap(ev))).toBeNull()
   })
 
   it('a run_command keeps its tool name and its CommandLine input (D-7)', () => {
@@ -202,5 +205,102 @@ describe('serializeAntigravityDecision (D-5)', () => {
       by: 'sentinel-secret-name'
     })
     expect(out).not.toContain('sentinel-secret-name')
+  })
+})
+
+/** T545 E6: the pinned shape of each event, and what a gate gets when a body fails it. */
+describe('the pinned shapes', () => {
+  const U = ID
+  const call = { name: 'run_command', args: { CommandLine: 'ls' } }
+
+  it('every E0 body passes', () => {
+    for (const name of [
+      'baseline.SessionStart',
+      'baseline.PreInvocation',
+      'baseline.PreToolUse',
+      'baseline.PostToolUse',
+      'baseline.PostInvocation',
+      'baseline.Stop'
+    ]) {
+      const ev = fixture(name)
+      expect(checkAntigravityShape(String(ev.hookEventName), ev), name).toBeNull()
+    }
+  })
+
+  const failing: Array<[string, string, Record<string, unknown>, string]> = [
+    ['no toolCall', 'PreToolUse', { conversationId: U }, 'toolCall'],
+    ['toolCall a string', 'PreToolUse', { conversationId: U, toolCall: 'x' }, 'toolCall'],
+    ['toolCall an array', 'PreToolUse', { conversationId: U, toolCall: [call] }, 'toolCall'],
+    ['no name', 'PreToolUse', { conversationId: U, toolCall: { args: {} } }, 'toolCall.name'],
+    [
+      'an empty name',
+      'PreToolUse',
+      { conversationId: U, toolCall: { name: '', args: {} } },
+      'toolCall.name'
+    ],
+    ['no args', 'PreToolUse', { conversationId: U, toolCall: { name: 'x' } }, 'toolCall.args'],
+    [
+      'args an array',
+      'PreToolUse',
+      { conversationId: U, toolCall: { name: 'x', args: [] } },
+      'toolCall.args'
+    ],
+    ['PostToolUse no toolCall', 'PostToolUse', { conversationId: U }, 'toolCall'],
+    ['PostToolUse no name', 'PostToolUse', { conversationId: U, toolCall: {} }, 'toolCall.name'],
+    ['Stop no fullyIdle', 'Stop', { conversationId: U }, 'fullyIdle'],
+    ['Stop a string', 'Stop', { conversationId: U, fullyIdle: 'true' }, 'fullyIdle'],
+    ['no conversationId', 'SessionStart', {}, 'conversationId'],
+    [
+      'a bad conversationId',
+      'PreToolUse',
+      { conversationId: 'x', toolCall: call },
+      'conversationId'
+    ]
+  ]
+
+  it.each(failing)('%s fails at its field, and is not normalized', (_n, event, ev, field) => {
+    expect(checkAntigravityShape(event, ev)).toBe(field)
+    expect(normalizeAntigravityHook(event, wrap(ev))).toBeNull()
+  })
+
+  it('PostToolUse needs no args, and the invocation events only the conversation', () => {
+    expect(
+      checkAntigravityShape('PostToolUse', { conversationId: U, toolCall: { name: 'x' } })
+    ).toBeNull()
+    for (const event of ['SessionStart', 'PreInvocation', 'PostInvocation']) {
+      expect(checkAntigravityShape(event, { conversationId: U }), event).toBeNull()
+    }
+  })
+
+  it('an event outside the declared six passes no shape check: normalized, folding to nothing', () => {
+    expect(checkAntigravityShape('UserPromptSubmit', {})).toBeNull()
+    expect(normalizeAntigravityHook('UserPromptSubmit', wrap({ conversationId: U }))?.event).toBe(
+      'UserPromptSubmit'
+    )
+  })
+
+  it('only a PreToolUse gets a reply, and it asks in Antigravity', () => {
+    expect(ANTIGRAVITY_FORCE_ASK).toBe('{"decision":"force_ask"}')
+    expect(antigravityUnreadableReply('PreToolUse')).toBe('{"decision":"force_ask"}')
+    for (const event of ['PostToolUse', 'Stop', 'SessionStart', 'Nope']) {
+      expect(antigravityUnreadableReply(event), event).toBeNull()
+    }
+  })
+})
+
+// T545 E8: the reply to the first `SessionStart`, in the shape E0 pinned
+// (`session-start-inject-steps`).
+describe('antigravityInjectReply', () => {
+  it('is one system-message step', () => {
+    expect(antigravityInjectReply('X')).toMatchInlineSnapshot(
+      `"{"injectSteps":[{"systemMessage":{"systemMessage":"X"}}]}"`
+    )
+  })
+
+  it('carries any text as one JSON string', () => {
+    const doc = 'a "q" \\ b\nc'
+    expect(JSON.parse(antigravityInjectReply(doc))).toEqual({
+      injectSteps: [{ systemMessage: { systemMessage: doc } }]
+    })
   })
 })

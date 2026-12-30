@@ -1,5 +1,13 @@
 # Live check: Antigravity hooks and approvals (T545 E4)
 
+> **Warning: do not run step 0 or step 9 as written. They can destroy the operator's files.** The
+> restore deletes `hooks.json` whenever its backup is not found, which includes an unset `$S`, and a
+> repeated step 0 overwrites both backups with the changed files. Use
+> [`live-check-T545-E6-files.sh`](live-check-T545-E6-files.sh) instead, as the
+> [E6 runbook](live-check-T545-E6-antigravity.md) does: `baseline` in place of step 0's copies, and
+> `restore` then `verify` in place of step 9's. It needs `S`, and `baseline` also needs `KEEP`, set as
+> step 0 of that runbook sets it.
+
 **Runs only with the operator's explicit yes for this run** (plan D-10). It touches the operator's
 real `~/.gemini/config/hooks.json`, `~/.gemini/antigravity-cli/settings.json` (folder trust) and
 their signed-in `agy`. There is no way around that: every piece of `agy`'s state follows `$HOME` (E0,

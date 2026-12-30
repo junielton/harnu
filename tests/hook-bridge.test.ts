@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { request } from 'node:http'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // BUG-54: the terminal-ledger integration test below persists through
@@ -29,6 +30,16 @@ import {
   setRunToolHandler,
   type BridgeEvent
 } from '../src/main/hook-bridge'
+import {
+  loadExperimentalClients,
+  resetExperimentalClientsForTests
+} from '../src/main/experimental-clients'
+import { AGENT_REPLY_NONCE_HEADER, AGENT_REPLY_PROOF_HEADER } from '../src/shared/agent-reply-proof'
+import {
+  currentHookProofKey,
+  removeHookEndpointSync,
+  writeHookProofKey
+} from '../src/main/hook-endpoint-file'
 import { readUserProjects } from '../src/main/user-projects'
 import { markHibernated, resetHibernation } from '../src/main/hibernation'
 import {
@@ -105,6 +116,73 @@ it('boots with legacy interceptor preferences and only observes native permissio
   } finally {
     await closeHookBridge()
     rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
+// T545 E8: the bridge makes the proof key at boot, keeps it in a 0600 file beside the endpoint file,
+// answers Antigravity's hook with a hash made with it, and takes the file away when it closes.
+it('boots with a proof key of its own, answers with it and removes it on close', async () => {
+  userDataDir = mkdtempSync(join(realTmpdir(), 'hook-proof-key-'))
+  const home = process.env.HOME
+  process.env.HOME = userDataDir // the Antigravity adapter reads paths under the home directory
+  await loadExperimentalClients(async () => ['antigravity'], {})
+  const keyFile = join(userDataDir, 'hook-proof-key')
+  try {
+    await registerHookBridge(() => null)
+    const key = readFileSync(keyFile, 'utf8').trim()
+    expect(key).toMatch(/^[0-9a-f]{64}$/)
+    if (process.platform !== 'win32') expect(statSync(keyFile).mode & 0o777).toBe(0o600)
+    const endpoint = getHookBridgeEndpoint()!
+    expect(key).not.toContain(endpoint.token.replace(/-/g, ''))
+    const nonce = '0123456789abcdef0123456789abcdef'
+    const proof = await new Promise<string | undefined>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: endpoint.port,
+          path: `/agent/antigravity/${endpoint.token}/Stop`,
+          method: 'POST',
+          headers: { [AGENT_REPLY_NONCE_HEADER]: nonce, 'content-type': 'application/json' }
+        },
+        (res) => {
+          res.resume()
+          res.on('end', () => resolve(res.headers[AGENT_REPLY_PROOF_HEADER] as string | undefined))
+        }
+      )
+      req.on('error', reject)
+      req.end('{}')
+    })
+    expect(proof).toBe(createHmac('sha256', Buffer.from(key, 'hex')).update(nonce).digest('hex'))
+    await closeHookBridge()
+    expect(existsSync(keyFile)).toBe(false)
+  } finally {
+    await closeHookBridge()
+    if (home === undefined) delete process.env.HOME
+    else process.env.HOME = home
+    resetExperimentalClientsForTests()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
+// A key that stayed the same from one start to the next would let an old answer pass again.
+it('makes a new proof key at every start', async () => {
+  const userData = mkdtempSync(join(realTmpdir(), 'hook-proof-key-'))
+  const keyFile = join(userData, 'hook-proof-key')
+  try {
+    const keys: string[] = []
+    // Two starts after a quit that removed the files, then one after a kill that left them.
+    for (const quit of [true, false, false]) {
+      await writeHookProofKey(userData)
+      const key = readFileSync(keyFile, 'utf8').trim()
+      expect(key).toMatch(/^[0-9a-f]{64}$/)
+      expect(currentHookProofKey()).toBe(key)
+      keys.push(key)
+      if (quit) removeHookEndpointSync(join(userData, 'hook-endpoint'))
+    }
+    expect(new Set(keys).size).toBe(3)
+  } finally {
+    removeHookEndpointSync(join(userData, 'hook-endpoint'))
+    rmSync(userData, { recursive: true, force: true })
   }
 })
 

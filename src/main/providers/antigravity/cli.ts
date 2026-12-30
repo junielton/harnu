@@ -9,12 +9,13 @@
  * place in the background at launch, with no switch to stop it (E0, P-13), so the version watch
  * re-reads it whenever the binary's {@link agyBinaryStamp} changes (one async `stat`, no process).
  *
- * Windows is E10 (plan D-13): only an `.exe` that `where.exe` names is taken for now.
+ * On Windows (T545 E10, unverified on a Windows machine) only an `.exe` is taken: the one `where.exe`
+ * names, else the installer's default, `%LOCALAPPDATA%\agy\bin\agy.exe` (vendor README).
  */
 import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { posix } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { sanitizeSpawnEnv, spawnEnvOnce } from '../../appimage-env'
 import { runFile } from '../../spawn-runner'
 import { parseAntigravityVersion } from './version'
@@ -34,6 +35,8 @@ function commonPathsPosix(home: string): string[] {
 export interface AgyPathDeps {
   platform: NodeJS.Platform
   home: string
+  /** `%LOCALAPPDATA%`, read on Windows only; this process's when absent. */
+  localAppData?: string
   /** The lines `which agy` (or `where.exe agy`) printed; empty when it found nothing. */
   which: () => Promise<string[]>
   exists: (p: string) => boolean
@@ -44,7 +47,14 @@ export async function findAgyPath(deps: AgyPathDeps): Promise<string | null> {
   const hits = (await deps.which().catch(() => [] as string[]))
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && deps.exists(l))
-  if (deps.platform === 'win32') return hits.find((l) => /\.exe$/i.test(l)) ?? null
+  if (deps.platform === 'win32') {
+    const onPath = hits.find((l) => /\.exe$/i.test(l))
+    if (onPath) return onPath
+    const localAppData = deps.localAppData ?? process.env.LOCALAPPDATA
+    if (!localAppData) return null
+    const installed = win32.join(localAppData, 'agy', 'bin', 'agy.exe')
+    return deps.exists(installed) ? installed : null
+  }
   return hits[0] ?? commonPathsPosix(deps.home).find(deps.exists) ?? null
 }
 
@@ -106,4 +116,15 @@ export async function readAgyVersion(bin: string): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+/**
+ * The installed version, or null when there is no `agy` (T545 E7). Settings → Clients asks it for a
+ * client that is off: one `--version`, no adapter.
+ */
+export async function resolveAntigravityVersion(
+  resolve: () => Promise<string | null> = resolveAgyPath
+): Promise<string | null> {
+  const bin = await resolve()
+  return bin ? readAgyVersion(bin) : null
 }

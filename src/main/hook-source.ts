@@ -82,6 +82,11 @@ export interface NormalizedHook {
 
 /** An adapter that reads the hook bridge. Its fold is synchronous and pure over its own memory. */
 export interface HookSource {
+  /**
+   * T545 E8: this client's hook reads Harnu's reply proof as a keyed hash of its nonce
+   * (`shared/agent-reply-proof.ts`). Absent: it reads the nonce back (Copilot's).
+   */
+  readonly keyedReplyProof?: true
   /** Translate one hook into the events it means. Never throws. */
   foldHook(input: HookInput): AdapterEvent[]
   /** Drop what the fold remembers for a native id (its process is gone). */
@@ -92,6 +97,13 @@ export interface HookSource {
    * neither. Null: not a body Harnu can attribute to a session.
    */
   normalizeHook?(event: string, body: Record<string, unknown>): NormalizedHook | null
+  /**
+   * T545 E6: the reply to a POST `normalizeHook` returned null for, or null for `{}`. A client whose
+   * `{}` lets a gated call run names the reply that asks its own user instead. Never an allow.
+   */
+  unreadableReply?(event: string): string | null
+  /** The reply to a hook that is not a gate, when it carries data (T545 E8). Null: answer `{}`. */
+  replyTo?(n: NormalizedHook): string | null
   /** The reply the CLI reads for a gate's decision; `{}` for none. Never throws. */
   serializeDecision?(
     gate: 'PreToolUse' | 'PermissionRequest',

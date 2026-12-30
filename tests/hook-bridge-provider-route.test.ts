@@ -8,6 +8,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { request } from 'node:http'
+import { createHmac } from 'node:crypto'
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }))
 
@@ -22,7 +23,8 @@ import {
   serializeAntigravityDecision
 } from '../src/main/providers/antigravity/hook-events'
 
-const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision'> = {
+const agyHooks: Pick<HookSource, 'normalizeHook' | 'serializeDecision' | 'keyedReplyProof'> = {
+  keyedReplyProof: true,
   normalizeHook: normalizeAntigravityHook,
   serializeDecision: serializeAntigravityDecision
 }
@@ -86,6 +88,8 @@ async function server(opts: {
   enabled?: boolean
   /** T545 D7: the sessions launched with the message tool, by native id. */
   stamped?: string[]
+  /** T545 E8: the proof key the bridge holds, or null. */
+  proofKey?: string | null
 }): Promise<{ port: number; events: BridgeEvent[] }> {
   const events: BridgeEvent[] = []
   const s = await startHookServer((ev) => events.push(ev), TOKEN, {
@@ -98,7 +102,8 @@ async function server(opts: {
             ? agyHooks
             : null,
     ownAnswerAllowed: (provider, nativeId) =>
-      provider === 'copilot' && (opts.stamped ?? []).includes(nativeId)
+      provider === 'copilot' && (opts.stamped ?? []).includes(nativeId),
+    proofKey: () => opts.proofKey ?? null
   })
   close = s.close
   return { port: s.port, events }
@@ -273,17 +278,52 @@ describe('POST /agent/antigravity/<token>/<event>', () => {
   })
 
   // T545 E4: the script proves a reply came from this bridge by the nonce it sent (agent-reply-proof).
+  // Copilot's reads the nonce back; Antigravity's reads a keyed hash of it (below, T545 E8).
   const NONCE = '0123456789abcdef0123456789abcdef'
 
   it('echoes a well-formed nonce on every /agent/ answer, gate or not', async () => {
     const { port } = await server({})
     const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
-    const gate = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, h)
+    const gate = await post(port, `/agent/copilot/${TOKEN}/PreToolUse`, preToolUse, h)
     expect(gate).toMatchObject({ text: '{}', reply: NONCE })
-    const obs = await post(port, `/agent/antigravity/${TOKEN}/PostToolUse`, preToolUse, h)
+    const obs = await post(port, `/agent/copilot/${TOKEN}/PostToolUse`, preToolUse, h)
     expect(obs.reply).toBe(NONCE)
-    const unattributed = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, {}, h)
+    const unattributed = await post(port, `/agent/copilot/${TOKEN}/PreToolUse`, {}, h)
     expect(unattributed).toMatchObject({ text: '{}', reply: NONCE })
+  })
+
+  // T545 E8: the token is in the URL, so an answer that only needs the token or the nonce proves
+  // nothing. The keyed client's proof needs the proof key, which no request carries.
+  const KEY = '0f'.repeat(32)
+  const mac = createHmac('sha256', Buffer.from(KEY, 'hex')).update(NONCE).digest('hex')
+
+  it('answers a client with a keyed proof with HMAC-SHA256 of the nonce, gate or not', async () => {
+    const { port } = await server({ proofKey: KEY })
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    for (const [event, body] of [
+      ['PreToolUse', preToolUse],
+      ['PostToolUse', preToolUse],
+      ['PreToolUse', {}]
+    ] as const) {
+      const r = await post(port, `/agent/antigravity/${TOKEN}/${event}`, body, h)
+      expect(r.reply).toBe(mac)
+    }
+    // Copilot's answer is as it was.
+    expect((await post(port, `/agent/copilot/${TOKEN}/PreToolUse`, preToolUse, h)).reply).toBe(
+      NONCE
+    )
+  })
+
+  it('a keyed client gets no proof while there is no key, or for a malformed nonce', async () => {
+    const none = await server({ proofKey: null })
+    const h = { [AGENT_REPLY_NONCE_HEADER]: NONCE }
+    const r = await post(none.port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, h)
+    expect(r.reply).toBeUndefined()
+    await close!()
+    const some = await server({ proofKey: KEY })
+    const bad = { [AGENT_REPLY_NONCE_HEADER]: 'abc' }
+    const s = await post(some.port, `/agent/antigravity/${TOKEN}/PreToolUse`, preToolUse, bad)
+    expect(s.reply).toBeUndefined()
   })
 
   it('echoes nothing for a malformed nonce, a refused token, an unknown provider or the /hook route', async () => {
@@ -318,5 +358,153 @@ describe('POST /agent/antigravity/<token>/<event>', () => {
     expect(a.text).toBe('{}')
     expect(b.text).toBe('{}')
     expect(events.filter((e) => e.event === 'PreToolUse')).toHaveLength(2)
+  })
+})
+
+/** T545 E6: a body the adapter cannot read gets the adapter's reply, and reaches nothing else. */
+describe('a body the adapter cannot read', () => {
+  const FORCE_ASK = '{"decision":"force_ask"}'
+
+  async function strict(opts: { unreadable?: boolean }): Promise<{
+    port: number
+    events: BridgeEvent[]
+    askOperator: ReturnType<typeof vi.fn>
+    normalizeHook: ReturnType<typeof vi.fn>
+  }> {
+    const events: BridgeEvent[] = []
+    const askOperator = vi.fn(async () => ({ permissionDecision: 'allow' as const, by: 'test' }))
+    const normalizeHook = vi.fn(() => null)
+    const s = await startHookServer((ev) => events.push(ev), TOKEN, {
+      agentHooks: () => ({
+        normalizeHook,
+        serializeDecision: serializeAntigravityDecision,
+        ...(opts.unreadable === false
+          ? {}
+          : {
+              unreadableReply: (event: string) => (event === 'PreToolUse' ? FORCE_ASK : null)
+            })
+      }),
+      askOperator
+    })
+    close = s.close
+    return { port: s.port, events, askOperator, normalizeHook }
+  }
+
+  function postRaw(port: number, path: string, data: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port,
+          path,
+          method: 'POST',
+          headers: { 'content-length': Buffer.byteLength(data) }
+        },
+        (res) => {
+          let text = ''
+          res.on('data', (c) => (text += c))
+          res.on('end', () => resolve(text))
+        }
+      )
+      req.on('error', reject)
+      req.end(data)
+    })
+  }
+
+  it('answers the gate with the adapter reply, asks nobody, and ingests nothing', async () => {
+    const { port, events, askOperator } = await strict({})
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, { event: {} })
+    expect(r).toEqual({ status: 200, text: FORCE_ASK })
+    expect(askOperator).not.toHaveBeenCalled()
+    expect(events).toEqual([])
+  })
+
+  it('an event the adapter gives no reply for is answered {}', async () => {
+    const { port } = await strict({})
+    expect((await post(port, `/agent/antigravity/${TOKEN}/Stop`, { event: {} })).text).toBe('{}')
+  })
+
+  it('without unreadableReply the answer stays {} (Claude and Copilot do not change)', async () => {
+    const { port, askOperator } = await strict({ unreadable: false })
+    expect((await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, {})).text).toBe('{}')
+    expect(askOperator).not.toHaveBeenCalled()
+  })
+
+  it('a body that is not JSON is told to the adapter as an empty one', async () => {
+    const { port, askOperator, normalizeHook } = await strict({})
+    const text = await postRaw(port, `/agent/antigravity/${TOKEN}/PreToolUse`, '{"harnuRow": nope')
+    expect(text).toBe(FORCE_ASK)
+    expect(normalizeHook).toHaveBeenCalledWith('PreToolUse', {})
+    expect(askOperator).not.toHaveBeenCalled()
+  })
+
+  it('a JSON body that is not an object is told the same way', async () => {
+    const { port, normalizeHook } = await strict({})
+    expect(await postRaw(port, `/agent/antigravity/${TOKEN}/PreToolUse`, '[1]')).toBe(FORCE_ASK)
+    expect(normalizeHook).toHaveBeenCalledWith('PreToolUse', {})
+  })
+})
+
+// T545 E8: a hook that is not a gate can carry data back (Antigravity's `SessionStart`).
+describe('a reply to an event that is not a gate', () => {
+  const REPLY = '{"injectSteps":[]}'
+  const BODY = { harnuRow: 'row-1', event: { conversationId: ID } }
+
+  async function replying(replyTo?: HookSource['replyTo']): Promise<{
+    port: number
+    events: BridgeEvent[]
+    askOperator: ReturnType<typeof vi.fn>
+  }> {
+    const events: BridgeEvent[] = []
+    const askOperator = vi.fn(async () => ({ permissionDecision: 'allow' as const, by: 'test' }))
+    const s = await startHookServer((ev) => events.push(ev), TOKEN, {
+      agentHooks: () => ({ ...agyHooks, ...(replyTo ? { replyTo } : {}) }),
+      askOperator
+    })
+    close = s.close
+    return { port: s.port, events, askOperator }
+  }
+
+  const sessionStart = `/agent/antigravity/${TOKEN}/SessionStart`
+
+  it("answers with the adapter's reply, after the event is observed, and asks nobody", async () => {
+    const seen: number[] = []
+    const events: BridgeEvent[] = []
+    const replyTo = vi.fn(() => (seen.push(events.length), REPLY))
+    const s = await startHookServer((ev) => events.push(ev), TOKEN, {
+      agentHooks: () => ({ ...agyHooks, replyTo }),
+      askOperator: async () => null
+    })
+    close = s.close
+    expect(await post(s.port, sessionStart, BODY)).toEqual({ status: 200, text: REPLY })
+    expect(replyTo).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'SessionStart', harnuSessionId: 'row-1' })
+    )
+    expect(seen).toEqual([1])
+    expect(events[0]).toMatchObject({ harnuSessionId: 'row-1', event: 'SessionStart' })
+  })
+
+  it('a null reply answers {}', async () => {
+    const { port } = await replying(() => null)
+    expect((await post(port, sessionStart, BODY)).text).toBe('{}')
+  })
+
+  it('without replyTo the answer stays {} (Claude and Copilot do not change)', async () => {
+    const { port, askOperator } = await replying()
+    expect((await post(port, sessionStart, BODY)).text).toBe('{}')
+    expect(askOperator).not.toHaveBeenCalled()
+  })
+
+  it('a gate is never answered by replyTo: it goes to the operator', async () => {
+    const replyTo = vi.fn(() => REPLY)
+    const { port, askOperator } = await replying(replyTo)
+    const body = {
+      harnuRow: 'row-1',
+      event: { conversationId: ID, toolCall: { name: 'run_command', args: {} } }
+    }
+    const r = await post(port, `/agent/antigravity/${TOKEN}/PreToolUse`, body)
+    expect(r.text).toBe('{"decision":"auto_approve"}')
+    expect(askOperator).toHaveBeenCalledTimes(1)
+    expect(replyTo).not.toHaveBeenCalled()
   })
 })

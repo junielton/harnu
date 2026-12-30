@@ -5,8 +5,9 @@ Harnu end to end. It is the evidence for the main plan's criterion "An Antigravi
 to end on Windows" (`docs/plans/2026-12-12-T545-E-antigravity-adapter.md`, D-13). Until it passes,
 Harnu's docs and its Settings → Clients row say Antigravity has not been checked on Windows.
 
-**Run it only once the E10 pull request has merged** (`docs/plans/2026-12-21-T545-E10-antigravity-measure-windows.md`):
-it checks the Windows code that unit adds.
+**Run it only once the T545 E10 work has merged** into `integration/T545-track-d` or `main`
+(`docs/plans/2026-12-21-T545-E10-antigravity-measure-windows.md`): it checks the Windows code that
+unit adds.
 
 You do not need to know how the Windows support was built. Run the items in order, tick each box, and
 send back what each item asks for. An item that does not behave as written is a finding, not a
@@ -24,18 +25,28 @@ PowerShell hook against a local server).
    when `HOME` is set (Git Bash sets it). Item W-4 checks it.
 3. **The hook.** On Windows, `agy` runs a hook command through `cmd.exe`, and `cmd.exe` cannot run
    the `.sh` script Harnu uses elsewhere. So Harnu's group runs
-   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "…\harnu-hook.ps1" <Event>`.
+   `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "…\harnu-hook.ps1" <Event>`
+   (under your `%SystemRoot%`; never a bare `powershell`, which `cmd.exe` would look for in the current
+   folder first).
    Several things are unverified:
    - that `agy` on Windows loads the global `hooks.json` at all;
    - that it passes the event JSON to that command's stdin;
-   - that PowerShell reaches `127.0.0.1` with no proxy in the way.
+   - that PowerShell reaches `127.0.0.1` with no proxy in the way;
+   - in which folder `agy` starts a hook (on macOS it is the folder of `hooks.json`).
 
    Items W-5 to W-8 check them.
 
-4. **Text that is not ASCII.** Windows PowerShell reads stdin in the console's code page unless told
-   otherwise. The script switches to UTF-8. Item W-8 checks it.
+4. **Text that is not ASCII.** Windows PowerShell reads stdin as text in the console's code page
+   unless told otherwise. The script passes the event and the reply through as bytes, never as
+   console text. Items W-8 and W-9 check it.
 5. **Folder matching.** Harnu compares a conversation's folder ignoring case and slash direction on
    Windows. Item W-5 uses a folder with a space in its path.
+6. **Who can read the proof key.** Harnu writes the secret behind each approval's proof to
+   `hook-proof-key` in its data folder. On macOS and Linux only you can read that file. Windows has no
+   such file mode: the file gets its folder's permissions, and Harnu does not change them. Item W-4
+   records them.
+7. **A `%` in your user folder's name.** `cmd.exe` cannot pass such a path, so Harnu writes no hook
+   group at all, and Settings → Clients shows the group as missing.
 
 ## This check touches your real Antigravity folder
 
@@ -75,7 +86,7 @@ Keep this PowerShell window open for the whole check. Every command below runs i
 ```powershell
 git clone https://github.com/junielton/harnu.git
 cd harnu
-git checkout integration/T545-track-d
+git checkout integration/T545-track-d   # or main, once the whole track has merged there
 npm ci
 npm run build:unpack
 ```
@@ -114,7 +125,10 @@ Start Harnu with its own scratch data, so your usual Harnu (if any) is not touch
       If it says Not installed, Harnu did not find the binary: send the W-2 output.
 - [ ] Turn the Antigravity CLI switch on. Quit Harnu and start it again the same way.
 - [ ] Settings → Clients still shows Antigravity CLI on, with the line "Harnu keeps one hook group,
-      harnu, in ~\.gemini\config\hooks.json." If it shows another line instead, send its exact text.
+      harnu, in ~\.gemini\config\hooks.json." For a few seconds after the start it may read
+      "Checking that Harnu's hook runs." If it settles on any other line, send its exact text. The
+      normal line means Harnu ran its script once with Windows PowerShell and got `{}` back. It does
+      not test `agy`, `cmd.exe` or the connection to Harnu: W-5 to W-7 do.
 
 ## W-4 Harnu's hook group is in Antigravity's file
 
@@ -122,11 +136,17 @@ Start Harnu with its own scratch data, so your usual Harnu (if any) is not touch
 Get-Content "$env:USERPROFILE\.gemini\config\hooks.json"
 ```
 
-- [ ] The file has a `"harnu"` key. Each command in it starts with
-      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` and ends with an event
-      name such as `PreToolUse`.
+- [ ] The file has a `"harnu"` key. Each command in it starts with the full path of Windows
+      PowerShell, `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` (the file shows each
+      backslash twice), followed by `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`, the
+      path of `harnu-hook.ps1` in quotes, and an event name such as `PreToolUse`.
 
-Send back: the `"harnu"` part of the file. This checks unverified items 2 and 3.
+- [ ] Run `icacls "$env:TEMP\harnu-win-check\hook-proof-key"`. It names your account, `SYSTEM` and
+      `Administrators`, and no other account or group. (An installed Harnu keeps the file in
+      `%APPDATA%` instead; this check uses its own data folder, set in W-3.)
+
+Send back: the `"harnu"` part of the file and the `icacls` output. This checks unverified items 2, 3
+and 6. **Never send the key file itself or print what is in it.**
 
 ## W-5 Start an Antigravity session
 
@@ -135,13 +155,33 @@ New-Item -ItemType Directory -Force "$env:TEMP\agy check folder" | Out-Null
 ```
 
 - [ ] Add the folder `%TEMP%\agy check folder` in Harnu (sidebar, **Add folder**).
+- [ ] Before you start the session, so that `agy` reads it, record the folder a hook starts in. These lines add a second, temporary
+      group to `hooks.json`, next to Harnu's, and keep a copy of the file:
+
+  ```powershell
+  $hooks = "$env:USERPROFILE\.gemini\config\hooks.json"
+  Copy-Item $hooks "$env:TEMP\harnu-win-check\hooks.before-cwd.json"
+  $json = [System.IO.File]::ReadAllText($hooks) | ConvertFrom-Json
+  $probe = @{ type = 'command'; command = 'cd > "%TEMP%\harnu-hook-cwd.txt" & echo {}'; timeout = 10 }
+  $json | Add-Member -NotePropertyName cwdprobe -NotePropertyValue @{ PreInvocation = @($probe) }
+  [System.IO.File]::WriteAllText($hooks, ($json | ConvertTo-Json -Depth 10))
+  ```
+
 - [ ] On its tab strip, **+** → **New session**, and pick **Antigravity CLI** in the client picker.
 - [ ] Antigravity asks whether to trust the folder; answer yes.
 - [ ] Type the first prompt, `Say hello and nothing else.` Within about 10 seconds of pressing
       Enter, the row's dot in the sidebar turns to working and then idle. It is not dashed ("no
       signal").
 
-Send back: a screenshot of the sidebar row.
+- [ ] Read the folder the hook started in, then put the file back:
+
+  ```powershell
+  Get-Content "$env:TEMP\harnu-hook-cwd.txt"
+  Copy-Item "$env:TEMP\harnu-win-check\hooks.before-cwd.json" $hooks -Force
+  ```
+
+Send back: a screenshot of the sidebar row, and the line from `harnu-hook-cwd.txt` (expected:
+`…\.gemini\config`; if it is the session's folder, say so).
 
 ## W-6 Approvals reach the Inbox; allow and deny
 

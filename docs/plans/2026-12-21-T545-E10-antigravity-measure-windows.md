@@ -33,6 +33,16 @@ One difference from Copilot: Antigravity's hook must **print** its deny and exit
 | E10-2 | The size of the Antigravity part of the reference fleet.                                                        | **Not asked: the main plan settles it** ("D8 D-3's worst case"). `antigravitySessions: 10_000` conversations Harnu has bound, `antigravityLive: 15`.                                                                                                                                                                                                                                                                                                      |
 | —     | The hands-on Windows run, and the flag lift.                                                                    | **Out of this unit**, by the operator's request. The checklist is written here; someone with a Windows machine runs it later. The flag lift is the operator's decision, in its own PR.                                                                                                                                                                                                                                                                    |
 
+**Amendment to E10-1 (2026-12-22, leader's delta 1 to step stp-5).** The group's command names
+Windows PowerShell by its full path, `<SystemRoot>\System32\WindowsPowerShell\v1.0\powershell.exe`,
+with the same arguments; the program is unchanged, only how it is found. **Why:** `cmd.exe` looks in
+the current folder before `PATH`, so if `agy` on Windows started a hook in the workspace (unverified),
+a bare `powershell` could run a project's own file, which could print an allow. The path is resolved
+when the group is written, not left as `%SystemRoot%`, because an unset variable stays in the line as a
+relative folder name. It is unquoted (`cmd /c` mangles a line that starts with a quote and holds more),
+so a `SystemRoot` that is missing, not on a drive, or holding a space or a `cmd.exe` sign writes no
+group, with a log line. Where Task 4 below says `powershell …`, read the full path.
+
 ## Global Constraints
 
 - Branch `feat/T545-E10-antigravity-measure-windows`, cut from `origin/integration/T545-track-d` after E6 and E8 have merged into it (the main plan's ordering), PR base `integration/T545-track-d`. Rebase, never merge. Never merge the PR.

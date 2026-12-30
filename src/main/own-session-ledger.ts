@@ -16,13 +16,21 @@
  */
 import { promises as nodeFs } from 'node:fs'
 import { dirname } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ProviderId } from '../shared/agent-adapter'
+import { adapterOwner, withOwner } from './monitor/stall-owner'
 import type { RoutedEvent } from './adapter-router'
 
 /** The file's name under Harnu's data folder. */
 export const OWN_LEDGER_FILE = 'own-sessions.json'
 /** The most entries kept per client: the router's own binding cap. */
 export const OWN_LEDGER_CAP = 4096
+/**
+ * The boot check asks about this many conversations at once, then pauses so the event loop goes idle
+ * (P1): the cap's worth in one go held the main thread 79 ms on a CI machine.
+ */
+const CHECK_BATCH = 500
+const CHECK_GAP_MS = 8
 
 export interface OwnSessionEntry {
   nativeId: string
@@ -130,6 +138,20 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
       logOnce(`[own-sessions] could not read ${file}, keeping it: ${(err as Error).message}`)
       return
     }
+    // One file holds every client, so its owner names no adapter.
+    if (withOwner('ledger:own-sessions.load', 'job', () => absorb(text))) return
+    const aside = `${file}.broken-${now().toString(36)}`
+    try {
+      await fs.rename(file, aside)
+      logOnce(`[own-sessions] ${file} is not a ledger: moved to ${aside}, starting empty`)
+    } catch (err) {
+      unread = true
+      logOnce(`[own-sessions] ${file} is not a ledger, keeping it: ${(err as Error).message}`)
+    }
+  }
+
+  /** Put the file's text in the tables, under what this run already noted. False: not a ledger. */
+  function absorb(text: string): boolean {
     let parsed: { providers?: Record<string, unknown> } | null = null
     try {
       parsed = JSON.parse(text) as { providers?: Record<string, unknown> }
@@ -137,17 +159,7 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
       parsed = null
     }
     const providers = parsed?.providers
-    if (!providers || typeof providers !== 'object') {
-      const aside = `${file}.broken-${now().toString(36)}`
-      try {
-        await fs.rename(file, aside)
-        logOnce(`[own-sessions] ${file} is not a ledger: moved to ${aside}, starting empty`)
-      } catch (err) {
-        unread = true
-        logOnce(`[own-sessions] ${file} is not a ledger, keeping it: ${(err as Error).message}`)
-      }
-      return
-    }
+    if (!providers || typeof providers !== 'object') return false
     const noted = [...byProvider].map(([p, t]) => [p, [...t.values()]] as const)
     for (const [p, list] of Object.entries(providers)) {
       if (!deps.ownOnly(p) || !Array.isArray(list)) continue
@@ -156,6 +168,7 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
       }
     }
     for (const [p, list] of noted) for (const e of list) put(p, e)
+    return true
   }
 
   function logOnce(line: string): void {
@@ -164,7 +177,7 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     log(line)
   }
 
-  async function writeNow(file: string): Promise<void> {
+  async function writeNow(file: string, provider: ProviderId): Promise<void> {
     dirty = false
     // A file that could not be read at load may hold earlier rows: read it now, or leave it alone.
     if (unread) await readIn(file)
@@ -172,7 +185,9 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
     try {
       await fs.mkdir(dirname(file), { recursive: true })
-      await fs.writeFile(tmp, serialize(), { mode: 0o600 })
+      // The save's synchronous work, named (P9) after the client whose change queued it.
+      const text = withOwner(adapterOwner(provider, 'ledger-save'), 'job', serialize)
+      await fs.writeFile(tmp, text, { mode: 0o600 })
       await fs.rename(tmp, file)
     } catch (err) {
       await fs.rm(tmp, { force: true }).catch(() => undefined)
@@ -180,12 +195,12 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     }
   }
 
-  function save(): void {
+  function save(provider: ProviderId): void {
     const file = deps.file
     if (!file || dirty) return
     dirty = true
     // One write at a time; notes that land while one runs ride the next.
-    writing = writing.then(() => writeNow(file))
+    writing = writing.then(() => writeNow(file, provider))
   }
 
   return {
@@ -195,26 +210,38 @@ export function createOwnSessionLedger(deps: OwnSessionLedgerDeps): OwnSessionLe
     note(provider, nativeId, cwd) {
       if (!deps.ownOnly(provider)) return
       put(provider, { nativeId, cwd, boundAt: now() })
-      save()
+      save(provider)
     },
     ids: (provider) => new Set(byProvider.get(provider)?.keys() ?? []),
     entries: (provider) => [...(byProvider.get(provider)?.values() ?? [])].map((e) => ({ ...e })),
     async prune(provider, exists) {
       const t = byProvider.get(provider)
       if (!t || t.size === 0) return 0
-      const gone: string[] = []
-      await Promise.all(
-        [...t.keys()].map(async (id) => {
-          try {
-            if ((await exists(id)) === false) gone.push(id)
-          } catch {
-            // Could not check: keep it.
-          }
-        })
-      )
-      for (const id of gone) t.delete(id)
-      if (gone.length > 0) save()
-      return gone.length
+      const kept = [...t.values()]
+      const gone: OwnSessionEntry[] = []
+      for (let at = 0; at < kept.length; at += CHECK_BATCH) {
+        if (at > 0) await sleep(CHECK_GAP_MS)
+        // Issuing a batch of checks is the synchronous work here (P9).
+        const checks = withOwner(adapterOwner(provider, 'boot-check'), 'job', () =>
+          kept.slice(at, at + CHECK_BATCH).map(async (e) => {
+            try {
+              if ((await exists(e.nativeId)) === false) gone.push(e)
+            } catch {
+              // Could not check: keep it.
+            }
+          })
+        )
+        await Promise.all(checks)
+      }
+      let dropped = 0
+      for (const e of gone) {
+        // Bound again while the check ran: a new entry, which the answer was not about.
+        if (t.get(e.nativeId) !== e) continue
+        t.delete(e.nativeId)
+        dropped++
+      }
+      if (dropped > 0) save(provider)
+      return dropped
     },
     async flush() {
       // A save queued while one runs rides the next write: wait until nothing new is queued.

@@ -35,6 +35,7 @@ import {
   ANTIGRAVITY_MANIFEST_DEFAULTS,
   ANTIGRAVITY_PROVIDER_ID
 } from './providers/antigravity/adapter'
+import { resolveAntigravityVersion } from './providers/antigravity/cli'
 import {
   defaultAntigravityHookDeps,
   removeAntigravityHooks
@@ -93,10 +94,9 @@ const factories = new Map<ProviderId, Factory>([
       // The real `~/.gemini` and user-data paths are given here and nowhere else (T545 E4).
       make: () => createAntigravityAdapter({ hooks: defaultAntigravityHookDeps() }),
       experimental: true,
-      // Until E7 offers it in Settings → Clients: on only through the environment or settings.json.
-      listedWhenOff: false,
       statics: ANTIGRAVITY_CLIENT_STATICS,
       defaults: ANTIGRAVITY_MANIFEST_DEFAULTS,
+      installedVersion: () => resolveAntigravityVersion(),
       // Only when a marker in Harnu's user data says the group was written (plan D-1).
       onDisabled: () => removeAntigravityHooks(defaultAntigravityHookDeps().markerFile)
     }
@@ -170,6 +170,14 @@ export function mintsSessionIdFor(provider: ProviderId): boolean {
 }
 
 /**
+ * T545 E8: whether `provider` can take Harnu's environment doc at all, by the factory's declared
+ * value. Whether it takes it now is its probed manifest's answer.
+ */
+export function declaresInstructionInjection(provider: ProviderId): boolean {
+  return factories.get(provider)?.defaults.instructionInjection === 'append'
+}
+
+/**
  * T545 E5: where `provider`'s "no signal" deadline starts (ADR-0028 §5). Like {@link mintsSessionIdFor}
  * it is a fact about how the client starts, not its version, so the factory's declared value answers
  * from the first launch, before any probe. `launch` for an unknown provider.
@@ -229,12 +237,25 @@ export function warmProviderManifests(delayMs = MANIFEST_WARM_DELAY_MS): () => v
  */
 export async function probeManifest(provider: ProviderId): Promise<CapabilityManifest> {
   const manifest = await adapterFor(provider).probe()
+  recordManifest(provider, manifest)
+  return manifest
+}
+
+/**
+ * Keep `manifest` as what `provider` declares now. Synchronous, for an adapter whose manifest changed
+ * on its own (T545 E6): the next approval gate reads it.
+ */
+export function recordManifest(provider: ProviderId, manifest: CapabilityManifest): void {
   const before = probed.get(provider)
   probed.set(provider, manifest)
   if (before === undefined || JSON.stringify(before) !== JSON.stringify(manifest)) {
     notifyClientsChanged()
   }
-  return manifest
+}
+
+/** An adapter says its own row changed (T545 E7, `AdapterContext.clientChanged`). */
+export function clientChanged(): void {
+  notifyClientsChanged()
 }
 
 /** Tell the listeners that what {@link clientInfos} reports changed. */
@@ -298,10 +319,13 @@ export function clientInfos(): ClientInfo[] {
       ...f.statics,
       experimental: f.experimental,
       enabled,
+      unverifiedHere: f.statics.unverifiedPlatforms?.includes(process.platform) ?? false,
       enabledAfterRestart: !f.experimental || isClientEnabledAfterRestart(provider),
       installed: manifest ? manifest.cliVersion !== null : checked ? version !== null : null,
       cliVersion: manifest ? manifest.cliVersion : version,
-      manifest: described
+      manifest: described,
+      // Only an adapter already built has read anything: none is built to answer this (D-2).
+      hookFile: enabled ? (adapters.get(provider)?.hookFile?.() ?? null) : null
     }
   })
 }

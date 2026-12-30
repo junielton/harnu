@@ -6,8 +6,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  kept: null as { receivesMessages: boolean } | null,
-  probed: { receivesMessages: true } as { receivesMessages: boolean },
+  kept: null as { receivesMessages?: boolean; instructionInjection?: string } | null,
+  probed: { receivesMessages: true } as {
+    receivesMessages?: boolean
+    instructionInjection?: string
+  },
   probes: 0,
   failProbe: false
 }))
@@ -22,7 +25,7 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
   }
 }))
 
-import { manifestReceivesMessages } from '../src/main/agent-launch'
+import { manifestInjectsInstructions, manifestReceivesMessages } from '../src/main/agent-launch'
 
 beforeEach(() => {
   h.kept = null
@@ -52,5 +55,27 @@ describe('manifestReceivesMessages', () => {
   it('a probe that fails answers false, never throws', async () => {
     h.failProbe = true
     expect(await manifestReceivesMessages('copilot')).toBe(false)
+  })
+})
+
+// T545 E8: the environment doc is decided from a fresh probe (`agent-launch-instructions.test.ts`
+// covers it through the default deps).
+describe('manifestInjectsInstructions', () => {
+  it("is true only for 'append', whatever the kept manifest says", async () => {
+    for (const [value, expected] of [
+      ['append', true],
+      ['replace', false],
+      ['none', false]
+    ] as const) {
+      h.kept = { instructionInjection: value === 'append' ? 'none' : 'append' }
+      h.probed = { instructionInjection: value }
+      expect(await manifestInjectsInstructions('antigravity')).toBe(expected)
+    }
+    expect(h.probes).toBe(3)
+  })
+
+  it('a probe that fails answers false, never throws', async () => {
+    h.failProbe = true
+    expect(await manifestInjectsInstructions('antigravity')).toBe(false)
   })
 })

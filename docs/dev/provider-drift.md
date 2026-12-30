@@ -172,8 +172,8 @@ no switch to stop it (E0, P-13), and its help lists neither hooks nor settings k
   Those pins are A6 checks 5 to 8 and 12, the E0 fail-open matrix and reply table, and the
   missing `SessionStart` on resume. `tests/antigravity-contract.test.ts` checks the declared usage
   against `surface.json`, and checks that the snapshot is exactly what the committed help pages in
-  `tests/fixtures/antigravity/1.5.30/` parse to. Each declared hook event has a scrubbed payload
-  there too.
+  `tests/fixtures/antigravity/1.6.2/` parse to. Each declared hook event has a scrubbed payload,
+  recorded on 1.5.30, in `tests/fixtures/antigravity/1.5.30/hooks/`.
 - **Watcher (plan D-9).** The `probe-antigravity` job downloads the vendor's installer script
   (`https://antigravity.google/cli/install.sh`, from the vendor README; the vendor publishes no
   checksum). It hashes the script first, then runs it under a scratch `HOME` with `--dir

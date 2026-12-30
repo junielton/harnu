@@ -128,6 +128,8 @@ A Claude session working inside Harnu can create an automation itself, without a
 
 With the GitHub Copilot CLI turned on in **Settings → Clients**, a session can create an automation that runs on Copilot instead of Claude Code, or move one there. The dialog has no client choice yet, so today such an automation always comes from a session (see [Agent control](agent-control.md#creating-an-automation)). You can still tell it apart: its row ends with a small robot icon, and its **Runs on** line names the client ("auto on Copilot CLI, up to 5 minutes").
 
+**Antigravity CLI cannot run an automation.** Creating one on it, or moving one there, is refused with **HEADLESS_NOT_SUPPORTED**: "Antigravity CLI cannot run an automation: Harnu has no headless run for it." Nothing is saved.
+
 What an automation on Copilot can and cannot do:
 
 - **Read only.** Copilot runs it under its own exact list of read-only tools: viewing, searching and listing files, skills, and fetching web pages only if you ticked **Read pages on the web**. It also gets the same Harnu read tools as a Claude automation. One that may make changes is refused on Copilot.

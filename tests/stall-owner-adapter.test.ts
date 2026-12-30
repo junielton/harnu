@@ -21,12 +21,19 @@ vi.mock('../src/main/providers/copilot/headless-output', async (importOriginal) 
 
 import { adapterOwner, spans } from '../src/main/monitor/stall-owner'
 import { refreshProviderSessions } from '../src/main/adapter-sessions'
-import { startHookServer } from '../src/main/hook-bridge'
 import {
   normalizeCopilotHook,
   serializeCopilotDecision
 } from '../src/main/providers/copilot/hook-events'
 import { createCopilotAdapter } from '../src/main/providers/copilot/adapter'
+import { routeAgentHook, startHookServer } from '../src/main/hook-bridge'
+import { createAntigravityAdapter } from '../src/main/providers/antigravity/adapter'
+import { rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createOwnSessionLedger } from '../src/main/own-session-ledger'
+import { mkRealTmp, realTmpdir } from './helpers/tmp'
+import { normalizeAntigravityHook } from '../src/main/providers/antigravity/hook-events'
+import { listAntigravitySessions } from '../src/main/providers/antigravity/session-store'
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
 import { ALL_OFF_MANIFEST } from '../src/shared/capability-gates'
 
@@ -115,5 +122,135 @@ describe('Copilot work runs under adapter owners', () => {
     const t0 = performance.now()
     adapter.parseHeadlessOutput?.('')
     expect(ownerSince(t0)).toBe('adapter:copilot.headless-parse')
+  })
+})
+
+describe('Antigravity work runs under adapter owners (T545 E10)', () => {
+  it('its own listing work is adapter:antigravity.list', async () => {
+    const t0 = performance.now()
+    // `limit` is read while the page is cut: inside the listing's synchronous segment.
+    await listAntigravitySessions(realTmpdir(), [{ nativeId: ID, cwd: '/work/w', boundAt: 1 }], {
+      get limit() {
+        busy(30)
+        return 10
+      }
+    })
+    expect(ownerSince(t0)).toBe('adapter:antigravity.list')
+  })
+
+  it('a hook on the provider route is adapter:antigravity.hook:<event>', () => {
+    const t0 = performance.now()
+    const handled = routeAgentHook(
+      'antigravity',
+      'PreToolUse',
+      JSON.stringify({
+        harnuRow: 'synthetic-1',
+        event: {
+          conversationId: ID,
+          workspacePaths: ['/work/example-web'],
+          toolCall: { name: 'run_command', args: { CommandLine: 'ls' } }
+        }
+      }),
+      { normalizeHook: normalizeAntigravityHook },
+      () => busy(30)
+    )
+    expect(handled).not.toBeNull()
+    expect(ownerSince(t0)).toBe('adapter:antigravity.hook:PreToolUse')
+  })
+
+  it('building a launch is adapter:antigravity.launch', async () => {
+    const adapter = createAntigravityAdapter({
+      resolveCommand: async () => '/usr/local/bin/agy',
+      prober: {
+        resolveCommand: async () => '/usr/local/bin/agy',
+        stamp: async () => null,
+        readVersion: async () => null,
+        runHelp: async () => '',
+        store: { read: async () => null, write: async () => {} }
+      },
+      log: () => {}
+    })
+    let t0 = 0
+    await adapter.launch({
+      harnuSessionId: 'synthetic-1' as never,
+      cwd: '/work/example-web',
+      // Read while the argv is built: the launch's own synchronous work, after the probe.
+      get prompt() {
+        if (!t0) {
+          t0 = performance.now()
+          busy(30)
+        }
+        return 'hello'
+      }
+    } as never)
+    expect(ownerSince(t0)).toBe('adapter:antigravity.launch')
+  })
+})
+
+describe('the own-session ledger runs under owners (T545 E10)', () => {
+  /** Spin inside the `JSON` call that handles the ledger's document, on either side of the disk. */
+  function slowLedgerJson(method: 'parse' | 'stringify'): () => void {
+    const real = JSON[method] as (...args: unknown[]) => unknown
+    const spy = vi.spyOn(JSON, method).mockImplementation(((...args: unknown[]) => {
+      const doc = method === 'parse' ? real(...args) : args[0]
+      if (doc && typeof doc === 'object' && 'providers' in doc) busy(30)
+      return method === 'parse' ? doc : real(...args)
+    }) as never)
+    return () => spy.mockRestore()
+  }
+
+  async function withLedgerFile(run: (file: string) => Promise<void>): Promise<void> {
+    const dir = mkRealTmp('ledger-owner-')
+    try {
+      await run(join(dir, 'own-sessions.json'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  // Two clients, so the label can only come from the provider the ledger was handed.
+  for (const provider of ['antigravity', 'copilot']) {
+    it(`the boot check of ${provider} is adapter:${provider}.boot-check`, async () => {
+      const ledger = createOwnSessionLedger({ ownOnly: () => true })
+      ledger.note(provider, ID, '/work/w')
+      const t0 = performance.now()
+      await ledger.prune(provider, () => {
+        busy(30)
+        return Promise.resolve(true)
+      })
+      expect(ownerSince(t0)).toBe(`adapter:${provider}.boot-check`)
+    })
+
+    it(`writing what ${provider} added is adapter:${provider}.ledger-save`, async () => {
+      await withLedgerFile(async (file) => {
+        const ledger = createOwnSessionLedger({ file, ownOnly: () => true })
+        const restore = slowLedgerJson('stringify')
+        const t0 = performance.now()
+        try {
+          ledger.note(provider, ID, '/work/w')
+          await ledger.flush()
+          expect(ownerSince(t0)).toBe(`adapter:${provider}.ledger-save`)
+        } finally {
+          restore()
+        }
+      })
+    })
+  }
+
+  it('reading the file, which holds every client, is ledger:own-sessions.load', async () => {
+    await withLedgerFile(async (file) => {
+      const entry = { nativeId: ID, cwd: '/work/w', boundAt: 1 }
+      await writeFile(file, JSON.stringify({ version: 1, providers: { antigravity: [entry] } }))
+      const ledger = createOwnSessionLedger({ file, ownOnly: () => true })
+      const restore = slowLedgerJson('parse')
+      const t0 = performance.now()
+      try {
+        await ledger.load()
+        expect(ledger.ids('antigravity').size).toBe(1)
+        expect(ownerSince(t0)).toBe('ledger:own-sessions.load')
+      } finally {
+        restore()
+      }
+    })
   })
 })

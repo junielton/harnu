@@ -183,6 +183,61 @@ describe('resolveAgentLaunch', () => {
     })
   })
 
+  describe("Harnu's environment doc (T545 E8)", () => {
+    const ID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const sent = async (
+      over: Partial<AgentLaunchDeps>,
+      opts: { doc?: string; resumeNativeId?: string }
+    ): Promise<{ op: string; req: LaunchRequest; reads: number }> => {
+      const d = deps(over)
+      let reads = 0
+      const { doc, ...rest } = opts
+      await resolveAgentLaunch(
+        {
+          provider: 'copilot',
+          cwd: '/w',
+          harnuSessionId: 'h',
+          ...rest,
+          ...(doc !== undefined ? { instructions: () => (reads++, doc) } : {})
+        },
+        d
+      )
+      return { ...d.calls[0]!, reads }
+    }
+
+    it('is read once and forwarded to a client that injects instructions', async () => {
+      const asked: string[] = []
+      const call = await sent({ injectsInstructions: (p) => (asked.push(p), true) }, { doc: 'DOC' })
+      expect(call.req.instructions).toBe('DOC')
+      expect(call.reads).toBe(1)
+      expect(asked).toEqual(['copilot'])
+    })
+
+    it.each([
+      ['a client that does not inject them', { injectsInstructions: () => false }],
+      ['nothing saying the client injects them', {}]
+    ])('is neither read nor forwarded for %s', async (_name, over) => {
+      const call = await sent(over, { doc: 'DOC' })
+      expect(call.req).not.toHaveProperty('instructions')
+      expect(call.reads).toBe(0)
+    })
+
+    it('is neither read nor forwarded on a resume', async () => {
+      const call = await sent(
+        { injectsInstructions: () => true },
+        { doc: 'DOC', resumeNativeId: ID }
+      )
+      expect(call.op).toBe('resume')
+      expect(call.req).not.toHaveProperty('instructions')
+      expect(call.reads).toBe(0)
+    })
+
+    it('empty text is not forwarded', async () => {
+      const call = await sent({ injectsInstructions: () => true }, { doc: '' })
+      expect(call.req).not.toHaveProperty('instructions')
+    })
+  })
+
   describe("a client's saved launch defaults (T545 D5)", () => {
     const saved = (
       resolved: Record<string, unknown>,
@@ -296,6 +351,41 @@ describe('resolveAgentLaunch', () => {
     expect(r.hooksDisabledByRepo).toBe(true)
     expect(d.warnings).toHaveLength(1)
     expect(d.warnings[0]).toContain('/w/repo')
+  })
+
+  // The adapter says what a row is as it launches it, and the PTY host takes the launch as the row's
+  // only when this answers: a file read between the two is a turn an older process can end in.
+  it.each([
+    ['launch', undefined],
+    ['resume', '0f8fad5b-d9cb-469f-a165-70867728950e']
+  ])("on a %s, reads the repository's settings before it calls the adapter", async (op, resume) => {
+    const order: string[] = []
+    const d = deps()
+    d.repoDisablesHooks = async () => {
+      order.push('settings')
+      return false
+    }
+    const adapterFor = d.adapterFor
+    d.adapterFor = (p) => {
+      const adapter = adapterFor(p)
+      return {
+        ...adapter,
+        launch: async (req) => (order.push('launch'), adapter.launch(req)),
+        resume: async (req) => (order.push('resume'), adapter.resume!(req))
+      }
+    }
+
+    await resolveAgentLaunch(
+      {
+        provider: 'copilot',
+        cwd: '/w',
+        harnuSessionId: 'h',
+        ...(resume ? { resumeNativeId: resume } : {})
+      },
+      d
+    )
+
+    expect(order).toEqual(['settings', op])
   })
 })
 

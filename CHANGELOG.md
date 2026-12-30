@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
+- **Antigravity CLI (experimental): Harnu does less work with a long list of conversations**, both at start and each time it refreshes the list. A conversation outside the newest 1,000 can take a few minutes to show a new time.
 - **Experimental: a queued message to a Copilot CLI session says what it waits for.** When the session is idle but its prompt can't take the notice, the sending session is now told whether the prompt holds unsent text, can't be read, or is busy, instead of just "unknown".
 - **Experimental: read-only automations on Copilot CLI run in a Copilot home of Harnu's own.** A folder you trusted in Copilot loads that repository's own hooks and MCP servers, commands included, even in a read-only run. Harnu's runs now use a separate Copilot home where no folder is trusted, so none of those load, and the runs no longer show in the sidebar as sessions to resume. Your Copilot sign-in still applies when it is in the system's credential store.
 
@@ -82,13 +83,47 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-22
 
+### Added
+
+- **Antigravity CLI sessions Harnu starts (experimental) now receive a short environment doc** with their first prompt. It is written for Antigravity, not the text Claude Code sessions get: it says the session runs inside Harnu without Harnu's tools, how tool calls wait in Needs you, where project memory is and where to put files you will keep. A resumed Antigravity session does not receive it again. A session that started without it says so when you point at its row.
+
+### Changed
+
+- **Antigravity CLI (experimental) is tested up to 1.6.2.** On that version Settings → Clients and the session's hover no longer say it is untested, and Antigravity's settings can be edited in Harnu again; the setting names themselves were last checked on 1.6.1. A newer version is reported as before.
+
 ### Fixed
 
+- **A folder no longer leaves the sidebar while something runs in it.** Before, removing its worktree, a cleanup, deleting the folder or deleting transcript files by hand could take the row away while its sessions or terminals kept running with no way to reach them. It now stays until they end, and `remove_folder` is refused and names them. Everything still starting counts, also several at once. A launch that fails counts as ended, and a tab put back after a restart counts only once it has started.
+- **An Antigravity CLI session (experimental) that started without Harnu's approval hook keeps saying so.** Before, turning the hook on again made such a session look covered while Harnu never saw its tool calls. Its hover now keeps "approvals are answered in the client" for as long as it runs. To get the hook, close and resume a session you had resumed, or close a new one and start another.
+- **Antigravity CLI (experimental): a long list of conversations no longer holds up the app** each time Harnu refreshes it.
+- **Closing or archiving a session while it is still starting now stops it.** Before, its process could start anyway with no row in the sidebar and run until you quit Harnu.
+- **Restarting a session of another client (experimental) keeps what Harnu knows about it.** If the old process ended after the new one had started, the new session could lose its status and its approval state, or show the old one's.
+- **A program that took Harnu's port can no longer answer for it in an Antigravity CLI session (experimental).** An approval, and the environment doc, now count only with proof made with a secret that Harnu never sends. Without that proof the tool call is denied and no doc is added. A program running as your own user can still read that secret.
+- **Antigravity CLI (experimental) has its Windows code**: Harnu finds `agy` in its Windows install folder, and its approval hook runs under PowerShell. On Windows, Harnu first runs the hook once and takes over approvals only if it answers (a new session waits up to 5 seconds for that), and **Settings → Clients** says why when it does not. It has not been checked on a Windows machine yet, and **Settings → Clients** says so there.
 - **New sessions start fast again when the temp folder is crowded.** Harnu handed Claude Code its session instructions in a file in the system temp folder, and Claude Code reads through that whole folder before it draws anything. On a Mac with over a million files there, a new session stayed blank for 6 seconds or more. The file now lives in Harnu's own data folder, still readable only by you and still deleted when the session ends. Anything a crash leaves behind is cleared the next time Harnu starts.
 - **The boot light goes out on a terminal that started while you were elsewhere.** Coming back to it now ends the light as soon as the screen is painted.
 - **One "Update ready" toast, not a pile of them.** Harnu checks for updates every hour, and each check used to add another copy of the same toast. There is now one per update notice: a newer version replaces the text in the toast already on screen. Two identical passing notices also show as one.
 - **A stray click no longer restarts the app.** Only **Restart now** restarts and only the X dismisses; the rest of the "Update ready" toast does nothing. If you choose **Restart now** and then cancel, the same toast stays.
 - **Toast buttons are lined up and easier to hit.** The action and the X sit on the same line as the toast's title, and both have a larger click area.
+
+## 2026-12-21
+
+### Added
+
+- **Antigravity CLI (experimental) can be picked like Copilot.** It now shows in the New session dialog, the + menu and **Settings → Clients**, with its own launch options (including an **Ask** posture) and a settings tab for the keys Harnu knows. **Settings → Clients** names the hooks file Harnu edits and whether its group is in place. It stays off until you turn it on, and it cannot run an automation. The settings tab is read-only on an Antigravity version Harnu has not tested, also right after Antigravity updates itself.
+
+### Changed
+
+- **Antigravity CLI (experimental): a new version is named.** When Antigravity updates itself to a version Harnu has not tested, Settings → Clients and the session's hover say "tested up to …", Antigravity's settings become read-only in Harnu, and Harnu's hooks keep working.
+- **A hook Harnu cannot read is never allowed.** A tool call of an Antigravity session whose hook Harnu cannot read is asked in Antigravity's own prompt instead of the Approval Inbox. The first hook of any kind that Harnu cannot read from a version raises one Activity notice, which names that session's version and the newest one Harnu was tested with.
+- **Sessions Harnu starts in Antigravity always run standalone**, never inside Antigravity's shared server.
+
+### Fixed
+
+- **A client's settings tab is read-only while its version is unknown.** If Harnu cannot find Antigravity or Copilot, or cannot read its version, the tab says so and nothing is written.
+- **Saving a client's settings changes only the key you edited.** Lists and objects written on one line are no longer spread over several lines, the file keeps its permissions (a `600` file stays `600`, as does its backup) and a symlinked settings file stays a link. Resetting a key keeps the comments around it. A key written twice, or an edit that would not come out as asked, is refused and nothing is written.
+- **A long choice list in Client config is fully visible.** Antigravity's color scheme choices wrap under their label instead of covering it.
+- **Antigravity: extra arguments that would swallow your first prompt are refused**, with a message naming the argument. A flag Harnu sets itself is left out in every form Antigravity reads, `--p` and `--i` included.
 
 ## 2026-12-18
 
