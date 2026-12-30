@@ -294,6 +294,8 @@ export interface AgentAdapter {
    * checked that the id is safe as a file name.
    */
   transcriptPath?(cwd: string, nativeId: string): Promise<string>
+  /** The native ids a process is running now; null when that cannot be told. */
+  liveSessionIds?(): Promise<ReadonlySet<string> | null>
   deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
 }
 
