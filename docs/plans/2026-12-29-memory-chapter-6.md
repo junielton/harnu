@@ -1,7 +1,7 @@
 # Memory chapter 6: build plan
 
 Six specs, 44 slices, 10 waves, at most 6 sessions at once. Mission `mnt-3804f3ee`. The specs are
-`docs/specs/2026-12-29-memory-<name>/spec.md`; all are `status: draft` until the operator approves.
+`docs/specs/2026-12-29-memory-<name>/spec.md`; all are `status: approved` (operator, 2026-12-29), every decision at its default.
 
 | prefix | spec              | prefix | spec         |
 | ------ | ----------------- | ------ | ------------ |
@@ -13,16 +13,19 @@ Six specs, 44 slices, 10 waves, at most 6 sessions at once. Mission `mnt-3804f3e
 
 ## How to run it
 
-- Start when pull request #708 is on `main`; every slice forks from the chapter branch, and the
-  chapter reaches `main` as one pull request.
+- The chapter branch is `docs/memory-chapter-6` (pull request #720). Every slice forks from it, and
+  the chapter reaches `main` as that one pull request. By the operator's word, the build started
+  before pull request #708 is on `main`.
+- A slice comes into the chapter branch after a second session checked it, by rebase, never by a
+  merge commit.
 - A slice may start as soon as what it waits for is merged and no running slice holds one of its
   files. The waves are the shortest full schedule, not a gate.
 - No two slices of a wave share a file (checked against each slice's `files-may-touch`). "Pushed later
   by" says which shared file, or the limit of 6, held a slice back.
 - Hand `E-S-6` the comparison of 2026-12-24 (the main checkout's
   `.harnu/out/memory-vs-ai-memory-final.md`); it commits it.
-- Wave 1 needs no decision. "Decisions first" lists the open decisions to answer before dispatch
-  (`B D-4` is decision D-4 of spec B).
+- "Decisions first" names the decisions a slice builds on (`B D-4` is decision D-4 of spec B). All
+  are answered, at the default.
 - **Shared docs.** No slice edits `CHANGELOG.md`, `docs/harnu-features.md` or `docs/user/`. A slice
   with something to say there adds `docs/plans/memory-chapter-6-fragments/<slice id>.md`, one heading
   per target file. The fragments are tracked; `F-S-6` writes the three targets once and removes them.
