@@ -203,6 +203,11 @@ export const useMemoryStore = defineStore('memory', () => {
     }
   }
 
+  /** Reads again each folder's switch held here: the default they may follow changed. */
+  async function reloadSessionDigests(): Promise<void> {
+    await Promise.all([...digestSwitches.value.keys()].map(loadSessionDigests))
+  }
+
   async function setSessionDigestsEnabled(folder: string, enabled: boolean): Promise<void> {
     keepDigests(folder, await window.api.memorySessionDigestsSet(folder, enabled))
   }
@@ -293,6 +298,7 @@ export const useMemoryStore = defineStore('memory', () => {
     peekSessionDigests,
     digestsUnreadable,
     loadSessionDigests,
+    reloadSessionDigests,
     setSessionDigestsEnabled,
     consolidation,
     loadConsolidation,
