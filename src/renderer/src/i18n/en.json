@@ -816,7 +816,7 @@
       "skip": {
         "has-digest": "{count} already summarized",
         "running": "{count} running or active in the last 5 minutes",
-        "unchecked": "{count} git could not check",
+        "unchecked": "{count} git could not check (try again)",
         "too-short": "{count} too short",
         "off": "{count} with summaries off",
         "busy": "{count} being summarized now"
@@ -5817,7 +5817,7 @@
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the automation resumes by itself within 5 minutes.",
       "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.",
       "memoryImportTitle": "Past sessions added to memory",
-      "memoryImportBody": "Past sessions of {folder} added to its memory: {count}. Open Project memory to read them.",
+      "memoryImportBody": "Past sessions of {folder} added to its memory: {count}. They were added on this computer only, no model read them. Open Project memory to read them.",
       "recordsLostTitle": "Harnu lost track of which sessions agents opened",
       "recordsLost": "Older sessions now resume without Harnu's tools and without the permission flags. A new session has everything.",
       "recordsUnwrittenTitle": "Harnu cannot save which sessions agents opened",
