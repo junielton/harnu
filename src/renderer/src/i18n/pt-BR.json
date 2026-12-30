@@ -781,6 +781,11 @@
       "graph": "grafo",
       "review": "revisão"
     },
+    "closed": {
+      "title": "A memória do projeto está fechada",
+      "tracked": "{link} é um link rastreado pelo git, e a memória fica dentro do próprio projeto. Troque o link por um arquivo ou pasta de verdade, ou pare de rastreá-lo com git rm --cached.",
+      "unknown": "Não foi possível verificar o link {link}: o git não respondeu. Nada foi lido nem escrito. Recarregue para tentar de novo."
+    },
     "empty": {
       "title": "Ainda sem memória de projeto",
       "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e resumos de sessão. Aparece aqui assim que uma sessão registrar algo.",

@@ -28,7 +28,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { PrBinding } from './gc/gc-prefs'
-import { resolveMemoryLocation } from './mcp/memory-store'
+import { memoryPlace, resolveMemoryLocation } from './mcp/memory-store'
 import { moveCardToReview, resolveRoadmap } from './roadmap-ipc'
 import { scanRoadmapDir } from './roadmap-watcher'
 import { findPrsForWorktrees } from './pr-stack'
@@ -212,7 +212,7 @@ export interface ReviewSwitchDeps {
 
 function defaultReviewSwitchDeps(): ReviewSwitchDeps {
   return {
-    checkoutOf: async (folder) => (await resolveMemoryLocation(folder)).checkout,
+    checkoutOf: async (folder) => (await memoryPlace(folder)).checkout,
     get: getUserProjectReviewOnPrOpen,
     set: async (checkout, enabled) => {
       await setUserProjectReviewOnPrOpen(checkout, enabled)

@@ -13,6 +13,7 @@ import chokidar from 'chokidar'
 import { companionHost } from '../companion/host'
 import { addTaskEventObserver } from '../hook-bridge'
 import { realFactsDeps } from '../mcp/tool-handlers'
+import { MemoryNotFollowedError } from '../mcp/memory-folder-link'
 import { addStepStatesObserver } from '../mission-ipc'
 import { gatherStepInputs } from '../missions/facts'
 import { listMissionRecords } from '../missions/record-store'
@@ -33,6 +34,8 @@ import { heldByMessagedTurn, tickSessions } from './tick-sessions'
 
 /** A card rewrite (temp + rename) settles inside this. */
 const CARD_DEBOUNCE_MS = 300
+/** How often a board in a closed memory is looked at again. */
+const CLOSED_RETRY_MS = 60_000
 
 const lite = (c: { id: string; slug: string; status: string }): CardLite => ({
   id: c.id,
@@ -64,8 +67,22 @@ function watchCards(
   let closed = false
   let watcher: ReturnType<typeof chokidar.watch> | null = null
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  let retry: ReturnType<typeof setTimeout> | null = null
+  /** The board's folder, once the memory it is in is open; null when this watch was stopped. */
+  const openBoard = async (): Promise<string | null> => {
+    while (!closed) {
+      try {
+        return (await resolveRoadmap(folder)).roadmapDir
+      } catch (err) {
+        if (!(err instanceof MemoryNotFollowedError)) throw err
+        await new Promise<void>((next) => (retry = setTimeout(next, CLOSED_RETRY_MS)))
+      }
+    }
+    return null
+  }
   void (async () => {
-    const { roadmapDir } = await resolveRoadmap(folder)
+    const roadmapDir = await openBoard()
+    if (roadmapDir === null) return
     const cards = await scanRoadmapDir(roadmapDir)
     if (closed) return
     handlers.seed(cards.map(lite))
@@ -134,6 +151,7 @@ function watchCards(
   })().catch((err) => console.warn('[automations] the card source could not start', err))
   return () => {
     closed = true
+    if (retry) clearTimeout(retry)
     for (const t of timers.values()) clearTimeout(t)
     timers.clear()
     void watcher?.close().catch(() => undefined)

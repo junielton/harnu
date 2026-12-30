@@ -4,6 +4,7 @@
  */
 
 import * as path from 'node:path'
+import type { NotFollowed } from '../../shared/memory-closed'
 
 /**
  * A temporary file of a memory write: `.<name>.<pid>.<uuid>.tmp`, or a card's
@@ -20,6 +21,13 @@ export interface MemoryListener {
   resolved?(dir: string): void
   /** A write under a memory directory, or under the global root, has landed. */
   written?(dir: string): void
+  /** A project's memory that was asked for is closed: nothing of it is read or written. */
+  closed?(project: ClosedMemory): void
+}
+
+/** A project whose memory is closed, and by which link. */
+export interface ClosedMemory extends NotFollowed {
+  checkout: string
 }
 
 const listeners = new Set<MemoryListener>()
@@ -51,6 +59,11 @@ export function noteMemoryResolved(dir: string): void {
   if (known.has(at)) return
   known.add(at)
   for (const listener of listeners) tell(() => listener.resolved?.(at))
+}
+
+/** Told at every look, not once: whoever listens says it once. */
+export function noteMemoryClosed(project: ClosedMemory): void {
+  for (const listener of listeners) tell(() => listener.closed?.(project))
 }
 
 export function noteMemoryWrite(dir: string): void {

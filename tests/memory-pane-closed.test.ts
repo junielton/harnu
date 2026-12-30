@@ -8,6 +8,7 @@ import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import type { AnyHelperPane } from '../src/renderer/src/stores/helpers'
+import { memoryClosedMessage, parseMemoryClosed } from '../src/shared/memory-closed'
 
 const FOLDER = '/work/example-web'
 const LINK = '.harnu/memory'
@@ -72,5 +73,15 @@ describe('a memory that is not followed', () => {
 
     expect(text).not.toContain(en.memoryPane.empty.title)
     expect(pane!.text()).not.toContain(en.memoryPane.empty.title)
+  })
+})
+
+describe('the reason that crossed to another screen', () => {
+  it.each(['tracked', 'unknown'] as const)('is read back from the error text (%s)', (why) => {
+    const closed = { link: '.harnu/memory', why }
+    const crossed = `Error invoking remote method 'roadmap:load': MemoryNotFollowedError: ${memoryClosedMessage(closed)}`
+
+    expect(parseMemoryClosed(crossed)).toEqual(closed)
+    expect(parseMemoryClosed('ENOENT: no such file')).toBeNull()
   })
 })

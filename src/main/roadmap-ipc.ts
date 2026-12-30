@@ -38,7 +38,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { noteBoardWrite } from './missions/board-cache'
 import { homedir } from 'node:os'
-import { resolveMemoryLocation, appendMemoryEntry } from './mcp/memory-store'
+import { memoryPlace, resolveMemoryLocation, appendMemoryEntry } from './mcp/memory-store'
 import { formatMemoryDate, lintSecrets } from './mcp/memory-core'
 import { grantDecision } from './mcp/grant-core'
 import { snapshotGrants, reserve, release, remainingFor } from './mcp/grant-registry'
@@ -258,7 +258,8 @@ export async function scanArtifactConventions(
   id: string
 ): Promise<{ prd: string | null; adr: string | null }> {
   if (!SAFE_CARD_ID.test(id)) return { prd: null, adr: null }
-  const { checkout } = await resolveMemoryLocation(folder)
+  // The project's documents, not its memory: a closed memory hides none of them.
+  const { checkout } = await memoryPlace(folder)
   const [prd, adr] = await Promise.all([
     findConventionFile(checkout, ARTIFACT_CONVENTION_DIRS.prd, id),
     findConventionFile(checkout, ARTIFACT_CONVENTION_DIRS.adr, id)
