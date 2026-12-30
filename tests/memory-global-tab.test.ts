@@ -119,7 +119,7 @@ describe('the tab in the pane', () => {
     })
     await flushPromises()
     const names = wrapper.findAll('[role="tab"]').map((t) => t.text())
-    expect(names).toEqual(['hot', 'decisions', 'timeline', 'graph', 'global'])
+    expect(names).toEqual(['now', 'decisions', 'sessions', 'graph', 'global'])
 
     await wrapper.findAll('[role="tab"]')[4].trigger('click')
     await flushPromises()

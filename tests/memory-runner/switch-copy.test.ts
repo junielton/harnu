@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '../../src/renderer/src/i18n/en.json'
 import ptBR from '../../src/renderer/src/i18n/pt-BR.json'
+import { i18n } from '../../src/renderer/src/i18n'
 import { useSessionsStore } from '../../src/renderer/src/stores/sessions'
 
 /**
@@ -212,5 +213,223 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(row).toMatch(/`claude`/)
     expect(row).toMatch(/transcript excerpts and digests/i)
     expect(row).toMatch(/only for a repo where you turned (it|consolidation) on/i)
+  })
+})
+
+/** Memory chapter 6, first use S-1 (AC-1): the design contract and the words the later slices use. */
+describe('every state of the Memory chapter has its words', () => {
+  /** A line of each new or renamed screen, by the key the slice that draws it reads. */
+  const words: Record<string, string> = {
+    'memoryPane.tab.hot': 'now',
+    'memoryPane.tab.timeline': 'sessions',
+    'memoryPane.tab.review': 'review',
+    'tabs.viewsMenu.projectMemory': 'Project memory',
+    'folderMenu.projectMemory': 'Project memory',
+    'memoryPane.announce.title': 'Harnu keeps a memory of each project',
+    'memoryPane.announce.body': 'What was decided and where you left off.',
+    'memoryPane.announce.open': 'Open memory',
+    'memoryPane.import.offer': 'Older sessions may not be in memory.',
+    'memoryPane.import.dismiss': 'Dismiss',
+    'memoryPane.turnOn': 'Turn on',
+    'memoryPane.turnOnFailed': "Couldn't turn it on. Try again.",
+    'memoryPane.injection.notGiven': 'New sessions are not given this note in this folder.',
+    'memoryPane.injection.bothOff':
+      'Session digests are off for this folder, and new sessions are not given this note.',
+    'memoryPane.empty.off': 'Session digests are off for this folder, so nothing is being written.',
+    'memoryPane.review.off':
+      'Off for this project. Harnu can read past sessions and propose decisions and rules.',
+    'memoryPane.review.turnOn': 'Turn on…',
+    'memoryPane.review.turnOff': 'Turn off',
+    'memoryPane.review.turnFailed': "Couldn't change consolidation. Try again.",
+    'memoryPane.review.thisProject': 'This project',
+    'memoryPane.review.everyProject': 'Every project · from {folder} · saves as {page}',
+    'memoryPane.review.nothing': 'Nothing waits for you.',
+    'memoryPane.review.appliedHere': 'Applied here',
+    'memoryPane.review.shared': 'Shared with every project',
+    'memoryPane.review.appliedEmpty': 'Nothing applied here yet.',
+    'memoryPane.review.sharedEmpty': 'Nothing shared yet.',
+    'memoryPane.review.tabCount': '{count} to review',
+    'memoryPane.checks.count': '{count} entry needs a look | {count} entries need a look',
+    'memoryPane.checks.none': 'No entry needs a look.',
+    'memoryPane.checks.noGit':
+      'Missing code is not checked: git is not installed on this computer.',
+    'memoryPane.checks.checking': 'Checking entries…',
+    'memoryPane.checks.failed': "Couldn't check the entries.",
+    'memoryPane.checks.title.clash': 'Two decisions may disagree',
+    'memoryPane.checks.title.clashEntries': 'Two entries may disagree',
+    'memoryPane.checks.title.code-gone': 'A named file is gone',
+    'memoryPane.checks.title.expired': 'Past its date',
+    'memoryPane.checks.chip.clash': 'Conflict',
+    'memoryPane.checks.chip.code-gone': 'Code gone',
+    'memoryPane.checks.chip.expired': 'Expired',
+    'memoryPane.checks.older': 'Older:',
+    'memoryPane.checks.newer': 'Newer:',
+    'memoryPane.checks.movedTo': 'Moved to {path}',
+    'memoryPane.checks.expiredOn': 'Expired on {date}',
+    'memoryPane.checks.open': 'Open',
+    'memoryPane.checks.dismiss': 'Dismiss',
+    'memoryPane.checks.dismissHint': 'Sessions stop seeing this flag too',
+    'memoryPane.checks.dismissFailed': "Couldn't dismiss that flag. Try again.",
+    'memoryPane.checks.entryGone': 'That entry is gone.',
+    'memoryPane.checks.fixHint': 'To fix one, ask a session.',
+    'memoryPane.history.title': 'History',
+    'memoryPane.history.buttonHeld':
+      'History: {count} page disappeared | History: {count} pages disappeared',
+    'memoryPane.history.buttonFailed': 'History: the last save failed',
+    'memoryPane.history.back': 'Back',
+    'memoryPane.history.scope.label': 'History of',
+    'memoryPane.history.scope.project': 'This project',
+    'memoryPane.history.scope.global': 'Global',
+    'memoryPane.history.lastSaved': 'Last saved {when}.',
+    'memoryPane.history.neverSaved': 'Not saved yet.',
+    'memoryPane.history.when.today': 'today at {time}',
+    'memoryPane.history.when.yesterday': 'yesterday at {time}',
+    'memoryPane.history.when.date': '{date} at {time}',
+    'memoryPane.history.saveFailed': 'The last save failed: {reason}',
+    'memoryPane.history.leftOut': 'Not kept in history: {files}.',
+    'memoryPane.history.off': 'History is off: git is not installed on this computer.',
+    'memoryPane.history.loading': 'Loading history…',
+    'memoryPane.history.error': "Couldn't read the history.",
+    'memoryPane.history.empty': 'No changes recorded yet.',
+    'memoryPane.history.today': 'Today',
+    'memoryPane.history.yesterday': 'Yesterday',
+    'memoryPane.history.change.added': 'added',
+    'memoryPane.history.change.changed': 'changed',
+    'memoryPane.history.change.removed': 'removed',
+    'memoryPane.history.filter': 'Show only {page}',
+    'memoryPane.history.filtered': 'Showing {page} only.',
+    'memoryPane.history.clearFilter': 'Show all pages',
+    'memoryPane.history.filterEmpty': 'No changes to {page} recorded.',
+    'memoryPane.history.more': 'Show older changes',
+    'memoryPane.history.restore': 'Restore previous',
+    'memoryPane.history.restoring': 'Restoring…',
+    'memoryPane.history.restored': 'Restored {page}',
+    'memoryPane.history.restoredAll': '{count} page restored | {count} pages restored',
+    'memoryPane.history.restoredNone': 'Nothing to restore.',
+    'memoryPane.history.restoreFailed': "Couldn't restore. Nothing was written.",
+    'memoryPane.history.restoreNoSnapshot':
+      "Harnu couldn't save the current text first, so nothing was written.",
+    'memoryPane.history.confirm.title': 'Restore an older version?',
+    'memoryPane.history.confirm.body':
+      '{count} line of the current {page} would go. History keeps it, so you can bring it back. | {count} lines of the current {page} would go. History keeps them, so you can bring them back.',
+    'memoryPane.history.confirm.run': 'Restore',
+    'memoryPane.history.confirm.cancel': 'Cancel',
+    'memoryPane.history.held':
+      '{count} page disappeared. It is kept here. | {count} pages disappeared. They are kept here.',
+    'memoryPane.history.heldMixed':
+      '{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.',
+    'memoryPane.history.restoreAll': 'Restore memory',
+    'memoryPane.history.acceptRemoval': 'Accept removal',
+    'memoryPane.history.acceptRemovalHint':
+      'History records these pages as they are now. Older versions stay.',
+    'memoryPane.history.acceptRemovalFailed': "Couldn't accept the removal. Try again.",
+    'memoryPane.history.emptyHolds':
+      'The history holds {count} page, last saved {when}. | The history holds {count} pages, last saved {when}.',
+    'memoryPane.backup.save': 'Save backup…',
+    'memoryPane.backup.restore': 'Restore from backup…',
+    'memoryPane.backup.clear': 'Clear history…',
+    'memoryPane.backup.clearBlocked':
+      'Not while pages are held back or the folder is missing: history holds the only copy.',
+    'memoryPane.backup.saving': 'Saving backup…',
+    'memoryPane.backup.restoring': 'Restoring from backup…',
+    'memoryPane.backup.clearing': 'Clearing history…',
+    'memoryPane.backup.saveDialog': 'Save memory backup',
+    'memoryPane.backup.openDialog': 'Choose a memory backup',
+    'memoryPane.backup.saved': 'Backup saved',
+    'memoryPane.backup.leftOut': 'Left out of the backup: {files}.',
+    'memoryPane.backup.saveFailed': "Couldn't save the backup.",
+    'memoryPane.backup.restored':
+      '{count} page brought back from the backup | {count} pages brought back from the backup',
+    'memoryPane.backup.restoredNone': 'Every page in that backup is already here.',
+    'memoryPane.backup.badFile': 'That file is not a memory backup.',
+    'memoryPane.backup.restoreFailed': "Couldn't restore from that backup. Nothing was written.",
+    'memoryPane.backup.confirm.titleProject': "Clear this project's history?",
+    'memoryPane.backup.confirm.titleGlobal': 'Clear the global history?',
+    'memoryPane.backup.confirm.body':
+      "This removes every earlier version, so a page you deleted can no longer be brought back. Today's pages stay. A backup file you saved before still holds the old text.",
+    'memoryPane.backup.confirm.run': 'Clear history',
+    'memoryPane.backup.confirm.cancel': 'Cancel',
+    'memoryPane.backup.cleared': 'History cleared',
+    'memoryPane.backup.clearFailed': "Couldn't clear the history.",
+    'memoryPane.kept.row':
+      '{count} deleted session is still searchable | {count} deleted sessions are still searchable',
+    'memoryPane.kept.forget': 'Forget',
+    'memoryPane.kept.forgetHint': 'Erase what was kept from deleted sessions',
+    'memoryPane.kept.confirm':
+      'Forget it? Its prompts and command output are erased for good. Digest pages stay. | Forget them? Their prompts and command output are erased for good. Digest pages stay.',
+    'memoryPane.kept.cancel': 'Cancel',
+    'memoryPane.kept.forgetting': 'Forgetting…',
+    'memoryPane.kept.failed': "Couldn't forget. Try again.",
+    'memoryLocation.capture.eyebrow': 'Capture',
+    'memoryLocation.capture.label': 'Capture sessions by default',
+    'memoryLocation.capture.hint':
+      'Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts and command output kept from every other folder.',
+    'memoryLocation.capture.failed': "Couldn't change the capture setting. Try again.",
+    'approvalInbox.memory.lessons':
+      '{count} lesson for every project waits for you | {count} lessons for every project wait for you',
+    'approvalInbox.memory.lessonsFrom': 'from {folder}',
+    'approvalInbox.memory.openLessons': 'Open the lessons waiting for every project'
+  }
+  /** The same word in both languages. */
+  const sameInBoth = ['memoryPane.history.scope.global']
+
+  const read = (locale: unknown, key: string): unknown =>
+    key.split('.').reduce<unknown>((at, part) => (at as Menu | undefined)?.[part], locale)
+  const placeholders = (text: string): string[] => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort()
+
+  it('has each line in English, as the screens read it', () => {
+    for (const [key, text] of Object.entries(words))
+      expect([key, read(en, key)]).toEqual([key, text])
+  })
+
+  it('has each line in Portuguese, with the same values and plural forms', () => {
+    for (const [key, text] of Object.entries(words)) {
+      const translated = read(ptBR, key)
+      expect([key, typeof translated]).toEqual([key, 'string'])
+      const value = translated as string
+      expect([key, placeholders(value)]).toEqual([key, placeholders(text)])
+      expect([key, value.split(' | ').length]).toEqual([key, text.split(' | ').length])
+      if (!sameInBoth.includes(key)) expect([key, value === text]).toEqual([key, false])
+    }
+  })
+
+  it('writes lines vue-i18n can read, with nothing left unfilled', () => {
+    const values = { folder: 'a', page: 'b', time: 'c', date: 'd', when: 'e', reason: 'f' }
+    const more = { files: 'g', path: 'h', item: 'i' }
+    for (const locale of ['en', 'pt-BR'] as const) {
+      i18n.global.locale.value = locale
+      for (const key of Object.keys(words)) {
+        const out = i18n.global.t(key, { ...values, ...more, count: 2 }, 2)
+        expect([locale, key, out === key, /[{}|]/.test(out)]).toEqual([locale, key, false, false])
+      }
+    }
+    i18n.global.locale.value = 'en'
+  })
+
+  it('no longer sends the reader back to a menu to turn consolidation off', () => {
+    const text = (en.folderMenu as Menu).memoryConsolidationDisclosure
+    expect(text).not.toMatch(/open this menu again/i)
+    expect(text).toMatch(/turn it off, press Turn off in the review tab of Project memory\.$/i)
+    const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
+    expect(translated).not.toMatch(/abra este menu de novo/i)
+    expect(translated).toMatch(/aba revisão da Memória do projeto\.$/)
+  })
+
+  it('names the tabs, the review sections, the strip, history, checks and the menu row', () => {
+    const design = file('design.md').replace(/\s+/g, ' ')
+    for (const said of [
+      'now · decisions · sessions · graph · review',
+      '**The "review" tab.**',
+      '**Applied here**',
+      '**Shared with every project**',
+      '**Import strip',
+      '**The history button.**',
+      '**The checks line.**',
+      'Roadmap board, Project memory, PR stack',
+      'Capture sessions by default',
+      'lesson for every project'
+    ])
+      expect([said, design.includes(said)]).toEqual([said, true])
+    expect(design).not.toContain('hot · decisions · timeline')
   })
 })
