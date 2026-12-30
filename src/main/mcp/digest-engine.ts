@@ -28,6 +28,7 @@ import {
   digestSlug,
   digestTargetAllowed,
   digestTriggerFor,
+  digestWorth,
   planDigest,
   renderDigest,
   shortSessionId,
@@ -36,7 +37,8 @@ import {
   type DigestReason,
   type DigestRefusal,
   type DigestSource,
-  type GitEvidence
+  type GitEvidence,
+  type HasDigest
 } from './digest-core'
 import type { TranscriptFacts } from './digest-transcript'
 import { maskCapture } from './prompt-mask-core'
@@ -134,7 +136,7 @@ export interface DigestEngineDeps {
   /** Called with the whole state after every successful digest (S-4). */
   saveState?(state: DigestState): void
   /** Whether the session already has a digest in the folder's memory dir (the catch-up sweep). */
-  hasDigest?(folder: string, sessionId: string): Promise<boolean>
+  hasDigest?(folder: string, sessionId: string): Promise<HasDigest>
   now(): number
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
@@ -229,7 +231,7 @@ interface SessionState {
   scan?: { offset: number; facts: TranscriptFacts }
   /** The read a written digest came from: the only one the state file may hold. */
   kept?: { offset: number; facts: TranscriptFacts }
-  last?: { head: string | null; userTurns: number }
+  last?: { head: string | null; userTurns: number; brief?: true }
   lastDigestAt?: number
 }
 
@@ -363,7 +365,12 @@ export function createDigestEngine(
     return { git: out, otherCommits: attributed.others }
   }
 
-  async function runDigest(id: string, reason: DigestReason): Promise<void> {
+  /** `tell` answers, as soon as it is known, whether this is a short session's digest. */
+  async function runDigest(
+    id: string,
+    reason: DigestReason,
+    tell: (short: boolean) => void
+  ): Promise<void> {
     const session = await deps.resolveSession(id)
     if (!session) return
     // A removed worktree: writing its memory would recreate the folder. Only the orphan path
@@ -377,6 +384,7 @@ export function createDigestEngine(
     const scan = await deps.readFacts(session.transcriptPath, st.scan)
     st.scan = scan
     const { facts } = scan
+    if (!facts.answered || facts.userTurns >= DIGEST_GATE.minUserTurns) tell(false)
 
     const since =
       unixSec(facts.firstAt) ?? unixSec(session.created) ?? Math.floor(deps.now() / 1000) - DAY_SEC
@@ -388,7 +396,7 @@ export function createDigestEngine(
     const otherCommits = own.otherCommits
 
     const plan = planDigest({ facts, git, last: st.last ?? null })
-    if (plan.action === 'skip') return
+    if (plan.action === 'skip') return tell(plan.reason === 'unchanged' && !!st.last?.brief)
     // Never write a digest into the home directory, the filesystem root, or Claude Code's or
     // the global memory layer's data (S-3); a git checkout is checked as well as a plain folder.
     const checkout = await deps.memoryCheckout(session.folder)
@@ -396,6 +404,9 @@ export function createDigestEngine(
       console.log(`[memory-digest] skipped: unsafe memory root ${checkout}`)
       return
     }
+    // A full page an import or an earlier run wrote gets no brief entry on top.
+    if (plan.brief && (await deps.hasDigest?.(session.folder, id)) === true) return
+    tell(!!plan.brief)
 
     const truth = await deps.readTruth(session.transcriptPath)
     // Sanitized here too (S-1b), before the digest page quotes it.
@@ -435,7 +446,7 @@ export function createDigestEngine(
 
     const head = git.kind === 'repo' ? git.head : null
     st.kept = scan
-    st.last = { head, userTurns: facts.userTurns }
+    st.last = { head, userTurns: facts.userTurns, ...(plan.brief ? { brief: true } : {}) }
     st.lastDigestAt = deps.now()
     deps.saveState?.(snapshot())
   }
@@ -456,8 +467,16 @@ export function createDigestEngine(
     await run
   }
 
+  /** Per session, whether the digest last started turns out to be a short session's. */
+  const shortness = new Map<string, Promise<boolean>>()
+
   function digestNow(id: string, reason: DigestReason): Promise<void> {
-    return exclusively(id, () => runDigest(id, reason), '[memory-digest] digest failed')
+    const job = (): Promise<void> => {
+      let tell!: (short: boolean) => void
+      shortness.set(id, new Promise<boolean>((resolve) => (tell = resolve)))
+      return runDigest(id, reason, tell).finally(() => tell(false))
+    }
+    return exclusively(id, job, '[memory-digest] digest failed')
   }
 
   const cancelHandoff = (checkout: string): void => {
@@ -470,7 +489,12 @@ export function createDigestEngine(
    * The handoff of one digest edge. `atOnce` writes now; else the write waits for the last edge
    * of this memory and is built from that edge's session.
    */
-  async function handoff(id: string, after: Promise<void>, atOnce: boolean): Promise<void> {
+  async function handoff(
+    id: string,
+    after: Promise<void>,
+    atOnce: boolean,
+    joined: boolean
+  ): Promise<void> {
     const write = deps.writeHandoff.bind(deps)
     try {
       const session = await deps.resolveSession(id)
@@ -478,14 +502,23 @@ export function createDigestEngine(
       if (deps.folderExists && !(await deps.folderExists(session.folder))) return
       const checkout = await deps.memoryCheckout(session.folder)
       if (closed || !digestTargetAllowed(checkout, homedir())) return
-      cancelHandoff(checkout)
-      if (atOnce) return await write(session.folder, id, { after })
-      // The callback hands back the write's promise so a caller holding the timer can await it.
-      const fire = (): Promise<void> => {
-        handoffTimers.delete(checkout)
-        return write(session.folder, id, { trailing: true, after })
+      const short = shortness.get(id)
+      const go = async (): Promise<void> => {
+        // A short session never moves `hot.md` (S-2): its edge neither writes nor cancels a
+        // write another session is waiting for.
+        if ((await short) || closed) return
+        cancelHandoff(checkout)
+        if (atOnce) return write(session.folder, id, { after })
+        // The callback hands back the write's promise so a caller holding the timer can await it.
+        const fire = (): Promise<void> => {
+          handoffTimers.delete(checkout)
+          return write(session.folder, id, { trailing: true, after })
+        }
+        handoffTimers.set(checkout, deps.setTimer(fire, HANDOFF_DEBOUNCE_MS))
       }
-      handoffTimers.set(checkout, deps.setTimer(fire, HANDOFF_DEBOUNCE_MS))
+      // An edge that joined a running digest does not hold its caller until that digest answers.
+      if (!joined) return await go()
+      void go().catch((err) => console.error('[memory:handoff] edge failed', err))
     } catch (err) {
       console.error('[memory:handoff] edge failed', err)
     }
@@ -493,8 +526,9 @@ export function createDigestEngine(
 
   /** One digest edge: the digest, and the handoff that quotes it. */
   async function digestEdge(id: string, reason: DigestReason, atOnce: boolean): Promise<void> {
+    const joined = inFlight.has(id)
     const run = digestNow(id, reason)
-    await Promise.all([run, handoff(id, inFlight.get(id) ?? run, atOnce)])
+    await Promise.all([run, handoff(id, inFlight.get(id) ?? run, atOnce, joined)])
   }
 
   /** A rev that is safe to hand to git: a branch name, never an option or a range. */
@@ -523,6 +557,8 @@ export function createDigestEngine(
 
     const plan = planDigest({ facts, git, last: null, orphan: true })
     if (plan.action === 'skip') return
+    // Cleanup gathers again and again, and there is no state here: a brief page is written once.
+    if (plan.brief && (await deps.hasDigest?.(a.memoryFolder, id))) return
     const checkout = await deps.memoryCheckout(a.memoryFolder)
     if (!digestTargetAllowed(checkout, homedir())) {
       console.log(`[memory-digest] skipped: unsafe memory root ${checkout}`)
@@ -600,14 +636,15 @@ export function createDigestEngine(
   async function runImport(a: ImportArgs): Promise<ImportOutcome> {
     const id = a.sessionId
     // Asked again here: a live digest may have landed since the sessions were counted.
-    if (await deps.hasDigest?.(a.memoryFolder, id)) return 'has-digest'
+    const page = await deps.hasDigest?.(a.memoryFolder, id)
+    if (page === true) return 'has-digest'
     const read = (await deps.readFacts(a.transcriptPath)).facts
     const at = a.lastMessageAt ?? (Date.parse(read.lastAt ?? '') || a.mtimeMs)
     const facts = { ...read, lastAt: new Date(at).toISOString() }
-    // The live rule: a commit of its own, or three turns. A short session that ran no git has none.
-    if (facts.userTurns < DIGEST_GATE.minUserTurns && !(await ranGit(id, facts))) {
-      return 'too-short'
-    }
+    // Commits are not read yet, so a git call stands for one.
+    const committed = facts.userTurns < DIGEST_GATE.minUserTurns && (await ranGit(id, facts))
+    const { userTurns, answered } = facts
+    if (!digestWorth({ committed, userTurns, answered })) return 'too-short'
 
     const truth = await deps.readTruth(a.transcriptPath)
     let gone = a.gone
@@ -621,6 +658,8 @@ export function createDigestEngine(
     const { git, otherCommits } = evidence
     const plan = planDigest({ facts, git, last: null, ...(gone ? { orphan: true } : {}) })
     if (plan.action === 'skip') return 'too-short'
+    // Still short, and its brief page is already there.
+    if (plan.brief && page === 'brief') return 'has-digest'
     const checkout = await deps.memoryCheckout(a.memoryFolder)
     if (!digestTargetAllowed(checkout, homedir())) return 'failed'
     // The memory's own folder may be what went: writing would create it again.
@@ -720,6 +759,7 @@ export function createDigestEngine(
     for (const id of states.keys()) clearIdle(id)
     for (const checkout of [...handoffTimers.keys()]) cancelHandoff(checkout)
     states.clear()
+    shortness.clear()
     inFlight.clear()
     caughtUp.clear()
     lastNoticeAt.clear()
@@ -728,6 +768,15 @@ export function createDigestEngine(
   async function catchUp(sessions: readonly CatchUpSession[]): Promise<string[]> {
     if (closed) return []
     const done: string[] = []
+    const read = new Map<string, Promise<TranscriptFacts>>()
+    const factsOf = (s: CatchUpSession): Promise<TranscriptFacts> => {
+      let facts = read.get(s.sessionId)
+      if (!facts) {
+        facts = deps.readFacts(s.transcriptPath).then((r) => r.facts)
+        read.set(s.sessionId, facts)
+      }
+      return facts
+    }
     try {
       const picked = await selectCatchUp(
         sessions.filter((s) => !caughtUp.has(s.sessionId)),
@@ -751,9 +800,18 @@ export function createDigestEngine(
               notifyFailure(s.folder, err instanceof Error ? err.message : String(err))
               throw err
             }
-            return deps.hasDigest ? deps.hasDigest(s.folder, s.sessionId) : false
+            return (await deps.hasDigest?.(s.folder, s.sessionId)) === true
           },
-          userTurns: async (s) => (await deps.readFacts(s.transcriptPath)).facts.userTurns
+          userTurns: async (s) => (await factsOf(s)).userTurns,
+          short: async (s) => {
+            const facts = await factsOf(s)
+            const { userTurns, answered } = facts
+            const committed = await ranGit(s.sessionId, facts)
+            const worth = digestWorth({ committed, userTurns, answered })
+            // Its brief page is already written.
+            const written = worth === 'brief' && (await deps.hasDigest?.(s.folder, s.sessionId))
+            return written ? null : worth
+          }
         },
         { minQuietMs: LONG_IDLE_MS, minUserTurns: DIGEST_GATE.minUserTurns }
       )

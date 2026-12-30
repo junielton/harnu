@@ -25,7 +25,10 @@
  */
 
 import * as path from 'node:path'
+import { isChainParticipant } from '../transcript-truth'
 import { cutText, type TranscriptFacts } from './digest-transcript'
+import { contentBlocks, isObj, type Obj } from './memory-typed-core'
+import { typedText } from './prompt-index-core'
 import { maskCapture } from './prompt-mask-core'
 
 // ---- Constants (all tunable knobs live here, pinned by tests) ----------------
@@ -273,6 +276,54 @@ export interface DigestGate {
 /** The default gate: one commit, or three user turns (D-1, PRD §3.1). */
 export const DIGEST_GATE: DigestGate = { minCommits: 1, minUserTurns: 3 }
 
+export type DigestWorth = 'full' | 'brief'
+
+/** What a memory holds of a session: a digest (`true`), only a brief page, or nothing. */
+export type HasDigest = boolean | 'brief'
+
+/**
+ * What a session is worth, the one answer for every path that asks: the live edges, the catch-up,
+ * the import and Cleanup's orphan digest (capture gaps S-2). `committed` is a commit of its own,
+ * or, where commits are not read, a git call that could make one.
+ */
+export function digestWorth(
+  session: { committed: boolean; userTurns: number; answered?: boolean },
+  gate: DigestGate = DIGEST_GATE
+): DigestWorth | null {
+  if (session.committed || session.userTurns >= gate.minUserTurns) return 'full'
+  return session.answered ? 'brief' : null
+}
+
+/** Whether the line is the model answering: not a subagent, an error or a line the CLI made up. */
+function isAnswer(entry: Obj): boolean {
+  if (entry.type !== 'assistant' || !isChainParticipant(entry)) return false
+  if (entry.isSidechain === true || entry.isApiErrorMessage === true) return false
+  const message = entry.message
+  if (isObj(message) && message.model === '<synthetic>') return false
+  return contentBlocks(entry).some(
+    (b) => b.type === 'text' && typeof b.text === 'string' && b.text.trim() !== ''
+  )
+}
+
+/** Marks in `facts` a prompt the operator typed and an answer after it. */
+export function noteTypedAnswer(lines: Iterable<string>, facts: TranscriptFacts): void {
+  if (facts.answered) return
+  for (const raw of lines) {
+    let entry: unknown
+    try {
+      entry = JSON.parse(raw)
+    } catch {
+      continue
+    }
+    if (!isObj(entry)) continue
+    if (typedText(entry) !== null) facts.typed = true
+    else if (facts.typed && isAnswer(entry)) {
+      facts.answered = true
+      return
+    }
+  }
+}
+
 /** What a hook edge asks the digest engine to do. */
 export type DigestTrigger = 'digest-ended' | 'digest-compact' | 'arm-idle' | 'cancel-idle' | 'none'
 
@@ -298,7 +349,7 @@ export interface DigestPlanInput {
   facts: TranscriptFacts
   git: GitEvidence
   /** What this session's previous digest saw. */
-  last: { head: string | null; userTurns: number } | null
+  last: { head: string | null; userTurns: number; brief?: true } | null
   /** True for a transcript whose folder is gone (S-5). */
   orphan?: boolean
   gate?: DigestGate
@@ -309,25 +360,32 @@ export type DigestPlan =
   | {
       action: 'write'
       evidence: 'commits' | 'no-commits' | 'no-git' | 'orphan'
-      relevance: 'commits' | 'turns'
+      relevance: 'commits' | 'turns' | 'answer'
+      /** A short session: its page says `brief` and stands for no digest. */
+      brief?: true
     }
 
 /**
- * Decides whether a session gets a digest, in the spec's fixed order: the gate (commits, else
- * user turns), then dedup against the previous digest (same head and same turn count), then the
- * evidence kind. Sees no MCP verb, no memory module and no file path.
+ * Decides whether a session gets a digest, in the spec's fixed order: what it is worth
+ * ({@link digestWorth}), then dedup against the previous digest (same head, turn count and mark),
+ * then the evidence kind. Sees no MCP verb, no memory module and no file path.
  */
 export function planDigest(input: DigestPlanInput): DigestPlan {
   const gate = input.gate ?? DIGEST_GATE
   const { git, facts, last } = input
   const n = git.kind === 'repo' ? git.commits.length : 0
-  let relevance: 'commits' | 'turns'
-  if (n >= gate.minCommits) relevance = 'commits'
-  else if (facts.userTurns >= gate.minUserTurns) relevance = 'turns'
-  else return { action: 'skip', reason: 'insufficient' }
+  const committed = n >= gate.minCommits
+  const { userTurns, answered } = facts
+  const worth = digestWorth({ committed, userTurns, answered }, gate)
+  const brief = worth === 'brief'
+  // A full page is never followed by a brief entry: the newest entry decides the page's mark.
+  if (worth === null || (brief && last !== null && !last.brief)) {
+    return { action: 'skip', reason: 'insufficient' }
+  }
+  const relevance = committed ? 'commits' : brief ? 'answer' : 'turns'
 
   const head = git.kind === 'repo' ? git.head : null
-  if (last !== null && head === last.head && facts.userTurns === last.userTurns) {
+  if (last && head === last.head && userTurns === last.userTurns && brief === !!last.brief) {
     return { action: 'skip', reason: 'unchanged' }
   }
 
@@ -335,7 +393,7 @@ export function planDigest(input: DigestPlanInput): DigestPlan {
   if (input.orphan === true || git.kind === 'unavailable') evidence = 'orphan'
   else if (git.kind === 'not-a-repo') evidence = 'no-git'
   else evidence = n >= 1 ? 'commits' : 'no-commits'
-  return { action: 'write', evidence, relevance }
+  return { action: 'write', evidence, relevance, ...(brief ? { brief } : {}) }
 }
 
 export interface DigestRenderInput {
@@ -503,7 +561,9 @@ export function renderDigest(raw: DigestRenderInput): string {
   // An imported page is read long after its session, so its heading says which day it is about.
   const verb =
     input.reason === 'import' ? `imported, last active ${input.date}` : REASON_VERB[input.reason]
-  const header = `_Session \`${input.sessionShort}\`${branchPart} · ${verb} · auto-digest · evidence: ${input.plan.evidence}_`
+  // A short session's page says so in the header of its entry (capture gaps S-2).
+  const mark = input.plan.brief ? ' · brief' : ''
+  const header = `_Session \`${input.sessionShort}\`${branchPart}${mark} · ${verb} · auto-digest · evidence: ${input.plan.evidence}_`
 
   // Sections 4 to 8 (index 0 to 4), each null when it has nothing to show.
   const { facts } = input
