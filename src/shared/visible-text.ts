@@ -1,7 +1,11 @@
 /**
- * Text of a client on a row the operator decides by (design.md §6 "Needs you rows"). A character that draws
- * nothing, turns the direction of the text or only looks like a space can make one command read as another,
- * so it is shown as an escape. PURE: the main process judges with it, the renderer draws with it.
+ * Text of a client on a row the operator decides by (design.md §6 "Needs you rows"). A control, format or
+ * filler character, a space that is not the plain one, and a character no font has to know (private use,
+ * unassigned, U+FFFC) can make one command read as another, so it is shown as an escape. PURE: the main
+ * process judges with it, the renderer draws with it.
+ *
+ * It goes by the kind of character, not by what a font draws. Look-alike letters are not marked, and the
+ * order in which right-to-left text is drawn is not either.
  *
  * Left alone: newline and tab, which the row draws; the Arabic, Syriac and Kaithi number and verse signs,
  * format characters that do draw; and an emoji with the joiners and selectors that are part of it.
@@ -9,7 +13,7 @@
 
 // An emoji comes first, so what belongs to it is passed over with it.
 const EMOJI_OR_HIDDEN =
-  /\p{RGI_Emoji}|([[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\u{2800}]--[\n\t \u{600}-\u{605}\u{6DD}\u{70F}\u{890}\u{891}\u{8E2}\u{110BD}\u{110CD}]])/gv
+  /\p{RGI_Emoji}|([[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u{2800}\u{FFFC}]--[\n\t \u{600}-\u{605}\u{6DD}\u{70F}\u{890}\u{891}\u{8E2}\u{110BD}\u{110CD}]])/gv
 
 /** The text with every such character as `\u{202E}`. */
 export function visibleText(text: string): string {
@@ -19,3 +23,17 @@ export function visibleText(text: string): string {
 }
 
 export const hasHiddenChars = (text: string): boolean => visibleText(text) !== text
+
+/** Lines a unified diff adds of its own, always with a bare newline: they say nothing about the file. */
+const DIFF_OWN = /(?<![^\n])@@ -[\d,]+ \+[\d,]+ @@.*\n|\n\\ No newline at end of file(?:\n|$)/g
+
+/**
+ * The text of a file with plain newlines, when every line ending in it is a CRLF; null when one is not, or
+ * when there is none. A carriage return that is not part of one stays. Whoever draws the result says that
+ * the endings are CRLF.
+ */
+export function fromCrlf(text: string, isDiff = false): string | null {
+  const ofFile = isDiff ? text.replace(DIFF_OWN, '') : text
+  if (!ofFile.includes('\r\n') || /(?<!\r)\n/.test(ofFile)) return null
+  return text.replaceAll('\r\n', '\n')
+}

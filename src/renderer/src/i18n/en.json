@@ -2443,6 +2443,7 @@
     "showFull": "Show full call",
     "hideFull": "Hide full call",
     "emptyValue": "empty",
+    "crlf": "Windows line endings (CRLF)",
     "unknownCall": "Unknown call",
     "folder": "Folder: {folder}",
     "otherFolder": "Folder: {folder} (not this session's)",

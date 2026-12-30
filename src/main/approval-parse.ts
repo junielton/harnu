@@ -175,7 +175,29 @@ const PRIMARY_ARG: Record<string, string> = {
   create: 'path',
   view: 'path',
   write_file: 'path',
-  read_file: 'path'
+  read_file: 'path',
+  apply_patch: 'files',
+  request_permissions: 'asks'
+}
+
+/**
+ * Calls whose line only names what is inside, by client: never whole, whatever their arguments are.
+ * Codex: a file change and a permission request (`src/main/providers/codex/approvals.ts`).
+ */
+const OPENED_FIRST = new Map<string, readonly string[]>([
+  ['codex', ['apply_patch', 'request_permissions']]
+])
+
+/**
+ * Whether an argument is the text of a file, or a diff of one: the row then says once that its lines end
+ * in CRLF (design.md §6). Null for anything else, a command above all.
+ */
+export function fileText(toolName: string, arg: string): 'text' | 'diff' | null {
+  if (toolName === 'apply_patch') {
+    if (arg.startsWith('update ')) return 'diff'
+    return /^(add|delete) /.test(arg) ? 'text' : null
+  }
+  return PRIMARY_ARG[toolName] === 'path' && arg !== 'path' ? 'text' : null
 }
 
 /**
@@ -205,8 +227,8 @@ export const isOwnFolder = (cwd: string | undefined, sessionCwd: string | undefi
 
 /**
  * Whether the call line ({@link toolSummary}, uncut) shows all of a call. PURE, never throws. An empty
- * value is not on the line, so an argument with one counts as hidden. A call with a character nobody can
- * see, in any name or value, is never whole: the row shows it as an escape, and is opened first.
+ * value is not on the line, so an argument with one counts as hidden. A call with a character the row
+ * writes out ({@link visibleText}), in any name or value, is never whole: it is opened first.
  *
  * T545 F5: with `sessionCwd` the row also names the call's folder (`cwd`), which counts as shown when it
  * is the session's own. Any other folder, an empty one or none counts as hidden.
@@ -218,6 +240,7 @@ export function callView(
   sessionCwd?: string
 ): CallView {
   if (!toolName || !toolInput) return 'unreadable'
+  if (OPENED_FIRST.get(provider)?.includes(toolName)) return 'part'
   const arg = shownArg(toolName, toolInput)
   const shown = arg !== undefined && toolInput[arg] !== '' ? arg : undefined
   const harmless = HARMLESS_ARGS.get(provider)?.get(toolName) ?? []
@@ -237,7 +260,7 @@ function truncate(s: string, maxLen: number): string {
 /**
  * The short, readable summary of a tool call (e.g. `bash(rm -rf build)`, `github-create_pr(repo=x)`).
  * Truncates the argument at `maxLen`. PURE: the raw technical tool name verbatim, never an i18n key.
- * Falls back to the bare tool name when there is no argument. A character nobody can see is an escape
+ * Falls back to the bare tool name when there is no argument. A hidden character is an escape
  * ({@link visibleText}). Never throws.
  */
 export function toolSummary(

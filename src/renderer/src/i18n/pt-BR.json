@@ -2443,6 +2443,7 @@
     "showFull": "Ver tudo",
     "hideFull": "Ocultar",
     "emptyValue": "vazio",
+    "crlf": "Finais de linha do Windows (CRLF)",
     "unknownCall": "Chamada desconhecida",
     "folder": "Pasta: {folder}",
     "otherFolder": "Pasta: {folder} (não é a desta sessão)",

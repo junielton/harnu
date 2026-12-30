@@ -10724,7 +10724,9 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
      word wider than the row is split) and is never clamped, truncated or ellipsised. It is rebuilt
      from the wire's full tool input with the same function the main process summarises with: a shell
      tool shows its command (Antigravity's `run_command` its `CommandLine`), a file tool its path,
-     any other tool its first argument;
+     Codex's file change the files it names (`apply_patch(add /work/a.ts, delete /work/b.ts)`, never their
+     text), its permission request what it asks for (`request_permissions(network, fileSystem)`), any other
+     tool its first argument;
   2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
      under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
   3. **the folder** the call runs in (`--text-3` `11px` / `1.4`, `overflow-wrap: anywhere`, never clamped),
@@ -10748,7 +10750,8 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
     A client that names its session's folder has the call's own folder on the folder line, so that argument
     counts as shown when the two are the same (links resolved) and absolute, and only then.
   - **part** — some argument is not on the line (a second argument, a hidden empty one, another folder than
-    the session's), or the call has a character nobody can see (below). The actions are
+    the session's), the call has a character the row writes out (below), or it is a Codex file change or
+    permission request, whose line only names what is inside, whatever the arguments are. The actions are
     **Show full call** and **Deny**; no Allow exists, so none can be focused or reached by keyboard.
     Opening lists **every** argument (but the folder, which has its line), by name, with its whole value, inside the row (between the
     lines above and the actions), and only then does Allow appear (still only if the client takes it).
@@ -10783,14 +10786,25 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 - **One gesture answers one row.** An answered row leaves at once and the next one takes its place under
   the pointer, so Allow and Deny ignore every click of a double click but the first (`event.detail > 1`),
   also when the first one was somewhere else. A key press (`detail` 0) always answers.
-- **A character nobody can see is shown.** In everything the client sent (the call, the folder, the reason,
-  the session's name, each argument's name and value, the `aria-label`s) a character that draws nothing, turns
-  the direction of the text or only looks like a space is written as an escape in the text's own style:
-  `sh ./\u{202E}txt.cod`. That is every control and format character, line and paragraph separator, filler and
-  joiner, and every space but the plain one. Newlines and tabs stay as they are, and so does what people write:
-  accents, right-to-left letters, and an emoji with the joiners that belong to it. A call that has such a
-  character anywhere (its reason included, the session's name not) is **part**: Show full call comes first. One
-  place decides both (`src/shared/visible-text.ts`), for every client.
+- **Hidden characters are written out.** In everything the client sent (the call, the folder, the reason,
+  the session's name, each argument's name and value, the `aria-label`s) these characters are written as an
+  escape in the text's own style, `sh ./\u{202E}txt.cod`: control and format characters, line and paragraph
+  separators, fillers and joiners, every space but the plain one, the object replacement character, and
+  private-use and unassigned characters (so a font's own icons, too). Newlines and tabs stay as they are, and
+  so does what people write: accents, right-to-left letters, and an emoji with the joiners that belong to it.
+  A call that has such a character anywhere (its reason included, the session's name not) is **part**: Show
+  full call comes first. One place decides both (`src/shared/visible-text.ts`), for every client.
+  **What this does not do:** it goes by the kind of character, not by what a font draws, so a letter the font
+  has no picture for can still look blank; look-alike letters are not marked; and text around right-to-left
+  letters can be drawn in another order than it runs.
+- **Line endings of a file's text.** In the opened row, a text whose every line ends in CRLF is drawn with
+  plain newlines under one note, "Windows line endings (CRLF)" (`--text-4` `11px`, between the name and the
+  value). With mixed endings there is no note and each carriage return is written out, as is one that is not
+  part of a CRLF. So an edit that changes only the endings reads differently on its two sides. Only for the
+  text of a file: the other arguments of a tool that shows its path (`edit`, `create`), and the changes of
+  Codex's `apply_patch`, where the lines a diff adds of its own (`@@ … @@`, "\ No newline at end of file") do
+  not count. A command always has its carriage returns written out. The note changes nothing about when
+  Allow appears.
 
 - **Short window (hook rows only):** a hook row waits **3.5 s** for an answer (the shared Inbox window), well inside
   each client's own hook limit. With no answer in time, or on any error, Harnu answers nothing and the
@@ -10828,7 +10842,8 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 A parked confirm (`McpConfirmRow`) shows the request to approve a control-server mutation.
 Its collapsed prompt line uses a two-line clamp and a 7px amber dot aligned to the first
 line. Expanding it shows the full disclosure and the Allow and Deny buttons. Unanswered
-confirms deny automatically when their deadline expires.
+confirms deny automatically when their deadline expires. Allow and Deny ignore every click of a double
+click but the first (`event.detail > 1`), as on an approval row: one gesture answers one row.
 
 - **Mandatory disclosure (requirement B2).** Approving an action you **can't
   see** isn't control. The row **must** disclose, before the buttons, the
