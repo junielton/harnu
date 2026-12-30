@@ -55,10 +55,17 @@ export async function atomicWriteFile(
   await replaceFile(targetPath, body, mode)
 }
 
+/** {@link atomicWriteFile} for a file that may not be text. */
+export const atomicWriteBytes = (
+  targetPath: string,
+  body: Uint8Array,
+  mode: number
+): Promise<void> => replaceFile(targetPath, body, mode)
+
 /** {@link atomicWriteFile}; without a `mode` the file gets what the umask gives. */
 async function replaceFile(
   targetPath: string,
-  body: string,
+  body: string | Uint8Array,
   mode: number | undefined,
   tmp = tempFor(targetPath)
 ): Promise<void> {
@@ -156,7 +163,11 @@ export async function writePageFile(
  * Create `file` with `body`, whole or not at all, and never over anything: written aside, then
  * hard-linked to its name. False when the name is taken.
  */
-export async function createPageFile(file: string, body: string, mode?: number): Promise<boolean> {
+export async function createPageFile(
+  file: string,
+  body: string | Uint8Array,
+  mode?: number
+): Promise<boolean> {
   await sweepTemps(path.dirname(file))
   const tmp = tempFor(file)
   const options = { flag: 'wx', ...(mode === undefined ? {} : { mode }) }

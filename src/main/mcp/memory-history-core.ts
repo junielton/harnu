@@ -27,6 +27,7 @@ import {
   type Ask,
   type NotFollowed
 } from './memory-folder-link'
+import { packHistory } from './memory-history-pack'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
 export interface HeldPage {
@@ -582,6 +583,8 @@ function removalsOf(gone: [string, Entry][], added: string[]): [string, Entry][]
 async function wasEmptied(dir: string, file: string, from: string, to: string): Promise<boolean> {
   const seed = SEEDS[file]
   const before = await textOf(dir, from)
+  // A seed has nothing to lose, though what takes its place may well be shorter.
+  if (before === seed) return false
   const after = await textOf(dir, to)
   if (after === seed) return true
   if (Buffer.byteLength(after) * 2 < Buffer.byteLength(before)) return true
@@ -767,7 +770,7 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
     if (news > 0 || Object.keys(seen).length !== Object.keys(read).length) {
       await writeJson(seenFile, read)
     }
-    if (changed) await runHistoryGit(dir, ['gc', '--auto', '-q']).catch(() => {})
+    if (changed) await packHistory(gitDir, (args) => runHistoryGit(dir, args)).catch(() => {})
     // A file that changed a moment ago, or one that could not be read, is not told by its stats.
     const told =
       there &&
