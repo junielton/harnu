@@ -169,7 +169,7 @@ honest form. Never invent a measurement to replace one you scrubbed.
 npm install                # Install deps. postinstall runs `electron-builder install-app-deps` (rebuilds node-pty for Electron).
 npm run dev                # electron-vite dev (main + preload + renderer with HMR + Electron window).
 npm run build              # Full production build: typecheck:node + typecheck:web + electron-vite build.
-npm run typecheck          # Both: typecheck:node (main/preload) + typecheck:web (renderer/Vue).
+npm run typecheck          # Both at once: typecheck:node (main/preload) + typecheck:web (renderer/Vue). Incremental.
 npm run typecheck:node     # tsc -p tsconfig.node.json (main + preload).
 npm run typecheck:web      # vue-tsc -p tsconfig.web.json (renderer + Vue SFCs).
 npm run lint               # ESLint with cache across the repo.
