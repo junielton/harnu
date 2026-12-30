@@ -127,27 +127,42 @@ const BEFORE_PROGRAM = /^(?:[A-Za-z_]\w*=.*|command|builtin|time|sudo)$/
 /** What a command reads of many files. `tail` cuts a diff's header away, not a search's names. */
 type Source = 'diff' | 'search' | null
 
+/** The flags with which git prints a diff where it would not. */
+const PATCH = /^(?:-p|-u|-up|--patch|--patch-with-stat|--cc|-U\d*|--unified(?:=\d+)?)$/
+
 /** A search over folders, or git printing what files hold. */
 function readsFiles(words: readonly Word[], fed: boolean): Source {
   const names = namesOf(words)
   const has = (word: RegExp): boolean => words.some((w) => word.test(w.text))
   if (names.includes('git')) {
-    if (has(/^(?:diff|show)$/) || (has(/^log$/) && has(/^(?:-p|-u|--patch)$/))) return 'diff'
     if (has(/^grep$/)) return 'search'
+    if (has(/^(?:diff|show)$/)) return 'diff'
+    if (has(/^(?:log|stash|reflog|diff-tree|diff-index|diff-files)$/) && has(PATCH)) return 'diff'
+    if (has(/^format-patch$/) && has(/^--stdout$/)) return 'diff'
   }
+  if (names.includes('gh') && has(/^pr$/) && has(/^diff$/)) return 'diff'
   // Fed by a pipe and not handed names, these search the pipe.
   if (names.some((n) => /^(?:rg|ag|ack)$/.test(n))) {
     return !fed || names.includes('xargs') ? 'search' : null
   }
   const walks =
     names.some((n) => /^[efz]?grep$/.test(n)) &&
-    (names.includes('xargs') || has(/^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--(?:dereference-)?recursive)$/))
+    (names.includes('xargs') ||
+      has(
+        /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--(?:dereference-)?recursive|(?:--directories=|-d)?recurse)$/
+      ))
   return walks ? 'search' : null
 }
 
-const namesLeftOut = (words: readonly Word[]): boolean =>
-  words.some((w) => /^(?:-[a-zA-Z]*h[a-zA-Z]*|--no-?filename)$/.test(w.text)) ||
-  (namesOf(words).includes('rg') && words.some((w) => /^-[a-zA-Z]*I/.test(w.text)))
+/** A search told to leave the names out, or to print them in a way that is not read. */
+const namesUnread = (words: readonly Word[]): boolean =>
+  words.some((w) =>
+    /^(?:-[a-zA-Z]*[hzZ][a-zA-Z]*|-[a-zA-Z]*0|--(?:no-?filename|heading|null(?:-data)?|json))$/.test(
+      w.text
+    )
+  ) ||
+  (namesOf(words).includes('rg') &&
+    words.some((w) => /^(?:-[a-zA-Z]*[Ip][a-zA-Z]*|--pretty)$/.test(w.text)))
 
 /** Of two sources, the one a pipe can take more from. */
 const worse = (a: Source, b: Source): Source => (a === 'diff' ? a : (b ?? a))
@@ -167,8 +182,8 @@ function wrapped(words: readonly Word[], depth: number): Source {
 }
 
 /**
- * A search or a diff over files whose output does not show whose text it prints: told to leave the
- * names out, or piped into a program that can take them away.
+ * A search or a diff over files whose output does not show whose text it prints: a search told not
+ * to name its files as read, or either one piped into a program that can take the names away.
  */
 export function losesNames(parts: readonly Word[][], piped: ReadonlySet<Word[]>): boolean {
   let source: Source = null
@@ -180,7 +195,7 @@ export function losesNames(parts: readonly Word[][], piped: ReadonlySet<Word[]>)
       return true
     }
     const reads = readsFiles(words, fed)
-    if (reads && namesLeftOut(words)) return true
+    if (reads === 'search' && namesUnread(words)) return true
     source = worse(source, worse(reads, wrapped(words, 0)))
   }
   return false
