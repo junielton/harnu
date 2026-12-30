@@ -423,6 +423,50 @@ describe('Forget', () => {
     expect(await everything()).toContain('ibex unreadable')
   })
 
+  it('looks at the files again before it writes', async () => {
+    const gone = await session(repo, 'walrus gone')
+    await index.refresh(repo)
+    await remove(gone)
+    // Forget reads outside the lock: meanwhile another Harnu indexes a new session.
+    let written = false
+    const mine = newIndex({
+      pause: async () => {
+        if (written) return
+        written = true
+        await session(repo, 'ibex meanwhile')
+        await newIndex().refresh(repo)
+      }
+    })
+    expect(await mine.forget(repo)).toBe(1)
+    expect(await everything()).toContain('ibex meanwhile')
+    expect(await everything()).not.toContain('walrus')
+  })
+
+  it('reads again a transcript put back with its old time', async () => {
+    const s = await session(repo, 'x')
+    await write(s, ['walrus one', 1], ['walrus two', 3])
+    // A whole second, so that putting it back restores it exactly.
+    const when = new Date('2026-12-20T12:00:00.000Z')
+    await fs.utimes(s.transcriptPath, when, when)
+    await index.refresh(repo)
+    const whole = await fs.readFile(s.transcriptPath, 'utf8')
+    await write(s, ['walrus one', 1])
+    expect(await index.forget(repo)).toBe(1)
+    await fs.writeFile(s.transcriptPath, whole)
+    await fs.utimes(s.transcriptPath, when, when)
+    await newIndex().refresh()
+    expect(await everything()).toContain('walrus two')
+  })
+
+  it('counts what it would remove also with the folder off and nothing built since', async () => {
+    const gone = await session(repo, 'walrus gone')
+    await index.refresh(repo)
+    await remove(gone)
+    await setSessionDigests(repo, false)
+    expect(await index.keptSessions(repo)).toBe(1)
+    expect(await index.forget(repo)).toBe(1)
+  })
+
   it('says what it could not do', async () => {
     const gone = await session(repo, 'walrus gone')
     await index.refresh(repo)
@@ -553,6 +597,25 @@ describe('the index lock', () => {
     expect((await withLockFile(lock, async () => 1, opts)).ok).toBe(false)
     release()
     expect((await holder).ok).toBe(true)
+  })
+
+  it('is not left behind when it cannot be read back', async () => {
+    // Cleanup's lock: left there with a live holder, it would be waited out for half an hour.
+    const lock = path.join(tmp, 'x.lock')
+    const { readFile } = fs
+    let failed = false
+    const spy = vi.spyOn(fs, 'readFile').mockImplementation((async (p, o) => {
+      if (p === lock && !failed) {
+        failed = true
+        throw Object.assign(new Error('too many open files'), { code: 'EMFILE' })
+      }
+      return readFile(p, o)
+    }) as typeof fs.readFile)
+    await withLockFile(lock, async () => 1)
+    spy.mockRestore()
+    expect(failed).toBe(true)
+    await expect(fs.stat(lock)).rejects.toThrow()
+    expect((await withLockFile(lock, async () => 1)).ok).toBe(true)
   })
 
   it('is given up by a holder that froze before writing its name', async () => {
