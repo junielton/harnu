@@ -405,6 +405,18 @@ describe('session records', () => {
     expect(Object.keys(saved)).toEqual(expect.arrayContaining([old, meanwhile]))
   })
 
+  it('a loss found with no record file left is written down, so it is one loss', async () => {
+    quiet()
+    await fs.writeFile(`${recordFile()}.prev`, '{')
+    await restart()
+    await records.sessionRecordsSettled()
+    const { historyLost } = (await onDisk()) as { historyLost?: string }
+    expect(historyLost).toBeDefined()
+    await restart()
+    await records.sessionRecordsSettled()
+    expect(((await onDisk()) as { historyLost?: string }).historyLost).toBe(historyLost)
+  })
+
   it('a write that keeps failing is tried again and told once', async () => {
     quiet()
     await agentSession()
