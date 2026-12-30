@@ -14,6 +14,8 @@ export interface Folder {
   codex?: boolean | 'second-only'
   /** The folders above it, up to `root`, whose `.codex` counts here too. */
   above?: string[]
+  /** The one of `above` whose `.codex` is Codex's own home: only the second Codex takes it for a project's. */
+  home?: string
   /** The checkout it is in, where that is not `project`: a worktree. */
   root?: string
   /**
@@ -106,7 +108,7 @@ export class TrustWorld {
 
   private readConfig(c: FakeCall): void {
     const cwd = String(c.params.cwd)
-    const { project, codex, above = [] } = this.folder(c, cwd)
+    const { project, codex, above = [], home } = this.folder(c, cwd)
     const list = this.listOf(c)
     const why = (level: string | null): string | null =>
       level === 'trusted'
@@ -125,7 +127,7 @@ export class TrustWorld {
       },
       origins: {},
       layers: [
-        ...[...own, ...above].map((at) => ({
+        ...[...own, ...above.filter((at) => at !== home || this.isSecond(c))].map((at) => ({
           name: { type: 'project', dotCodexFolder: join(at, '.codex') },
           config: this.projectMarkers ? { project_root_markers: this.projectMarkers } : {},
           disabledReason: why(this.layerLevel(c, cwd, at))
