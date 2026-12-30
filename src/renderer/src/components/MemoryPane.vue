@@ -12,6 +12,7 @@ import { revealEntry, useMemoryChecks } from '../composables/useMemoryChecks'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import Button from './ui/Button.vue'
+import { closedMemoryText } from '../lib/memory-closed-text'
 import MemoryImportStrip from './MemoryImportStrip.vue'
 import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryReview from './MemoryReview.vue'
@@ -647,7 +648,7 @@ useFocusRegion(props.pane.id, rootEl, {
           class="break-words text-text-3"
           style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
         >
-          {{ $t(`memoryPane.closed.${closed.why}`, { link: closed.link }) }}
+          {{ closedMemoryText($t, closed) }}
         </div>
       </div>
 
@@ -869,10 +870,10 @@ useFocusRegion(props.pane.id, rootEl, {
         v-if="showImport"
         v-show="!historyOpen"
         :folder="paneFolder"
-        @imported="reload"
-        @closed="onImportClosed"
         :turn-on-offered="offersSummaries"
         :held-cell="closedHere"
+        @imported="reload"
+        @closed="onImportClosed"
       />
     </div>
   </div>

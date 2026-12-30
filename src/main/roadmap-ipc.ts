@@ -95,6 +95,8 @@ import {
   noticeVerifierRefused
 } from './missions/dispatch'
 import { withPageFileLock } from './mcp/memory-store'
+import { MemoryNotFollowedError } from './mcp/memory-folder-link'
+import type { NotFollowed } from '../shared/memory-closed'
 import { createPageFile, writePageFile } from './mcp/atomic-write'
 import { noteMemoryWrite } from './mcp/memory-write-note'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
@@ -678,6 +680,15 @@ export async function loadBoardTemplate(kind: CardKind): Promise<string | null> 
 export interface RoadmapLoadResult {
   repoKey: string
   cards: RoadmapCard[]
+  /** The board is in a closed memory, so it has no cards to show. */
+  closed?: NotFollowed
+}
+
+/** `roadmap:memory`: the open board closed, or opened again, with the cards it has now. */
+export interface RoadmapMemoryEvent {
+  repoKey: string
+  closed: NotFollowed | null
+  cards: RoadmapCard[]
 }
 
 /** One card as the Folder View names it — a title, not a board row. */
@@ -698,6 +709,8 @@ export interface RoadmapPeekCard {
 }
 
 export interface RoadmapPeekResult {
+  /** The board is in a closed memory: the counts say nothing of it. */
+  closed?: NotFollowed
   counts: Record<ColumnKey, number>
   active: RoadmapPeekCard[]
   /**
@@ -799,9 +812,20 @@ export function summarizeCards(cards: readonly RoadmapCard[], branch?: string): 
 
 /** Open (or re-open) the board for a folder: resolve → scan → (re)watch. */
 async function loadBoard(folder: string): Promise<RoadmapLoadResult> {
-  const { roadmapDir, repoKey } = await resolveRoadmap(folder)
+  let at: Awaited<ReturnType<typeof resolveRoadmap>>
+  try {
+    at = await resolveRoadmap(folder)
+  } catch (err) {
+    if (!(err instanceof MemoryNotFollowedError)) throw err
+    // The board opens closed, and the watcher opens it by itself once the link is gone.
+    const { memoryDir } = err.place
+    await watcher?.retarget(path.join(memoryDir, 'roadmap'), memoryDir)
+    return { repoKey: memoryDir, cards: [], closed: err.closed }
+  }
+  const { roadmapDir, repoKey } = at
   const cards = watcher ? await watcher.retarget(roadmapDir, repoKey) : []
-  return { repoKey, cards }
+  const closed = watcher?.closed?.()
+  return closed ? { repoKey, cards, closed } : { repoKey, cards }
 }
 
 /**
@@ -868,8 +892,10 @@ export function registerRoadmapHandlers(getWindow: () => Electron.BrowserWindow 
       try {
         const { roadmapDir } = await resolveRoadmap(args?.folder ?? '')
         return summarizeCards(await scanRoadmapDir(roadmapDir), branch)
-      } catch {
-        return summarizeCards([], branch)
+      } catch (err) {
+        // A closed board is said to be closed: no cards would read as an empty one.
+        const none = summarizeCards([], branch)
+        return err instanceof MemoryNotFollowedError ? { ...none, closed: err.closed } : none
       }
     }
   )

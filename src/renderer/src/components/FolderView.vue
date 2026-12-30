@@ -98,6 +98,8 @@ watch(
 
 const git = computed(() => (isGit.value ? gitSummary(gitStatus.value) : null))
 const road = computed(() => roadmapLine(peek.value))
+/** A closed board is said to be closed: no line would read as no board. */
+const roadClosed = computed(() => peek.value?.closed?.link ?? null)
 
 function gitText(part: GitSummaryPart): string {
   if (part.key === 'changes') return t('preview.folder.changes', { count: part.n })
@@ -359,7 +361,7 @@ const SECONDARY = 'border-border-2 text-text-2 hover:bg-surface-2 hover:text-tex
         <FolderTree :size="14" :stroke-width="1.6" />{{ $t('folderView.browseFiles') }}
       </button>
       <button
-        v-if="road"
+        v-if="road || roadClosed"
         type="button"
         class="px-3"
         :class="[ACTION, SECONDARY]"
@@ -411,6 +413,6 @@ const SECONDARY = 'border-border-2 text-text-2 hover:bg-surface-2 hover:text-tex
       </div>
     </div>
 
-    <FolderViewRoadmap v-if="road" :line="road" />
+    <FolderViewRoadmap v-if="road || roadClosed" :line="road" :closed="roadClosed" />
   </div>
 </template>

@@ -783,8 +783,10 @@
     },
     "closed": {
       "title": "Project memory is closed",
-      "tracked": "{link} is a link git tracks, and the memory stays inside its project. Replace the link with a real file or folder, or stop tracking it with git rm --cached.",
-      "unknown": "Could not check the link {link}: git gave no answer. Nothing was read or written. Reload to try again."
+      "tracked": "{link} is a link git tracks, and the memory stays inside its project. Replace the link with a real file or folder, or stop tracking it in the repository that holds it.",
+      "trackedCommand": "{link} is a link git tracks, and the memory stays inside its project. Replace the link with a real file or folder, or stop tracking it: {command}",
+      "trackedElsewhere": "{link} is a link git tracks in {folder}, and the memory stays inside its project. Replace it with a real file or folder there, or stop tracking it in that repository.",
+      "unknown": "Could not check {link}. Nothing was read or written. Reload to try again."
     },
     "empty": {
       "title": "No project memory yet",
@@ -1720,7 +1722,8 @@
     "road": {
       "inProgress": "{n} in progress",
       "ready": "{n} ready",
-      "inReview": "{n} in review"
+      "inReview": "{n} in review",
+      "closed": "Not read: the project memory is closed at {link}."
     }
   },
   "empty": {
