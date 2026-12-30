@@ -187,16 +187,13 @@ describe('memory U1 capture, scored by the benchmark', () => {
     expect(git.metrics.orphan_loss).toBe(0)
   })
 
-  it('every orphan with at least three user turns has a digest; the one-turn orphan is not counted', async () => {
+  it('every orphan with at least three user turns has a digest; the one-turn orphan has a brief one', async () => {
     expect(git.metrics.orphan_transcripts).toBe(1)
     const orphanSet = expectedSet('gone')
     expect(orphanSet.map((id) => id.slice(0, 8))).toEqual(['a1000009'])
     expect(await digested(memoryDirFor(fx.repo), orphanSet)).toEqual(orphanSet)
-    expect(
-      await digested(memoryDirFor(fx.repo), [
-        fx.sessions.find((s) => s.id.startsWith('a100000a'))!.id
-      ])
-    ).toEqual([])
+    const short = fx.sessions.find((s) => s.id.startsWith('a100000a'))!.id
+    expect(await digested(memoryDirFor(fx.repo), [short])).toEqual([short])
     // The benchmark ignores sub-threshold orphans, as it does for capture coverage.
     expect(git.metrics.orphan_loss).toBe(0)
   })

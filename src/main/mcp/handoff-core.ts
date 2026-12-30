@@ -357,6 +357,17 @@ function entryQuote(lines: string[], page: string): LastSession | undefined {
 }
 
 /**
+ * The mark of the page's newest entry: `brief` for a short session's, `local only` for one that is
+ * never sent. A marked page is left out of the consolidation; a brief one is also no digest of its
+ * session and moves no `hot.md` (capture gaps S-2).
+ */
+export function digestMark(content: string): 'brief' | 'local only' | null {
+  const [newest] = digestEntries(content)
+  const mark = newest && / · (brief|local only) · /.exec(newest[0])?.[1]
+  return mark === 'brief' || mark === 'local only' ? mark : null
+}
+
+/**
  * Whether the page's newest entry is one the operator imported from an older session. The handoff
  * leaves such a page alone: an import must not change where the project is said to stand.
  */

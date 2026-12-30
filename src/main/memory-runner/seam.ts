@@ -19,6 +19,7 @@ import { fleetProjectsRoot, getFleetFolders } from '../fleet-model'
 import type { FolderEntry } from '../folder-model'
 import type { TaskState } from '../hook-state'
 import { atomicWriteFile } from '../mcp/atomic-write'
+import { digestMark } from '../mcp/handoff-core'
 import { isFolderDenied } from '../mcp/permission-core'
 import { maskFound } from '../mcp/prompt-mask-core'
 import { readMissionsDeduped, type DedupedMissions } from '../missions/store'
@@ -57,6 +58,7 @@ type SanitizeSpawnEnv = (
   opts?: { execPath?: string }
 ) => Record<string, string>
 type HeadlessArgv = (spec: HeadlessSpec) => string[]
+type DigestMark = (content: string) => 'brief' | 'local only' | null
 type HeadlessFlag = {
   pluginDir: (dir: string) => string[]
   strictMcpConfig: () => string[]
@@ -137,6 +139,7 @@ export const headlessFlagPinned: Exact<typeof headlessFlag, HeadlessFlag> = true
 export const claudeBootResolverPinned: Exact<typeof claudeBootResolver, ClaudeBootResolver> = true
 export const checkoutLabelPinned: Exact<typeof checkoutLabel, CheckoutLabel> = true
 export const comparedBodyPinned: Exact<typeof comparedBody, TextRule> = true
+export const digestMarkPinned: Exact<typeof digestMark, DigestMark> = true
 export const maskFoundPinned: Exact<typeof maskFound, TextRule> = true
 export const normalizeBreaksPinned: Exact<typeof normalizeBreaks, TextRule> = true
 export const normalizedTitlePinned: Exact<typeof normalizedTitle, TextRule> = true
@@ -162,6 +165,7 @@ export {
   headlessArgv,
   headlessFlag,
   isChainParticipant,
+  digestMark,
   isFolderDenied,
   isNoiseEntry,
   maskFound,

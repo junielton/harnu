@@ -63,7 +63,7 @@ import {
   type DigestState
 } from './mcp/digest-state'
 import { digestRefusal, sessionDigestsStamp } from './session-digests'
-import { digestTriggerFor } from './mcp/digest-core'
+import { digestTriggerFor, type HasDigest } from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
 import { importSessions } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
@@ -170,7 +170,7 @@ async function subagentTranscripts(sessionId: string): Promise<string[]> {
 }
 
 /** Whether the folder's memory dir already holds a digest of the session (the catch-up sweep). */
-export async function hasDigest(folder: string, sessionId: string): Promise<boolean> {
+export async function hasDigest(folder: string, sessionId: string): Promise<HasDigest> {
   const loc = await resolveMemoryLocation(folder)
   return hasSessionDigest(loc.memoryDir, sessionId)
 }
@@ -381,7 +381,7 @@ export async function importOlderSession(args: ImportArgs): Promise<ImportOutcom
 }
 
 /** Whether `home`'s memory already holds a digest of the session (S-5's orphan gather). */
-export function orphanHasDigest(home: string, sessionId: string): Promise<boolean> {
+export function orphanHasDigest(home: string, sessionId: string): Promise<HasDigest> {
   return hasDigest(home, sessionId)
 }
 
