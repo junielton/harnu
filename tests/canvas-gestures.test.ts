@@ -11,7 +11,10 @@ import {
   key,
   mountPaneReady,
   svgOf,
-  unmountPanes
+  unmountPanes,
+  move,
+  nodeEl,
+  settle
 } from './helpers/canvas-pane-harness'
 
 installJsdomSvgShim()
@@ -111,5 +114,46 @@ describe('the canvas composables', () => {
 
     expect(onWindow()).toEqual([])
     expect(onDocument()).toEqual([])
+  })
+
+  it('leaves no listener behind when the pane goes away mid-drag of a new arrow', async () => {
+    const onWindow = trackListeners(window, (type) => type !== 'storage')
+    const w = await mountPaneReady(['n-a'])
+    focusPane(w)
+    key('a')
+    await settle()
+    down(nodeEl(w, 'n-a'), [60, 60])
+    move([300, 300])
+    expect(onWindow()).toEqual(expect.arrayContaining(['mousemove/capture', 'mouseup/capture']))
+
+    w.unmount()
+
+    expect(onWindow()).toEqual([])
+  })
+
+  it('stops watching the board when the pane goes away', async () => {
+    const watching = new Set<MutationObserver>()
+    const observe = MutationObserver.prototype.observe
+    const disconnect = MutationObserver.prototype.disconnect
+    vi.spyOn(MutationObserver.prototype, 'observe').mockImplementation(function (
+      this: MutationObserver,
+      target,
+      options
+    ) {
+      if ((target as HTMLElement).dataset?.testid === 'diagram-canvas-host') watching.add(this)
+      observe.call(this, target, options)
+    })
+    vi.spyOn(MutationObserver.prototype, 'disconnect').mockImplementation(function (
+      this: MutationObserver
+    ) {
+      watching.delete(this)
+      disconnect.call(this)
+    })
+    const w = await mountPaneReady(['n-a'])
+    expect(watching.size).toBe(1)
+
+    w.unmount()
+
+    expect(watching.size).toBe(0)
   })
 })
