@@ -278,7 +278,9 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
 
   /** One MCP call, as an agent's: the text of the answer. */
   async function call(name, args) {
-    const answer = await tools.get(name).handler(args, ctx)
+    const tool = tools.get(name)
+    // As the MCP server does before a handler: defaults applied, undeclared fields dropped.
+    const answer = await tool.handler(tool.inputSchema.parse(args), ctx)
     const text = answer.content[0].text
     if (answer.isError) throw new Error(`${name}: ${text}`)
     return text
