@@ -1284,6 +1284,18 @@ describe('prompts outlive their transcript', () => {
     }
   )
 
+  it('still sees a new session of a repository another one’s build only passed by', async () => {
+    const other = await makeRepo('api-gateway')
+    await session(other, [typed('walrus there', 1)])
+    await index.refresh()
+    await session(repo, [typed('walrus here', 2)], 'here')
+    // A new run whose first build is of one repository: it looks at the others' files too.
+    index = newIndex(indexDir())
+    await index.refresh(repo)
+    await session(other, [typed('ibex there', 3)])
+    expect((await index.search(other, 'ibex', { build: true })).promptIndex).toBe('building')
+  })
+
   it('leaves the index of a newer version as it is', async () => {
     await session(repo, [typed('walrus now', 1)])
     await fs.mkdir(indexDir(), { recursive: true })
