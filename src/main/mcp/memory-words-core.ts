@@ -701,13 +701,8 @@ function bestPassage({ at, mask }: Lines, headings: readonly number[], words: nu
 
 /** The words the line `line` holds. */
 function maskOf({ at, mask }: Lines, line: number): number {
-  for (let from = 0, to = at.length - 1; from <= to;) {
-    const middle = (from + to) >> 1
-    if (at[middle] === line) return mask[middle]
-    if (at[middle] < line) from = middle + 1
-    else to = middle - 1
-  }
-  return 0
+  const i = firstFrom(at.length, (i) => at[i], line)
+  return at[i] === line ? mask[i] : 0
 }
 
 /** What is counted of one page. */
