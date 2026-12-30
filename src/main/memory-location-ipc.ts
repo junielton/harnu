@@ -24,11 +24,12 @@ import {
 import { scanFolders } from './claude-reader'
 import { readGlobalMemoryConfig, writeGlobalMemoryConfig } from './memory-location'
 import {
-  resolveMemoryLocation,
+  memoryPlace,
   migrateMemory,
   type MemoryLocation,
   type MemoryMigrationReport
 } from './mcp/memory-store'
+import { memoryNotFollowed } from './mcp/memory-folder-link'
 import {
   resolveMemoryCheckout,
   type MemoryLocationConfig,
@@ -145,6 +146,8 @@ async function toFolderLocation(
 
 /** Whether a memory dir currently has any content (for the "move now" offer). */
 async function memoryDirHasContent(dir: string): Promise<boolean> {
+  // A closed memory is not looked into, and there is nothing to offer to move.
+  if (await memoryNotFollowed(dir)) return false
   try {
     return (await fs.readdir(dir)).length > 0
   } catch {
@@ -174,7 +177,7 @@ export function registerMemoryLocationHandlers(): void {
     async (_e, args: { folder: string }): Promise<FolderMemoryLocationResult> => {
       const gate = await confineFolder(args?.folder)
       if (!gate.ok) return gate
-      const loc = await resolveMemoryLocation(gate.folder)
+      const loc = await memoryPlace(gate.folder)
       return toFolderLocation(loc, await memoryDirHasContent(loc.memoryDir))
     }
   )
@@ -197,7 +200,7 @@ export function registerMemoryLocationHandlers(): void {
         override = valid.config
       }
       await setUserProjectMemoryOverride(checkout, override)
-      const loc = await resolveMemoryLocation(gate.folder)
+      const loc = await memoryPlace(gate.folder)
       return toFolderLocation(loc, await memoryDirHasContent(loc.memoryDir))
     }
   )
