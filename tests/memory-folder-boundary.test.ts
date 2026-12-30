@@ -828,6 +828,67 @@ describe('while the copy of an older data folder is held back', () => {
     }
   )
 
+  /** What a restart of Harnu forgets. */
+  const restart = (): void => setLazyDataDirMigration(true)
+  const report = (p: Project): Promise<void> =>
+    put(path.join(p.repo, '.harnu', 'out', 'report.md'), 'A report.\n')
+
+  it.skipIf(posixOnly)(
+    'and Harnu restarts before the link is gone: the old memory is still copied',
+    async () => {
+      const p = await older('owed')
+      await report(p)
+      await put(path.join(p.memory, 'hot.md'), 'OLD-HOT\n')
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      await linkPage(p, 'pages/rule-x.md', path.join(p.away, 'page.md'))
+      git(p.repo, 'add', '-f', '.capy/memory/pages/rule-x.md')
+      expect(await call('memory_read', p)).toContain('MEMORY_LINK_TRACKED')
+
+      restart()
+      git(p.repo, 'rm', '-q', '--cached', '.capy/memory/pages/rule-x.md')
+      await fs.rm(path.join(p.memory, 'pages', 'rule-x.md'))
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
+    }
+  )
+
+  it.skipIf(posixOnly)(
+    'of a person’s own linked memory, and Harnu restarts: the old memory is still copied',
+    async () => {
+      const p = await older('owed-own')
+      await report(p)
+      const to = path.join(p.away, 'memory')
+      await put(path.join(to, 'hot.md'), 'OLD-HOT\n')
+      await fs.rm(p.memory, { recursive: true, force: true })
+      await fs.mkdir(path.dirname(p.memory), { recursive: true })
+      await fs.symlink(to, p.memory)
+      await withoutGit(async () => {
+        expect(await call('memory_read', p)).toContain('MEMORY_LINK_UNKNOWN')
+      })
+
+      restart()
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
+      expect((await fs.lstat(path.join(p.repo, '.harnu', 'memory'))).isSymbolicLink()).toBe(true)
+    }
+  )
+
+  it.skipIf(posixOnly)(
+    'but a memory that was copied once and then deleted is never copied back',
+    async () => {
+      const p = await older('moved')
+      await put(path.join(p.memory, 'hot.md'), 'OLD-HOT\n')
+      expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
+
+      // Deleted by hand; the older folder is still there.
+      await fs.rm(path.join(p.repo, '.harnu', 'memory'), { recursive: true })
+      restart()
+
+      expect(await call('memory_read', p)).toContain('No project memory')
+      await expect(fs.lstat(path.join(p.repo, '.harnu', 'memory'))).rejects.toThrow()
+    }
+  )
+
   it.skipIf(posixOnly)(
     'because git gave no answer: could not check, never empty, and copied at the next call',
     async () => {
