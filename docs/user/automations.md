@@ -252,7 +252,7 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 
-**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it. So is a hard link to a key of `~/.ssh` that you made elsewhere. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it or to its folder. When that folder holds the bot's project, or is your home folder, only the private keys directly in it are closed. So is a hard link to a key of `~/.ssh` that you made elsewhere. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
 
 - **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
 - **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.
@@ -291,13 +291,15 @@ A bot cannot read your `~/.ssh/config`, so a short server name you made up there
 - Protect the branches that matter on GitHub, so that a push there needs a review.
 - Do not start your agent with `ssh-agent -P '*'`. A bot could then run a program outside its protection.
 
-**A bot's commands cannot reach your own Mac**: no program that listens on it, and no signing in to it over SSH. There are gaps you should know about:
+**A bot's commands cannot reach your own computer**: no program that listens on it, and no signing in to it over SSH. There are gaps you should know about:
 
-- An address your Mac gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
-- A bot could sign in to another computer, and from there back to your Mac, if both accept a key from your agent.
-- With a network proxy set, a bot's commands can reach programs on your Mac through a name that the proxy leads back to it.
+- **On Linux, a bot can still reach programs that listen on every address** of the computer (`0.0.0.0` or `[::]`), through `127.0.0.2` and similar addresses. Harnu found no setting that closes only these. Have your development servers and databases listen on `127.0.0.1` only.
+- If Harnu cannot read all addresses of your computer, which is rare, a bot still starts, without the SSH agent. It can then reach programs through an address Harnu does not know.
+- An address your computer gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
+- A bot could sign in to another computer, and from there back to your computer, if both accept a key from your agent.
+- With a network proxy set, a bot's commands can reach programs on your computer through a name that the proxy leads back to it.
 
-To close the first two for SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
+On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
 
 ### Other effects
 
