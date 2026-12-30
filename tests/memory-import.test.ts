@@ -3,9 +3,10 @@
  * and memory write over a real repository and invented transcripts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   appendFileSync,
+  chmodSync,
   promises as fsp,
   existsSync,
   mkdirSync,
@@ -51,6 +52,7 @@ import {
   createDigestImporter,
   importFirstOpen,
   importSessions,
+  isKeptLocal,
   type DigestImporter,
   type FirstOpenDeps,
   type FirstOpenNotice,
@@ -61,6 +63,8 @@ import { memoryDirFor } from '../src/main/mcp/memory-core'
 import { clearGitProbeCache } from '../src/main/git-probe'
 import { ownersOfRemovedFolders } from '../src/main/mcp/removed-folder-owner'
 import { createHandoffWriter } from '../src/main/memory-handoff'
+import { digestRefusal as refusalOf, sessionDigestsStamp } from '../src/main/session-digests'
+import { createPromptIndex } from '../src/main/mcp/prompt-index'
 import { digestMark } from '../src/main/mcp/handoff-core'
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z')
@@ -165,6 +169,7 @@ beforeEach(() => {
     subagentTranscripts: async (id) => listSubagentTranscripts(transcripts.get(id)!, id),
     commitFileStats,
     hasDigest,
+    keptLocal: (id) => isKeptLocal(userData.dir, id),
     saveState: (state) => void saved.push(state),
     now: () => NOW,
     setTimer: () => 0,
@@ -1509,6 +1514,19 @@ describe('every possible owner of a removed folder is asked, in order', () => {
 })
 
 describe('a git look that gets no answer is not a no', () => {
+  it('never calls a session too short when git could not be read', async () => {
+    commit(repo, 'feat: it', MARCH)
+    transcript(sid(1), { turns: 1, committed: MARCH })
+    git$.down = 'log'
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'nothing', skipped: { unchecked: 1 } })
+    await subject.dismiss(repo)
+    expect(await subject.state(repo)).toEqual({ phase: 'idle' })
+    git$.down = null
+    expect(await run(subject)).toMatchObject({ counts: { written: 1 } })
+  })
+
   for (const look of ['log', 'worktree']) {
     it(`counts the session apart and keeps the line, when ${look} times out`, async () => {
       droppedSubfolder('api', 1)
@@ -1733,7 +1751,7 @@ describe('S-5: a new repository gets its past sessions', () => {
         kind: 'info',
         title: 'Past sessions added to memory',
         description:
-          'Past sessions of proj added to its memory: 25. Open Project memory to read them.',
+          'Past sessions of proj added to its memory: 25. They were added on this computer only, no model read them. Open Project memory to read them.',
         titleKey: 'scheduler.notice.memoryImportTitle',
         descriptionKey: 'scheduler.notice.memoryImportBody',
         params: { folder: 'proj', count: 25 }
@@ -1867,22 +1885,6 @@ describe('S-5: a new repository gets its past sessions', () => {
     expect(notices).toHaveLength(1)
   })
 
-  it('does not start a repository again after it was cut short', async () => {
-    for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
-    let done = 0
-    const over: Partial<FirstOpenDeps> = {
-      importSession: async (args) => {
-        const outcome = await engine.importSession(args)
-        done++
-        return outcome
-      },
-      stopped: () => done >= 1
-    }
-    expect(await fill(over)).toBe(1)
-    expect(await fill()).toBe(0)
-    expect(taken()).toEqual(short(3))
-  })
-
   it('leaves for the next start a repository it did not reach', async () => {
     const other = otherRepo()
     transcript(sid(1), { at: APRIL })
@@ -1956,5 +1958,290 @@ describe('S-5: a new repository gets its past sessions', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  /** Every entry header of the repository's pages. */
+  const heads = (): string[] =>
+    pages()
+      .flatMap((name) => page(name).split('\n'))
+      .filter((line) => line.startsWith('_Session '))
+  /** The characters a consolidation sweep would send: a marked page is left out. Nothing is sent. */
+  const sendable = (): number =>
+    pages()
+      .map(page)
+      .reduce((n, text) => n + (digestMark(text) === null ? text.length : 0), 0)
+
+  /** The session is gone on with: a new question and answer, a minute ago. */
+  function resume(id: string): void {
+    const path = transcripts.get(id)!
+    const at = new Date(NOW - 60_000).toISOString()
+    const base = { cwd: repo, sessionId: id, gitBranch: 'main', entrypoint: 'cli' }
+    const more = [
+      { ...base, type: 'user', timestamp: at, message: { role: 'user', content: 'Go on' } },
+      {
+        ...base,
+        type: 'assistant',
+        timestamp: at,
+        message: { id: `m-${Math.random()}`, content: [{ type: 'text', text: 'Went on.' }] }
+      }
+    ]
+    appendFileSync(path, more.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    utimesSync(path, (NOW - 60_000) / 1000, (NOW - 60_000) / 1000)
+  }
+
+  describe('local only belongs to the session', () => {
+    const BEFORE = 'Words from before Harnu.'
+
+    it('keeps a filled session local only when it is opened and closed', async () => {
+      transcript(sid(1), { at: MARCH, last: BEFORE })
+      expect(await fill()).toBe(1)
+      await engine.digestNow(sid(1), 'ended')
+      expect(heads()).toHaveLength(2)
+      for (const head of heads()) expect(head).toContain(' · local only · ')
+      expect(sendable()).toBe(0)
+    })
+
+    it('keeps it local only when it goes on, also after its pages are deleted', async () => {
+      transcript(sid(1), { at: new Date(NOW - 3_600_000).toISOString(), last: BEFORE })
+      expect(await fill()).toBe(1)
+      resume(sid(1))
+      await engine.digestNow(sid(1), 'ended')
+      expect(heads()).toHaveLength(2)
+      for (const head of heads()) expect(head).toContain(' · local only · ')
+      expect(sendable()).toBe(0)
+
+      rmSync(sessionsDir(), { recursive: true })
+      resume(sid(1))
+      await engine.digestNow(sid(1), 'ended')
+      expect(heads()).toHaveLength(1)
+      expect(sendable()).toBe(0)
+    })
+
+    it('keeps the page recovered from its removed folder local only', async () => {
+      const gone = join(repo, '.claude', 'worktrees', 'removed')
+      const path = transcript(sid(1), { folder: gone, last: BEFORE })
+      expect(await fill()).toBe(1)
+      rmSync(sessionsDir(), { recursive: true })
+      await engine.digestTranscriptInto({
+        sessionId: sid(1),
+        transcriptPath: path,
+        folder: gone,
+        memoryFolder: repo,
+        branch: 'main',
+        mtimeMs: Date.parse(MARCH) + 60_000
+      })
+      expect(heads()).toHaveLength(1)
+      expect(sendable()).toBe(0)
+    })
+
+    it('takes the mark off only when a person asks for the session', async () => {
+      transcript(sid(1), { at: MARCH, last: BEFORE })
+      expect(await fill()).toBe(1)
+      await engine.digestNow(sid(1), 'ended')
+      expect(sendable()).toBe(0)
+
+      const subject = importer({ home: userData.dir })
+      await subject.scan(repo)
+      expect(await subject.state(repo)).toMatchObject({ phase: 'ready', count: 1 })
+      await subject.start(repo)
+      expect(await subject.state(repo)).toMatchObject({ phase: 'done', counts: { written: 1 } })
+      expect(pages()).toHaveLength(2)
+      for (const head of heads()) expect(head).not.toContain('local only')
+      expect(sendable()).toBeGreaterThan(BEFORE.length)
+      expect(statSync(join(sessionsDir(), '2026-03-04-aaaaaaa1.md')).mtimeMs).toBe(
+        Date.parse(MARCH) + 60_000
+      )
+      // Asked once: what it says next is an ordinary session's.
+      resume(sid(1))
+      await engine.digestNow(sid(1), 'ended')
+      for (const head of heads()) expect(head).not.toContain('local only')
+    })
+
+    it('does not quote a filled session where the next session reads', async () => {
+      transcript(sid(1), { at: MARCH, last: BEFORE })
+      expect(await fill()).toBe(1)
+      await engine.digestNow(sid(1), 'ended')
+      const write = createHandoffWriter({
+        now: () => NOW,
+        locale: () => 'en',
+        prs: async () => null,
+        log: () => undefined
+      })
+      await write(repo, sid(1))
+      await write(repo, sid(9))
+      expect(readFileSync(join(memoryDirFor(repo), 'hot.md'), 'utf8')).not.toContain(BEFORE)
+    })
+  })
+
+  describe('a fill that was cut goes on', () => {
+    /** Stops the first pass as soon as `n` sessions have been written. */
+    const cutAfter = (n: number): Partial<FirstOpenDeps> => {
+      let done = 0
+      return {
+        importSession: async (args) => {
+          const outcome = await engine.importSession(args)
+          done++
+          return outcome
+        },
+        stopped: () => done >= n
+      }
+    }
+    /** The pid of a process that has ended. */
+    const gonePid = (): number => spawnSync(process.execPath, ['-e', '']).pid!
+
+    it('with the same sessions after a quit, and says it once with the real count', async () => {
+      for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
+      expect(await fill(cutAfter(1))).toBe(1)
+      expect(notices).toEqual([])
+      // Newer than all of them, and never chosen.
+      transcript(sid(4), { at: day(9) })
+      expect(await fill()).toBe(2)
+      expect(taken()).toEqual(short(1, 2, 3))
+      expect(notices).toMatchObject([{ params: { folder: 'proj', count: 3 } }])
+      expect(await fill()).toBe(0)
+      expect(notices).toHaveLength(1)
+    })
+
+    it('posts the notice again at the next start when it could not be posted', async () => {
+      transcript(sid(1))
+      expect(await fill({ notify: () => false })).toBe(1)
+      await fill()
+      await fill()
+      expect(notices).toMatchObject([{ params: { count: 1 } }])
+    })
+
+    it('leaves a repository alone while the instance that began it still runs', async () => {
+      for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
+      expect(await fill({ ...cutAfter(1), self: process.ppid })).toBe(1)
+      expect(await fill()).toBe(0)
+      expect(pages()).toHaveLength(1)
+    })
+
+    it('takes over from an instance that is gone', async () => {
+      for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
+      expect(await fill({ ...cutAfter(1), self: gonePid() })).toBe(1)
+      expect(await fill()).toBe(2)
+      expect(pages()).toHaveLength(3)
+    })
+
+    it('ends after three starts that could not write', async () => {
+      transcript(sid(1), { at: day(1) })
+      transcript(sid(2), { at: day(2) })
+      let calls = 0
+      const failing: Partial<FirstOpenDeps> = {
+        importSession: async () => {
+          calls++
+          return 'failed'
+        }
+      }
+      for (let start = 1; start <= 4; start++) await fill(failing)
+      expect(calls).toBe(6)
+      expect(await fill()).toBe(0)
+      expect(notices).toEqual([])
+    })
+
+    it('ends after three starts with what it could write, and only then says it', async () => {
+      transcript(sid(1), { at: day(1) })
+      transcript(sid(2), { at: day(2) })
+      const one: Partial<FirstOpenDeps> = {
+        importSession: async (args) =>
+          args.sessionId === sid(1) ? 'failed' : engine.importSession(args)
+      }
+      await fill(one)
+      await fill(one)
+      expect(notices).toEqual([])
+      await fill(one)
+      expect(notices).toMatchObject([{ params: { count: 1 } }])
+      expect(await fill()).toBe(0)
+    })
+
+    it('waits for git to say whose a removed folder was', async () => {
+      droppedSubfolder('lib', 1)
+      transcript(sid(2), { at: APRIL })
+      git$.down = 'log'
+      expect(await fill()).toBe(1)
+      expect(notices).toEqual([])
+      git$.down = null
+      expect(await fill()).toBe(1)
+      expect(notices).toMatchObject([{ params: { count: 2 } }])
+    })
+
+    it('waits for a disk that refused', async () => {
+      transcript(sid(1), { at: day(1) })
+      transcript(sid(2), { at: day(2) })
+      mkdirSync(sessionsDir(), { recursive: true })
+      chmodSync(sessionsDir(), 0o500)
+      try {
+        expect(await fill()).toBe(0)
+        expect(notices).toEqual([])
+      } finally {
+        chmodSync(sessionsDir(), 0o700)
+      }
+      expect(await fill()).toBe(2)
+      expect(notices).toMatchObject([{ params: { count: 2 } }])
+    })
+
+    it('does not bring back a page a person deleted meanwhile', async () => {
+      for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
+      expect(await fill(cutAfter(1))).toBe(1)
+      rmSync(join(sessionsDir(), pages()[0]!))
+      expect(await fill()).toBe(2)
+      expect(taken()).toEqual(short(1, 2))
+    })
+
+    it('ends with a memory that was erased after it began', async () => {
+      for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
+      expect(await fill(cutAfter(1))).toBe(1)
+      rmSync(memoryDirFor(repo), { recursive: true })
+      expect(await fill()).toBe(0)
+      expect(await fill()).toBe(0)
+      expect(existsSync(memoryDirFor(repo))).toBe(false)
+      expect(notices).toEqual([])
+    })
+
+    it('brings back nothing a Forget erased before the next start', async () => {
+      transcript(sid(1), { at: day(1), first: 'Count the quokkas.', typed: true })
+      transcript(sid(2), { at: day(2) })
+      transcript(sid(3), { at: day(3) })
+      const index = createPromptIndex({
+        dir: () => join(userData.dir, 'prompt-index'),
+        sessions: async () =>
+          importSessions(await scanFoldersUncached({ rootDir: projects, fullScrape: true })),
+        refusal: refusalOf,
+        switchStamp: sessionDigestsStamp
+      })
+      try {
+        await index.refresh()
+        expect(await fill(cutAfter(1))).toBe(1)
+        rmSync(transcripts.get(sid(1))!)
+        expect((await index.search(repo, 'quokkas')).promptIndex).toBeDefined()
+        expect(await index.forget(repo)).toBe(1)
+
+        expect(await fill()).toBe(1)
+        expect(taken()).toEqual(short(2, 3))
+        expect(pages().map(page).join('')).not.toContain('quokkas')
+        await index.refresh()
+        expect(JSON.stringify(await index.search(repo, 'quokkas'))).not.toContain('Count the')
+      } finally {
+        index.close()
+        await index.settled()
+      }
+    })
+  })
+
+  it('does not bring a repository back that went while it was noted', async () => {
+    const other = otherRepo()
+    transcript(sid(1), { at: APRIL })
+    transcript(sid(2), { folder: other, at: MARCH })
+    between = () => rmSync(other, { recursive: true, force: true })
+    expect(await fill()).toBe(1)
+    expect(existsSync(other)).toBe(false)
+  })
+
+  it('refreshes the link index with the pages it wrote', async () => {
+    transcript(sid(1), { at: APRIL })
+    expect(await fill()).toBe(1)
+    const links = readFileSync(join(memoryDirFor(repo), '.index', 'links.json'), 'utf8')
+    expect(links).toContain(pages()[0]!.slice(0, -3))
   })
 })
