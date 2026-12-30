@@ -95,13 +95,15 @@ The row then stays on the conversation it had until you open another.
 
 **Codex is told that it runs inside Harnu**, with the same text a Claude Code session gets. It comes after your own `developer_instructions`, from your Codex settings or from those of a project you trust. If Harnu cannot tell which of yours count, it leaves its own text out: when your Codex settings cannot be read, or when the folder has `developer_instructions` of its own and Codex does not trust it yet. A conversation you started outside Harnu, or with `/new` in the terminal, keeps the instructions it began with, and so does a fork. Once you have opened its row, it gets Harnu's text when Codex next compacts it.
 
+**Codex can use Harnu's verbs**, such as opening a file beside your work or reading project memory. It asks you in its terminal before each one. See [Harnu's verbs in a Codex session](agent-control.md#harnus-verbs-in-a-codex-session-experimental) for when a session has none, and for what a command can see after `/new`.
+
 **Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental).
 
 **When Codex quits**, open the row again to go on; your first prompt is not sent a second time. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
 
 What does not work yet:
 
-- Codex sessions have no Harnu agent verbs, so Codex cannot open files or panes in Harnu or report to a mission.
+- A session an agent started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental). No Codex session can work a mission step or get a message from another session.
 - Harnu does not check Codex's tool calls the way it does for an [Orchestrator](agent-control.md) session.
 - Roadmap cards and automations cannot run on Codex.
 - Harnu never parks a Codex session to save memory. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.

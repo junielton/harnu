@@ -515,6 +515,10 @@ terminal's won. Both are the operator's own clicks.
 
 ### Task 4.3: Harnu's instructions and MCP server
 
+> **Decided by the operator on 2026-12-30:** the token is hidden from the commands Codex runs, and each session gets its
+> own, which stops working when the session ends. A conversation opened in Codex's terminal can still show it while the
+> session runs; the user docs say so. Nothing is allowed in advance.
+
 The part most likely to grow: no client gets either through the shared launch code today.
 
 **Produces:** `resolveAgentLaunch` fills `LaunchRequest.instructions` when the manifest says

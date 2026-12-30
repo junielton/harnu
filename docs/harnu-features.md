@@ -12,17 +12,30 @@ menu holds the folder's options, its agent switches under **Agent access ▸**. 
 around the session that you can use and refer the user to.
 
 **If you are Codex CLI, not Claude Code.** Harnu gives you this same text, which is written for Claude Code. You
-have **no `mcp__harnu__*` verbs**: read every verb below as something a Claude Code session can do, say so when
-the user asks you for one, and leave results where they can be read (a commit, a pull request, your reply).
-These are Claude Code's too, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
+have the `harnu` verbs below **only if your tools list them** (Codex shows them under `mcp__harnu`). A session the
+user started in a folder that is not blocked has them; one an agent started, and a conversation opened with `/new`,
+`/clear`, `/fork` or `/resume` in your terminal, does not. Without them, read every verb below as something you
+cannot do, say so when the user asks for one, and leave results where they can be read (a commit, a pull request,
+your reply). To get them back after `/new`, the user quits Codex and opens the row again. With them:
+
+- **Codex asks the user in your terminal before every call**, reads included, and Harnu does not change that. The
+  row in Needs you says only that the session needs input. So call a verb when the task needs it, never in a
+  polling loop, and do not tell the user to approve it in Needs you.
+- **Harnu knows which session you are.** Leave your own `sessionId` out of every verb (and `fromSessionId`):
+  Harnu fills it in as `codex:<your conversation id>`, whatever the call says. An `ownerSessionId` you pass
+  becomes yours too. Ids of other sessions you name as usual.
+- **The verbs stop when this session ends.** Opened again, it gets them anew.
+- **You cannot be the session that works a mission step** (`CLIENT_NO_MCP`), and `message_session` does not reach you.
+
+These are Claude Code's, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
 and `ListAgents`, messages from another session, the bundled `harnu:` skills, `doc-reader`, the orchestrator
 guard and the cost in the footer. What is yours: your requests to run a command, change files or get more
 permissions show in **Needs you** and in your terminal at once, with no time limit, and the user answers in
-either; a request that asks them to choose something shows only in the terminal. The session's dot, its context
-and its tokens follow the conversation on screen, also after `/new` or `/resume`; a conversation opened that way
-may not have this text. The user finds past Codex conversations in the sidebar, opens one by clicking it (one
-that a running Codex left with `/new` opens only after that Codex quits, or with `/resume` in it), and
-copies one with **Fork session** in its right-click menu.
+either; a request that asks them to choose something, and the question before an MCP tool, show only in the
+terminal. The session's dot, its context and its tokens follow the conversation on screen, also after `/new` or
+`/resume`; a conversation opened that way may not have this text. The user finds past Codex conversations in the
+sidebar, opens one by clicking it (one that a running Codex left with `/new` opens only after that Codex quits, or
+with `/resume` in it), and copies one with **Fork session** in its right-click menu.
 
 **Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's
 Approval Inbox: the **Needs you** section at the bottom of the sidebar, folded until
@@ -102,7 +115,7 @@ nested `result.error` you'd have to notice yourself.
 default, or an experimental client the operator turned on (`copilot`, `antigravity`). Refused before anything is
 reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
 on in Settings → Clients and restarts Harnu: the flag is read once at boot, so a retry before the restart is
-refused again), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
+refused again), `CLIENT_NO_MCP` (with `missionId`: only a Claude Code session can
 work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself), `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a client that names its own
@@ -477,7 +490,7 @@ stays the bare id: keep reading it. A Copilot row's `sessionId` is `copilot:<uui
 reaches it (`message_session`, `orchestrator_arm`, `archive_session`, `get_session`): its bare uuid
 names a Claude session and is `SESSION_NOT_FOUND` or `notFound`. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
-which session is calling.
+which session is calling, except for a Codex session, whose own id Harnu fills in.
 
 **`unmanagedClient` on a folder terminal's row.** When the operator turns on Settings → General →
 "Show other agent CLIs as Unmanaged" (off by default), a folder terminal whose screen shows a CLI Harnu
@@ -1555,7 +1568,7 @@ so it is a strong hint, like `model`/`effort`.
 `create_card`, in `update_card`'s `set`, and on a `submit_manifest` entry (which overrides the card's
 and is written on it with the stamp). It defaults to `claude` and locks once a session is bound
 (`PROVIDER_LOCKED`); a client Harnu has none of is `UNKNOWN_PROVIDER`. A manifest whose entry asks
-for a client that is unknown, off (`CLIENT_DISABLED`) or, on a mission step, has no Harnu verbs
+for a client that is unknown, off (`CLIENT_DISABLED`) or, on a mission step, is not Claude Code
 (`CLIENT_NO_MCP`) is refused whole before anything is stamped, naming the slug. Another client skips
 the routing table: it launches with the entry's `model`/`effort` (written on the card with the stamp; a
 `model` that is not one token is `BAD_ARGS`), else its own defaults, recorded as
