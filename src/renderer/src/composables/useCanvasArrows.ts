@@ -111,6 +111,8 @@ type Gesture =
       cell: Edge
       look: Look
       start: Point
+      /** A modifier held: a click takes the arrow out of the selection, a drag still moves. */
+      toggle: boolean
     }
   | { kind: 'draw'; source: string; start: Point }
   | {
@@ -479,7 +481,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     }
     // Put back first: what follows is then the one change undo has to know about.
     end()
-    if (gs.kind === 'take') {
+    if (gs.kind === 'take' || (gs.kind === 'move' && gs.toggle && !dragged(g, gs.start, ev))) {
       finishTake(g, gs, ev)
     } else if (gs.kind === 'move') {
       const edge = g.getCellById(gs.edge)
@@ -506,7 +508,11 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     return isDrawGesture(from.x, from.y, to.x, to.y, g.zoom())
   }
 
-  function finishTake(g: Graph, gs: Extract<Gesture, { kind: 'take' }>, ev: MouseEvent): void {
+  function finishTake(
+    g: Graph,
+    gs: Extract<Gesture, { kind: 'take' | 'move' }>,
+    ev: MouseEvent
+  ): void {
     if (dragged(g, gs.start, ev)) return
     const edge = g.getCellById(gs.edge)
     if (!edge) return
@@ -528,16 +534,13 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       if (source) next = { kind: 'draw', source, start }
     } else if (activeTool.value === 'select') {
       const take = takeAt(g, target, ev)
+      const toggle = ev.shiftKey || ev.ctrlKey || ev.metaKey
       if (take.kind === 'end') {
         const cell = g.getCellById(take.edge) as Edge
-        next = { kind: 'move', edge: take.edge, end: take.end, cell, look: lookOf(cell), start }
+        const { edge, end } = take
+        next = { kind: 'move', edge, end, cell, look: lookOf(cell), start, toggle }
       } else if (take.kind === 'label' || take.kind === 'line') {
-        next = {
-          kind: 'take',
-          edge: take.edge,
-          start,
-          toggle: ev.shiftKey || ev.ctrlKey || ev.metaKey
-        }
+        next = { kind: 'take', edge: take.edge, start, toggle }
       } else if (take.kind === 'port') {
         next = { kind: 'draw', source: take.node, start }
       }
