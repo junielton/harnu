@@ -357,7 +357,7 @@ const leftOut = computed(() => {
         <span class="min-w-0 text-text-2" style="flex: 1 1 180px; font-size: 12px">{{
           heldText
         }}</span>
-        <span class="ml-auto flex shrink-0 flex-wrap items-center" style="gap: 6px">
+        <span class="ml-auto flex min-w-0 flex-wrap items-center justify-end" style="gap: 6px">
           <MemoryRowButton
             tone="accent"
             data-act="restore-all"
