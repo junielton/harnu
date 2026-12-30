@@ -316,6 +316,42 @@ describe('the history button', () => {
 
 // ---- AC-22: the kept-sessions row ---------------------------------------------
 
+describe('the history view the button opens', () => {
+  async function opened(project: object, global: object): Promise<VueWrapper> {
+    historyIs(project, global)
+    const w = await pane()
+    await button(w).trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  it('is on the memory that is held, this project first', async () => {
+    const held = [gone('decisions.md'), gone('hot.md')]
+    const cases: [string, object, object, object][] = [
+      ['every project alone', {}, { held }, { global: true }],
+      ['this project alone', { held }, {}, { folder: REPO }],
+      ['both', { held }, { held }, { folder: REPO }]
+    ]
+    for (const [name, project, global, scope] of cases) {
+      const w = await opened(project, global)
+      expect(api.memoryHistoryList, name).toHaveBeenCalledTimes(1)
+      expect(api.memoryHistoryList, name).toHaveBeenLastCalledWith(scope, expect.anything())
+      expect(w.find('[data-testid="history-held"]').exists(), name).toBe(true)
+      w.unmount()
+    }
+  })
+
+  it('says a page of every project was emptied or lost, not that it disappeared', async () => {
+    const w = await opened({}, { held: [gone('rule-a.md', 'emptied')] })
+    expect(button(w).attributes('title')).toBe(
+      'History: 1 page of every project disappeared or lost most of its text'
+    )
+    expect(w.find('[data-testid="history-held"]').text()).toContain(
+      '1 page disappeared or lost most of its text.'
+    )
+  })
+})
+
 describe('the kept-sessions row', () => {
   const kept = (count: number): void => {
     api.memoryKeptCount = vi.fn(async () => ({ ok: true, count }))
@@ -433,7 +469,10 @@ describe('a Forget that was cut short', () => {
   const AT = '2026-12-20T10:00:00.000Z'
 
   /** What the real erase says when the files of one side cannot be written over. */
-  async function eraseError(broken: ('prompt-index' | 'command-log')[]): Promise<string> {
+  async function eraseError(
+    broken: ('prompt-index' | 'command-log')[],
+    unreadable = false
+  ): Promise<string> {
     const repo = mkRealTmp('placement-forget-')
     dirs.push(repo)
     git(repo, 'init', '-q', '-b', 'main')
@@ -482,6 +521,11 @@ describe('a Forget that was cut short', () => {
     })
     try {
       await index.refresh()
+      // There, and not to be read: a folder where the transcript was.
+      if (unreadable) {
+        await fs.rm(transcriptPath)
+        await fs.mkdir(transcriptPath)
+      }
       // Each side refuses to write over a file from a newer Harnu.
       for (const side of broken) {
         const names = (await fs.readdir(path.join(data, side))).filter((n) => /\.jsonl?$/.test(n))
@@ -505,7 +549,7 @@ describe('a Forget that was cut short', () => {
     }
   }
 
-  async function forgetWith(message: string): Promise<string> {
+  async function forgetWith(message: string, messages: typeof en = en): Promise<string> {
     api.memoryKeptCount = vi.fn(async () => ({ ok: true, count: 2 }))
     api.memoryKeptForget = vi.fn(async () => {
       throw new Error(message)
@@ -519,7 +563,7 @@ describe('a Forget that was cut short', () => {
     }
     const said = w.find('[data-testid="memory-kept"]')
     // What to press is there, and can be pressed.
-    expect(said.find('[data-act="ask"]').text()).toBe(en.memoryPane.kept.forget)
+    expect(said.find('[data-act="ask"]').text()).toBe(messages.memoryPane.kept.forget)
     return said.text()
   }
 
@@ -540,6 +584,22 @@ describe('a Forget that was cut short', () => {
       for (const key of ['commandsLeft', 'promptsLeft']) {
         expect(words[key]).toContain(words.forget)
       }
+    }
+  })
+
+  it('says nothing was erased of the prompts when some of their text may remain', async () => {
+    // The command log cannot be rewritten, and one transcript cannot be read: two failures.
+    const message = await eraseError(['command-log'], true)
+    expect(message).not.toContain('the typed prompts were erased')
+    for (const [locale, messages] of [
+      ['en', en],
+      ['pt-BR', ptBR]
+    ] as const) {
+      i18n.global.locale.value = locale
+      const said = await forgetWith(message, messages)
+      i18n.global.locale.value = 'en'
+      expect(said, locale).toContain(messages.memoryPane.kept.failed)
+      expect(said, locale).not.toContain(messages.memoryPane.kept.commandsLeft)
     }
   })
 })
