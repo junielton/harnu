@@ -127,6 +127,8 @@ function isFacts(v: unknown): v is TranscriptFacts {
     isCount(v.userTurns) &&
     isStringOrNull(v.firstAt) &&
     isStringOrNull(v.lastAt) &&
+    (v.earliestAt === undefined || typeof v.earliestAt === 'string') &&
+    (v.requestedBy === undefined || isStringList(v.requestedBy)) &&
     Array.isArray(v.gitCalls) &&
     v.gitCalls.every(isWindow) &&
     Array.isArray(v.asked) &&

@@ -6,10 +6,12 @@
  * ({@link ./digest-engine}), through the same write door as a live digest.
  */
 
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
 import { atomicWriteFile } from './atomic-write'
@@ -385,6 +387,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     /** A session kept local loses its mark first; the pages it already has are then its import. */
     const importOne = async (args: ImportArgs): Promise<ImportOutcome> => {
       const { home } = deps
+      // Asked for by name: from here on the session is an ordinary one.
+      if (home !== undefined) await createOnce(askedFile(home, args.sessionId), '')
       const lift = home !== undefined && (await isKeptLocal(home, args.sessionId))
       if (lift) {
         const { memoryDir } = await resolveMemoryLocation(checkout)
@@ -507,8 +511,15 @@ const noteFile = (home: string, checkout: string): string => join(fillDir(home),
 const localFile = (home: string, sessionId: string): string =>
   join(fillDir(home), 'local', hashOf(sessionId))
 
-/** Whether the session's pages are never sent. */
-export const isKeptLocal = (home: string, sessionId: string): Promise<boolean> =>
+/** What the fill writes in a session's note. */
+const BY_FILL = 'fill'
+
+/** One file per session a person has asked for: the rules below no longer apply to it. */
+const askedFile = (home: string, sessionId: string): string =>
+  join(fillDir(home), 'asked', hashOf(sessionId))
+
+/** Whether the session is noted as one whose pages are never sent. */
+const isKeptLocal = (home: string, sessionId: string): Promise<boolean> =>
   exists(localFile(home, sessionId))
 
 /** Creates the file unless it is there: true for the one caller that made it. */
@@ -565,6 +576,8 @@ export async function noteMemory(
 
 /** A repository's fill: what its first start chose, and what became of each one. */
 interface FillClaim {
+  /** When the fill began, in epoch ms: what was said before it stays on this computer. */
+  began?: number
   /** The sessions to fill from, newest first, never chosen again. */
   sessions: string[]
   /** `written`: a page of the fill's. `dropped`: none is due. The others are still to do. */
@@ -597,11 +610,72 @@ async function readClaim(home: string, checkout: string): Promise<FillClaim | nu
 const saveClaim = (home: string, checkout: string, claim: FillClaim): Promise<void> =>
   atomicWriteFile(claimFile(home, checkout), JSON.stringify(claim), 0o600)
 
+/** When the repository's fill began; null when it was never filled. */
+async function fillBegan(home: string, checkout: string): Promise<number | null> {
+  const claim = await readClaim(home, checkout)
+  if (!claim) return null
+  // A damaged claim says no time: the last one it was saved is never earlier.
+  return claim.began ?? (await fs.stat(claimFile(home, checkout))).mtimeMs
+}
+
+/**
+ * Whether the pages of this session are never sent (S-5): one the fill wrote, a fork of one at any
+ * depth, and, in a repository that was filled, one holding words from before the fill began. Once
+ * true it is noted, so it holds for the session's later entries and for its own forks. A person's
+ * request for the session ends it for that session.
+ */
+export async function keepsLocal(
+  home: string,
+  session: { sessionId: string; checkout: string; facts: TranscriptFacts }
+): Promise<boolean> {
+  const { sessionId, checkout, facts } = session
+  if (await exists(askedFile(home, sessionId))) return false
+  if (await isKeptLocal(home, sessionId)) return true
+  let local = false
+  for (const source of facts.requestedBy ?? []) {
+    local ||= source !== sessionId && (await isKeptLocal(home, source))
+  }
+  if (!local) {
+    const began = await fillBegan(home, checkout)
+    const oldest = facts.earliestAt ?? facts.firstAt
+    local = began !== null && oldest !== null && Date.parse(oldest) < began
+  }
+  if (local) await createOnce(localFile(home, sessionId), '')
+  return local
+}
+
 const writtenOf = (claim: FillClaim): number =>
   Object.values(claim.settled).filter((s) => s === 'written').length
 
 const startFile = (home: string, checkout: string, n: number): string =>
   `${noteFile(home, checkout)}.start-${n}`
+
+const run = promisify(execFile)
+
+/**
+ * When the process of this number started, as the system tells it: `''` where it cannot be asked,
+ * null when there is none.
+ */
+async function startedAt(pid: number): Promise<string | null> {
+  try {
+    process.kill(pid, 0)
+  } catch {
+    return null
+  }
+  try {
+    if (process.platform === 'linux') {
+      const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8')
+      // Field 22; the name before it may hold spaces and parentheses.
+      return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? ''
+    }
+    if (process.platform !== 'win32') {
+      return (await run('ps', ['-o', 'lstart=', '-p', String(pid)])).stdout.trim()
+    }
+  } catch {
+    // Not to be asked: the number alone answers.
+  }
+  return ''
+}
 
 /** The starts counted so far, and whether another process still runs the newest one. */
 async function startsOf(
@@ -610,15 +684,16 @@ async function startsOf(
   self: number
 ): Promise<{ starts: number; elsewhere: boolean }> {
   for (let starts = FIRST_OPEN_STARTS; starts > 0; starts--) {
-    const pid = Number(
-      await fs.readFile(startFile(home, checkout, starts), 'utf8').catch(() => NaN)
-    )
-    if (Number.isNaN(pid)) continue
-    let elsewhere = pid > 0 && pid !== self
-    try {
-      if (elsewhere) process.kill(pid, 0)
-    } catch {
-      elsewhere = false
+    const text = await fs.readFile(startFile(home, checkout, starts), 'utf8').catch(() => null)
+    if (text === null) continue
+    const [number = '', ...rest] = text.split(' ')
+    const pid = Number(number)
+    let elsewhere = false
+    if (pid > 0 && pid !== self) {
+      // A number another program has now says nothing about the one that wrote it.
+      const then = rest.join(' ')
+      const now = await startedAt(pid)
+      elsewhere = now !== null && (!then || !now || now === then)
     }
     return { starts, elsewhere }
   }
@@ -697,7 +772,9 @@ async function fillSession(
   const lastMessageAt = (await readLastMessageAt(s.transcriptPath)) ?? undefined
   // Noted before the write: no page of the fill's exists that is not known to be kept local.
   const mine = localFile(deps.home, s.sessionId)
-  const earlier = !(await createOnce(mine, ''))
+  const fresh = await createOnce(mine, BY_FILL)
+  // Its own note from an earlier try, not one a live digest made.
+  const earlier = !fresh && (await fs.readFile(mine, 'utf8').catch(() => '')) === BY_FILL
   const outcome = await deps.importSession({
     ...importArgs(s, checkout, gone),
     lastMessageAt,
@@ -706,7 +783,7 @@ async function fillSession(
   // `has-digest` after an earlier try: its page was written and the start cut before saying so.
   if (outcome === 'written' || (outcome === 'has-digest' && earlier)) return 'written'
   if (outcome !== 'has-digest' && outcome !== 'too-short' && outcome !== 'off') return 'pending'
-  if (!earlier) await fs.rm(mine, { force: true })
+  if (fresh) await fs.rm(mine, { force: true })
   return 'dropped'
 }
 
@@ -778,10 +855,20 @@ async function fillRepository(
   await deps.setting(at.checkout)
   const start = starts + 1
   if (start <= FIRST_OPEN_STARTS) {
-    if (!(await createOnce(startFile(deps.home, at.checkout, start), String(self)))) return null
+    if (
+      !(await createOnce(
+        startFile(deps.home, at.checkout, start),
+        `${self} ${(await startedAt(self)) ?? ''}`
+      ))
+    )
+      return null
   }
   if (!claim) {
-    claim = { sessions: [...new Set(sessions.map((p) => p.s.sessionId))], settled: {} }
+    claim = {
+      began: deps.now(),
+      sessions: [...new Set(sessions.map((p) => p.s.sessionId))],
+      settled: {}
+    }
     await markBegun(at.memoryDir)
     await saveClaim(deps.home, at.checkout, claim)
   }
