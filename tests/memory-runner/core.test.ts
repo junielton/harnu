@@ -25,6 +25,7 @@ import {
   type TickSignals,
   type ValidProposal
 } from '../../src/main/memory-runner/core'
+import { reading } from '../../src/main/mcp/prompt-mask-core'
 import { mintEntryId } from '../../src/main/mcp/memory-entries'
 import {
   buildMemoryWrite,
@@ -229,6 +230,28 @@ describe('tick input is fenced, numbered and capped', () => {
     expect(staged.spans.t1.text).toHaveLength(2_000)
     expect(staged.spans.u1.text).toHaveLength(3_000)
     expect(staged.spans.a1.text).toHaveLength(3_000)
+  })
+
+  it('masks a secret that lies across the 2,000 before it cuts there', () => {
+    const value = ['Zr8', 'kQ2', 'vLm9'].join('')
+    const long = `${'x '.repeat(992)}DB_PASSWORD=${value} and more`
+    expect(long.indexOf(value)).toBeLessThan(TOOL_SPAN_MAX_CHARS)
+    expect(long.indexOf(value) + value.length).toBeGreaterThan(TOOL_SPAN_MAX_CHARS)
+    const staged = stage({ transcript: [user([toolResult(long)])] })
+    expect(staged.spans.t1.text).not.toContain(value.slice(0, 4))
+  })
+
+  it('reads only the first 64 KB of a large tool result', () => {
+    const line = 'mysql -u app -p"$DB_PASS" shop < dump.sql; echo $(date) | tee -a log\n'
+    const large = (chars: number): string => line.repeat(Math.ceil(chars / line.length))
+    const steps = (result: string): number => {
+      reading.steps = 0
+      stage({ transcript: [user([toolResult(result)])] })
+      return reading.steps
+    }
+    const atTheCut = steps(large(70_000))
+    expect(atTheCut).toBeGreaterThan(0)
+    expect(steps(large(1_000_000))).toBe(atTheCut)
   })
 
   it('writes a space after every @ in the whole input, header and span texts included', () => {
