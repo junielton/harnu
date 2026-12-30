@@ -117,7 +117,7 @@ import {
   type LinkIndex,
   type PageEntry
 } from './memory-links-core'
-import { dataDirReady, mkdirDataDir } from '../data-dir'
+import { dataDirReady, mkdirDataDir, copyHeldBack, DATA_DIR } from '../data-dir'
 import { memoryClosedMessage } from '../../shared/memory-closed'
 import { atomicWriteFile, createPageFile, writePageFile } from './atomic-write'
 import { noteMemoryClosed, noteMemoryResolved, noteMemoryWrite } from './memory-write-note'
@@ -145,7 +145,10 @@ export interface MemoryLocation {
  */
 export async function resolveMemoryLocation(folder: string): Promise<MemoryLocation> {
   const out = await memoryPlace(folder)
-  const closed = await memoryNotFollowed(out.memoryDir)
+  // A memory whose older folder was not copied yet is closed too, never an empty one.
+  const inProject = out.memoryDir === path.join(out.checkout, DATA_DIR, 'memory')
+  const closed =
+    (inProject ? copyHeldBack(out.checkout) : null) ?? (await memoryNotFollowed(out.memoryDir))
   if (closed) {
     noteMemoryClosed({ ...closed, checkout: out.checkout })
     throw new MemoryNotFollowedError(closed, out)
@@ -704,7 +707,7 @@ export async function readMemoryForFolder(folder: string): Promise<MemoryPaneDat
     if (!(err instanceof MemoryNotFollowedError)) throw err
     return {
       exists: false,
-      notFollowed: { link: err.link, why: err.why },
+      notFollowed: err.closed,
       memoryDir: err.place.memoryDir,
       ...(err.place.branch ? { branch: err.place.branch } : {}),
       hot: null,

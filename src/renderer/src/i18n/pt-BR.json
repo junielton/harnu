@@ -783,8 +783,10 @@
     },
     "closed": {
       "title": "A memória do projeto está fechada",
-      "tracked": "{link} é um link rastreado pelo git, e a memória fica dentro do próprio projeto. Troque o link por um arquivo ou pasta de verdade, ou pare de rastreá-lo com git rm --cached.",
-      "unknown": "Não foi possível verificar o link {link}: o git não respondeu. Nada foi lido nem escrito. Recarregue para tentar de novo."
+      "tracked": "{link} é um link que o git rastreia, e a memória fica dentro do projeto. Troque o link por um arquivo ou pasta real, ou pare de rastreá-lo no repositório que o contém.",
+      "trackedCommand": "{link} é um link que o git rastreia, e a memória fica dentro do projeto. Troque o link por um arquivo ou pasta real, ou pare de rastreá-lo: {command}",
+      "trackedElsewhere": "{link} é um link que o git rastreia em {folder}, e a memória fica dentro do projeto. Troque-o por um arquivo ou pasta real lá, ou pare de rastreá-lo naquele repositório.",
+      "unknown": "Não foi possível verificar {link}. Nada foi lido nem gravado. Recarregue para tentar de novo."
     },
     "empty": {
       "title": "Ainda sem memória de projeto",
@@ -1720,7 +1722,8 @@
     "road": {
       "inProgress": "{n} em andamento",
       "ready": "{n} prontos",
-      "inReview": "{n} em revisão"
+      "inReview": "{n} em revisão",
+      "closed": "Não lido: a memória está fechada em {link}."
     }
   },
   "empty": {

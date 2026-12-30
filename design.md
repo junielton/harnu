@@ -7024,7 +7024,12 @@ header, `MarkdownRenderer`'s prose, the existing dots/chips, and colors.
 for that takes the whole body of every tab but **global**, in the empty state's anatomy: title
 `memoryPane.closed.title` and one sentence naming the link, `memoryPane.closed.tracked` (replace the link or
 stop tracking it) or `memoryPane.closed.unknown` (git gave no answer; reload). No import strip and no injection
-line. It is never shown as an empty memory. The roadmap board's error line shows the same sentence.
+line. It is never shown as an empty memory. The roadmap board's error line shows the same sentence, takes the
+place of the columns and the filter bar, and changes by itself when the board closes or opens again. A tracked
+link has three forms of that sentence: `trackedCommand` when its path is plain and in the project's own
+repository (the sentence ends with the `git rm --cached` command), `trackedElsewhere` when another repository
+holds it (it names that folder), else `tracked` (words only). The Folder View's roadmap line says
+`folderView.road.closed` with no counts and no bar, and keeps the **Roadmap board** action.
 
 #### Explorer pane (project file browser, non-PTY)
 

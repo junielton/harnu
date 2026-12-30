@@ -897,10 +897,12 @@ async function derive(
 export function createHandoffWriter(deps: HandoffDeps): HandoffWriter {
   return async (folder, sessionId, opts = {}) => {
     // A closed memory is written nothing; the operator is told once, by the notice.
-    const loc = await resolveMemoryLocation(folder).catch((err: unknown) => {
-      if (err instanceof MemoryNotFollowedError) return null
-      throw err
-    })
+    const locate = (): Promise<MemoryLocation | null> =>
+      resolveMemoryLocation(folder).catch((err: unknown) => {
+        if (err instanceof MemoryNotFollowedError) return null
+        throw err
+      })
+    const loc = await locate()
     if (!loc) return
     const key = path.resolve(loc.memoryDir)
     const previous = pending.get(key)
@@ -911,6 +913,8 @@ export function createHandoffWriter(deps: HandoffDeps): HandoffWriter {
     const write: Promise<void> = (async () => {
       await previous
       await settled
+      // The wait can be long: the memory is asked again before it is written.
+      if (!(await locate())) return
       await derive(deps, loc, folder, sessionId, opts.trailing === true)
     })()
       .catch((err) => console.error('[memory:handoff] write failed', err))

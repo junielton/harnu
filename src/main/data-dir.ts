@@ -10,6 +10,7 @@
  *    learning live in the repo's MAIN checkout, shared by every worktree.
  */
 
+import type { NotFollowed } from '../shared/memory-closed'
 import { readFileSync, statSync } from 'node:fs'
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
 import * as path from 'node:path'
@@ -206,6 +207,12 @@ export function repoDataDir(folder: string): string {
  */
 let lazyMigration = process.env.VITEST === undefined
 const ready = new Map<string, Promise<void>>()
+/** Roots whose copy waits on a link, and why. */
+const held = new Map<string, NotFollowed>()
+
+/** Why the copy of `root`'s older data folder waits, or null when nothing holds it back. */
+export const copyHeldBack = (root: string): NotFollowed | null =>
+  held.get(path.resolve(root)) ?? null
 let migrationAppVersion: string | undefined
 const migratedListeners = new Set<(root: string) => void>()
 
@@ -213,6 +220,7 @@ const migratedListeners = new Set<(root: string) => void>()
 export function setLazyDataDirMigration(enabled: boolean): void {
   lazyMigration = enabled
   ready.clear()
+  held.clear()
 }
 
 /** The app version stamped into a copy's marker when the caller did not name one. */
@@ -241,7 +249,10 @@ export function dataDirReady(root: string): Promise<void> {
       .then(
         (res) => {
           // A copy held back by a link is tried again: it works as soon as the link is gone.
-          if (res.outcome === 'error' && res.message.startsWith('MEMORY_LINK_')) ready.delete(key)
+          if (res.outcome === 'error' && res.closed) {
+            held.set(key, res.closed)
+            ready.delete(key)
+          } else held.delete(key)
         },
         () => undefined
       )

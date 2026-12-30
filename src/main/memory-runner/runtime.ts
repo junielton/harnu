@@ -733,6 +733,16 @@ const heldAs = ({
   where: folder ? { folder } : undefined
 })
 
+/** Whether the repository's memory has closed since it was last asked. */
+const closedSince = (folder: string): Promise<boolean> =>
+  resolveMemoryLocation(folder).then(
+    () => false,
+    (err) => {
+      if (err instanceof MemoryNotFollowedError) return true
+      throw err
+    }
+  )
+
 async function refusal(folder: string): Promise<Refusal | null> {
   if (!(await getUserProjectMemoryConsolidation(folder))) return 'consolidation-off'
   const denied = (await readUserProjects()).projects.filter((p) => p.agentDenied).map((p) => p.path)
@@ -1048,6 +1058,16 @@ export async function tick(
   // A process that never started spent nothing, and says nothing about the digest.
   const ran = ended.how !== 'no-start'
   const tokens = ok ? reply.tokens : ran ? Math.max(reply.tokens, RESERVE_TOKENS) : 0
+  // The call can be long: the memory is asked again before anything of it is read or written.
+  if (await closedSince(job.repo)) {
+    await updateState(memoryDir, (repo, all) => {
+      repo.spent = charged(repo.spent, started, tokens - RESERVE_TOKENS)
+      all.spentAll = charged(all.spentAll, started, tokens - RESERVE_TOKENS)
+      const at = new Date().toISOString()
+      repo.lastReport = { kind: 'memory-sweep', at, skipped: 'check-failed' }
+    })
+    return BEAT_MS
+  }
   // The log broke while the model was answering: nothing is written from a reply it cannot hold.
   const unreadable = await logProblem(memoryDir)
   if (unreadable) {
