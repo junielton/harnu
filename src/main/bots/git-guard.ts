@@ -198,6 +198,38 @@ export async function isRepoOf(folder: string, gitDir: string): Promise<boolean>
   return (await nearestReal(path.resolve(gitDir, stdout.replace(/\r?\n$/, '')))) === repo.at
 }
 
+/**
+ * Whether git tracks the link at `link`: a bot can have committed it, and the operator taken it in with a pull. True
+ * also when git cannot tell, or when a bot could have changed what git says.
+ */
+export async function isTracked(link: string): Promise<boolean> {
+  const folder = await nearestReal(path.dirname(link))
+  // Not the way git looks for it: a commit can hold a folder that looks like a git folder, but no `.git`.
+  const repo = await find(folder)
+  if (!repo) return false
+  const all = await known()
+  if (under(all, repo.at) || under(all, repo.common)) return true
+  try {
+    const where = [`--git-dir=${path.join(repo.at, '.git')}`, `--work-tree=${repo.at}`]
+    const { stdout } = await runFile(
+      'git',
+      [...FLAGS.flatMap(([k, v]) => ['-c', `${k}=${v}`]), ...where, 'ls-files', '-s', '-z'],
+      { cwd: repo.at, unguarded: true, timeout: 30_000, maxBuffer: 1 << 28 }
+    )
+    // By what it is, not by its name: a disk can take other capitals or accents for the same name.
+    const is = await fs.lstat(link, { bigint: true })
+    for (const entry of stdout.split('\0')) {
+      if (!entry.startsWith('120000 ')) continue
+      const at = path.join(repo.at, entry.slice(entry.indexOf('\t') + 1))
+      const same = await fs.lstat(at, { bigint: true }).catch(() => null)
+      if (same?.dev === is.dev && same.ino === is.ino) return true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
 /** The paths a config includes. The gate keeps `config` itself from the bot, so this cannot change under us. */
 async function included(config: string): Promise<string[]> {
   const text = await fs.readFile(config, 'utf8').catch(() => '')

@@ -5,12 +5,12 @@
  * through `pty:create`, a routine through the engine. Only the edges are replaced: the terminal and child
  * processes (their command lines are what is judged), the `claude` binary, and the sandbox check.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
-import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
-import type { NetworkInterfaceInfo } from 'node:os'
+import { homedir, type NetworkInterfaceInfo } from 'node:os'
 import * as path from 'node:path'
 import type { BotSaved } from '../../src/main/bots/ipc'
 import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
@@ -19,7 +19,8 @@ import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
-type Spawned = { command: string; args: string[]; cwd?: string }
+/** `typed`: the command line of a terminal as Harnu gives it. */
+type Spawned = { command: string; args: string[]; cwd?: string; typed?: string[] }
 
 const h = vi.hoisted(() => ({
   userDataDir: '',
@@ -80,9 +81,12 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('node-pty', () => ({
-  spawn: (command: string, args: string[], opts: { cwd?: string }): unknown => {
+  spawn: (first: string, all: string[], opts: { cwd?: string }): unknown => {
+    // `env PWD=<folder>` goes before a bot's program, and becomes it.
+    const env = first === '/usr/bin/env' && all[0].startsWith('PWD=')
+    const [command, ...args] = env ? all.slice(1) : [first, ...all]
     if (command === h.refuses?.command) throw h.refuses.error
-    h.terminals.push({ command, args: [...args], cwd: opts.cwd })
+    h.terminals.push({ command, args, cwd: opts.cwd, typed: [first, ...all] })
     const nothing = (): void => {}
     return {
       pid: 4242,
@@ -232,12 +236,21 @@ beforeEach(async () => {
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'x')
   git(repo, 'worktree', 'add', '-q', worktree)
   process.env.HOME = root
+  for (const name of ['setTimeout', 'setInterval'] as const) timers.push(vi.spyOn(globalThis, name))
   await boot()
 }, 60_000)
+
+/** What the app starts and leaves on. A timer, or an open terminal, keeps that copy of the app in memory: 18 MB a test. */
+const timers: MockInstance[] = []
 
 afterEach(() => {
   stop?.()
   stop = null
+  for (const ends of h.exits) ends({ exitCode: 0 })
+  for (const t of timers.splice(0)) {
+    for (const { value } of t.mock.results) clearTimeout(value as NodeJS.Timeout)
+    t.mockRestore()
+  }
   vi.useRealTimers()
   if (realHome === undefined) delete process.env.HOME
   else process.env.HOME = realHome
@@ -2252,6 +2265,18 @@ describe('a big project, and what the system does not start', () => {
     await vi.waitFor(async () => expect(await kept()).toEqual([]))
   })
 
+  it.each([126, 127])(
+    '`env` says it cannot run the program (%i): Harnu adds why',
+    async (exitCode) => {
+      await terminal(startOf(await bot()))
+      const line = "env: '/x y/claude': Permission denied"
+      h.says[0](`${line}\r\n`)
+      h.exits[0]({ exitCode })
+      await ended()
+      expect(shown()).toBe(`${line}\r\n${notStarted('it may not run the program')}\r\n`)
+    }
+  )
+
   it.each<[string, string, number]>([
     ['more before it', 'hello\r\nexecvp(3) failed.: Permission denied\r\n', 1],
     ['more after it', 'execvp(3) failed.: Permission denied\r\nhello', 1],
@@ -2990,6 +3015,223 @@ describe('a folder that a bot swapped for a link', () => {
     expect(await sessions.botLinkOn(path.join(root, 'proj'))).toBeNull()
     sessions.setBotStore(async () => Promise.reject(new Error('unread')))
     expect(await sessions.botLinkOn(gone)).toBe(pkg)
+  })
+
+  it('a terminal’s shells see the real folder in PWD: fresh, resumed and forked', async () => {
+    // The real terminal library, in a process of its own: it can take the one of the tests down.
+    const open = `const [pty, program, args, cwd] = JSON.parse(process.argv[1])
+      const p = require(pty).spawn(program, args, { cwd, env: { PATH: process.env.PATH }, cols: 400 })
+      let said = ''
+      p.onData((d) => (said += d))
+      p.onExit(() => { console.log(JSON.stringify([p.pid, said])); process.exit() })`
+    const library = path.resolve('node_modules/node-pty')
+    await fs.writeFile(
+      path.join(repo, 'pkg', 'build.sh'),
+      'cd "$(dirname "$0")/.." && echo "built in $(pwd)"\n'
+    )
+    const rex = await bot({ newRoutines: [] })
+    await child(rex, uuid(1))
+    for (const s of [await terminal(startOf(rex)), await resume(uuid(1)), await fork(uuid(1))]) {
+      const script = 'pwd; echo "$PWD"; sh pkg/build.sh; echo "pid $$"'
+      const typed = [...s.typed!.slice(0, s.typed!.indexOf(s.command)), '/bin/sh', '-c', script]
+      const given = JSON.stringify([library, typed[0], typed.slice(1), s.cwd])
+      const out = execFileSync(process.execPath, ['-e', open, given], { encoding: 'utf8' })
+      const [pid, said] = JSON.parse(out) as [number, string]
+      expect(said.trim().split('\r\n')).toEqual([repo, repo, `built in ${repo}`, `pid ${pid}`])
+    }
+  }, 30_000)
+
+  describe('and committed, in a clone where no bot worked', () => {
+    let clone = ''
+    /** Where the links lead: a folder that does not hold the clone, or that alone would stop the start. */
+    let out = ''
+    const commit = (at: string): void => {
+      git(at, 'add', '-A')
+      git(at, 'commit', '-qm', 'link')
+    }
+    beforeEach(() => {
+      clone = path.join(root, 'work', 'clone')
+      out = path.join(root, 'out', 'far')
+      mkdirSync(out, { recursive: true })
+    })
+
+    it.each<[string, () => Promise<string>, string, string]>([
+      ['the folder', async () => (await fs.symlink(out, path.join(repo, 'l')), repo), 'l', 'l'],
+      [
+        'a folder above it',
+        async () => (await fs.symlink(path.dirname(out), path.join(repo, 'up')), repo),
+        'up/far',
+        'up'
+      ],
+      [
+        'a link to a second one',
+        async () => {
+          await fs.symlink('b', path.join(repo, 'a'))
+          await fs.symlink(out, path.join(repo, 'b'))
+          return repo
+        },
+        'a',
+        'a'
+      ],
+      [
+        'in a folder that also looks like a git folder of its own',
+        async () => {
+          const bare = path.join(repo, 'bare')
+          git(root, 'init', '-q', '--bare', bare)
+          // As such it answers, and knows of no link.
+          git(bare, 'config', 'core.bare', 'false')
+          git(bare, 'config', 'core.worktree', bare)
+          await fs.symlink(out, path.join(bare, 'l'))
+          for (const d of ['objects', 'refs']) await fs.writeFile(path.join(bare, d, 'keep'), '')
+          return repo
+        },
+        'bare/l',
+        'bare/l'
+      ]
+    ])(
+      '%s: refused, and nothing written down',
+      async (_what, make, folder, link) => {
+        commit(await make())
+        git(root, 'clone', '-q', repo, clone)
+        const rex = await bot({ newRoutines: [] })
+        await terminal(startOf(rex))
+        const had = await recorded()
+        const at = path.join(clone, folder)
+        const gen = await general(at)
+        await refusedRun(gen, at, path.join(clone, link))
+        expectRefused(
+          await terminal({ ...startOf(gen), cwd: at }),
+          says(at, path.join(clone, link))
+        )
+        expect(await recorded()).toBe(had)
+        expect(await sessions.botLinkOn(at)).toBe(path.join(clone, link))
+      },
+      30_000
+    )
+
+    it('also in another case, in a submodule, a worktree, and behind a link of the operator’s', async () => {
+      await fs.symlink(root, path.join(repo, 'Élan'))
+      commit(repo)
+      git(root, 'clone', '-q', repo, clone)
+      const sub = path.join(root, 'work', 'outer')
+      git(root, 'init', '-q', sub)
+      git(sub, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo, 'sub')
+      const tree = path.join(root, 'work', 'clone-w')
+      git(clone, 'worktree', 'add', '-q', '--detach', tree)
+      await fs.symlink(clone, path.join(root, 'mine'))
+      for (const at of [path.join(sub, 'sub'), tree, clone])
+        expect(await sessions.botLinkOn(path.join(at, 'Élan'))).toBe(path.join(at, 'Élan'))
+      expect(await sessions.botLinkOn(path.join(root, 'mine', 'Élan'))).toBe(
+        path.join(clone, 'Élan')
+      )
+      const other = path.join(clone, 'éLAN'.normalize('NFD'))
+      if (await fs.lstat(other).catch(() => null))
+        expect(await sessions.botLinkOn(other)).toBe(other)
+    }, 30_000)
+
+    it('a link of the operator’s that git does not track works; one that git cannot tell of does not', async () => {
+      git(root, 'clone', '-q', repo, clone)
+      const at = path.join(clone, 'mine')
+      await fs.symlink(path.join(root, 'work', 'other'), at)
+      await general(at)
+      expect(startedIn(await routineRun(61))).toBe(path.join(root, 'work', 'other'))
+      await fs.writeFile(path.join(clone, '.git', 'index'), 'damaged')
+      expect(await sessions.botLinkOn(at)).toBe(at)
+      await fs.rm(path.join(clone, '.git'), { recursive: true })
+      expect(await sessions.botLinkOn(at)).toBeNull()
+    }, 30_000)
+
+    it('nor is git believed in a worktree whose git folder a bot can write in', async () => {
+      const rex = await bot({ newRoutines: [] })
+      await terminal(startOf(rex))
+      const tree = path.join(root, 'work', 'late')
+      git(repo, 'worktree', 'add', '-q', '--detach', tree)
+      await fs.symlink(root, path.join(tree, 'l'))
+      expect(await sessions.botLinkOn(path.join(tree, 'l'))).toBe(path.join(tree, 'l'))
+    })
+  })
+
+  it('in the other places where a bot can write: temporary folders, npm’s logs, a session’s old folder', async () => {
+    const { SANDBOX_TEMP } = await import('../../src/main/bots/network')
+    await bot({ newRoutines: [] })
+    const tmp = path.join(root, 'claude-tmp')
+    const mine = `claude-${process.getuid!()}`
+    vi.stubEnv('CLAUDE_CODE_TMPDIR', tmp)
+    const dirs = [path.join(homedir(), '.npm', '_logs'), path.join(tmp, mine)]
+    try {
+      for (const d of dirs) {
+        expect(d.startsWith(root), d).toBe(true)
+        await fs.mkdir(d, { recursive: true })
+        await fs.symlink(root, path.join(d, 'l'))
+        expect(await sessions.botLinkOn(path.join(d, 'l'))).toBe(path.join(d, 'l'))
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const at = SANDBOX_TEMP.at(-1)!
+    await fs.mkdir(at, { recursive: true })
+    const own = await fs.mkdtemp(path.join(at, 'harnu-test-'))
+    try {
+      await fs.symlink(root, path.join(own, 'l'))
+      expect(await sessions.botLinkOn(path.join(own, 'l'))).toBe(path.join(own, 'l'))
+    } finally {
+      await fs.rm(own, { recursive: true })
+    }
+  })
+
+  it('where only a session’s record still says that a bot worked', async () => {
+    const other = path.join(root, 'work', 'other')
+    const gen = await bot({ name: 'Gen', home: 'general', folder: undefined, newRoutines: [] })
+    await terminal({ ...startOf(gen), cwd: other })
+    await fs.rm(path.join(h.userDataDir, 'bot-folders'))
+    await boot()
+    await sessions.seeRecords()
+    await fs.symlink(root, path.join(other, 'l'))
+    expect(await sessions.botLinkOn(path.join(other, 'l'))).toBe(path.join(other, 'l'))
+  }, 30_000)
+
+  it('the way to its notes swapped while the start is prepared, or after the gate was made', async () => {
+    const rex = await bot({ newRoutines: [] })
+    await terminal(startOf(rex))
+    const data = path.join(repo, '.harnu')
+    const away = path.join(root, 'work', 'other', 'copy')
+    await fs.cp(data, away, { recursive: true })
+    const had = await recorded()
+    const cwd = path.join(root, 'work', 'other')
+    h.onSandbox = async () => {
+      h.onSandbox = null
+      await swap(data, away)
+    }
+    expectRefused(await terminal({ ...startOf(rex), cwd }), says(cwd, data, 'Rex'))
+    await putBack(data)
+    expect(await recorded()).toBe(had)
+    const write = fs.writeFile
+    const late = vi.spyOn(fs, 'writeFile').mockImplementation(async (...a) => {
+      await write(...a)
+      if (String(a[0]).includes('bot-gates')) await swap(data, away)
+    })
+    try {
+      expectRefused(await terminal({ ...startOf(rex), cwd }), says(rex.home, data, 'Rex'))
+    } finally {
+      late.mockRestore()
+    }
+  }, 30_000)
+
+  it('swapped between the look at each step and the look at where it leads', async () => {
+    await terminal(startOf(await bot({ newRoutines: [] })))
+    const { realpath } = fs
+    const once = vi.spyOn(fs, 'realpath').mockImplementation((async (p: string) => {
+      if (p === app) {
+        once.mockRestore()
+        await swap(app, root)
+      }
+      return realpath(p)
+    }) as typeof fs.realpath)
+    try {
+      expect(await sessions.botLinkOn(app)).toBe(app)
+    } finally {
+      once.mockRestore()
+    }
   })
 
   it('swapped while a session of it runs, its verbs reach nothing', async () => {

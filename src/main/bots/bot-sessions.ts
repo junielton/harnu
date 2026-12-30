@@ -15,6 +15,7 @@
 import { app } from 'electron'
 import { constants, promises as fs, type Dirent } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
@@ -25,7 +26,7 @@ import type { Bot, RemovedBot } from '../automations/types'
 import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
-import { botFolders, installGitGuard, isRepoOf, recordBotWork } from './git-guard'
+import { botFolders, installGitGuard, isRepoOf, isTracked, recordBotWork } from './git-guard'
 import {
   holdToStart,
   homeAnswers,
@@ -275,9 +276,26 @@ export async function programFor(
   }
 }
 
+/** What `env` says when it cannot run the program. */
+const ENV_FAILED = /^env: [^\r\n]+: ([^\r\n:]+)\r?\n$/
+
+/**
+ * The command line of a terminal, so that its shells see the real folder in `PWD`. The terminal library puts the name
+ * there that {@link enterFolder} gave, and shells trust it. `env` becomes the program, so the process stays the same.
+ * It takes a program with a `=` in its path for one more variable: that one starts as it is.
+ */
+export const withRealFolder = (
+  ready: BotReady,
+  program: string,
+  args: readonly string[]
+): [string, string[]] =>
+  program.includes('=')
+    ? [program, [...args]]
+    : ['/usr/bin/env', [`PWD=${ready.workFolder}`, program, ...args]]
+
 /**
  * Why a session that ended at once never ran its program, or undefined. On Linux the terminal library then
- * leaves with code 1 and one line of its own. Only that line and nothing else counts: a session of Claude
+ * leaves with code 1 and one line of its own, and `env` with 126 or 127 on both systems. Only that line and nothing else counts: a session of Claude
  * Code may say anything.
  */
 export function programNotRun(
@@ -285,8 +303,10 @@ export function programNotRun(
   exitCode: number,
   said: string
 ): BotRefusal | undefined {
-  const [, why] = /^(?:execvp\(3\)|chdir\(2\)) failed\.: ([^\r\n]+)\r?\n$/.exec(said) ?? []
-  if (exitCode !== 1 || why === undefined) return undefined
+  const line =
+    exitCode === 1 ? /^(?:execvp\(3\)|chdir\(2\)) failed\.: ([^\r\n]+)\r?\n$/ : ENV_FAILED
+  const [, why] = line.exec(said) ?? []
+  if (why === undefined || ![1, 126, 127].includes(exitCode)) return undefined
   return startFailed(ready, Object.assign(new Error(why), { code: SAID[why] }))
 }
 
@@ -337,7 +357,7 @@ async function nearestFolder(p: string): Promise<string> {
 const within = (root: string, p: string): boolean =>
   p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
 
-/** On the way to the folder `path` is a link that a bot can have put there. */
+/** On the way to the folder `path` is a link that a bot can have made. */
 class BotLink extends Error {
   constructor(
     readonly path: string,
@@ -349,17 +369,23 @@ class BotLink extends Error {
 
 /**
  * The real path of `named`, looked for one link at a time. Throws {@link BotLink} for a link in one of `places`: a
- * bot could have put it there in place of a folder, and have another bot work where it leads.
+ * bot could have put it there in place of a folder, and have another bot work where it leads. And for one that git
+ * tracks, wherever it is: a bot could have committed it.
  */
 async function wayTo(named: string, places: readonly string[]): Promise<string> {
   let link: string | undefined
+  const others: string[] = []
   // A bot cannot put a link in the place of the folder it works in itself (measured), only in it.
   const refused = (step: string, isLink: boolean): boolean => {
     if (isLink && inOneOf(places, path.dirname(step))) link = step
+    else if (isLink) others.push(step)
     return link !== undefined
   }
-  const at = await leadsTo(named, refused, lookAt)
+  const way = leadsTo(named, refused, lookAt)
+  await way.catch(() => {}) // the links before a step that cannot be looked at count too
+  for (const step of others) if (link === undefined && (await isTracked(step))) link = step
   if (link !== undefined) throw new BotLink(named, link)
+  const at = await way
   if (at === null) throw Object.assign(new Error('too many links'), { code: 'ELOOP' })
   const real = await fs.realpath(at)
   // Not another spelling of the same folder: it was swapped just now.
@@ -368,14 +394,17 @@ async function wayTo(named: string, places: readonly string[]): Promise<string> 
 }
 
 /**
- * Where a bot can have made a link. Its commands write in the folder its session started in, in its notes and in the
- * sandbox's temporary folders only. Both `bot-folders` and the records name the first two before a session starts, and
+ * Where a bot can have made a link. Its commands write in the folder its session started in, in its notes, in the
+ * sandbox's temporary folders and in npm's logs only. Both `bot-folders` and the records name the first two before a session starts, and
  * for good. The store is for a project that was renamed since: its bots are there with the new path.
  */
 async function botPlaces(store: Pick<BotStore, 'bots' | 'automations'>): Promise<string[]> {
   installGitGuard(await nearestReal(app.getPath('userData')))
+  const tmp = process.env.CLAUDE_CODE_TMPDIR
   const sure = [
     ...SANDBOX_TEMP,
+    await nearestReal(path.join(homedir(), '.npm', '_logs')),
+    ...(tmp ? [path.join(await nearestReal(tmp), `claude-${process.getuid?.() ?? 0}`)] : []),
     ...(await botFolders()),
     ...[...seen.values()].flatMap((r) => placesIn(r))
   ]

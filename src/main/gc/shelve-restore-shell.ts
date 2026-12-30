@@ -38,7 +38,7 @@ import { sleep } from '../sleep'
 import type { ShelveRestoreAck } from './gc-wire'
 
 export type ShelvedRestoreFailure =
-  RestoreFailure | 'record-missing' | 'repo-busy' | 'in-use' | 'move-aside-failed'
+  RestoreFailure | 'record-missing' | 'repo-busy' | 'in-use' | 'move-aside-failed' | 'linked-folder'
 
 export type ShelvedRestoreOutcome =
   | { status: 'not-shelved' }
@@ -123,7 +123,7 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
     if (link !== null) {
       return failed(
         entry,
-        'path-exists',
+        'linked-folder',
         `${link} is a link that a bot can have made in place of a folder; put the folder back first`
       )
     }
