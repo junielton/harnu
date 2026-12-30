@@ -5664,7 +5664,7 @@
       "recordsLostTitle": "O Harnu perdeu o registro de quais sessões os agentes abriram",
       "recordsLost": "Sessões antigas agora são retomadas sem as ferramentas do Harnu e sem as flags de permissão. Uma sessão nova tem tudo.",
       "recordsUnwrittenTitle": "O Harnu não consegue salvar quais sessões os agentes abriram",
-      "recordsUnwritten": "O Harnu continua tentando. Verifique o espaço em disco e as permissões da pasta de dados dele. Reiniciar antes de ele salvar pode mudar os direitos com que uma sessão antiga é retomada."
+      "recordsUnwritten": "Sessões de agentes abertas desde que o salvamento falhou podem ser retomadas com os seus direitos depois de reiniciar. O Harnu continua tentando: verifique o espaço em disco e as permissões da pasta de dados dele."
     },
     "readOnly": "As automações estão somente leitura.",
     "days": {
