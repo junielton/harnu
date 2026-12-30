@@ -2382,3 +2382,99 @@ describe('path labelAt', () => {
     expect(ops).toMatch(/labelAt/)
   })
 })
+
+describe('arrow heads', () => {
+  const HEADS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar']
+  const ENDS: CanvasDocument['nodes'] = [
+    { id: 'a', shape: 'box', x: 0, y: 0, origin: 'operator' },
+    { id: 'b', shape: 'box', x: 200, y: 0, origin: 'operator' }
+  ]
+  const run = (
+    ops: Record<string, unknown>[],
+    doc: CanvasDocument = docWith(ENDS)
+  ): ReturnType<typeof applyCanvasOps> => applyCanvasOps({ doc, ops, mintId: counterMinter() })
+  const withEdge = (props: Record<string, unknown>): CanvasDocument =>
+    docWith(ENDS, [{ id: 'e1', source: 'a', target: 'b', origin: 'operator', props }])
+  const add = (style: Record<string, unknown>): Record<string, unknown> => ({
+    op: 'add_edge',
+    source: 'a',
+    target: 'b',
+    style
+  })
+
+  it('a session sets a head at each end, any of the six', () => {
+    for (const startHead of HEADS) {
+      for (const endHead of HEADS) {
+        const res = run([add({ startHead, endHead })])
+        expect(res.ok, `${startHead} ${endHead}`).toBe(true)
+        if (!res.ok) return
+        const want = {
+          ...(startHead === 'none' ? {} : { startHead }),
+          ...(endHead === 'arrow' ? {} : { endHead })
+        }
+        expect(res.doc.edges[0].props).toEqual(
+          Object.keys(want).length === 0 ? undefined : { style: want }
+        )
+      }
+    }
+  })
+
+  it('a default or null leaves no key, and the other keys stay', () => {
+    const doc = withEdge({ style: { startHead: 'bar', endHead: 'circle', tone: 'red' } })
+    for (const style of [
+      { startHead: 'none', endHead: 'arrow' },
+      { startHead: null, endHead: null }
+    ]) {
+      const res = run([{ op: 'update_edge', id: 'e1', style }], doc)
+      expect(res.ok && res.doc.edges[0].props).toEqual({ style: { tone: 'red' } })
+    }
+    const one = run([{ op: 'update_edge', id: 'e1', style: { startHead: 'diamond' } }], doc)
+    expect(one.ok && one.doc.edges[0].props).toEqual({
+      style: { startHead: 'diamond', endHead: 'circle', tone: 'red' }
+    })
+  })
+
+  it('edgeStyle lists both with their six values, after the keys there were', () => {
+    const ack = canvasEdgeStyleAck()
+    expect(Object.keys(ack)).toEqual(['tone', 'stroke', 'motion', 'startHead', 'endHead'])
+    expect(ack.startHead).toEqual(HEADS)
+    expect(ack.endHead).toEqual(HEADS)
+    expect(CANVAS_STYLE_DEFAULTS.startHead).toBe('none')
+    expect(CANVAS_STYLE_DEFAULTS.endHead).toBe('arrow')
+  })
+
+  it('another value is BAD_PROPS with nothing written', () => {
+    for (const key of ['startHead', 'endHead']) {
+      for (const value of ['star', 1, true]) {
+        const doc = withEdge({ style: { tone: 'red' } })
+        const before = JSON.stringify(doc)
+        for (const op of [
+          add({ [key]: value }),
+          { op: 'update_edge', id: 'e1', style: { [key]: value } }
+        ]) {
+          const res = run([op], doc)
+          expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+          expect('doc' in res).toBe(false)
+          if (!res.ok) expect(res.error).toContain(`style "${key}" must be one of "none", "arrow"`)
+        }
+        expect(JSON.stringify(doc)).toBe(before)
+      }
+    }
+  })
+
+  it('a node takes neither key', () => {
+    for (const key of ['startHead', 'endHead']) {
+      const res = run([{ op: 'add_node', shape: 'box', x: 0, y: 200, style: { [key]: 'bar' } }])
+      expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+      for (const spec of CANVAS_SHAPE_CATALOG) expect(spec.style).not.toHaveProperty(key)
+    }
+  })
+
+  it('another value already in the file is kept', () => {
+    const res = run(
+      [{ op: 'update_edge', id: 'e1', style: { tone: 'amber' } }],
+      withEdge({ style: { endHead: 'comet' } })
+    )
+    expect(res.ok && res.doc.edges[0].props).toEqual({ style: { endHead: 'comet', tone: 'amber' } })
+  })
+})
