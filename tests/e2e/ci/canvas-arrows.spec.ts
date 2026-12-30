@@ -668,6 +668,14 @@ test.describe('canvas arrows by hand (S-2)', () => {
       }
     })
 
+    await test.step('7px off far along the line writes too', async () => {
+      await showBoard(WRITE_BOARD)
+      const on = await lineAt('e-1', 0.8)
+      await page.mouse.dblclick(on.x, on.y + 7)
+      await expect(input).toHaveValue('yes')
+      await page.keyboard.press('Escape')
+    })
+
     for (const [tool, press] of [
       ['Hand', 'h'],
       ['Arrow', 'a']
@@ -723,6 +731,21 @@ test.describe('canvas arrows by hand (S-2)', () => {
 
       await page.keyboard.press('Control+z')
       expect((await saveAndRead()).edges[0]).toEqual(PLACED_BOARD.edges[0])
+    })
+
+    await test.step('the text stays under the pointer all along the line', async () => {
+      await showBoard(PLACED_BOARD)
+      await page.mouse.move(...xy(centre(await pillBox('e-1'))))
+      await page.mouse.down()
+      for (const share of [0.2, 0.75, 0.9]) {
+        const goal = await lineAt('e-1', share)
+        await page.mouse.move(goal.x, goal.y, { steps: 4 })
+        await expect
+          .poll(async () => distance(centre(await pillBox('e-1')), goal), `at ${share}`)
+          .toBeLessThanOrEqual(2)
+      }
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
     })
 
     await test.step('Esc puts it back', async () => {
@@ -1185,7 +1208,13 @@ async function rgb(value: string): Promise<string> {
 const label = (id: string): Locator =>
   pane().locator(`g.x6-edge[data-cell-id="${id}"] .x6-edge-label`)
 
-const pillBox = (id: string): Promise<Box> => boxOf(label(id).locator('[data-canvas-pill]'))
+/** Waits for it: X6 redraws a label a frame after its arrow changes. */
+async function pillBox(id: string): Promise<Box> {
+  const pill = label(id).locator('[data-canvas-pill]')
+  let box: Box | null = null
+  await expect.poll(async () => (box = await pill.boundingBox()), `${id}: its pill`).not.toBeNull()
+  return box as unknown as Box
+}
 
 const labelText = async (id: string): Promise<string> =>
   ((await label(id).locator('text').textContent()) ?? '').replace(/\u00a0/g, ' ')

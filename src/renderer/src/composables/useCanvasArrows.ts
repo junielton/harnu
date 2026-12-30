@@ -5,7 +5,7 @@ import { isCanvasFrame, operatorEdgeSpec } from '../components/canvas/canvas-gra
 import { CANVAS_DERIVED_CHANGE } from '../components/canvas/canvas-cells'
 import { routeCanvasNow } from '../components/canvas/canvas-routing'
 import { setLabelPlace } from '../components/canvas/canvas-arrow-actions'
-import { pointInRect, type EdgeEnds } from '../components/canvas/canvas-arrow'
+import { nearestOnLine, pointInRect, type EdgeEnds } from '../components/canvas/canvas-arrow'
 import {
   pressTakes,
   type ArrowEnd,
@@ -462,10 +462,11 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
       cancel()
       return
     }
-    // Null until X6 has a path to measure against.
-    const ratio = view.getClosestPointRatio(local(g, ev))
-    if (ratio === null) return
-    gs.at = Math.round(ratio * 1e4) / 1e4
+    // Measured on the path's own points: `getClosestPointRatio` is off on a curve. There is
+    // no path until X6 has drawn the arrow once.
+    const nearest = nearestOnLine(view.path?.toPoints()?.[0] ?? [], local(g, ev))
+    if (!nearest) return
+    gs.at = Math.round(nearest.share * 1e4) / 1e4
     gs.cell.setLabelAt(0, { ...gs.label, position: { distance: gs.at } }, DERIVED)
     cursor.value = 'grabbing'
   }

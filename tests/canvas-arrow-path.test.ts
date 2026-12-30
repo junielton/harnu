@@ -9,6 +9,7 @@ import {
   type CanvasEdge
 } from '../src/main/canvas-core'
 import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath, readCanvasPath } from '../src/main/canvas-path'
+import { nearestOnLine } from '../src/renderer/src/components/canvas/canvas-arrow'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import {
   down,
@@ -30,6 +31,27 @@ installJsdomSvgShim()
 
 it('mirrors the label cap of the file format', () => {
   expect(MAX_ARROW_LABEL_CHARS).toBe(MAX_CANVAS_LABEL_CHARS)
+})
+
+describe('nearestOnLine', () => {
+  // An L: 100 to the right, then 300 down.
+  const line = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 300 }
+  ]
+
+  it('gives the nearest point and its share of the whole length', () => {
+    expect(nearestOnLine(line, { x: 40, y: 9 })).toEqual({ x: 40, y: 0, share: 0.1 })
+    expect(nearestOnLine(line, { x: 93, y: 200 })).toEqual({ x: 100, y: 200, share: 0.75 })
+  })
+
+  it('stops at the ends, and has nothing to say about no line', () => {
+    expect(nearestOnLine(line, { x: -50, y: -50 })?.share).toBe(0)
+    expect(nearestOnLine(line, { x: 100, y: 900 })?.share).toBe(1)
+    expect(nearestOnLine([], { x: 0, y: 0 })).toBeNull()
+    expect(nearestOnLine([{ x: 3, y: 4 }], { x: 0, y: 0 })).toEqual({ x: 3, y: 4, share: 0 })
+  })
 })
 
 describe('readCanvasPath', () => {
