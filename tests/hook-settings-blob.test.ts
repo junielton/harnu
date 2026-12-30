@@ -4,12 +4,14 @@ import {
   buildHookSettingsBlob,
   buildHookSettingsBlobJson,
   composeSettingsArgs,
+  sessionStartRole,
   injectHookSettings,
   mergeInlineSettings,
   HOOK_TIMEOUT_S,
   NEEDS_YOU_NOTIFICATION_TYPES
 } from '../src/main/hook-settings-blob'
 import { startHookServer, type BridgeEvent } from '../src/main/hook-bridge'
+import { trustFor } from '../src/main/companion/spawn-inject'
 
 /**
  * T92 per-session hook injection blob (`hook-settings-blob.ts`). Two concerns:
@@ -84,7 +86,7 @@ describe('buildHookSettingsBlob', () => {
     }
   })
 
-  it('has two command handlers, both on SessionStart: the boot hook and the compaction summary', () => {
+  it('has three command handlers, all on SessionStart: boot, recap and the compaction summary', () => {
     const others = Object.entries(blob.hooks).flatMap(([event, entries]) =>
       entries.flatMap((e) =>
         e.hooks.filter((h) => h.type !== 'http').map((h) => ({ event, matcher: e.matcher, h }))
@@ -92,6 +94,7 @@ describe('buildHookSettingsBlob', () => {
     )
     expect(others.map((o) => [o.event, o.matcher, o.h.type, o.h.timeout])).toEqual([
       ['SessionStart', undefined, 'command', HOOK_TIMEOUT_S],
+      ['SessionStart', 'startup|clear|compact', 'command', HOOK_TIMEOUT_S],
       ['SessionStart', 'compact', 'command', HOOK_TIMEOUT_S]
     ])
   })
@@ -130,7 +133,7 @@ describe('buildHookSettingsBlob', () => {
     // `|| true`: Harnu down, a stale token or a slow bridge fails no session
     expect(command.endsWith(' || true')).toBe(true)
     // the boot hook's own SessionStart entry stays, before it, with no matcher
-    expect(blob.hooks.SessionStart).toHaveLength(2)
+    expect(blob.hooks.SessionStart).toHaveLength(3)
     expect(blob.hooks.SessionStart[0].matcher).toBeUndefined()
   })
 
@@ -294,5 +297,82 @@ describe('blob URLs authenticate against the live bridge (listener auth)', () =>
     const bad = await post(started.port, badPath, { session_id: 'S2' })
     expect(bad.status).toBe(403)
     expect(events).toHaveLength(1)
+  })
+})
+
+/** Memory chapter 6, A-S-1 (AC-1): who the session is decides what its start is given. */
+describe('boot roles', () => {
+  type Shape = Parameters<typeof trustFor>[0]
+  const role = (
+    shape: Shape,
+    over: { scoped?: boolean; run?: boolean; origin?: 'yours' | 'spawned' | 'dispatched' } = {}
+  ): string => sessionStartRole({ trust: trustFor(shape), scoped: false, run: false, ...over })
+
+  const bridge: Array<() => Promise<void>> = []
+  afterEach(async () => {
+    for (const close of bridge.splice(0)) await close()
+  })
+
+  const post = (port: number, path: string): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, path, method: 'POST' }, (res) => {
+        let text = ''
+        res.on('data', (c) => (text += c))
+        res.on('end', () => resolve(text))
+      })
+      req.on('error', reject)
+      req.end(JSON.stringify({ session_id: 'S1', cwd: '/x', source: 'startup' }))
+    })
+
+  it('every spawn shape gets its boot role', async () => {
+    // Yours.
+    expect(role({})).toBe('inject')
+    expect(role({ spawnedBy: 'operator' })).toBe('inject')
+    // `create_session`, and a card or manifest dispatch, step sessions included.
+    expect(role({ agentControlled: true, spawnedBy: 'agent' })).toBe('brief')
+    expect(role({ spawnedBy: 'agent' })).toBe('brief')
+    expect(role({ agentControlled: true, spawnedBy: 'agent' }, { scoped: true })).toBe('brief')
+    // Resumed by the operator: the stored origin still says who started it.
+    expect(role({}, { origin: 'spawned' })).toBe('brief')
+    expect(role({}, { origin: 'dispatched' })).toBe('brief')
+    // A read-only companion, an automation run, and anything nobody named (a job).
+    expect(role({ readOnly: true })).toBe('agent')
+    expect(role({ agentControlled: true, spawnedBy: 'agent' }, { run: true })).toBe('agent')
+    expect(role({}, { run: true })).toBe('agent')
+    expect(sessionStartRole({ trust: 'job', scoped: false, run: false })).toBe('agent')
+
+    // Both hooks carry the role.
+    for (const tag of ['inject', 'brief', 'global', 'agent'] as const) {
+      const [boot, recap] = buildHookSettingsBlob(PORT, TOKEN, { role: tag }).hooks.SessionStart
+      expect(String(boot.hooks[0].command)).toContain(`/hook/${TOKEN}/SessionStart/${tag} `)
+      expect(recap.matcher).toBe('startup|clear|compact')
+      expect(String(recap.hooks[0].command)).toContain(`/hook/${TOKEN}/Recap/${tag} `)
+    }
+
+    // A tag the bridge does not know is given nothing.
+    const started = await startHookServer(() => undefined, TOKEN, {
+      sessionStart: async () => ({ context: 'CONTEXT', delivered: () => {} }),
+      recap: async () => 'RECAP'
+    })
+    bridge.push(started.close)
+    for (const tag of ['agent', '_', 'root', 'INJECT']) {
+      expect(await post(started.port, `/hook/${TOKEN}/SessionStart/${tag}`)).toBe('{}')
+      expect(await post(started.port, `/hook/${TOKEN}/Recap/${tag}`)).toBe('')
+    }
+    expect(await post(started.port, `/hook/${TOKEN}/SessionStart/brief`)).toContain('CONTEXT')
+    expect(await post(started.port, `/hook/${TOKEN}/Recap/brief`)).toBe('RECAP')
+  })
+
+  it('names the session a spawn is for on every role, so a /clear can inherit its origin', () => {
+    const SID = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
+    const FORK = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+    const command = (opts: Parameters<typeof buildHookSettingsBlob>[2]): string =>
+      String(buildHookSettingsBlob(PORT, TOKEN, opts).hooks.SessionStart[0].hooks[0].command)
+    expect(command({ role: 'brief', sid: SID })).toContain(`/SessionStart/brief/-/${SID} ||`)
+    expect(command({ role: 'inject', forkOf: FORK, sid: SID })).toContain(
+      `/SessionStart/inject/${FORK}/${SID} ||`
+    )
+    // It goes into a shell command: only a bare session uuid may.
+    expect(command({ role: 'brief', sid: 'x; rm -rf ~' })).toContain('/SessionStart/brief ||')
   })
 })
