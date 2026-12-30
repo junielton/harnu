@@ -999,9 +999,12 @@ describe('a broken log takes nothing else down', () => {
   })
 
   it('finds an accented word without its accents', async () => {
-    await session(repo, ran('toolu_a', 'echo x', 'A CONFIGURAÇÃO está pronta — sim', 1))
+    await session(
+      repo,
+      ran('toolu_a', 'echo x', 'The CAF\u00c9 R\u00c9SUM\u00c9 is ready \u2014 yes', 1)
+    )
     await index.refresh(repo)
-    expect(await found('configuracao esta')).toEqual(['echo x'])
+    expect(await found('cafe resume')).toEqual(['echo x'])
   })
 })
 
