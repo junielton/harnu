@@ -258,10 +258,11 @@ describe('an experimental agent client in the PTY host', () => {
     const pty = await import('../src/main/pty')
     pty.setHarnuPreambleProvider((own) => own ?? 'ENVIRONMENT-DOC')
     await create({ agent: { provider: 'copilot' } })
-    const offered = h.launches.at(-1)!.instructions as (own?: string) => string
-    expect(offered()).toBe('ENVIRONMENT-DOC')
+    const offered = h.launches.at(-1)!.instructions as (own?: string) => Promise<string>
+    // T545 F5: with the folder's roadmap line, as a Claude session is told.
+    expect(await offered()).toMatch(/^ENVIRONMENT-DOC\n\n/)
     // A client that brings its own document has it composed by the same provider.
-    expect(offered('THE-CLIENT-DOC')).toBe('THE-CLIENT-DOC')
+    expect(await offered('THE-CLIENT-DOC')).toBe('THE-CLIENT-DOC')
     expect(h.spawned.at(-1)!.args.join(' ')).not.toContain('ENVIRONMENT-DOC')
     expect(JSON.stringify(h.spawned.at(-1)!.env)).not.toContain('ENVIRONMENT-DOC')
     pty.setHarnuPreambleProvider(() => '')

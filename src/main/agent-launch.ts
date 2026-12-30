@@ -82,11 +82,12 @@ export interface AgentLaunchOptions {
    */
   messageTool?: (address: string) => Promise<string | undefined>
   /**
-   * T545 E8: Harnu's environment doc for a new session, built from the client's own text when it
+   * T545 E8: Harnu's instructions for the session ('' = none), built from the client's own text when it
    * brings one (`AgentAdapter.environmentDoc`). Read and forwarded only when the client's manifest
-   * says `instructionInjection: 'append'`, so no other client's launch asks for it.
+   * says `instructionInjection: 'append'`, so no other client's launch asks for it; on a resume, only
+   * for a client that takes them then too (`AgentAdapter.instructionsOnResume`).
    */
-  instructions?: (clientDoc?: string) => string
+  instructions?: (clientDoc?: string) => string | Promise<string>
   /**
    * BUG-24: asked once, if this launch fails: whether no other launch or live PTY holds the row. False
    * leaves what the adapter and the router hold for it, which is the other one's. Absent: true.
@@ -296,16 +297,16 @@ export async function resolveAgentLaunch(
     if (opts.resumeNativeId && !adapter.resume) {
       throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
     }
-    // T545 E8: a resume gets no doc; the client that takes one already holds it in the conversation.
-    const offer = opts.resumeNativeId ? undefined : opts.instructions
+    // T545 E8: a resume gets no doc where the client already holds it in the conversation.
+    const offer =
+      opts.resumeNativeId && adapter.instructionsOnResume !== true ? undefined : opts.instructions
     const takes = offer !== undefined && (await deps.injectsInstructions?.(opts.provider)) === true
-    const instructions = takes ? (offer?.(adapter.environmentDoc) ?? '') : ''
+    const compose = async (): Promise<string> => (await offer?.(adapter.environmentDoc)) ?? ''
+    const instructions = takes ? await compose() : ''
     // A client that could take the doc but cannot now (its hook group is off) is told, so the session
     // says what it misses. With the setting off there is no doc to miss.
     const withheld =
-      !takes &&
-      deps.declaresInjection?.(opts.provider) === true &&
-      (offer?.(adapter.environmentDoc) ?? '') !== ''
+      !takes && deps.declaresInjection?.(opts.provider) === true && (await compose()) !== ''
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,

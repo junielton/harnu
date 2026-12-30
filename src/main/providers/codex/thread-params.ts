@@ -1,6 +1,7 @@
 /**
  * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Only what the operator
- * chose is sent: a field left out keeps the value of Codex's own `config.toml`.
+ * chose is sent: a field left out keeps the value of Codex's own `config.toml`. Harnu's instructions
+ * go beside Codex's own (`developerInstructions`), never in their place (`baseInstructions`).
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
@@ -32,7 +33,8 @@ export function threadStartParams(req: LaunchRequest): Record<string, unknown> {
     ...(req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
     // The stable protocol has no effort field; `config` takes any key of config.toml.
-    ...(req.effort ? { config: { model_reasoning_effort: req.effort } } : {})
+    ...(req.effort ? { config: { model_reasoning_effort: req.effort } } : {}),
+    ...(req.instructions ? { developerInstructions: req.instructions } : {})
   }
 }
 

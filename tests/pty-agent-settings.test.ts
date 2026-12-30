@@ -79,18 +79,17 @@ describe.skipIf(process.platform === 'win32')('Harnu’s settings for another cl
     await loadExperimentalClients(async () => [P], {})
     port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
     const base = createServerShapedAdapter({ dir })
+    const takes = { instructionInjection: 'append', mcpRegistration: 'launch' } as const
     const adapter = {
       ...base,
+      instructionsOnResume: true as const,
+      probe: async () => ({ ...(await base.probe()), ...takes }),
       launch: (req: LaunchRequest) => (asked.push(req), base.launch(req)),
       resume: (req: LaunchRequest & { nativeId: string }) => (asked.push(req), base.resume!(req))
     }
     undo = registerFactoryForTests(P, {
       make: () => adapter,
-      defaults: {
-        ...SERVER_SHAPED_MANIFEST,
-        instructionInjection: 'append',
-        mcpRegistration: 'launch'
-      }
+      defaults: { ...SERVER_SHAPED_MANIFEST, ...takes }
     })
     await startAdapterRouter([P], {
       dataDir: '',

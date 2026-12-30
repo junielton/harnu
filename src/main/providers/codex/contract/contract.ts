@@ -258,5 +258,12 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`thread/fork` from another server copies the turns and the name to a new id, and leaves the source as it was, also while a terminal has it open.',
     evidence: `${RECHECKED}, L3`,
     recheck: RECHECK_L
+  },
+  {
+    id: 'instructions-beside-codex',
+    claim:
+      '`developerInstructions` reaches a new thread beside Codex’s own instructions. A thread that already has turns takes it only after its next compaction, and a thread opened with `/new` never does.',
+    evidence: `${RECHECKED}, L2`,
+    recheck: RECHECK_L
   }
 ]

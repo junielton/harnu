@@ -62,7 +62,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   toolRestriction: 'sandbox',
   toolRestrictionExact: false,
   toolCallGate: 'none', // 'per-call' after F6
-  instructionInjection: 'none', // 'append' after F5
+  instructionInjection: 'append', // developerInstructions, beside Codex's own
   mcpRegistration: 'none', // 'launch' after F5
   headless: false, // F9
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
@@ -223,6 +223,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
   return {
     id: CODEX_PROVIDER_ID,
     displayName: CODEX_CLIENT_STATICS.displayName,
+    instructionsOnResume: true,
     probe(): Promise<CapabilityManifest> {
       return prober.probe(CODEX_MANIFEST_DEFAULTS)
     },

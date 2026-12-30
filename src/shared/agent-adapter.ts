@@ -501,6 +501,11 @@ export interface AgentAdapter {
    * Absent: the default. It reaches a session only through `LaunchRequest.instructions`.
    */
   readonly environmentDoc?: string
+  /**
+   * T545 F5: the client takes the instructions with every start, so a resume is given them again.
+   * Absent: the conversation holds them already, and a resume gets none.
+   */
+  readonly instructionsOnResume?: true
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>

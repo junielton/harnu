@@ -2665,8 +2665,6 @@ async function createPtyUnguarded(
     count(launchingHolders, agentRoute.harnuSessionId)
     count(launchingProviders, agentRoute.provider)
     const agentLaunch = await resolveAgentLaunch({
-      // T545 E8: Harnu's environment doc, read only for a client that takes it.
-      instructions: (clientDoc) => harnuPreambleProvider(clientDoc),
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
       harnuSessionId: agentRoute.harnuSessionId,
@@ -2678,6 +2676,15 @@ async function createPtyUnguarded(
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
       endsRow: () => failLaunch(launch),
+      // T545 E8, F5: read only for a client whose manifest takes instructions. One with a text of its
+      // own gets that; the others are told what a Claude session is.
+      instructions: async (clientDoc) => {
+        const doc = harnuPreambleProvider(clientDoc)
+        if (clientDoc !== undefined) return doc
+        const mode = await resolveModeContract(opts.mode)
+        const board = doc ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? '')) : ''
+        return [doc, mode, board].filter(Boolean).join('\n\n')
+      },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
       // operator's own (message_session refuses those anyway).
       ...(opts.spawnedBy === 'agent' && !opts.readOnly && recipientConfigWriter
