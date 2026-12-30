@@ -134,7 +134,7 @@ describe('memory_read windows (safe store S-6)', () => {
     const top = await read(folder, { page: 'roadmap/T9000-long-card' })
     expect(top).toMatchObject({ startLine: 1, previousLine: null, nextLine: top.endLine + 1 })
     expect(top.content.length).toBeLessThanOrEqual(DEFAULT_CHARS)
-    const globalPage = path.join(os.homedir(), '.harnu', 'memory', 'rules', 'long.md')
+    const globalPage = path.join(os.homedir(), '.harnu', 'global', 'rules', 'long.md')
     await fs.mkdir(path.dirname(globalPage), { recursive: true })
     await fs.writeFile(globalPage, page, 'utf8')
     const global = await read(folder, { page: 'global/rules/long' })
