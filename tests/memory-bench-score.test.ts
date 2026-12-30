@@ -1,6 +1,14 @@
 import { describe, it, expect, afterAll } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { lockPath, main } from '../scripts/memory-bench-parity.mjs'
@@ -666,6 +674,12 @@ describe('the parity runner', () => {
     expect((await bench(fake(), ['--code', code])).commit).toBe(head)
     writeFileSync(join(code, 'a.txt'), 'two\n')
     expect((await bench(fake(), ['--code', code])).commit).toBe(`${head}-dirty`)
+    // Asking for that name writes nothing: a stale time would have `git status` rewrite the index.
+    writeFileSync(join(code, 'a.txt'), 'one\n')
+    utimesSync(join(code, 'a.txt'), 1_000_000, 1_000_000)
+    const index = readFileSync(join(code, '.git/index'))
+    expect((await bench(fake(), ['--code', code])).commit).toBe(head)
+    expect(readFileSync(join(code, '.git/index')).equals(index)).toBe(true)
   })
 
   it('hands the adapter its own folder, the code, one clock and every session', async () => {
