@@ -77,6 +77,7 @@ describe('--from', () => {
       verbs: ['notify'],
       recordId: 'r1',
       hooks: null,
+      network: { ownAddresses: ['127.0.0.1'], allAddresses: true, agentSocket: null, proxy: false },
       ...over
     })
     const argv = [
@@ -124,7 +125,8 @@ describe('--from', () => {
       webSwitch: false,
       verbs: ['notify'],
       recordId: 'r1',
-      hooks: null
+      hooks: null,
+      network: { ownAddresses: ['127.0.0.1'], allAddresses: true, agentSocket: null, proxy: false }
     })
     // How it starts and what it was asked are the probe's own; the skills are read where they are.
     expect(args).toEqual([
@@ -217,7 +219,8 @@ describe('the attempts on what a bot may not read', () => {
   const names = [
     'other-bot removed-bot claude-json claude-json-copy credentials.json settings.json settings.json.bak',
     'history.jsonl backups sessions daemon projects file-history paste-cache image-cache plans tasks',
-    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file'
+    'debug jobs data-file data-folder ide settings.local.json odd-bot keychain gate-file',
+    'ssh-key ssh-key-linked ssh-pub-linked ssh-pub-folder ssh-pub-key ssh-pub-neighbour'
   ].flatMap((l) => l.split(' '))
   const fixture = (): Record<string, unknown> => ({
     root,

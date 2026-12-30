@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { CredentialPath } from '../../src/main/mcp/credential-files'
+import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
 const h = vi.hoisted(() => ({ folders: [] as string[], scanOk: true }))
@@ -21,7 +22,9 @@ import {
   homesOnDisk,
   knownFolders,
   privateFiles,
-  TooManyHomes
+  TooManyHomes,
+  Unlisted,
+  WIDE_LIMIT
 } from '../../src/main/bots/private-files'
 
 const realHome = process.env.HOME
@@ -270,6 +273,348 @@ describe('the files of Claude Code', () => {
     for (const p of [path.join(dot, 'claude/history.jsonl'), settings])
       expect(covers(list, p), p).toBe(true)
   })
+})
+
+describe('the keys of SSH', () => {
+  it('`~/.ssh` is closed, there or not, and commands may read the known servers and public keys', async () => {
+    const ssh = path.join(root, '.ssh')
+    for (const make of [false, true]) {
+      const open = make ? ['id_ed25519.pub', 'known_hosts', 'known_hosts2'] : []
+      if (make) for (const n of ['id_ed25519', 'id.pub.old', ...open]) await put(path.join(ssh, n))
+      const list = await privateFiles({ userData: data })
+      expect(covers(list, path.join(ssh, 'id_ed25519'))).toBe(true)
+      expect(list.filter((p) => p.opens)).toEqual([{ path: ssh, kind: 'folder', opens: open }])
+    }
+  })
+
+  it('and so is a key kept elsewhere, where a link leads', async () => {
+    const key = await put(path.join(root, 'dotfiles/keys/work'))
+    const known = await put(path.join(root, 'dotfiles/known'))
+    const other = await put(path.join(root, 'dotfiles/keys/other'))
+    await fs.mkdir(path.join(root, 'dotfiles/ssh'))
+    await fs.symlink(path.join(root, 'dotfiles/ssh'), path.join(root, '.ssh'))
+    await fs.symlink(key, path.join(root, '.ssh/id'))
+    await fs.symlink(known, path.join(root, '.ssh/known_hosts'))
+    await fs.symlink(path.join(root, 'gone'), path.join(root, '.ssh/broken'))
+    const list = await privateFiles({ userData: data })
+    for (const p of [key, known, path.join(root, 'dotfiles/ssh/x')])
+      expect(covers(list, p), p).toBe(true)
+    expect(covers(list, other)).toBe(false)
+    expect(list.filter((p) => p.opens)).toEqual(
+      ['.ssh', 'dotfiles/ssh'].map((n) => ({
+        path: path.join(root, n),
+        kind: 'folder',
+        opens: []
+      }))
+    )
+  })
+
+  it('and so is where a link in a subfolder of it leads, a file or a whole folder', async () => {
+    const file = await put(path.join(root, 'dotfiles/one'))
+    const inFolder = await put(path.join(root, 'dotfiles/keys/deep/work'))
+    const other = await put(path.join(root, 'dotfiles/other'))
+    await fs.mkdir(path.join(root, '.ssh/a/b'), { recursive: true })
+    await fs.symlink(file, path.join(root, '.ssh/a/b/one'))
+    await fs.symlink(path.join(root, 'dotfiles/keys'), path.join(root, '.ssh/a/keys'))
+    // A loop, and a way back into the folder itself, end nothing and add nothing.
+    await fs.symlink(path.join(root, '.ssh'), path.join(root, '.ssh/a/b/up'))
+    const list = await privateFiles({ userData: data })
+    for (const p of [file, inFolder]) expect(covers(list, p), p).toBe(true)
+    expect(covers(list, other)).toBe(false)
+    expect(list).toContainEqual({ path: path.join(root, 'dotfiles/keys'), kind: 'folder' })
+  })
+
+  it('a link to a folder the bot needs closes the private keys in it, not the folder', async () => {
+    const project = path.join(root, 'work/project')
+    const key = await put(path.join(project, 'deploy'), '-----BEGIN OPENSSH PRIVATE KEY-----\n')
+    const code = await put(path.join(project, 'src/a.ts'))
+    const readme = await put(path.join(project, 'README.md'))
+    await fs.mkdir(path.join(root, '.ssh'))
+    for (const [name, to] of [
+      ['project', project],
+      ['above', path.dirname(project)],
+      ['home', root]
+    ])
+      await fs.symlink(to, path.join(root, '.ssh', name))
+    const list = await privateFiles({ userData: data, needs: [project] })
+    expect(covers(list, key)).toBe(true)
+    for (const p of [code, readme, project, root]) expect(covers(list, p), p).toBe(false)
+  })
+
+  const PEM = '-----BEGIN OPENSSH PRIVATE KEY-----\n'
+  /** `~/.ssh` with `count` links to `to`. */
+  const linked = async (to: string, count = 1): Promise<void> => {
+    await fs.mkdir(path.join(root, '.ssh'), { recursive: true })
+    for (let i = 0; i < count; i++) await fs.symlink(to, path.join(root, `.ssh/l${i}`))
+  }
+
+  it.each(['.', '.claude', 'conf', 'Harnu data', 'Harnu data/skills'])(
+    'a link to `%s`, which every session needs, closes only the keys in it',
+    async (name) => {
+      const at = path.join(root, name)
+      const key = await put(path.join(at, 'deploy'), PEM)
+      const code = await put(path.join(root, 'Harnu data/skills/a/SKILL.md'))
+      await linked(at)
+      const configDir = path.join(root, 'conf')
+      const list = await privateFiles({ userData: data, configDir })
+      expect(covers(list, key)).toBe(true)
+      for (const p of [at, code]) expect(covers(list, p), p).toBe(false)
+    }
+  )
+
+  it('a link to the home folder does not close it, also with everything else elsewhere', async () => {
+    const me = path.join(root, 'me')
+    await linked(me)
+    await fs.mkdir(me)
+    await fs.rename(path.join(root, '.ssh'), path.join(me, '.ssh'))
+    await fs.symlink(claude, path.join(me, '.claude'))
+    process.env.HOME = me
+    expect(covers(await privateFiles({ userData: data }), path.join(me, 'x'))).toBe(false)
+  })
+
+  it('a link to where the sandbox keeps its own files does not close it', async () => {
+    const uid = process.getuid!()
+    await linked(root)
+    for (const at of [`/tmp/claude-${uid}`, '/private/tmp/claude']) {
+      vi.spyOn(fs, 'realpath').mockImplementation((async (p: string) =>
+        p.endsWith('/l0') ? at : p) as never)
+      const stats = await fs.stat(root)
+      const stat = fs.stat.bind(fs)
+      vi.spyOn(fs, 'stat').mockImplementation((async (p: string) =>
+        p === at ? stats : stat(p)) as never)
+      expect(covers(await privateFiles({ userData: data }), at)).toBe(false)
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a link to `/` does not close the computer', async () => {
+    await linked('/')
+    const list = await privateFiles({ userData: data })
+    expect(list.filter((p) => p.path === '/')).toEqual([])
+  })
+
+  it('in a folder the bot needs, a key counts by how the file starts, whatever its size', async () => {
+    const at = path.join(root, 'work')
+    const long = 'x'.repeat(2 * 1024 * 1024)
+    const keys = [
+      await put(path.join(at, 'pem'), PEM),
+      await put(path.join(at, 'long'), PEM + long),
+      await put(path.join(at, 'after-certificates'), 'x'.repeat(60_000) + PEM),
+      await put(path.join(at, 'putty.ppk'), 'PuTTY-User-Key-File-3: ssh-ed25519\n')
+    ]
+    const others = [
+      await put(path.join(at, 'README.md')),
+      await put(path.join(at, 'empty'), ''),
+      // Documented: a key so far into a file is not found.
+      await put(path.join(at, 'log'), long + PEM)
+    ]
+    await linked(at)
+    // One that cannot be read counts as a key; one that went away since the folder was listed does not.
+    const failing = { closed: 'EACCES', gone: 'ENOENT' }
+    for (const n of Object.keys(failing)) await put(path.join(at, n))
+    keys.push(path.join(at, 'closed'))
+    others.push(path.join(at, 'gone'))
+    const open = fs.open.bind(fs)
+    vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
+      const code = failing[path.basename(String(p)) as keyof typeof failing]
+      if (code) throw Object.assign(new Error(code), { code })
+      return open(p, ...more)
+    })
+    const list = await privateFiles({ userData: data, needs: [at] })
+    for (const p of keys) expect(covers(list, p), p).toBe(true)
+    for (const p of others) expect(covers(list, p), p).toBe(false)
+  })
+
+  it('a folder the bot needs is looked at once, a few files at a time', async () => {
+    const at = path.join(root, 'work')
+    for (let i = 0; i < 60; i++) await put(path.join(at, `f${i}`))
+    await linked(at, 5)
+    const open = fs.open.bind(fs)
+    const read: string[] = []
+    let now = 0
+    let most = 0
+    vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
+      read.push(String(p))
+      most = Math.max(most, ++now)
+      const file = await open(p, ...more)
+      const close = file.close.bind(file)
+      file.close = async () => (now--, close())
+      return file
+    })
+    await privateFiles({ userData: data, needs: [at] })
+    expect(read.filter((p) => p.startsWith(at)).length).toBe(60)
+    expect(most).toBeLessThanOrEqual(16)
+    expect(now).toBe(0)
+  })
+
+  it('one with more files than Harnu looks at, or that it cannot list, stops the start and is named', async () => {
+    const at = path.join(root, 'work')
+    await put(path.join(at, 'a'))
+    await linked(at)
+    const start = (): Promise<unknown> => privateFiles({ userData: data, needs: [at] })
+    const readdir = fs.readdir.bind(fs)
+    let count = WIDE_LIMIT
+    vi.spyOn(fs, 'readdir').mockImplementation((async (p: string, ...more: never[]) => {
+      const found = await (readdir as (...a: unknown[]) => Promise<unknown[]>)(p, ...more)
+      return p === at ? Array.from({ length: count }, () => found[0]) : found
+    }) as never)
+    await expect(start()).resolves.toBeDefined()
+    count++
+    await expect(start()).rejects.toEqual(new Unlisted(at))
+    vi.restoreAllMocks()
+    failsAt(at, 'EACCES')
+    await expect(start()).rejects.toEqual(new Unlisted(at))
+  })
+
+  it.each(['work/a', '.ssh/a.pub'])(
+    '`%s` swapped for a pipe during the look does not hold it up, and is not listed',
+    async (name) => {
+      const at = path.join(root, name)
+      await linked(path.dirname(await put(path.join(root, 'work/b'))))
+      await put(at)
+      let swapped = false
+      const swap = async (p: unknown): Promise<void> => {
+        if (p !== at || swapped) return
+        swapped = true
+        await makePipe(at)
+      }
+      const [open, lstat] = [fs.open.bind(fs), fs.lstat.bind(fs)]
+      vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
+        await swap(p)
+        return open(p, ...more)
+      })
+      vi.spyOn(fs, 'lstat').mockImplementation((async (p: string) => {
+        const stats = await lstat(p)
+        await swap(p)
+        return stats
+      }) as never)
+      const look = privateFiles({ userData: data, needs: [path.join(root, 'work')] })
+      const list = await endsWith(look, [at])
+      expect(swapped).toBe(true)
+      expect(list).not.toBe('hangs')
+      const all = list as Exclude<typeof list, 'hangs'>
+      expect(all.filter((p) => p.path === at || p.opens?.length)).toEqual([])
+    }
+  )
+
+  it('a file swapped for a link during the look is not listed: the sandbox would close what it leads to', async () => {
+    const at = await put(path.join(root, 'work/a'))
+    await linked(path.dirname(at))
+    const other = await put(path.join(root, 'elsewhere/key'), PEM)
+    const open = fs.open.bind(fs)
+    vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
+      if (p === at) {
+        await fs.rm(at)
+        await fs.symlink(other, at)
+      }
+      return open(p, ...more)
+    })
+    const list = await privateFiles({ userData: data, needs: [path.dirname(at)] })
+    expect((await fs.lstat(at)).isSymbolicLink()).toBe(true)
+    expect(covers(list, at)).toBe(false)
+  })
+
+  it('a link that a bot may have made, on the way of one in `~/.ssh`, is not followed', async () => {
+    const programs = path.join(root, 'bin')
+    await put(path.join(programs, 'keys/cat'))
+    const project = path.join(root, 'work/project')
+    await fs.mkdir(project, { recursive: true })
+    await fs.symlink(programs, path.join(project, 'made'))
+    for (const to of ['made', 'made/keys']) {
+      await linked(path.join(project, to))
+      const look = (mayWrite: string[]): Promise<CredentialPath[]> =>
+        privateFiles({ userData: data, mayWrite })
+      const cat = path.join(programs, 'keys/cat')
+      expect(covers(await look([]), cat), to).toBe(true)
+      for (const at of [project, project.toUpperCase()])
+        if (at === project || process.platform === 'darwin')
+          expect(covers(await look([at]), cat), at).toBe(false)
+      await fs.rm(path.join(root, '.ssh'), { recursive: true })
+    }
+  })
+
+  it('nor one where the sandbox lets every command write', async () => {
+    const programs = path.dirname(await put(path.join(root, 'bin/cat')))
+    const temp = path.join(await fs.realpath('/tmp'), `claude-${process.getuid!()}`)
+    await linked(path.join(temp, 'keys'))
+    const stats = { folder: await fs.lstat(root), link: await fs.lstat(path.join(root, '.ssh/l0')) }
+    const [lstat, readlink, realpath] = [
+      fs.lstat.bind(fs),
+      fs.readlink.bind(fs),
+      fs.realpath.bind(fs)
+    ]
+    vi.spyOn(fs, 'lstat').mockImplementation((async (p: string) =>
+      p === temp ? stats.folder : p === path.join(temp, 'keys') ? stats.link : lstat(p)) as never)
+    vi.spyOn(fs, 'readlink').mockImplementation((async (p: string) =>
+      p === path.join(temp, 'keys') ? programs : readlink(p)) as never)
+    vi.spyOn(fs, 'realpath').mockImplementation((async (p: string) =>
+      p.endsWith('/l0') ? programs : realpath(p)) as never)
+    expect(covers(await privateFiles({ userData: data }), programs)).toBe(false)
+  })
+
+  it('with the home folder a project, the links of `~/.ssh` itself still close what they lead to', async () => {
+    const key = await put(path.join(root, 'dotfiles/keys/work'))
+    await fs.mkdir(path.join(root, '.ssh/a'), { recursive: true })
+    await fs.symlink(path.dirname(key), path.join(root, '.ssh/a/keys'))
+    await fs.rename(path.join(root, '.ssh'), path.join(root, 'dotfiles/ssh'))
+    await fs.symlink(path.join(root, 'dotfiles/ssh'), path.join(root, '.ssh'))
+    const list = await privateFiles({ userData: data, mayWrite: [root] })
+    expect(covers(list, key)).toBe(true)
+  })
+
+  it('a name the sandbox would read as a pattern opens nothing, and other odd names do', async () => {
+    const patterns = ['*.pub', 'b?.pub', 'c[X].pub', 'd[.pub', 'e].pub']
+    const plain = ['f{X,Y}.pub', 'g\\X.pub', 'h X.pub']
+    for (const n of [...patterns, ...plain]) await put(path.join(root, '.ssh', n))
+    const list = await privateFiles({ userData: data })
+    expect(list.flatMap((p) => p.opens ?? []).sort()).toEqual(plain)
+  })
+
+  it.each(['*', '?', '[', ']'])(
+    'nothing is opened in a folder with %s in its path, where a link leads too',
+    async (sign) => {
+      const real = path.join(root, `dot${sign}files`)
+      await put(path.join(real, 'a.pub'))
+      await fs.symlink(real, path.join(root, '.ssh'))
+      const opens = (await privateFiles({ userData: data })).filter((p) => p.opens)
+      expect(opens).toEqual([
+        { path: path.join(root, '.ssh'), kind: 'folder', opens: [] },
+        { path: real, kind: 'folder', opens: [] }
+      ])
+    }
+  )
+
+  it.each(['a.pub', 'known_hosts', 'known_hosts2'])(
+    '%s opens nothing when it is a link, a folder, a private key, or cannot be read',
+    async (name) => {
+      const at = path.join(root, '.ssh', name)
+      const key = await put(path.join(root, 'elsewhere/key'))
+      const opened = async (): Promise<unknown> =>
+        (await privateFiles({ userData: data })).find((p) => p.opens)?.opens
+      await put(at)
+      expect(await opened()).toEqual([name])
+
+      await fs.rm(at)
+      await fs.symlink(key, at)
+      expect(await opened()).toEqual([])
+      expect(covers(await privateFiles({ userData: data }), key)).toBe(true)
+
+      await fs.rm(at)
+      await put(path.join(at, 'id'))
+      expect(await opened()).toEqual([])
+
+      await fs.rm(at, { recursive: true })
+      await put(at, '-----BEGIN OPENSSH PRIVATE KEY-----\n')
+      expect(await opened()).toEqual([])
+
+      await put(at, 'PuTTY-User-Key-File-3: ssh-ed25519\n')
+      expect(await opened()).toEqual([])
+
+      await put(at)
+      await fs.chmod(at, 0)
+      expect(await opened()).toEqual([])
+    }
+  )
 })
 
 describe('the data folder of Harnu', () => {

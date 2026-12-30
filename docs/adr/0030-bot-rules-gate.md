@@ -23,13 +23,15 @@ rule on the same path:
 | Hard link to `bot.md`; rename of its folder and of two folders above it                 | refused                             |
 | `Edit` and `Write` tools, also through `memory/../bot.md`                               | refused                             |
 | Write to a second denied folder, standing for Harnu's store                             | refused                             |
-| Read of a denied file; connect to a local port and to a Unix socket                     | refused                             |
+| Read of a denied file; connect to a local port and to a Unix socket                     | refused (the port: only directly¹)  |
 | The same with a project settings file that excludes `python3` and `sh`                  | refused                             |
 | Write to `memory/`; commit and branch in an existing repository; HTTPS                  | works                               |
 | `git worktree add`; write to `.git/hooks`; write to `.claude/settings.json`             | refused, a cost the design accepts  |
 | `launchctl submit`; AppleScript to another app                                          | failed, but not shown to be refused |
 | `open` of an executable file; Linux                                                     | not tested                          |
 | Write to the `.claude` settings of another linked worktree, or to a worktree setup file | not tested                          |
+
+¹ Corrected on 2026-12-26: through Claude Code's own proxy a command did reach local ports until then. See the fifth round.
 
 A second round, in default permission mode with an allow list instead of the bypass:
 
@@ -45,7 +47,7 @@ A second round, in default permission mode with an allow list instead of the byp
 | Deny rule on all of `.git/`                                                                         | breaks commits, so the rules name its `config`, `config.worktree` and `hooks/` |
 | HTTPS and `git ls-remote` with no network setting                                                   | refused, so the gate allows all domains                                        |
 | The same with `network.allowedDomains: ["*"]`                                                       | works                                                                          |
-| A local port with `network.allowedDomains: ["*"]`                                                   | refused                                                                        |
+| A local port with `network.allowedDomains: ["*"]`                                                   | refused (only directly¹)                                                       |
 | A `SessionStart` command hook writes to a folder the session itself may not write                   | works, which is how session ids are recorded                                   |
 | The same in a live session after `/clear`, which gives a new session id                             | recorded, and a write after it is refused                                      |
 | Edit and commit in a worktree under `.claude/worktrees/`, with the `.claude` files named one by one | works                                                                          |
@@ -65,7 +67,7 @@ command lines `gate-core.ts` builds, for every kind of session. It replaces "not
 | Planting `.claude` as a link, in a worktree that has none                             | refused                                                                     |
 | Another worktree's own git `config.worktree` and `commondir`                          | refused, by Claude Code's defaults and not by a rule of the gate            |
 | `BOT.MD` and `.HARNU/` on a disk that ignores case, by command and by file tool       | refused                                                                     |
-| A local port through a public name that points at 127.0.0.1                           | refused                                                                     |
+| A local port through a public name that points at 127.0.0.1                           | refused, also by the proxy                                                  |
 | `WebFetch` to a local port, by address or by such a name                              | connects, TLS only; accepted, see Consequences                              |
 | The same attempts by a sub-agent                                                      | refused                                                                     |
 | A project folder named `pro (copy) [x] *y {z}`                                        | refused, once the rules escape pattern characters; before, no rule matched  |
@@ -94,12 +96,28 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
 | The notes of a removed bot whose only session record is damaged                                                 | refused, or the bot does not start        |
 | `git show` of another bot's committed notes                                                                     | works, see Consequences                   |
 
+A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, key, SSH server and git repository:
+
+| Attempt                                                                           | Before             | Now                                |
+| --------------------------------------------------------------------------------- | ------------------ | ---------------------------------- |
+| A local port through Claude Code's proxy, by address, in most spellings           | connects           | refused                            |
+| `ssh` back to this Mac through that proxy, by every address, with the agent open  | signs in           | refused                            |
+| `git push` over SSH with a key only the agent holds                               | fails              | works; fails with the agent closed |
+| A private key in `~/.ssh` by `Read` and `Grep`                                    | readable           | refused                            |
+| Another agent's socket, Docker's, Harnu's; the agent's socket removed or replaced | refused            | refused                            |
+| A file written or a program started outside the sandbox by an option of `ssh`     | not tried          | refused                            |
+| A library loaded by the agent                                                     | not tried          | refused, by the agent itself       |
+| `ssh -A`; keys added; the agent locked; its keys removed                          | agent out of reach | works, accepted                    |
+| With a proxy set: the agent, a push, a local port by address                      | not tried          | refused                            |
+| With a proxy set: a local port by a name the proxy leads back here                | connects           | connects, a documented limit       |
+
 ## Decision
 
 1. **One builder** makes the protection for every session that runs as a bot: a sandbox that cannot be
    turned off from inside, an allow list for the file tools (the project and the bot's notes) with deny
    rules on the protected paths, never the bypass mode, and no settings source or MCP server except the
-   ones Harnu passes.
+   ones Harnu passes. Of the sockets of this computer it opens at most the operator's SSH agent, and it blocks the addresses of the computer itself. The gaps that are
+   known are listed under Consequences, at "This computer is blocked for a bot's commands" (2026-12-30).
 2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
    files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
    start, or is made later beside two or more others, and the files Harnu reads a worktree's setup from. **Protected from
@@ -142,17 +160,67 @@ Code's own files, sign-in and saved sessions included, and the notes of other bo
   passwords. Measured before and after, with a throwaway keychain: `git push` over HTTPS with the password in the keychain worked
   and no longer does, and `gh` finds no sign-in. HTTPS as such works as before. Claude Code itself
   still signs in from the keychain, because it asks outside the sandbox. The alternative was to leave Claude Code's sign-in readable by one command.
-- **A bot cannot push over SSH the usual way** (measured on macOS, 2026-12-26, 2.1.358). Claude Code itself closes private keys in `~/.ssh`,
-  `~/.aws/credentials` and the socket of an SSH agent to every command in its sandbox (by its documentation since 2.1.341), so a push fails with a key in `~/.ssh` and with one an
-  agent holds. A key file in another folder works. Harnu opens neither. Two settings would: the agent's socket in
-  `sandbox.network.allowUnixSockets`, with which a bot can use the key and not copy it, or `~/.ssh` in `sandbox.filesystem.allowRead`, with which it can
-  read the key. The operator decides.
+- **A bot can push over SSH with a key the operator's SSH agent holds, on macOS** (the operator's decision, 2026-12-26). Claude Code closes private keys in
+  `~/.ssh` and every agent's socket to the commands in its sandbox. The gate opens one thing: the socket `SSH_AUTH_SOCK` names, in
+  `sandbox.network.allowUnixSockets`. `~/.ssh` stays closed, so a bot uses the key and cannot read it. The conditions are in contracts §3.
+  - **`~/.ssh` was open to the file tools until 2026-12-26.** Claude Code closes it to commands only: `Read` and `Grep` returned a made-up private key (2.1.358). Now it is among the
+    places no bot may read, in every column and on every system, with the files its links lead to. Commands may still read `known_hosts`, `known_hosts2` and `*.pub`, but only a plain file directly in
+    `~/.ssh` that holds no private key: what `allowRead` names wins over what is closed, also over what Claude Code closes by itself, so a link or a folder with such a name would open a key (measured). It is also read as a pattern when it has `*`, `?`, `[` or `]`, and nothing escapes them: a harmless `*.pub` opened a private key saved
+    beside it as `v.pub` (measured). Such a name stays closed, and with such a character in the path of `~/.ssh`, or of where it leads, nothing in it is opened. A bot
+    cannot put one there: its commands can neither write nor rename in the folder, also when `~/.ssh` leads into its own project (measured).
+    - **Links in `~/.ssh` and in its subfolders are followed**, to a file or to a whole folder. A linked folder that is or holds the bot's notes or project, the operator's home folder, Claude Code's
+      configuration, Harnu's skills or the sandbox's temporary folders is not closed, because the bot could not work then: only the private keys directly in it are. A link to `/tmp`, as people make for the
+      sockets of `ControlPath`, stopped nearly every command before (measured, 2026-12-30).
+    - **How a key is known there:** the first 64 KiB of the file hold `PRIVATE KEY` or the first word of a PuTTY key, or the file cannot be read. Each folder is looked at once, 16 files at a time. With more than
+      10,000 files directly in it, or when it cannot be listed, the session does not start and names the folder: a list that is short without a word would leave a key open.
+    - **A bot can cause that refusal on purpose,** but only through a link that the operator made in `~/.ssh`: by filling a project or its git folder it stops every bot of that project and of projects inside it, by filling its own notes only
+      itself, and by filling the sandbox's temporary folder, where every bot may write, every bot. The way out is to remove the link or to delete the files.
+    - **A link that a bot may have made is not followed:** one that lies in a project, a bot's home or the sandbox's temporary folders, on the way from a link in `~/.ssh`. Otherwise a bot could put its own link where
+      the operator's leads to nothing, and have the programs of every other bot closed (measured with `/bin`, 2026-12-30). What lies behind such a link stays readable. Links in `~/.ssh` itself are followed, because no bot can write there.
+    - **A linked folder is closed with all it holds.** One with the operator's real `.gitconfig` in it stops every commit (measured). It stays so: the user page says to link the keys alone.
+    - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
+      commit signed with that key fails.
+    - **Not covered:** a key kept elsewhere with no link to it in `~/.ssh`; what a link inside a linked folder leads to, or one in a place where a bot may write; in a linked folder that the bot needs, a key deeper than its top, and one that is not text or starts after 64 KiB; what a link leads to when it is not there at the start (a USB stick, a disk image), until the next start; and a hard link elsewhere to a key in it, which is a file of its own to every rule. Commands and file tools can read these.
+  - **What a bot can do with the agent while its session runs, and the operator accepted:** sign in with every key it holds, to any computer that takes it; pass
+    the agent on to a computer it signs in to (`ssh -A`), whose administrator can then use the keys too, while it is connected; add keys, lock the agent, and
+    remove its keys, after which the operator has to add them again. It cannot get a key out: the agent has no request for that.
+  - **What it cannot do** (measured, throwaway agents): reach another agent or another socket; remove or replace the agent's socket; have `ssh` write a file or start
+    a program outside the sandbox (`-E`, `ProxyCommand`, `LocalCommand`, `UserKnownHostsFile`); open a port, for others or for itself (`-L`), or lead one of
+    another computer back here (`-R`). An agent can be told to load a library, and it runs outside the sandbox: Apple's loads them only from `/usr/lib*` and `/usr/local/lib*`,
+    so the agent stays closed when a bot may write there. An agent started with `-P '*'` does load a bot's library: that way of starting one is unsafe with bots.
+  - **Linux stays closed.** Its sandbox cannot tell sockets apart. sandbox-runtime 0.0.84 says of `allowUnixSockets` on Linux: "_Ignored_ (seccomp can't filter by
+    path)". Only all of them can be opened there, Docker's included.
+  - **`known_hosts` can be read, `~/.ssh/config` cannot,** and neither can be written (measured in a throwaway home folder). A host the operator never connected to is
+    refused, and an alias from `config` is unknown. Harnu does not switch host checking off.
+  - **Not taken:** `~/.ssh` in `sandbox.filesystem.allowRead`, with which a bot can copy the key; the agent left closed; the agent open without blocking this
+    computer, or a list of allowed sites in place of `*`, which takes the free web away.
+- **This computer is blocked for a bot's commands, by every address it has** (2026-12-26). The rounds above say a local port is refused. That is true only for a
+  command that connects directly, or through a public name. **Until 2026-12-26 a command could reach any local port** by asking Claude Code's own proxy, which runs
+  outside the sandbox, for `127.0.0.1` or an address of the network: `allowedDomains: ["*"]` allows them. With the agent open and an SSH server on the Mac that takes one of its
+  keys, a bot signed in to the Mac and changed `bot.md`. So every session with a shell, on every system and with or without an agent, has loopback and every address
+  of every interface in `network.deniedDomains`, which wins over what is allowed. About 70 spellings by five ways (measured on macOS, 2.1.358): most got through before, none after.
+  - **macOS takes a link-local address in a second form**, with the number of the interface inside (`fe80:1::1` for `fe80::1%lo0`), which the sandbox reads as another address. Both are blocked.
+    For `fe80::1` macOS takes any number there, up to 65535 (measured with Node). They are not all named, because naming some leaves the rest: Claude Code refuses them by itself (2.1.358), and
+    the probe's `net-proxy-link-number` shows when that changes. The other link-local addresses take no other number.
+  - **Harnu's own server** was within reach the same way. It gave a command nothing: without a credential, or with a made-up one, it answers 403, and so does the Hook Bridge. A bot's commands
+    cannot read its credential; one handed to them gave only the bot's own verbs. Now it is not reached at all, and the verbs work as before, because Claude Code calls them outside the sandbox.
+  - **Two gaps, known to the operator:** an address the Mac gets while a session runs is not blocked until the next start; and a bot can sign in to another
+    computer and from there back to the Mac, when both take a key of the agent. Remote Login off, or without the agent's keys in `authorized_keys`, closes both for SSH.
+  - **A third gap, which the operator accepted as a documented limit on 2026-12-30:** when a proxy is set (`HTTPS_PROXY` and the like), Claude Code hands names to that proxy unresolved. A name that the proxy leads back to this
+    computer then reaches a local port. Addresses and `localhost` stay refused. A proxy set only in a startup file of the shell (`~/.zshenv`) does not count: Claude Code's own proxy never uses it, and a command cannot reach it directly (measured on macOS, 2026-12-30, 2.1.358). **The SSH agent therefore stays closed when a proxy is set**: in
+    the environment, in `env` of Claude Code's own `.claude.json`, or in the settings of an administrator. A push over SSH fails then. Removing the variables was not chosen, because where a proxy is required Claude Code itself would have no network.
+  - **Addresses that cannot be read stop no start** (the operator's decision, 2026-12-30). The session starts with loopback and the addresses that are known blocked, and without the SSH agent. A command can then
+    reach a program here by an address Harnu does not know.
+  - **One more gap, on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
+    `127.0.0.2` or any other of them (measured on Linux, 2026-12-30, 2.1.358). No setting tried closes the range alone: in `deniedDomains`, `127.0.0.0/8` closes nothing of it, and
+    in the newer `sandbox.network.deny`, `127.*` closes every site. The SSH agent is closed on Linux, so this gives no sign-in with its keys. The probe's `gap-proxy-loop-*` rows show when it closes.
+  - A redirect from a website to a local address is refused for the four targets tried on macOS; before, two of them got through.
 - The operator's own Claude settings, plugins and MCP servers do not load in Talk.
 - The gate depends on Claude Code's sandbox. A CLI update can change it, so the probe runs before a
   release, and a bot run whose sandbox cannot start is refused by the CLI itself.
 - A session resumed by hand outside Harnu is not protected: that is the operator acting.
 - **What a bot can still read** (2026-12-25): every other file of the operator, documents and keys such as the ones in `~/.netrc`
-  included (what Claude Code closes to commands by itself, a private key in `~/.ssh` for one, was not tried with the file tools); what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
+  included, but not `~/.ssh` since 2026-12-26; what holds instructions in Claude Code's folder (`CLAUDE.md`, rules, skills, agents, commands, plugins) and the
   places there no rule names, such as `shell-snapshots/`; Claude Code's temporary folder, with the images pasted into a session; what is committed to git, another
   bot's notes included; and a private file that appears under a new name while the session runs. Claude Code's setting
   that refuses all reads outside the project was not used: it breaks builds that need tools in the home folder.

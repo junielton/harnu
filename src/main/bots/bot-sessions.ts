@@ -41,6 +41,7 @@ import {
   gateInFile,
   gateProblems,
   hasShell,
+  NOTES,
   recordBase,
   settingsText,
   tooManyPlaces,
@@ -57,6 +58,7 @@ import {
   TooManyHomes,
   Unlisted
 } from './private-files'
+import { networkFacts } from './network'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
@@ -935,11 +937,18 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const otherHomes = [...known, ...(await homesOnDisk(projects, home, known))].filter(
       (p) => !within(p, home)
     )
-    const configDir = process.env.CLAUDE_CONFIG_DIR
-    const privatePaths = await privateFiles({
-      userData,
-      ...(configDir ? { configDir: path.resolve(workFolder, configDir) } : {})
-    })
+    // Both ways a session starts give it this environment (`pty.ts`, `scheduler-shell.ts`).
+    const { env } = process
+    const configDir = env.CLAUDE_CONFIG_DIR && path.resolve(workFolder, env.CLAUDE_CONFIG_DIR)
+    const claudeAt = configDir ? { configDir } : {}
+    const notes = NOTES.map((n) => path.join(home, n))
+    const needs = [...notes, workFolder, repo.mainCheckout, repo.gitDir].filter(
+      (p) => p !== undefined
+    )
+    const bots = [home, ...otherHomes, ...(repo.gitDir ? [repo.gitDir] : [])]
+    const mayWrite = await Promise.all([...new Set([...bots, ...projects])].map(nameOf))
+    const privatePaths = await privateFiles({ userData, ...claudeAt, needs, mayWrite })
+    const network = await networkFacts({ env, ...claudeAt, mayWrite })
 
     let context: string | undefined
     if (column !== 'child') {
@@ -984,7 +993,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       webSwitch: start.webSwitch === true,
       verbs,
       recordId: record.recordId,
-      hooks: hooksOf(start.hookSettingsJson)
+      hooks: hooksOf(start.hookSettingsJson),
+      network
     })
     if (tooManyPlaces(inline, process.platform, workFolder)) {
       const count = String(closedPlaces(inline).length)
