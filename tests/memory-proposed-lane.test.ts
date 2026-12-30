@@ -2,14 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import MemoryProposedLane from '../src/renderer/src/components/MemoryProposedLane.vue'
+import MemoryReview from '../src/renderer/src/components/MemoryReview.vue'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
 import { useMemoryStore } from '@renderer/stores/memory'
 import { i18n } from '@renderer/i18n'
 
 /**
- * Memory U3 S-5 — the lane under the sweep line of the "Proposed" tab: what a row says, what it
- * never does with a model's text, the way out of every refusal and where the focus lands.
+ * Memory U3 S-5 — this project's proposals in the "review" tab: what a row says, what it never does
+ * with a model's text, the way out of every refusal and where the focus lands.
  */
 
 const WT = '/home/user/example-web'
@@ -66,6 +66,9 @@ beforeEach(() => {
       content: `---\nid: e-00000001\ntitle: x\n---\n\n# The page at ${page}`
     })),
     onMemoryProposalsChanged: vi.fn(() => () => undefined),
+    // The review tab holds the lessons for every project too: none here.
+    memoryGlobalList: vi.fn(async () => ({ ok: true, data: { pending: [], accepted: [] } })),
+    onMemoryGlobalChanged: vi.fn(() => () => undefined),
     memoryConsolidationView: vi.fn(async () => ({ ok: false })),
     // The import strip under the Timeline asks for its state as the pane mounts.
     memoryImport: vi.fn(async () => ({ ok: true, checkout: WT, state: { phase: 'idle' } })),
@@ -79,12 +82,16 @@ afterEach(() => {
   wrapper = null
 })
 
+/** The tab as the operator sees it, with "Applied here" unfolded. */
 async function open(): Promise<VueWrapper> {
-  wrapper = mount(MemoryProposedLane, {
-    props: { folder: WT },
+  wrapper = mount(MemoryReview, {
+    props: { folder: WT, worktreePath: WT },
     global: { plugins: [i18n] },
     attachTo: document.body
   })
+  await flushPromises()
+  const applied = wrapper.find('[data-testid="memory-fold-applied"]')
+  if (applied.exists()) await applied.trigger('click')
   await flushPromises()
   return wrapper
 }
@@ -272,8 +279,9 @@ describe('the focus and the refusals', () => {
 
     await act('p1', 'accept')
     expect(focused()).toBe('p2')
+    // Nothing waits after it: the pane takes the focus. Applied rows are another list.
     await act('p2', 'reject')
-    expect(focused()).toBe('p3')
+    expect(wrapper!.emitted('spent')).toBeTruthy()
     await act('p4', 'revert')
     expect(focused()).toBe('p5')
     await act('p5', 'revert')
@@ -301,17 +309,17 @@ describe('the focus and the refusals', () => {
     await open()
 
     expect(wrapper!.text()).toContain('proposals/2026-10.jsonl')
-    expect(wrapper!.text()).not.toContain(i18n.global.t('memoryPane.proposed.empty'))
+    expect(wrapper!.text()).not.toContain(i18n.global.t('memoryPane.review.nothing'))
   })
 
   it('says nothing waits when both lists are empty', async () => {
     await open()
 
-    expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.proposed.empty'))
+    expect(wrapper!.text()).toContain(i18n.global.t('memoryPane.review.nothing'))
   })
 })
 
-describe('the pane’s Proposed tab', () => {
+describe('the pane’s review tab', () => {
   it('shows the lane under the sweep line, when Needs you asks for the tab', async () => {
     Object.assign(api, {
       memoryRead: vi.fn(async () => ({ ok: true, data: { exists: false } })),
@@ -385,14 +393,15 @@ describe('the pane’s Proposed tab', () => {
     expect(wrapper!.find('[data-testid="memory-sweep-line"]').text()).toContain(words)
   })
 
-  it('keeps the focus in the pane when answering the last row takes the tab away', async () => {
+  it('keeps the focus in the pane when the last row is answered', async () => {
     lane.parked = [parked('p1')]
     await pane(() => ({ waiting: lane.parked.length }))
 
     await act('p1', 'reject')
 
-    expect(wrapper!.find('[data-testid="memory-sweep-line"]').exists()).toBe(false)
+    expect(wrapper!.find('[data-testid="memory-sweep-line"]').exists()).toBe(true)
     expect(wrapper!.element.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
   })
 })
 
