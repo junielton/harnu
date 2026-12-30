@@ -1214,6 +1214,11 @@ const repoSource = (memoryDir: string, globalPages?: readonly string[]): IndexSo
   fileMode: 0o644
 })
 
+/** The global pages an index links to. */
+const globalTargets = (index: LinkIndex | null): string[] => [
+  ...new Set(index?.edges.map((e) => e.to).filter((to) => to.startsWith('global/')))
+]
+
 /** The global layer's own index, under its root and as closed as everything there. */
 function refreshGlobalIndex(
   root: string,
@@ -1279,9 +1284,7 @@ async function updateLinkIndex(
   const stored = text === null ? null : parseLinkIndex(text)
 
   const ids = known ? [] : await from.ids()
-  const globals = from.globalPages ?? [
-    ...new Set(stored?.edges.map((e) => e.to).filter((to) => to.startsWith('global/')))
-  ]
+  const globals = from.globalPages ?? globalTargets(stored)
   const entries = new Map<string, PageEntry>(known)
   let parsed = 0
   for (let i = 0; i < ids.length; i += LINK_READ_BATCH) {
@@ -1380,13 +1383,12 @@ function keptLinkIndex(from: IndexSource, kept: KeptPages, persist: boolean): Pr
     const graph = kept.pages.filter((p) => p.regular && isGraphPage(p.page))
     const known = new Map(graph.map((p) => [p.page, p.entry]))
     // Not kept for lack of room, and nothing changed: built again, the file left alone.
-    if (unchanged && from.globalPages) {
-      return assembleIndex(known, held.builtAt, from.globalPages)
-    }
-    const memo: KeptLinks = { version: kept.version, globals, builtAt: '' }
+    if (unchanged) return assembleIndex(known, held.builtAt, held.named)
+    const memo: KeptLinks = { version: kept.version, globals, named: [], builtAt: '' }
     const onStored = (): void => void (memo.seen = seen)
     const { index } = await updateLinkIndex(from, Date.now(), false, persist, known, onStored)
-    keepLinkIndex(kept, Object.assign(memo, { builtAt: index.builtAt, index }))
+    const named = from.globalPages ?? globalTargets(index)
+    keepLinkIndex(kept, Object.assign(memo, { named, builtAt: index.builtAt, index }))
     return index
   })
 }
