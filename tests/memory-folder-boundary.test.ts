@@ -1273,7 +1273,9 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
   it.each([
     ['memory:lastInjection', {}],
     ['memory:proposals:list', {}],
-    ['memory:proposals:reject', { id: 'p-00000000' }]
+    ['memory:proposals:reject', { id: 'p-00000000' }],
+    ['memory:checks:list', {}],
+    ['memory:checks:dismiss', { flag: {} }]
   ])('the pane’s %s: refused, and nothing is read or written', async (channel, args) => {
     const p = await project('lane')
     registerMemoryReadHandlers()
@@ -1325,7 +1327,10 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
       ['memoryHistory:list', {}],
       ['memoryHistory:restorePage', { commit: '0'.repeat(40), page: 'hot.md' }],
       ['memoryHistory:restoreMemory', {}],
-      ['memoryHistory:acceptRemoval', { token: 'seen' }]
+      ['memoryHistory:acceptRemoval', { token: 'seen' }],
+      ['memoryHistory:saveBackup', {}],
+      ['memoryHistory:loadBackup', {}],
+      ['memoryHistory:clear', {}]
     ] as const) {
       await expect(ask(channel, p, args), channel).rejects.toThrow('MEMORY_LINK_TRACKED')
     }
