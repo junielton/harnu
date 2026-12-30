@@ -3,7 +3,13 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { create, fetchDownloads, loadPins, spawnDocker } from '../scripts/memory-bench-aimemory.mjs'
+import {
+  create,
+  fetchDownloads,
+  loadPins,
+  spawnDocker,
+  OPTIONS
+} from '../scripts/memory-bench-aimemory.mjs'
 import { main } from '../scripts/memory-bench-parity.mjs'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -74,6 +80,8 @@ interface Options {
   imports?: number
   /** `ai-memory backfill`, run by hand, takes nothing. */
   emptyBackfill?: boolean
+  /** The server keeps no reply although assistant capture was asked for. */
+  noReplies?: boolean
   /** Reading a session back fails with this. */
   failRead?: string
   /** Changes what `ai-memory status` says, `restarts` times after the first start. */
@@ -111,6 +119,17 @@ function fakeDocker(options: Options = {}) {
     const event = kind === 'user-prompt' ? 'user-prompt-submit' : kind
     const kept = own.filter((h) => h.event === event && !options.lose?.(h)).length
     return kept + (kind === 'user-prompt' ? (history.get(session) ?? 0) : 0)
+  }
+  /** The `stop` events of a session, as its observations tell them: a reply only when both halves
+   *  of the opt-in are on (docs of `capture_assistant` in the tool's config file). */
+  function stops(session: string): { body: string }[] {
+    const server = calls.some((c) => c.args.includes('AI_MEMORY_CAPTURE_ASSISTANT=true'))
+    return captured
+      .filter((h) => h.payload.session_id === session && h.event === 'stop')
+      .map((h) => {
+        const kept = server && h.argv.includes('--capture-assistant') && !options.noReplies
+        return { body: (kept && h.payload.last_assistant_message) || 'stop' }
+      })
   }
   function status(): string {
     const written =
@@ -267,7 +286,8 @@ function fakeDocker(options: Options = {}) {
         if (options.failRead) return no(options.failRead)
         const total = observed(parsed.session_id, parsed.kinds[0])
         if (total === undefined) return no(`session ${parsed.session_id} not found`)
-        return ok(JSON.stringify({ total, observations: [] }))
+        const observations = parsed.kinds[0] === 'stop' ? stops(parsed.session_id) : []
+        return ok(JSON.stringify({ total, observations }))
       }
       return ok(tool(name, parsed))
     }
@@ -1134,6 +1154,46 @@ describe('memory-bench-aimemory', () => {
     await runSeed(fakeDocker({ noImport: true }), ['--history', 'by-hand', '--out', out])
     expect(JSON.parse(readFileSync(out, 'utf8')).notes).toContain(BY_HAND)
     await expect(runSeed(fakeDocker(), ['--history', 'twice'])).rejects.toThrow(/by-hand/)
+  })
+
+  it('switches assistant capture on only when asked, and checks that it took', async () => {
+    const command = (fake: Fake, extra: string[]) => {
+      const deps = depsFor(fake)
+      const load = async () => ({ OPTIONS, create: (context: Any) => create(context, deps) })
+      const argv = ['--tool', 'ai-memory', '--set', 'seed', '--pages', '40', ...extra]
+      return main(argv, { load, lockFile: join(tmp(), 'lock'), log: () => {}, print: () => {} })
+    }
+    const run = async (fake: Fake, extra: string[] = []) => {
+      const out = join(tmp(), 'result.json')
+      await command(fake, [...extra, '--out', out])
+      return JSON.parse(readFileSync(out, 'utf8')).notes as string[]
+    }
+    const flagged = (fake: Fake) =>
+      fake.hooks.filter((h) => h.argv.includes('--capture-assistant')).map((h) => h.event)
+    const WITH = ['--with', 'capture-assistant']
+
+    const plain = fakeDocker()
+    const plainNotes = await run(plain)
+    expect(createArgs(plain)).not.toContain('--env')
+    expect(flagged(plain)).toEqual([])
+    expect(plainNotes.join()).not.toMatch(/capture-assistant/)
+
+    const asked = fakeDocker()
+    const notes = await run(asked, WITH)
+    const made = createArgs(asked)
+    expect(made[made.indexOf('--env') + 1]).toBe('AI_MEMORY_CAPTURE_ASSISTANT=true')
+    const stopsSent = asked.hooks.filter((h) => h.event === 'stop').map((h) => h.event)
+    expect(stopsSent.length).toBeGreaterThan(0)
+    expect(flagged(asked)).toEqual(stopsSent)
+    expect(notes).toContainEqual(expect.stringMatching(/not its default.*--capture-assistant/))
+
+    const deaf = fakeDocker({ noReplies: true })
+    await expect(command(deaf, WITH)).rejects.toThrow(/kept 0 of \d+ replies/)
+    expect(gone(deaf)).toBe(true)
+
+    await expect(command(fakeDocker(), ['--with', 'everything'])).rejects.toThrow(
+      /ai-memory has no option "everything"/
+    )
   })
 
   it('ends every stop with the next step', async () => {
