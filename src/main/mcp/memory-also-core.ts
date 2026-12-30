@@ -5,8 +5,10 @@
  */
 
 import {
+  afterSuccessors,
   budgetMatches,
   isFullMatch,
+  replacing,
   RRF_K,
   type RankedAnswer,
   type RankedList,
@@ -68,14 +70,17 @@ const fused = (ranks: number[]): number =>
 
 /**
  * One answer from the list of the query and those of its phrasings. The query's full matches lead,
- * at most {@link LEADS_MAX}; every other page follows by its ranks in all the lists. A row's fields
- * are those of the first list that holds the page, its `missing` the words of the query.
+ * at most {@link LEADS_MAX}; every other page follows by the best place any list gives it, so the
+ * first page of each list stays near the top, and among equals by its ranks in all of them. A row's
+ * fields are those of the first list that holds the page, its `missing` the words of the query.
  */
 export function mergeRanked(
   lists: readonly RankedList[],
   limit: number,
   /** The words of the query nowhere on a page. */
-  missingOf: (page: string) => string[]
+  missingOf: (page: string) => string[],
+  /** The page that replaced a page's decision: no page comes before the one that replaced it. */
+  successorOf?: (page: string) => string | undefined
 ): RankedAnswer {
   const [own] = lists
   // In the order the lists first name a page, which is how a tie is settled.
@@ -89,14 +94,24 @@ export function mergeRanked(
     })
   }
   const leads = own.pages
-    .filter((row) => row.via === 'hit' && isFullMatch(own.hitOf(row.page)!))
+    .filter(
+      // A title or path the query names leads, whatever words the page holds.
+      (row) => row.via === 'hit' && (own.claim(row.page) < 0 || isFullMatch(own.hitOf(row.page)!))
+    )
     .slice(0, LEADS_MAX)
     .map((row) => row.page)
   const sums = new Map([...held].map(([page, { ranks }]) => [page, fused(ranks)]))
+  const best = new Map([...held].map(([page, { ranks }]) => [page, Math.min(...ranks)]))
   const rest = [...held.keys()]
     .filter((page) => !leads.includes(page))
-    .sort((a, b) => sums.get(b)! - sums.get(a)!)
-  const chosen = [...leads, ...rest].slice(0, limit).map((page) => held.get(page)!)
+    .sort((a, b) => best.get(a)! - best.get(b)! || sums.get(b)! - sums.get(a)!)
+  const chosen = afterSuccessors(
+    [...leads, ...rest],
+    (page) => page,
+    replacing(own.claim, successorOf)
+  )
+    .slice(0, limit)
+    .map((page) => held.get(page)!)
 
   const whole = chosen.some((page) => page.in.some(({ row }) => row.via === 'hit' && !row.missing))
   const rows = chosen.map((page) => {
