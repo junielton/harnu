@@ -39,12 +39,6 @@ const K1 = 1.2
 const B = 0.75
 /** A word of the title counts this many times more than one of the body. */
 const TITLE_EXTRA = 4
-/**
- * A page longer than this many times the average is a very long one: it is weighed whole, or by its
- * best passage read as a page of its own, whichever earns more. A step, so a page just under it is
- * weighed whole. Picked, not swept.
- */
-const LONG_PAGE = 4
 
 /** Signs memory notes are full of that neither form nor folding changes: not worth a look. */
 export const SIGNS_AS_THEY_ARE = '·–—‘’“”•←↑→↓⇒✓✗'
@@ -865,7 +859,10 @@ export interface Outline {
 export function wordSearch(
   query: string,
   asking?: ReadonlySet<string>,
-  /** Whether a very long page is weighed by its best passage too ({@link LONG_PAGE}). */
+  /**
+   * Whether a page longer than the average is weighed whole, or by its best passage read as a page
+   * of its own, whichever earns more: its length alone never costs it what one passage earns.
+   */
   { longByPassage = false }: { longByPassage?: boolean } = {}
 ): WordSearch {
   const { keys, shown, parts, wholes } = queryWords(query, asking)
@@ -1285,7 +1282,7 @@ export function wordSearch(
       const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings, bits(scan.held))
 
       let weight = weigh(scan, title)
-      if (longByPassage && scan.length > LONG_PAGE * average()) {
+      if (longByPassage && scan.length > average()) {
         weight = bestAlone(scan, headings, weight)
       }
 
