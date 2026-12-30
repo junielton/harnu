@@ -389,10 +389,10 @@ function part(text: string, from: number, to: number): Part {
   return { from, to, value: text.slice(from, to) }
 }
 
-/** Where the quote at `i` closes on its line, or -1. */
-function quoteEnd(text: string, i: number): number {
+/** Where the quote at `i` closes on its line and before `end`, or -1. */
+function quoteEnd(text: string, i: number, end = text.length): number {
   const quote = text[i]
-  const max = Math.min(text.length, i + QUOTED_MAX)
+  const max = Math.min(end, i + QUOTED_MAX)
   for (let j = i + 1; j < max && text[j] !== '\n'; j++) {
     if (quote === '"' && text[j] === '\\') j++
     else if (text[j] === quote) return j
@@ -400,29 +400,78 @@ function quoteEnd(text: string, i: number): number {
   return -1
 }
 
-/** Where the word that starts at `i` ends: quotes and `$( )` hold spaces and operators. */
-function wordEnd(text: string, i: number): number {
+/**
+ * Where the string `upTo` stands in was opened, on its line, or -1. Asked with a growing `upTo`,
+ * so the text is read once. An apostrophe after a letter opens nothing.
+ */
+function quoteTracker(text: string): (upTo: number) => number {
+  let i = 0
+  let open = ''
+  let openAt = -1
+  return (upTo) => {
+    for (; i < upTo; i++) {
+      const c = text[i]
+      if (c === '\n') open = ''
+      else if (c === '\\' && open !== "'") i++
+      else if (open) {
+        if (c === open) open = ''
+      } else if (QUOTE_MARKS.includes(c) && !/[\p{L}\p{N}]/u.test(text[i - 1] ?? '')) {
+        open = c
+        openAt = i
+      }
+    }
+    return open ? openAt : -1
+  }
+}
+
+/** A `$( )` longer than this is read as words. */
+const SUBSTITUTION_MAX = 200
+
+/** Where the `$(` at `i` closes on its line and before `end`, or -1. */
+function substitutionEnd(text: string, i: number, end: number): number {
+  const max = Math.min(end, i + SUBSTITUTION_MAX)
   let depth = 0
-  while (i < text.length) {
+  for (let j = i + 1; j < max && text[j] !== '\n'; j++) {
+    if (text[j] === '(') depth++
+    else if (text[j] === ')' && --depth === 0) return j
+  }
+  return -1
+}
+
+/** Where the word that starts at `i` ends: quotes and `$( )` hold spaces and operators. */
+function wordEnd(text: string, i: number, end: number): number {
+  while (i < end) {
     const c = text[i]
-    if (c === '\n' || (depth === 0 && ' \t\r|;&<>'.includes(c))) break
+    if (c === '\n' || ' \t\r|;&<>'.includes(c)) break
     if (QUOTE_MARKS.includes(c)) {
-      const end = quoteEnd(text, i)
-      i = end < 0 ? i + 1 : end + 1
+      const close = quoteEnd(text, i, end)
+      i = close < 0 ? i + 1 : close + 1
       continue
     }
     if (c === '\\') {
-      if (i + 1 >= text.length || text[i + 1] === '\n' || text[i + 1] === '\r') break
+      if (i + 1 >= end || text[i + 1] === '\n' || text[i + 1] === '\r') break
       i += 2
       continue
     }
     if (c === '$' && text[i + 1] === '(') {
-      depth++
-      i++
-    } else if (c === ')' && depth > 0) depth--
+      const close = substitutionEnd(text, i, end)
+      i = close < 0 ? i + 2 : close + 1
+      continue
+    }
     i++
   }
   return i
+}
+
+/** Where the string opened at `from` closes on its line: there a command written in it ends. */
+function closingQuoteOf(text: string, from: number): number {
+  const quote = text[from]
+  const max = Math.min(text.length, from + QUOTED_MAX)
+  for (let i = from + 1; i < max && text[i] !== '\n'; i++) {
+    if (quote !== "'" && text[i] === '\\') i++
+    else if (text[i] === quote) return i
+  }
+  return -1
 }
 
 /** A command's arguments, the word after its `<<<`, and where the command it pipes into starts. */
@@ -432,24 +481,27 @@ interface Line {
   pipe: number
 }
 
-/** The command whose name ends at `from`, up to its operator or to `until`. */
-function readLine(text: string, from: number, until: number): Line {
+/**
+ * The command whose name ends at `from`, up to its operator. No word starts past `until`, and none
+ * passes `end`, where the string the command is written in closes.
+ */
+function readLine(text: string, from: number, until: number, end = text.length): Line {
   const line: Line = { args: [], pipe: -1 }
   let i = from
   const gap = (): number => (i += at(GAP, text, i)![0].length)
   const word = (): Part => {
     const start = i
-    i = wordEnd(text, i)
+    i = wordEnd(text, i, end)
     return part(text, start, i)
   }
-  while (line.args.length < ARGS_MAX && gap() < until && i < text.length) {
+  while (line.args.length < ARGS_MAX && gap() < until && i < end) {
     if (text.startsWith('<<<', i)) {
       i += 3
       gap()
       line.here = word()
       continue
     }
-    if (wordEnd(text, i) === i) break
+    if (wordEnd(text, i, end) === i) break
     line.args.push(word())
   }
   if (text[i] === '|' && text[i + 1] !== '|') line.pipe = i + 1
@@ -656,7 +708,7 @@ const TOOLS: readonly {
 
 /** Every name of {@link TOOLS}, and what can give a password to a command. */
 const COMMANDS =
-  /(?<![\p{L}\p{N}_.-])(mysql(?:dump|admin|import)?|mariadb(?:-dump)?|7z[arz]?|sshpass|redis-cli|docker(?=[ \t]+login\b)|zip|unzip|openssl|ldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop)|mongo(?:sh|dump|restore|export|import)?|smbclient|rpcclient|smbget|smbcacls|net(?=[ \t]+(?:use|rpc|ads)\b)|htpasswd|curl|npm|pnpm|yarn|aws|git|printf|echo|sudo|gh(?=[ \t]+auth\b))(?:\.exe)?(?![\p{L}\p{N}_.:-])/gu
+  /(?<![\p{L}\p{N}_.-])(mysql(?:dump|admin|import)?|mariadb(?:-dump)?|7z[arz]?|sshpass|redis-cli|docker(?=[ \t]+login\b)|zip|unzip|openssl|ldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop)|mongo(?:sh|dump|restore|export|import)?|smbclient|rpcclient|smbget|smbcacls|net(?=[ \t]+(?:use|rpc|ads)\b)|htpasswd|curl|npm|pnpm|yarn|aws|git|printf|echo|sudo|gh(?=[ \t]+auth\b))(?:\.exe)?(?=[ \t]|\\\r?\n)/gu
 
 /**
  * Whether these words say their command reads a password from its input: `--password-stdin`,
@@ -675,9 +727,9 @@ function readsPassword(words: string[]): boolean {
 }
 
 /** What `echo` or `printf` writes into a command that reads a password. */
-function pipedValue(text: string, tool: string, line: Line): Part | undefined {
+function pipedValue(text: string, tool: string, line: Line, end: number): Part | undefined {
   if (line.pipe < 0 || (tool !== 'echo' && tool !== 'printf')) return
-  const next = readLine(text, line.pipe, text.length)
+  const next = readLine(text, line.pipe, end, end)
   const words = next.args.flatMap((a) => a.value.split(/\s+/))
   if (!readsPassword(words)) return
   const args = [...line.args]
@@ -694,9 +746,12 @@ function pipedValue(text: string, tool: string, line: Line): Part | undefined {
 /** Not the value but where it comes from: `$PW`, `$(pass show x)`, a backtick, `%PW%`. */
 const COMES_FROM = /^(?:\$[\w({@*#?!]|`|%\w+%)/
 
-/** A value written out, so neither a flag nor a word that stands for one. */
+/**
+ * A value written out, so neither a flag nor a word that stands for one. A `,` or a closing bracket
+ * first is the code around a string whose closing quote was read as an opening one.
+ */
 const isWritten = (value: string): boolean =>
-  !/^(?:-|x{3,}$|\{\}$)/i.test(value) &&
+  !/^(?:[-,)\]}]|x{3,}$|\{[\w.-]{0,40}\}$)/i.test(value) &&
   !COMES_FROM.test(value) &&
   !isMask(value) &&
   !isUsage(value)
@@ -709,17 +764,24 @@ const isWritten = (value: string): boolean =>
 const commandPasswords: Rule = function* (text) {
   const re = new RegExp(COMMANDS)
   const found: Part[] = []
+  const quoted = quoteTracker(text)
+  let openedAt = -1
+  let close = -1
   let m = re.exec(text)
   while (m !== null) {
     const [name, tool] = m
     const from = m.index + name.length
+    const opened = quoted(m.index)
+    if (opened !== openedAt) close = opened < 0 ? -1 : closingQuoteOf(text, opened)
+    openedAt = opened
     m = re.exec(text)
     // `zip` in backticks or quotes is the name alone.
     if (QUOTE_MARKS.includes(text[from] ?? ' ')) continue
-    const line = readLine(text, from, m?.index ?? text.length)
+    const end = close < 0 ? text.length : close
+    const line = readLine(text, from, m?.index ?? text.length, end)
     const values = TOOLS.filter((t) => t.tool.test(tool)).flatMap((t) => t.find(text, line.args))
     if (line.here && readsPassword([tool, ...line.args.map((a) => a.value)])) values.push(line.here)
-    values.push(pipedValue(text, tool, line))
+    values.push(pipedValue(text, tool, line, end))
     for (const value of values) if (value && isWritten(value.value)) found.push(value)
   }
   let last = 0
