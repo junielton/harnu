@@ -560,3 +560,10 @@ describe('what is never guessed', () => {
     expect(given).not.toContain('SECOND-PART')
   })
 })
+
+describe('a client that may not be in the registry', () => {
+  it.each(['claude-vscode', 'claude-desktop'])('%s is left alone', async (entrypoint) => {
+    await dead(DEAD, { entrypoint })
+    expect(await recap()).toBe('')
+  })
+})
