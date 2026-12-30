@@ -49,6 +49,7 @@ import {
   type CanvasEdge,
   type CanvasNode
 } from '../canvas-core'
+import { checkCanvasPathPatch, mergeCanvasPath } from '../canvas-path'
 import {
   CANVAS_EDGE_STYLE,
   CANVAS_ICONS,
@@ -355,9 +356,9 @@ const OP_KEYS: Record<CanvasOpName, readonly string[]> = {
     'style',
     'zIndex'
   ],
-  add_edge: ['op', 'source', 'target', 'label', 'router', 'style'],
+  add_edge: ['op', 'source', 'target', 'label', 'router', 'style', 'path'],
   update_node: ['op', 'id', 'x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'],
-  update_edge: ['op', 'id', 'source', 'target', 'label', 'router', 'style'],
+  update_edge: ['op', 'id', 'source', 'target', 'label', 'router', 'style', 'path'],
   remove_node: ['op', 'id'],
   remove_edge: ['op', 'id'],
   clear: ['op']
@@ -959,6 +960,11 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (isErr(checked)) return checked
           props = mergeNodeStyle(undefined, checked.style)
         }
+        if (raw.path !== undefined) {
+          const checked = checkCanvasPathPatch(raw.path)
+          if ('code' in checked) return deny(checked.code, `${at}: ${checked.reason}`)
+          props = mergeCanvasPath(props, checked.patch)
+        }
         const id = nextId('e')
         if (isErr(id)) return id
         edges.push({
@@ -1069,7 +1075,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = edges.findIndex((e) => e.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no edge ${JSON.stringify(id)}`)
-        const touched = ['source', 'target', 'label', 'router', 'style'].filter(
+        const touched = ['source', 'target', 'label', 'router', 'style', 'path'].filter(
           (k) => raw[k] !== undefined
         )
         if (touched.length === 0) {
@@ -1093,11 +1099,20 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (refused) return refused
           ends[end] = idOf(v)
         }
-        let merged: Record<string, unknown> | undefined
+        let props = edges[idx].props
         if (raw.style !== undefined) {
           const checked = checkStyle(CANVAS_EDGE_STYLE, 'an edge', raw.style, at)
           if (isErr(checked)) return checked
-          merged = mergeNodeStyle(edges[idx].props, checked.style)
+          props = mergeNodeStyle(props, checked.style)
+        }
+        if (raw.path !== undefined) {
+          const checked = checkCanvasPathPatch(raw.path)
+          if ('code' in checked) return deny(checked.code, `${at}: ${checked.reason}`)
+          props = mergeCanvasPath(props, checked.patch)
+        }
+        // A label that goes takes its stored place with it.
+        if (typeof raw.label === 'string' && raw.label.trim() === '') {
+          props = mergeCanvasPath(props, { labelAt: null })
         }
         const nextEdge: CanvasEdge = {
           ...edges[idx],
@@ -1106,11 +1121,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           ...(raw.router === undefined ? {} : { router: raw.router as string })
         }
         // Assigned (not spread) so an existing `props` keeps its key position in
-        // the file, and removed only when the style merge emptied it.
-        if (raw.style !== undefined) {
-          if (merged === undefined) delete nextEdge.props
-          else nextEdge.props = merged
-        }
+        // the file, and removed only when a merge emptied it.
+        if (props === undefined) delete nextEdge.props
+        else nextEdge.props = props
         edges[idx] = nextEdge
         applied.push({ op: name, id })
         break
