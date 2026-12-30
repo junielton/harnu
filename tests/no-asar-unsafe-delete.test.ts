@@ -79,7 +79,9 @@ const APP_OWNED: Record<string, string> = {
   'statusline.ts': 'its own inbox folder in userData',
   'staging.ts': "the companion mod's own staging folder",
   'memory-store.ts': "the project's own .harnu/memory files",
-  'data-dir.ts': 'the userData migration, which only touches folders it created'
+  'data-dir.ts': 'the userData migration, which only touches folders it created',
+  'folder-trust.ts':
+    'the short-lived Codex home it makes in userData; in one go, as a quit removes it too'
 }
 
 /**
