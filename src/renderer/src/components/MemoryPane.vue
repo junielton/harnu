@@ -636,8 +636,9 @@ useFocusRegion(props.pane.id, rootEl, {
     >
       <!-- A closed memory says why, and shows nothing of it. -->
       <div
-        v-if="closed && tab !== 'review'"
-        class="flex h-full flex-col items-center justify-center text-center"
+        v-if="closed"
+        class="flex flex-col items-center justify-center text-center"
+        :class="{ 'h-full': tab !== 'review' }"
         style="padding: 24px; gap: 6px"
         data-testid="memory-closed"
       >
@@ -654,13 +655,16 @@ useFocusRegion(props.pane.id, rootEl, {
 
       <!-- review: what waits also before the repository has memory files -->
       <MemoryReview
-        v-else-if="tab === 'review'"
+        v-if="tab === 'review'"
         :folder="paneFolder"
         :worktree-path="worktreePath"
         :checks="checks"
         @decision="openDecision"
         @spent="bodyEl?.focus()"
       />
+
+      <!-- Said above, with nothing below it. -->
+      <template v-else-if="closed" />
 
       <!-- Loading / error / empty-memory states -->
       <div v-else-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">

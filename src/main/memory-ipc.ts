@@ -30,6 +30,7 @@ import {
   type MemoryGraph,
   type MemoryPaneData
 } from './mcp/memory-store'
+import { MemoryNotFollowedError } from './mcp/memory-folder-link'
 import {
   acceptProposal as acceptGlobalProposal,
   globalRoot,
@@ -409,7 +410,12 @@ async function keptCheckout(
 ): Promise<{ ok: true; checkout: string } | { ok: false; code: MemoryDenyCode }> {
   const at = await confine(rawFolder)
   if (!at.ok) return at
-  return { ok: true, checkout: (await resolveMemoryLocation(at.folder)).checkout }
+  // Kept prompts are not in the memory: a closed one still lets them be counted and forgotten.
+  const location = await resolveMemoryLocation(at.folder).catch((err: unknown) => {
+    if (err instanceof MemoryNotFollowedError) return err.place
+    throw err
+  })
+  return { ok: true, checkout: location.checkout }
 }
 
 /** How long a count waits for a running Forget before it says that it is still forgetting. */

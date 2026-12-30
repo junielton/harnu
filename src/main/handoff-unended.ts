@@ -14,6 +14,7 @@ import * as path from 'node:path'
 import { adapterFor } from './adapter-registry'
 import { readGitIdentity, type GitIdentity } from './git-probe'
 import { branchKeyOf, handoffGenerated, pickBootPage, typedPrompts } from './mcp/handoff-core'
+import { MemoryNotFollowedError } from './mcp/memory-folder-link'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { maskCapture } from './mcp/prompt-mask-core'
 import { keyBlockEnd, leavesKeyBlockOpen } from './mcp/secret-patterns'
@@ -372,7 +373,13 @@ function samePlace(cwd: string, here: GitIdentity, last: Last, there: GitIdentit
 
 /** When the handoff this start is given was written; 0 when there is none. */
 async function handoffTime(cwd: string, branch: string | undefined): Promise<number> {
-  const { memoryDir } = await resolveMemoryLocation(cwd)
+  // A closed memory gives a session no handoff: the conversation is still told.
+  const location = await resolveMemoryLocation(cwd).catch((err: unknown) => {
+    if (err instanceof MemoryNotFollowedError) return null
+    throw err
+  })
+  if (!location) return 0
+  const { memoryDir } = location
   const hotFile = path.join(memoryDir, 'hot.md')
   const hot = await fs.readFile(hotFile, 'utf8').then(
     (text) => text.replace(/^\uFEFF/, ''),
