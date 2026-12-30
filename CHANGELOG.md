@@ -44,6 +44,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The window no longer stops answering while you type in a file with an agent at work.** Typing fast on a slow or busy computer could pile up work faster than the window drew it, until it froze for tens of seconds and an agent's request timed out. Each key now costs far less, most of all with browser panes open. The text cursor stays solid while you type and blinks again when you pause.
 - **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
 - **Approval rows write out one more hidden carriage return**, the one right before "No newline at end of file" in a file edit with Windows line endings.
+- Experimental Copilot and Antigravity sessions: **Needs you** names a past session by its own title and folder, and a session that ends before it is listed no longer shows twice.
+- Experimental Copilot and Antigravity sessions: a new session keeps its state in the sidebar when it gets its listed row. Before, that state could stay behind with the row's first id.
 
 ## 2026-12-29
 
