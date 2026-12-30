@@ -2,9 +2,10 @@
  * Memory safe store S-6: the window a `memory_read` of a named page answers with. Pure.
  *
  * A window holds whole lines, each with its newline, so the windows of a walk join back into the
- * page. Cursors are line numbers: an append adds lines at the end and a `decisions` supersede mark
- * edits a line in place, so neither moves a line. A line longer than the window comes alone, in
- * parts, and `column` says where in that line a part starts.
+ * page. Cursors are line numbers: an append adds lines at the end, a `decisions` supersede mark
+ * edits a line in place, and the line a typed page's mark adds is counted with the line above it, so
+ * no line moves. A line longer than the window comes alone, in parts, and `column` says where in
+ * that line a part starts.
  */
 
 export const WINDOW_DEFAULT_CHARS = 12_000
@@ -132,9 +133,23 @@ function newestEntries(lines: string[], max: number): Span {
   return span
 }
 
+/** The lines of a page, each with its newline, as the cursors count them. */
+function cursorLines(page: string, content: string): string[] {
+  const lines = content.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  if (!page.startsWith('pages/') || !/^\uFEFF?---\s*$/.test(lines[0] ?? '')) return lines
+  // A supersede adds `superseded_by:` to the front matter: it shares the number of the line above.
+  for (let i = 1; i < lines.length && !/^---\s*$/.test(lines[i]!); i++) {
+    if (lines[i]!.startsWith('superseded_by:')) {
+      lines.splice(i - 1, 2, lines[i - 1]! + lines[i]!)
+      break
+    }
+  }
+  return lines
+}
+
 /** The window of `content` that `request` asks for. */
 export function windowPage(page: string, content: string, request: WindowRequest): PageWindow {
-  const lines = content.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const lines = cursorLines(page, content)
   const total = lines.length
   const max = Math.min(
     WINDOW_MAX_CHARS,
