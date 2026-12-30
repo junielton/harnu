@@ -42,11 +42,21 @@ export function stripMetaWrappers(raw: string): string {
   )
 }
 
+/**
+ * What of `text` is read for secrets. It ends between words: half a token at the edge has no shape
+ * a rule knows, and a long mask before it can bring it into the title.
+ */
+function readWindow(text: string): string {
+  if (text.length <= CUT_WINDOW) return text
+  let end = CUT_WINDOW
+  while (end > CUT_WINDOW / 2 && !/\s/.test(text[end])) end--
+  // One run of half the window has no edge between words to stop at.
+  return text.slice(0, end > CUT_WINDOW / 2 ? end : CUT_WINDOW)
+}
+
 /** A cut can leave half of a secret that no rule knows, so what is cut is masked first. */
 const cutPrompt = (text: string): string =>
-  text.length <= MAX_PROMPT_LEN
-    ? text
-    : maskFound(text.slice(0, CUT_WINDOW)).slice(0, MAX_PROMPT_LEN)
+  text.length <= MAX_PROMPT_LEN ? text : maskFound(readWindow(text)).slice(0, MAX_PROMPT_LEN)
 
 /**
  * The first meaningful user prompt across an ordered list of user-turn texts

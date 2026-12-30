@@ -387,7 +387,7 @@ const DEFAULTS: [string, string][] = [
   [`token = ENV['API_TOKEN'] || '${VALUE}'`, `token = ENV['API_TOKEN'] || 'x-api-token'`],
   [
     `const token = isCi ? ${env}.TOKEN : '${VALUE}'`,
-    `const kind = isSecret ? 'red-500' : 'gray-400'`
+    `const kind = isSecret ? 'red_500' : 'gray_400'`
   ],
   [
     `${password}: config.get('db.${password}', '${VALUE}'),`,
@@ -453,6 +453,23 @@ describe('a default written beside code that reads a secret', () => {
       (line) => maskCapture(line) !== line || !lintSecrets(line).ok
     )
     expect(touched).toEqual([])
+  })
+})
+
+describe('a default in prose, and one the wide mask uncovers', () => {
+  it.each([
+    'see `collapseToken` or `collapseResolvedTokens` for both',
+    'the `auth` or `disconnected` states',
+    'const url = process.env.TOKEN_URL || "https://user:<token>@host/x"'
+  ])('keeps %s', (line) => {
+    expect(maskCapture(line)).toBe(line)
+    expect(lintSecrets(line)).toEqual({ ok: true })
+  })
+
+  it('leaves nothing the lint refuses when a mask moves where the expression starts', () => {
+    const line = `DB_${PASSWORD}=a1.b2.c3d4e5f6g7@host, Authorization || "${VALUE}"`
+    const out = maskCapture(`SECRET_KEY_BASE=string) && ${line}`)
+    expect(lintSecrets(out)).toEqual({ ok: true })
   })
 })
 
