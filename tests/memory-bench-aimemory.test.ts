@@ -1044,7 +1044,8 @@ describe('memory-bench-aimemory', () => {
 
   /** The message a history ends with, or '' when it goes through. */
   async function historyStop(options: Options, run: object = {}): Promise<string> {
-    const adapter = await adapterFor(fakeDocker(options), {}, run)
+    const set = { sessions: [...SESSIONS, OLDER], ...run }
+    const adapter = await adapterFor(fakeDocker(options), {}, set)
     const said = await adapter.seedHistory([OLDER, OLD]).then(
       () => '',
       (err: Error) => err.message
