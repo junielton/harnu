@@ -187,9 +187,12 @@ describe('a board that is open when a link arrives', () => {
     30_000
   )
 
-  it.skipIf(posixOnly)(
-    'a card that changes is asked about before it is read',
-    async () => {
+  it.skipIf(posixOnly).each([
+    ['changes', 'bug-1-a.md'],
+    ['appears', 'bug-2-b.md']
+  ])(
+    'a card that %s is asked about before it is read',
+    async (_how, name) => {
       await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
       await put(path.join(memory, 'pages', 'note.md'), 'Note.\n')
       const { sent } = await openBoard()
@@ -200,7 +203,7 @@ describe('a board that is open when a link arrives', () => {
       )
       git({}, 'add', '-f', '.harnu/memory/pages/rule-x.md')
 
-      await put(path.join(board, 'bug-2-b.md'), card('BUG-2', 'After the link'))
+      await put(path.join(board, name), card('BUG-2', 'After the link'))
 
       await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked']), { timeout: 4_000 })
       expect(JSON.stringify(sent)).not.toContain('After the link')
@@ -255,6 +258,52 @@ describe('the automation card source', () => {
     30_000
   )
 
+  it.skipIf(posixOnly).each([
+    ['changes', 'bug-1-a.md'],
+    ['appears', 'bug-2-b.md']
+  ])(
+    'a card that %s is asked about before it is read',
+    async (_how, name) => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      await put(path.join(memory, 'pages', 'note.md'), 'Note.\n')
+      const got = watchCards()
+      await sleep(900)
+      // No folder on the way changes, and the whole memory is not looked at again for seconds.
+      await fs.symlink(
+        path.join(outside, 'roadmap', 'bug-9-x.md'),
+        path.join(memory, 'pages', 'rule-x.md')
+      )
+      git({}, 'add', '-f', '.harnu/memory/pages/rule-x.md')
+
+      await put(path.join(board, name), card('BUG-2', 'After', 'done'))
+      await sleep(3_000)
+
+      expect(got.join(' ')).not.toContain('BUG-2')
+    },
+    30_000
+  )
+
+  it.skipIf(posixOnly)(
+    'whose board cannot be read before the first look, it seeds nothing of it',
+    async () => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      await put(path.join(memory, 'pages', 'note.md'), 'Note.\n')
+      await fs.symlink(
+        path.join(outside, 'roadmap', 'bug-9-x.md'),
+        path.join(memory, 'pages', 'rule-x.md')
+      )
+      git({}, 'add', '-f', '.harnu/memory/pages/rule-x.md')
+
+      const got = watchCards()
+      const { seed } = await openBoard()
+      await sleep(1_000)
+
+      expect(seed).toEqual([])
+      expect(got).toEqual([])
+    },
+    30_000
+  )
+
   it.skipIf(posixOnly)(
     'starting on a closed memory, it begins once the link is gone',
     async () => {
@@ -270,6 +319,66 @@ describe('the automation card source', () => {
       await sleep(500)
       await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine', 'done'))
       await vi.waitFor(() => expect(got).toContain('card:BUG-1:done'), { timeout: 8_000 })
+    },
+    30_000
+  )
+})
+
+describe('the cards around a first read', () => {
+  const holders = [
+    ['the board', async (): Promise<string> => JSON.stringify((await openBoard()).seed)],
+    [
+      'the automation source',
+      async (): Promise<string> => {
+        const got = watchCards()
+        await sleep(1_500)
+        return got.join(' ')
+      }
+    ]
+  ] as const
+
+  it.skipIf(posixOnly).each(holders)(
+    '%s reads no card of a closed memory',
+    async (_holder, open) => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      await put(path.join(memory, 'pages', 'note.md'), 'Note.\n')
+      await fs.symlink(
+        path.join(outside, 'roadmap', 'bug-9-x.md'),
+        path.join(memory, 'pages', 'rule-x.md')
+      )
+      git({}, 'add', '-f', '.harnu/memory/pages/rule-x.md')
+      const read = vi.spyOn(fs, 'readFile')
+
+      const seen = await open()
+
+      const cards = read.mock.calls.filter(([file]) => String(file).startsWith(board))
+      read.mockRestore()
+      expect(cards).toEqual([])
+      expect(seen).not.toContain('BUG-1')
+    },
+    30_000
+  )
+
+  it.skipIf(posixOnly).each(holders)(
+    '%s uses nothing it read when a link arrived meanwhile',
+    async (_holder, open) => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      const real = fs.readdir.bind(fs) as (...args: unknown[]) => Promise<never>
+      let arrived = false
+      const listed = vi.spyOn(fs, 'readdir').mockImplementation(async (...args: unknown[]) => {
+        // The listing of the cards takes no options; it comes after the memory was found open.
+        if (!arrived && args.length === 1 && args[0] === board) {
+          arrived = true
+          await trackedCard('bug-9-x.md')
+        }
+        return real(...args)
+      })
+
+      const seen = await open()
+
+      listed.mockRestore()
+      expect(arrived).toBe(true)
+      expect(seen).not.toContain('BUG-')
     },
     30_000
   )
