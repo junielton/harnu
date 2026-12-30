@@ -549,3 +549,86 @@ describe('the one-time announcement', () => {
     expect(announced()).toHaveLength(0)
   })
 })
+
+/**
+ * The notice stays until closed, so it must not lie over a full-screen view or a dialog: found by the dialog
+ * geometry e2e, where it caught the click meant for a Cleanup button.
+ */
+describe('the notice stays out of the way', () => {
+  /** Longer than the pause before the notice comes back. */
+  const back = (): Promise<void> => new Promise((r) => setTimeout(r, 450))
+
+  const drawn = (label = 'Open memory'): boolean =>
+    [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === label)
+
+  function openDialog(): HTMLElement {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.appendChild(dialog)
+    return dialog
+  }
+
+  async function notice(): Promise<void> {
+    const Host = defineComponent({
+      setup() {
+        useMemoryAnnounce()
+        return () => h(ToastStack)
+      }
+    })
+    wrappers.push(mount(Host, { attachTo: document.body, global: { plugins: [i18n] } }))
+    await settle()
+  }
+
+  beforeEach(async () => {
+    useSessionsStore().selectFolder(WEB)
+    await settle()
+  })
+
+  it('is not drawn while a full-screen view is up, and comes back on the folder', async () => {
+    await notice()
+    expect(drawn()).toBe(true)
+    useUiStore().openCleanup()
+    useUiStore().pushToast({
+      kind: 'info',
+      title: 'Another notice',
+      timeoutMs: 0,
+      action: { label: 'Look', handler: () => {} }
+    })
+    await settle()
+    expect(drawn()).toBe(false)
+    // Only this notice yields.
+    expect(drawn('Look')).toBe(true)
+
+    useUiStore().closeAllTakeovers()
+    await back()
+    expect(drawn()).toBe(true)
+    // Hidden and shown again, never asked for again.
+    expect(window.api.memoryClaimAnnouncement).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not flash when one view closes and another opens', async () => {
+    useUiStore().openCleanup()
+    await notice()
+    useUiStore().closeAllTakeovers()
+    await settle()
+    expect(drawn()).toBe(false)
+    useUiStore().openSystemMonitor()
+    await back()
+    expect(drawn()).toBe(false)
+  })
+
+  it('is not drawn while a dialog is up, also one that was there first', async () => {
+    const first = openDialog()
+    await notice()
+    expect(window.api.memoryClaimAnnouncement).toHaveBeenCalledTimes(1)
+    expect(drawn()).toBe(false)
+    first.remove()
+    await back()
+    expect(drawn()).toBe(true)
+
+    openDialog()
+    await settle()
+    expect(drawn()).toBe(false)
+  })
+})
