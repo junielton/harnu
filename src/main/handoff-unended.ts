@@ -5,15 +5,18 @@
  * It quotes one conversation to another, so wrong is worse than nothing. The candidate is a session
  * of the operator's own that Harnu saw start and never saw end, that no process is running, that the
  * CLI did not close itself, of this repository and branch, active in the last week and after the
- * handoff was written. Its transcript is read from the end; what is not read in time is left out.
+ * handoff was written, and with something to say: a typed prompt that is not a slash command, an
+ * edited file, or a command that failed or never answered. Its transcript is read from the end;
+ * what is not read in time is left out.
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { adapterFor } from './adapter-registry'
-import { probeGitMeta } from './git-probe'
+import { readGitIdentity, type GitIdentity } from './git-probe'
 import { branchKeyOf, handoffGenerated, pickBootPage, typedPrompts } from './mcp/handoff-core'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { maskCapture } from './mcp/prompt-mask-core'
+import { keyBlockEnd, leavesKeyBlockOpen } from './mcp/secret-patterns'
 import { readBranchSnapshot } from './memory-handoff'
 import { listSessionRecords, transcriptOf, type SessionRecord } from './session-records'
 
@@ -32,6 +35,13 @@ const PROMPT_MAX = 600
 const FILE_MAX = 150
 const COMMAND_MAX = 400
 const REPLY_MAX = 2_000
+/** A prompt of fewer words than this is a go-ahead, which does not say what the work is. */
+const SHORT_WORDS = 5
+/** What of a quoted text the mask looks at, so that its time does not grow with the whole. */
+const SCAN_MAX = 16_000
+/** Dropped at the cut, after the mask: a secret the cut split lies in it. */
+const SPLIT_TAIL = 4_000
+const SLASH_COMMAND = /^\/[\w:.-]+(\s|$)/
 
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell'])
@@ -44,10 +54,16 @@ interface Last {
   entrypoint: string
 }
 
+interface Prompt {
+  text: string
+  /** Text of a reply was written after it. */
+  answered: boolean
+}
+
 interface Tail {
   last: Last
   /** Newest first. */
-  prompts: string[]
+  prompts: Prompt[]
   reply: string
   files: string[]
   command?: { text: string; outcome: string }
@@ -79,15 +95,20 @@ interface Row {
   message?: { id?: string; content?: unknown }
 }
 
+const NO_RESULT = 'no result recorded'
+
 /** How a command ended; a background one's result only says that it started. */
 function outcomeOf(failed: boolean | undefined, background: boolean): string {
-  if (failed === undefined) return 'no result recorded'
+  if (failed === undefined) return NO_RESULT
   if (failed) return 'failed'
   return background ? 'started in the background' : 'succeeded'
 }
 
 /** The lines of a file, newest first; `null` once the start of the file has been passed. */
-async function* linesFromEnd(file: fs.FileHandle, until: number): AsyncGenerator<string | null> {
+export async function* linesFromEnd(
+  file: fs.FileHandle,
+  until: number
+): AsyncGenerator<string | null> {
   let at = (await file.stat()).size
   const floor = Math.max(0, at - READ_MAX)
   let size = CHUNK
@@ -118,7 +139,7 @@ async function* linesFromEnd(file: fs.FileHandle, until: number): AsyncGenerator
  * What the end of a transcript holds. Null when the CLI closed it itself, when `wanted` refuses it,
  * or when no dated line was reached.
  */
-async function readTail(
+export async function readTail(
   transcript: string,
   until: number,
   wanted: (last: Last) => Promise<boolean>
@@ -126,7 +147,10 @@ async function readTail(
   const file = await fs.open(transcript, 'r')
   try {
     let last: Last | undefined
-    const prompts: string[] = []
+    const prompts: Prompt[] = []
+    /** The newest longer prompt, when the last ones are all go-aheads. */
+    let earlier: Prompt | undefined
+    const vague = (): boolean => prompts.every((p) => isShort(p.text))
     const files: string[] = []
     let command: Tail['command']
     /** Results are met before their calls, reading backwards. */
@@ -161,9 +185,10 @@ async function readTail(
         }
         if (!(await wanted(last))) return null
       }
-      const typed = typedPrompts(line)
-      if (typed.length > 0) {
-        if (prompts.length < PROMPTS) prompts.push(...typed)
+      for (const text of typedPrompts(line)) {
+        const said = { text, answered: replyId !== undefined }
+        if (prompts.length < PROMPTS) prompts.push(said)
+        else if (!earlier && vague() && !isShort(text)) earlier = said
         replyWhole ||= replyId !== undefined
       }
       const content = row.message?.content
@@ -193,12 +218,13 @@ async function readTail(
             if (files.length < FILES && !files.includes(edited)) files.push(edited)
         }
       }
-      if (prompts.length >= PROMPTS && replyWhole && command && files.length >= FILES) break
+      const asked = prompts.length >= PROMPTS && (earlier || !vague())
+      if (asked && replyWhole && command && files.length >= FILES) break
     }
     if (!last) return null
     return {
       last,
-      prompts: prompts.slice(0, PROMPTS),
+      prompts: earlier ? [...prompts, earlier] : prompts,
       reply: replyWhole ? parts.join('\n\n') : '',
       files,
       command
@@ -208,16 +234,29 @@ async function readTail(
   }
 }
 
-/** Is `last` this folder's repository and branch? Outside git, this very folder. */
-async function samePlace(cwd: string, last: Last): Promise<boolean> {
-  const [here, there] = await Promise.all([probeGitMeta(cwd), probeGitMeta(last.cwd)])
-  if (!here.repoId) return !there.repoId && path.resolve(last.cwd) === path.resolve(cwd)
-  return !!here.gitBranch && there.repoId === here.repoId && last.branch === here.gitBranch
+const isShort = (text: string): boolean => text.trim().split(/\s+/).length < SHORT_WORDS
+
+/** Would the next session learn anything from it? */
+function worthSaying({ prompts, files, command }: Tail): boolean {
+  return (
+    prompts.some((p) => !SLASH_COMMAND.test(p.text)) ||
+    files.length > 0 ||
+    command?.outcome === 'failed' ||
+    command?.outcome === NO_RESULT
+  )
+}
+
+/** Is `last` in the repository and on the branch of `here`? Outside git, in this very folder. */
+function samePlace(cwd: string, here: GitIdentity, last: Last, there: GitIdentity): boolean {
+  if (here.kind === 'not-a-repo')
+    return there.kind === 'not-a-repo' && path.resolve(last.cwd) === path.resolve(cwd)
+  if (here.kind !== 'repo' || here.branch === 'HEAD' || there.kind !== 'repo') return false
+  return there.repoId === here.repoId && last.branch === here.branch
 }
 
 /** When the handoff this start is given was written; 0 when there is none. */
-async function handoffTime(cwd: string): Promise<number> {
-  const { memoryDir, branch } = await resolveMemoryLocation(cwd)
+async function handoffTime(cwd: string, branch: string | undefined): Promise<number> {
+  const { memoryDir } = await resolveMemoryLocation(cwd)
   const hotFile = path.join(memoryDir, 'hot.md')
   const hot = await fs.readFile(hotFile, 'utf8').then(
     (text) => text.replace(/^\uFEFF/, ''),
@@ -235,11 +274,39 @@ async function handoffTime(cwd: string): Promise<number> {
 
 /** Masked, and unable to open or close any tag. Always before a cut. */
 const quoted = (text: string): string => maskCapture(text).replace(/</g, '‹')
-const oneLine = (text: string): string => quoted(text).replace(/\s+/g, ' ').trim()
+
+/** The start of a text, quoted. */
+const headOf = (text: string): string =>
+  text.length <= SCAN_MAX
+    ? quoted(text)
+    : `${quoted(text.slice(0, SCAN_MAX)).slice(0, -SPLIT_TAIL)}…`
+
+/** The end of a text, quoted. A private key the cut would leave without its first line goes. */
+function tailOf(text: string): string {
+  if (text.length <= SCAN_MAX) return quoted(text)
+  const cut = text.length - SCAN_MAX
+  const tail = text.slice(cut)
+  // The margin is for a first line that the cut itself splits.
+  if (!leavesKeyBlockOpen(text.slice(0, cut + 200))) return quoted(tail).slice(SPLIT_TAIL)
+  const end = keyBlockEnd(tail)
+  return end < 0 ? '' : quoted(tail.slice(end))
+}
+
+const oneLine = (text: string): string => headOf(text).replace(/\s+/g, ' ').trim()
 const keepStart = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
 const keepEnd = (text: string, max: number): string =>
   text.length <= max ? text : `…${text.slice(1 - max).replace(/^[\uDC00-\uDFFF]/, '')}`
+
+/** The end of a reply with every line marked, so that none reads as a line of the recap's own. */
+function quoteReply(reply: string, max: number): string {
+  const marked = reply
+    .split(/[\r\n\u2028\u2029]/)
+    .map((line) => `> ${line}`)
+    .join('\n')
+  if (marked.length <= max) return marked
+  return `> …${marked.slice(3 - max).replace(/^[\uDC00-\uDFFF]/, '')}`
+}
 
 function render(id: string, tail: Tail, handoffAt: number): string {
   const { last } = tail
@@ -251,12 +318,12 @@ function render(id: string, tail: Tail, handoffAt: number): string {
     '<harnu-unended-session>'
   ]
   const close = '</harnu-unended-session>'
+  const oldest = [...tail.prompts].reverse()
+  const line = ({ text }: Prompt): string => keepStart(oneLine(text), PROMPT_MAX)
+  const answered = oldest.filter((p) => p.answered)
   const body: string[] = []
-  if (tail.prompts.length > 0)
-    body.push(
-      'Last prompts the user typed (oldest first):',
-      ...[...tail.prompts].reverse().map((p) => `- ${keepStart(oneLine(p), PROMPT_MAX)}`)
-    )
+  if (answered.length > 0)
+    body.push('Last prompts the user typed (oldest first):', ...answered.map((p) => `- ${line(p)}`))
   if (tail.files.length > 0)
     body.push(
       'Files it edited (newest first):',
@@ -270,14 +337,16 @@ function render(id: string, tail: Tail, handoffAt: number): string {
     const { text, outcome } = tail.command
     body.push(`Last command: ${keepStart(oneLine(text), COMMAND_MAX)} (${outcome})`)
   }
-  const reply = quoted(tail.reply).trim()
-  if (body.length === 0 && !reply) return ''
+  const reply = tailOf(tail.reply).trim()
+  // Typed after the last reply: said apart, so that a "stop" cannot read as handled.
+  const label = reply ? 'Typed after it, not answered' : 'Typed, not answered'
+  const open = oldest.filter((p) => !p.answered).map((p) => `${label}: ${line(p)}`)
   if (reply) {
-    const title = 'Its last reply (end):'
-    const room = UNENDED_MAX_CHARS - [...head, ...body, title, close].join('\n').length - 1
-    body.push(title, keepEnd(reply, Math.min(REPLY_MAX, room)))
+    const title = 'Its last reply (end), each line marked with ">":'
+    const rest = [...head, ...body, title, ...open, close].join('\n').length + 1
+    body.push(title, quoteReply(reply, Math.min(REPLY_MAX, UNENDED_MAX_CHARS - rest)))
   }
-  return [...head, ...body, close].join('\n')
+  return [...head, ...body, ...open, close].join('\n')
 }
 
 /** Another conversation of the process that is starting (`/clear`) is not a session that died. */
@@ -304,7 +373,10 @@ export async function unendedRecap({
   )
   if (open.length === 0) return ''
 
-  const handoffAt = await handoffTime(cwd)
+  // Read from the files now: a branch switched a moment ago is the one that counts.
+  const here = await readGitIdentity(cwd)
+  const branch = here.kind === 'repo' && here.branch !== 'HEAD' ? here.branch : undefined
+  const handoffAt = await handoffTime(cwd, branch)
   const since = Math.max(Date.now() - ACTIVE_MS, handoffAt)
   const found = await Promise.all(
     open.map(async ({ id }) => {
@@ -322,6 +394,13 @@ export async function unendedRecap({
   const { liveSessionKeys } = await import('./pty')
   const mine = liveSessionKeys()
 
+  const folders = new Map<string, Promise<GitIdentity>>()
+  const identityOf = (dir: string): Promise<GitIdentity> => {
+    const known = folders.get(dir) ?? readGitIdentity(dir)
+    folders.set(dir, known)
+    return known
+  }
+
   for (const { id, file } of candidates) {
     if (Date.now() >= until) return ''
     if (running.has(id) || mine.has(id)) continue
@@ -332,9 +411,10 @@ export async function unendedRecap({
         last.at > since &&
         // A headless run, an IDE or an app may run without appearing in the CLI's registry.
         (last.entrypoint || 'cli') === 'cli' &&
-        (await samePlace(cwd, last))
+        samePlace(cwd, here, last, await identityOf(last.cwd))
     )
-    if (tail) return render(id, tail, handoffAt)
+    // One with nothing to say must not hide an older one that has.
+    if (tail && worthSaying(tail)) return render(id, tail, handoffAt)
   }
   return ''
 }
