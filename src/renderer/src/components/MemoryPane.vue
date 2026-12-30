@@ -91,6 +91,12 @@ function selectTab(next: Tab): void {
 // Memory safe store S-4: the history takes the tab's place, and the tab stays as it was.
 const historyOpen = ref(false)
 const restore = useMemoryRestore()
+/** The empty pane's Restore memory writes, so it takes the same guard as every other such button. */
+function restoreAll(event: MouseEvent): void {
+  if (!restore.press(event)) return
+  void restore.run({ kind: 'memory', scope: { folder: paneFolder.value } })
+}
+
 /** Where this folder's history stands, for the header's button and the empty pane. */
 const history = ref<HistoryStatus | null>(null)
 /** Pages of the memory of every project that its history holds back. */
@@ -630,7 +636,7 @@ useFocusRegion(props.pane.id, rootEl, {
               data-act="restore-all"
               :class="{ 'opacity-40': restore.running.value }"
               :aria-disabled="!!restore.running.value || undefined"
-              @click="restore.run({ kind: 'memory', scope: { folder: paneFolder } })"
+              @click="restoreAll"
             >
               {{ $t('memoryPane.history.restoreAll') }}
             </Button>
