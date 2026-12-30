@@ -362,7 +362,8 @@ const botGate = (column: BotColumn, webSwitch = false): Gate =>
     webSwitch,
     verbs: botVerbs(column),
     recordId: 'r1',
-    hooks: null
+    hooks: null,
+    network: { ownAddresses: ['127.0.0.1'], allAddresses: true, agentSocket: null, proxy: false }
   })
 interface BotSettings {
   permissions: { allow: string[]; deny: string[]; disableBypassPermissionsMode: string }
