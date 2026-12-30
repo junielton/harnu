@@ -132,6 +132,24 @@ describe('the default capture switch', () => {
     expect(note()).toBe(hint())
   })
 
+  it('says on opening that an erase from before could not be done', async () => {
+    get = vi.fn(
+      async () => ({ ok: true, enabled: false, eraseFailed: true }) as CaptureDefaultResult
+    )
+    await open()
+    expect(checked()).toBe(false)
+    expect(toggle().disabled).toBe(false)
+    expect(note()).toContain(words.eraseFailed)
+    expect(document.body.textContent).toContain(words.eraseAgain)
+  })
+
+  it('leaves focus on the switch once the change is over', async () => {
+    await open()
+    toggle().focus()
+    await press(toggle())
+    expect(document.activeElement).toBe(toggle())
+  })
+
   it('shows what is true after a change that could not be saved', async () => {
     set = vi.fn(async () => ({ ok: false, code: 'save-failed' }) as CaptureDefaultResult)
     await open()
