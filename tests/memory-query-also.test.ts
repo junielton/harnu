@@ -332,3 +332,61 @@ describe('the definition stays small', () => {
     )
   })
 })
+
+// ---- Delta 1: the order of the pages ------------------------------------------
+
+/** Pages that make `alpha`, `beta` and `gamma` common words. */
+const common = (): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [
+      id(`common-${i}`),
+      note(`Common ${i}`, `alpha beta gamma, ${'and so '.repeat(i)}on.`)
+    ])
+  )
+
+describe('orders by rare words and by length', () => {
+  it('puts a page with the rare word before one with more of the common words', async () => {
+    const dir = await memory({ ...common(), [id('rare')]: note('Rare', 'zephyr alpha.') })
+    const answer = await queryMemory(dir, 'gamma zephyr beta alpha', { graph: false })
+    expect(names(answer)[0]).toBe(id('rare'))
+  })
+
+  it('does not put a very long page first for holding every common word', async () => {
+    const dir = await memory({
+      ...common(),
+      [id('long')]: note(
+        'Long',
+        'alpha beta gamma, in passing.\n'.repeat(3000),
+        'alpha beta gamma delta.'
+      ),
+      [id('short')]: note('Short', 'delta alpha beta.')
+    })
+    const answer = await queryMemory(dir, 'delta gamma beta alpha', { graph: false })
+    expect(names(answer).indexOf(id('short'))).toBeLessThan(names(answer).indexOf(id('long')))
+  })
+
+  it('keeps a page with the query as written before every page without it', async () => {
+    const dir = await memory({
+      ...common(),
+      [id('rare')]: note('Rare', 'zephyr alpha.'),
+      [id('written')]: note('Written', 'Here: gamma zephyr beta alpha.')
+    })
+    const answer = await queryMemory(dir, 'gamma zephyr beta alpha', { graph: false })
+    expect(names(answer).slice(0, 2)).toEqual([id('written'), id('rare')])
+  })
+
+  it('keeps the best page of each list near the top', async () => {
+    const pages: Record<string, string> = {}
+    for (let i = 1; i <= 6; i++) {
+      pages[id(`many-${i}`)] = note(`Many ${i}`, `gamma alpha beta ${'x '.repeat(i)}.`)
+    }
+    pages[id('only')] = note('Only', 'The copper meadow.')
+    const dir = await memory(pages)
+    const answer = await queryMemory(dir, 'alpha beta', {
+      also: ['alpha gamma', 'copper meadow'],
+      graph: false
+    })
+    expect(names(answer).indexOf(id('only'))).toBeGreaterThan(-1)
+    expect(names(answer).indexOf(id('only'))).toBeLessThan(5)
+  })
+})

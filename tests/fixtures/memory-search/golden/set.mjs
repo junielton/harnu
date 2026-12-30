@@ -432,3 +432,34 @@ export async function answersOf({ queryMemory, searchPrompts }, root) {
   }
   return lines
 }
+
+/** Files of the repo's memory per piece: with the global ones, under the highest limit. */
+const PIECE = 13
+
+/**
+ * One line per query: the names of every page with a hit, sorted. The memory is cut into pieces of
+ * fewer files than the highest limit, so no answer drops a page for its place in the order.
+ */
+export async function pagesOf({ queryMemory }, root) {
+  const set = makeSet()
+  const files = Object.entries(set.pages)
+  const found = set.queries.map(() => new Set())
+  for (let at = 0; at < files.length; at += PIECE) {
+    const piece = { pages: Object.fromEntries(files.slice(at, at + PIECE)), global: set.global }
+    const { memoryDir, globalRoot } = await writeSet(path.join(root, String(at)), piece)
+    for (let i = 0; i < set.queries.length; i++) {
+      const { query, options } = set.queries[i]
+      const answer = await queryMemory(memoryDir, query, {
+        globalRoot,
+        persist: false,
+        indexBudgetMs: 120_000,
+        ...options,
+        graph: false,
+        limit: 20
+      })
+      if (answer.pages.length >= 20) throw new Error(`a piece filled the answer: ${query}`)
+      for (const page of answer.pages) found[i].add(`${page.layer ?? ''} ${page.page}`)
+    }
+  }
+  return set.queries.map(({ query }, i) => JSON.stringify({ query, pages: [...found[i]].sort() }))
+}
