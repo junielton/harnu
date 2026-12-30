@@ -49,29 +49,50 @@ describe('the addresses of this computer', () => {
         { family: 'IPv6', address: 'fe80::1', scopeid: 1 },
         { family: 'IPv6', address: 'fe80::a:b%en0', scopeid: 30 }
       )
-    ).toEqual([
-      '192.0.2.7',
-      '[2001:db8::7]',
-      '[fe80::1]',
-      '[fe80:1::1]',
-      '[fe80::a:b]',
-      '[fe80:1e::a:b]'
-    ])
+    ).toEqual({
+      ownAddresses: [
+        '192.0.2.7',
+        '[2001:db8::7]',
+        '[fe80::1]',
+        '[fe80:1::1]',
+        '[fe80::a:b]',
+        '[fe80:1e::a:b]'
+      ],
+      allAddresses: true
+    })
   })
 
-  it('are not known when the system says none, fails, or names one Harnu cannot spell', () => {
-    expect(of()).toBeNull()
-    expect(of({ family: 'IPv6', address: 'fe80::1', scopeid: 0 })).toBeNull()
-    expect(of({ family: 'IPv6', address: 'fe90::1', scopeid: 1 })).toBeNull()
+  it('are not all known when the system says none or fails', () => {
+    const none = { ownAddresses: [], allAddresses: false }
+    expect(of()).toEqual(none)
     expect(
       ownAddresses(() => {
         throw Object.assign(new Error('x'), { code: 'EPERM' })
       })
-    ).toBeNull()
+    ).toEqual(none)
   })
 
+  it.each([
+    ['fe80::1', 0],
+    ['fe90::1', 1]
+  ])(
+    '%s with zone %i is one Harnu cannot spell in full, and the others stay named',
+    (address, scopeid) => {
+      const odd = { family: 'IPv6', address, scopeid } as const
+      const known = { family: 'IPv4', address: '192.0.2.7' } as const
+      for (const all of [
+        [odd, known],
+        [known, odd]
+      ]) {
+        const said = of(...all)
+        expect(said.allAddresses).toBe(false)
+        expect([...said.ownAddresses].sort()).toEqual(['192.0.2.7', `[${address}]`])
+      }
+    }
+  )
+
   it('of the computer this runs on are all there', () => {
-    const own = ownAddresses()!
+    const own = ownAddresses().ownAddresses
     for (const a of Object.values(os.networkInterfaces()).flatMap((l) => l ?? []))
       expect(own).toContain(a.family === 'IPv4' ? a.address : `[${a.address}]`)
   })
@@ -246,6 +267,6 @@ it('all of it is looked up for one start', async () => {
   expect(facts).toEqual({
     agentSocket: process.platform === 'darwin' ? env.SSH_AUTH_SOCK : null,
     proxy: true,
-    ownAddresses: ownAddresses()
+    ...ownAddresses()
   })
 })

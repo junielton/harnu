@@ -17,22 +17,28 @@ const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoExceptio
 /**
  * Every address of this computer, as the sandbox compares it: IPv6 in brackets, with no zone. macOS also takes
  * a link-local address with the number of its interface inside, `fe80:1::1` for `fe80::1%lo0`, and the
- * sandbox reads that as another address (measured, 2.1.358), so both are named. Null when they cannot be told.
+ * sandbox reads that as another address (measured, 2.1.358), so both are named. One whose second form is not
+ * known is named in the first, and `allAddresses` is false, as it is when there are none or they cannot be told.
  */
-export function ownAddresses(interfaces = os.networkInterfaces): string[] | null {
+export function ownAddresses(
+  interfaces = os.networkInterfaces
+): Pick<NetworkFacts, 'ownAddresses' | 'allAddresses'> {
   try {
-    const all = Object.values(interfaces()).flatMap((list) => list ?? [])
-    const named = all.flatMap((a) => {
+    let allAddresses = true
+    const found = Object.values(interfaces()).flatMap((list) => list ?? [])
+    const named = found.flatMap((a) => {
       if (a.family === 'IPv4') return [a.address]
       const address = a.address.replace(/%.*$/, '').toLowerCase()
       if (!/^fe[89ab]/.test(address)) return [`[${address}]`]
-      if (!address.startsWith('fe80::') || !a.scopeid) throw new Error('an unknown link-local form')
-      return [`[${address}]`, `[fe80:${a.scopeid.toString(16)}::${address.slice(6)}]`]
+      if (address.startsWith('fe80::') && a.scopeid)
+        return [`[${address}]`, `[fe80:${a.scopeid.toString(16)}::${address.slice(6)}]`]
+      allAddresses = false
+      return [`[${address}]`]
     })
-    return named.length > 0 ? [...new Set(named)] : null
+    return { ownAddresses: [...new Set(named)], allAddresses: allAddresses && named.length > 0 }
   } catch (e) {
     console.warn('[bots] the addresses of this computer could not be read', errorCode(e) ?? e)
-    return null
+    return { ownAddresses: [], allAddresses: false }
   }
 }
 
@@ -185,5 +191,5 @@ export async function networkFacts(input: {
     sshAgentSocket(env, mayWrite),
     proxyNamed(env, configDir)
   ])
-  return { agentSocket, proxy, ownAddresses: ownAddresses() }
+  return { agentSocket, proxy, ...ownAddresses() }
 }
