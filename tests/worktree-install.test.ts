@@ -170,6 +170,29 @@ describe('worktree-install', () => {
     expect(existsSync(stored(a))).toBe(false)
   })
 
+  it('accepts the `libc` npm 10 drops from the installed lockfile, and no other difference', () => {
+    const lock = structuredClone(LOCK)
+    const binding = 'node_modules/binding-linux'
+    lock.packages[binding] = { version: '1.0.0', integrity: 'sha512-a', libc: ['glibc'] }
+    const npm10 = (cwd: string, change: object = {}): number => {
+      fakeNpmCi(cwd)
+      const file = join(cwd, 'node_modules/.package-lock.json')
+      const hidden = JSON.parse(readFileSync(file, 'utf8'))
+      delete hidden.packages[binding].libc
+      Object.assign(hidden.packages[binding], change)
+      write(file, JSON.stringify(hidden))
+      return 0
+    }
+    const a = worktree('a', lock)
+    for (const change of [{ version: '1.0.1' }, { integrity: 'sha512-b' }]) {
+      run(a, { npmCi: (cwd: string) => npm10(cwd, change) })
+      expect(treeProblem(join(a, 'node_modules'), a)).toContain('differs from the lockfile')
+      expect(existsSync(stored(a))).toBe(false)
+    }
+    run(a, { npmCi: npm10 })
+    expect(run(worktree('b', lock)).via).toBe('clone')
+  })
+
   it('runs npm ci when the clone dies half way, and leaves nothing that looks installed', () => {
     run(worktree('a'))
     const b = worktree('b')

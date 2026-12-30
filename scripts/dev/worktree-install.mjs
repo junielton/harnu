@@ -85,7 +85,10 @@ export function treeProblem(nodeModules, cwd, runtime = process) {
         if (entry.optional) continue
         return `${key} is not installed`
       }
-      if (!isDeepStrictEqual(entry, installed[key])) return `${key} differs from the lockfile`
+      // npm 10 does not copy `libc` to the installed lockfile. It only selects the platform.
+      const want = { ...entry, libc: undefined }
+      const got = { ...installed[key], libc: undefined }
+      if (!isDeepStrictEqual(want, got)) return `${key} differs from the lockfile`
     }
     for (const [key, entry] of Object.entries(installed)) {
       if (!wanted[key]) return `${key} is not in the lockfile`
