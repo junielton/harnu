@@ -1,6 +1,6 @@
 /**
- * Records `answers.jsonl`: the answers of the search as commit cc8d1f6b1 had it, over the invented
- * set of `set.mjs`. Run from anywhere in a clone that holds that commit, after `npm install`:
+ * Records `answers.jsonl` and `long.jsonl`: the answers of the search as commit cc8d1f6b1 had it,
+ * over the invented set of `set.mjs` and the long queries of `long.mjs`. Run from anywhere in a clone that holds that commit, after `npm install`:
  *
  *   node tests/fixtures/memory-search/golden/record.mjs
  *
@@ -13,6 +13,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { answersOf } from './set.mjs'
+import { answersOfLong } from './long.mjs'
 
 const COMMIT = 'cc8d1f6b1'
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -57,6 +58,19 @@ try {
   const lines = await answersOf(await import(pathToFileURL(bundle).href), path.join(work, 'set'))
   await fs.writeFile(path.join(here, 'answers.jsonl'), lines.join('\n') + '\n')
   console.log(`recorded ${lines.length} answers from ${COMMIT}`)
+
+  const words = path.join(work, 'words.mjs')
+  await build({
+    entryPoints: [path.join(work, 'src/main/mcp/memory-words-core.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile: words,
+    logLevel: 'error'
+  })
+  const long = await answersOfLong(await import(pathToFileURL(words).href), 'read')
+  await fs.writeFile(path.join(here, 'long.jsonl'), long.join('\n') + '\n')
+  console.log(`recorded ${long.length} long queries from ${COMMIT}`)
 } finally {
   await fs.rm(work, { recursive: true, force: true })
 }

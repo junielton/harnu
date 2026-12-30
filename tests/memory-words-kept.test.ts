@@ -8,6 +8,8 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
+import { execFileSync } from 'node:child_process'
+import { build } from 'esbuild'
 import { elideLine } from '../src/main/mcp/memory-core'
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { searchPrompts } from '../src/main/mcp/prompt-index-core'
@@ -361,4 +363,43 @@ describe('what the planted faults of the check found untested', () => {
       expect(await answer(query, content, true)).toEqual(await answer(query, content, false))
     }
   })
+})
+
+describe('queries far longer than typed', () => {
+  let work: string
+  beforeAll(async () => {
+    work = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-words-long-'))
+    await build({
+      entryPoints: [path.join(__dirname, '../src/main/mcp/memory-words-core.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: path.join(work, 'words.mjs'),
+      logLevel: 'error'
+    })
+  })
+  afterAll(async () => {
+    await fs.rm(work, { recursive: true, force: true })
+  })
+
+  // A process of its own, so the limit is the search's and running out of it fails the test.
+  it.each(['read', 'kept'])(
+    'are answered as today in little memory: %s',
+    async (mode) => {
+      const golden = path.join(__dirname, 'fixtures/memory-search/golden')
+      const out = execFileSync(
+        process.execPath,
+        [
+          '--max-old-space-size=128',
+          path.join(golden, 'long.mjs'),
+          path.join(work, 'words.mjs'),
+          mode
+        ],
+        { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] }
+      )
+      const recorded = await fs.readFile(path.join(golden, 'long.jsonl'), 'utf8')
+      expect(out.split('\n')).toEqual(recorded.split('\n'))
+    },
+    90_000
+  )
 })
