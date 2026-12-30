@@ -990,6 +990,73 @@ test.describe('canvas arrows by hand (S-2)', () => {
     expect((await saveAndRead()).edges[2].props).toEqual({ path: { labelAt: 0.3 } })
     expect(await shareOf('e-3')).toBeCloseTo(0.3, 1)
   })
+
+  test('heads draw everywhere', async () => {
+    test.setTimeout(150_000)
+    for (const theme of ['default-dark', 'light']) {
+      await useTheme(theme)
+      await showBoard(headBoard())
+      await expectHeads('[data-testid="diagram-pane"] .x6-graph-svg', `${theme}, the pane`)
+
+      // The line of each arrow is level: its two ends, from what the pane drew.
+      const ends: { from: Point; toward: number; ink: string }[] = []
+      for (const [i, row] of HEAD_ROWS.entries()) {
+        const span = await pane()
+          .locator(`g.x6-edge[data-cell-id="e-h${i}"] path:not([stroke="transparent"])`)
+          .first()
+          .evaluate((el) => {
+            const line = el as SVGPathElement
+            const a = line.getPointAtLength(0)
+            const b = line.getPointAtLength(line.getTotalLength())
+            return [
+              { x: a.x, y: a.y },
+              { x: b.x, y: b.y }
+            ]
+          })
+        expect(span[0].x, 'the line reaches the shape it leaves').toBeCloseTo(80, 0)
+        expect(span[1].x, 'and the one it reaches').toBeCloseTo(260, 0)
+        const ink = await rgb(await token(row.token))
+        ends.push({ from: span[0], toward: 1, ink }, { from: span[1], toward: -1, ink })
+      }
+
+      const svg = await pictureOf('svg')
+      await page.evaluate((svg) => {
+        const host = document.createElement('div')
+        host.id = 'head-svg'
+        host.style.cssText = 'position:fixed;left:-30000px;top:0'
+        host.innerHTML = svg.slice(svg.indexOf('<svg'))
+        document.body.appendChild(host)
+      }, svg)
+      await expectHeads('#head-svg', `${theme}, the SVG`)
+      await page.evaluate(() => document.getElementById('head-svg')!.remove())
+
+      const frame = svg
+        .match(/viewBox="([^"]+)"/)![1]
+        .split(' ')
+        .map(Number)
+      for (const kind of ['session', 'png'] as const) {
+        const found = await headInk(await pictureOf(kind), frame, ends)
+        found.forEach((count, i) => {
+          const row = HEAD_ROWS[Math.floor(i / 2)]
+          const bare = row.head === 'none' || (row.head === null && i % 2 === 0)
+          const what = `${theme}, ${kind}: the ${i % 2 ? 'end' : 'start'} of the ${row.tone} arrow`
+          if (bare) expect(count, what).toBe(0)
+          else expect(count, what).toBeGreaterThan(3)
+        })
+      }
+    }
+    await useTheme('default-dark')
+
+    await test.step('an unknown value draws as the default and stays in the file', async () => {
+      const style = { startHead: 'star', endHead: 'comet' }
+      await showBoard({ ...BOARD, edges: [{ ...E1, props: { style } }, E2] })
+      await expect(linePath('e-1')).toHaveAttribute('marker-end', /url/)
+      await expect(linePath('e-1')).not.toHaveAttribute('marker-start')
+      const b = await nodeBox('n-b')
+      await drag({ x: b.x + 14, y: b.y + 14 }, { x: b.x + 14, y: b.y + 60 })
+      expect((await saveAndRead()).edges[0].props).toEqual({ style })
+    })
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
@@ -1016,6 +1083,210 @@ const CROSSED_BOARD = {
     node('n-d', 'box', 320, 0, 140, 60)
   ],
   edges: [E4, E5]
+}
+
+// ── S-4 · Heads at both ends ──────────────────────────────────────────────
+
+const HEADS = ['none', 'arrow', 'triangle', 'circle', 'diamond', 'bar'] as const
+type Head = (typeof HEADS)[number]
+
+/** One arrow per head, the same head at both ends, and each arrow in a tone of its own. */
+const HEAD_ROWS = [
+  { head: 'none', tone: 'green', token: '--color-green' },
+  { head: 'arrow', tone: 'amber', token: '--color-warning' },
+  { head: 'triangle', tone: 'red', token: '--color-red' },
+  { head: 'circle', tone: 'blue', token: '--color-blue' },
+  { head: 'diamond', tone: 'purple', token: '--color-purple' },
+  { head: 'bar', tone: 'muted', token: '--color-text-3' },
+  // An arrow with neither key, as every board before this one.
+  { head: null, tone: 'default', token: '--color-accent' }
+] as const
+
+const headBoard = (): typeof BOARD => ({
+  ...BOARD,
+  nodes: HEAD_ROWS.flatMap((_, i) => [
+    node(`n-l${i}`, 'box', 0, i * 130, 80, 40),
+    node(`n-r${i}`, 'box', 260, i * 130, 80, 40)
+  ]),
+  edges: HEAD_ROWS.map((row, i) => ({
+    id: `e-h${i}`,
+    source: `n-l${i}`,
+    target: `n-r${i}`,
+    origin: 'agent',
+    props: {
+      style: {
+        tone: row.tone,
+        ...(row.head === null ? {} : { startHead: row.head, endHead: row.head })
+      }
+    }
+  }))
+})
+
+/** What a marker draws, as far as a person can tell two heads apart. */
+interface DrawnHead {
+  shape: 'path' | 'circle'
+  along: number
+  across: number
+  /** Where its nearest point to the end of the line is. */
+  from: number
+  fill: string
+  stroke: string
+  strokeWidth: string
+}
+interface DrawnArrow {
+  colour: string
+  start: DrawnHead | null
+  end: DrawnHead | null
+}
+
+/** Every arrow line under `selector`, by colour, with the heads its markers draw. */
+const drawnArrows = (selector: string): Promise<DrawnArrow[]> =>
+  page.evaluate((selector) => {
+    const root = document.querySelector(selector)!
+    const headOf = (line: Element, attribute: string): DrawnHead | null => {
+      const id = line.getAttribute(attribute)?.match(/url\(#(.+?)\)/)?.[1]
+      if (!id) return null
+      const child = root.querySelector(`marker[id="${id}"] > *`)!
+      const css = getComputedStyle(child)
+      const look = { fill: css.fill, stroke: css.stroke, strokeWidth: css.strokeWidth }
+      if (child.localName === 'circle') {
+        const r = Number(child.getAttribute('r'))
+        const from = Number(child.getAttribute('cx')) - r
+        return { shape: 'circle', along: 2 * r, across: 2 * r, from, ...look }
+      }
+      const numbers = child
+        .getAttribute('d')!
+        .match(/-?\d+(\.\d+)?/g)!
+        .map(Number)
+      const xs = numbers.filter((_, i) => i % 2 === 0)
+      const ys = numbers.filter((_, i) => i % 2 === 1)
+      return {
+        shape: 'path',
+        along: Math.max(...xs) - Math.min(...xs),
+        across: Math.max(...ys) - Math.min(...ys),
+        from: Math.min(...xs),
+        ...look
+      }
+    }
+    return [...root.querySelectorAll('path')]
+      .filter((p) => !p.closest('defs') && p.getAttribute('d'))
+      .filter((p) => {
+        const css = getComputedStyle(p)
+        return css.fill === 'none' && css.stroke !== 'none' && !/, 0\)$/.test(css.stroke)
+      })
+      .map((p) => ({
+        colour: getComputedStyle(p).stroke,
+        start: headOf(p, 'marker-start'),
+        end: headOf(p, 'marker-end')
+      }))
+  }, selector)
+
+/** The head each name draws, in the arrow's colour `ink` on a board of colour `paper`. */
+function expectedHead(head: Head, ink: string, paper: string): Partial<DrawnHead> | null {
+  if (head === 'none') return null
+  if (head === 'arrow') return { shape: 'path', along: 8, across: 6, fill: ink, stroke: ink }
+  if (head === 'triangle') {
+    return {
+      shape: 'path',
+      along: 10,
+      across: 9,
+      from: 0,
+      fill: paper,
+      stroke: ink,
+      strokeWidth: '1.5px'
+    }
+  }
+  if (head === 'circle') {
+    return {
+      shape: 'circle',
+      along: 8,
+      across: 8,
+      from: 0,
+      fill: paper,
+      stroke: ink,
+      strokeWidth: '1.5px'
+    }
+  }
+  if (head === 'diamond') return { shape: 'path', along: 12, across: 9, from: 0, fill: ink }
+  return { shape: 'path', along: 0, across: 14, from: 4, stroke: ink, strokeWidth: '2px' }
+}
+
+async function expectHeads(selector: string, what: string): Promise<void> {
+  const paper = await rgb(await token('--color-bg'))
+  const drawn = await drawnArrows(selector)
+  for (const row of HEAD_ROWS) {
+    const ink = await rgb(await token(row.token))
+    const arrow = drawn.find((a) => a.colour === ink)
+    expect(arrow, `${what}: the ${row.tone} arrow`).toBeDefined()
+    const [start, end] = row.head === null ? ['none', 'arrow'] : [row.head, row.head]
+    for (const [name, got] of [
+      [start, arrow!.start],
+      [end, arrow!.end]
+    ] as const) {
+      const want = expectedHead(name as Head, ink, paper)
+      if (want === null) expect(got, `${what}: ${row.tone} draws no head`).toBeNull()
+      else expect(got, `${what}: the ${name} of the ${row.tone} arrow`).toMatchObject(want)
+    }
+  }
+}
+
+const token = (name: string): Promise<string> =>
+  page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name)
+
+/** The picture of the saved board: what a session gets, the PNG, or the SVG. */
+async function pictureOf(kind: 'session' | 'png' | 'svg'): Promise<string> {
+  return page.evaluate(
+    async ([doc, dir, kind]) => {
+      const draw = (
+        window as unknown as {
+          __harnuCanvasPicture: (r: unknown) => Promise<{ ok: boolean; data: string }>
+        }
+      ).__harnuCanvasPicture
+      const size = kind === 'session' ? {} : { size: 'export' }
+      const format = kind === 'svg' ? { format: 'svg' } : {}
+      return (await draw({ doc, dir, ...size, ...format })).data
+    },
+    [readBoard(), join(folder, '.harnu', 'out', 'canvas'), kind] as const
+  )
+}
+
+/**
+ * How many pixels of the arrow's colour sit beside the line within 13 units of each end, where
+ * only a head can put them. `frame` is the SVG's `viewBox`, the same area the PNGs are painted of.
+ */
+async function headInk(
+  png: string,
+  frame: number[],
+  ends: { from: Point; toward: number; ink: string }[]
+): Promise<number[]> {
+  return page.evaluate(
+    async ([png, frame, ends]) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const [x0, y0, width] = frame
+      const scale = image.width / width
+      return ends.map(({ from, toward, ink }) => {
+        const want = ink.match(/\d+/g)!.map(Number)
+        let found = 0
+        for (let along = 2; along <= 13; along += 0.5) {
+          for (const across of [-6, -5, -4, -3, -2.5, -2, 2, 2.5, 3, 4, 5, 6]) {
+            const x = Math.round((from.x + toward * along - x0) * scale)
+            const y = Math.round((from.y + across - y0) * scale)
+            const [r, g, b] = context.getImageData(x, y, 1, 1).data
+            if ([r, g, b].every((v, i) => Math.abs(v - want[i]) < 40)) found++
+          }
+        }
+        return found
+      })
+    },
+    [png, frame, ends] as const
+  )
 }
 
 // ── The pane ──────────────────────────────────────────────────────────────────
@@ -1190,6 +1461,11 @@ async function setZoom(zoom: 0.5 | 1 | 1.5): Promise<void> {
 }
 
 async function setTheme(theme: string): Promise<void> {
+  await useTheme(theme)
+  await showBoard()
+}
+
+async function useTheme(theme: string): Promise<void> {
   await page.evaluate((t) => {
     const app = (
       document.querySelector('#app') as unknown as {
@@ -1199,7 +1475,6 @@ async function setTheme(theme: string): Promise<void> {
     ;(app.config.globalProperties.$pinia._s.get('theme') as { set(t: string): void }).set(t)
   }, theme)
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-  await showBoard()
 }
 
 async function capture(name: string): Promise<void> {
