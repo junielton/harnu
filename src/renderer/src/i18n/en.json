@@ -780,7 +780,7 @@
     "empty": {
       "title": "No project memory yet",
       "body": "Harnu keeps a shared memory per repo — where you left off, decisions, and session digests. It shows up here once a session records something.",
-      "off": "Session digests are off for this folder, so nothing is being written."
+      "off": "Session summaries are off for this folder, so nothing is being written."
     },
     "injection": {
       "last": "Last injected {time} · {source} · {chars} chars · session {session}",
@@ -791,8 +791,8 @@
       "hooksOff": "Nothing is injected: per-session hooks are switched off.",
       "digestsOff": "Session digests are off for this folder: choose “{item}” in {menu}.",
       "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran.",
-      "notGiven": "New sessions are not given this note in this folder.",
-      "bothOff": "Session digests are off for this folder, and new sessions are not given this note."
+      "notGiven": "New sessions in this folder are not given the “where we left off” note.",
+      "bothOff": "Session summaries are off for this folder, and new sessions are not given the “where we left off” note."
     },
     "hotEmpty": "Nothing here yet. This is where “where we left off” lives.",
     "decisionsEmpty": "No decisions recorded yet.",
@@ -977,7 +977,7 @@
       "openPage": "Open page",
       "uncleared": "The page was written, but the proposal could not be cleared. Press Accept again once ~/.harnu/global can be written.",
       "toast": {
-        "accepted": "Added to global memory",
+        "accepted": "Shared with every project",
         "rejected": "Proposal rejected",
         "retired": "Page retired"
       },
@@ -1009,7 +1009,7 @@
         "PAGE_NOT_FOUND": "That page is already gone.",
         "GLOBAL_WRITE_FAILED": "Harnu couldn't write to ~/.harnu/global. Try again.",
         "FAILED": "That didn't work. Try again.",
-        "PROPOSAL_ACCEPTED": "This one was already accepted. Press Accept again to clear this copy, or Retire to take its page away, under Accepted."
+        "PROPOSAL_ACCEPTED": "This one was already accepted. Press Accept again to clear this copy. To take its page away, open Shared with every project and press Retire."
       }
     },
     "turnOn": "Turn on",
@@ -1023,7 +1023,7 @@
       "off": "Off for this project. Harnu can read past sessions and propose decisions and rules.",
       "turnOn": "Turn on…",
       "turnOff": "Turn off",
-      "turnFailed": "Couldn't change consolidation. Try again.",
+      "turnFailed": "Couldn't turn this on or off. Try again.",
       "thisProject": "This project",
       "everyProject": "Every project · from {folder} · saves as {page}",
       "nothing": "Nothing waits for you.",
@@ -1042,7 +1042,7 @@
       "title": {
         "clash": "Two decisions may disagree",
         "clashEntries": "Two entries may disagree",
-        "code-gone": "A named file is gone",
+        "code-gone": "Something it names is gone",
         "expired": "Past its date"
       },
       "chip": {
@@ -1064,12 +1064,13 @@
     "history": {
       "title": "History",
       "buttonHeld": "History: {count} page disappeared | History: {count} pages disappeared",
+      "buttonHeldMixed": "History: {count} page disappeared or lost most of its text | History: {count} pages disappeared or lost most of their text",
       "buttonFailed": "History: the last save failed",
       "back": "Back",
       "scope": {
         "label": "History of",
         "project": "This project",
-        "global": "Global"
+        "global": "Every project"
       },
       "lastSaved": "Last saved {when}.",
       "neverSaved": "Not saved yet.",
@@ -1101,7 +1102,7 @@
       "restored": "Restored {page}",
       "restoredAll": "{count} page restored | {count} pages restored",
       "restoredNone": "Nothing to restore.",
-      "restoreFailed": "Couldn't restore. Nothing was written.",
+      "restoreFailed": "Couldn't finish restoring. History still has the earlier text.",
       "restoreNoSnapshot": "Harnu couldn't save the current text first, so nothing was written.",
       "confirm": {
         "title": "Restore an older version?",
@@ -1121,7 +1122,7 @@
       "save": "Save backup…",
       "restore": "Restore from backup…",
       "clear": "Clear history…",
-      "clearBlocked": "Not while pages are held back or the folder is missing: history holds the only copy.",
+      "clearBlocked": "You can't clear it while pages are missing: history has the only copy.",
       "saving": "Saving backup…",
       "restoring": "Restoring from backup…",
       "clearing": "Clearing history…",
@@ -1131,12 +1132,12 @@
       "leftOut": "Left out of the backup: {files}.",
       "saveFailed": "Couldn't save the backup.",
       "restored": "{count} page brought back from the backup | {count} pages brought back from the backup",
-      "restoredNone": "Every page in that backup is already here.",
+      "restoredNone": "No page was missing, so nothing was written.",
       "badFile": "That file is not a memory backup.",
-      "restoreFailed": "Couldn't restore from that backup. Nothing was written.",
+      "restoreFailed": "Couldn't finish restoring. History still has the earlier text.",
       "confirm": {
         "titleProject": "Clear this project's history?",
-        "titleGlobal": "Clear the global history?",
+        "titleGlobal": "Clear the history of what every project shares?",
         "body": "This removes every earlier version, so a page you deleted can no longer be brought back. Today's pages stay. A backup file you saved before still holds the old text.",
         "run": "Clear history",
         "cancel": "Cancel"
@@ -1148,7 +1149,7 @@
       "row": "{count} deleted session is still searchable | {count} deleted sessions are still searchable",
       "forget": "Forget",
       "forgetHint": "Erase what was kept from deleted sessions",
-      "confirm": "Forget it? Its prompts and command output are erased for good. Digest pages stay. | Forget them? Their prompts and command output are erased for good. Digest pages stay.",
+      "confirm": "Forget it? Its prompts, Claude's replies and command output are erased for good. Session summaries stay. | Forget them? Their prompts, Claude's replies and command output are erased for good. Session summaries stay.",
       "cancel": "Cancel",
       "forgetting": "Forgetting…",
       "failed": "Couldn't forget. Try again."
@@ -1298,7 +1299,7 @@
     "capture": {
       "eyebrow": "Capture",
       "label": "Capture sessions by default",
-      "hint": "Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts and command output kept from every other folder.",
+      "hint": "Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts, Claude's replies and command output kept from every other folder.",
       "failed": "Couldn't change the capture setting. Try again."
     }
   },
@@ -2175,7 +2176,7 @@
       "folder_newFolderTerminal": "New terminal session in the folder",
       "folder_toggleBranchAlias": "Use branch as name / Use folder name",
       "folder_bootOptions": "Startup options…",
-      "folder_projectMemory": "Project memory…",
+      "folder_projectMemory": "Project memory",
       "folder_memoryLocation": "Store memory in…",
       "folder_newSubfolder": "New folder…",
       "folder_openSubfolder": "Open subfolder…",
@@ -2832,9 +2833,9 @@
     "memory": {
       "text": "{count} memory proposal waits for you | {count} memory proposals wait for you",
       "open": "Open the memory proposals of {alias}",
-      "lessons": "{count} lesson for every project waits for you | {count} lessons for every project wait for you",
+      "lessons": "{count} lesson to share with every project waits for you | {count} lessons to share with every project wait for you",
       "lessonsFrom": "from {folder}",
-      "openLessons": "Open the lessons waiting for every project"
+      "openLessons": "Open the lessons waiting for you"
     }
   },
   "activityBell": {
@@ -5817,7 +5818,9 @@
       "title": "Automations: {name}",
       "pausedFailures": "Paused after 3 failed runs in a row. Fix the cause, then press Try again.",
       "pausedSignIn": "Paused: {service} is signed out. Run `{command}` in a terminal; the automation resumes by itself within 5 minutes.",
-      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour."
+      "transientLong": "Has been failing for 24 hours on network, GitHub or usage-limit errors. It keeps trying every hour.",
+      "memoryImportTitle": "Past sessions added to memory",
+      "memoryImportBody": "Past sessions of {folder} added to its memory: {count}. Open Project memory to read them."
     },
     "readOnly": "Automations are read-only.",
     "days": {

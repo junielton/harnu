@@ -780,7 +780,7 @@
     "empty": {
       "title": "Ainda sem memória de projeto",
       "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e digests de sessão. Aparece aqui assim que uma sessão registrar algo.",
-      "off": "Os digests de sessão estão desligados nesta pasta, então nada está sendo escrito."
+      "off": "Os resumos de sessão estão desligados nesta pasta, então nada está sendo escrito."
     },
     "injection": {
       "last": "Última injeção {time} · {source} · {chars} caracteres · sessão {session}",
@@ -791,8 +791,8 @@
       "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
       "digestsOff": "Os digests de sessão estão desligados nesta pasta: escolha “{item}” em {menu}.",
       "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram.",
-      "notGiven": "Nesta pasta, as sessões novas não recebem esta nota.",
-      "bothOff": "Os digests de sessão estão desligados nesta pasta, e as sessões novas não recebem esta nota."
+      "notGiven": "Nesta pasta, as sessões novas não recebem a nota de onde você parou.",
+      "bothOff": "Os resumos de sessão estão desligados nesta pasta, e as sessões novas não recebem a nota de onde você parou."
     },
     "hotEmpty": "Ainda não há nada aqui. É onde fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
@@ -867,7 +867,7 @@
         "runner-busy": "Aguardando: outro repositório está sendo consolidado",
         "daily-budget": "Pausado por hoje: o orçamento diário deste repositório acabou",
         "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
-        "consolidation-off": "A consolidação está desativada",
+        "consolidation-off": "A consolidação está desligada",
         "digests-off": "Não rodou: os digests de sessão estão desligados nesta pasta.",
         "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
         "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação",
@@ -977,7 +977,7 @@
       "openPage": "Abrir página",
       "uncleared": "A página foi gravada, mas não foi possível limpar a proposta. Aceite de novo quando der para gravar em ~/.harnu/global.",
       "toast": {
-        "accepted": "Adicionada à memória global",
+        "accepted": "Compartilhada com todos os projetos",
         "rejected": "Proposta rejeitada",
         "retired": "Página retirada"
       },
@@ -1009,7 +1009,7 @@
         "PAGE_NOT_FOUND": "Essa página já não existe.",
         "GLOBAL_WRITE_FAILED": "O Harnu não conseguiu gravar em ~/.harnu/global. Tente de novo.",
         "FAILED": "Não funcionou. Tente de novo.",
-        "PROPOSAL_ACCEPTED": "Esta já foi aceita. Use Aceitar de novo para limpar esta cópia, ou Retirar, em Aceitas, para tirar a página."
+        "PROPOSAL_ACCEPTED": "Esta já foi aceita. Use Aceitar de novo para limpar esta cópia. Para tirar a página, abra Compartilhadas com todos os projetos e clique em Retirar."
       }
     },
     "turnOn": "Ligar",
@@ -1020,12 +1020,12 @@
       "open": "Abrir a memória"
     },
     "review": {
-      "off": "Desativada neste projeto. O Harnu pode ler sessões passadas e propor decisões e regras.",
-      "turnOn": "Ativar…",
-      "turnOff": "Desativar",
-      "turnFailed": "Não deu para mudar a consolidação. Tente de novo.",
+      "off": "Desligada neste projeto. O Harnu pode ler sessões passadas e propor decisões e regras.",
+      "turnOn": "Ligar…",
+      "turnOff": "Desligar",
+      "turnFailed": "Não deu para ligar ou desligar. Tente de novo.",
       "thisProject": "Este projeto",
-      "everyProject": "Todos os projetos · de {folder} · salva como {page}",
+      "everyProject": "Todos os projetos · de {folder} · vai para {page}",
       "nothing": "Nada esperando você.",
       "appliedHere": "Aplicadas aqui",
       "shared": "Compartilhadas com todos os projetos",
@@ -1042,7 +1042,7 @@
       "title": {
         "clash": "Duas decisões podem se contradizer",
         "clashEntries": "Duas entradas podem se contradizer",
-        "code-gone": "Um arquivo citado sumiu",
+        "code-gone": "Algo citado sumiu",
         "expired": "Passou da validade"
       },
       "chip": {
@@ -1064,12 +1064,13 @@
     "history": {
       "title": "Histórico",
       "buttonHeld": "Histórico: {count} página sumiu | Histórico: {count} páginas sumiram",
+      "buttonHeldMixed": "Histórico: {count} página sumiu ou perdeu quase todo o texto | Histórico: {count} páginas sumiram ou perderam quase todo o texto",
       "buttonFailed": "Histórico: a última gravação falhou",
       "back": "Voltar",
       "scope": {
         "label": "Histórico de",
         "project": "Este projeto",
-        "global": "Global"
+        "global": "Todos os projetos"
       },
       "lastSaved": "Salvo pela última vez {when}.",
       "neverSaved": "Ainda não foi salvo.",
@@ -1101,7 +1102,7 @@
       "restored": "Restaurado: {page}",
       "restoredAll": "{count} página restaurada | {count} páginas restauradas",
       "restoredNone": "Nada para restaurar.",
-      "restoreFailed": "Não deu para restaurar. Nada foi gravado.",
+      "restoreFailed": "Não deu para terminar de restaurar. O histórico ainda tem o texto anterior.",
       "restoreNoSnapshot": "O Harnu não conseguiu guardar o texto atual antes, então nada foi gravado.",
       "confirm": {
         "title": "Restaurar uma versão mais antiga?",
@@ -1121,7 +1122,7 @@
       "save": "Salvar backup…",
       "restore": "Restaurar de um backup…",
       "clear": "Limpar histórico…",
-      "clearBlocked": "Não enquanto houver páginas retidas ou a pasta estiver faltando: o histórico tem a única cópia.",
+      "clearBlocked": "Não dá para limpar enquanto faltarem páginas: o histórico tem a única cópia.",
       "saving": "Salvando o backup…",
       "restoring": "Restaurando do backup…",
       "clearing": "Limpando o histórico…",
@@ -1130,13 +1131,13 @@
       "saved": "Backup salvo",
       "leftOut": "Ficou fora do backup: {files}.",
       "saveFailed": "Não deu para salvar o backup.",
-      "restored": "{count} página recuperada do backup | {count} páginas recuperadas do backup",
-      "restoredNone": "Todas as páginas desse backup já estão aqui.",
+      "restored": "{count} página restaurada do backup | {count} páginas restauradas do backup",
+      "restoredNone": "Nenhuma página faltava, então nada foi gravado.",
       "badFile": "Esse arquivo não é um backup da memória.",
-      "restoreFailed": "Não deu para restaurar desse backup. Nada foi gravado.",
+      "restoreFailed": "Não deu para terminar de restaurar. O histórico ainda tem o texto anterior.",
       "confirm": {
         "titleProject": "Limpar o histórico deste projeto?",
-        "titleGlobal": "Limpar o histórico global?",
+        "titleGlobal": "Limpar o histórico do que todos os projetos compartilham?",
         "body": "Isso apaga todas as versões anteriores: uma página que você excluiu não volta mais. As páginas de hoje ficam. Um backup que você salvou antes ainda guarda o texto antigo.",
         "run": "Limpar histórico",
         "cancel": "Cancelar"
@@ -1148,7 +1149,7 @@
       "row": "A busca ainda encontra {count} sessão apagada | A busca ainda encontra {count} sessões apagadas",
       "forget": "Esquecer",
       "forgetHint": "Apagar o que ficou guardado das sessões apagadas",
-      "confirm": "Esquecer? Os prompts e as saídas de comando dela são apagados de vez. As páginas de digest ficam. | Esquecer? Os prompts e as saídas de comando delas são apagados de vez. As páginas de digest ficam.",
+      "confirm": "Esquecer? Os prompts, as respostas do Claude e as saídas de comando dela são apagados de vez. Os resumos de sessão ficam. | Esquecer? Os prompts, as respostas do Claude e as saídas de comando delas são apagados de vez. Os resumos de sessão ficam.",
       "cancel": "Cancelar",
       "forgetting": "Esquecendo…",
       "failed": "Não deu para esquecer. Tente de novo."
@@ -1248,14 +1249,14 @@
     "blockAgent": "Bloquear controle do agente",
     "unblockAgent": "Desbloquear controle do agente",
     "openFolder": "Abrir pasta",
-    "memoryConsolidationOn": "Ativar consolidação de memória…",
-    "memoryConsolidationOff": "Desativar consolidação de memória",
+    "memoryConsolidationOn": "Ligar consolidação de memória…",
+    "memoryConsolidationOff": "Desligar consolidação de memória",
     "memoryApprovalOn": "Perguntar antes de gravar na memória",
     "memoryApprovalOff": "Gravar na memória sem perguntar",
-    "memoryConsolidationRollupDisclosure": "Também junta em páginas semanais os resumos de sessão com mais de 30 dias e move os originais para a pasta de arquivo dessa memória. Nada é apagado, e desativar não traz nada de volta. Essa parte não chama nenhum modelo, então também acontece com outro provedor, menos com os resumos que ainda esperam leitura.",
-    "memoryConsolidationTitle": "Ativar consolidação de memória",
-    "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desativado até você ativar. Para desativar, clique em Desativar na aba revisão da Memória do projeto.",
-    "memoryConsolidationConfirm": "Ativar"
+    "memoryConsolidationRollupDisclosure": "Também junta em páginas semanais os resumos de sessão com mais de 30 dias e move os originais para a pasta de arquivo dessa memória. Nada é apagado, e desligar não traz nada de volta. Essa parte não chama nenhum modelo, então também acontece com outro provedor, menos com os resumos que ainda esperam leitura.",
+    "memoryConsolidationTitle": "Ligar consolidação de memória",
+    "memoryConsolidationDisclosure": "O Harnu vai enviar à Anthropic, pelo seu CLI claude e o login dele (ou o que o próprio ambiente do Harnu definir): trechos de transcript e resumos das sessões deste repo, o nome da pasta e os títulos das decisões e páginas que já existem. Ele grava na memória do projeto o que as sessões decidiram. Se este repo estiver configurado para usar outro provedor, endpoint ou chave, a consolidação não roda. Fica desligado até você ligar. Para desligar, clique em Desligar na aba revisão da Memória do projeto.",
+    "memoryConsolidationConfirm": "Ligar"
   },
   "memoryLocation": {
     "intro": "Escolha onde o Harnu guarda a memória de projeto — dentro de cada repo, ou num lugar central fora dele (uma pasta do Google Drive, um vault do Obsidian, um HD externo). Os overrides ficam só na config do Harnu, nunca nos seus repos.",
@@ -1298,7 +1299,7 @@
     "capture": {
       "eyebrow": "Captura",
       "label": "Capturar sessões por padrão",
-      "hint": "Desligado: só são capturadas as pastas em que você escolheu “{item}”. Desligar também apaga os prompts e as saídas de comando guardados de todas as outras pastas.",
+      "hint": "Desligado: só são capturadas as pastas em que você escolheu “{item}”. Desligar também apaga os prompts, as respostas do Claude e as saídas de comando guardados de todas as outras pastas.",
       "failed": "Não deu para mudar a captura. Tente de novo."
     }
   },
@@ -2175,7 +2176,7 @@
       "folder_newFolderTerminal": "Novo terminal na pasta",
       "folder_toggleBranchAlias": "Usar a branch como nome / Usar o nome da pasta",
       "folder_bootOptions": "Opções de inicialização…",
-      "folder_projectMemory": "Memória do projeto…",
+      "folder_projectMemory": "Memória do projeto",
       "folder_memoryLocation": "Guardar memória em…",
       "folder_newSubfolder": "Nova pasta…",
       "folder_openSubfolder": "Abrir subpasta…",
@@ -2832,9 +2833,9 @@
     "memory": {
       "text": "{count} proposta de memória espera você | {count} propostas de memória esperam você",
       "open": "Abrir as propostas de memória de {alias}",
-      "lessons": "{count} lição para todos os projetos espera você | {count} lições para todos os projetos esperam você",
+      "lessons": "{count} lição para todos os projetos aguarda sua resposta | {count} lições para todos os projetos aguardam sua resposta",
       "lessonsFrom": "de {folder}",
-      "openLessons": "Abrir as lições que esperam para todos os projetos"
+      "openLessons": "Abrir as lições que aguardam você"
     }
   },
   "activityBell": {
@@ -5817,7 +5818,9 @@
       "title": "Automações: {name}",
       "pausedFailures": "Pausado após 3 execuções com falha seguidas. Corrija a causa e clique em Tentar de novo.",
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; a automação volta sozinha em até 5 minutos.",
-      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora."
+      "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora.",
+      "memoryImportTitle": "Sessões antigas entraram na memória",
+      "memoryImportBody": "Sessões antigas de {folder} adicionadas à memória: {count}. Abra Memória do projeto para lê-las."
     },
     "readOnly": "As automações estão somente leitura.",
     "days": {
