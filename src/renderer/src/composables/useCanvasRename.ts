@@ -116,7 +116,7 @@ function writeArrowText(g: Graph, edge: Edge, value: string): void {
   try {
     edge.setData(data, { overwrite: true })
     const placed = (data.props as { path?: { labelAt?: unknown } } | undefined)?.path?.labelAt
-    if (text !== '' && !had && data.router === undefined) {
+    if (text !== '' && !had && data.router === undefined && placed === undefined) {
       routeCanvasNow(g)
       if (Math.abs((labelDistance(edge) ?? 0.5) - 0.5) > TYPED_AT_SLACK) {
         const props = data.props as Record<string, unknown> | undefined
