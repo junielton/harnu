@@ -80,7 +80,7 @@ export interface HandoffInput {
   questions: Array<{ id: string; text: string; origin: string }>
   failed: Array<{ text: string; ref: string }>
   /** `page` is where the decision is written; `decisions` when not set. */
-  decisions: Array<{ id: string; text: string; page?: string }>
+  decisions: Array<{ id: string; text: string; page?: string; expires?: string }>
   inFlight: Array<{ branch: string; card: string; title: string; pr?: number }>
   notes: string
 }
@@ -239,9 +239,11 @@ function render(input: HandoffInput, step: number): string {
   if (step < 2)
     add(
       labels.recentDecisions,
-      input.decisions
-        .slice(0, DECISIONS_MAX)
-        .map((d) => `- ${d.id} · ${line(d.text)} ([[${d.page ?? 'decisions'}]])`)
+      input.decisions.slice(0, DECISIONS_MAX).map((d) => {
+        // The day it ends stays on the row: a session booted later drops it (`renderBootBlock`).
+        const ends = d.expires ? ` · expires=${d.expires}` : ''
+        return `- ${d.id} · ${line(d.text)} ([[${d.page ?? 'decisions'}]])${ends}`
+      })
     )
   if (step < 1)
     add(
@@ -406,13 +408,14 @@ export function branchWords(name: string): string[] {
 export type DecisionEntry = ParsedEntry & { page: string }
 
 /**
- * The live decisions, at most five: those whose `watches` overlap the files or the branch words
- * first, then the newest. A replaced entry appears again once its replacement is in `retracted`.
+ * The decisions live on `today`, at most five: those whose `watches` overlap the files or the
+ * branch words first, then the newest. A replaced entry appears again once its replacement is in `retracted`.
  */
 export function rankDecisions(
   decisions: readonly DecisionEntry[],
   retracted: ReadonlySet<string>,
-  query: { paths: string[]; topics: string[] }
+  query: { paths: string[]; topics: string[] },
+  today: string
 ): HandoffInput['decisions'] {
   return decisions
     .map((e, at) => ({
@@ -420,7 +423,7 @@ export function rankDecisions(
       at,
       matched: !!e.meta.watches && entryMatches(e.meta.watches, query)
     }))
-    .filter(({ e }) => isLive(e, retracted))
+    .filter(({ e }) => isLive(e, retracted, today))
     .sort(
       (a, b) =>
         Number(b.matched) - Number(a.matched) ||
@@ -428,7 +431,12 @@ export function rankDecisions(
         b.at - a.at
     )
     .slice(0, DECISIONS_MAX)
-    .map(({ e }) => ({ id: e.meta.id, text: e.title, page: e.page }))
+    .map(({ e }) => ({
+      id: e.meta.id,
+      text: e.title,
+      page: e.page,
+      ...(e.meta.expires ? { expires: e.meta.expires } : {})
+    }))
 }
 
 /** The key a branch's snapshot is stored under; `_` with no branch. Never holds the name. */
@@ -538,6 +546,8 @@ export interface BootBlockInput {
   modified?: string
   /** `hot.md`, when it is newer than the snapshot given and from another branch. */
   newer?: NewerHandoff
+  /** The local day of the start (`YYYY-MM-DD`): a decision row that ended before it is left out. */
+  today: string
   session?: NewerSession
   /** Given only after a compaction. */
   prompts?: SessionPrompts
@@ -724,14 +734,28 @@ function cutBody(text: string, max: number): string {
 }
 
 /**
+ * A decision row of a derived page that ends: `- <id> · <text> ([[<page>]]) · expires=<day>`. Its
+ * two ends are read apart, so a long hand-written line costs one pass.
+ */
+const DECISION_ROW = /^- e-[0-9a-f]{8} · /
+const ROW_ENDS = /\]\]\) · expires=(\d{4}-\d{2}-\d{2})\r?$/
+
+/**
  * The `additionalContext` of a `SessionStart`: header lines that are Harnu's own words and
  * metadata, then the page body inside a fence its text cannot close. Empty when the page holds
  * nothing.
  */
 export function renderBootBlock(input: BootBlockInput): string {
   const { frontmatter, body } = split(input.hot)
+  // The page is as old as the last session: a decision may have ended since it was written.
+  const holding = body.split('\n').filter((row) => {
+    const ends = DECISION_ROW.test(row) ? ROW_ENDS.exec(row)?.[1] : undefined
+    return !ends || !(ends < input.today)
+  })
   // A derived page was masked when written; a page typed by hand or by an older Harnu was not.
-  const text = fenced(sanitizeQuoted(body.replace(/^> provenance: author=.*$/gm, ''))).trim()
+  const text = fenced(
+    sanitizeQuoted(holding.join('\n').replace(/^> provenance: author=.*$/gm, ''))
+  ).trim()
   if (!text) return ''
 
   const typed = isTypedHandoff(input.hot)

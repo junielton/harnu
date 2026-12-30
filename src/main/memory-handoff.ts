@@ -54,7 +54,7 @@ import {
   splitFrontmatter,
   type Provenance
 } from './mcp/memory-core'
-import { entriesOf, parseEntries } from './mcp/memory-entries'
+import { entriesOf, localDate, parseEntries } from './mcp/memory-entries'
 import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
 import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
 import { cachedPrInputs, landedPrs } from './missions/facts'
@@ -673,10 +673,12 @@ async function derive(
   }
 
   const memory = await decisionsOf(memoryDir)
-  const decisions = rankDecisions(memory.entries, memory.retracted, {
-    paths: state?.files.map((f) => f.path) ?? [],
-    topics: branchWords(label)
-  })
+  const decisions = rankDecisions(
+    memory.entries,
+    memory.retracted,
+    { paths: state?.files.map((f) => f.path) ?? [], topics: branchWords(label) },
+    localDate(deps.now())
+  )
 
   const next = pickNext(
     {

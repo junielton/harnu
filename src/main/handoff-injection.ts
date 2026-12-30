@@ -33,6 +33,7 @@ import {
   type NewerSession,
   type SessionPrompts
 } from './mcp/handoff-core'
+import { localDate } from './mcp/memory-entries'
 import { buildGlobalHandoffBlock, GLOBAL_BLOCK_JOINER } from './mcp/memory-global-core'
 import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
@@ -457,6 +458,7 @@ async function handoffFor(
     // "You are on" belongs to `hot.md`: a snapshot is of this branch already.
     ...(!picked.fromSnapshot && loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
     hot: picked.page,
+    today: localDate(deps.now()),
     modified,
     newer: picked.newer,
     session: newerThan(others, generated, picked.page, sessionId),

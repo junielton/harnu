@@ -2087,6 +2087,9 @@ const memoryAppendHandler: Handler = async (args, ctx) => {
     // The entry's chain and recall metadata (validated at the gate).
     ...(strField(args, 'supersedes') ? { supersedes: strField(args, 'supersedes') } : {}),
     ...(Array.isArray(args.watches) ? { watches: args.watches.map(String) } : {}),
+    // Safe store S-7: passed on as sent, so an empty string is refused rather than dropped.
+    ...(typeof args.expires === 'string' ? { expires: args.expires } : {}),
+    ...(typeof args.contradicts === 'string' ? { contradicts: args.contradicts } : {}),
     ...(strField(args, 'mission') ? { mission: strField(args, 'mission') } : {}),
     // Memory U3: a typed page's title and evidence.
     ...(strField(args, 'title') ? { title: strField(args, 'title') } : {}),
