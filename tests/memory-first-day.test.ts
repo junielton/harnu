@@ -344,6 +344,35 @@ describe('a folder that is switched off', () => {
     expect(said).toContain(`${en.memoryPane.empty.off} ${en.memoryPane.injection.none}`)
   })
 
+  it('keeps the hooks and last-injected words while the summaries are off', async () => {
+    digests = false
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+
+    api.hooksStatus = async () => ({ enabled: false, injectPerSession: false })
+    expect(line(await open()).text()).toContain(
+      `${en.memoryPane.empty.off} ${en.memoryPane.injection.hooksOff}`
+    )
+
+    restart()
+    api.hooksStatus = async () => ({ enabled: true, injectPerSession: true })
+    api.memoryLastInjection = async () => ({
+      ok: true,
+      last: {
+        at: '2026-12-23T10:42:00.000Z',
+        source: 'startup',
+        chars: 812,
+        sessionId: 'a1b2c3d4-0000-4000-8000-000000000000',
+        branch: 'feat/search-box',
+        snapshot: false,
+        promptChars: 0
+      }
+    })
+    const said = line(await open()).text()
+    expect(said).toContain(en.memoryPane.empty.off)
+    expect(said).toContain('812')
+    expect(said).toContain('a1b2c3d4')
+  })
+
   // A shorter refusal in place of a two-line sentence would pull the note up under the pointer.
   it('keeps the room the sentence had while it says a switch could not be flipped', async () => {
     refuses = true
