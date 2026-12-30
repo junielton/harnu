@@ -12,6 +12,7 @@ import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
+import { useCanvasSelection } from '../composables/useCanvasSelection'
 import {
   applyCanvasPalette,
   CANVAS_DERIVED_CHANGE,
@@ -31,7 +32,7 @@ import {
   zoomCanvasBy
 } from './canvas/canvas-graph'
 import { setCanvasFileOrder } from './canvas/canvas-routing'
-import { FRAME_SHAPE, toX6Node, type ResolvedImages } from './canvas/canvas-cells'
+import { FRAME_SHAPE, toX6Node, type ResolvedImages, type X6CellSpec } from './canvas/canvas-cells'
 import { resolveImages } from './canvas/canvas-images'
 import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from './canvas/canvas-text'
 import { arrowEdgeEnds, pointInRect, topmostNodeId } from './canvas/canvas-arrow'
@@ -45,7 +46,6 @@ import {
 import {
   takenCellIds,
   buildCanvasDocumentFromCells,
-  duplicateOperatorNode,
   imageNodeSize,
   isDrawGesture,
   operatorImageNode,
@@ -96,7 +96,7 @@ import {
   type ShapeTool,
   type ToolState
 } from './canvas/canvas-tools'
-import type { CanvasDocument } from '../../../main/canvas-core'
+import type { CanvasDocument, CanvasNode } from '../../../main/canvas-core'
 import type { HelperPane } from '../../../preload'
 
 /**
@@ -353,12 +353,7 @@ function wireEditing(g: Graph): void {
   g.on('blank:mouseup', onBlankMouseUp)
   g.on('blank:click', restorePendingSelection)
   g.on('cell:mouseup', restorePendingSelection)
-  g.on('selection:changed', ({ selected }: { selected: Cell[] }) => {
-    selectedIds.value = selected.map((c) => c.id)
-    if (!repairingSelection && activeTool.value === 'select' && selected.length > 0) {
-      markUsed('select')
-    }
-  })
+  g.on('selection:changed', onSelectionChanged)
 
   // Node and arrow styles (T536 U3, U5): `data` is the only style state, and the
   // only part of a style change History records. The attrs are re-derived from it
@@ -397,6 +392,11 @@ function syncNodeCount(): void {
 function takenIds(): Set<string> {
   const g = graph.value
   return g ? takenCellIds(g.getCells()) : new Set()
+}
+
+/** A node of the document as the X6 cell to add, in the palette and images in force now. */
+function toCell(node: CanvasNode): X6CellSpec {
+  return toX6Node(node, palette, images.value)
 }
 
 // ── Tool modes (T536 U1, spec §4.3, §5) ───────────────────────────────────
@@ -466,9 +466,31 @@ function nodeKind(node: Node): string {
   return typeof data?.kind === 'string' ? data.kind : node.shape
 }
 
+const {
+  selectedIds,
+  rememberPress,
+  addBandToPress,
+  keepThroughRelease,
+  selectMade,
+  forgetRemoved,
+  selectOnly,
+  reselect,
+  onBlankMouseUp,
+  restorePendingSelection,
+  onSelectionChanged,
+  deleteSelection,
+  duplicateSelection
+} = useCanvasSelection({
+  graph,
+  onOperatorSelect: () => {
+    if (activeTool.value === 'select') markUsed('select')
+  },
+  draft: () => (doc.value ? currentDraft(doc.value) : null),
+  takenIds,
+  toCell
+})
+
 // ── Properties panel (T536 U3, design.md §6 "Properties panel") ───────────
-/** The selection, mirrored from X6's `selection:changed` so the panel can react. */
-const selectedIds = ref<string[]>([])
 /**
  * Bumped on every `data` write and every undo/redo. The graph is not reactive,
  * so this is what makes the panel re-read the selected nodes' styles — after a
@@ -634,26 +656,7 @@ function onPanelToggle(): void {
   panelOpen.value = !panelOpen.value
 }
 
-// ── Selection bookkeeping around X6's own mouseup handling ────────────────
-/**
- * The selection as it stood just BEFORE this press, captured on the body in
- * the capture phase — i.e. before X6 sees the event. It has to be that early:
- * X6's rubberband `clean()`s the selection as it starts, inside the very
- * `blank:mousedown` dispatch the pane listens to.
- */
-let preGestureSelection: string[] = []
-/** `shift`+drag in Select: union this back in once the rubberband finishes. */
-let additiveSelection: string[] | null = null
-/**
- * What the selection must be once X6 finishes the current release. A tool
- * other than Select owns its gesture, but X6's Selection plugin still reacts
- * to the same mouseup — `cell:mouseup` selects the pressed node and
- * `blank:click` clears everything. Both run after the pane's capture-phase
- * release, so the pane re-applies its answer after them.
- */
-let pendingSelection: string[] | null = null
-/** The pane, not the operator, is re-selecting: not a use of the Select tool. */
-let repairingSelection = false
+// ── The press ─────────────────────────────────────────────────────────────
 /**
  * The press point in CLIENT pixels, read off the native event. The point X6
  * hands its `blank:mousedown`/`node:mousedown` listeners is snapped to the
@@ -663,48 +666,8 @@ let repairingSelection = false
 let pressClient = { x: 0, y: 0 }
 
 function onBodyMouseDownCapture(ev: MouseEvent): void {
-  const g = graph.value
   pressClient = { x: ev.clientX, y: ev.clientY }
-  preGestureSelection = g ? g.getSelectedCells().map((c) => c.id) : []
-  additiveSelection = null
-  pendingSelection = null
-}
-
-function selectIds(g: Graph, ids: readonly string[]): void {
-  const cells = ids.map((id) => g.getCellById(id)).filter((c) => c !== null)
-  if (cells.length > 0) g.select(cells)
-}
-
-function restorePendingSelection(): void {
-  const g = graph.value
-  const ids = pendingSelection
-  // NOT consumed here: one release can reach X6 as BOTH `cell:mouseup` and
-  // `blank:click` — an Eraser press removes the very view it landed on, so X6
-  // reads the rest of that release as blank board and clears the selection
-  // again after the first repair. It is reset by the next press instead
-  // (`onBodyMouseDownCapture`).
-  if (!g || !ids) return
-  repairingSelection = true
-  try {
-    g.cleanSelection()
-    selectIds(g, ids)
-  } finally {
-    repairingSelection = false
-  }
-}
-
-/**
- * The rubberband has just replaced the selection. A band never picks a frame (it is picked
- * by its outline or name), and with shift the old selection is added back.
- */
-function onBlankMouseUp(): void {
-  const g = graph.value
-  const ids = additiveSelection
-  additiveSelection = null
-  if (!g) return
-  const frames = g.getSelectedCells().filter((c) => c.isNode() && isCanvasFrame(c))
-  if (frames.length > 0) g.unselect(frames)
-  if (ids) selectIds(g, ids)
+  rememberPress()
 }
 
 // ── Gestures: draw, place, pan ────────────────────────────────────────────
@@ -843,7 +806,7 @@ function onBlankMouseDown({ e }: { e: MouseEvent }): void {
   if (tool === 'select') {
     // The plugin owns the drag (rubberband) and the click (clear selection).
     // `shift` makes the drag ADD to the selection — X6 replaces it natively.
-    if (e.shiftKey) additiveSelection = [...preGestureSelection]
+    if (e.shiftKey) addBandToPress()
     return
   }
   startToolGesture(tool, null)
@@ -882,7 +845,7 @@ function startToolGesture(
   if (!g) return
   // Whatever X6's Selection plugin does on this release, a non-Select tool
   // leaves the selection as it was unless it creates something.
-  pendingSelection = [...preGestureSelection]
+  keepThroughRelease()
   const { x, y } = g.clientToLocal(pressClient.x, pressClient.y)
   switch (tool) {
     case 'hand': {
@@ -1036,7 +999,7 @@ function finishErase(g: Graph, gs: EraseGesture): void {
   }
   // X6's Selection drops removed cells itself; the repair it runs after this
   // release must not bring one back.
-  if (pendingSelection) pendingSelection = pendingSelection.filter((id) => g.getCellById(id))
+  forgetRemoved(g)
   markUsed('eraser')
 }
 
@@ -1171,9 +1134,7 @@ function finishArrow(g: Graph, source: string, ev: MouseEvent): void {
     target: { cell: ends.target }
   })
   // Selected, like a new shape: a Delete right after takes a mistake back.
-  g.cleanSelection()
-  g.select(edge)
-  pendingSelection = [edge.id]
+  selectMade(g, edge)
   markUsed('arrow')
   setToolState(afterCreate(toolState.value))
 }
@@ -1190,10 +1151,8 @@ function createNode(node: ReturnType<typeof operatorNode>, tool: CanvasTool): vo
   // A text is only finished once it has a label, so the add and whatever its
   // rename does (label it, or remove it again) are ONE undo step.
   if (node.shape === 'text') beginPlaceTextBatch(g)
-  const cell = g.addNode(toX6Node(node, palette, images.value))
-  g.cleanSelection()
-  g.select(cell)
-  pendingSelection = [node.id]
+  const cell = g.addNode(toCell(node))
+  selectMade(g, cell)
   markUsed(tool)
   setToolState(afterCreate(toolState.value))
   void nextTick(() => startRename(node.id))
@@ -1330,41 +1289,7 @@ function cancelRename(): void {
   endPlaceTextBatch()
 }
 
-// ── Selection, delete, duplicate, undo/redo ───────────────────────────────
-function deleteSelection(): void {
-  const g = graph.value
-  if (!g) return
-  const cells = g.getSelectedCells()
-  if (cells.length === 0) return
-  g.removeCells(cells)
-}
-
-/**
- * Duplicate the selected NODES (⌘/Ctrl-D). Stamped `operator` rather than
- * inheriting the source's stamp — see `duplicateOperatorNode`. Edges are not
- * duplicated: a copied edge would have to point at the copies or at the
- * originals, and neither answer is right often enough to guess.
- */
-function duplicateSelection(): void {
-  const g = graph.value
-  const base = doc.value
-  if (!g || !base) return
-  const draft = currentDraft(base)
-  const selected = new Set(g.getSelectedCells().map((c) => c.id))
-  const sources = draft.nodes.filter((n) => selected.has(n.id) && n.shape !== FRAME_SHAPE)
-  if (sources.length === 0) return
-  const taken = takenIds()
-  const created: string[] = []
-  for (const source of sources) {
-    const copy = duplicateOperatorNode(source, taken)
-    taken.add(copy.id)
-    g.addNode(toX6Node(copy, palette, images.value))
-    created.push(copy.id)
-  }
-  g.cleanSelection()
-  g.select(created.map((id) => g.getCellById(id)).filter((c) => c !== null))
-}
-
+// ── Undo, redo, zoom ──────────────────────────────────────────────────────
 function onUndo(): void {
   graph.value?.undo()
   refreshHistoryFlags()
@@ -1452,11 +1377,10 @@ async function attachImageFiles(
       files[i].name || ''
     )
     taken.add(node.id)
-    g.addNode(toX6Node(node, palette, images.value))
+    g.addNode(toCell(node))
     created.push(node.id)
   }
-  g.cleanSelection()
-  g.select(created.map((id) => g.getCellById(id)).filter((c) => c !== null))
+  selectOnly(g, created)
 }
 
 /**
@@ -1666,12 +1590,7 @@ watch(
     // positive values, a new node takes max + 1, and undo is LIFO.
     await draw(currentDraft(base, undefined, 'live') as CanvasDocument, false)
     dirty.value = wasDirty
-    repairingSelection = true
-    try {
-      selectIds(g, kept)
-    } finally {
-      repairingSelection = false
-    }
+    reselect(g, kept)
     panelOpen.value = wasPanelOpen
     if (handles !== null) showCanvasResizeHandles(g, handles)
   }
