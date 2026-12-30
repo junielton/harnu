@@ -21,12 +21,12 @@ import {
   finderOf,
   gitNames,
   handedUnseen,
+  losesNames,
   namedOn,
   plainQuotes,
   printingOf,
   runsText,
-  unoctal,
-  walksUnnamed
+  unoctal
 } from './capture-ignore-text'
 import { innerCommands, READERS, shellParts, withKnownValues, type Word } from './command-withhold'
 
@@ -240,6 +240,7 @@ interface Named {
   moves: string[]
   /** What it reads cannot be told: what it prints is not kept. */
   untold: boolean
+  unnamed: boolean // `losesNames`
   /** The globs a reader of files is handed. */
   globs: string[]
 }
@@ -251,6 +252,7 @@ function namedBy(command: string, windows: boolean): Named {
     said: new Set(),
     moves: [],
     untold: false,
+    unnamed: false,
     globs: []
   }
   /** Code and prose hold paths in quotes or with a `/`; the rest of them is not a path. */
@@ -335,6 +337,7 @@ function namedBy(command: string, windows: boolean): Named {
     // Where the command sets a variable itself, the paths it then names are written in.
     const known = depth === 0 ? withKnownValues(text) : null
     takeParts(read.parts, depth, !known)
+    out.unnamed ||= losesNames(read.parts, read.piped)
     if (known) takeParts(known, DEPTH, true)
     const toShell = runsText(read.parts)
     // Inside quotes the shell keeps a `\`: of a `\n` a `printf` reads, or of a Windows path.
@@ -439,14 +442,11 @@ export function createCaptureIgnore(
   const tops = [...new Set([...roots, ...(context.others ?? []).map(clean)])].sort(
     (a, b) => b.length - a.length
   )
-  // A blank or a letter outside ASCII is what an output may write unreadably.
-  const unusual = (p: Pattern, wild: boolean): boolean =>
-    p.segments.some((s) => s !== DEEP && s.wild === wild && /\s|[^\x20-\x7e]/.test(s.text))
-  const hardName = patterns.some((p) => unusual(p, false))
   const hardGlob = patterns.some(
-    (p) => p.segments.some((s) => s !== DEEP && s.wild) && (unusual(p, true) || unusual(p, false))
+    ({ segments }) =>
+      segments.some((s) => s !== DEEP && s.wild) &&
+      segments.some((s) => s !== DEEP && /\s|[^\x20-\x7e]/.test(s.text))
   )
-  const anchors = patterns.map((p) => (p.segments[0] === DEEP ? '' : p.segments[0].text))
   // A line without a wildcard is looked for as text. A bare word, as `data` is, only where a path
   // stands.
   const find = finderOf(
@@ -707,6 +707,7 @@ export function createCaptureIgnore(
       if (all) return true
       if (!active) return false
       return bounded(true, () => {
+        if (read(command).unnamed) return true
         const bases = basesOf(read(command).moves, cwd)
         const printing = printingOf(command)
         const seen = new Set<string>()
@@ -742,7 +743,6 @@ export function createCaptureIgnore(
             if (token.includes('/') && hitAny(token)) return true
           }
         }
-        if (walksUnnamed(command, anchors) || (hardName && printing.nameless)) return true
         return hardGlob && unread && (printing.git || printing.search || printing.lister)
       })
     }

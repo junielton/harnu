@@ -4,7 +4,7 @@
  */
 
 import { posix } from 'node:path'
-import type { Word } from './command-withhold'
+import { innerCommands, shellParts, type Word } from './command-withhold'
 
 const { basename } = posix
 
@@ -117,6 +117,57 @@ export const handedUnseen = (words: readonly Word[]): boolean => {
   )
 }
 
+// ---- Text that does not say whose it is -------------------------------------------------
+
+/** After a pipe these leave a printed name where it was. */
+const KEEPS_NAMES: ReadonlySet<string> = new Set('head tail sort uniq wc less cat tee'.split(' '))
+/** What may stand before the program of a simple command. */
+const BEFORE_PROGRAM = /^(?:[A-Za-z_]\w*=.*|command|builtin|time|sudo)$/
+
+/** A search over folders, or git printing what files hold. */
+function readsFiles(words: readonly Word[], fed: boolean): boolean {
+  const names = namesOf(words)
+  const has = (word: RegExp): boolean => words.some((w) => word.test(w.text))
+  if (names.includes('git')) {
+    if (has(/^(?:diff|show|grep)$/) || (has(/^log$/) && has(/^(?:-p|-u|--patch)$/))) return true
+  }
+  // Fed by a pipe and not handed names, these search the pipe.
+  if (names.some((n) => /^(?:rg|ag|ack)$/.test(n))) return !fed || names.includes('xargs')
+  return (
+    names.some((n) => /^[efz]?grep$/.test(n)) &&
+    (names.includes('xargs') || has(/^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--(?:dereference-)?recursive)$/))
+  )
+}
+
+const namesLeftOut = (words: readonly Word[]): boolean =>
+  words.some((w) => /^(?:-[a-zA-Z]*h[a-zA-Z]*|--no-?filename)$/.test(w.text)) ||
+  (namesOf(words).includes('rg') && words.some((w) => /^-[a-zA-Z]*I/.test(w.text)))
+
+/** A command such as `bash -c` that runs one of those. */
+const wraps = (words: readonly Word[], depth: number): boolean =>
+  depth < 4 &&
+  innerCommands(words).some((inner) => {
+    const read = shellParts(inner)
+    return !!read?.parts.some((w) => readsFiles(w, read.piped.has(w)) || wraps(w, depth + 1))
+  })
+
+/**
+ * A search or a diff over files whose output does not show whose text it prints: told to leave the
+ * names out, or piped into a program that can take them away.
+ */
+export function losesNames(parts: readonly Word[][], piped: ReadonlySet<Word[]>): boolean {
+  let source = false
+  for (const words of parts) {
+    const fed = piped.has(words as Word[])
+    const program = words.find((w) => !BEFORE_PROGRAM.test(w.text))?.text ?? ''
+    if (source && fed && !KEEPS_NAMES.has(basename(program))) return true
+    const reads = readsFiles(words, fed)
+    if (reads && namesLeftOut(words)) return true
+    source ||= reads || wraps(words, 0)
+  }
+  return false
+}
+
 // ---- An output's names ------------------------------------------------------------------
 
 /** The bytes git writes as octal, outside ASCII, read back. */
@@ -150,48 +201,6 @@ export interface Printing {
   /** It prints names of files, one a line. */
   lister: boolean
   status: boolean
-  /** A search told to leave the names out. */
-  nameless: boolean
-}
-
-/** The simple commands that search and leave the file names out, each gone over once. */
-const nameless = (command: string): string[] =>
-  command.split(/[|;&\n]/).filter((part) => {
-    const at = part.search(/\b(?:[efz]?grep|rg|ag|ack)\b/)
-    if (at < 0) return false
-    const flags = part.slice(at)
-    return (
-      /\s(?:-[a-zA-Z]*h|--no-?filename\b)/.test(flags) ||
-      (/^rg\b/.test(flags) && /\s-[a-zA-Z]*I/.test(flags))
-    )
-  })
-
-/** Flags whose value is the next word. */
-const VALUED = /^(?:-[efgtABCm]|--(?:regexp|file|glob|type|include|exclude|exclude-dir))$/
-
-/**
- * A search that names no file and walks a tree may print any file's text. The tree matters where it
- * is the whole checkout, or a folder a line of the list starts from.
- */
-export function walksUnnamed(command: string, tops: readonly string[]): boolean {
-  const plain = command.replace(/(["'])[^"'\n]*[\s|;&][^"'\n]*\1/g, 'Q')
-  return nameless(plain).some((part) => {
-    if (!/\b(?:rg|ag|ack|xargs|git\s+grep)\b|\s(?:-[a-zA-Z]*[rR]|--recursive\b)/.test(part)) {
-      return false
-    }
-    const at = part.search(/\b(?:[efz]?grep|rg|ag|ack)\b/)
-    const words = part.slice(at).replace(/["']/g, '').trim().split(/\s+/).slice(1)
-    const operands = words.filter((w, i) => !/^-|[<>]/.test(w) && !VALUED.test(words[i - 1] ?? ''))
-    // The first is the pattern, unless a flag gave it.
-    const folders = operands.slice(words.some((w) => /^-[ef]$/.test(w)) ? 0 : 1)
-    return (
-      !folders.length ||
-      folders.some((folder) => {
-        const f = folder.replace(/^(?:\.\/)+/, '')
-        return !f || /^(?:\.$|\.\.|[/~$])/.test(f) || tops.includes(f.split('/')[0])
-      })
-    )
-  })
 }
 
 /** What a command's output is likely to hold, told from the command. */
@@ -202,8 +211,7 @@ export const printingOf = (command: string): Printing => ({
     /\b(?:ls|tree|find|fd|du|wc|dir|exa|eza|lsd|ls-files|ls-tree)\b|--name-(?:only|status)\b/.test(
       command
     ),
-  status: /\bstatus\b/.test(command),
-  nameless: nameless(command).length > 0
+  status: /\bstatus\b/.test(command)
 })
 
 type Shape = [RegExp, ((printing: Printing) => boolean)?]
