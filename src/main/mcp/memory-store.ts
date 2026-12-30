@@ -21,6 +21,7 @@ import {
   annotateSuperseded,
   entriesOf,
   isEntryId,
+  isExpired,
   isLive,
   isStanding,
   localDate,
@@ -92,6 +93,8 @@ import {
 import { mergeRanked, readAlso } from './memory-also-core'
 import {
   QUERY_LIMIT_DEFAULT,
+  coldBefore,
+  digestDay,
   QUERY_LIMIT_MAX,
   rankList,
   rankMemoryQuery,
@@ -1703,6 +1706,35 @@ async function keptGlobalPages(root: string | undefined, asker?: string): Promis
   })
 }
 
+/** The day each kept page's digest is of, read once for as long as the page is kept. */
+const digestDays = new WeakMap<CachedPage, string | undefined>()
+
+/**
+ * S-11: whether a page is cold on `today`, a typed page by the entry it is and a digest by its
+ * day. Asked at each query, so a page grows cold without being read again.
+ */
+function coldOn(
+  today: string,
+  pageOf: (page: string) => CachedPage | undefined,
+  sole: (page: string) => ParsedEntry | undefined
+): (page: string) => boolean {
+  const before = coldBefore(today)
+  return (page) => {
+    if (page.startsWith('pages/')) {
+      const entry = sole(page)
+      return !!entry && isExpired(entry.meta, today)
+    }
+    const found = pageOf(page)
+    if (!found) return false
+    if (!digestDays.has(found)) {
+      const { kept, content } = found
+      digestDays.set(found, digestDay(page, kept?.data.subarray(0, kept.textEnd) ?? content!))
+    }
+    const day = digestDays.get(found)
+    return day !== undefined && day < before
+  }
+}
+
 export async function queryMemory(
   memoryDir: string,
   query: string,
@@ -1803,6 +1835,7 @@ export async function queryMemory(
   }
 
   const entryOf = (page: string): PageEntry => searched.get(page)!.entry
+  const cold = coldOn(today, (page) => searched.get(page), sole)
   const rankInput = async (search: WordSearch, limit?: number): Promise<RankInput> => {
     const hits: PageHits[] = (await search.found(entryOf, turn)).map((found) => {
       const { kind, title } = entryOf(found.page)
@@ -1824,7 +1857,8 @@ export async function queryMemory(
       // An exact title or path is the query's to claim, not a phrasing's.
       query: search === main ? query : undefined,
       ended,
-      successorOf
+      successorOf,
+      cold
     }
   }
 
