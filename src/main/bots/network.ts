@@ -173,8 +173,8 @@ export async function sshAgentSocket(
   }
 }
 
-/** Where the sandbox of macOS lets every command write (measured, 2.1.358). */
-const SANDBOX_TEMP = ['/tmp', '/private/tmp'].flatMap((t) => [
+/** Where the sandbox lets every command write, and Claude Code keeps what it needs to run one (measured on macOS, 2.1.358). */
+export const SANDBOX_TEMP = ['/tmp', '/private/tmp'].flatMap((t) => [
   path.join(t, 'claude'),
   path.join(t, `claude-${process.getuid?.() ?? 0}`)
 ])
