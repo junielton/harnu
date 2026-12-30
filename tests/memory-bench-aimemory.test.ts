@@ -64,11 +64,21 @@ interface Options {
   /** A command that answers with a failure. */
   fail?: (args: string[]) => boolean
   findings?: Any[]
+  /** The install stores no mode, or writes its hooks where the live ones are. */
+  install?: 'ignored' | 'live'
 }
 
 function fakeDocker(options: Options = {}) {
   const calls: { args: string[]; detached?: boolean; interactive?: boolean }[] = []
   const hooks: Hook[] = []
+  /** The hooks ai-memory did not drop, as its own gates would decide (hook.rs, plugin_origin.rs). */
+  const captured: Hook[] = []
+  /** Every marker file that was copied in, by folder. */
+  const markers = new Map<string, string>()
+  const rules = { allowlist: false, liveHooks: false }
+  const admits = (cwd: string): boolean => !rules.allowlist || markers.has(cwd)
+  const isCopy = (env: string[]): boolean =>
+    rules.liveHooks && env.includes('AI_MEMORY_HOOK_ORIGIN=claude-code-plugin')
   const tools: { name: string; args: Any; cwd: string }[] = []
   const commands: string[] = []
   const copies: string[][] = []
@@ -167,7 +177,15 @@ function fakeDocker(options: Options = {}) {
     if (command === 'hook') {
       const event = tail[tail.indexOf('--event') + 1]
       const payload = JSON.parse(input)
+      if (tail.includes('--check-capture')) {
+        const answer = {
+          admits_capture: admits(payload.cwd),
+          event_admits_capture: !isCopy(env)
+        }
+        return ok(JSON.stringify(answer))
+      }
       hooks.push({ event, cwd, env, argv: rest, payload })
+      if (admits(payload.cwd) && !isCopy(env)) captured.push(hooks.at(-1)!)
       reached.push(`hook ${event} ${cwd}`)
       if (event !== 'session-start') return ok('{}')
       return ok(
@@ -189,6 +207,13 @@ function fakeDocker(options: Options = {}) {
     commands.push(`${cwd} ${rest.join(' ')}`)
     reached.push(command)
     if (command === 'write-page') return ok()
+    if (command === 'install-hooks') {
+      if (options.install === 'ignored') return ok()
+      const file = tail.indexOf('--config-file')
+      rules.allowlist = tail.join(' ').includes('--capture-mode allowlist')
+      rules.liveHooks = options.install === 'live' || file < 0
+      return ok()
+    }
     if (command === 'forget-sweep') return ok()
     if (command === 'lint') return ok(JSON.stringify({ findings: options.findings ?? [] }))
     return no(`unknown command: ${command}`)
@@ -226,6 +251,10 @@ function fakeDocker(options: Options = {}) {
       writeFileSync(file, opts.input as Buffer)
       const names = execFileSync('tar', ['-tf', file], { encoding: 'utf8' }).split('\n')
       copies.push(names.filter(Boolean).map((n) => n.replace(/^\.\//, '')))
+      for (const name of names.filter((n) => n.endsWith('/.ai-memory.toml'))) {
+        const text = execFileSync('tar', ['-xOf', file, name], { encoding: 'utf8' })
+        markers.set(`/data/${name.replace(/^\.\//, '').replace(/\/\.ai-memory\.toml$/, '')}`, text)
+      }
       reached.push('cp')
       return ok()
     }
@@ -242,7 +271,19 @@ function fakeDocker(options: Options = {}) {
     return no(`unknown docker command: ${verb}`)
   }
 
-  return { docker, calls, hooks, tools, commands, copies, containers, volumes, reached }
+  return {
+    docker,
+    calls,
+    hooks,
+    captured,
+    markers,
+    tools,
+    commands,
+    copies,
+    containers,
+    volumes,
+    reached
+  }
 }
 
 type Fake = ReturnType<typeof fakeDocker>
@@ -556,7 +597,8 @@ describe('memory-bench-aimemory', () => {
     const excluded = await eventsOf(EXCLUDED)
     expect(excluded[0]).toMatchObject({ event: 'session-end', cwd: APP })
     expect(excluded.slice(1).every((h) => h.cwd === PRIVATE)).toBe(true)
-    expect(fake.copies.flat()).toContain('work/private/.ai-memory.toml')
+    // Its folder has no marker: in allowlist mode that alone keeps it out.
+    expect(fake.copies.flat()).not.toContain('work/private/.ai-memory.toml')
 
     const crash = await eventsOf(CRASH)
     expect(crash.map((h) => h.event)).toEqual(['session-start', 'user-prompt-submit', ...tool])
@@ -644,6 +686,48 @@ describe('memory-bench-aimemory', () => {
     expect(await adapter.dump()).toBe('STORED TEXT')
     await adapter.close()
     expect(gone(fake)).toBe(true)
+  })
+
+  it('lets ai-memory decide what is captured: allowlist mode, one folder on the list', async () => {
+    const fake = fakeDocker()
+    const adapter = await adapterFor(fake)
+    // The mode is stored by its own command, which must not put a second copy of the hooks where
+    // a session would read it: ai-memory drops the plugin's events when its own are installed.
+    expect(fake.commands).toContain(
+      '/data install-hooks --apply --capture-mode allowlist ' +
+        '--config-file /data/hooks-no-session-reads.json'
+    )
+    await adapter.seedHistory([OLD])
+    for (const played of [CLEAN, COMPACT, EXCLUDED, CRASH]) await adapter.playSession(played)
+    await adapter.nextStart()
+
+    // The listed folder has an empty marker and the excluded one has none.
+    expect([...fake.markers]).toEqual([[APP, '']])
+    const events = (list: Hook[], cwd: string): string[] =>
+      list.filter((h) => h.cwd === cwd).map((h) => h.event)
+    // Nothing of the normal folder is lost...
+    expect(events(fake.captured, APP)).toEqual(events(fake.hooks, APP))
+    expect(events(fake.hooks, APP).length).toBe(20)
+    // ...and everything of the excluded one is handed over, for ai-memory to drop.
+    expect(events(fake.hooks, PRIVATE)).toEqual([
+      'session-start',
+      'user-prompt-submit',
+      'stop',
+      'session-end'
+    ])
+    expect(events(fake.captured, PRIVATE)).toEqual([])
+    await adapter.close()
+  })
+
+  it('stops before any event when ai-memory does not capture as set up', async () => {
+    for (const install of ['ignored', 'live'] as const) {
+      const fake = fakeDocker({ install })
+      const adapter = await adapterFor(fake)
+      await expect(adapter.seedHistory([OLD])).rejects.toThrow(/allowlist/)
+      expect(fake.hooks).toEqual([])
+      await adapter.close()
+      expect(gone(fake)).toBe(true)
+    }
   })
 
   it('downloads the pinned image and model once, and keeps only a file that matches', async () => {
