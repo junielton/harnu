@@ -754,7 +754,12 @@ describe('DiagramPane tools — Arrow', () => {
   // not outlast: wait for the state itself.
   const painted = (w: VueWrapper): Promise<void> =>
     settleUntil(() => !!draft(w)?.querySelector('path[marker-end]'))
-  const cleared = (w: VueWrapper): Promise<void> => settleUntil(() => !preview(w))
+  // Saying there is none has to give it time to appear first: the wait below ends at once when
+  // nothing is there yet.
+  const cleared = async (w: VueWrapper): Promise<void> => {
+    await settle()
+    await settleUntil(() => !preview(w))
+  }
 
   /** Press on `from`'s node, move through the midpoint, release on `to`'s element. */
   function dragArrow(
