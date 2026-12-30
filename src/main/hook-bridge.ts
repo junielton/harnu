@@ -1,6 +1,5 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createServer } from 'node:http'
-import { connect } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
@@ -9,7 +8,9 @@ import {
   uninstallHooks,
   pruneHooks,
   removeOwnHooksSync,
-  harnuPorts
+  probeHookPorts,
+  IDENTITY_PATH,
+  IDENTITY_REPLY
 } from './hook-installer'
 import { readClaudeSettings, claudeSettingsPath } from './claude-settings'
 import {
@@ -239,6 +240,12 @@ export function startHookServer(
       const respond = (code: number, body = '{}'): void => {
         res.writeHead(code, { 'content-type': 'application/json' })
         res.end(body)
+      }
+      // What the installer asks a port before it keeps another instance's hooks: a fixed word.
+      if (req.method === 'GET' && req.url === IDENTITY_PATH && req.headers.origin === undefined) {
+        res.writeHead(200, { 'content-type': 'text/plain' })
+        res.end(IDENTITY_REPLY)
+        return
       }
       const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag, forkOf?, sid?]
       // Missions v4 S-38: the steward is gone, but a session started before the upgrade may still run
@@ -521,41 +528,23 @@ export function getHookBridgeEndpoint(): { port: number; token: string } | null 
   return currentPort && currentToken ? { port: currentPort, token: currentToken } : null
 }
 
-/** True if something is accepting TCP connections on a loopback port. */
-function probePort(port: number, timeoutMs = 250): Promise<boolean> {
-  return new Promise((resolve) => {
-    const sock = connect({ host: '127.0.0.1', port })
-    const finish = (alive: boolean): void => {
-      sock.destroy()
-      resolve(alive)
-    }
-    sock.setTimeout(timeoutMs)
-    sock.once('connect', () => finish(true))
-    sock.once('timeout', () => finish(false))
-    sock.once('error', () => finish(false))
-  })
-}
-
 /**
- * Reconcile the global hooks on boot (and on enable): probe every PEER Harnu
- * port and prune the DEAD ones — stale entries from crashed/killed instances
- * stop causing `ECONNREFUSED` in later Claude Code sessions — while keeping LIVE
- * peers (a second instance must not clobber a running one). Install our fresh
+ * Reconcile the global hooks on boot (and on enable): ask every PEER port who
+ * holds it and prune where no Harnu answers — stale entries from crashed/killed
+ * instances stop causing `ECONNREFUSED` in later Claude Code sessions, and a
+ * program that took such a port is not spoken to — while keeping LIVE peers (a second instance must not clobber a running one). Install our fresh
  * entry when enabled, else just prune. Best-effort: an unwritable settings.json
  * degrades to the watcher heuristic (spec §5), never fatal.
  */
 async function reconcileBootHooks(enabled: boolean): Promise<void> {
-  let deadPorts = new Set<number>()
+  let stale: Awaited<ReturnType<typeof probeHookPorts>> | undefined
   try {
-    const settings = await readClaudeSettings(claudeSettingsPath())
-    const peers = harnuPorts(settings).filter((p) => p !== currentPort)
-    const probes = await Promise.all(peers.map(async (p) => [p, await probePort(p)] as const))
-    deadPorts = new Set(probes.filter(([, alive]) => !alive).map(([p]) => p))
+    stale = await probeHookPorts(await readClaudeSettings(claudeSettingsPath()), currentPort)
   } catch {
-    /* probe failure → empty deadPorts → no peer pruning this boot */
+    /* probe failure → no peer pruning this boot */
   }
-  if (enabled) await installHooks(currentPort, currentToken, { deadPorts })
-  else await pruneHooks({ ourToken: currentToken, deadPorts })
+  if (enabled) await installHooks(currentPort, currentToken, { ...stale })
+  else await pruneHooks({ ourToken: currentToken, ...stale })
 }
 
 /**
