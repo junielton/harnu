@@ -368,6 +368,27 @@ describe('the global SessionStart hooks (memory chapter 6, S-4)', () => {
     }
   )
 
+  // The CLI reports a hook that exits before it has read its input as failed.
+  it.skipIf(process.platform === 'win32')(
+    'takes all of its input when it stays quiet',
+    async () => {
+      await installHooks(54000, 'tok', { path })
+      // Far more than a pipe holds, so a command that leaves it unread is seen.
+      const body = 'x'.repeat(4 * 1024 * 1024)
+      for (const { hooks } of await startEntries()) {
+        const child = spawn('sh', ['-c', hooks[0].command], {
+          env: { PATH: process.env.PATH ?? '', HARNU_BOOT_HOOK: '1' }
+        })
+        let broken: string | undefined
+        child.stdin.on('error', (e: NodeJS.ErrnoException) => (broken = e.code))
+        const closed = new Promise((r) => child.on('close', r))
+        child.stdin.end(body)
+        expect(await closed).toBe(0)
+        expect(broken).toBeUndefined()
+      }
+    }
+  )
+
   it('installing over older entries leaves one of each kind, and uninstalling takes both away', async () => {
     const foreign = { type: 'command', command: 'echo mine' }
     const beside = { type: 'command', command: 'echo beside' }
