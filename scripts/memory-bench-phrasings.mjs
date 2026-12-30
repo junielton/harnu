@@ -6,9 +6,11 @@
 //
 // A call gives the model one question's text and nothing else: it runs `claude` from an empty
 // temporary folder, with no tools, no settings, no hooks, no MCP server and no saved transcript,
-// under the login the machine already has. A rerun asks only about the questions still missing.
+// under the login the machine already has. A rerun asks only about the questions still missing and
+// those whose text changed since their line was written (read from git: outside a repository, delete
+// the line yourself). A line is replaced when its new answer arrives, and none is removed.
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -78,8 +80,8 @@ function ask(text, cwd) {
 function phrasingsIn(reply) {
   try {
     const list = JSON.parse(reply).structured_output.also
-    const ok = list.length === 5 && list.every((s) => typeof s === 'string' && s.trim() !== '')
-    return ok ? list : null
+    const texts = list.map((s) => s.trim()).filter(Boolean)
+    return list.length === 5 && new Set(texts).size === 5 ? list : null
   } catch {
     return null
   }
@@ -93,21 +95,56 @@ const readLines = (file) =>
         .map((line) => JSON.parse(line))
     : []
 
+/**
+ * The ids whose question has another text than in the commit that last wrote their phrasing line.
+ * A line not yet committed is taken as fresh.
+ */
+function changedSince(dir, questions) {
+  const git = (...args) => {
+    const run = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+    return run.status === 0 ? run.stdout : ''
+  }
+  const byCommit = new Map()
+  const textsAt = (commit) => {
+    if (!byCommit.has(commit)) {
+      const file = git('show', `${commit}:./questions.jsonl`)
+      const lines = file.split('\n').filter((line) => line.trim() !== '')
+      byCommit.set(commit, new Map(lines.map((l) => JSON.parse(l)).map((q) => [q.id, q.text])))
+    }
+    return byCommit.get(commit)
+  }
+  const now = new Map(questions.map((q) => [q.id, q.text]))
+  const changed = new Set()
+  let commit = ''
+  // In this format a header line starts with the commit and the file's own line follows a tab.
+  for (const line of git('blame', '--porcelain', '--', 'phrasings.jsonl').split('\n')) {
+    commit = /^[0-9a-f]{40,}(?= )/.exec(line)?.[0] ?? commit
+    if (!line.startsWith('\t{') || /^0+$/.test(commit)) continue
+    const id = JSON.parse(line.slice(1)).question
+    const then = textsAt(commit).get(id)
+    if (now.has(id) && then !== undefined && then !== now.get(id)) changed.add(id)
+  }
+  return changed
+}
+
 async function main([dir, flag]) {
   if (!dir) throw new Error('usage: memory-bench-phrasings.mjs <set folder> [--force]')
   const out = join(resolve(dir), 'phrasings.jsonl')
   const questions = readLines(join(resolve(dir), 'questions.jsonl')).filter(
     (q) => q.ask === 'search'
   )
-  const done = new Map(flag === '--force' ? [] : readLines(out).map((p) => [p.question, p.also]))
+  const done = new Map(readLines(out).map((p) => [p.question, p.also]))
+  const changed = changedSince(resolve(dir), questions)
   const save = () => {
-    const lines = questions
-      .filter((q) => done.has(q.id))
-      .map((q) => JSON.stringify({ question: q.id, also: done.get(q.id) }))
+    // The questions' order, then any line the set has for another folder's question.
+    const ids = new Set([...questions.map((q) => q.id), ...done.keys()])
+    const lines = [...ids]
+      .filter((id) => done.has(id))
+      .map((id) => JSON.stringify({ question: id, also: done.get(id) }))
     writeFileSync(out, lines.join('\n') + '\n')
   }
 
-  const queue = questions.filter((q) => !done.has(q.id))
+  const queue = questions.filter((q) => flag === '--force' || !done.has(q.id) || changed.has(q.id))
   console.log(`${queue.length} of ${questions.length} questions to ask ${MODEL}`)
   const cwd = mkdtempSync(join(tmpdir(), 'phrasings-'))
   let failed = null
