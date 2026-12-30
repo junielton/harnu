@@ -193,7 +193,7 @@ class TooMuch extends Error {}
 /** What a command nobody can parse is split at. */
 const BETWEEN = /[\s"'`()<>;|&=,:@]+/
 /** What a piece of code or prose is split at to find the paths written in it. */
-const TOKEN = /[\s"'`()<>;|{}\[\]]+/
+const TOKEN = /[\s"'`()<>;|{}[\]]+/
 const QUOTED = /"([^"\n]{1,300})"|'([^'\n]{1,300})'|`([^`\n]{1,300})`/g
 /** After each of these a word may go on with a path: `name=`, `rev:`, `@file`, `a,b`. */
 const PREFIX_END = /[:=@,<>]/g
