@@ -167,9 +167,9 @@ describe('the import strip’s words', () => {
     expect(wrapper.text()).toContain(ptOne('beforeOn'))
   })
 
-  it('stops saying sessions lack a digest once all have one, and keeps the button', async () => {
+  it('stops saying sessions are missing once none waits, and keeps the button', async () => {
     await push({ phase: 'idle' })
-    expect(wrapper.text()).toContain('Older sessions may have no digest.')
+    expect(wrapper.text()).toContain('Older sessions may not be in memory.')
     await push({ phase: 'idle', complete: true })
     expect(wrapper.text()).toBe('Import older sessions')
   })

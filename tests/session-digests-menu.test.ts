@@ -99,17 +99,17 @@ describe('the Memory pane line', () => {
     return wrapper.get('[data-testid="memory-injection-line"]').text()
   }
 
-  it('says digests are off and names the menu item that turns them on', async () => {
+  it('says digests are off and offers to turn them on, naming no menu', async () => {
     enabled = false
     const said = await line()
-    expect(said).toContain(en.memoryPane.injection.digestsOff.split(':')[0])
-    expect(said).toContain(en.folderMenu.sessionDigestsOn)
-    expect(said).toContain(en.folderMenu.folderSettings)
-    // What a session was last given is still said.
-    expect(said).toContain(en.memoryPane.injection.none)
+    expect(said).toContain(en.memoryPane.empty.off)
+    expect(said).toContain(en.memoryPane.turnOn)
+    expect(said).not.toContain(en.folderMenu.folderSettings)
+    // The line says one thing: nothing about what a session was last given.
+    expect(said).not.toContain(en.memoryPane.injection.none)
   })
 
-  // The sentence says what to click, so it must be readable in a narrow pane.
+  // With its button beside it the sentence wraps, so it is readable in a narrow pane.
   it('wraps while digests are off, and stays one line while they are on', async () => {
     const classes = async (): Promise<string[]> => {
       await line()
