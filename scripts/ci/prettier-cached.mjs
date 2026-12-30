@@ -8,6 +8,9 @@
  * An entry counts only while the file's content, its Prettier options, the Prettier version and
  * the Node version are all the same. The cache has its own file because a plain `prettier` run
  * without `--cache` (lint-staged on every commit, say) deletes the one at the default path.
+ *
+ * As with any `prettier --cache`, a file edited while Prettier is formatting it can be stored as
+ * formatted; CI still catches it.
  */
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -27,10 +30,10 @@ const child = spawn(process.execPath, [prettier, ...process.argv.slice(2), ...fl
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal))
 child.on('error', (error) => {
   console.error(error.message)
-  cache.close()
+  cache.close(null)
   process.exitCode = 1
 })
 child.on('close', (code) => {
-  cache.close()
+  cache.close(code)
   process.exitCode = code ?? 1
 })

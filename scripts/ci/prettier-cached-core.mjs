@@ -31,9 +31,17 @@ export function openCache(dir, pid = process.pid) {
 
   return {
     scratch,
-    /** A failed check is published too: Prettier never caches a file it found unformatted. */
-    close() {
-      if (readValid(scratch) !== null) renameSync(scratch, shared)
+    /**
+     * Publishes only after exit 0 (all formatted) or 1 (some file is not, and Prettier drops that
+     * file's entry). On 2 some file could not be parsed, read or written, and Prettier saves its old
+     * "formatted" entry under the new content's hash: published, the next check would pass. A run
+     * that was killed or never started (null) proves nothing either.
+     *
+     * @param {number | null} exitCode
+     */
+    close(exitCode) {
+      const conclusive = exitCode === 0 || exitCode === 1
+      if (conclusive && readValid(scratch) !== null) renameSync(scratch, shared)
       rmSync(scratch, { force: true })
     }
   }
