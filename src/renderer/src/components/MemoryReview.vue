@@ -243,12 +243,17 @@ watch(
     <!-- The checks line goes here, between what waits and the folded lists (F-S-5). -->
 
     <div style="margin-top: 10px">
-      <section v-for="which in lists" :key="which">
+      <!-- A page takes the place of every list but the one it was opened from. -->
+      <section
+        v-for="which in lists"
+        v-show="!viewing || (viewing === 'kept' && which === 'applied')"
+        :key="which"
+      >
         <button
           v-show="!viewing"
           type="button"
           class="flex w-full items-center rounded-xs text-left"
-          style="gap: 6px; min-height: 24px"
+          style="gap: 6px; min-height: 24px; padding: 0 9px"
           :data-testid="`memory-fold-${which}`"
           :aria-expanded="open[which]"
           @click="open[which] = !open[which]"
@@ -271,7 +276,7 @@ watch(
           :ref="(el) => (keptLists[which] = el as HTMLElement | null)"
           style="margin-bottom: 4px"
         >
-          <p v-if="!counts[which]" class="text-text-4" style="font-size: 11px; padding-left: 18px">
+          <p v-if="!counts[which]" class="text-text-4" style="font-size: 11px; padding-left: 27px">
             {{
               t(
                 which === 'applied'
