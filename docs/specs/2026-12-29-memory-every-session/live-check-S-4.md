@@ -71,6 +71,18 @@ The recap hook printed nothing: what fills it is built by S-5 and S-6.
 The bridge stopped and the hooks left in `settings.json`, as after a crash. Both commands printed
 nothing and exited 0.
 
+| Measure                                                       | Time          |
+| ------------------------------------------------------------- | ------------- |
+| Boot command, nothing listening, median of 40 (worst)         | 9.4 ms (15.3) |
+| Recap command, nothing listening, median of 40 (worst)        | 7.8 ms (10.0) |
+| Either command with `HARNU_BOOT_HOOK` set                     | 3 to 4 ms     |
+| A whole CLI run with the two commands, median of 5            | 140 ms        |
+| The same run with today's install (no `SessionStart` command) | 114 ms        |
+
+The times were taken on a loaded machine (load average near 10). The CLI reported one error in both
+of the last two runs, from the `SessionEnd` `http` hook an install left behind has always had
+(`connect ECONNREFUSED`). This slice does not change it.
+
 ## After the first check
 
 Run again on the changed commands, with the same CLI and stub. The bridge's per-boot token is a
@@ -90,4 +102,4 @@ So a stopped Harnu adds 1.0 s. The other 5 s are the `http` hooks an install had
 `curl -sfq` still reads `~/.curlrc` (checked: `include` there put headers in the output), because
 `-q` counts only as the first flag. The installed line says `curl -qsf`.
 
-The first table above was not run again after these changes; the unit tests of the slice were.
+The cases table and the times above are from the run on the changed commands.
