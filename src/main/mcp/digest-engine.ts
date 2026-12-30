@@ -23,7 +23,7 @@ import { homedir } from 'node:os'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { pickTitle, type deriveTranscriptTruth } from '../transcript-truth'
 import { formatMemoryDate } from './memory-core'
-import { loadCaptureIgnore } from './capture-ignore'
+import { loadCaptureIgnore } from './capture-ignore-read'
 import { MemoryNotFollowedError } from './memory-folder-link'
 import {
   DIGEST_GATE,
