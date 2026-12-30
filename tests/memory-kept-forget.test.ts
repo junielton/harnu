@@ -384,6 +384,12 @@ describe('Forget', () => {
     await index.refresh(repo)
     expect(await index.forget(repo)).toBe(0)
     expect(await everything()).toContain('walrus copied')
+    // The other way round: whichever of the two the record was built from.
+    await write(s, ['walrus copied', 1], ['ibex stays', 3])
+    await write(copy, ['ibex stays', 3])
+    await index.refresh(repo)
+    expect(await index.forget(repo)).toBe(0)
+    expect(await everything()).toContain('walrus copied')
   })
 
   it('takes neither a grown session nor a prompt an older schema cut for kept', async () => {
