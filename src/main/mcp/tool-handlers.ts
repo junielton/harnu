@@ -221,6 +221,7 @@ import {
 } from '../user-projects'
 import {
   appendMemoryEntry,
+  listDurablePages,
   queryMemory,
   readMemoryDefault,
   readMemoryList,
@@ -235,7 +236,7 @@ import {
   readGlobalPage,
   readGlobalPages
 } from './memory-global-store'
-import { summarizeGlobalPages, type GlobalSummary } from './memory-core'
+import { parseMemoryPage, summarizeGlobalPages, type GlobalSummary } from './memory-core'
 import { searchPromptIndex } from './prompt-index'
 import type { RecallHit, RecallQuery } from './memory-entries'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
@@ -265,6 +266,7 @@ import { parsePlanMission } from './validate'
 import {
   claimsOnly,
   dropPendingSpawn,
+  readsDurableMemoryOnly,
   registerPendingSpawn,
   type PendingSpawn,
   type NarrowScope,
@@ -660,7 +662,11 @@ async function summarizeGlobal(): Promise<GlobalSummary> {
   }
 }
 
-const memoryReadHandler: Handler = async (args) => {
+/** A `reader` or a step session: decisions and typed pages of this repository, nothing else. */
+const durableOnly = (ctx: ToolHandlerCtx): boolean =>
+  ctx.caller?.kind === 'scoped' && readsDurableMemoryOnly(ctx.caller.scope)
+
+const memoryReadHandler: Handler = async (args, ctx) => {
   // T79: project-memory reads. Gated by the allowlist (like get_session — memory
   // discloses project content); the memory is resolved to the repo's main
   // checkout so every worktree reads the SAME spotlight.
@@ -677,6 +683,19 @@ const memoryReadHandler: Handler = async (args) => {
   if (!window.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: window.detail })
   const pageAnswer = (read: { page: string; content: string }): CallToolResult =>
     textResult({ ok: true, page: read.page, ...windowPage(read.page, read.content, window.value) })
+  // Which page forms a narrow role may name is judged before this (`scopeCallRefusal`); this holds it
+  // to the files those names stand for, so a page that is only a link is never followed.
+  const only = durableOnly(ctx) ? new Set(await listDurablePages(memoryDir)) : undefined
+  if (only && page && page !== 'pages') {
+    const parsed = parseMemoryPage(page)
+    if (parsed.ok && !only.has(parsed.value.page)) {
+      return textResult({
+        ok: false,
+        error: 'PAGE_NOT_FOUND',
+        detail: `page "${parsed.value.page}" does not exist yet`
+      })
+    }
+  }
   // The global layer is its own root, read through its own gate, whatever the folder.
   if (page?.startsWith('global/')) {
     const read = await readGlobalPage(globalRoot(), page)
@@ -689,7 +708,8 @@ const memoryReadHandler: Handler = async (args) => {
       view: page,
       status: strField(args, 'status'),
       limit,
-      cursor: strField(args, 'cursor')
+      cursor: strField(args, 'cursor'),
+      only
     })
     return textResult(list)
   }
@@ -722,6 +742,18 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     limit?: number
     prompts?: boolean
     scope?: 'repo' | 'global' | 'all'
+  }
+  if (durableOnly(ctx)) {
+    // No global memory, no prompts, no index written.
+    const only = new Set(await listDurablePages(memoryDir))
+    const own = await queryMemory(memoryDir, query, {
+      graph,
+      limit,
+      persist: false,
+      scope: 'repo',
+      only
+    })
+    return textResult({ ok: true, query, ...own })
   }
   // An observe run may write nothing, so its search does not store the index it refreshes.
   const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')

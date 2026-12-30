@@ -19,9 +19,10 @@ captures. If the only evidence you find is somebody saying "done", the criterion
 ## Who you are
 
 - **Harnu started you for a step** (`create_session` with `role: 'verifier'`): you hold a scoped credential with
-  `mission_get`, `mission_link`, `mission_log`, `mission_set_blocker` and `mission_settle_ac`, on your step only. Never
-  pass a `sessionId`: the credential's id is used and one you pass is ignored. You cannot add a criterion, ask to close
-  or touch another mission.
+  `mission_get`, `mission_link`, `mission_log`, `mission_set_blocker` and `mission_settle_ac`, on your step only. You
+  also hold `memory_read` and `memory_query`, for this repository's decisions and typed pages only (a verifier a run
+  started has neither). Never pass a `sessionId`: the credential's id is used and one you pass is ignored. You cannot add
+  a criterion, ask to close or touch another mission.
 - **An ordinary session, or a subagent of the leader:** pass the session id you were given. A subagent passes the
   leader's, from its prompt, never its own `agent-<…>` id. Refused `NOT_ATTACHED`: `mission_attach` asks to join, never
   to lead, and the operator allows it.

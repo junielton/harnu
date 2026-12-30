@@ -25,6 +25,8 @@ export interface SessionRecord {
   endedAt?: string
   /** The session whose process moved on to this id (`/clear`); closing that one ends this one. */
   of?: string
+  /** A `create_session` child with no step: a resume or a fork of it reads memory again (S-2). */
+  reader?: true
 }
 
 const ORIGINS = new Set<unknown>(['yours', 'spawned', 'dispatched'])
@@ -78,7 +80,8 @@ function parseRecord(raw: unknown): SessionRecord {
     origin: ORIGINS.has(r.origin) ? (r.origin as SessionOrigin) : 'spawned',
     ...(typeof r.startedAt === 'string' ? { startedAt: r.startedAt } : {}),
     ...(typeof r.endedAt === 'string' ? { endedAt: r.endedAt } : {}),
-    ...(typeof r.of === 'string' ? { of: r.of } : {})
+    ...(typeof r.of === 'string' ? { of: r.of } : {}),
+    ...(r.reader === true ? { reader: true as const } : {})
   }
 }
 
@@ -399,11 +402,16 @@ function started(id: string, record: SessionRecord): boolean {
 }
 
 /** Harnu saw this session start; `origin` is used when there is no record yet. */
-export function noteSessionStarted(id: string, origin: SessionOrigin): Promise<void> {
+export function noteSessionStarted(
+  id: string,
+  origin: SessionOrigin,
+  reader = false
+): Promise<void> {
   return change(() => {
     const record = sessions.get(id) ?? { origin }
     delete record.of
     if (origin === 'spawned') record.origin = 'spawned'
+    if (reader) record.reader = true
     return started(id, record)
   })
 }
@@ -440,11 +448,21 @@ export function noteSessionContinued(
   from: string = of
 ): Promise<void> {
   return change(() => {
-    const pane = sessions.get(of)?.origin ?? otherwise
+    const paneRecord = sessions.get(of)
+    const screenRecord = sessions.get(from)
+    const pane = paneRecord?.origin ?? otherwise
     const screen =
-      from === of ? pane : (sessions.get(from)?.origin ?? (historyLost ? 'spawned' : 'yours'))
+      from === of ? pane : (screenRecord?.origin ?? (historyLost ? 'spawned' : 'yours'))
     const origin = RIGHTS[Math.min(RIGHTS.indexOf(pane), RIGHTS.indexOf(screen))]
-    return started(id, sessions.get(id) ?? { origin, of })
+    // An agent's session that reads nothing (a run's, a step's copy) has fewer rights than a reader.
+    const readsNothing = (side: SessionOrigin, record?: SessionRecord): boolean =>
+      side === 'spawned' && !record?.reader
+    const reader =
+      !!(paneRecord?.reader || screenRecord?.reader) &&
+      !readsNothing(pane, paneRecord) &&
+      !readsNothing(screen, screenRecord)
+    const record = sessions.get(id) ?? { origin, of, ...(reader ? { reader: true as const } : {}) }
+    return started(id, record)
   })
 }
 
