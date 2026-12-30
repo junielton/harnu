@@ -5,19 +5,20 @@
  * question, and the settings of that project can run code from then on. Codex has no request that says
  * whether it trusts a folder. So before such a start a second Codex runs for a moment, in a home of
  * Harnu's own whose config has only the operator's list of projects and, outside git, their
- * `project_root_markers`, as `config/read` gives them. What that one makes of the folder is what the operator's would: which repository a worktree belongs to is
- * Codex's to work out, never Harnu's.
+ * `project_root_markers`, as `config/read` gives them. What that one makes of the folder is what the operator's would: which
+ * repository a worktree belongs to is Codex's to work out, never Harnu's.
  *
  * It rests on what 0.180.0 does and no document says (`contract/contract.ts`, the `trust-shows-*` pins).
  * So each time it is first asked about a folder nobody trusts, and unless every answer is the expected
- * one, nothing that writes starts.
+ * one, nothing that writes starts. That folder is a repository of its own and the question goes without
+ * the markers, so nothing above Harnu's data folder, such as a home folder under git, has a say in it.
  *
  * Between the answer and the start are a few milliseconds in which the operator could take the trust
  * away or replace the folder: that is not seen.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { access, realpath, writeFile } from 'node:fs/promises'
+import { access, realpath, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { AdapterContext, Posture, ServerSpec } from '../../../shared/agent-adapter'
 import type { CodexAsk } from './listing'
@@ -31,6 +32,8 @@ export interface TrustQuestion {
   posture: Posture | undefined
   /** `config/read` of the operator's own Codex for this folder. */
   config(): Promise<unknown>
+  /** The same with no project's settings in it. */
+  configOfUser(): Promise<unknown>
 }
 
 export interface FolderTrust {
@@ -72,6 +75,9 @@ const CANNOT_TELL =
 const UNREADABLE =
   "Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI's settings cannot be read. " +
   'Check its config.toml, then start the session again.'
+const PROJECT_UNREADABLE = (files: string[]): string =>
+  'Harnu could not find out whether Codex CLI trusts this folder, because Codex CLI cannot read the settings of a ' +
+  `project it trusts. Check ${files.join(' and ')}, then start the session again.`
 
 const PARTLY = (left: string[]): string =>
   'Codex CLI does not trust every .codex folder that counts here, so Harnu did not start a session that can write. ' +
@@ -86,6 +92,10 @@ class Unclear extends Error {
 /** The operator's settings have something Codex cannot read, or that is not what it should be. */
 class Unreadable extends Error {
   override name = 'Unreadable'
+  /** `files`: the projects' own that it can be, where it is not in the operator's. */
+  constructor(readonly files: string[] = []) {
+    super()
+  }
 }
 const unclear = (): Error => new Unclear('Codex gave an answer Harnu does not know.')
 
@@ -197,6 +207,7 @@ const ADD_TO_TRUST = / add (.+) as a trusted project in /
 type Trust = 'trusted' | 'untrusted' | 'unknown'
 
 interface Questions {
+  write(list: TrustList): Promise<void>
   read(cwd: string): Promise<unknown>
   says(cwd: string): Promise<Trust>
   unloaded(cwd: string, list: TrustList): Promise<Trust>
@@ -258,25 +269,50 @@ function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): 
     return named && isAbsolute(named) ? named : cwd
   }
 
-  return { read, says, unloaded, saved, project }
-}
-
-/** The nearest folder, from this one up, that has one of these in it. */
-async function markedFrom(folder: string, markers: string[]): Promise<string | null> {
-  for (let at = folder; ; at = dirname(at)) {
-    for (const marker of markers) {
-      const here = await access(resolve(at, marker)).then(
-        () => true,
-        () => false
-      )
-      if (here) return at
-    }
-    if (dirname(at) === at) return null
-  }
+  return { write, read, says, unloaded, saved, project }
 }
 
 /** Codex's own markers, when the operator names none. */
 const GIT = ['.git']
+
+/** This folder and those above it, the nearest first. */
+function* upFrom(folder: string): Generator<string> {
+  for (let at = folder; ; at = dirname(at)) {
+    yield at
+    if (dirname(at) === at) return
+  }
+}
+
+const exists = (path: string): Promise<boolean> =>
+  access(path).then(
+    () => true,
+    () => false
+  )
+
+/** The nearest folder, from this one up, that has one of these in it. */
+async function markedFrom(folder: string, markers: string[]): Promise<string | null> {
+  for (const at of upFrom(folder)) {
+    for (const marker of markers) {
+      const path = resolve(at, marker)
+      if (!(await exists(path))) continue
+      // Codex saves nothing for a `.git` folder without a HEAD: it is no repository.
+      const folderOfGit = marker === '.git' && (await stat(path)).isDirectory()
+      if (!folderOfGit || (await exists(join(path, 'HEAD')))) return at
+    }
+  }
+  return null
+}
+
+/** The projects' settings files, from this folder up, that `message` can be about. */
+async function projectFiles(folder: string, message: string): Promise<string[]> {
+  const files: string[] = []
+  for (const at of upFrom(folder)) {
+    const file = join(at, '.codex', 'config.toml')
+    if (await exists(file)) files.push(file)
+  }
+  const named = files.filter((file) => message.includes(file))
+  return named.length > 0 ? named : files
+}
 
 /** The folders of these whose `.codex` the operator's Codex does not count: it is its own home. */
 async function codexHomes(layers: ProjectLayer[], operators: unknown): Promise<string[]> {
@@ -316,7 +352,7 @@ async function verdict(
 ): Promise<string | undefined> {
   const { cwd, list } = o
   const layers = projectLayers(await to.read(cwd))
-  const homes = o.markers ? await codexHomes(layers, o.operators) : []
+  const homes = await codexHomes(layers, o.operators)
   const left = layers.filter(({ folder, why }) => why !== null && !homes.includes(folder ?? ''))
   const leftOut = (): string[] => {
     const folders = left.flatMap(({ folder }) => folder ?? [])
@@ -355,10 +391,10 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
   /** The questions that run, each until its server and its folder are gone. */
   const running = new Set<{ end: AbortController; gone: Promise<void> }>()
 
-  /** Run `use` against a second Codex that has the operator's list and markers. */
+  /** Run `use` against a second Codex that has the operator's list, and the markers each question is given. */
   async function withSecond<T>(
-    { list, markers }: { list: TrustList; markers: string[] | undefined },
-    use: (to: Questions, write: (list: TrustList) => Promise<void>, control: string) => Promise<T>
+    list: TrustList,
+    use: (to: (markers: string[] | undefined) => Questions, control: string) => Promise<T>
   ): Promise<T> {
     const host = deps.host()
     if (!host) throw unclear()
@@ -367,11 +403,10 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
     const root = join(codexSocketDir(host.dataDir), name)
     const [codexHome, home, control] = ['codex', 'home', 'control'].map((d) => join(root, d))
     const file = join(codexHome, 'config.toml')
-    const write = (l: TrustList): Promise<void> => writeFile(file, configOf(l, markers))
     const end = new AbortController()
     const spec = (socketPath: string): ServerSpec => {
       const key = `${CODEX_PROVIDER_ID}:${name}`
-      const base = codexServerSpec({ bin, key, cwd: home, socketPath })
+      const base = codexServerSpec({ bin, key, cwd: control, socketPath })
       const env = { HOME: home, CODEX_HOME: codexHome }
       return { ...base, process: { ...base.process, env }, ownEnv: true }
     }
@@ -380,13 +415,18 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
       for (const dir of [codexHome, home, join(control, '.git'), join(control, '.codex')]) {
         mkdirSync(dir, { recursive: true, mode: 0o700 })
       }
-      writeFileSync(file, configOf(list, markers), { mode: 0o600 })
+      // Without a HEAD Codex would go by a repository above it, such as a home folder under git.
+      writeFileSync(join(control, '.git', 'HEAD'), 'ref: refs/heads/main\n', { mode: 0o600 })
+      writeFileSync(file, configOf(list, undefined), { mode: 0o600 })
     } catch (err) {
       rmSync(root, { recursive: true, force: true })
       throw err
     }
     const loan = deps.lend({ host, holder: 'trust', spec, signal: end.signal }, async (ask) =>
-      use(questionsTo(ask, write), write, await realpath(control))
+      use(
+        (markers) => questionsTo(ask, (l) => writeFile(file, configOf(l, markers))),
+        await realpath(control)
+      )
     )
     const one = {
       end,
@@ -400,11 +440,18 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
     return loan.answer
   }
 
-  async function check({ cwd, posture, config }: TrustQuestion): Promise<string | undefined> {
+  async function check(question: TrustQuestion): Promise<string | undefined> {
+    const { cwd, posture } = question
     if (posture === 'read-only') return undefined
-    const operators = await config().catch((err: unknown) => {
-      // It answered: a line it cannot read. Asking again would not help.
-      throw err instanceof CodexRpcError && err.code === 'RPC_ERROR' ? new Unreadable() : err
+    const operators = await question.config().catch(async (err: unknown) => {
+      if (!(err instanceof CodexRpcError && err.code === 'RPC_ERROR')) throw err
+      // It answered: a line it cannot read. Asking again would not help. Without the project it can say
+      // whether that is in the operator's own file.
+      const inProject = await question.configOfUser().then(
+        () => true,
+        () => false
+      )
+      throw new Unreadable(inProject ? await projectFiles(await realpath(cwd), err.message) : [])
     })
     const how = writes(posture, operators)
     if (how === 'never') return undefined
@@ -413,10 +460,11 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
     const folder = await realpath(cwd)
     // In git Codex goes by the repository, whatever the markers.
     const markers = (await markedFrom(folder, GIT)) === null ? own : undefined
-    const stop = await withSecond({ list, markers }, async (to, write, control) => {
-      if (!(await expected(to, control))) return NO_METHOD
-      await write(list)
-      return verdict(to, { cwd: folder, list, operators, markers, always: how === 'always' })
+    const stop = await withSecond(list, async (to, control) => {
+      if (!(await expected(to(undefined), control))) return NO_METHOD
+      const ofFolder = to(markers)
+      await ofFolder.write(list)
+      return verdict(ofFolder, { cwd: folder, list, operators, markers, always: how === 'always' })
     })
     if (stop === undefined && (await realpath(cwd)) !== folder) throw unclear()
     return stop
@@ -428,7 +476,8 @@ export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
         // Its message can name the operator's folders or quote their config.
         const what = err instanceof CodexRpcError ? err.code : (err as Error).name
         deps.host()?.log.warn(`[codex] could not tell whether a folder is trusted (${what})`)
-        return err instanceof Unreadable ? UNREADABLE : CANNOT_TELL
+        if (!(err instanceof Unreadable)) return CANNOT_TELL
+        return err.files.length > 0 ? PROJECT_UNREADABLE(err.files) : UNREADABLE
       })
       if (stop !== undefined) throw new Error(stop)
     },
