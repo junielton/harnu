@@ -24,6 +24,7 @@
  * the labels here are the persisted vocabulary.
  */
 
+import { createHash } from 'node:crypto'
 import * as path from 'node:path'
 import { isChainParticipant } from '../transcript-truth'
 import { cutText, type TranscriptFacts } from './digest-transcript'
@@ -294,6 +295,59 @@ export function digestWorth(
   return session.answered ? 'brief' : null
 }
 
+// ---- The one entry of a brief page (capture gaps S-2) -------------------------
+
+/** The line a digest entry opens with, under its title. */
+const ENTRY_HEADER = /^_Session `[0-9a-f]+`.* · auto-digest · evidence: /
+
+/**
+ * The last line of a brief entry: what it was written from, and a sum of its own text. A markdown
+ * link definition, so no reader draws it.
+ */
+const BRIEF_STAMP = /^\[harnu-brief\]: <> "([0-9a-f]{8})\.([0-9a-f]{8})"$/
+
+const sumOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 8)
+
+/** What a brief entry is written from: another value means the session has something new. */
+export function briefSource(facts: TranscriptFacts): string {
+  return sumOf(JSON.stringify([facts.userTurns, facts.lastAssistantText, facts.asked]))
+}
+
+export interface BriefPage {
+  /** What the newest entry was written from; null when its stamp is gone. */
+  from: string | null
+  /** The page holds a full entry too. */
+  full: boolean
+  /** The page above its newest entry, when that one is still as Harnu wrote it; null otherwise. */
+  before: string | null
+}
+
+/** A session's brief page, and its name; null when it was rolled into `archive/`. */
+export interface HeldBrief extends BriefPage {
+  page: string | null
+}
+
+/** Reads a digest page, or a brief entry before it is written, as far as rewriting it needs. */
+export function readBriefPage(content: string): BriefPage {
+  const lines = content.replace(/\r\n/g, '\n').split('\n')
+  const heads = lines.flatMap((l, i) => (ENTRY_HEADER.test(l) ? [i] : []))
+  const full = heads.some((i) => !lines[i]!.includes(' · brief · '))
+  const head = heads.at(-1) ?? lines.length
+  const at = lines.findIndex((l, i) => i > head && BRIEF_STAMP.test(l))
+  if (at === -1) return { from: null, full, before: null }
+  const [, from, text] = BRIEF_STAMP.exec(lines[at]!)!
+  // The entry starts at its title, and only its provenance line may follow its stamp.
+  const start = head - 2
+  const after = lines.slice(at + 1).filter((l) => l.trim() !== '')
+  const written =
+    start >= 0 &&
+    lines[start]!.startsWith('# ') &&
+    sumOf(lines.slice(start, at).join('\n').trim()) === text &&
+    after.length <= 1 &&
+    after.every((l) => l.startsWith('> provenance: '))
+  return { from: from!, full, before: written ? lines.slice(0, start).join('\n') : null }
+}
+
 /**
  * Whether a session committed, by what its git can say. A git call stands in only where the commit
  * cannot be read: no repository, no folder, no branch. `not-found` was read and holds none.
@@ -396,7 +450,8 @@ export function planDigest(input: DigestPlanInput): DigestPlan {
   const relevance = committed ? 'commits' : brief ? 'answer' : 'turns'
 
   const head = git.kind === 'repo' ? git.head : null
-  if (last && head === last.head && userTurns === last.userTurns && brief === !!last.brief) {
+  // A brief entry is compared with what its page holds, not with this memory of the last one.
+  if (!brief && last && !last.brief && head === last.head && userTurns === last.userTurns) {
     return { action: 'skip', reason: 'unchanged' }
   }
 
@@ -646,7 +701,9 @@ export function renderDigest(raw: DigestRenderInput): string {
     cut()
     out = assemble()
   }
-  return out
+  if (!input.plan.brief) return out
+  // Summed from the facts as read, which is what a later read compares with.
+  return `${out}\n[harnu-brief]: <> "${briefSource(raw.facts)}.${sumOf(out.trim())}"\n`
 }
 
 // ---- The memory-root guard (S-3) --------------------------------------------

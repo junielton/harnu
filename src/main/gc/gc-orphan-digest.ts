@@ -9,11 +9,13 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import {
   DIGEST_GATE,
+  briefSource,
   digestWorth,
   type DigestRefusal,
   type DigestSource,
   type DigestWorth,
-  type HasDigest
+  type HasDigest,
+  type HeldBrief
 } from '../mcp/digest-core'
 import { readTranscriptFacts } from '../mcp/digest-io'
 import { gitWindows } from '../mcp/digest-transcript'
@@ -110,6 +112,8 @@ export interface OrphanDigestDeps {
   inspect(file: OrphanSessionFile): Promise<SessionInfo>
   /** What `home`'s memory holds of the session: a digest, only a brief page, or nothing. */
   hasDigest(home: string, sessionId: string): Promise<HasDigest>
+  /** The session's brief page. Absent: a brief page is taken to tell the session as it is. */
+  heldBrief?(home: string, sessionId: string): Promise<HeldBrief | null>
   /**
    * Why a session gets no digest (its folder's switch), so that the gather asks for none and can
    * say so. The digest write refuses on its own either way.
@@ -149,6 +153,8 @@ export interface SessionInfo {
   /** A git call that could make a commit, and a typed prompt with its answer. */
   ranGit?: boolean
   answered?: boolean
+  /** What a brief entry would be written from now. */
+  source?: string
   /** The session's last activity; absent or null when the transcript does not say. */
   lastAt?: string | null
 }
@@ -159,6 +165,7 @@ interface Pending {
   branch: string | null
   home: string
   worth: DigestWorth
+  source: string | undefined
 }
 
 /**
@@ -184,9 +191,19 @@ export async function digestOrphans(
   }))
   const pending: Pending[] = []
   // Done is holding the page the session is worth: a brief page is none for a full session.
-  const has = async (home: string, sessionId: string, worth: DigestWorth): Promise<boolean> => {
+  // A brief page is the one due only while it tells the session as it is.
+  const has = async (
+    home: string,
+    sessionId: string,
+    worth: DigestWorth,
+    source: string | undefined
+  ): Promise<boolean> => {
     const page = await deps.hasDigest(home, sessionId).catch(() => false as const)
-    return worth === 'brief' ? page !== false : page === true
+    if (page === true) return true
+    if (page !== 'brief' || worth !== 'brief') return false
+    if (!deps.heldBrief) return true
+    const held = await deps.heldBrief(home, sessionId).catch(() => null)
+    return !!held && (held.full || held.from === source)
   }
 
   for (const [i, row] of rows.entries()) {
@@ -206,7 +223,7 @@ export async function digestOrphans(
       } catch {
         continue
       }
-      const { userTurns, answered, gitBranch: branch } = info
+      const { userTurns, answered, gitBranch: branch, source } = info
       const guess = (): DigestWorth | null =>
         digestWorth(
           { committed: !!info.ranGit, userTurns, answered },
@@ -226,7 +243,7 @@ export async function digestOrphans(
       if (!worth) continue
       row.total++
       if (!row.home) continue
-      if (await has(row.home, file.sessionId, worth)) {
+      if (await has(row.home, file.sessionId, worth, source)) {
         row.done++
         continue
       }
@@ -234,7 +251,7 @@ export async function digestOrphans(
         .refusal?.({ folder: row.item.folder, ownerRepo: row.home, lastAt: info.lastAt ?? null })
         .catch(() => null)
       if (why) row.refused = { why, sessions: (row.refused?.sessions ?? 0) + 1 }
-      else pending.push({ row: i, file, branch, home: row.home, worth })
+      else pending.push({ row: i, file, branch, home: row.home, worth, source })
     }
   }
 
@@ -259,7 +276,7 @@ export async function digestOrphans(
         console.warn('[gc] orphan digest failed', err instanceof Error ? err.message : err)
       }
       // The engine skips quietly (an unsafe root, a refused write), so the file is the truth.
-      if (await has(p.home, p.file.sessionId, p.worth)) rows[p.row]!.done++
+      if (await has(p.home, p.file.sessionId, p.worth, p.source)) rows[p.row]!.done++
     }
   }
 
@@ -341,7 +358,8 @@ export async function inspectOrphanTranscript(file: OrphanSessionFile): Promise<
   }
   const { userTurns, answered, lastAt } = facts
   const ranGit = gitWindows(facts, Date.now()).length > 0
-  const answer = { userTurns, gitBranch, ranGit, answered, lastAt }
+  const source = briefSource(facts)
+  const answer = { userTurns, gitBranch, ranGit, answered, source, lastAt }
   if (inspected.size >= INSPECTED_MAX) inspected.clear()
   inspected.set(key, answer)
   return answer
