@@ -6,6 +6,11 @@
 //
 //   node scripts/memory-query-speed.mjs --check [--pages 3600] [--large 8100] [--idle 2000]
 //     [--rounds 5] [--runs 3]
+//   node scripts/memory-query-speed.mjs --sets [--pages 3600] [--large 8100] [--runs 7]
+//
+// `--sets` judges nothing: it times a query alone and with five phrasings on two sets of pages, one
+// where every page holds a word of every search (the worst case) and one where words are spread as
+// in ordinary writing.
 //
 // A warm time and a stall are judged by their median over the rounds, so that one slow spell of a
 // busy machine fails nothing by itself. Each case runs in a process of its own, with a heap limit. Run it on a quiet machine: the times
@@ -176,6 +181,70 @@ function writeMemory(dir, pages) {
   writeFileSync(path.join(dir, 'decisions.md'), decisions)
 }
 
+// ---- Words spread as in ordinary writing ------------------------------------
+
+/** On nearly every page, as in any prose. */
+const EVERYWHERE =
+  'the a of and to is it in on for with that this we was are be as at by not or from has have can will when which if but its they our one all new so'.split(
+    ' '
+  )
+const SYLLABLES = 'ba ce di fo gu la me ni po ru sa te vi zo kan lor min pel'.split(' ')
+/** Invented words: the word `n` is the same in every run. */
+const invented = (n) =>
+  SYLLABLES[n % 18] + SYLLABLES[Math.floor(n / 18) % 18] + SYLLABLES[Math.floor(n / 324) % 18]
+/** Each subject has words of its own, {@link SUBJECT_WORDS} in a row. */
+const SUBJECTS = 70
+const SUBJECT_WORDS = 80
+const wordOf = (subject, at) => invented(subject * SUBJECT_WORDS + at)
+
+/**
+ * A page about three subjects: half of it the words every page holds, a third its subjects' words,
+ * the first of each far above the last, and the rest words of any subject.
+ */
+function spreadPage(i, pages) {
+  const r = rng(i * 7919 + 13)
+  const subjects = [i % SUBJECTS, Math.floor(r() * SUBJECTS), Math.floor(r() * SUBJECTS)]
+  const early = (size) => Math.floor(size ** r()) - 1
+  const word = () => {
+    const roll = r()
+    if (roll < 0.5) return EVERYWHERE[early(EVERYWHERE.length)]
+    if (roll < 0.85) return wordOf(subjects[Math.floor(r() * 3)], early(SUBJECT_WORDS))
+    return invented(early(SUBJECTS * SUBJECT_WORDS))
+  }
+  let out =
+    `# ${wordOf(subjects[0], 0)} ${wordOf(subjects[0], 1)} ${i}\n\n` +
+    `See [[sessions/${stem((i + 1) % pages)}]] and [[decisions]].\n\n`
+  while (Buffer.byteLength(out) < PAGE_BYTES) {
+    let s = Array.from({ length: 6 + Math.floor(r() * 12) }, word).join(' ')
+    s = s[0].toUpperCase() + s.slice(1) + '.'
+    out += r() < 0.08 ? `\n## ${s}\n\n` : s + (r() < 0.6 ? '\n' : ' ')
+  }
+  return out
+}
+
+function writeSpread(dir, pages) {
+  if (pages > PAGES_MAX) throw new Error(`at most ${PAGES_MAX} pages`)
+  mkdirSync(path.join(dir, 'sessions'), { recursive: true })
+  for (let i = 0; i < pages; i++) {
+    writeFileSync(path.join(dir, 'sessions', `${stem(i)}.md`), spreadPage(i, pages))
+  }
+}
+
+/** A question as asked, then five lines of key words, as an agent sends them. */
+const SPREAD_PHRASED = [3, 29, 51].map((subject) => {
+  const words = (...at) => at.map((each) => wordOf(subject, each)).join(' ')
+  return {
+    query: `why does the ${words(2)} ${words(5)} fail when we ${words(9)} it`,
+    also: [
+      words(2, 5, 9, 14),
+      words(3, 5, 11, 20),
+      words(2, 7, 9, 31),
+      `${words(5)} ${words(9)} with the ${words(17)}`,
+      words(1, 4, 14, 23)
+    ]
+  }
+})
+
 // ---- The two searches -------------------------------------------------------
 
 async function bundle(tree, outfile, entry) {
@@ -249,12 +318,14 @@ async function timed(run) {
     stall = Math.max(stall, now - last)
     last = now
   }, 1)
+  const used = process.cpuUsage()
   const started = performance.now()
   const answer = await run()
   const ms = performance.now() - started
+  const { user, system } = process.cpuUsage(used)
   stall = Math.max(stall, performance.now() - last)
   clearInterval(beat)
-  return { ms, stall, answer }
+  return { ms, cpu: (user + system) / 1000, stall, answer }
 }
 
 const ask = (app, dir, query, also) =>
@@ -267,6 +338,28 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
   const today = await load('today')
   const now = await load('now')
   const out = {}
+
+  if (mode === 'worst' || mode === 'spread') {
+    const [dir] = dirs
+    const phrased = mode === 'worst' ? PHRASED : SPREAD_PHRASED
+    await ask(now, dir, phrased[0].query)
+    out.cases = []
+    for (const { query, also } of phrased) {
+      const of = { alone: [], five: [] }
+      for (let i = 0; i < runs; i++) {
+        of.alone.push(await timed(() => ask(now, dir, query)))
+        of.five.push(await timed(() => ask(now, dir, query, also)))
+      }
+      const summed = (list) => ({
+        ms: median(list.map((run) => run.ms)),
+        cpu: median(list.map((run) => run.cpu)),
+        stall: Math.max(...list.map((run) => run.stall))
+      })
+      out.cases.push({ query, alone: summed(of.alone), five: summed(of.five) })
+    }
+    out.load = loadavg()[0]
+    return out
+  }
 
   if (mode === 'today') {
     const [dir] = dirs
@@ -387,6 +480,28 @@ const ms = (values) => [values].flat().map((v) => Math.round(v))
 const named = (query) => (query.length > 40 ? `${query.slice(0, 37)}...` : query)
 const mb = (use) => `heap+buffers +${use.kept.toFixed(1)} MB, RSS +${use.rss.toFixed(1)} MB`
 
+/** The two sets side by side, at both sizes. */
+function sets(dir, sizes, times) {
+  for (const pages of sizes) {
+    for (const [mode, write] of [
+      ['worst', writeMemory],
+      ['spread', writeSpread]
+    ]) {
+      const memoryDir = path.join(dir, `${mode}-${pages}`)
+      write(memoryDir, pages)
+      const run = spawn(dir, mode, times, memoryDir)
+      console.log(`\n${pages} pages, ${mode} set, load ${run.load.toFixed(1)}`)
+      console.log('  wall / CPU ms, longest stall ms: the query alone | with five in `also`')
+      for (const { query, alone, five } of run.cases) {
+        const cell = ({ ms, cpu, stall }) =>
+          [ms, cpu, stall].map((v) => String(Math.round(v)).padStart(5)).join(' /')
+        console.log(`  ${cell(alone)}  |${cell(five)}  ${named(query)}`)
+      }
+      rmSync(memoryDir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  }
+}
+
 async function main(args) {
   const number = (flag, fallback) => {
     const at = args.indexOf(flag)
@@ -395,7 +510,7 @@ async function main(args) {
   const check = args.includes('--check')
   const sizes = [number('--pages', 3600), number('--large', 8100)]
   const idle = number('--idle', 2000)
-  const runs = number('--runs', 3)
+  const runs = number('--runs', args.includes('--sets') ? 7 : 3)
   const rounds = number('--rounds', 5)
   const times = { runs, rounds, idle }
   const dir = mkdtempSync(path.join(tmpdir(), 'memory-query-speed-'))
@@ -411,6 +526,10 @@ async function main(args) {
     console.log(`load ${loadavg()[0].toFixed(1)} at the start`)
     mkdirSync(path.join(dir, 'home'))
     await bundleBoth(dir)
+    if (args.includes('--sets')) {
+      sets(dir, sizes, times)
+      return
+    }
     const memories = sizes.map((pages, i) => {
       const memoryDir = path.join(dir, `m${i}`)
       writeMemory(memoryDir, pages)
