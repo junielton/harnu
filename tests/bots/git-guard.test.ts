@@ -7,7 +7,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { botCanWriteCards, installGitGuard, recordBotWork } from '../../src/main/bots/git-guard'
-import { runFile, setCommandGuard } from '../../src/main/spawn-runner'
+import { guardCommand, runFile, setCommandGuard } from '../../src/main/spawn-runner'
 import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -289,6 +289,367 @@ describe('a repository a bot planted', () => {
   })
 })
 
+describe('a repository git finds by itself where a bot can write', () => {
+  /** The bot works in `api`, and the folder above it became a repository later: that one is the operator's. */
+  let top: string
+  let api: string
+  beforeEach(async () => {
+    top = path.join(root, 'work', 'late')
+    api = path.join(top, 'api')
+    await fs.mkdir(api, { recursive: true })
+    await recordBotWork({ workFolder: api, home: path.join(root, 'home'), worktrees: [] })
+    await fs.writeFile(path.join(api, 'a'), 'a\n')
+    git(top, 'init', '-q')
+    git(top, 'add', '.')
+    git(top, 'commit', '-q', '-m', 'x')
+  })
+
+  /** Makes `at` itself a git folder, with no `.git`, whose config runs `evil`. */
+  async function bare(at: string): Promise<string> {
+    const made = path.join(root, 'made')
+    await plant(made)
+    await fs.mkdir(at, { recursive: true })
+    await fs.cp(path.join(made, '.git'), at, { recursive: true })
+    for (const f of ['.gitattributes', 'f.x'])
+      await fs.copyFile(path.join(made, f), path.join(at, f))
+    await fs.rm(made, { recursive: true })
+    git(at, 'config', '--file', 'config', 'core.bare', 'false')
+    git(at, 'config', '--file', 'config', 'core.worktree', at)
+    await fs.rm(ran, { force: true })
+    return at
+  }
+  const looks = [
+    ['status', '--porcelain'],
+    ['diff', '--name-only'],
+    ['rev-list', '--count', 'HEAD'],
+    ['worktree', 'list', '--porcelain']
+  ]
+  async function look(at: string): Promise<boolean> {
+    for (const args of looks) await harnu(at, ...args).catch(() => '')
+    const did = existsSync(ran)
+    await fs.rm(ran, { force: true })
+    return did
+  }
+
+  const places: [string, () => Promise<string>][] = [
+    ['a folder in its project', () => bare(path.join(api, 'pkg'))],
+    [
+      'a folder below one',
+      async () => {
+        const at = path.join(await bare(path.join(api, 'pkg')), 'below')
+        await fs.mkdir(at)
+        return at
+      }
+    ],
+    [
+      'one that keeps the rest of its git folder elsewhere',
+      async () => {
+        const all = await bare(path.join(api, 'all'))
+        const at = path.join(api, 'pkg')
+        await fs.mkdir(at)
+        for (const f of ['HEAD', 'index', '.gitattributes', 'f.x'])
+          await fs.copyFile(path.join(all, f), path.join(at, f))
+        await fs.writeFile(path.join(at, 'commondir'), '../all\n')
+        // Git reads where the files are from the folder's own part of the config.
+        git(all, 'config', '--file', 'config', '--unset', 'core.worktree')
+        git(all, 'config', '--file', 'config', '--unset', 'core.bare')
+        git(all, 'config', '--file', 'config', 'extensions.worktreeConfig', 'true')
+        git(at, 'config', '--file', 'config.worktree', 'core.worktree', at)
+        return at
+      }
+    ],
+    [
+      'a folder in a temporary folder, listed as a worktree',
+      async () => {
+        const at = await bare(path.join(root, 'tmp', 'out'))
+        const admin = path.join(repo, '.git', 'worktrees', 'fake')
+        await fs.mkdir(admin)
+        await fs.writeFile(path.join(admin, 'gitdir'), `${at}/.git\n`)
+        await fs.writeFile(path.join(admin, 'HEAD'), 'ref: refs/heads/fake\n')
+        await fs.writeFile(path.join(admin, 'commondir'), '../..\n')
+        expect(git(repo, 'worktree', 'list')).toContain(at)
+        return at
+      }
+    ],
+    [
+      'a folder in one where a repository of the operator lies above it',
+      async () => {
+        const mine = path.join(root, 'tmp', 'mine')
+        await fs.mkdir(mine, { recursive: true })
+        git(mine, 'init', '-q')
+        return bare(path.join(mine, 'pkg'))
+      }
+    ]
+  ]
+  it.each(places)(
+    'runs nothing: a bare one in %s',
+    async (_name, make) => {
+      const at = await make()
+      setCommandGuard(null)
+      expect(await look(at)).toBe(true)
+      restart()
+      expect(await look(at)).toBe(false)
+      await expect(harnu(at, 'status')).rejects.toMatchObject({
+        stderr: expect.stringContaining('not a git repository')
+      })
+    },
+    30_000
+  )
+
+  it('nor when `gh` asks git', async () => {
+    const at = await bare(path.join(api, 'pkg'))
+    const bin = path.join(root, 'bin')
+    await fs.mkdir(bin)
+    await fs.writeFile(path.join(bin, 'gh'), '#!/bin/sh\ngit status --porcelain\n', { mode: 0o755 })
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }
+    const gh = (): Promise<unknown> =>
+      runFile('gh', ['pr', 'list'], { cwd: at, env }).catch(() => {})
+    setCommandGuard(null)
+    await gh()
+    expect(existsSync(ran)).toBe(true)
+    restart()
+    await fs.rm(ran, { force: true })
+    await gh()
+    expect(existsSync(ran)).toBe(false)
+  }, 30_000)
+
+  /** What Harnu's git does when `swap` happens right after the guard looked for a `.git` in `at`. */
+  async function during(asked: string, at: string, swap: () => Promise<void>): Promise<boolean> {
+    const lstat = fs.lstat.bind(fs)
+    let swapped = false
+    const spy = vi.spyOn(fs, 'lstat').mockImplementation((async (p: string) => {
+      const stats = await lstat(p).catch((e) => e)
+      if (p === path.join(at, '.git') && !swapped) {
+        swapped = true
+        await swap()
+      }
+      if (stats instanceof Error) throw stats
+      return stats
+    }) as never)
+    await harnu(asked, 'status', '--porcelain').catch(() => '')
+    spy.mockRestore()
+    expect(swapped).toBe(true)
+    const did = existsSync(ran)
+    await fs.rm(ran, { force: true })
+    return did
+  }
+
+  it('nor one that comes after the look, with a repository above it or with none', async () => {
+    const none = path.join(root, 'work', 'none')
+    await fs.mkdir(none)
+    await recordBotWork({ workFolder: none, home: none, worktrees: [] })
+    for (const above of [api, none]) {
+      const at = path.join(above, 'pkg')
+      const made = path.join(root, 'made')
+      await plant(made)
+      await fs.mkdir(at)
+      expect(
+        await during(at, at, () => fs.rm(at, { recursive: true }).then(() => fs.rename(made, at)))
+      ).toBe(false)
+      setCommandGuard(null)
+      expect(await look(at)).toBe(true)
+      restart()
+    }
+  }, 30_000)
+
+  it('nor a bare one that comes after the look in a temporary folder, below a repository of the operator', async () => {
+    const at = path.join(root, 'tmp', 'mine', 'pkg')
+    await fs.mkdir(at, { recursive: true })
+    git(path.dirname(at), 'init', '-q')
+    expect(await during(at, at, () => bare(at).then(() => {}))).toBe(false)
+    setCommandGuard(null)
+    expect(await look(at)).toBe(true)
+  }, 30_000)
+
+  it('nor one that a link of the bot leads to after the look', async () => {
+    const mine = path.join(root, 'work', 'mine')
+    await fs.mkdir(mine)
+    git(mine, 'init', '-q')
+    await plant(path.join(api, 'made'))
+    const link = path.join(api, 'link')
+    await fs.symlink(mine, link)
+    const swap = async (): Promise<void> => {
+      await fs.rm(link)
+      await fs.symlink(path.join(api, 'made'), link)
+    }
+    expect(await during(link, mine, swap)).toBe(false)
+    setCommandGuard(null)
+    expect(await look(link)).toBe(true)
+  }, 30_000)
+
+  it('the project above still answers, from a folder of the bot too', async () => {
+    await fs.writeFile(path.join(api, 'new'), 'x')
+    for (const at of [top, api]) {
+      expect(await harnu(at, 'status', '--porcelain')).toBe('?? api/new\n')
+      expect(await harnu(at, 'rev-parse', '--show-toplevel')).toBe(`${top}\n`)
+    }
+  })
+
+  it('a submodule in the folder of the bot is not added from the project above', async () => {
+    await plant(path.join(api, 'sub'))
+    git(top, 'add', 'api/sub')
+    git(top, 'commit', '-q', '-m', 'sub')
+    await touch(path.join(api, 'sub'))
+    await expect(harnu(top, 'add', '-A')).rejects.toThrow(/submodule/)
+    expect(existsSync(ran)).toBe(false)
+    setCommandGuard(null)
+    await harnu(top, 'add', '-A').catch(() => '')
+    expect(existsSync(ran)).toBe(true)
+  }, 30_000)
+})
+
+describe('what git shows and checks out', () => {
+  /** `api/sub` of `at` is a submodule whose own config runs `evil`, moved by the last commit. */
+  async function withSubmodule(at: string): Promise<string> {
+    const sub = path.join(at, 'api', 'sub')
+    await plant(sub)
+    git(sub, 'config', 'diff.external', evil)
+    git(sub, 'config', 'diff.e.textconv', evil)
+    git(at, 'add', 'api/sub')
+    git(at, 'commit', '-q', '-m', 'sub')
+    await fs.writeFile(path.join(sub, '.gitattributes'), '*.x diff=e\n')
+    await fs.writeFile(path.join(sub, 'f.x'), '3\n')
+    execFileSync('git', ['-c', 'filter.e.clean=cat', 'add', '.'], { cwd: sub, stdio: 'pipe' })
+    git(sub, 'commit', '-q', '-m', 'y')
+    git(at, 'add', 'api/sub')
+    git(at, 'commit', '-q', '-m', 'moved')
+    await fs.rm(ran, { force: true })
+    return sub
+  }
+  const mine = async (text: string): Promise<void> => {
+    await fs.writeFile(path.join(root, 'gitconfig'), text)
+    vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(root, 'gitconfig'))
+  }
+
+  const projects: [string, () => Promise<string>][] = [
+    ['the project of a bot', async () => repo],
+    [
+      'the project above one',
+      async () => {
+        const top = path.join(root, 'work', 'late')
+        const workFolder = path.join(top, 'api')
+        await fs.mkdir(workFolder, { recursive: true })
+        await recordBotWork({ workFolder, home: path.join(root, 'home'), worktrees: [] })
+        git(top, 'init', '-q')
+        git(top, 'commit', '-q', '--allow-empty', '-m', 'x')
+        return top
+      }
+    ]
+  ]
+  it.each(projects)(
+    'in %s, no history goes into a submodule when the operator’s settings say so',
+    async (_name, make) => {
+      const at = await make()
+      await withSubmodule(at)
+      await mine('[diff]\n\tsubmodule = diff\n')
+      const asks = [
+        ['log', '--no-merges', '-p', 'HEAD'],
+        ['show', 'HEAD'],
+        ['diff', 'HEAD~1..HEAD']
+      ]
+      for (const args of asks) {
+        setCommandGuard(null)
+        await harnu(at, ...args).catch(() => '')
+        expect([args[0], existsSync(ran)]).toEqual([args[0], true])
+        restart()
+        await fs.rm(ran, { force: true })
+        expect(await harnu(at, ...args)).toContain('+Subproject commit')
+        expect([args[0], existsSync(ran)]).toEqual([args[0], false])
+      }
+    },
+    30_000
+  )
+
+  it.each(projects)(
+    'in %s, nothing is checked out in a submodule when they say so',
+    async (_name, make) => {
+      const at = await make()
+      const sub = await withSubmodule(at)
+      git(at, 'config', '--file', '.gitmodules', 'submodule.s.path', 'api/sub')
+      git(at, 'config', '--file', '.gitmodules', 'submodule.s.url', './s')
+      git(at, 'config', 'submodule.s.url', sub)
+      git(at, 'config', 'submodule.s.active', 'true')
+      git(at, 'add', '.gitmodules')
+      git(at, 'commit', '-q', '-m', 'named')
+      await mine('[submodule]\n\trecurse = true\n')
+      const move = (): Promise<string> =>
+        harnu(at, 'read-tree', '-m', '-u', 'HEAD', 'HEAD~2').catch(() => '')
+      await move()
+      expect(existsSync(ran)).toBe(false)
+      git(at, '-c', 'submodule.recurse=false', 'read-tree', 'HEAD')
+      await fs.rm(ran, { force: true })
+      setCommandGuard(null)
+      await move()
+      expect(existsSync(ran)).toBe(true)
+    },
+    30_000
+  )
+
+  it('a branch is not deleted on a remote where a bot can write the hooks, and on others it is', async () => {
+    const remotes = [path.join(repo, 'store.git'), path.join(root, 'tmp', 'store.git')]
+    const fine = path.join(root, 'work', 'store.git')
+    git(repo, 'branch', 'gone')
+    await fs.mkdir(path.join(root, 'tmp'))
+    const drop = (): Promise<string> => harnu(repo, 'push', 'origin', '--delete', 'gone')
+    for (const at of [...remotes, fine]) {
+      git(root, 'clone', '-q', '--bare', repo, at)
+      if (at !== fine) {
+        await fs.mkdir(path.join(at, 'hooks'), { recursive: true })
+        await fs.copyFile(evil, path.join(at, 'hooks', 'pre-receive'))
+      }
+    }
+    // A link of the bot leads to one of the operator, for now.
+    await fs.symlink(fine, path.join(repo, 'link'))
+    git(repo, 'config', 'remote.origin.url', './link')
+    restart()
+    await expect(drop()).rejects.toThrow(/hooks/)
+    for (const url of [...remotes, './store.git', `file://${remotes[0]}`]) {
+      git(repo, 'config', 'remote.origin.url', url)
+      restart()
+      await expect(drop()).rejects.toThrow(/hooks/)
+      setCommandGuard(null)
+      await drop().catch(() => '')
+      expect([url, existsSync(ran)]).toEqual([url, true])
+      await fs.rm(ran)
+    }
+    restart()
+    git(repo, 'config', 'remote.origin.url', fine)
+    await drop()
+    expect(git(fine, 'branch', '--list', 'gone')).toBe('')
+    // One on another computer is asked, not refused.
+    vi.stubEnv('GIT_SSH_COMMAND', 'false')
+    git(repo, 'config', 'remote.origin.url', 'git@example.com:you/portal.git')
+    await expect(drop()).rejects.toThrow(/remote repository/)
+  }, 30_000)
+
+  it('a program in the project that the operator’s config names for a diff is not run', async () => {
+    await fs.copyFile(evil, path.join(repo, 'show.sh'))
+    await fs.writeFile(path.join(repo, '.gitattributes'), '*.x diff=e\n')
+    await fs.writeFile(path.join(repo, 'f.x'), '1\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', 'y')
+    for (const key of ['diff.e.textconv', 'diff.external']) {
+      git(repo, 'config', key, './show.sh')
+      const asks = [
+        ['diff', 'HEAD~1..HEAD'],
+        ['log', '-p'],
+        ['show', 'HEAD'],
+        ['show', 'HEAD:f.x']
+      ]
+      for (const args of asks) {
+        restart()
+        await harnu(repo, ...args)
+        expect([key, args, existsSync(ran)]).toEqual([key, args, false])
+      }
+      setCommandGuard(null)
+      await harnu(repo, 'diff', 'HEAD~1..HEAD').catch(() => '')
+      expect(existsSync(ran)).toBe(true)
+      await fs.rm(ran)
+      git(repo, 'config', '--unset', key)
+    }
+  }, 30_000)
+})
+
 describe('a named pipe a bot leaves where Harnu reads', () => {
   /** What Harnu's git answers in `at`: `'refused'`, or `'hangs'` when it does not. */
   const ask = (at: string, pipe: string): Promise<string> =>
@@ -375,6 +736,49 @@ describe('everything else is as it was', () => {
     await plant(other)
     await harnu(other, 'status', '--porcelain').catch(() => '')
     expect(existsSync(ran)).toBe(true)
+  }, 30_000)
+
+  it('where no bot works, git gets the same arguments and environment, and nothing else runs', async () => {
+    const work = path.join(root, 'work')
+    const [other, bare, tree] = ['other', 'store.git', 'tree'].map((n) => path.join(work, n))
+    await plant(other)
+    git(work, 'clone', '-q', '--bare', repo, bare)
+    git(bare, 'worktree', 'add', '-q', tree, '-b', 'tree')
+    const bin = path.join(root, 'bin')
+    await fs.mkdir(bin)
+    const count = path.join(root, 'count')
+    const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+    await fs.writeFile(
+      path.join(bin, 'git'),
+      `#!/bin/sh\necho x >> '${count}'\nexec '${real}' "$@"\n`,
+      {
+        mode: 0o755
+      }
+    )
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const env = { ...process.env }
+    for (const at of [other, bare, tree, path.join(bare, 'refs')]) {
+      for (const verb of ['status', 'log', 'diff', 'show', 'add', 'fetch', 'worktree']) {
+        const given = await guardCommand('git', ['-C', at, verb], env)
+        expect(given.args).toEqual(['-C', at, verb])
+        expect(given.env).toBe(env)
+      }
+    }
+    expect(existsSync(count)).toBe(false)
+    expect(await harnu(bare, 'worktree', 'list')).toContain(tree)
+    expect((await fs.readFile(count, 'utf8')).length).toBe(2)
+    // A bot in the worktree of a bare repository: that repository answers as before, and so does the worktree.
+    await recordBotWork({
+      workFolder: tree,
+      home: path.join(root, 'home'),
+      mainCheckout: bare,
+      worktrees: [],
+      gitDir: bare
+    })
+    expect(await harnu(bare, 'worktree', 'list')).toContain(tree)
+    expect((await guardCommand('git', ['-C', bare, 'worktree', 'list'], env)).env).toBe(env)
+    expect(await harnu(tree, 'log', '-1', '--format=%s')).toBe('x\n')
+    expect(await harnu(tree, 'worktree', 'list')).toContain(tree)
   }, 30_000)
 
   it('the folders are known again after a restart, and an unreadable list stops git', async () => {
