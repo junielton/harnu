@@ -1346,6 +1346,9 @@ describe('a variable is followed only through the forms the reader names', () =>
     expect(
       none([
         'F=a.txt; sed -n 1,5p $F 2>/dev/null | grep -c walrus',
+        'F=src/*.ts; wc -l $F',
+        'for f in a.ts "b c.ts"\ndo\n  cat $f\ndone',
+        'F=a.txt; cat $F | head -3 || echo none',
         'export D=docs\ncat "$D/guide.md" # read it',
         'F=a.txt; LANG=C sort $F',
         'F=a.txt; echo "exit $?"; cat $F',
@@ -1395,7 +1398,7 @@ describe('a variable is followed only through the forms the reader names', () =>
         'F=a.log; if true; then ls; fi; cat $F',
         'F=a.log; for f in a; do F=b; done; cat $F',
         'F=a.log; ! ls; cat $F',
-        'F=src/*.ts; wc -l $F',
+        'F=src/*.ts; cat $F',
         'for f in src/*.ts; do head -2 "$f"; done',
         'echo $((1+2)); F=a.txt; cat $F',
         'i=0; ((i++)); F=a.txt; cat $F',
