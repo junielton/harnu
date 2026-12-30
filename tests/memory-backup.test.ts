@@ -555,6 +555,19 @@ describe('a backup file', () => {
     expect((await fs.readdir(root)).filter((n) => n.includes('bundle'))).toEqual(['memory.bundle'])
   })
 
+  it('knows a full disk by the words git has for it', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    vi.mocked(runFile).mockImplementation((command, args, opts) => {
+      if (args.includes('bundle')) {
+        const words = "fatal: sha1 file '<stdout>' write error. Out of diskspace"
+        return Promise.reject(new Error(words)) as ReturnType<typeof runFile>
+      }
+      return realRunFile(command, args, opts)
+    })
+    expect(await saveBackup(dir, backupFile(), PROJECT)).toEqual({ ok: false, why: 'disk-full' })
+  })
+
   it('names each file that is not in it', async () => {
     const { dir } = await newRepo()
     await memory(dir)
