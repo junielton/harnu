@@ -278,6 +278,21 @@ describe('what the stager leaves out', () => {
 })
 
 describe('what the stager reads', () => {
+  it('offers a candidate by the date of the digest, not by today', async () => {
+    write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
+    write(
+      path.join(memoryDir, 'decisions.md'),
+      decision('## Ends that day', 'e-aaaaaaaa · valid_from=2026-10-01 · expires=2026-11-02') +
+        '\n' +
+        decision('## Ended before', 'e-bbbbbbbb · valid_from=2026-10-01 · expires=2026-11-01')
+    )
+
+    const { input } = await stage()
+
+    expect(input.text).toContain('e-aaaaaaaa')
+    expect(input.text).not.toContain('e-bbbbbbbb')
+  })
+
   it('stages a digest with the transcript its stamp names and the live candidates', async () => {
     write(path.join(memoryDir, 'sessions', DIGEST), digest('store each note as a file'))
     write(
