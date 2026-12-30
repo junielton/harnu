@@ -12,6 +12,7 @@ import {
 import { scanFolders } from './claude-reader'
 import { lastInjection, type InjectionRecord } from './handoff-injection'
 import { claimMemoryAnnouncement } from './memory-announce'
+import { folderExists } from './memory-digest'
 import {
   SessionDigestsUnreadable,
   sessionDigestSetting,
@@ -339,6 +340,7 @@ function registerGlobalMemoryHandlers(): void {
 
 export function registerMemoryReadHandlers(): void {
   ipcMain.handle('memory:claimAnnouncement', () => claimMemoryAnnouncement())
+  ipcMain.handle('memory:folderExists', (_e, folder: string) => folderExists(folder))
   registerGlobalMemoryHandlers()
   ipcMain.handle('memory:sessionDigests:get', (_e, args: { folder: string }) =>
     readSessionDigests(args?.folder ?? '')
