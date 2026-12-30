@@ -25,7 +25,8 @@ messages from you** with:
   gets a **brief** digest when you typed a message and it was answered: the same page, with `brief`
   in its header line. A slash command and a `!` line are not messages, and automation runs get
   neither. A brief page holds one entry that tells the session as it is now: a new message or answer
-  rewrites it, on the page where it already is, even on a later day. Harnu does not rewrite a page
+  rewrites it, on the page where it already is, even on a later day, so
+  that page stays under its first day. Harnu does not rewrite a page
   that holds a full digest, and if you edited the entry by hand it keeps yours and adds the new one
   below. A brief page is not the session's digest: once the session has a commit or three messages,
   its next digest is a full one. It never changes `hot.md`, is not quoted

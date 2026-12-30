@@ -508,7 +508,10 @@ describe('a scan that finds nothing new', () => {
     await write(2, [asked({ turnOrigin: 'scheduled' }), ...ran, said('Nothing to commit.')])
     await write(3, [asked(), ...ran, said('Nothing to commit.')])
 
-    const engine = engineOver({ subagentTranscripts: async () => [] })
+    const engine = engineOver({
+      subagentTranscripts: async () => [],
+      heldBrief: (folder, id) => findBriefEntry(memoryDirFor(folder), id)
+    })
     const deps: OrphanDigestDeps = {
       ...realDeps(engine),
       sessionsOf: fsOrphanSessions(root),
