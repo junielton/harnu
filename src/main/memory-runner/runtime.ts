@@ -25,6 +25,7 @@ import {
   readyArchive,
   regenerateIndex,
   resolveMemoryLocation,
+  rewritePage,
   updateRollupPage,
   withPageFileLock
 } from '../mcp/memory-store'
@@ -582,7 +583,7 @@ async function completeSupersedes(memoryDir: string): Promise<void> {
       const content = await readOrNull(old.file)
       const next = content === null ? null : markPageSuperseded(content, fields.id, retracted)
       if (next === null) return
-      await atomicWriteFile(old.file, next, 0o644)
+      await rewritePage(memoryDir, old.file, next)
       marked = true
     })
   }
