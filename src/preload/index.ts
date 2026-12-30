@@ -183,6 +183,8 @@ import type {
   KeptCountResult,
   KeptForgetResult,
   LastInjectionResult,
+  MemoryChecksDismissResult,
+  MemoryChecksResult,
   MemoryGraphResult,
   MemoryPageResult,
   MemoryReadResult,
@@ -191,6 +193,7 @@ import type {
   SessionDigestsResult,
   WaitingRepo
 } from '../main/memory-ipc'
+import type { CheckRow } from '../main/memory-checks'
 import type { Accept } from '../main/memory-runner/proposals'
 import type {
   AcceptRemovalResult,
@@ -410,6 +413,7 @@ export type {
 // `DigestMeta` is the timeline row; `MemoryPaneData` the bundle.
 export type { MemoryReadResult, MemoryGraphResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
+export type { CheckList, CheckRow } from '../main/memory-checks'
 export type { SessionDigestsResult } from '../main/memory-ipc'
 export type {
   AcceptRemovalResult,
@@ -2251,6 +2255,19 @@ const api = {
     const handler = (): void => cb()
     ipcRenderer.on('memory:global:changed', handler)
     return () => ipcRenderer.removeListener('memory:global:changed', handler)
+  },
+  // Safe store S-10: what of a repository's memory needs a look, and the operator's Dismiss.
+  memoryChecks: (folder: string): Promise<MemoryChecksResult> =>
+    ipcRenderer.invoke('memory:checks:list', { folder }),
+  memoryChecksDismiss: (
+    folder: string,
+    flag: CheckRow['flag']
+  ): Promise<MemoryChecksDismissResult> =>
+    ipcRenderer.invoke('memory:checks:dismiss', { folder, flag }),
+  onMemoryChecksChanged: (cb: () => void): (() => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('memory:checks:changed', handler)
+    return () => ipcRenderer.removeListener('memory:checks:changed', handler)
   },
   /** A typed page or a digest of the repository's memory. */
   memoryPageRead: (folder: string, page: string): Promise<MemoryPageResult> =>

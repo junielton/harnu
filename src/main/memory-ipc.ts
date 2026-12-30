@@ -11,6 +11,8 @@ import {
 } from './user-projects'
 import { scanFolders } from './claude-reader'
 import { lastInjection, type InjectionRecord } from './handoff-injection'
+import { dismissMemoryFlag, memoryCheckList, type CheckList, type CheckRow } from './memory-checks'
+import { onMemoryNote } from './mcp/memory-write-note'
 import { claimMemoryAnnouncement } from './memory-announce'
 import { forgetKeptPrompts, keptPromptSessions } from './mcp/prompt-index'
 import { folderExists } from './memory-digest'
@@ -195,6 +197,10 @@ export type ProposalActionResult = ActionResult | { ok: false; code: MemoryDenyC
 export type MemoryGraphResult =
   { ok: true; data: MemoryGraph } | { ok: false; error: MemoryDenyCode | 'read-failed' }
 export type MemoryPageResult = { ok: true; content: string } | { ok: false }
+export type MemoryChecksResult =
+  { ok: true; data: CheckList } | { ok: false; code: MemoryDenyCode | 'read-failed' }
+export type MemoryChecksDismissResult =
+  { ok: true } | { ok: false; code: MemoryDenyCode | 'bad-args' | 'write-failed' }
 
 /** A repository with proposals waiting: one "Needs you" row. */
 export interface WaitingRepo {
@@ -237,12 +243,60 @@ async function readEvidencePage(memoryDir: string, page: string): Promise<Memory
 /** One lane call: the folder confined, then the repository's memory. */
 function onMemory<A extends { folder: string }, T>(
   channel: string,
-  work: (memoryDir: string, args: A) => Promise<T>
+  work: (memoryDir: string, args: A, checkout: string) => Promise<T>
 ): void {
   ipcMain.handle(channel, async (_e, args: A) => {
     const at = await confine(args?.folder)
     if (!at.ok) return at
-    return work((await resolveMemoryLocation(at.folder)).memoryDir, args)
+    const { memoryDir, checkout } = await resolveMemoryLocation(at.folder)
+    return work(memoryDir, args, checkout)
+  })
+}
+
+// ---- The checks of the "review" tab (safe store S-10) -------------------------
+
+const ENTRY_ID = /^e-[0-9a-f]{8}$/
+const CHECK_KINDS = new Set(['expired', 'code-gone', 'clash'])
+
+/** A flag as a row sent it back, or null when it is not one. */
+function asFlag(flag: unknown): CheckRow['flag'] | null {
+  const { entryId, kind, detail, other } = (flag ?? {}) as Record<string, unknown>
+  const id = (value: unknown): boolean => typeof value === 'string' && ENTRY_ID.test(value)
+  if (!id(entryId) || (other !== undefined && !id(other))) return null
+  if (typeof kind !== 'string' || !CHECK_KINDS.has(kind)) return null
+  if (typeof detail !== 'string' || detail.length > 1000) return null
+  return { entryId, kind, detail, other } as CheckRow['flag']
+}
+
+function registerCheckHandlers(): void {
+  onMemory('memory:checks:list', async (memoryDir, _a, checkout): Promise<MemoryChecksResult> => {
+    try {
+      return { ok: true, data: await memoryCheckList(memoryDir, checkout) }
+    } catch {
+      return { ok: false, code: 'read-failed' }
+    }
+  })
+  onMemory<{ folder: string; flag: unknown }, MemoryChecksDismissResult>(
+    'memory:checks:dismiss',
+    async (memoryDir, a) => {
+      const flag = asFlag(a.flag)
+      if (!flag) return { ok: false, code: 'bad-args' }
+      try {
+        await dismissMemoryFlag(memoryDir, flag)
+      } catch (err) {
+        console.warn('[memory] could not dismiss a flag:', (err as Error).message)
+        return { ok: false, code: 'write-failed' }
+      }
+      return { ok: true }
+    }
+  )
+  // A write of Harnu's to any memory: an open pane asks again.
+  onMemoryNote({
+    written: () => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send('memory:checks:changed')
+      }
+    }
   })
 }
 
@@ -414,6 +468,7 @@ export function registerMemoryReadHandlers(): void {
   ipcMain.handle('memory:claimAnnouncement', () => claimMemoryAnnouncement())
   ipcMain.handle('memory:folderExists', (_e, folder: string) => folderExists(folder))
   registerGlobalMemoryHandlers()
+  registerCheckHandlers()
   ipcMain.handle('memory:sessionDigests:get', (_e, args: { folder: string }) =>
     readSessionDigests(args?.folder ?? '')
   )
