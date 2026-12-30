@@ -975,3 +975,60 @@ describe.skipIf(process.platform === 'win32')('a path that would reorder its lin
     expect(checkRows(w)[0].text()).not.toContain('\u202E')
   })
 })
+
+// ---- Closing points -----------------------------------------------------------
+
+describe('the last of the list', () => {
+  it('leaves the focus on the line when the only entry is gone', async () => {
+    await decisionsPage(SEEDS.gone, SEEDS.fine)
+    const w = await review()
+    await openList(w)
+    expect(checkRows(w)).toHaveLength(1)
+    await decisionsPage(SEEDS.fine)
+    const open = checkRows(w)[0].find('[data-act="open"]')
+    ;(open.element as HTMLElement).focus()
+    await open.trigger('click')
+    await until(() => !head(w).exists(), 'the list leaves with its row')
+    await until(() => document.activeElement === line(w).element, 'the line has the focus')
+  })
+
+  // What is drawn is checked on the running app: jsdom lays nothing out.
+  it('draws the dot beside the path, not in it, and clips it off a line of its own', async () => {
+    await flagged()
+    const w = await review()
+    await openList(w)
+    const fact = rowOfKind(w, 'code-gone').find('p')
+    expect(fact.text()).not.toContain('·')
+    expect(fact.classes()).toContain('[clip-path:inset(-4px_-4px_-4px_-3px)]')
+    const path = fact.element.children[1]
+    expect(path.classList).toContain("before:content-['·']")
+    expect(path.classList).toContain('before:absolute')
+  })
+})
+
+describe('an id that stands twice', () => {
+  it('reads the date written on each entry, not on the last of the id', async () => {
+    await decisionsPage(
+      { id: GONE, title: 'Nothing ends here' },
+      { id: GONE, title: 'Ship before March', meta: { expires: '2020-01-01' } }
+    )
+    expect((await memoryChecks(memoryDir, repo)).map((f) => f.detail)).toEqual([
+      'its last day was 2020-01-01'
+    ])
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('the Arabic letter mark', () => {
+  it('is drawn with a mark too: it sets a direction', async () => {
+    const name = 'src/abc\u061Cdef.ts'
+    await file(name, 'export const x = 1\n')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'add')
+    git('rm', '-q', name)
+    git('commit', '-q', '-m', 'drop')
+    await decisionsPage({ id: GONE, title: 'Names are plain', meta: { watches: [name] } })
+    const w = await review()
+    await openList(w)
+    expect(checkRows(w)[0].text()).toContain('src/abc\uFFFDdef.ts')
+  })
+})
