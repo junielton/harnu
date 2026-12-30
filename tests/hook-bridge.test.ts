@@ -31,7 +31,22 @@ import {
   type BridgeEvent
 } from '../src/main/hook-bridge'
 import { readUserProjects } from '../src/main/user-projects'
-import { createSessionStartInjection, injectionsSettled } from '../src/main/handoff-injection'
+import {
+  createRecapInjection,
+  createSessionStartInjection,
+  injectionsSettled
+} from '../src/main/handoff-injection'
+import {
+  noteSessionEnded,
+  noteSessionStarted,
+  resetSessionRecordsForTest,
+  sessionOrigin,
+  sessionRecord,
+  sessionRecordsSettled,
+  transcriptOf
+} from '../src/main/session-records'
+import { encodePathToSlug } from '../src/shared/claude-slug'
+import { useFakeHome } from './helpers/fake-home'
 import { buildHookSettingsBlob, sessionStartRole } from '../src/main/hook-settings-blob'
 import { markHibernated, resetHibernation } from '../src/main/hibernation'
 import {
@@ -40,6 +55,8 @@ import {
   getRestorableTerminalEntries
 } from '../src/main/terminal-ledger'
 import { realTmpdir } from './helpers/tmp'
+
+useFakeHome()
 
 /** POST JSON to the local bridge and resolve with the status + raw response body. */
 function post(
@@ -574,9 +591,9 @@ describe('SessionStart boot injection', () => {
     )
 
     expect(sessionStartRole({ trust: 'operator', scoped: false, run: false })).toBe('inject')
-    expect(sessionStartRole({ trust: 'agent', scoped: false, run: false })).toBe('agent')
+    expect(sessionStartRole({ trust: 'agent', scoped: false, run: false })).toBe('brief')
     expect(sessionStartRole({ trust: 'read-only', scoped: false, run: false })).toBe('agent')
-    expect(sessionStartRole({ trust: 'operator', scoped: true, run: false })).toBe('agent')
+    expect(sessionStartRole({ trust: 'operator', scoped: true, run: false })).toBe('brief')
     expect(sessionStartRole({ trust: 'operator', scoped: false, run: true })).toBe('agent')
     // A headless automation run builds its blob without a role.
     expect(
@@ -655,5 +672,213 @@ describe('a PreCompact posted by two installs', () => {
     } finally {
       await server.close()
     }
+  })
+})
+
+/** Memory chapter 6, A-S-1 (AC-3): what the bridge answers each role, per hook. */
+describe('the seam of the two SessionStart hooks', () => {
+  const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+  const CLEARED = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
+  const page = (body: string): string =>
+    `---\nkind: handoff\nschema: 1\ngenerated: 2026-12-23T12:00:00Z\nbranch: main\n---\n\n${body}\n`
+
+  let closers: Array<() => Promise<void>> = []
+  let repo = ''
+  beforeEach(() => {
+    userDataDir = mkdtempSync(join(realTmpdir(), 'hook-seam-'))
+    repo = join(userDataDir, 'example-web')
+    mkdirSync(join(repo, '.harnu', 'memory'), { recursive: true })
+    writeFileSync(join(repo, '.harnu', 'memory', 'hot.md'), page('HOT-PAGE'))
+    resetSessionRecordsForTest()
+  })
+  afterEach(async () => {
+    for (const close of closers) await close()
+    closers = []
+    await injectionsSettled()
+    await sessionRecordsSettled()
+    rmSync(userDataDir, { recursive: true, force: true })
+  })
+
+  type Over = Parameters<typeof createSessionStartInjection>[0]
+  const filled: Over = {
+    sessions: async () => [],
+    brief: async () => 'BRIEF',
+    globalAllowed: async () => true,
+    claim: async () => true,
+    localPage: async () => page('LOCAL-PAGE'),
+    compactRecap: async () => 'COMPACT-RECAP',
+    unendedRecap: async () => 'UNENDED-RECAP',
+    globalBlock: async () => ''
+  }
+
+  const serve = async (over: Over = {}): Promise<number> => {
+    const deps = { ...filled, ...over }
+    const started = await startHookServer((ev) => handleBridgeEvent(ev, () => null), 'tok', {
+      sessionStart: createSessionStartInjection(deps),
+      recap: createRecapInjection(deps)
+    })
+    closers.push(started.close)
+    return started.port
+  }
+
+  const body = (source: string, over: Record<string, unknown> = {}): unknown => ({
+    session_id: SID,
+    cwd: repo,
+    source,
+    ...over
+  })
+  const boot = async (port: number, tag: string, source: string, over = {}): Promise<string> => {
+    const res = await post(port, `/hook/tok/SessionStart/${tag}`, body(source, over))
+    expect(res.status).toBe(200)
+    if (res.text === '{}') return ''
+    return String(JSON.parse(res.text).hookSpecificOutput.additionalContext)
+  }
+  const recap = async (port: number, tag: string, source: string, over = {}): Promise<string> => {
+    const res = await post(port, `/hook/tok/Recap/${tag}`, body(source, over))
+    expect(res.status).toBe(200)
+    return res.text
+  }
+
+  it('each role gets its own answer and fails empty', async () => {
+    const port = await serve()
+    for (const source of ['startup', 'clear', 'compact']) {
+      const compact = source === 'compact'
+      expect(await boot(port, 'inject', source)).toContain('HOT-PAGE')
+      expect(await recap(port, 'inject', source)).toBe(compact ? 'COMPACT-RECAP' : 'UNENDED-RECAP')
+      expect(await boot(port, 'brief', source)).toBe('BRIEF')
+      expect(await recap(port, 'brief', source)).toBe(compact ? 'COMPACT-RECAP' : '')
+      const global = await boot(port, 'global', source)
+      expect(global).toContain('LOCAL-PAGE')
+      expect(global).not.toContain('HOT-PAGE')
+      expect(await recap(port, 'global', source)).toBe(compact ? 'COMPACT-RECAP' : 'UNENDED-RECAP')
+      expect(await boot(port, 'agent', source)).toBe('')
+      expect(await recap(port, 'agent', source)).toBe('')
+    }
+    // Resume and fork are as before: the operator's own may be given the handoff, nobody else.
+    for (const source of ['resume', 'fork']) {
+      expect(await boot(port, 'inject', source)).toContain('HOT-PAGE')
+      for (const tag of ['brief', 'global']) expect(await boot(port, tag, source)).toBe('')
+      for (const tag of ['inject', 'brief', 'global'])
+        expect(await recap(port, tag, source)).toBe('')
+    }
+    // An id that is not a session uuid never reaches a stub.
+    expect(await boot(port, 'brief', 'startup', { session_id: '../x' })).toBe('')
+    expect(await recap(port, 'inject', 'startup', { session_id: '../x' })).toBe('')
+
+    const everything = async (over: Over, cwd = repo): Promise<string[]> => {
+      const p = await serve(over)
+      return Promise.all(
+        ['inject', 'brief', 'global'].flatMap((tag) => [
+          boot(p, tag, 'compact', { cwd }),
+          recap(p, tag, 'compact', { cwd })
+        ])
+      )
+    }
+    // The folder switch turns all of it off, both hooks.
+    expect(await everything({ enabled: async () => false })).toEqual(Array(6).fill(''))
+
+    const boom = async (): Promise<never> => {
+      throw new Error('boom')
+    }
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const thrown = { brief: boom, compactRecap: boom, unendedRecap: boom, globalAllowed: boom }
+    const answers = await everything(thrown)
+    expect(answers[0]).toContain('HOT-PAGE') // the handoff does not depend on a stub
+    expect(answers.slice(1)).toEqual(Array(5).fill(''))
+    vi.restoreAllMocks()
+
+    const never = (): Promise<never> => new Promise(() => {})
+    const began = Date.now()
+    const slow = await everything({ brief: never, compactRecap: never, globalAllowed: never })
+    expect(slow.slice(1)).toEqual(Array(5).fill(''))
+    expect(Date.now() - began).toBeGreaterThanOrEqual(950)
+    expect(Date.now() - began).toBeLessThan(2_000)
+  })
+
+  it('the global role answers only when it may, has something, and takes the claim', async () => {
+    const claims: string[] = []
+    const claim = async (id: string, source: string, kind: string): Promise<boolean> => {
+      claims.push(`${id}:${source}:${kind}`)
+      return claims.length <= 2
+    }
+    const port = await serve({ claim })
+    expect(await boot(port, 'global', 'startup')).toContain('LOCAL-PAGE')
+    expect(await recap(port, 'global', 'startup')).toBe('UNENDED-RECAP')
+    expect(claims).toEqual([`${SID}:startup:boot`, `${SID}:startup:recap`])
+    expect(await boot(port, 'global', 'startup')).toBe('') // taken by another instance
+    expect(await recap(port, 'global', 'startup')).toBe('')
+
+    claims.length = 0
+    const empty = await serve({
+      claim,
+      localPage: async () => undefined,
+      unendedRecap: async () => ''
+    })
+    expect(await boot(empty, 'global', 'startup')).toBe('')
+    expect(await recap(empty, 'global', 'startup')).toBe('')
+    const refused = await serve({ claim, globalAllowed: async () => false })
+    expect(await boot(refused, 'global', 'startup')).toBe('')
+    expect(await recap(refused, 'global', 'startup')).toBe('')
+    expect(claims).toEqual([])
+  })
+
+  it('finds the transcript from the session id and folder, never from a path in the body', async () => {
+    const dir = join(process.env.HOME!, '.claude', 'projects', encodePathToSlug(repo))
+    mkdirSync(dir, { recursive: true })
+    const at = (time: string): string =>
+      `${JSON.stringify({ type: 'assistant', timestamp: time })}\n`
+    const older = join(userDataDir, 'older.jsonl')
+    writeFileSync(older, at('2026-12-23T11:00:00.000Z'))
+    // The session's own file is newer than the handoff: a resume holds it already.
+    writeFileSync(join(dir, `${SID}.jsonl`), at('2026-12-23T13:00:00.000Z'))
+    const port = await serve()
+    expect(await boot(port, 'inject', 'resume', { transcript_path: older })).toBe('')
+    writeFileSync(join(dir, `${SID}.jsonl`), at('2026-12-23T11:00:00.000Z'))
+    expect(await boot(port, 'inject', 'resume', { transcript_path: '/nowhere' })).toContain(
+      'HOT-PAGE'
+    )
+    // A session whose directory moved inside the project is still found by its id.
+    expect(await boot(port, 'inject', 'resume', { cwd: join(repo, 'sub') })).toBeDefined()
+    await expect(transcriptOf(join(repo, 'sub'), SID, true)).resolves.toBe(
+      join(dir, `${SID}.jsonl`)
+    )
+  })
+
+  it('a start and an end are recorded, and a /clear inherits the origin', async () => {
+    const port = await serve()
+    await noteSessionStarted(SID, 'dispatched')
+    await post(port, '/hook/tok/SessionEnd/_', { session_id: SID, reason: 'clear' })
+    await sessionRecordsSettled()
+    expect((await sessionRecord(SID))!.endedAt).toBeDefined()
+
+    await boot(port, `brief/-/${SID}`, 'clear', { session_id: CLEARED })
+    await sessionRecordsSettled()
+    await expect(sessionRecord(CLEARED)).resolves.toMatchObject({ origin: 'dispatched', of: SID })
+
+    // Harnu closing the process ends the conversation it moved on to.
+    await noteSessionEnded(SID)
+    expect((await sessionRecord(CLEARED))!.endedAt).toBeDefined()
+
+    // An agent's pane whose spawn was never recorded still counts as an agent's.
+    const lost = '11111111-2222-4333-8444-555555555555'
+    const after = '22222222-2222-4333-8444-555555555555'
+    await boot(port, `agent/-/${lost}`, 'clear', { session_id: after })
+    await sessionRecordsSettled()
+    await expect(sessionOrigin(after)).resolves.toBe('spawned')
+
+    // Switching to another conversation inside a pane names nobody's origin.
+    const other = '33333333-2222-4333-8444-555555555555'
+    await boot(port, `brief/-/${SID}`, 'resume', { session_id: other })
+    await sessionRecordsSettled()
+    await expect(sessionRecord(other)).resolves.toBeUndefined()
+
+    // A terminal's own start is the operator's; a run's is not written down.
+    const typed = '44444444-2222-4333-8444-555555555555'
+    const run = '55555555-2222-4333-8444-555555555555'
+    await boot(port, 'global', 'startup', { session_id: typed })
+    await boot(port, 'agent', 'startup', { session_id: run })
+    await sessionRecordsSettled()
+    await expect(sessionRecord(typed)).resolves.toMatchObject({ origin: 'yours' })
+    await expect(sessionRecord(run)).resolves.toBeUndefined()
   })
 })
