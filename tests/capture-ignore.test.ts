@@ -19,6 +19,7 @@ vi.mock('electron', () => ({
 import { createCaptureIgnore, PATTERN_MAX_CHARS, STEP_BUDGET } from '../src/main/mcp/capture-ignore'
 import { loadCaptureIgnore, readSteady } from '../src/main/mcp/capture-ignore-read'
 import type { CommandRecord } from '../src/main/mcp/command-log'
+import { maskedCommand } from '../src/main/mcp/command-withhold'
 import { readTranscriptLines } from '../src/main/mcp/digest-io'
 import { createDigestEngine, type DigestEngineDeps } from '../src/main/mcp/digest-engine'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
@@ -284,6 +285,27 @@ describe('paths left out', () => {
     const hot = await hotOf(repo)
     expect(hot).toContain('src/app.ts')
     expect(hot).not.toMatch(/vault-data|customers|ledger/)
+  })
+
+  it('judges a command as written, and masks only what is kept', async () => {
+    await listIn(repo, 'vault-data\n')
+    const value = 'Q7mfTbnR2x'
+    const inValue = 'echo vault-data/key | sudo -S apt update'
+    const besideValue = `mysql -u app -p${value} shop < vault-data/dump.sql`
+    // The mask takes the listed name out of the first one: judged after it, the list would miss it.
+    expect(maskedCommand(inValue).command).not.toContain('vault-data')
+    expect(maskedCommand(besideValue).command).not.toContain(value)
+
+    await session(repo, [
+      ...ran('t01', inValue, 'numbat'),
+      ...ran('t02', besideValue, 'numbat'),
+      ...ran('t03', `echo ${value} | sudo -S apt update`, 'numbat')
+    ])
+
+    expect(await recorded()).toEqual(['t03'])
+    const log = await textUnder(path.join(userData.dir, 'command-log'))
+    expect(log).not.toContain('vault-data')
+    expect(log).not.toContain(value)
   })
 
   it('leaves a renamed or quoted git name out of a digest', async () => {
