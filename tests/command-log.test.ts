@@ -1576,6 +1576,10 @@ describe('a shape with a flag or a form the rule does not know is left out', () 
         "bash -Ec 'cat *'",
         "echo 'ls' | bash --some-flag",
         "python3 -W ignore <<< 'print(1)'",
+        "php -d a=1 <<< 'print 1;'",
+        "echo 'print 1;' | php -d a=1",
+        "node -r x <<< 'console.log(1)'",
+        "python3 -I <<< 'import os;print(os.environ)'",
         'bash < run.sh',
         'echo ls | bash < run.sh'
       ])
@@ -1586,6 +1590,8 @@ describe('a shape with a flag or a form the rule does not know is left out', () 
         "echo 'ls' | bash -o pipefail",
         'bash -euo pipefail build.sh < in.txt',
         'cat a.json | python3 -m json.tool',
+        "echo 'print(1)' | python3 -I",
+        "python3 -I -B <<< 'print(1)'",
         'cat a.log | perl -ne "print"',
         'bash -x build.sh'
       ])
