@@ -10450,7 +10450,7 @@ color/radius/easing.
   - An erase that did not finish says "Capture is off, but some kept text couldn't be erased. Harnu tries again
     at its next start.", with the button **Erase again** under it.
   - A switch file that cannot be read says the Memory pane's own line, naming the file, and the switch is
-    disabled.
+    disabled and drawn off.
   - All these notes share one grid cell, so which one shows moves nothing. Keys: `memoryLocation.capture.*`.
 
 ### New session dialog

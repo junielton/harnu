@@ -135,7 +135,8 @@ const asked = (call: Promise<CaptureDefaultResult>): Promise<CaptureDefaultResul
 
 function show(res: CaptureDefaultResult): void {
   if (res.ok) captureOn.value = res.enabled
-  else if (res.code === 'erase-failed') captureOn.value = false
+  // Off after a failed erase, and nothing is captured while the file cannot be read.
+  else if (res.code !== 'save-failed') captureOn.value = false
   captureProblem.value = res.ok ? null : res
 }
 
@@ -365,7 +366,7 @@ const modeOptions = computed(() => [
             <Button
               v-if="captureProblem?.code === 'erase-failed'"
               size="sm"
-              style="margin-top: 6px"
+              style="margin-top: 4px"
               @click="setCapture(false)"
             >
               {{ t('memoryLocation.capture.eraseAgain') }}

@@ -148,6 +148,8 @@ describe('the default capture switch', () => {
     await open()
     expect(toggle().disabled).toBe(true)
     expect(note()).toContain('/work/x.json')
+    // Nothing is captured then, so it is not drawn as on.
+    expect(checked()).toBe(false)
   })
 
   it('reads the folders switches again, which followed the default', async () => {
