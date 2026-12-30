@@ -2067,9 +2067,12 @@ describe('S-5: a new repository gets its past sessions', () => {
         prs: async () => null,
         log: () => undefined
       })
-      await write(repo, sid(1))
-      await write(repo, sid(9))
-      expect(readFileSync(join(memoryDirFor(repo), 'hot.md'), 'utf8')).not.toContain(BEFORE)
+      const hot = join(memoryDirFor(repo), 'hot.md')
+      // Its own ending, then another session's, which borrows from what was captured.
+      for (const id of [sid(1), sid(9)]) {
+        await write(repo, id)
+        expect(readFileSync(hot, 'utf8')).not.toContain(BEFORE)
+      }
     })
   })
 
@@ -2088,6 +2091,23 @@ describe('S-5: a new repository gets its past sessions', () => {
     }
     /** The pid of a process that has ended. */
     const gonePid = (): number => spawnSync(process.execPath, ['-e', '']).pid!
+
+    it('after a disk that refused the words of its first note', async () => {
+      transcript(sid(1))
+      const real = fsp.writeFile.bind(fsp)
+      const full = vi.spyOn(fsp, 'writeFile').mockImplementation(async (file, data, options) => {
+        if (!String(file).includes('first-import')) return real(file, data, options)
+        // As a full disk leaves it: the name taken, the words not written.
+        await real(file, '', options)
+        throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+      })
+      try {
+        expect(await fill()).toBe(0)
+      } finally {
+        full.mockRestore()
+      }
+      expect(await fill()).toBe(1)
+    })
 
     it('with the same sessions after a quit, and says it once with the real count', async () => {
       for (let n = 1; n <= 3; n++) transcript(sid(n), { at: day(n) })
