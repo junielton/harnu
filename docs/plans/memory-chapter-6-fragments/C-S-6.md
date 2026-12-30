@@ -29,7 +29,8 @@ whichever way the default goes.
 
 Turning it off also **erases** the prompts, Claude's replies and command output already kept from
 every folder that is not on, including text whose folder can no longer be told. A folder that is on,
-by itself or through its main checkout, loses nothing. Session summaries already written stay, as do
+by itself or through its main checkout, loses nothing. A command a session ran from inside another
+folder that is not on is not kept, even when the session's own folder is on. Session summaries already written stay, as do
 `hot.md`, typed pages, decisions and global memory. While it erases, the switch cannot be pressed. If
 some text could not be erased, the pane says so and **Erase again** retries; Harnu also tries again
 at its next start.

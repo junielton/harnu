@@ -131,7 +131,9 @@ async function lookUp(
   const main = resolveMemoryCheckout(folder, (await probeGitMeta(folder)).repoId)
   const inMain = at(await normalizePath(main))
   if (inMain) return inMain
-  if (ownerRepo) return lookUp(file, ownerRepo)
+  // Off by default, a folder that is there is asked for itself: a command an on folder's session
+  // ran in another repository is not turned on by that.
+  if (ownerRepo && (file.version === 1 || !existsSync(key))) return lookUp(file, ownerRepo)
   return byDefault(file)
 }
 
