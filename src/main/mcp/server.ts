@@ -748,14 +748,14 @@ async function buildConfirmDisclosure(
     }
     case 'memory_promote': {
       // Memory U4: what is filed, and where it can go from there. The page itself is read in the
-      // Global tab, before Accept.
+      // review tab, before Accept.
       const page = escapeForConfirm(strField(args, 'page') ?? '(unnamed)')
       const note = strField(args, 'note')
       const prompt =
         `Propose a page for the GLOBAL memory from repo:\n  ${folder}\n\n` +
         `Page: ${page}\n` +
         (note ? `Note: "${escapeForConfirm(note)}"\n` : '') +
-        `\nThis files a proposal only. No project reads it until you accept it in the Global tab.`
+        `\nThis files a proposal only. No project reads it until you accept it in the review tab.`
       return { prompt, permissionMode: 'default', nonDefaultFlags: [], commands: [] }
     }
     case 'open_file': {

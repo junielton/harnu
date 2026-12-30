@@ -77,5 +77,8 @@ export const useMemoryImportStore = defineStore('memory-import', () => {
     if (checkout !== undefined) over.add(checkout)
   }
 
-  return { peek, send, offered, closeOffer }
+  /** The main checkout of the repository this folder belongs to; null until the state was asked for. */
+  const checkoutOf = (folder: string): string | null => checkouts.value.get(folder) ?? null
+
+  return { peek, send, offered, closeOffer, checkoutOf }
 })

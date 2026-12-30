@@ -1018,7 +1018,7 @@ app.whenReady().then(async () => {
       app.getPath('userData')
     )
   )
-  // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
+  // The digest engine (registered above) posts its "Session summary failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
   setMemoryRunnerNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
