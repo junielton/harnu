@@ -519,7 +519,316 @@ test.describe('canvas arrows by hand (S-2)', () => {
     }
     await setTheme('default-dark')
   })
+
+  // ── S-3 · Write on an arrow and slide its text ────────────────────────────
+
+  test('writes on an arrow', async () => {
+    test.setTimeout(150_000)
+    const input = pane().getByTestId('diagram-rename-input')
+    const nodes = pane().locator('g.x6-node')
+    await showBoard(WRITE_BOARD)
+
+    await test.step('a double-click on the text opens it in its own pill', async () => {
+      const was = await pillBox('e-1')
+      await page.mouse.dblclick(...xy(centre(was)))
+      await expect(input).toHaveValue('yes')
+      await expect(input).toBeFocused()
+      const box = await boxOf(input)
+      expectNear(centre(box), centre(was), 1.5, 'the input sits on the text')
+      expect(box.height).toBeCloseTo(was.height, 0)
+      expect(await input.evaluate((el) => getComputedStyle(el).fontSize)).toBe('11px')
+      await expect(input).toHaveAttribute('maxlength', '2000')
+      // The pill under it is not seen twice.
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] .x6-edge-label')).toBeHidden()
+    })
+
+    await test.step('it widens while typing', async () => {
+      const before = (await boxOf(input)).width
+      await page.keyboard.type('a much longer text than before')
+      await expect.poll(async () => (await boxOf(input)).width).toBeGreaterThan(before + 60)
+    })
+
+    await test.step('Enter keeps it: one undo step, saved, the same after a reopen', async () => {
+      await page.keyboard.press('Enter')
+      await expect(input).toHaveCount(0)
+      await expect.poll(() => labelText('e-1')).toBe('a much longer text than before')
+      const saved = await saveAndRead()
+      expect(saved.edges[0]).toEqual({ ...E1, label: 'a much longer text than before' })
+      await page.keyboard.press('Control+z')
+      await expect.poll(() => labelText('e-1')).toBe('yes')
+      expect((await saveAndRead()).edges[0]).toEqual(E1)
+      await page.keyboard.press('Control+Shift+z')
+      await saveAndRead()
+      await reopen()
+      expect(await labelText('e-1')).toBe('a much longer text than before')
+    })
+
+    await test.step('Esc throws the text away', async () => {
+      await showBoard(WRITE_BOARD)
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await page.keyboard.type('thrown')
+      await page.keyboard.press('Escape')
+      await expect(input).toHaveCount(0)
+      expect(await labelText('e-1')).toBe('yes')
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+    })
+
+    await test.step('a click elsewhere keeps it', async () => {
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await page.keyboard.type('kept')
+      const b = await nodeBox('n-b')
+      await page.mouse.click(b.x + b.width + 60, b.y + 10)
+      await expect(input).toHaveCount(0)
+      expect((await saveAndRead()).edges[0].label).toBe('kept')
+    })
+
+    await test.step('a click on another arrow keeps it too', async () => {
+      await showBoard(WRITE_BOARD)
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await page.keyboard.type('held')
+      const on = await pointOnLine('e-2')
+      await page.mouse.click(on.x, on.y)
+      await expect(input).toHaveCount(0)
+      expect(await labelText('e-1')).toBe('held')
+    })
+
+    await test.step('Enter with one arrow selected writes on a bare line, at its middle', async () => {
+      await showBoard(WRITE_BOARD)
+      await clickLine('e-3')
+      await page.keyboard.press('Enter')
+      await expect(input).toHaveValue('')
+      expectNear(centre(await boxOf(input)), await lineAt('e-3', 0.5), 4, 'at the middle')
+      await page.keyboard.type('hi')
+      await page.keyboard.press('Enter')
+      await expect.poll(() => labelText('e-3')).toBe('hi')
+      expect(await shareOf('e-3'), 'where it was typed').toBeCloseTo(0.5, 1)
+      const saved = await saveAndRead()
+      expect(saved.edges[2].label).toBe('hi')
+      await page.keyboard.press('Control+z')
+      expect((await saveAndRead()).edges[2]).toEqual(E3)
+    })
+
+    await test.step('where the router would put it far away, the place typed at is stored', async () => {
+      // Another line crosses this one in the middle: the router moves a text off it.
+      await showBoard(CROSSED_BOARD)
+      await clickLine('e-4')
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('mid')
+      await page.keyboard.press('Enter')
+      const saved = await saveAndRead()
+      expect(saved.edges[0]).toEqual({ ...E4, label: 'mid', props: { path: { labelAt: 0.5 } } })
+      await expect.poll(() => shareOf('e-4')).toBeCloseTo(0.5, 1)
+      await page.keyboard.press('Control+z')
+      expect((await saveAndRead()).edges[0], 'one undo takes both').toEqual(E4)
+    })
+
+    await test.step('an empty text removes the label and its place, one undo step', async () => {
+      await showBoard(PLACED_BOARD)
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await page.keyboard.type('   ')
+      await page.keyboard.press('Enter')
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] .x6-edge-label')).toHaveCount(0)
+      const saved = await saveAndRead()
+      const { label: _label, ...bare } = E1
+      void _label
+      expect(saved.edges[0]).toEqual(bare)
+      await reopen()
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] .x6-edge-label')).toHaveCount(0)
+
+      await showBoard(PLACED_BOARD)
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await page.keyboard.press('Delete')
+      await page.keyboard.press('Enter')
+      await saveAndRead()
+      await page.keyboard.press('Control+z')
+      expect((await saveAndRead()).edges[0]).toEqual(PLACED_BOARD.edges[0])
+      await expect.poll(() => labelText('e-1')).toBe('yes')
+    })
+
+    await test.step('7px off the line writes too, at any zoom, and places no text', async () => {
+      for (const zoom of [0.5, 1.5] as const) {
+        await showBoard(WRITE_BOARD)
+        await setZoom(zoom)
+        const on = await pointOnLine('e-1')
+        await page.mouse.dblclick(on.x, on.y + 7)
+        await expect(input, `zoom ${zoom}`).toHaveValue('yes')
+        // The input is the pill at this zoom too.
+        expect((await boxOf(input)).height).toBeCloseTo(24 * zoom, 0)
+        await page.keyboard.press('Escape')
+        await expect(nodes).toHaveCount(WRITE_BOARD.nodes.length)
+      }
+    })
+
+    for (const [tool, press] of [
+      ['Hand', 'h'],
+      ['Arrow', 'a']
+    ]) {
+      await test.step(`a double-click writes in ${tool}`, async () => {
+        await showBoard(WRITE_BOARD)
+        await focusPane()
+        await page.keyboard.press(press)
+        const on = await pointOnLine('e-1')
+        await page.mouse.dblclick(on.x, on.y)
+        await expect(input).toHaveValue('yes')
+        await page.keyboard.press('Escape')
+        await expect(nodes).toHaveCount(WRITE_BOARD.nodes.length)
+        await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+        await page.keyboard.press('v')
+      })
+    }
+
+    await test.step('two slow clicks are two clicks', async () => {
+      await showBoard(WRITE_BOARD)
+      const on = await pointOnLine('e-1')
+      await page.mouse.click(on.x, on.y)
+      await page.waitForTimeout(500)
+      await page.mouse.click(on.x, on.y)
+      await expect(input).toHaveCount(0)
+    })
+  })
+
+  test('slides the text', async () => {
+    test.setTimeout(150_000)
+    await showBoard(PLACED_BOARD)
+    const line = await linePathD('e-1')
+
+    await test.step('an unselected arrow: the text follows the line and nothing else', async () => {
+      await expect.poll(() => shareOf('e-1')).toBeCloseTo(0.3, 1)
+      const goal = await lineAt('e-1', 0.8)
+      await page.mouse.move(...xy(centre(await pillBox('e-1'))))
+      expect(await cursorAt(centre(await pillBox('e-1')))).toBe('grab')
+      await page.mouse.down()
+      // 40px off the line: the text stays on it.
+      await page.mouse.move(goal.x, goal.y + 40, { steps: 10 })
+      await expectLabelOnLine('e-1', 0.8)
+      expect(await cursorAt({ x: goal.x, y: goal.y + 40 })).toBe('grabbing')
+      expect(await linePathD('e-1'), 'no end moves').toBe(line)
+      await page.mouse.up()
+      expect(await selectedIds()).toEqual([])
+      await expect(pane().getByTestId('canvas-end-dot')).toHaveCount(0)
+      const saved = await saveAndRead()
+      const at = (saved.edges[0].props as { path: { labelAt: number } }).path.labelAt
+      expect(at).toBeCloseTo(0.8, 1)
+      expect(saved.edges[0]).toEqual({ ...E1, props: { ...E1.props, path: { labelAt: at } } })
+      expect(saved.edges[1]).toEqual(E2)
+
+      await page.keyboard.press('Control+z')
+      expect((await saveAndRead()).edges[0]).toEqual(PLACED_BOARD.edges[0])
+    })
+
+    await test.step('Esc puts it back', async () => {
+      await showBoard(PLACED_BOARD)
+      await page.mouse.move(...xy(centre(await pillBox('e-1'))))
+      await page.mouse.down()
+      await page.mouse.move(...xy(await lineAt('e-1', 0.9)), { steps: 8 })
+      await page.keyboard.press('Escape')
+      await expectLabelOnLine('e-1', 0.3)
+      await page.mouse.up()
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+    })
+
+    await test.step('a selected arrow stays selected, and past its end the text stops', async () => {
+      await clickLine('e-1')
+      await page.mouse.move(...xy(centre(await pillBox('e-1'))))
+      await page.mouse.down()
+      const start = await lineAt('e-1', 0)
+      await page.mouse.move(start.x - 200, start.y, { steps: 10 })
+      await expectLabelOnLine('e-1', 0)
+      await page.mouse.up()
+      expect(await selectedIds()).toEqual(['e-1'])
+      await expect(pane().getByTestId('canvas-end-dot')).toHaveCount(2)
+      expect((await saveAndRead()).edges[0].props?.path).toEqual({ labelAt: 0 })
+    })
+
+    await test.step('after a shape moves, and after a reopen, at the same share', async () => {
+      await showBoard(PLACED_BOARD)
+      await setZoom(1.5)
+      await page.mouse.move(...xy(centre(await pillBox('e-1'))))
+      await page.mouse.down()
+      await page.mouse.move(...xy(await lineAt('e-1', 0.75)), { steps: 8 })
+      await page.mouse.up()
+      await expectLabelOnLine('e-1', 0.75)
+      await showBoard({ ...PLACED_BOARD, edges: (await saveAndRead()).edges })
+      await expectLabelOnLine('e-1', 0.75)
+
+      const b = await nodeBox('n-b')
+      await drag({ x: b.x + 14, y: b.y + 14 }, { x: b.x + 14, y: b.y + 130 })
+      await settled()
+      expect(await linePathD('e-1')).not.toBe(line)
+      await expectLabelOnLine('e-1', 0.75)
+      await saveAndRead()
+      await reopen()
+      await expectLabelOnLine('e-1', 0.75)
+    })
+  })
+
+  test('gives the text back', async () => {
+    await showBoard(WRITE_BOARD)
+    const button = pane().getByRole('button', { name: 'Automatic text place', exact: true })
+    await expect(button, 'no arrow selected').toHaveCount(0)
+
+    const home = centre(await pillBox('e-1'))
+    await clickLine('e-1')
+    await expect(button).toBeDisabled()
+    const groups = await pane()
+      .getByTestId('canvas-properties')
+      .locator('[role="group"], [role="radiogroup"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))
+    expect(groups.at(-1), 'the last group').toBe('canvas-actions')
+
+    await page.mouse.move(...xy(home))
+    await page.mouse.down()
+    await page.mouse.move(...xy(await lineAt('e-1', 0.8)), { steps: 8 })
+    await page.mouse.up()
+    await expect(button).toBeEnabled()
+    await saveAndRead()
+
+    await button.click()
+    await expect(button).toBeDisabled()
+    await expect.poll(async () => distance(centre(await pillBox('e-1')), home)).toBeLessThan(1)
+    const saved = await saveAndRead()
+    expect(JSON.stringify(saved.edges[0])).toBe(JSON.stringify(E1))
+
+    await focusPane()
+    await page.keyboard.press('Control+z')
+    await expect(button, 'one undo step').toBeEnabled()
+    await expectLabelOnLine('e-1', 0.8)
+
+    await test.step('two arrows selected: no actions', async () => {
+      const on = await pointOnLine('e-2')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(on.x, on.y)
+      await page.keyboard.up('Shift')
+      await expect(pane().getByTestId('canvas-actions')).toHaveCount(0)
+    })
+  })
 })
+
+// ── The S-3 boards ────────────────────────────────────────────────────────────
+
+const E3: SavedEdge = { id: 'e-3', source: 'n-b', target: 'n-d', origin: 'agent' }
+const E4: SavedEdge = { id: 'e-4', source: 'n-a', target: 'n-b', origin: 'agent' }
+const E5: SavedEdge = { id: 'e-5', source: 'n-c', target: 'n-d', origin: 'agent' }
+
+/** The first board and a bare line Harnu routes itself. */
+const WRITE_BOARD = { ...BOARD, edges: [E1, E2, E3] }
+/** The first board with a stored place on `e-1`. */
+const PLACED_BOARD = {
+  ...BOARD,
+  edges: [{ ...E1, props: { ...E1.props, path: { labelAt: 0.3 } } }, E2]
+}
+/** Two bare lines crossing in their middles, so the router puts a text of one elsewhere. */
+const CROSSED_BOARD = {
+  ...BOARD,
+  nodes: [
+    { ...BOARD.nodes[0], width: 560, height: 420 },
+    node('n-a', 'box', 0, 0, 140, 60),
+    node('n-b', 'box', 320, 220, 140, 60),
+    node('n-c', 'box', 0, 220, 140, 60),
+    node('n-d', 'box', 320, 0, 140, 60)
+  ],
+  edges: [E4, E5]
+}
 
 // ── The pane ──────────────────────────────────────────────────────────────────
 
@@ -587,20 +896,30 @@ async function openPane(): Promise<void> {
   })
 }
 
+/** The board a test put on screen: what `pointOnLine` has to keep clear of. */
+let shown = BOARD
+
 /** Put the fixture on disk, read it again and fit it: a clean board, empty history, Select. */
-async function showBoard(): Promise<void> {
+async function showBoard(board: typeof BOARD = BOARD): Promise<void> {
+  shown = board
   await focusPane()
   await page.keyboard.press('Escape')
   await page.keyboard.press('v')
   await saveIfDirty()
-  writeFileSync(boardPath, JSON.stringify(BOARD, null, 2))
-  await pane().getByRole('button', { name: 'Reload canvas', exact: true }).click()
-  await expect(pane().locator('g.x6-node')).toHaveCount(BOARD.nodes.length)
-  await expect(pane().locator('g.x6-edge')).toHaveCount(BOARD.edges.length)
-  await pane().getByRole('button', { name: 'Fit to view', exact: true }).click()
+  writeFileSync(boardPath, JSON.stringify(board, null, 2))
+  await reopen()
   await settled()
   await focusPane()
   await page.keyboard.press('Escape')
+}
+
+/** Read the file again, as a reopened pane would, and fit it. */
+async function reopen(): Promise<void> {
+  await pane().getByRole('button', { name: 'Reload canvas', exact: true }).click()
+  await expect(pane().locator('g.x6-node')).toHaveCount(shown.nodes.length)
+  await expect(pane().locator('g.x6-edge')).toHaveCount(shown.edges.length)
+  await pane().getByRole('button', { name: 'Fit to view', exact: true }).click()
+  await settled()
 }
 
 /** X6 draws in frames: wait until two reads in a row leave the board's markup as it was. */
@@ -784,12 +1103,12 @@ const toOutline = (p: Point, b: Box): number => {
 
 /** A point of line `id` that is clear of every node and at least 14px from every other line. */
 async function pointOnLine(id: string): Promise<Point> {
-  const others = BOARD.edges.map((e) => e.id).filter((e) => e !== id)
+  const others = shown.edges.map((e) => e.id).filter((e) => e !== id)
   const samples: Point[] = []
   for (const other of others) {
     for (let i = 0; i <= 40; i++) samples.push(await lineAt(other, i / 40))
   }
-  const boxes = await Promise.all(BOARD.nodes.slice(1).map((n) => nodeBox(n.id)))
+  const boxes = await Promise.all(shown.nodes.slice(1).map((n) => nodeBox(n.id as string)))
   for (const ratio of [0.25, 0.7, 0.3, 0.6, 0.4, 0.8, 0.5]) {
     const p = await lineAt(id, ratio)
     const clear =
@@ -850,4 +1169,39 @@ async function rgb(value: string): Promise<string> {
     probe.remove()
     return out
   }, value)
+}
+
+// ── An arrow's text, as drawn ─────────────────────────────────────────────────
+
+const label = (id: string): Locator =>
+  pane().locator(`g.x6-edge[data-cell-id="${id}"] .x6-edge-label`)
+
+const pillBox = (id: string): Promise<Box> => boxOf(label(id).locator('[data-canvas-pill]'))
+
+const labelText = async (id: string): Promise<string> =>
+  ((await label(id).locator('text').textContent()) ?? '').replace(/\u00a0/g, ' ')
+
+/** The share of the drawn line's length nearest to the middle of the text, and how far off. */
+async function nearestOnLine(id: string): Promise<{ share: number; off: number }> {
+  const at = centre(await pillBox(id))
+  return linePath(id).evaluate((el, at) => {
+    const path = el as SVGPathElement
+    const m = path.getScreenCTM()!
+    const total = path.getTotalLength()
+    let best = { share: 0, off: Infinity }
+    for (let i = 0; i <= 1000; i++) {
+      const p = path.getPointAtLength((total * i) / 1000)
+      const off = Math.hypot(m.a * p.x + m.c * p.y + m.e - at.x, m.b * p.x + m.d * p.y + m.f - at.y)
+      if (off < best.off) best = { share: i / 1000, off }
+    }
+    return best
+  }, at)
+}
+
+const shareOf = async (id: string): Promise<number> => (await nearestOnLine(id)).share
+
+/** The text is on the line, at this share of it. The drawn line stops short, under its head. */
+async function expectLabelOnLine(id: string, share: number): Promise<void> {
+  await expect.poll(() => shareOf(id), `${id}: the share of the line`).toBeCloseTo(share, 1)
+  expect((await nearestOnLine(id)).off, `${id}: the text on the line`).toBeLessThanOrEqual(1.5)
 }
