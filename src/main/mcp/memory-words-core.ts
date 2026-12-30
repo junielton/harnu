@@ -406,6 +406,23 @@ function entryAt(kept: KeptPage, sought: Buffer): number {
   return -1
 }
 const RETURN = 13
+/** Code units from here up do not sort as their bytes do. */
+const HIGH = /[\ud800-\uffff]/
+
+/**
+ * The words as their bytes sort with the closing mark, a prefix after what goes on from it. Sorted
+ * as strings, which is several times as fast, unless a word holds a {@link HIGH} unit.
+ */
+function inByteOrder(words: string[]): string[] {
+  if (words.some((word) => HIGH.test(word))) {
+    return words.sort((a, b) => compareClosed(wordBytes(a), wordBytes(b)))
+  }
+  return words
+    .map((word) => `${word}\uFFFF`)
+    .sort()
+    .map((key) => key.slice(0, -1))
+}
+
 /** `Buffer.compare` of two words, each with its closing mark, which sorts after every byte of one. */
 function compareClosed(a: Buffer, b: Buffer): number {
   const shared = a.compare(b, 0, Math.min(a.length, b.length), 0, Math.min(a.length, b.length))
@@ -510,10 +527,9 @@ function cut(content: string, cased: string, lower: string): KeptPage {
   const names: Buffer[] = []
   let namesSize = 0
   // In the order of their bytes with the closing mark, which is how they are looked for.
-  const sorted = [...words]
-    .map(([word, values]) => ({ name: wordBytes(word), values }))
-    .sort((a, b) => compareClosed(a.name, b.name))
-  for (const { name, values } of sorted) {
+  for (const word of inByteOrder([...words.keys()])) {
+    const name = wordBytes(word)
+    const values = words.get(word)!
     names.push(name)
     namesSize += name.length
     let last = 0

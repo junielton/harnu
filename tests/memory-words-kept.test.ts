@@ -451,7 +451,21 @@ describe('what one page was asked is looked up once', () => {
 })
 
 describe('the word entries of a kept page', () => {
-  const words = ['zeta', 'ab', 'abc', 'a', 'é', 'mm', 'b12', 'm', '\u{20000}', 'ab_c', 'ω']
+  // The last two stand in one order by code units and in the other by bytes.
+  const words = [
+    'zeta',
+    'ab',
+    'abc',
+    'a',
+    'é',
+    'mm',
+    'b12',
+    'm',
+    'ab_c',
+    'ω',
+    '\u{20000}',
+    '\uFA0E'
+  ]
   const prose = `${words.join(' ')}\n\n${'filler and more of it, again. '.repeat(3)}mm\n`
 
   it('are in the order of their bytes, to be searched by halves', () => {
