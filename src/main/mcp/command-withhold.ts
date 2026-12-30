@@ -786,7 +786,10 @@ function arithmetic(command: string): string[] {
 }
 
 /** How often each name is set, and every other word, which may set one by name. */
-function settings(command: string, parts: readonly Word[][]) {
+function settings(
+  command: string,
+  parts: readonly Word[][]
+): { set: Map<string, number>; bare: Set<string> } {
   const set = new Map<string, number>()
   const bare = new Set<string>()
   const count = (name: string, by = 1): void => void set.set(name, (set.get(name) ?? 0) + by)
