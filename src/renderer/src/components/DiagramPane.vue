@@ -16,6 +16,7 @@ import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasImages } from '../composables/useCanvasImages'
+import { useCanvasKeys } from '../composables/useCanvasKeys'
 import {
   applyCanvasPalette,
   CANVAS_DERIVED_CHANGE,
@@ -67,11 +68,9 @@ import {
   INITIAL_TOOL_STATE,
   afterCreate,
   effectiveTool,
-  escapeOutcome,
   nodeIntent,
   selectTool,
   toggleLock,
-  toolForKey,
   toolbarNeedsOwnRow,
   type CanvasTool,
   type ToolState
@@ -511,7 +510,6 @@ const {
   onEdgeMouseDown,
   cancelGesture,
   cancelErase,
-  holdSpace,
   bodyCursor,
   drawPreviewStyle,
   arrowPreviewLine
@@ -528,6 +526,20 @@ const { onPaste, onDragOver, onDrop } = useCanvasImages({
   toCell,
   selectOnly,
   onFailed: () => ui.pushToast({ kind: 'danger', title: t('diagramPane.imageFailed') })
+})
+
+useCanvasKeys({
+  graph,
+  bodyEl,
+  toolState,
+  setToolState,
+  renaming: () => rename.value !== null,
+  save: () => void save(),
+  undo: onUndo,
+  redo: onRedo,
+  duplicate: duplicateSelection,
+  remove: deleteSelection,
+  gestures
 })
 
 // ── Properties panel (T536 U3, design.md §6 "Properties panel") ───────────
@@ -886,8 +898,6 @@ async function handleCanvasChanged(payload: { path: string; writerId?: string })
 
 onMounted(async () => {
   unsubscribeCanvasChanged = window.api.onCanvasChanged(handleCanvasChanged)
-  window.addEventListener('keydown', onWindowKeydown)
-  document.addEventListener('keydown', onEscCapture, true)
   // Read only once the watch is live (BUG-210): a write between the read and the
   // watch going live would produce no event, and the next Save would revert it.
   // A watch that cannot start must not keep the board from showing.
@@ -920,8 +930,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   unmounted = true
-  window.removeEventListener('keydown', onWindowKeydown)
-  document.removeEventListener('keydown', onEscCapture, true)
   unsubscribeCanvasChanged?.()
   void window.api.canvasWatchStop(filePath.value, writerId)
   resizeObserver?.disconnect()
@@ -1145,117 +1153,8 @@ function measureStylePanel(): void {
 }
 
 // ── Keyboard ──────────────────────────────────────────────────────────────
-/** Does the focus sit inside THIS pane? Several panes can be open at once, so
- *  a shortcut must never reach the one the operator is not looking at. */
-function hasFocus(): boolean {
-  const root = bodyEl.value?.closest('[data-testid="diagram-pane"]')
-  return !!root && root.contains(document.activeElement)
-}
-
 function focusBody(): void {
   bodyEl.value?.focus()
-}
-
-function onWindowKeydown(ev: KeyboardEvent): void {
-  if (!hasFocus()) return
-  // Already handled on its way here — the rename input's own Enter/Esc
-  // (`.prevent`). Without this an Esc that cancels a rename would ALSO run
-  // `escapeOutcome` below and drop a locked tool back to Select.
-  if (ev.defaultPrevented) return
-  const mod = ev.metaKey || ev.ctrlKey
-  if (mod && (ev.key === 's' || ev.key === 'S')) {
-    ev.preventDefault()
-    void save()
-    return
-  }
-  // While renaming, the input owns the keyboard — Enter/Escape are handled on
-  // the field itself and everything else is ordinary typing.
-  if (rename.value) return
-  if (mod && (ev.key === 'z' || ev.key === 'Z')) {
-    ev.preventDefault()
-    if (ev.shiftKey) onRedo()
-    else onUndo()
-    return
-  }
-  if (mod && (ev.key === 'y' || ev.key === 'Y')) {
-    ev.preventDefault()
-    onRedo()
-    return
-  }
-  if (mod && (ev.key === 'd' || ev.key === 'D')) {
-    ev.preventDefault()
-    duplicateSelection()
-    return
-  }
-  if (mod && (ev.key === 'a' || ev.key === 'A')) {
-    ev.preventDefault()
-    const g = graph.value
-    if (g) g.select(g.getCells())
-    return
-  }
-  if (ev.key === 'Delete' || ev.key === 'Backspace') {
-    ev.preventDefault()
-    deleteSelection()
-    return
-  }
-  // Space held = a temporary Hand from any tool (spec §4.3). Below the rename
-  // early return, so typing a space into a label never pans.
-  if (ev.key === ' ') {
-    // Space on a focused toolbar or properties-panel button activates that
-    // button, as a keyboard user expects — it never pans.
-    const focused = document.activeElement
-    if (
-      focused instanceof HTMLElement &&
-      focused.closest('[role="toolbar"], [data-canvas-chrome]')
-    ) {
-      return
-    }
-    ev.preventDefault()
-    holdSpace()
-    return
-  }
-  if (ev.key === 'Escape') {
-    // Normally consumed by `onEscCapture` first; reached only by an Esc that
-    // starts at the window (nothing left to peel then — this is a no-op).
-    peelEsc()
-    return
-  }
-  const pick = toolForKey(ev)
-  if (!pick) return
-  ev.preventDefault()
-  // Ignored while Space is held: switching then would make the release
-  // "restore" a tool the operator never chose to return to.
-  if (toolState.value.spaceHeld) return
-  setToolState(pick === 'lock' ? toggleLock(toolState.value) : selectTool(toolState.value, pick))
-}
-
-/**
- * One step of the Esc ladder (spec §4.3): cancel a gesture in flight, else leave
- * a drawing tool for Select, else clear the selection. Returns whether it did
- * anything — `false` means the pane had nothing to peel.
- */
-function peelEsc(): boolean {
-  const outcome = escapeOutcome(toolState.value, gestures.inFlight())
-  if (outcome === 'cancel-gesture') cancelGesture()
-  else if (outcome === 'to-select') setToolState(selectTool(toolState.value, 'select'))
-  else {
-    const g = graph.value
-    if (!g || g.getSelectedCells().length === 0) return false
-    g.cleanSelection()
-  }
-  return true
-}
-
-/**
- * Esc peels this pane — in the document CAPTURE phase, and stopped, so a Roadmap
- * or Review takeover behind this pane stays open until the pane has nothing left
- * to peel (T486 §6.1). Document, not window: a dialog or menu opened later listens
- * in window capture and stops Esc, so it keeps its Esc instead of sharing it with
- * this pane. With nothing to peel the key passes on to `view.closeTakeover`.
- */
-function onEscCapture(ev: KeyboardEvent): void {
-  if (ev.key !== 'Escape' || !hasFocus() || rename.value) return
-  if (peelEsc()) ev.stopPropagation()
 }
 
 // ── Header actions ────────────────────────────────────────────────────────
