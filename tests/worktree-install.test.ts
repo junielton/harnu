@@ -1,9 +1,9 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { install, installKey, prune, treeProblem } from '../scripts/dev/worktree-install.mjs'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * scripts/dev/worktree-install.mjs clones a stored `node_modules` into a new worktree instead of
@@ -73,7 +73,7 @@ const partials = (cwd: string): string[] =>
   readdirSync(cwd).filter((n) => n.startsWith('node_modules.clone-'))
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'wt-install-'))
+  root = mkdtempSync(join(realTmpdir(), 'wt-install-'))
   commonDir = join(root, 'git')
   mkdirSync(commonDir)
 })
