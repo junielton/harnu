@@ -108,6 +108,8 @@ export interface HistoryRow {
   change: 'added' | 'changed' | 'removed'
   /** What the change replaced was a link: it is no version of a page to restore. */
   link?: true
+  /** A restore wrote this page: undoing it would take the restored text away again. */
+  restored?: true
 }
 
 export interface HistoryList {
@@ -722,7 +724,8 @@ export async function listHistory(
     '--root',
     '-z',
     '--raw',
-    '--format=%x01%H %ct',
+    // The message, between two marks: a restore's names the pages it wrote.
+    '--format=%x01%H %ct%x02%B%x02',
     // Every commit has a row at least, so this many hold one page and the row after it.
     `-n${PAGE_SIZE + 2}`,
     start,
@@ -735,10 +738,14 @@ export async function listHistory(
   let commit = ''
   let time = 0
   let position = 0
+  let wrote: string[] = []
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].replace(/^\n/, '')
     if (token.startsWith('\x01')) {
-      const [id, seconds] = token.slice(1).split(' ')
+      const [head, message = ''] = token.slice(1).split('\x02')
+      const [id, seconds] = head.split(' ')
+      const [subject, ...named] = message.split('\n')
+      wrote = subject === 'restore' ? named : []
       commit = id
       time = Number(seconds) * 1000
       position = 0
@@ -752,7 +759,15 @@ export async function listHistory(
     if (commit === start && here < skip) continue
     if (rows.length === PAGE_SIZE) return { rows, next: `${commit}:${here}` }
     const change = CHANGES[status] ?? 'changed'
-    rows.push({ commit, at: time, page: file, change, ...(from === LINK && { link: true }) })
+    const restored = wrote.includes(file)
+    rows.push({
+      commit,
+      at: time,
+      page: file,
+      change,
+      ...(from === LINK && { link: true }),
+      ...(restored && { restored: true })
+    })
   }
   return { rows, next: null }
 }
