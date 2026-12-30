@@ -126,7 +126,7 @@ export const watchScore = (
 ): number => watchScorer(work)(watches)
 
 /** `work`, or `fallback` once `deadline` is past or when it fails. */
-async function until<T>(deadline: number, work: Promise<T>, fallback: T): Promise<T> {
+export async function until<T>(deadline: number, work: Promise<T>, fallback: T): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<T>((resolve) => {
     timer = setTimeout(() => resolve(fallback), Math.max(0, deadline - Date.now()))
