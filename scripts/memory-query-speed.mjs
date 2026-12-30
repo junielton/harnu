@@ -9,6 +9,7 @@
 // mean little above a load of 10. About 300 MB of temporary pages at most, removed at the end.
 
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { loadavg, tmpdir } from 'node:os'
 import * as path from 'node:path'
@@ -19,10 +20,22 @@ const TODAY = 'cc8d1f6b1'
 const PAGE_BYTES = 13_000
 /** The most pages this writes of one memory: the bound of what it puts on the disk. */
 const PAGES_MAX = 20_000
-const QUERIES = ['warehouse', 'picking barcode scanner shipment', 'the warehouse stock']
 const MB = 1e6
-/** AC-4 and AC-5. Times grow when today's warm search at the large size is slower than this. */
-const LIMITS = { warm: 100, warmLarge: 150, stall: 80, first: 2.5, kept: 100, roots: 200 }
+/**
+ * AC-4 and AC-5. The warm limits are for a query of up to five words; a longer one, a path or an
+ * identifier has the second pair. Times grow when today's warm search at the large size is slower
+ * than {@link TODAY_LARGE_MS}.
+ */
+const LIMITS = {
+  warm: 100,
+  warmLarge: 150,
+  long: 250,
+  longLarge: 500,
+  stall: 80,
+  first: 2.5,
+  kept: 100,
+  roots: 200
+}
 const TODAY_LARGE_MS = 3100
 /** Heap and buffers left after the idle time: what a few empty maps may take. */
 const RELEASED_MB = 10
@@ -43,6 +56,38 @@ const ID =
   'keepPages sessionStore PTYManager src/main/pty.ts memory_query electron-vite config.sync.retryLimit BUG-363 v3.8.1 2099-01-02'.split(
     ' '
   )
+
+/** The kinds of query of up to five words. */
+const SHORT = [
+  'warehouse',
+  'picking barcode scanner shipment',
+  'the warehouse stock',
+  'sincronização',
+  'sincronizacao',
+  'the',
+  'barcode scanner',
+  'picking barcode scanner shipment refund',
+  'quando depois o de que',
+  'zzqqxx',
+  'zzqqxx wwkkj vvbbn'
+]
+/** Longer ones, identifiers and paths. */
+const LONG = [
+  'picking barcode scanner shipment of the warehouse',
+  'warehouse refund of the printer driver',
+  'Page 1234 about the warehouse stock',
+  'why did we choose the offline queue retry',
+  'keepPages',
+  'PTYManager sessionStore',
+  'zzQqXx',
+  'config.sync.retryLimit',
+  'src/main/pty.ts',
+  EN.slice(0, 30).join(' '),
+  PT.slice(0, 30).join(' ')
+]
+const QUERIES = [...SHORT, ...LONG]
+/** The ones today's search is timed on more than once: the three the limits were first set with. */
+const TIMED_TODAY = 3
 
 function rng(seed) {
   let a = seed >>> 0
@@ -175,6 +220,8 @@ async function timed(run) {
 }
 
 const ask = (app, dir, query) => app.queryMemory(dir, query, { indexBudgetMs: 600_000 })
+/** An answer as one short string: two are the same when their answers are, byte for byte. */
+const hashOf = (answer) => createHash('sha256').update(JSON.stringify(answer)).digest('hex')
 
 async function child([mode, work, runs, idle, ...dirs]) {
   const load = async (name) => import(pathToFileURL(path.join(work, `${name}.mjs`)).href)
@@ -187,16 +234,17 @@ async function child([mode, work, runs, idle, ...dirs]) {
     out.first = (await timed(() => ask(today, dir, QUERIES[0]))).ms
     out.warm = []
     out.answers = []
-    for (const query of QUERIES) {
+    for (const [q, query] of QUERIES.entries()) {
       const times = []
       let answer
-      for (let i = 0; i < Math.min(3, runs); i++) {
+      // The other kinds are asked once, for their answers and a time beside them.
+      for (let i = 0; i < (q < TIMED_TODAY ? Math.min(3, runs) : 1); i++) {
         const run = await timed(() => ask(today, dir, query))
         times.push(run.ms)
         answer = run.answer
       }
       out.warm.push(median(times))
-      out.answers.push(JSON.stringify(answer))
+      out.answers.push(hashOf(answer))
     }
     return out
   }
@@ -239,13 +287,13 @@ async function child([mode, work, runs, idle, ...dirs]) {
       answer = run.answer
     }
     out.warm.push(median(times))
-    out.answers.push(JSON.stringify(answer))
+    out.answers.push(hashOf(answer))
   }
   out.kept = over(await memory(), base)
   await sleep(Number(idle) + 500)
   out.released = over(await memory(), base)
   out.releasedRoots = now.pageCacheContents().length
-  out.again = JSON.stringify(await ask(now, dir, QUERIES.at(-1))) === out.answers.at(-1)
+  out.again = hashOf(await ask(now, dir, QUERIES.at(-1))) === out.answers.at(-1)
   return out
 }
 
@@ -272,6 +320,7 @@ function spawn(dir, mode, runs, idle, ...memories) {
 }
 
 const ms = (values) => [values].flat().map((v) => Math.round(v))
+const named = (query) => (query.length > 40 ? `${query.slice(0, 37)}...` : query)
 const mb = (use) => `heap+buffers +${use.kept.toFixed(1)} MB, RSS +${use.rss.toFixed(1)} MB`
 
 async function main(args) {
@@ -282,7 +331,7 @@ async function main(args) {
   const check = args.includes('--check')
   const sizes = [number('--pages', 3600), number('--large', 8100)]
   const idle = number('--idle', 2000)
-  const runs = number('--runs', 7)
+  const runs = number('--runs', 9)
   const dir = mkdtempSync(path.join(tmpdir(), 'memory-query-speed-'))
   const failed = []
   const limit = (name, value, most, unit) => {
@@ -305,20 +354,23 @@ async function main(args) {
     writeMemory(second, sizes[0])
 
     const today = memories.map((m) => spawn(dir, 'today', runs, idle, m))
-    const ratio = Math.max(1, Math.max(...today[1].warm) / TODAY_LARGE_MS)
+    const timedToday = today[1].warm.slice(0, TIMED_TODAY)
+    const ratio = Math.max(1, Math.max(...timedToday) / TODAY_LARGE_MS)
     console.log(
-      `today's warm search at ${sizes[1]} pages: ${ms(today[1].warm).join(' / ')} ms; time limits x${ratio.toFixed(2)}`
+      `today's warm search at ${sizes[1]} pages: ${ms(timedToday).join(' / ')} ms; time limits x${ratio.toFixed(2)}`
     )
 
     for (const [i, pages] of sizes.entries()) {
       const run = spawn(dir, 'new', runs, idle, memories[i])
       console.log(`\n${pages} pages`)
-      console.log(
-        `  today: first ${ms(today[i].first)} ms, warm ${ms(today[i].warm).join(' / ')} ms`
-      )
-      console.log(
-        `  now:   first ${ms(run.first)} ms, warm ${ms(run.warm).join(' / ')} ms, longest stall ${ms(run.stall)} ms`
-      )
+      console.log(`  first query: today ${ms(today[i].first)} ms, now ${ms(run.first)} ms`)
+      console.log(`  longest stall: ${ms(run.stall)} ms`)
+      console.log(`  warm, ms: now (median of ${runs}) | today`)
+      for (const [q, query] of QUERIES.entries()) {
+        console.log(
+          `    ${String(ms(run.warm[q])).padStart(4)} | ${String(ms(today[i].warm[q])).padStart(5)}  ${named(query)}`
+        )
+      }
       console.log(`  kept:  ${mb(run.kept)}`)
       console.log(`  after ${idle} ms idle: ${mb(run.released)}`)
       const same = run.answers.every((answer, q) => answer === today[i].answers[q])
@@ -326,9 +378,15 @@ async function main(args) {
       if (!run.again) failed.push(`${pages}: another answer after the release`)
       if (run.releasedRoots) failed.push(`${pages}: still kept after the idle time`)
       limit(
-        `${pages} warm median`,
-        Math.max(...run.warm),
+        `${pages} warm median, up to five words`,
+        Math.max(...run.warm.slice(0, SHORT.length)),
         (i ? LIMITS.warmLarge : LIMITS.warm) * ratio,
+        ' ms'
+      )
+      limit(
+        `${pages} warm median, longer and identifiers`,
+        Math.max(...run.warm.slice(SHORT.length)),
+        (i ? LIMITS.longLarge : LIMITS.long) * ratio,
         ' ms'
       )
       limit(`${pages} first query`, run.first / today[i].first, LIMITS.first, 'x today')
