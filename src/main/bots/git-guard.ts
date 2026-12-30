@@ -12,6 +12,7 @@
 import { promises as fs, type Stats } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import * as path from 'node:path'
+import { NOT_A_LINK, readPlain } from '../plain-file'
 import { runFile, setCommandGuard, type GuardedCommand, type RunFileOptions } from '../spawn-runner'
 import { nearestReal, staysIn } from './files'
 
@@ -77,6 +78,8 @@ async function known(): Promise<Entry[]> {
   })
   return entries
 }
+/** Every folder a bot has worked in, by its real path. Asked after {@link installGitGuard}. */
+export const botFolders = async (): Promise<string[]> => (await known()).map((e) => e.at)
 const under = (all: readonly Entry[], p: string): boolean => all.some((e) => within(e.at, p))
 
 /** What a bot's session is about to work in. Real paths. */
@@ -159,7 +162,7 @@ async function find(dir: string): Promise<Repo | null> {
       if (is.isDirectory()) return { top, at, gitDir: dot, common: dot, linked: false }
       let target = await nearestReal(dot)
       if (is.isFile()) {
-        const named = /^gitdir: (.+?)\r?\n?$/.exec(await fs.readFile(dot, 'utf8').catch(() => ''))
+        const named = /^gitdir: (.+?)\r?\n?$/.exec(await readPlain(dot, NOT_A_LINK).catch(() => ''))
         if (!named) return { top, at, gitDir: dot, common: dot, linked: false }
         target = await nearestReal(path.resolve(at, named[1]))
       }
@@ -169,6 +172,30 @@ async function find(dir: string): Promise<Repo | null> {
     }
     if (path.dirname(at) === at) return null
   }
+}
+
+/**
+ * Whether the repository whose common git folder is `gitDir` (a real path) is the one of `folder`. A `.git` can name
+ * any repository, and a bot can write one. So it counts only when it is that git folder itself, or when the git
+ * folder names it back: a worktree in its `gitdir`, a submodule in `core.worktree`. One that `git init
+ * --separate-git-dir` keeps apart names nothing back. False when it cannot be told.
+ */
+export async function isRepoOf(folder: string, gitDir: string): Promise<boolean> {
+  const repo = await find(folder)
+  if (!repo || repo.common !== gitDir) return false
+  // A bot that takes the `.git` of its folder away gets the repository above, a home folder kept in git for example.
+  const all = await known()
+  if (repo.at !== folder && under(all, folder) && !under(all, repo.at)) return false
+  if (repo.gitDir === path.join(repo.at, '.git')) return true
+  if (repo.linked) {
+    const back = (await readPlain(path.join(repo.gitDir, 'gitdir'))).trim()
+    const dot = path.resolve(repo.gitDir, back)
+    return path.basename(dot) === '.git' && (await nearestReal(path.dirname(dot))) === repo.at
+  }
+  const config = path.join(gitDir, 'config')
+  const args = ['config', '--file', config, '--no-includes', '--get', 'core.worktree']
+  const { stdout } = await runFile('git', args, { unguarded: true, timeout: 10_000 })
+  return (await nearestReal(path.resolve(gitDir, stdout.replace(/\r?\n$/, '')))) === repo.at
 }
 
 /** The paths a config includes. The gate keeps `config` itself from the bot, so this cannot change under us. */
@@ -275,7 +302,7 @@ async function listed(at: string, roots: readonly string[]): Promise<boolean> {
   for (const root of roots) {
     const all = path.join(root, '.git', 'worktrees')
     for (const name of await fs.readdir(all).catch(() => [])) {
-      const text = await fs.readFile(path.join(all, name, 'gitdir'), 'utf8').catch(() => '')
+      const text = await readPlain(path.join(all, name, 'gitdir')).catch(() => '')
       if (!text.trim()) continue
       const place = path.dirname(path.resolve(all, name, text.trim()))
       if ((await nearestReal(place).catch(() => '')) === at) return true
@@ -288,9 +315,12 @@ async function listed(at: string, roots: readonly string[]): Promise<boolean> {
 async function checkWorktreeConfig(repo: Repo, config: string): Promise<void> {
   if (!/worktreeconfig/i.test(await fs.readFile(config, 'utf8').catch(() => ''))) return
   const own = path.join(repo.gitDir, 'config.worktree')
-  if (!(await lstat(own))) return
+  const is = await lstat(own)
+  if (!is) return
+  // Git would wait for a pipe. One that comes after this look ends with the time.
+  if (!is.isFile()) throw no(repo.at, 'the config of the worktree is no plain file')
   const args = ['config', '--file', own, '--no-includes', '-z', '--name-only', '--list']
-  const { stdout } = await runFile('git', args, { unguarded: true })
+  const { stdout } = await runFile('git', args, { unguarded: true, timeout: 10_000 })
   if (stdout.split('\0').some((key) => key && !WORKTREE_KEYS.test(key)))
     throw no(repo.at, 'the worktree has a config of its own')
 }

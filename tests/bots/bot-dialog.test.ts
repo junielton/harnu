@@ -466,7 +466,7 @@ describe('creates and edits', () => {
     await save()
     await until(() => !has('[role="dialog"]'))
     const { bots, automations } = await stored()
-    expect(bots).toEqual([{ ...ada.bot, name: 'Ada Two' }])
+    expect(bots).toEqual([{ ...ada.bot, name: 'Ada Two', real: ada.bot.folder }])
     expect(automations.map((a) => [a.name, a.ownerBot])).toEqual([
       ['Morning plan', ada.bot.id],
       ['Close the day', ada.bot.id]
@@ -607,6 +607,84 @@ describe('creates and edits', () => {
     expect(($('#bot-who').element as HTMLTextAreaElement).disabled).toBe(true)
     expect(($('[data-test="bot-save"]').element as HTMLButtonElement).disabled).toBe(true)
     expect(($('[data-test="bot-remove"]').element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('a bot whose project leads elsewhere: a save waits until the operator chooses that folder', async () => {
+    const ada = await made()
+    const moved = path.join(root, 'work', 'moved')
+    await fs.rename(notes, moved)
+    await fs.symlink(moved, notes)
+    await open()
+    await openCard({ canSave: false })
+    const strip = (): string => $('[data-test="bot-blocked"] span').text()
+    expect(strip()).toBe(
+      `${notes} is not the folder you chose any more: it leads to ${moved} now. So Ada does not run. Put the folder back, or choose it again in the form.`
+    )
+    const button = (): HTMLButtonElement => $('[data-test="bot-save"]').element as HTMLButtonElement
+    expect(button().disabled).toBe(true)
+    await until(() => has('[data-test="bot-choose-again"]'))
+    expect($('[data-test="bot-choose-again"]').attributes('title')).toBe(moved)
+    await press('[data-test="bot-choose-again"]')
+    expect(strip()).toBe(`When you save, Ada works in ${moved}.`)
+    expect(document.activeElement).toBe(button())
+    // It leads to a third place before they press Save.
+    await fs.rm(notes)
+    await fs.symlink(portal, notes)
+    await save()
+    await until(() => has('[data-refusal="home"]'))
+    expect(refusal('home')).toContain(`it leads to ${portal} now`)
+    expect(button().disabled).toBe(true)
+    expect((await stored()).bots[0]).toMatchObject({ id: ada.bot.id, real: notes })
+    await fs.rm(notes)
+    await fs.symlink(moved, notes)
+    await until(() => $('[data-test="bot-choose-again"]').attributes('title') === portal)
+    await press('[data-test="bot-choose-again"]')
+    await save()
+    await until(() => refusal('home').includes(`it leads to ${moved} now`))
+    await until(() => $('[data-test="bot-choose-again"]').attributes('title') === moved)
+    await press('[data-test="bot-choose-again"]')
+    await save()
+    await until(() => !has('[role="dialog"]'))
+    expect((await stored()).bots[0]).toMatchObject({ folder: notes, real: moved })
+  })
+
+  it('a new bot in a folder that is a link: the form says where it leads, and saves on yes', async () => {
+    const real = path.join(root, 'work', 'real')
+    await fs.mkdir(real)
+    await fs.rm(notes, { recursive: true })
+    await fs.symlink(real, notes)
+    await made({ name: 'Zoe', folder: portal, newRoutines: [] })
+    await open()
+    await menu('bot')
+    await livesIn('notes')
+    await $('#bot-name').setValue('Ada')
+    await $('#bot-who').setValue('Plans my day.')
+    const ask = (): string => $('[data-test="linked-ask"] span').text()
+    await save()
+    await until(() => has('[data-test="linked-ask"]'))
+    expect(ask()).toBe(`This folder is a link to ${real}.`)
+    // Save is not a yes.
+    calls.length = 0
+    await save()
+    await until(() => has('[data-test="linked-ask"]'))
+    expect(calls.find((c) => c.channel === 'bots:save')!.args[0]).not.toHaveProperty('chosen')
+    // It leads to a third place before they say yes.
+    await fs.rm(notes)
+    await fs.symlink(portal, notes)
+    await press('[data-test="linked-yes"]')
+    await until(() => has('[data-test="linked-ask"]') && ask().includes(portal))
+    expect((await stored()).bots.map((b) => b.name)).toEqual(['Zoe'])
+    // Another folder: what was said is of the one before.
+    await livesIn('portal')
+    expect(has('[data-test="linked-ask"]')).toBe(false)
+    await livesIn('notes')
+    await fs.rm(notes)
+    await fs.symlink(real, notes)
+    await save()
+    await until(() => has('[data-test="linked-ask"]'))
+    await press('[data-test="linked-yes"]')
+    await until(() => !has('[role="dialog"]'))
+    expect((await stored()).bots[1]).toMatchObject({ name: 'Ada', folder: notes, real })
   })
 
   it('Remove bot asks first, then takes it off the list and leaves its folder', async () => {

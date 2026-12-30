@@ -22,6 +22,7 @@ import {
   homesOnDisk,
   knownFolders,
   privateFiles,
+  TooManyFiles,
   TooManyHomes,
   Unlisted,
   WIDE_LIMIT
@@ -450,7 +451,10 @@ describe('the keys of SSH', () => {
   it('one with more files than Harnu looks at, or that it cannot list, stops the start and is named', async () => {
     const at = path.join(root, 'work')
     await put(path.join(at, 'a'))
+    // The link is named as the operator knows it, also when `~/.ssh` is itself a link.
     await linked(at)
+    await fs.rename(path.join(root, '.ssh'), path.join(root, 'dotssh'))
+    await fs.symlink(path.join(root, 'dotssh'), path.join(root, '.ssh'))
     const start = (): Promise<unknown> => privateFiles({ userData: data, needs: [at] })
     const readdir = fs.readdir.bind(fs)
     let count = WIDE_LIMIT
@@ -460,7 +464,9 @@ describe('the keys of SSH', () => {
     }) as never)
     await expect(start()).resolves.toBeDefined()
     count++
-    await expect(start()).rejects.toEqual(new Unlisted(at))
+    const failed = await start().catch((e: unknown) => e)
+    expect(failed).toBeInstanceOf(TooManyFiles)
+    expect(failed).toMatchObject({ path: at, link: path.join(root, '.ssh/l0') })
     vi.restoreAllMocks()
     failsAt(at, 'EACCES')
     await expect(start()).rejects.toEqual(new Unlisted(at))
@@ -529,6 +535,22 @@ describe('the keys of SSH', () => {
       for (const at of [project, project.toUpperCase()])
         if (at === project || process.platform === 'darwin')
           expect(covers(await look([at]), cat), at).toBe(false)
+      await fs.rm(path.join(root, '.ssh'), { recursive: true })
+    }
+  })
+
+  it('`..` after a link in the target of a link goes up from where that link leads', async () => {
+    const key = await put(path.join(root, 'vault/work/id'))
+    await fs.mkdir(path.join(root, 'vault/2026'))
+    await fs.mkdir(path.join(root, 'keys'))
+    await fs.symlink('../vault/2026', path.join(root, 'keys/current'))
+    for (const to of ['../keys/current/../work/id', `${root}/keys/./current/../work/id`]) {
+      await linked(to)
+      const list = await privateFiles({ userData: data })
+      expect(covers(list, key), to).toBe(true)
+      // A link that a bot may have made is still seen on such a way.
+      const made = await privateFiles({ userData: data, mayWrite: [path.join(root, 'keys')] })
+      expect(covers(made, key), to).toBe(false)
       await fs.rm(path.join(root, '.ssh'), { recursive: true })
     }
   })

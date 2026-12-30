@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AutomationDialog from '../../src/renderer/src/components/AutomationDialog.vue'
+import FolderCombobox from '../../src/renderer/src/components/ui/FolderCombobox.vue'
 import { i18n } from '../../src/renderer/src/i18n'
 import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
 import type { AutomationView } from '../../src/preload'
@@ -403,6 +404,67 @@ describe('form', () => {
     expect(qa('[data-test="project-chip"]').map((c) => c.getAttribute('title'))).toEqual([
       '/work/portal'
     ])
+  })
+
+  it('says when a project leads elsewhere now, until it is removed and added again', async () => {
+    const moved = { '/work/portal': '/work/other' }
+    await open([{ ...FULL, moved }], (s) => s.openEdit('pr'))
+    const says = (): string[] =>
+      qa('[data-test="moved-project"]').map((e) => e.textContent?.trim() ?? '')
+    expect(says()).toEqual([
+      '/work/portal is not the folder you chose any more: it leads to /work/other now. Put the folder back, or remove it here and add it again.'
+    ])
+    await click(q('[data-test="project-chip"][title="/work/portal"] button'))
+    expect(says()).toEqual([])
+    wrapper!.findComponent(FolderCombobox).vm.$emit('update:modelValue', '/work/portal')
+    await flushPromises()
+    expect(says()).toEqual([])
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      folders: ['/work/api-gateway', '/work/portal'],
+      chosen: ['/work/portal']
+    })
+  })
+
+  it('says where a project leads that is a link, and saves it on yes', async () => {
+    const store = await open([FULL], (s) => s.openEdit('pr'))
+    const says = (): string[] =>
+      qa('[data-test="linked-ask"] span').map((e) => e.textContent?.trim() ?? '')
+    const sent = (): unknown => api.automationsSave.mock.calls.at(-1)?.[0].links
+    const links = { '/work/portal': '/disk/a', '/work/api-gateway': '/disk/b' }
+    api.automationsSave.mockResolvedValueOnce({ links })
+    await click(q('[data-test="save"]'))
+    expect(says()).toEqual([
+      'portal: this folder is a link to /disk/a.',
+      'api-gateway: this folder is a link to /disk/b.'
+    ])
+    expect(q('[data-test="linked-ask"]')?.getAttribute('role')).toBe('alert')
+    // Save is not a yes.
+    api.automationsSave.mockResolvedValueOnce({ links })
+    await click(q('[data-test="save"]'))
+    expect(sent()).toBeUndefined()
+    // One leads elsewhere by then: it asks again.
+    api.automationsSave.mockResolvedValueOnce({ links: { '/work/portal': '/disk/c' } })
+    await click(q('[data-test="linked-yes"]'))
+    expect(sent()).toEqual(links)
+    expect(document.activeElement).toBe(q('[data-test="save"]'))
+    expect(says()).toEqual(['portal: this folder is a link to /disk/c.'])
+    expect(store.dialog).not.toBeNull()
+    // Refused: what was said is not true any more.
+    api.automationsSave.mockRejectedValueOnce(new Error('no'))
+    await click(q('[data-test="linked-yes"]'))
+    expect(says()).toEqual([])
+    api.automationsSave.mockResolvedValueOnce({ links })
+    await click(q('[data-test="save"]'))
+    // Another list of projects: what was said is of the one before.
+    await click(q('[data-test="project-chip"][title="/work/api-gateway"] button'))
+    expect(says()).toEqual([])
+    api.automationsSave.mockResolvedValueOnce({ links: { '/work/portal': '/disk/c' } })
+    await click(q('[data-test="save"]'))
+    api.automationsSave.mockResolvedValueOnce(FULL)
+    await click(q('[data-test="linked-yes"]'))
+    expect(sent()).toEqual({ '/work/portal': '/disk/c' })
+    expect(store.dialog).toBeNull()
   })
 
   it('disables save with the read-only message as its tooltip', async () => {
