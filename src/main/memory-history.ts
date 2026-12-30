@@ -1,0 +1,100 @@
+/**
+ * When the memory history is taken (memory safe store S-2): the first time a memory is resolved,
+ * at app start for the pinned folders and the global root, 2 s after a Harnu write, every 10
+ * minutes and at quit. What a snapshot is lives in `mcp/memory-history-core.ts`.
+ */
+
+import { globalRoot } from './mcp/memory-global-store'
+import { historyDirFor, snapshotMemory } from './mcp/memory-history-core'
+import { resolveMemoryLocation } from './mcp/memory-store'
+import { onMemoryNote } from './mcp/memory-write-note'
+import { readUserProjects } from './user-projects'
+
+const DEBOUNCE_MS = 2_000
+const SWEEP_MS = 10 * 60_000
+const QUIT_MS = 2_000
+
+/** Every memory seen, by its history: a memory that moved is followed to where it is now. */
+const memories = new Map<string, string>()
+const timers = new Map<string, NodeJS.Timeout>()
+const queued = new Set<string>()
+/** One snapshot at a time, so that a start with many folders does not start as many gits. */
+let chain: Promise<void> = Promise.resolve()
+/** Ends the listening and the sweep. */
+let stop: (() => void) | null = null
+let running = false
+
+function take(key: string): void {
+  if (queued.has(key)) return
+  queued.add(key)
+  chain = chain
+    .then(async () => {
+      queued.delete(key)
+      const dir = memories.get(key)
+      // Another instance was at work: what this run was for is still to be kept.
+      if (dir && (await snapshotMemory(dir)) === 'busy') arm(dir, DEBOUNCE_MS)
+    })
+    .catch((err) => console.warn('[memory history] a snapshot was not taken:', err))
+}
+
+/** A snapshot of `dir` in `ms`. One already waiting is left as it is, so writes cannot postpone it. */
+function arm(dir: string, ms: number): void {
+  if (!running) return
+  const key = historyDirFor(dir)
+  memories.set(key, dir)
+  if (timers.has(key)) return
+  const timer = setTimeout(() => {
+    timers.delete(key)
+    take(key)
+  }, ms)
+  timer.unref?.()
+  timers.set(key, timer)
+}
+
+export async function registerMemoryHistory(): Promise<void> {
+  if (running) return
+  running = true
+  const off = onMemoryNote({
+    resolved: (dir) => arm(dir, 0),
+    written: (dir) => arm(dir, DEBOUNCE_MS)
+  })
+  const sweep = setInterval(() => {
+    for (const key of memories.keys()) take(key)
+  }, SWEEP_MS)
+  sweep.unref?.()
+  stop = () => {
+    off()
+    clearInterval(sweep)
+  }
+  arm(globalRoot(), 0)
+  for (const project of (await readUserProjects()).projects) {
+    try {
+      arm((await resolveMemoryLocation(project.path)).memoryDir, 0)
+    } catch (err) {
+      console.warn('[memory history] a pinned folder was skipped:', err)
+    }
+  }
+}
+
+/** Settles when the snapshots asked for so far are taken. */
+export const memoryHistoryIdle = (): Promise<void> => chain
+
+/** Stop, and take what is waiting and what a hand changed since the last sweep: 2 s at most. */
+export async function quitMemoryHistory(): Promise<void> {
+  if (!running) return
+  running = false
+  stop?.()
+  const waiting = [...timers.keys()]
+  for (const timer of timers.values()) clearTimeout(timer)
+  timers.clear()
+  for (const key of new Set([...waiting, ...memories.keys()])) take(key)
+  let deadline: NodeJS.Timeout | undefined
+  await Promise.race([
+    chain,
+    new Promise<void>((resolve) => {
+      deadline = setTimeout(resolve, QUIT_MS)
+    })
+  ])
+  clearTimeout(deadline)
+  memories.clear()
+}
