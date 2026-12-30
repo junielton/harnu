@@ -692,6 +692,13 @@ const entries = computed<MenuItem[]>(() => [
     separatorBefore: true,
     onSelect: (projectPath: string): void => ui.openRoadmap(projectPath, folderLabel(projectPath))
   },
+  // T79 S3 / memory first use S-2: this folder's project memory, next to the board. Also in the dots.
+  {
+    id: 'project-memory',
+    label: t('folderMenu.projectMemory'),
+    icon: NotebookText,
+    onSelect: folderActions.run.projectMemory
+  },
   // Quick notes: the picker of this folder's notes (today's note is in the strip's `+`).
   {
     id: 'notes-all',
@@ -758,7 +765,7 @@ const entries = computed<MenuItem[]>(() => [
     separatorBefore: worktreeChildren.value.length === 0,
     children: agentAccessChildren.value
   },
-  // T79 S3 / T89: open this repo's project memory, and choose where it is stored; the folder's Claude Boot.
+  // T89: where this repo's project memory is stored and what a session is given; the folder's Claude Boot.
   {
     id: 'folder-settings',
     label: t('folderMenu.folderSettings'),
@@ -769,12 +776,6 @@ const entries = computed<MenuItem[]>(() => [
         label: t('folderMenu.bootOptions'),
         icon: SlidersHorizontal,
         onSelect: folderActions.run.bootOptions
-      },
-      {
-        id: 'project-memory',
-        label: t('folderMenu.projectMemory'),
-        icon: NotebookText,
-        onSelect: folderActions.run.projectMemory
       },
       {
         id: 'handoff-injection',

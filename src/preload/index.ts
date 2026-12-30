@@ -2184,6 +2184,7 @@ const api = {
     ipcRenderer.invoke('memory:proposals:reject', { folder, id }),
   memoryProposalRevert: (folder: string, id: string): Promise<ProposalActionResult> =>
     ipcRenderer.invoke('memory:proposals:revert', { folder, id }),
+  memoryClaimAnnouncement: (): Promise<boolean> => ipcRenderer.invoke('memory:claimAnnouncement'),
   memoryProposalsWaiting: (): Promise<{ ok: true; data: WaitingRepo[] }> =>
     ipcRenderer.invoke('memory:proposals:waiting'),
   onMemoryProposalsChanged: (cb: () => void): (() => void) => {
