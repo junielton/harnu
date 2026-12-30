@@ -140,6 +140,42 @@ With reply capture on, the answer **is** in the session's recorded events for 20
 reworded questions, and the search still does not reach it: the pages do not change. An agent would have to
 know the session id and call `memory_read_session_observations`; the search does not give it that id.
 
+## Where the reworded pages come from (500 pages, not judged)
+
+The same set was run twice more at 500 pages, once with the defaults and once with ai-memory's own
+opt-out of embeddings (`--with no-embeddings`: the server runs with `AI_MEMORY_EMBEDDING_PROVIDER=none`,
+so its search ranks by words, entities and links). **The reworded pages found the way an agent asks come
+from its word ranking over the phrasings, not from its vectors:** 35 of 56 without them, 37 with them.
+
+| Key, 500 pages         |  of | As written: default | As written: no embeddings | As an agent asks: default | As an agent asks: no embeddings |
+| ---------------------- | --: | ------------------: | ------------------------: | ------------------------: | ------------------------------: |
+| `right.pages.plain`    |  48 |                  48 |                        37 |                        48 |                              46 |
+| `right.pages.reworded` |  56 |                   2 |                         2 |                        37 |                              35 |
+| `right.reworded.en`    |  34 |                   2 |                         0 |                        17 |                              12 |
+| `right.reworded.pt`    |  42 |                   0 |                         2 |                        20 |                              23 |
+
+The second track asks two ways and keeps the better one for each key: the six strings joined into one
+call, and six calls merged by reciprocal rank. Counted apart (right by joined / by merged / by either):
+
+| Key, 500 pages         |  of |      Default | No embeddings |
+| ---------------------- | --: | -----------: | ------------: |
+| `right.pages.plain`    |  48 | 48 / 48 / 48 |  37 / 46 / 46 |
+| `right.pages.reworded` |  56 | 34 / 37 / 42 |  26 / 35 / 37 |
+| `right.reworded.en`    |  34 | 17 / 17 / 18 |  12 / 12 / 14 |
+| `right.reworded.pt`    |  42 | 17 / 20 / 24 |  14 / 23 / 23 |
+
+- Vectors help the question asked in the page's own words (48 against 37 as written) and English (17
+  against 12); Portuguese does better without them (23 against 20).
+- Switching them off did **not** switch the raw search on (0 of 163 searches returned a quote, in either
+  track), and no past-session key moved.
+- Not run at 3,600: words alone are close to the default at 500, so the answer is not open.
+
+The commands are `W2 --pages 500 --out R/ai-memory-p500-default.json` (at `f6dbfd234`) and
+`W2 --pages 500 --with no-embeddings --out R/ai-memory-p500-no-embeddings.json` (at `a09e6233c`), where
+`W2` is `W` with `ways.mjs` in place of `cost-parts.mjs`; the counts by way are in `*-ways.json`. The
+default run's file counts `right.reworded.*` over page questions only (24 and 32): the session questions
+add nothing either way.
+
 ## What a session costs in text (`chars.text`)
 
 | Part                                           | 3,600, default (run 2) | 3,600, reply capture |
@@ -191,8 +227,9 @@ the by-hand way only: the automatic way never got as far as the played sessions.
 3. **`chars.text` follows the filler.** `memory_briefing` lists every rule page (929 of them at 3,600, about
    126,000 of its characters). A store with fewer rules pays much less, and the margin for Harnu
    (no worse than 1.25 times ai-memory) is that much looser for this set.
-4. **Reworded Portuguese: 0/42 as written, 18/42 as an agent asks.** The local embedding model was trained
-   on English text. Another model could score differently; none was tried.
+4. **Reworded Portuguese: 0/42 as written, 18/42 as an agent asks** (3,600). The local embedding model,
+   ai-memory's default, was trained on English text, and at 500 pages Portuguese does better without it.
+   Another model could score differently; none was tried.
 5. **Reworded questions lose to filler.** The right page is often close in the vector ranking and loses the
    merged ranking to pages that match on words and vectors both. That is the tool's ranking, asked with its
    own defaults.
