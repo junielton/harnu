@@ -131,7 +131,7 @@ export function sessionRecordsNotice(
       key: 'recordsUnwritten',
       title: 'Harnu cannot save which sessions agents opened',
       description:
-        'Harnu keeps trying. Check the disk space and the permissions of its data folder. Restarting before it can save may change the rights an older session resumes with.'
+        'Agent sessions opened since saving failed may resume with your rights after a restart. Harnu keeps trying: check the disk space and the permissions of its data folder.'
     }
   }
   return async (problem) => {
@@ -156,6 +156,7 @@ export function sessionRecordsNotice(
 }
 
 interface Stored {
+  text: string
   sessions: Array<[string, SessionRecord]>
   historyLost?: string
   told?: string
@@ -181,6 +182,7 @@ async function readStore(from: string): Promise<Read> {
     return {
       kind: 'ok',
       stored: {
+        text,
         sessions: Object.entries(parsed.sessions).map(([id, r]) => [id, parseRecord(r)]),
         ...(typeof parsed.historyLost === 'string' ? { historyLost: parsed.historyLost } : {}),
         ...(typeof parsed.told === 'string' ? { told: parsed.told } : {})
@@ -287,8 +289,13 @@ async function load(from: string): Promise<void> {
     () => false
   )
   let read = main.kind === 'ok'
-  if (main.kind === 'ok') take(main.stored)
-  else {
+  let stale = false
+  if (main.kind === 'ok') {
+    take(main.stored)
+    // A stop or a failure between the two writes left the copy behind.
+    const copy = await fs.readFile(prevOf(from), 'utf8').catch(() => undefined)
+    stale = copy !== main.stored.text
+  } else {
     const prev = await readStore(prevOf(from))
     if (prev.kind === 'ok') {
       take(prev.stored)
@@ -306,7 +313,7 @@ async function load(from: string): Promise<void> {
   if (historyLost && told !== historyLost) tell('lost')
   // Put a good file back, or write down what this load found out.
   const restore = main.kind !== 'ok' && (main.kind !== 'missing' || read)
-  if (unfinished || restore || historyLost !== savedLoss) persist()
+  if (unfinished || restore || stale || historyLost !== savedLoss) persist()
 }
 
 /** Drop the records of sessions whose transcript is gone. A failed or empty listing proves nothing. */
@@ -419,9 +426,13 @@ export function noteSessionResumed(id: string, origin: SessionOrigin): Promise<v
   })
 }
 
+/** From the fewest rights to the most: a `create_session` one, a card's, yours. */
+const RIGHTS: SessionOrigin[] = ['spawned', 'dispatched', 'yours']
+
 /**
- * The process of session `of` moved on to `id` (`/clear`, `/branch`). The new id takes the origin of
- * `from`, the conversation on screen, which `/resume` may have made another than `of`.
+ * The process of session `of` moved on to `id`. The new id takes the origin of that pane
+ * (`otherwise` when it has no record). A `/branch` passes `from`, the conversation on screen, which
+ * `/resume` may have made another: the copy then takes whichever of the two has the fewer rights.
  */
 export function noteSessionContinued(
   id: string,
@@ -430,9 +441,11 @@ export function noteSessionContinued(
   from: string = of
 ): Promise<void> {
   return change(() => {
-    const unknown = from !== of && historyLost ? 'spawned' : otherwise
-    const record = sessions.get(id) ?? { origin: sessions.get(from)?.origin ?? unknown, of }
-    return started(id, record)
+    const pane = sessions.get(of)?.origin ?? otherwise
+    const screen =
+      from === of ? pane : (sessions.get(from)?.origin ?? (historyLost ? 'spawned' : 'yours'))
+    const origin = RIGHTS[Math.min(RIGHTS.indexOf(pane), RIGHTS.indexOf(screen))]
+    return started(id, sessions.get(id) ?? { origin, of })
   })
 }
 
@@ -465,9 +478,11 @@ export function noteSessionEnded(id: string): Promise<void> {
 
 /**
  * The transcript of a session, from its id and folder only: the folder's own project directory, then
- * those of the folders above it (a `cd` moves a session's folder, not its transcript). Never another
- * project's. A transcript that is not written yet gets the path it would have. Undefined for an
- * unsafe id.
+ * those of every folder above it, up to the root, your home folder's included (a `cd` moves a
+ * session's folder, not its transcript). A project directory's name is not one folder's (`a-b` and
+ * `a/b` share it), so it may be another project's. Only the file named after the asked id is opened,
+ * and no sibling's or `..` path is looked at. A transcript that is not written yet gets the path it
+ * would have. Undefined for an unsafe id.
  */
 export async function transcriptOf(cwd: string, sessionId: string): Promise<string | undefined> {
   if (!isSafeSessionId(sessionId)) return undefined
