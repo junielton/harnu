@@ -10,6 +10,7 @@ import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
+import { useMemoryStore } from '../src/renderer/src/stores/memory'
 import type { AnyHelperPane } from '../src/renderer/src/stores/helpers'
 import type { MemoryImportState } from '../src/preload'
 
@@ -199,7 +200,9 @@ describe('the first day', () => {
         counts: { written: 1, failed: 0, skipped: {} }
       },
       { phase: 'done', total: 1, counts: { written: 1, failed: 0, skipped: { running: 1 } } },
-      { phase: 'nothing', skipped: { off: 3 } }
+      { phase: 'nothing', skipped: { off: 3 } },
+      { phase: 'nothing', skipped: { busy: 1 } },
+      { phase: 'done', total: 1, counts: { written: 1, failed: 0, skipped: { unchecked: 1 } } }
     ]
     for (const state of left) {
       localStorage.clear()
@@ -262,6 +265,56 @@ describe('the first day', () => {
     expect(cells()).toBe(before)
     // The keyboard lands on the button that is left.
     expect(document.activeElement).toBe(importButton(pane).element)
+  })
+
+  it('holds the closed cell through a tab round trip, until the pane is opened again', async () => {
+    const after = (pane: VueWrapper): Element | null =>
+      importButton(pane).element.nextElementSibling
+    const pane = await open()
+    await closeButton(pane).trigger('click')
+    await flushPromises()
+    await tab(pane, 'sessions')
+    expect(after(pane)).not.toBeNull()
+    await tab(pane, 'now')
+    await tab(pane, 'sessions')
+    expect(after(pane)).not.toBeNull()
+
+    // Another folder, and back: the folder changed, so nothing is held.
+    for (const folder of [OTHER, FOLDER]) {
+      await pane.setProps({
+        pane: { id: 'h-memory', type: 'memory', folder } as AnyHelperPane,
+        worktreePath: folder
+      })
+      await flushPromises()
+    }
+    expect(after(pane)).toBeNull()
+
+    const again = await open()
+    await tab(again, 'sessions')
+    expect(after(again)).toBeNull()
+  })
+
+  it('keeps the closed offer for the repository, not the folder it was closed in', async () => {
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.memoryImport = async () => ({
+      ok: true,
+      checkout: '/work/example-web-main',
+      state: importState
+    })
+    await closeButton(await open()).trigger('click')
+    await flushPromises()
+    restart()
+    const worktree = await open(OTHER)
+    expect(strip(worktree).exists()).toBe(false)
+    await tab(worktree, 'sessions')
+    expect(closeButton(worktree).exists()).toBe(false)
+  })
+
+  it('says summaries in every sentence of the strip, in both languages', () => {
+    const words = (node: object): string[] =>
+      Object.values(node).flatMap((v) => (typeof v === 'string' ? [v] : words(v as object)))
+    for (const said of [...words(en.memoryPane.import), ...words(ptBR.memoryPane.import)])
+      expect(said).not.toMatch(/digest/i)
   })
 })
 
@@ -388,6 +441,149 @@ describe('a folder that is switched off', () => {
     // Both sit in the same grid cell, so the taller of the two sets the height.
     for (const cell of [held!, pane.get('[role="alert"]')])
       expect(cell.classes()).toEqual(expect.arrayContaining(['col-start-1', 'row-start-1']))
+  })
+
+  const turnOns = (pane: VueWrapper): ReturnType<VueWrapper['findAll']> =>
+    pane.findAll('button').filter((b) => b.text() === en.memoryPane.turnOn)
+  const press = async (pane: VueWrapper): Promise<void> => {
+    await turnOn(pane).trigger('click')
+    await flushPromises()
+  }
+
+  it('counts again once the summaries are on, whoever turned them on', async () => {
+    digests = false
+    let pane = await open()
+    await arrive({ phase: 'off' })
+    await press(pane)
+    expect(sent).toEqual(['scan'])
+
+    // The folder menu writes through the same store.
+    restart()
+    digests = false
+    sent = []
+    pane = await open()
+    await arrive({ phase: 'off' })
+    expect(sent).toEqual([])
+    await useMemoryStore().setSessionDigestsEnabled(FOLDER, true)
+    await flushPromises()
+    expect(sent).toEqual(['scan'])
+
+    // Turned on while the pane was closed: main still holds the old answer.
+    restart()
+    sent = []
+    importState = { phase: 'off' }
+    await open()
+    expect(sent).toEqual(['scan'])
+  })
+
+  it('does not count again while main still has the folder off', async () => {
+    await open()
+    // Switched off from elsewhere: the pane's copy is behind.
+    digests = false
+    await arrive({ phase: 'off' })
+    expect(sent).toEqual([])
+  })
+
+  it('never has two "Turn on" buttons for the summaries on one screen', async () => {
+    for (const memory of [true, false]) {
+      restart()
+      exists = memory
+      digests = false
+      const pane = await open()
+      await arrive({ phase: 'off' })
+      expect(strip(pane).text()).toContain(en.memoryPane.import.off)
+      expect(turnOns(pane), `memory ${memory}`).toHaveLength(1)
+      expect(turnOns(pane)[0].element.closest('[data-testid="memory-import"]')).toBeNull()
+      // Where the pane offers none, the strip's own is there.
+      await tab(pane, memory ? 'sessions' : 'global')
+      expect(turnOns(pane), `memory ${memory}`).toHaveLength(1)
+      expect(turnOns(pane)[0].element.closest('[data-testid="memory-import"]')).not.toBeNull()
+    }
+  })
+
+  it('drops the failure words when a switch changes by another way', async () => {
+    notes = false
+    digests = false
+    refuses = true
+    const pane = await open()
+    await press(pane)
+    expect(pane.find('[role="alert"]').exists()).toBe(true)
+
+    refuses = false
+    const store = useMemoryStore()
+    await store.setInjectionEnabled(FOLDER, true)
+    await flushPromises()
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+    expect(line(pane).attributes('title')).toContain(en.memoryPane.empty.off)
+    await store.setSessionDigestsEnabled(FOLDER, true)
+    await flushPromises()
+    // Nothing is off, so nothing to hover says a press failed.
+    expect(line(pane).attributes('title')).toBe(en.memoryPane.injection.none)
+    await store.setSessionDigestsEnabled(FOLDER, false)
+    await flushPromises()
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('drops the failure words on a reload and on a press that works', async () => {
+    notes = false
+    refuses = true
+    const pane = await open()
+    await press(pane)
+    await pane.get(`button[aria-label="${en.memoryPane.reload}"]`).trigger('click')
+    await flushPromises()
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+    await press(pane)
+    expect(pane.find('[role="alert"]').exists()).toBe(true)
+    refuses = false
+    await press(pane)
+    expect(pane.find('[role="alert"]').exists()).toBe(false)
+    expect(line(pane).attributes('title')).toBe(en.memoryPane.injection.none)
+  })
+
+  it('keeps the button after a half-failed press, and presses only what is still off', async () => {
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    const write = api.memoryHandoffInjectionSet
+    api.memoryHandoffInjectionSet = async () => {
+      set.push('notes refused')
+      throw new Error('EISDIR')
+    }
+    for (const empty of [false, true]) {
+      restart()
+      exists = !empty
+      notes = false
+      digests = false
+      set = []
+      const pane = await open()
+      await press(pane)
+      expect(pane.get('[role="alert"]').text(), `empty ${empty}`).toBe(en.memoryPane.turnOnFailed)
+      expect(turnOn(pane), `empty ${empty}`).toBeDefined()
+      set = []
+      await press(pane)
+      expect(set).toEqual(['notes refused'])
+    }
+    api.memoryHandoffInjectionSet = write
+    const pane = panes.at(-1)!
+    set = []
+    await press(pane)
+    expect(set).toEqual(['notes true'])
+    expect(turnOn(pane)).toBeUndefined()
+    expect(pane.text()).toContain(en.memoryPane.empty.body)
+  })
+
+  it('offers no "Turn on" while the switch file cannot be read', async () => {
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.memorySessionDigestsGet = async () => ({
+      ok: false,
+      code: 'switch-unreadable',
+      file: '/work/session-digests.json'
+    })
+    notes = false
+    for (const empty of [false, true]) {
+      restart()
+      exists = !empty
+      const pane = await open()
+      expect(turnOns(pane), `empty ${empty}`).toHaveLength(0)
+    }
   })
 
   it('says it in Portuguese', async () => {
