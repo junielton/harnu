@@ -1012,6 +1012,113 @@ describe('the verb', () => {
   })
 })
 
+// ---- What a command printed ------------------------------------------------------
+
+describe('what a past command printed', () => {
+  const call = (id: string, command: string, minute: number): Rec =>
+    record({
+      type: 'assistant',
+      timestamp: at(minute),
+      message: {
+        id: `msg_${id}`,
+        role: 'assistant',
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }]
+      }
+    })
+  const printed = (id: string, stdout: string, minute: number): Rec =>
+    record({
+      type: 'user',
+      timestamp: at(minute),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, content: stdout }]
+      },
+      toolUseResult: { stdout, stderr: '' }
+    })
+  const ran = (id: string, command: string, stdout: string, minute: number): Rec[] => [
+    call(id, command, minute),
+    printed(id, stdout, minute)
+  ]
+  async function verb(query: string): Promise<Record<string, unknown>> {
+    const handler = WIRED_TOOLS.find((t) => t.op === 'memory_query')!.handler!
+    const res = await handler({ folder: repo, query }, {
+      folder: repo,
+      folders: [],
+      denyFolders: [],
+      bridge: undefined
+    } as ToolHandlerCtx)
+    return JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>
+  }
+
+  it('answers what a command printed', async () => {
+    const s = await session(repo, [
+      ...ran('toolu_1', 'npm install', 'added 3 packages\nwarn: pangolin is deprecated', 1),
+      ...ran('toolu_2', 'ls', 'src tests', 2)
+    ])
+    await index.refresh(repo)
+    setPromptIndex(index)
+    const hit = {
+      sessionId: s.sessionId,
+      at: at(1),
+      command: 'npm install',
+      output: 'added 3 packages\nwarn: pangolin is deprecated',
+      failed: false
+    }
+    expect((await verb('what did the command print about pangolin')).commands).toEqual([hit])
+
+    await fs.rm(s.transcriptPath)
+    sessions = []
+    await index.refresh()
+    await index.refresh()
+    const after = await verb('pangolin')
+    expect(after.commands).toEqual([hit])
+    expect(after).not.toHaveProperty('promptIndex')
+  })
+
+  it('gives at most three, the newest first', async () => {
+    const s = await session(repo, [
+      ...[1, 3, 2, 5, 4].flatMap((n) => ran(`toolu_${n}`, `echo ${n}`, 'pangolin', n))
+    ])
+    await index.refresh(repo)
+    const answer = await index.search(repo, 'pangolin', { build: false })
+    expect(answer.commands!.map((c) => c.command)).toEqual(['echo 5', 'echo 4', 'echo 3'])
+    expect(answer.commands!.every((c) => c.sessionId === s.sessionId)).toBe(true)
+  })
+
+  it('answers over a full log in under a second', async () => {
+    await session(repo, ran('toolu_1', 'echo first', 'pangolin', 1))
+    await index.refresh(repo)
+    const dir = path.join(userData.dir, 'command-log')
+    const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+    const file = path.join(dir, name)
+    const output = 'the quick brown fox jumps over the lazy dog\n'.repeat(45)
+    const block = Array.from({ length: 1_000 }, (_, i) =>
+      JSON.stringify({
+        sessionId: 's',
+        folder: repo,
+        toolUseId: `toolu_fill_${i}`,
+        at: at(2),
+        command: `npm test -- ${i}`,
+        output,
+        failed: false,
+        cut: false,
+        from: '/nowhere'
+      })
+    ).join('\n')
+    while ((await fs.stat(file)).size < 98 * 1024 * 1024) {
+      await fs.appendFile(file, `${block}\n`)
+    }
+    for (const query of ['pangolin', 'fox', 'nothinghere']) {
+      const started = performance.now()
+      const answer = await index.search(repo, query, { build: false })
+      expect(performance.now() - started, query).toBeLessThan(1_000)
+      expect(answer.commands?.length ?? 0, query).toBe(
+        query === 'pangolin' ? 1 : query === 'fox' ? 3 : 0
+      )
+    }
+  })
+})
+
 // ---- AC-P7 ----------------------------------------------------------------------
 
 describe('AC-P7 — the rest of the answer keeps its bytes', () => {
