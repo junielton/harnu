@@ -458,7 +458,7 @@ describe('every state of the Memory chapter has its words', () => {
       '**This project / Every project**',
       'a toggle button (`chevron-right`',
       '"Replaces “…”"',
-      '**source digest**',
+      '**source summary**',
       'Something it names is gone'
     ])
       expect([said, design.includes(said)]).toEqual([said, true])
