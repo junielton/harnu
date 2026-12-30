@@ -6,14 +6,13 @@
  * ({@link ./digest-engine}), through the same write door as a live digest.
  */
 
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { promisify } from 'node:util'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
+import { runFile } from '../spawn-runner'
 import { atomicWriteFile } from './atomic-write'
 import { ownersOfRemovedFolders } from './removed-folder-owner'
 import { DIGEST_GATE, briefSource, digestTargetAllowed, digestWorth } from './digest-core'
@@ -654,8 +653,6 @@ export async function keepsLocal(
 const startFile = (home: string, checkout: string, n: number): string =>
   `${noteFile(home, checkout)}.start-${n}`
 
-const run = promisify(execFile)
-
 /**
  * When the process of this number started, as the system tells it: `''` where it cannot be asked,
  * null when there is none.
@@ -673,7 +670,9 @@ async function startedAt(pid: number): Promise<string | null> {
       return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? ''
     }
     if (process.platform !== 'win32') {
-      return (await run('ps', ['-o', 'lstart=', '-p', String(pid)])).stdout.trim()
+      // runFile() passes a missing limit on as none at all: Node's own 1 MiB is kept.
+      const args = ['-o', 'lstart=', '-p', String(pid)]
+      return (await runFile('ps', args, { maxBuffer: 1024 * 1024 })).stdout.trim()
     }
   } catch {
     // Not to be asked: the number alone answers.
