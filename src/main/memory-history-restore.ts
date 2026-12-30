@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { mkdirDataDir } from './data-dir'
+import { serializeByKey } from './roadmap-core'
 import { atomicWriteBytes, createPageFile } from './mcp/atomic-write'
 import { clonedMemoryLink } from './mcp/memory-folder-link'
 import { globalRoot } from './mcp/memory-global-store'
@@ -27,7 +28,7 @@ import {
   type HistoryStatus,
   type LeftOutFile
 } from './mcp/memory-history-core'
-import { restoreAtWork, restoreLockOf } from './mcp/memory-history-pack'
+import { clearAtWork, finishClear, restoreAtWork, restoreLockOf } from './mcp/memory-history-pack'
 import { isEntryPage, PageEntries, pageText } from './mcp/memory-history-union'
 import { indexAfterWrite, withPageFileLock } from './mcp/memory-store'
 import { noteMemoryWrite } from './mcp/memory-write-note'
@@ -144,7 +145,7 @@ async function bytesOf(dir: string, oid: string): Promise<Buffer> {
 }
 
 /** The id git gives these bytes, in the hash the history uses. */
-const blobId = (like: string, bytes: Buffer): string =>
+export const blobId = (like: string, bytes: Buffer): string =>
   createHash(like.length === 40 ? 'sha1' : 'sha256')
     .update(`blob ${bytes.length}\0`)
     .update(bytes)
@@ -165,6 +166,8 @@ async function versionsOf(
     '--no-renames',
     '-z',
     `-n${MAX_VERSIONS + 1}`,
+    // This computer's own line: what a loaded backup brought is restored row by row only.
+    '--first-parent',
     since ? `${since}..HEAD` : 'HEAD',
     '--',
     page
@@ -180,7 +183,11 @@ async function versionsOf(
 }
 
 /** The content of each blob, in the order asked, through one git that streams. */
-function eachBlob(dir: string, oids: string[], take: (bytes: Buffer) => void): Promise<void> {
+export function eachBlob(
+  dir: string,
+  oids: string[],
+  take: (bytes: Buffer) => void
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawnHistoryGit(dir, ['cat-file', '--batch'])
     let chunks: Buffer[] = []
@@ -231,7 +238,7 @@ function eachBlob(dir: string, oids: string[], take: (bytes: Buffer) => void): P
 }
 
 /** Whether the history holds these bytes as the page now; a snapshot is taken if it does not. */
-async function isKept(dir: string, page: string, bytes: Buffer): Promise<boolean> {
+export async function isKept(dir: string, page: string, bytes: Buffer): Promise<boolean> {
   const held = async (): Promise<boolean> => {
     const entry = (await entriesAt(dir, 'HEAD')).get(page)
     return entry !== undefined && entry.mode !== LINK && blobId(entry.oid, bytes) === entry.oid
@@ -245,7 +252,7 @@ async function isKept(dir: string, page: string, bytes: Buffer): Promise<boolean
 // ---- The folder -----------------------------------------------------------------
 
 /** A path of a page inside a memory, and nothing that leads elsewhere. */
-const isPagePath = (page: unknown): page is string =>
+export const isPagePath = (page: unknown): page is string =>
   typeof page === 'string' &&
   !path.isAbsolute(page) &&
   page
@@ -255,7 +262,7 @@ const isPagePath = (page: unknown): page is string =>
 type There = 'absent' | 'link' | 'in-the-way' | { bytes: Buffer; mode: number }
 
 /** What stands where `page` is, without going through any link below the memory folder. */
-async function look(dir: string, page: string): Promise<There> {
+export async function look(dir: string, page: string): Promise<There> {
   const parts = page.split('/')
   let at = dir
   let mode = 0
@@ -306,14 +313,14 @@ async function placeOf(dir: string): Promise<string> {
 }
 
 /** The memory stays inside its project: a tracked link is not followed. */
-class Moved extends Error {}
+export class Moved extends Error {}
 
 /**
  * Put `bytes` at `page`, over what `now` saw there, after one last look: false when something else
  * came to stand there. A page that was not there is created and never over anything; one that was
  * is replaced by a rename, which never writes through a link.
  */
-async function write(
+export async function write(
   dir: string,
   page: string,
   mode: string,
@@ -473,8 +480,16 @@ function bring(
 
 // ---- One restore at a time ------------------------------------------------------
 
+/** Who asked first is served first, in this Harnu. */
+const lockQueues = new Map<string, Promise<unknown>>()
+
 /** Null while a restore of this memory is at work, here or in another Harnu. */
-async function lockRestore(gitDir: string): Promise<(() => Promise<void>) | null> {
+const lockRestore = (gitDir: string): Promise<(() => Promise<void>) | null> =>
+  serializeByKey(lockQueues, gitDir, () => acquireRestore(gitDir))
+
+async function acquireRestore(gitDir: string): Promise<(() => Promise<void>) | null> {
+  await finishClear(gitDir)
+  if (await clearAtWork(gitDir)) return null
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
   if (await restoreAtWork(gitDir)) return null
   const lock = restoreLockOf(gitDir)
@@ -506,23 +521,31 @@ async function refused(dir: string): Promise<RestoreRefusal | null> {
 }
 
 /** The answer for a memory folder the restore does not follow. */
-async function moved(dir: string, written?: Written[]): Promise<RestoreRefusal> {
+export async function moved(dir: string, written?: Written[]): Promise<RestoreRefusal> {
   const link = (await clonedMemoryLink(dir))?.link ?? path.basename(dir)
   return { ok: false, why: 'not-followed', link, ...(written && { written }) }
 }
 
-/** A restore: locked, after a snapshot, and a failure of the disk or of git is an answer. */
-async function restoring<T>(
+/**
+ * A restore: locked, after a snapshot, and a failure of the disk or of git is an answer. `empty`:
+ * it goes on with no history, as loading a backup on a new computer does.
+ */
+export async function restoring<T>(
   dir: string,
-  work: (home: string) => Promise<T>
+  work: (home: string) => Promise<T>,
+  { empty = false }: { empty?: boolean } = {}
 ): Promise<T | RestoreRefusal> {
   let unlock: (() => Promise<void>) | null = null
   try {
     unlock = await lockRestore(historyDirFor(dir))
     if (!unlock) return { ok: false, why: 'busy' }
-    return (await refused(dir)) ?? (await work(await placeOf(dir)))
+    const no = await refused(dir)
+    if (no && !(empty && no.why === 'no-history')) return no
+    return await work(await placeOf(dir))
   } catch (err) {
     if (err instanceof Moved) return moved(dir)
+    // git is asked for before anything else is done: without it, that is what is said.
+    if (/spawn git ENOENT/.test((err as Error).message)) return { ok: false, why: 'no-git' }
     console.warn('[memory history] a restore failed:', (err as Error).message)
     return { ok: false, why: 'write-failed' }
   } finally {
@@ -531,7 +554,7 @@ async function restoring<T>(
 }
 
 /** What follows a write: the history records it, so that it too can be restored back. */
-async function settle(dir: string, wrote: string[]): Promise<void> {
+export async function settle(dir: string, wrote: string[]): Promise<void> {
   await snapshotMemory(dir, { wrote })
   noteMemoryWrite(dir)
   if (dir !== path.resolve(globalRoot())) await indexAfterWrite(dir, Date.now())
@@ -712,16 +735,23 @@ export async function listHistory(
   const none: HistoryList = { rows: [], next: null }
   if (page !== undefined && !isPagePath(page)) return none
   if (cursor === undefined) await snapshotMemory(dir)
-  const at = cursor === undefined ? null : /^([0-9a-f]{40,64}):(\d+)$/.exec(cursor)
+  // The commit the list started at, the commits gone by since, and the rows of the next one.
+  const at = cursor === undefined ? null : /^([0-9a-f]{40,64}):(\d+):(\d+)$/.exec(cursor)
   const start = cursor === undefined ? await headOf(dir).catch(() => null) : at?.[1]
   if (!start) return none
-  const skip = Number(at?.[2] ?? 0)
+  const passed = Number(at?.[2] ?? 0)
+  const skip = Number(at?.[3] ?? 0)
   const only = page === undefined ? [] : [page]
   const out = await git(
     dir,
     'log',
     '--no-renames',
     '--root',
+    // A loaded backup is a second line of history: every commit of both, by its time.
+    '--no-merges',
+    '--date-order',
+    '--full-history',
+    `--skip=${passed}`,
     '-z',
     '--raw',
     // The message, between two marks: a restore's names the pages it wrote.
@@ -738,6 +768,7 @@ export async function listHistory(
   let commit = ''
   let time = 0
   let position = 0
+  let seen = 0
   let wrote: string[] = []
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].replace(/^\n/, '')
@@ -747,6 +778,7 @@ export async function listHistory(
       const [subject, ...named] = message.split('\n')
       wrote = subject === 'restore' ? named : []
       commit = id
+      seen++
       time = Number(seconds) * 1000
       position = 0
       continue
@@ -756,8 +788,8 @@ export async function listHistory(
     const [from, , , , status] = token.slice(1).split(' ')
     const file = tokens[++i]
     const here = position++
-    if (commit === start && here < skip) continue
-    if (rows.length === PAGE_SIZE) return { rows, next: `${commit}:${here}` }
+    if (seen === 1 && here < skip) continue
+    if (rows.length === PAGE_SIZE) return { rows, next: `${start}:${passed + seen - 1}:${here}` }
     const change = CHANGES[status] ?? 'changed'
     const restored = wrote.includes(file)
     rows.push({
