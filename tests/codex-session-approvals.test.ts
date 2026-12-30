@@ -150,7 +150,7 @@ describe('a request', () => {
       startedAtMs: 1
     })
     await asked()
-    expect(rows()[0].input).toEqual({ 'add /x/a.txt': 'hi\n' })
+    expect(rows()[0].input).toEqual({ files: 'add /x/a.txt', 'add /x/a.txt': 'hi\n' })
   })
 })
 

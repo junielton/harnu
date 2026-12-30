@@ -14,8 +14,8 @@ import { Check, X } from '@lucide/vue'
 import { useCompanionStore } from '../stores/companion'
 import { useSessionsStore } from '../stores/sessions'
 import { useClientsStore } from '../stores/clients'
-import { isOwnFolder, toolSummary } from '../../../main/approval-parse'
-import { visibleText } from '../../../shared/visible-text'
+import { fileText, isOwnFolder, toolSummary } from '../../../main/approval-parse'
+import { fromCrlf, visibleText } from '../../../shared/visible-text'
 import type { PendingApprovalWire } from '../../../preload'
 
 type EnrichedApproval = PendingApprovalWire & { folderAlias: string; sessionSummary: string }
@@ -86,11 +86,22 @@ const folderLine = computed(() => {
   return { own, text }
 })
 
-/** Every argument, but the folder when {@link folderLine} names it. Name and value as they are drawn. */
+/**
+ * Every argument, but the folder when {@link folderLine} names it. Name and value as they are drawn; `crlf`
+ * says that every line of a file's text ends in CRLF, which its value then no longer shows.
+ */
 const args = computed(() =>
   Object.entries(props.approval.toolInput ?? {})
     .filter(([name]) => name !== 'cwd' || folderLine.value === null)
-    .map((arg) => arg.map(visibleText))
+    .map(([name, value]) => {
+      const kind = fileText(props.approval.toolName, name)
+      const plain = kind && fromCrlf(value, kind === 'diff')
+      return {
+        name: visibleText(name),
+        value: visibleText(plain ?? value),
+        crlf: typeof plain === 'string'
+      }
+    })
 )
 
 /**
@@ -213,7 +224,7 @@ function openSession(): void {
       </p>
       <dl v-if="open" :id="fullId" data-approval-full class="flex flex-col" style="gap: 6px">
         <div
-          v-for="[name, value] in args"
+          v-for="{ name, value, crlf } in args"
           :key="name"
           class="flex min-w-0 flex-col"
           style="gap: 1px"
@@ -221,6 +232,9 @@ function openSession(): void {
           <dt class="font-mono text-text-4 [overflow-wrap:anywhere]" style="font-size: 11px">
             {{ name }}
           </dt>
+          <dd v-if="crlf" data-approval-crlf class="text-text-4" style="font-size: 11px">
+            {{ $t('approvalInbox.crlf') }}
+          </dd>
           <dd
             v-if="value !== ''"
             class="whitespace-pre-wrap font-mono text-text [overflow-wrap:anywhere]"

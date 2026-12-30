@@ -49,7 +49,12 @@ const manifestSubstrate = reactive<Record<string, string>>(
 )
 const SUBSTRATE_OPTIONS = ['session', 'worktree', 'teammate', 'internal'] as const
 
-function respond(verdict: 'allow' | 'deny'): void {
+/**
+ * One gesture answers one row: an answered row leaves at once, and the second click of a double click
+ * lands on the next one. A key press has `detail` 0.
+ */
+function respond(e: MouseEvent, verdict: 'allow' | 'deny'): void {
+  if (e.detail > 1) return
   const data: {
     alwaysAllow?: boolean
     manifestSelectedSlugs?: string[]
@@ -315,7 +320,7 @@ function respond(verdict: 'allow' | 'deny'): void {
           class="inline-flex items-center bg-green-soft text-green transition hover:opacity-80"
           style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
           :aria-label="$t('agentConfirm.allow')"
-          @click="respond('allow')"
+          @click="respond($event, 'allow')"
         >
           <Check :size="13" :stroke-width="2" />{{ $t('agentConfirm.allow') }}
         </button>
@@ -324,7 +329,7 @@ function respond(verdict: 'allow' | 'deny'): void {
           class="inline-flex items-center bg-red-soft text-red transition hover:opacity-80"
           style="gap: 5px; padding: 5px 10px; font-size: 12px; border-radius: 5px"
           :aria-label="$t('agentConfirm.deny')"
-          @click="respond('deny')"
+          @click="respond($event, 'deny')"
         >
           <X :size="13" :stroke-width="2" />{{ $t('agentConfirm.deny') }}
         </button>

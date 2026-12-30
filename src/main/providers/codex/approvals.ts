@@ -122,14 +122,18 @@ function named(entries: Array<[string, unknown]>): Obj {
   return Object.fromEntries(shown)
 }
 
+/** `files` is what the call line shows (`src/main/approval-parse.ts`): the names, and no text of a file. */
 function fileChangeInput(p: Obj, items: ItemChanges): Obj | null {
   const changes = items.of(p.threadId, p.itemId)
   if (!changes) return null
+  const nameOf = ({ path, kind }: FileUpdateChange): string =>
+    `${kind.type} ${path}${kind.move_path ? ` → ${kind.move_path}` : ''}`
   return named([
+    ['files', changes.map(nameOf).join(', ')],
     ...Object.entries(rest(p, [...NAMES, 'reason'])),
     ...changes.flatMap((change): Array<[string, unknown]> => {
-      const { path, kind, diff } = change
-      const name = `${kind.type} ${path}${kind.move_path ? ` → ${kind.move_path}` : ''}`
+      const { kind, diff } = change
+      const name = nameOf(change)
       const more = [
         ...Object.entries(rest(kind, ['type', 'move_path'])).map(([k, v]) => [`kind.${k}`, v]),
         ...Object.entries(rest(change, ['path', 'kind', 'diff']))
@@ -139,16 +143,14 @@ function fileChangeInput(p: Obj, items: ItemChanges): Obj | null {
   ])
 }
 
-/**
- * `cwd` comes first: the call line shows a call's first argument, so what is asked for is never all on it
- * and the row has to be opened before it offers Allow.
- */
+/** `asks` is what the call line shows (`src/main/approval-parse.ts`): the names of what is asked for. */
 function permissionsInput(p: Obj): Obj | null {
   const asked = Object.entries(rest(obj(p.permissions) ?? {}, []))
   if (asked.length === 0) return null
   const more = rest(p, [...NAMES, 'reason', 'cwd', 'permissions'])
   if (more.environmentId === 'local') delete more.environmentId
   return named([
+    ['asks', asked.map(([k]) => k).join(', ')],
     ['cwd', text(p.cwd)],
     ...asked.map(([k, v]): [string, unknown] => [k, JSON.stringify(v, null, 2)]),
     ...Object.entries(more)
