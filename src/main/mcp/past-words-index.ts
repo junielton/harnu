@@ -90,6 +90,8 @@ const bytesOf = (held: LogPiece): number =>
   held.folders.byteLength +
   held.cwds.byteLength
 
+type Maker = ReturnType<typeof pieceMaker>
+
 /** The builds under way: what a test or a measurement waits for. */
 const building = new Set<Promise<void>>()
 export const pastBuilds = async (): Promise<void> => {
@@ -131,6 +133,10 @@ export function createLogWords(deps: LogWordsDeps): {
   covered(file: string, log: FileHandle): Promise<Covered | null>
   /** Brings the pieces of `file` up to what it holds. */
   build(file: string): Promise<void>
+  /** Drops the pieces of `file` if it is gone or is not what they were made of. */
+  check(file: string): Promise<void>
+  /** Whether lines were left out of `file` for room that there is now. */
+  wantsMore(file: string): boolean
   drop(file: string): void
 } {
   /** By log, the one used longest ago first. */
@@ -138,7 +144,6 @@ export function createLogWords(deps: LogWordsDeps): {
   const builds = new Map<string, Promise<void>>()
   /** One build at a time: each starts when the one before it is done. */
   let last: Promise<unknown> = Promise.resolve()
-  const make = pieceMaker(deps.within)
 
   const drop = (file: string): void => {
     clearTimeout(logs.get(file)?.idle)
@@ -152,6 +157,9 @@ export function createLogWords(deps: LogWordsDeps): {
     state.idle = setTimeout(() => drop(file), limits.idleMs)
     state.idle.unref()
   }
+
+  const roomier = (state: State | undefined): boolean =>
+    state?.cut !== undefined && room() > state.cut + ROOM_BACK
 
   /** Over the room, the oldest lines of the log asked longest ago are read again as before. */
   function trim(): void {
@@ -187,7 +195,7 @@ export function createLogWords(deps: LogWordsDeps): {
   }
 
   /** One piece of the whole lines that `bytes`, found at `at`, holds. */
-  function pieceOf(bytes: Buffer, at: number, dirs: string[]): LogPiece {
+  function pieceOf(make: Maker, bytes: Buffer, at: number, dirs: string[]): LogPiece {
     const piece = make(bytes)
     const times = new Float64Array(piece.lines)
     const starts = new Uint32Array(piece.lines + 1)
@@ -200,9 +208,10 @@ export function createLogWords(deps: LogWordsDeps): {
     }
     for (let line = 0, start = 0; line < piece.lines; line++) {
       const end = bytes.indexOf(10, start)
-      const [folder, cwd] = deps.foldersOf(bytes.subarray(start, end))
+      const text = bytes.subarray(start, end)
+      const [folder, cwd] = deps.foldersOf(text)
       starts[line] = start
-      times[line] = deps.timeAt(bytes, start)
+      times[line] = deps.timeAt(text, 0)
       folders[line] = number(folder)
       cwds[line] = number(cwd)
       start = end + 1
@@ -212,11 +221,12 @@ export function createLogWords(deps: LogWordsDeps): {
   }
 
   async function run(file: string): Promise<void> {
+    // One for each build: its working memory holds the text it was made of.
+    const make = pieceMaker(deps.within)
     const log = await fs.open(file, 'r')
     try {
       let state = logs.get(file)
-      const roomier = state?.cut !== undefined && room() > state.cut + ROOM_BACK
-      if (!state || roomier || !(await same(state, log))) {
+      if (!state || roomier(state) || !(await same(state, log))) {
         const { ino, birthtimeMs: born } = await log.stat()
         state = {
           ino,
@@ -257,7 +267,7 @@ export function createLogWords(deps: LogWordsDeps): {
           else at = buffer.indexOf(10, at) + 1
         }
         if (end > skip) {
-          const made = pieceOf(buffer.subarray(skip, end), from + skip, dirs)
+          const made = pieceOf(make, buffer.subarray(skip, end), from + skip, dirs)
           pieces.push(made)
           bytes += bytesOf(made)
           while (bytes > room() && pieces.length) {
@@ -309,6 +319,17 @@ export function createLogWords(deps: LogWordsDeps): {
       }
       return running
     },
+    async check(file) {
+      const state = logs.get(file)
+      if (!state) return
+      const log = await fs.open(file, 'r').catch(() => null)
+      try {
+        if (!log || !(await same(state, log))) drop(file)
+      } finally {
+        await log?.close()
+      }
+    },
+    wantsMore: (file) => roomier(logs.get(file)),
     drop
   }
 }
@@ -321,28 +342,46 @@ interface Kept {
   pieces: readonly Piece[]
 }
 
-/** By repository, then by session: the sessions of the last search of that repository. */
-const prompts = new Map<string, Map<string, Kept>>()
-let promptsIdle: NodeJS.Timeout | undefined
-const makePrompts = pieceMaker()
+/** The sessions of the last search of a repository, and when they are let go. */
+interface Repository {
+  sessions: Map<string, Kept>
+  idle: NodeJS.Timeout
+}
+
+const prompts = new Map<string, Repository>()
+
+function weighPrompts(): void {
+  let bytes = 0
+  for (const { sessions } of prompts.values()) {
+    for (const { pieces } of sessions.values()) {
+      for (const piece of pieces) bytes += pieceBytes(piece)
+    }
+  }
+  promptBytes = bytes
+}
+
+function dropRepository(checkout: string): void {
+  clearTimeout(prompts.get(checkout)?.idle)
+  prompts.delete(checkout)
+  weighPrompts()
+}
 
 function dropPrompts(): void {
-  clearTimeout(promptsIdle)
-  prompts.clear()
-  promptBytes = 0
+  for (const checkout of [...prompts.keys()]) dropRepository(checkout)
 }
 
 /** The pieces of one session's prompts, in their order, one line each as `lineOf` gives it. */
-async function piecesOf<T extends { text: string; reply?: string }>(
+async function piecesOf<T>(
   held: readonly T[],
   lineOf: (prompt: T) => string,
   pause: () => Promise<unknown>
 ): Promise<Piece[]> {
+  const make = pieceMaker()
   const pieces: Piece[] = []
   let lines: string[] = []
   let length = 0
   const cut = async (): Promise<void> => {
-    pieces.push(makePrompts(Buffer.from(lines.join(''))))
+    pieces.push(make(Buffer.from(lines.join(''))))
     lines = []
     length = 0
     await pause()
@@ -357,40 +396,43 @@ async function piecesOf<T extends { text: string; reply?: string }>(
   return pieces
 }
 
+const digestOf = (held: readonly { text: string; reply?: string }[]): string => {
+  const digest = createHash('sha1')
+  for (const { text, reply } of held) digest.update(`${text}\0${reply ?? ''}\0`)
+  return digest.digest('base64')
+}
+
 /**
  * The pieces one search of `checkout` looks its prompts up in. A session's are made again when its
- * prompts or replies are not the ones they were made of; those of a session that was not asked this
- * time are let go. A search reads the kept file anew each time, so they are told apart by what they
- * say, not by which objects say it.
+ * prompts or replies are not the ones they were made of, and let go when they are not; those of a
+ * session that was not asked this time are let go too. A search reads the kept file anew each time,
+ * so they are told apart by what they say, not by which objects say it.
  */
 export function promptWords(checkout: string): PromptWords {
-  const before = prompts.get(checkout)
+  const before = prompts.get(checkout)?.sessions
   const now = new Map<string, Kept>()
   return {
     fit: promptsFit,
     async pieces(session, held, lineOf, pause) {
-      const digest = createHash('sha1')
-      for (const { text, reply } of held) digest.update(`${text}\0${reply ?? ''}\0`)
-      const of = digest.digest('base64')
+      const of = digestOf(held)
       const known = before?.get(session)
       const pieces = known?.of === of ? known.pieces : await piecesOf(held, lineOf, pause)
       now.set(session, { of, pieces })
       return pieces
     },
+    keep(session, held) {
+      const known = before?.get(session)
+      if (known && known.of === digestOf(held)) now.set(session, known)
+    },
     done() {
-      clearTimeout(promptsIdle)
-      promptsIdle = setTimeout(dropPrompts, limits.idleMs)
-      promptsIdle.unref()
-      prompts.set(checkout, now)
-      let bytes = 0
-      for (const sessions of prompts.values()) {
-        for (const { pieces } of sessions.values()) {
-          for (const piece of pieces) bytes += pieceBytes(piece)
-        }
-      }
-      promptNeed = bytes
-      promptBytes = bytes
-      if (bytes > allowed()) dropPrompts()
+      dropRepository(checkout)
+      if (!now.size) return
+      const idle = setTimeout(() => dropRepository(checkout), limits.idleMs)
+      idle.unref()
+      prompts.set(checkout, { sessions: now, idle })
+      weighPrompts()
+      promptNeed = promptBytes
+      if (promptBytes > allowed()) dropPrompts()
     }
   }
 }

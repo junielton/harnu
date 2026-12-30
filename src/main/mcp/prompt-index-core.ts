@@ -551,6 +551,8 @@ export interface PromptWords {
     lineOf: (prompt: T) => string,
     pause: () => Promise<unknown>
   ): Promise<readonly Piece[]>
+  /** For a session whose pieces are not looked at: what is held stays only if still of these. */
+  keep(session: string, prompts: readonly { text: string; reply?: string }[]): void
   /** Every session of this search has been asked. */
   done(): void
 }
@@ -560,7 +562,7 @@ export interface PromptWords {
  * answered to each. The query's prompts that hold every word stay where {@link searchPrompts} has
  * them, at the top; every other follows by how rare the words are that its prompt and reply hold.
  *
- * One entry is one text, as there: its holders that hold the same words, the older session first.
+ * One entry is one text, with every record that asked it, the older session first.
  */
 export async function rankPrompts(
   sessions: readonly IndexedSession[],
@@ -593,7 +595,8 @@ export async function rankPrompts(
   /** Searches the records not yet searched: a few at a time, so the process is given back. */
   const search = async (): Promise<void> => {
     const first = scanned
-    scanned = records.length
+    // The lines at hand, not the records gathered: a session may go on past this batch.
+    scanned += lines.length
     ranked.count(
       scan(Buffer.from(lines.join('')), (line, _start, _end, mask) => add(first + line, mask))
     )
@@ -607,6 +610,7 @@ export async function rankPrompts(
     for (const prompt of session.prompts) records.push({ session, prompt })
     if (!look) {
       // No pieces, a word longer than they keep, or no room: the text itself is searched.
+      index?.keep(session.path, session.prompts)
       for (const prompt of session.prompts) {
         const line = lineOf(prompt)
         lines.push(line)
@@ -631,12 +635,11 @@ export async function rankPrompts(
     }
   }
   if (lines.length) await search()
-  if (look) index!.done()
+  index?.done()
 
   interface Group {
     holders: FoundPrompt[]
     full: boolean
-    held: string
   }
   const groupsOf = (list: { record: number; full: boolean }[], taken: Set<string>): Group[] => {
     const groups = new Map<string, Group>()
@@ -644,12 +647,11 @@ export async function rankPrompts(
       const { session, prompt } = records[record]
       if (taken.has(prompt.text)) continue
       const mask = masks.get(record)!
-      const held = mask.join()
       const missing = shown.filter((_, at) => !holdsWord(mask, own[at]))
       const found = { session, prompt, line: 0, ...(missing.length ? { missing } : {}) }
       const group = groups.get(prompt.text)
-      if (!group) groups.set(prompt.text, { holders: [found], full, held })
-      else if (group.held === held) group.holders.push(found)
+      if (!group) groups.set(prompt.text, { holders: [found], full })
+      else group.holders.push(found)
     }
     for (const group of groups.values()) {
       group.holders.sort((a, b) => older(a.session, b.session))
@@ -663,9 +665,14 @@ export async function rankPrompts(
   const taken = new Set(leading.map((holders) => holders[0].prompt.text))
   const [first, ...others] = await ranked.lists(pause)
   const lists: Group[][] = [
-    [...leading.map((holders) => ({ holders, full: true, held: '' })), ...groupsOf(first, taken)],
-    ...others.map((list) => groupsOf(list, new Set()))
+    [...leading.map((holders) => ({ holders, full: true })), ...groupsOf(first, taken)]
   ]
+  for (const list of others) {
+    // Each list may be long: the process is given back between them.
+    await pause()
+    lists.push(groupsOf(list, new Set()))
+  }
+  await pause()
   return mergeLists(
     lists,
     (group) => group.holders[0].prompt.text,
@@ -685,6 +692,10 @@ function bestLine(text: string, words: readonly string[]): number {
   })
   return best
 }
+
+/** Whether a reply holds a word of the query or of another phrasing: what gets it quoted. */
+export const repliesTo = (reply: string | undefined, asked: readonly string[]): boolean =>
+  !!reply && quoteReply(reply, asked) !== null
 
 /** Around the reply's words of the query, or else of another phrasing; nothing without one. */
 function quoteReply(reply: string, asked: readonly string[]): string | null {

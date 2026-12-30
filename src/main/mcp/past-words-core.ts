@@ -12,7 +12,15 @@
  * lines hold it and the lines, as gaps or as one bit a line, whichever is shorter.
  */
 
-import { folder, partAt, PREFIX_FROM, wordAt, wordBefore, type Within } from './command-search-core'
+import {
+  folder,
+  partAt,
+  PREFIX_FROM,
+  sizeAt,
+  wordAt,
+  wordBefore,
+  type Within
+} from './command-search-core'
 
 export interface Piece {
   /** How many lines. */
@@ -39,13 +47,10 @@ const BACKSLASH = 92
 const PLAIN = new Uint8Array(128)
 for (const char of 'abcdefghijklmnopqrstuvwxyz0123456789') PLAIN[char.charCodeAt(0)] = 1
 
-/** How many bytes the character that starts with `byte` takes. */
-const sizeOf = (byte: number): number => (byte < 0xc0 ? 1 : byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : 4)
-
 /** Whether `text` from `from` to `to` is shorter than a word that is found at a word's start. */
 function short(view: Buffer, from: number, to: number): boolean {
   let chars = 0
-  for (let at = from; at < to; at += sizeOf(view[at])) if (++chars >= PREFIX_FROM) return false
+  for (let at = from; at < to; at += sizeAt(view, at)) if (++chars >= PREFIX_FROM) return false
   return true
 }
 
@@ -107,7 +112,7 @@ export function pieceMaker(within?: Within): (chunk: Buffer) => Piece {
       while (at < to) {
         const byte = view[at]
         if (byte < 128 ? !PLAIN[byte] : !wordAt(view, at)) {
-          at += sizeOf(byte)
+          at += sizeAt(view, at)
           continue
         }
         let end = at
@@ -127,7 +132,7 @@ export function pieceMaker(within?: Within): (chunk: Buffer) => Piece {
           ) {
             begins.push(end)
           }
-          end += sizeOf(next)
+          end += sizeAt(view, end)
         }
         for (const begin of begins) {
           put(begin, end)
