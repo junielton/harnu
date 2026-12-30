@@ -17,6 +17,11 @@
 
 ## docs/user/project-memory.md
 
+In the same paragraph, replace "API keys (Anthropic, OpenAI, Stripe, Google, AWS)" with:
+
+API keys (Anthropic, OpenAI, Stripe, Google, AWS, Twilio, Shopify, DigitalOcean, Databricks, Linear,
+New Relic, Postman and others with a shape of their own)
+
 In **Secrets are replaced, not copied**, after the sentence that ends "`--password`, `sig=` in a
 link and \"the password is …\".", add:
 
