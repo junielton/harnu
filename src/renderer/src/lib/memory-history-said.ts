@@ -61,6 +61,7 @@ function refused(t: Translate, kind: BackupKind, answer: Refused): string[] {
     load: {
       'not-backup': () => [b('badFile'), b('badFileNext')],
       newer: () => [b('newer')],
+      'other-format': () => [b('otherFormat'), b('otherFormatNext')],
       damaged: () => [b('damaged')],
       'too-big': () => [b('tooBig')],
       'file-unreadable': () => [b('unreadable')],
@@ -102,7 +103,8 @@ export function backupSaid(
   const result = answer as BackupAnswer
   if (!result.ok) {
     if (result.why === 'confirm') return null
-    const retry = !FINAL.includes(result.why) && result.why !== 'held'
+    // Pressing the same again cannot change either of these.
+    const retry = !FINAL.includes(result.why) && !['held', 'other-format'].includes(result.why)
     return failure(refused(t, kind, result), retry)
   }
   const done = (lines: string[]): Said => ({ ...NONE, failed: false, lines })
