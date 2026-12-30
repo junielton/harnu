@@ -27,6 +27,7 @@ import {
   isProjectOf,
   openBundle,
   rebuildHistory,
+  unreadablePages,
   writeBundle,
   type BackupEntry,
   type BadBackup,
@@ -88,7 +89,7 @@ export interface KeptApart {
 
 export type ClearHistoryAnswer =
   | { ok: true }
-  /** `versions` saved since `since` would go; `apart` would stay. */
+  /** `versions` saved since `since` would go; `apart` would stay, `unreadable` pages drop out. */
   | {
       ok: false
       why: 'confirm'
@@ -96,6 +97,7 @@ export type ClearHistoryAnswer =
       versions: number
       since: number
       apart: KeptApart | null
+      unreadable: number
     }
   | { ok: false; why: 'held' }
   | RestoreRefusal
@@ -393,9 +395,11 @@ export function clearHistory(
     const status = await historyStatus(dir)
     if (status.folderMissing || status.held.length > 0) return { ok: false, why: 'held' }
     const size = await historySize(dir)
-    const token = tokenOf([dir, size])
+    const unreadable = await unreadablePages(dir)
+    const token = tokenOf([dir, size, unreadable])
     if (confirm !== token) {
-      return { ok: false, why: 'confirm', token, ...size, apart: await keptApart(dir) }
+      const apart = await keptApart(dir)
+      return { ok: false, why: 'confirm', token, ...size, apart, unreadable }
     }
     const done = await rebuildHistory(dir)
     return done === 'cleared' ? { ok: true } : { ok: false, why: done }

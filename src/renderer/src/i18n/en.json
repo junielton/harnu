@@ -1206,6 +1206,7 @@
         "run": "Clear history",
         "cancel": "Cancel",
         "lost": "History holds {count} saved version, from {when}. | History holds {count} saved versions, the oldest from {when}.",
+        "unreadable": "{count} page cannot be read now and will not be in the new history. | {count} pages cannot be read now and will not be in the new history.",
         "apart": "An older history kept apart stays on disk, in {path}. | {count} older histories kept apart stay on disk, in {path}.",
         "otherProject": "This backup is not from this memory: it may be another project's. Check before you bring it in.",
         "joins": "Its history is added beside the one here."
