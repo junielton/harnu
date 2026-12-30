@@ -14,6 +14,7 @@ import {
   type TickReport
 } from '../../src/main/memory-runner/runtime'
 import { setCaptureByDefault, setSessionDigests } from '../../src/main/session-digests'
+import { clearGitProbeCache } from '../../src/main/git-probe'
 import en from '../../src/renderer/src/i18n/en.json'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -1707,6 +1708,23 @@ describe('a folder with session digests off sends nothing', () => {
     await beat(r)
     expect(await beat(r, HOUR)).toMatchObject({ skipped: 'digests-off' })
     expect(sent()).toEqual([1])
+    expect((await view(r)).pending).toBe(1)
+  })
+
+  // A folder git cannot place is not known to be on, so nothing of it is sent.
+  it('sends nothing of a repository git cannot read while the default is off', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1)
+    await setCaptureByDefault(false, START - 2 * DAY)
+    await setSessionDigests(path.join(root, 'portal'), true, START - DAY)
+    write(path.join(r.path, '.git'), 'gitdir: nowhere\n')
+    clearGitProbeCache()
+
+    await turn(r, true)
+
+    expect(await beat(r)).toMatchObject({ skipped: 'digests-off' })
+    untouched()
     expect((await view(r)).pending).toBe(1)
   })
 
