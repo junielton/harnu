@@ -32,7 +32,17 @@ import {
   type HookPayload
 } from './detect/task-state-hub'
 import { DOC_READER_ROUTE, answerDocReadHook, minLinesFromRoute } from './doc-reader/hook'
-import type { SessionStartAnswerer } from './handoff-injection'
+import type { RecapAnswerer, SessionStartAnswerer, StartOrigin } from './handoff-injection'
+import type { SessionStartRole } from './hook-settings-blob'
+import {
+  isSafeSessionId,
+  noteRecordedStart,
+  noteSessionContinued,
+  noteSessionEnded,
+  noteSessionResumed,
+  noteSessionStarted,
+  transcriptOf
+} from './session-records'
 import { isBareSessionUuid } from '../shared/session-id'
 
 // The public surface moved to the hub; re-exported so no importer changes (ARB-5).
@@ -69,26 +79,73 @@ interface StartedServer {
   close: () => Promise<void>
 }
 
-/** The role tag of a `SessionStart` that is given the memory handoff (`hook-settings-blob.ts`). */
-const START_INJECT_TAG = 'inject'
+/** The roles a `SessionStart` hook may be answered for; any other tag is `agent`, given nothing. */
+const ANSWERED_ROLES = new Set<string>(['inject', 'brief', 'global'])
+const roleOf = (tag: string): SessionStartRole =>
+  ANSWERED_ROLES.has(tag) ? (tag as SessionStartRole) : 'agent'
 /** The whole of an injection, reads and waits included; past it the session gets nothing. */
 export const SESSION_START_BUDGET_MS = 1_000
+
+/**
+ * The hook body with the transcript Harnu finds from its session id and folder. A path the body names
+ * is never read.
+ */
+async function withTranscript(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { session_id: id, cwd } = body
+  const found =
+    typeof id === 'string' && typeof cwd === 'string' && cwd ? await transcriptOf(cwd, id) : ''
+  return { ...body, transcript_path: found ?? '' }
+}
+
+/** `work`, or `fallback` once it has taken {@link SESSION_START_BUDGET_MS}. */
+async function inBudget<T>(work: Promise<T>, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), SESSION_START_BUDGET_MS)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * What the hooks of a `SessionStart` say about the session's life (`session-records.ts`). `hookSid`
+ * is the session the spawn was for: a new id after `/clear` (or a fork made inside the pane) carries
+ * it on. A terminal's own start (`global`) is the operator's; no other start names an origin, which
+ * the spawn has stored already.
+ */
+function noteStart(body: Record<string, unknown>, tag: string, hookSid: string | undefined): void {
+  const id = typeof body.session_id === 'string' ? body.session_id : ''
+  if (!isSafeSessionId(id)) return
+  const continues =
+    hookSid !== undefined &&
+    isBareSessionUuid(hookSid) &&
+    id !== hookSid &&
+    (body.source === 'clear' || body.source === 'fork')
+  if (continues) void noteSessionContinued(id, hookSid, tag === 'inject' ? 'yours' : 'spawned')
+  else if (tag !== 'global') void noteRecordedStart(id)
+  else if (body.source === 'startup' || body.source === 'clear')
+    void noteSessionStarted(id, 'yours')
+  // A conversation that already existed: unknown stays unknown once records were lost.
+  else void noteSessionResumed(id, 'yours')
+}
 
 /** Answer a starting session with its context, or `{}`. It never answers anything but 200. */
 async function answerSessionStart(
   answerer: SessionStartAnswerer,
   body: Record<string, unknown>,
-  forkOf: string | undefined,
+  from: StartOrigin,
   respond: (code: number, body?: string) => void
 ): Promise<void> {
-  let timer: NodeJS.Timeout | undefined
   try {
-    const answer = await Promise.race([
-      answerer(body, forkOf && isBareSessionUuid(forkOf) ? { forkOf } : {}),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), SESSION_START_BUDGET_MS)
-      })
-    ])
+    const answer = await inBudget(
+      withTranscript(body).then((found) => answerer(found, from)),
+      null
+    )
     if (!answer) return respond(200)
     respond(
       200,
@@ -100,8 +157,24 @@ async function answerSessionStart(
   } catch (err) {
     console.warn('[memory:handoff] injection failed (answering empty):', err)
     respond(200)
-  } finally {
-    clearTimeout(timer)
+  }
+}
+
+/** The recap hook's answer: plain text, empty for nothing and for a failure. */
+async function answerRecap(
+  answerer: RecapAnswerer | undefined,
+  body: Record<string, unknown>,
+  role: SessionStartRole
+): Promise<string> {
+  if (!answerer || role === 'agent') return ''
+  try {
+    return await inBudget(
+      withTranscript(body).then((found) => answerer(found, { role })),
+      ''
+    )
+  } catch (err) {
+    console.warn('[memory:recap] failed (answering empty):', err)
+    return ''
   }
 }
 
@@ -125,7 +198,8 @@ function isRepeatedCompact(seen: Map<string, number>, key: string): boolean {
  * `POST /hook/<token>/<event>/<tag>` it validates the token, derives the
  * semantic matcher (URL tag, else the body's `reason`/`source`), reads
  * `session_id` from the body, fires `onEvent`, and answers `200 {}`. A `SessionStart`
- * tagged `inject` is the one that may answer context: the memory handoff.
+ * tagged with an answered role may answer context (the boot hook), and `/Recap/<role>` answers
+ * plain text (the recap hook); neither gets anything under any other tag.
  */
 export function startHookServer(
   onEvent: (ev: BridgeEvent) => void,
@@ -142,10 +216,12 @@ export function startHookServer(
      */
     missionSummary?: (body: Record<string, unknown>) => Promise<string>
     /**
-     * Memory U2: what a `SessionStart` tagged `inject` is given as context. Absent, null, a throw or
-     * more than {@link SESSION_START_BUDGET_MS} = the route answers `{}`.
+     * Memory U2: what a `SessionStart` of an answered role is given as context. Absent, null, a throw
+     * or more than {@link SESSION_START_BUDGET_MS} = the route answers `{}`.
      */
     sessionStart?: SessionStartAnswerer
+    /** Memory chapter 6: what `/Recap/<role>` prints, under the same limit. */
+    recap?: RecapAnswerer
   } = {}
 ): Promise<StartedServer> {
   const compacted = new Map<string, number>()
@@ -155,7 +231,7 @@ export function startHookServer(
         res.writeHead(code, { 'content-type': 'application/json' })
         res.end(body)
       }
-      const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag, forkOf?]
+      const parts = (req.url ?? '').split('/').filter(Boolean) // ['hook', token, event, tag, forkOf?, sid?]
       // Missions v4 S-38: the steward is gone, but a session started before the upgrade may still run
       // the hooks it installed. They are answered with nothing (no steward route is served any more).
       const isRetiredRoute = parts[0] === 'steward' // ['steward', token, route]
@@ -255,6 +331,14 @@ export function startHookServer(
           body = {}
         }
 
+        // The recap hook asks for text and is no event of the fleet's.
+        if (event === 'Recap') {
+          void answerRecap(opts.recap, body, roleOf(tag)).then((text) => {
+            res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+            res.end(text)
+          })
+          return
+        }
         const sessionId = String(body.session_id ?? body.sessionId ?? '')
         const repeated =
           event === 'PreCompact' &&
@@ -324,9 +408,16 @@ export function startHookServer(
             ...(agentId !== undefined ? { agentId } : {}),
             ...(Object.keys(payload).length > 0 ? { payload } : {})
           })
+        if (event === 'SessionEnd' && sessionId) void noteSessionEnded(sessionId)
+        if (!isStart) return respond(200)
+        noteStart(body, tag, parts[5])
         // The start is recorded above whatever happens to the injection below.
-        if (!isStart || tag !== START_INJECT_TAG || !opts.sessionStart) return respond(200)
-        void answerSessionStart(opts.sessionStart, body, parts[4], respond)
+        const role = roleOf(tag)
+        if (role === 'agent' || !opts.sessionStart) return respond(200)
+        const forkOf = parts[4] && isBareSessionUuid(parts[4]) ? parts[4] : undefined
+        // Absent means `inject`, the answerer's own default.
+        const from = { forkOf, ...(role === 'inject' ? {} : { role }) }
+        void answerSessionStart(opts.sessionStart, body, from, respond)
       })
       req.on('error', () => respond(400))
     })
@@ -506,6 +597,13 @@ export function setSessionStartHandler(fn: SessionStartAnswerer | null): void {
   sessionStartHandler = fn
 }
 
+let recapHandler: RecapAnswerer | null = null
+
+/** Memory chapter 6: who answers the recap hook; `null` prints nothing. */
+export function setRecapHandler(fn: RecapAnswerer | null): void {
+  recapHandler = fn
+}
+
 let prCreateHandler: ((body: Record<string, unknown>) => Promise<unknown>) | null = null
 
 let runToolHandler: ((event: string, body: Record<string, unknown>) => Promise<unknown>) | null =
@@ -530,7 +628,8 @@ export async function registerHookBridge(getWindow: () => BrowserWindow | null):
   const started = await startHookServer((ev) => handleBridgeEvent(ev, getWindow), currentToken, {
     docRead: (minLines, body) => answerDocReadHook(minLines, body),
     missionSummary: async (body) => (await missionSummaryHandler?.(body)) ?? '',
-    sessionStart: async (body, from) => (await sessionStartHandler?.(body, from)) ?? null
+    sessionStart: async (body, from) => (await sessionStartHandler?.(body, from)) ?? null,
+    recap: async (body, from) => (await recapHandler?.(body, from)) ?? ''
   })
   serverClose = started.close
   currentPort = started.port

@@ -236,28 +236,6 @@ describe('session records', () => {
     expect((await create({})).env.HARNU_BOOT_HOOK).toBe('1')
   })
 
-  it('a close, a park and a quit are each seen as the end; a resume is a start again', async () => {
-    const ended = async (id: string): Promise<boolean> =>
-      (await records.sessionRecord(id))!.endedAt !== undefined
-
-    const closed = await create({})
-    await expect(ended(sidOf(closed.args))).resolves.toBe(false)
-    h.handlers.get('pty:destroy')!({}, closed.id)
-    await expect(ended(sidOf(closed.args))).resolves.toBe(true)
-
-    await create(resume(sidOf(closed.args)))
-    await expect(ended(sidOf(closed.args))).resolves.toBe(false)
-
-    const parked = await create({ sessionKey: 'synthetic-parked' })
-    await h.handlers.get('pty:park')!({}, 'synthetic-parked')
-    await expect(ended(sidOf(parked.args))).resolves.toBe(true)
-
-    const running = await create({ sessionKey: 'synthetic-running' })
-    await expect(ended(sidOf(running.args))).resolves.toBe(false)
-    await pty.quitPtys()
-    await expect(ended(sidOf(running.args))).resolves.toBe(true)
-  })
-
   it('drops a record only when its transcript is gone', async () => {
     const kept = sidOf((await create(spawned)).args)
     const gone = sidOf((await create(spawned)).args)
@@ -321,5 +299,28 @@ describe('session records', () => {
     await restart()
     await expect(records.sessionOrigin(id)).resolves.toBe('spawned')
     await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
+  })
+
+  // Last: a quit leaves the PTY host down, so nothing can be spawned after it.
+  it('a close, a park and a quit are each seen as the end; a resume is a start again', async () => {
+    const ended = async (id: string): Promise<boolean> =>
+      (await records.sessionRecord(id))!.endedAt !== undefined
+
+    const closed = await create({})
+    await expect(ended(sidOf(closed.args))).resolves.toBe(false)
+    h.handlers.get('pty:destroy')!({}, closed.id)
+    await expect(ended(sidOf(closed.args))).resolves.toBe(true)
+
+    await create(resume(sidOf(closed.args)))
+    await expect(ended(sidOf(closed.args))).resolves.toBe(false)
+
+    const parked = await create({ sessionKey: 'synthetic-parked' })
+    await h.handlers.get('pty:park')!({}, 'synthetic-parked')
+    await expect(ended(sidOf(parked.args))).resolves.toBe(true)
+
+    const running = await create({ sessionKey: 'synthetic-running' })
+    await expect(ended(sidOf(running.args))).resolves.toBe(false)
+    await pty.quitPtys()
+    await expect(ended(sidOf(running.args))).resolves.toBe(true)
   })
 })
