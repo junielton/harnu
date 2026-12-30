@@ -526,12 +526,14 @@ describe('AC-5', () => {
       const pages = await fill(dir, 8)
       await snapshotMemory(dir)
 
-      await put(dir, page, 'cut\n')
+      // `hot.md` is rewritten whole: only no text at all empties it.
+      const gutted = page === 'hot.md' ? '' : 'cut\n'
+      await put(dir, page, gutted)
       await fs.unlink(path.join(dir, 'pages/concept-0.md'))
       await snapshotMemory(dir)
 
       // Changes are still committed, removals are not.
-      expect(kept(dir, page)).toBe('cut\n')
+      expect(kept(dir, page)).toBe(gutted)
       expect(tracked(dir)).toContain('pages/concept-0.md')
       let held = (await historyStatus(dir)).held
       expect(held.map((h) => `${h.path} ${h.why}`).sort()).toEqual(
@@ -541,7 +543,7 @@ describe('AC-5', () => {
       expect(hgit(dir, 'show', `${emptied.commit}:${page}`)).toBe(pages.get(page))
 
       // Gutted again, the good version is still the one named.
-      await put(dir, page, 'cut\nagain\n')
+      await put(dir, page, page === 'hot.md' ? '\n' : 'cut\nagain\n')
       await snapshotMemory(dir)
       held = (await historyStatus(dir)).held
       expect(held.find((h) => h.path === page)?.commit).toBe(emptied.commit)
@@ -1360,7 +1362,7 @@ describe('inside the memory no link is followed', () => {
 async function heldCard(name: string): Promise<{ repo: string; dir: string }> {
   const at = await ready(name)
   await fs.rm(path.join(at.dir, 'roadmap'), { recursive: true })
-  await put(at.dir, 'hot.md', 'cut\n')
+  await put(at.dir, 'hot.md', '')
   await snapshotMemory(at.dir)
   expect(await heldPaths(at.dir)).toContain('roadmap/T1-card.md')
   return at
