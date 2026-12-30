@@ -450,6 +450,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     dir: () => join(dirname(deps.dir()), 'command-log'),
     refusal,
     refusalOf,
+    switchStamp: () => deps.switchStamp(),
     locked,
     markOf,
     pause,
@@ -514,6 +515,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       const text = await serializeIndex(checkout, next, pause)
       if (closed) return
       const written = await locked(hashOf(checkout), async () => {
+        // What is left out was refused by the switch as it was; one turned since is asked again.
+        if ((await deps.switchStamp()) !== stamp) return false
         if (!(await unchanged(checkout, disk))) return false
         for (const name of disk.broken) {
           const path = join(deps.dir(), name)
@@ -556,6 +559,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const file = join(deps.dir(), name)
     const raw = await readIfThere(file)
     if (raw === null) return
+    const stamp = await deps.switchStamp()
     const left: string[] = []
     let rows = 0
     let refused = false
@@ -574,7 +578,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         rows++
       }
     }
-    if (!refused) return
+    // A switch turned since: the build runs again and asks anew.
+    if (!refused || (await deps.switchStamp()) !== stamp) return
     if (!rows) await fs.rm(file, { force: true })
     else await atomicWriteFile(file, `${left.join('\n')}\n`, 0o600)
   }
