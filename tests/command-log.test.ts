@@ -1504,3 +1504,104 @@ describe('shapes that kept a secret before the resolver too', () => {
     ).toEqual([])
   })
 })
+
+// ---- Flags it does not know -------------------------------------------------------
+
+describe('a shape with a flag or a form the rule does not know is left out', () => {
+  it('takes no word with an assignment or a plus in it for a program', () => {
+    expect(
+      all([
+        'D=certs; D+=/id; cat ${D}_rsa',
+        'D=conf; D+=/prod.e; cat ${D}nv',
+        'D=conf\necho checking\nD+=/pro\ncat "${D}d.env"',
+        'for d in conf; do d+=/pro; cat ${d}d.env; done',
+        'F=a.log; ./x+=y; cat $F',
+        'F=a.log; ./a=b; cat $F'
+      ])
+    ).toEqual([])
+  })
+
+  it('finds the xargs placeholder among joined flags, and trusts no flag it does not know', () => {
+    expect(
+      all([
+        "ls | grep ^prod | xargs -rI% sh -c 'cat %'",
+        "ls | grep ^prod | xargs -tI% sh -c 'cat %'",
+        "ls | grep ^prod | xargs -0I% sh -c 'cat %'",
+        "ls | grep ^prod | xargs -rtI % sh -c 'cat %'",
+        "ls | grep ^prod | xargs --max-args 1 -i% sh -c 'cat %'",
+        "ls | xargs --some-flag sh -c 'ls'"
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        "ls | xargs -0 -n1 -P 4 -d '\\n' echo",
+        'ls | xargs -r --max-args=3 ls -l',
+        'grep -rn xargs --include=*.sh .'
+      ])
+    ).toEqual([])
+  })
+
+  it('leaves out every diff that may go through folders', () => {
+    expect(
+      all([
+        'diff -r -x node_modules -x .git conf other',
+        "diff -r -x '*.log' conf other",
+        'diff -ruN conf other',
+        'diff --recursive conf other',
+        'diff -x node_modules conf other',
+        'diff --exclude node_modules --recursive conf other',
+        'sudo diff -r conf other'
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        'diff -u a.txt b.txt',
+        'diff --color=always -U 3 a.ts b.ts',
+        'diff -wbq --ignore-blank-lines a.log app.log',
+        'git diff --stat -r HEAD',
+        'grep -rn diff src/a.ts'
+      ])
+    ).toEqual([])
+  })
+
+  it('reads the script of a shell whose options take a value', () => {
+    expect(
+      all([
+        "bash -euo pipefail <<< 'cat *'",
+        "echo 'cat *' | bash -o pipefail",
+        "echo 'cat *' | bash -euo pipefail",
+        "echo 'cat *' | bash -O extglob",
+        "bash --rcfile x <<< 'cat *'",
+        "bash /dev/stdin <<< 'cat *'",
+        "bash -Ec 'cat *'",
+        "echo 'ls' | bash --some-flag",
+        "python3 -W ignore <<< 'print(1)'",
+        'bash < run.sh'
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        "bash -euo pipefail <<< 'ls src'",
+        "echo 'ls' | bash -o pipefail",
+        'bash -euo pipefail build.sh < in.txt',
+        'cat a.json | python3 -m json.tool',
+        'cat a.log | perl -ne "print"',
+        'bash -x build.sh'
+      ])
+    ).toEqual([])
+  })
+
+  it('finds the shell behind a wrapper and its assignments', () => {
+    expect(
+      all([
+        "echo 'cat *' | env -i PATH=/usr/bin:/bin sh",
+        "env -i HOME=/tmp/x PATH=/bin bash -e <<< 'cat *'",
+        "echo 'cat *' | docker exec -i box sh",
+        "echo 'cat *' | sudo -u bob bash"
+      ])
+    ).toEqual([])
+    expect(
+      none(['echo x | env -i PATH=/bin sort', 'ps aux | grep node', 'echo x | which python3'])
+    ).toEqual([])
+  })
+})
