@@ -739,8 +739,8 @@ export function createCommandLog(deps: CommandLogDeps): {
       if (!list) lists.set(key, (list = await loadCaptureIgnore(folder, checkout, cwd)))
       return list
     }
-    /** Stands for a list not yet asked for: what is read under it is read again. */
-    const unasked = createCaptureIgnore(false, { roots: [], home: '', caseless: false })
+    /** For a list not yet loaded: no list. If the real one says anything, the part is read again. */
+    const unasked = createCaptureIgnore(null, { roots: [], home: '', caseless: false })
 
     let records: CommandRecord[] = []
     let lost = new Map<string, Set<string>>()
@@ -787,7 +787,13 @@ export function createCommandLog(deps: CommandLogDeps): {
           if (!deps.closed()) foldCommandLines(lines, file, open, seen, found, listFor)
         })
         if (!wanted.size || deps.closed()) break
-        for (const cwd of wanted) await load(folder, cwd)
+        let again = false
+        for (const cwd of wanted) {
+          const list = await load(folder, cwd)
+          again ||= list.active || list.all
+        }
+        // Read again only where a list has something to say: a project without one pays nothing.
+        if (!again) break
       }
       if (deps.closed()) return
       // A broken one holds this transcript where it is: nothing is lost once it is mended.
