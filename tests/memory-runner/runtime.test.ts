@@ -13,7 +13,7 @@ import {
   type ConsolidationView,
   type TickReport
 } from '../../src/main/memory-runner/runtime'
-import { setSessionDigests } from '../../src/main/session-digests'
+import { setCaptureByDefault, setSessionDigests } from '../../src/main/session-digests'
 import en from '../../src/renderer/src/i18n/en.json'
 import { mkRealTmp } from '../helpers/tmp'
 
@@ -1691,6 +1691,23 @@ describe('a folder with session digests off sends nothing', () => {
     expect(await beat(r, HOUR)).toMatchObject({ skipped: 'nothing-new' })
 
     expect(sent()).toEqual([2, 1])
+  })
+
+  // Capture gaps S-6: with the default off, only a folder turned on sends anything.
+  it('holds back a folder not turned on while the default is off', async () => {
+    const r = await ready()
+    digest(r, TODAY, 1)
+    session(r, 1, HOUR, worktree(r, 'on'))
+    digest(r, TODAY, 2)
+    session(r, 2)
+    await setCaptureByDefault(false, START - 2 * DAY)
+    await setSessionDigests(path.join(r.path, '.claude', 'worktrees', 'on'), true, START - DAY)
+
+    await turn(r, true)
+    await beat(r)
+    expect(await beat(r, HOUR)).toMatchObject({ skipped: 'digests-off' })
+    expect(sent()).toEqual([1])
+    expect((await view(r)).pending).toBe(1)
   })
 
   it('asks again right before the call', async () => {
