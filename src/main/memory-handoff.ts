@@ -21,7 +21,7 @@ import { readFileSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
 import { repoRoot } from './data-dir'
-import { loadCaptureIgnore } from './mcp/capture-ignore'
+import { loadCaptureIgnore } from './mcp/capture-ignore-read'
 import { atomicWriteFile } from './mcp/atomic-write'
 import { shortSessionId } from './mcp/digest-core'
 import {

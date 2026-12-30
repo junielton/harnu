@@ -16,13 +16,8 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (): void => {}, on: (): void => {} }
 }))
 
-import {
-  createCaptureIgnore,
-  loadCaptureIgnore,
-  PATTERN_MAX_CHARS,
-  readSteady,
-  STEP_BUDGET
-} from '../src/main/mcp/capture-ignore'
+import { createCaptureIgnore, PATTERN_MAX_CHARS, STEP_BUDGET } from '../src/main/mcp/capture-ignore'
+import { loadCaptureIgnore, readSteady } from '../src/main/mcp/capture-ignore-read'
 import type { CommandRecord } from '../src/main/mcp/command-log'
 import { createDigestEngine, type DigestEngineDeps } from '../src/main/mcp/digest-engine'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
