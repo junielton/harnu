@@ -22,6 +22,18 @@ vi.mock('../src/main/mcp/past-words-index', async (original) => {
     }
   }
 })
+/** How many whole replies of the repeated prompt were masked. */
+const masked = vi.hoisted(() => ({ replies: 0 }))
+vi.mock('../src/main/mcp/prompt-mask-core', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/prompt-mask-core')>()
+  return {
+    ...real,
+    maskCapture: (text: string): string => {
+      if (text.startsWith('asking ') && text.length > 700) masked.replies++
+      return real.maskCapture(text)
+    }
+  }
+})
 vi.mock('electron', () => ({
   app: { getPath: () => userData.dir },
   BrowserWindow: { getAllWindows: (): never[] => [] },
@@ -1066,5 +1078,110 @@ describe('the reply that is quoted', () => {
     await fs.writeFile(s.transcriptPath, lines([typed('Feed it.', 1), said('With squid.', 1)]))
     await index.refresh(repo)
     expect(textsOf(await search('squid'))).toEqual(['Feed it.'])
+  })
+})
+
+describe('a prompt asked many times', () => {
+  const asked = 'continue the walrus work'
+  const filler = 'the yard and the sheds stay as they were. '.repeat(20)
+
+  /** `askings` of one prompt, 90 to a session, the newest last; then the masks of one search. */
+  async function repeated(
+    askings: number,
+    reply: (n: number) => string
+  ): Promise<{ answer: PromptAnswer; replies: number; longest: number }> {
+    let stretch = 0
+    let longest = 0
+    let seen = 0
+    index = newIndex({
+      pause: () => {
+        stretch = masked.replies - seen
+        seen = masked.replies
+        longest = Math.max(longest, stretch)
+        return new Promise((resolve) => setImmediate(resolve))
+      }
+    })
+    for (let n = 0; n < askings; n += 90) {
+      const records: Rec[] = []
+      for (let k = n; k < Math.min(askings, n + 90); k++) {
+        records.push(typed(asked, k), said(`asking ${k} ${reply(k)} ${filler}`, k))
+      }
+      await session(records)
+    }
+    await index.refresh(repo)
+    await index.settled()
+    masked.replies = 0
+    seen = 0
+    longest = 0
+    const answer = await search('walrus work')
+    longest = Math.max(longest, masked.replies - seen)
+    return { answer, replies: masked.replies, longest }
+  }
+
+  it('masks one reply when the newest holds a word', async () => {
+    const { answer, replies } = await repeated(120, () => 'walrus done,')
+    expect(answer.prompts![0].reply).toContain('asking 119 ')
+    expect(replies).toBe(1)
+  })
+
+  it('looks at the newest 200 only when none holds a word, a few at a time', async () => {
+    const { answer, replies, longest } = await repeated(270, () => 'done,')
+    expect(textsOf(answer)).toEqual([asked])
+    expect(answer.prompts![0].reply).toBeUndefined()
+    expect(replies).toBe(200)
+    expect(longest).toBeLessThanOrEqual(64)
+  })
+
+  it('masks a reply that many askings share once', async () => {
+    const records: Rec[] = []
+    for (let k = 0; k < 50; k++)
+      records.push(typed(asked, k), said(`asking same done. ${filler}`, k))
+    await session(records)
+    await index.refresh(repo)
+    await index.settled()
+    masked.replies = 0
+    await search('walrus work')
+    expect(masked.replies).toBe(1)
+  })
+})
+
+describe('a query that reads no past session', () => {
+  /** `memory_query` without the past sessions, and nothing refreshed before it. */
+  async function plain(): Promise<void> {
+    setPromptIndex(index)
+    const handler = WIRED_TOOLS.find((t) => t.op === 'memory_query')!.handler!
+    await handler({ folder: repo, query: 'walrus', prompts: false }, {
+      folder: repo,
+      folders: [],
+      denyFolders: [],
+      bridge: undefined
+    } as ToolHandlerCtx)
+  }
+
+  async function held(): Promise<number> {
+    await session([typed('Feed the walrus.', 1), ...ran('echo walrus', 'walrus', 1)])
+    await index.refresh(repo)
+    await warm('walrus')
+    return pastBytes()
+  }
+
+  it('keeps what is held while nothing changed', async () => {
+    const before = await held()
+    await plain()
+    expect(pastBytes()).toBe(before)
+  })
+
+  it('lets it go once the switch is off', async () => {
+    await held()
+    await setSessionDigests(repo, false)
+    await plain()
+    expect(pastBytes()).toBe(0)
+  })
+
+  it('lets go of prompts whose kept file is gone', async () => {
+    await held()
+    for (const name of await fs.readdir(indexDir())) await fs.rm(path.join(indexDir(), name))
+    await plain()
+    expect(promptHeld()).toBe(0)
   })
 })
