@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { maskCapture, reading } from '../src/main/mcp/prompt-mask-core'
 import { findSecret } from '../src/main/mcp/secret-patterns'
-import { expectLinear, UP_TO_5_MB } from './helpers/linear-time'
+import { expectLinear } from './helpers/linear-time'
 import { j } from './helpers/secret-fixtures'
 
 // Invented values, built here so the file holds nothing shaped like a secret.
@@ -54,7 +54,7 @@ describe('the reader of commands reads each word once', () => {
   it.each(SHAPES.slice(0, 3))(
     '%s: the time grows with the text',
     (label, unit) => {
-      expectLinear(maskCapture, (size) => fill(unit, size), label, UP_TO_5_MB)
+      expectLinear(maskCapture, (size) => fill(unit, size), label)
     },
     300_000
   )
