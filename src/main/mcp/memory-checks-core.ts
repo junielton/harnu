@@ -233,30 +233,44 @@ const ownWords = (title: string): string =>
     .replace(/"[^"]*"|“[^”]*”|«[^»]*»/g, ' ')
     .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
 
+const UNIT = 'px|ms|s|h|d|kb|mb|gb|%|k|chars'
+/** A number with a unit is a value, which two entries may disagree about, and not a name. */
+const MEASURE = new RegExp(`^[\\p{N}.]+(?:${UNIT})$`, 'u')
+const LONE_UNIT = new RegExp(`^(?:${UNIT})$`)
+
 /**
  * A first line split into what it is about and which one it is. An identifier is a run that holds a
- * digit, with its letters and joining `-`, `#` or `.` (`S-2`, `#44`, `v0.3.27`); a bare number
- * takes the word before it (`chapter 2`). The rest gives the words of four letters or more.
+ * digit, with its letters and joining `-`, `#` or `.` (`S-2`, `#44`, `v0.3.27`), but not a value
+ * (`22px`, `200 MB`); a bare number takes the word before it (`chapter 2`), which stays a word. The
+ * words are those of four letters or more.
  */
-function subjectOf(title: string): { words: Set<string>; identifiers: string } {
-  const tokens =
-    ownWords(title)
-      .toLowerCase()
-      .match(/#?[\p{L}\p{M}\p{N}]+(?:[-#.][\p{L}\p{M}\p{N}]+)*/gu) ?? []
+function subjectOf(title: string): { words: Set<string>; identifiers: Set<string> } {
+  const line = ownWords(title)
+    .toLowerCase()
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
+    .replace(/['’]s(?!\p{L})/gu, '')
+  const tokens = line.match(/#?[\p{L}\p{M}\p{N}]+(?:[-#.][\p{L}\p{M}\p{N}]+)*%?|%/gu) ?? []
   const identifiers = new Set<string>()
-  const kept: Array<string | null> = []
-  for (const token of tokens) {
+  const words = new Set<string>()
+  tokens.forEach((token, i) => {
     if (!/\p{N}/u.test(token)) {
-      kept.push(token)
-      continue
+      for (const word of token.match(/[\p{L}\p{M}]{4,}/gu) ?? []) words.add(word)
+      return
     }
-    const before = /^[\p{N}.]+$/u.test(token) ? kept.pop() : null
-    identifiers.add(before ? `${before} ${token}` : token)
-    kept.push(null)
-  }
-  const words = kept.flatMap((t) => t?.match(/[\p{L}\p{M}]{4,}/gu) ?? [])
-  return { words: new Set(words), identifiers: [...identifiers].sort().join(' ') }
+    const bare = /^[\p{N}.]+$/u.test(token)
+    if (MEASURE.test(token) || (bare && LONE_UNIT.test(tokens[i + 1] ?? ''))) return
+    const before = bare ? tokens[i - 1] : undefined
+    identifiers.add(before && !/\p{N}/u.test(before) ? `${before} ${token}` : token)
+  })
+  return { words, identifiers }
 }
+
+/**
+ * Whether two first lines name different things: each has an identifier the other lacks. A line
+ * that only says more than the other, or nothing at all, says nothing against it.
+ */
+const namesDiffer = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+  [...a].some((i) => !b.has(i)) && [...b].some((i) => !a.has(i))
 
 const decisionNumbers = (title: string): number[] =>
   [...ownWords(title).matchAll(/(?<![\p{L}\p{N}-])D-(\d+)(?![\p{L}\p{N}]|-[\p{L}\p{N}])/gu)].map(
@@ -271,8 +285,7 @@ interface Subject {
   watches: Set<string>
   numbers: number[]
   words: Set<string>
-  /** The identifiers of the first line, as one string; empty without any. */
-  identifiers: string
+  identifiers: Set<string>
 }
 
 /** The sentence the two entries share, or null when they do not clash. The strongest rule wins. */
@@ -291,7 +304,7 @@ function clashDetail(a: Subject, b: Subject): string | null {
   if (spec && number !== undefined) return `${pair()} both record D-${number} of ${plain(spec)}`
 
   // Two lines that name different things are not one subject, however alike their words.
-  if (a.identifiers && b.identifiers && a.identifiers !== b.identifiers) return null
+  if (namesDiffer(a.identifiers, b.identifiers)) return null
   if (a.words.size < 2 || b.words.size < 2) return null
   let both = 0
   for (const w of a.words) if (b.words.has(w)) both++
