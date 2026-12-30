@@ -1,0 +1,365 @@
+#!/usr/bin/env node
+// How fast `memory_query` answers and what it keeps in memory to do so (search spec S-3, AC-4 and
+// AC-5), on invented pages it writes to a temporary folder. It times the search of today's commit on
+// the same pages first, and exits non-zero past a limit.
+//
+//   node scripts/memory-query-speed.mjs --check [--pages 3600] [--large 8100] [--idle 2000] [--runs 7]
+//
+// Each case runs in a process of its own, with a heap limit. Run it on a quiet machine: the times
+// mean little above a load of 10. About 300 MB of temporary pages at most, removed at the end.
+
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { loadavg, tmpdir } from 'node:os'
+import * as path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+/** The commit whose search the new one is compared with. */
+const TODAY = 'cc8d1f6b1'
+const PAGE_BYTES = 13_000
+/** The most pages this writes of one memory: the bound of what it puts on the disk. */
+const PAGES_MAX = 20_000
+const QUERIES = ['warehouse', 'picking barcode scanner shipment', 'the warehouse stock']
+const MB = 1e6
+/** AC-4 and AC-5. Times grow when today's warm search at the large size is slower than this. */
+const LIMITS = { warm: 100, warmLarge: 150, stall: 80, first: 2.5, kept: 100, roots: 200 }
+const TODAY_LARGE_MS = 3100
+/** Heap and buffers left after the idle time: what a few empty maps may take. */
+const RELEASED_MB = 10
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+
+// ---- The invented memory ----------------------------------------------------
+
+const EN =
+  'invoice stock warehouse order picking barcode scanner shipment refund customer report export import queue retry offline cache sync server client request response session token page list filter sort search index build release deploy rollback migration schema column row value total price tax discount currency rounding label printer driver battery network timeout error warning log metric alert dashboard footer header dialog button theme color layout keyboard shortcut focus branch commit merge review test the a of and to is we it'.split(
+    ' '
+  )
+const PT =
+  'paginação servidor relatório estoque pedido leitura código etiqueta impressora sincronização fila repetição conexão sessão usuário arquivo configuração versão publicação correção erro aviso cálculo imposto desconto preço moeda arredondamento coluna linha busca índice memória decisão regra armadilha conceito não também então está isso porque quando depois o de que é'.split(
+    ' '
+  )
+const ID =
+  'keepPages sessionStore PTYManager src/main/pty.ts memory_query electron-vite config.sync.retryLimit BUG-363 v3.8.1 2099-01-02'.split(
+    ' '
+  )
+
+function rng(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const stem = (i) => `2099-01-01-p${i}`
+
+/** A page of mixed English and Portuguese that holds every word the queries ask for. */
+function page(i, pages) {
+  const r = rng(i * 7919 + 11)
+  const pick = (list) => list[Math.floor(r() * list.length)]
+  const word = () => {
+    const roll = r()
+    return roll < 0.05 ? pick(ID) : roll < 0.3 ? pick(PT) : pick(EN)
+  }
+  let out =
+    `# Page ${i} about the warehouse stock\n\n` +
+    `See [[sessions/${stem((i + 1) % pages)}]] and [[decisions]].\n\n` +
+    `The picking barcode scanner shipment of the warehouse.\n\n`
+  while (Buffer.byteLength(out) < PAGE_BYTES) {
+    let s = Array.from({ length: 6 + Math.floor(r() * 12) }, word).join(' ')
+    s = s[0].toUpperCase() + s.slice(1) + '.'
+    out += r() < 0.08 ? `\n## ${s}\n\n` : s + (r() < 0.6 ? '\n' : ' ')
+  }
+  return out
+}
+
+function writeMemory(dir, pages) {
+  if (pages > PAGES_MAX) throw new Error(`at most ${PAGES_MAX} pages`)
+  mkdirSync(path.join(dir, 'sessions'), { recursive: true })
+  for (let i = 0; i < pages; i++) {
+    writeFileSync(path.join(dir, 'sessions', `${stem(i)}.md`), page(i, pages))
+  }
+  let decisions = '# Decisions\n\n'
+  for (let i = 0; i < 80; i++) {
+    const id = (n) => `e-${n.toString(16).padStart(8, '0')}`
+    decisions +=
+      `## The warehouse stock order ${i}\n\nPicking barcode scanner shipment.\n\n` +
+      `> entry: ${id(i)} · valid_from=2099-01-01${i % 7 === 0 ? ` · superseded_by=${id(i + 1)}` : ''}\n` +
+      `> provenance: session ab · 2099-01-01\n\n`
+  }
+  writeFileSync(path.join(dir, 'decisions.md'), decisions)
+}
+
+// ---- The two searches -------------------------------------------------------
+
+async function bundle(tree, outfile, entry) {
+  const { build } = await import('esbuild')
+  await build({
+    stdin: { contents: entry, resolveDir: tree, loader: 'ts' },
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile,
+    nodePaths: [path.join(repo, 'node_modules')],
+    logLevel: 'error',
+    plugins: [
+      {
+        name: 'outside-the-app',
+        setup(b) {
+          b.onResolve({ filter: /^electron$|\?raw$/ }, (a) => ({
+            path: a.path,
+            namespace: 'stub'
+          }))
+          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
+        }
+      }
+    ],
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
+    }
+  })
+}
+
+async function bundleBoth(dir) {
+  const tree = path.join(dir, 'today')
+  mkdirSync(tree)
+  const tar = execFileSync('git', ['archive', TODAY, 'src'], { cwd: repo, maxBuffer: 1 << 29 })
+  execFileSync('tar', ['-x', '-C', tree], { input: tar })
+  const search = "export { queryMemory } from './src/main/mcp/memory-store'\n"
+  await bundle(tree, path.join(dir, 'today.mjs'), search)
+  await bundle(
+    repo,
+    path.join(dir, 'now.mjs'),
+    search +
+      "export { configurePageCache, pageCacheContents } from './src/main/mcp/memory-page-cache'\n"
+  )
+}
+
+// ---- Measuring, inside a child ----------------------------------------------
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+
+async function memory() {
+  for (let i = 0; i < 5; i++) {
+    global.gc()
+    await sleep(100)
+  }
+  const { rss, heapUsed, external } = process.memoryUsage()
+  return { rss, kept: heapUsed + external }
+}
+
+const over = (now, base) => ({ rss: (now.rss - base.rss) / MB, kept: (now.kept - base.kept) / MB })
+
+/** `run`'s time, and the longest the event loop went without a turn while it ran. */
+async function timed(run) {
+  let stall = 0
+  let last = performance.now()
+  const beat = setInterval(() => {
+    const now = performance.now()
+    stall = Math.max(stall, now - last)
+    last = now
+  }, 1)
+  const started = performance.now()
+  const answer = await run()
+  const ms = performance.now() - started
+  stall = Math.max(stall, performance.now() - last)
+  clearInterval(beat)
+  return { ms, stall, answer }
+}
+
+const ask = (app, dir, query) => app.queryMemory(dir, query, { indexBudgetMs: 600_000 })
+
+async function child([mode, work, runs, idle, ...dirs]) {
+  const load = async (name) => import(pathToFileURL(path.join(work, `${name}.mjs`)).href)
+  const today = await load('today')
+  const now = await load('now')
+  const out = {}
+
+  if (mode === 'today') {
+    const [dir] = dirs
+    out.first = (await timed(() => ask(today, dir, QUERIES[0]))).ms
+    out.warm = []
+    out.answers = []
+    for (const query of QUERIES) {
+      const times = []
+      let answer
+      for (let i = 0; i < Math.min(3, runs); i++) {
+        const run = await timed(() => ask(today, dir, query))
+        times.push(run.ms)
+        answer = run.answer
+      }
+      out.warm.push(median(times))
+      out.answers.push(JSON.stringify(answer))
+    }
+    return out
+  }
+
+  // What a process holds after it answered one query the old way is the floor memory is counted from.
+  if (mode !== 'fresh') for (const dir of dirs) await ask(today, dir, QUERIES[0])
+  const base = await memory()
+
+  if (mode === 'both') {
+    await ask(now, dirs[0], QUERIES[0])
+    out.first = over(await memory(), base)
+    let peak = 0
+    const sample = setInterval(() => (peak = Math.max(peak, process.memoryUsage.rss())), 5)
+    await ask(now, dirs[1], QUERIES[0])
+    clearInterval(sample)
+    out.after = over(await memory(), base)
+    out.peak = (peak - base.rss) / MB
+    out.roots = now.pageCacheContents().map((root) => root.pages.length)
+    return out
+  }
+
+  const [dir] = dirs
+  now.configurePageCache({ idleMs: Number(idle) })
+  const first = await timed(() => ask(now, dir, QUERIES[0]))
+  out.first = first.ms
+  out.stall = first.stall
+  if (mode === 'fresh') {
+    out.kept = over(await memory(), base)
+    return out
+  }
+  out.warm = []
+  out.answers = []
+  for (const query of QUERIES) {
+    const times = []
+    let answer
+    for (let i = 0; i < runs; i++) {
+      const run = await timed(() => ask(now, dir, query))
+      times.push(run.ms)
+      out.stall = Math.max(out.stall, run.stall)
+      answer = run.answer
+    }
+    out.warm.push(median(times))
+    out.answers.push(JSON.stringify(answer))
+  }
+  out.kept = over(await memory(), base)
+  await sleep(Number(idle) + 500)
+  out.released = over(await memory(), base)
+  out.releasedRoots = now.pageCacheContents().length
+  out.again = JSON.stringify(await ask(now, dir, QUERIES.at(-1))) === out.answers.at(-1)
+  return out
+}
+
+// ---- The run ----------------------------------------------------------------
+
+function spawn(dir, mode, runs, idle, ...memories) {
+  const run = spawnSync(
+    process.execPath,
+    [
+      '--expose-gc',
+      '--max-old-space-size=1500',
+      fileURLToPath(import.meta.url),
+      '--child',
+      mode,
+      dir,
+      String(runs),
+      String(idle),
+      ...memories
+    ],
+    { encoding: 'utf8', maxBuffer: 1 << 29, env: { ...process.env, HOME: path.join(dir, 'home') } }
+  )
+  if (run.status !== 0) throw new Error(`${mode} failed: ${run.stderr || run.signal}`)
+  return JSON.parse(run.stdout)
+}
+
+const ms = (values) => [values].flat().map((v) => Math.round(v))
+const mb = (use) => `heap+buffers +${use.kept.toFixed(1)} MB, RSS +${use.rss.toFixed(1)} MB`
+
+async function main(args) {
+  const number = (flag, fallback) => {
+    const at = args.indexOf(flag)
+    return at < 0 ? fallback : Number(args[at + 1])
+  }
+  const check = args.includes('--check')
+  const sizes = [number('--pages', 3600), number('--large', 8100)]
+  const idle = number('--idle', 2000)
+  const runs = number('--runs', 7)
+  const dir = mkdtempSync(path.join(tmpdir(), 'memory-query-speed-'))
+  const failed = []
+  const limit = (name, value, most, unit) => {
+    const ok = value <= most
+    if (!ok) failed.push(name)
+    console.log(
+      `  ${ok ? 'ok  ' : 'FAIL'} ${name}: ${value.toFixed(1)}${unit} (limit ${most.toFixed(1)}${unit})`
+    )
+  }
+  try {
+    console.log(`load ${loadavg()[0].toFixed(1)} at the start`)
+    mkdirSync(path.join(dir, 'home'))
+    await bundleBoth(dir)
+    const memories = sizes.map((pages, i) => {
+      const memoryDir = path.join(dir, `m${i}`)
+      writeMemory(memoryDir, pages)
+      return memoryDir
+    })
+    const second = path.join(dir, 'second')
+    writeMemory(second, sizes[0])
+
+    const today = memories.map((m) => spawn(dir, 'today', runs, idle, m))
+    const ratio = Math.max(1, Math.max(...today[1].warm) / TODAY_LARGE_MS)
+    console.log(
+      `today's warm search at ${sizes[1]} pages: ${ms(today[1].warm).join(' / ')} ms; time limits x${ratio.toFixed(2)}`
+    )
+
+    for (const [i, pages] of sizes.entries()) {
+      const run = spawn(dir, 'new', runs, idle, memories[i])
+      console.log(`\n${pages} pages`)
+      console.log(
+        `  today: first ${ms(today[i].first)} ms, warm ${ms(today[i].warm).join(' / ')} ms`
+      )
+      console.log(
+        `  now:   first ${ms(run.first)} ms, warm ${ms(run.warm).join(' / ')} ms, longest stall ${ms(run.stall)} ms`
+      )
+      console.log(`  kept:  ${mb(run.kept)}`)
+      console.log(`  after ${idle} ms idle: ${mb(run.released)}`)
+      const same = run.answers.every((answer, q) => answer === today[i].answers[q])
+      if (!same) failed.push(`${pages}: answers differ from today's`)
+      if (!run.again) failed.push(`${pages}: another answer after the release`)
+      if (run.releasedRoots) failed.push(`${pages}: still kept after the idle time`)
+      limit(
+        `${pages} warm median`,
+        Math.max(...run.warm),
+        (i ? LIMITS.warmLarge : LIMITS.warm) * ratio,
+        ' ms'
+      )
+      limit(`${pages} first query`, run.first / today[i].first, LIMITS.first, 'x today')
+      limit(`${pages} longest stall`, run.stall, LIMITS.stall * ratio, ' ms')
+      limit(`${pages} left after idle`, run.released.kept, RELEASED_MB, ' MB')
+      if (i === 0) {
+        limit(`${pages} kept heap+buffers`, run.kept.kept, LIMITS.kept, ' MB')
+        limit(`${pages} RSS over one query of today's`, run.kept.rss, LIMITS.kept, ' MB')
+        const fresh = spawn(dir, 'fresh', runs, idle, memories[i])
+        console.log(`  over a process that never searched (no limit): ${mb(fresh.kept)}`)
+      }
+    }
+
+    const both = spawn(dir, 'both', runs, idle, memories[1], second)
+    console.log(`\n${sizes[1]} pages, then a second memory of ${sizes[0]}`)
+    console.log(`  after the first: ${mb(both.first)}`)
+    console.log(`  after both:      ${mb(both.after)}, peak RSS +${both.peak.toFixed(1)} MB`)
+    console.log(`  pages kept by memory: ${both.roots.join(', ')}`)
+    limit('all memories kept heap+buffers', both.after.kept, LIMITS.roots, ' MB')
+    limit('all memories RSS', both.after.rss, LIMITS.roots, ' MB')
+    limit('all memories peak RSS', both.peak, LIMITS.roots, ' MB')
+    console.log(`\nload ${loadavg()[0].toFixed(1)} at the end`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+  if (failed.length) console.log(`\nfailed: ${failed.join('; ')}`)
+  if (check && failed.length) process.exitCode = 1
+}
+
+const args = process.argv.slice(2)
+if (args[0] === '--child') {
+  const out = await child([args[1], args[2], Number(args[3]), args[4], ...args.slice(5)])
+  process.stdout.write(JSON.stringify(out))
+  process.exit(0)
+} else {
+  await main(args)
+}

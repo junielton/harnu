@@ -43,6 +43,11 @@ vi.mock('../src/main/mcp/memory-words-core', async (load) => {
           let kept = cuts.get(file.content)
           if (!kept) cuts.set(file.content, (kept = core.cutPage(file.content)))
           search.readKept(file.page, kept)
+        },
+        // S-3: the page cache hands `queryMemory` the kept pages itself.
+        readKept: (...args: Parameters<typeof search.readKept>) => {
+          if (fromKept.on) fromKept.reads++
+          search.readKept(...args)
         }
       }
     }
