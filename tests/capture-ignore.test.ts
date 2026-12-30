@@ -19,6 +19,7 @@ vi.mock('electron', () => ({
 import { createCaptureIgnore, PATTERN_MAX_CHARS, STEP_BUDGET } from '../src/main/mcp/capture-ignore'
 import { loadCaptureIgnore, readSteady } from '../src/main/mcp/capture-ignore-read'
 import type { CommandRecord } from '../src/main/mcp/command-log'
+import { readTranscriptLines } from '../src/main/mcp/digest-io'
 import { createDigestEngine, type DigestEngineDeps } from '../src/main/mcp/digest-engine'
 import { emptyFacts, type TranscriptFacts } from '../src/main/mcp/digest-transcript'
 import {
@@ -32,6 +33,12 @@ import { createHandoffWriter } from '../src/main/memory-handoff'
 import { digestRefusal, sessionDigestsStamp } from '../src/main/session-digests'
 import { deriveTranscriptTruth } from '../src/main/transcript-truth'
 import { useFakeHome } from './helpers/fake-home'
+
+// The real reader, counted.
+vi.mock('../src/main/mcp/digest-io', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/digest-io')>()
+  return { ...real, readTranscriptLines: vi.fn(real.readTranscriptLines) }
+})
 
 useFakeHome()
 
@@ -1151,7 +1158,33 @@ describe('text a search or a diff prints without saying whose', () => {
     // `tail` cuts a diff's header away; a search over folders names each of its lines.
     'git diff | tail -5',
     'git log -p -3 | head -80 | tail -20',
-    'bash -c "git show HEAD" | tail -3'
+    'bash -c "git show HEAD" | tail -3',
+    // A name printed in a way Harnu does not read.
+    'rg --heading KEY',
+    'rg -p KEY',
+    'rg --pretty KEY',
+    'rg -0 -n KEY',
+    'rg --null KEY',
+    'rg --json KEY',
+    'git grep --heading KEY',
+    'git grep -z KEY',
+    'git grep -h show',
+    'grep -rZ KEY src',
+    'grep -d recurse -h KEY .',
+    'grep --directories=recurse -h KEY .',
+    // The other ways git and gh print a diff.
+    'git log -U1 -- . | grep KEY',
+    'git log --unified=1 | grep KEY',
+    'git log -up | grep KEY',
+    'git log --cc | grep KEY',
+    'git log --patch-with-stat | grep KEY',
+    'gh pr diff 1 | grep KEY',
+    'git diff-tree -p HEAD | grep KEY',
+    'git diff-index -p HEAD | grep KEY',
+    'git diff-files -p | grep KEY',
+    'git format-patch -1 --stdout | grep KEY',
+    'git stash list -p | grep KEY',
+    'git reflog -p | grep KEY'
   ]
 
   it('is not kept, over any folder and through a pipe that can take the names away', () => {
@@ -1175,7 +1208,11 @@ describe('text a search or a diff prints without saying whose', () => {
       'git log --oneline | grep fix',
       'ps aux | rg node | cut -c1-80',
       'npm test | grep -h fail',
-      'git status | grep modified'
+      'git status | grep modified',
+      'grep -rn -A10 KEY src',
+      'rg -i KEY src',
+      'git diff-tree -r HEAD | grep src',
+      'gh pr view 1 | grep title'
     ]) {
       expect(rules.shows('all fine', 'all fine', command, ROOT), command).toBe(false)
     }
@@ -1189,4 +1226,23 @@ describe('text a search or a diff prints without saying whose', () => {
       }
     }
   })
+})
+
+it('reads a transcript a second time only where a loaded list is active', async () => {
+  const elsewhere = path.join(tmp, 'elsewhere')
+  await fs.mkdir(elsewhere)
+  const readsOf = async (id: string): Promise<number> => {
+    const call = ran(id, 'wc -l a', '1 a', { cwd: elsewhere })
+    const { transcriptPath } = await session(repo, call)
+    vi.mocked(readTranscriptLines).mockClear()
+    await newIndex().refresh(repo)
+    const calls = vi.mocked(readTranscriptLines).mock.calls
+    return calls.filter(([file]) => file === transcriptPath).length
+  }
+  const without = await readsOf('n1')
+  await listIn(repo, 'vault-data/\n')
+  expect(await readsOf('n2')).toBe(without + 1)
+  await listIn(repo, '# nothing yet\n')
+  expect(await readsOf('n3')).toBe(without)
+  expect((await records()).map((r) => r.toolUseId).sort()).toEqual(['n1', 'n2', 'n3'])
 })
