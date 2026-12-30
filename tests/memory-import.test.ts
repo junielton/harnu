@@ -864,7 +864,8 @@ describe('I8: the switch', () => {
     await setSessionDigests(repo, false)
     const subject = importer()
     await subject.scan(repo)
-    expect(await subject.state(repo)).toEqual({ phase: 'off' })
+    // The job is the checkout's, the switch is the folder's: the answer says whose it is.
+    expect(await subject.state(repo)).toEqual({ phase: 'off', folder: repo })
     await subject.start(repo)
     expect(pages()).toEqual([])
   })

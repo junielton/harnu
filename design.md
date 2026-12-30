@@ -6727,7 +6727,7 @@ it goes when a later pass gets through. The header's reload refreshes it, and op
   edited title and text are still that page's, then, once they differ, that accepting writes it beside the existing
   page.
 - **On demand** (the toggle): the body as **plain text** (`pre-wrap`, 11.5px `--text-2`), never markdown or HTML,
-  since a model wrote it from transcripts; then the **source digest** as a text button, or, when the file is gone,
+  since a model wrote it from transcripts; then the **source summary** as a text button, or, when the file is gone,
   plain text saying it is missing.
 - **Actions** (gap 6px): **Accept** (accent) · **Edit** · **Reject** (`--red`). A weak match has **Replace** (accent)
   and **Keep both** instead of Accept, whatever the row parked for. A row whose page already exists has Edit and
@@ -6747,7 +6747,7 @@ row says to read it again (`PROPOSAL_CHANGED`).
 **The folded rows.** **Applied here** keeps the anatomy of this project's proposal rows, without the reason and the
 actions: the head line with its toggle (a toggle button (`chevron-right` 12px `--text-4`, turned 90° when open), the
 title and the kind chip), the facts "Replaces “…”" and "Replaced by “…”" where they apply, and, on demand, the body as
-plain text and the **source digest**, or the sentence that it is missing. The head line ends with two 16px cells, 4px
+plain text and the **source summary**, or the sentence that it is missing. The head line ends with two 16px cells, 4px
 apart: _open page_ (`file-text`) and _revert_ (`undo-2`), icon 12px, each with `title` and `aria-label`; a row a newer
 page replaced keeps the revert cell empty, so nothing moves. **Shared with every project:** the title truncated (whole
 in `title`), the kind chip, _open page_ (`file-text`, a Markdown pane, read only) and _retire_ (`archive`, red on
@@ -6779,7 +6779,7 @@ on the last row, the tab's body when none is left). An edit under way on one row
 Accept retires only the text the row showed: if the target changed since, nothing is written and the sentence says
 so. A failed write names the file.
 
-**Page view.** _Open page_ and the source digest replace the lists with the page: a **Back to proposals** text
+**Page view.** _Open page_ and the source summary replace the lists with the page: a **Back to proposals** text
 button, the title (13px / 600) and `MarkdownRenderer` over the page without its frontmatter. The focus goes to
 **Back**, and Back returns it to the button that opened the page.
 
@@ -6851,7 +6851,7 @@ left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} 
 and above the row a 3px bar (`margin-bottom 4px`; below it, the bar would lift the controls): `--surface-2` track, `--accent` fill, `role="progressbar"`); _done_ (why it stopped
 if it did, written, failed, left out; **Close** `ghost`); _nothing to import_ (**Close**); _digests off_ (**Turn
 on** `soft`, not drawn while the line or the empty pane offers one, **Close**; with the summaries on again, by any way,
-it counts again); _error_ (**Close**). `data-testid="memory-import"`, `data-phase`. Keys:
+it counts again. That answer belongs to the folder that asked: the strip of another folder of the repository keeps the offer); _error_ (**Close**). `data-testid="memory-import"`, `data-phase`. Keys:
 `memoryPane.import.*`. The run lives in the main process: closing the pane does not stop it.
 For a screen reader, a hidden `aria-live="polite"` line says each answer's sentences, and for the count and the run
 one line that holds still (never one per session); the bar is named. When a change of state replaces the buttons and
