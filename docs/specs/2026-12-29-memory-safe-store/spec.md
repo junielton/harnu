@@ -288,17 +288,19 @@ Not measured: how often the clash rules are wrong on real entries. On this memor
 
 ## Amendments · Deviations
 
-| date       | kind      | what changed                                                                                                                                               | by     |
-| ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| 2026-12-30 | deviation | Found by D-S-7. `expires` is a day on the computer's local calendar, while `valid_from` stays UTC.                                                         | leader |
-| 2026-12-30 | deviation | Found by D-S-7. A past `expires` is refused.                                                                                                               | leader |
-| 2026-12-30 | deviation | Found by D-S-7. A page with an end date is not promoted to global memory.                                                                                  | leader |
-| 2026-12-30 | deviation | Found by D-S-7. When past sessions are consolidated, what had ended is judged on the digest's date, not on the day of the run.                             | leader |
-| 2026-12-30 | deviation | Found by D-S-2. No link inside the memory is followed: a link is kept as a link.                                                                           | leader |
-| 2026-12-30 | deviation | Found by D-S-2. A memory folder that is a link git tracks is not followed.                                                                                 | leader |
-| 2026-12-30 | deviation | Found by D-S-2. The history of another project at the same path is set aside, never deleted.                                                               | leader |
-| 2026-12-30 | deviation | Found by D-S-8. Two first lines whose identifiers differ, each naming one the other lacks, are not the same subject; a measure is no identifier.           | leader |
-| 2026-12-30 | deviation | Found by D-S-8. A watch without a `/` is never checked.                                                                                                    | leader |
-| 2026-12-30 | deviation | Found by D-S-8. A flag's detail gives the date of the commit.                                                                                              | leader |
-| 2026-12-30 | deviation | Found by D-S-8. An entry gets at most five flags of a kind.                                                                                                | leader |
-| 2026-12-30 | deviation | Found by D-S-8. The bar for few flags is two of three flagged entries worth a second look (13 of 19 on the real memory, one judge), not 5% of the entries. | leader |
+| date       | kind      | what changed                                                                                                                                                       | by     |
+| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| 2026-12-30 | deviation | Found by D-S-7. `expires` is a day on the computer's local calendar, while `valid_from` stays UTC.                                                                 | leader |
+| 2026-12-30 | deviation | Found by D-S-7. A past `expires` is refused.                                                                                                                       | leader |
+| 2026-12-30 | deviation | Found by D-S-7. A page with an end date is not promoted to global memory.                                                                                          | leader |
+| 2026-12-30 | deviation | Found by D-S-7. When past sessions are consolidated, what had ended is judged on the digest's date, not on the day of the run.                                     | leader |
+| 2026-12-30 | deviation | Found by D-S-2. No link inside the memory is followed: a link is kept as a link.                                                                                   | leader |
+| 2026-12-30 | deviation | Found by D-S-2. A memory folder that is a link git tracks is not followed.                                                                                         | leader |
+| 2026-12-30 | deviation | Found by D-S-2. The history of another project at the same path is set aside, never deleted.                                                                       | leader |
+| 2026-12-30 | deviation | Found by D-S-8. Two first lines whose identifiers differ, each naming one the other lacks, are not the same subject; a measure is no identifier.                   | leader |
+| 2026-12-30 | deviation | Found by D-S-8. A watch without a `/` is never checked.                                                                                                            | leader |
+| 2026-12-30 | deviation | Found by D-S-8. A flag's detail gives the date of the commit.                                                                                                      | leader |
+| 2026-12-30 | deviation | Found by D-S-8. An entry gets at most five flags of a kind.                                                                                                        | leader |
+| 2026-12-30 | deviation | Found by D-S-8. The bar for few flags is two of three flagged entries worth a second look (13 of 19 on the real memory, one judge), not 5% of the entries.         | leader |
+| 2026-12-30 | deviation | Found by D-S-3. Restore memory brings back the union of the entries of every version kept since the page was whole, entries cut by hand included, and counts them. | leader |
+| 2026-12-30 | deviation | Found by D-S-3. `hot.md` is never held for being shorter.                                                                                                          | leader |
