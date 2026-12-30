@@ -1396,6 +1396,9 @@ test.describe('canvas arrows by hand (S-2)', () => {
     await test.step('a session that swaps both ends gets the same file', async () => {
       const swap = async (more: Record<string, unknown> = {}): Promise<SavedDoc> => {
         writeFileSync(boardPath, JSON.stringify({ ...board, edges: shown.edges }, null, 2))
+        // Two writes a few ms apart leave the pane's file watcher deaf to every later one
+        // (chokidar drops the second event), and a later test waits for a session's write.
+        await page.waitForTimeout(250)
         const res = await mcp.call('draw_canvas', {
           folder,
           ops: [{ op: 'update_edge', id: 'e-1', source: 'n-b', target: 'n-a', ...more }]
