@@ -3,7 +3,7 @@
  * recorded before the change (`tests/fixtures/memory-search/golden/`), and the kept form of a page
  * answers query after query, holds the text as written and stays small.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { queryMemory } from '../src/main/mcp/memory-store'
@@ -12,6 +12,30 @@ import { cutPage, keptBytes, pageText, wordSearch } from '../src/main/mcp/memory
 // @ts-expect-error - a script of plain JavaScript, shared with the recorder
 import { answersOf, makeSet } from './fixtures/memory-search/golden/set.mjs'
 import { realTmpdir } from './helpers/tmp'
+
+// With `on`, the searches under test read every page through its kept form, cut once, as the page
+// cache of S-3 will.
+const fromKept = vi.hoisted(() => ({ on: false, reads: 0 }))
+vi.mock('../src/main/mcp/memory-words-core', async (load) => {
+  const core = await load<typeof import('../src/main/mcp/memory-words-core')>()
+  const cuts = new Map<string, ReturnType<typeof core.cutPage>>()
+  return {
+    ...core,
+    wordSearch: (query: string, asking?: ReadonlySet<string>) => {
+      const search = core.wordSearch(query, asking)
+      return {
+        ...search,
+        read: (file: { page: string; content: string }) => {
+          if (!fromKept.on) return search.read(file)
+          fromKept.reads++
+          let kept = cuts.get(file.content)
+          if (!kept) cuts.set(file.content, (kept = core.cutPage(file.content)))
+          search.readKept(file.page, kept)
+        }
+      }
+    }
+  }
+})
 
 const set = makeSet() as {
   pages: Record<string, string>
@@ -29,6 +53,10 @@ const ODD_TEXTS = [
   '𝒜stral 𐐀DESERET 😀 👩‍💻 ＦＵＬＬ ﬁNAL',
   'lone \ud800 and \udc00 and \uFFFD kept',
   'É\nÉE\u0301 NAÏVE naïve 한글 がぎぐ',
+  '𐐁𐐂 a𐐃b',
+  'b𐐀 𐐄 𐐨𐐁',
+  '𐐀B𐐨',
+  'Caf\u00e9.b se/\u304b/\u3099:: A\\\u3099/x-y \u00e9/e.g',
   'x'.repeat(70_000) + '\nPAST 65535 bytes: keepPages src/main/pty.ts'
 ]
 
@@ -41,7 +69,7 @@ describe('the recorded answers', () => {
     await fs.rm(root, { recursive: true, force: true })
   })
 
-  it('answers as the recorded ones', async () => {
+  const compare = async (): Promise<void> => {
     const recorded = (
       await fs.readFile(path.join(__dirname, 'fixtures/memory-search/golden/answers.jsonl'), 'utf8')
     )
@@ -52,6 +80,18 @@ describe('the recorded answers', () => {
     expect(answered).toHaveLength(200)
     for (let i = 0; i < recorded.length; i++) {
       expect(answered[i], `query ${i}: ${JSON.stringify(set.queries[i].query)}`).toBe(recorded[i])
+    }
+  }
+
+  it('answers as the recorded ones', compare, 120_000)
+
+  it('answers as the recorded ones from kept pages', async () => {
+    fromKept.on = true
+    try {
+      await compare()
+      expect(fromKept.reads).toBeGreaterThan(1000)
+    } finally {
+      fromKept.on = false
     }
   }, 120_000)
 })
@@ -93,7 +133,15 @@ describe('the kept form of a page', () => {
       'İstanbul 𝒜stral',
       '\ud800',
       '\uFFFD kept',
-      'Σ'
+      'Σ',
+      // Today's split cuts a capital written as a pair between its halves.
+      '𐐀DESERET',
+      '𐐨 𐐀',
+      '𐐄 a𐐃b',
+      '𐐀',
+      'se/\u304b/\u3099',
+      'a\\\u3099/x',
+      'cafe.b'
     ]
     for (const query of queries) {
       expect(await answer(query, (s, page, at) => s.readKept(page, kept[at])), query).toEqual(
