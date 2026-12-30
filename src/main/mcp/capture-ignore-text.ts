@@ -99,11 +99,23 @@ export const runsText = (parts: readonly Word[][]): boolean =>
     )
   })
 
-/** A git reader handed a variable may print any file. */
-export const gitHandedVariable = (words: readonly Word[]): boolean =>
-  words.some((w) => w.expands) &&
-  namesOf(words).includes('git') &&
-  words.some((w) => GIT_READS.has(w.text))
+/** What prints a file's text and not its name. */
+const PRINTS: ReadonlySet<string> = new Set(
+  'cat tac head tail sed awk gawk nl less more strings xxd od base64 jq yq'.split(' ')
+)
+
+/** It may print any file: a git reader handed a variable, a printer handed names by another. */
+export const handedUnseen = (words: readonly Word[]): boolean => {
+  const names = namesOf(words)
+  const fed =
+    names.includes('xargs') || (names.includes('fd') && words.some((w) => /^-[xX]$/.test(w.text)))
+  return (
+    (fed && names.some((n) => PRINTS.has(n))) ||
+    (words.some((w) => w.expands) &&
+      names.includes('git') &&
+      words.some((w) => GIT_READS.has(w.text)))
+  )
+}
 
 // ---- An output's names ------------------------------------------------------------------
 
@@ -142,6 +154,46 @@ export interface Printing {
   nameless: boolean
 }
 
+/** The simple commands that search and leave the file names out, each gone over once. */
+const nameless = (command: string): string[] =>
+  command.split(/[|;&\n]/).filter((part) => {
+    const at = part.search(/\b(?:[efz]?grep|rg|ag|ack)\b/)
+    if (at < 0) return false
+    const flags = part.slice(at)
+    return (
+      /\s(?:-[a-zA-Z]*h|--no-?filename\b)/.test(flags) ||
+      (/^rg\b/.test(flags) && /\s-[a-zA-Z]*I/.test(flags))
+    )
+  })
+
+/** Flags whose value is the next word. */
+const VALUED = /^(?:-[efgtABCm]|--(?:regexp|file|glob|type|include|exclude|exclude-dir))$/
+
+/**
+ * A search that names no file and walks a tree may print any file's text. The tree matters where it
+ * is the whole checkout, or a folder a line of the list starts from.
+ */
+export function walksUnnamed(command: string, tops: readonly string[]): boolean {
+  const plain = command.replace(/(["'])[^"'\n]*[\s|;&][^"'\n]*\1/g, 'Q')
+  return nameless(plain).some((part) => {
+    if (!/\b(?:rg|ag|ack|xargs|git\s+grep)\b|\s(?:-[a-zA-Z]*[rR]|--recursive\b)/.test(part)) {
+      return false
+    }
+    const at = part.search(/\b(?:[efz]?grep|rg|ag|ack)\b/)
+    const words = part.slice(at).replace(/["']/g, '').trim().split(/\s+/).slice(1)
+    const operands = words.filter((w, i) => !/^-|[<>]/.test(w) && !VALUED.test(words[i - 1] ?? ''))
+    // The first is the pattern, unless a flag gave it.
+    const folders = operands.slice(words.some((w) => /^-[ef]$/.test(w)) ? 0 : 1)
+    return (
+      !folders.length ||
+      folders.some((folder) => {
+        const f = folder.replace(/^(?:\.\/)+/, '')
+        return !f || /^(?:\.$|\.\.|[/~$])/.test(f) || tops.includes(f.split('/')[0])
+      })
+    )
+  })
+}
+
 /** What a command's output is likely to hold, told from the command. */
 export const printingOf = (command: string): Printing => ({
   git: /\bgit\b/.test(command),
@@ -151,11 +203,7 @@ export const printingOf = (command: string): Printing => ({
       command
     ),
   status: /\bstatus\b/.test(command),
-  // One simple command at a time, so that each is gone over once.
-  nameless: command.split(/[|;&\n]/).some((part) => {
-    const at = part.search(/\b(?:[efz]?grep|rg|ag|ack)\b/)
-    return at >= 0 && /\s(?:-[a-zA-Z]*h|--no-filename\b)/.test(part.slice(at))
-  })
+  nameless: nameless(command).length > 0
 })
 
 type Shape = [RegExp, ((printing: Printing) => boolean)?]
