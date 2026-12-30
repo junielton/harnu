@@ -4,7 +4,17 @@ import { setActivePinia, createPinia } from 'pinia'
 import type { CanvasDocument } from '../src/main/canvas-core'
 import { isOverBoard, wheelDistance } from '../src/renderer/src/components/canvas/canvas-scroll'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
-import { bodyOf, mountPaneReady, settle, svgOf, unmountPanes } from './helpers/canvas-pane-harness'
+import {
+  bodyOf,
+  down,
+  move,
+  mountPaneReady,
+  settle,
+  svgOf,
+  unmountPanes,
+  up,
+  waitFor
+} from './helpers/canvas-pane-harness'
 
 installJsdomSvgShim()
 
@@ -122,6 +132,36 @@ describe('over the board', () => {
     expect(isOverBoard(bodyOf(w).querySelector('[role="toolbar"]'), board)).toBe(false)
     expect(isOverBoard(null, board)).toBe(false)
     expect(isOverBoard(svgOf(w), null)).toBe(false)
+  })
+
+  it('counts the whole pane while something is dragged, and only then', async () => {
+    const w = await mountPaneReady(['n-a'])
+    const toolbar = bodyOf(w).querySelector('[role="toolbar"]')!
+    const zoom = (): string => w.find('[data-testid="diagram-zoom"]').text()
+    const send = async (init: WheelEventInit): Promise<void> => {
+      toolbar.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }))
+      await settle()
+    }
+    const at = offsetOf(w)
+
+    await send({ deltaY: 40 })
+    await send({ deltaY: -100, ctrlKey: true })
+    expect(offsetOf(w)).toEqual(at)
+    expect(zoom()).toBe('100%')
+
+    down(svgOf(w), [300, 300])
+    await send({ deltaY: 40 })
+    expect(offsetOf(w)).toEqual({ x: at.x, y: at.y - 40 })
+    await send({ deltaY: -100, ctrlKey: true })
+    await waitFor('the zoom', () => zoom() !== '100%')
+    up([300, 300])
+
+    // A release the pane never heard of: the next move, with no button held, ends the press.
+    down(svgOf(w), [300, 300])
+    move([310, 310], { buttons: 0 })
+    const after = offsetOf(w)
+    await send({ deltaY: 40 })
+    expect(offsetOf(w)).toEqual(after)
   })
 
   it('stops listening for the wheel when the pane goes away', async () => {
