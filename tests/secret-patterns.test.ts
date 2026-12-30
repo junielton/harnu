@@ -7,6 +7,8 @@ import {
 } from '../src/main/mcp/secret-patterns'
 import { lintSecrets, validateEntry, parseMemoryPage } from '../src/main/mcp/memory-core'
 import { SECRET_FIXTURES, body, j, secretValueOf as valueOf } from './helpers/secret-fixtures'
+import { maskCapture } from '../src/main/mcp/prompt-mask-core'
+import { PROMPT_INDEX_SCHEMA } from '../src/main/mcp/prompt-index-core'
 
 /**
  * Memory S-1b (mission step "Redact secrets instead of dropping the digest"): the one pattern
@@ -154,4 +156,67 @@ describe('the write path still refuses, never redacts (AC-R5)', () => {
       }
     }
   )
+})
+
+/** [kind, text, the value that must vanish]: the fixed formats S-1 adds to the shared list. */
+const NEW_FORMATS: [string, string, string][] = (() => {
+  const telegram = j('12345', '6789', ':AA', body(33, 'Hk3xQ_w'))
+  const sendgrid = j('SG', '.', body(22, 'aB3dE'), '.', body(43, 'cD4fG'))
+  const huggingface = j('hf', '_', body(34, 'aBcDe'))
+  const slack = body(24, 'Xy7zW')
+  const discord = body(68, 'Qw3_eR')
+  const azure = j(body(86, 'Ab3/+'), '==')
+  return [
+    ['telegram-bot-token', telegram, telegram.slice(10)],
+    [
+      'telegram-bot-token',
+      j('https://api.telegram.org/bot', telegram, '/getMe'),
+      telegram.slice(10)
+    ],
+    ['sendgrid-key', sendgrid, sendgrid.slice(3)],
+    ['huggingface-token', huggingface, huggingface.slice(3)],
+    ['slack-webhook', j('https://hooks.slack', '.com/services/T00000000/B00000000/', slack), slack],
+    [
+      'discord-webhook',
+      j('https://discord', '.com/api/webhooks/123456789012345678/', discord),
+      discord
+    ],
+    ['azure-account-key', j('AccountName=demo;Account', 'Key=', azure, ';x=1'), azure]
+  ]
+})()
+
+describe('the fixed formats of memory capture gaps S-1 (AC-4)', () => {
+  it('new formats refuse a write', () => {
+    const page = parseMemoryPage('decisions')
+    if (!page.ok) throw new Error('decisions page must parse')
+    for (const [kind, text, secret] of NEW_FORMATS) {
+      expect(findSecret(`x ${text} y`), text).toBe(kind)
+      expect(lintSecrets(`x ${text} y`), kind).toEqual({ ok: false, kind })
+      expect(validateEntry(page.value, `We chose this. ${text}`).ok, kind).toBe(false)
+      const out = redactSecrets(`x ${text} y`).text
+      expect(out, kind).toContain(`[redacted:${kind}]`)
+      expect(out, kind).not.toContain(secret.slice(0, 12))
+      expect(lintSecrets(out), kind).toEqual({ ok: true })
+      expect(redactSecrets(out).text, kind).toBe(out)
+    }
+
+    // One pass hides what two would: the second key stands right against the first.
+    const first = j('sk', '-ant-', body(24, 'Zq7'))
+    const second = j('gh', 'p_', body(36))
+    const pair = `${second}${first}${second}`
+    const once = redactSecrets(pair).text
+    expect(redactSecrets(once)).toEqual({ text: once, kinds: [] })
+    expect(findSecret(once)).toBeNull()
+    expect(maskCapture(maskCapture(pair))).toBe(maskCapture(pair))
+
+    // 5 MB of near-matches of the shared list and the wide mask together.
+    const near =
+      'password= sk-abc ghp_abc1ef eyJabcdef. ://a:b SG.ab hf_ab 123456789:AA AccountKey=a '
+    const text = near.repeat(Math.ceil((5 * (1 << 20)) / near.length))
+    const started = performance.now()
+    maskCapture(text)
+    expect(performance.now() - started).toBeLessThan(2_000)
+
+    expect(PROMPT_INDEX_SCHEMA).toBeGreaterThanOrEqual(5)
+  }, 60_000)
 })
