@@ -211,8 +211,15 @@ async function clickUntilPageHasKeyboard(
 }
 
 /**
- * Real OS keys, typed with no pause between them, for as long as `work` runs; returns what was typed. Letters only, so
- * a target that wraps lines can be read back with its whitespace removed.
+ * 70 ms between keys, a fast person. xdotool (3.20160805) waits only half of `--delay`, hence the doubled number.
+ * Typing without a pause queued keys faster than a slow runner could take them, so the window never got to the
+ * agent's request and the case timed out (BUG-372).
+ */
+const KEY_DELAY_ARG = '140'
+
+/**
+ * Real OS keys, typed at a person's pace for as long as `work` runs; returns what was typed. Letters only, so a
+ * target that wraps lines can be read back with its whitespace removed.
  */
 async function typeWhile(work: () => Promise<void>): Promise<string> {
   let done = false
@@ -228,7 +235,7 @@ async function typeWhile(work: () => Promise<void>): Promise<string> {
   let typed = ''
   for (let i = 0; !done; i += 1) {
     const chunk = letters.slice(i % 20, (i % 20) + 6)
-    await xdoAsync('type', '--delay', '12', chunk)
+    await xdoAsync('type', '--delay', KEY_DELAY_ARG, chunk)
     typed += chunk
   }
   await running

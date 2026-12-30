@@ -20,6 +20,7 @@ import {
 import { vscodeKeymap } from './keymap'
 import { codeEditorTheme } from './theme'
 import { codeHighlighting } from './highlight'
+import { steadyCursorWhileTyping } from './typing-blink'
 import { isCodeFile, loadLanguage } from './languages'
 
 export { addCursorAbove, addCursorBelow, selectAllOccurrences, vscodeKeymap } from './keymap'
@@ -85,6 +86,7 @@ export function codeEditorExtensions(options: CodeEditorOptions): Extension[] {
     EditorState.phrases.of(options.phrases ?? {}),
     history(),
     drawSelection(),
+    steadyCursorWhileTyping,
     dropCursor(),
     // Alt+drag draws a rectangle; Alt+click (VS Code) or Ctrl+click (CodeMirror) adds a cursor.
     rectangularSelection(),

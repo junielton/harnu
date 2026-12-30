@@ -16,6 +16,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **The Usage dashboard chart keeps its scale in view when you scroll.** On ranges of 30 days or more, the y axis labels and the dashed lines moved away with the columns and ended up on top of the bars. The labels now have their own space to the right of the chart, and the lines always cover the part you are looking at. This applies to Cost, Tokens, Rate-limit % and Sessions.
 - **The tallest bars in the Usage dashboard chart are drawn at their real height.** They used to shrink to make room for their labels, so a $110 day and a $141 day could look the same. Every bar now starts at zero and lines up with the dashed lines, on every range, and long totals no longer run into the bars.
+- **The window no longer stops answering while you type in a file with an agent at work.** Typing fast on a slow or busy computer could pile up work faster than the window drew it, until it froze for tens of seconds and an agent's request timed out. Each key now costs far less, most of all with browser panes open. The text cursor stays solid while you type and blinks again when you pause.
 
 ## 2026-12-29
 
