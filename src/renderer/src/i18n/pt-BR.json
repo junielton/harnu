@@ -1150,7 +1150,7 @@
         "link": "{page}: um link não é seguido nem sobrescrito. Coloque um arquivo no lugar e tente de novo.",
         "in-the-way": "{page}: há algo ali que não é um arquivo. Tire do caminho e tente de novo.",
         "changed": "{page} mudou durante a restauração, então ficou como está. Tente de novo.",
-        "write-failed": "Não deu para gravar {page}. Verifique o disco e tente de novo.",
+        "write-failed": "Não deu para gravar {page}, então ela ficou como estava. Verifique o disco e tente de novo.",
         "unreadable": "Não deu para ler {page}, então ficou como está. Verifique as permissões e tente de novo.",
         "too-many-versions": "{page} foi gravada a partir da versão guardada e das 500 mais novas. Pode faltar entradas antigas: veja as linhas dela no Histórico.",
         "folder": "O Harnu não conhece mais esta pasta. Adicione-a de novo na barra lateral."
@@ -1168,6 +1168,7 @@
         "other": "{line}.",
         "unknown": "não foi possível gravar o histórico."
       },
+      "nothingWritten": "Nada foi gravado. Verifique o disco e tente de novo.",
       "acceptChanged": "O que está guardado mudou, então nada foi aceito. Confira o número e aperte de novo."
     },
     "backup": {
