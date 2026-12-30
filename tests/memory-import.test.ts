@@ -31,7 +31,12 @@ vi.mock('electron', () => ({
 
 import { scanFoldersUncached } from '../src/main/claude-reader'
 import type { DigestState } from '../src/main/mcp/digest-state'
-import { digestRefusal, sessionDigestSetting, setSessionDigests } from '../src/main/session-digests'
+import {
+  digestRefusal,
+  sessionDigestSetting,
+  setCaptureByDefault,
+  setSessionDigests
+} from '../src/main/session-digests'
 import { createDigestEngine, type DigestEngine } from '../src/main/mcp/digest-engine'
 import {
   commitFileStats,
@@ -1737,6 +1742,24 @@ describe('S-5: a new repository gets its past sessions', () => {
     commit(dir, 'chore: start', '2026-01-01T00:00:00.000Z')
     return dir
   }
+
+  // Capture gaps S-6: a folder not turned on is neither filled nor counted.
+  it('takes nothing while the default is off and the folder was not turned on', async () => {
+    transcript(sid(1), { at: MARCH })
+    await setCaptureByDefault(false)
+    const subject = importer()
+    await subject.scan(repo)
+    expect(await subject.state(repo)).toMatchObject({ phase: 'off' })
+    expect(await fill()).toBe(0)
+    expect(pages()).toEqual([])
+    expect(notices).toEqual([])
+    // On again: what ended while it was off stays out of the fill.
+    await setCaptureByDefault(true, Date.parse(MARCH) + 86_400_000)
+    const other = otherRepo()
+    transcript(sid(2), { at: MARCH, folder: other })
+    expect(await fill({}, other)).toBe(0)
+    expect(pages(other)).toEqual([])
+  })
 
   it('an empty memory fills once', async () => {
     // Twenty-six that pass, and the newest of all too short for a page.
