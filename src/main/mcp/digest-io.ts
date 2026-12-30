@@ -285,16 +285,29 @@ export async function commitFileStats(folder: string, hashes: string[]): Promise
 
 /**
  * The file names of the memory's digests: `sessions/` and `archive/`, where old ones are moved.
- * A directory that is not there holds nothing.
+ * A directory that is not there holds nothing, and neither does a 0-byte file: a write that died
+ * left it, and it is not a digest. With `sessionId`, only that session's names are looked at.
  */
-export async function listDigestNames(memoryDir: string): Promise<string[]> {
+export async function listDigestNames(memoryDir: string, sessionId?: string): Promise<string[]> {
   const lists = await Promise.all(
-    ['sessions', 'archive'].map((dir) => fs.readdir(join(memoryDir, dir)).catch((): string[] => []))
+    ['sessions', 'archive'].map(async (dir) => {
+      let names = await fs.readdir(join(memoryDir, dir)).catch((): string[] => [])
+      if (sessionId !== undefined) names = names.filter((n) => hasDigestFile([n], sessionId))
+      const empty = await Promise.all(
+        names.map((n) =>
+          fs.stat(join(memoryDir, dir, n)).then(
+            (s) => s.size === 0,
+            () => false
+          )
+        )
+      )
+      return names.filter((_, i) => !empty[i])
+    })
   )
   return lists.flat()
 }
 
 /** Whether the memory already holds a digest of `sessionId` (spec "Has a digest"). */
 export async function hasSessionDigest(memoryDir: string, sessionId: string): Promise<boolean> {
-  return hasDigestFile(await listDigestNames(memoryDir), sessionId)
+  return hasDigestFile(await listDigestNames(memoryDir, sessionId), sessionId)
 }

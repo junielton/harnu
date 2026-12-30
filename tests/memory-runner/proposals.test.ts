@@ -1575,7 +1575,8 @@ describe('a restart after each of the writes', () => {
     // The operator turns it off right after the first page is written.
     vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args) => {
       await writeFile(...args)
-      if (String(args[0]).endsWith('decision-one-file-per-note.md')) {
+      // A page is written aside first, under a name that holds its own.
+      if (String(args[0]).includes('decision-one-file-per-note.md')) {
         fs.writeFileSync(
           projects,
           JSON.stringify({
