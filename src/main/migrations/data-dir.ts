@@ -206,6 +206,8 @@ async function migrate(
  */
 async function carryOverDefaultBoard(copy: string): Promise<void> {
   const dir = path.join(copy, 'out', 'canvas')
+  // The copy changes only files of the copy: a link on the way leads out of it.
+  if ((await isLink(path.dirname(dir))) || (await isLink(dir))) return
   const wanted = path.join(dir, `board${CANVAS_SUFFIX}`)
   if (await lstat(wanted).catch(() => null)) return
   for (const suffix of LEGACY_CANVAS_SUFFIXES) {
@@ -216,6 +218,9 @@ async function carryOverDefaultBoard(copy: string): Promise<void> {
     }
   }
 }
+
+const isLink = async (file: string): Promise<boolean> =>
+  (await lstat(file).catch(() => null))?.isSymbolicLink() === true
 
 function markerName(legacyName: string): string {
   return `${MIGRATED_MARKER_PREFIX}${legacyName.replace(/^\./, '')}`
@@ -235,6 +240,8 @@ async function rewriteMemoryMarkdown(
   const pattern = new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(legacyName)}/`, 'g')
   const roadmapDir = path.join(memoryDir, 'roadmap')
   let changed = 0
+  // A memory folder that is a link was copied as one: what is behind it is not the copy's.
+  if (await isLink(memoryDir)) return changed
   const walk = async (dir: string): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
     for (const e of entries) {
@@ -296,6 +303,12 @@ async function restoreTimes(source: string, copy: string): Promise<void> {
     }
     const st = await lstat(src)
     await utimes(dst, st.atime, st.mtime)
+  }
+  // A link copied as one has no directory of the copy under it: only its own time is set.
+  if (await isLink(source)) {
+    const st = await lstat(source)
+    await lutimes(copy, st.atime, st.mtime).catch(() => {})
+    return
   }
   await walk(source, copy)
 }
