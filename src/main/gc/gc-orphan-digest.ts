@@ -115,6 +115,18 @@ export interface OrphanDigestDeps {
    * say so. The digest write refuses on its own either way.
    */
   refusal?(source: DigestSource): Promise<DigestRefusal | null>
+  /**
+   * What a session under the turn gate is worth, its commits read in the owning repo. Absent: a git
+   * call stands for a commit.
+   */
+  worth?(args: {
+    sessionId: string
+    transcriptPath: string
+    folder: string
+    memoryFolder: string
+    branch: string | null
+    mtimeMs: number
+  }): Promise<DigestWorth | null>
   /** Digests one session into `memoryFolder`'s memory. Absent: the gather only counts. */
   digest?(args: {
     sessionId: string
@@ -147,7 +159,6 @@ interface Pending {
   branch: string | null
   home: string
   worth: DigestWorth
-  userTurns: number
 }
 
 /**
@@ -172,10 +183,10 @@ export async function digestOrphans(
     refused: undefined as { why: DigestRefusal; sessions: number } | undefined
   }))
   const pending: Pending[] = []
-  // Under the turn gate a brief page is all the session may ever get, a git call or not.
-  const has = async (home: string, sessionId: string, userTurns: number): Promise<boolean> => {
+  // Done is holding the page the session is worth: a brief page is none for a full session.
+  const has = async (home: string, sessionId: string, worth: DigestWorth): Promise<boolean> => {
     const page = await deps.hasDigest(home, sessionId).catch(() => false as const)
-    return page === true || (page === 'brief' && userTurns < min)
+    return worth === 'brief' ? page !== false : page === true
   }
 
   for (const [i, row] of rows.entries()) {
@@ -195,14 +206,27 @@ export async function digestOrphans(
       } catch {
         continue
       }
-      const worth = digestWorth(
-        { committed: !!info.ranGit, userTurns: info.userTurns, answered: info.answered },
-        { ...DIGEST_GATE, minUserTurns: min }
-      )
+      const { userTurns, answered, gitBranch: branch } = info
+      const guess = (): DigestWorth | null =>
+        digestWorth(
+          { committed: !!info.ranGit, userTurns, answered },
+          { ...DIGEST_GATE, minUserTurns: min }
+        )
+      const args = row.home && {
+        sessionId: file.sessionId,
+        transcriptPath: file.transcriptPath,
+        folder: row.item.folder,
+        memoryFolder: row.home,
+        branch,
+        mtimeMs: file.mtimeMs
+      }
+      // A session whose git cannot be asked is guessed at: that fails closed.
+      const worth =
+        userTurns < min && args && deps.worth ? await deps.worth(args).catch(guess) : guess()
       if (!worth) continue
       row.total++
       if (!row.home) continue
-      if (await has(row.home, file.sessionId, info.userTurns)) {
+      if (await has(row.home, file.sessionId, worth)) {
         row.done++
         continue
       }
@@ -210,10 +234,7 @@ export async function digestOrphans(
         .refusal?.({ folder: row.item.folder, ownerRepo: row.home, lastAt: info.lastAt ?? null })
         .catch(() => null)
       if (why) row.refused = { why, sessions: (row.refused?.sessions ?? 0) + 1 }
-      else {
-        const { gitBranch: branch, userTurns } = info
-        pending.push({ row: i, file, branch, home: row.home, worth, userTurns })
-      }
+      else pending.push({ row: i, file, branch, home: row.home, worth })
     }
   }
 
@@ -238,7 +259,7 @@ export async function digestOrphans(
         console.warn('[gc] orphan digest failed', err instanceof Error ? err.message : err)
       }
       // The engine skips quietly (an unsafe root, a refused write), so the file is the truth.
-      if (await has(p.home, p.file.sessionId, p.userTurns)) rows[p.row]!.done++
+      if (await has(p.home, p.file.sessionId, p.worth)) rows[p.row]!.done++
     }
   }
 
