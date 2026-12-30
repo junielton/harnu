@@ -29,6 +29,7 @@ import {
   withPageFileLock,
   type AppendResult
 } from '../mcp/memory-store'
+import { noteMemoryWrite } from '../mcp/memory-write-note'
 import {
   bodyHash,
   evidenceLinks,
@@ -141,6 +142,7 @@ export async function appendLines(memoryDir: string, lines: NewLine[]): Promise<
   await fs.mkdir(logDir(memoryDir), { recursive: true })
   const text = lines.map(({ id, ...rest }) => JSON.stringify({ id, at, ...rest }) + '\n').join('')
   await fs.appendFile(file, (await isCut(file)) ? `\n${text}` : text)
+  noteMemoryWrite(memoryDir)
   for (const listener of listeners) listener()
 }
 

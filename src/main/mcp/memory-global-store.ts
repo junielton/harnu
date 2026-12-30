@@ -23,8 +23,8 @@
 import { promises as fs, type Dirent } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { randomUUID } from 'node:crypto'
-import { atomicWriteFile } from './atomic-write'
+import { atomicWriteFile, createPageFile } from './atomic-write'
+import { noteMemoryWrite } from './memory-write-note'
 import {
   centralMemoryFolderName,
   hash8,
@@ -93,7 +93,8 @@ export function onGlobalChanged(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-function announce<T>(result: T): T {
+function announce<T>(root: string, result: T): T {
+  noteMemoryWrite(root)
   for (const listener of listeners) listener()
   return result
 }
@@ -162,31 +163,11 @@ async function prepare(root: string): Promise<void> {
   }
 }
 
-/** Create `file` with `text` unless the name is taken. Never writes over anything. */
-async function claim(file: string, text: string): Promise<boolean> {
-  const tmp = path.join(path.dirname(file), `.${randomUUID()}.tmp`)
-  try {
-    await fs.writeFile(tmp, text, { flag: 'wx', mode: FILE_MODE })
-    await fs.chmod(tmp, FILE_MODE)
-    try {
-      await fs.link(tmp, file)
-    } catch (err) {
-      if (codeOf(err) === 'EEXIST') return false
-      // A file system with no hard links: an exclusive create overwrites nothing either.
-      await fs.writeFile(file, text, { flag: 'wx', mode: FILE_MODE })
-      await fs.chmod(file, FILE_MODE)
-    }
-    return true
-  } finally {
-    await fs.unlink(tmp).catch(() => {})
-  }
-}
-
 /** `<name>.md` in `dir`, or the first free `<name>-2.md`, `-3`, …. Returns the name taken. */
 async function claimFree(root: string, dir: string, name: string, text: string): Promise<string> {
   for (let n = 1; ; n++) {
     const taken = n === 1 ? name : `${name}-${n}`
-    if (await claim(path.join(root, dir, `${taken}.md`), text)) return taken
+    if (await createPageFile(path.join(root, dir, `${taken}.md`), text, FILE_MODE)) return taken
   }
 }
 
@@ -695,7 +676,7 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
         },
         body
       )
-      if (!(await claim(path.join(root, 'pending', `${id}.md`), pending))) {
+      if (!(await createPageFile(path.join(root, 'pending', `${id}.md`), pending, FILE_MODE))) {
         return duplicate({ where: 'pending', id })
       }
       const [origins, sources] = await Promise.all([
@@ -711,7 +692,7 @@ export async function proposeGlobalPage(root: string, input: ProposeInput): Prom
         const folders = await readMap(root, 'folders.json')
         await writeMap(root, 'folders.json', { ...folders, [id]: input.folder })
       }
-      return announce({ ok: true as const, proposalId: id, kind, title, slug })
+      return announce(root, { ok: true as const, proposalId: id, kind, title, slug })
     })
   } catch (err) {
     return failure(err)
@@ -820,7 +801,7 @@ export async function acceptProposal(
         page: string
       ): Promise<{ ok: true; page: string; uncleared?: true }> => {
         const cleared = await clearProposal(root, id)
-        return announce({ ok: true as const, page, ...(cleared ? {} : { uncleared: true }) })
+        return announce(root, { ok: true as const, page, ...(cleared ? {} : { uncleared: true }) })
       }
       const before = await publishedAs(root, id, pending.kind, pageWith)
       if (before) return answer(before)
@@ -839,7 +820,7 @@ export async function acceptProposal(
         const became = await readMap(root, 'became.json')
         // Noted first: whatever stops this Accept, the next one finds the page it wrote.
         await writeMap(root, 'became.json', { ...became, [id]: `global/${dir}/${name}` })
-        if (await claim(path.join(root, dir, `${name}.md`), page)) {
+        if (await createPageFile(path.join(root, dir, `${name}.md`), page, FILE_MODE)) {
           return answer(`global/${dir}/${name}`)
         }
       }
@@ -874,7 +855,11 @@ export async function rejectProposal(
       await fs.unlink(path.join(root, 'pending', `${id}.md`))
       await forget(root, 'sources.json', id)
       await forget(root, 'folders.json', id)
-      return announce({ ok: true as const, id, file: path.join(root, 'rejected', `${name}.md`) })
+      return announce(root, {
+        ok: true as const,
+        id,
+        file: path.join(root, 'rejected', `${name}.md`)
+      })
     })
   } catch (err) {
     return failure(err)
@@ -895,7 +880,7 @@ export async function retireGlobalPage(
       await prepare(root)
       const name = await claimFree(root, 'retired', parsed.value.slug, read.content)
       await fs.unlink(path.join(root, parsed.value.dir, `${parsed.value.slug}.md`))
-      return announce({
+      return announce(root, {
         ok: true as const,
         page: parsed.value.page,
         file: path.join(root, 'retired', `${name}.md`)

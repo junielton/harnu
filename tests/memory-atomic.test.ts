@@ -34,6 +34,7 @@ import {
   rejectProposal,
   retireGlobalPage
 } from '../src/main/mcp/memory-global-store'
+import { appendLines } from '../src/main/memory-runner/proposals'
 import {
   archiveCardFile,
   createCardFile,
@@ -199,6 +200,35 @@ describe('AC-1', () => {
     expect(left).not.toContain(LEFTOVER)
     expect(left).toContain('.notes.tmp')
   })
+
+  it('the temporary file a card write leaves behind is removed too', async () => {
+    const folder = path.join(root, 'repo')
+    await fs.mkdir(folder)
+    await createCardFile(folder, 'T1-card', '---\nid: T1\nstatus: backlog\n---\nbody\n')
+    const roadmap = path.join(folder, '.harnu', 'memory', 'roadmap')
+    const names = ['T1-card.md.harnu-tmp-7-1.tmp', 'T1-card.md.harnu-tmp-7-2']
+    const hourAgo = new Date(Date.now() - 2 * 3_600_000)
+    for (const name of names) {
+      await fs.writeFile(path.join(roadmap, name), 'half a card')
+      await fs.utimes(path.join(roadmap, name), hourAgo, hourAgo)
+    }
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000)
+    await writeCardFields(folder, 'T1-card', { status: 'ready' })
+
+    expect(await fs.readdir(roadmap)).toEqual(['T1-card.md'])
+  })
+
+  it('a temporary file another instance may still be writing is left alone', async () => {
+    await append('decisions', '## Seed')
+    const young = `.hot.md.7.${uuid(2)}.tmp`
+    await fs.writeFile(path.join(dir, young), 'in flight')
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000)
+    await append('decisions', '## Another')
+
+    expect(await temps(dir)).toEqual([young])
+  })
 })
 
 /** A UUID nobody else has, built at run time. */
@@ -288,6 +318,17 @@ describe('AC-2', () => {
     expect(await modeOf(file)).toBe(0o600)
   })
 
+  // Root writes a read-only file anyway, and so has nothing to refuse.
+  it.skipIf(process.getuid?.() === 0)('a page made read-only is not replaced', async () => {
+    await append('decisions', '## Seed')
+    const file = path.join(dir, 'decisions.md')
+    const before = await read('decisions.md')
+    await fs.chmod(file, 0o400)
+
+    await expect(append('decisions', '## Another')).rejects.toThrow('EACCES')
+    expect(await read('decisions.md')).toBe(before)
+  })
+
   for (const links of ['with', 'without'] as const) {
     it(`two typed pages of one title never replace each other, ${links} hard links`, async () => {
       if (links === 'without') {
@@ -373,6 +414,10 @@ describe('the notes the history listens to', () => {
     failHalfWay('decisions.md')
     await expect(append('decisions', '## Two')).rejects.toThrow('ENOSPC')
     expect(written).toEqual([])
+  })
+
+  it('the runner tells of a line added to its proposal log', async () => {
+    await notes(dir, () => appendLines(dir, [{ id: 'p-20261102-1', state: 'rejected' }]))
   })
 
   it('the card writer tells of each write, removal and restore', async () => {

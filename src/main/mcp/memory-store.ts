@@ -103,7 +103,8 @@ import {
   type PageEntry
 } from './memory-links-core'
 import { dataDirReady, mkdirDataDir } from '../data-dir'
-import { atomicWriteFile } from './atomic-write'
+import { atomicWriteFile, createPageFile, writePageFile } from './atomic-write'
+import { noteMemoryResolved, noteMemoryWrite } from './memory-write-note'
 
 /** Where a folder's project memory lives, plus the branch to stamp on writes. */
 export interface MemoryLocation {
@@ -138,6 +139,7 @@ export async function resolveMemoryLocation(folder: string): Promise<MemoryLocat
     mode: config.mode
   }
   if (meta.gitBranch) out.branch = meta.gitBranch
+  noteMemoryResolved(out.memoryDir)
   return out
 }
 
@@ -172,12 +174,9 @@ async function listMd(dir: string): Promise<string[]> {
 
 /** Write a file only if it does not already exist (user files stay sovereign). */
 async function writeIfAbsent(file: string, content: string): Promise<void> {
-  try {
-    await fs.writeFile(file, content, { flag: 'wx' })
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return
-    throw err
-  }
+  // Looked at first: this runs on every write, and the page is nearly always there.
+  if (await lstatMaybe(file)) return
+  await createPageFile(file, content)
 }
 
 // ---- Weekly rollups (memory U3) ---------------------------------------------
@@ -285,6 +284,7 @@ export async function archiveDigest(memoryDir: string, stem: string, as: string)
     if (source.dev === copy.dev && source.ino === copy.ino) await fs.unlink(from)
     else await fs.rename(from, to)
   })
+  noteMemoryWrite(memoryDir)
 }
 
 /** Rewrites a week's rollup page from what it holds now; `build` returns null to leave it. */
@@ -299,9 +299,16 @@ export async function updateRollupPage(
     if (there && !there.isFile()) throw new Error(`sessions/rollup-${week}.md is not a file`)
     const next = build(there ? await fs.readFile(file, 'utf8') : null)
     if (next === null) return false
-    await atomicWriteFile(file, next, there ? there.mode & 0o777 : 0o644)
+    await writePageFile(file, next, 0o644)
+    noteMemoryWrite(memoryDir)
     return true
   })
+}
+
+/** A page the runner rewrote itself: whole or not at all, its link and mode kept. */
+export async function rewritePage(memoryDir: string, file: string, content: string): Promise<void> {
+  await writePageFile(file, content, 0o644)
+  noteMemoryWrite(memoryDir)
 }
 
 // ---- Typed pages (memory U3) ------------------------------------------------
@@ -368,7 +375,8 @@ export async function ensureScaffold(
       buildWhereBacklink({ sourcePath: backlink.sourcePath, generatedAt: formatMemoryDate(now) })
     )
   }
-  await regenerateIndex(memoryDir, now)
+  // Runs ahead of every write: an index that would say the same is left alone.
+  await regenerateIndex(memoryDir, now, true)
 }
 
 /** Roadmap cards read in small batches: a repo can hold thousands, and fds are finite. */
@@ -398,7 +406,11 @@ async function loadCards(memoryDir: string, names?: string[]): Promise<IndexCard
  * Deterministic + cheap; the user's other files stay sovereign — the index is
  * purely derived, so deleting/editing by hand never corrupts anything.
  */
-export async function regenerateIndex(memoryDir: string, now: number): Promise<void> {
+export async function regenerateIndex(
+  memoryDir: string,
+  now: number,
+  onlyIfChanged = false
+): Promise<void> {
   const [hot, decisions, cardFiles, sessions, archive, learning, pages] = await Promise.all([
     readMaybe(path.join(memoryDir, 'hot.md')),
     readMaybe(path.join(memoryDir, 'decisions.md')),
@@ -421,7 +433,9 @@ export async function regenerateIndex(memoryDir: string, now: number): Promise<v
     pages: pages.length,
     generatedAt: formatMemoryDate(now)
   })
-  await fs.writeFile(path.join(memoryDir, 'index.md'), index, 'utf8')
+  const file = path.join(memoryDir, 'index.md')
+  if (onlyIfChanged && (await readAsSaved(file)) === index) return
+  await writePageFile(file, index)
 }
 
 // ---- Read -------------------------------------------------------------------
@@ -651,15 +665,6 @@ export function withPageFileLock<T>(file: string, fn: () => Promise<T>): Promise
   return serializeByKey(memoryPageLocks, path.resolve(file), fn)
 }
 
-/** Write a card so that a reader never sees it empty or half written, keeping its mode. */
-async function writeCardPage(file: string, content: string): Promise<void> {
-  const mode = await fs.stat(file).then(
-    (s) => s.mode & 0o777,
-    () => 0o644
-  )
-  await atomicWriteFile(file, content, mode)
-}
-
 /** Outcome of a `memory_append`. */
 export type AppendResult =
   | {
@@ -810,8 +815,8 @@ async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> 
           })
 
     await mkdirDataDir(path.dirname(file))
-    if (parsed.value.requireExists) await writeCardPage(file, content)
-    else await fs.writeFile(file, content, 'utf8')
+    await writePageFile(file, content)
+    noteMemoryWrite(input.memoryDir)
     await regenerateIndex(input.memoryDir, input.now)
 
     return {
@@ -861,7 +866,7 @@ async function createSuperseding<T>(
       // The new page first: a crash between the two leaves both live, never pointing nowhere.
       const out = await create()
       try {
-        await writeCardPage(target.file, bom + marked)
+        await writePageFile(target.file, bom + marked)
       } catch (err) {
         await undo(out).catch(() => {})
         throw err
@@ -891,7 +896,9 @@ export async function finishSupersede(
     async () => true,
     async () => {}
   )
-  if (marked) await regenerateIndex(memoryDir, Date.now())
+  if (!marked) return
+  noteMemoryWrite(memoryDir)
+  await regenerateIndex(memoryDir, Date.now())
 }
 
 /**
@@ -910,10 +917,13 @@ export async function retractTypedPage(
     const content = await readMaybe(file)
     const next = content === null ? null : markPageRetracted(content, formatMemoryDate(now))
     if (next === null) return false
-    await writeCardPage(file, next)
+    await writePageFile(file, next)
     return true
   })
-  if (done) await regenerateIndex(memoryDir, now)
+  if (done) {
+    noteMemoryWrite(memoryDir)
+    await regenerateIndex(memoryDir, now)
+  }
   return done
 }
 
@@ -964,16 +974,11 @@ async function writeTypedPage(input: MemoryEntryInput, kind: TypedPageKind): Pro
     const create = async (): Promise<string> => {
       const taken = new Set((await listMd(dir)).map((n) => n.slice(0, -3)))
       let name = pickPageName(kind, title, taken)
-      for (;;) {
-        try {
-          await fs.writeFile(path.join(dir, `${name}.md`), content, { flag: 'wx' })
-          return name
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-          taken.add(name)
-          name = pickPageName(kind, title, taken)
-        }
+      while (!(await createPageFile(path.join(dir, `${name}.md`), content))) {
+        taken.add(name)
+        name = pickPageName(kind, title, taken)
       }
+      return name
     }
     const undo = (made: string): Promise<void> => fs.rm(path.join(dir, `${made}.md`))
     const name = input.supersedes
@@ -986,6 +991,7 @@ async function writeTypedPage(input: MemoryEntryInput, kind: TypedPageKind): Pro
         detail: `no live entry or typed page "${input.supersedes}" — memory_query shows entry ids (\`> entry: e-…\`) and a typed page's \`id:\`; one that already has a successor, or is retracted, cannot be superseded`
       }
     }
+    noteMemoryWrite(input.memoryDir)
     await regenerateIndex(input.memoryDir, input.now)
 
     return {
@@ -1019,7 +1025,8 @@ export async function writeHandoffPage(input: {
     const existing = await readMaybe(file)
     const content = input.build(existing === null ? null : existing.replace(/\r\n/g, '\n'))
     if (content === null) return null
-    await atomicWriteFile(file, content, 0o644)
+    await writePageFile(file, content, 0o644)
+    noteMemoryWrite(input.memoryDir)
     await ensureScaffold(input.memoryDir, input.now, input.backlink)
     return content
   })
@@ -1663,6 +1670,7 @@ export async function moveMemoryDir(
     if (missing.length > 0) {
       return { ...base, code: 'failed', detail: `verify failed: ${missing.length} file(s) missing` }
     }
+    noteMemoryWrite(toDir)
     return { ok: true, code: 'moved', from: fromDir, to: toDir, movedFiles: srcFiles }
   } catch (err) {
     return { ...base, code: 'failed', detail: err instanceof Error ? err.message : String(err) }

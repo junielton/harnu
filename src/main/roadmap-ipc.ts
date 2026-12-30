@@ -95,6 +95,8 @@ import {
   noticeVerifierRefused
 } from './missions/dispatch'
 import { withPageFileLock } from './mcp/memory-store'
+import { createPageFile, writePageFile } from './mcp/atomic-write'
+import { noteMemoryWrite } from './mcp/memory-write-note'
 import { getExtensionBoardTemplatePath } from './extensions/extensions-loader'
 import { DATA_DIR, mkdirDataDir, onDataDirMigrated } from './data-dir'
 import { runFile as runGit } from './spawn-runner'
@@ -276,17 +278,21 @@ export function resolveCardFile(roadmapDir: string, slug: unknown): string | nul
   return abs
 }
 
-/** Atomic write (temp + rename) — serialized by the single-threaded main loop. */
+/** Atomic write (temp + rename) of a card; its link and mode stay. */
 export async function atomicWrite(file: string, content: string): Promise<void> {
-  const tmp = `${file}.harnu-tmp-${process.pid}-${tmpCounter++}`
-  await fs.writeFile(tmp, content, 'utf8')
-  try {
-    await fs.rename(tmp, file)
-    noteBoardWrite(file)
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => {})
-    throw err
-  }
+  await writePageFile(
+    file,
+    content,
+    undefined,
+    (target) => `${target}.harnu-tmp-${process.pid}-${tmpCounter++}.tmp`
+  )
+  noteBoardWrite(file)
+  noteCardWrite(file)
+}
+
+/** `file` is `<memory dir>/roadmap/<slug>.md`. */
+function noteCardWrite(file: string): void {
+  noteMemoryWrite(path.dirname(path.dirname(file)))
 }
 
 /**
@@ -465,8 +471,9 @@ export async function createCardFile(
   if (!file) return { ok: false, code: 'bad-args' }
   try {
     await mkdirDataDir(roadmapDir)
-    await fs.writeFile(file, content, { flag: 'wx', encoding: 'utf8' })
+    if (!(await createPageFile(file, content))) return { ok: false, code: 'write-failed' }
     noteBoardWrite(file)
+    noteCardWrite(file)
     return { ok: true, file }
   } catch {
     return { ok: false, code: 'write-failed' }
@@ -540,6 +547,7 @@ export async function archiveCardFile(
       await mkdirDataDir(archiveDir)
       await safeReplace(file, dest)
       noteBoardWrite(file)
+      noteCardWrite(file)
       return { ok: true }
     } catch (e) {
       const err = e as NodeJS.ErrnoException
@@ -574,6 +582,7 @@ export async function restoreCardFile(
     await mkdirDataDir(roadmapDir)
     await fs.rename(src, file)
     noteBoardWrite(file)
+    noteCardWrite(file)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     return { ok: false, code: err.code === 'ENOENT' ? 'not-found' : 'write-failed' }
@@ -600,6 +609,7 @@ export async function deleteCardFile(
   try {
     await fs.unlink(file)
     noteBoardWrite(file)
+    noteCardWrite(file)
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     if (err.code !== 'ENOENT') return { ok: false, code: 'write-failed' }
