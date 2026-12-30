@@ -12,6 +12,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Changed
+
+- **The Automations screen no longer leaves holes between its cards.** Each card now goes into the column that is shortest so far, the left one on a tie, 12 px below the card above, so a tall card does not push the next row down. This holds in By project and in By subject. Tab still follows the list in its own order.
+
 ### Fixed
 
 - **The caret stays put when the tab groups split or fold while you edit a file.** When an agent opened or closed a tab, your caret could jump to the start of the file on a busy computer, and what you typed next went in before the text already there. The caret and any selection now come back exactly where they were.

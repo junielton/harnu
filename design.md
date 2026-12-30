@@ -14745,7 +14745,8 @@ opens the automation dialog directly (spec D-1); the New menu arrives with the s
 navigation), `AutomationsNeedsYou.vue`, `AutomationGroup.vue` + `AutomationRow.vue`,
 `AutomationDetail.vue`, `AutomationsProject.vue`, `AutomationDialog.vue` + `TriggerPicker.vue`,
 `ui/DayBars.vue`; state in `stores/automations.ts`, pure logic in `lib/automations-view.ts` (sections,
-grouping, order, summary, right slot, search, the rule's sentences) and `lib/automation-form.ts`.
+grouping, order, summary, right slot, search, the rule's sentences), `lib/automation-form.ts` and
+`lib/pack-columns.ts` (the cards' packing, drawn by `composables/usePackedGrid.ts`).
 
 **Measures and type.** CSS pixels at 100% zoom; `W` is the width of the takeover itself, not of the
 window, and the width steps are a container query on it. Reference frame W 1232 × 860, also drawn at
@@ -14830,7 +14831,8 @@ something (no header with nothing under it), and is a named region (`aria-label`
 | 1000 and under | Detail screens become one column                                                                                                                                                            |
 | 760 and under  | Section definitions and the header summary hide. Needs-you buttons go to a second line, aligned with the text. The run list's project name and the detail's big figure and 14-day bars hide |
 
-Automation groups fill a grid by themselves: min 400 wide, gap 12.
+Automation groups are packed into columns at least 400 wide, gap 12 (the rule is in "Automations
+section").
 
 #### Needs you
 
@@ -14884,7 +14886,14 @@ Section icon `repeat` 14, name "Automations", count, definition `automations.lis
 each run starts fresh"), and at the right the grouping switch **By project | By subject**, remembered
 per install ("Grouping switch" below).
 **By project is the default.** Groups are cards (`--color-sidebar`, 1 px `--color-border`, radius
-`--radius-lg`), in a grid (min 400, gap 12).
+`--radius-lg`), packed into columns.
+
+**Packing.** As many equal columns as fit at 400 wide or more, one when narrower than that, 12 between
+them. Each card, in the list's order, goes to the column that is shortest so far, the leftmost on a tie,
+12 below the card above it, so a tall card leaves no hole beside it. The DOM keeps the list's order:
+Tab and screen readers follow the list, not the columns. The cards are placed again, before the next
+paint, whenever the list, the width or a card's height changes. Not CSS `columns`, which would run the
+order down each column.
 
 **By project:** one card per project, alphabetical. A 3 px stripe at the header's left in the
 folder's colour (`lib/folder-hue.ts`: solid for the stripe, 18% for the avatar, 7% for the tinted

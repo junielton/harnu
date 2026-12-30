@@ -39,6 +39,7 @@ import {
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { usePackedGrid } from '../composables/usePackedGrid'
 import {
   filterAutomations,
   groupAutomations,
@@ -92,6 +93,10 @@ const groups = computed(() =>
 const searching = computed(() => store.appliedQuery.trim() !== '')
 const summary = computed(() => headerSummary(store.items, store.needs.length, t as Translate))
 const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
+
+/** The group cards, packed into their columns (design.md "Automations section"). */
+const cardGrid = ref<HTMLElement | null>(null)
+usePackedGrid(cardGrid, [groups, width])
 
 // ── Find ─────────────────────────────────────────────────────────────────────────────────────
 const findInput = ref<HTMLInputElement | null>(null)
@@ -454,7 +459,7 @@ const detailName = computed(() => {
               $t('automations.search.clear')
             }}</Button>
           </div>
-          <div v-else class="automation-grid grid items-start gap-3">
+          <div v-else ref="cardGrid" class="automation-grid grid items-start gap-3">
             <AutomationGroup
               v-for="group in groups"
               :key="group.key"

@@ -284,6 +284,30 @@ test.describe('the Automations cards are packed', () => {
     await expectPacked('switched to By project')
   })
 
+  test('the cards stay packed when one changes height by itself', async () => {
+    await openScreen()
+    await sizeFrame(1000)
+    await groupBy('project')
+    // No store change and no resize: only the card's own size says it moved.
+    const grow = (height: number): Promise<void> =>
+      page.evaluate(
+        ([cardSel, h]) => {
+          const card = document.querySelector<HTMLElement>(cardSel as string)!
+          card.querySelector('[data-grown]')?.remove()
+          if (!h) return
+          const block = document.createElement('div')
+          block.setAttribute('data-grown', '')
+          block.style.height = `${h as number}px`
+          card.append(block)
+        },
+        [CARD, height] as const
+      )
+    await grow(400)
+    await expectPacked('a card grew')
+    await grow(0)
+    await expectPacked('a card shrank back')
+  })
+
   test('the cards stay packed when one gains or loses a row', async () => {
     await openScreen()
     await sizeFrame(1000)
