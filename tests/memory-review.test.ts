@@ -435,3 +435,22 @@ describe('the review tab', () => {
     expect(document.activeElement).toBe(rowOf(w, 'a1').find('[data-act="open"]').element)
   })
 })
+
+describe('a page opened from a kept list', () => {
+  it('hides an unfolded shared list too', async () => {
+    lane.applied = [applied('a1')]
+    global.accepted = [accepted('retry-once')]
+    const w = await review()
+    await fold(w, 'applied')
+    await fold(w, 'shared')
+
+    await act(w, 'a1', 'open')
+
+    expect(w.find('[data-testid="memory-page-view"]').isVisible()).toBe(true)
+    expect(rowOf(w, 'global/rules/retry-once').isVisible()).toBe(false)
+
+    await w.find('[data-act="back"]').trigger('click')
+    await flushPromises()
+    expect(rowOf(w, 'global/rules/retry-once').isVisible()).toBe(true)
+  })
+})
