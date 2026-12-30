@@ -267,6 +267,22 @@ describe('both searches rank instead of refusing', () => {
     expect(commandsOf(answer)).toEqual(['make frost', 'echo one', 'echo two'])
   })
 
+  it('is not crowded out by what it may not answer, nor by one long session', async () => {
+    const side = path.join(tmp, 'side')
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', side)
+    await session(ran('echo mine', 'walrus', 1))
+    await session(
+      Array.from({ length: 80 }, (_, i) => ran(`echo ${i}`, 'walrus', 10 + i, side)).flat(),
+      side
+    )
+    const answer = await ask('walrus', { denied: (dir) => dir === side })
+    expect(commandsOf(answer)).toEqual(['echo mine'])
+
+    for (let i = 0; i < 4; i++) await session([typed(`Feed walrus number ${i}.`, 200 + i)])
+    await session(Array.from({ length: 80 }, (_, i) => typed(`Walk walrus ${i}.`, 300 + i)))
+    expect((await ask('walrus', { denied: (dir) => dir === side })).prompts).toHaveLength(5)
+  })
+
   it('searches the other ways of asking in `also`, merged with the query', async () => {
     await session([
       ...ran('du -sh barn', 'the granary holds 4 tonnes', 1),
