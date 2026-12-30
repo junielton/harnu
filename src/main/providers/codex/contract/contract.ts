@@ -77,6 +77,7 @@ const f5 = (what: string): string => `${RPC} (T545 F5): ${what}`
 
 export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'initialize', usedBy: f5('the handshake') },
+  { method: 'config/read', usedBy: f5('the operator’s own instructions, which Harnu’s follow') },
   { method: 'thread/start', usedBy: f5('a new session') },
   {
     method: 'thread/name/set',
@@ -262,8 +263,22 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
   {
     id: 'instructions-beside-codex',
     claim:
-      '`developerInstructions` reaches a new thread beside Codex’s own instructions. A thread that already has turns takes it only after its next compaction, and a thread opened with `/new` never does.',
+      '`developerInstructions` reaches a new thread beside Codex’s base instructions. A thread that already has turns takes it only after its next compaction, and a thread opened with `/new` never does.',
     evidence: `${RECHECKED}, L2`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'own-instructions-replaced',
+    claim:
+      '`developerInstructions` takes the place of `developer_instructions` of the config. `config/read` with the session’s `cwd` returns the text that counts there, a trusted project’s own before the home config’s, and with `includeLayers` the projects it left out.',
+    evidence: `${RECHECKED}, L6`,
+    recheck: RECHECK_L
+  },
+  {
+    id: 'start-trusts-the-folder',
+    claim:
+      'A `thread/start` that may write in a folder Codex does not know marks the folder as trusted in `config.toml`, without a question, and uses the config of that project from then on. A read-only one does not.',
+    evidence: `${RECHECKED}, L6`,
     recheck: RECHECK_L
   }
 ]

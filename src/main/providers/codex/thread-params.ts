@@ -1,7 +1,8 @@
 /**
  * What Harnu asks of Codex when it starts or resumes a thread (T545 F5). Only what the operator
  * chose is sent: a field left out keeps the value of Codex's own `config.toml`. Harnu's instructions
- * go beside Codex's own (`developerInstructions`), never in their place (`baseInstructions`).
+ * leave Codex's base text alone (`baseInstructions`), but `developerInstructions` takes the place of
+ * the operator's own `developer_instructions`, so those go in it too: {@link besideOwn}.
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
@@ -25,6 +26,37 @@ function postureParams(posture: Posture): CodexPosture {
   const params = Object.hasOwn(POSTURES, posture) ? POSTURES[posture] : undefined
   if (!params) throw new Error(`Codex CLI has no "${posture}" posture`)
   return params
+}
+
+/** What the config says for a session in this folder, and which of its layers Codex left out. */
+export const configReadParams = (req: LaunchRequest): Record<string, unknown> => ({
+  cwd: req.cwd,
+  includeLayers: true
+})
+
+interface ConfigLayer {
+  config?: { developer_instructions?: unknown } | null
+  disabledReason?: unknown
+}
+
+/**
+ * Harnu's instructions after the operator's own, from the answer to `config/read`. Undefined when
+ * nobody can say what the operator's are: then Harnu's are not sent, so theirs stay as they are.
+ *
+ * Codex leaves out the config of a project it does not trust yet, and may trust it when the session
+ * starts. If that config has instructions, which ones will count is not known before.
+ */
+export function besideOwn(answer: unknown, instructions: string): string | undefined {
+  const { config, layers } = (answer ?? {}) as { config?: unknown; layers?: unknown }
+  if (typeof config !== 'object' || config === null || !Array.isArray(layers)) return undefined
+  const mayChange = (layer: ConfigLayer | null): boolean =>
+    typeof layer !== 'object' ||
+    layer === null ||
+    (layer.disabledReason != null && layer.config?.developer_instructions != null)
+  if (layers.some(mayChange)) return undefined
+  const own = (config as { developer_instructions?: unknown }).developer_instructions ?? ''
+  if (typeof own !== 'string') return undefined
+  return own.trim() ? `${own}\n\n${instructions}` : instructions
 }
 
 export function threadStartParams(req: LaunchRequest): Record<string, unknown> {
