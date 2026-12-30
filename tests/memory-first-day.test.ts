@@ -295,7 +295,8 @@ describe('a folder that is switched off', () => {
       set = []
       const pane = await open()
       expect(line(pane).text()).toContain(c.says)
-      expect(line(pane).text()).not.toContain(en.memoryPane.injection.none)
+      // With the notes on, the line still says what a session was last given.
+      expect(line(pane).text().includes(en.memoryPane.injection.none)).toBe(c.n)
       namesNoMenu(line(pane).text())
       turnOn(pane).element.focus()
       await turnOn(pane).trigger('click')
