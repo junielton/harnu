@@ -49,6 +49,9 @@ const TIERS: Readonly<Record<string, number>> = {
 }
 const OTHER_TIER = 0.6
 
+/** The standing of a page whose best passage lacks a word of the query. */
+export const REST = 1
+
 /**
  * The most that kind, links and "ended" together move a page among those that lack a word: none of
  * them puts a page before one whose word weight is more than this many times its own.
@@ -58,11 +61,14 @@ const REST_BOUND = 1.25
 /**
  * What a page's word weight is multiplied by among the pages that lack a word: from 1, an ended
  * archive file that no link reaches, to {@link REST_BOUND}, a current decision that a link reaches.
- * Half of the way is that the page still holds, a quarter its links, a quarter its kind.
+ * Half of the way is that the page still holds, a quarter its links, a quarter its kind. A cold page
+ * (S-11) gets none of the way, so it passes a fresh one through its words alone.
  */
-const restFactor = (kind: string, linked: boolean, ended: boolean): number =>
-  REST_BOUND **
-  ((ended ? 0 : 0.5) + (linked ? 0.25 : 0) + ((TIERS[kind] ?? OTHER_TIER) - TIERS.archive) / 2)
+const restFactor = (kind: string, linked: boolean, ended: boolean, cold: boolean): number =>
+  cold
+    ? 1
+    : REST_BOUND **
+      ((ended ? 0 : 0.5) + (linked ? 0.25 : 0) + ((TIERS[kind] ?? OTHER_TIER) - TIERS.archive) / 2)
 
 /** A page added by a link, one of whose seeds lacks words, stands after every page with a hit. */
 const LINK_LAST = Number.MAX_SAFE_INTEGER
@@ -70,7 +76,7 @@ const LINK_LAST = Number.MAX_SAFE_INTEGER
  * The standing of a page with no word of the query, above every match group of one with words:
  * one a link added from a full match, and every other.
  */
-const LINKED = 2
+export const LINKED = 2
 const WORDLESS = 3
 
 /** A digest of more than this many days ago is cold. */
@@ -169,9 +175,11 @@ export function digestDay(page: string, text: string | Buffer): string | undefin
 }
 
 /**
- * S-11: `items` in their order, but a cold one after every other of its group. Each group keeps the
- * places it holds, so nothing moves past an item of another group: a better match that is cold
- * stays above a weaker fresh one.
+ * S-11: `items` with the cold ones behind. In a match group (below {@link REST}) the fresh pages
+ * below a cold one come up to stand before it, as a successor does: the cold page passes no page of
+ * another group, and a limit cuts it only for one of its own. A cold page with no word of the query
+ * (from {@link LINKED}) is no match, and goes down behind the fresh ones of its standing. Pages that
+ * lack a word do not move: {@link restFactor} has weighed their age.
  */
 export function coldLast<T>(
   items: readonly T[],
@@ -181,20 +189,34 @@ export function coldLast<T>(
   // Asked once each: a memory can hold thousands of cold pages.
   const late = items.map(cold)
   if (!late.includes(true)) return items
-  /** Of each group: the places it holds, and its items, the fresh ones apart from the cold. */
-  const groups = new Map<number, { places: number[]; fresh: T[]; cold: T[] }>()
-  items.forEach((item, at) => {
-    const key = groupOf(item)
-    let group = groups.get(key)
-    if (!group) groups.set(key, (group = { places: [], fresh: [], cold: [] }))
-    group.places.push(at)
-    ;(late[at] ? group.cold : group.fresh).push(item)
+  const groups = items.map(groupOf)
+  /** Where a standing's pages move to: before its first cold match, or after its last fresh link. */
+  const anchor = new Map<number, number>()
+  groups.forEach((group, at) => {
+    if (group === REST) return
+    if (group >= LINKED ? !late[at] : late[at] && !anchor.has(group)) anchor.set(group, at)
   })
-  const out = [...items]
-  for (const { places, fresh, cold } of groups.values()) {
-    let next = 0
-    for (const half of [fresh, cold]) for (const item of half) out[places[next++]] = item
+  const moves = (at: number): boolean => {
+    const to = anchor.get(groups[at])
+    if (to === undefined) return false
+    return groups[at] >= LINKED ? late[at] && at < to : !late[at] && at > to
   }
+  const moved = new Map<number, T[]>()
+  items.forEach((item, at) => {
+    if (!moves(at)) return
+    const others = moved.get(groups[at])
+    if (others) others.push(item)
+    else moved.set(groups[at], [item])
+  })
+  const out: T[] = []
+  items.forEach((item, at) => {
+    if (moves(at)) return
+    const others = anchor.get(groups[at]) === at ? (moved.get(groups[at]) ?? []) : []
+    const after = groups[at] >= LINKED
+    if (after) out.push(item)
+    for (const other of others) out.push(other)
+    if (!after) out.push(item)
+  })
   return out
 }
 
@@ -406,10 +428,11 @@ function titleMatch(page: string, content: string, entry: PageEntry): MemoryMatc
 function keepPages<T extends Pick<RankedPage, 'via'>>(
   ranked: readonly T[],
   hits: number,
-  limit: number
+  limit: number,
+  upTo = limit
 ): T[] {
   let linkRoom = limit - Math.min(hits, limit - Math.floor(limit * LINK_SHARE))
-  return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, limit)
+  return ranked.filter((page) => page.via === 'hit' || linkRoom-- > 0).slice(0, upTo)
 }
 
 /** A page in its place, before its row is made. */
@@ -436,9 +459,11 @@ export interface RankedList {
    * path, or stands on it as written, and the lower the more so.
    */
   claim: (page: string) => number
-  /** The match group of the query's words on a page: {@link coldLast} moves a page inside it. */
+  /** Where the query's words put a page: {@link coldLast} moves pages by it. */
   standing: (page: string) => number
   cold: (page: string) => boolean
+  /** A page's place, from 1, before {@link coldLast} moved any: what a merge ranks it by. */
+  placeOf: (page: string) => number
   /** The lines a listed page can show, best first, before any budget. */
   linesOf: (page: RankedPage) => readonly MemoryMatch[]
 }
@@ -506,7 +531,8 @@ export function rankList(input: RankInput): RankedList {
       const fused = score(page, kind)
       return { page, via: 'hit', group, key: fused, score: fused }
     }
-    const key = hits.weight * restFactor(kind, linked.has(page), !!input.ended?.(page))
+    const key =
+      hits.weight * restFactor(kind, linked.has(page), !!input.ended?.(page), !!input.cold?.(page))
     return { page, via: 'hit', group: 1, key, score: Number(key.toFixed(4)) }
   })
   const claim = (page: string): number => {
@@ -525,14 +551,18 @@ export function rankList(input: RankInput): RankedList {
   }
   all.sort((a, b) => a.group - b.group || b.key - a.key || byText(a.page, b.page))
   const successor = replacing(claim, (page) => found.has(page), input.successorOf)
-  const standings = new Map(
-    all.map(({ page, via, group }) => [
-      page,
-      // An ended decision is half a step down its group, and still of it.
-      via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
-    ])
-  )
-  const standing = (page: string): number => standings.get(page) ?? WORDLESS
+  // Made only for a memory with a cold page.
+  let standings: Map<string, number> | undefined
+  const standing = (page: string): number => {
+    standings ??= new Map(
+      all.map(({ page, via, group }) => [
+        page,
+        // An ended decision is half a step down its group, and still of it.
+        via === 'hit' ? Math.floor(group) : group === 0 ? LINKED : WORDLESS
+      ])
+    )
+    return standings.get(page) ?? WORDLESS
+  }
   const cold = (page: string): boolean => !!input.cold?.(page)
   const placed = coldLast(
     all,
@@ -571,7 +601,15 @@ export function rankList(input: RankInput): RankedList {
     }
   }
 
-  const pages = keepPages(ordered, lexical.length, input.limit ?? QUERY_LIMIT_DEFAULT).map(rowOf)
+  const limit = input.limit ?? QUERY_LIMIT_DEFAULT
+  const pages = keepPages(ordered, lexical.length, limit).map(rowOf)
+  let places: Map<string, number> | undefined
+  const placeOf = (page: string): number => {
+    places ??= new Map(
+      keepPages(all, lexical.length, limit, all.length).map((row, at) => [row.page, at + 1])
+    )
+    return places.get(page) ?? all.length
+  }
 
   return {
     pages,
@@ -581,6 +619,7 @@ export function rankList(input: RankInput): RankedList {
     claim,
     standing,
     cold,
+    placeOf,
     linesOf: ({ page, via }) =>
       via === 'link'
         ? [titleMatch(page, input.contentOf(page) ?? '', input.index!.pages[page])]
