@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, args: unknown) => unknown>(),
   /** What main pushed to the window. */
   sent: [] as string[],
-  listeners: new Map<string, (() => void)[]>(),
+  listeners: new Map<string, ((payload?: unknown) => void)[]>(),
   /** While set, `git --version` fails as on a computer without git. */
   noGit: false
 }))
@@ -34,9 +34,9 @@ vi.mock('electron', () => ({
   shell: {},
   BrowserWindow: class {
     static getAllWindows(): unknown[] {
-      const send = (channel: string): void => {
+      const send = (channel: string, payload?: unknown): void => {
         h.sent.push(channel)
-        h.listeners.get(channel)?.forEach((cb) => cb())
+        h.listeners.get(channel)?.forEach((cb) => cb(payload))
       }
       return [{ webContents: { send } }]
     }
@@ -80,6 +80,8 @@ import { renderEntryMeta, type EntryMeta } from '../src/main/mcp/memory-entries'
 import { renderTypedPage } from '../src/main/mcp/memory-pages-core'
 import { memoryDirFor, renderProvenance } from '../src/main/mcp/memory-core'
 import { noteMemoryWrite } from '../src/main/mcp/memory-write-note'
+import { globalRoot } from '../src/main/mcp/memory-global-store'
+import MemoryChecksLine from '../src/renderer/src/components/MemoryChecksLine.vue'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
@@ -201,7 +203,7 @@ const invoke = async (channel: string, args: unknown): Promise<unknown> =>
 
 const subscribe =
   (channel: string) =>
-  (cb: () => void): (() => void) => {
+  (cb: (payload?: unknown) => void): (() => void) => {
     const list = h.listeners.get(channel) ?? []
     h.listeners.set(channel, list)
     list.push(cb)
@@ -679,5 +681,279 @@ describe('the doors', () => {
       ).toMatchObject({ ok: false })
     }
     await expect(fs.stat(path.join(memoryDir, 'checks-dismissed.json'))).rejects.toThrow()
+  })
+})
+
+// ---- Delta 1 ------------------------------------------------------------------
+
+/** A value main answers only when it is let through. */
+function held<T>(real: () => Promise<T>): { answer: Promise<T>; release: () => void } {
+  let release!: () => void
+  const answer = new Promise<void>((resolve) => (release = resolve)).then(real)
+  return { answer, release }
+}
+
+const asks = (): number => (api.memoryChecks as ReturnType<typeof vi.fn>).mock.calls.length
+/** Long enough for a call that was going to be made. */
+const quiet = async (): Promise<void> => {
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  await flushPromises()
+}
+
+describe('what a row says', () => {
+  const LONG = `src/${'a-very-long-folder-name/'.repeat(8)}F.ts`
+  const FROM = 'app/users/[id]/page.tsx'
+  const TO = 'app/members/[id]/page.tsx'
+
+  /** Commits `paths`, then lets `change` move or remove them. */
+  async function history(paths: string[], change: () => Promise<void>): Promise<void> {
+    for (const p of paths) await file(p, `export const at = ${JSON.stringify(p)}\n`)
+    git('add', '-A')
+    git('commit', '-q', '-m', 'add')
+    await change()
+    git('commit', '-q', '-m', 'change')
+  }
+  const move = async (from: string, to: string): Promise<void> => {
+    await fs.mkdir(path.dirname(path.join(repo, to)), { recursive: true })
+    git('mv', from, to)
+  }
+  const whole = (row: ReturnType<VueWrapper['find']>, text: string): void => {
+    expect(row.text()).toContain(text)
+    expect(row.findAll('[title]').map((e) => e.attributes('title'))).toContain(text)
+  }
+
+  it('shows a path as it is, whole in the tooltip, and tells a session what it did', async () => {
+    expect(LONG).toHaveLength(200)
+    await history([LONG, FROM], async () => {
+      git('rm', '-q', LONG)
+      await move(FROM, TO)
+    })
+    await decisionsPage(
+      { id: GONE, title: 'Regions are grouped', meta: { watches: [LONG] } },
+      { id: FINE, title: 'The profile page', meta: { watches: [FROM] } }
+    )
+    const w = await review()
+    await openList(w)
+    whole(checkRows(w)[0], LONG)
+    whole(checkRows(w)[1], FROM)
+    whole(checkRows(w)[1], `Moved to ${TO}`)
+
+    const flags = await memoryChecks(memoryDir, repo)
+    expect(flags.map((f) => Object.keys(f).sort().join())).toEqual(
+      Array(2).fill('detail,endLine,entryId,kind,page,startLine')
+    )
+    expect(flags[1].detail).toBe(
+      'app/users/id/page.tsx was renamed to app/members/id/page.tsx on 2027-01-20'
+    )
+  })
+
+  // Windows takes neither in a file name.
+  it.skipIf(process.platform === 'win32')(
+    'keeps a quote, and draws a line break in a name as a mark',
+    async () => {
+      const quoted = 'src/say "hi".ts'
+      await history([quoted, 'src/plain.ts'], async () => {
+        git('rm', '-q', quoted)
+        await move('src/plain.ts', 'src/two\nlines.ts')
+      })
+      await decisionsPage(
+        { id: GONE, title: 'Greetings are short', meta: { watches: [quoted] } },
+        { id: FINE, title: 'Plain is plain', meta: { watches: ['src/plain.ts'] } }
+      )
+      const w = await review()
+      await openList(w)
+      whole(checkRows(w)[0], quoted)
+      whole(checkRows(w)[1], 'Moved to src/two⏎lines.ts')
+    }
+  )
+
+  it('gives the path a line of its own when it does not fit beside the title', async () => {
+    await flagged()
+    const w = await review()
+    await openList(w)
+    const fact = rowOfKind(w, 'code-gone').find('p')
+    expect(fact.classes()).toContain('flex-wrap')
+    for (const part of fact.element.children) expect(part.classList).toContain('max-w-full')
+    // A clash has no path: its title stays beside "Older:".
+    expect(rowOfKind(w, 'clash').find('p').classes()).not.toContain('flex-wrap')
+  })
+
+  it('names the flagged entry of an id that stands twice', async () => {
+    await decisionsPage(
+      { id: GONE, title: 'Ship before March', meta: { expires: '2020-01-01' } },
+      { id: GONE, title: 'Nothing ends here' }
+    )
+    const w = await review()
+    await openList(w)
+    expect(checkRows(w)).toHaveLength(1)
+    const row = checkRows(w)[0]
+    expect(row.find('[data-act="entry"]').text()).toBe('Ship before March')
+    expect(row.text()).toContain('Expired on 2020-01-01')
+    expect(row.text()).not.toContain(en.memoryPane.checks.badDate)
+  })
+})
+
+describe('Open', () => {
+  const openOn = async (row: ReturnType<VueWrapper['find']>): Promise<void> => {
+    const button = row.find('[data-act="open"]')
+    ;(button.element as HTMLElement).focus()
+    await button.trigger('click')
+  }
+
+  it('gives the focus to the next row, then to the head, when the entry is gone', async () => {
+    const also = { id: FINE, title: 'Widgets load once', meta: { watches: ['src/old.ts'] } }
+    await decisionsPage(SEEDS.gone, SEEDS.clashA, SEEDS.clashB, also)
+    const w = await review()
+    await openList(w)
+    expect(checkRows(w)).toHaveLength(3)
+
+    const next = checkRows(w)[1].element
+    await decisionsPage(SEEDS.clashA, SEEDS.clashB, also)
+    await openOn(checkRows(w)[0])
+    await until(() => checkRows(w).length === 2, 'the gone row leaves')
+    await until(() => document.activeElement === next, 'the next row has the focus')
+
+    // The last row has none below it.
+    await decisionsPage(SEEDS.clashA, SEEDS.clashB)
+    await openOn(checkRows(w)[1])
+    await until(() => checkRows(w).length === 1, 'the gone row leaves')
+    await until(() => document.activeElement === head(w).element, 'the head has the focus')
+  })
+
+  it('shows the decision as the page is now', async () => {
+    await flagged()
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? '')
+    }
+    const w = await review()
+    await openList(w)
+    // Written while the pane shows the decisions it read before.
+    await decisionsPage(SEEDS.fine, {
+      id: GOTCHA,
+      title: 'Widgets keep a newer loader',
+      meta: { watches: ['src/old.ts'] }
+    })
+    noteMemoryWrite(memoryDir)
+    await until(() => w.text().includes('Widgets keep a newer loader'), 'the new row is listed')
+    await openOn(checkRows(w)[0])
+    await until(() => scrolled.length > 0, 'the decision is shown')
+    expect(scrolled[0]).toContain('Widgets keep a newer loader')
+  })
+
+  it('takes the newer of a clash', async () => {
+    await flagged()
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? '')
+    }
+    const w = await review()
+    await openList(w)
+    await openOn(rowOfKind(w, 'clash'))
+    await until(() => scrolled.length > 0, 'the decision is shown')
+    expect(scrolled[0]).toBe(SEEDS.clashB.title)
+  })
+
+  it('says a typed page that was deleted is gone', async () => {
+    await decisionsPage(SEEDS.fine)
+    await gotcha(GOTCHA, { watches: ['src/old.ts'] })
+    const opened = vi.spyOn(useHelpersStore(), 'addMarkdownHelper')
+    const w = await review()
+    await openList(w)
+    await fs.rm(path.join(memoryDir, 'pages', 'gotcha-late.md'))
+    await openOn(checkRows(w)[0])
+    await until(() => w.text().includes(en.memoryPane.checks.entryGone), 'the line says it is gone')
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when the pane went to another folder while the entry was read', async () => {
+    await decisionsPage(SEEDS.fine)
+    await gotcha(GOTCHA, { watches: ['src/old.ts'] })
+    const opened = vi.spyOn(useHelpersStore(), 'addMarkdownHelper')
+    const real = api.markdownRead as (at: string) => Promise<unknown>
+    let read!: { release: () => void }
+    api.markdownRead = vi.fn((at: string) => {
+      const next = held(() => real(at))
+      read = next
+      return next.answer
+    })
+    const w = await review()
+    await openList(w)
+    await openOn(checkRows(w)[0])
+    const other = mkRealTmp('checks-pane-other-')
+    dirs.push(other)
+    await w.setProps({ pane: { id: 'h1', type: 'memory', folder: other } } as never)
+    read.release()
+    await quiet()
+    expect(w.findComponent(MemoryChecksLine).exists()).toBe(true)
+    expect(opened).not.toHaveBeenCalled()
+  })
+})
+
+describe('when the checks are asked, again', () => {
+  it('asks when the tab is opened, since code can move with no write', async () => {
+    await decisionsPage(SEEDS.fine)
+    const w = await review()
+    await tabs(w)[0].trigger('click')
+    const before = asks()
+    await tabs(w)[4].trigger('click')
+    await flushPromises()
+    expect(asks()).toBeGreaterThan(before)
+  })
+
+  it('asks once more for a change that comes while it is being asked', async () => {
+    await decisionsPage(SEEDS.fine)
+    const w = await review()
+    await quiet()
+    const real = api.memoryChecks as (folder: string) => Promise<unknown>
+    let first: { release: () => void } | undefined
+    const later = vi.fn((folder: string) => {
+      if (first) return real(folder)
+      const next = held(() => real(folder))
+      first = next
+      return next.answer
+    })
+    api.memoryChecks = later
+    noteMemoryWrite(memoryDir)
+    noteMemoryWrite(memoryDir)
+    expect(later).toHaveBeenCalledTimes(1)
+    first!.release()
+    await until(() => later.mock.calls.length === 2, 'asked once more')
+    expect(line(w).exists()).toBe(true)
+  })
+
+  it('asks for a write to this memory or the global one, and no other', async () => {
+    await decisionsPage(SEEDS.fine)
+    await review()
+    await quiet()
+    const before = asks()
+    const other = mkRealTmp('checks-pane-other-')
+    dirs.push(other)
+    noteMemoryWrite(memoryDirFor(other))
+    await quiet()
+    expect(asks()).toBe(before)
+    noteMemoryWrite(globalRoot())
+    await until(() => asks() === before + 1, 'asked for the global memory')
+    noteMemoryWrite(memoryDir)
+    await until(() => asks() === before + 2, 'asked for this memory')
+  })
+
+  it('does not ask while the pane is hidden, and asks when it is shown', async () => {
+    await decisionsPage(SEEDS.fine)
+    const w = await review()
+    await quiet()
+    await w.setProps({ concealed: true } as never)
+    const before = asks()
+    noteMemoryWrite(memoryDir)
+    await quiet()
+    expect(asks()).toBe(before)
+    await w.setProps({ concealed: false } as never)
+    await until(() => asks() === before + 1, 'asked when shown')
+    await quiet()
+    await w.setProps({ concealed: true } as never)
+    await w.setProps({ concealed: false } as never)
+    await quiet()
+    // Nothing was written meanwhile.
+    expect(asks()).toBe(before + 1)
   })
 })
