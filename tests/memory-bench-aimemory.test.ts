@@ -572,7 +572,7 @@ describe('memory-bench-aimemory', () => {
     expect(clean[3].payload).toMatchObject({
       tool_name: 'Bash',
       tool_input: { command: 'npm test' },
-      tool_response: '12 passed'
+      tool_response: { stdout: '12 passed', stderr: '' }
     })
 
     // Its own maintenance on the next start.
