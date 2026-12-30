@@ -659,6 +659,67 @@ check(
 )
 await atHome.stop()
 
+// The same with `project_root_markers`: there a marker is what makes Codex save it, or a folder below it.
+for (const linked of [false, true]) {
+  const m = L.homeDirs(linked ? 'marked-home-link' : 'marked-home')
+  await fs.mkdir(m.root, { recursive: true })
+  m.root = await fs.realpath(m.root)
+  m.home = m.proj = path.join(m.root, 'home')
+  m.codexHome = path.join(m.home, '.codex')
+  await fs.mkdir(linked ? path.join(m.root, 'dotfiles') : m.codexHome, { recursive: true })
+  await fs.mkdir(path.join(m.home, 'x'), { recursive: true })
+  await fs.mkdir(path.join(m.home, 'y/.codex'), { recursive: true })
+  if (linked) await fs.symlink(path.join(m.root, 'dotfiles'), m.codexHome)
+  const toml = path.join(m.codexHome, 'config.toml')
+  const rest = base.replace(/^\[projects.*\ntrust_level.*\n/gm, '')
+  const [top, below, own] = [m.home, path.join(m.home, 'x'), path.join(m.home, 'y')]
+  await fs.writeFile(toml, rest)
+  const there = await startHarnu(m)
+  let n = 0
+  const at = async (cwd, value, list) => {
+    const all = []
+    for (const posture of ['ask', 'bypass']) {
+      const text =
+        `project_root_markers = ${value}\n${rest}` +
+        list.map((p) => `\n[projects.${JSON.stringify(p)}]\ntrust_level = "trusted"\n`).join('')
+      await fs.writeFile(toml, text)
+      const id = `m-${++n}`
+      const said = await there.open(id, { cwd, posture }).then(
+        () => 'started',
+        (e) => e.message
+      )
+      await there.adapter.release({ harnuSessionId: id })
+      const now = await fs.readFile(toml, 'utf8')
+      const count = (t) => t.split('\n').filter((l) => l.startsWith('[projects.')).length
+      all.push({ said, saved: count(now) !== list.length })
+    }
+    return all
+  }
+  const names =
+    (...only) =>
+    (r) =>
+      ENTRY.test(r.said) && !r.saved && entriesIn(r.said).join() === only.join()
+  const HG = '[".git", ".hg"]'
+  const say = linked ? ', which is a link' : ''
+  const expectAll = async (name, results, right) =>
+    check(`Codex's own home${say}: ${name}`, results.every(right), results)
+  await expectAll('no marker there, its folder starts', await at(top, HG, []), started)
+  await expectAll('no marker there, a folder below starts', await at(below, HG, []), started)
+  await fs.mkdir(path.join(m.home, '.hg'))
+  await expectAll('a marker, not started', await at(top, HG, []), (r) => refused(r, RUN, top))
+  await expectAll('a marker, trusted, starts', await at(top, HG, [top]), started)
+  await expectAll('a marker, an empty list, starts', await at(top, '[]', []), started)
+  for (const [name, cwd] of [
+    ['a folder below', below],
+    ['one with a .codex', own]
+  ]) {
+    await expectAll(`a marker, ${name}: not started`, await at(cwd, HG, []), names(cwd))
+    await expectAll(`a marker, trusted, ${name}: not started`, await at(cwd, HG, [top]), names(cwd))
+    await expectAll(`a marker, ${name}, trusted: starts`, await at(cwd, HG, [cwd]), started)
+  }
+  await there.stop()
+}
+
 // ---- 9. The network: the second Codex's own settings, with every way out through a proxy that notes it.
 const seen = []
 const proxy = http.createServer((req, res) => {
