@@ -802,7 +802,7 @@
       "counting": "Contando sessões…",
       "countingOf": "Contando sessões, {done} de {total}…",
       "ready": "{count} sessão para importar, de {from}. | {count} sessões para importar, de {from} a {to}.",
-      "local": "Nada é enviado agora. A consolidação, se ligada, pode enviar as recentes depois.",
+      "local": "Nada é enviado agora. Com a consolidação ligada, um modelo pode ler o que você importar.",
       "gone": "{count} rodou em uma pasta que foi removida. | {count} rodaram em pastas que foram removidas.",
       "beforeOn": "{count} rodou antes de os resumos serem religados, mesmo que tenha sido com eles desligados. | {count} rodaram antes de os resumos serem religados, inclusive as de quando estavam desligados.",
       "run": "Importar",

@@ -6845,8 +6845,9 @@ double-click, since **Import** and **Cancel** appear where the first one landed.
 empty, through a tab change too, until the folder changes or the pane is opened again, so no button moves under the
 pointer.
 Every count in these sentences has its plural forms. Then, in place: _counting_ ("Counting sessions, {done} of {total}…", the bar, **Cancel** `ghost`); _ready_ (count and date range, "Nothing
-is sent now. Consolidation, if on, may send recent ones later." (one sentence whether consolidation is on or off, so
-nothing moves when it changes), the removed-folder and before-turn-on counts when not zero, what is
+is sent now. With consolidation on, a model may read what you import." (one sentence whether consolidation is on or
+off, so nothing moves when it changes; it is the one place that says so before a session's "local only" mark comes
+off), the removed-folder and before-turn-on counts when not zero, what is
 left out; **Import** `primary`, **Cancel** `ghost`); _running_ ("Writing {done} of {total}…", **Stop** `ghost`,
 and above the row a 3px bar (`margin-bottom 4px`; below it, the bar would lift the controls): `--surface-2` track, `--accent` fill, `role="progressbar"`); _done_ (why it stopped
 if it did, written, failed, left out; **Close** `ghost`); _nothing to import_ (**Close**); _digests off_ (**Turn

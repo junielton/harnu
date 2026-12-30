@@ -115,8 +115,12 @@ export interface DigestEngineDeps {
     sessionId: string,
     opts?: { trailing?: boolean; after?: Promise<unknown> }
   ): Promise<void>
-  /** A session whose pages are never sent, until a person asks for it (capture gaps S-5). */
-  keptLocal?(sessionId: string): Promise<boolean>
+  /** Whether the pages of this session are never sent (capture gaps S-5). */
+  keptLocal?(session: {
+    sessionId: string
+    checkout: string
+    facts: TranscriptFacts
+  }): Promise<boolean>
   /** The checkout whose memory serves `folder` (S-3's unsafe-root guard checks it). */
   memoryCheckout(folder: string): Promise<string>
   /**
@@ -493,7 +497,9 @@ export function createDigestEngine(
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
       ...(otherCommits > 0 ? { otherCommits } : {}),
-      ...((await deps.keptLocal?.(id)) ? { localOnly: true as const } : {})
+      ...((await deps.keptLocal?.({ sessionId: id, checkout, facts }))
+        ? { localOnly: true as const }
+        : {})
     })
 
     const source = { folder: session.folder, lastAt: facts.lastAt }
@@ -674,7 +680,9 @@ export function createDigestEngine(
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
       ...(otherCommits > 0 ? { otherCommits } : {}),
-      ...((await deps.keptLocal?.(a.sessionId)) ? { localOnly: true as const } : {})
+      ...((await deps.keptLocal?.({ sessionId: id, checkout, facts }))
+        ? { localOnly: true as const }
+        : {})
     })
     // No `hot.md`: a removed folder's last prompt is not where the project stands now.
     await writeDigestNoticing(
@@ -785,7 +793,9 @@ export function createDigestEngine(
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
       ...(otherCommits > 0 ? { otherCommits } : {}),
-      ...(a.automatic || (await deps.keptLocal?.(id)) ? { localOnly: true as const } : {})
+      ...(a.automatic || (await deps.keptLocal?.({ sessionId: id, checkout, facts }))
+        ? { localOnly: true as const }
+        : {})
     })
     // Always into the memory's own folder, so nothing here can create the session's folder again.
     const wrote = await writeDigestNoticing(
