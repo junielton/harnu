@@ -34,7 +34,10 @@ import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-stor
 import { releasePageCache } from '../src/main/mcp/memory-page-cache'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { useFakeHome } from './helpers/fake-home'
 import { realTmpdir } from './helpers/tmp'
+
+useFakeHome()
 
 const dirs: string[] = []
 
@@ -274,10 +277,12 @@ describe('merges the lists', () => {
     const dir = await memory(mixed())
     await fs.mkdir(path.join(dir, '.harnu', 'memory'), { recursive: true })
     const call = async (also: string[]): Promise<{ ok: boolean; detail?: string }> => {
-      const result = await WIRED_TOOLS.memory_query!(
-        { folder: dir, query: QUERY, also, prompts: false, scope: 'repo' },
-        { folders: [], denyFolders: [] } as never
-      )
+      const handler = WIRED_TOOLS.find((each) => each.op === 'memory_query')!.handler!
+      const result = await handler({ folder: dir, query: QUERY, also, prompts: false }, {
+        folder: dir,
+        folders: [],
+        denyFolders: []
+      } as never)
       return JSON.parse((result.content[0] as { text: string }).text)
     }
     const five = ['one', 'two', 'three', 'four', 'five']
