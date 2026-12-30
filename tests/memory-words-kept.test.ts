@@ -6,6 +6,8 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { elideLine } from '../src/main/mcp/memory-core'
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { searchPrompts } from '../src/main/mcp/prompt-index-core'
@@ -218,6 +220,141 @@ describe('the quoted lines', () => {
       )
     } finally {
       await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+/** Bytes held on the heap and beside it, after collecting. */
+setFlagsFromString('--expose_gc')
+const collect = runInNewContext('gc') as () => void
+const holding = async (): Promise<number> => {
+  for (let i = 0; i < 4; i++) {
+    collect()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  const { heapUsed, external } = process.memoryUsage()
+  return heapUsed + external
+}
+
+/** A string held as one piece, as a file read gives it. */
+const flat = (text: string): string => Buffer.from(text).toString()
+
+/** A page of about `size` bytes in one script, capitals and all. */
+const scriptPage = (script: 'ru' | 'RU' | 'el', size: number, seed: number): string => {
+  const words = (
+    script === 'el'
+      ? 'Αποθήκη Αθήνα Εκτυπωτής περιμένει Παραγγελία Ουρά Σφάλμα'
+      : 'Склад Москва Принтер Заказ Сервер Очередь Ошибка Отчёт'
+  ).split(' ')
+  let out = `# Page ${seed}\n\n`
+  for (let i = seed; Buffer.byteLength(out) < size; i++) {
+    out += words[(i * 7) % words.length] + (i % 9 === 8 ? '.\n' : ' ')
+  }
+  return script === 'RU' ? out.toUpperCase() : out
+}
+
+describe('what a search holds', () => {
+  it('keeps no second copy of a page it hit', async () => {
+    // Long lines, so the pages outweigh what is noted of their lines.
+    const files = Array.from({ length: 100 }, (_, i) => ({
+      page: `p${i}`,
+      content: flat(
+        `# Page ${i}\n\n${('Warehouse Stock ' + 'filler '.repeat(150) + '\n').repeat(90)}`
+      )
+    }))
+    const bytes = files.reduce((sum, file) => sum + file.content.length, 0)
+    const before = await holding()
+    const search = wordSearch('warehouse stock')
+    for (const file of files) search.read(file)
+    const found = await search.found(
+      () => ({ title: 'Stock', headings: [1] }),
+      async () => {}
+    )
+    const held = (await holding()) - before
+    expect(found).toHaveLength(100)
+    expect(held / bytes).toBeLessThan(0.1)
+  }, 60_000)
+})
+
+describe('a kept page in another script', () => {
+  const made: [string, number, number][] = [
+    ['ru', 13_000, 400],
+    ['RU', 13_000, 400],
+    ['el', 13_000, 400],
+    ['RU', 1_000, 3000]
+  ]
+
+  it('gives its capitals back', () => {
+    const texts = [
+      ...made.map(([script, size], i) => scriptPage(script as 'ru', Math.min(size, 3000), i)),
+      'Ω ohm \u2126, Å \u212B, ǅ ǆ Ǆ, ẞß, ȺⱥɐⱯ, İi̇, ΟΔΟΣ. ΟΔΟΣ Σ 𝐀𝐁 𐐀𐐨',
+      'ẞİ\u212A'.repeat(30_000)
+    ]
+    for (const text of texts) expect(pageText(cutPage(text))).toBe(text)
+  })
+
+  it('keeps no list that grows with the text', () => {
+    for (const text of [scriptPage('RU', 13_000, 1), 'ẞİ'.repeat(5000)]) {
+      expect(Object.values(cutPage(text)).filter(Array.isArray)).toEqual([])
+    }
+  })
+
+  it('counts what a kept page holds', async () => {
+    for (const [script, size, count] of made) {
+      const texts = Array.from({ length: count }, (_, i) =>
+        flat(scriptPage(script as 'ru', size, i))
+      )
+      cutPage(texts[0])
+      const before = await holding()
+      const kept = texts.map((text) => cutPage(text))
+      const held = (await holding()) - before
+      const counted = kept.reduce((sum, k) => sum + keptBytes(k), 0)
+      expect(counted / held, `${script} ${size}`).toBeGreaterThan(0.9)
+      expect(counted / held, `${script} ${size}`).toBeLessThan(1.1)
+    }
+  }, 60_000)
+
+  it('takes little more than the page, all capitals too', () => {
+    for (const script of ['ru', 'RU', 'el'] as const) {
+      const page = scriptPage(script, 13_000, 3)
+      expect(keptBytes(cutPage(page)) / Buffer.byteLength(page), script).toBeLessThan(2.1)
+    }
+  })
+})
+
+describe('what the planted faults of the check found untested', () => {
+  const weights = async (query: string, titles: string[]): Promise<number[]> => {
+    const search = wordSearch(query)
+    titles.forEach((_, i) => search.read({ page: `p${i}`, content: 'the keepPages rule\n' }))
+    const found = await search.found(
+      (page) => ({ title: titles[Number(page.slice(1))], headings: [] }),
+      async () => {}
+    )
+    return found.map((hit) => hit.weight)
+  }
+
+  it('weighs a title that writes the parts of a camel word apart', async () => {
+    const [apart, without] = await weights('keepPages', ['how to keep pages', 'how to do other'])
+    expect(apart).toBeGreaterThan(without)
+  })
+
+  it('looks for half a pair or U+FFFD in the text, not by its bytes', async () => {
+    const answer = async (query: string, content: string, kept: boolean): Promise<unknown> => {
+      const search = wordSearch(query)
+      if (kept) search.readKept('p', cutPage(content))
+      else search.read({ page: 'p', content })
+      return search.found(
+        () => ({ title: '', headings: [] }),
+        async () => {}
+      )
+    }
+    const cases = [
+      ['stock \ud800', 'stock \uFFFD here'],
+      ['stock \uFFFD', 'stock \ud800 here'],
+      ['stock \udc00', 'stock \ud800 here']
+    ]
+    for (const [query, content] of cases) {
+      expect(await answer(query, content, true)).toEqual(await answer(query, content, false))
     }
   })
 })
