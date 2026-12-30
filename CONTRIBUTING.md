@@ -47,6 +47,10 @@ try `GDK_BACKEND=x11 npm run dev`.
 | `npm run build:unpack`   | Build + `electron-builder --dir` (unpacked, for local smoke tests).  |
 | `npm run sweep`          | Lists git worktrees safe to remove (merged, clean, idle).            |
 
+Typechecks are incremental: the build info lives in `node_modules/.cache/typecheck`, and a new
+install, tsconfig or Node version starts a fresh one. Every run still prints every error in the
+project. Deleting that folder is always safe.
+
 **Before opening a PR, `npm run typecheck`, `npm run lint`, and `npm test` must all pass.**
 
 ### Sweeping stale worktrees
