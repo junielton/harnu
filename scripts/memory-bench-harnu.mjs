@@ -250,7 +250,7 @@ export async function create(context, deps = {}) {
     for (const folder of [repo, other]) {
       writeClaudeHome({ sessions }, { home, repo: folder, now, only: [] })
     }
-    await app.configureSessionRecords(userData)
+    await app.configureSessionRecords?.(userData)
     return harnu({
       app,
       clock,
@@ -374,7 +374,7 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       await Promise.all(waiting)
     }
     await index.settled()
-    await app.sessionRecordsSettled()
+    await app.sessionRecordsSettled?.()
   }
 
   app.addTaskEventObserver((ev) => {
@@ -467,7 +467,6 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
           repo,
           history.map((s) => s.id)
         )
-      if (!app.importFirstOpen) return history.length > 0 ? UNSUPPORTED : undefined
       await firstOpen()
     },
 
@@ -479,7 +478,8 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       for (const page of pages) {
         const created = atDaysAgo(page.daysAgo, now)
         const older = (id) => written.get(id)
-        const day = (ms) => app.localDate(ms)
+        // Only a checkout with `expires` has `localDate`; elsewhere the date is a plain line.
+        const day = (ms) => app.localDate?.(ms) ?? new RealDate(ms).toISOString().slice(0, 10)
         const fields = {}
         const lines = []
         if (page.supersedes) {
@@ -546,7 +546,7 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
       const said = (type) => session.events.findLast((e) => e.type === type)?.text
 
       clock.set(new RealDate(made.startedAt).getTime())
-      await app.noteSessionStarted(made.sessionId, 'yours')
+      await app.noteSessionStarted?.(made.sessionId, 'yours')
       await hook('SessionStart', run)
       clock.set(new RealDate(made.endedAt).getTime())
       await hook('UserPromptSubmit', run, { prompt: said('user') })
@@ -557,7 +557,7 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
           await hook('PreCompact', run)
         } else {
           await hook('SessionEnd', run)
-          await app.noteSessionEnded(made.sessionId)
+          await app.noteSessionEnded?.(made.sessionId)
         }
       }
       await settle()
@@ -688,7 +688,7 @@ function harnu({ app, clock, context, codeDir, version, home, userData, repo, ot
         index.close()
         app.setPromptIndex(null)
         await index.settled()
-        await app.sessionRecordsSettled()
+        await app.sessionRecordsSettled?.()
       } finally {
         restore()
       }
