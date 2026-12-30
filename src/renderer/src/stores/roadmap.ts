@@ -8,6 +8,7 @@ import type {
   GeneratorPromptLabels,
   RoadmapWipVerdict
 } from '../../../preload'
+import type { NotFollowed } from '../../../shared/memory-closed'
 import { useRoadmapDrainStore } from './roadmap-drain'
 import { useSessionsStore } from './sessions'
 import { useUiStore, type ToastArtAction } from './ui'
@@ -188,6 +189,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
   const folderPath = ref<string | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  /** The open board is in a closed memory: nothing of it was read. */
+  const closed = ref<NotFollowed | null>(null)
 
   let subscribed = false
 
@@ -500,6 +503,14 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     window.api.onRoadmapCardAdded(({ repoKey: k, card, seed }) => upsertCard(k, card, !seed))
     window.api.onRoadmapCardChanged(({ repoKey: k, card }) => upsertCard(k, card))
     window.api.onRoadmapCardRemoved(({ repoKey: k, slug }) => removeCard(k, slug))
+    // The board closed, or opened again, by itself: its cards are the ones sent along.
+    window.api.onRoadmapMemory?.((event) => {
+      if (event.repoKey !== repoKey.value) return
+      closed.value = event.closed
+      cards.value = event.cards
+      if (event.closed) wip.value = null
+      else void refreshWip()
+    })
   }
 
   /**
@@ -515,6 +526,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     folderPath.value = path
     loading.value = true
     error.value = null
+    closed.value = null
     // Drop the previous board's cards so a slow load doesn't show stale columns.
     cards.value = []
     repoKey.value = null
@@ -524,7 +536,8 @@ export const useRoadmapStore = defineStore('roadmap', () => {
       if (seq !== openSeq) return
       repoKey.value = res.repoKey
       cards.value = res.cards
-      void refreshWip()
+      closed.value = res.closed ?? null
+      if (!res.closed) void refreshWip()
     } catch (e) {
       if (seq !== openSeq) return
       error.value = e instanceof Error ? e.message : String(e)
@@ -888,6 +901,7 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     folderPath,
     loading,
     error,
+    closed,
     columns,
     inProgressCount,
     wip,

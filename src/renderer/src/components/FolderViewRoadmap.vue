@@ -6,9 +6,9 @@ import type { RoadmapLine } from './folder-view-format'
  * counts and a 4px bar, with no card list and no click of its own — the
  * **Roadmap board** action above it opens the board. The counts come from the
  * read-only `roadmap:peek` IPC and are the repo's, so every worktree shows the
- * same numbers.
+ * same numbers. A board in a closed memory has no counts: the line names the link.
  */
-defineProps<{ line: RoadmapLine }>()
+defineProps<{ line: RoadmapLine | null; closed?: string | null }>()
 </script>
 
 <template>
@@ -18,7 +18,10 @@ defineProps<{ line: RoadmapLine }>()
     data-dsqa-part="folder-view-roadmap"
   >
     <span class="font-medium text-text-2">{{ $t('folderView.roadmap') }}</span>
-    <span class="tabular-nums">
+    <span v-if="closed" class="min-w-0 break-words text-text-3">
+      {{ $t('folderView.road.closed', { link: closed }) }}
+    </span>
+    <span v-if="line" class="tabular-nums">
       <i18n-t keypath="folderView.road.inProgress" scope="global" tag="span">
         <template #n
           ><b class="font-medium text-text">{{ line.inProgress }}</b></template
@@ -34,6 +37,7 @@ defineProps<{ line: RoadmapLine }>()
       <span>{{ $t('folderView.road.inReview', { n: line.review }) }}</span>
     </span>
     <span
+      v-if="line"
       class="flex h-1 min-w-20 flex-1 overflow-hidden rounded-xs bg-border"
       aria-hidden="true"
       data-test="folder-view-roadmap-bar"

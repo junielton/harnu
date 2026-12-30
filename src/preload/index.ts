@@ -224,6 +224,7 @@ import type {
 } from '../main/roadmap-core'
 import type {
   RoadmapLoadResult,
+  RoadmapMemoryEvent,
   RoadmapPeekResult,
   RoadmapWriteCode,
   RoadmapDispatchPlan,
@@ -473,6 +474,7 @@ export type {
 } from '../main/roadmap-core'
 export type {
   RoadmapLoadResult,
+  RoadmapMemoryEvent,
   RoadmapPeekCard,
   RoadmapPeekResult,
   RoadmapWriteCode,
@@ -2511,6 +2513,8 @@ const api = {
   ): (() => void) => subscribe('roadmap:card:added', cb),
   onRoadmapCardChanged: (cb: (payload: RoadmapCardEvent) => void): (() => void) =>
     subscribe('roadmap:card:changed', cb),
+  onRoadmapMemory: (cb: (payload: RoadmapMemoryEvent) => void): (() => void) =>
+    subscribe('roadmap:memory', cb),
   onRoadmapCardRemoved: (cb: (payload: RoadmapCardRemovedEvent) => void): (() => void) =>
     subscribe('roadmap:card:removed', cb),
   // T113: background manifest-drain progress (main-driven). The board renders
