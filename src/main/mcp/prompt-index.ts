@@ -4,10 +4,12 @@
  * in short pieces; a query answers from the file that is there and asks for a build when it looks
  * old.
  *
- * A record outlives its transcript, and is then the only copy of what a person typed: only Forget,
- * the digest switch and the 200 prompts a session may hold remove it. A file that cannot be read is
- * never written over, and one that does not parse is set aside. Another Harnu may write the same
- * files, so a file is replaced only under its lock and only if it is still the one that was read.
+ * A record outlives its transcript, and is then the only copy of what a person typed. It leaves by
+ * three doors: Forget, the digest switch and the size limits. What a build reads can add to it, mask
+ * it again or replace a prompt with the same prompt; what a build does not find is no reason to drop
+ * it. A file that cannot be read is never written over, and one with a row that does not parse is
+ * set aside. Another Harnu may write the same files, so a file is replaced only under its lock and
+ * only if it is still the one that was read.
  *
  * The digest switch decides whose prompts exist, and it is asked again for every answer. No
  * Electron here: what only the app knows comes in as {@link PromptIndexDeps}.
@@ -33,6 +35,7 @@ import {
   quotePrompt,
   searchPrompts,
   serializeIndex,
+  withKept,
   type IndexedSession,
   type PromptAnswer,
   type PromptHit,
@@ -83,9 +86,10 @@ export interface PromptIndex {
   keptSessions(checkout: string): Promise<number>
   /**
    * Erases what is kept of this repository's transcripts that are gone, and resolves with how many
-   * sessions that was. Rejects when nothing could be written; it is then as it was.
+   * sessions that was: null when a file did not parse, and so could not be counted. Rejects when
+   * nothing could be written; it is then as it was.
    */
-  forget(checkout: string): Promise<number>
+  forget(checkout: string): Promise<number | null>
   /** Resolves once no build is waiting or running. */
   settled(): Promise<void>
   /** Ends the build in progress without writing, and takes no other. */
@@ -107,6 +111,8 @@ const WRITE_TRIES = 3
 /** A lock is held for one read and one write; an older one was left by a process that died. */
 const LOCK_STALE_MS = 60_000
 const LOCK_WAIT_MS = 15_000
+/** Writing the holder into a new lock takes no time: one still empty after this has none. */
+const LOCK_EMPTY_STALE_MS = 3_000
 
 const hashOf = (checkout: string): string =>
   createHash('sha256').update(checkout).digest('hex').slice(0, 24)
@@ -161,7 +167,8 @@ async function markOf(path: string, offset: number): Promise<string> {
 
 /** The sessions of one repository, and those git could not place this time. */
 interface Repo {
-  sessions: Map<string, PromptSession>
+  /** A session listed twice has two transcripts. */
+  sessions: Map<string, PromptSession[]>
   unplaced: Set<string>
 }
 
@@ -172,7 +179,7 @@ interface Disk {
   /** The index and the file of an older schema, as they were read. */
   texts: (string | null)[]
   records: Map<string, IndexedSession>
-  /** Which of the two do not parse. */
+  /** Which of the two do not parse, whole or in part. */
   broken: string[]
   /** A newer Harnu wrote one: nothing here may replace it. */
   newer: boolean
@@ -197,6 +204,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   let answersOf = ''
   /** A build that could not finish, and when: a search asks for no other until this is old. */
   const failed = new Map<string, number>()
+  /** Further transcripts of a listed session, as their prompts went into its record. */
+  const copiesRead = new Set<string>()
   /** The switch every kept file was last looked at under; null until the first build. */
   let visited: string | null = null
   let closed = false
@@ -286,7 +295,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     for (const session of listed) {
       const checkout = checkoutOf.get(session.folder)
       if (checkout && (!only || checkout === only)) {
-        repo(checkout).sessions.set(session.sessionId, session)
+        const { sessions } = repo(checkout)
+        sessions.set(session.sessionId, [...(sessions.get(session.sessionId) ?? []), session])
       }
       for (const maybe of unplaced.get(session.folder) ?? []) {
         if (!only || maybe === only) repo(maybe).unplaced.add(session.sessionId)
@@ -320,6 +330,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       refused: true,
       prompts: []
     })
+    // What was kept is judged by the folder it came from, before anything is added to it.
+    const prior = await kept()
     const same = old?.path === path && old.folder === folder ? old : undefined
     if (same && same.size === stat.size && same.mtimeMs === stat.mtimeMs) {
       if (await refusalOf(folder, checkout, same.lastAt)) return refusedRecord(same.lastAt)
@@ -336,16 +348,35 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
           prompts: [...same.prompts],
           firstAt: same.firstAt,
           lastAt: same.lastAt,
-          ...(same.keyOpen !== undefined ? { keyOpen: same.keyOpen } : {})
+          ...(same.keyOpen !== undefined ? { keyOpen: same.keyOpen } : {}),
+          ...(same.openAt !== undefined ? { openAt: same.openAt } : {})
         }
       : { prompts: [], firstAt: null, lastAt: null }
     const offset = await readTranscriptLines(path, grown ? same.offset : 0, (lines) => {
       foldPromptLines(lines, read)
     })
-    if (offset === null) return kept()
+    if (offset === null) return prior
     endRead(read)
-    if (await refusalOf(folder, checkout, read.lastAt)) return refusedRecord(read.lastAt)
-    return { ...about, offset, mark: await markOf(path, offset), ...read }
+    // Read from the start, the transcript may hold less than what was kept of it.
+    const held = !grown && prior ? withKept(read, prior) : read
+    if (await refusalOf(folder, checkout, held.lastAt)) return refusedRecord(held.lastAt)
+    return { ...about, offset, mark: await markOf(path, offset), ...held }
+  }
+
+  /** `record`, with what one more transcript of its session holds. */
+  async function withCopy(
+    record: IndexedSession,
+    { transcriptPath, folder }: PromptSession,
+    checkout: string
+  ): Promise<IndexedSession> {
+    const read: SessionRead = { prompts: [], firstAt: null, lastAt: null }
+    const offset = await readTranscriptLines(transcriptPath, 0, (lines) => {
+      foldPromptLines(lines, read)
+    })
+    if (offset === null) return record
+    endRead(read)
+    if (await refusalOf(folder, checkout, read.lastAt)) return record
+    return withKept(record, read)
   }
 
   /** Both files of a repository; the newer format wins where both hold a session. */
@@ -356,12 +387,12 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       disk.texts.push(raw)
       if (raw === null) continue
       const parsed = await parseIndex(raw, checkout, pause)
-      if (!parsed) disk.broken.push(name)
-      else if (parsed.schema > PROMPT_INDEX_SCHEMA) disk.newer = true
-      else {
-        for (const s of parsed.sessions) {
-          if (!disk.records.has(s.sessionId)) disk.records.set(s.sessionId, s)
-        }
+      if (!parsed || parsed.damaged) disk.broken.push(name)
+      if (!parsed) continue
+      if (parsed.schema > PROMPT_INDEX_SCHEMA) disk.newer = true
+      for (const s of parsed.sessions) {
+        const first = disk.records.get(s.sessionId)
+        disk.records.set(s.sessionId, first ? withKept(first, s) : s)
       }
     }
     return disk
@@ -373,7 +404,10 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const lock = join(deps.dir(), `${hash}.lock`)
     const until = Date.now() + LOCK_WAIT_MS
     for (;;) {
-      const held = await withLockFile(lock, work, { staleMs: LOCK_STALE_MS })
+      const held = await withLockFile(lock, work, {
+        staleMs: LOCK_STALE_MS,
+        emptyStaleMs: LOCK_EMPTY_STALE_MS
+      })
       if (held.ok) return held.value
       if (held.reason === 'unavailable') throw new Error(held.message)
       if (Date.now() > until) throw new Error('another Harnu is writing the index')
@@ -398,23 +432,36 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       const disk = await load(checkout)
       if (disk.newer) throw new Error('written by a newer Harnu')
       const dirs = new Map<string, number>()
-      for (const { transcriptPath } of repo.sessions.values()) {
+      for (const { transcriptPath } of [...repo.sessions.values()].flat()) {
         const dir = dirname(transcriptPath)
         if (!dirs.has(dir)) dirs.set(dir, (await statOrNull(dir))?.mtimeMs ?? 0)
       }
       const wanted = new Map(repo.sessions)
+      // A record no listing names is looked at where it says it came from.
       for (const { sessionId, path, folder } of disk.records.values()) {
         if (wanted.has(sessionId) || repo.unplaced.has(sessionId)) continue
-        // Listed nowhere here, yet folder and transcript are both there: it is another
-        // repository's now. With either one gone, this record may be all that is left.
-        if (complete && !(await gone(path)) && !(await gone(folder))) continue
-        wanted.set(sessionId, { sessionId, transcriptPath: path, folder })
+        wanted.set(sessionId, [{ sessionId, transcriptPath: path, folder }])
       }
       const next: IndexedSession[] = []
-      for (const session of wanted.values()) {
+      const copied: string[] = []
+      for (const [sessionId, listed] of wanted) {
         await pause()
         if (closed) return
-        const record = await lookAt(session, disk.records.get(session.sessionId), checkout)
+        const old = disk.records.get(sessionId)
+        const main = listed.find((s) => s.transcriptPath === old?.path) ?? listed[listed.length - 1]
+        let record = await lookAt(main, old, checkout)
+        for (const copy of listed) {
+          if (copy.transcriptPath === main.transcriptPath) continue
+          const stat = await statOrNull(copy.transcriptPath)
+          if (!stat) continue
+          const key = [checkout, copy.transcriptPath, stat.size, stat.mtimeMs, stamp].join('\0')
+          // Its prompts are already in the record on disk.
+          if (old?.prompts.length && copiesRead.has(key)) continue
+          record ??= await lookAt(copy, undefined, checkout)
+          if (!record || record.refused) continue
+          record = await withCopy(record, copy, checkout)
+          copied.push(key)
+        }
         if (record) next.push(record)
       }
       for (const id of repo.unplaced) {
@@ -441,6 +488,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         return true
       })
       if (!written) continue
+      for (const key of copied) copiesRead.add(key)
       // A file only passed by, with no listing for it, is not thereby up to date.
       if (!unlisted || complete) looked.set(checkout, { at: now(), stamp, dirs })
       failed.delete(checkout)
@@ -507,7 +555,16 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     })
   }
 
+  /** A switch turned during a build has not been asked of what was written before it. */
   async function build(key: string): Promise<void> {
+    for (let tries = 0; tries < WRITE_TRIES && !closed; tries++) {
+      const stamp = await deps.switchStamp()
+      await buildOnce(key)
+      if ((await deps.switchStamp()) === stamp) return
+    }
+  }
+
+  async function buildOnce(key: string): Promise<void> {
     const only = key === EVERY ? null : key
     const listed = await deps.sessions()
     const repos = await byRepository(listed, only)
@@ -565,7 +622,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     return count
   }
 
-  async function erase(checkout: string): Promise<number> {
+  async function erase(checkout: string): Promise<number | null> {
     if (closed) throw new Error('the index is closed')
     if (!digestTargetAllowed(checkout, homedir())) return 0
     return locked(hashOf(checkout), async () => {
@@ -579,14 +636,21 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       }
       if (disk.texts.some((text) => text !== null)) {
         const text = await serializeIndex(checkout, left, pause)
-        await atomicWriteFile(join(deps.dir(), keptName(checkout)), text, 0o600)
-        await fs.rm(join(deps.dir(), legacyName(checkout)), { force: true })
+        const file = join(deps.dir(), keptName(checkout))
+        if (disk.texts[1] === null) await atomicWriteFile(file, text, 0o600)
+        else {
+          // Through the old file's name and then over the other one: stopped anywhere, no file
+          // still holds what another has already lost.
+          const legacy = join(deps.dir(), legacyName(checkout))
+          await atomicWriteFile(legacy, text, 0o600)
+          await fs.rename(legacy, file)
+        }
       }
       // A copy left by a crash or set aside may hold the same text.
       for (const name of await filesOf(hashOf(checkout))) {
         if (/\.(tmp|aside)$/.test(name)) await fs.rm(join(deps.dir(), name), { force: true })
       }
-      return count
+      return disk.broken.length ? null : count
     })
   }
 
@@ -621,7 +685,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   }
 
   /** In the builds' own line, so that none of them writes back what was just erased. */
-  function forget(checkout: string): Promise<number> {
+  function forget(checkout: string): Promise<number | null> {
     const run = tail.then(() => erase(checkout))
     tail = run.then(
       () => undefined,
@@ -666,7 +730,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (ask) void refresh(checkout)
       return { promptIndex: ask ? 'building' : 'unavailable' }
     }
-    let old = await isOld(checkout, sessions)
+    let old = parsed!.damaged || (await isOld(checkout, sessions))
     const allowed: IndexedSession[] = []
     for (const session of sessions) {
       if (await refusalOf(session.folder, checkout, session.lastAt)) {
@@ -743,7 +807,7 @@ export function keptPromptSessions(checkout: string): Promise<number> {
 }
 
 /** {@link PromptIndex.forget} of the app's index; rejects where nothing can be erased. */
-export function forgetKeptPrompts(checkout: string): Promise<number> {
+export function forgetKeptPrompts(checkout: string): Promise<number | null> {
   return live ? live.forget(checkout) : Promise.reject(new Error('there is no prompt index'))
 }
 

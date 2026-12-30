@@ -53,6 +53,8 @@ export interface Prompt {
   text: string
   /** The last thing Claude said before the next typed prompt. */
   reply?: string
+  /** When that was said. */
+  replyAt?: string
 }
 
 /** What has been read of one transcript. */
@@ -66,7 +68,12 @@ export interface SessionRead {
   /** The message whose text left a private-key block open: its next part goes on inside it. */
   keyOpen?: string
   /** The reply as read so far, unmasked, until {@link endRead} or the next prompt takes it. */
-  said?: string
+  said?: { text: string; at: string }
+  /**
+   * The time of the prompt the transcript ends with, when that is not the latest one here: kept
+   * prompts it no longer holds come after. Empty when it holds none.
+   */
+  openAt?: string
 }
 
 export interface IndexedSession extends SessionRead {
@@ -163,18 +170,80 @@ function foldReply(entry: Obj, into: SessionRead): void {
   }
   if (leavesKeyBlockOpen(part)) into.keyOpen = id
   else delete into.keyOpen
-  if (part) into.said = part
+  if (part) into.said = { text: part, at: timeOf(entry) ?? '' }
 }
 
-/** Gives the reply read so far to the latest prompt, masked as a whole and then cut. */
+/** Gives the reply read so far to the prompt it answers, masked as a whole and then cut. */
 export function endRead(into: SessionRead): SessionRead {
-  const last = into.prompts.at(-1)
-  if (last && into.said !== undefined) {
-    const reply = cutText(maskCapture(into.said), REPLY_MAX_CHARS)
-    into.prompts[into.prompts.length - 1] = { ...last, reply }
+  const { said, openAt, prompts } = into
+  const open =
+    openAt === undefined ? prompts.length - 1 : prompts.findLastIndex((p) => p.at === openAt)
+  if (said && prompts[open]) {
+    const reply = cutText(maskCapture(said.text), REPLY_MAX_CHARS)
+    prompts[open] = { ...prompts[open], reply, replyAt: said.at }
   }
   delete into.said
   return into
+}
+
+/** A kept prompt, under the masks of this version. */
+const remasked = ({ at, text, reply, replyAt }: Prompt): Prompt => ({
+  at,
+  text: cutText(maskCapture(text), PROMPT_MAX_CHARS),
+  ...(reply !== undefined ? { reply: cutText(maskCapture(reply), REPLY_MAX_CHARS) } : {}),
+  ...(replyAt !== undefined ? { replyAt } : {})
+})
+
+/** Two records this far apart at most, with the same words, are one prompt. */
+const SAME_PROMPT_MS = 2_000
+
+/**
+ * `into`, with the prompts of `other` it does not have, oldest first and the newest
+ * {@link SESSION_PROMPTS_MAX}. `into` is what was just read and `other` what was already held.
+ *
+ * Two prompts are one when they have the same time, or the same words {@link SAME_PROMPT_MS} apart
+ * at most, and each stands for one only. The words of `into` win; the reply that was said later
+ * does.
+ */
+export function withKept<T extends SessionRead>(into: T, other: SessionRead): T {
+  const rest = [...other.prompts]
+  const twins: (Prompt | undefined)[] = []
+  const near = (a: string, b: string): boolean =>
+    Math.abs(Date.parse(a) - Date.parse(b)) <= SAME_PROMPT_MS
+  const rules: ((a: Prompt, b: Prompt) => boolean)[] = [
+    (a, b) => a.at === b.at && a.text === b.text,
+    (a, b) => a.at === b.at,
+    (a, b) => a.text === b.text && near(a.at, b.at)
+  ]
+  for (const same of rules) {
+    into.prompts.forEach((prompt, i) => {
+      if (twins[i]) return
+      const found = rest.findIndex((old) => same(prompt, old))
+      if (found >= 0) [twins[i]] = rest.splice(found, 1)
+    })
+  }
+  const merged = into.prompts.map((prompt, i) => {
+    const twin = twins[i]
+    if (twin?.reply === undefined) return prompt
+    if (prompt.reply !== undefined && (twin.replyAt ?? '') <= (prompt.replyAt ?? '')) return prompt
+    const { reply, replyAt } = remasked(twin)
+    return { ...prompt, reply, ...(replyAt !== undefined ? { replyAt } : {}) }
+  })
+  const prompts = [...merged, ...rest.map(remasked)]
+    .sort((a, b) => byText(a.at, b.at))
+    .slice(-SESSION_PROMPTS_MAX)
+  const open = into.openAt ?? into.prompts.at(-1)?.at ?? ''
+  const times = (...all: (string | null)[]): string[] =>
+    all.filter((t): t is string => t !== null).sort()
+  const out: T = {
+    ...into,
+    prompts,
+    firstAt: times(into.firstAt, other.firstAt)[0] ?? null,
+    lastAt: times(into.lastAt, other.lastAt).at(-1) ?? null
+  }
+  if (prompts.length && prompts[prompts.length - 1].at !== open) out.openAt = open
+  else delete out.openAt
+  return out
 }
 
 /** Folds transcript lines into `into`, which it returns. {@link endRead} closes the read. */
@@ -198,6 +267,7 @@ export function foldPromptLines(lines: Iterable<string>, into: SessionRead): Ses
     if (text === null || at === null) continue
     endRead(into)
     into.prompts.push({ at, text: cutText(text, PROMPT_MAX_CHARS) })
+    delete into.openAt
     if (into.prompts.length > SESSION_PROMPTS_MAX) into.prompts.shift()
   }
   return into
@@ -249,12 +319,14 @@ export async function serializeIndex(
         firstAt: s.firstAt,
         lastAt: s.lastAt,
         ...(s.keyOpen !== undefined ? { keyOpen: s.keyOpen } : {}),
+        ...(s.openAt !== undefined ? { openAt: s.openAt } : {}),
         ...(s.refused ? { refused: true } : {}),
         // Last, so a line cut short still says which folder it came from.
-        prompts: s.prompts.map(({ at, text, reply }) => ({
+        prompts: s.prompts.map(({ at, text, reply, replyAt }) => ({
           at,
           text,
-          ...(reply !== undefined ? { reply } : {})
+          ...(reply !== undefined ? { reply } : {}),
+          ...(replyAt !== undefined ? { replyAt } : {})
         }))
       })
     )
@@ -269,11 +341,7 @@ function upgraded(v: unknown): IndexedSession | null {
   if (typeof sessionId !== 'string' || typeof path !== 'string' || typeof folder !== 'string') {
     return null
   }
-  const prompts = (v.prompts as Prompt[]).map(({ at, text, reply }) => ({
-    at,
-    text: cutText(maskCapture(text), PROMPT_MAX_CHARS),
-    ...(reply !== undefined ? { reply: cutText(maskCapture(reply), REPLY_MAX_CHARS) } : {})
-  }))
+  const prompts = (v.prompts as Prompt[]).map(remasked)
   return {
     sessionId,
     path,
@@ -299,6 +367,21 @@ export function lineField(line: string, key: string): string | null {
   }
 }
 
+const parsedLine = (line: string): unknown => {
+  try {
+    return JSON.parse(line)
+  } catch {
+    return null
+  }
+}
+
+export interface ParsedIndex {
+  schema: number
+  sessions: IndexedSession[]
+  /** A row could not be read: the sessions are the others. */
+  damaged: boolean
+}
+
 /**
  * The sessions of an index of `checkout`, or null for what is not one. An older schema's are masked
  * again and marked to be read again; a newer one's are not read at all.
@@ -307,26 +390,23 @@ export async function parseIndex(
   text: string,
   checkout: string,
   pause: () => Promise<unknown>
-): Promise<{ schema: number; sessions: IndexedSession[] } | null> {
+): Promise<ParsedIndex | null> {
   const lines = text.split('\n')
-  if (lines.pop() !== '') return null
+  // A last line with no end was cut short.
+  let damaged = lines.pop() !== ''
+  const head = parsedLine(lines[0] ?? '')
+  if (!isObj(head) || typeof head.schema !== 'number' || head.checkout !== checkout) return null
+  const { schema } = head
   const sessions: IndexedSession[] = []
-  try {
-    const head: unknown = JSON.parse(lines[0] ?? '')
-    if (!isObj(head) || typeof head.schema !== 'number' || head.checkout !== checkout) return null
-    const { schema } = head
-    if (schema > PROMPT_INDEX_SCHEMA) return { schema, sessions }
-    for (let i = 1; i < lines.length; i++) {
-      if (i % PAGES_PER_PAUSE === 0) await pause()
-      const row: unknown = JSON.parse(lines[i])
-      const session = schema < PROMPT_INDEX_SCHEMA ? upgraded(row) : isSession(row) ? row : null
-      if (!session) return null
-      sessions.push(session)
-    }
-    return { schema, sessions }
-  } catch {
-    return null
+  if (schema > PROMPT_INDEX_SCHEMA) return { schema, sessions, damaged: false }
+  for (let i = 1; i < lines.length; i++) {
+    if (i % PAGES_PER_PAUSE === 0) await pause()
+    const row = parsedLine(lines[i])
+    const session = schema < PROMPT_INDEX_SCHEMA ? upgraded(row) : isSession(row) ? row : null
+    if (session) sessions.push(session)
+    else damaged = true
   }
+  return { schema, sessions, damaged }
 }
 
 // ---- Search ---------------------------------------------------------------------

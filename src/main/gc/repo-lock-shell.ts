@@ -34,6 +34,8 @@ export type RepoLockResult<T> =
 export interface RepoLockOpts {
   now?: () => number
   staleMs?: number
+  /** A lock that names no holder (its writer died in between) is stale this soon. */
+  emptyStaleMs?: number
   pid?: number
   /** Whether a process exists. Default: signal 0 (a permission error still means it exists). */
   alive?: (pid: number) => boolean
@@ -149,7 +151,8 @@ export async function withLockFile<T>(
     )
     if (mtime === 'absent') return { state: 'absent' }
     const since = holder?.at ?? mtime ?? now()
-    const stale = now() - since >= staleMs || (holder !== null && !alive(holder.pid))
+    const limit = holder ? staleMs : Math.min(staleMs, opts.emptyStaleMs ?? staleMs)
+    const stale = now() - since >= limit || (holder !== null && !alive(holder.pid))
     return { state: stale ? 'stale' : 'fresh', holder }
   }
 
