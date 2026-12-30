@@ -277,16 +277,15 @@ const l2 = () =>
 const l3 = () =>
   check('L3', async () => {
     const d = await L.makeHome('l3')
+    // The source stays open on its own server, as a session that runs in Harnu does.
+    const home = await L.startServer(d, 'l3a.sock')
+    const src = await startThread(home.client, d, 'the source')
+    await turn(home.client, src.id, 'L3 one')
+    await turn(home.client, src.id, 'L3 two')
     let srv = await L.startServer(d, 'l3.sock')
     let c = srv.client
-    const src = await startThread(c, d, 'the source')
-    await turn(c, src.id, 'L3 one')
-    await turn(c, src.id, 'L3 two')
-    await L.stopChild(srv.child)
     const turnsOf = async (id) =>
       (await c.request('thread/turns/list', { threadId: id, limit: 50 })).data.map((t) => t.id)
-    srv = await L.startServer(d, 'l3.sock')
-    c = srv.client
     const before = (await c.request('thread/read', { threadId: src.id })).thread
     const bytes = sha(await fs.readFile(before.path))
     const turnsBefore = await turnsOf(src.id).catch((e) => e.message)
@@ -299,9 +298,12 @@ const l3 = () =>
       developerInstructions: 'MARK-FORK'
     })
     const id = forked.thread.id
-    await c.request('thread/name/set', { threadId: id, name: 'the fork' })
+    // No name of Harnu's: it has turns, so its terminal opens it.
     await attach('l3', d, srv.sock, id)
     const screen = await L.tuiScreen('l3')
+    const counted = c.log
+      .filter((l) => l.dir === 'in' && on('thread/tokenUsage/updated', id)(l.msg))
+      .map((l) => l.msg.params.tokenUsage.total.totalTokens)
     const done = c.next(on('turn/completed', id), { what: 'the turn of the fork' })
     await L.tuiSubmit('l3', 'L3 three, in the fork')
     const t = (await done).params.turn
@@ -314,10 +316,13 @@ const l3 = () =>
         sandbox: forked.sandbox,
         approvalPolicy: forked.approvalPolicy,
         forkedFromId: forked.thread.forkedFromId,
+        name: forked.thread.name,
+        preview: forked.thread.preview,
         source: forked.thread.source
       },
       historyOnScreen: /L3 one/.test(screen) && /L3 two/.test(screen),
       turn: t.status,
+      countBeforeItsTurn: counted,
       model: await asked('L3'),
       source: {
         sameFile: sha(await fs.readFile(after.path)) === bytes,
@@ -331,7 +336,11 @@ const l3 = () =>
       forkTurns: (await turnsOf(id)).length,
       listed: listed.map(row)
     }
+    // The source goes on where it was, while its fork is open.
+    evidence.source.nextTurn = (await turn(home.client, src.id, 'L3 four, in the source')).status
+    evidence.forkTurnsAfterIt = (await turnsOf(id)).length
     await L.stopChild(srv.child)
+    await L.stopChild(home.child)
     srv = await L.startServer(d, 'l3.sock')
     c = srv.client
     const back = await c.request('thread/resume', { threadId: src.id })
@@ -341,6 +350,8 @@ const l3 = () =>
         evidence.newId &&
         evidence.historyOnScreen &&
         t.status === 'completed' &&
+        evidence.source.nextTurn === 'completed' &&
+        evidence.forkTurnsAfterIt === evidence.forkTurns &&
         evidence.source.sameFile &&
         evidence.source.sameTurns &&
         evidence.source.sameName,

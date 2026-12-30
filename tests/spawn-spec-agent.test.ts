@@ -153,3 +153,27 @@ describe('a listed session of another client (T545 F5)', () => {
     expect(own.agent).toEqual({ provider: 'codex', resumeNativeId: T1 })
   })
 })
+
+describe('a fork of another client’s session (T545 F5)', () => {
+  const fork = { synthetic: true, provider: 'codex', forkSourceId: 'src-1' } as const
+  it('is made from its source, by its client', () => {
+    expect(resolveSpawnSpec(row({ ...fork, spawnedBy: 'operator' }), ID)).toEqual({
+      kind: 'shell',
+      agent: { provider: 'codex', forkFromNativeId: 'src-1' },
+      spawnedBy: 'operator'
+    })
+  })
+  it('opened again it goes on; it is not made a second time', () => {
+    const made = row({ ...fork, boundNativeId: 'copy-1', idFromClient: true, launched: true })
+    expect(resolveSpawnSpec(made, ID).agent).toEqual({
+      provider: 'codex',
+      resumeNativeId: 'copy-1'
+    })
+  })
+  it('of the default client is as it was', () => {
+    expect(resolveSpawnSpec(row({ synthetic: true, forkSourceId: 'src-1' }), ID)).toMatchObject({
+      kind: 'claude-fork',
+      claudeSessionId: 'src-1'
+    })
+  })
+})

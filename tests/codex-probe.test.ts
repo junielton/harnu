@@ -123,6 +123,25 @@ describe('the Codex probe', () => {
   })
 
   it.each([
+    ['--remote', (s: CodexSurface) => (s.options = s.options.filter((o) => o !== '--remote'))],
+    [
+      'resume',
+      (s: CodexSurface) => (s.commands[''] = s.commands[''].filter((c) => c !== 'resume'))
+    ],
+    [
+      'thread/fork',
+      (s: CodexSurface) =>
+        (s.protocol.clientRequests = s.protocol.clientRequests.filter((m) => m !== 'thread/fork'))
+    ]
+  ])('fork is off without %s, which it needs (task 4.2)', (_, drop) => {
+    const surface = structuredClone(snapshot) as CodexSurface
+    drop(surface)
+    const gates = codexOffGates(missingCodexDeclared(surface))
+    expect(CODEX_MANIFEST_DEFAULTS.fork).toBe(true)
+    expect(applyCodexGates(CODEX_MANIFEST_DEFAULTS, gates).fork).toBe(false)
+  })
+
+  it.each([
     ['serverRequests', 'item/commandExecution/requestApproval'],
     ['serverRequests', 'item/fileChange/requestApproval'],
     ['serverRequests', 'item/permissions/requestApproval'],

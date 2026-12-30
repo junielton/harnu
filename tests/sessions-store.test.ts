@@ -2854,6 +2854,12 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(migrated).toEqual([])
     })
 
+    it('a fork is a new row of the same client', async () => {
+      const { store } = await open('T1')
+      const fork = store.createForkedSession('T1')!
+      expect(store.findSessionById(fork)).toMatchObject({ provider: 'codex', forkSourceId: 'T1' })
+    })
+
     it('a request of a listed conversation is at its row', async () => {
       const { store } = await open('T1')
       cb.onApprovalPending!({
