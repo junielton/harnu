@@ -224,12 +224,13 @@ const switchedOff = computed<boolean>(
   () => !stoppedReason.value && (digestsOff.value || notesOff.value)
 )
 
-/** The one line above the hot note. It says one thing, the most pressing first. */
+/** The one line above the hot note: what is off for the folder is said first. */
 const injectionLine = computed<string>(() => {
   if (stoppedReason.value) return stoppedReason.value
   if (digestsOff.value && notesOff.value) return t('memoryPane.injection.bothOff')
   if (notesOff.value) return t('memoryPane.injection.notGiven')
-  if (digestsOff.value) return t('memoryPane.empty.off')
+  // Only the summaries are off: said first, then what the line would have said.
+  if (digestsOff.value) return `${t('memoryPane.empty.off')} ${handoffLine.value}`.trim()
   return handoffLine.value
 })
 
@@ -544,14 +545,22 @@ useFocusRegion(props.pane.id, rootEl, {
             stoppedReason ? 'text-warning' : 'text-text-3'
           ]"
           style="font-size: 11px; line-height: 16px; margin-bottom: 10px"
-          :title="injectionLine"
+          :title="turnOnFailed ? $t('memoryPane.turnOnFailed') : injectionLine"
           data-testid="memory-injection-line"
         >
           <template v-if="switchedOff">
-            <span v-if="turnOnFailed" role="alert" class="min-w-0 flex-1 text-warning">{{
-              $t('memoryPane.turnOnFailed')
-            }}</span>
-            <span v-else class="min-w-0 flex-1">{{ injectionLine }}</span>
+            <!-- The refusal shares the sentence's cell, so the note below does not move. -->
+            <span class="grid min-w-0 flex-1">
+              <span
+                class="col-start-1 row-start-1"
+                :class="{ invisible: turnOnFailed }"
+                :aria-hidden="turnOnFailed || undefined"
+                >{{ injectionLine }}</span
+              >
+              <span v-if="turnOnFailed" role="alert" class="col-start-1 row-start-1 text-warning">{{
+                $t('memoryPane.turnOnFailed')
+              }}</span>
+            </span>
             <button
               type="button"
               class="shrink-0 whitespace-nowrap text-accent hover:underline"
