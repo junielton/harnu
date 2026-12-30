@@ -56,6 +56,7 @@ import { globalRoot } from '../src/main/mcp/memory-global-store'
 import { historyDirFor, historyStatus, snapshotMemory } from '../src/main/mcp/memory-history-core'
 import { listHistory, restoreMemory, restorePage } from '../src/main/memory-history-restore'
 import { clearHistory, loadBackup, saveBackup } from '../src/main/memory-backup'
+import { rebuildHistory } from '../src/main/mcp/memory-history-bundle'
 import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
 import { runFile } from '../src/main/spawn-runner'
 import { realTmpdir } from './helpers/tmp'
@@ -367,6 +368,17 @@ describe('a backup file', () => {
     expect(await contents(dir)).toEqual({ ...now, 'assets/shot.png': all['assets/shot.png'] })
     const after = new Set(commits(dir))
     expect(before.filter((c) => !after.has(c))).toEqual([])
+
+    // ---- Over a history that grew apart from the file: the two are joined, both whole.
+    useHome(path.join(root, 'third-home'))
+    await fs.mkdir(os.homedir())
+    await versions(dir, 'hot.md', ['only ever here\n'])
+    const apart = commits(dir)
+    expect(await load(dir, file)).toMatchObject({ ok: true })
+    const joined = new Set(commits(dir))
+    for (const commit of apart) expect(joined.has(commit)).toBe(true)
+    expect(joined.size).toBeGreaterThan(apart.length)
+    expect(await read(dir, 'hot.md')).toBe('only ever here\n')
   })
 
   it('brings the history of another computer beside the one here, every version readable', async () => {
@@ -840,6 +852,20 @@ describe('Clear history', () => {
     await fs.rm(dir, { recursive: true })
     expect(await clearHistory(dir)).toEqual({ ok: false, why: 'held' })
     expect(await clearHistory(dir, { confirm: 'x' })).toEqual({ ok: false, why: 'held' })
+    expect(commits(dir)).toEqual(kept)
+  })
+
+  it('is refused by the core itself while history has the only copy', async () => {
+    const { dir } = await newRepo()
+    await withPast(dir)
+    await put(dir, 'decisions.md', DECISIONS_SEED)
+    await decide(dir, '## To be lost\nInvented.')
+    await snapshotMemory(dir)
+    await put(dir, 'decisions.md', DECISIONS_SEED)
+    await snapshotMemory(dir)
+    expect((await historyStatus(dir)).held).not.toEqual([])
+    const kept = commits(dir)
+    expect(await rebuildHistory(dir)).toBe('held')
     expect(commits(dir)).toEqual(kept)
   })
 
