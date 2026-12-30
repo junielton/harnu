@@ -32,3 +32,5 @@ Add under "Amendments · Deviations":
 | 30 words, English / Portuguese | 204 (215)                      | 462 (543)                      | 250 / 500 |
 
 The very common word is over 150 ms at 8,100 pages in all ten runs: that limit is not met for it.
+
+On the joined branch the search is not slower than the slice alone: run in turn, twice each, at 8,100 pages a warm query of up to five words took 172 and 197 ms against 180 and 204 ms, on a machine at load 10 to 16.
