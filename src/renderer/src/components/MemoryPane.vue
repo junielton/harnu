@@ -100,11 +100,14 @@ let tabScroll = 0
 async function loadHistory(): Promise<void> {
   const folder = paneFolder.value
   // Unknown: the button stays as it is when nothing is wrong, and the view says more.
-  const read = (scope: MemoryScope): Promise<HistoryStatus | null> =>
-    window.api
-      .memoryHistoryStatus(scope)
-      .then((res) => (res.ok ? res.status : null))
-      .catch(() => null)
+  const read = async (scope: MemoryScope): Promise<HistoryStatus | null> => {
+    try {
+      const res = await window.api.memoryHistoryStatus(scope)
+      return res.ok ? res.status : null
+    } catch {
+      return null
+    }
+  }
   const [next, global] = await Promise.all([read({ folder }), read({ global: true })])
   if (folder !== paneFolder.value) return
   history.value = next
