@@ -86,10 +86,11 @@ const NAMES = [
 /** `[text, the same with the value hidden]`, the value typed as `typed`. */
 function fill(template: string, typed: string, value: string): [string, string] {
   const marked = template.includes('«') ? template : template.replace('{v}', '«{v}»')
-  const hidden = marked.replace(/«[^»]*»/, (part) =>
-    part.slice(1, -1).replace('{v}', typed).replace(value, MARK)
-  )
-  return [marked.replace(/[«»]/g, '').replace('{v}', typed), hidden.replace('{v}', typed)]
+  // A marked region goes whole; a bare value leaves its quotes.
+  const hidden = template.includes('«')
+    ? marked.replace(/«[^»]*»/, MARK)
+    : marked.replace(/«[^»]*»/, typed.replace(value, MARK))
+  return [marked.replace(/[«»]/g, '').replace('{v}', typed), hidden]
 }
 
 /** The value bare and in both quotes, in the lines a command stands in. */
@@ -106,7 +107,10 @@ function* spellings(
     // A quote cannot open inside the quotes of a header or a format.
     if (how !== 'bare' && /'Cookie:|«session=/.test(command)) continue
     const [text, hidden] = fill(command, typed, value)
-    const at = text.lastIndexOf(' ', text.indexOf(value))
+    let at = text.lastIndexOf(' ', text.indexOf(value))
+    // A `\` inside single quotes is no continuation: the break goes before the quote.
+    if (text.slice(0, at).split("'").length % 2 === 0)
+      at = text.lastIndexOf(' ', text.lastIndexOf("'", at))
     const split = (s: string): string => `${s.slice(0, at)} \\\n  ${s.slice(at + 1)}`
     yield [`${how}, alone`, text, hidden]
     yield [`${how}, after &&`, `cd app && ${text}`, `cd app && ${hidden}`]
