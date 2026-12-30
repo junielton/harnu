@@ -125,6 +125,8 @@ const closeButton = (pane: VueWrapper): ReturnType<VueWrapper['find']> =>
   pane.find(`[data-testid="memory-import"] button[aria-label="${en.memoryPane.import.dismiss}"]`)
 
 async function arrive(state: MemoryImportState, folder = FOLDER): Promise<void> {
+  // Main holds what it pushed, and answers it to the next question.
+  importState = state
   push(folder, state)
   await flushPromises()
 }
@@ -254,6 +256,7 @@ describe('the first day', () => {
     await tab(pane, 'sessions')
     const cells = (): number => importButton(pane).element.parentElement!.childElementCount
     const before = cells()
+    closeButton(pane).element.focus()
     await closeButton(pane).trigger('click')
     await flushPromises()
     expect(cells()).toBe(before)

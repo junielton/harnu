@@ -9,6 +9,7 @@ import { useMemoryImportStore } from '../stores/memory-import'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
+import Button from './ui/Button.vue'
 import MemoryImportStrip from './MemoryImportStrip.vue'
 import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryProposedLane from './MemoryProposedLane.vue'
@@ -154,7 +155,10 @@ async function load(force = false): Promise<void> {
     return
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
+  turnOnFailed.value = false
   void memory.loadConsolidation(folder)
+  // The foot offers the import on every tab, so the pane asks, not only the strip.
+  void imports.send(folder, 'state')
   // The lane reads itself when it appears; the header's reload reads it again.
   if (force) void memory.loadLane(folder)
   // Read together, so the marker is there on the first paint and nothing moves under it.
@@ -214,33 +218,25 @@ const stoppedReason = computed<string>(() =>
 )
 
 const digestsOff = computed<boolean>(() => memory.peekSessionDigests(paneFolder.value) === false)
+const notesOff = computed<boolean>(() => memory.peekInjection(paneFolder.value)?.enabled === false)
+/** Something of this folder is off that a button here can switch on. */
+const switchedOff = computed<boolean>(
+  () => !stoppedReason.value && (digestsOff.value || notesOff.value)
+)
 
-/**
- * The one line above the hot note: that session digests are stopped or off, when they are, then
- * what a starting session was last given, or why none is.
- */
+/** The one line above the hot note. It says one thing, the most pressing first. */
 const injectionLine = computed<string>(() => {
-  const given = handoffLine.value
-  const off =
-    stoppedReason.value ||
-    (digestsOff.value
-      ? t('memoryPane.injection.digestsOff', {
-          item: t('folderMenu.sessionDigestsOn'),
-          menu: t('folderMenu.folderSettings')
-        })
-      : '')
-  return [off, given].filter(Boolean).join(' ')
+  if (stoppedReason.value) return stoppedReason.value
+  if (digestsOff.value && notesOff.value) return t('memoryPane.injection.bothOff')
+  if (notesOff.value) return t('memoryPane.injection.notGiven')
+  if (digestsOff.value) return t('memoryPane.empty.off')
+  return handoffLine.value
 })
 
+/** What a starting session was last given, or why none is. */
 const handoffLine = computed<string>(() => {
   const state = memory.peekInjection(paneFolder.value)
   if (!state) return ''
-  // The item's and the submenu's own labels, so the line and the folder menu cannot drift.
-  if (!state.enabled)
-    return t('memoryPane.injection.off', {
-      item: t('folderMenu.handoffInjectionOn'),
-      menu: t('folderMenu.folderSettings')
-    })
   if (state.hooksOff) return t('memoryPane.injection.hooksOff')
   const last = state.last
   if (!last) return t('memoryPane.injection.none')
@@ -255,6 +251,23 @@ const handoffLine = computed<string>(() => {
   if (last.promptChars > 0) line += t('memoryPane.injection.prompts')
   return line
 })
+
+const turnOnFailed = ref(false)
+
+/** Switches on each of the two that is off; a switch still off afterwards did not take. */
+async function turnOn(): Promise<void> {
+  const folder = paneFolder.value
+  const held = document.activeElement
+  turnOnFailed.value = false
+  await Promise.all([
+    digestsOff.value && memory.setSessionDigestsEnabled(folder, true),
+    notesOff.value && memory.setInjectionEnabled(folder, true)
+  ]).catch(() => {})
+  turnOnFailed.value = switchedOff.value
+  // The button goes with what it switched: the keyboard stays in the pane.
+  await nextTick()
+  if (held && !held.isConnected) bodyEl.value?.focus()
+}
 
 const timeline = computed<DigestMeta[]>(() => data.value?.timeline ?? [])
 
@@ -332,15 +345,29 @@ function reload(): void {
 }
 
 /**
- * The import sits under the digests and under a memory that has none yet. Once pressed it stays
- * on every tab: a first import makes the memory exist, which would otherwise take it away.
+ * The import sits under the digests and under a memory that has none yet. While it is offered it
+ * is on every tab, and so it is once pressed: a first import makes the memory exist, which would
+ * otherwise take it away.
  */
 const showImport = computed<boolean>(() => {
   if (!data.value) return false
   if (tab.value === 'timeline' || !data.value.exists) return true
   const phase = imports.peek(paneFolder.value)?.phase
-  return !!phase && phase !== 'idle'
+  if (phase && phase !== 'idle') return true
+  return imports.offered(paneFolder.value)
 })
+
+const footEl = ref<HTMLDivElement | null>(null)
+/** Closing takes its button away, and on most tabs the strip with it. */
+async function onImportClosed(): Promise<void> {
+  if (!footEl.value?.contains(document.activeElement)) return
+  await nextTick()
+  const left = footEl.value?.querySelector<HTMLButtonElement>(
+    '[data-testid="memory-import"] button'
+  )
+  if (left) left.focus()
+  else bodyEl.value?.focus()
+}
 
 function onClose(): void {
   helpers.removeHelper(props.worktreePath, props.pane.id)
@@ -468,9 +495,24 @@ useFocusRegion(props.pane.id, rootEl, {
         <div class="text-text-2" style="font-size: 12.5px; font-weight: 600">
           {{ $t('memoryPane.empty.title') }}
         </div>
-        <div class="text-text-3" style="font-size: 11.5px; max-width: 280px; line-height: 1.5">
-          {{ $t('memoryPane.empty.body') }}
+        <!-- Two lines held while it has a button under it, so a failure does not move it. -->
+        <div
+          :class="turnOnFailed && switchedOff ? 'text-warning' : 'text-text-3'"
+          :role="turnOnFailed && switchedOff ? 'alert' : undefined"
+          style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
+          :style="digestsOff && !stoppedReason ? 'min-height: 3em' : undefined"
+        >
+          {{
+            turnOnFailed && switchedOff
+              ? $t('memoryPane.turnOnFailed')
+              : digestsOff && !stoppedReason
+                ? $t('memoryPane.empty.off')
+                : $t('memoryPane.empty.body')
+          }}
         </div>
+        <Button v-if="digestsOff && !stoppedReason" size="xs" variant="primary" @click="turnOn">
+          {{ $t('memoryPane.turnOn') }}
+        </Button>
         <div
           v-if="stoppedReason"
           class="break-words text-warning"
@@ -490,17 +532,35 @@ useFocusRegion(props.pane.id, rootEl, {
 
       <!-- hot / decisions: rendered markdown, or a per-tab empty note -->
       <template v-else-if="tab === 'hot' || tab === 'decisions'">
+        <!-- With its button the sentence wraps and the button keeps to the first line. -->
         <div
           v-if="tab === 'hot' && injectionLine"
           :class="[
-            stoppedReason || digestsOff ? 'break-words' : 'truncate',
+            switchedOff
+              ? 'flex items-baseline gap-2 break-words'
+              : stoppedReason
+                ? 'break-words'
+                : 'truncate',
             stoppedReason ? 'text-warning' : 'text-text-3'
           ]"
-          style="font-size: 11px; margin-bottom: 10px"
+          style="font-size: 11px; line-height: 16px; margin-bottom: 10px"
           :title="injectionLine"
           data-testid="memory-injection-line"
         >
-          {{ injectionLine }}
+          <template v-if="switchedOff">
+            <span v-if="turnOnFailed" role="alert" class="min-w-0 flex-1 text-warning">{{
+              $t('memoryPane.turnOnFailed')
+            }}</span>
+            <span v-else class="min-w-0 flex-1">{{ injectionLine }}</span>
+            <button
+              type="button"
+              class="shrink-0 whitespace-nowrap text-accent hover:underline"
+              @click="turnOn"
+            >
+              {{ $t('memoryPane.turnOn') }}
+            </button>
+          </template>
+          <template v-else>{{ injectionLine }}</template>
         </div>
         <MarkdownRenderer v-if="activePageContent" :source="activePageContent" />
         <div v-else class="text-text-3" style="font-size: 12px">
@@ -566,6 +626,13 @@ useFocusRegion(props.pane.id, rootEl, {
       </template>
     </div>
 
-    <MemoryImportStrip v-if="showImport" :folder="paneFolder" @imported="reload" />
+    <div ref="footEl" class="shrink-0">
+      <MemoryImportStrip
+        v-if="showImport"
+        :folder="paneFolder"
+        @imported="reload"
+        @closed="onImportClosed"
+      />
+    </div>
   </div>
 </template>
