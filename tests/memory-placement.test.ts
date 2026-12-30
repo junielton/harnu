@@ -379,6 +379,49 @@ describe('the kept-sessions row', () => {
   })
 })
 
+// ---- AC-17: as drawn ----------------------------------------------------------
+
+describe('what the mockup draws', () => {
+  it('stacks Restore memory over Restore from backup in the empty state', async () => {
+    historyIs({ held: [gone('decisions.md'), gone('hot.md')] })
+    api.memoryRead = vi.fn(async () => ({
+      ok: true,
+      data: { exists: false, hot: null, decisions: null, timeline: [], index: null }
+    }))
+    const w = await pane()
+    const acts = w.find('[data-testid="memory-backup"] [data-act="restore-all"]').element
+    const row = acts.closest('[data-testid="memory-backup"]')!
+    expect(row.querySelector('[data-act="backup-load"]')).not.toBeNull()
+    expect([...row.classList]).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
+  })
+
+  it('heads what waits with an eyebrow', async () => {
+    const parked = {
+      id: '2026-12-29-1',
+      digest: 'sessions/2026-12-29-a1b2c3d4',
+      digestMissing: false,
+      spans: [],
+      title: 'Run the type check before a commit',
+      body: 'So a red build is seen here.',
+      kind: 'rule',
+      duplicate: false,
+      reason: 'rule',
+      replaces: null,
+      weak: false,
+      replacedBy: null
+    }
+    api.memoryProposals = vi.fn(async () => ({
+      ok: true,
+      data: { parked: [parked], applied: [] }
+    }))
+    const w = await pane()
+    await tabs(w)[4].trigger('click')
+    await flushPromises()
+    const heading = w.findAll('h3').find((h3) => h3.text() === en.memoryPane.proposed.waiting)!
+    expect(heading.classes()).toContain('eyebrow')
+  })
+})
+
 // ---- A Forget that was cut short ----------------------------------------------
 
 describe('a Forget that was cut short', () => {
