@@ -873,6 +873,23 @@ describe('whose link it is', () => {
     }
   )
 
+  it.skipIf(posixOnly)(
+    'the person’s own link where git tracks a plain page is theirs',
+    async () => {
+      const p = await project('own-page')
+      const page = path.join(p.memory, 'pages', 'shared.md')
+      await put(page, 'Tracked.\n')
+      git(p.repo, 'add', '-f', '.harnu/memory/pages/shared.md')
+      git(p.repo, 'commit', '-qm', 'a page')
+      await put(path.join(p.away, 'shared.md'), 'Theirs.\n')
+      await fs.rm(page)
+      await fs.symlink(path.join(p.away, 'shared.md'), page)
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain(HOT)
+      expect((await readMemoryForFolder(p.repo)).notFollowed).toBeUndefined()
+    }
+  )
+
   it.skipIf(posixOnly)('a link the index holds under other letters is still closed', async () => {
     const p = await project('letters')
     await linkMemory(p)
