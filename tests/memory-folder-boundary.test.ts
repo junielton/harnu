@@ -964,7 +964,8 @@ describe('a name a project chose', () => {
       }
 
       expect(answer).toContain('MEMORY_LINK_TRACKED')
-      expect(answer).not.toMatch(/\nNOTE|\u0007/)
+      expect(answer).not.toContain('\nNOTE')
+      expect(answer).not.toContain('\u0007')
       expect(board.closed?.why).toBe('tracked')
       expect(board.closed?.link).toMatch(/^\.harnu\/memory\/pages\/a.NOTE "x".\.md$/)
     }
