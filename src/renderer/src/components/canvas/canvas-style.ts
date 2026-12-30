@@ -1,3 +1,4 @@
+import { ARROW_HEADS, headMarker, isArrowHead, type ArrowHead } from './canvas-heads'
 import { CANVAS_ICON_PATHS } from './canvas-icons'
 import { TALL_BOX } from './canvas-text'
 import type { CanvasPalette } from './canvas-theme'
@@ -26,8 +27,8 @@ import type { CanvasPalette } from './canvas-theme'
  *
  * ## Arrows (T536 U5)
  *
- * An arrow takes the same style model on `edge.props.style`, but only two keys,
- * `tone` and `stroke`, and its tone list has no `accent`: an arrow's default
+ * An arrow takes the same style model on `edge.props.style`, with keys of its own for its
+ * motion and its two heads, and its tone list has no `accent`: an arrow's default
  * already IS the accent colour, so an `accent` value could only draw exactly like
  * `default`. To let the panel's selection maths treat nodes and arrows alike, an
  * arrow is the pseudo-kind {@link EDGE_STYLE_KIND}. It is not a document shape
@@ -44,7 +45,9 @@ export const CANVAS_STYLE_KEYS = [
   'fontSize',
   'align',
   'opacity',
-  'motion'
+  'motion',
+  'startHead',
+  'endHead'
 ] as const
 export type CanvasStyleKey = (typeof CANVAS_STYLE_KEYS)[number]
 export type CanvasStyleValue = string | number
@@ -58,7 +61,9 @@ export const CANVAS_STYLE_VALUES: Readonly<Record<CanvasStyleKey, readonly Canva
   fontSize: ['s', 'm', 'l', 'xl'],
   align: ['left', 'center', 'right'],
   opacity: [25, 50, 75, 100],
-  motion: ['none', 'flow']
+  motion: ['none', 'flow'],
+  startHead: ARROW_HEADS,
+  endHead: ARROW_HEADS
 }
 
 /** What an absent key renders as. Writing a value equal to its default removes the key. */
@@ -70,7 +75,9 @@ export const CANVAS_STYLE_DEFAULTS: Readonly<Record<CanvasStyleKey, CanvasStyleV
   fontSize: 'm',
   align: 'center',
   opacity: 100,
-  motion: 'none'
+  motion: 'none',
+  startHead: 'none',
+  endHead: 'arrow'
 }
 
 /** `style.stroke` → `strokeDasharray`; `solid` (and an absent key) draws none. Nodes and arrows alike. */
@@ -79,8 +86,11 @@ export const DASH_BY_STROKE: Readonly<Record<string, string>> = { dashed: '6 4',
 export const FLOW_DASH = '10 14'
 export const FLOW_WIDTH = 2.5
 
-/** The keys a node can take: every style key but the arrow's own `motion`. */
-const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
+/** The keys only an arrow takes. */
+const ARROW_KEYS: readonly CanvasStyleKey[] = ['motion', 'startHead', 'endHead']
+
+/** The keys a node can take: every style key but the arrow's own. */
+const ALL_KEYS: readonly CanvasStyleKey[] = CANVAS_STYLE_KEYS.filter((k) => !ARROW_KEYS.includes(k))
 const NO_CORNERS: readonly CanvasStyleKey[] = ALL_KEYS.filter((k) => k !== 'corners')
 
 /**
@@ -116,7 +126,9 @@ export const PANE_EDGE_STYLE: Readonly<
 > = {
   tone: ['default', 'green', 'amber', 'red', 'blue', 'purple', 'muted'],
   stroke: CANVAS_STYLE_VALUES.stroke,
-  motion: CANVAS_STYLE_VALUES.motion
+  motion: CANVAS_STYLE_VALUES.motion,
+  startHead: CANVAS_STYLE_VALUES.startHead,
+  endHead: CANVAS_STYLE_VALUES.endHead
 }
 
 /** A kind's style table: per key it takes, the values it accepts. */
@@ -286,9 +298,10 @@ export function edgeToneStroke(tone: CanvasStyleValue | undefined, palette: Canv
 
 /**
  * The `attrs.line` of an arrow, derived from its `props` (T536 U5). Width is 1.5, or 2.5 with
- * dashes `10 14` for `motion: flow`, which wins over `stroke` (canvas map S-2). The arrowhead is the same `block` marker; it takes the line's colour and is never
- * dashed (a `strokeDasharray` only sits on the line, not in `targetMarker`). A `style`
- * this build cannot read renders as the unstyled arrow.
+ * dashes `10 14` for `motion: flow`, which wins over `stroke` (canvas map S-2). Each end has the
+ * head of `startHead` / `endHead` (`canvas-heads.ts`), in the line's colour and never dashed (a
+ * `strokeDasharray` only sits on the line, not in a marker). A `style` this build cannot read
+ * renders as the unstyled arrow.
  */
 export function edgeLineAttrs(props: unknown, palette: CanvasPalette): Record<string, unknown> {
   const style = readCanvasStyle(props, EDGE_STYLE_KIND)
@@ -298,11 +311,21 @@ export function edgeLineAttrs(props: unknown, palette: CanvasPalette): Record<st
     : typeof style.stroke === 'string'
       ? DASH_BY_STROKE[style.stroke]
       : undefined
+  const line = {
+    colour: edgeToneStroke(style.tone, palette),
+    width: flow ? FLOW_WIDTH : 1.5,
+    paper: palette.bg
+  }
+  const head = (value: unknown, fallback: ArrowHead): ArrowHead =>
+    isArrowHead(value) ? value : fallback
+  const start = headMarker(head(style.startHead, 'none'), line)
   return {
-    stroke: edgeToneStroke(style.tone, palette),
-    strokeWidth: flow ? FLOW_WIDTH : 1.5,
+    stroke: line.colour,
+    strokeWidth: line.width,
     ...(dash === undefined ? {} : { strokeDasharray: dash }),
-    targetMarker: { name: 'block', width: 8, height: 6 }
+    ...(start === null ? {} : { sourceMarker: start }),
+    // `null`, not an absent key: X6 gives every edge a `classic` head of its own.
+    targetMarker: headMarker(head(style.endHead, 'arrow'), line)
   }
 }
 

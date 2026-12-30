@@ -1282,8 +1282,8 @@ describe('T536 U3 — node style', () => {
   })
 
   it('the catalog: which shape takes which keys (design.md §6 Node styles)', () => {
-    // `motion` is the arrow's own key: no shape takes it.
-    const all = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
+    // `motion` and the two heads are the arrow's own keys: no shape takes them.
+    const all = CANVAS_STYLE_KEYS.filter((k) => !['motion', 'startHead', 'endHead'].includes(k))
     expect(styleKeysOf('box')).toEqual(all)
     expect(styleKeysOf('frame')).toEqual(['tone'])
     expect(styleKeysOf('ellipse')).toEqual(all.filter((k) => k !== 'corners'))
