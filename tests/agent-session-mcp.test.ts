@@ -502,6 +502,7 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
         const first = await start()
         const nativeId = boundTo(first.row)
         expect(first.req).not.toHaveProperty('mcp')
+        expect(isWithheldSession(first.row)).toBe(true)
         // Before a restart and after it, opened again and copied by the operator.
         for (const again of [async () => {}, restart]) {
           await again()
