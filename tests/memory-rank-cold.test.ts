@@ -337,8 +337,8 @@ describe('S-11 — with `also`', () => {
     expect(got.filter((page) => [...fresh, ...old].includes(page))).toEqual([...fresh, ...old])
     expect(got.indexOf(phrasedFresh)).toBeLessThan(got.indexOf(phrasedOld))
     expect([...got].sort()).toEqual([...old, ...fresh, phrasedOld, phrasedFresh].sort())
-    // The limit comes after: the fresh ones fill it.
-    expect(await listed(dir, WORDS, { also, limit: 2 })).toEqual(fresh)
+    // The limit comes after: fresh ones fill it, one lead and the place kept for a phrasing.
+    expect(await listed(dir, WORDS, { also, limit: 2 })).toEqual([fresh[0], phrasedFresh])
   })
 
   it('puts the only page of a phrasing after a fresh one of another, when it is cold', async () => {
@@ -805,10 +805,10 @@ describe('S-11 — generated memories', () => {
   }, 60_000)
 
   /**
-   * Recorded with the code before this change (3112887be), over memories where nothing is cold:
+   * Recorded with the code before this change (bfd53c6af), over memories where nothing is cold:
    * with no cold page the answer is byte for byte the same.
    */
-  const BEFORE = '2ef3363c33ac4c63f34e3c69d4ea0ae1f8b5dec562a31fecfe7187e1fe2fc221'
+  const BEFORE = '3863c141cf42b3f2bbf7b8e275aeabe55e146926a129573fd4f2ea63a4738616'
 
   it('answers byte for byte as before where no page is cold', async () => {
     const all = createHash('sha256')
