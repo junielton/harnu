@@ -247,7 +247,7 @@ import {
   summarizeGlobalPages,
   type GlobalSummary
 } from './memory-core'
-import { searchPromptIndex } from './prompt-index'
+import { releasePastSearch, searchPromptIndex } from './prompt-index'
 import type { RecallHit, RecallQuery } from './memory-entries'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
 import { readAgentSpeechPrefs } from '../speech'
@@ -831,6 +831,9 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
   const also = readAlso(query, args.also)
   if (!also.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: also.detail })
   const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
+  // Prompts belong to one repository, so a search of the global memory alone has none.
+  const past = !durableOnly(ctx) && prompts !== false && scope !== 'global'
+  if (!past) await releasePastSearch()
   if (durableOnly(ctx)) {
     // No global memory, no prompts, no index written.
     const only = new Set(await listDurablePages(memoryDir))
@@ -861,13 +864,12 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     globalRoot: globalRoot(),
     folder: checkout,
     denied,
-    // Prompts belong to one repository, so a search of the global memory alone has none.
-    ...(prompts === false || scope === 'global'
-      ? {}
-      : {
+    ...(past
+      ? {
           prompts: () =>
             searchPromptIndex(checkout, query, { also: also.also, build: persist, denied })
-        })
+        }
+      : {})
   })
   return textResult({ ok: true, query, ...(await flaggedMatches(answer, memoryDir, checkout)) })
 }
