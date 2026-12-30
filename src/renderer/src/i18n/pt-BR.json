@@ -2834,7 +2834,8 @@
       "open": "Abrir as propostas de memória de {alias}",
       "lessons": "{count} lição para todos os projetos aguarda sua resposta | {count} lições para todos os projetos aguardam sua resposta",
       "lessonsFrom": "de {folder}",
-      "openLessons": "Abrir as lições que aguardam você"
+      "openLessons": "Abrir as lições que aguardam você",
+      "noFolder": "Adicione uma pasta para revisá-las."
     }
   },
   "activityBell": {

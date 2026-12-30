@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Archive, FileText } from '@lucide/vue'
 import { useHelpersStore } from '../stores/helpers'
 import { useUiStore } from '../stores/ui'
-import { useMemoryStore } from '../stores/memory'
+import { useMemoryStore, originName } from '../stores/memory'
 import MemoryRow from './MemoryRow.vue'
 import MemoryRowBody from './MemoryRowBody.vue'
 import MemoryRowButton from './MemoryRowButton.vue'
@@ -64,9 +64,6 @@ const fromHome = (file: string): string => {
   const inside = file.split(/[\\/]\.harnu[\\/]global[\\/]/)[1]
   return inside ? `~/.harnu/global/${inside.replace(/\\/g, '/')}` : file
 }
-
-const originOf = (label: string): string =>
-  label === 'another repo' ? t('memoryPane.global.anotherRepo') : label
 
 function refusalText(res: Omit<Refusal, 'ok'>): string {
   const key = `memoryPane.global.refused.${res.error}`
@@ -209,7 +206,7 @@ const pageOf = (kind: string, slug: string): string =>
         <p class="text-text-4 [overflow-wrap:anywhere]" style="font-size: 11px; margin-top: 3px">
           {{
             $t('memoryPane.review.everyProject', {
-              folder: originOf(row.originLabel),
+              folder: originName(row.originLabel, t),
               page: pageOf(row.kind, row.slug)
             })
           }}
@@ -293,7 +290,7 @@ const pageOf = (kind: string, slug: string): string =>
           </MemoryRowCell>
         </template>
         <p class="text-text-4 [overflow-wrap:anywhere]" style="font-size: 11px; margin-top: 3px">
-          {{ $t('memoryPane.global.from', { folder: originOf(row.originLabel) }) }}
+          {{ $t('memoryPane.global.from', { folder: originName(row.originLabel, t) }) }}
         </p>
         <p
           v-if="said?.key === row.page"
