@@ -458,3 +458,39 @@ describe('any provider through the manifest', () => {
     expect(existsSync(s.file)).toBe(false)
   })
 })
+
+describe('which verbs act again', () => {
+  /** Run `calls` over one session and count how many reach the verb's handler (the rest are replays). */
+  async function actedTimes(op: string, args: Record<string, unknown>, calls = 2): Promise<number> {
+    const def = WIRED_TOOLS.find((t) => t.op === op)!
+    const real = def.handler!
+    let acted = 0
+    def.handler = async () => {
+      acted++
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, n: acted }) }] }
+    }
+    try {
+      const own = await connectAs(await bearerIn((await spawn()).config!))
+      for (let i = 0; i < calls; i++) {
+        const r = await call(own, op, { folder: repo, ...args })
+        expect(r.isError, r.text).toBe(false)
+      }
+    } finally {
+      def.handler = real
+    }
+    return acted
+  }
+
+  it('open_file, and browser_open of a page, act every time', async () => {
+    expect(await actedTimes('open_file', { path: path.join(repo, 'a.md') })).toBe(2)
+    expect(await actedTimes('browser_open', { path: 'panel.html' })).toBe(2)
+    expect(await actedTimes('browser_open', { html: '<p>x</p>', name: 'x' })).toBe(2)
+  })
+
+  it('draw_canvas, walk_open and browser_open of a URL are answered from memory', async () => {
+    const box = { ops: [{ op: 'add_node', shape: 'box', label: 'Plan' }] }
+    expect(await actedTimes('draw_canvas', box)).toBe(1)
+    expect(await actedTimes('walk_open', { script: { title: 'x' } })).toBe(1)
+    expect(await actedTimes('browser_open', { url: 'http://localhost:3000/' })).toBe(1)
+  })
+})

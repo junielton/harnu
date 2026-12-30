@@ -84,7 +84,13 @@ import {
 } from './prefs'
 import { appendAudit, getAuditLog, serializeForPersist, parseFromPersist } from './audit-log'
 import { withDeadline, TOOL_CALL_DEADLINE_MS, createDeadlineFlag } from './deadline'
-import { callIdFor, beginCall, completeCall, wasRecentlyFailed } from './idempotency-registry'
+import {
+  callIdFor,
+  beginCall,
+  completeCall,
+  forgetCall,
+  wasRecentlyFailed
+} from './idempotency-registry'
 import {
   MCP_SERVER_NAME,
   buildHarnuMcpConfig,
@@ -1026,6 +1032,18 @@ async function folderSettingsAllowsVerb(folder: string, op: McpOp): Promise<bool
  * then disclose / actuate / deny accordingly. Every exit is audited.
  */
 
+/** A remembered `browser_open` answer whose pane is gone (closed by the agent or the operator). */
+function namesClosedPane(result: CallToolResult | undefined): boolean {
+  const first = result?.content[0]
+  if (first?.type !== 'text') return false
+  try {
+    const paneId = asRecord(JSON.parse(first.text)).paneId
+    return typeof paneId === 'string' && !browserRegistry.get(paneId)
+  } catch {
+    return false
+  }
+}
+
 /**
  * T120: the ONE call site that runs a tool's actuation — `def.handler`, wired
  * onto every entry of {@link WIRED_TOOLS} by `tool-handlers.ts`. Replaces the
@@ -1081,13 +1099,18 @@ export async function actuate(
   // entirely — dedup only ever applies to a MUTATING verb's retry.
   // T474: a verb whose effect is "make another one" (`spawn_terminal`) opts out — a replay
   // would hand back the ACK of a terminal that may be long dead.
-  const callId = callIdFor(def, ctx.folder, args)
+  const callId = callIdFor(def, ctx.folder, args, openerOfCall.getStore())
   if (callId) {
     // Peek BEFORE beginCall — beginCall re-arms a live 'failed' entry to
     // 'in-flight' as a side effect, so the "this is a retry-after-failure"
     // signal only exists to read right now.
     const retriedAfterFailure = wasRecentlyFailed(callId)
-    const existing = beginCall(callId)
+    let existing = beginCall(callId)
+    // A pane remembered as opened may be closed since: its answer would hand out a dead id.
+    if (existing && def.op === 'browser_open' && namesClosedPane(existing.result)) {
+      forgetCall(callId)
+      existing = beginCall(callId)
+    }
     if (existing) {
       // Only 'in-flight' and 'applied' land here now — 'failed' never blocks.
       appendAudit({
