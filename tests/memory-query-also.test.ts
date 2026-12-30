@@ -450,12 +450,12 @@ describe('keeps what a person relies on', () => {
     }
   })
 
-  it('puts a current decision before the one it replaced, however well the old one matches', async () => {
-    const dir = await memory({
+  const replaced = async (oldBody: string): Promise<string> =>
+    memory({
       'pages/decision-old': typed(
         'e-00000001',
-        'Harbor lantern hours',
-        'The harbor lantern burns all night.',
+        'Night hours',
+        oldBody,
         'superseded_by: e-00000002'
       ),
       'pages/decision-new': typed(
@@ -465,10 +465,19 @@ describe('keeps what a person relies on', () => {
         'supersedes: e-00000001'
       )
     })
-    for (const also of [undefined, ['harbor lantern burns']]) {
+
+  it('puts a current decision before the one it replaced, however many words the old one holds', async () => {
+    const dir = await replaced('The lantern by the harbor burns all night.')
+    for (const also of [undefined, ['harbor burns night']]) {
       const answer = await queryMemory(dir, 'harbor lantern', { also })
       expect(names(answer), `${also}`).toEqual(['pages/decision-new', 'pages/decision-old'])
     }
+  })
+
+  it('keeps the query as written before that', async () => {
+    const dir = await replaced('The harbor lantern burns all night.')
+    const answer = await queryMemory(dir, 'harbor lantern')
+    expect(names(answer)).toEqual(['pages/decision-old', 'pages/decision-new'])
   })
 
   it('puts a current decision before an expired one that matches as well', async () => {
