@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -243,10 +245,11 @@ describe('Harnu sentinel + legacy (_capy / _om2tab) migration', () => {
     expect(handlers.filter((h) => '_capy' in h || '_om2tab' in h)).toEqual([])
     // one handler per spec'd event/matcher (EVENT_SPECS), all _harnu, none duplicated
     const ours = handlers.filter((h) => '_harnu' in h)
-    expect(ours).toHaveLength(Object.keys(buildHookConfig(54000, 'tok')).length + 1) // Notification has 2 matchers
-    expect(new Set(ours.map((h) => h.url)).size).toBe(ours.length)
+    // Notification has 2 matchers, and SessionStart a boot and a recap hook.
+    expect(ours).toHaveLength(Object.keys(buildHookConfig(54000, 'tok')).length + 2)
+    expect(new Set(ours.map((h) => h.url ?? h.command)).size).toBe(ours.length)
     expect(out.hooks.Stop.filter((e: any) => e.hooks.some((h: any) => h._harnu))).toHaveLength(1)
-    expect(out.hooks.SessionStart).toHaveLength(1)
+    expect(out.hooks.SessionStart).toHaveLength(2)
     // unrelated user hooks and keys survive
     expect(out.hooks.Stop.some((e: any) => e.hooks[0].command === 'echo user')).toBe(true)
     expect(out.hooks.PreToolUse.find((e: any) => e.matcher === 'Bash').hooks).toEqual([userHook])
@@ -274,5 +277,135 @@ describe('Harnu sentinel + legacy (_capy / _om2tab) migration', () => {
       true
     )
     expect(stripOurHooks(settings).hooks).toBeUndefined()
+  })
+})
+
+/** Run one installed hook command the way the CLI does: through a shell, the body on its stdin. */
+function runHook(
+  command: string,
+  env: Record<string, string>,
+  body: string
+): Promise<{ stdout: string; code: number | null }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('sh', ['-c', command], { env: { PATH: process.env.PATH ?? '', ...env } })
+    let stdout = ''
+    child.stdout.on('data', (c) => (stdout += c))
+    // A guarded hook exits without reading its input.
+    child.stdin.on('error', () => {})
+    child.on('error', reject)
+    child.on('close', (code) => resolve({ stdout, code }))
+    child.stdin.end(body)
+  })
+}
+
+describe('the global SessionStart hooks (memory chapter 6, S-4)', () => {
+  let dir: string
+  let path: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(realTmpdir(), 'harnu-hooks-'))
+    path = join(dir, 'settings.json')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const startEntries = async (): Promise<Array<{ matcher?: string; hooks: any[] }>> =>
+    ((await readClaudeSettings(path)) as any).hooks?.SessionStart ?? []
+
+  it('installs a boot and a recap command hook with the role global', async () => {
+    await installHooks(54000, 'tok', { path })
+    const entries = await startEntries()
+    expect(entries.map((e) => e.matcher)).toEqual([undefined, 'startup|clear|compact'])
+    const commands = entries.map((e) => e.hooks[0])
+    for (const h of commands) {
+      expect(h.type).toBe('command')
+      expect(h.command.startsWith('[ -n "$HARNU_BOOT_HOOK" ] || curl ')).toBe(true)
+      expect(h.command.endsWith(' || true')).toBe(true)
+    }
+    expect(commands[0].command).toContain('http://127.0.0.1:54000/hook/tok/SessionStart/global ')
+    expect(commands[1].command).toContain('http://127.0.0.1:54000/hook/tok/Recap/global ')
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'the global boot hook stays quiet inside Harnu',
+    async () => {
+      const posted: Array<{ url: string; body: string }> = []
+      const server = createServer((req, res) => {
+        let body = ''
+        req.on('data', (c) => (body += c))
+        req.on('end', () => {
+          posted.push({ url: req.url ?? '', body })
+          res.end(`ANSWER ${req.url}`)
+        })
+      })
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+      const port = (server.address() as { port: number }).port
+      await installHooks(port, 'tok', { path })
+      const commands = (await startEntries()).map((e) => e.hooks[0].command as string)
+      const body = '{"session_id":"s","source":"startup"}'
+      try {
+        for (const command of commands)
+          expect(await runHook(command, { HARNU_BOOT_HOOK: '1' }, body)).toEqual({
+            stdout: '',
+            code: 0
+          })
+        expect(posted).toEqual([])
+
+        const answers = []
+        for (const command of commands) answers.push(await runHook(command, {}, body))
+        expect(answers).toEqual([
+          { stdout: 'ANSWER /hook/tok/SessionStart/global', code: 0 },
+          { stdout: 'ANSWER /hook/tok/Recap/global', code: 0 }
+        ])
+        expect(posted).toEqual([
+          { url: '/hook/tok/SessionStart/global', body },
+          { url: '/hook/tok/Recap/global', body }
+        ])
+      } finally {
+        await new Promise((r) => server.close(r))
+      }
+      // With Harnu closed nothing listens: the start goes on, and nothing is printed.
+      for (const command of commands)
+        expect(await runHook(command, {}, body)).toEqual({ stdout: '', code: 0 })
+    }
+  )
+
+  it('installing over older entries leaves one of each kind, and uninstalling takes both away', async () => {
+    const foreign = { type: 'command', command: 'echo mine' }
+    const beside = { type: 'command', command: 'echo beside' }
+    const older = (url: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+      type: 'http',
+      url,
+      timeout: 5,
+      ...extra
+    })
+    writeFileSync(
+      path,
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            { matcher: 'startup', hooks: [foreign] },
+            // This instance's earlier entry, its sentinel stripped by the CLI, beside a hook of yours.
+            { hooks: [beside, older('http://127.0.0.1:54000/hook/tok/SessionStart/_')] },
+            // A dead instance's, and a pre-Harnu one.
+            { hooks: [older('http://127.0.0.1:41111/hook/old/SessionStart/_', { _harnu: 'v1' })] },
+            { hooks: [older('http://127.0.0.1:41112/hook/older/SessionStart/_', { _capy: 'v1' })] }
+          ]
+        }
+      }),
+      'utf8'
+    )
+    await installHooks(54000, 'tok', { path, deadPorts: new Set([41111]) })
+    await installHooks(54000, 'tok', { path })
+    const all = (await startEntries()).flatMap((e) => e.hooks)
+    expect(all.filter((h) => h.url)).toEqual([])
+    expect(all.map((h) => h.command).filter((c) => c.includes('/SessionStart/'))).toHaveLength(1)
+    expect(all.map((h) => h.command).filter((c) => c.includes('/Recap/'))).toHaveLength(1)
+    expect(all).toContainEqual(foreign)
+    expect(all).toContainEqual(beside)
+
+    await uninstallHooks({ path })
+    expect(await startEntries()).toEqual([
+      { matcher: 'startup', hooks: [foreign] },
+      { hooks: [beside] }
+    ])
   })
 })
