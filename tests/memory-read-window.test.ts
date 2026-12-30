@@ -328,4 +328,48 @@ describe('memory_read windows (safe store S-6)', () => {
       expect(part.content).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/)
     }
   })
+
+  it('paging loses no line when a typed page is superseded', async () => {
+    const folder = path.join(root, 'typed')
+    const memoryDir = memoryDirOf(folder)
+    const body = Array.from({ length: 60 }, (_, i) => `Line ${i} of the invented gotcha.`)
+    const gotcha = async (title: string, supersedes?: string) => {
+      const made = await appendMemoryEntry({
+        memoryDir,
+        page: 'pages/gotcha-x',
+        title,
+        entry: body.join('\n'),
+        evidence: ['[[decisions]]'],
+        author: 'agent',
+        now: Date.parse('2026-02-02T00:00:00Z'),
+        ...(supersedes ? { supersedes } : {})
+      })
+      if (!made.ok) throw new Error(made.detail)
+      return made
+    }
+    // A walk with a supersede of its page after the second window.
+    const walk = async (page: string, id: string, back: boolean): Promise<string> => {
+      const start = back ? { before_line: 9_999 } : {}
+      const got = [await read(folder, { page, max_chars: 500, ...start })]
+      let w = got[0]!
+      while ((back ? w.previousLine : w.nextLine) !== null) {
+        if (got.length === 2) await gotcha(`Newer than ${page.slice(-6)}`, id)
+        const cursor = back ? { before_line: w.previousLine } : { from_line: w.nextLine }
+        w = await read(folder, { page, max_chars: 500, ...cursor })
+        got.push(w)
+      }
+      const contents = got.map((x) => x.content)
+      return (back ? contents.reverse() : contents).join('')
+    }
+
+    for (const back of [false, true]) {
+      const made = await gotcha(back ? 'Read from the end' : 'Read from the top')
+      const before = await pageText(folder, made.page)
+      const walked = await walk(made.page, made.entryId!, back)
+      const after = await pageText(folder, made.page)
+      expect(after).toContain('superseded_by:')
+      // Forwards, the front matter was read before the mark; backwards, after it.
+      expect(walked).toBe(back ? after : before)
+    }
+  })
 })
