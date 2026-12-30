@@ -866,3 +866,27 @@ describe('what the first tests did not hold', () => {
     expect(reads).toBe(0)
   })
 })
+
+describe('a very long token across the cap', () => {
+  // Built here: three parts, the middle one so long that any cut loses the shape the mask knows.
+  const token = [
+    j('ey', 'J', body(30, 'aB3dE5fG7h')),
+    j('ey', 'J', body(30_000, 'Qw9rT8yU2i')),
+    body(40, 'Zx8cV7bN6m')
+  ].join('.')
+
+  it('is not shown in part', async () => {
+    await dead(DEAD, {
+      rows: [
+        prompt(`push with ${token}`),
+        say('a1', `The answer was ${token}`),
+        use('t1', 'Bash', { command: `echo ${token}` })
+      ]
+    })
+    const given = await recap()
+    expect(given).toContain('Last command:')
+    expect(given).not.toContain(token.slice(0, 20))
+    expect(given).not.toContain('Qw9rT8yU2i')
+    expect(given).not.toContain(token.slice(-20))
+  })
+})
