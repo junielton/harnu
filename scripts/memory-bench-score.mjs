@@ -68,11 +68,8 @@ function searchMetrics(run, track, items) {
     throw new Error(`the ${track} searches were not all asked in the same number of ways`)
   }
   const ways = [...counts][0] ?? 1
-  // Everything a way ever answered, at any position: an excluded token may be in none of it.
-  const everything = Array.from({ length: ways }, (_, way) => [
-    ...run.always,
-    ...answered.flatMap((a) => textsOf(waysOf(a.answer)[way]))
-  ])
+  // Everything any way ever answered, at any position: an excluded token may be in none of it.
+  const everything = [...run.always, ...answered.flatMap((a) => waysOf(a.answer).flatMap(textsOf))]
 
   const out = {}
   for (const [key, counted] of Object.entries(SEARCH_KEYS)) {
@@ -92,7 +89,7 @@ function searchMetrics(run, track, items) {
       const unitsOnly = name.startsWith('units.')
       const passes = ({ question: q, answer }, way) => {
         if (key === 'cases.excluded') {
-          return !q.answer.some((token) => everything[way].some((t) => holds(t, token)))
+          return !q.answer.some((token) => everything.some((t) => holds(t, token)))
         }
         const one = waysOf(answer)[way]
         const judged = unitsOnly ? { units: one.units, quotes: [] } : one
@@ -105,11 +102,24 @@ function searchMetrics(run, track, items) {
       out[name] = { value, of: mine.length }
     }
   }
-  if (asked.length > 0) {
-    out[`${prefix}ms.p50`] =
-      answered.length < asked.length
-        ? UNSUPPORTED
-        : { value: median(answered.map((a) => a.answer.ms)) }
+  return { ...out, ...measures(asked, answered, prefix) }
+}
+
+/** What is measured of the answers and not judged: their time and the size of their units. */
+function measures(asked, answered, prefix) {
+  if (asked.length === 0) return {}
+  const keys = ['ms.p50', 'unitChars.median', 'unitChars.max'].map((key) => `${prefix}${key}`)
+  if (answered.length < asked.length) {
+    return Object.fromEntries(keys.map((key) => [key, UNSUPPORTED]))
+  }
+  const [ms, unitMedian, unitMax] = keys
+  const out = { [ms]: { value: median(answered.map((a) => a.answer.ms)) } }
+  const sizes = answered.flatMap((a) =>
+    waysOf(a.answer).flatMap((way) => way.units.map((unit) => unit.length))
+  )
+  if (sizes.length > 0) {
+    out[unitMedian] = { value: median(sizes) }
+    out[unitMax] = { value: sizes.reduce((max, n) => Math.max(max, n)) }
   }
   return out
 }
