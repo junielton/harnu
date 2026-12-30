@@ -25,6 +25,8 @@ export interface HeadShape {
 /** The head an unstyled arrow has always had: X6's own `block` marker. */
 const ARROW_SIZE = { width: 8, height: 6 }
 const BAR_WIDTH = 2
+/** How far before the end of its line a bar is drawn. */
+const BAR_PLACE = 4
 
 const path = (d: string, paint: HeadPaint): HeadShape => ({
   tagName: 'path',
@@ -40,7 +42,7 @@ export const HEAD_SHAPES: Readonly<Record<Exclude<ArrowHead, 'none'>, HeadShape>
   triangle: path('M 0 0 L 10 -4.5 L 10 4.5 Z', 'outline'),
   circle: { tagName: 'circle', geometry: { cx: 4, cy: 0, r: 4 }, paint: 'outline' },
   diamond: path('M 0 0 L 6 -4.5 L 12 0 L 6 4.5 Z', 'solid'),
-  bar: path('M 4 -7 L 4 7', 'stroke')
+  bar: path(`M ${BAR_PLACE} -7 L ${BAR_PLACE} 7`, 'stroke')
 }
 
 export const isArrowHead = (value: unknown): value is ArrowHead =>
@@ -62,11 +64,23 @@ export function headPaint(shape: HeadShape, line: HeadLine): Record<string, stri
   return { fill: 'none', stroke: line.colour, 'stroke-width': BAR_WIDTH }
 }
 
-/** The X6 marker that draws `head`, or `null` where the line reaches the shape bare. */
-export function headMarker(head: ArrowHead, line: HeadLine): Record<string, unknown> | null {
+/**
+ * The X6 marker that draws `head` at one end of `line`, or `null` where the line reaches the shape
+ * bare. X6 pulls the line back by its own width at an end with a marker, so `refX` moves the head
+ * out again: the tip, or the far edge, is on the outline of the shape.
+ */
+export function headMarker(
+  head: ArrowHead,
+  line: HeadLine,
+  end: 'start' | 'end'
+): Record<string, unknown> | null {
   if (head === 'none') return null
   if (head === 'arrow') return { name: 'block', ...ARROW_SIZE }
   const shape = HEAD_SHAPES[head]
-  // `refX: 0` keeps the tip on the end of the line: X6 moves a marker by half a thick line.
-  return { tagName: shape.tagName, ...shape.geometry, ...headPaint(shape, line), refX: 0 }
+  const refX = end === 'start' ? line.width : -line.width
+  const drawn = { tagName: shape.tagName, ...shape.geometry, ...headPaint(shape, line) }
+  if (head !== 'bar') return { ...drawn, refX }
+  // The bar sits before the end, so its marker draws the line that X6 pulled back.
+  const stem = { ...drawn, d: `M 0 0 L ${BAR_PLACE} 0`, 'stroke-width': line.width }
+  return { children: [drawn, stem], refX }
 }

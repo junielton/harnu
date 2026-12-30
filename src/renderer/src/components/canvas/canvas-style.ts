@@ -318,14 +318,14 @@ export function edgeLineAttrs(props: unknown, palette: CanvasPalette): Record<st
   }
   const head = (value: unknown, fallback: ArrowHead): ArrowHead =>
     isArrowHead(value) ? value : fallback
-  const start = headMarker(head(style.startHead, 'none'), line)
+  const start = headMarker(head(style.startHead, 'none'), line, 'start')
   return {
     stroke: line.colour,
     strokeWidth: line.width,
     ...(dash === undefined ? {} : { strokeDasharray: dash }),
     ...(start === null ? {} : { sourceMarker: start }),
     // `null`, not an absent key: X6 gives every edge a `classic` head of its own.
-    targetMarker: headMarker(head(style.endHead, 'arrow'), line)
+    targetMarker: headMarker(head(style.endHead, 'arrow'), line, 'end')
   }
 }
 

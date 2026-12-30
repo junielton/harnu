@@ -998,7 +998,8 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await showBoard(headBoard())
       await expectHeads('[data-testid="diagram-pane"] .x6-graph-svg', `${theme}, the pane`)
 
-      // The line of each arrow is level: its two ends, from what the pane drew.
+      // The line of each arrow is level: its two ends and its heads, from what the pane drew.
+      const drawn = await drawnArrows('[data-testid="diagram-pane"] .x6-graph-svg')
       const ends: { from: Point; toward: number; ink: string }[] = []
       for (const [i, row] of HEAD_ROWS.entries()) {
         const span = await pane()
@@ -1013,10 +1014,20 @@ test.describe('canvas arrows by hand (S-2)', () => {
               { x: b.x, y: b.y }
             ]
           })
-        expect(span[0].x, 'the line reaches the shape it leaves').toBeCloseTo(80, 0)
-        expect(span[1].x, 'and the one it reaches').toBeCloseTo(260, 0)
         const ink = await rgb(await token(row.token))
-        ends.push({ from: span[0], toward: 1, ink }, { from: span[1], toward: -1, ink })
+        const { start, end } = drawn.find((a) => a.colour === ink)!
+        // Its tip, or its far edge, is on the outline, within the outline's own half width; an
+        // end without a head has its line there.
+        const tips = [
+          start ? span[0].x - start.refX + start.from : span[0].x,
+          end ? span[1].x - end.refX - end.from : span[1].x
+        ]
+        // The bar is drawn 4 before the end.
+        const short = row.head === 'bar' ? 4 : 0
+        expect(Math.abs(tips[0] - 80 - short), `${theme}: ${row.tone} at 80`).toBeLessThan(0.8)
+        expect(Math.abs(260 - short - tips[1]), `${theme}: ${row.tone} at 260`).toBeLessThan(0.8)
+        ends.push({ from: { x: 80, y: span[0].y }, toward: 1, ink })
+        ends.push({ from: { x: 260, y: span[1].y }, toward: -1, ink })
       }
 
       const svg = await pictureOf('svg')
@@ -1035,13 +1046,17 @@ test.describe('canvas arrows by hand (S-2)', () => {
         .split(' ')
         .map(Number)
       for (const kind of ['session', 'png'] as const) {
-        const found = await headInk(await pictureOf(kind), frame, ends)
+        const picture = await pictureOf(kind)
+        const found = await headInk(picture, frame, ends)
+        const reached = await headInk(picture, frame, ends, [1.5, 2, 2.5], [0])
         found.forEach((count, i) => {
           const row = HEAD_ROWS[Math.floor(i / 2)]
           const bare = row.head === 'none' || (row.head === null && i % 2 === 0)
           const what = `${theme}, ${kind}: the ${i % 2 ? 'end' : 'start'} of the ${row.tone} arrow`
           if (bare) expect(count, what).toBe(0)
           else expect(count, what).toBeGreaterThan(3)
+          // The line runs on behind a bar, to the shape.
+          if (row.head === 'bar') expect(reached[i], `${what}: the line`).toBeGreaterThan(0)
         })
       }
     }
@@ -1129,6 +1144,8 @@ interface DrawnHead {
   across: number
   /** Where its nearest point to the end of the line is. */
   from: number
+  /** Where its marker puts that end of the line, along the head's own axis. */
+  refX: number
   fill: string
   stroke: string
   strokeWidth: string
@@ -1147,8 +1164,9 @@ const drawnArrows = (selector: string): Promise<DrawnArrow[]> =>
       const id = line.getAttribute(attribute)?.match(/url\(#(.+?)\)/)?.[1]
       if (!id) return null
       const child = root.querySelector(`marker[id="${id}"] > *`)!
+      const refX = Number(child.parentElement!.getAttribute('refX'))
       const css = getComputedStyle(child)
-      const look = { fill: css.fill, stroke: css.stroke, strokeWidth: css.strokeWidth }
+      const look = { fill: css.fill, stroke: css.stroke, strokeWidth: css.strokeWidth, refX }
       if (child.localName === 'circle') {
         const r = Number(child.getAttribute('r'))
         const from = Number(child.getAttribute('cx')) - r
@@ -1172,7 +1190,7 @@ const drawnArrows = (selector: string): Promise<DrawnArrow[]> =>
       .filter((p) => !p.closest('defs') && p.getAttribute('d'))
       .filter((p) => {
         const css = getComputedStyle(p)
-        return css.fill === 'none' && css.stroke !== 'none' && !/, 0\)$/.test(css.stroke)
+        return css.fill === 'none' && css.stroke !== 'none' && !/^rgba\(.*, 0\)$/.test(css.stroke)
       })
       .map((p) => ({
         colour: getComputedStyle(p).stroke,
@@ -1257,10 +1275,12 @@ async function pictureOf(kind: 'session' | 'png' | 'svg'): Promise<string> {
 async function headInk(
   png: string,
   frame: number[],
-  ends: { from: Point; toward: number; ink: string }[]
+  ends: { from: Point; toward: number; ink: string }[],
+  alongs = Array.from({ length: 23 }, (_, i) => 2 + i / 2),
+  acrosses = [-6, -5, -4, -3, -2.5, -2, 2, 2.5, 3, 4, 5, 6]
 ): Promise<number[]> {
   return page.evaluate(
-    async ([png, frame, ends]) => {
+    async ([png, frame, ends, alongs, acrosses]) => {
       const image = new Image()
       image.src = `data:image/png;base64,${png}`
       await image.decode()
@@ -1274,8 +1294,8 @@ async function headInk(
       return ends.map(({ from, toward, ink }) => {
         const want = ink.match(/\d+/g)!.map(Number)
         let found = 0
-        for (let along = 2; along <= 13; along += 0.5) {
-          for (const across of [-6, -5, -4, -3, -2.5, -2, 2, 2.5, 3, 4, 5, 6]) {
+        for (const along of alongs) {
+          for (const across of acrosses) {
             const x = Math.round((from.x + toward * along - x0) * scale)
             const y = Math.round((from.y + across - y0) * scale)
             const [r, g, b] = context.getImageData(x, y, 1, 1).data
@@ -1285,7 +1305,7 @@ async function headInk(
         return found
       })
     },
-    [png, frame, ends] as const
+    [png, frame, ends, alongs, acrosses] as const
   )
 }
 
