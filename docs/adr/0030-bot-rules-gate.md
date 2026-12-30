@@ -116,8 +116,8 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
 1. **One builder** makes the protection for every session that runs as a bot: a sandbox that cannot be
    turned off from inside, an allow list for the file tools (the project and the bot's notes) with deny
    rules on the protected paths, never the bypass mode, and no settings source or MCP server except the
-   ones Harnu passes. Of the sockets of this computer it opens at most the operator's SSH agent, and it blocks the addresses of the computer itself, with two known gaps:
-   the rest of `127.0.0.0/8` on Linux, and a name that a proxy leads back here (2026-12-30).
+   ones Harnu passes. Of the sockets of this computer it opens at most the operator's SSH agent, and it blocks the addresses of the computer itself. The gaps that are
+   known are listed under Consequences, at "This computer is blocked for a bot's commands" (2026-12-30).
 2. **Protected from writing:** the `bot.md` of every bot, Harnu's own data folder, and the
    files that later run outside the sandbox: Claude Code's settings, in every linked worktree that exists at the
    start, or is made later beside two or more others, and the files Harnu reads a worktree's setup from. **Protected from
@@ -173,10 +173,14 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
       sockets of `ControlPath`, stopped nearly every command before (measured, 2026-12-30).
     - **How a key is known there:** the first 64 KiB of the file hold `PRIVATE KEY` or the first word of a PuTTY key, or the file cannot be read. Each folder is looked at once, 16 files at a time. With more than
       10,000 files directly in it, or when it cannot be listed, the session does not start and names the folder: a list that is short without a word would leave a key open.
+    - **A bot can cause that refusal on purpose,** but only through a link that the operator made in `~/.ssh`: by filling a project or its git folder it stops every bot of that project and of projects inside it, by filling its own notes only
+      itself, and by filling the sandbox's temporary folder, where every bot may write, every bot. The way out is to remove the link or to delete the files.
+    - **A link that a bot may have made is not followed:** one that lies in a project, a bot's home or the sandbox's temporary folders, on the way from a link in `~/.ssh`. Otherwise a bot could put its own link where
+      the operator's leads to nothing, and have the programs of every other bot closed (measured with `/bin`, 2026-12-30). What lies behind such a link stays readable. Links in `~/.ssh` itself are followed, because no bot can write there.
     - **A linked folder is closed with all it holds.** One with the operator's real `.gitconfig` in it stops every commit (measured). It stays so: the user page says to link the keys alone.
     - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
       commit signed with that key fails.
-    - **Not covered:** a key kept elsewhere with no link to it in `~/.ssh`; what a link inside a linked folder leads to; in a linked folder that the bot needs, a key deeper than its top, and one that is not text or starts after 64 KiB; what a link leads to when it is not there at the start (a USB stick, a disk image), until the next start; and a hard link elsewhere to a key in it, which is a file of its own to every rule. Commands and file tools can read these.
+    - **Not covered:** a key kept elsewhere with no link to it in `~/.ssh`; what a link inside a linked folder leads to, or one in a place where a bot may write; in a linked folder that the bot needs, a key deeper than its top, and one that is not text or starts after 64 KiB; what a link leads to when it is not there at the start (a USB stick, a disk image), until the next start; and a hard link elsewhere to a key in it, which is a file of its own to every rule. Commands and file tools can read these.
   - **What a bot can do with the agent while its session runs, and the operator accepted:** sign in with every key it holds, to any computer that takes it; pass
     the agent on to a computer it signs in to (`ssh -A`), whose administrator can then use the keys too, while it is connected; add keys, lock the agent, and
     remove its keys, after which the operator has to add them again. It cannot get a key out: the agent has no request for that.

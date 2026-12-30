@@ -8,6 +8,7 @@ import { createServer, type Server } from 'node:net'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { networkFacts, ownAddresses, proxyNamed, sshAgentSocket } from '../../src/main/bots/network'
+import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
 let root = ''
@@ -154,6 +155,15 @@ describe('a proxy', () => {
     await fs.mkdir(path.join(root, '.claude.json'))
     expect(await proxyNamed({}, undefined, [])).toBe(true)
   })
+
+  it.each(['.claude.json', '.claude/.config.json', '.claude/remote-settings.json'])(
+    'may be one when `%s` is a pipe, which holds nothing up',
+    async (name) => {
+      const at = await put(name, '{}')
+      await makePipe(at)
+      expect(await endsWith(proxyNamed({}, undefined, []), [at])).toBe(true)
+    }
+  )
 
   it.each([
     ['a variable', '{"env":{"HTTPS_PROXY":"x"}}'],

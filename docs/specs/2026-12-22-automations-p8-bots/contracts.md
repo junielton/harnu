@@ -261,10 +261,10 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
     `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
     `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
-  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file and folder a link in it or in its subfolders leads to. Links inside a linked folder are not followed. A linked folder that is or holds one the session
+  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file and folder a link in it or in its subfolders leads to. Links inside a linked folder are not followed, and neither is one on the way that lies where a bot may write (homes, projects, git directories, the sandbox's temporary folders). A linked folder that is or holds one the session
     needs (its notes, work folder, main checkout or git directory, the operator's home, Claude Code's configuration, Harnu's skills, the sandbox's temporary folders) stays open, and only the private keys
     directly in it are closed: files with `PRIVATE KEY` or `PuTTY-User-Key-File` in the first 64 KiB, or that cannot be read. More than 10,000 files directly in it, or one that cannot be listed: no start (`homeFailed`, naming it). The sandbox's `allowRead` gives commands `known_hosts`,
-    `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read, holds no `PRIVATE KEY`, and has none of `*?[]` in its name or in the path of the folder; any other
+    `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read, holds neither `PRIVATE KEY` nor `PuTTY-User-Key-File`, and has none of `*?[]` in its name or in the path of the folder; any other
     is closed like the rest. The file tools get nothing;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
 - **Links:** each path is also named by its real place. The file tools and the sandbox compare real places, so other

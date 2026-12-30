@@ -2489,6 +2489,22 @@ describe('what a session with a shell may reach on this computer', () => {
     expect(sandbox.filesystem.denyRead).not.toContain(repo)
   }, 30_000)
 
+  it('a link that one bot made where a link in `~/.ssh` leads closes nothing to the bot of another project', async () => {
+    const programs = path.join(root, 'bin')
+    await fs.mkdir(programs)
+    await fs.mkdir(path.join(root, '.ssh'))
+    await fs.symlink(path.join(repo, 'keys'), path.join(root, '.ssh/keys'))
+    await bot()
+    const folder = path.join(root, 'work', 'other')
+    const max = await bot({ name: 'Max', folder, newRoutines: [] })
+    await fs.symlink(programs, path.join(repo, 'keys'))
+    const s = await terminal({ ...startOf(max), cwd: folder })
+    const { sandbox } = JSON.parse(settingsText(s.args)) as {
+      sandbox: { filesystem: { denyRead: string[] } }
+    }
+    expect(sandbox.filesystem.denyRead).not.toContain(programs)
+  }, 30_000)
+
   it('links in `~/.ssh` to what a bot’s work needs close none of it', async () => {
     const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
     const notes = ['memory', 'journal', 'proposals'].map((n) => path.join(eve.home, n))

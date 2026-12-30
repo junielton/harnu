@@ -15,8 +15,8 @@ import * as path from 'node:path'
 import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
 import type { PrivatePath } from './gate-core'
-import { SANDBOX_TEMP } from './network'
-import { generalHome, lookAt, nameOf, nearestReal } from './files'
+import { inOneOf, leadsTo, SANDBOX_TEMP } from './network'
+import { generalHome, lookAt, nameOf, nearestReal, NOT_A_LINK, openPlain } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
 /** A place that could not be listed, so the list would be short. */
@@ -200,6 +200,9 @@ async function filesIn(dir: string, names: readonly string[]): Promise<Credentia
   return (await Promise.all([...all].map((n) => placesOf(dir, n)))).flat()
 }
 
+/** What OpenSSH, PEM and PuTTY write in a private key. */
+const KEY = /PRIVATE KEY|PuTTY-User-Key-File/
+
 /**
  * Whether commands may read this file of `~/.ssh`. What is opened wins over everything closed, so its name is not
  * enough: a link or a folder with it can lead to a private key, and `ssh-keygen -f id.pub` writes one there. One
@@ -208,7 +211,13 @@ async function filesIn(dir: string, names: readonly string[]): Promise<Credentia
  */
 async function holdsNoKey(at: string): Promise<boolean> {
   try {
-    return (await fs.lstat(at)).isFile() && !(await fs.readFile(at, 'utf8')).includes('PRIVATE KEY')
+    const file = await openPlain(at, NOT_A_LINK)
+    if (!file) return false
+    try {
+      return !KEY.test(await file.readFile('latin1'))
+    } finally {
+      await file.close()
+    }
   } catch {
     return false
   }
@@ -231,18 +240,22 @@ export const WIDE_LIMIT = 10_000
 const AT_ONCE = 16
 /** A key stands at the start of its file, or after a few certificates. */
 const HEAD = 64 * 1024
-/** Whether the file starts as a private key does, as OpenSSH, PEM or PuTTY write one, or cannot be read. */
+/**
+ * Whether the file starts as a private key does, or cannot be read. One that is gone, or no plain file any more, is
+ * not listed: the sandbox follows a link, and would close what a bot has it lead to.
+ */
 async function startsAsKey(at: string): Promise<boolean> {
   try {
-    const file = await fs.open(at)
+    const file = await openPlain(at, NOT_A_LINK)
+    if (!file) return false
     try {
       const { buffer, bytesRead } = await file.read(Buffer.alloc(HEAD), 0, HEAD, 0)
-      return /PRIVATE KEY|PuTTY-User-Key-File/.test(buffer.toString('latin1', 0, bytesRead))
+      return KEY.test(buffer.toString('latin1', 0, bytesRead))
     } finally {
       await file.close()
     }
   } catch (e) {
-    return errorCode(e) !== 'ENOENT'
+    return !['ENOENT', 'ELOOP'].includes(errorCode(e) ?? '')
   }
 }
 /** The plain files directly in `dir` that hold a private key. */
@@ -260,14 +273,24 @@ async function keysIn(dir: string): Promise<string[]> {
 
 /**
  * What the links in `~/.ssh` lead to: files, and folders whole. A folder that holds one of `needs` cannot be
- * closed, or the bot could not work, so there only the private keys directly in it are.
+ * closed, or the bot could not work, so there only the private keys directly in it are. A link further on that lies
+ * where a bot may write is not followed: the bot could have the programs of every other bot closed with it.
  */
 async function ledTo(
   links: readonly string[],
   dir: string,
-  needs: readonly string[]
+  needs: readonly string[],
+  mayWrite: readonly string[]
 ): Promise<PrivatePath[]> {
-  const real = await Promise.all(links.map((l) => fs.realpath(l).catch(() => null)))
+  // No bot can write in `~/.ssh` itself, also not in a project that holds it.
+  const madeByBot = (at: string, isLink: boolean): boolean =>
+    isLink && !holds(dir, at) && inOneOf(mayWrite, at)
+  const real = await Promise.all(
+    links.map(async (l) => {
+      const at = await leadsTo(l, madeByBot).catch(() => null)
+      return at === null ? null : fs.realpath(l).catch(() => null)
+    })
+  )
   const list: PrivatePath[] = []
   for (const at of new Set(real)) {
     if (at === null || holds(dir, at)) continue
@@ -282,7 +305,11 @@ async function ledTo(
 }
 
 /** `~/.ssh`, and where the links in it lead: people keep keys elsewhere and link them. */
-async function sshFiles(home: string, needs: readonly string[]): Promise<PrivatePath[]> {
+async function sshFiles(
+  home: string,
+  needs: readonly string[],
+  mayWrite: readonly string[]
+): Promise<PrivatePath[]> {
   const folders = await placesOf(home, SSH, 'folder')
   const dir = folders[folders.length - 1].path
   // The folder is closed whole, so one that cannot be listed stops nothing.
@@ -292,7 +319,7 @@ async function sshFiles(home: string, needs: readonly string[]): Promise<Private
   // The sandbox follows a link and then reads what it got, so either path counts for both.
   const odd = folders.some((p) => PATTERN.test(p.path))
   const opens = named.filter((n, i) => free[i] && !odd && !PATTERN.test(n))
-  const led = await ledTo(await linksIn(dir), dir, needs)
+  const led = await ledTo(await linksIn(dir), dir, needs, mayWrite)
   return [...folders.map((p) => ({ ...p, opens })), ...led]
 }
 
@@ -306,6 +333,8 @@ export async function privateFiles(input: {
   userData: string
   configDir?: string
   needs?: readonly string[]
+  /** Real paths of the folders bots may write in. */
+  mayWrite?: readonly string[]
 }): Promise<PrivatePath[]> {
   const home = await nearestReal(homedir())
   const usual = path.dirname(fleetProjectsRoot())
@@ -317,13 +346,11 @@ export async function privateFiles(input: {
   const lists = await Promise.all([
     filesIn(home, [CONFIG]),
     placesOf(home, KEYCHAINS, 'folder'),
-    sshFiles(home, [
+    sshFiles(
       home,
-      ...configs,
-      path.join(data, SKILLS),
-      ...SANDBOX_TEMP,
-      ...(input.needs ?? [])
-    ]),
+      [home, ...configs, path.join(data, SKILLS), ...SANDBOX_TEMP, ...(input.needs ?? [])],
+      [...SANDBOX_TEMP, ...(input.mayWrite ?? [])]
+    ),
     ...[...configs].flatMap((dir) => [
       filesIn(dir, CLAUDE_FILES),
       ...CLAUDE_FOLDERS.map((n) => placesOf(dir, n, 'folder'))
