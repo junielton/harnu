@@ -401,7 +401,7 @@ describe('the page cache', () => {
     const dir = await tmp()
     const words = [
       'a ox cat concatenate',
-      'sincronização acordo naïve café',
+      'sincroniza\u00e7\u00e3o acordo na\u00efve caf\u00e9',
       'keepPages PTYManager sessionStore isHTMLParser',
       'config.sync.retryLimit src/main/pty.ts memory_query v3.8.1 2099-01-02 BUG-363',
       'İstanbul ǅ ﬁnal Σίσυφος 漢字仮名 𝔘𝔫𝔦 🙂smile x\u0301y',
