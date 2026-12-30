@@ -8,9 +8,8 @@ import {
   type ShallowRef
 } from 'vue'
 import type { Cell, Graph, Node } from '@antv/x6'
-import { isCanvasFrame, operatorEdgeSpec } from '../components/canvas/canvas-graph'
-import { FRAME_SHAPE } from '../components/canvas/canvas-cells'
-import { arrowEdgeEnds, pointInRect, topmostNodeId } from '../components/canvas/canvas-arrow'
+import { isCanvasFrame } from '../components/canvas/canvas-graph'
+import { pointInRect } from '../components/canvas/canvas-arrow'
 import {
   ERASE_REACH_PX,
   edgeWithinReach,
@@ -41,8 +40,9 @@ import type { CanvasRename } from './useCanvasRename'
 import type { CanvasSelection } from './useCanvasSelection'
 
 /**
- * The canvas pane's tool gestures (design.md §6, "Diagram pane"): draw, place, arrow, eraser,
- * pan, and Space held as a temporary Hand. New gestures belong here, not in the pane.
+ * The canvas pane's tool gestures (design.md §6, "Diagram pane"): draw, place, eraser, pan,
+ * and Space held as a temporary Hand. New gestures belong here, not in the pane; those of
+ * arrows are in `useCanvasArrows.ts`.
  *
  * A gesture starts on a graph or body event the pane wires to this, and ends on a `window`
  * listener this adds and removes itself. The Space release and the window losing focus are
@@ -86,7 +86,6 @@ export interface CanvasGestures {
   holdSpace: () => void
   bodyCursor: ComputedRef<string>
   drawPreviewStyle: ComputedRef<Record<string, string> | null>
-  arrowPreviewLine: ComputedRef<{ x1: number; y1: number; x2: number; y2: number } | null>
 }
 
 /** A tool gesture in flight, in graph-local coordinates where it matters. */
@@ -103,11 +102,6 @@ type Gesture =
       client: { x: number; y: number }
       origin: { tx: number; ty: number }
       moved: boolean
-    }
-  | {
-      kind: 'arrow'
-      /** The node the arrow starts from. */
-      source: string
     }
   | {
       kind: 'erase'
@@ -205,34 +199,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
     }
   })
 
-  /**
-   * The in-flight Arrow, in graph-local coordinates: from the source node's
-   * centre to the pointer. Drawn as an overlay, never as a graph cell, so the
-   * preview can never enter the undo history or reach a Save.
-   */
-  const arrowFrom = ref<{ x: number; y: number } | null>(null)
-  const arrowNow = ref<{ x: number; y: number } | null>(null)
-
-  /** The preview line in the BODY's coordinate space, projected like the draw preview. */
-  const arrowPreviewLine = computed<{ x1: number; y1: number; x2: number; y2: number } | null>(
-    () => {
-      const g = graph.value
-      const a = arrowFrom.value
-      const b = arrowNow.value
-      const box = bodyEl.value
-      if (!g || !a || !b || !box) return null
-      const from = g.localToClient(a.x, a.y)
-      const to = g.localToClient(b.x, b.y)
-      const host = box.getBoundingClientRect()
-      return {
-        x1: from.x - host.left,
-        y1: from.y - host.top,
-        x2: to.x - host.left,
-        y2: to.y - host.top
-      }
-    }
-  )
-
   function beginGesture(next: Gesture): void {
     // A press after a lost release: end the old gesture first, or its listeners
     // stay doubled and an erase stroke's marks are left on the board for good.
@@ -249,8 +215,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
     gesture = null
     drawStart.value = null
     drawNow.value = null
-    arrowFrom.value = null
-    arrowNow.value = null
     panning.value = false
   }
 
@@ -340,19 +304,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
         // No preview: a text is placed at the press point whatever the drag.
         beginGesture({ kind: 'create', tool, start: { x, y }, node })
         return
-      case 'arrow': {
-        // Only a node starts an arrow (spec §5: no free arrows in v1). A press
-        // on blank board shows nothing; the toolbar hint already says why.
-        if (!node || node.shape === FRAME_SHAPE) return
-        if (nodeIntent(tool, 'press', node.shape) !== 'start-arrow') return
-        const cell = g.getCellById(node.id)
-        if (!cell || !cell.isNode()) return
-        const centre = cell.getBBox().getCenter()
-        beginGesture({ kind: 'arrow', source: node.id })
-        arrowFrom.value = { x: centre.x, y: centre.y }
-        arrowNow.value = { x, y }
-        return
-      }
       case 'eraser': {
         const gs: Gesture = {
           kind: 'erase',
@@ -474,11 +425,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
       g.translate(gs.origin.tx + dx, gs.origin.ty + dy)
       return
     }
-    if (gs.kind === 'arrow') {
-      const p = g.clientToLocal(ev.clientX, ev.clientY)
-      arrowNow.value = { x: p.x, y: p.y }
-      return
-    }
     if (gs.kind === 'erase') {
       // No button held: the release landed somewhere the pane never heard about
       // (a native menu, say). Hovering on must not keep marking, and the next
@@ -506,10 +452,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
     if (!g || !gs) return
     if (gs.kind === 'pan') {
       if (gs.moved) options.markUsed('hand')
-      return
-    }
-    if (gs.kind === 'arrow') {
-      finishArrow(g, gs.source, ev)
       return
     }
     if (gs.kind === 'erase') {
@@ -569,43 +511,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
     }
   }
 
-  /**
-   * The Arrow's release: an operator edge from `source` to the node on top under
-   * the pointer, or nothing (see `arrowEdgeEnds`). A release outside the pane's
-   * body is "elsewhere" even when a node lies under that point in world space,
-   * hidden past the pane's edge: the operator cannot see it, so cannot mean it.
-   */
-  function finishArrow(g: Graph, source: string, ev: MouseEvent): void {
-    const box = bodyEl.value
-    if (!box || !pointInRect({ x: ev.clientX, y: ev.clientY }, box.getBoundingClientRect())) return
-    const p = g.clientToLocal(ev.clientX, ev.clientY)
-    const hits = g
-      .getNodesFromPoint(p.x, p.y)
-      .filter((n) => !isCanvasFrame(n))
-      .map((n) => ({ id: n.id, zIndex: n.getZIndex() ?? 0 }))
-    const sourceCell = g.getCellById(source)
-    // The source can vanish mid-drag: a reload keeps an Arrow in flight (an
-    // agent's write, a Save's echo), and the new document may no longer hold
-    // it. An edge from a missing node would dangle. The preview is already gone
-    // (`endGesture` ran before this).
-    if (!sourceCell || !sourceCell.isNode()) return
-    const outgoing = g.getOutgoingEdges(sourceCell) ?? []
-    const ends = arrowEdgeEnds(
-      source,
-      topmostNodeId(hits),
-      outgoing.map((e) => ({ source: e.getSourceCellId(), target: e.getTargetCellId() }))
-    )
-    if (!ends) return
-    const edge = g.addEdge({
-      ...operatorEdgeSpec(options.palette()),
-      source: { cell: ends.source },
-      target: { cell: ends.target }
-    })
-    // Selected, like a new shape: a Delete right after takes a mistake back.
-    selection.selectMade(g, edge)
-    options.toolDone('arrow')
-  }
-
   // ── Space held: a temporary Hand (spec §4.3) ──────────────────────────────
   function holdSpace(): void {
     if (!toolState.value.spaceHeld) options.setToolState(pressSpace(toolState.value))
@@ -651,7 +556,6 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
     cancelErase,
     holdSpace,
     bodyCursor,
-    drawPreviewStyle,
-    arrowPreviewLine
+    drawPreviewStyle
   }
 }

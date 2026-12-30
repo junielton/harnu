@@ -260,6 +260,12 @@ export function routeRenderedCanvas(graph: Graph, doc: CanvasDocument, fontFamil
   routeCanvas(graph, next)
 }
 
+/** Route now, for a caller that cannot wait for the next turn (an arrow being dragged). */
+export function routeCanvasNow(graph: Graph): void {
+  const now = settings.get(graph)
+  if (now) routeCanvas(graph, now)
+}
+
 /** The file changed under the same cells (a Save): remember its arrow order. */
 export function setCanvasFileOrder(graph: Graph, doc: CanvasDocument): void {
   const now = settings.get(graph)
@@ -291,6 +297,9 @@ export function installCanvasRouting(graph: Graph): void {
     'edge:added',
     'edge:removed',
     'edge:connected',
+    // An end moved to another node, and the undo or redo of that.
+    'edge:change:source',
+    'edge:change:target',
     'edge:change:data'
   ]) {
     graph.on(event, ({ node, options }: { node?: Node; options?: Record<string, unknown> }) => {

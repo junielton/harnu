@@ -1,63 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import {
-  arrowEdgeEnds,
-  pointInRect,
-  topmostNodeId
-} from '../src/renderer/src/components/canvas/canvas-arrow'
+import { pointInRect } from '../src/renderer/src/components/canvas/canvas-arrow'
 import { operatorEdgeSpec } from '../src/renderer/src/components/canvas/canvas-graph'
 import { edgeLineAttrs } from '../src/renderer/src/components/canvas/canvas-style'
 import type { CanvasPalette } from '../src/renderer/src/components/canvas/canvas-theme'
 
-/** T536 U1 — the Arrow tool's pure decisions: where it lands, and whether it may. */
-
-describe('topmostNodeId', () => {
-  it('is null when nothing is under the pointer', () => {
-    expect(topmostNodeId([])).toBeNull()
-  })
-
-  it('picks the highest zIndex', () => {
-    expect(
-      topmostNodeId([
-        { id: 'top', zIndex: 5 },
-        { id: 'low', zIndex: 1 }
-      ])
-    ).toBe('top')
-  })
-
-  it('breaks a zIndex tie by model order: the later node is drawn on top', () => {
-    expect(
-      topmostNodeId([
-        { id: 'first', zIndex: 2 },
-        { id: 'second', zIndex: 2 }
-      ])
-    ).toBe('second')
-  })
-})
-
-describe('arrowEdgeEnds', () => {
-  const existing = [{ source: 'n-a', target: 'n-b' }]
-
-  it('a release on another node makes an edge from the source to it', () => {
-    expect(arrowEdgeEnds('n-a', 'n-c', existing)).toEqual({ source: 'n-a', target: 'n-c' })
-  })
-
-  it('a release on blank board makes nothing', () => {
-    expect(arrowEdgeEnds('n-a', null, existing)).toBeNull()
-  })
-
-  it('a release on the source node itself makes nothing (no loops)', () => {
-    expect(arrowEdgeEnds('n-a', 'n-a', [])).toBeNull()
-  })
-
-  it('a duplicate in the same direction makes nothing (X6 allowMulti: false)', () => {
-    expect(arrowEdgeEnds('n-a', 'n-b', existing)).toBeNull()
-  })
-
-  it('the reverse direction is a different edge and is allowed', () => {
-    expect(arrowEdgeEnds('n-b', 'n-a', existing)).toEqual({ source: 'n-b', target: 'n-a' })
-  })
-})
+/** T536 U1 — the pure values the canvas gestures share, and the operator edge. */
 
 describe('pointInRect', () => {
   const rect = { left: 10, top: 20, right: 110, bottom: 220 }

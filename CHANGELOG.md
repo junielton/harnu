@@ -10,6 +10,17 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-30
+
+### Added
+
+- **Canvas arrows can be moved by hand.** A selected arrow shows a dot on each end; drag a dot onto another shape to move that end there. The shape lights up as you get close, the arrow keeps its label and style, and one undo puts it back. Letting go on empty board changes nothing.
+- A session can move an arrow's ends too, with `update_edge` taking `source` and `target`, instead of deleting the arrow and drawing another.
+
+### Changed
+
+- **Selecting and drawing canvas arrows.** A selected arrow no longer gets a box around it, a click anywhere within a few pixels of its line selects it, and the Arrow tool draws the real arrow while you drag, outlining the shape it will join.
+
 ## 2026-12-28
 
 ### Added

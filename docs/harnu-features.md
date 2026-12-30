@@ -1,4 +1,4 @@
-<!-- harnu-features v196 (2026-12-28) -->
+<!-- harnu-features v197 (2026-12-30) -->
 
 # You are running inside Harnu
 
@@ -258,12 +258,15 @@ animated SVG…**).
 **Ops, not a redraw.** `ops` is 1..200 incremental ops applied IN ORDER and
 ALL-OR-NOTHING: `add_node{shape,key?,x?,y?,width?,height?,label?,props?,style?,zIndex?}` (returns the id it
 assigned), `add_edge{source,target,label?,style?}`, `update_node{id, any of
-x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of label,style}`,
+x,y,width,height,label,props,style,zIndex}`, `update_edge{id, any of source,target,label,style}`,
 `remove_node{id}` — which CASCADES to every edge touching it — `remove_edge{id}`, and
 `clear{}`. If any op is invalid, NOTHING is written and the file is byte-identical to
 what it was: you never have to reason about how far a rejected batch got. Reference an
 id you minted earlier in the SAME call and it resolves; reference one you removed
 earlier and it is `UNKNOWN_ID`.
+`source` and `target` on `update_edge` move an arrow's end to another node (an id, or a `key` of
+this call; a frame is `BAD_ARGS`) and keep its id, label, style and `props`: re-point an arrow this
+way, never by removing and adding it.
 
 **Send no coordinates: Harnu sizes and places.** Give each node a `key` (a name you pick), and
 `source`, `target` and a frame's `around` in the same call accept it, after the op that defines

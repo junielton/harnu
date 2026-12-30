@@ -357,7 +357,7 @@ const OP_KEYS: Record<CanvasOpName, readonly string[]> = {
   ],
   add_edge: ['op', 'source', 'target', 'label', 'router', 'style'],
   update_node: ['op', 'id', 'x', 'y', 'width', 'height', 'label', 'props', 'style', 'zIndex'],
-  update_edge: ['op', 'id', 'label', 'router', 'style'],
+  update_edge: ['op', 'id', 'source', 'target', 'label', 'router', 'style'],
   remove_node: ['op', 'id'],
   remove_edge: ['op', 'id'],
   clear: ['op']
@@ -787,6 +787,21 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
   const idOf = (ref: string): string => keys.get(ref) ?? ref
   const aroundIds = (around: unknown): unknown =>
     Array.isArray(around) ? around.map((v) => (typeof v === 'string' ? idOf(v) : v)) : around
+  /** Rule 8 for one end of an arrow, against the document as the preceding ops left it. */
+  const refuseEnd = (
+    ref: string,
+    end: 'source' | 'target',
+    at: string
+  ): CanvasVerbErr | undefined => {
+    const node = nodes.find((n) => n.id === idOf(ref))
+    if (!node) {
+      return deny('UNKNOWN_ID', `${at}: ${end} ${JSON.stringify(ref)} is not a node right now`)
+    }
+    if (isFrame(node)) {
+      return deny('BAD_ARGS', `${at}: ${end} is a frame; an arrow goes to a node inside it`)
+    }
+    return undefined
+  }
 
   for (let i = 0; i < rawOps.length; i++) {
     const raw = rawOps[i]
@@ -929,14 +944,8 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (typeof v !== 'string' || v.length === 0) {
             return deny('BAD_ARGS', `${at}: add_edge requires a "${end}"`)
           }
-          // Rule 8, against the document AS IT STANDS after the preceding ops.
-          const node = nodes.find((n) => n.id === idOf(v))
-          if (!node) {
-            return deny('UNKNOWN_ID', `${at}: ${end} ${JSON.stringify(v)} is not a node right now`)
-          }
-          if (isFrame(node)) {
-            return deny('BAD_ARGS', `${at}: ${end} is a frame; an arrow goes to a node inside it`)
-          }
+          const refused = refuseEnd(v, end, at)
+          if (refused) return refused
         }
         if (raw.label !== undefined && typeof raw.label !== 'string') {
           return deny('BAD_ARGS', `${at}: "label" must be a string`)
@@ -1060,7 +1069,9 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const idx = edges.findIndex((e) => e.id === id)
         if (idx < 0) return deny('UNKNOWN_ID', `${at}: no edge ${JSON.stringify(id)}`)
-        const touched = ['label', 'router', 'style'].filter((k) => raw[k] !== undefined)
+        const touched = ['source', 'target', 'label', 'router', 'style'].filter(
+          (k) => raw[k] !== undefined
+        )
         if (touched.length === 0) {
           return deny('BAD_ARGS', `${at}: update_edge needs at least one field to change`)
         }
@@ -1068,6 +1079,19 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
           if (raw[key] !== undefined && typeof raw[key] !== 'string') {
             return deny('BAD_ARGS', `${at}: "${key}" must be a string`)
           }
+        }
+        // Moving an end takes what `add_edge` takes: a node id or a key of this call. A
+        // repeated arrow and a loop are accepted here as they are there.
+        const ends: { source?: string; target?: string } = {}
+        for (const end of ['source', 'target'] as const) {
+          const v = raw[end]
+          if (v === undefined) continue
+          if (typeof v !== 'string' || v.length === 0) {
+            return deny('BAD_ARGS', `${at}: "${end}" must be a node id or a key of this call`)
+          }
+          const refused = refuseEnd(v, end, at)
+          if (refused) return refused
+          ends[end] = idOf(v)
         }
         let merged: Record<string, unknown> | undefined
         if (raw.style !== undefined) {
@@ -1077,6 +1101,7 @@ export function applyCanvasOps(input: ApplyCanvasOpsInput): ApplyCanvasOpsResult
         }
         const nextEdge: CanvasEdge = {
           ...edges[idx],
+          ...ends,
           ...(raw.label === undefined ? {} : { label: raw.label as string }),
           ...(raw.router === undefined ? {} : { router: raw.router as string })
         }
