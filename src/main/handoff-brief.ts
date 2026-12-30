@@ -361,9 +361,8 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   const record = holder === sessionId ? own : await sessionRecord(holder)
   const step = (await scopedSessionFor(holder)) ?? (await scopedSessionFor(sessionId))
 
-  // The flags of what this session may read, waited for no longer than git and the board.
+  // The flags of what this session may read, waited for as long as a read waits for them.
   const flags = flagsForRead(memoryDir, checkout, {
-    waitMs: WAIT_MS,
     readable: new Set(files.map((f) => f.page))
   })
   // Git and the titles start together: a slow git takes nothing from the titles' time.
@@ -403,7 +402,8 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
     room -= row.length + 1
   }
   // The marks come last, in the room the entries left: no entry is dropped or cut for one.
-  const marks = checkMarks(await flags)
+  // With no row to mark, they are not waited for at all.
+  const marks = given.length > 0 ? checkMarks(await flags) : new Map<string, string>()
   given.forEach((id, i) => {
     const kinds = marks.get(id)
     const mark = ` (check: ${kinds})`
