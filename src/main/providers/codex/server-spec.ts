@@ -4,6 +4,7 @@
  *
  * The server gets no `-c` override: what Harnu chooses for a session travels in `thread/start`
  * (`thread-params.ts`), where it applies to that thread and the operator's own settings stay whole.
+ * The one thing it gets is the token of Harnu's MCP server, in its environment.
  */
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
@@ -33,6 +34,9 @@ export function codexSocketPath(dataDir: string, token: string): string {
 export const codexServerKey = (harnuSessionId: string): string =>
   `${CODEX_PROVIDER_ID}:${harnuSessionId}`
 
+/** Where Codex reads the token of Harnu's MCP server. The config names this variable, never the token. */
+export const MCP_TOKEN_ENV = 'HARNU_MCP_TOKEN'
+
 const remoteAddress = (socketPath: string): string => `unix://${socketPath}`
 
 export function codexServerSpec(o: {
@@ -40,6 +44,7 @@ export function codexServerSpec(o: {
   key: string
   cwd: string
   socketPath: string
+  mcpToken?: string
 }): ServerSpec {
   return {
     key: o.key,
@@ -47,8 +52,8 @@ export function codexServerSpec(o: {
       command: o.bin,
       args: ['app-server', '--listen', remoteAddress(o.socketPath)],
       cwd: o.cwd,
-      env: {},
-      secretEnv: []
+      env: o.mcpToken ? { [MCP_TOKEN_ENV]: o.mcpToken } : {},
+      secretEnv: o.mcpToken ? [MCP_TOKEN_ENV] : []
     },
     socketPath: o.socketPath
   }

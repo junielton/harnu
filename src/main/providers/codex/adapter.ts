@@ -63,7 +63,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   toolRestrictionExact: false,
   toolCallGate: 'none', // 'per-call' after F6
   instructionInjection: 'append', // developerInstructions, after the operator's own
-  mcpRegistration: 'none', // 'launch' after F5
+  mcpRegistration: 'launch', // for a session the operator starts, by a token of its own
   headless: false, // F9
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
   externalSessions: 'all', // also those started in a plain terminal (D-7)

@@ -6,6 +6,7 @@
  */
 import { basename } from 'node:path'
 import type { LaunchRequest, Posture } from '../../../shared/agent-adapter'
+import { MCP_TOKEN_ENV } from './server-spec'
 
 interface CodexPosture {
   approvalPolicy: 'on-request' | 'never'
@@ -35,7 +36,7 @@ export const configReadParams = (req: LaunchRequest): Record<string, unknown> =>
 })
 
 interface ConfigLayer {
-  config?: { developer_instructions?: unknown } | null
+  config?: { developer_instructions?: unknown; mcp_servers?: unknown } | null
   disabledReason?: unknown
 }
 
@@ -59,27 +60,66 @@ export function besideOwn(answer: unknown, instructions: string): string | undef
   return own.trim() ? `${own}\n\n${instructions}` : instructions
 }
 
-export function threadStartParams(req: LaunchRequest): Record<string, unknown> {
+const isTable = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * Whether the operator has no MCP server of their own under Harnu's name, from the answer to
+ * `config/read`. One with a URL would be replaced without a word, and one with a command makes Codex
+ * refuse the session. False too when nobody can say: a layer Codex left out counts, since it may be
+ * switched on when the session starts.
+ */
+export function nameIsFree(answer: unknown, name: string): boolean {
+  const { config, layers } = (answer ?? {}) as { config?: unknown; layers?: unknown }
+  if (!isTable(config) || !Array.isArray(layers) || !layers.every(isTable)) return false
+  return [config, ...layers.map((l) => (l as ConfigLayer).config ?? {})].every((c) => {
+    const servers = (c as { mcp_servers?: unknown }).mcp_servers ?? {}
+    return isTable(servers) && !Object.hasOwn(servers, name)
+  })
+}
+
+/** What a thread is opened with: `registerMcp` is false when the operator's own server has the name. */
+export type ThreadRequest = LaunchRequest & { registerMcp?: boolean }
+
+/** Keys of `config.toml` for this thread alone; each one leaves its neighbours in the table alone. */
+function threadConfig(req: ThreadRequest): Record<string, unknown> {
+  return {
+    // The stable protocol has no effort field.
+    ...(req.effort ? { model_reasoning_effort: req.effort } : {}),
+    ...(req.mcp && req.registerMcp
+      ? {
+          [`mcp_servers.${req.mcp.name}`]: {
+            url: req.mcp.url,
+            bearer_token_env_var: MCP_TOKEN_ENV
+          }
+        }
+      : {}),
+    // The commands Codex runs inherit the server's environment, and the token is in it either way.
+    ...(req.mcp ? { [`shell_environment_policy.set.${MCP_TOKEN_ENV}`]: '' } : {})
+  }
+}
+
+export function threadStartParams(req: ThreadRequest): Record<string, unknown> {
+  const config = threadConfig(req)
   return {
     cwd: req.cwd,
     ...(req.posture ? postureParams(req.posture) : {}),
     ...(req.model ? { model: req.model } : {}),
-    // The stable protocol has no effort field; `config` takes any key of config.toml.
-    ...(req.effort ? { config: { model_reasoning_effort: req.effort } } : {}),
+    ...(Object.keys(config).length ? { config } : {}),
     ...(req.instructions ? { developerInstructions: req.instructions } : {})
   }
 }
 
 /** `excludeTurns`: Harnu reads no history, and Codex marks sending the whole of it as deprecated. */
 export function threadResumeParams(
-  req: LaunchRequest & { nativeId: string }
+  req: ThreadRequest & { nativeId: string }
 ): Record<string, unknown> {
   return { threadId: req.nativeId, excludeTurns: true, ...threadStartParams(req) }
 }
 
 /** The copy has its source's turns and name; the settings are this launch's. */
 export function threadForkParams(
-  req: LaunchRequest & { fromNativeId: string }
+  req: ThreadRequest & { fromNativeId: string }
 ): Record<string, unknown> {
   return { threadId: req.fromNativeId, excludeTurns: true, ...threadStartParams(req) }
 }
