@@ -435,10 +435,10 @@ describe('any provider through the manifest', () => {
 
     // Until the provider names its session, the row id is all there is.
     expect((await ctxOf(own)).openerSessionId).toBe(s.key)
-    rekey(s.key, 'conv-42')
-    expect((await ctxOf(own)).openerSessionId).toBe('fake:conv-42')
-    rekey('conv-42', 'fake:conv-43')
-    expect((await ctxOf(own)).openerSessionId).toBe('fake:conv-43')
+    rekey(s.key, 'conv-alpha')
+    expect((await ctxOf(own)).openerSessionId).toBe('fake:conv-alpha')
+    rekey('conv-alpha', 'fake:conv-beta')
+    expect((await ctxOf(own)).openerSessionId).toBe('fake:conv-beta')
   })
 
   it("'shared' proves nothing and never names another session", async () => {
