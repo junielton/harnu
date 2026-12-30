@@ -4,8 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { request } from 'node:http'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
@@ -21,6 +21,7 @@ vi.mock('../src/main/claude-reader', async (original) => ({
 }))
 
 import { startHookServer } from '../src/main/hook-bridge'
+import { encodePathToSlug } from '../src/shared/claude-slug'
 import {
   readHandoffInjection,
   readLastInjection,
@@ -72,7 +73,22 @@ function transcript(at: string): string {
   return path
 }
 
+/**
+ * The route finds the transcript from the session id and folder (memory chapter 6), so the file a
+ * case names, and the one a fork copied beside it, go where the CLI keeps them.
+ */
+function keep(named: unknown): void {
+  const project = join(process.env.HOME!, '.claude', 'projects', encodePathToSlug(repo))
+  rmSync(project, { recursive: true, force: true })
+  mkdirSync(project, { recursive: true })
+  if (typeof named !== 'string') return
+  const source = join(dirname(named), `${SOURCE}.jsonl`)
+  if (existsSync(named)) copyFileSync(named, join(project, `${SID}.jsonl`))
+  if (existsSync(source)) copyFileSync(source, join(project, `${SOURCE}.jsonl`))
+}
+
 function post(tag: string, body: Record<string, unknown>): Promise<string> {
+  keep(body.transcript_path)
   return new Promise((resolve, reject) => {
     const data = JSON.stringify({ session_id: SID, cwd: repo, ...body })
     const req = request(

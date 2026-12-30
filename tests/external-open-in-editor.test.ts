@@ -93,6 +93,16 @@ describe('external:openInEditor', () => {
     }
   }
 
+  it('the editor is launched without HARNU_BOOT_HOOK: it is no session', async () => {
+    installed.add('code')
+    vi.stubEnv('HARNU_BOOT_HOOK', '1')
+    await openInEditor('/w/proj')
+    const { env } = spawnCalls[0].opts as { env: NodeJS.ProcessEnv }
+    expect(env.PATH).toBeDefined()
+    expect(env).not.toHaveProperty('HARNU_BOOT_HOOK')
+    vi.unstubAllEnvs()
+  })
+
   it('a GUI preset launches its own binary, falling through candidates (AC-2)', () =>
     onPlatform('linux', async () => {
       setting = { id: 'zed' }
