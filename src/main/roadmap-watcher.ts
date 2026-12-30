@@ -27,6 +27,8 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
+import { watchMemoryGate, type MemoryGate } from './mcp/memory-gate'
+import type { NotFollowed } from '../shared/memory-closed'
 import { parseCard, type RoadmapCard } from './roadmap-core'
 
 /** A retargetable roadmap watcher over one repo's `.harnu/memory/roadmap/`. */
@@ -37,6 +39,8 @@ export interface RoadmapWatcherHandle {
    * store synchronously. Safe to call repeatedly (board re-open / repo switch).
    */
   retarget(roadmapDir: string, repoKey: string): Promise<RoadmapCard[]>
+  /** Why the targeted board is closed, or null: the memory stays inside its project. */
+  closed(): NotFollowed | null
   /** The repoKey currently targeted (or null before the first retarget). */
   currentKey(): string | null
   /** Stop watching and free the chokidar instance. */
@@ -89,6 +93,13 @@ export function createRoadmapWatcher(
   let dir: string | null = null
   let key: string | null = null
   const debounce = new Map<string, NodeJS.Timeout>()
+  let gate: MemoryGate | null = null
+  let shut: NotFollowed | null = null
+  /** Which watch is the current one: a slower, older one leaves nothing behind. */
+  let turn = 0
+
+  /** Asked before a card is read; false with no board targeted. */
+  const mayRead = async (): Promise<boolean> => (await gate?.open()) === true
 
   function clearDebounce(): void {
     for (const t of debounce.values()) clearTimeout(t)
@@ -106,7 +117,9 @@ export function createRoadmapWatcher(
         const targetDir = dir
         const targetKey = key
         if (!targetDir || !targetKey) return
-        void readCardFile(targetDir, path.basename(absPath)).then((card) => {
+        void mayRead().then(async (open) => {
+          if (!open || dir !== targetDir) return
+          const card = await readCardFile(targetDir, path.basename(absPath))
           // Ignore a result that landed after a retarget (guards the stale dir).
           if (!card || dir !== targetDir || key !== targetKey) return
           send('roadmap:card:changed', { repoKey: targetKey, card })
@@ -128,55 +141,94 @@ export function createRoadmapWatcher(
     }
   }
 
+  /** Reads the board and watches it; nothing is left of one that closed on the way. */
+  async function watch(roadmapDir: string, repoKey: string): Promise<RoadmapCard[]> {
+    await closeWatcher()
+    const mine = ++turn
+    const cards = await scanRoadmapDir(roadmapDir)
+    if (mine !== turn || !(await mayRead()) || mine !== turn) return []
+
+    const w = chokidar.watch(roadmapDir, {
+      ignoreInitial: true,
+      persistent: true,
+      depth: 0,
+      followSymlinks: false,
+      ignorePermissionErrors: true,
+      // A card file is written atomically (temp+rename) by our IPC; the debounce
+      // coalesces the resulting add/change so the renderer sees one update.
+      awaitWriteFinish: { stabilityThreshold: 60, pollInterval: 20 },
+      ignored: (p: string, stats?: { isDirectory(): boolean }) => {
+        if (path.resolve(p) === path.resolve(roadmapDir)) return false // the root dir
+        if (stats?.isDirectory()) return true // one level only — no nested dirs
+        return !isCardFile(p)
+      }
+    })
+    watcher = w
+
+    w.on('add', (p) => {
+      if (dir !== roadmapDir || key !== repoKey) return
+      void mayRead().then(async (open) => {
+        if (!open || dir !== roadmapDir) return
+        const card = await readCardFile(roadmapDir, path.basename(p))
+        if (card && dir === roadmapDir && key === repoKey) {
+          send('roadmap:card:added', { repoKey, card })
+        }
+      })
+    })
+    w.on('change', (p) => {
+      if (dir !== roadmapDir || key !== repoKey) return
+      scheduleCardEmit(p)
+    })
+    w.on('unlink', (p) => {
+      if (dir !== roadmapDir || key !== repoKey) return
+      send('roadmap:card:removed', { repoKey, slug: path.basename(p).replace(/\.md$/, '') })
+    })
+    w.on('error', () => {
+      /* a watcher error must never crash main; the board still has its seed scan */
+    })
+
+    return cards
+  }
+
   return {
     currentKey: () => key,
+    closed: () => shut,
 
     async retarget(roadmapDir: string, repoKey: string): Promise<RoadmapCard[]> {
+      gate?.stop()
+      gate = null
+      shut = null
+      turn++
       await closeWatcher()
       dir = roadmapDir
       key = repoKey
-      const cards = await scanRoadmapDir(roadmapDir)
-
-      const w = chokidar.watch(roadmapDir, {
-        ignoreInitial: true,
-        persistent: true,
-        depth: 0,
-        followSymlinks: false,
-        ignorePermissionErrors: true,
-        // A card file is written atomically (temp+rename) by our IPC; the debounce
-        // coalesces the resulting add/change so the renderer sees one update.
-        awaitWriteFinish: { stabilityThreshold: 60, pollInterval: 20 },
-        ignored: (p: string, stats?: { isDirectory(): boolean }) => {
-          if (path.resolve(p) === path.resolve(roadmapDir)) return false // the root dir
-          if (stats?.isDirectory()) return true // one level only — no nested dirs
-          return !isCardFile(p)
+      const mine = watchMemoryGate(path.dirname(roadmapDir), {
+        closed: (why) => {
+          if (gate !== mine) return
+          shut = why
+          turn++
+          void closeWatcher()
+          send('roadmap:memory', { repoKey, closed: why, cards: [] })
+        },
+        reopened: () => {
+          if (gate !== mine) return
+          shut = null
+          void watch(roadmapDir, repoKey).then((cards) => {
+            if (gate === mine && !shut) {
+              send('roadmap:memory', { repoKey, closed: null, cards })
+            }
+          })
         }
       })
-      watcher = w
-
-      w.on('add', (p) => {
-        if (dir !== roadmapDir || key !== repoKey) return
-        void readCardFile(roadmapDir, path.basename(p)).then((card) => {
-          if (card && dir === roadmapDir && key === repoKey) {
-            send('roadmap:card:added', { repoKey, card })
-          }
-        })
-      })
-      w.on('change', (p) => {
-        if (dir !== roadmapDir || key !== repoKey) return
-        scheduleCardEmit(p)
-      })
-      w.on('unlink', (p) => {
-        if (dir !== roadmapDir || key !== repoKey) return
-        send('roadmap:card:removed', { repoKey, slug: path.basename(p).replace(/\.md$/, '') })
-      })
-      w.on('error', () => {
-        /* a watcher error must never crash main; the board still has its seed scan */
-      })
-
-      return cards
+      gate = mine
+      return (await mine.open()) ? watch(roadmapDir, repoKey) : []
     },
 
-    close: closeWatcher
+    async close(): Promise<void> {
+      gate?.stop()
+      gate = null
+      turn++
+      await closeWatcher()
+    }
   }
 }
