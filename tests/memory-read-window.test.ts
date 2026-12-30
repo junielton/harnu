@@ -28,6 +28,8 @@ import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { buildPlanInput } from '../src/main/mcp/plan-input'
 import { planToolCall } from '../src/main/mcp/plan-tool-call'
 import { appendMemoryEntry, readMemoryPage } from '../src/main/mcp/memory-store'
+import { windowLineOf } from '../src/main/mcp/memory-window-core'
+import { markPageSuperseded } from '../src/main/mcp/memory-pages-core'
 import { realTmpdir } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
@@ -65,6 +67,7 @@ interface Answer {
   truncated: boolean
   column?: number
   nextColumn?: number
+  note?: string
 }
 
 async function read(folder: string, extra: Record<string, unknown>): Promise<Answer> {
@@ -371,5 +374,95 @@ describe('memory_read windows (safe store S-6)', () => {
       // Forwards, the front matter was read before the mark; backwards, after it.
       expect(walked).toBe(back ? after : before)
     }
+  })
+
+  it('a card read in part says to read it whole before replacing its body', async () => {
+    const folder = path.join(root, 'card-note')
+    const lines = '- a criterion line of an invented card\n'.repeat(380)
+    const card = `---\nid: T1\ntitle: c\nstatus: ready\n---\n\n${lines}\n## Evidence\n\nlast\n`
+    await writePage(folder, 'roadmap/T1-c', card)
+    await writePage(folder, 'learning/long', card)
+
+    const part = await read(folder, { page: 'roadmap/T1-c' })
+    expect(part.truncated).toBe(true)
+    expect(part.note).toMatch(/replaceBody/)
+    expect(part.note).toMatch(/nextLine/)
+    expect(part.note).toMatch(/max_chars 64000/)
+    // Any part of a card carries it, the last one too.
+    const last = await read(folder, { page: 'roadmap/T1-c', from_line: part.nextLine })
+    expect(last).toMatchObject({ nextLine: null, note: part.note })
+    // A whole card, and a part of another page, do not.
+    const whole = await read(folder, { page: 'roadmap/T1-c', max_chars: MOST_CHARS })
+    expect(whole).toMatchObject({ truncated: false, content: card })
+    expect(whole).not.toHaveProperty('note')
+    expect(await read(folder, { page: 'learning/long' })).not.toHaveProperty('note')
+
+    // The two verbs say it where a session decides.
+    const says = (name: string): string => MCP_TOOLS.find((t) => t.name === name)!.description
+    expect(says('update_card')).toMatch(/whole card[^.]*nextLine[^.]*max_chars: 64000/)
+    expect(says('memory_read')).toMatch(/a few lines above its line number/)
+  })
+
+  it('a file line is turned into the window line that holds it', async () => {
+    const folder = path.join(root, 'file-lines')
+    const page = 'pages/gotcha-old'
+    const plain = [
+      '---',
+      'id: e-0000000a',
+      'kind: gotcha',
+      'title: Old',
+      'valid_from: 2026-01-01',
+      'author: agent',
+      '---',
+      '',
+      'first line',
+      'the needle sits here',
+      'last line',
+      ''
+    ]
+    // Saved by an editor with CRLF and a byte order mark too.
+    for (const saved of [plain.join('\n'), `\uFEFF${plain.join('\r\n')}`]) {
+      const marked = markPageSuperseded(saved, 'e-0000000b', new Set())!
+      await writePage(folder, page, marked)
+      const inFile = marked.split('\n').findIndex((l) => l.startsWith('the needle')) + 1
+      const line = windowLineOf(page, marked, inFile)
+      expect(line).toBe(inFile - 1)
+      const got = await read(folder, { page, from_line: line })
+      expect(got.content.startsWith('the needle')).toBe(true)
+      expect(got.totalLines).toBe(linesOf(saved).length)
+      // Above the mark nothing moves, and the mark shares the line it follows.
+      const mark = marked.split('\n').findIndex((l) => l.startsWith('superseded_by:')) + 1
+      expect(windowLineOf(page, marked, 2)).toBe(2)
+      expect(windowLineOf(page, marked, mark)).toBe(mark - 1)
+      // Any other page counts the file's lines.
+      expect(windowLineOf('roadmap/T1-c', marked, inFile)).toBe(inFile)
+    }
+  })
+
+  it('a backward part never cuts a surrogate pair', async () => {
+    const folder = path.join(root, 'pairs')
+    // One letter, then pairs: 500 characters back from the end lands inside one.
+    await writePage(folder, 'learning/pairs', `a${'🧪'.repeat(600)}\n`)
+    const got = await read(folder, { page: 'learning/pairs', before_line: 2, max_chars: 500 })
+    expect(got.content.startsWith('🧪')).toBe(true)
+    expect(got.column).toBeGreaterThan(1)
+  })
+
+  it('a window is never smaller than 500 characters, whatever is asked', async () => {
+    const folder = path.join(root, 'small')
+    await writePage(folder, 'learning/tens', '123456789\n'.repeat(200))
+    const got = await read(folder, { page: 'learning/tens', max_chars: 1 })
+    expect(got.content.length).toBe(500)
+  })
+
+  it('with no whole entry in reach, decisions keeps its last lines', async () => {
+    const folder = path.join(root, 'no-whole-entry')
+    const stamp = '> provenance: author=agent · at=2026-01-01\n'
+    const huge = 'one line of a very long hand entry\n'.repeat(600)
+    const note = 'A note typed by hand after the last entry.\n'
+    await writePage(folder, 'decisions', `# Decisions\n\n${huge}${stamp}${note}`)
+    const got = await read(folder, { page: 'decisions' })
+    expect(got.content.length).toBeGreaterThan(11_000)
+    expect(got.content.endsWith(`${stamp}${note}`)).toBe(true)
   })
 })
