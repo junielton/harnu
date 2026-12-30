@@ -457,6 +457,13 @@ describe('a default written beside code that reads a secret', () => {
 })
 
 describe('a default in prose, and one the wide mask uncovers', () => {
+  it.each(['test', 'root', 'dummy'])("keeps the stand-in %s as a getter's default", (word) => {
+    for (const line of [
+      `'${password}' => env('DB_${PASSWORD}', '${word}'),`,
+      `${password} = os.getenv("DB_${PASSWORD}", "${word}")`
+    ])
+      expect(maskCapture(line)).toBe(line)
+  })
   it.each([
     'see `collapseToken` or `collapseResolvedTokens` for both',
     'the `auth` or `disconnected` states',
