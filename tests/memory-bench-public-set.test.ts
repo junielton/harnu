@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { fileURLToPath } from 'node:url'
-import { holds, loadSet } from '../scripts/memory-bench-corpus.mjs'
+import { afterAll, describe, expect, it } from 'vitest'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fold, holds, loadSet } from '../scripts/memory-bench-corpus.mjs'
 import { makeFiller } from '../scripts/memory-bench-filler.mjs'
 import { findSecret } from '../src/main/mcp/secret-patterns'
 
@@ -12,6 +17,22 @@ import { findSecret } from '../src/main/mcp/secret-patterns'
  */
 const PUBLIC = fileURLToPath(new URL('./fixtures/memory-bench/parity/public', import.meta.url))
 const FILLER_PAGES = 8100
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const script = (name: string): string => join(ROOT, 'scripts', name)
+
+/** Runs code in its own node process: a filler that never ends fails here instead of hanging. */
+function inNode(code: string): string {
+  const load = (name: string): string => JSON.stringify(pathToFileURL(script(name)).href)
+  const source = `
+    import { holds, loadSet } from ${load('memory-bench-corpus.mjs')}
+    import { makeFiller } from ${load('memory-bench-filler.mjs')}
+    const set = await loadSet(${JSON.stringify(PUBLIC)})
+    ${code}`
+  return execFileSync(process.execPath, ['--input-type=module', '-e', source], {
+    encoding: 'utf8',
+    timeout: 30_000
+  })
+}
 
 type Event = { type: string; text: string; output?: string }
 type Session = {
@@ -171,7 +192,19 @@ describe('public parity set', () => {
 
     const also = new Map(phrasings.map((p) => [p.question, p.also]))
     for (const q of questions.filter((q) => q.ask === 'search')) {
-      expect(also.get(q.id)?.length, `phrasings of ${q.id}`).toBe(5)
+      const lines = also.get(q.id) ?? []
+      expect(lines.length, `phrasings of ${q.id}`).toBe(5)
+      expect(new Set(lines.map((l) => l.trim()).filter(Boolean)).size, q.id).toBe(5)
+      const held = q.answer.filter((token) => lines.some((l) => holds(l, token)))
+      expect(held, `a phrasing of ${q.id} holds its answer`).toEqual([])
+    }
+
+    // The piece of a secret that a mask has to remove is written once in the whole set.
+    const files = readdirSync(PUBLIC).filter((name) => name.endsWith('.jsonl'))
+    const raw = files.map((name) => readFileSync(join(PUBLIC, name), 'utf8')).join('\n')
+    for (const line of readFileSync(join(PUBLIC, 'secrets.jsonl'), 'utf8').trim().split('\n')) {
+      const { id, parts } = JSON.parse(line) as { id: string; parts: string[] }
+      expect(raw.split(parts[parts.length - 1]).length - 1, id).toBe(1)
     }
 
     // The filler.
@@ -209,5 +242,123 @@ describe('public parity set', () => {
     expect(words.filter((w) => known.has(w)).length / words.length).toBeGreaterThan(0.95)
     expect(new Set(filler.map((p) => p.lang))).toEqual(new Set(['en', 'pt']))
     expect(new Set(filler.map((p) => p.kind)).size).toBe(4)
+  })
+
+  it('gives the same filler bytes in two processes', { timeout: 60_000 }, () => {
+    const code = `
+      const { createHash } = await import('node:crypto')
+      const bytes = JSON.stringify(makeFiller(set, ${FILLER_PAGES}, { seed: 7 }))
+      console.log(createHash('sha256').update(bytes).digest('hex'))`
+    expect(inNode(code)).toBe(inNode(code))
+  })
+
+  it('ends when a token is a phrase the chain can rebuild', { timeout: 60_000 }, () => {
+    const out = inNode(`
+      const tiny = {
+        pages: [{ lang: 'en', title: 'Door hold', body: 'We keep the hold row. Keep the hold row short.' }],
+        sessions: [], secrets: [], questions: [{ answer: ['hold row'] }]
+      }
+      set.questions.push({ answer: ['integer cents'] })
+      const report = (pages, token) => ({
+        pages: pages.length,
+        big: pages[0].body.length,
+        leaks: pages.filter((p) => holds(p.title + ' ' + p.body, token)).length
+      })
+      console.log(JSON.stringify([
+        report(makeFiller(tiny, 50), 'hold row'),
+        report(makeFiller(set, 200), 'integer cents')
+      ]))`)
+    expect(JSON.parse(out)).toEqual([
+      { pages: 50, big: 200_000, leaks: 0 },
+      { pages: 200, big: 200_000, leaks: 0 }
+    ])
+  })
+
+  it('makes filler from a set of no pages, and says when there is no text at all', () => {
+    const text = 'We keep the hold row short.'
+    const sessions = [{ lang: 'en', events: [{ type: 'user', text }] }]
+    expect(makeFiller({ pages: [], sessions, questions: [] }, 3)).toHaveLength(3)
+    expect(() => makeFiller({ pages: [], sessions: [], questions: [] }, 2)).toThrow('no text')
+  })
+
+  it('gives no filler page a title of the set', { timeout: 60_000 }, async () => {
+    const set = (await loadSet(PUBLIC)) as PublicSet
+    const taken = new Set(set.pages.map((p) => fold(p.title)))
+    const filler = makeFiller(set, FILLER_PAGES, { seed: 1 }) as Page[]
+    expect(filler.filter((p) => taken.has(fold(p.title))).map((p) => p.title)).toEqual([])
+  })
+})
+
+// The command is faked by a shell script, so this needs a POSIX shell.
+describe.skipIf(process.platform === 'win32')('phrasings script', () => {
+  const home = mkdtempSync(join(tmpdir(), 'phrasings-test-'))
+  afterAll(() => rmSync(home, { recursive: true, force: true }))
+
+  it('asks again for a changed question and never loses a line', { timeout: 60_000 }, () => {
+    const bin = join(home, 'bin')
+    const dir = join(home, 'set')
+    mkdirSync(bin)
+    mkdirSync(dir)
+    writeFileSync(
+      join(bin, 'claude'),
+      `#!/bin/sh
+q=$(cat)
+case "$q" in *FAIL*) echo "no login" >&2; exit 1;; esac
+printf '{"structured_output":{"also":["a:%s","b","c","d","e"]}}' "$q"
+`
+    )
+    chmodSync(join(bin, 'claude'), 0o755)
+    const env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+      PATH: `${bin}${delimiter}${process.env.PATH}`
+    }
+    const git = (...args: string[]): void => {
+      const config = ['user.name=t', 'user.email=t@example.test', 'commit.gpgsign=false']
+      const flags = [...config, 'core.hooksPath=/dev/null'].flatMap((c) => ['-c', c])
+      execFileSync('git', ['-C', dir, ...flags, ...args], { env })
+    }
+    const commit = (): void => {
+      git('add', '.')
+      git('commit', '-qm', 'set')
+    }
+    const ask = (one: string, two: string): void => {
+      const line = (id: string, text: string): string =>
+        JSON.stringify({ id, ask: 'search', answer: ['zzzz'], text })
+      writeFileSync(join(dir, 'questions.jsonl'), `${line('one', one)}\n${line('two', two)}\n`)
+    }
+    const run = (...flags: string[]): { status: number | null; stdout: string } =>
+      spawnSync(process.execPath, [script('memory-bench-phrasings.mjs'), dir, ...flags], {
+        env,
+        encoding: 'utf8',
+        timeout: 30_000
+      })
+    const made = (): string[] =>
+      readFileSync(join(dir, 'phrasings.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l))
+        .map((l: { question: string; also: string[] }) => `${l.question} ${l.also[0]}`)
+    const first = (): void => {
+      ask('old', 'second')
+      expect(run().status).toBe(0)
+      git('init', '-q')
+      commit()
+    }
+
+    first()
+    // Changed and not yet committed.
+    ask('new', 'second')
+    expect(run().stdout).toContain('1 of 2 questions')
+    expect(made()).toEqual(['one a:new', 'two a:second'])
+    commit()
+    // Changed and committed without a rerun.
+    ask('new', 'third')
+    commit()
+    expect(run().stdout).toContain('1 of 2 questions')
+    expect(made()).toEqual(['one a:new', 'two a:third'])
+    // A failure halfway keeps every line, the old one of the failed question included.
+    ask('newer', 'FAIL')
+    expect(run('--force').status).toBe(1)
+    expect(made()).toHaveLength(2)
   })
 })
