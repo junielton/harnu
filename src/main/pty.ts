@@ -70,6 +70,7 @@ import {
   talkNotice,
   talkReadOnlyText,
   terminalArgv,
+  withRealFolder,
   type BotReady,
   type BotRefusal,
   type BotStart
@@ -2431,7 +2432,10 @@ async function createPtyUnguarded(
   let botRuns = bot && 'args' in bot && !noClaude ? bot.ready : undefined
   let pty: ReturnType<typeof spawn>
   try {
-    if (botRuns) spawnOpts = { ...spawnOpts, cwd: await enterFolder(botRuns) }
+    if (botRuns) {
+      spawnOpts = { ...spawnOpts, cwd: await enterFolder(botRuns) }
+      ;[runCommand, runArgs] = withRealFolder(botRuns, runCommand, runArgs)
+    }
     pty = await open()
   } catch (e) {
     if (!botRuns) throw e
