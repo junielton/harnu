@@ -160,6 +160,29 @@ const tallestBarPx = computed(() =>
   Math.max(CHART_H, ...rows.value.map((r) => (r.weeklyReset ? weeklyStackPx(r) : barH(r))))
 )
 
+/**
+ * Room reserved above the tallest bar for its total, and below the zero line for the day
+ * labels. Both sit outside the scale, so a label never takes height from a bar. Rotated labels
+ * need more: a total up to `$12,345`, and a day label turned by 55°.
+ */
+const TOTAL_ROOM_PX = 24
+const TOTAL_ROOM_ROTATED_PX = 54
+const DAY_LABEL_ROOM_PX = 24
+const DAY_LABEL_ROOM_ROTATED_PX = 40
+const totalRoomPx = computed(() => (rotate.value ? TOTAL_ROOM_ROTATED_PX : TOTAL_ROOM_PX))
+const dayLabelRoomPx = computed(() =>
+  rotate.value ? DAY_LABEL_ROOM_ROTATED_PX : DAY_LABEL_ROOM_PX
+)
+
+/** Height of the scrolled row: the room for the totals, the tallest bar and the day labels. */
+const plotHeightPx = computed(() => totalRoomPx.value + tallestBarPx.value + dayLabelRoomPx.value)
+
+const GRID_FRACTIONS = [0.25, 0.5, 0.75, 1]
+/** Distance of a gridline (and its axis label) from the bottom of the scrolled row. */
+function gridBottomPx(fraction: number): number {
+  return fraction * CHART_H + dayLabelRoomPx.value
+}
+
 function segTitle(row: StackedBarRow, seg: StackSegment): string {
   if (props.metric === 'tokens') {
     const label = seg.tokenType ? tokenTypeLabel(seg.tokenType) : seg.model
@@ -243,119 +266,147 @@ function gridLabel(fraction: number): string {
       </div>
     </div>
 
-    <!-- overflow-y-hidden is deliberate, not decorative: setting only
-         overflow-x makes the browser compute overflow-y as `auto` too (CSS
-         overflow spec quirk), which surfaced as a stray NATIVE vertical
-         scrollbar on this card in live use (T47 P6 S2 fix round) — the
-         chart's height is fixed (CHART_H), it never needs to scroll
-         vertically. `scrollable` applies the themed thin/hover thumb instead
-         of the native white one for the horizontal scroll that DOES apply. -->
-    <div class="scrollable overflow-x-auto overflow-y-hidden pb-1">
+    <!-- The y axis stays put while the columns scroll: the gridlines sit behind the
+         scroll box and the labels in a gutter beside it. Both are top-aligned and as
+         tall as the scrolled row, so a horizontal scrollbar never shifts them. -->
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
       <div
-        class="relative flex items-end gap-2.5 pt-5"
-        :style="{ height: tallestBarPx + 40 + 'px', minWidth: '100%' }"
+        class="pointer-events-none relative col-start-1 row-start-1"
+        :style="{ height: plotHeightPx + 'px' }"
       >
         <div
-          v-for="f in [0.25, 0.5, 0.75, 1]"
+          v-for="f in GRID_FRACTIONS"
           :key="f"
-          class="pointer-events-none absolute left-0 right-0 border-t border-dashed border-border-2"
-          :style="{ bottom: f * CHART_H + 20 + 'px' }"
-        >
-          <span
-            class="absolute right-0.5 bg-surface pl-1 text-[10px] text-text-4"
-            style="top: -14px"
-          >
-            {{ gridLabel(f) }}
-          </span>
-        </div>
+          data-testid="chart-gridline"
+          class="absolute inset-x-0 border-t border-dashed border-border-2"
+          :style="{ bottom: gridBottomPx(f) + 'px' }"
+        />
+      </div>
 
+      <!-- overflow-y-hidden is deliberate, not decorative: setting only
+           overflow-x makes the browser compute overflow-y as `auto` too (CSS
+           overflow spec quirk), which surfaced as a stray NATIVE vertical
+           scrollbar on this card in live use (T47 P6 S2 fix round) — the
+           chart's height is fixed (CHART_H), it never needs to scroll
+           vertically. `scrollable` applies the themed thin/hover thumb instead
+           of the native white one for the horizontal scroll that DOES apply. -->
+      <div class="scrollable col-start-1 row-start-1 overflow-x-auto overflow-y-hidden pb-1">
         <div
-          v-for="row in rows"
-          :key="row.day"
-          class="relative flex h-full min-w-[34px] flex-1 flex-col items-center justify-end"
-          :class="{ 'ring-2 ring-accent rounded-sm': row.day === highlightedDay }"
+          class="relative flex items-end gap-2.5 pt-0.5"
+          :style="{ height: plotHeightPx + 'px', minWidth: '100%' }"
         >
-          <!-- Weekly-reset day: pre-reset (closed window) and post-reset (new
-               window) stacked in one column — pre at the base, post on top,
-               each threshold-colored by its OWN value with its own `%` label
-               inside the segment (above it when too short). No summed total:
-               the two are different quota windows, so the column is allowed to
-               pass the 100% line. -->
           <div
-            v-if="row.weeklyReset"
-            class="flex w-3/5 min-w-[20px] max-w-[42px] flex-col overflow-visible rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
+            v-for="row in rows"
+            :key="row.day"
+            class="relative flex h-full min-w-[34px] flex-1 flex-col items-center justify-end"
+            :class="{ 'ring-2 ring-accent rounded-sm': row.day === highlightedDay }"
           >
+            <!-- Weekly-reset day: pre-reset (closed window) and post-reset (new
+                 window) stacked in one column — pre at the base, post on top,
+                 each threshold-colored by its OWN value with its own `%` label
+                 inside the segment (above it when too short). No summed total:
+                 the two are different quota windows, so the column is allowed to
+                 pass the 100% line. -->
             <div
-              class="relative w-full rounded-t border-b-2 border-surface"
-              :style="{
-                height: weeklyBarPx(row.weeklyReset.postPct) + 'px',
-                background: pctThresholdColor(row.weeklyReset.postPct)
-              }"
-              :title="weeklyBarTitle(row, 'post')"
-            >
-              <span
-                class="absolute left-0 right-0 text-center whitespace-nowrap tabular-nums text-[10px] font-bold leading-none"
-                :class="
-                  labelFitsInside(row.weeklyReset.postPct)
-                    ? 'chart-fill-label top-[3px]'
-                    : 'text-text-2 bottom-full mb-0.5'
-                "
-              >
-                {{ Math.round(row.weeklyReset.postPct) }}%
-              </span>
-            </div>
-            <div
-              class="relative w-full"
-              :style="{
-                height: weeklyBarPx(row.weeklyReset.prePct) + 'px',
-                background: pctThresholdColor(row.weeklyReset.prePct)
-              }"
-              :title="weeklyBarTitle(row, 'pre')"
-            >
-              <span
-                class="absolute left-0 right-0 text-center whitespace-nowrap tabular-nums text-[10px] font-bold leading-none"
-                :class="
-                  labelFitsInside(row.weeklyReset.prePct)
-                    ? 'chart-fill-label top-[3px]'
-                    : 'text-text-2 bottom-full mb-0.5'
-                "
-              >
-                {{ Math.round(row.weeklyReset.prePct) }}%
-              </span>
-            </div>
-          </div>
-
-          <template v-else>
-            <div
-              class="mb-1 whitespace-nowrap tabular-nums text-[11px] font-bold text-text-2"
-              :class="rotate ? 'origin-bottom -rotate-90 mb-4' : ''"
-            >
-              {{ totalLabel(row) }}
-            </div>
-            <div
-              class="flex w-3/5 min-w-[20px] max-w-[42px] flex-col-reverse overflow-hidden rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
-              :style="{ height: barH(row) + 'px' }"
+              v-if="row.weeklyReset"
+              data-testid="chart-bar"
+              class="flex w-3/5 min-w-[20px] max-w-[42px] shrink-0 flex-col overflow-visible rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
             >
               <div
-                v-for="seg in row.segments"
-                :key="seg.model"
-                class="w-full border-b-2 border-surface last:border-b-0"
-                :style="{ height: segH(row, seg) + 'px', background: seg.color }"
-                :title="segTitle(row, seg)"
-              />
+                class="relative w-full rounded-t border-b-2 border-surface"
+                :style="{
+                  height: weeklyBarPx(row.weeklyReset.postPct) + 'px',
+                  background: pctThresholdColor(row.weeklyReset.postPct)
+                }"
+                :title="weeklyBarTitle(row, 'post')"
+              >
+                <span
+                  class="absolute left-0 right-0 text-center whitespace-nowrap tabular-nums text-[10px] font-bold leading-none"
+                  :class="
+                    labelFitsInside(row.weeklyReset.postPct)
+                      ? 'chart-fill-label top-[3px]'
+                      : 'text-text-2 bottom-full mb-0.5'
+                  "
+                >
+                  {{ Math.round(row.weeklyReset.postPct) }}%
+                </span>
+              </div>
+              <div
+                class="relative w-full"
+                :style="{
+                  height: weeklyBarPx(row.weeklyReset.prePct) + 'px',
+                  background: pctThresholdColor(row.weeklyReset.prePct)
+                }"
+                :title="weeklyBarTitle(row, 'pre')"
+              >
+                <span
+                  class="absolute left-0 right-0 text-center whitespace-nowrap tabular-nums text-[10px] font-bold leading-none"
+                  :class="
+                    labelFitsInside(row.weeklyReset.prePct)
+                      ? 'chart-fill-label top-[3px]'
+                      : 'text-text-2 bottom-full mb-0.5'
+                  "
+                >
+                  {{ Math.round(row.weeklyReset.prePct) }}%
+                </span>
+              </div>
             </div>
-          </template>
 
-          <div
-            class="mt-2 whitespace-nowrap text-[10.5px] text-text-3"
-            :class="[
-              row.isToday ? 'font-bold text-accent' : '',
-              rotate ? 'origin-top -rotate-[55deg] translate-x-[-6px] mt-3.5' : ''
-            ]"
-          >
-            {{ row.day.slice(5) }}
+            <template v-else>
+              <div
+                class="mb-1 shrink-0 whitespace-nowrap tabular-nums text-[11px] font-bold text-text-2"
+                :class="rotate ? 'rotate-180 [writing-mode:vertical-rl]' : ''"
+              >
+                {{ totalLabel(row) }}
+              </div>
+              <div
+                data-testid="chart-bar"
+                class="flex w-3/5 min-w-[20px] max-w-[42px] shrink-0 flex-col-reverse overflow-hidden rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
+                :style="{ height: barH(row) + 'px' }"
+              >
+                <div
+                  v-for="seg in row.segments"
+                  :key="seg.model"
+                  class="w-full border-b-2 border-surface last:border-b-0"
+                  :style="{ height: segH(row, seg) + 'px', background: seg.color }"
+                  :title="segTitle(row, seg)"
+                />
+              </div>
+            </template>
+
+            <div
+              data-testid="chart-day-label"
+              class="shrink-0"
+              :style="{ height: dayLabelRoomPx + 'px' }"
+            >
+              <div
+                class="mt-2 whitespace-nowrap text-[10.5px] text-text-3"
+                :class="[
+                  row.isToday ? 'font-bold text-accent' : '',
+                  rotate ? 'origin-top -rotate-[55deg] translate-x-[-6px] mt-3.5' : ''
+                ]"
+              >
+                {{ row.day.slice(5) }}
+              </div>
+            </div>
           </div>
         </div>
+      </div>
+
+      <!-- Labels share one grid cell, so the gutter is as wide as the widest label. -->
+      <div
+        class="col-start-2 row-start-1 grid justify-items-end"
+        :style="{ height: plotHeightPx + 'px' }"
+      >
+        <span
+          v-for="f in GRID_FRACTIONS"
+          :key="f"
+          data-testid="chart-axis-label"
+          class="col-start-1 row-start-1 translate-y-1/2 self-end text-[10px] text-text-4"
+          :style="{ marginBottom: gridBottomPx(f) + 'px' }"
+        >
+          {{ gridLabel(f) }}
+        </span>
       </div>
     </div>
 
