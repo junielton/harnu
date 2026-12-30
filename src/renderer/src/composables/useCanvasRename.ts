@@ -78,7 +78,8 @@ const TYPED_AT_SLACK = 0.02
 
 const NODE_LOOK =
   'absolute rounded border border-accent-line bg-surface px-1 text-center text-[12px] text-text outline-none'
-const PILL_LOOK = 'absolute rounded-full border bg-bg text-center outline-none'
+// `no-default-ring`: the app's focus ring would square the corners, and the border is the ring.
+const PILL_LOOK = 'no-default-ring absolute rounded-full border bg-bg text-center outline-none'
 const PILL_TONE: Record<string, string> = {
   default: 'border-accent text-accent',
   green: 'border-green text-green',

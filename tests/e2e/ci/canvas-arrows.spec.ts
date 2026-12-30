@@ -541,6 +541,13 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect(box.height).toBeCloseTo(24, 0)
       expect(await input.evaluate((el) => getComputedStyle(el).fontSize)).toBe('11px')
       await expect(input).toHaveAttribute('maxlength', '2000')
+      // A round pill with one ring, its own border.
+      const shape = await input.evaluate((el) => {
+        const css = getComputedStyle(el)
+        return { radius: parseFloat(css.borderTopLeftRadius), outline: css.outlineStyle }
+      })
+      expect(shape.radius).toBeGreaterThanOrEqual(12)
+      expect(shape.outline).toBe('none')
       // The pill under it is not seen twice.
       await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] .x6-edge-label')).toBeHidden()
     })
