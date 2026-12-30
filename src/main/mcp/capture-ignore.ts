@@ -336,10 +336,10 @@ function namedBy(command: string, windows: boolean): Named {
     takeParts(read.parts, depth, !known)
     if (known) takeParts(known, DEPTH, true)
     const toShell = runsText(read.parts)
-    // Inside quotes the shell keeps the `\` of a `\n`, which a `printf` then reads.
+    // Inside quotes the shell keeps a `\`: of a `\n` a `printf` reads, or of a Windows path.
     for (const [, a, b] of text.matchAll(QUOTED)) {
       const quoted = a ?? b ?? ''
-      if (/\\[ntr]/.test(quoted)) mention(quoted, toShell)
+      if (/\\[ntr]/.test(quoted) || (windows && /\s/.test(quoted))) mention(quoted, toShell)
     }
     for (const body of read.text) {
       if (toShell && depth < DEPTH) takeText(body, depth + 1)

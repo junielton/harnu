@@ -968,6 +968,7 @@ describe('a listed name whose role is not known', () => {
   it('leaves out a quoted text handed to a shell or to a reader of files', () => {
     for (const command of [
       'concurrently "cat ledger.txt" "npm start"',
+      'concurrently "git show HEAD:ledger.txt"',
       'printf "cat ledger.txt\\n" | ssh host',
       "env -S 'git show HEAD:ledger.txt'",
       'bash <<< "git show HEAD:ledger.txt"',
@@ -1086,9 +1087,22 @@ describe('a listed name in an output', () => {
       shown(rules, 'git diff --stat', line)
       return performance.now() - from
     }
-    const small = timed(10_000)
-    const large = timed(100_000)
+    const best = (length: number): number => Math.min(timed(length), timed(length), timed(length))
+    const small = best(10_000)
+    const large = best(100_000)
     expect(rules.steps()).toBeGreaterThan(1_000)
-    expect(large).toBeLessThan(Math.max(500, small * 40))
+    expect(large).toBeLessThan((small + 5) * 40)
   })
+})
+
+it('reads a quoted Windows path handed to a shell', () => {
+  const rules = createCaptureIgnore('vault-data\n', {
+    roots: ['C:/work/proj'],
+    home: 'C:/Users/u',
+    caseless: true,
+    platform: 'win32',
+    isDir: () => false
+  })
+  expect(rules.command('cmd //c "type vault-data\\x"', 'C:/work/proj')).toBe('out')
+  expect(rules.command('tool "open vault-data\\x now"', 'C:/work/proj')).toBe('no-output')
 })
