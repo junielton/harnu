@@ -845,11 +845,27 @@ describe('identifiers in a first line', () => {
     ['S-2 of chapter 6: executor report recorded', 'S-4 of chapter 6: executor report recorded'],
     ['Retention for chapter 2 agreed', 'Retention for release 2 agreed'],
     ["Chapter 2's retention rule agreed", "Chapter 3's retention rule agreed"],
+    ['Wave A: sidebar rows delivered', 'Wave B: sidebar rows delivered'],
+    ['Phase II of the sidebar rework', 'Phase III of the sidebar rework'],
+    ['Phase I of the sidebar rework', 'Phase II of the sidebar rework'],
+    ['Phase I delivered on main', 'Phase IV delivered on main'],
     // Fewer than two words of four letters say nothing.
     ['Decision', 'Decision'],
     ['Update the UI', 'Update the UI']
   ])('%s / %s is not one subject', async (a, b) => {
     expect(await pairOf(a, b)).toBe(0)
+  })
+
+  it.each(
+    (
+      'second seconds minute minutes hour hours day days week weeks month months year years ' +
+      'byte bytes character characters word words line lines page pages entries items times ' +
+      'percent pixels'
+    ).split(' ')
+  )('5 %s against 30 is one subject', async (unit) => {
+    const line = (n: number): string => `Upload retry waits ${n} ${unit} between tries`
+
+    expect(await pairOf(line(5), line(30))).toBe(2)
   })
 
   it.each([
@@ -871,7 +887,12 @@ describe('identifiers in a first line', () => {
     // One line names everything the other does, and one thing more.
     ['Retry budget for BUG-12 uploads, see PR #44', 'Retry budget for BUG-12 uploads'],
     // The word beside a shared number still counts as a word.
-    ['Chapter 2: sidebar focus restored', 'Chapter 2: sidebar focus moves left']
+    ['Chapter 2: sidebar focus restored', 'Chapter 2: sidebar focus moves left'],
+    // The pronoun, an article that opens a line or a clause, and an acronym are not names.
+    ['Toast stays until I close the panel', 'Toast stays until the panel closes, see BUG-12'],
+    ['A toast on save stays quiet', 'Toast on save stays quiet, see BUG-12'],
+    ['Decision: A toast on save stays quiet', 'Decision: toast on save stays quiet, see BUG-12'],
+    ['Release waits for CI before tags', 'Release waits before tags, see BUG-12']
   ])('%s / %s is one subject', async (a, b) => {
     expect(await pairOf(a, b)).toBe(2)
   })
@@ -951,6 +972,20 @@ describe('what a sentence says', () => {
       ...names.map((n) => `${n} was deleted on ${DAY}`),
       `src/plain.ts was renamed to src/b x y.ts on ${DAY}`
     ])
+  })
+
+  it('drops direction marks and tag characters from a path', async () => {
+    const hidden = [0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069, 0xe0001, 0xe0041, 0xe007f]
+    const name = `h/a${String.fromCodePoint(...hidden)}b.ts`
+    const repo = await newRepo([name])
+    g(repo, 'rm', '-q', '--', name)
+    commit(repo)
+    const dir = await newMemory(repo)
+    await typedPage(dir, 'rule-marks', { id: id(1), title: 'Marks', watches: [name] })
+
+    const details = (await memoryChecks(dir, repo, NOW)).map((f) => f.detail)
+
+    expect(details).toEqual([`h/ab.ts was deleted on ${DAY}`])
   })
 
   it('a blank or null expires on an entry line is no date', async () => {
