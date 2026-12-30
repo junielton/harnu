@@ -71,6 +71,7 @@ import { registerMemoryReadHandlers } from '../src/main/memory-ipc'
 import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
 import { createDigestImporter, importFirstOpen } from '../src/main/mcp/digest-import'
 import { agentBrief } from '../src/main/handoff-brief'
+import { setPromptIndex, type PromptIndex } from '../src/main/mcp/prompt-index'
 import { globalStartAllowed } from '../src/main/handoff-global'
 import { configureSessionRecords, noteSessionStarted } from '../src/main/session-records'
 import { setMemoryConsolidation } from '../src/main/memory-runner/runtime'
@@ -1297,10 +1298,17 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
   it('the kept prompts, which are not in the memory, are still counted and forgotten', async () => {
     const p = await project('kept')
     registerMemoryReadHandlers()
+    const forget = vi.fn(async () => 2)
+    setPromptIndex({ forget, keptSessions: async () => 1 } as unknown as PromptIndex)
     await close(p)
 
-    await expect(ask('memory:kept:forget', p)).resolves.toMatchObject({ ok: true })
-    await expect(ask('memory:kept:count', p)).resolves.toMatchObject({ ok: true })
+    try {
+      await expect(ask('memory:kept:forget', p)).resolves.toEqual({ ok: true, count: 2 })
+      await expect(ask('memory:kept:count', p)).resolves.toEqual({ ok: true, count: 1 })
+      expect(forget).toHaveBeenCalledWith(p.repo)
+    } finally {
+      setPromptIndex(null)
+    }
   })
 
   it('the history: no status, list, restore or accept, and nothing changes', async () => {
