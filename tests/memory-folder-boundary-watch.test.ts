@@ -110,6 +110,27 @@ const closedSent = (sent: Sent[]): (string | null)[] =>
   sent.filter((s) => s.channel === 'roadmap:memory').map((s) => s.payload.closed?.why ?? null)
 
 describe('a board that is open when a link arrives', () => {
+  it.skipIf(posixOnly)(
+    'as a page outside the board folder: the board closes with no card event',
+    { timeout: 30_000 },
+    async () => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      await put(path.join(memory, 'pages', 'note.md'), 'Note.\n')
+      const { sent } = await openBoard()
+      const page = path.join(memory, 'pages', 'rule-x.md')
+
+      await fs.symlink(path.join(outside, 'roadmap', 'bug-9-x.md'), page)
+      git({}, 'add', '-f', '.harnu/memory/pages/rule-x.md')
+      await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked']), { timeout: 14_000 })
+
+      git({}, 'rm', '-q', '--cached', '.harnu/memory/pages/rule-x.md')
+      await fs.rm(page)
+      await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked', null]), {
+        timeout: 8_000
+      })
+    }
+  )
+
   it.skipIf(posixOnly).each(['a card', 'the whole memory'])(
     'as %s: nothing from outside is carried, and it closes and opens again by itself',
     async (what) => {
