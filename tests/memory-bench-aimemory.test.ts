@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { create, fetchDownloads, loadPins } from '../scripts/memory-bench-aimemory.mjs'
+import { create, fetchDownloads, loadPins, spawnDocker } from '../scripts/memory-bench-aimemory.mjs'
 import { main } from '../scripts/memory-bench-parity.mjs'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -631,6 +631,11 @@ describe('memory-bench-aimemory', () => {
     const lastRead = fake.tools.filter((t) => t.name === 'memory_read_page').at(-1)!
     expect(lastRead.args).toEqual({ path: 'concepts/big.md' })
 
+    // A call that names no project takes the one of its folder: all of them but the question
+    // whether the server answers run where the sessions ran.
+    const elsewhere = fake.tools.filter((t) => t.cwd !== APP && t.name !== 'memory_status')
+    expect(elsewhere.map((t) => `${t.name} ${t.cwd}`)).toEqual([])
+
     expect(await adapter.dump()).toBe('STORED TEXT')
     await adapter.close()
     expect(gone(fake)).toBe(true)
@@ -665,6 +670,25 @@ describe('memory-bench-aimemory', () => {
       )
     ).rejects.toThrow(/checksum/)
     expect(() => readFileSync(join(other, 'all-MiniLM-L6-v2/config.json'))).toThrow()
+  })
+
+  it('runs the docker on PATH, a removal apart from the terminal', async () => {
+    const bin = tmp()
+    const said = join(bin, 'said')
+    const script = ['#!/bin/sh', `echo "$@" >> '${said}'`, 'cat', 'echo oops >&2', 'exit 3']
+    writeFileSync(join(bin, 'docker'), script.join('\n'), { mode: 0o755 })
+    const path = process.env.PATH
+    process.env.PATH = `${bin}:${path}`
+    try {
+      expect(await spawnDocker(['rm', '-f', 'a b'], { input: 'in', detached: true })).toEqual({
+        code: 3,
+        stdout: 'in',
+        stderr: 'oops\n'
+      })
+    } finally {
+      process.env.PATH = path
+    }
+    expect(readFileSync(said, 'utf8')).toBe('rm -f a b\n')
   })
 
   it('commits a pin for the image and for every model file, each with where it comes from', () => {
