@@ -899,6 +899,46 @@ describe('Clear history', () => {
     expect(await readable(SECRET)).not.toEqual([])
   })
 
+  it('says where an older history kept apart stays, and only when there is one', async () => {
+    const { repo, dir } = await newRepo()
+    await withPast(dir)
+    expect(await clearHistory(dir)).toMatchObject({ why: 'confirm', apart: null })
+
+    // Another project now stands at this path: the history of the first one is set aside.
+    const another = async (name: string): Promise<void> => {
+      await fs.rm(path.join(repo, '.git'), { recursive: true })
+      git(repo, 'init', '-q')
+      await put(repo, 'other.txt', `${name}\n`)
+      git(repo, 'add', 'other.txt')
+      git(repo, 'commit', '-qm', name)
+      // The project is looked at once a run.
+      vi.resetModules()
+      const next = await import('../src/main/mcp/memory-history-core')
+      await put(dir, 'hot.md', `${name} hot\n`)
+      await next.snapshotMemory(dir)
+    }
+    const history = path.dirname(historyDirFor(dir))
+    const asides = async (): Promise<string[]> =>
+      (await fs.readdir(history)).filter((n) => n.includes('.aside-')).sort()
+    await another('second project')
+    const [first] = await asides()
+    expect(first).toBeTruthy()
+
+    const asked = await clearHistory(dir)
+    const shown = `~/.harnu/history/${first}`
+    expect(asked).toMatchObject({ why: 'confirm', apart: { count: 1, path: shown } })
+    if (asked.ok || asked.why !== 'confirm') return
+    expect(await clearHistory(dir, { confirm: asked.token })).toEqual({ ok: true })
+    // It was never this memory's: it stays, and is still said.
+    expect(await asides()).toEqual([first])
+    expect(await clearHistory(dir)).toMatchObject({ apart: { count: 1, path: shown } })
+
+    await another('third project')
+    expect(await clearHistory(dir)).toMatchObject({
+      apart: { count: 2, path: '~/.harnu/history' }
+    })
+  })
+
   it('keeps no earlier version of a page that is left out', async () => {
     const { dir } = await newRepo()
     await memory(dir)
