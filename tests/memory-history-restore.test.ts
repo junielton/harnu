@@ -122,7 +122,7 @@ async function put(dir: string, page: string, body: string | Uint8Array): Promis
 const read = (dir: string, page: string): Promise<string> =>
   fs.readFile(path.join(dir, page), 'utf8')
 
-/** Every file of the memory by its path, `index.md` aside: it is not kept. */
+/** Every file of the memory by its path, without the indexes, which are not kept. */
 async function contents(dir: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const names = await fs.readdir(dir, { recursive: true, withFileTypes: true }).catch(() => [])
@@ -130,7 +130,8 @@ async function contents(dir: string): Promise<Record<string, string>> {
     if (!entry.isFile()) continue
     const file = path.join(entry.parentPath, entry.name)
     const page = path.relative(dir, file).split(path.sep).join('/')
-    if (page !== 'index.md') out[page] = (await fs.readFile(file)).toString('base64')
+    if (page !== 'index.md' && !page.startsWith('.index/'))
+      out[page] = (await fs.readFile(file)).toString('base64')
   }
   return out
 }
@@ -311,6 +312,25 @@ describe('AC-8', () => {
     expect(await contents(dir)).toEqual(before)
   })
 
+  it('a seed page given back its short content is not held as emptied', async () => {
+    const { dir } = await newRepo()
+    await ensureScaffold(dir, NOW)
+    await snapshotMemory(dir)
+    await versions(dir, 'hot.md', ['# hot\nshort.\n'])
+    await fs.rm(path.join(dir, 'hot.md'))
+    await ensureScaffold(dir, NOW)
+    await snapshotMemory(dir)
+    const seeded = head(dir)
+
+    // The page as it was before it was started again: shorter than the seed.
+    expect(await restorePage(dir, { commit: seeded, page: 'hot.md' })).toEqual({
+      ok: true,
+      written: true
+    })
+    expect(await read(dir, 'hot.md')).toBe('# hot\nshort.\n')
+    expect((await historyStatus(dir)).held).toEqual([])
+  })
+
   it('a memory with no history says so', async () => {
     const { dir } = await newRepo()
     expect(await restoreMemory(dir)).toEqual({ ok: false, why: 'no-history' })
@@ -469,17 +489,18 @@ describe('a path the history does not have as it is', () => {
     expect((await read(dir, PAGE)).length).toBe(big.length)
   })
 
-  it('a repository where a lost folder was is not written into', async () => {
+  it('a file where a lost folder was is not written over', async () => {
     const { dir } = await newRepo()
     await memory(dir)
-    await fs.rm(path.join(dir, 'pages'), { recursive: true })
-    await fs.writeFile(path.join(dir, 'pages'), 'a file where a folder was\n')
+    await fs.rm(dir, { recursive: true })
+    await put(dir, 'pages', 'a file where a folder was\n')
 
     const answer = await restoreMemory(dir)
     expect(answer).toMatchObject({ ok: true })
     if (!answer.ok) return
     expect(answer.left.map((l) => l.path)).toContain(PAGE)
     expect(await read(dir, 'pages')).toBe('a file where a folder was\n')
+    expect(await read(dir, 'hot.md')).toContain('invented queue')
   })
 
   it.skipIf(!posix)('a link where a page was is left, and what it leads to', async () => {
@@ -488,12 +509,18 @@ describe('a path the history does not have as it is', () => {
     const outside = path.join(root, 'outside.txt')
     await fs.writeFile(outside, 'not part of the memory\n')
     const [, second] = await versions(dir, PAGE, [ONE, TWO])
-    await fs.rm(path.join(dir, PAGE))
+    await fs.rm(dir, { recursive: true })
+    await fs.mkdir(path.join(dir, 'pages'), { recursive: true })
+    await snapshotMemory(dir)
     await fs.symlink(outside, path.join(dir, PAGE))
 
     const one = await restorePage(dir, { commit: second, page: PAGE, confirm: 'anything' })
     expect(one).toMatchObject({ ok: false, why: expect.stringMatching(/^(link|left-out)$/) })
-    await restoreMemory(dir)
+    const all = await restoreMemory(dir)
+    expect(all).toMatchObject({ ok: true })
+    if (!all.ok) return
+    expect(all.left.map((l) => l.path)).toContain(PAGE)
+    expect(all.written).toContain('hot.md')
     expect(await fs.readFile(outside, 'utf8')).toBe('not part of the memory\n')
     expect(await fs.readlink(path.join(dir, PAGE))).toBe(outside)
   })
@@ -503,13 +530,38 @@ describe('a path the history does not have as it is', () => {
     await memory(dir)
     const outside = path.join(root, 'elsewhere')
     await fs.mkdir(outside)
-    await fs.rm(path.join(dir, 'pages'), { recursive: true })
+    await fs.rm(dir, { recursive: true })
+    await fs.mkdir(dir, { recursive: true })
+    await snapshotMemory(dir)
     await fs.symlink(outside, path.join(dir, 'pages'))
 
-    await restoreMemory(dir)
+    const all = await restoreMemory(dir)
+    expect(all).toMatchObject({ ok: true })
+    if (!all.ok) return
+    expect(all.left.map((l) => l.path)).toContain(PAGE)
+    expect(all.written).toContain('hot.md')
     expect(await fs.readdir(outside)).toEqual([])
     expect(await fs.readlink(path.join(dir, 'pages'))).toBe(outside)
   })
+
+  it.skipIf(!posix)(
+    'a link that appears while a page is written is not written through',
+    async () => {
+      const { dir } = await newRepo()
+      await memory(dir)
+      const outside = path.join(root, 'outside.txt')
+      await fs.writeFile(outside, 'not part of the memory\n')
+      await fs.rm(dir, { recursive: true })
+      during('unpack-file', async () => {
+        await fs.mkdir(path.join(dir, 'pages'), { recursive: true })
+        await fs.symlink(outside, path.join(dir, PAGE))
+      })
+
+      await restoreMemory(dir)
+      expect(await fs.readFile(outside, 'utf8')).toBe('not part of the memory\n')
+      expect(await fs.readlink(path.join(dir, PAGE))).toBe(outside)
+    }
+  )
 
   it.skipIf(!posix)('a removed link comes back as a link, only inside the memory', async () => {
     const { dir } = await newRepo()
