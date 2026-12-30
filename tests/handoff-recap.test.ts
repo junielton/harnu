@@ -11,6 +11,11 @@ import { encodePathToSlug } from '../src/shared/claude-slug'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
+// Where the app keeps its settings, for the look at the handoff beside the recap.
+vi.mock('electron', () => ({
+  app: { getPath: () => join(process.env.HOME!, 'user-data'), isPackaged: false },
+  ipcMain: { handle: (): void => {} }
+}))
 useFakeHome()
 
 const SID = '3f6c1a52-9d40-4b7e-8c11-52aa0d9e7b10'
