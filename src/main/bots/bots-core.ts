@@ -78,6 +78,44 @@ export function applyRoutineRules(a: StoredAutomation, bots: readonly Bot[]): St
   return same ? a : { ...a, folders }
 }
 
+/** What the operator chooses in one save, with the real path each folder leads to now. */
+export interface Choice {
+  /** The folder of the bot `id`. None: it is not there now. */
+  bot?: { id: string; real?: string }
+  /** Projects of the routine that is saved. */
+  folders?: Record<string, string | undefined>
+  /** The ones of `folders` that it had already, and that the operator chose again. */
+  again?: readonly string[]
+}
+
+/** `a` with the real paths of its projects as `prev` had them: only `choice` adds one, or changes one. */
+export function keepChosen(
+  prev: StoredAutomation | undefined,
+  a: StoredAutomation,
+  bots: readonly Bot[],
+  choice: Choice = {}
+): StoredAutomation {
+  const own = bots.find((b) => b.id === a.ownerBot)?.folder
+  const real: Record<string, string> = {}
+  for (const f of a.ownerBot === undefined ? [] : a.folders) {
+    const had = prev?.folders.includes(f) && !choice.again?.includes(f)
+    const at = had ? prev?.realFolders?.[f] : choice.folders?.[f]
+    // The bot's own folder is kept with the bot.
+    if (at !== undefined && f !== own) real[f] = at
+  }
+  const { realFolders: _set, ...rest } = a
+  void _set
+  return Object.keys(real).length > 0 ? { ...rest, realFolders: real } : rest
+}
+
+/** The same for the folder of the bot `b`. */
+export function keepBotChosen(prev: Bot | undefined, b: Bot, choice: Choice = {}): Bot {
+  const real = choice.bot?.id === b.id ? choice.bot.real : prev?.real
+  const { real: _set, ...rest } = b
+  void _set
+  return real === undefined ? rest : { ...rest, real }
+}
+
 // ---- What every session of a bot is told (contracts §6) ---------------------------------------
 
 export interface MemoryNote {

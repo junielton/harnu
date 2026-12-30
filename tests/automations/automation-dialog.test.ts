@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AutomationDialog from '../../src/renderer/src/components/AutomationDialog.vue'
+import FolderCombobox from '../../src/renderer/src/components/ui/FolderCombobox.vue'
 import { i18n } from '../../src/renderer/src/i18n'
 import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
 import type { AutomationView } from '../../src/preload'
@@ -403,6 +404,26 @@ describe('form', () => {
     expect(qa('[data-test="project-chip"]').map((c) => c.getAttribute('title'))).toEqual([
       '/work/portal'
     ])
+  })
+
+  it('says when a project leads elsewhere now, until it is removed and added again', async () => {
+    const moved = { '/work/portal': '/work/other' }
+    await open([{ ...FULL, moved }], (s) => s.openEdit('pr'))
+    const says = (): string[] =>
+      qa('[data-test="moved-project"]').map((e) => e.textContent?.trim() ?? '')
+    expect(says()).toEqual([
+      '/work/portal is not the folder you chose any more: it leads to /work/other now. Put the folder back, or remove it here and add it again.'
+    ])
+    await click(q('[data-test="project-chip"][title="/work/portal"] button'))
+    expect(says()).toEqual([])
+    wrapper!.findComponent(FolderCombobox).vm.$emit('update:modelValue', '/work/portal')
+    await flushPromises()
+    expect(says()).toEqual([])
+    await click(q('[data-test="save"]'))
+    expect(api.automationsSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      folders: ['/work/api-gateway', '/work/portal'],
+      chosen: ['/work/portal']
+    })
   })
 
   it('disables save with the read-only message as its tooltip', async () => {
