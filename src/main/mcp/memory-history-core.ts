@@ -21,12 +21,14 @@ import {
   emptyHooks,
   ensureEmpty,
   gitIn,
+  spawnGit,
   statMaybe,
   within,
   type Ask,
   type NotFollowed
 } from './memory-folder-link'
-import { packHistory } from './memory-history-pack'
+import { lockOwnerGone, packHistory } from './memory-history-pack'
+import { isEntryPage, partsOf } from './memory-history-union'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
 export interface HeldPage {
@@ -128,11 +130,11 @@ const HASHERS = 4
 const AT_ONCE = 3
 /** How a file and a link are marked in a git tree. */
 const FILE = '100644'
-const LINK = '120000'
+export const LINK = '120000'
 /** A link of this name is one git refuses to store. */
 const UNSTORABLE_LINK = /^\.gitmodules$/i
 const TEMP_FILE = /\.tmp$|\.harnu-tmp-\d+-\d+$/
-const SEEDS: Record<string, string> = { 'hot.md': HOT_SEED, 'decisions.md': DECISIONS_SEED }
+export const SEEDS: Record<string, string> = { 'hot.md': HOT_SEED, 'decisions.md': DECISIONS_SEED }
 
 const historyRoot = (): string => path.join(os.homedir(), '.harnu', 'history')
 
@@ -184,10 +186,16 @@ const hasGit = (): Promise<boolean> =>
     () => false
   )
 
+/** {@link runHistoryGit}, its output taken as it comes. */
+export function spawnHistoryGit(memoryDir: string, args: string[]): ReturnType<typeof spawnGit> {
+  const gitDir = historyDirFor(memoryDir)
+  return spawnGit(gitDir, [`--git-dir=${gitDir}`, ...configArgs(), ...args])
+}
+
 const nulList = (out: string): string[] => out.split('\0').filter(Boolean)
 
 /** The commit the history is at, or null before the first one. */
-const headOf = (memoryDir: string): Promise<string | null> =>
+export const headOf = (memoryDir: string): Promise<string | null> =>
   runHistoryGit(memoryDir, ['rev-parse', '-q', '--verify', 'HEAD^{commit}']).then(
     (out) => out.trim(),
     (err: { code?: unknown }) => {
@@ -196,13 +204,13 @@ const headOf = (memoryDir: string): Promise<string | null> =>
     }
   )
 
-interface Entry {
+export interface Entry {
   mode: string
   oid: string
 }
 
 /** What a commit of the history holds, by path. */
-async function entriesAt(memoryDir: string, commit: string): Promise<Map<string, Entry>> {
+export async function entriesAt(memoryDir: string, commit: string): Promise<Map<string, Entry>> {
   const out = await runHistoryGit(memoryDir, ['ls-tree', '-r', '-z', commit])
   return new Map(
     nulList(out).map((line) => {
@@ -279,6 +287,8 @@ const isStale = (stat: Stats): boolean => {
 async function takeLock(gitDir: string): Promise<(() => Promise<void>) | null> {
   const branches = await fs.readdir(path.join(gitDir, 'refs', 'heads')).catch((): string[] => [])
   const lock = path.join(gitDir, LOCK_FILE)
+  // With its owner gone, git's own locks beside it are leftovers too.
+  const dead = await lockOwnerGone(lock)
   for (const file of [
     ...GIT_LOCKS.map((name) => path.join(gitDir, name)),
     ...branches
@@ -289,8 +299,9 @@ async function takeLock(gitDir: string): Promise<(() => Promise<void>) | null> {
     const stat = await statMaybe(file)
     if (!stat) continue
     // Ours is made whole or not at all, so an empty one belongs to nobody.
-    if (isStale(stat) || (file === lock && stat.size === 0)) await fs.unlink(file).catch(() => {})
-    else return null
+    if (dead || isStale(stat) || (file === lock && stat.size === 0)) {
+      await fs.unlink(file).catch(() => {})
+    } else return null
   }
   if (!(await createPageFile(lock, `${process.pid}\n`, 0o600))) return null
   return () => fs.unlink(lock).catch(() => {})
@@ -323,6 +334,8 @@ async function projectAt(
   if ((await ask(checkout, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'])) === null) {
     return unknown
   }
+  // A history that cannot say which project it belongs to is asked about first.
+  if (was.id === null && (await headOf(dir).catch(() => null)) !== null) return unknown
   // Asked of the objects, not of the branch: a branch with a first commit of its own is no other project.
   if (was.id && (await ask(checkout, ['cat-file', '-e', `${was.id}^{commit}`])) !== null) {
     return { checkout, id: was.id, known: true, another: false }
@@ -565,16 +578,28 @@ function removalsOf(gone: [string, Entry][], added: string[]): [string, Entry][]
   })
 }
 
-/** Whether `hot.md` or `decisions.md` was gutted: what it was, and what it is now. */
+/** A page rewritten whole with nothing of the person's in it. */
+const hasNoText = (text: string, seed: string): boolean => text.trim() === '' || text === seed
+
+/**
+ * Whether a page was gutted: what it was, and what it is now. A page rewritten whole is, only with
+ * no text left; being shorter is what rewriting does.
+ */
 async function wasEmptied(dir: string, file: string, from: string, to: string): Promise<boolean> {
-  const seed = SEEDS[file]
+  const seed = SEEDS[file] ?? ''
   const before = await textOf(dir, from)
   // A seed has nothing to lose, though what takes its place may well be shorter.
-  if (before === seed) return false
+  if (hasNoText(before, seed)) return false
   const after = await textOf(dir, to)
-  if (after === seed) return true
+  if (hasNoText(after, seed)) return true
+  if (!isEntryPage(file)) return false
+  // A session or a lesson page with none of its entries' first lines left was started again.
+  if (!seed) {
+    const lines = new Set(after.split('\n'))
+    const had = partsOf(before).entries
+    return had.length > 0 && had.every((entry) => !lines.has(entry.split('\n', 1)[0]))
+  }
   if (Buffer.byteLength(after) * 2 < Buffer.byteLength(before)) return true
-  if (file !== 'decisions.md') return false
   // Decisions are only added to: the seed plus new entries, with little of the old, is a new page.
   const { written, lost } = linesLost(before, after, seed)
   return lost * 2 > written
@@ -588,10 +613,10 @@ async function isBack(
   held: Extract<Held, { why: 'emptied' }>
 ): Promise<boolean> {
   const after = await textOf(dir, oid)
-  if (file === 'decisions.md') {
-    return linesLost(await textOf(dir, held.oid), after, SEEDS[file]).lost === 0
-  }
-  return after !== SEEDS[file] && Buffer.byteLength(after) * 2 >= held.bytes
+  if (!isEntryPage(file)) return !hasNoText(after, SEEDS[file] ?? '')
+  const before = await textOf(dir, held.oid)
+  if (file === 'decisions.md') return linesLost(before, after, SEEDS[file]).lost === 0
+  return partsOf(before).entries.every((entry) => after.includes(entry))
 }
 
 const isFolder = async (dir: string): Promise<boolean> =>
@@ -599,7 +624,11 @@ const isFolder = async (dir: string): Promise<boolean> =>
 
 const realpathOf = (dir: string): Promise<string | null> => fs.realpath(dir).catch(() => null)
 
-async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> {
+async function snapshot(
+  dir: string,
+  accept: boolean,
+  wrote: ReadonlySet<string>
+): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
   await ensureEmpty()
   const ask = asker()
@@ -617,12 +646,17 @@ async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> 
   // A project that waits for git holds no turn: only the work on the memory takes one. A folder
   // that leads elsewhere after the wait is asked about again, by the next run.
   return inTurn(async () =>
-    (await realpathOf(dir)) === real ? keep(dir, accept, project) : 'busy'
+    (await realpathOf(dir)) === real ? keep(dir, accept, wrote, project) : 'busy'
   )
 }
 
 /** Take into the history what the folder holds, its project already asked. */
-async function keep(dir: string, accept: boolean, project: Project): Promise<SnapshotOutcome> {
+async function keep(
+  dir: string,
+  accept: boolean,
+  wrote: ReadonlySet<string>,
+  project: Project
+): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
   const there = await isFolder(dir)
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
@@ -662,7 +696,12 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
     const held: Record<string, Held> = {}
     let gutted = false
     if (!accept && head) {
-      for (const file of Object.keys(SEEDS)) {
+      // A page of entries, changed or already held, may have lost the ones it had.
+      const changed = [...now].filter(([f, oid]) => at.has(f) && at.get(f)!.oid !== oid)
+      const entryPages = [...Object.keys(state.held), ...changed.map(([f]) => f)].filter(
+        isEntryPage
+      )
+      for (const file of new Set([...Object.keys(SEEDS), ...entryPages])) {
         const oid = now.get(file)
         const was = state.held[file]
         if (was?.why === 'emptied') {
@@ -671,7 +710,8 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
           held[file] = was
         }
         const old = at.get(file)
-        if (!oid || old?.mode !== FILE || oid === old.oid) continue
+        // What a restore wrote is the person's own doing.
+        if (wrote.has(file) || !oid || old?.mode !== FILE || oid === old.oid) continue
         if (!(await wasEmptied(dir, file, old.oid, oid))) continue
         gutted = true
         held[file] ??= {
@@ -695,6 +735,14 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
     // Only the page coming back or Accept removal releases it, not its path being left out.
     for (const [file, h] of Object.entries(state.held)) {
       if (!accept && h.why === 'missing' && covered(file)) held[file] = h
+    }
+
+    // With the whole folder found gone, what a folder of it now hides is as gone as the rest.
+    if (!accept && state.missing) {
+      for (const file of at.keys()) {
+        const hidden = [...foldersOf(file)].some((folder) => skipped.has(folder))
+        if (hidden && !now.has(file)) held[file] ??= { why: 'missing' }
+      }
     }
 
     await breathe()
@@ -806,13 +854,13 @@ async function forgetFailure(gitDir: string): Promise<void> {
  */
 export function snapshotMemory(
   memoryDir: string,
-  opts: { accept?: boolean } = {}
+  opts: { accept?: boolean; wrote?: readonly string[] } = {}
 ): Promise<SnapshotOutcome> {
   const dir = path.resolve(memoryDir)
   const gitDir = historyDirFor(dir)
   const run = async (): Promise<SnapshotOutcome> => {
     try {
-      const outcome = await snapshot(dir, opts.accept === true)
+      const outcome = await snapshot(dir, opts.accept === true, new Set(opts.wrote))
       if (outcome === 'committed' || outcome === 'unchanged') await forgetFailure(gitDir)
       if (outcome !== 'busy') {
         await fs.unlink(path.join(gitDir, OWED_FILE)).catch(() => {})
