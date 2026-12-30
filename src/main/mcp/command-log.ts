@@ -26,6 +26,7 @@ import { loadCaptureIgnore } from './capture-ignore-read'
 import {
   lineScanner,
   mergeLists,
+  RANKED_MAX,
   ranking,
   unionOf,
   type Ranked,
@@ -425,6 +426,19 @@ const commandAndOutput: Within = (view, start, end) => {
     gap: start + output,
     skip: '","output":"'.length,
     to: start + after
+  }
+}
+
+/** A field of the record that starts at `start`, as its line holds it; undefined when not there. */
+function fieldIn(line: Buffer, key: string): string | undefined {
+  const at = line.indexOf(`"${key}":"`)
+  if (at < 0) return undefined
+  let end = at + key.length + 4
+  while (end < line.length && line[end] !== 34) end += line[end] === 92 ? 2 : 1
+  try {
+    return JSON.parse(line.toString('utf8', at + key.length + 3, end + 1)) as string
+  } catch {
+    return undefined
   }
 }
 
@@ -897,9 +911,22 @@ export function createCommandLog(deps: CommandLogDeps): {
     log: FileHandle,
     words: readonly string[],
     queries: readonly (readonly number[])[],
-    deadline: number
+    deadline: number,
+    denied: ((folder: string) => boolean) | undefined
   ): Promise<{ lists: Ranked<Place>[][]; read: number; whole: boolean }> {
-    const ranked = ranking<Place>(words.length, queries)
+    const ranked = ranking<Place>(words.length, queries, RANKED_MAX)
+    const blocked = new Map<string, boolean>()
+    const no = (dir: string | undefined): boolean => {
+      if (dir === undefined || !denied) return false
+      let known = blocked.get(dir)
+      if (known === undefined) blocked.set(dir, (known = denied(dir)))
+      return known
+    }
+    /** Whether a record ran in a blocked folder, asked before it takes a place in a list. */
+    const out = (line: Buffer): boolean =>
+      !!denied &&
+      // The folder stands near the line's start, the folder it ran in near its end.
+      (no(fieldIn(line.subarray(0, 1024), 'folder')) || no(fieldIn(line.subarray(-2048), 'cwd')))
     const scan = lineScanner(words)
     let buffer = Buffer.allocUnsafe(READ_BYTES)
     let carried = 0
@@ -929,6 +956,7 @@ export function createCommandLog(deps: CommandLogDeps): {
       const lines = scan(
         buffer.subarray(0, end),
         (_line, start, stop, mask) => {
+          if (out(buffer.subarray(start, stop))) return
           const found = buffer.indexOf('"at":"', start)
           const time = Date.parse(buffer.toString('latin1', found + 6, found + 30))
           ranked.add(mask, time || 0, { offset: at + start, length: stop - start })
@@ -966,7 +994,7 @@ export function createCommandLog(deps: CommandLogDeps): {
       const log = await fs.open(file, 'r').catch(() => null)
       if (!log) return out
       try {
-        const { lists, read, whole } = await rank(log, words, queries, deadline)
+        const { lists, read, whole } = await rank(log, words, queries, deadline, denied)
         const merged = mergeLists(
           lists,
           (item) => item.record.offset,
