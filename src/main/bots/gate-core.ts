@@ -22,8 +22,10 @@ export type BotColumn = 'read-only' | 'make-changes' | 'talk' | 'talk-no-sandbox
 
 /** What `network.ts` found out for this start. */
 export interface NetworkFacts {
-  /** Every address of this computer, as the sandbox compares it; null when they could not be told. */
-  ownAddresses: readonly string[] | null
+  /** The addresses of this computer that are known, as the sandbox compares them. */
+  ownAddresses: readonly string[]
+  /** Whether those are all of them, in every form. */
+  allAddresses: boolean
   /** Real path of the socket of the operator's SSH agent, or null when there is none to open. */
   agentSocket: string | null
   /** The session's traffic goes through another proxy, which looks names up by itself. */
@@ -271,6 +273,7 @@ const SIGN_IN_VARIABLES = [
 /**
  * This computer by the names and addresses it always has. The sandbox itself reads `127.1`, `0x7f.0.0.1`,
  * `::ffff:127.0.0.1` and the like as one of these. `fe80:1::1` is how macOS also takes `fe80::1%lo0`.
+ * On Linux the rest of 127.0.0.0/8 stays open: no setting takes a range (measured, 2.1.358; ADR-0030).
  */
 export const LOOPBACK: readonly string[] = [
   'localhost',
@@ -285,7 +288,7 @@ export const LOOPBACK: readonly string[] = [
 
 /** Whether the agent may be opened: only with this computer blocked, by address and by name. */
 const agentMayOpen = (n: NetworkFacts): boolean =>
-  n.agentSocket !== null && n.ownAddresses !== null && !n.proxy
+  n.agentSocket !== null && n.allAddresses && !n.proxy
 
 /**
  * Every site is allowed: outside the bypass the sandbox refuses the ones not named. That alone also opened every
@@ -295,7 +298,7 @@ const agentMayOpen = (n: NetworkFacts): boolean =>
 function networkSettings(n: NetworkFacts): Record<string, string[]> {
   return {
     allowedDomains: ['*'],
-    deniedDomains: [...new Set([...LOOPBACK, ...(n.ownAddresses ?? [])])],
+    deniedDomains: [...new Set([...LOOPBACK, ...n.ownAddresses])],
     ...(agentMayOpen(n) ? { allowUnixSockets: [n.agentSocket!] } : {})
   }
 }
@@ -519,8 +522,8 @@ function networkProblems(settings: string, facts: NetworkFacts | null): string[]
     if (!facts || !socket || more.length > 0 || socket !== facts.agentSocket)
       problems.push('a socket other than the SSH agent is open')
     else if (facts.proxy) problems.push('the SSH agent is open with a proxy')
-    else if (!facts.ownAddresses)
-      problems.push('the SSH agent is open and the addresses of this computer are not known')
+    else if (!facts.allAddresses)
+      problems.push('the SSH agent is open and not every address of this computer is known')
   }
   return problems
 }

@@ -51,7 +51,12 @@ import { mkRealTmpAsync } from '../helpers/tmp'
 const HOME = '/work/repo/.harnu/bots/ada'
 const OWN = ['127.0.0.1', '192.0.2.7', '[::1]', '[2001:db8::7]', '[fe80::7]', '[fe80:f::7]']
 const AGENT = '/private/tmp/com.apple.launchd.x/Listeners'
-const NETWORK: NetworkFacts = { ownAddresses: OWN, agentSocket: AGENT, proxy: false }
+const NETWORK: NetworkFacts = {
+  ownAddresses: OWN,
+  allAddresses: true,
+  agentSocket: AGENT,
+  proxy: false
+}
 const input = (column: BotColumn, over: Partial<GateInput> = {}): GateInput => ({
   column,
   bot: { id: 'b1' },
@@ -478,14 +483,13 @@ describe('the network of a session with a shell', () => {
 
   it.each<[string, Partial<NetworkFacts>]>([
     ['there is no agent', { agentSocket: null }],
-    ['the addresses of this computer are not known', { ownAddresses: null }],
+    ['not every address of this computer is known', { allAddresses: false }],
     ['a proxy is set', { proxy: true }]
   ])('opens no socket when %s, and still blocks what it knows', (_when, over) => {
     for (const c of SHELL) {
       const network = networkOf(c, over)!
       expect(network).not.toHaveProperty('allowUnixSockets')
-      const known = over.ownAddresses === null ? LOOPBACK : [...LOOPBACK, ...OWN]
-      expect(network.deniedDomains).toEqual(expect.arrayContaining([...known]))
+      expect(network.deniedDomains).toEqual(expect.arrayContaining([...LOOPBACK, ...OWN]))
       const gate = buildGate(input(c, { network: { ...NETWORK, ...over } }))
       expect(gateProblems(gate.flags, gate)).toEqual([])
     }
@@ -540,10 +544,10 @@ describe('refuses final settings whose network is not as it must be', () => {
       'the SSH agent is open with a proxy'
     ],
     [
-      'the agent with addresses not known',
+      'the agent with an address not known',
       (n) => (n.allowUnixSockets = [AGENT]),
-      { ownAddresses: null },
-      'the SSH agent is open and the addresses of this computer are not known'
+      { allAddresses: false },
+      'the SSH agent is open and not every address of this computer is known'
     ],
     [
       'one address less',
