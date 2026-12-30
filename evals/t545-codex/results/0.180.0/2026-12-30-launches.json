@@ -1,0 +1,9 @@
+{
+  "date": "2026-12-30",
+  "codex": "codex-cli 0.180.0",
+  "what": "Ten cold launches in an isolated Harnu window (scratch HOME and CODEX_HOME, mock model), one at a time, each with an app-server of its own: from window.api.ptyCreate to the first event of the row (identity.bound) in the window. The first one is the first launch of that CODEX_HOME.",
+  "machine": "macOS arm64, load average 65 to 83 from other work",
+  "ms": [492, 240, 175, 294, 342, 292, 258, 270, 284, 256],
+  "p99Ms": 492,
+  "firstEventMs": 5000
+}

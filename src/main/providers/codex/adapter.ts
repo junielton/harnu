@@ -69,7 +69,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   externalSessions: 'all', // also those started in a plain terminal (D-7)
   receivesMessages: false, // F10
   subagents: 'none',
-  liveness: { firstEventMs: 10_000, countsFrom: 'launch' }, // its first event comes with the launch
+  liveness: { firstEventMs: 5_000, countsFrom: 'launch' }, // ten cold launches, 492 ms at most
   launch: { models: 'free-text', effort: true, postures: CODEX_POSTURES },
   extensions: []
 }
