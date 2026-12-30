@@ -51,9 +51,13 @@ describe('the reader of commands reads each word once', () => {
     expect(twice).toBeLessThanOrEqual(once * 2.2)
   })
 
-  it.each(SHAPES.slice(0, 3))('%s: the time grows with the text', UP_TO_5_MB, (label, unit) => {
-    expectLinear(maskCapture, (size) => fill(unit, size), label, 16_000)
-  })
+  it.each(SHAPES.slice(0, 3))(
+    '%s: the time grows with the text',
+    (label, unit) => {
+      expectLinear(maskCapture, (size) => fill(unit, size), label, UP_TO_5_MB)
+    },
+    300_000
+  )
 })
 
 describe('harmless commands stay as typed', () => {
