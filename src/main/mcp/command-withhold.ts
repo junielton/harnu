@@ -156,7 +156,7 @@ const secretPath = (path: string): boolean =>
 
 /** Where a diff or `head` names the file whose lines follow. */
 const HEADER = /^(?:diff --git|\+\+\+|---|==>)[ \t]+"?([^\s"]{1,300})(?:[ \t]+([^\s"]{1,300}))?/gm
-/** `file:12:` and `file-12-` of a search, and the name alone over its numbered lines. */
+/** The `name:<line>:` and `name-<line>-` of a search, and the name alone over its numbered lines. */
 const NUMBERED = /^([^\s:]{1,300}):\d+[:-]|^([^\s:]{1,300}?)-\d+-|^([^\s:]{1,300})\r?\n\d+[:-]/gm
 const PREFIX = /^([^\s:]{1,300}):/gm
 
