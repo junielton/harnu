@@ -114,21 +114,25 @@ async function readMaybe(file: string): Promise<string | null> {
 
 const skipped = new Set<string>()
 
+/** One line for each file left out, however often it is met. */
+function warnSkipped(root: string, dir: string, name: string, err: unknown): void {
+  const file = path.join(root, dir, name)
+  if (skipped.has(file)) return
+  skipped.add(file)
+  console.warn(
+    `[global memory] skipped ${dir}/${name}: it could not be read (${codeOf(err) ?? 'error'})`
+  )
+}
+
 /**
  * The content of one file of the root, or null when it is gone or cannot be read. One file that
  * cannot be read is said once in the log and left out, so it does not take the others with it.
  */
 async function readOrSkip(root: string, dir: string, name: string): Promise<string | null> {
-  const file = path.join(root, dir, name)
   try {
-    return await readMaybe(file)
+    return await readMaybe(path.join(root, dir, name))
   } catch (err) {
-    if (!skipped.has(file)) {
-      skipped.add(file)
-      console.warn(
-        `[global memory] skipped ${dir}/${name}: it could not be read (${codeOf(err) ?? 'error'})`
-      )
-    }
+    warnSkipped(root, dir, name, err)
     return null
   }
 }
@@ -202,8 +206,10 @@ export interface GlobalPage {
 export interface GlobalFile {
   page: string
   file: string
-  /** The page, or null when the file is none or cannot be read. */
-  read: () => Promise<GlobalPage | null>
+  /** The page; null when the file is none, undefined when it cannot be read. */
+  read: () => Promise<GlobalPage | null | undefined>
+  /** Said once: the file cannot even be looked at. */
+  unseen: (err: unknown) => void
 }
 
 /** Every file of the root that may be an accepted page, by page id. */
@@ -218,10 +224,12 @@ export async function globalPageFiles(root: string): Promise<GlobalFile[]> {
       out.push({
         page: id,
         file: path.join(root, dir, name),
+        unseen: (err) => warnSkipped(root, dir, name, err),
         read: async () => {
           const content = await readOrSkip(root, dir, name)
-          const page = content === null ? null : readAcceptedPage(content)
-          if (content === null || !page || GLOBAL_DIR_OF[page.kind] !== dir) return null
+          if (content === null) return undefined
+          const page = readAcceptedPage(content)
+          if (!page || GLOBAL_DIR_OF[page.kind] !== dir) return null
           const { kind, title, origin, promotedAt } = page
           return { page: id, kind, title, origin, promotedAt, content }
         }

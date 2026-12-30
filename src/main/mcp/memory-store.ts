@@ -95,8 +95,11 @@ import { PAGES_PER_PAUSE, pageText, wordSearch } from './memory-words-core'
 import { globalPageFiles, readGlobalPages, type GlobalPage } from './memory-global-store'
 import {
   dropStaleRoots,
+  keepLinkIndex,
   keptPages,
+  turn,
   type CachedPage,
+  type KeptLinks,
   type KeptPages,
   type PageFile
 } from './memory-page-cache'
@@ -1279,28 +1282,28 @@ function keptLinkIndex(from: IndexSource, kept: KeptPages, persist: boolean): Pr
     )
     const held = kept.memo.links
     const globals = from.globalPages?.join('\n')
-    if (
+    const unchanged =
       held &&
       held.version === kept.version &&
       held.globals === globals &&
       // A caller that writes nothing needs the file only for the global pages it names.
       (held.seen === seen || (!persist && globals !== undefined))
-    ) {
+    if (unchanged) {
       if (persist && (await fs.lstat(dir).catch(() => null))?.isDirectory()) {
         await ignoreItself(dir, from.fileMode).catch(warnLinkIndex)
       }
-      return held.index
+      if (held.index) return held.index
     }
     const graph = kept.pages.filter((p) => p.regular && isGraphPage(p.page))
     const known = new Map(graph.map((p) => [p.page, p.entry]))
-    const memo: NonNullable<KeptPages['memo']['links']> = {
-      index: undefined!,
-      version: kept.version,
-      globals
+    // Not kept for lack of room, and nothing changed: built again, the file left alone.
+    if (unchanged && from.globalPages) {
+      return assembleIndex(known, held.builtAt, from.globalPages)
     }
+    const memo: KeptLinks = { version: kept.version, globals, builtAt: '' }
     const onStored = (): void => void (memo.seen = seen)
     const { index } = await updateLinkIndex(from, Date.now(), false, persist, known, onStored)
-    kept.memo.links = Object.assign(memo, { index })
+    keepLinkIndex(kept, Object.assign(memo, { builtAt: index.builtAt, index }))
     return index
   })
 }
@@ -1319,16 +1322,18 @@ export interface MemoryGraphNode {
   file: string
 }
 
-/** The global pages under `root`, or none: a global layer that cannot be read fails no read. */
-async function globalPagesOf(root: string | undefined): Promise<GlobalPage[]> {
-  if (!root) return []
+/** What `read` gives of the global layer, or `none`: one that cannot be read fails no read. */
+async function ofGlobal<T>(none: T, read: () => Promise<T>): Promise<T> {
   try {
-    return await readGlobalPages(root)
+    return await read()
   } catch (err) {
     console.warn('[memory] the global memory was not read:', (err as Error).message)
-    return []
+    return none
   }
 }
+
+const globalPagesOf = (root: string | undefined): Promise<GlobalPage[]> =>
+  root ? ofGlobal<GlobalPage[]>([], () => readGlobalPages(root)) : Promise.resolve([])
 
 /** Two indexes as one graph: their page ids never meet. */
 const joinIndexes = (repo: LinkIndex, global: LinkIndex): LinkIndex => ({
@@ -1451,7 +1456,6 @@ async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
 }
 
 /** Give the event loop a turn. */
-const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 /** How long a search waits for the link index before it answers without links. */
 const INDEX_BUDGET_MS = 2_000
 
@@ -1541,17 +1545,18 @@ async function repoPageFiles(memoryDir: string): Promise<PageFile[]> {
 async function keptGlobalPages(root: string | undefined, asker?: string): Promise<KeptPages> {
   const none: KeptPages = { pages: [], version: 0, memo: {} }
   if (!root) return none
-  try {
-    const files = (await globalPageFiles(root)).map(({ page, file, read }) => ({
+  return ofGlobal(none, async () => {
+    const files = (await globalPageFiles(root)).map(({ page, file, read, unseen }) => ({
       page,
       file,
-      read: async () => (await read())?.content ?? null
+      unseen,
+      read: async () => {
+        const found = await read()
+        return found && found.content
+      }
     }))
-    return await keptPages(root, files, asker)
-  } catch (err) {
-    console.warn('[memory] the global memory was not read:', (err as Error).message)
-    return none
-  }
+    return keptPages(root, files, asker)
+  })
 }
 
 export async function queryMemory(
