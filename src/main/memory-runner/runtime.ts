@@ -687,7 +687,8 @@ async function digestGate(
     let turnedOnAgain = false
     for (const folder of folders) {
       const refused = await ask(folder, null)
-      if (refused === 'off') {
+      // Not known holds it too: what cannot be told to be on is not sent.
+      if (refused === 'off' || refused === 'unknown') {
         // With the repository itself off the line names no folder.
         if ((await ask(checkout, null)) === 'off') return { why: 'digests-off' }
         const name = await nameOf(folder, await getFleetFolders())
