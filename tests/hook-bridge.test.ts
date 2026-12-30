@@ -910,6 +910,43 @@ describe('the seam of the two SessionStart hooks', () => {
     expect((await sessionRecord(again))!.of).toBeUndefined()
   })
 
+  it("/clear takes the pane's origin, and /branch the lower of the pane and the screen", async () => {
+    const port = await serve()
+    let n = 0
+    const next = (): string => `88888888-2222-4333-8444-${String(++n).padStart(12, '0')}`
+    type Origin = 'yours' | 'dispatched' | 'spawned'
+    /** What a pane of one origin records after `/resume` of a conversation and then `source`. */
+    const after = async (source: string, pane: Origin, screen: Origin): Promise<string> => {
+      const [spawn, picked, made] = [next(), next(), next()]
+      await noteSessionStarted(spawn, pane)
+      await noteSessionStarted(picked, screen)
+      const tag = pane === 'yours' ? 'inject' : 'brief'
+      await boot(port, `${tag}/-/${spawn}`, 'resume', { session_id: picked })
+      await boot(port, `${tag}/-/${spawn}`, source, { session_id: made })
+      await sessionRecordsSettled()
+      return `${source}: ${pane} pane, ${screen} on screen -> ${(await sessionRecord(made))?.origin}`
+    }
+    const cases: Array<[string, Origin, Origin, Origin]> = [
+      ['clear', 'yours', 'yours', 'yours'],
+      ['clear', 'yours', 'spawned', 'yours'],
+      ['clear', 'spawned', 'yours', 'spawned'],
+      ['clear', 'spawned', 'spawned', 'spawned'],
+      ['fork', 'yours', 'yours', 'yours'],
+      ['fork', 'yours', 'spawned', 'spawned'],
+      ['fork', 'spawned', 'yours', 'spawned'],
+      ['fork', 'spawned', 'spawned', 'spawned'],
+      // A card's session is an agent's too, and keeps more than a `create_session` one.
+      ['fork', 'dispatched', 'yours', 'dispatched'],
+      ['fork', 'yours', 'dispatched', 'dispatched'],
+      ['fork', 'dispatched', 'spawned', 'spawned']
+    ]
+    const got: string[] = []
+    for (const [source, pane, screen] of cases) got.push(await after(source, pane, screen))
+    expect(got).toEqual(
+      cases.map(([s, pane, screen, is]) => `${s}: ${pane} pane, ${screen} on screen -> ${is}`)
+    )
+  })
+
   it('never looks for a transcript in another project', async () => {
     const other = '77777777-2222-4333-8444-555555555555'
     const elsewhere = join(process.env.HOME!, '.claude', 'projects', '-somewhere-else')
