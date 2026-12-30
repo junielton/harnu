@@ -21,7 +21,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Changed
 
-- **Experimental: Harnu never makes Codex trust a folder.** Before, a new Codex session in a folder Codex did not know saved it as trusted without a question. Now Harnu starts no session that could write there, and names the folder in which to run `codex` once and answer its question. Once per repository is enough, for all its worktrees too (a bare repository and a submodule need it per worktree). Read-only sessions, past conversations and forks open without it.
+- **Experimental: Harnu never makes Codex trust a folder.** Before, a new Codex session in a folder Codex did not know saved it as trusted without a question. Now Harnu starts no session that could write there, and names the folder in which to run `codex` once and answer its question. Once per repository is enough, for all its worktrees too (a bare repository and a submodule need it per worktree). Trusting only a subfolder of a repository is not enough for the folders below it. With `project_root_markers` in your Codex settings the same holds outside git, and where answering `codex` would not help, Harnu names the entry to add to Codex's `config.toml`. Read-only sessions, past conversations and forks open without it.
 - **Approval rows say once that a file has Windows line endings.** In an opened Copilot or Codex file edit whose lines all end in CRLF, the row says "Windows line endings (CRLF)" above the text. Text with mixed line endings shows each carriage return as `\u{D}`.
 
 ### Fixed

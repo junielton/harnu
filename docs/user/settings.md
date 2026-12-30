@@ -187,8 +187,11 @@ Codex settings file. Your own `developer_instructions` stay, with Harnu's text a
 Codex trust a folder.** Codex would save a folder it does not know as trusted, without a question, when Harnu starts a
 session there that can write, and the settings in its `.codex` could then run code. So before such a start Harnu asks
 Codex which folders you trust, and starts nothing where Codex would save another one. (A folder with neither git nor a
-`.codex` starts at once: Codex saves nothing there.) It tells you to run `codex` there once and answer its
-question. **In a git repository your answer counts for the whole repository**, with all its folders and worktrees
+`.codex` starts at once, for Codex saves nothing there. If your Codex settings have `project_root_markers`, that is so
+only without one of those markers in the folder or above it.) It tells you to run `codex` there once and answer its
+question, or names the entry to add to Codex's `config.toml` where that question would not help: in a folder below such
+a marker, and where only a part of a project's `.codex` folders is trusted. If Codex cannot read its settings, Harnu says
+so and starts nothing that can write. **In a git repository your answer counts for the whole repository**, with all its folders and worktrees
 ([one exception](sessions.md#codex-cli-sessions-experimental)). The check takes less than a fifth of a second. It runs a second Codex for that moment, in a folder of Harnu's own, without your
 sign-in and without a request to a model. If you take the trust away in the few milliseconds between the check and the
 start, Harnu does not notice. The conversations are saved where Codex always saves them.
