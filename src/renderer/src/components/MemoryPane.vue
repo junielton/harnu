@@ -40,6 +40,8 @@ interface Props {
   /** The shared pane union (TabPaneLayer routes only `type:'memory'` here). */
   pane: AnyHelperPane
   worktreePath: string
+  /** The pane is not on screen. */
+  concealed?: boolean
 }
 const props = defineProps<Props>()
 
@@ -249,13 +251,29 @@ async function load(force = false): Promise<void> {
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
+/** A write that came while the pane was hidden: it is asked about when the pane is shown. */
+let missedWrite = false
+function checksChanged(dir?: string): void {
+  if (!checks.concerns(dir)) return
+  if (props.concealed) missedWrite = true
+  else void checks.load()
+}
+watch(
+  () => props.concealed,
+  (hidden) => {
+    if (hidden || !missedWrite) return
+    missedWrite = false
+    void checks.load()
+  }
+)
+
 /** Another pane or a session answered or proposed: the number follows. */
 let unsubscribe: unknown[] = []
 onMounted(() => {
   unsubscribe = [
     window.api.onMemoryProposalsChanged?.(() => void memory.loadLane(paneFolder.value)),
     window.api.onMemoryGlobalChanged?.(() => void memory.loadGlobal()),
-    window.api.onMemoryChecksChanged?.(() => void checks.load())
+    window.api.onMemoryChecksChanged?.(checksChanged)
   ]
   void load()
 })
