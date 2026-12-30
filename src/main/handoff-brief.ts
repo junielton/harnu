@@ -26,7 +26,7 @@ import { COMMON_WORDS } from './mcp/memory-common-words'
 import { entriesOf, localDate, looksLikePath, retractedIds } from './mcp/memory-entries'
 import type { MemoryFile } from './mcp/memory-core'
 import { parseTypedPage, typedPageKind } from './mcp/memory-pages-core'
-import { clonedMemoryLink } from './mcp/memory-folder-link'
+import { trackedMemoryLink } from './mcp/memory-folder-link'
 import { listDurablePages, resolveMemoryLocation } from './mcp/memory-store'
 import { isFolderDenied } from './mcp/permission-core'
 import { readMcpAutoRegister, readMcpEnabled } from './mcp/prefs'
@@ -346,7 +346,7 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   const { memoryDir, branch, checkout } = await resolveMemoryLocation(cwd)
   if (await blockedForAgents([cwd, checkout])) return ''
   // Before anything of the memory is read: a repository can ship a link to another project's.
-  if (await clonedMemoryLink(memoryDir)) return ''
+  if (await trackedMemoryLink(memoryDir)) return ''
 
   const files = await durableFiles(memoryDir)
   const sources = new Map(files.map((f) => [f.page, sourceOf(f)]))
