@@ -118,11 +118,11 @@ export async function gitIn(
 /** A question to a repository of the project. It only reads; null when git cannot answer. */
 export type Ask = (cwd: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<string | null>
 
-/** The questions of one look at the project: all of them share `PROJECT_MS`. */
+/** The questions of one look at the project: all of them share `PROJECT_MS`, by a clock that never jumps. */
 export function asker(): Ask {
-  const until = Date.now() + PROJECT_MS
+  const until = performance.now() + PROJECT_MS
   return async (cwd, args, env) => {
-    const timeout = until - Date.now()
+    const timeout = Math.ceil(until - performance.now())
     if (timeout <= 0) return null
     return gitIn(cwd, args, { timeout, env }).then(
       (out) => out.trim(),
@@ -366,7 +366,7 @@ async function linksOut(
   const walk = async (dir: string): Promise<void> => {
     if (seen.has(dir)) return
     seen.add(dir)
-    if (Date.now() > until) return miss(dir)
+    if (performance.now() > until) return miss(dir)
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch((err) => {
       if (!gone(err)) miss(dir)
       return []
@@ -378,7 +378,7 @@ async function linksOut(
         continue
       }
       if (!entry.isSymbolicLink()) continue
-      if (Date.now() > until) return miss(dir)
+      if (performance.now() > until) return miss(dir)
       const way = await follow(
         dir,
         [entry.name],
@@ -423,7 +423,7 @@ export async function memoryNotFollowed(
   } catch (err) {
     return gone(err) ? null : unchecked(`${of.data}/memory`)
   }
-  const until = Date.now() + walkMs
+  const until = performance.now() + walkMs
   const seen = new Set<string>()
   let missed: string | null = null
   for (let folders = [memory]; folders.length > 0;) {
