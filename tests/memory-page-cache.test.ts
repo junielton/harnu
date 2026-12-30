@@ -334,6 +334,24 @@ describe('the page cache', () => {
     expect(cuts.count).toBe(0)
   })
 
+  it('charges a page that changed by what it is now, not by what it was', async () => {
+    const dir = await tmp()
+    const long = Array.from({ length: 1500 }, (_, i) => `needle x${i}`).join('\n')
+    await write(dir, { 'sessions/2099-01-01-shrinks': long })
+    settle()
+    await queryMemory(dir, 'needle')
+    const [all] = pageCacheContents()
+    releasePageCache()
+    // Too little for the page as it is.
+    configurePageCache({ maxBytes: Math.round(all.bytes / 2) })
+    await queryMemory(dir, 'needle')
+    expect(pageCacheContents()[0]?.pages ?? []).toEqual([])
+    await write(dir, { 'sessions/2099-01-01-shrinks': 'One needle.' })
+    settle()
+    await queryMemory(dir, 'needle')
+    expect(pageCacheContents()[0].pages).toEqual(['sessions/2099-01-01-shrinks'])
+  })
+
   it('holds nothing of a removed page, a blocked folder or a memory that is gone', async () => {
     const a = await tmp()
     const b = await tmp()
