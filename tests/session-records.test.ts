@@ -20,8 +20,20 @@ const h = vi.hoisted(() => ({
   spawns: [] as Array<{ args: string[]; env: Record<string, string> }>,
   /** What the operator's boot config adds to the argv. */
   boot: [] as string[],
-  userDataDir: ''
+  userDataDir: '',
+  /** A file whose whole write fails, by the end of its name. */
+  unwritable: undefined as string | undefined
 }))
+
+vi.mock('../src/main/mcp/atomic-write', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/main/mcp/atomic-write')>()
+  return {
+    atomicWriteFile: async (...args: Parameters<typeof real.atomicWriteFile>): Promise<void> => {
+      if (h.unwritable && String(args[0]).endsWith(h.unwritable)) throw new Error('ENOSPC')
+      await real.atomicWriteFile(...args)
+    }
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -119,6 +131,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   h.boot = []
+  h.unwritable = undefined
   storeDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-rec-store-'))
   records.resetSessionRecordsForTest()
   await records.configureSessionRecords(storeDir)
@@ -257,6 +270,7 @@ describe('session records', () => {
     await wrote(sid)
     await records.sessionRecordsSettled()
     const file = path.join(storeDir, 'session-records.json')
+    await fs.rm(`${file}.prev`) // no copy to fall back on
     await fs.writeFile(file, '{"version":1,"sess')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await restart()
@@ -380,7 +394,8 @@ describe('session records', () => {
 
   it('with neither file readable the history is lost, also across a restart, and is recorded once a write works', async () => {
     quiet()
-    const old = await agentSession() // one write: there is no file before it yet
+    const old = await agentSession()
+    await fs.rm(`${recordFile()}.prev`) // no copy to fall back on
     let unblock = await block()
     await restart()
     const told = listen()
@@ -415,6 +430,52 @@ describe('session records', () => {
     await restart()
     await records.sessionRecordsSettled()
     expect(((await onDisk()) as { historyLost?: string }).historyLost).toBe(historyLost)
+  })
+
+  const copies = (): Promise<string[]> =>
+    Promise.all([recordFile(), `${recordFile()}.prev`].map((f) => fs.readFile(f, 'utf8')))
+
+  it('a record file damaged right after an agent session was recorded loses nothing', async () => {
+    quiet()
+    const id = await agentSession()
+    const [main, copy] = await copies()
+    expect(copy).toBe(main)
+    await fs.writeFile(recordFile(), '{')
+    await restart()
+    const told = listen()
+    await expect(records.sessionOrigin(id)).resolves.toBe('spawned')
+    await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
+    await records.sessionRecordsSettled()
+    expect(told).toEqual([])
+  })
+
+  it('after a stop between the two writes the record file wins, and the next write evens them', async () => {
+    await agentSession()
+    const before = (await copies())[1]
+    const last = await agentSession()
+    await fs.writeFile(`${recordFile()}.prev`, before) // Harnu stopped here
+    await restart()
+    await expect(records.sessionOrigin(last)).resolves.toBe('spawned')
+    await agentSession()
+    const [main, copy] = await copies()
+    expect(copy).toBe(main)
+  })
+
+  it('a copy that cannot be written never stops the record file, and is tried again', async () => {
+    quiet()
+    await agentSession()
+    const told = listen()
+    h.unwritable = '.prev'
+    const id = await agentSession()
+    expect((await onDisk()).sessions[id]).toBeDefined()
+    // The older copy would leave this session out without a word, so it does not stay.
+    await expect(fs.access(`${recordFile()}.prev`)).rejects.toThrow()
+    await expect(fs.access(`${recordFile()}.lost`)).rejects.toThrow()
+    h.unwritable = undefined
+    await agentSession()
+    const [main, copy] = await copies()
+    expect(copy).toBe(main)
+    expect(told).toEqual([])
   })
 
   it('a write that keeps failing is tried again and told once', async () => {
