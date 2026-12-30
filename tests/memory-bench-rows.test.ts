@@ -491,6 +491,8 @@ describe('memory-bench-rows', () => {
       'unknown'
     )
     expect(under(decided({ 'D-3': '(a)' }, 'draft'))).toBe('unknown')
+    // a status that names the option without saying it was decided
+    expect(under(decided({ 'D-3': '(a)' }).replace('decided ·', 'open ·'))).toBe('unknown')
 
     // measured worse is written beside by-choice
     const table = render(
