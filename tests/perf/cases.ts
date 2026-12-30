@@ -14,6 +14,7 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 
 import { mainCheckoutRoot } from '../../src/main/data-dir'
+import { snapshotMemory } from '../../src/main/mcp/memory-history-core'
 import { missionOwnersWithLiveChildren } from '../../src/main/hibernation'
 import { createTranscriptLocator } from '../../src/main/transcript-locator'
 import { createGateWatch } from '../../src/main/your-move/source-gate'
@@ -152,7 +153,55 @@ const checkoutRoots: PerfCase = {
   }
 }
 
-export const MAIN_CASES: PerfCase[] = [gateTick, midTurnSweep, missionOwners, checkoutRoots]
+/** One memory for each worktree of the fleet, each in its history, built once for each fixture. */
+const sweptMemories = new WeakMap<ScaleFixture, Promise<string[]>>()
+const PAGES_PER_MEMORY = 40
+
+async function buildSweptMemories(f: ScaleFixture): Promise<string[]> {
+  process.env.HOME = f.home
+  const dirs = f.worktrees.map((_, i) => path.join(f.home, 'swept', `p${i}`, '.harnu', 'memory'))
+  for (const dir of dirs) {
+    await fs.mkdir(path.join(dir, 'sessions'), { recursive: true })
+    await Promise.all(
+      Array.from({ length: PAGES_PER_MEMORY }, (_, p) =>
+        fs.writeFile(
+          path.join(dir, p % 2 ? `page-${p}.md` : `sessions/s-${p}.md`),
+          `invented page ${p}\n`
+        )
+      )
+    )
+  }
+  // Files written a moment ago are not yet told by their stats.
+  await new Promise((resolve) => setTimeout(resolve, 2_500))
+  for (const dir of dirs) await snapshotMemory(dir)
+  return dirs
+}
+
+const memorySweep: PerfCase = {
+  id: 'main/memory-history-sweep',
+  thread: 'main',
+  describes: 'memory history sweep (every 10 min): every memory seen, nothing changed',
+  async prepare(ctx) {
+    let built = sweptMemories.get(ctx.fixture)
+    if (!built) {
+      built = buildSweptMemories(ctx.fixture)
+      sweptMemories.set(ctx.fixture, built)
+    }
+    const dirs = await built
+    process.env.HOME = ctx.fixture.home
+    return async () => {
+      await Promise.all(dirs.map((dir) => snapshotMemory(dir, { ifChanged: true })))
+    }
+  }
+}
+
+export const MAIN_CASES: PerfCase[] = [
+  gateTick,
+  midTurnSweep,
+  missionOwners,
+  checkoutRoots,
+  memorySweep
+]
 
 // ---- renderer --------------------------------------------------------------------------------
 
