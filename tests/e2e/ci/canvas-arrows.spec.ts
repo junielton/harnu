@@ -841,6 +841,155 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(pane().getByTestId('canvas-actions')).toHaveCount(0)
     })
   })
+
+  test('takes a text half under a shape by its rectangle', async () => {
+    test.setTimeout(150_000)
+    const input = pane().getByTestId('diagram-rename-input')
+    // At 0 the text sits on the outline of `n-a`, at 1 on the outline of `n-b`: half of the pill
+    // is under the shape, which is drawn over it.
+    for (const zoom of [0.5, 1, 1.5] as const) {
+      for (const [labelAt, under] of [
+        [0, 'n-a'],
+        [1, 'n-b']
+      ] as const) {
+        const at = `zoom ${zoom}, text at ${labelAt}`
+        const board = {
+          ...BOARD,
+          edges: [{ ...E1, props: { ...E1.props, path: { labelAt } } }, E2]
+        }
+        await showBoard(board)
+        await setZoom(zoom)
+        const pill = await pillBox('e-1')
+        const hidden = {
+          x: centre(pill).x + (labelAt === 0 ? -1 : 1) * pill.width * 0.3,
+          y: centre(pill).y
+        }
+        expect(
+          await page.evaluate(
+            ({ x, y }) =>
+              document.elementFromPoint(x, y)?.closest('.x6-node')?.getAttribute('data-cell-id'),
+            hidden
+          ),
+          `${at}: the shape is over that half`
+        ).toBe(under)
+
+        for (const [from, what] of [
+          [hidden, 'the half under the shape'],
+          [centre(pill), 'the middle of the text']
+        ] as const) {
+          await showBoard(board)
+          await setZoom(zoom)
+          const shape = await nodeBox(under)
+          expect(await cursorAt(from), `${at}: ${what}`).toBe('grab')
+          await drag(from, await lineAt('e-1', 0.5))
+          await expectLabelOnLine('e-1', 0.5)
+          expect(await nodeBox(under), `${at}: the shape stays`).toEqual(shape)
+        }
+
+        await showBoard(board)
+        await setZoom(zoom)
+        await page.mouse.dblclick(hidden.x, hidden.y)
+        await expect(input, `${at}: a double-click writes on the arrow`).toHaveValue('yes')
+        await page.keyboard.press('Escape')
+      }
+    }
+  })
+
+  test('keeps a text being written', async () => {
+    const input = pane().getByTestId('diagram-rename-input')
+    const dirty = pane().getByTestId('diagram-dirty-dot')
+    const write = async (text: string): Promise<void> => {
+      await showBoard(WRITE_BOARD)
+      await page.mouse.dblclick(...xy(centre(await pillBox('e-1'))))
+      await expect(input).toBeFocused()
+      await page.keyboard.type(text)
+    }
+
+    await test.step('through Ctrl+S, which saves it', async () => {
+      await write('kept by a save')
+      await page.keyboard.press('Control+s')
+      await expect(input).toHaveCount(0)
+      await expect.poll(() => readBoard().edges[0].label).toBe('kept by a save')
+      await expect(dirty).toHaveCount(0)
+    })
+
+    await test.step('through an export', async () => {
+      await write('kept by an export')
+      await pane().getByTestId('diagram-export').click()
+      await expect(input, 'the button leaves the keyboard where it was').toBeFocused()
+      await page.getByRole('menuitem', { name: 'Copy as PNG', exact: true }).click()
+      await expect(input).toHaveCount(0)
+      await expect.poll(() => labelText('e-1')).toBe('kept by an export')
+      await expect(dirty).toHaveCount(1)
+    })
+
+    // Last: a pane that asked before closing is left with its question on screen.
+    await test.step('through closing the pane, which then asks', async () => {
+      await write('kept by a close')
+      await page.keyboard.press('Control+Shift+W')
+      await expect(input).toHaveCount(0)
+      await expect(pane(), 'unsaved edits keep it open').toBeVisible()
+      await expect(dirty).toHaveCount(1)
+      expect(await labelText('e-1')).toBe('kept by a close')
+    })
+  })
+
+  test('tells a double press from two presses', async () => {
+    const input = pane().getByTestId('diagram-rename-input')
+    // `e-1` runs level, so a step in x stays on it.
+    const presses = async (apart: number, held?: string): Promise<void> => {
+      await showBoard(WRITE_BOARD)
+      const on = await pointOnLine('e-1')
+      if (held) await page.keyboard.down(held)
+      await page.mouse.click(on.x, on.y)
+      await page.mouse.click(on.x + apart, on.y)
+      if (held) await page.keyboard.up(held)
+    }
+
+    await test.step('5px apart is one', async () => {
+      await presses(5)
+      await expect(input).toHaveValue('yes')
+      await page.keyboard.press('Escape')
+    })
+    await test.step('10px apart is two', async () => {
+      await presses(10)
+      await expect(input).toHaveCount(0)
+    })
+    for (const held of ['Shift', 'Control', 'Meta']) {
+      await test.step(`with ${held} held it writes nothing`, async () => {
+        await presses(0, held)
+        await expect(input).toHaveCount(0)
+      })
+    }
+
+    await test.step('Enter on a focused button of the panel presses the button', async () => {
+      await showBoard(WRITE_BOARD)
+      await clickLine('e-1')
+      const amber = pane().getByTestId('canvas-prop-tone-amber')
+      await amber.focus()
+      await page.keyboard.press('Enter')
+      await expect(amber).toHaveAttribute('aria-checked', 'true')
+      await expect(input).toHaveCount(0)
+    })
+  })
+
+  test('keeps the place a session gave a text it has not written yet', async () => {
+    const input = pane().getByTestId('diagram-rename-input')
+    const board = {
+      ...BOARD,
+      edges: [E1, E2, { ...E3, props: { path: { labelAt: 0.3 } } }]
+    }
+    await showBoard(board)
+    await clickLine('e-3')
+    await page.keyboard.press('Enter')
+    await expect(input).toHaveValue('')
+    expectNear(centre(await boxOf(input)), await lineAt('e-3', 0.3), 4, 'typed at its place')
+    await page.keyboard.type('hi')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => labelText('e-3')).toBe('hi')
+    expect((await saveAndRead()).edges[2].props).toEqual({ path: { labelAt: 0.3 } })
+    expect(await shareOf('e-3')).toBeCloseTo(0.3, 1)
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────

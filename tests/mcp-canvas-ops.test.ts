@@ -2353,6 +2353,8 @@ describe('path labelAt', () => {
     ['not finite', { labelAt: Number.NaN }],
     ['a boolean', { labelAt: true }],
     ['an unknown key', { labelat: 0.5 }],
+    // A readable value beside it, so only the unknown key can be what refuses it.
+    ['an unknown key beside a good one', { labelAt: 0.5, x: 1 }],
     ['a number for path', 0.5],
     ['a string for path', 'middle'],
     ['a list for path', [0.5]]
