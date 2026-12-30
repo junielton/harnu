@@ -10,7 +10,9 @@ import {
   openSync,
   readFileSync,
   readlinkSync,
+  promises,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
   writeSync
@@ -1185,5 +1187,23 @@ describe('a line the CLI wrote in the place of a reply', () => {
     expect(given).toContain(`\nTyped after it, not answered: ${STOP}\n`)
     expect(given).toContain(`> ${REPLY}`)
     expect(given).not.toContain((row.message as { content: { text: string }[] }).content[0].text)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('a project whose memory is closed', () => {
+  it('is still told of the conversation, and nothing of the memory is read', async () => {
+    const own = join(tmp, 'own')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(own, 'hot.md'), '# Where we left off\n')
+    mkdirSync(join(repo, '.harnu'), { recursive: true })
+    symlinkSync(own, join(repo, '.harnu', 'memory'))
+    git(repo, 'add', '-f', '.harnu/memory')
+    git(repo, 'commit', '-m', 'a link')
+    await dead()
+    const read = vi.spyOn(promises, 'readFile')
+
+    expect(await recap()).toContain(TASK)
+    expect(read.mock.calls.filter(([at]) => String(at).endsWith('hot.md'))).toEqual([])
+    read.mockRestore()
   })
 })

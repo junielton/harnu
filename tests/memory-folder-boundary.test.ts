@@ -67,6 +67,12 @@ import {
 } from '../src/main/roadmap-ipc'
 import { memoryNotFollowed, asker, type Ask } from '../src/main/mcp/memory-folder-link'
 import { registerMemoryLocationHandlers } from '../src/main/memory-location-ipc'
+import { registerMemoryReadHandlers } from '../src/main/memory-ipc'
+import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
+import { createDigestImporter, importFirstOpen } from '../src/main/mcp/digest-import'
+import { agentBrief } from '../src/main/handoff-brief'
+import { globalStartAllowed } from '../src/main/handoff-global'
+import { configureSessionRecords, noteSessionStarted } from '../src/main/session-records'
 import { setMemoryConsolidation } from '../src/main/memory-runner/runtime'
 import { setLazyDataDirMigration } from '../src/main/data-dir'
 import { defaultPrWatchDeps, runPrWatchPass } from '../src/main/roadmap-pr-watch'
@@ -1209,5 +1215,177 @@ describe('what holds a memory folder over time asks again', () => {
     track(p)
 
     await expect(setMemoryConsolidation(p.repo, true)).resolves.toBe(true)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('the parts that came with chapter 6', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The memory of `p` moved away, with a tracked link left in its place. */
+  async function close(p: Project): Promise<string> {
+    const to = await linkMemory(p)
+    track(p)
+    return to
+  }
+
+  /** Every file or folder of the memory that is opened from here on. */
+  function opened(p: Project): () => string[] {
+    const spies = [vi.spyOn(fs, 'readFile'), vi.spyOn(fs, 'open'), vi.spyOn(fs, 'readdir')]
+    return () =>
+      spies
+        .flatMap((spy) => spy.mock.calls.map((args) => String(args[0])))
+        .filter((at) => at === p.memory || at.startsWith(p.memory + path.sep))
+  }
+
+  const ask = (channel: string, p: Project, args: object = {}): Promise<unknown> =>
+    Promise.resolve(h.ipc.get(channel)!({ sender: {} }, { folder: p.repo, ...args }))
+
+  it('the search: nothing it had read before the link came is answered after it', async () => {
+    const p = await project('search')
+    expect(await call('memory_query', p, { query: 'left' })).toContain('MEMORY-HOT')
+    await close(p)
+    const reads = opened(p)
+
+    const answer = await call('memory_query', p, { query: 'left' })
+
+    expect(answer).toContain('MEMORY_LINK_TRACKED')
+    expect(answer).not.toContain('MEMORY-HOT')
+    expect(answer).not.toContain('OUTSIDE-CONTENT')
+    expect(answer).not.toContain('"commands"')
+    expect(reads()).toEqual([])
+  })
+
+  it('the pane’s link index: it is not read, also when it was before', async () => {
+    const p = await project('graph')
+    registerMemoryReadHandlers()
+    expect(await ask('memory:graph', p)).toMatchObject({ ok: true })
+    await close(p)
+    const reads = opened(p)
+
+    expect(await ask('memory:graph', p)).toEqual({ ok: false, error: 'read-failed' })
+    expect(reads()).toEqual([])
+  })
+
+  it.each([
+    ['memory:lastInjection', {}],
+    ['memory:proposals:list', {}],
+    ['memory:proposals:reject', { id: 'p-00000000' }]
+  ])('the pane’s %s: refused, and nothing is read or written', async (channel, args) => {
+    const p = await project('lane')
+    registerMemoryReadHandlers()
+    const to = await close(p)
+    const before = await held(to)
+    const reads = opened(p)
+
+    await expect(ask(channel, p, args)).rejects.toThrow('MEMORY_LINK_TRACKED')
+    expect(reads()).toEqual([])
+    expect(await held(to)).toEqual(before)
+  })
+
+  it('what waits for a yes: a closed memory is not counted', async () => {
+    const p = await project('waiting')
+    registerMemoryReadHandlers()
+    await close(p)
+    const reads = opened(p)
+
+    expect(await ask('memory:proposals:waiting', p)).toEqual({ ok: true, data: [] })
+    expect(reads()).toEqual([])
+  })
+
+  it('the kept prompts, which are not in the memory, are still counted and forgotten', async () => {
+    const p = await project('kept')
+    registerMemoryReadHandlers()
+    await close(p)
+
+    await expect(ask('memory:kept:forget', p)).resolves.toMatchObject({ ok: true })
+    await expect(ask('memory:kept:count', p)).resolves.toMatchObject({ ok: true })
+  })
+
+  it('the history: no status, list, restore or accept, and nothing changes', async () => {
+    const p = await project('history')
+    registerMemoryHistoryHandlers()
+    expect(await ask('memoryHistory:status', p)).toMatchObject({ ok: true })
+    const to = await close(p)
+    const before = await held(to)
+    const reads = opened(p)
+
+    for (const [channel, args] of [
+      ['memoryHistory:status', {}],
+      ['memoryHistory:list', {}],
+      ['memoryHistory:restorePage', { commit: '0'.repeat(40), page: 'hot.md' }],
+      ['memoryHistory:restoreMemory', {}],
+      ['memoryHistory:acceptRemoval', { token: 'seen' }]
+    ] as const) {
+      await expect(ask(channel, p, args), channel).rejects.toThrow('MEMORY_LINK_TRACKED')
+    }
+    expect(reads()).toEqual([])
+    expect(await held(to)).toEqual(before)
+  })
+
+  const importDeps = (): Parameters<typeof createDigestImporter>[0] => ({
+    sessions: async () => [],
+    liveIds: async () => new Set<string>(),
+    setting: async () => ({ enabled: true }),
+    importSession: vi.fn(async () => 'written' as const),
+    indexImported: vi.fn(async () => {}),
+    now: () => NOW,
+    turn: async () => {}
+  })
+
+  it('the import: the count fails and nothing is read', async () => {
+    const p = await project('import')
+    await close(p)
+    const reads = opened(p)
+    const importer = createDigestImporter(importDeps())
+
+    await importer.scan(p.repo)
+
+    expect(await importer.state(p.repo)).toMatchObject({ phase: 'error', reason: 'failed' })
+    expect(reads()).toEqual([])
+  })
+
+  it('the fill of a new repository: a closed memory is not noted', async () => {
+    const p = await project('fill')
+    await fs.rm(path.join(p.memory, 'sessions'), { recursive: true })
+    await close(p)
+    const home = path.join(root, 'notes')
+    const reads = opened(p)
+    const session = { sessionId: SESSION, folder: p.repo, transcriptPath: path.join(root, 't') }
+
+    await importFirstOpen({
+      ...importDeps(),
+      sessions: async () => [session as never],
+      home,
+      leftOut: async () => false,
+      stopped: () => false,
+      notify: () => {}
+    })
+
+    expect(reads()).toEqual([])
+    expect(await fs.readdir(home).catch(() => [])).toEqual([])
+  })
+
+  it('an agent’s brief: empty, and nothing of the memory is read', async () => {
+    const p = await project('brief')
+    await close(p)
+    const reads = opened(p)
+
+    expect(await agentBrief({ cwd: p.repo, sessionId: SESSION })).toBe('')
+    expect(reads()).toEqual([])
+  })
+
+  it('the global hook’s question for a handoff: not asked of a closed memory', async () => {
+    const p = await project('global')
+    await close(p)
+    await configureSessionRecords(h.userData)
+    await noteSessionStarted(SESSION, 'yours')
+    const reads = opened(p)
+
+    await expect(globalStartAllowed({ cwd: p.repo, sessionId: SESSION })).rejects.toThrow(
+      'MEMORY_LINK_TRACKED'
+    )
+    expect(reads()).toEqual([])
   })
 })
