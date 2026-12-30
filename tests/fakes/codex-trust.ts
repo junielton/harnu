@@ -16,6 +16,11 @@ export interface Folder {
   above?: string[]
   /** The checkout it is in, where that is not `project`: a worktree. */
   root?: string
+  /**
+   * Outside git: the folder at or above it that has `.hg`. Once `project_root_markers` names that, a start
+   * saves the folder itself, whoever trusts the one with the marker, and a `.codex` there counts too.
+   */
+  hg?: string
 }
 
 type List = Record<string, string | null>
@@ -26,6 +31,8 @@ export class TrustWorld {
   list: List = {}
   /** The operator's own top-level settings. */
   settings: Record<string, unknown> = {}
+  /** `project_root_markers` of the project's own settings: `config/read` shows it, and Codex ignores it. */
+  projectMarkers: string[] | null = null
   /** What a trusted project's own settings make of an answer: the second Codex must not go by it. */
   projectAnswer: { sandbox: string; approvalPolicy: string } | null = null
   /** Every `thread/start` of a second Codex, with whether that project's own settings were loaded. */
@@ -57,8 +64,19 @@ export class TrustWorld {
     return out
   }
 
-  private folder(cwd: string): Folder {
+  /** The operator's `project_root_markers`, as this Codex has it. */
+  private markers(c: FakeCall): unknown {
+    if (!this.isSecond(c)) return this.settings.project_root_markers
+    const line = /^project_root_markers = (.*)$/m.exec(readFileSync(this.file(c), 'utf8'))
+    return line ? JSON.parse(line[1]) : undefined
+  }
+
+  private folder(c: FakeCall, cwd: string): Folder {
     const known = this.folders.get(cwd)
+    if (known?.hg) {
+      const marked = ((this.markers(c) ?? ['.git']) as string[]).includes('.hg')
+      return marked ? { ...known, project: cwd, root: known.hg } : { ...known, above: [] }
+    }
     if (known) return known
     const codex = existsSync(join(cwd, '.codex'))
     return { project: codex || existsSync(join(cwd, '.git', 'HEAD')) ? cwd : null, codex }
@@ -73,12 +91,12 @@ export class TrustWorld {
 
   /** The trust a start goes by: never that of a folder in between, nor of the worktree. */
   private level(c: FakeCall, cwd: string): string | null {
-    return this.first(c, [cwd, this.folder(cwd).project])
+    return this.first(c, [cwd, this.folder(c, cwd).project])
   }
 
   /** The trust the `.codex` in `at` goes by. */
   private layerLevel(c: FakeCall, cwd: string, at: string): string | null {
-    const { root, project } = this.folder(cwd)
+    const { root, project } = this.folder(c, cwd)
     return this.first(c, [at, root, project])
   }
 
@@ -88,7 +106,7 @@ export class TrustWorld {
 
   private readConfig(c: FakeCall): void {
     const cwd = String(c.params.cwd)
-    const { project, codex, above = [] } = this.folder(cwd)
+    const { project, codex, above = [] } = this.folder(c, cwd)
     const list = this.listOf(c)
     const why = (level: string | null): string | null =>
       level === 'trusted'
@@ -100,6 +118,7 @@ export class TrustWorld {
     this.answer(c, {
       config: {
         ...(this.isSecond(c) ? {} : this.settings),
+        project_root_markers: this.projectMarkers ?? this.markers(c) ?? ['.git'],
         projects: Object.keys(list).length
           ? Object.fromEntries(Object.entries(list).map(([k, v]) => [k, { trust_level: v }]))
           : null
@@ -108,10 +127,15 @@ export class TrustWorld {
       layers: [
         ...[...own, ...above].map((at) => ({
           name: { type: 'project', dotCodexFolder: join(at, '.codex') },
-          config: {},
+          config: this.projectMarkers ? { project_root_markers: this.projectMarkers } : {},
           disabledReason: why(this.layerLevel(c, cwd, at))
         })),
-        { name: { type: 'user', file: '/x/config.toml' }, config: {}, disabledReason: null }
+        {
+          name: { type: 'user', file: '/x/config.toml' },
+          config: { project_root_markers: this.markers(c) },
+          disabledReason: null
+        },
+        { name: { type: 'system', file: '/etc/x.toml' }, config: {}, disabledReason: null }
       ]
     })
   }
@@ -119,7 +143,7 @@ export class TrustWorld {
   private startSecond(c: FakeCall): void {
     const cwd = String(c.params.cwd)
     const writes = c.params.sandbox === 'workspace-write'
-    const { project, codex, above = [] } = this.folder(cwd)
+    const { project, codex, above = [] } = this.folder(c, cwd)
     const level = this.level(c, cwd)
     const saves = writes && level === null && project !== null
     if (saves) {
