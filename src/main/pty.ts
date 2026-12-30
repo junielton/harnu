@@ -2168,11 +2168,12 @@ async function createPtyUnguarded(
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
       // S-12: never for a session a run started, whoever spawns or resumes it.
       // ADR-0031: each of these takes a credential of its own, which names this spawn and grants
-      // what the shared config grants.
+      // what the shared config grants. The manifest is read, never probed: a terminal does not wait
+      // for the CLI (T200 §3.3); the boot warms the probe.
       const mcpArgs = runWithheld
         ? []
         : sessionMcp
-          ? await sessionMcp.args(id, () => claudeAdapter.probe())
+          ? await sessionMcp.args(id, async () => claudeAdapter.manifestNow())
           : mcpArgsProvider()
       launch.credentialOf = id
       args = orderMcpArgs(mcpArgs, spawnCfg.args)

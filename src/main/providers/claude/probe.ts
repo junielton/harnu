@@ -135,6 +135,8 @@ export interface ClaudeProbeDeps {
 
 export interface ClaudeProber {
   probe(defaults: ManifestDefaults): Promise<CapabilityManifest>
+  /** The last answer of {@link probe}, else the defaults. Runs nothing and waits on nothing. */
+  now(defaults: ManifestDefaults): CapabilityManifest
   /** How many times the CLI was actually run for a probe (tests read it). */
   runs(): number
 }
@@ -144,6 +146,7 @@ export function createClaudeProber(deps: ClaudeProbeDeps): ClaudeProber {
   /** Per key: the missing items, or null for a probe that failed this boot. */
   const memo = new Map<string, Promise<MissingItem[] | null>>()
   let runs = 0
+  let last: CapabilityManifest | null = null
 
   async function readStore(): Promise<Record<string, StoredProbe>> {
     try {
@@ -206,25 +209,31 @@ export function createClaudeProber(deps: ClaudeProbeDeps): ClaudeProber {
     return missing
   }
 
+  async function manifestOf(defaults: ManifestDefaults): Promise<CapabilityManifest> {
+    const v = await deps.resolveVersion()
+    const cliVersion = formatClaudeVersion(v)
+    if (!v || !cliVersion) return { ...structuredClone(defaults), cliVersion: null }
+    const bin = await deps.resolveCommand()
+    const withinTestedRange = withinRange(v, defaults.testedRange)
+    if (!bin) return { ...structuredClone(defaults), cliVersion, withinTestedRange }
+
+    const key = `${bin}@${cliVersion}#${fingerprint}`
+    let pending = memo.get(key)
+    if (!pending) {
+      pending = runProbe(bin, cliVersion, key)
+      memo.set(key, pending)
+    }
+    const missing = await pending
+    const base = missing ? applyGates(defaults, gatesOff(missing)) : structuredClone(defaults)
+    return { ...base, cliVersion, withinTestedRange }
+  }
+
   return {
     runs: () => runs,
+    now: (defaults) => structuredClone(last ?? { ...defaults, cliVersion: null }),
     async probe(defaults) {
-      const v = await deps.resolveVersion()
-      const cliVersion = formatClaudeVersion(v)
-      if (!v || !cliVersion) return { ...structuredClone(defaults), cliVersion: null }
-      const bin = await deps.resolveCommand()
-      const withinTestedRange = withinRange(v, defaults.testedRange)
-      if (!bin) return { ...structuredClone(defaults), cliVersion, withinTestedRange }
-
-      const key = `${bin}@${cliVersion}#${fingerprint}`
-      let pending = memo.get(key)
-      if (!pending) {
-        pending = runProbe(bin, cliVersion, key)
-        memo.set(key, pending)
-      }
-      const missing = await pending
-      const base = missing ? applyGates(defaults, gatesOff(missing)) : structuredClone(defaults)
-      return { ...base, cliVersion, withinTestedRange }
+      last = await manifestOf(defaults)
+      return structuredClone(last)
     }
   }
 }

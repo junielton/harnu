@@ -222,6 +222,8 @@ export interface AgentAdapter {
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>
+  /** For a caller that must not wait, such as a spawn: the last `probe()` answer, else what is declared. */
+  manifestNow(): CapabilityManifest
   /** Begin watching the provider's sources and emit through `ctx.emit`. */
   start(ctx: AdapterContext): Promise<void>
   dispose(): Promise<void>
@@ -470,7 +472,7 @@ export interface CapabilityManifest {
 - **`instructionInjection: 'replace'` reads as `'none'`** by default, as the RFC proposed.
 - **The manifest is probed, not hard-coded** (RFC §5.11). An adapter ships static defaults; `probe()` turns a
   capability off when the installed CLI no longer lists what it depends on, and the result is cached per CLI
-  version (P12).
+  version (P12). A spawn never waits for it: it reads `manifestNow()`, and the boot warms the probe.
 
 The manifest each planned adapter is expected to declare, with its basis:
 

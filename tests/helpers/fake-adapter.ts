@@ -80,6 +80,9 @@ export function createFakeAdapter(manifest: CapabilityManifest): FakeAdapter {
       ctx.emit(event)
     },
 
+    manifestNow() {
+      return structuredClone(manifest)
+    },
     async probe() {
       note('probe')
       return structuredClone(manifest)

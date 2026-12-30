@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   spawns: [] as Array<{ args: string[]; exit: () => void }>,
   userDataDir: '',
+  /** What the CLI answers `--version` with: at once, but for the case where it never does. */
+  version: (): Promise<null> => Promise.resolve(null),
   /** What the folder scan answers with: empty, but for the case that opens a window over a folder. */
   folders: [] as unknown[],
   /** The window's command router, when a case has a window. */
@@ -65,7 +67,7 @@ vi.mock('node-pty', () => ({
 vi.mock('../src/main/claude-cli', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   resolveClaudePath: async (): Promise<string> => '/usr/bin/claude',
-  resolveClaudeVersion: async (): Promise<null> => null
+  resolveClaudeVersion: (): Promise<null> => h.version()
 }))
 vi.mock('../src/main/claude-config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -120,6 +122,9 @@ import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { noteRunSpawn } from '../src/main/automations/tick-sessions'
 import type { CapabilityManifest } from '../src/shared/agent-adapter'
 import { BARE_MANIFEST, createFakeAdapter } from './helpers/fake-adapter'
+import { createClaudeProber } from '../src/main/providers/claude/probe'
+import { CLAUDE_MANIFEST_DEFAULTS } from '../src/main/providers/claude/adapter'
+import { claudeSurfaceSnapshot, helpRunnerFor } from './helpers/claude-help'
 import { useSessionsStore } from '../src/renderer/src/stores/sessions'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useTabsStore } from '../src/renderer/src/stores/tabs'
@@ -261,6 +266,44 @@ beforeEach(async () => {
 })
 
 describe('one credential per spawn', () => {
+  it('a spawn never waits for the CLI to say what it can do', async () => {
+    // A CLI that does not answer: the capability probe behind it never settles.
+    const answered = h.version
+    h.version = () => new Promise<null>(() => {})
+    let late: ReturnType<typeof setTimeout> | undefined
+    try {
+      const s = await Promise.race([
+        spawn(),
+        new Promise<never>((_resolve, reject) => {
+          late = setTimeout(() => reject(new Error('the terminal waited on the CLI')), 2000)
+        })
+      ])
+      expect(s.config).toBeTruthy()
+      expect(await bearerIn(s.config!)).not.toBe(serverToken)
+    } finally {
+      clearTimeout(late)
+      h.version = answered
+    }
+  })
+
+  it('the manifest a spawn reads is the defaults until the probe answers, then its answer', async () => {
+    const surface = structuredClone(claudeSurfaceSnapshot())
+    surface.options = surface.options.filter((o) => o !== '--mcp-config')
+    const prober = createClaudeProber({
+      resolveCommand: async () => '/usr/bin/claude',
+      resolveVersion: async () => ({ major: 2, minor: 1, patch: 337, prerelease: null }) as never,
+      runHelp: helpRunnerFor(surface),
+      store: { read: async () => null, write: async () => {} }
+    })
+    expect(prober.now(CLAUDE_MANIFEST_DEFAULTS)).toEqual({
+      ...CLAUDE_MANIFEST_DEFAULTS,
+      cliVersion: null
+    })
+    const probed = await prober.probe(CLAUDE_MANIFEST_DEFAULTS)
+    expect(probed.mcpRegistration).toBe('none')
+    expect(prober.now(CLAUDE_MANIFEST_DEFAULTS)).toEqual(probed)
+  })
+
   it('two ordinary sessions in one folder get different credentials, in 0600 files', async () => {
     const a = await spawn()
     const b = await spawn()
