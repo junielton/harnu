@@ -104,6 +104,8 @@ interface State {
   leftOut: LeftOutFile[]
   project: Project
   setAside: HistoryStatus['setAside']
+  /** The commit of the last Accept removal: nothing older comes back by itself. */
+  accepted?: string
 }
 
 const BRANCH = 'history'
@@ -592,6 +594,9 @@ function removalsOf(gone: [string, Entry][], added: string[]): [string, Entry][]
   })
 }
 
+const unixLines = (text: string): string => text.replace(/\r\n/g, '\n')
+const entriesIn = (text: string): string[] => partsOf(unixLines(text)).entries
+
 /** A page rewritten whole with nothing of the person's in it. */
 const hasNoText = (text: string, seed: string): boolean => text.trim() === '' || text === seed
 
@@ -607,11 +612,11 @@ async function wasEmptied(dir: string, file: string, from: string, to: string): 
   const after = await textOf(dir, to)
   if (hasNoText(after, seed)) return true
   if (!isEntryPage(file)) return false
-  // A session or a lesson page with none of its entries' first lines left was started again.
+  // A session or a lesson page with none of its entries left, whole, was started again.
   if (!seed) {
-    const lines = new Set(after.split('\n'))
-    const had = partsOf(before).entries
-    return had.length > 0 && had.every((entry) => !lines.has(entry.split('\n', 1)[0]))
+    const had = entriesIn(before)
+    const has = unixLines(after)
+    return had.length > 0 && !had.some((entry) => has.includes(entry))
   }
   if (Buffer.byteLength(after) * 2 < Buffer.byteLength(before)) return true
   // Decisions are only added to: the seed plus new entries, with little of the old, is a new page.
@@ -630,7 +635,8 @@ async function isBack(
   if (!isEntryPage(file)) return !hasNoText(after, SEEDS[file] ?? '')
   const before = await textOf(dir, held.oid)
   if (file === 'decisions.md') return linesLost(before, after, SEEDS[file]).lost === 0
-  return partsOf(before).entries.every((entry) => after.includes(entry))
+  const has = unixLines(after)
+  return entriesIn(before).every((entry) => has.includes(entry))
 }
 
 const isFolder = async (dir: string): Promise<boolean> =>
@@ -785,6 +791,7 @@ async function keep(
     const changed =
       next.size !== at.size ||
       [...next].some(([file, e]) => at.get(file)?.oid !== e.oid || at.get(file)?.mode !== e.mode)
+    let tip = head
     if (changed) {
       await runHistoryGit(dir, ['read-tree', '--empty'])
       await runHistoryGit(dir, ['update-index', '-z', '--index-info'], {
@@ -792,14 +799,18 @@ async function keep(
       })
       const tree = (await runHistoryGit(dir, ['write-tree'])).trim()
       const parent = head ? ['-p', head] : []
+      // A restore's commit names the pages it wrote, never what is in them.
+      const message = wrote.size > 0 ? `restore\n\n${[...wrote].join('\n')}\n` : 'snapshot\n'
       const commit = (
-        await runHistoryGit(dir, ['commit-tree', tree, ...parent, '-m', 'snapshot'])
+        await runHistoryGit(dir, ['commit-tree', tree, ...parent, '-F', '-'], { stdin: message })
       ).trim()
       // Only over the commit this run started from.
       await runHistoryGit(dir, ['update-ref', 'HEAD', commit, head ?? ''])
+      tip = commit
     }
     await writeState(gitDir, {
       ...record,
+      ...(accept && tip && { accepted: tip }),
       pages: [...next.keys()].filter(isPage).length,
       lastSnapshotAt: Date.now()
     })
@@ -932,6 +943,10 @@ export function snapshotMemory(
   }
   return serializeByKey(queues, gitDir, run)
 }
+
+/** The commit of the last Accept removal of this memory, or null. */
+export const acceptedAt = async (memoryDir: string): Promise<string | null> =>
+  (await readState(historyDirFor(memoryDir))).accepted ?? null
 
 /** The operator's "Accept removal": what is held is committed as it is now. */
 export const acceptRemoval = (memoryDir: string): Promise<SnapshotOutcome> =>

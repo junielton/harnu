@@ -13,6 +13,7 @@ import { atomicWriteBytes, createPageFile } from './mcp/atomic-write'
 import { clonedMemoryLink } from './mcp/memory-folder-link'
 import { globalRoot } from './mcp/memory-global-store'
 import {
+  acceptedAt,
   entriesAt,
   headOf,
   historyDirFor,
@@ -407,8 +408,11 @@ async function wholeBack(
     const held = await bytesOf(dir, entry.oid)
     if (hasText(held)) return held
     let found: Buffer | null = null
-    const { oids } = await versionsOf(dir, page)
-    await eachBlob(dir, oids, (bytes) => {
+    // Nothing from before an accepted removal comes back by itself.
+    const accepted = (await acceptedAt(dir)) ?? undefined
+    const then = accepted ? (await entriesAt(dir, accepted)).get(page) : undefined
+    const { oids } = await versionsOf(dir, page, accepted)
+    await eachBlob(dir, [...(then ? [then.oid] : []), ...oids], (bytes) => {
       if (hasText(bytes)) found = bytes
     })
     return found ?? held
