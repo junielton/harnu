@@ -307,7 +307,8 @@ Harnu follows the links in `~/.ssh` and in the folders inside it, and closes wha
 
 - **A linked folder is closed for everything, not only for keys.** If you link your dotfiles folder and your real `.gitconfig` is in it too, a bot's commits fail with "unable to access '.gitconfig'". Link the key files one by one, or keep the keys in a folder of their own and link that.
 - **A folder the bot needs stays open.** That is a folder that is, or holds, its project, its notes, your home folder, Claude Code's settings or its temporary files in `/tmp`. Only the private keys directly in it are closed. A key in a folder inside it, or one that another link in it leads to, can be read. So can a key that is not a text file, such as a `.p12`, or that comes after the first 64 KB of a file.
-- **Such a folder with more than 10,000 files directly in it stops the bot.** Harnu says that it cannot read the folder. Remove the link to it from `~/.ssh`.
+- **Such a folder with more than 10,000 files directly in it stops the bot.** Harnu says that it cannot read the folder. A bot can cause this too, by making that many files, but only where a link of yours leads: in a project, it stops all bots of that project and of projects inside it; in Claude Code's temporary folder in `/tmp`, all bots. Remove the link from `~/.ssh`, or delete the files.
+- **A second link on the way is not followed when it lies in one of your projects** or in another place where a bot may write, because a bot could have made it. The key it leads to can then be read. Link straight to where the key really is.
 - **A link to something that is not there yet**, such as a USB stick you plug in later, closes it only from the bot's next session.
 
 ### Other effects
