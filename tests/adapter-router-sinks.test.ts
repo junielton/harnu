@@ -36,7 +36,11 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
 
 import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
 import { registerFactoryForTests } from '../src/main/adapter-registry'
-import { resetAdapterRouterForTests, routeAdapterEvent } from '../src/main/adapter-router'
+import {
+  releaseAdapterBinding,
+  resetAdapterRouterForTests,
+  routeAdapterEvent
+} from '../src/main/adapter-router'
 import { registerAdapterRouter } from '../src/main/adapter-router-ipc'
 import { getTaskState } from '../src/main/detect/task-state-hub'
 import { getTelemetryPayload } from '../src/main/telemetry-store'
@@ -133,6 +137,14 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
   const unknown = { harnuSessionId: 'real-1', nativeId: 'n-2', noSignal: false, unknown: true }
   expect(signals().at(-1)).toEqual(['adapter:signal', unknown])
   expect(h.handlers['adapter:signals']()).toEqual([unknown])
+
+  // Its session is let go of: the launch's row hears it, and so does the row it has become.
+  releaseAdapterBinding('synthetic-1')
+  const released = sent.filter(([name]) => name === 'adapter:identity-released')
+  expect(released.map(([, wire]) => wire)).toEqual([
+    { harnuSessionId: 'synthetic-1' },
+    { harnuSessionId: 'real-1' }
+  ])
 
   // Claude's numbers come from its status line, never from here.
   routeAdapterEvent('claude', {
