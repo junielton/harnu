@@ -258,6 +258,55 @@ test.describe('canvas scroll (S-2)', () => {
       }
     }
 
+    await test.step('several shapes being dragged together', async () => {
+      await showBoard()
+      const plain = centre(await nodeBox('n-plain'))
+      const build = centre(await nodeBox('n-two'))
+      await page.mouse.click(plain.x, plain.y)
+      await page.keyboard.down('Shift')
+      await page.mouse.click(build.x, build.y)
+      await page.keyboard.up('Shift')
+      await expect(pane().locator('.x6-widget-selection-box')).toHaveCount(2)
+      await page.mouse.move(plain.x, plain.y)
+      await page.mouse.down()
+      await page.mouse.move(plain.x + 96, plain.y + 96, { steps: 6 })
+      await settled()
+      // The grid may hold the shapes a few pixels off the pointer: the same few after a scroll.
+      const offs = async (): Promise<Point[]> => [
+        minus(centre(await nodeBox('n-plain')), at(plain, 96, 96)),
+        minus(centre(await nodeBox('n-two')), at(build, 96, 96))
+      ]
+      const was = await offs()
+      await scrollBoard(scroll.x, scroll.y)
+      await follows('several shapes', async () =>
+        Math.max(...(await offs()).map((off, i) => distance(off, was[i])))
+      )
+      await page.mouse.up()
+    })
+
+    await test.step('an arrow’s end being moved', async () => {
+      await showBoard()
+      await pane().getByTestId('canvas-tool-arrow').click()
+      await page.mouse.move(...xy(centre(await nodeBox('n-plain'))))
+      await page.mouse.down()
+      await page.mouse.move(...xy(centre(await nodeBox('n-two'))), { steps: 10 })
+      await page.mouse.up()
+      await expect(pane().locator('g.x6-edge')).toHaveCount(1)
+      const dot = pane().locator('[data-testid="canvas-end-dot"][data-end="target"]')
+      const to = await blank()
+      await page.mouse.move(...xy(centre(await boxOf(dot))))
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 10 })
+      await settled()
+      const gap = (await drawnEnd(to)).short
+      await scrollBoard(scroll.x, -scroll.y)
+      await follows('an arrow’s end', async () => {
+        const end = await drawnEnd(to)
+        return Math.max(Math.abs(end.short - gap), end.aside)
+      })
+      await page.mouse.up()
+    })
+
     await test.step('the first corner of a new shape is where the file has it', async () => {
       await showBoard()
       await pane().getByTestId('canvas-tool-rectangle').click()
