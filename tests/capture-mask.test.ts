@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { firstRealPrompt } from '../src/main/claude-reader-derive'
 import { lintSecrets } from '../src/main/mcp/memory-core'
 import { maskCapture } from '../src/main/mcp/prompt-mask-core'
-import { findSecret } from '../src/main/mcp/secret-patterns'
+import { findSecret, secretKinds } from '../src/main/mcp/secret-patterns'
 import { CORPUS, DIGEST_LINES, HARMLESS, SPELLINGS, type Case } from './helpers/capture-corpus'
 import { LEFT_LINES, SHAPES } from './helpers/capture-shapes'
 import { body, j } from './helpers/secret-fixtures'
@@ -98,6 +98,25 @@ const COMMON: [string, string, string, string][] = [
     VALUE,
     'gh pr create --body "fixes the login"'
   ],
+  [
+    'SQL WITH LOGIN PASSWORD',
+    `CREATE ROLE app WITH LOGIN ${PASSWORD} '${VALUE}';`,
+    VALUE,
+    `CREATE ROLE readers WITH NOLOGIN;`
+  ],
+  [
+    'piped to --password-stdin',
+    `echo ${VALUE} | docker login -u bot --password-stdin`,
+    VALUE,
+    `echo "$GHCR_PAT" | docker login ghcr.io -u bot --password-stdin`
+  ],
+  [
+    'piped to --with-token',
+    `echo "${VALUE}" | gh auth login --with-token`,
+    VALUE,
+    `cat token.txt | gh auth login --with-token`
+  ],
+  ['fish set -x', `set -gx API_TOKEN ${VALUE}`, VALUE, `set -x EDITOR /usr/bin/nvim`],
   ['whsec format', `stripe listen # ${whsec}`, whsec.slice(6), 'whsec_ starts a webhook key'],
   ['GOCSPX format', `use ${gocspx} here`, gocspx.slice(7), 'GOCSPX- keys are rotated'],
   ['ya29 format', `access ${ya29}`, ya29.slice(5), 'ya29 is how a Google access token starts']
@@ -324,5 +343,179 @@ describe('the first prompt the reader cuts', () => {
   it('is the same as before when there is nothing to hide', () => {
     const long = `fix the login\u200b page ${'and then the next one '.repeat(20)}`
     expect(firstRealPrompt([long])).toBe(long.trim().slice(0, 120))
+  })
+})
+
+/** A value made of nothing but words: what a person types when asked for a long password. */
+const PHRASE_WORD = j('Sunshine', 'isgoodforyou')
+const env = 'process.env'
+
+/** Code that reads a secret and writes a default beside it: `[spelling, the same with no secret]`. */
+const DEFAULTS: [string, string][] = [
+  [`const apiKey = ${env}.API_KEY || '${VALUE}'`, `const apiKey = ${env}.API_KEY || ''`],
+  [`const apiKey = ${env}.API_KEY ?? "${VALUE}"`, `const region = ${env}.REGION ?? "us-east-1"`],
+  [
+    `const apiKey = import.meta.env.VITE_KEY || '${VALUE}'`,
+    `const apiKey = import.meta.env.VITE_KEY || fallbackKey`
+  ],
+  [`apiKey: ${env}.API_KEY || '${VALUE}',`, `apiKey: ${env}.API_KEY || '<your-api-key>',`],
+  [
+    `${password} = os.environ.get("DB_${PASSWORD}") or "${VALUE}"`,
+    `${password} = os.environ.get("DB_${PASSWORD}") or "changeme"`
+  ],
+  [
+    `${password} = os.getenv("DB_${PASSWORD}", "${VALUE}")`,
+    `${password} = os.getenv("DB_${PASSWORD}", "")`
+  ],
+  [
+    `api_key = os.environ.get("API_KEY", "${VALUE}")`,
+    `api_key = os.environ.get("API_KEY", "test")`
+  ],
+  [
+    `$${password} = getenv('DB_${PASSWORD}') ?: '${VALUE}';`,
+    `$${password} = getenv('DB_${PASSWORD}') ?: null;`
+  ],
+  [
+    `'${password}' => env('DB_${PASSWORD}', '${VALUE}'),`,
+    `'guard' => config('auth.guard', 'web_session'),`
+  ],
+  [
+    `$apiKey = $config['api_key'] ?? '${VALUE}';`,
+    `$apiUrl = $config['api_url'] ?? 'https://api.example.test/v2';`
+  ],
+  [`secret = ENV.fetch('API_SECRET', '${VALUE}')`, `secret = ENV.fetch('API_SECRET', 'dummy')`],
+  [`token = ENV['API_TOKEN'] || '${VALUE}'`, `token = ENV['API_TOKEN'] || 'x-api-token'`],
+  [
+    `const token = isCi ? ${env}.TOKEN : '${VALUE}'`,
+    `const kind = isSecret ? 'red-500' : 'gray-400'`
+  ],
+  [
+    `${password}: config.get('db.${password}', '${VALUE}'),`,
+    `${password}: config.get('db.${password}', 'root'),`
+  ],
+  [`export API_TOKEN="\${API_TOKEN:-${VALUE}}"`, `export LOG_LEVEL="\${LOG_LEVEL:-verbose-2}"`],
+  [
+    `      DB_${PASSWORD}: \${DB_${PASSWORD}:-${VALUE}}`,
+    `      DB_${PASSWORD}: \${DB_${PASSWORD}:-}`
+  ],
+  [`const apiKey = getApiKey() || '${VALUE}'`, `const apiKey = getApiKey() || 'none'`],
+  [`apiKey = readKey('prod', '${VALUE}')`, `apiKey = readKey('prod', 'default')`]
+]
+
+/** One bare value of every shape the write lint has, by kind. */
+const BARE: Record<string, string> = {
+  'private-key-block': `-----BEGIN ${'PRIVATE'} KEY-----\n${body(64)}\n-----END ${'PRIVATE'} KEY-----`,
+  'anthropic-key': prefixed(['sk', '-ant-'].join(''), 40),
+  'openai-project-key': prefixed(['sk', '-proj-'].join(''), 40),
+  'openai-key': prefixed(['sk', '-'].join(''), 40),
+  'stripe-key': prefixed(['sk', '_live_'].join(''), 32),
+  'aws-access-key-id': j('AK', 'IA', 'Q3EXAMPLE7ZR4TWP'),
+  'github-fine-grained-token': prefixed(['github', '_pat_'].join(''), 40),
+  'github-token': prefixed(['gh', 'p_'].join(''), 36),
+  'gitlab-token': prefixed(['gl', 'pat-'].join(''), 24),
+  'npm-token': prefixed(['npm', '_'].join(''), 36),
+  'pypi-token': prefixed(['pypi', '-'].join(''), 60),
+  'slack-token': prefixed(['xox', 'b-'].join(''), 30),
+  'google-api-key': prefixed(['AI', 'za'].join(''), 35),
+  'telegram-bot-token': j('123456789', ':AA', body(33)),
+  'sendgrid-key': j('SG', '.', body(22), '.', body(43)),
+  'huggingface-token': prefixed(['hf', '_'].join(''), 34),
+  'stripe-webhook-secret': whsec,
+  'google-oauth-secret': gocspx,
+  'google-access-token': ya29,
+  'slack-webhook': j('https://hooks.slack', '.com/services/T04AB12CD/B05EF34GH/', body(24)),
+  'discord-webhook': j('https://discord', '.com/api/webhooks/123456789012345678/', body(68)),
+  'azure-account-key': j('Account', 'Key=', body(60), '=='),
+  jwt: j('ey', 'J', body(20), '.', 'ey', 'J', body(30), '.', body(30)),
+  'bearer-token': j('Bear', 'er ', body(30)),
+  'url-password': `postgres://app:${VALUE}@db.example.test/app`,
+  'credential-default': `apiKey = ${env}.API_KEY || '${VALUE}'`,
+  'credential-assignment': `${password}: ${VALUE}`,
+  'harnu-scoped-bearer': j('scp', '_', body(24), '.', '0123456789abcdef'.repeat(3).slice(0, 40))
+}
+
+describe('a default written beside code that reads a secret', () => {
+  it('is hidden by the mask and refused by the write lint, and only the literal goes', () => {
+    const left: string[] = []
+    for (const [line] of DEFAULTS) {
+      const out = maskCapture(line)
+      if (survives(out, VALUE)) left.push(`mask: ${line}`)
+      if (lintSecrets(line).ok) left.push(`lint: ${line}`)
+      if (lintSecrets(out).ok === false) left.push(`lint after mask: ${out}`)
+      const kept = line.split(VALUE)
+      if (!out.startsWith(kept[0]) || !out.endsWith(kept[1])) left.push(`more than it: ${out}`)
+    }
+    expect(left).toEqual([])
+  })
+
+  it('keeps an empty string, a placeholder, a stand-in word, a variable and a non-secret', () => {
+    const touched = DEFAULTS.map(([, line]) => line).filter(
+      (line) => maskCapture(line) !== line || !lintSecrets(line).ok
+    )
+    expect(touched).toEqual([])
+  })
+})
+
+describe('every shape of the write lint', () => {
+  it('has a sample here, so a new shape cannot skip the mask', () => {
+    expect(Object.keys(BARE).sort()).toEqual([...secretKinds].sort())
+  })
+
+  it.each(Object.entries(BARE))('%s is hidden by the mask, bare', (_kind, text) => {
+    const out = maskCapture(text)
+    expect(out).toContain('[redacted')
+    expect(lintSecrets(out)).toEqual({ ok: true })
+  })
+
+  it('takes linear time on a run of scoped bearer prefixes', () => {
+    for (const unit of [j('scp', '_'), j('scp', '_') + 'a'.repeat(20) + '.'])
+      expectLinear(maskCapture, (size) => unit.repeat(Math.ceil(size / unit.length)), unit)
+  }, 120_000)
+})
+
+describe('quoted values after a password name', () => {
+  it.each([
+    `${password}: "${PHRASE_WORD}"`,
+    `'${password}' => '${PHRASE_WORD}',`,
+    `const ${password} = "${PHRASE_WORD}"`,
+    `${password}: "${j('k8f/Qz2mm4/', 'pl9.key')}"`,
+    `DB_${PASSWORD}="Sunshine"`
+  ])('hides %s', (line) => {
+    const out = maskCapture(line)
+    expect(out).toContain('[redacted')
+    expect(lintSecrets(out)).toEqual({ ok: true })
+  })
+
+  it.each([
+    `${password}: "Password"`,
+    `${password}: "${j('Purple monkey ', 'dishwasher')}"`,
+    `confirm${password[0].toUpperCase()}${password.slice(1)}: "Confirm${password}"`,
+    `${password}: "Enter your ${password}"`,
+    `${password}File: "config/secrets/db.php"`,
+    `title: "Authentication"`
+  ])('keeps %s', (line) => {
+    expect(maskCapture(line)).toBe(line)
+  })
+
+  it('lets a memory write hold an accessor whose name has a digit', () => {
+    for (const line of [
+      `secret = ${env}.S3_SECRET_KEY`,
+      `${password}: import.meta.env.VITE_AUTH0_SECRET`
+    ]) {
+      expect(lintSecrets(line), line).toEqual({ ok: true })
+      expect(maskCapture(line)).toBe(line)
+    }
+  })
+})
+
+describe('a long first prompt whose key block masks to a short marker', () => {
+  it('holds no part of a token that stands across the window edge', () => {
+    const key = `-----BEGIN ${'PRIVATE'} KEY-----\n${`${body(64)}\n`.repeat(61)}-----END ${'PRIVATE'} KEY-----\n`
+    const secret = body(36)
+    for (let at = 4_060; at < 4_096; at++) {
+      const prompt = `${`${key}${' x'.repeat(2_000)}`.slice(0, at)} ${j('gh', 'p_', secret)} end`
+      const title = firstRealPrompt([prompt])
+      expect(survives(title, secret), `token at ${at}: ${title}`).toBe(false)
+    }
   })
 })
