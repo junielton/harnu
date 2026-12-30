@@ -85,7 +85,7 @@ afterEach(() => {
 async function open(folder = FOLDER): Promise<VueWrapper> {
   around = document.createElement('div')
   around.innerHTML =
-    '<div><button>a row of the list</button></div>' +
+    '<div tabindex="-1"><button>a row of the list</button></div>' +
     '<div><div></div><div><button>Import older sessions</button></div></div>'
   document.body.append(around)
   wrapper = mount(MemoryKeptStrip, {
@@ -255,6 +255,15 @@ describe('Forget on the row', () => {
     await flushPromises()
     expect(row()).toBe(false)
     expect(focused()).toBe('Import older sessions')
+  })
+
+  // A button far up the list would scroll it: the pane's own fallback is its scroll body.
+  it('leaves the focus on the scroll body when no button follows the row', async () => {
+    await open()
+    around.lastElementChild!.lastElementChild!.remove()
+    await press('Forget')
+    await press('Forget')
+    expect(document.activeElement).toBe(around.firstElementChild)
   })
 
   it('takes no focus it did not have when the row goes', async () => {

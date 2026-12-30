@@ -6865,7 +6865,8 @@ transcript no longer holds.", and the buttons **Forget** (`--red`) and **Cancel*
 Cancel, and the focus goes back to Forget. While it runs, "Forgetting…" and both buttons `aria-disabled`; a failure
 says "Couldn't forget. Try again." in the row. When not every file could be read, the row stays and says "Harnu
 couldn't read every file, so some text may remain. Try again." Once all is erased the row goes, and focus that was in
-it moves to the next button after it. It takes no second click of a double-click. Nothing shows while the count is
+it moves to the next button after it, else to the
+pane's scroll body. It takes no second click of a double-click. Nothing shows while the count is
 read, or when it cannot be read. No dialog. Keys: `memoryPane.kept.*`.
 
 **History view (`MemoryHistoryView.vue`).** Takes the place of the tab body; the header and the tabs stay. Top to
