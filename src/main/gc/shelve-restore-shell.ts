@@ -66,6 +66,8 @@ export interface ShelveRestoreDeps {
   restore(record: ShelveRecord): Promise<RestoreResult>
   verifyLive(record: ShelveRecord): Promise<VerifyResult>
   exists(p: string): Promise<boolean>
+  /** The link on the way to `p` that a bot can have put in place of a folder, or null. A throw stops the restore. */
+  botLink(p: string): Promise<string | null>
   /** A session is, or may be, working in the folder. A throw counts as yes. */
   inUse(p: string): Promise<boolean>
   moveAside(from: string, to: string): Promise<void>
@@ -114,6 +116,15 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
         entry,
         'record-missing',
         `the shelve record under ${entry.namespace} cannot be read`
+      )
+    }
+    // Before anything is moved or made: a restore goes where the path leads.
+    const link = await deps.botLink(path.dirname(entry.worktreePath))
+    if (link !== null) {
+      return failed(
+        entry,
+        'path-exists',
+        `${link} is a link that a bot can have made in place of a folder; put the folder back first`
       )
     }
     let movedAside: string | null = null
@@ -231,6 +242,7 @@ export function defaultShelveRestoreDeps(over: Partial<ShelveRestoreDeps> = {}):
         () => true,
         () => false
       ),
+    botLink: async (p) => (await import('../bots/bot-sessions')).botLinkOn(p),
     inUse: async (p) => (await import('../reaper/scanner-shell')).isFolderInUse(p),
     moveAside: (from, to) => fs.rename(from, to),
     lock: (repoPath, work) => withRepoLock(repoPath, work),

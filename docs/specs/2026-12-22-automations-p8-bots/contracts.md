@@ -218,8 +218,11 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
 - **Too big:** `prepareBotSession` refuses with `tooBig`, before a record or a credential is written, when the settings are over 2 MiB or
   the sandbox has more places to close than it takes: 800 KiB of rules on macOS, and on Linux 2,500 places, with each folder above one in the work folder. On Linux `checkFinal` refuses with `tooLong` when an
   argument is over 128 KiB; only the bot's text or a prompt can be.
+- **A link that a bot can have made** on the way to the work folder or to the bot's home gives `linkedFolder` (`{ bot, path, link }`), before anything is opened, written or recorded. It is judged by the folder the link lies in: one in
+  `bot-folders`, in a session record or in the sandbox's temporary folders, or the home, project or routine folder of a bot in the store. `enterFolder` looks again right before every start (`pty.ts`, `scheduler-shell.ts`) and gives the `cwd`: a name that stays the folder that was looked at
+  (`holdToStart`). `sessionEnded` lets go of it. The bot's row has `way: { path, link }` when it is the way to its home. `botLinkOn` keeps a shelved worktree from being restored through one.
 - **A process the system does not start** gives `startFailed`, with the reason in plain words. A routine has a failed run with that text in
-  its history, and so has any other automation; so does every refusal its row does not show (it shows `gateLost` and `tooManyHomes`, which count as no failure). A Talk or a child shows it in the terminal.
+  its history, and so has any other automation; so does every refusal its row does not show (it shows `gateLost`, `tooManyHomes` and `linkedFolder`, which count as no failure). A Talk or a child shows it in the terminal.
   `programFor` looks before the start whether the program is there and may run, because a terminal of macOS says nothing; `programNotRun` reads the one line node-pty prints on
   Linux. Every refusal at `pty:create` also ends the wait of `create_session`, as `CODE: text`.
 - **Rules** go in `settings.permissions.allow` and `.deny`, never in flags. A path rule is `Edit(//abs/path)`

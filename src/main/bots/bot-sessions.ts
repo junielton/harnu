@@ -27,8 +27,10 @@ import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
 import { botFolders, installGitGuard, isRepoOf, recordBotWork } from './git-guard'
 import {
+  holdToStart,
   homeAnswers,
   isBadHome,
+  lookAt,
   nameOf,
   nearestReal,
   openWay,
@@ -60,7 +62,7 @@ import {
   TooManyHomes,
   Unlisted
 } from './private-files'
-import { networkFacts } from './network'
+import { inOneOf, leadsTo, networkFacts, SANDBOX_TEMP } from './network'
 import { CLAUDE_HEADLESS_FLAG } from '../claude-headless'
 import { checkSandbox, type SandboxCheck } from './sandbox-probe'
 
@@ -70,6 +72,7 @@ export type BotRefusalKey =
   | 'badHome'
   | 'homeGone'
   | 'homeFailed'
+  | 'linkedFolder'
   | 'storeUnread'
   | 'gateLost'
   | 'gone'
@@ -102,6 +105,8 @@ const ENGLISH: Record<BotRefusalKey, string> = {
   badHome: '{path} is a link to another place, so {bot} does not run.',
   homeGone: '{path} is missing, so {bot} does not run. Save its instructions to create it again.',
   homeFailed: 'Harnu cannot read or create {path}, so {bot} does not run.',
+  linkedFolder:
+    '{path} goes through the link {link}, which a bot can have made, so {bot} does not run. Put the folder back. If the link is yours, use its target.',
   storeUnread: 'Harnu could not read its automations, so bots do not start.',
   gateLost:
     '{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.',
@@ -191,6 +196,7 @@ const CODES: Record<BotRefusalKey, string> = {
   badHome: 'BOT_HOME_IS_LINK',
   homeGone: 'BOT_HOME_GONE',
   homeFailed: 'BOT_HOME_FAILED',
+  linkedFolder: 'BOT_FOLDER_LINKED',
   storeUnread: 'BOT_STORE_UNREAD',
   gateLost: 'BOT_GATE_LOST',
   gone: 'BOT_GONE',
@@ -243,9 +249,11 @@ export function whyNotStarted(e: unknown): string {
   return WHY[code] ?? text.trim().replace(/\.$/, '')
 }
 
-/** The system did not start the process of a session that was ready. */
+/** The process of a session that was ready did not start: the system refused, or {@link enterFolder} did. */
 export const startFailed = (ready: BotReady, e: unknown): BotRefusal =>
-  refuse('startFailed', { bot: ready.bot.name, reason: whyNotStarted(e) })
+  e instanceof BotLink
+    ? refuse('linkedFolder', { bot: ready.bot.name, path: e.path, link: e.link })
+    : refuse('startFailed', { bot: ready.bot.name, reason: whyNotStarted(e) })
 
 /**
  * The program of a session that is ready: the one `find` names, when it is there and may run. Else why not. A
@@ -329,6 +337,89 @@ async function nearestFolder(p: string): Promise<string> {
 const within = (root: string, p: string): boolean =>
   p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
 
+/** On the way to the folder `path` is a link that a bot can have put there. */
+class BotLink extends Error {
+  constructor(
+    readonly path: string,
+    readonly link: string
+  ) {
+    super(`a bot can have made the link ${link}`)
+  }
+}
+
+/**
+ * The real path of `named`, looked for one link at a time. Throws {@link BotLink} for a link in one of `places`: a
+ * bot could have put it there in place of a folder, and have another bot work where it leads.
+ */
+async function wayTo(named: string, places: readonly string[]): Promise<string> {
+  let link: string | undefined
+  // A bot cannot put a link in the place of the folder it works in itself (measured), only in it.
+  const refused = (step: string, isLink: boolean): boolean => {
+    if (isLink && inOneOf(places, path.dirname(step))) link = step
+    return link !== undefined
+  }
+  const at = await leadsTo(named, refused, lookAt)
+  if (link !== undefined) throw new BotLink(named, link)
+  if (at === null) throw Object.assign(new Error('too many links'), { code: 'ELOOP' })
+  const real = await fs.realpath(at)
+  // Not another spelling of the same folder: it was swapped just now.
+  if (!inOneOf([at], real) || !inOneOf([real], at)) throw new BotLink(named, at)
+  return real
+}
+
+/**
+ * Where a bot can have made a link. Its commands write in the folder its session started in, in its notes and in the
+ * sandbox's temporary folders only. Both `bot-folders` and the records name the first two before a session starts, and
+ * for good. The store is for a project that was renamed since: its bots are there with the new path.
+ */
+async function botPlaces(store: Pick<BotStore, 'bots' | 'automations'>): Promise<string[]> {
+  installGitGuard(await nearestReal(app.getPath('userData')))
+  const sure = [
+    ...SANDBOX_TEMP,
+    ...(await botFolders()),
+    ...[...seen.values()].flatMap((r) => placesIn(r))
+  ]
+  const named = [
+    ...store.bots.flatMap((b) => [botHome(b), ...(b.home === 'repo' ? [b.folder] : [])]),
+    ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
+  ]
+  const there = await Promise.all(named.map((p) => wayTo(p, sure).catch(() => null)))
+  return [...new Set([...sure, ...there.filter((p) => p !== null)])]
+}
+
+/**
+ * Why `bot` does not start in `folder`, or with its home where it is: a link of a bot's may be on the way. Null also
+ * when that cannot be told now: a start looks again and says so.
+ */
+export async function linkOnWay(
+  store: BotStore,
+  bot: Bot,
+  folder?: string
+): Promise<BotRefusal | null> {
+  try {
+    const places = await botPlaces(store)
+    // `readBotHome` looks at the home itself.
+    for (const p of [path.dirname(botHome(bot)), ...(folder !== undefined ? [folder] : [])])
+      await wayTo(p, places).catch((e) => {
+        if (e instanceof BotLink) throw e
+      })
+    return null
+  } catch (e) {
+    if (!(e instanceof BotLink)) return null
+    return refuse('linkedFolder', { bot: bot.name, path: e.path, link: e.link })
+  }
+}
+
+/** The link on the way to `p` that a bot can have made, or null. Of `p`, what is not there yet leads nowhere. */
+export async function botLinkOn(p: string): Promise<string | null> {
+  const store = await storeNow()
+  const places = await botPlaces(store ?? { bots: [], automations: [] })
+  return wayTo(p, places).then(
+    () => null,
+    (e) => (e instanceof BotLink ? e.link : null)
+  )
+}
+
 export interface RepoFacts {
   mainCheckout?: string
   /** Every linked worktree, real paths. */
@@ -402,12 +493,10 @@ export async function repoTest(
   folder: string
 ): Promise<(p: string, top?: boolean) => Promise<boolean>> {
   const real = await nearestReal(folder)
-  const repo = await repoFacts(real)
-  const roots = [
-    real,
-    ...(repo.mainCheckout ? [repo.mainCheckout] : []),
-    ...(await realWorktrees(repo))
-  ]
+  // The real path of where a bot's session started. When it leads elsewhere now, a bot swapped it for a link.
+  if (real !== folder) return async () => false
+  const mine = await worksIn(await repoFacts(real), real)
+  const roots = [real, ...(mine.mainCheckout ? [mine.mainCheckout] : []), ...mine.worktrees]
   return async (p, top) => {
     const at = await nearestReal(p).catch(() => null)
     return at !== null && roots.some((r) => (top ? r === at : within(r, at)))
@@ -833,6 +922,9 @@ export interface BotStart {
 
 export interface BotReady {
   ok: true
+  /** The folder it was asked to start in, and the real one its gate is made for. */
+  folder: string
+  workFolder: string
   column: BotColumn
   gate: Gate
   bot: Bot
@@ -842,6 +934,8 @@ export interface BotReady {
   mcpConfigPath?: string
   /** `talk-no-sandbox` only: what the check said. */
   sandbox?: BotRefusal['sandbox']
+  /** Set by {@link enterFolder}, called when the session ends. */
+  leave?: () => Promise<void>
 }
 
 const CONTEXT_KEYS: Record<string, BotRefusalKey> = {
@@ -870,8 +964,11 @@ const needsSandbox = (column: BotColumn): boolean =>
 /**
  * Before a start, and only then: open the folders another bot may have closed on the way to this bot's home and
  * to `folder`, where a session of it works. A bot can do that in its own project and in the folders it works in.
+ * Nothing is opened, and the refusal comes back, when a link of a bot's may be on the way.
  */
-async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<void> {
+async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<BotRefusal | null> {
+  const linked = await linkOnWay(store, bot, folder)
+  if (linked) return linked
   const projects = [
     ...store.bots.flatMap((b) => (b.home === 'repo' ? [b.folder] : [])),
     ...store.automations.flatMap((a) => (a.ownerBot !== undefined ? a.folders : []))
@@ -881,6 +978,7 @@ async function openWaysOf(store: BotStore, bot: Bot, folder?: string): Promise<v
   if (folder !== undefined) await openWay(projects, folder, true)
   if (process.platform === 'darwin' && !(await homeAnswers(bot)))
     await openWay(projects, shared, true)
+  return null
 }
 
 /** The same for a routine, whose folder is looked for before anything else. */
@@ -901,7 +999,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   if (!bot) return refuse('gone')
   const no = (key: BotRefusalKey, at = ''): BotRefusal => refuse(key, { bot: bot.name, path: at })
 
-  await openWaysOf(store, bot, start.folder)
+  const linked = await openWaysOf(store, bot, start.folder)
+  if (linked) return linked
   const found = await readBotHome(bot)
   if (!found.ok) return no(found.error, found.path)
 
@@ -928,9 +1027,10 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const userData = await nearestReal(app.getPath('userData'))
     installGitGuard(userData)
     at = botHome(bot)
-    const home = await fs.realpath(at)
+    const places = await botPlaces(store)
+    const home = await wayTo(at, places)
     at = start.folder
-    const workFolder = await fs.realpath(at)
+    const workFolder = await wayTo(at, places)
     // A repository a bot made for itself is none of Harnu's: its start goes on without one.
     const repo = await repoFacts(workFolder).catch((e): RepoFacts => {
       if (errorCode(e) === 'BOT_CAN_WRITE') return { worktrees: [] }
@@ -959,7 +1059,9 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const configDir = env.CLAUDE_CONFIG_DIR && path.resolve(workFolder, env.CLAUDE_CONFIG_DIR)
     const claudeAt = configDir ? { configDir } : {}
     const notes = NOTES.map((n) => path.join(home, n))
-    const needs = [...notes, workFolder, repo.mainCheckout, repo.gitDir].filter(
+    // What is named here stays open, so only what is the session's own: a bot can write a `.git` that names any
+    // repository. All of `repo` may be used where it closes more.
+    const needs = [...notes, workFolder, mine.mainCheckout, mine.gitDir].filter(
       (p) => p !== undefined
     )
     const bots = [home, ...otherHomes, ...(repo.gitDir ? [repo.gitDir] : [])]
@@ -1041,6 +1143,9 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const config = scope && (await writeMcpConfig?.(scope))
     const mcpConfigPath = config ? await fs.realpath(config) : undefined
 
+    // Nothing is written in the folder, nor written down, when it was swapped since.
+    if ((await wayTo(workFolder, places)) !== workFolder)
+      throw new BotLink(start.folder, workFolder)
     // Before the folders count as a bot's: after that nothing old is copied.
     for (const root of new Set([mine.mainCheckout ?? workFolder, workFolder]))
       await dataDirReady(root)
@@ -1051,6 +1156,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     }
     return {
       ok: true,
+      folder: start.folder,
+      workFolder,
       column,
       gate,
       bot,
@@ -1059,6 +1166,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       ...(missing ? { sandbox: missing } : {})
     }
   } catch (e) {
+    if (e instanceof BotLink)
+      return refuse('linkedFolder', { bot: bot.name, path: start.folder, link: e.link })
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
     if (e instanceof TooManyHomes) return no('tooManyHomes', e.path)
     if (e instanceof TooManyFiles)
@@ -1075,14 +1184,42 @@ const GATE_FILE = /^[0-9a-f-]{36}\.json$/
 const DAY_MS = 86_400_000
 
 /** Take away the settings of a session that has ended, or did not start. */
-export async function dropGate(gate: Gate): Promise<void> {
+async function dropGate(gate: Gate): Promise<void> {
   if (gate.file === undefined || !written.delete(gate.file)) return
   await fs.rm(gate.file, { force: true }).catch(() => {})
 }
 
+/**
+ * Look at the folder of a session once more, right before its process starts, and give the name to start it in. A bot
+ * can swap the folder at any moment. This name stays the folder that was looked at, so the process starts there and
+ * nowhere else; by its path it would follow a swap in between, and its commands could write where the link leads
+ * (measured). Once Claude Code runs, a swap opens nothing (ADR-0030). Throws what {@link startFailed} takes.
+ */
+export async function enterFolder(ready: BotReady): Promise<string> {
+  const store = await storeNow()
+  if (!store) throw new Error('Harnu could not read its automations')
+  const places = await botPlaces(store)
+  await wayTo(botHome(ready.bot), places)
+  await wayTo(ready.folder, places)
+  try {
+    const { name, done } = await holdToStart(ready.workFolder)
+    ready.leave = done
+    return name
+  } catch (e) {
+    throw isBadHome(e) ? new BotLink(ready.folder, ready.workFolder) : e
+  }
+}
+
+/** Take away what a session that has ended still held. */
+export async function sessionEnded(ready: BotReady): Promise<void> {
+  await dropGate(ready.gate)
+  await ready.leave?.().catch(() => {})
+  delete ready.leave
+}
+
 /** Take away what a session needed to start, when it did not. */
 export async function dropStart(ready: BotReady): Promise<void> {
-  await dropGate(ready.gate)
+  await sessionEnded(ready)
   if (ready.mcpConfigPath) await fs.rm(ready.mcpConfigPath, { force: true }).catch(() => {})
 }
 
@@ -1223,12 +1360,22 @@ export async function botRefusal(botId: string): Promise<BotRefusal | null> {
   if (!store) return refuse('storeUnread')
   const bot = store.bots.find((b) => b.id === botId)
   if (!bot) return refuse('gone')
+  const linked = await linkOnWay(store, bot)
+  if (linked) return linked
   const found = await readBotHome(bot)
   return found.ok ? null : refuse(found.error, { bot: bot.name, path: found.path })
 }
 
-/** Whether the bots folder a `tooManyHomes` names can still have too many. The next start says for sure. */
-export const stillTooMany = (r: BotRefusal): Promise<boolean> =>
+/** Whether what `r` says of a folder can still be so. The next start says for sure. */
+export async function stillHolds(botId: string, r: BotRefusal): Promise<boolean> {
+  if (r.key === 'tooManyHomes') return stillTooMany(r)
+  if (r.key !== 'linkedFolder') return true
+  const store = await storeNow()
+  const bot = store?.bots.find((b) => b.id === botId)
+  return !store || !bot || (await linkOnWay(store, bot, r.params.path)) !== null
+}
+
+const stillTooMany = (r: BotRefusal): Promise<boolean> =>
   fs.readdir(r.params.path, { withFileTypes: true }).then(
     (all) => all.filter((e) => e.isDirectory()).length > HOMES_LIMIT,
     (e) => errorCode(e) !== 'ENOENT'
@@ -1238,7 +1385,10 @@ export const stillTooMany = (r: BotRefusal): Promise<boolean> =>
 export async function childRefusal(botId: string): Promise<BotRefusal | null> {
   const store = await storeNow()
   const bot = store?.bots.find((b) => b.id === botId)
-  if (store && bot) await openWaysOf(store, bot)
+  if (store && bot) {
+    const linked = await openWaysOf(store, bot)
+    if (linked) return linked
+  }
   const no = await botRefusal(botId)
   if (no) return no
   const sandbox = await sandboxNow()

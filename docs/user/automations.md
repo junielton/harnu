@@ -225,6 +225,7 @@ The card says why, in amber, in place of the last thing it did.
 
 - **Its files are missing.** Click the card, then **Edit**, write **Who it is** again and press **Save**. Harnu makes the missing files again. Without those instructions there is nothing to save.
 - **Its folder is a link to another place, or cannot be read.** Harnu does not touch it. Put the folder right on disk; until then the form lets you remove the bot but not save it.
+- **The way to its folder goes through a link that a bot can have made.** A bot could put a link in the place of a folder, so that another bot works somewhere else. The message names the folder and the link. Put the folder back, and routines go on by themselves. If the link is yours, use the folder it leads to. Links outside your bots' projects work.
 - **A folder has too many folders that are no bot's.** The bots folder of a project may hold 200 besides your bots. The message names it; delete the ones you do not need, and the bot's routines go on by themselves. Bots of other projects still run.
 - **A routine that makes changes is paused because there is no sandbox.** **Needs you** shows the command that installs what is missing.
 

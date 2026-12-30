@@ -905,6 +905,7 @@ English is the source. Keys live under `automations.*` (and the footer pill's un
 | `automations.bot.badHome`               | {path} is a link to another place, so {bot} does not run.                                                                                             | no    | 8     |
 | `automations.bot.homeGone`              | {path} is missing, so {bot} does not run. Save its instructions to create it again.                                                                   | no    | 8     |
 | `automations.bot.homeFailed`            | Harnu cannot read or create {path}, so {bot} does not run.                                                                                            | no    | 8     |
+| `automations.bot.linkedFolder`          | {path} goes through the link {link}, which a bot can have made, so {bot} does not run. Put the folder back. If the link is yours, use its target.     | no    | 8     |
 | `automations.bot.storeUnread`           | Harnu could not read its automations, so bots do not start.                                                                                           | no    | 8     |
 | `automations.bot.gateLost`              | {bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.                          | no    | 8     |
 | `automations.bot.missed`                | Did not run                                                                                                                                           | no    | 8     |

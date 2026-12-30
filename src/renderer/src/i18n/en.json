@@ -5081,6 +5081,7 @@
       "badHome": "{path} is a link to another place, so {bot} does not run.",
       "homeGone": "{path} is missing, so {bot} does not run. Save its instructions to create it again.",
       "homeFailed": "Harnu cannot read or create {path}, so {bot} does not run.",
+      "linkedFolder": "{path} goes through the link {link}, which a bot can have made, so {bot} does not run. Put the folder back. If the link is yours, use its target.",
       "storeUnread": "Harnu could not read its automations, so bots do not start.",
       "gateLost": "{bot} did not start, because the protection of its rules was not in place. Restart Harnu, and report it if it happens again.",
       "gone": "Its bot was removed, so it does not run.",

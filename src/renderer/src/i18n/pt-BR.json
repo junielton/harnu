@@ -5081,6 +5081,7 @@
       "badHome": "{path} é um link para outro lugar, por isso {bot} não executa.",
       "homeGone": "{path} não existe, por isso {bot} não executa. Salve as instruções para criar de novo.",
       "homeFailed": "O Harnu não consegue ler nem criar {path}, por isso {bot} não executa.",
+      "linkedFolder": "{path} passa pelo link {link}, que um bot pode ter criado, por isso {bot} não executa. Coloque a pasta de volta. Se o link é seu, use o destino dele.",
       "storeUnread": "O Harnu não conseguiu ler as automações, por isso os bots não iniciam.",
       "gateLost": "{bot} não iniciou, porque a proteção das regras não estava ativa. Reinicie o Harnu e avise se acontecer de novo.",
       "gone": "O bot desta rotina foi removido, por isso ela não executa.",
