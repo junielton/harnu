@@ -7,7 +7,7 @@
 
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { scanFolders } from './claude-reader'
 import {
   importOlderSession,
@@ -56,18 +56,25 @@ async function liveIds(): Promise<ReadonlySet<string>> {
   return out
 }
 
+/** The root of the checkout `folder` is in: the nearest folder that holds a `.git`. */
+async function checkoutRoot(folder: string): Promise<string> {
+  for (let dir = folder; dir !== dirname(dir); dir = dirname(dir)) {
+    if (await fs.stat(join(dir, '.git')).catch(() => null)) return dir
+  }
+  return folder
+}
+
 /**
- * A folder the operator blocked for agents is never filled by itself; neither is a repository they
- * hid, which is not listed. Read once, for one pass.
+ * A folder the operator blocked for agents is never filled by itself; neither is one they hid (a
+ * repository or a worktree), which is not listed. Read once, for one pass.
  */
-async function leftOutFolders(): Promise<
-  (folder: string, repository: boolean) => Promise<boolean>
-> {
+async function leftOutFolders(): Promise<(folder: string) => Promise<boolean>> {
   const { projects, hiddenPaths } = await readUserProjects()
   const blocked = projects.filter((p) => p.agentDenied).map((p) => p.path)
-  return async (folder, repository) => {
+  const hidden = new Set(hiddenPaths)
+  return async (folder) => {
     const path = await normalizePath(folder)
-    if (repository && hiddenPaths?.includes(path)) return true
+    if (hidden.has(path) || hidden.has(await checkoutRoot(path))) return true
     return isFolderDenied(path, blocked, app.getPath('home'))
   }
 }
@@ -79,6 +86,7 @@ export function registerMemoryImportHandlers(): void {
     setting: sessionDigestSetting,
     importSession: importOlderSession,
     indexImported,
+    home: app.getPath('home'),
     now: () => Date.now(),
     turn: () => new Promise((resolve) => setTimeout(resolve, TURN_MS))
   }
@@ -88,7 +96,7 @@ export function registerMemoryImportHandlers(): void {
       home: app.getPath('home'),
       leftOut: await leftOutFolders(),
       stopped,
-      notify: (notice) => void postMemoryNotice(notice)
+      notify: postMemoryNotice
     })
   )
   const importer = createDigestImporter(deps)

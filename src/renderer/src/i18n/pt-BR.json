@@ -820,7 +820,7 @@
       "skip": {
         "has-digest": "{count} já com resumo",
         "running": "{count} rodando ou ativa nos últimos 5 minutos | {count} rodando ou ativas nos últimos 5 minutos",
-        "unchecked": "{count} que o git não conseguiu verificar",
+        "unchecked": "{count} que o git não conseguiu verificar (tente de novo)",
         "too-short": "{count} curta demais | {count} curtas demais",
         "off": "{count} com resumos desligados",
         "busy": "{count} sendo registrada | {count} sendo registradas"
@@ -6128,7 +6128,7 @@
       "pausedSignIn": "Pausado: {service} está sem login. Rode `{command}` em um terminal; a automação volta sozinha em até 5 minutos.",
       "transientLong": "Falhando há 24 horas por erros de rede, do GitHub ou de limite de uso. Ele continua tentando a cada hora.",
       "memoryImportTitle": "Sessões antigas entraram na memória",
-      "memoryImportBody": "Sessões antigas de {folder} adicionadas à memória: {count}. Abra Memória do projeto para lê-las.",
+      "memoryImportBody": "Sessões antigas de {folder} adicionadas à memória: {count}. Elas entraram só neste computador, nenhum modelo as leu. Abra Memória do projeto para lê-las.",
       "recordsLostTitle": "O Harnu perdeu o registro de quais sessões os agentes abriram",
       "recordsLost": "Sessões antigas agora são retomadas sem as ferramentas do Harnu e sem as flags de permissão. Uma sessão nova tem tudo.",
       "recordsUnwrittenTitle": "O Harnu não consegue salvar quais sessões os agentes abriram",
