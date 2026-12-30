@@ -6858,16 +6858,20 @@ one line that holds still (never one per session); the bar is named. When a chan
 the keyboard focus was in the strip, it lands on the last button, the one that writes nothing.
 
 **The kept-sessions row (`MemoryKeptStrip.vue`).** In the foot, on the **sessions** tab, above the import strip, and
-only when something is kept: **"3 deleted sessions are still searchable"** and a ghost **Forget** (`title` "Erase what
-was kept from deleted sessions"). Forget asks once, **inline**: the sentence becomes "Forget them? Their prompts, Claude's
-replies and command output are erased for good. Session summaries stay." over "So are prompts and replies that a
-transcript no longer holds.", and the buttons **Forget** (`--red`) and **Cancel**, which takes the focus. Esc is
-Cancel, and the focus goes back to Forget. While it runs, "Forgetting…" and both buttons `aria-disabled`; a failure
-says "Couldn't forget. Try again." in the row. When not every file could be read, the row stays and says "Harnu
-couldn't read every file, so some text may remain. Try again." Once all is erased the row goes, and focus that was in
-it moves to the next button after it, else to the
-pane's scroll body. It takes no second click of a double-click. Nothing shows while the count is
-read, or when it cannot be read. No dialog. Keys: `memoryPane.kept.*`.
+only when something is kept: **"Deleted text from 3 sessions is still searchable"** (true for a deleted session and for
+one that lost a prompt) and a ghost **Forget** (`title` "Erase the deleted text Harnu kept"). Forget asks once,
+**inline**: the sentence becomes "Forget it? The deleted prompts, Claude's replies and command output from these
+sessions are erased for good. Session summaries stay.", and the buttons **Forget** (`--red`) and **Cancel**, which takes
+the focus. Esc is Cancel, and the focus goes back to Forget. While it runs, "Forgetting…" and both buttons
+`aria-disabled`. After 30 s with no answer it says "Still forgetting. You can close this; it goes on by itself.",
+**Forget** stays held and Cancel's button becomes **Close**, which takes the row away and stops nothing; a failure
+brings the row back. A failure says "Couldn't forget. Try again." in the row. When not every file could be read, the
+row stays and says "Harnu couldn't read every file, so some text may remain. Try again." Once all is erased the row
+goes, and focus that was in it moves to the next button after it, else to the pane's scroll body. It takes no second
+click of a double-click. Nothing shows while the count is read, or when it cannot be read, and a count asked while a
+Forget runs is answered after it. One `sr-only` polite live region, outside the row so it outlives it, says
+"Forgetting…", the slow sentence, a failure, a partial answer and "Forgotten.". The component stays mounted on the tab
+with no row. No dialog. Keys: `memoryPane.kept.*`.
 
 **History view (`MemoryHistoryView.vue`).** Takes the place of the tab body; the header and the tabs stay. Top to
 bottom: a **Back** text button (returns to the tab that was open); a head row with **History** (13px / 600) and a

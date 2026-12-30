@@ -1143,13 +1143,15 @@
       "clearFailed": "Couldn't clear the history."
     },
     "kept": {
-      "row": "{count} deleted session is still searchable | {count} deleted sessions are still searchable",
+      "row": "Deleted text from {count} session is still searchable | Deleted text from {count} sessions is still searchable",
       "forget": "Forget",
-      "forgetHint": "Erase what was kept from deleted sessions",
-      "confirm": "Forget it? Its prompts, Claude's replies and command output are erased for good. Session summaries stay. | Forget them? Their prompts, Claude's replies and command output are erased for good. Session summaries stay.",
-      "alsoGone": "So are prompts and replies that a transcript no longer holds.",
+      "forgetHint": "Erase the deleted text Harnu kept",
+      "confirm": "Forget it? The deleted prompts, Claude's replies and command output from this session are erased for good. Session summaries stay. | Forget it? The deleted prompts, Claude's replies and command output from these sessions are erased for good. Session summaries stay.",
       "cancel": "Cancel",
+      "close": "Close",
       "forgetting": "Forgetting…",
+      "slow": "Still forgetting. You can close this; it goes on by itself.",
+      "done": "Forgotten.",
       "failed": "Couldn't forget. Try again.",
       "partial": "Harnu couldn't read every file, so some text may remain. Try again."
     }
