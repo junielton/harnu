@@ -62,7 +62,7 @@ describe('aimAt', () => {
   })
 
   it('passes over a refusing shape that is only near', () => {
-    expect(aimAt({ x: 115, y: 30 }, two, (id) => id === 'a', 24)).toBe('b')
+    expect(aimAt({ x: 118, y: 30 }, two, (id) => id === 'a', 24)).toBe('b')
   })
 
   it('takes the topmost where two overlap, the later one on a tie', () => {
