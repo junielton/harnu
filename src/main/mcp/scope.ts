@@ -564,12 +564,15 @@ export function narrowVerbText(scope: Scope, verb: string): VerbText | undefined
 /** The server instructions of such a role, in place of the general ones; else `undefined`. */
 export function narrowInstructions(scope: Scope): string | undefined {
   if (!toldNarrowly(scope)) return undefined
-  const mission =
+  const writes =
     scope.role === 'worker' || scope.role === 'verifier'
-      ? [
-          `- ${SCOPED_VERBS[scope.role].map((v) => `\`${v}\``).join(', ')} act on your own step only.`
-        ]
+      ? SCOPED_VERBS[scope.role].filter((v) => v !== 'mission_get').map((v) => `\`${v}\``)
       : []
+  const mission = writes.length
+    ? [
+        `- \`mission_get\` reads the whole mission; ${writes.join(', ')} write only on your own step.`
+      ]
+    : []
   return [
     'You are talking to **Harnu**, a desktop session manager for Claude Code. It started this session for one piece of work, and the `mcp__harnu__*` verbs listed here are all you hold.',
     '',
