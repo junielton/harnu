@@ -53,7 +53,7 @@ const MAX_PAGES = 100_000
 const INCOMING = 'harnu-incoming'
 
 export const isDiskFull = (err: unknown): boolean =>
-  /ENOSPC|no space left|disk quota|EDQUOT/i.test(
+  /ENOSPC|no space left|out of disk ?space|disk quota|EDQUOT/i.test(
     err instanceof Error ? `${(err as NodeJS.ErrnoException).code} ${err.message}` : String(err)
   )
 
