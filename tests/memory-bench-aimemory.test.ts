@@ -82,6 +82,8 @@ interface Options {
   emptyBackfill?: boolean
   /** The server keeps no reply although assistant capture was asked for. */
   noReplies?: boolean
+  /** The server keeps its embedder although it was switched off. */
+  ignoresOff?: boolean
   /** Reading a session back fails with this. */
   failRead?: string
   /** Changes what `ai-memory status` says, `restarts` times after the first start. */
@@ -135,10 +137,12 @@ function fakeDocker(options: Options = {}) {
     const written =
       tools.filter((t) => t.name === 'memory_write_page').length +
       commands.filter((c) => c.includes(' write-page ')).length
+    const off =
+      calls.some((c) => c.args.includes('AI_MEMORY_EMBEDDING_PROVIDER=none')) && !options.ignoresOff
     const report = {
       counts: { pages_latest: written },
-      derived: { embedding_rows: written, latest_pages_missing_embeddings: 0 },
-      providers: { embedding: { status: 'ok' } }
+      derived: { embedding_rows: off ? 0 : written, latest_pages_missing_embeddings: 0 },
+      providers: { embedding: { status: off ? 'disabled' : 'ok' } }
     }
     options.status?.(report, restarts())
     return JSON.stringify(report)
@@ -1194,6 +1198,39 @@ describe('memory-bench-aimemory', () => {
     await expect(command(fakeDocker(), ['--with', 'everything'])).rejects.toThrow(
       /ai-memory has no option "everything"/
     )
+  })
+
+  it('switches embeddings off only when asked, and checks that it took', async () => {
+    const command = (fake: Fake, extra: string[]) => {
+      const deps = depsFor(fake)
+      const load = async () => ({ OPTIONS, create: (context: Any) => create(context, deps) })
+      const argv = ['--tool', 'ai-memory', '--set', 'seed', '--pages', '40', ...extra]
+      return main(argv, { load, lockFile: join(tmp(), 'lock'), log: () => {}, print: () => {} })
+    }
+    const run = async (fake: Fake, extra: string[] = []) => {
+      const out = join(tmp(), 'result.json')
+      await command(fake, [...extra, '--out', out])
+      return JSON.parse(readFileSync(out, 'utf8')).notes as string[]
+    }
+    const WITH = ['--with', 'no-embeddings']
+
+    const plain = fakeDocker()
+    const plainNotes = await run(plain)
+    expect(createArgs(plain).join()).not.toMatch(/EMBEDDING/)
+    expect(plainNotes.join()).not.toMatch(/no-embeddings/)
+
+    const asked = fakeDocker()
+    const notes = await run(asked, WITH)
+    const made = createArgs(asked)
+    expect(made[made.indexOf('--env') + 1]).toBe('AI_MEMORY_EMBEDDING_PROVIDER=none')
+    expect(made.join()).not.toMatch(/CAPTURE_ASSISTANT/)
+    expect(notes).toContainEqual(
+      expect.stringMatching(/not its default.*AI_MEMORY_EMBEDDING_PROVIDER=none/)
+    )
+
+    const deaf = fakeDocker({ ignoresOff: true })
+    await expect(command(deaf, WITH)).rejects.toThrow(/still embeds/)
+    expect(gone(deaf)).toBe(true)
   })
 
   it('ends every stop with the next step', async () => {
