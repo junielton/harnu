@@ -5,7 +5,7 @@
 
 import { ipcMain } from 'electron'
 import { acceptRemoval, historyStatus } from './mcp/memory-history-core'
-import type { HistoryStatus, SnapshotOutcome } from './mcp/memory-history-core'
+import type { HeldPage, HistoryStatus, SnapshotOutcome } from './mcp/memory-history-core'
 import { globalRoot } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { confine, type MemoryDenyCode } from './memory-ipc'
@@ -33,7 +33,11 @@ export type HistoryStatusResult = { ok: true; status: HistoryStatus } | HistoryD
 export type HistoryListResult = ({ ok: true } & HistoryList) | HistoryDenied
 export type RestorePageResult = Named<RestorePageAnswer> | HistoryDenied
 export type RestoreMemoryResult = Named<RestoreMemoryAnswer> | HistoryDenied
-export type AcceptRemovalResult = { ok: true; outcome: SnapshotOutcome } | HistoryDenied
+export type AcceptRemovalResult =
+  | { ok: true; outcome: Exclude<SnapshotOutcome, 'confirm'> }
+  /** More or less is held than was seen: nothing was accepted. `token` is for the next call. */
+  | { ok: false; why: 'confirm'; token: string; would: { path: string; what: HeldPage['why'] }[] }
+  | HistoryDenied
 
 function handle<A extends object, T>(
   channel: string,
@@ -67,8 +71,13 @@ export function registerMemoryHistoryHandlers(): void {
   handle('memoryHistory:restoreMemory', async (dir, args: { confirm?: string }, checkout) =>
     named(await restoreMemory(dir, { confirm: args.confirm }), checkout)
   )
-  handle('memoryHistory:acceptRemoval', async (dir) => ({
-    ok: true,
-    outcome: await acceptRemoval(dir)
-  }))
+  handle('memoryHistory:acceptRemoval', async (dir, args: { token?: string }) => {
+    // A call that does not say what was seen accepts nothing.
+    const seen = typeof args?.token === 'string' ? args.token : ''
+    const outcome = await acceptRemoval(dir, seen)
+    if (outcome !== 'confirm') return { ok: true, outcome }
+    const { held, heldToken } = await historyStatus(dir)
+    const would = held.map(({ path, why }) => ({ path, what: why }))
+    return { ok: false, why: 'confirm', token: heldToken, would }
+  })
 }
