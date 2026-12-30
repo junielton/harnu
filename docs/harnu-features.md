@@ -41,7 +41,7 @@ sidebar, opens one by clicking it (one that a running Codex left with `/new` ope
 with `/resume` in it), and copies one with **Fork session** in its right-click menu. If Harnu says that Codex does
 not trust a folder yet, the user runs `codex` once in the folder it names, answers, and starts the session again;
 once per repository, its worktrees included (a bare repository or a submodule needs it per worktree). Where the
-message names an entry of Codex's `config.toml` instead, the user changes that entry. If you started that session
+message names an entry of Codex's `config.toml` instead, the user adds or changes that entry. If you started that session
 yourself, with `create_session`, you do not see this message: after about 60 s you get `SPAWN_NOT_MATERIALIZED`,
 the same as for a slow start, and the reason shows only in Harnu's window. So when a Codex session you started
 ends that way, do not start it again; ask the user to open its row and do what the message there says.

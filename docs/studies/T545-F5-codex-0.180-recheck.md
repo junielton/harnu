@@ -226,7 +226,23 @@ folder a message names was enough for the next start.
   second worktree needs an answer of its own. Checked: worktrees inside and outside the repository, detached, through a link, with settings of
   their own, of a bare repository, of one with `--separate-git-dir` and of a submodule; no git, with and without a `.codex`; the
   home folder.
-- **A folder without git and without a `.codex` is never saved,** so it starts at once. A read-only start, a resume and a fork save nothing.
+- **A folder without git and without a `.codex` is never saved,** so it starts at once, unless `project_root_markers` (below)
+  says otherwise. A read-only start, a resume and a fork save nothing.
+- **A `.codex` and a start go by different trust.** Codex loads the settings of a `.codex` by the entry of the folder it is in,
+  then of the checkout, then of the repository. What a start saves goes by the start folder's own entry, then the
+  repository's. So in `Q/a/c`, with only `Q/a` trusted, Codex loads `Q/a/.codex` and saves `Q` as trusted; the same below a
+  worktree that has an entry of its own. Harnu took "every `.codex` here is trusted" for enough, and now asks about the
+  start folder too. That question may not load the settings, so the list goes in without any trust: each `trusted` as
+  `untrusted`, every other entry without a level, which still hides the one above it. "Untrusted" then means trusted.
+- **`project_root_markers`, outside git.** With a marker in the start folder or above it, a start that may write saves the
+  **start folder**, also when the folder with the marker is trusted or marked untrusted. Its trust is not handed down. With
+  no marker nothing is saved, and with an empty list only a folder that has a `.codex` itself. Plain `codex` below a marker
+  asks about the folder **with the marker**, or nothing at all once that is trusted, so there only an entry in `config.toml`
+  helps. Inside git the setting changes nothing about what is saved. `config/read` shows the setting of a trusted project
+  too, but Codex ignores it for this: Harnu takes the highest layer that is not a project's. A value of the wrong type makes
+  `config/read` and every start fail.
+- **Codex's own home is no project's `.codex`** to the operator's Codex, but it is to the second one. Without a marker or git
+  Codex saves nothing in the folder that holds it; with one it does.
 - **What the second Codex needs besides the list.** With an empty config it fetched plugins, read the login shell's
   profile and opened a connection to its model. Five settings turn that off: with them no request left the machine,
   without them it asked `api.github.com`, `api.openai.com`, `chatgpt.com` and `github.com`.
