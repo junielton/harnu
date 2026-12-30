@@ -60,6 +60,8 @@ export const ALLOWED_PATHS = [
   /^tests\/memory-words\.test\.ts$/,
   // The invented memory behind the recorded search answers, in both languages.
   /^tests\/fixtures\/memory-search\//,
+  // The invented pages the search's speed is measured on, in both languages.
+  /^scripts\/memory-query-speed\.mjs$/,
   // Portuguese prompts: found with and without their accents, and their secrets masked.
   /^tests\/memory-prompt-index\.test\.ts$/,
   /^tests\/memory-prompt-mask\.test\.ts$/,
