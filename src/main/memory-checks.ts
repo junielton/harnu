@@ -45,6 +45,9 @@ export interface MemoryChecks {
   codeChecked: boolean
 }
 
+/** The ids of the standing entries each checked page holds, by page. */
+export type PageIds = ReadonlyMap<string, readonly string[]>
+
 const GIT_TIMEOUT_MS = 15_000
 const GIT_MAX_BYTES = 32 << 20
 /** The longest a caller waits for git; a slower call goes on, and a later caller gets it. */
@@ -273,6 +276,7 @@ async function readPages(memoryDir: string, names: string[]): Promise<MemoryFile
 // ---- Cached answer ----------------------------------------------------------------
 
 interface Answer extends MemoryChecks {
+  ids: PageIds
   /** The paths flagged as gone: one made again must drop its flag with no commit. */
   gonePaths: string[]
   retryAt?: number
@@ -304,7 +308,13 @@ async function compute(
   const watches = watchedPaths(standing, today)
   const { gone, codeChecked, retryAt } = await goneWatches(checkout, head, watches, until)
   const flags = await applyRules({ files, today, gone }, standing)
-  return { flags, codeChecked, retryAt, gonePaths: [...gone.keys()] }
+  const ids = new Map<string, string[]>()
+  for (const { page, entry } of standing) {
+    const of = ids.get(page)
+    if (of) of.push(entry.meta.id)
+    else ids.set(page, [entry.meta.id])
+  }
+  return { flags, ids, codeChecked, retryAt, gonePaths: [...gone.keys()] }
 }
 
 async function answerFor(memoryDir: string, checkout: string, now: number): Promise<Answer> {
@@ -320,6 +330,9 @@ async function answerFor(memoryDir: string, checkout: string, now: number): Prom
     const due = answer.retryAt !== undefined && Date.now() >= answer.retryAt
     const back = await Promise.all(answer.gonePaths.map((w) => onDisk(checkout, w)))
     if (!due && !back.includes(true)) return answer
+    // Whoever waited on the same answer and got here first has already asked again: that one is it.
+    const newer = answers.get(slot)
+    if (newer && newer !== kept && newer.key === key) return newer.answer
   }
   const fresh = compute(memoryDir, checkout, head, pages.names, today, until)
   answers.set(slot, { key, answer: fresh })
@@ -426,29 +439,43 @@ export async function dismissMemoryFlag(
 // ---- What the callers ask -------------------------------------------------------
 
 /**
- * The flags of the memory at `memoryDir`, whose repository is checked out at `checkout`, without the
- * dismissed ones. Never writes, and never throws: no answer is no flag.
+ * {@link checkMemory}, with the ids each page holds, from the same reading of the pages: a caller
+ * that may read only some of them need not read them again.
  */
-export async function checkMemory(
+export async function checkMemoryWithIds(
   memoryDir: string,
   checkout: string,
   now: number = Date.now()
-): Promise<MemoryChecks> {
+): Promise<MemoryChecks & { ids: PageIds }> {
   try {
-    const { flags, codeChecked } = await answerFor(memoryDir, checkout, now)
+    const { flags, ids, codeChecked } = await answerFor(memoryDir, checkout, now)
     const { dismissed } = await readDismissed(path.join(memoryDir, DISMISSED)).catch(() => ({
       dismissed: [] as Dismissal[]
     }))
     const hidden = new Set(dismissed.map(dismissalKey))
     return {
       flags: capFlags(flags.filter((f) => !hidden.has(dismissalKey(f)))),
+      ids,
       codeChecked
     }
   } catch (err) {
     console.warn('[memory] checks failed:', (err as Error).message)
     answers.delete(`${memoryDir}\0${checkout}`)
-    return { flags: [], codeChecked: false }
+    return { flags: [], ids: new Map(), codeChecked: false }
   }
+}
+
+/**
+ * The flags of the memory at `memoryDir`, whose repository is checked out at `checkout`, without the
+ * dismissed ones. Never writes, and never throws: no answer is no flag.
+ */
+export async function checkMemory(
+  memoryDir: string,
+  checkout: string,
+  now?: number
+): Promise<MemoryChecks> {
+  const { flags, codeChecked } = await checkMemoryWithIds(memoryDir, checkout, now)
+  return { flags, codeChecked }
 }
 
 /** {@link checkMemory}, the flags alone. */

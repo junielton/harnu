@@ -18,8 +18,10 @@ Add after the "**An entry can end, or disagree.**" paragraph:
 `flags: [{ entryId, kind, detail, other? }]` when an entry there is flagged: `expired` (its
 `expires` is past or unreadable), `code-gone` (a watched path was deleted or renamed) or `clash`
 (it may disagree with entry `other`). A decision line of the boot handoff, of `hot.md` as
-`memory_read` returns it and of an agent brief ends in `(check: <kinds>)`. No key and no mark
-means nothing was found, or the check had not answered in time (a read never waits long for git).
+`memory_read` returns it and of an agent brief ends in `(check: <kinds>)`. A missing key or mark
+never says "checked and clean": the check may not have answered in time (a read, the boot handoff
+and the brief wait for it only a moment), a line may have had no room for its mark, or the operator
+dismissed the flag.
 A flag is a reason to look, not a verdict: if the entry is wrong, `memory_append` the right one
 with `supersedes`. A session started for another one is given no flag that names an entry it may
 not read.
