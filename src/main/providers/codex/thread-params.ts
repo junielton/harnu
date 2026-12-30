@@ -43,6 +43,13 @@ export function threadResumeParams(
   return { threadId: req.nativeId, excludeTurns: true, ...threadStartParams(req) }
 }
 
+/** The copy has its source's turns and name; the settings are this launch's. */
+export function threadForkParams(
+  req: LaunchRequest & { fromNativeId: string }
+): Record<string, unknown> {
+  return { threadId: req.fromNativeId, excludeTurns: true, ...threadStartParams(req) }
+}
+
 const NAME_MAX = 60
 
 /**

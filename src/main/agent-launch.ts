@@ -43,7 +43,7 @@ import {
 } from '../shared/client-settings'
 import { capabilityGates, type CapabilityGates } from '../shared/capability-gates'
 
-export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME'
+export type AgentLaunchErrorCode = 'CLIENT_DISABLED' | 'UNKNOWN_PROVIDER' | 'NO_RESUME' | 'NO_FORK'
 
 export class AgentLaunchError extends Error {
   constructor(
@@ -61,6 +61,8 @@ export interface AgentLaunchOptions {
   harnuSessionId: string
   /** Resume this native session instead of starting a new one. */
   resumeNativeId?: string
+  /** T545 F5: start with a copy of this native session, which stays as it is. */
+  forkFromNativeId?: string
   model?: string
   effort?: string
   posture?: Posture
@@ -269,6 +271,10 @@ export async function resolveAgentLaunch(
     if (opts.resumeNativeId && !adapter.resume) {
       throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
     }
+    const { forkFromNativeId } = opts
+    if (forkFromNativeId && !adapter.fork) {
+      throw new AgentLaunchError('NO_FORK', `${adapter.displayName} cannot fork a session`)
+    }
     const mints = deps.mintsSessionId?.(opts.provider) ?? true
     // T545 E1: a client that returns its own id starts a new session under none; the row binds later.
     nativeId = opts.resumeNativeId ?? (mints ? randomUUID() : null)
@@ -291,11 +297,15 @@ export async function resolveAgentLaunch(
         armed = true
         deps.noteLaunch?.(opts.provider, opts.harnuSessionId)
       }
-      result = await adapter.launch({
+      const fresh = {
         ...withTool,
         ...(nativeId !== null ? { nativeId } : {}),
         ...(opts.prompt ? { prompt: opts.prompt } : {})
-      })
+      }
+      result =
+        forkFromNativeId && adapter.fork
+          ? await adapter.fork({ ...fresh, fromNativeId: forkFromNativeId })
+          : await adapter.launch(fresh)
     }
   } catch (err) {
     if (opts.endsRow?.() ?? true) {

@@ -4502,6 +4502,10 @@ export const useSessionsStore = defineStore('sessions', () => {
         // T215: a fork is a human gesture (the session context menu), so the
         // resulting session is the operator's, not an agent's.
         spawnedBy: 'operator',
+        // T545 F5: its client makes the copy.
+        ...(source.provider !== undefined && source.provider !== DEFAULT_SESSION_PROVIDER
+          ? { provider: source.provider }
+          : {}),
         forkSourceId: sourceSessionId
       }
       folder.sessions.unshift(synthetic)

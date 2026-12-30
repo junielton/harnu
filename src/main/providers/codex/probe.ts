@@ -46,6 +46,7 @@ export function applyCodexGates(
   for (const gate of off) {
     switch (gate) {
       case 'resume':
+      case 'fork':
       case 'answersApprovals':
         m[gate] = false
         break

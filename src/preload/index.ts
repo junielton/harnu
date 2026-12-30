@@ -710,6 +710,8 @@ interface PtyCreateOpts {
   agent?: {
     provider: ProviderId
     resumeNativeId?: string
+    /** T545 F5: start with a copy of this native session. */
+    forkFromNativeId?: string
     model?: string
     effort?: string
     posture?: Posture
