@@ -929,6 +929,20 @@ describe('git that does not answer', () => {
     expect(logs()).toBe(2)
   })
 
+  it('callers that waited on one answer do not each work it out again', async () => {
+    const { repo, dir } = await gone()
+    git.hold = new Promise<void>(() => {})
+    const reads = vi.spyOn(fs, 'readFile')
+
+    // All join the first computation, which gives up on git with all of them waiting.
+    const all = await Promise.all(Array.from({ length: 20 }, () => checkMemory(dir, repo, NOW)))
+
+    // One reading of the pages is one computation: the first, and one more for all the rest.
+    const computed = reads.mock.calls.filter(([f]) => String(f).endsWith('decisions.md'))
+    expect(computed).toHaveLength(2)
+    expect(all.every((a) => !a.codeChecked)).toBe(true)
+  }, 30_000)
+
   it('never holds the caller more than 5 s', async () => {
     const { repo, dir } = await gone()
     let release = (): void => {}
