@@ -529,6 +529,7 @@ describe('the verbs', () => {
       grantable: true
     })
     expect(SAFE_GRANT_VERBS).toContain('memory_promote')
+    expect(tool.description).toMatch(/PROMOTE_NOT_PROMOTABLE:[^.]*end date \(`expires`\)/)
     expect(OBSERVE_MCP_ALLOW.join(' ')).not.toContain('memory_promote')
     expect(parseMemoryPromote({ folder: '/x', page: 'pages/rule-a' }).ok).toBe(true)
     expect(parseMemoryPromote({ folder: '/x' }).ok).toBe(false)
