@@ -404,8 +404,12 @@ export function createDigestEngine(
       console.log(`[memory-digest] skipped: unsafe memory root ${checkout}`)
       return
     }
-    // A full page an import or an earlier run wrote gets no brief entry on top.
-    if (plan.brief && (await deps.hasDigest?.(session.folder, id)) === true) return
+    if (plan.brief) {
+      // A full page gets no brief entry on top, and the catch-up does not repeat a brief page an
+      // import wrote.
+      const page = await deps.hasDigest?.(session.folder, id)
+      if (page === true || (page === 'brief' && !st.last && reason === 'catch-up')) return
+    }
     tell(!!plan.brief)
 
     const truth = await deps.readTruth(session.transcriptPath)
