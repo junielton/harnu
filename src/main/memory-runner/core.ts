@@ -40,6 +40,7 @@ import {
   type Obj
 } from '../mcp/memory-typed-core'
 import {
+  maskFound,
   comparedBody,
   isChainParticipant,
   isNoiseEntry,
@@ -151,13 +152,14 @@ function cut(text: string, max: number): string {
   return text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF@]$/, '')
 }
 
-/** A text as the model reads it and as every overlap check compares it. */
+/** A text as the model reads it and as every overlap check compares it: masked before any cut. */
 function stagedText(text: string, max = Infinity): string {
-  return noMentions(cut(normalizeBreaks(text), max)).replace(FENCE_START, ' ')
+  return noMentions(cut(maskFound(normalizeBreaks(text)), max)).replace(FENCE_START, ' ')
 }
 
 /** A header value: staged, on one line. */
-const headerValue = (text: string): string => noMentions(normalizeBreaks(text).replace(/\n+/g, ' '))
+const headerValue = (text: string): string =>
+  noMentions(maskFound(normalizeBreaks(text)).replace(/\n+/g, ' '))
 
 // ---- Spans --------------------------------------------------------------------
 
@@ -769,8 +771,8 @@ const rollupRow = (d: DigestMeta): string =>
   [
     `- ${d.date}`,
     d.sessionShort,
-    oneLine(d.title),
-    oneLine(d.branch ?? NO_BRANCH),
+    oneLine(maskFound(d.title)),
+    oneLine(maskFound(d.branch ?? NO_BRANCH)),
     `[[archive/${stemOf(d.file)}]]`
   ].join(' · ')
 

@@ -8,21 +8,16 @@
  * questions. The fold is incremental — `scanTranscriptLines(B, scanTranscriptLines(A))`
  * deep-equals `scanTranscriptLines(A + B)` — so a reader can resume from a stored offset.
  *
- * Every text kept from the transcript is sanitized ({@link sanitizeQuoted}: control characters
- * out, each secret replaced by `[redacted:<kind>]`) before it is cut (memory S-1b).
+ * Every text kept from the transcript is masked ({@link maskCapture}: control characters out, each
+ * secret replaced by `[redacted:<kind>]`) before it is cut (memory S-1b).
  *
  * No I/O and no clock (ADR-0001): the reader in `digest-io.ts` (S-2) feeds the lines, and
  * `gitWindows` takes `now` as an argument. Extraction is structural and model-free (D-2): nothing
  * here looks for keywords, so it works the same in any language.
  */
 
-import {
-  keyBlockEnd,
-  leavesKeyBlockOpen,
-  redactSecrets,
-  sanitizeQuoted,
-  stripControlChars
-} from './secret-patterns'
+import { maskCapture } from './prompt-mask-core'
+import { keyBlockEnd, leavesKeyBlockOpen, stripControlChars } from './secret-patterns'
 
 export interface TranscriptFacts {
   userTurns: number
@@ -249,7 +244,7 @@ function foldAssistant(f: TranscriptFacts, entry: Obj, ms: number | null, blocks
   if (continues && part === '') return
   // Redacted before any cut (S-1b): a token the head cut or the tail cut would split is already
   // a `[redacted:<kind>]` marker, and control characters never reach the digest.
-  const text = redactSecrets(part).text
+  const text = maskCapture(part)
   if (continues) {
     // The same message continues: the head (and so the cut text) only changes while it is short.
     const prevTail = f.lastAssistantTail
@@ -287,9 +282,9 @@ function foldUser(f: TranscriptFacts, entry: Obj, ms: number | null, blocks: Obj
     const answers = isObj(result) ? result.answers : undefined
     if (!isObj(answers)) continue
     for (const [key, value] of Object.entries(answers)) {
-      const question = sanitizeQuoted(key).trim()
+      const question = maskCapture(key).trim()
       const rawAnswer = answerText(value)
-      const answer = rawAnswer === null ? undefined : sanitizeQuoted(rawAnswer).trim()
+      const answer = rawAnswer === null ? undefined : maskCapture(rawAnswer).trim()
       if (!question || !answer) continue
       f.asked.push({ question: cutText(question, ITEM_MAX), answer: cutText(answer, ITEM_MAX) })
     }
