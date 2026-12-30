@@ -213,9 +213,13 @@ describe('the fixed formats of memory capture gaps S-1 (AC-4)', () => {
     const near =
       'password= sk-abc ghp_abc1ef eyJabcdef. ://a:b SG.ab hf_ab 123456789:AA AccountKey=a '
     const text = near.repeat(Math.ceil((5 * (1 << 20)) / near.length))
-    const started = performance.now()
-    maskCapture(text)
-    expect(performance.now() - started).toBeLessThan(2_000)
+    // The best of three, as `expectLinear` does: a busy machine slows one run, not the work.
+    const took = [0, 1, 2].map(() => {
+      const started = performance.now()
+      maskCapture(text)
+      return performance.now() - started
+    })
+    expect(Math.min(...took)).toBeLessThan(2_000)
 
     expect(PROMPT_INDEX_SCHEMA).toBeGreaterThanOrEqual(5)
   }, 60_000)

@@ -11,7 +11,8 @@
  *    a token that no pattern recognizes. Whatever survives is still refused by the write lint.
  *
  * Every marker is chosen so that no pattern matches it: redaction is idempotent and a redacted
- * text passes the lint.
+ * text passes the lint. A replaced value can uncover one that stood right against it, so the list
+ * runs until it finds nothing more: one call hides what two would.
  *
  * Linear time (delta 1, D-1): redaction runs on whole assistant messages in the main process, so
  * no rule may backtrack over a long run more than once. The two rules a regex cannot keep linear
@@ -44,7 +45,7 @@ interface SecretPattern {
   /** Named in the marker and in a write refusal. Never the value. */
   kind: string
   /** The regions to replace, in order and not overlapping. */
-  find(text: string): Generator<Span>
+  find(text: string, keepCode?: boolean): Generator<Span>
 }
 
 /**
@@ -161,16 +162,19 @@ function isCodeReference(value: string, next: string | undefined): boolean {
  * environment accessor, a dotted path with no digit, or a call (delta 2, D-8), and the scan resumes
  * inside it (D-9). Every match the old boundary allowed is kept, so nothing refused before is
  * accepted now. Linear: one regex pass plus anchored checks on each value.
+ *
+ * `keepCode` skips such code wherever the keyword stands: a copy is only redacted, never refused,
+ * and `apiKey = process.env.API_KEY` holds no secret.
  */
 const credentialAssignment: SecretPattern = {
   kind: 'credential-assignment',
-  *find(text) {
+  *find(text, keepCode) {
     const re = new RegExp(CREDENTIAL_ASSIGNMENT.source, CREDENTIAL_ASSIGNMENT.flags)
     let m: RegExpExecArray | null
     while ((m = re.exec(text)) !== null) {
       const at = m.index
       const valueAt = at + m[1].length
-      const widened = at > 0 && /[A-Za-z0-9_]/.test(text[at - 1])
+      const widened = keepCode || (at > 0 && /[A-Za-z0-9_]/.test(text[at - 1]))
       if (widened && m[2] === '' && isCodeReference(m[3], text[at + m[0].length])) {
         // The skipped reference can hold a keyword of its own (`config.password = "…"`, delta 3,
         // D-9): the scan goes on from the start of the value, not past it. A reference holds no
@@ -206,6 +210,23 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
   regexPattern('pypi-token', LEAD + String.raw`pypi-[A-Za-z0-9_-]{50,}`),
   regexPattern('slack-token', LEAD + String.raw`xox[baprs]-[A-Za-z0-9-]{10,}`),
   regexPattern('google-api-key', LEAD + String.raw`AIza[0-9A-Za-z_-]{35}`),
+  // A bot token, bare or in the path of an API URL (`…/bot<token>/…`).
+  regexPattern(
+    'telegram-bot-token',
+    String.raw`(?:(?<![A-Za-z0-9])|(?<=bot)|(?<=\\[nrt]))\d{8,10}:AA[A-Za-z0-9_-]{30,}`
+  ),
+  regexPattern('sendgrid-key', LEAD + String.raw`SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,}`),
+  regexPattern('huggingface-token', LEAD + String.raw`hf_[A-Za-z0-9]{30,}`),
+  // A webhook URL is its own credential: the host stays, the path that posts goes.
+  regexPattern(
+    'slack-webhook',
+    String.raw`(hooks\.slack\.com/(?:services|workflows|triggers)/)[A-Za-z0-9_/+-]{20,}`
+  ),
+  regexPattern(
+    'discord-webhook',
+    String.raw`(discord(?:app)?\.com/api(?:/v\d{1,2})?/webhooks/\d{1,24}/)[A-Za-z0-9_-]{20,}`
+  ),
+  regexPattern('azure-account-key', String.raw`(AccountKey=)[A-Za-z0-9+/]{40,}={0,2}`),
   jwt,
   // A token after `Bearer`: at least 20 characters with a digit, so "a Bearer token" or
   // "Bearer authentication" in prose is not one (pinned by D-7).
@@ -264,30 +285,40 @@ export function findSecret(text: string): string | null {
   return null
 }
 
+/** Passes over one text, at most: each one after the first needs the one before it to find. */
+const MAX_PASSES = 4
+
 /**
  * Replaces every credential shape in `text` with `[redacted:<kind>]` (a pattern with a kept
  * prefix keeps it). Returns the text and the kinds found, one entry per replacement. Idempotent.
  */
-export function redactSecrets(text: string): { text: string; kinds: string[] } {
+export function redactSecrets(
+  text: string,
+  options: { keepCode?: boolean } = {}
+): { text: string; kinds: string[] } {
   const kinds: string[] = []
   let out = text
   // Folded once, and again only after a pattern changed the text.
   let fold = foldZeroWidth(out)
-  for (const p of SECRET_PATTERNS) {
-    const toOriginal = originalIndexer(fold.removed)
-    let rebuilt = ''
-    let last = 0
-    for (const span of p.find(fold.folded)) {
-      const start = toOriginal(span.start)
-      const end = toOriginal(span.end - 1) + 1
-      rebuilt += out.slice(last, start) + redactionMarker(p.kind)
-      last = end
-      kinds.push(p.kind)
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const before = kinds.length
+    for (const p of SECRET_PATTERNS) {
+      const toOriginal = originalIndexer(fold.removed)
+      let rebuilt = ''
+      let last = 0
+      for (const span of p.find(fold.folded, options.keepCode)) {
+        const start = toOriginal(span.start)
+        const end = toOriginal(span.end - 1) + 1
+        rebuilt += out.slice(last, start) + redactionMarker(p.kind)
+        last = end
+        kinds.push(p.kind)
+      }
+      if (last > 0) {
+        out = rebuilt + out.slice(last)
+        fold = foldZeroWidth(out)
+      }
     }
-    if (last > 0) {
-      out = rebuilt + out.slice(last)
-      fold = foldZeroWidth(out)
-    }
+    if (kinds.length === before) break
   }
   return { text: out, kinds }
 }
