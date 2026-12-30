@@ -1576,7 +1576,8 @@ describe('a shape with a flag or a form the rule does not know is left out', () 
         "bash -Ec 'cat *'",
         "echo 'ls' | bash --some-flag",
         "python3 -W ignore <<< 'print(1)'",
-        'bash < run.sh'
+        'bash < run.sh',
+        'echo ls | bash < run.sh'
       ])
     ).toEqual([])
     expect(
