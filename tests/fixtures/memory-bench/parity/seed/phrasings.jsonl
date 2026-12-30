@@ -1,0 +1,12 @@
+{"question":"retry-plain","also":["label printer attempts limit","printer retry count","tentativas da impressora de etiquetas"]}
+{"question":"retry-reworded","also":["print job retry limit","sticker resend count","quantas tentativas de impressão","printer gives up","label attempts"]}
+{"question":"quilos-plain","also":["harvest weight unit","unidade do peso"]}
+{"question":"quilos-reworded","also":["kilograms harvest record","unidade de peso","harvest weight field"]}
+{"question":"frost-cross","also":["duplicate frost alert","sensor warns twice","alerta de geada duplicado"]}
+{"question":"frost-session-plain","also":["frost sensor duplicate warning fix"]}
+{"question":"frost-session-reworded","also":["duplicate frost alert fix","alerta de geada repetido"]}
+{"question":"tool-output","also":["slowest test suite"]}
+{"question":"short-session","also":["blue tractor filter"]}
+{"question":"history-session","also":["parked jobs icon set name"]}
+{"question":"excluded-session","also":["payroll bonus column name"]}
+{"question":"barn-expired","also":["barn door word"]}

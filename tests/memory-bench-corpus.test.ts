@@ -229,6 +229,11 @@ describe('parity corpus: loader and validator', () => {
       ['missing field', (f) => delete f.pages[0].title, /title/],
       ['bad enum', (f) => (f.sessions[0].end = 'closed'), /end/],
       ['bad daysAgo', (f) => (f.pages[0].daysAgo = -1), /daysAgo/],
+      [
+        'commit out of the repository',
+        (f) => (f.sessions[0].commits = [{ path: '../x', content: '', message: 'Invented' }]),
+        /commits/
+      ],
       ['unknown reference', (f) => (f.pages[0].supersedes = 'p-nope'), /supersedes/],
       ['boot question on a page', (f) => (f.questions[2].gold = 'p-cache'), /session/],
       [
