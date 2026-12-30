@@ -6,6 +6,7 @@
  * its first commit, never written. No Electron; git runs in a child process.
  */
 
+import { createHash } from 'node:crypto'
 import { promises as fs, type Stats } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -461,6 +462,19 @@ type Seen = Record<string, [stamp: string, oid: string]>
 const stampOf = ({ stat }: Found): string =>
   `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`
 
+/** The folder as a walk found it, told by names and stats alone. */
+const lookOf = (files: Map<string, Found>, leftOut: LeftOutFile[]): string =>
+  createHash('sha1')
+    .update(
+      [
+        ...[...files].map(([file, found]) => `${file}\0${stampOf(found)}\0${found.link ?? ''}`),
+        ...leftOut.map(({ path, why }) => `${path}\0${why}`)
+      ]
+        .sort()
+        .join('\n')
+    )
+    .digest('hex')
+
 /** Let the main process do something else between two walks over every path. */
 const breathe = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
@@ -621,6 +635,7 @@ async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> 
 /** Take into the history what the folder holds, its project already asked. */
 async function keep(dir: string, accept: boolean, project: Project): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
+  const real = await realpathOf(dir)
   const there = await isFolder(dir)
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
   const unlock = await takeLock(gitDir)
@@ -630,15 +645,19 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
     const state = await readState(gitDir)
     if (!there && !accept) {
       await writeState(gitDir, { ...state, missing: true })
+      taken.set(gitDir, { real, ours: new Set(), look: '', outcome: 'missing' })
       return 'missing'
     }
     const head = await headOf(dir)
     const at = head ? await entriesAt(dir, head) : new Map<string, Entry>()
 
     // With the folder gone, an accepted removal is made from the history alone.
+    const ours = new Set([...at.keys()].flatMap((file) => [...foldersOf(file)]))
     const { files, leftOut } = there
-      ? await walk(dir, new Set([...at.keys()].flatMap((file) => [...foldersOf(file)])))
+      ? await walk(dir, ours)
       : { files: new Map<string, Found>(), leftOut: [] }
+    // As it was before anything was read: what changes from here on is seen by the next look.
+    const look = lookOf(files, leftOut)
     const seenFile = path.join(gitDir, SEEN_FILE)
     const seen = (await readJson<Seen>(seenFile)) ?? {}
     await breathe()
@@ -749,6 +768,13 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
       await writeJson(seenFile, read)
     }
     if (changed) await runHistoryGit(dir, ['gc', '--auto', '-q']).catch(() => {})
+    // A file that changed a moment ago, or one that could not be read, is not told by its stats.
+    const told =
+      there &&
+      !leftOut.some((f) => f.why === 'unreadable') &&
+      [...files.values()].every((found) => found.stat.ctimeMs < settled)
+    if (told) taken.set(gitDir, { real, ours, look, outcome: 'unchanged' })
+    else taken.delete(gitDir)
     return changed ? 'committed' : 'unchanged'
   } finally {
     await unlock()
@@ -758,6 +784,17 @@ async function keep(dir: string, accept: boolean, project: Project): Promise<Sna
 // ---- The doors ----------------------------------------------------------------
 
 const queues = new Map<string, Promise<unknown>>()
+/** What each history was last taken from, so that a sweep does not take the same twice. */
+const taken = new Map<string, Taken>()
+
+interface Taken {
+  real: string | null
+  /** The folders the history had pages in: a walk goes into them whatever they hold. */
+  ours: Set<string>
+  look: string
+  /** What a run that finds the folder so would answer. */
+  outcome: 'unchanged' | 'missing'
+}
 /** The link each history was last not taken for, until a snapshot gets past it. */
 const refused = new Map<string, NotFollowed>()
 
@@ -775,6 +812,20 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
     if (next) next()
     else free += 1
   }
+}
+
+/**
+ * What the last run answered, when the folder is still as it left it; null when it has to run.
+ * Only stats are read: no git is started and nothing is written. A folder that now leads elsewhere
+ * is not looked into before the run has asked about it.
+ */
+async function asTaken(dir: string, gitDir: string): Promise<SnapshotOutcome | null> {
+  const last = taken.get(gitDir)
+  if (!last || (await realpathOf(dir)) !== last.real) return null
+  if (!(await statMaybe(path.join(gitDir, 'HEAD')))) return null
+  if (last.real === null) return last.outcome
+  const { files, leftOut } = await walk(dir, last.ours)
+  return lookOf(files, leftOut) === last.look ? last.outcome : null
 }
 
 /** A failure the disk could not be told, as when it is full. */
@@ -799,24 +850,30 @@ async function forgetFailure(gitDir: string): Promise<void> {
 
 /**
  * Keep what the folder holds now. Never throws: a failure is told by {@link historyStatus}.
- * `accept` commits the removals that were held.
+ * `accept` commits the removals that were held. With `ifChanged`, the sweep's way, a folder that is
+ * as the last run left it is not taken again.
  */
 export function snapshotMemory(
   memoryDir: string,
-  opts: { accept?: boolean } = {}
+  opts: { accept?: boolean; ifChanged?: boolean } = {}
 ): Promise<SnapshotOutcome> {
   const dir = path.resolve(memoryDir)
   const gitDir = historyDirFor(dir)
   const run = async (): Promise<SnapshotOutcome> => {
+    // A look that fails says nothing: the run itself meets the failure and records it.
+    const same = opts.ifChanged ? await inTurn(() => asTaken(dir, gitDir)).catch(() => null) : null
+    if (same) return same
     try {
       const outcome = await snapshot(dir, opts.accept === true)
       if (outcome === 'committed' || outcome === 'unchanged') await forgetFailure(gitDir)
       if (outcome !== 'busy') {
         await fs.unlink(path.join(gitDir, OWED_FILE)).catch(() => {})
         if (outcome !== 'not-followed') refused.delete(gitDir)
+        else taken.delete(gitDir)
       }
       return outcome
     } catch (err) {
+      taken.delete(gitDir)
       if (!(await hasGit())) return 'off'
       await recordFailure(gitDir, err)
       return 'failed'
