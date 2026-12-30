@@ -12,6 +12,11 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ## 2026-12-30
 
+### Changed
+
+- **Harnu now knows which session opened each tab.** A file, image, board, browser page, walk or terminal that a session opens belongs to that session without it saying who it is, also after `/clear` and, for the tabs that come back, after a restart. A walk's answers and a page's buttons therefore reach the session that opened them, and the latest session to show something becomes its owner.
+- **A repeated "open" by a session does the obvious thing.** Opening a file or a panel again shows it again in the same tab; two sessions asking for the same thing no longer share one answer.
+
 ### Fixed
 
 - **The caret stays put when the tab groups split or fold while you edit a file.** When an agent opened or closed a tab, your caret could jump to the start of the file on a busy computer, and what you typed next went in before the text already there. The caret and any selection now come back exactly where they were.
