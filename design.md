@@ -6938,7 +6938,7 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
 `SegmentedControl` `size=sm` **This project / Every project**; the state line; the list.
 
 - **State line** (11px `--text-3`): "Last saved today at 09:41." ("yesterday at …", "{date} at …", "Not saved yet."),
-  or the failure in `--warning`, "The last save failed: {reason}". Files left out follow on their own line, "Not kept
+  or the failure in `--warning`, "The last save failed: {reason}". The reason is the error's first line, without the file path of a system error. Files left out follow on their own line, "Not kept
   in history: {files}.". Each file has its reason in parentheses ("over 20 MB"). A memory
   folder that is a tracked link says so in the failure's place; a failure, or that link, has **Try again** beside it.
 - **Held pages** replace the state line with a box in the consolidation line's anatomy: "2 pages disappeared. They
