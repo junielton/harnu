@@ -5,6 +5,8 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
+import v8 from 'node:v8'
+import vm from 'node:vm'
 import * as path from 'node:path'
 import { queryMemory, type MemoryQueryOptions } from '../src/main/mcp/memory-store'
 import { searchPrompts } from '../src/main/mcp/prompt-index-core'
@@ -17,8 +19,31 @@ import {
 import { answersOf } from './fixtures/memory-search/golden/set.mjs'
 import { realTmpdir } from './helpers/tmp'
 
-/** Past the moment in which a file's times may not tell two writes apart. */
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 70))
+/** While set, every file reports these times, as a file system with coarse ones does. */
+const times = vi.hoisted(() => ({ pinned: undefined as number | undefined }))
+
+vi.mock('node:fs', async (load) => {
+  const real = await load<typeof import('node:fs')>()
+  const pin =
+    <T extends (...args: never[]) => unknown>(look: T) =>
+    (...args: Parameters<T>): unknown => {
+      const stat = look(...args) as { mtimeMs: number; ctimeMs: number }
+      if (times.pinned !== undefined) stat.mtimeMs = stat.ctimeMs = times.pinned
+      return stat
+    }
+  return {
+    ...real,
+    lstatSync: pin(real.lstatSync as never),
+    statSync: pin(real.statSync as never)
+  }
+})
+
+const realNow = Date.now.bind(Date)
+/** How far ahead of the files the search's clock is. */
+let ahead = 0
+
+/** Past the moment in which a file's times may not tell two writes apart: the clock is moved. */
+const settle = (): void => void (ahead += 10_000)
 
 let dirs: string[] = []
 
@@ -74,12 +99,16 @@ const memory = (): Record<string, string> => ({
 beforeEach(() => {
   releasePageCache()
   configurePageCache()
+  ahead = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead)
 })
 
 afterEach(async () => {
   releasePageCache()
   configurePageCache()
   vi.restoreAllMocks()
+  vi.useRealTimers()
+  times.pinned = undefined
   for (const dir of dirs) await fs.rm(dir, { recursive: true, force: true })
   dirs = []
 })
@@ -99,13 +128,13 @@ describe('the page cache', () => {
   it('sees another writer at once', async () => {
     const dir = await tmp()
     await write(dir, memory())
-    await settle()
+    settle()
     const ask = (): ReturnType<typeof queryMemory> => queryMemory(dir, 'needle')
     await ask()
 
     /** What the warm cache answers is what one built from nothing answers. */
     const answer = async (): ReturnType<typeof queryMemory> => {
-      await settle()
+      settle()
       const warm = await ask()
       releasePageCache()
       expect(warm).toEqual(await ask())
@@ -168,12 +197,12 @@ describe('the page cache', () => {
   it('reads no unchanged page when warm', async () => {
     const dir = await tmp()
     await write(dir, memory())
-    await settle()
+    settle()
     await queryMemory(dir, 'needle')
     expect(await pagesRead(() => queryMemory(dir, 'needle'))).toEqual([])
 
     await write(dir, { 'roadmap/T1-one': '# Card one\n\nA needle after all.\n' })
-    await settle()
+    settle()
     expect(await pagesRead(() => queryMemory(dir, 'needle'))).toEqual([
       fileOf(dir, 'roadmap/T1-one')
     ])
@@ -182,7 +211,7 @@ describe('the page cache', () => {
   it('reads each page once for two first queries at once', async () => {
     const dir = await tmp()
     await write(dir, memory())
-    await settle()
+    settle()
     let answers: unknown[] = []
     const read = await pagesRead(async () => {
       answers = await Promise.all([queryMemory(dir, 'needle'), queryMemory(dir, 'needle')])
@@ -299,7 +328,7 @@ describe('the page cache', () => {
       `---\nkind: rule\ntitle: ${title}\norigin: repo-ab12cd34\nvalid_from: 2099-01-01\n` +
       `promoted_at: 2099-01-02T00:00:00.000Z\n---\n\nThe needle rule.\n`
     await write(global, { 'rules/one': page('First title') })
-    await settle()
+    settle()
     const ask = (): ReturnType<typeof queryMemory> =>
       queryMemory(dir, 'needle', { globalRoot: global })
     const titles = async (): Promise<string[]> =>
@@ -331,7 +360,7 @@ describe('the page cache', () => {
         '## picking barcode scanner shipment'
       ].join('\r\n')
     })
-    await settle()
+    settle()
     const queries = [
       'picking barcode scanner shipment',
       'barcode scanner',
@@ -357,7 +386,7 @@ describe('the page cache', () => {
   it('writes the link index a warm query changes, and not for a caller that writes nothing', async () => {
     const dir = await tmp()
     await write(dir, memory())
-    await settle()
+    settle()
     const links = path.join(dir, '.index', 'links.json')
     const stored = async (): Promise<string> =>
       JSON.stringify(JSON.parse(await fs.readFile(links, 'utf8')).edges)
@@ -375,6 +404,239 @@ describe('the page cache', () => {
     await queryMemory(dir, 'needle')
     expect(await stored()).toContain('roadmap/T2-two')
   })
+})
+
+const rule = (title: string): string =>
+  `---\nkind: rule\ntitle: ${title}\norigin: repo-ab12cd34\nvalid_from: 2099-01-01\n` +
+  `promoted_at: 2099-01-02T00:00:00.000Z\n---\n\nThe needle rule.\n`
+
+/** `count` pages of which each links to `links` others. */
+const linked = (count: number, links: number): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [
+      `sessions/2099-01-01-page-${i}`,
+      `# The page number ${i}\n\nThe needle of page ${i}.\n\n` +
+        Array.from(
+          { length: links },
+          (__, l) => `[[sessions/2099-01-01-page-${(i + l + 1) % count}]]\n`
+        ).join('')
+    ])
+  )
+
+/** The bytes this process holds, after a collection. */
+async function held(): Promise<number> {
+  v8.setFlagsFromString('--expose-gc')
+  const gc = vm.runInNewContext('gc') as () => void
+  for (let i = 0; i < 4; i++) {
+    gc()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  const { heapUsed, external } = process.memoryUsage()
+  return heapUsed + external
+}
+
+describe('what is kept is counted', () => {
+  it('counts the link index with the pages', async () => {
+    const small = await tmp()
+    const dir = await tmp()
+    await write(small, linked(5, 3))
+    await write(dir, linked(300, 200))
+    settle()
+    await queryMemory(small, 'needle')
+    releasePageCache()
+    const before = await held()
+    await queryMemory(dir, 'needle')
+    const grown = (await held()) - before
+    expect(grown).toBeGreaterThan(10e6)
+    expect(pageCacheContents()[0].bytes).toBeGreaterThan(grown * 0.9)
+  }, 60_000)
+
+  it('does not keep the link index that takes one memory over its limit', async () => {
+    const dir = await tmp()
+    await write(dir, linked(40, 30))
+    settle()
+    const answer = await queryMemory(dir, 'needle')
+    const [whole] = pageCacheContents()
+    expect(whole.links).toBe(true)
+
+    releasePageCache()
+    configurePageCache({ oneBytes: whole.bytes - 1 })
+    expect(await queryMemory(dir, 'needle')).toEqual(answer)
+    expect(await queryMemory(dir, 'needle')).toEqual(answer)
+    const [kept] = pageCacheContents()
+    expect([kept.links, kept.pages.length]).toEqual([false, 40])
+    expect(kept.bytes).toBeLessThan(whole.bytes)
+
+    // Built for the query, it is still the index of the pages as they are, and on disk.
+    await write(dir, { 'sessions/2099-01-01-page-0': '# Zero\n\nA needle. [[roadmap/T9-new]]\n' })
+    await write(dir, { 'roadmap/T9-new': '# The new card\n\nNothing.\n' })
+    expect(pagesOf(await queryMemory(dir, 'needle'))).toContain('roadmap/T9-new')
+    expect(await fs.readFile(path.join(dir, '.index', 'links.json'), 'utf8')).toContain('T9-new')
+
+    // Pages over the limit by themselves: the links are not why, so their index stays.
+    releasePageCache()
+    configurePageCache({ oneBytes: 1 })
+    await queryMemory(dir, 'needle')
+    expect(pageCacheContents()[0].links).toBe(true)
+  })
+
+  it('keeps no string cut from a page', async () => {
+    const dir = await tmp()
+    const small = await tmp()
+    await write(small, memory())
+    await write(
+      dir,
+      Object.fromEntries(
+        Array.from({ length: 40 }, (_, i) => [
+          `sessions/2099-01-01-long-${i}`,
+          `# A title long enough to be cut from its page ${i}\n\nSee [[roadmap/a-long-card-name]].\n` +
+            'needle words that fill the page\n'.repeat(16_000)
+        ])
+      )
+    )
+    settle()
+    await queryMemory(small, 'needle')
+    releasePageCache()
+    const heap = async (): Promise<number> => {
+      await held()
+      return process.memoryUsage().heapUsed
+    }
+    const before = await heap()
+    await queryMemory(dir, 'needle')
+    // 19 MB of text: its kept form is outside the heap, and the parsed strings are copies.
+    expect((await heap()) - before).toBeLessThan(5e6)
+  }, 60_000)
+})
+
+describe('coarse file times', () => {
+  it.each([1000, 2000])('sees a second write within one step of %i ms', async (step) => {
+    const dir = await tmp()
+    const file = fileOf(dir, 'sessions/2099-01-01-a')
+    await write(dir, { 'sessions/2099-01-01-a': 'an old needle\n' })
+    times.pinned = Math.floor(realNow() / step) * step
+    // Almost a step after the write it reports: a later write in the step would report the same.
+    vi.spyOn(Date, 'now').mockReturnValue(times.pinned + step - 10)
+    const ask = async (): Promise<string[]> =>
+      (await queryMemory(dir, 'needle')).matches.map((m) => m.text)
+    expect(await ask()).toEqual(['an old needle'])
+    await fs.writeFile(file, 'a new needle!\n')
+    expect(await ask()).toEqual(['a new needle!'])
+  })
+})
+
+describe('what decides which memory and which index stay', () => {
+  it('sees a global page a repository page links to come and go', async () => {
+    const dir = await tmp()
+    const global = await tmp()
+    await write(dir, { 'sessions/2099-01-01-a': 'The needle. See [[global/rules/late]].\n' })
+    await write(global, { 'rules/other': rule('Another') })
+    settle()
+    const ask = async (): Promise<string[]> =>
+      pagesOf(await queryMemory(dir, 'needle', { globalRoot: global }))
+    expect(await ask()).not.toContain('global/rules/late')
+    await ask()
+    await write(global, { 'rules/late': rule('Late') })
+    expect(await ask()).toContain('global/rules/late')
+    await fs.rm(fileOf(global, 'rules/late'))
+    expect(await ask()).not.toContain('global/rules/late')
+  })
+
+  it('leaves a page that is a link out of the graph, warm as cold', async () => {
+    const dir = await tmp()
+    const outside = await tmp()
+    await write(dir, memory())
+    await write(outside, { target: 'A needle elsewhere. [[roadmap/T2-two]]\n' })
+    await fs.symlink(fileOf(outside, 'target'), fileOf(dir, 'sessions/2099-01-05-link'))
+    settle()
+    for (let i = 0; i < 2; i++) await queryMemory(dir, 'needle')
+    const index = await fs.readFile(path.join(dir, '.index', 'links.json'), 'utf8')
+    expect(Object.keys(JSON.parse(index).pages)).not.toContain('sessions/2099-01-05-link')
+  })
+
+  it('drops the memory used longest ago, not the one built first', async () => {
+    const [a, b, c] = [await tmp(), await tmp(), await tmp()]
+    for (const dir of [a, b, c]) await write(dir, memory())
+    settle()
+    await queryMemory(a, 'needle')
+    const one = pageCacheContents()[0].bytes
+    configurePageCache({ maxBytes: Math.round(one * 2.6) })
+    await queryMemory(b, 'needle')
+    await queryMemory(a, 'needle')
+    await queryMemory(c, 'needle')
+    expect(pageCacheContents().map((root) => root.root)).toEqual([a, c])
+  })
+
+  it('counts the idle time from the last query', async () => {
+    const dir = await tmp()
+    await write(dir, memory())
+    settle()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    configurePageCache({ idleMs: 1000 })
+    await queryMemory(dir, 'needle')
+    await vi.advanceTimersByTimeAsync(700)
+    await queryMemory(dir, 'needle')
+    await vi.advanceTimersByTimeAsync(700)
+    expect(pageCacheContents()).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(pageCacheContents()).toEqual([])
+  })
+
+  it('drops a memory whose load fails, so that no page outlives its file', async () => {
+    const dir = await tmp()
+    await write(dir, memory())
+    await queryMemory(dir, 'needle')
+    await fs.rm(fileOf(dir, 'roadmap/T2-two'))
+    await fs.mkdir(fileOf(dir, 'sessions/2099-01-09-z'), { recursive: true })
+    await expect(queryMemory(dir, 'needle')).rejects.toThrow()
+    expect(pageCacheContents()).toEqual([])
+  })
+
+  it('reads a global file that is no accepted page once', async () => {
+    const dir = await tmp()
+    const global = await tmp()
+    await write(dir, memory())
+    await write(global, { 'rules/one': rule('One'), 'rules/draft': 'The needle, not promoted.\n' })
+    settle()
+    const ask = (): ReturnType<typeof queryMemory> =>
+      queryMemory(dir, 'needle', { globalRoot: global })
+    const first = await ask()
+    expect(await pagesRead(ask)).toEqual([])
+    expect(pagesOf(first)).not.toContain('global/rules/draft')
+    expect(pageCacheContents().find((root) => root.root === global)?.pages).toEqual([
+      'global/rules/one'
+    ])
+    await write(global, { 'rules/draft': rule('Promoted now') })
+    expect(pagesOf(await ask())).toContain('global/rules/draft')
+  })
+
+  it.skipIf(process.getuid?.() === 0)(
+    'leaves out a global file that cannot be looked at, not the whole global memory',
+    async () => {
+      const dir = await tmp()
+      const global = await tmp()
+      await write(dir, memory())
+      await write(global, {
+        'rules/one': rule('A rule'),
+        'gotchas/two': rule('A gotcha').replace('kind: rule', 'kind: gotcha')
+      })
+      settle()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      // Listed, but no file in it can be looked at.
+      await fs.chmod(path.join(global, 'rules'), 0o600)
+      try {
+        for (let i = 0; i < 2; i++) {
+          const found = pagesOf(await queryMemory(dir, 'needle', { globalRoot: global }))
+          expect(found).toContain('global/gotchas/two')
+          expect(found).not.toContain('global/rules/one')
+        }
+        expect(warn.mock.calls.filter(([line]) => String(line).includes('rules/one'))).toHaveLength(
+          1
+        )
+      } finally {
+        await fs.chmod(path.join(global, 'rules'), 0o700)
+      }
+    }
+  )
 })
 
 describe('a memory over the limit', () => {
