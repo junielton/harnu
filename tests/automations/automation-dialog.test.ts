@@ -426,6 +426,47 @@ describe('form', () => {
     })
   })
 
+  it('says where a project leads that is a link, and saves it on yes', async () => {
+    const store = await open([FULL], (s) => s.openEdit('pr'))
+    const says = (): string[] =>
+      qa('[data-test="linked-ask"] span').map((e) => e.textContent?.trim() ?? '')
+    const sent = (): unknown => api.automationsSave.mock.calls.at(-1)?.[0].links
+    const links = { '/work/portal': '/disk/a', '/work/api-gateway': '/disk/b' }
+    api.automationsSave.mockResolvedValueOnce({ links })
+    await click(q('[data-test="save"]'))
+    expect(says()).toEqual([
+      'portal: this folder is a link to /disk/a.',
+      'api-gateway: this folder is a link to /disk/b.'
+    ])
+    expect(q('[data-test="linked-ask"]')?.getAttribute('role')).toBe('alert')
+    // Save is not a yes.
+    api.automationsSave.mockResolvedValueOnce({ links })
+    await click(q('[data-test="save"]'))
+    expect(sent()).toBeUndefined()
+    // One leads elsewhere by then: it asks again.
+    api.automationsSave.mockResolvedValueOnce({ links: { '/work/portal': '/disk/c' } })
+    await click(q('[data-test="linked-yes"]'))
+    expect(sent()).toEqual(links)
+    expect(document.activeElement).toBe(q('[data-test="save"]'))
+    expect(says()).toEqual(['portal: this folder is a link to /disk/c.'])
+    expect(store.dialog).not.toBeNull()
+    // Refused: what was said is not true any more.
+    api.automationsSave.mockRejectedValueOnce(new Error('no'))
+    await click(q('[data-test="linked-yes"]'))
+    expect(says()).toEqual([])
+    api.automationsSave.mockResolvedValueOnce({ links })
+    await click(q('[data-test="save"]'))
+    // Another list of projects: what was said is of the one before.
+    await click(q('[data-test="project-chip"][title="/work/api-gateway"] button'))
+    expect(says()).toEqual([])
+    api.automationsSave.mockResolvedValueOnce({ links: { '/work/portal': '/disk/c' } })
+    await click(q('[data-test="save"]'))
+    api.automationsSave.mockResolvedValueOnce(FULL)
+    await click(q('[data-test="linked-yes"]'))
+    expect(sent()).toEqual({ '/work/portal': '/disk/c' })
+    expect(store.dialog).toBeNull()
+  })
+
   it('disables save with the read-only message as its tooltip', async () => {
     const store = await open([FULL], (s) => s.openEdit('pr'))
     store.readOnly = 'unknown version'

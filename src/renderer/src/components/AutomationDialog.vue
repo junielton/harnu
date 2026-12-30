@@ -23,7 +23,7 @@
  * field (the bot's place decides it), and the main button gives the draft back instead of saving it. The project of
  * a repo bot's routine that exists is fixed.
  */
-import { computed, ref, watch, type WritableComputedRef } from 'vue'
+import { computed, nextTick, ref, watch, type WritableComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronRight, Pencil, Plus, TriangleAlert, X, Zap } from '@lucide/vue'
 import Dialog from './ui/Dialog.vue'
@@ -463,6 +463,18 @@ const movedProjects = computed(() =>
     .map(([path, real]) => ({ path, real }))
 )
 
+/** The projects that main found to be links, and where they lead: nothing is saved until the operator says yes. */
+const linked = ref<Record<string, string>>({})
+const linkedProjects = computed(() =>
+  Object.entries(linked.value).map(([name, path]) => ({ name, path }))
+)
+const linkedStrip = ref<HTMLElement>()
+watch(linkedStrip, (strip) => strip?.scrollIntoView?.({ block: 'nearest' }))
+watch(
+  () => draft.value?.folders,
+  () => (linked.value = {})
+)
+
 function removeProject(path: string): void {
   if (!draft.value) return
   draft.value.folders = draft.value.folders.filter((f) => f !== path)
@@ -540,7 +552,16 @@ const estimate = computed(() => {
   return t('automations.form.estimate', { n }, n)
 })
 
-async function onSave(): Promise<void> {
+const saveButton = ref<InstanceType<typeof Button>>()
+/** The button goes away with the press, and Save is disabled until the answer: then the focus is there. */
+async function onYes(): Promise<void> {
+  await onSave(linked.value)
+  await nextTick()
+  ;(saveButton.value?.$el as HTMLElement | undefined)?.focus()
+}
+
+/** `links` is where the form said that the projects lead, once the operator said yes. */
+async function onSave(links?: Record<string, string>): Promise<void> {
   if (!draft.value || saving.value || store.readOnly) return
   attempted.value = true
   if (wrong(draft.value).length > 0) return
@@ -550,9 +571,11 @@ async function onSave(): Promise<void> {
   }
   saving.value = true
   saveError.value = null
+  linked.value = {}
   try {
-    await store.save(draftToSave(draft.value))
-    close()
+    const asks = await store.save({ ...draftToSave(draft.value), ...(links ? { links } : {}) })
+    if (asks) linked.value = asks
+    else close()
   } catch (err) {
     saveError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -1092,6 +1115,34 @@ const SMALL_BUTTON =
               </button>
             </span>
           </div>
+          <div
+            v-if="linkedProjects.length > 0"
+            ref="linkedStrip"
+            data-test="linked-ask"
+            role="alert"
+            class="flex items-start gap-2 rounded-[5px] border border-warning-line bg-warning-soft px-2.5 py-[9px] text-[11.5px] leading-[17px] text-text-2"
+          >
+            <TriangleAlert
+              :size="13"
+              :stroke-width="1.7"
+              class="mt-0.5 flex-none text-warning"
+              aria-hidden="true"
+            />
+            <div class="flex min-w-0 flex-col items-start gap-1.5 break-words">
+              <span v-for="l in linkedProjects" :key="l.path" class="max-w-full">{{
+                t('automations.form.linkedAsk', { name: folderAlias(l.name), path: l.path })
+              }}</span>
+              <Button
+                variant="soft"
+                size="xs"
+                data-test="linked-yes"
+                :disabled="saving"
+                @click="onYes"
+              >
+                {{ t('automations.bot.linkedYes') }}
+              </Button>
+            </div>
+          </div>
           <p
             v-for="m in movedProjects"
             :key="m.path"
@@ -1282,11 +1333,12 @@ const SMALL_BUTTON =
       </Button>
       <span :title="store.readOnly ? t('automations.readOnly') : undefined" class="inline-flex">
         <Button
+          ref="saveButton"
           variant="primary"
           size="sm"
           data-test="save"
           :disabled="saving || store.readOnly !== null"
-          @click="onSave"
+          @click="onSave()"
         >
           {{
             editing || routine?.draft ? t('automations.form.save') : t('automations.form.create')

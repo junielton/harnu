@@ -4,6 +4,7 @@ import type {
   AutomationRun,
   AutomationsChange,
   AutomationView,
+  LinkedProjects,
   NeedsAction,
   NeedsActResult,
   NeedsRow
@@ -312,12 +313,16 @@ export const useAutomationsStore = defineStore('automations', () => {
   }
 
   /** Save a draft (`automations:save`); the list follows with the next push. */
-  async function save(draft: Partial<AutomationView>): Promise<AutomationView> {
+  /** Null when it is saved; else the projects that are links and where they lead, for the operator to say yes to. */
+  async function save(
+    draft: Partial<AutomationView> & Partial<LinkedProjects>
+  ): Promise<LinkedProjects['links'] | null> {
     // The draft holds the dialog's reactive arrays; IPC structured-clones its argument and refuses a
     // Vue proxy ("An object could not be cloned"), so main gets a plain copy.
     const saved = await window.api.automationsSave(JSON.parse(JSON.stringify(draft)))
+    if ('links' in saved) return saved.links
     applyChange({ items: [saved], removed: [] })
-    return saved
+    return null
   }
 
   /**

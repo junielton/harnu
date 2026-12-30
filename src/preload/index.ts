@@ -74,6 +74,7 @@ import type {
   AutomationList,
   AutomationsChange,
   AutomationView,
+  LinkedProjects,
   NeedsActResult
 } from '../main/automations/ipc'
 import type {
@@ -620,6 +621,7 @@ export type {
   AutomationProject,
   AutomationsChange,
   AutomationView,
+  LinkedProjects,
   NeedsActResult
 } from '../main/automations/ipc'
 export type { NeedsAction, NeedsActRequest, NeedsRow } from '../main/automations/needs-core'
@@ -3852,7 +3854,8 @@ const api = {
   automationsList: (): Promise<AutomationList> => ipcRenderer.invoke('automations:list'),
   automationsGet: (id: string): Promise<AutomationView | null> =>
     ipcRenderer.invoke('automations:get', id),
-  automationsSave: (draft: Partial<AutomationView>): Promise<AutomationView> =>
+  /** `links`: nothing was saved, and the form has to show where these projects lead first. */
+  automationsSave: (draft: Partial<AutomationView>): Promise<AutomationView | LinkedProjects> =>
     ipcRenderer.invoke('automations:save', draft),
   automationsDelete: (id: string): Promise<void> => ipcRenderer.invoke('automations:delete', id),
   automationsSetEnabled: (id: string, enabled: boolean): Promise<AutomationView> =>

@@ -14,7 +14,7 @@ import { homedir, type NetworkInterfaceInfo } from 'node:os'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
 import type { AutomationsState } from '../../src/main/automations/store'
-import type { BotRow, BotSaved } from '../../src/main/bots/ipc'
+import type { BotRefusal, BotRow, BotSaved } from '../../src/main/bots/ipc'
 import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
 import type { SandboxCheck } from '../../src/main/bots/sandbox-probe'
 import { endsWith, makePipe } from '../helpers/pipe'
@@ -263,11 +263,17 @@ interface Made {
   home: string
   routine: string
 }
+/** Save a routine as the form does: the operator reads where a link leads, and says yes. */
+async function saveRoutine(draft: Record<string, unknown>): Promise<unknown> {
+  const saved = await call<object>('automations:save', draft)
+  return 'links' in saved ? call('automations:save', { ...draft, links: saved.links }) : saved
+}
+
 async function bot(
   over: Record<string, unknown> = {},
   routine: Record<string, unknown> = {}
 ): Promise<Made> {
-  const saved = await call<BotSaved>('bots:save', {
+  const draft = {
     name: 'Rex',
     home: 'repo',
     folder: repo,
@@ -283,7 +289,11 @@ async function bot(
       }
     ],
     ...over
-  })
+  }
+  let saved = await call<BotSaved | BotRefusal>('bots:save', draft)
+  // The operator reads where the link leads, and says yes.
+  if (!saved.ok && saved.error === 'linkedAsk')
+    saved = await call<BotSaved | BotRefusal>('bots:save', { ...draft, chosen: saved.params?.real })
   if (!saved.ok) throw new Error(JSON.stringify(saved))
   return { id: saved.row.bot.id, home: saved.row.path, routine: saved.row.routines[0] }
 }
@@ -2826,7 +2836,7 @@ describe('a folder that a bot swapped for a link', () => {
   /** A bot with its notes in the home folder, whose routine works in `at`. */
   const general = async (at: string, mode = 'act'): Promise<Made> => {
     const gen = await bot({ name: 'Gen', home: 'general', folder: undefined })
-    await call('automations:save', { id: gen.routine, ...inFolders(at, mode) })
+    await saveRoutine({ id: gen.routine, ...inFolders(at, mode) })
     return gen
   }
   const refusedRun = async (gen: Made, at: string, real: string): Promise<void> => {
@@ -2945,7 +2955,7 @@ describe('a folder that a bot swapped for a link', () => {
   const stored = async (): Promise<AutomationsState> =>
     JSON.parse(await fs.readFile(path.join(h.userDataDir, 'automations.json'), 'utf8'))
   const saves = (gen: Made, set: Record<string, unknown>): Promise<unknown> =>
-    call('automations:save', { id: gen.routine, ...set })
+    saveRoutine({ id: gen.routine, ...set })
   const chosenAt = async (gen: Made): Promise<Record<string, string> | undefined> =>
     (await stored()).automations.find((a) => a.id === gen.routine)?.realFolders
 
@@ -3067,6 +3077,183 @@ describe('a folder that a bot swapped for a link', () => {
     expect(startedIn(await terminal({ ...startOf(gen), cwd }))).toBe(path.join(disk, 'bots', 'gen'))
   }, 30_000)
 
+  it.each(['link first, folder then', 'folder first, link then'])(
+    'swapped while they choose, %s: no choice, and nothing is kept',
+    async (order) => {
+      const other = path.join(root, 'work', 'other')
+      const gen = await bot({ name: 'Gen', home: 'general', folder: undefined })
+      await terminal(startOf(await bot({ newRoutines: [] })))
+      const { lstat, readlink, realpath } = fs
+      if (order.startsWith('link')) await swap(app, other)
+      let looks = 0
+      const spies = [
+        vi.spyOn(fs, 'lstat').mockImplementation((async (p: string) => {
+          const is = await lstat(p)
+          if (p !== app || ++looks !== 1 || is.isSymbolicLink()) return is
+          await swap(app, other)
+          return is
+        }) as typeof fs.lstat),
+        vi.spyOn(fs, 'readlink').mockImplementation((async (p: string) => {
+          const to = await readlink(p)
+          if (p === app) await putBack(app)
+          return to
+        }) as typeof fs.readlink),
+        vi.spyOn(fs, 'realpath').mockImplementation((async (p: string) => {
+          const is = await realpath(p)
+          // A second look at the way would see a folder.
+          if (p === app && is === other) await putBack(app)
+          return is
+        }) as typeof fs.realpath)
+      ]
+      try {
+        const save = call('automations:save', { id: gen.routine, ...inFolders(app) })
+        await expect(save).rejects.toThrow(`${app} goes through the link ${app}`)
+      } finally {
+        spies.forEach((spy) => spy.mockRestore())
+      }
+      expect(looks).toBeGreaterThan(0)
+      expect(await chosenAt(gen)).toBeUndefined()
+    },
+    30_000
+  )
+
+  it('a routine: a link is kept only where the form said it leads', async () => {
+    const other = path.join(root, 'work', 'other')
+    const link = path.join(root, 'l')
+    await fs.symlink(app, link)
+    const gen = await bot({ name: 'Gen', home: 'general', folder: undefined })
+    const had = await stored()
+    const save = (links?: Record<string, string>): Promise<unknown> =>
+      call('automations:save', { id: gen.routine, folders: [link, other], links })
+    expect(await save()).toEqual({ links: { [link]: app } })
+    // It leads elsewhere when they say yes: the form asks again.
+    await fs.rm(link)
+    await fs.symlink(other, link)
+    expect(await save({ [link]: app })).toEqual({ links: { [link]: other } })
+    // It is no link any more.
+    await fs.rm(link)
+    await fs.mkdir(link)
+    await expect(save({ [link]: other })).rejects.toThrow(`${link} goes through the link ${link}`)
+    expect(await stored()).toEqual(had)
+    await fs.rmdir(link)
+    await fs.symlink(app, path.join(root, 'l'))
+    expect(await save({ [link]: app })).toMatchObject({ id: gen.routine, folders: [link, other] })
+    expect(await chosenAt(gen)).toEqual({ [link]: app, [other]: other })
+    expect((await stored()).automations[0]).not.toHaveProperty('links')
+    // Kept, so another field asks nothing.
+    expect(await saves(gen, { name: 'Other', folders: [link, other] })).toHaveProperty('id')
+    expect(
+      await call('automations:save', { id: gen.routine, folders: [link], chosen: [link] })
+    ).toEqual({ links: { [link]: app } })
+  }, 30_000)
+
+  it('a new bot: a link is kept only where the form said it leads, and nothing is made before', async () => {
+    const other = path.join(root, 'work', 'other')
+    const link = path.join(root, 'l')
+    const disk = path.join(root, 'disk')
+    await fs.mkdir(disk)
+    await fs.symlink(repo, link)
+    await fs.symlink(disk, path.join(root, 'Harnu'))
+    const save = (over: object): Promise<unknown> =>
+      call('bots:save', { name: 'Max', who: 'x', connectors: [], newRoutines: [], ...over })
+    const asks = (at: string, real: string): object => ({
+      ok: false,
+      field: 'home',
+      error: 'linkedAsk',
+      params: { path: at, real }
+    })
+    const project = { home: 'repo', folder: link }
+    expect(await save(project)).toEqual(asks(link, repo))
+    await fs.rm(link)
+    await fs.symlink(other, link)
+    expect(await save({ ...project, chosen: repo })).toEqual(asks(link, other))
+    const real = path.join(disk, 'bots', 'max')
+    const named = path.join(root, 'Harnu/bots/max')
+    expect(await save({ home: 'general' })).toEqual(asks(named, real))
+    expect(await fs.readdir(disk)).toEqual([])
+    expect(await fs.readdir(other)).toEqual([])
+    expect(await save({ ...project, chosen: other })).toMatchObject({ ok: true })
+    expect(
+      await save({ name: 'Zoe', home: 'general', chosen: path.join(disk, 'bots/zoe') })
+    ).toMatchObject({ ok: true })
+    expect((await stored()).bots?.map((b) => b.real)).toEqual([other, path.join(disk, 'bots/zoe')])
+  }, 30_000)
+
+  it('Choose folder in Needs you keeps no link: it says where it leads', async () => {
+    const gone = path.join(root, 'work', 'gone')
+    await fs.mkdir(gone)
+    const gen = await general(gone)
+    await fs.rm(gone, { recursive: true })
+    await beat(61)
+    await vi.waitFor(async () =>
+      expect((await routineOf(gen.routine)).perFolder[gone]?.paused?.why).toBe('folder-gone')
+    )
+    const link = path.join(root, 'l')
+    await fs.symlink(app, link)
+    const act = { rowId: `folder-gone:${gone}`, action: 'chooseFolder' }
+    expect(await call('automations:needsAct', { ...act, folder: link })).toEqual({
+      ok: false,
+      error: `${link} is a link to ${app}. Choose that folder, or add this one in the form.`
+    })
+    expect(await chosenAt(gen)).toEqual({ [gone]: gone })
+    expect(await call('automations:needsAct', { ...act, folder: app })).toEqual({ ok: true })
+    expect(await chosenAt(gen)).toEqual({ [app]: app })
+  }, 30_000)
+
+  it.runIf(process.platform === 'darwin')(
+    'a link by the number of a folder has no real path to show, so it is no choice',
+    async () => {
+      const gen = await bot({ name: 'Gen', home: 'general', folder: undefined })
+      const { dev, ino } = await fs.stat(root, { bigint: true })
+      const link = path.join(root, 'work', 'l')
+      await fs.symlink(`/.vol/${dev}/${ino}`, link)
+      const save = call('automations:save', { id: gen.routine, folders: [link] })
+      await expect(save).rejects.toThrow(`${link} goes through the link ${link}`)
+    },
+    30_000
+  )
+
+  it('a chosen link to the home folder is no choice, also when ~/.ssh is a link to outside it', async () => {
+    const link = path.join(root, 'work', 'l')
+    await fs.symlink(root, link)
+    const keys = mkRealTmp('harnu-keys-')
+    await fs.symlink(keys, path.join(root, '.ssh'))
+    try {
+      const gen = await bot({ name: 'Gen', home: 'general', folder: undefined })
+      await expect(saves(gen, { folders: [link] })).rejects.toThrow('SSH keys')
+    } finally {
+      await fs.rm(keys, { recursive: true })
+    }
+  }, 30_000)
+
+  it('a child beside a project chosen through the operator’s own link starts, and no other link leads it', async () => {
+    const dev = path.join(root, 'Dev')
+    await fs.symlink(path.join(root, 'work'), dev)
+    const beside = path.join(root, 'work', 'beside')
+    await fs.mkdir(beside)
+    const rex = await bot({ folder: path.join(dev, 'portal'), newRoutines: [] })
+    const start = (cwd: string): Promise<Spawned> => terminal({ ...startOf(rex), cwd })
+    expect(startedIn(await start(path.join(dev, 'beside')))).toBe(beside)
+    const other = path.join(root, 'work', 'other')
+    await swap(beside, other)
+    expectRefused(await start(path.join(dev, 'beside')), 'is not the folder you chose')
+    // The link of theirs leads elsewhere now.
+    const gen = await general(path.join(dev, 'portal'))
+    const next = (): Promise<Spawned> => terminal({ ...startOf(gen), cwd: path.join(dev, 'next') })
+    await fs.mkdir(path.join(root, 'work', 'next'))
+    expect(startedIn(await next())).toBe(path.join(root, 'work', 'next'))
+    await fs.rm(dev)
+    await fs.symlink(root, dev)
+    await fs.mkdir(path.join(root, 'next'))
+    expectRefused(await next(), 'is not the folder you chose')
+    // Where no link is on the way nothing changed.
+    expect(
+      startedIn(
+        await terminal({ ...startOf(await bot({ name: 'Ada', newRoutines: [] })), cwd: other })
+      )
+    ).toBe(other)
+  }, 30_000)
+
   it('a chosen link that leads to the SSH keys later starts nothing', async () => {
     const disk = path.join(root, 'disk')
     await fs.mkdir(disk)
@@ -3104,14 +3291,14 @@ describe('a folder that a bot swapped for a link', () => {
     const gen = await general(link)
     await fs.rm(link)
     await fs.symlink(other, link)
-    const { id } = await call<{ id: string }>('automations:save', {
+    const { id } = (await saveRoutine({
       name: 'Two',
       ownerBot: gen.id,
       triggers: [{ kind: 'interval', everyMinutes: 60 }],
       do: { kind: 'prompt', prompt: 'x' },
       enabled: false,
       ...inFolders(link)
-    })
+    })) as { id: string }
     expect((await stored()).automations.find((a) => a.id === id)?.realFolders).toEqual({
       [link]: other
     })
@@ -3226,9 +3413,12 @@ describe('a folder that a bot swapped for a link', () => {
     )
     const picked = path.join(root, 'l2')
     await fs.symlink(app, picked)
-    const act = { rowId: `folder-gone:${link}`, action: 'chooseFolder', folder: picked }
-    expect(await call('automations:needsAct', act)).toEqual({ ok: true })
-    expect(await chosenAt(gen)).toEqual({ [picked]: app })
+    const act = { rowId: `folder-gone:${link}`, action: 'chooseFolder' }
+    expect(await call('automations:needsAct', { ...act, folder: picked })).toMatchObject({
+      ok: false
+    })
+    expect(await call('automations:needsAct', { ...act, folder: app })).toEqual({ ok: true })
+    expect(await chosenAt(gen)).toEqual({ [app]: app })
     expect(rex.id).toBeTruthy()
   }, 60_000)
 

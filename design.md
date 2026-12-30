@@ -15586,6 +15586,14 @@ to now" (`chooseAgain`), with that folder in its tooltip. It changes the strip t
 that folder is no choice. With any other reason a save cannot help: Who it is and Save are disabled, and Remove bot
 still works.
 
+**A folder that is a link.** When a link is on the way to a folder the operator chooses, Save saves nothing yet. The
+field ("Lives in" here, "In" in the automation dialog) shows the strip of a blocked bot 6 below, scrolled into view
+and read out (`role="alert"`): "This folder is a link to {path}." (`linkedAsk`), and 6 below that a `soft` `xs` button "Yes,
+save" (`linkedYes`), which saves with that folder; when the form stays open, the focus is on Save then. In the automation dialog the strip stands
+under the chips; each such project has a line of its own there, with its name first, and one button is for all. Save
+itself asks again, and so does "Yes, save" when the folder leads somewhere else by then. The strip leaves with the next
+save, and when the folders, or the name or the instructions of the bot, change.
+
 **Remove bot** asks first, in a second `md` dialog on top: "Remove {bot}?", `removeBody`, Cancel (focus starts
 here) and Remove bot (`danger`). The focus is never lost: after Remove bot it goes to the next card, or to New; after
 removing a routine not saved yet, to the next such row, or to Add.
