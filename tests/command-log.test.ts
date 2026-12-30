@@ -878,7 +878,7 @@ describe('commands that print a configuration or a state', () => {
         'npm config ls -l',
         'htpasswd -nb admin x',
         'openssl rand -hex 20',
-        'openssl enc -d -aes-256-cbc -in a',
+        'openssl enc -d -a -in a',
         'openssl rsa -in a',
         'docker inspect web',
         'docker compose -f a.yml config',
