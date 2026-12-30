@@ -32,6 +32,7 @@ import {
   setSessionDigests,
   SESSION_DIGESTS_FILE
 } from '../src/main/session-digests'
+import { withLockFile } from '../src/main/gc/repo-lock-shell'
 import { useFakeHome } from './helpers/fake-home'
 
 useFakeHome()
@@ -129,6 +130,31 @@ async function session(folder: string, text: string): Promise<PromptSession> {
 async function remove(...gone: PromptSession[]): Promise<void> {
   for (const s of gone) await fs.rm(s.transcriptPath)
   sessions = sessions.filter((s) => !gone.includes(s))
+}
+
+/** Writes the transcript anew: each turn is a prompt, its minute and the reply, if it got one. */
+async function write(s: PromptSession, ...turns: [string, number, string?][]): Promise<void> {
+  const records = turns.flatMap(([text, minute, reply]) => [
+    {
+      uuid: `u-${++uuid}`,
+      type: 'user',
+      timestamp: at(minute),
+      message: { role: 'user', content: text },
+      origin: { kind: 'human' },
+      turnOrigin: 'human'
+    },
+    ...(reply
+      ? [
+          {
+            uuid: `u-${++uuid}`,
+            type: 'assistant',
+            timestamp: at(minute + 1),
+            message: { role: 'assistant', content: [{ type: 'text', text: reply }] }
+          }
+        ]
+      : [])
+  ])
+  await fs.writeFile(s.transcriptPath, records.map((r) => `${JSON.stringify(r)}\n`).join(''))
 }
 
 async function everything(): Promise<string> {
@@ -308,6 +334,89 @@ describe('Forget', () => {
     expect(await index.forget(repo)).toBe(1)
   }, 10_000)
 
+  it('erases what a present transcript no longer holds', async () => {
+    const built = await session(repo, 'x')
+    await write(built, ['walrus cut', 1, 'ferret reply'], ['ibex stays', 3, 'ibex answer'])
+    const unbuilt = await session(repo, 'x')
+    await write(unbuilt, ['walrus too', 1], ['ibex also', 3])
+    await index.refresh(repo)
+    await write(built, ['ibex stays', 3, 'ibex answer'])
+    await index.refresh(repo)
+    // Cut after the last build.
+    await write(unbuilt, ['ibex also', 3])
+
+    expect(await index.keptSessions(repo)).toBe(2)
+    expect(await index.forget(repo)).toBe(2)
+    const after = await everything()
+    expect(after).not.toContain('walrus')
+    expect(after).not.toContain('ferret')
+    expect(after).toContain('ibex stays')
+    expect(after).toContain('ibex answer')
+    expect(after).toContain('ibex also')
+    expect(await index.keptSessions(repo)).toBe(0)
+    await newIndex().refresh()
+    expect(await everything()).not.toContain('walrus')
+  })
+
+  it('erases a reply only memory holds, and keeps its prompt', async () => {
+    const s = await session(repo, 'x')
+    await write(s, ['ibex stays', 1, 'walrus reply'])
+    await index.refresh(repo)
+    await write(s, ['ibex stays', 1])
+    await index.refresh(repo)
+    expect(await index.forget(repo)).toBe(1)
+    expect(await everything()).not.toContain('walrus')
+    expect(await everything()).toContain('ibex stays')
+  })
+
+  it('leaves what a second transcript of the session still holds', async () => {
+    const s = await session(repo, 'x')
+    await write(s, ['walrus copied', 1], ['ibex stays', 3])
+    const copy = {
+      ...s,
+      transcriptPath: path.join(tmp, 'projects', 'copy', `${s.sessionId}.jsonl`)
+    }
+    await fs.mkdir(path.dirname(copy.transcriptPath), { recursive: true })
+    await fs.copyFile(s.transcriptPath, copy.transcriptPath)
+    sessions.push(copy)
+    await index.refresh(repo)
+    await write(s, ['ibex stays', 3])
+    await index.refresh(repo)
+    expect(await index.forget(repo)).toBe(0)
+    expect(await everything()).toContain('walrus copied')
+  })
+
+  it('takes neither a grown session nor a prompt an older schema cut for kept', async () => {
+    const long = await session(repo, `walrus long ${'order export '.repeat(300)}`)
+    await schema5Only({ s: long, text: `walrus long ${'order export '.repeat(150)}…` })
+    expect(await index.keptSessions(repo)).toBe(0)
+    expect(await index.forget(repo)).toBe(0)
+    expect(await everything()).toContain('walrus long')
+
+    // As many prompts as are kept, and one more typed since the last build.
+    const full = await session(repo, 'x')
+    const turns = Array.from({ length: 201 }, (_, i): [string, number] => [`ibex ${i} end`, i])
+    await write(full, ...turns.slice(0, 200))
+    await index.refresh(repo)
+    await write(full, ...turns)
+    expect(await index.keptSessions(repo)).toBe(0)
+    expect(await index.forget(repo)).toBe(0)
+    expect(await everything()).toContain('ibex 199 end')
+  })
+
+  it('erases nothing of a session whose transcript it cannot read, and says so', async () => {
+    const closed = await session(repo, 'ibex unreadable')
+    const gone = await session(repo, 'walrus gone')
+    await index.refresh(repo)
+    await remove(gone)
+    // A folder in the transcript's place: there, and not readable.
+    await fs.rm(closed.transcriptPath)
+    await fs.mkdir(closed.transcriptPath)
+    expect(await index.forget(repo)).toBeNull()
+    expect(await everything()).not.toContain('walrus')
+    expect(await everything()).toContain('ibex unreadable')
+  })
+
   it('says what it could not do', async () => {
     const gone = await session(repo, 'walrus gone')
     await index.refresh(repo)
@@ -398,6 +507,19 @@ describe('the folder switch', () => {
     expect(await everything()).toContain('narwhal theirs')
   })
 
+  it('does not merge back what it erased when the transcript goes on after off and on', async () => {
+    const s = await session(repo, 'walrus erased')
+    await index.refresh(repo)
+    await fs.rm(s.transcriptPath)
+    await setSessionDigests(repo, false)
+    await setSessionDigests(repo, true, Date.parse(at(10)))
+    await write(s, ['ibex after', 20])
+    await index.refresh(repo)
+    await index.refresh(repo)
+    expect(await everything()).toContain('ibex after')
+    expect(await everything()).not.toContain('walrus')
+  })
+
   it('keeps every kept prompt while nothing is off', async () => {
     const gone = await session(repo, 'walrus gone')
     await index.refresh()
@@ -410,5 +532,48 @@ describe('the folder switch', () => {
     await newIndex().refresh()
     expect(await everything()).toContain('walrus gone')
     expect(await index.keptSessions(repo)).toBe(1)
+  })
+})
+
+describe('the index lock', () => {
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const opts = { staleMs: 60_000, emptyStaleMs: 20 }
+
+  it('is not taken from a holder that has written its name', async () => {
+    const lock = path.join(tmp, 'x.lock')
+    let release!: () => void
+    const holder = withLockFile(lock, () => new Promise<void>((r) => (release = r)), opts)
+    await sleep(60)
+    expect((await withLockFile(lock, async () => 1, opts)).ok).toBe(false)
+    release()
+    expect((await holder).ok).toBe(true)
+  })
+
+  it('is given up by a holder that froze before writing its name', async () => {
+    const lock = path.join(tmp, 'x.lock')
+    let release!: () => void
+    let second!: Promise<unknown>
+    const { open } = fs
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (p, flags, mode) => {
+      const handle = await open(p, flags, mode)
+      if (p !== lock || flags !== 'wx') return handle
+      spy.mockRestore()
+      const writeName = handle.writeFile.bind(handle)
+      handle.writeFile = async (...args) => {
+        // Frozen: meanwhile another takes the lock for a dead one.
+        await sleep(60)
+        await new Promise<void>((held) => {
+          second = withLockFile(lock, () => new Promise<void>((r) => ((release = r), held())), opts)
+        })
+        return writeName(...args)
+      }
+      return handle
+    })
+    let worked = false
+    const first = await withLockFile(lock, async () => (worked = true), opts)
+    expect(first).toMatchObject({ ok: false, reason: 'locked' })
+    expect(worked).toBe(false)
+    release()
+    expect(await second).toMatchObject({ ok: true })
   })
 })
