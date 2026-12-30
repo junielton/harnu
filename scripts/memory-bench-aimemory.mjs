@@ -483,6 +483,8 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
       'ALL',
       '--security-opt',
       'no-new-privileges',
+      '--cgroupns',
+      'private',
       '--memory',
       MEMORY,
       '--memory-swap',
@@ -683,13 +685,19 @@ export async function create({ workDir, log, now, sessions }, deps = {}) {
 
     /** The history is there before the first session start, which makes ai-memory import it. */
     async seedHistory(history) {
-      await carry(
+      const taken = await carry(
         history.map((s) => s.id),
         false
       )
       await ready()
       const session = { sessionId: sessionUuid('first-start'), cwd: APP }
-      const at = new Date(atDaysAgo(0, now)).toISOString()
+      // The install: right after the history, or before the first session when there is none.
+      const played = sessions.filter((s) => !s.history)
+      const oldest = Math.max(0, ...played.map((s) => s.daysAgo))
+      const installed = taken.length
+        ? Math.max(...taken.map((s) => s.endedAt)) + 1000
+        : atDaysAgo(oldest + 1, now)
+      const at = new Date(installed).toISOString()
       await hook(starting(at), session)
       const marker = createHash('sha256').update(APP).digest('hex')
       await until(
