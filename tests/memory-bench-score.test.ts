@@ -569,35 +569,50 @@ describe('the parity runner', () => {
     ).rejects.toThrow(/download/)
   })
 
-  it('closes the adapter and removes its folder on Ctrl-C', async () => {
-    const dir = tmp()
-    const marker = join(dir, 'closed')
-    const script = join(dir, 'interrupted.mjs')
-    const runner = pathToFileURL(join(ROOT, 'scripts/memory-bench-parity.mjs')).href
-    writeFileSync(
-      script,
-      `import { writeFileSync } from 'node:fs'
+  it.each(['while creating', 'during a run'])(
+    'closes the adapter and removes its folder on Ctrl-C %s',
+    async (when) => {
+      const dir = tmp()
+      const marker = join(dir, 'closed')
+      const script = join(dir, 'interrupted.mjs')
+      const runner = pathToFileURL(join(ROOT, 'scripts/memory-bench-parity.mjs')).href
+      writeFileSync(
+        script,
+        `import { appendFileSync, writeFileSync } from 'node:fs'
 import { main } from ${JSON.stringify(runner)}
+const WHEN = ${JSON.stringify(when)}
+const marker = ${JSON.stringify(marker)}
 let workDir
 const done = async () => {}
+const wait = (ms) => new Promise((go) => setTimeout(go, ms))
+const hang = () => new Promise(() => { setInterval(() => {}, 1000); console.log('ready') })
 const adapter = {
-  version: '1', seedHistory: done, seedPages: done, playSession: done, boot: async () => '',
-  nextStart: () => new Promise(() => { setInterval(() => {}, 1000); console.log('ready') }),
-  close: async () => writeFileSync(${JSON.stringify(marker)}, workDir)
+  version: '1',
+  seedHistory: async () => { if (WHEN === 'while creating') appendFileSync(marker, 'seeded after the signal') },
+  seedPages: done, playSession: done, boot: async () => '',
+  nextStart: hang,
+  close: async () => { await wait(100); writeFileSync(marker, workDir) }
 }
-const load = async () => ({ create: async (c) => { workDir = c.workDir; return adapter } })
+const load = async () => ({ create: async (c) => {
+  workDir = c.workDir
+  if (WHEN === 'while creating') { console.log('ready'); await wait(1000) }
+  return adapter
+} })
 await main(['--tool', 'harnu', '--set', 'seed', '--pages', '10'], {
   load, log: () => {}, print: () => {}, lockFile: ${JSON.stringify(join(dir, 'lock'))}
 })
 `
-    )
-    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
-    child.stdout.once('data', () => child.kill('SIGINT'))
-    const code = await new Promise((done) => child.on('exit', done))
-    expect(code).toBe(130)
-    expect(existsSync(readFileSync(marker, 'utf8'))).toBe(false)
-    expect(existsSync(join(dir, 'lock'))).toBe(false)
-  }, 60_000)
+      )
+      const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
+      child.stdout.once('data', () => child.kill('SIGINT'))
+      const code = await new Promise((done) => child.on('exit', done))
+      expect(code).toBe(130)
+      // Only close() wrote there, and the folder it names is gone.
+      expect(existsSync(readFileSync(marker, 'utf8'))).toBe(false)
+      expect(existsSync(join(dir, 'lock'))).toBe(false)
+    },
+    60_000
+  )
 })
 
 // ---- the public set and the verdict command ---------------------------------------------------
