@@ -29,7 +29,7 @@ import {
   type NotFollowed
 } from './memory-folder-link'
 import { lockOwnerGone, packHistory, STALE_LOCK_MS } from './memory-history-pack'
-import { isEntryPage, partsOf, words } from './memory-history-union'
+import { isEntryPage, linesLost, partsOf, words } from './memory-history-union'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
 export interface HeldPage {
@@ -238,18 +238,6 @@ const isPage = (file: string): boolean => file.endsWith('.md')
 /** A page's text, without the NUL bytes a crash or a slip can put in it. */
 const textOf = async (memoryDir: string, oid: string): Promise<string> =>
   (await runHistoryGit(memoryDir, ['cat-file', 'blob', oid])).replace(/\0/g, '')
-
-/** The lines written in `before` (those Harnu writes aside), and the ones `after` no longer has. */
-function linesLost(before: string, after: string, seed: string): { written: number; lost: number } {
-  // By their words: a page that was only reformatted has lost nothing.
-  const scaffold = new Set(seed.split('\n').map(words))
-  const kept = new Set(after.split('\n').map(words))
-  const written = before
-    .split('\n')
-    .map(words)
-    .filter((line) => line !== '' && !line.startsWith('>') && !scaffold.has(line))
-  return { written: written.length, lost: written.filter((line) => !kept.has(line)).length }
-}
 
 // ---- State, lock and set-up ---------------------------------------------------
 
@@ -642,11 +630,13 @@ async function wasEmptied(dir: string, file: string, from: string, to: string): 
   const after = await textOf(dir, to)
   if (hasNoText(after, seed)) return true
   if (!isEntryPage(file)) return false
-  // A session or a lesson page with none of its entries left, whole, was started again.
+  // A session or a lesson page with none of its entries left, whole, was started again. They are
+  // folded only when none is there as it is: an append leaves every one.
   if (!seed) {
     const had = entriesIn(before)
+    if (had.length === 0 || had.some((entry) => after.includes(entry))) return false
     const has = words(after)
-    return had.length > 0 && !had.some((entry) => has.includes(words(entry)))
+    return !had.some((entry) => has.includes(words(entry)))
   }
   if (Buffer.byteLength(after) * 2 < Buffer.byteLength(before)) return true
   // Decisions are only added to: the seed plus new entries, with little of the old, is a new page.
@@ -665,8 +655,10 @@ async function isBack(
   if (!isEntryPage(file)) return !hasNoText(after, SEEDS[file] ?? '')
   const before = await textOf(dir, held.oid)
   if (file === 'decisions.md') return linesLost(before, after, SEEDS[file]).lost === 0
-  const has = words(after)
-  return entriesIn(before).every((entry) => has.includes(words(entry)))
+  let has: string | undefined
+  return entriesIn(before).every(
+    (entry) => after.includes(entry) || (has ??= words(after)).includes(words(entry))
+  )
 }
 
 const isFolder = async (dir: string): Promise<boolean> =>
