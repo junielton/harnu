@@ -37,7 +37,9 @@ watch(
     done.value = false
     // A count that cannot be read shows no row: the row says only what is known to be kept.
     const answer = await window.api.memoryKeptCount(folder).catch(() => null)
-    if (mine === shown && answer?.ok) count.value = answer.count
+    if (mine !== shown || !answer?.ok) return
+    if (answer.count === 'forgetting') await waitOut(folder, mine)
+    else count.value = answer.count
   },
   { immediate: true }
 )
@@ -74,6 +76,27 @@ async function go(to: Step, focus: 'ask' | 'no'): Promise<void> {
   step.value = to
   await nextTick()
   root.value?.querySelector<HTMLElement>(`[data-act="${focus}"]`)?.focus()
+}
+
+/** A Forget met still running when the folder is shown: the row says so until it ends. */
+async function waitOut(folder: string, mine: number): Promise<void> {
+  step.value = 'slow'
+  const answer = await window.api.memoryKeptCount(folder, true).catch(() => null)
+  if (mine !== shown) return
+  const kept = answer?.ok && typeof answer.count === 'number' ? answer.count : 0
+  if (!kept) {
+    // A number that cannot be read takes the row away too, and claims nothing.
+    await removeRow(() => {
+      step.value = 'idle'
+      done.value = answer?.ok === true
+    })
+    return
+  }
+  const held = root.value?.contains(document.activeElement) ?? false
+  count.value = kept
+  left.value = false
+  if (held) await go('idle', 'ask')
+  else step.value = 'idle'
 }
 
 /** Takes the row off the screen; the focus it held goes to {@link neighbour}. */
@@ -150,7 +173,7 @@ function dropSecondClick(event: MouseEvent): void {
 <template>
   <span class="sr-only" aria-live="polite">{{ announcement }}</span>
   <div
-    v-if="count > 0 && !left"
+    v-if="(count > 0 || step === 'slow') && !left"
     ref="root"
     class="shrink-0 border-t border-border bg-surface"
     style="padding: 6px 8px"
@@ -188,7 +211,18 @@ function dropSecondClick(event: MouseEvent): void {
           :aria-disabled="step === 'busy' || undefined"
           @click="cancel"
         >
-          {{ $t(step === 'slow' ? 'memoryPane.kept.close' : 'memoryPane.kept.cancel') }}
+          <!-- One cell holds this word and, unseen, the other: the button is as wide as the
+               wider of the two, so the one beside it stays where it is. -->
+          <span class="inline-grid justify-items-center">
+            <span class="col-start-1 row-start-1">
+              {{ $t(step === 'slow' ? 'memoryPane.kept.close' : 'memoryPane.kept.cancel') }}
+            </span>
+            <span
+              class="invisible col-start-1 row-start-1 after:content-[attr(data-room)]"
+              aria-hidden="true"
+              :data-room="$t(step === 'slow' ? 'memoryPane.kept.cancel' : 'memoryPane.kept.close')"
+            />
+          </span>
         </Button>
       </template>
       <Button
