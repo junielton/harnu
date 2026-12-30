@@ -213,6 +213,101 @@ describe('Forget', () => {
     expect(await everything()).toContain('walrus live')
   })
 
+  /** The only file of an index an older version built. */
+  async function schema5Only(...from: { s: PromptSession; text: string }[]): Promise<string> {
+    await fs.mkdir(indexDir(), { recursive: true })
+    const rows = from.map(({ s, text }) =>
+      JSON.stringify({
+        sessionId: s.sessionId,
+        path: s.transcriptPath,
+        folder: s.folder,
+        born: 1,
+        firstAt: at(1),
+        lastAt: at(2),
+        prompts: [{ at: at(1), text }]
+      })
+    )
+    const file = path.join(indexDir(), `${hash(repo)}.jsonl`)
+    const head = JSON.stringify({ schema: 5, checkout: repo })
+    await fs.writeFile(file, `${[head, ...rows].join('\n')}\n`)
+    return file
+  }
+
+  it('removes the schema-5 file too', async () => {
+    const gone = await session(repo, 'walrus gone')
+    const legacy = await schema5Only({ s: gone, text: 'walrus gone' })
+    await remove(gone)
+    expect(await index.forget(repo)).toBe(1)
+    await expect(fs.stat(legacy)).rejects.toThrow()
+    expect(await everything()).not.toContain('walrus')
+  })
+
+  it('does not bring back what it erased when it stops before the schema-5 file is gone', async () => {
+    const gone = await session(repo, 'walrus gone')
+    const live = await session(repo, 'walrus live')
+    const legacy = await schema5Only(
+      { s: gone, text: 'walrus gone' },
+      { s: live, text: 'walrus live' }
+    )
+    await remove(gone)
+    // The process stops at the step that takes the old file away.
+    const stop = async (from: unknown): Promise<void> => {
+      if (from === legacy) throw new Error('stopped')
+    }
+    const { rm, rename } = fs
+    const spies = [
+      vi.spyOn(fs, 'rm').mockImplementation(async (p, o) => {
+        await stop(p)
+        return rm(p, o)
+      }),
+      vi.spyOn(fs, 'rename').mockImplementation(async (a, b) => {
+        await stop(a)
+        return rename(a, b)
+      })
+    ]
+    await index.forget(repo).catch(() => undefined)
+    spies.forEach((spy) => spy.mockRestore())
+    await newIndex().refresh()
+    expect(await everything()).not.toContain('walrus gone')
+    expect(await everything()).toContain('walrus live')
+  })
+
+  it('removes a file that does not parse, and says it could not count', async () => {
+    const gone = await session(repo, 'walrus gone')
+    await session(repo, 'walrus live')
+    await index.refresh(repo)
+    await remove(gone)
+    const file = path.join(indexDir(), `${hash(repo)}.kept.jsonl`)
+    await fs.appendFile(file, '{"sessionId":"cut')
+    await aside(repo, repo, 'walrus gone in a file set aside')
+    expect(await index.forget(repo)).toBeNull()
+    expect(await everything()).not.toContain('walrus gone')
+    expect(await everything()).toContain('walrus live')
+    expect((await fs.readdir(indexDir())).filter((n) => n.endsWith('.aside'))).toEqual([])
+    // Not one line of it can be read.
+    await fs.writeFile(file, 'walrus gone, and no index\n')
+    expect(await index.forget(repo)).toBeNull()
+    expect(await everything()).not.toContain('walrus gone')
+  })
+
+  it('is not held up by an empty lock a dead process left', async () => {
+    const gone = await session(repo, 'walrus gone')
+    await index.refresh(repo)
+    await remove(gone)
+    const lock = path.join(indexDir(), `${hash(repo)}.lock`)
+    const leave = async (): Promise<void> => {
+      await fs.writeFile(lock, '')
+      const then = new Date(Date.now() - 10_000)
+      await fs.utimes(lock, then, then)
+    }
+    await leave()
+    await session(repo, 'ibex new')
+    await index.refresh(repo)
+    expect(await everything()).toContain('ibex new')
+    await leave()
+    expect(await index.forget(repo)).toBe(1)
+  }, 10_000)
+
   it('says what it could not do', async () => {
     const gone = await session(repo, 'walrus gone')
     await index.refresh(repo)
@@ -281,6 +376,26 @@ describe('the folder switch', () => {
     await setSessionDigests(repo, true, Date.parse(at(10)))
     await index.refresh()
     expect(await everything()).not.toContain('walrus')
+  })
+
+  it('holds nothing of a folder turned off while a full build ran', async () => {
+    await session(repo, 'walrus here')
+    await session(other, 'narwhal theirs')
+    let turned = false
+    const slow = newIndex({
+      refusal: async (source) => {
+        // By now the first repository is written.
+        if (!turned && source.folder === other) {
+          turned = true
+          await setSessionDigests(repo, false)
+        }
+        return digestRefusal(source)
+      }
+    })
+    await slow.refresh()
+    expect(turned).toBe(true)
+    expect(await everything()).not.toContain('walrus')
+    expect(await everything()).toContain('narwhal theirs')
   })
 
   it('keeps every kept prompt while nothing is off', async () => {
