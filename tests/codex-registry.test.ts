@@ -79,7 +79,7 @@ describe('Codex CLI in the registry', () => {
       toolRestrictionExact: false,
       toolCallGate: 'none',
       instructionInjection: 'append',
-      mcpRegistration: 'none',
+      mcpRegistration: 'launch',
       headless: false,
       answersApprovals: true,
       externalSessions: 'all',
