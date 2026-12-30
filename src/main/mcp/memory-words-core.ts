@@ -357,6 +357,32 @@ const WORD_CLOSES = 0xfe
 /** A place is written in base 126, so no byte of it reaches {@link WORD_CLOSES}. */
 const PLACE_BASE = 126
 const NEWLINE = 10
+
+/**
+ * A kept page's signature: which three-byte pieces its words have, as a set of bits. A word with a
+ * piece the set lacks is not among them, and is not looked for.
+ */
+const SIGNATURE_BYTES = 512
+/** A shorter text is cheap to look through, and a signature would be much beside it. */
+const SIGNED_FROM = 4096
+const signatureBytes = (textEnd: number): number => (textEnd < SIGNED_FROM ? 0 : SIGNATURE_BYTES)
+
+/** The bit of each piece of `bytes`; none for fewer than three bytes, which are always looked for. */
+function piecesOf(bytes: Buffer): number[] {
+  const out: number[] = []
+  for (let i = 2; i < bytes.length; i++) {
+    const piece = (bytes[i - 2] << 16) | (bytes[i - 1] << 8) | bytes[i]
+    // The top twelve bits of the product: one of 4096.
+    out.push(Math.imul(piece, 0x9e3779b1) >>> 20)
+  }
+  return out
+}
+
+const wordsStart = (kept: KeptPage): number => kept.joinedEnd + signatureBytes(kept.textEnd)
+
+/** Where a word's entry opens in a kept page, or -1. */
+const entryAt = (kept: KeptPage, sought: Buffer): number =>
+  kept.data.indexOf(sought, wordsStart(kept))
 const RETURN = 13
 /**
  * A written-whole identifier the kept ones hold as the page does: no other sign, and no part that
@@ -478,7 +504,8 @@ function cut(content: string, cased: string, lower: string): KeptPage {
   const otherEnd = capsEnd + other.length * 4
   const linesEnd = otherEnd + lineFirst.length * 2 * wide
   const joinedEnd = linesEnd + joined.length
-  const data = Buffer.allocUnsafeSlow(joinedEnd + namesSize + words.size + entries.length)
+  const namesAt = joinedEnd + signatureBytes(textEnd)
+  const data = Buffer.allocUnsafeSlow(namesAt + namesSize + words.size + entries.length)
   text.copy(data, 0)
   if (capBits) {
     data.fill(0, textEnd, capsEnd)
@@ -490,7 +517,13 @@ function cut(content: string, cased: string, lower: string): KeptPage {
     data.writeUIntLE(place, otherEnd + (i * 2 + 1) * wide, wide)
   })
   joined.copy(data, linesEnd)
-  let at = joinedEnd
+  data.fill(0, joinedEnd, namesAt)
+  if (namesAt > joinedEnd) {
+    for (const name of names) {
+      for (const bit of piecesOf(name)) data[joinedEnd + (bit >> 3)] |= 1 << (bit & 7)
+    }
+  }
+  let at = namesAt
   let entry = 0
   for (const name of names) {
     data[at++] = WORD_OPENS
@@ -513,7 +546,7 @@ function valuesOf(
   kept: KeptPage,
   sought: Buffer,
   /** Where the word's entry opens, for a caller that looked it up. */
-  at = kept.data.indexOf(sought, kept.joinedEnd)
+  at = entryAt(kept, sought)
 ): number[] {
   const { data } = kept
   const values: number[] = []
@@ -774,6 +807,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const sought = [...new Set([...keys, ...parts.flatMap((of) => of ?? [])])]
   const soughtAt = new Map(sought.map((word, i) => [word, i]))
   const bytes = sought.map(soughtAs)
+  const pieces = sought.map((word) => piecesOf(wordBytes(word)))
   // A word of a live page is collected only when a sought word starts as it does.
   const starts = new Set(sought.map((word) => word.charCodeAt(0)))
   // The words written with capitals, which a line also holds by their parts in a row.
@@ -981,8 +1015,11 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     let before = 0
     // Each word is looked up once, whether it is only asked for or its places are read.
     const opens: number[] = []
+    const lacks = (bit: number): boolean =>
+      !(kept.data[kept.joinedEnd + (bit >> 3)] & (1 << (bit & 7)))
     const openOf = (word: number): number =>
-      (opens[word] ??= kept.data.indexOf(bytes[word], kept.joinedEnd))
+      (opens[word] ??=
+        kept.textEnd >= SIGNED_FROM && pieces[word].some(lacks) ? -1 : entryAt(kept, bytes[word]))
     scan.lines = tally(
       (word) => valuesOf(kept, bytes[word], openOf(word)),
       (place) => {
