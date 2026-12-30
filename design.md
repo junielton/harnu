@@ -573,6 +573,7 @@ fleet-wide like the sidebar itself.
 | `arrow-down-to-line`                     | Canvas properties panel → Layers: Send to back (T536 U4)                                                                                                                                                                                                               |
 | `arrow-down`                             | Canvas properties panel → Layers: Send backward (T536 U4)                                                                                                                                                                                                              |
 | `arrow-up`                               | Canvas properties panel → Layers: Bring forward (T536 U4)                                                                                                                                                                                                              |
+| `align-horizontal-justify-center`        | Canvas properties panel → Actions: Automatic text place (arrow labels)                                                                                                                                                                                                 |
 | `arrow-up-to-line`                       | Canvas properties panel → Layers: Bring to front (T536 U4)                                                                                                                                                                                                             |
 | `list-checks`                            | Guided walk pane — the pane header glyph and the empty state (§6 "Guided test walk"). Lucide `ListChecks` · "Test it" and "Test the whole mission" in the Mission dropdown (§6 "Mission dropdown" → Test it)                                                           |
 | `library`                                | Guided walk — the close-out's "Saved in Walks" card, the walk pane's header door, the Walks pane header and the "Walks" items of the dots of a tab strip and of the folder menu (S-4). Lucide `Library`                                                                |
@@ -7050,9 +7051,22 @@ none of it is saved or appears in a picture or an export.
   frame's outline or name; blank board. Where two lines are in reach the nearest wins, and on a
   tie the selected one. A press taken for an arrow never reaches the board, so near a line no
   selection band starts and no text is placed. A click selects the arrow; `shift`, `ctrl` or `⌘`
-  click adds or removes it. Dragging a line does nothing.
-- **Cursor.** `grab` over a dot or a label, `grabbing` while an end is dragged, `pointer` over a
-  line.
+  click adds or removes it. Dragging a line does nothing; dragging a label slides it.
+- **Cursor.** `grab` over a dot or a label, `grabbing` while an end or a label is dragged,
+  `pointer` over a line.
+- **Writing.** A double press on an arrow's line or label (two presses within 400ms and 6px,
+  detected by Harnu), in Select, Hand or Arrow, or `Enter` with one arrow selected, puts the
+  cursor on the line itself. The input is the label's own pill: same height (24px at 100%), font
+  (11px), outline and text in the arrow's colour, `--bg` fill, scaled with the zoom, centred on
+  the label and widening as the text does. `Enter` or a press elsewhere keeps the text, `Esc`
+  throws it away, and a text of only spaces removes the label. One line, at most 2000
+  characters. On an arrow with no label the cursor is at the middle of the line; if the router
+  would then put the new text more than 2% of the line's length away, the place it was typed at
+  is stored. Each is one undo step.
+- **Sliding a label.** In Select, dragging a label moves it along its own line, to the point of
+  the line nearest the pointer, selected or not. It never leaves the line, moves no end and does
+  not select the arrow. The release stores the place as a share of the line's length
+  (`props.path.labelAt`, 0 to 1); `Esc`, a lost release and a window blur put it back.
 - **Aim.** While an end is dragged or an arrow is drawn, the shape that would take it lights its
   outline: 2px `--accent` over an 8px band of `--accent` at 28% opacity. A shape is in reach under
   the pointer and up to 24px outside its drawn outline (the empty corner of a diamond is outside
@@ -7150,7 +7164,9 @@ The shapes, costs and other numbers are the spec's S-2 and its amendments
 22px, fully round: `--bg` fill, a 1px outline and 11px text, both in the arrow's colour. Its place
 is one of seven spots along the arrow (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85 of the length),
 chosen in this order: clear of nodes, then of frame names, then of other pills, then of the line of
-another arrow from the same node, then of frame edges and other arrows.
+another arrow from the same node, then of frame edges and other arrows. A stored place
+(`props.path.labelAt`) wins over the seven spots, after every routing pass, and the other pills
+keep clear of it as of any other pill; no other arrow's line moves.
 
 **Motion.** `flow` draws the line 2.5px wide in dashes `10 14` that move one period from start to
 end every 1.1s; it wins over `stroke`. Under `prefers-reduced-motion` the dashes stand still.
@@ -7189,6 +7205,8 @@ module. Absolute to the viewport, so it neither pans nor zooms.
 - **Mixed selection.** When the selected nodes disagree on a key, no option in that group
   is checked.
 - **Undo.** Each change is one undo step.
+- **Actions.** With exactly **one arrow** selected, the panel ends in an "Actions" group (see
+  "Arrow actions"), after the style groups.
 - **Narrow panes.** Below 184 + 200 = **384px** the panel collapses to a single 28px
   `palette` button in the panel's slot (`aria-expanded`) that opens the panel in place.
 - Every control is `@mousedown.stop @pointerdown.stop`, so it never starts a canvas gesture
@@ -7218,6 +7236,14 @@ label, `--text-4`). Component: `CanvasPropertiesPanel.vue`, over the pure
 - **Persistence.** The order is the node's `zIndex`, 1..n, higher on top. A node without
   one stacks at 1, in file order.
 - Every control is `@mousedown.stop @pointerdown.stop`, like the rest of the panel.
+
+**Arrow actions.** The last group of the Properties panel, headed "Actions" (Eyebrow label,
+`--text-4`), after the style groups of an arrow (and after Layers, once a shape has an action).
+24px action buttons like those of Layers, taken as data by the panel. A button that would do
+nothing is **disabled**: `--text-disabled`, no hover, native `disabled`.
+
+- **Automatic text place** (`align-horizontal-justify-center`): gives the label back to the
+  router by removing its stored place. Disabled when no place is stored. One undo step.
 
 **Other edit gestures.** Double-click a node to rename it in place (an inline input over
 the node itself, `--surface` on an `--accent-line` border; `Enter` commits, `Esc`
