@@ -58,10 +58,10 @@ useFakeHome()
 const FOLDER = '/w/org-a/api-gateway'
 const OTHER = '/w/org-a/example-web'
 
-type Count = { ok: true; count: number } | { ok: false; code: string }
+type Count = { ok: true; count: number | 'forgetting' } | { ok: false; code: string }
 type Forgot = { ok: true; count: number | null } | { ok: false; code: string }
 
-let count: ReturnType<typeof vi.fn<(folder: string) => Promise<Count>>>
+let count: ReturnType<typeof vi.fn<(folder: string, untilEnd?: boolean) => Promise<Count>>>
 let forget: ReturnType<typeof vi.fn<(folder: string) => Promise<Forgot>>>
 let wrapper: VueWrapper | null = null
 let around: HTMLElement
@@ -71,7 +71,8 @@ beforeEach(() => {
   count = vi.fn(async () => ({ ok: true as const, count: 3 }))
   forget = vi.fn(async () => ({ ok: true as const, count: 3 }))
   ;(window as unknown as { api: unknown }).api = {
-    memoryKeptCount: (folder: string) => count(folder),
+    // Forwarded as given: a call with one argument is one for the test too.
+    memoryKeptCount: (...args: [string, boolean?]) => count(...args),
     memoryKeptForget: (folder: string) => forget(folder)
   }
 })
@@ -450,6 +451,88 @@ describe('a Forget that has not answered', () => {
   })
 })
 
+describe('a row mounted over a Forget that has run too long', () => {
+  /** The first answer is "still forgetting"; the second is held until the Forget ends. */
+  async function mounted(): Promise<(value: Count) => void> {
+    const end = held<Count>()
+    count.mockImplementation((_folder, untilEnd) =>
+      untilEnd ? end.promise : Promise.resolve({ ok: true, count: 'forgetting' })
+    )
+    await open()
+    return end.answer
+  }
+
+  it('comes back still forgetting, with Close, and starts no second Forget', async () => {
+    await mounted()
+    expect(wrapper!.text()).toContain('Still forgetting. You can close this; it goes on by itself.')
+    expect(buttons()).toEqual(['Forget', 'Close'])
+    expect(button('Forget').attributes('aria-disabled')).toBe('true')
+    await press('Forget')
+    expect(forget).not.toHaveBeenCalled()
+    expect(count.mock.calls).toEqual([[FOLDER], [FOLDER, true]])
+  })
+
+  it('goes, and says so, when the Forget has erased everything', async () => {
+    const end = await mounted()
+    ;(button('Close').element as HTMLElement).focus()
+    end({ ok: true, count: 0 })
+    await flushPromises()
+    expect(row()).toBe(false)
+    expect(focused()).toBe('Import older sessions')
+    expect(wrapper!.find('[aria-live="polite"]').text()).toBe('Forgotten.')
+  })
+
+  it('gives the real number when something is left, the focus on Forget', async () => {
+    const end = await mounted()
+    ;(button('Close').element as HTMLElement).focus()
+    end({ ok: true, count: 2 })
+    await flushPromises()
+    expect(wrapper!.text()).toContain('Deleted text from 2 sessions is still searchable')
+    expect(buttons()).toEqual(['Forget'])
+    expect(focused()).toBe('Forget')
+  })
+
+  it('brings back a closed row when something is left, taking no focus', async () => {
+    const end = await mounted()
+    await press('Close')
+    expect(row()).toBe(false)
+    end({ ok: true, count: 3 })
+    await flushPromises()
+    expect(wrapper!.text()).toContain('Deleted text from 3 sessions is still searchable')
+    expect(focused()).toBe('Import older sessions')
+  })
+
+  it('shows no row when the number cannot be read, and claims nothing', async () => {
+    const end = await mounted()
+    end({ ok: false, code: 'outside-roots' })
+    await flushPromises()
+    expect(row()).toBe(false)
+    expect(wrapper!.find('[aria-live="polite"]').text()).toBe('')
+  })
+})
+
+// jsdom lays nothing out: this holds the two labels in one cell; the widths were measured live.
+describe('the button that is Cancel and then Close', () => {
+  it('keeps room for the wider of the two, so the red button does not move', async () => {
+    forget.mockReturnValue(held<Forgot>().promise)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await open()
+      await press('Forget')
+      const room = (): string | undefined =>
+        wrapper!.find('[data-act="no"] [data-room]').attributes('data-room')
+      expect(room()).toBe('Close')
+      await press('Forget')
+      vi.advanceTimersByTime(30_000)
+      await flushPromises()
+      expect(room()).toBe('Cancel')
+      expect(wrapper!.find('[data-act="no"]').text()).toBe('Close')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 /** Main and preload as the app wires them, over an index that erases when the test says so. */
 describe('a count asked while a Forget runs', () => {
   let tmp: string
@@ -538,6 +621,57 @@ describe('a count asked while a Forget runs', () => {
       expect(row()).toBe(false)
     })
   }
+
+  // The index never answers here: only the clock moves.
+  describe('after 30 s', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+    afterEach(() => vi.useRealTimers())
+
+    it('a held count answers that it is still forgetting, and the next gives the number', async () => {
+      const forgetting = window.api.memoryKeptForget(repo)
+      let answered: unknown
+      void window.api.memoryKeptCount(repo).then((a) => (answered = a))
+      await others()
+      await vi.advanceTimersByTimeAsync(29_999)
+      await others()
+      expect(answered).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      await others()
+      expect(answered).toEqual({ ok: true, count: 'forgetting' })
+      // One asked now waits no further; one that asks to see the end does.
+      await expect(window.api.memoryKeptCount(repo)).resolves.toEqual({
+        ok: true,
+        count: 'forgetting'
+      })
+      let last: unknown
+      void window.api.memoryKeptCount(repo, true).then((a) => (last = a))
+      await vi.advanceTimersByTimeAsync(600_000)
+      await others()
+      expect(last).toBeUndefined()
+      expect(asked).not.toContain(repo)
+      end.done()
+      await forgetting
+      await others()
+      expect(last).toEqual({ ok: true, count: 0 })
+    })
+
+    it('brings the row back still forgetting, then takes it away when it ends', async () => {
+      await open(repo)
+      await vi.waitFor(() => expect(row()).toBe(true))
+      await press('Forget')
+      await press('Forget')
+      await vi.waitFor(() => expect(end).toBeDefined())
+      wrapper!.unmount()
+      around.remove()
+      await vi.advanceTimersByTimeAsync(30_000)
+      await open(repo)
+      await vi.waitFor(() => expect(row()).toBe(true))
+      expect(wrapper!.text()).toContain('Still forgetting.')
+      expect(buttons()).toEqual(['Forget', 'Close'])
+      end.done()
+      await vi.waitFor(() => expect(row()).toBe(false))
+    })
+  })
 
   it('gives what is really left when the Forget fails', async () => {
     const forgetting = window.api.memoryKeptForget(repo)
