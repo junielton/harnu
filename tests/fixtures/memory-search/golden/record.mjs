@@ -20,7 +20,7 @@ import { answersOfLong } from './long.mjs'
 
 const COMMIT = 'cc8d1f6b1'
 /** Where the order of the pages is the recorded one. */
-const ORDERED = '6fedea0e3'
+const ORDERED = 'b9a3de3c5'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../../..')
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'memory-record-'))
