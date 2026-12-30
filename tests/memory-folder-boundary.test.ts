@@ -72,6 +72,7 @@ import { registerMemoryReadHandlers } from '../src/main/memory-ipc'
 import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
 import { createDigestImporter, importFirstOpen } from '../src/main/mcp/digest-import'
 import { agentBrief } from '../src/main/handoff-brief'
+import { loadCaptureIgnore } from '../src/main/mcp/capture-ignore-read'
 import { setPromptIndex, type PromptIndex } from '../src/main/mcp/prompt-index'
 import { globalStartAllowed } from '../src/main/handoff-global'
 import { configureSessionRecords, noteSessionStarted } from '../src/main/session-records'
@@ -1379,6 +1380,16 @@ describe.skipIf(process.platform === 'win32')('the parts that came with chapter 
 
     expect(reads()).toEqual([])
     expect(await fs.readdir(home).catch(() => [])).toEqual([])
+  })
+
+  it('the ignore list: one reached by a tracked link is not read, and nothing is recorded', async () => {
+    const p = await project('ignore')
+    const away = path.join(p.away, 'list')
+    await put(away, 'OUTSIDE-CONTENT\n')
+    await fs.symlink(away, path.join(p.repo, '.harnu', 'capture-ignore'))
+    git(p.repo, 'add', '-f', '.harnu/capture-ignore')
+
+    expect((await loadCaptureIgnore(p.repo, p.repo)).all).toBe(true)
   })
 
   it('an agent’s brief: empty, and nothing of the memory is read', async () => {
