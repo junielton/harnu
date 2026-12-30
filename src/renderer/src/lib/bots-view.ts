@@ -177,7 +177,8 @@ export const FIELD_WORDS: Readonly<Record<string, string>> = {
   needName: 'automations.bot.needName',
   needWho: 'automations.bot.needWho',
   nameTaken: 'automations.bot.nameTaken',
-  homeTaken: 'automations.bot.homeTaken'
+  homeTaken: 'automations.bot.homeTaken',
+  linkedAsk: 'automations.bot.linkedAsk'
 }
 
 /** Why main could not do something, without the file it failed on: that is a temporary one of ours. */

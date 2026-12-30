@@ -648,6 +648,45 @@ describe('creates and edits', () => {
     expect((await stored()).bots[0]).toMatchObject({ folder: notes, real: moved })
   })
 
+  it('a new bot in a folder that is a link: the form says where it leads, and saves on yes', async () => {
+    const real = path.join(root, 'work', 'real')
+    await fs.mkdir(real)
+    await fs.rm(notes, { recursive: true })
+    await fs.symlink(real, notes)
+    await made({ name: 'Zoe', folder: portal, newRoutines: [] })
+    await open()
+    await menu('bot')
+    await livesIn('notes')
+    await $('#bot-name').setValue('Ada')
+    await $('#bot-who').setValue('Plans my day.')
+    const ask = (): string => $('[data-test="linked-ask"] span').text()
+    await save()
+    await until(() => has('[data-test="linked-ask"]'))
+    expect(ask()).toBe(`This folder is a link to ${real}.`)
+    // Save is not a yes.
+    calls.length = 0
+    await save()
+    await until(() => has('[data-test="linked-ask"]'))
+    expect(calls.find((c) => c.channel === 'bots:save')!.args[0]).not.toHaveProperty('chosen')
+    // It leads to a third place before they say yes.
+    await fs.rm(notes)
+    await fs.symlink(portal, notes)
+    await press('[data-test="linked-yes"]')
+    await until(() => has('[data-test="linked-ask"]') && ask().includes(portal))
+    expect((await stored()).bots.map((b) => b.name)).toEqual(['Zoe'])
+    // Another folder: what was said is of the one before.
+    await livesIn('portal')
+    expect(has('[data-test="linked-ask"]')).toBe(false)
+    await livesIn('notes')
+    await fs.rm(notes)
+    await fs.symlink(real, notes)
+    await save()
+    await until(() => has('[data-test="linked-ask"]'))
+    await press('[data-test="linked-yes"]')
+    await until(() => !has('[role="dialog"]'))
+    expect((await stored()).bots[1]).toMatchObject({ name: 'Ada', folder: notes, real })
+  })
+
   it('Remove bot asks first, then takes it off the list and leaves its folder', async () => {
     const ada = await made()
     await open()

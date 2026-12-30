@@ -128,8 +128,9 @@ const saveButton = ref<InstanceType<typeof Button>>()
 async function chooseAgain(real: string): Promise<void> {
   chosen.value = real
   await nextTick()
-  ;(saveButton.value?.$el as HTMLElement | undefined)?.focus()
+  focusSave()
 }
+const focusSave = (): void => (saveButton.value?.$el as HTMLElement | undefined)?.focus()
 /** No save can go through: not read yet, not to be read, or blocked by what a save cannot mend. */
 const locked = computed(
   () =>
@@ -232,7 +233,22 @@ async function act(what: () => Promise<BotRefusal | null>): Promise<void> {
   }
 }
 
-function onSave(): Promise<void> | void {
+/** The folder of a new bot is a link: where it leads, for the operator to say yes to. */
+const linkedTo = computed(() =>
+  refused.value?.error === 'linkedAsk' ? refused.value.params?.real : undefined
+)
+const linkedStrip = ref<HTMLElement>()
+watch(linkedStrip, (strip) => strip?.scrollIntoView?.({ block: 'nearest' }))
+
+/** The button goes away with the press here too, and Save is disabled until the answer. */
+async function onYes(): Promise<void> {
+  await onSave(linkedTo.value)
+  await nextTick()
+  focusSave()
+}
+
+/** `yes` is where the form said that the folder leads. */
+function onSave(yes = chosen.value): Promise<void> | void {
   if (locked.value) return
   attempted.value = true
   if (Object.keys(missing.value).length > 0) return
@@ -245,7 +261,7 @@ function onSave(): Promise<void> | void {
       home,
       ...(home === 'repo' ? { folder: row.value?.bot.folder ?? folder.value } : {}),
       ...(changed ? { who: who.value } : {}),
-      ...(chosen.value !== undefined ? { chosen: chosen.value } : {}),
+      ...(yes !== undefined ? { chosen: yes } : {}),
       connectors: [...(row.value?.bot.connectors ?? [])],
       newRoutines: added.value.map(routineToSave)
     })
@@ -377,7 +393,33 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
             <span class="truncate">{{ placeOf(row, nameOf) }}</span>
           </p>
           <p :class="HINT">{{ $t('automations.bot.livesInHint') }}</p>
-          <p v-if="wrong('home')" data-refusal="home" :class="REFUSAL">{{ wrong('home') }}</p>
+          <div
+            v-if="linkedTo"
+            ref="linkedStrip"
+            data-test="linked-ask"
+            role="alert"
+            class="mt-1.5 flex items-start gap-2 rounded-[5px] border border-warning-line bg-warning-soft px-2.5 py-[9px] text-[11.5px] leading-[17px] text-text-2"
+          >
+            <TriangleAlert
+              :size="13"
+              :stroke-width="1.7"
+              class="mt-0.5 flex-none text-warning"
+              aria-hidden="true"
+            />
+            <div class="flex min-w-0 flex-col items-start gap-1.5 break-words">
+              <span class="max-w-full">{{ wrong('home') }}</span>
+              <Button
+                variant="soft"
+                size="xs"
+                data-test="linked-yes"
+                :disabled="busy"
+                @click="onYes"
+              >
+                {{ $t('automations.bot.linkedYes') }}
+              </Button>
+            </div>
+          </div>
+          <p v-else-if="wrong('home')" data-refusal="home" :class="REFUSAL">{{ wrong('home') }}</p>
         </div>
       </div>
 
@@ -518,7 +560,7 @@ const border = (field: Field): string => (wrong(field) ? 'border-red-line' : 'bo
           size="sm"
           data-test="bot-save"
           :disabled="busy || locked"
-          @click="onSave"
+          @click="onSave()"
         >
           {{ id === undefined ? $t('automations.bot.create') : $t('automations.bot.save') }}
         </Button>
