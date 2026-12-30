@@ -10,6 +10,12 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 > Ids such as `T212` or `BUG-64` refer to the maintainer's internal board, and links
 > to `docs/specs/…` mockups point to files kept out of the public repository.
 
+## 2026-12-30
+
+### Fixed
+
+- **The Usage dashboard chart keeps its scale in view when you scroll.** On ranges of 30 days or more, the y axis labels and the dashed lines moved away with the columns and ended up on top of the bars. The labels now have their own space to the right of the chart, and the lines always cover the part you are looking at. This applies to Cost, Tokens, Rate-limit % and Sessions.
+
 ## 2026-12-29
 
 ### Added

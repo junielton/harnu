@@ -2179,6 +2179,12 @@ minmax(280px,1fr)`, `gap: 14px`.
     rule as the T47 P4.5 trajectory). Segments are split by a 2px `--surface`
     divider, and a non-empty segment is never shorter than 4px, so even a
     sliver (Input on the default Tokens chart) keeps 2px of its color.
+    When the columns overflow (34px minimum each, so 30+ day ranges), only
+    the columns and their day labels scroll sideways. The **y axis stays
+    put**: its labels sit in their own gutter to the right of the scroll box
+    (10px `--text-4`, right-aligned, centered on their gridline), and the
+    gridlines sit behind the scroll box and span the visible plot at every
+    scroll position. Neither overlaps a bar or takes its hover.
     - **Tokens metric.** A sub-row under the header holds a **Split by**
       `SegmentedControl` (**Token type** / **Model**, Token type by default),
       an **Include cache reads** checkbox (off by default) and, for the type
