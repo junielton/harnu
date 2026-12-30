@@ -245,7 +245,7 @@ export function dataDirReady(root: string): Promise<void> {
   let p = ready.get(key)
   if (!p) {
     p = import('./migrations/data-dir')
-      .then((m) => m.migrateDataDir(key, { owed: held.has(key) }))
+      .then((m) => m.migrateDataDir(key))
       .then(
         (res) => {
           // A copy held back by a link is tried again: it works as soon as the link is gone.
