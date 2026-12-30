@@ -829,49 +829,59 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     return weight
   }
 
+  /** How many words each line of a page holds: all of them where the query stands as written. */
+  const heldOn = (scan: Scan): ((line: number) => number) => {
+    const stands = new Set(scan.asWritten)
+    return (line) => (stands.has(line) ? keys.length : bits(scan.lines.get(line) ?? 0))
+  }
+
+  /** The best of a page's `lines` with their text. */
+  const quote = (scan: Scan, lines: readonly number[]): MemoryMatch[] => {
+    const stands = new Set(scan.asWritten)
+    const holds = heldOn(scan)
+    return [...lines]
+      .sort((a, b) => Number(stands.has(b)) - Number(stands.has(a)) || holds(b) - holds(a) || a - b)
+      .slice(0, MEMORY_QUERY_PAGE_MATCHES)
+      .map((line) => ({ page: scan.page, line, text: elideLine(scan.line(line).trim()) }))
+  }
+
   const found: WordSearch['found'] = async (entryOf, pause) => {
     const need = keys.length >= TWO_WORDS_FROM ? 2 : 1
     // A page with the query as written holds every word, however its words are cut.
     const enough = scans.filter((scan) => scan.asWritten.length > 0 || bits(scan.held) >= need)
     const weighed = (scan: Scan): PageFound => {
-      const asWritten = new Set(scan.asWritten)
-      const missing = asWritten.size ? [] : missingIn(scan.held)
-      // A line with the query as written holds every word.
-      const holds = new Map<number, number>()
-      for (const [line, mask] of scan.lines) holds.set(line, bits(mask))
-      for (const line of asWritten) holds.set(line, keys.length)
-      const lines = [...holds.keys()].sort((a, b) => a - b)
-      const most = lines.reduce((max, line) => Math.max(max, holds.get(line)!), 0)
+      const asWritten = scan.asWritten.length > 0
+      const missing = asWritten ? [] : missingIn(scan.held)
+      // The lines that hold a word, in order, and those the query stands on.
+      const lines = [...scan.lines.keys()]
+      if (asWritten) {
+        for (const line of scan.asWritten) if (!scan.lines.has(line)) lines.push(line)
+        lines.sort((a, b) => a - b)
+      }
+      const holds = heldOn(scan)
+      let most = 0
+      for (const line of lines) most = Math.max(most, holds(line))
 
       const whole = scan.asWritten.some(
         (line) => countWhole(scan.line(line).toLowerCase(), needle) > 0
       )
-      const matches: MemoryMatch[] = [...lines]
-        .sort(
-          (a, b) =>
-            Number(asWritten.has(b)) - Number(asWritten.has(a)) ||
-            holds.get(b)! - holds.get(a)! ||
-            a - b
-        )
-        .slice(0, MEMORY_QUERY_PAGE_MATCHES)
-        .map((line) => ({
-          page: scan.page,
-          line,
-          text: elideLine(scan.line(line).trim())
-        }))
-
       const { title, headings } = scan.outline ?? entryOf(scan.page, scan.text())
-      const lacks = asWritten.size ? 0 : keys.length - bestPassage(scan.lines, headings)
+      const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings)
 
+      // Quoting a page is most of its work, and an answer shows a few: the lines are built when
+      // first read, so copy a hit with `Object.assign`, never a spread.
+      let matches: MemoryMatch[] | undefined
       return {
         page: scan.page,
         weight: weigh(scan, title),
         lines,
-        matches,
-        ...(asWritten.size ? { asWritten: whole ? 'whole' : 'inside' } : {}),
+        get matches() {
+          return (matches ??= quote(scan, lines))
+        },
+        ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
-        linkLines: lines.filter((line) => holds.get(line) === most)
+        linkLines: lines.filter((line) => holds(line) === most)
       }
     }
     const pages: PageFound[] = []
