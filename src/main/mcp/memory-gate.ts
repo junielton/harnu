@@ -50,10 +50,16 @@ async function ask(memoryDir: string): Promise<NotFollowed | null> {
   const inProject = path.basename(data) === DATA_DIR && path.basename(memoryDir) === 'memory'
   if (!inProject) return memoryNotFollowed(memoryDir)
   const project = path.dirname(data)
-  await gitDone(project)
   // A copy of an older data folder that was held back is tried again first.
   await dataDirReady(project)
-  return copyHeldBack(project) ?? memoryNotFollowed(memoryDir)
+  const held = copyHeldBack(project)
+  if (held) return held
+  // A link is looked for with the file system alone: only with one is git waited for and asked.
+  let linked = false
+  const why = await memoryNotFollowed(memoryDir, async () => ((linked = true), null))
+  if (!linked) return why
+  await gitDone(project)
+  return memoryNotFollowed(memoryDir)
 }
 
 /** What a folder on the way is now: '' when absent. */
