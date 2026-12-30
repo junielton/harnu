@@ -6,6 +6,7 @@
  */
 
 import { globToRegExp, matchesGlob } from '../review-core'
+import { isMemoryTemp } from '../mcp/memory-write-note'
 import type { TaskState } from '../hook-state'
 import { checkState } from '../pr-stack-core'
 import { GITHUB_LOGIN_RE, type ReaderIssue, type ReaderPr } from './github-reader-core'
@@ -393,6 +394,7 @@ export function fileTriggerMatches(triggerPath: string, changedRel: string): boo
   const parts = changed.split('/')
   if (parts.includes('.git') || parts.includes('node_modules')) return false
   if (LINK_CACHE.test(changed)) return false
+  if (isMemoryTemp(parts.at(-1)!)) return false
   const path = normalPath(triggerPath)
   return path === '.' || changed === path || changed.startsWith(path + '/')
 }

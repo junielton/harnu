@@ -22,6 +22,7 @@ import { parseDigestMeta, type DigestMeta } from '../mcp/memory-core'
 import {
   archiveDigest,
   archiveName,
+  indexAfterWrite,
   readyArchive,
   regenerateIndex,
   resolveMemoryLocation,
@@ -587,7 +588,7 @@ async function completeSupersedes(memoryDir: string): Promise<void> {
       marked = true
     })
   }
-  if (marked) await regenerateIndex(memoryDir, Date.now())
+  if (marked) await indexAfterWrite(memoryDir, Date.now())
 }
 
 // ---- reports -----------------------------------------------------------------

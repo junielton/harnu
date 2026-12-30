@@ -17,13 +17,8 @@
 import { constants, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { isMemoryTemp } from './memory-write-note'
 
-/**
- * A temporary file of ours: `.<name>.<pid>.<uuid>.tmp`, or a card's
- * `<name>.harnu-tmp-<pid>-<n>.tmp` (without the last `.tmp` in an older Harnu).
- */
-const TEMP_NAME =
-  /(^\..*\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp|\.harnu-tmp-\d+-\d+(\.tmp)?)$/
 /** Older than this, a temporary file belongs to a write that died, not to another instance's. */
 const STALE_TEMP_MS = 60 * 60 * 1000
 const SWEEP_EVERY_MS = 10 * 60 * 1000
@@ -89,48 +84,72 @@ async function replaceFile(
 async function linkTarget(file: string, hops = 0): Promise<string> {
   const to = await fs.readlink(file).catch(() => null)
   if (to === null) return file
+  // What is there, the file system resolves: after a linked folder, `..` is not a matter of text.
+  try {
+    return await fs.realpath(file)
+  } catch (err) {
+    if (codeOf(err) !== 'ENOENT') throw err
+  }
   if (hops === MAX_LINK_HOPS) {
     throw Object.assign(new Error(`ELOOP: too many links at ${file}`), { code: 'ELOOP' })
   }
-  // A relative link counts from where its folder really is.
-  return linkTarget(path.resolve(await fs.realpath(path.dirname(file)), to), hops + 1)
+  // A file not made yet: its folder is resolved the same way, and the link never joined as text.
+  const next = path.isAbsolute(to) ? to : `${await fs.realpath(path.dirname(file))}${path.sep}${to}`
+  const parent = await fs.realpath(path.dirname(next))
+  return linkTarget(path.join(parent, path.basename(next)), hops + 1)
 }
 
 const swept = new Map<string, number>()
 
-/** Removes the temporary files that writes which died with their process left in `dir`. */
-async function sweepTemps(dir: string): Promise<void> {
+/**
+ * Removes the temporary files that writes which died with their process left in `dir`. With `page`,
+ * only those of that page: a folder reached through a link is not ours to tidy.
+ */
+async function sweepTemps(dir: string, page?: string): Promise<void> {
   const now = Date.now()
-  if (now - (swept.get(dir) ?? -Infinity) < SWEEP_EVERY_MS) return
-  swept.set(dir, now)
+  const key = page === undefined ? dir : path.join(dir, page)
+  if (now - (swept.get(key) ?? -Infinity) < SWEEP_EVERY_MS) return
+  swept.set(key, now)
+  const ofPage = (name: string): boolean =>
+    page === undefined ||
+    name.startsWith(`.${page.slice(0, 64)}.`) ||
+    name.startsWith(`${page}.harnu-tmp-`)
   for (const name of await fs.readdir(dir).catch((): string[] => [])) {
-    if (!TEMP_NAME.test(name)) continue
+    if (!isMemoryTemp(name) || !ofPage(name)) continue
     const file = path.join(dir, name)
     const stat = await fs.lstat(file).catch(() => null)
     if (stat?.isFile() && now - stat.mtimeMs > STALE_TEMP_MS) await fs.unlink(file).catch(() => {})
   }
 }
 
+export interface PageWrite {
+  /** The mode of a page that was not there; without it, what the umask gives. */
+  newMode?: number
+  /** A temporary name of the caller's own, beside the target; `isMemoryTemp` must know it. */
+  temp?: (target: string) => string
+  /** Refuse a read-only page: for the writes that were made in place, and so were refused. */
+  refuseReadOnly?: boolean
+}
+
 /**
- * Replace a page with `body`, whole or not at all. A link is written through and stays a link, a
- * page that is there keeps its mode, and a new one gets `newMode`, or what the umask gives.
+ * Replace a page with `body`, whole or not at all. A link is written through and stays a link, and
+ * a page that is there keeps its mode.
  */
 export async function writePageFile(
   file: string,
   body: string,
-  newMode?: number,
-  /** A temporary name of the caller's own, beside the target; {@link TEMP_NAME} must match it. */
-  temp: (target: string) => string = tempFor
+  { newMode, temp = tempFor, refuseReadOnly }: PageWrite = {}
 ): Promise<void> {
   const target = await linkTarget(file)
   const there = await fs.stat(target).catch((err) => {
     if (codeOf(err) === 'ENOENT') return null
     throw err
   })
-  // A page made read-only stays as it is: a rename would replace it.
-  if (there) await fs.access(target, constants.W_OK)
-  await sweepTemps(path.dirname(target))
-  await replaceFile(target, body, there ? there.mode & 0o777 : newMode, temp(target))
+  if (there && refuseReadOnly) await fs.access(target, constants.W_OK)
+  const dir = path.dirname(target)
+  await sweepTemps(dir, dir === path.dirname(file) ? undefined : path.basename(target))
+  // All the bits `chmod` can set, setgid among them.
+  await replaceFile(target, body, there ? there.mode & 0o7777 : newMode, temp(target))
 }
 
 /**
@@ -151,12 +170,12 @@ export async function createPageFile(file: string, body: string, mode?: number):
       // A file system with no hard links: an exclusive create overwrites nothing either.
       try {
         await fs.writeFile(file, body, options)
+        if (mode !== undefined) await fs.chmod(file, mode)
       } catch (failed) {
         if (codeOf(failed) === 'EEXIST') return false
         await fs.unlink(file).catch(() => {})
         throw failed
       }
-      if (mode !== undefined) await fs.chmod(file, mode)
     }
     return true
   } finally {
