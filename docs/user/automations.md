@@ -305,11 +305,13 @@ On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Set
 
 Harnu follows the links in `~/.ssh` and in the folders inside it, and closes what they lead to: a file, or a whole folder with everything in it.
 
-- **A linked folder is closed for everything, not only for keys.** If you link your dotfiles folder and your real `.gitconfig` is in it too, a bot's commits fail with "unable to access '.gitconfig'". Link the key files one by one, or keep the keys in a folder of their own and link that.
+- **A linked folder is closed for everything, not only for keys.** If you link your dotfiles folder and your real `.gitconfig` is in it too, a bot's commits fail with "unable to access '.gitconfig'". That is so too when your `~/.gitconfig` is a link into that folder. Link the key files one by one, or keep the keys in a folder of their own and link that.
 - **A folder the bot needs stays open.** That is a folder that is, or holds, its project, its notes, your home folder, Claude Code's settings or its temporary files in `/tmp`. Only the private keys directly in it are closed. A key in a folder inside it, or one that another link in it leads to, can be read. So can a key that is not a text file, such as a `.p12`, or that comes after the first 64 KB of a file.
-- **Such a folder with more than 10,000 files directly in it stops the bot.** Harnu says that it cannot read the folder. A bot can cause this too, by making that many files, but only where a link of yours leads: in a project, it stops all bots of that project and of projects inside it; in Claude Code's temporary folder in `/tmp`, all bots. Remove the link from `~/.ssh`, or delete the files.
-- **A second link on the way is not followed when it lies in one of your projects** or in another place where a bot may write, because a bot could have made it. The key it leads to can then be read. Link straight to where the key really is.
+- **Such a folder with more than 10,000 files directly in it stops the bot.** The message names the folder and the link in `~/.ssh` that leads to it. A bot can cause this too, by making that many files, but only where a link of yours leads: in a project, it stops all bots of that project and of projects inside it; in Claude Code's temporary folder in `/tmp`, all bots. Remove the link from `~/.ssh`, or delete the files.
+- **A second link on the way is not followed when it lies where a bot can write**: in a project where a bot has worked, in a bot's folder, or in the temporary files in `/tmp`. A bot could have made it. If a bot has worked in your home folder itself, that is every link in it. The key it leads to can then be read. Link straight to where the key really is.
 - **A link to something that is not there yet**, such as a USB stick you plug in later, closes it only from the bot's next session.
+- **Do not let a link in `~/.ssh` lead to something missing in a project.** A bot of that project can put a folder there and swap it while another bot works. The other bot can then lose its programs, such as `cat`, until its next session.
+- **Keep `~/.ssh` itself out of your projects.** If it is a link to a folder in a project that is not there, a bot that was already running when you made the link can fill that place.
 
 ### Other effects
 

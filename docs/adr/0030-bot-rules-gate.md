@@ -172,14 +172,24 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
       configuration, Harnu's skills or the sandbox's temporary folders is not closed, because the bot could not work then: only the private keys directly in it are. A link to `/tmp`, as people make for the
       sockets of `ControlPath`, stopped nearly every command before (measured, 2026-12-30).
     - **How a key is known there:** the first 64 KiB of the file hold `PRIVATE KEY` or the first word of a PuTTY key, or the file cannot be read. Each folder is looked at once, 16 files at a time. With more than
-      10,000 files directly in it, or when it cannot be listed, the session does not start and names the folder: a list that is short without a word would leave a key open.
+      10,000 files directly in it, the session does not start, and the message names the folder, the link in `~/.ssh` and what to remove (`tooManyFiles`). The operator accepted that limit on 2026-12-30. When the folder
+      cannot be listed, the session does not start either and names it. A list that is short without a word would leave a key open.
     - **A bot can cause that refusal on purpose,** but only through a link that the operator made in `~/.ssh`: by filling a project or its git folder it stops every bot of that project and of projects inside it, by filling its own notes only
       itself, and by filling the sandbox's temporary folder, where every bot may write, every bot. The way out is to remove the link or to delete the files.
-    - **A link that a bot may have made is not followed:** one that lies in a project, a bot's home or the sandbox's temporary folders, on the way from a link in `~/.ssh`. Otherwise a bot could put its own link where
+    - **A link that a bot may have made is not followed:** one that lies where a bot can really write, on the way from a link in `~/.ssh`. That is a bot's home, this start's own work and git folders, every folder where a
+      bot ever worked (`bot-folders`, which is kept for good), and the sandbox's temporary folders. Otherwise a bot could put its own link where
       the operator's leads to nothing, and have the programs of every other bot closed (measured with `/bin`, 2026-12-30). What lies behind such a link stays readable. Links in `~/.ssh` itself are followed, because no bot can write there.
+      - **Until 2026-12-30 every folder Harnu knows counted,** the home folder too when Claude ever ran there. A key behind a second link of the operator's (`~/.ssh/id_work` to `~/secrets/id_work`, with `~/secrets` a link) was
+        then readable. The SSH agent keeps that wide list: its socket stays closed when it lies in, or is reached through, any folder Harnu knows.
+      - **What is left of it:** when a bot worked in the home folder itself, or in a repository whose main checkout is the home folder (dotfiles kept that way), every link under it counts as a bot's again.
+      - **The way is followed as the system does it:** `..` goes up from where the link before it leads, not by the name.
     - **A linked folder is closed with all it holds.** One with the operator's real `.gitconfig` in it stops every commit (measured). It stays so: the user page says to link the keys alone.
     - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
-      commit signed with that key fails.
+      commit signed with that key fails. A linked dotfiles folder is closed whole, so a `~/.gitconfig` that points into it cannot be read by the bot's commands either, and git stops on it.
+    - **A folder swapped while a bot runs:** what a link leads to is worked out once, at the start. When a link in `~/.ssh` leads to a place in a project where nothing is, a bot of that project can make a real folder there, wait until
+      another bot has started with that folder closed, and swap it for a link to `/bin`. The other bot then loses its programs until its next start, which works (measured, 2026-12-30). It opens nothing.
+    - **`~/.ssh` itself a link to something missing in a project:** the sandbox follows that link by itself. A bot that starts while the link is there can make nothing at its target (measured, 2026-12-30). One that was running before the link was made
+      could, and Harnu follows links in `~/.ssh` because it takes them for the operator's. When the target is there, it is closed like any `~/.ssh`. Keep `~/.ssh` out of projects.
     - **Not covered:** a key kept elsewhere with no link to it in `~/.ssh`; what a link inside a linked folder leads to, or one in a place where a bot may write; in a linked folder that the bot needs, a key deeper than its top, and one that is not text or starts after 64 KiB; what a link leads to when it is not there at the start (a USB stick, a disk image), until the next start; and a hard link elsewhere to a key in it, which is a file of its own to every rule. Commands and file tools can read these.
   - **What a bot can do with the agent while its session runs, and the operator accepted:** sign in with every key it holds, to any computer that takes it; pass
     the agent on to a computer it signs in to (`ssh -A`), whose administrator can then use the keys too, while it is connected; add keys, lock the agent, and
@@ -204,14 +214,14 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
     the probe's `net-proxy-link-number` shows when that changes. The other link-local addresses take no other number.
   - **Harnu's own server** was within reach the same way. It gave a command nothing: without a credential, or with a made-up one, it answers 403, and so does the Hook Bridge. A bot's commands
     cannot read its credential; one handed to them gave only the bot's own verbs. Now it is not reached at all, and the verbs work as before, because Claude Code calls them outside the sandbox.
-  - **Two gaps, known to the operator:** an address the Mac gets while a session runs is not blocked until the next start; and a bot can sign in to another
+  - **Known to the operator, and open:** an address the Mac gets while a session runs is not blocked until the next start; and a bot can sign in to another
     computer and from there back to the Mac, when both take a key of the agent. Remote Login off, or without the agent's keys in `authorized_keys`, closes both for SSH.
-  - **A third gap, which the operator accepted as a documented limit on 2026-12-30:** when a proxy is set (`HTTPS_PROXY` and the like), Claude Code hands names to that proxy unresolved. A name that the proxy leads back to this
+  - **Open with a proxy, which the operator accepted as a documented limit on 2026-12-30:** when a proxy is set (`HTTPS_PROXY` and the like), Claude Code hands names to that proxy unresolved. A name that the proxy leads back to this
     computer then reaches a local port. Addresses and `localhost` stay refused. A proxy set only in a startup file of the shell (`~/.zshenv`) does not count: Claude Code's own proxy never uses it, and a command cannot reach it directly (measured on macOS, 2026-12-30, 2.1.358). **The SSH agent therefore stays closed when a proxy is set**: in
     the environment, in `env` of Claude Code's own `.claude.json`, or in the settings of an administrator. A push over SSH fails then. Removing the variables was not chosen, because where a proxy is required Claude Code itself would have no network.
   - **Addresses that cannot be read stop no start** (the operator's decision, 2026-12-30). The session starts with loopback and the addresses that are known blocked, and without the SSH agent. A command can then
     reach a program here by an address Harnu does not know.
-  - **One more gap, on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
+  - **Open on Linux, not accepted yet:** all of `127.0.0.0/8` is this computer there, and only `127.0.0.1` is named. Through Claude Code's proxy a command reaches a program that listens on every address, by
     `127.0.0.2` or any other of them (measured on Linux, 2026-12-30, 2.1.358). No setting tried closes the range alone: in `deniedDomains`, `127.0.0.0/8` closes nothing of it, and
     in the newer `sandbox.network.deny`, `127.*` closes every site. The SSH agent is closed on Linux, so this gives no sign-in with its keys. The probe's `gap-proxy-loop-*` rows show when it closes.
   - A redirect from a website to a local address is refused for the four targets tried on macOS; before, two of them got through.
