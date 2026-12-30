@@ -9,7 +9,9 @@ import {
   budgetMatches,
   coldLast,
   isFullMatch,
+  LINKED,
   replacing,
+  REST,
   RRF_K,
   type RankedAnswer,
   type RankedList,
@@ -18,6 +20,8 @@ import {
 
 export const ALSO_MAX = 5
 export const ALSO_MAX_CHARS = 200
+/** Takes the match groups of a phrasing below every one of the query's, so the two stay apart. */
+const PHRASED = 10
 /** The most full matches of the query that lead the merged pages. */
 const LEADS_MAX = 3
 
@@ -98,11 +102,12 @@ export function mergeRanked(
   // In the order the lists first name a page, which is how a tie is settled.
   const held = new Map<string, Held>()
   for (const list of lists) {
-    list.pages.forEach((row, i) => {
+    list.pages.forEach((row) => {
       let page = held.get(row.page)
       if (!page) held.set(row.page, (page = { in: [], ranks: [] }))
       page.in.push({ list, row })
-      page.ranks.push(i + 1)
+      // The place before the cold rule: that rule is applied once, to the merged pages.
+      page.ranks.push(list.placeOf(row.page))
     })
   }
   // A page below every list can be held too, with no rank of its own.
@@ -145,10 +150,16 @@ export function mergeRanked(
     const brought = sorted.find((page) => opens.has(page) && !shown.has(page))
     if (brought !== undefined) first = [...first.slice(0, limit - 1), brought]
   }
+  // A page the query does not find is grouped by the phrasing that holds it best.
+  const standing = (page: string): number => {
+    if (own.hitOf(page)) return own.standing(page)
+    const best = Math.min(...lists.map((list) => list.standing(page)))
+    return best >= LINKED || best === REST ? best : best - PHRASED
+  }
   // Cold pages last among those of their group, so a fresh full match leads before a cold one.
   const placed = coldLast(
     [...first, ...sorted.filter((page) => !first.includes(page))],
-    own.standing,
+    standing,
     own.cold
   )
   let ordered = up([...placed]).slice(0, limit)
