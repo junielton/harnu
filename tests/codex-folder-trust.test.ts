@@ -455,6 +455,15 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
     }
   )
 
+  it('names every entry it takes where a .codex above it is not trusted either', async () => {
+    const { top, below } = marked('.codex', 'pkg/.codex')
+    const said = await refusal(launch(below))
+    expect(said.match(/\[projects\.".*?"\]/g)).toEqual([ENTRY(below), ENTRY(top)])
+    world.list = { [below]: 'trusted', [top]: 'trusted' }
+    await launch(below)
+    expect(starts()).toBe(1)
+  })
+
   it('starts where Codex saves nothing: no marker, a trusted folder, an empty list', async () => {
     await launch(dir('plain'))
     const { top, below } = marked()
