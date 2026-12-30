@@ -132,7 +132,7 @@ describe('AC-4(a) — lazy migration for a folder that becomes known later', () 
   it('a conflict found lazily raises the Activity notice through the registered sink', async () => {
     const repo = tmpRepo()
     seedLegacy(repo)
-    mkdirSync(join(repo, '.harnu')) // not our copy
+    mkdirSync(join(repo, '.harnu', 'memory'), { recursive: true }) // not our copy
     const sent: Array<{ command: string; payload: Record<string, unknown> }> = []
     const sink: NoticeDeps = {
       dispatch: async (command, payload) => {
