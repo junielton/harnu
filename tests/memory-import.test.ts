@@ -103,6 +103,8 @@ let engine: DigestEngine
 let between: () => Promise<void> | void
 /** Every transcript written, by session id. */
 let transcripts: Map<string, string>
+/** The folder the engine is told a session runs in, when not the repository. */
+const folderOf = new Map<string, string>()
 
 const git = (dir: string, args: string[], at?: string): string =>
   execFileSync(
@@ -149,10 +151,11 @@ beforeEach(() => {
   beforeGit = () => undefined
   Object.assign(git$, { calls: [], down: null, onCall: null })
   transcripts = new Map()
+  folderOf.clear()
   engine = createDigestEngine({
     resolveSession: async (id) => {
       const path = transcripts.get(id)
-      return path ? { transcriptPath: path, folder: repo } : null
+      return path ? { transcriptPath: path, folder: folderOf.get(id) ?? repo } : null
     },
     readFacts: readTranscriptFacts,
     readTruth: readTranscriptTruth,
@@ -2076,6 +2079,164 @@ describe('S-5: a new repository gets its past sessions', () => {
     })
   })
 
+  describe('the mark follows the text', () => {
+    const BEFORE = 'Words from before Harnu.'
+    /** Past the moment the fill began. */
+    const AFTER = new Date(NOW + 60_000).toISOString()
+
+    /** A question and its answer, as the lines of a session. */
+    const exchange = (id: string, at: string, over: object = {}): object[] => {
+      const base = { cwd: repo, sessionId: id, gitBranch: 'main', entrypoint: 'cli' }
+      return ['Go on', 'And then?', 'Once more'].flatMap((content, i) => [
+        { ...base, type: 'user', timestamp: at, message: { role: 'user', content } },
+        {
+          ...base,
+          ...over,
+          type: 'assistant',
+          timestamp: at,
+          message: { id: `m-${id}-${i}-${at}`, content: [{ type: 'text', text: 'Went on.' }] }
+        }
+      ])
+    }
+
+    function store(id: string, lines: object[], folder = repo): void {
+      const dir = join(projects, folder.replace(/[^A-Za-z0-9]/g, '-'))
+      mkdirSync(dir, { recursive: true })
+      const path = join(dir, `${id}.jsonl`)
+      writeFileSync(path, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+      transcripts.set(id, path)
+    }
+
+    const linesOf = (id: string): Record<string, unknown>[] =>
+      readFileSync(transcripts.get(id)!, 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l) as Record<string, unknown>)
+
+    /**
+     * A fork as the CLI writes one: the source's lines under the new id, timed as they were, its
+     * answers naming the session that asked for them.
+     */
+    function forkOf(from: string, id: string, named = true, folder = repo): void {
+      const copied = linesOf(from).map((line) => ({
+        ...line,
+        sessionId: id,
+        ...(named && line.type === 'assistant'
+          ? { requestSessionId: line.requestSessionId ?? from }
+          : {})
+      }))
+      store(id, copied, folder)
+    }
+
+    const pageOf = (id: string): string =>
+      pages()
+        .filter((name) => page(name).includes(`session=${id}`))
+        .map(page)
+        .join('')
+    const markOf = (id: string): string | null => digestMark(pageOf(id))
+    const end = (id: string): Promise<unknown> => engine.digestNow(id, 'ended')
+
+    async function filled(): Promise<void> {
+      transcript(sid(1), { at: MARCH, last: BEFORE })
+      expect(await fill()).toBe(1)
+    }
+
+    it('keeps a fork of a filled session local only, and a fork of that fork', async () => {
+      await filled()
+      forkOf(sid(1), sid(2))
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+      store(sid(2), [...linesOf(sid(2)), ...exchange(sid(2), AFTER)])
+      forkOf(sid(2), sid(3))
+      await end(sid(3))
+      expect(markOf(sid(3))).toBe('local only')
+      expect(sendable()).toBe(0)
+    })
+
+    it('keeps words from before the fill local only when nothing names their source', async () => {
+      await filled()
+      forkOf(sid(1), sid(2), false)
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+      expect(sendable()).toBe(0)
+    })
+
+    it('follows the source a fork names when it holds no old line, at any depth', async () => {
+      await filled()
+      store(sid(2), exchange(sid(2), AFTER, { requestSessionId: sid(1) }))
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+      store(sid(3), exchange(sid(3), AFTER, { requestSessionId: sid(2) }))
+      await end(sid(3))
+      expect(markOf(sid(3))).toBe('local only')
+    })
+
+    it('keeps local a fork made before the fill that the fill left out as running', async () => {
+      transcript(sid(1), { at: MARCH, last: BEFORE })
+      transcript(sid(2), { at: day(1), last: BEFORE })
+      live.add(sid(2))
+      expect(await fill()).toBe(1)
+      live.delete(sid(2))
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+    })
+
+    it('keeps a session resumed in another worktree local only', async () => {
+      await filled()
+      const worktree = join(tmp, 'wt')
+      git(repo, ['worktree', 'add', '-q', worktree, '-b', 'side'])
+      forkOf(sid(1), sid(2), false, worktree)
+      folderOf.set(sid(2), worktree)
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+    })
+
+    it('sees old messages a compaction copied below newer ones', async () => {
+      await filled()
+      store(sid(2), [
+        ...exchange(sid(2), AFTER),
+        { sessionId: sid(2), type: 'system', subtype: 'compact_boundary', timestamp: AFTER },
+        ...exchange(sid(2), MARCH)
+      ])
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+    })
+
+    it('leaves a session born after the fill ordinary', async () => {
+      await filled()
+      store(sid(2), exchange(sid(2), AFTER))
+      await end(sid(2))
+      expect(pageOf(sid(2))).not.toBe('')
+      expect(markOf(sid(2))).toBeNull()
+    })
+
+    it('leaves a repository that was never filled as it was', async () => {
+      mkdirSync(sessionsDir(), { recursive: true })
+      writeFileSync(join(sessionsDir(), '2025-01-01-bbbbbbb1.md'), '# T\n')
+      transcript(sid(1), { at: MARCH })
+      expect(await fill()).toBe(0)
+      await end(sid(1))
+      expect(markOf(sid(1))).toBeNull()
+    })
+
+    it('takes the mark off for the sessions a person asked for, not for a later fork', async () => {
+      await filled()
+      // Never chosen, and asked for all the same.
+      transcript(sid(5), { at: day(2) })
+      const subject = importer({ home: userData.dir })
+      await subject.scan(repo)
+      await subject.start(repo)
+      store(sid(5), [...linesOf(sid(5)), ...exchange(sid(5), AFTER)])
+      await end(sid(5))
+      await end(sid(1))
+      expect(markOf(sid(5))).toBeNull()
+      expect(markOf(sid(1))).toBeNull()
+      forkOf(sid(1), sid(2))
+      await end(sid(2))
+      expect(markOf(sid(2))).toBe('local only')
+    })
+  })
+
   describe('a fill that was cut goes on', () => {
     /** Stops the first pass as soon as `n` sessions have been written. */
     const cutAfter = (n: number): Partial<FirstOpenDeps> => {
@@ -2135,6 +2296,34 @@ describe('S-5: a new repository gets its past sessions', () => {
       expect(await fill({ ...cutAfter(1), self: process.ppid })).toBe(1)
       expect(await fill()).toBe(0)
       expect(pages()).toHaveLength(1)
+    })
+
+    it.skipIf(process.platform === 'win32')(
+      'is not held up by a process number another program has now',
+      async () => {
+        for (let n = 1; n <= 2; n++) transcript(sid(n), { at: day(n) })
+        expect(await fill({ ...cutAfter(1), self: process.ppid })).toBe(1)
+        const dir = join(userData.dir, '.harnu', 'first-import')
+        const start = join(
+          dir,
+          readdirSync(dir).find((n) => n.endsWith('.start-1'))!
+        )
+        const held = readFileSync(start, 'utf8')
+        // The number and when its holder started.
+        expect(held).toMatch(new RegExp(`^${process.ppid} \\S`))
+        writeFileSync(start, `${process.ppid} before this program`)
+        expect(await fill()).toBe(1)
+      }
+    )
+
+    it('posts no notice on a quit, also with one repository done', async () => {
+      const other = otherRepo()
+      transcript(sid(1), { at: day(2) })
+      transcript(sid(2), { folder: other, at: day(1) })
+      expect(await fill(cutAfter(1))).toBe(1)
+      expect(notices).toEqual([])
+      expect(await fill()).toBe(1)
+      expect(notices).toMatchObject([{ params: { count: 2 } }])
     })
 
     it('takes over from an instance that is gone', async () => {
