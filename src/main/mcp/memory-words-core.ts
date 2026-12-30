@@ -509,10 +509,14 @@ const soughtAs = (word: string): Buffer =>
   Buffer.concat([Buffer.of(WORD_OPENS), wordBytes(word), Buffer.of(WORD_CLOSES)])
 
 /** The values of one word of a kept page, as {@link wordsOf} gives them. */
-function valuesOf(kept: KeptPage, sought: Buffer): number[] {
+function valuesOf(
+  kept: KeptPage,
+  sought: Buffer,
+  /** Where the word's entry opens, for a caller that looked it up. */
+  at = kept.data.indexOf(sought, kept.joinedEnd)
+): number[] {
   const { data } = kept
   const values: number[] = []
-  let at = data.indexOf(sought, kept.joinedEnd)
   if (at < 0) return values
   let value = 0
   for (at += sought.length; at < data.length && data[at] !== WORD_OPENS;) {
@@ -542,6 +546,25 @@ function lineOf(kept: KeptPage, value: number, field: 0 | 1): number {
   for (let to = linesIn(kept) - 1; from < to;) {
     const middle = (from + to + 1) >> 1
     if (lineAt(kept, middle, field) <= value) from = middle
+    else to = middle - 1
+  }
+  return from
+}
+
+/**
+ * `lineOf` by the first word, from a line at or before the one sought. A word's places come in
+ * order, so the next one is a few lines on: steps that double find it in less than a search of all.
+ */
+function lineAfter(kept: KeptPage, place: number, from: number): number {
+  const last = linesIn(kept) - 1
+  let step = 1
+  while (from + step <= last && lineAt(kept, from + step, 1) <= place) {
+    from += step
+    step *= 2
+  }
+  for (let to = Math.min(last, from + step - 1); from < to;) {
+    const middle = (from + to + 1) >> 1
+    if (lineAt(kept, middle, 1) <= place) from = middle
     else to = middle - 1
   }
   return from
@@ -652,20 +675,39 @@ function lineAmong(lineFirst: readonly number[], place: number): number {
   return from
 }
 
-/** The most words one passage holds. `lines` is in line order, `headings` too. */
-function bestPassage(lines: Map<number, number>, headings: readonly number[]): number {
-  const held = [...lines]
+/**
+ * The lines of a page that hold a word, in order, and the words each holds. Two arrays, not a map:
+ * a search makes these for every page.
+ */
+interface Lines {
+  at: number[]
+  mask: number[]
+}
+
+/** The most words one passage holds, of the `words` the page holds. `headings` is in line order. */
+function bestPassage({ at, mask }: Lines, headings: readonly number[], words: number): number {
   let best = 0
   let next = 0
-  for (let i = 0; i < held.length; i++) {
-    const [first] = held[i]
+  for (let i = 0; i < at.length && best < words; i++) {
+    const first = at[i]
     while (next < headings.length && headings[next] <= first) next++
     const end = Math.min(first + PASSAGE_LINES, headings[next] ?? Infinity)
-    let mask = 0
-    for (let j = i; j < held.length && held[j][0] < end; j++) mask |= held[j][1]
-    best = Math.max(best, bits(mask))
+    let held = 0
+    for (let j = i; j < at.length && at[j] < end; j++) held |= mask[j]
+    best = Math.max(best, bits(held))
   }
   return best
+}
+
+/** The words the line `line` holds. */
+function maskOf({ at, mask }: Lines, line: number): number {
+  for (let from = 0, to = at.length - 1; from <= to;) {
+    const middle = (from + to) >> 1
+    if (at[middle] === line) return mask[middle]
+    if (at[middle] < line) from = middle + 1
+    else to = middle - 1
+  }
+  return 0
 }
 
 /** What is counted of one page. */
@@ -678,7 +720,7 @@ interface Counted {
   /** Which words the page holds. */
   held: number
   /** The words each line holds, for the lines that hold one. */
-  lines: Map<number, number>
+  lines: Lines
   /** The lines where the query stands as written. */
   asWritten: number[]
 }
@@ -755,6 +797,13 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const needleBytes = Buffer.from(needle)
   // No line holds a line break, and half a pair or a replacement mark is not looked up by bytes.
   const needleAs = /\n/.test(needle) ? 'never' : /[\p{Cs}\uFFFD]/u.test(needle) ? 'text' : 'bytes'
+  // A word of the phrase with a space on each side stands as a whole word wherever the phrase does,
+  // so the phrase stands only on a line that holds it. Nought when the phrase has no such word.
+  const spaced = new Set(needle.split(' ').slice(1, -1))
+  const inner = keys.reduce(
+    (mask, key, at) => (/^[a-z0-9]+$/.test(key) && spaced.has(key) ? mask | (1 << at) : mask),
+    0
+  )
   const wholeBytes = wholes.map((whole) => Buffer.from(whole))
   const joinable = wholes.map((whole) => ONLY_JOINED.test(whole))
   const scans: Scan[] = []
@@ -826,7 +875,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     count: number[],
     /** Whether the page holds a sought word, for a cost below that of its places. */
     has: (word: number) => boolean = (word) => values(word).length > 0
-  ): Map<number, number> => {
+  ): Lines => {
     if (lineCount > masks.length) masks = new Int32Array(lineCount)
     for (let at = 0; at < keys.length; at++) {
       for (const value of values(at)) {
@@ -835,26 +884,36 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       }
     }
     for (const each of split) holdInARow(each, values, lineAtPlace, count, has)
-    const lines = new Map<number, number>()
+    const lines: Lines = { at: [], mask: [] }
     for (let i = 0; i < lineCount; i++) {
       if (!masks[i]) continue
-      lines.set(i + 1, masks[i])
+      lines.at.push(i + 1)
+      lines.mask.push(masks[i])
       masks[i] = 0
     }
     return lines
   }
 
   /** The lines where the query stands as written. */
-  const asWrittenIn = (page: string, kept: KeptPage): number[] => {
+  const asWrittenIn = (page: string, kept: KeptPage, held: Lines): number[] => {
     if (!needle || needleAs === 'never') return []
     if (needleAs === 'text') return substring({ page, content: pageText(kept) })?.lines ?? []
     const lines: number[] = []
-    let at = kept.data.indexOf(needleBytes)
-    while (at >= 0 && at + needleBytes.length <= kept.textEnd) {
+    // The text alone: what the kept page holds after it is not of the page.
+    const text = kept.data.subarray(0, kept.textEnd)
+    if (inner) {
+      return held.at.filter(
+        (line, i) =>
+          (held.mask[i] & inner) === inner &&
+          text.subarray(...lineRange(kept, line)).includes(needleBytes)
+      )
+    }
+    let at = text.indexOf(needleBytes)
+    while (at >= 0) {
       const line = lineOf(kept, at, 0)
       lines.push(line + 1)
       if (line + 1 === linesIn(kept)) break
-      at = kept.data.indexOf(needleBytes, lineAt(kept, line + 1, 0))
+      at = text.indexOf(needleBytes, lineAt(kept, line + 1, 0))
     }
     return lines
   }
@@ -889,7 +948,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     length,
     count: new Array<number>(df.length).fill(0),
     held: 0,
-    lines: new Map<number, number>(),
+    lines: { at: [], mask: [] },
     asWritten
   })
 
@@ -919,24 +978,35 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
 
   const readKept = (page: string, kept: KeptPage, outline?: Outline): void => {
     const scan: Scan = {
-      ...blank(page, kept.length, asWrittenIn(page, kept)),
+      ...blank(page, kept.length, []),
       source: kept,
       outline
     }
+    let line = 0
+    let before = 0
+    // Each word is looked up once, whether it is only asked for or its places are read.
+    const opens: number[] = []
+    const openOf = (word: number): number =>
+      (opens[word] ??= kept.data.indexOf(bytes[word], kept.joinedEnd))
     scan.lines = tally(
-      (word) => valuesOf(kept, bytes[word]),
-      (place) => lineOf(kept, place, 1),
+      (word) => valuesOf(kept, bytes[word], openOf(word)),
+      (place) => {
+        if (place < before) line = 0
+        before = place
+        return (line = lineAfter(kept, place, line))
+      },
       linesIn(kept),
       scan.count,
-      (word) => kept.data.indexOf(bytes[word], kept.joinedEnd) >= 0
+      (word) => openOf(word) >= 0
     )
+    scan.asWritten = asWrittenIn(page, kept, scan.lines)
     countWholes(kept, scan.count)
     count(scan)
   }
 
   /** Every page weighs in the word statistics, and those with something of the query are kept. */
   const count = (scan: Scan): void => {
-    for (const mask of scan.lines.values()) scan.held |= mask
+    for (const mask of scan.lines.mask) scan.held |= mask
     pages++
     totalLength += scan.length
     scan.count.forEach((count, at) => {
@@ -979,7 +1049,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   /** How many words each line of a page holds: all of them where the query stands as written. */
   const heldOn = (scan: Scan): ((line: number) => number) => {
     const stands = new Set(scan.asWritten)
-    return (line) => (stands.has(line) ? keys.length : bits(scan.lines.get(line) ?? 0))
+    return (line) => (stands.has(line) ? keys.length : bits(maskOf(scan.lines, line)))
   }
 
   /** The best of a page's `lines` with their text. */
@@ -1024,27 +1094,33 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       const asWritten = scan.asWritten.length > 0
       const missing = asWritten ? [] : missingIn(scan.held)
       // The lines that hold a word, in order, and those the query stands on.
-      const lines = [...scan.lines.keys()]
+      let lines = scan.lines.at
+      let linkLines: number[]
       if (asWritten) {
-        for (const line of scan.asWritten) if (!scan.lines.has(line)) lines.push(line)
-        lines.sort((a, b) => a - b)
+        // Nearly every line the query stands on holds a word of it already.
+        const more = scan.asWritten.filter((line) => !maskOf(scan.lines, line))
+        if (more.length) lines = [...lines, ...more].sort((a, b) => a - b)
+        // Such a line holds every word, so no line holds more.
+        const holds = heldOn(scan)
+        linkLines = lines.filter((line) => holds(line) === keys.length)
+      } else {
+        let most = 0
+        for (const mask of scan.lines.mask) most = Math.max(most, bits(mask))
+        linkLines = lines.filter((_, i) => bits(scan.lines.mask[i]) === most)
       }
-      const holds = heldOn(scan)
-      let most = 0
-      for (const line of lines) most = Math.max(most, holds(line))
 
       const textAt = linesOf(scan)
       const whole = scan.asWritten.some(
         (line) => countWhole(textAt(line).toLowerCase(), needle) > 0
       )
       const { title, headings } = scan.outline ?? entryOf(scan.page, textOf(scan))
-      const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings)
+      const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings, bits(scan.held))
 
       return hitOf(scan, lines, weigh(scan, title), {
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
-        linkLines: lines.filter((line) => holds(line) === most)
+        linkLines
       })
     }
     const pages: PageFound[] = []

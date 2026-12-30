@@ -126,7 +126,10 @@ async function bundle(tree, outfile, entry) {
 async function bundleBoth(dir) {
   const tree = path.join(dir, 'today')
   mkdirSync(tree)
-  const tar = execFileSync('git', ['archive', TODAY, 'src'], { cwd: repo, maxBuffer: 1 << 29 })
+  const tar = execFileSync('git', ['archive', TODAY, 'src', 'resources/companion'], {
+    cwd: repo,
+    maxBuffer: 1 << 29
+  })
   execFileSync('tar', ['-x', '-C', tree], { input: tar })
   const search = "export { queryMemory } from './src/main/mcp/memory-store'\n"
   await bundle(tree, path.join(dir, 'today.mjs'), search)

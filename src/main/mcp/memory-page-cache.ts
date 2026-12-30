@@ -190,6 +190,15 @@ function pacer(): () => Promise<void> | void {
   }
 }
 
+/** Drop `root` once it has been idle for long enough. */
+function release(key: string, root: Root): void {
+  // Dropped while it was read, to make room for another: the answer stands, nothing is kept.
+  if (roots.get(key) !== root || !Number.isFinite(limits.idleMs)) return
+  clearTimeout(root.idle)
+  root.idle = setTimeout(() => drop(key), limits.idleMs)
+  root.idle.unref()
+}
+
 async function load(key: string, files: readonly PageFile[], asker?: string): Promise<KeptPages> {
   // A memory with no page takes no place.
   if (!files.length) {
@@ -209,13 +218,21 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
   const pause = pacer()
   const started = Date.now()
   const stamps: (Stamp | null)[] = []
+  const unchanged: CachedPage[] = []
   let incoming = 0
   for (const { page, file } of files) {
     await pause()
     const stamp = look(file)
     stamps.push(stamp)
     const held = root.pages.get(page)
-    if (stamp && !(held && same(held.stamp, stamp))) incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
+    if (stamp && held && same(held.stamp, stamp)) unchanged.push(held.page)
+    else if (stamp) incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
+  }
+  // The same pages as last time, all kept and unchanged: there is nothing to do over.
+  const asBefore = unchanged.length === files.length && files.length === root.pages.size
+  if (asBefore && root.bytes <= limits.maxBytes) {
+    release(key, root)
+    return { pages: unchanged, version: root.version, memo: root.memo }
   }
   makeRoom(incoming, root)
 
@@ -272,13 +289,7 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
   if (changed || next.size !== root.pages.size) root.version++
   root.pages = next
   root.bytes = bytes
-  // Dropped while it was read, to make room for another: the answer stands, nothing is kept.
-  if (roots.get(key) === root) {
-    if (Number.isFinite(limits.idleMs)) {
-      root.idle = setTimeout(() => drop(key), limits.idleMs)
-      root.idle.unref()
-    }
-  }
+  release(key, root)
   return { pages, version: root.version, memo: root.memo }
 }
 
