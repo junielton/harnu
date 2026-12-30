@@ -132,10 +132,10 @@ export function useMemoryRestore(): MemoryRestore {
       console.warn('[memory history] a call failed:', err)
     }
     running.value = null
-    if (answer?.ok && pressed) wrote = { ...pressed, at: Date.now() }
-    if (gone) return
-    // The file dialog was closed: nothing happened, and nothing is said.
-    if (answer?.ok && 'canceled' in answer) return
+    // A closed file dialog: nothing was written, so the spot stays free, and nothing is said.
+    const canceled = !!answer?.ok && 'canceled' in answer
+    if (answer?.ok && !canceled && pressed) wrote = { ...pressed, at: Date.now() }
+    if (gone || canceled) return
     // An Accept removal that no longer matches is no question: it is pressed again, on new numbers.
     if (answer && !answer.ok && answer.why === 'confirm' && request.kind !== 'accept') {
       if (at === generation) {
