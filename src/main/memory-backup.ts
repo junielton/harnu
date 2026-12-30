@@ -1,0 +1,328 @@
+/**
+ * Save the history of a memory to one file, load one back and clear the history (memory safe store
+ * S-5). Each takes the restore's lock and a snapshot first. Loading writes only pages that are not
+ * there; the answers are facts and codes, and the words are the pane's.
+ */
+
+import { createHash } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import {
+  entriesAt,
+  historyRoot,
+  historyStatus,
+  isLeftOutByName,
+  LINK,
+  SEEDS,
+  type LeftOutFile
+} from './mcp/memory-history-core'
+import {
+  historySize,
+  isDiskFull,
+  joinHistory,
+  isProjectOf,
+  openBundle,
+  rebuildHistory,
+  writeBundle,
+  type BackupEntry,
+  type BadBackup,
+  type OpenedBackup
+} from './mcp/memory-history-bundle'
+import { within } from './mcp/memory-folder-link'
+import { WHERE_FILE } from './mcp/memory-core'
+import { pageText } from './mcp/memory-history-union'
+import { withPageFileLock } from './mcp/memory-store'
+import {
+  blobId,
+  eachBlob,
+  isKept,
+  isPagePath,
+  look,
+  Moved,
+  moved,
+  restoring,
+  settle,
+  write,
+  type RestoreRefusal,
+  type RestoreSource
+} from './memory-history-restore'
+
+export type SaveBackupAnswer =
+  /** `leftOut`: what of the folder is not in the file, or will not come back from it. */
+  | { ok: true; leftOut: { path: string; why: LeftOutFile['why'] | 'link' }[] }
+  | { ok: false; why: 'inside-memory' | 'disk-full' | 'save-failed' }
+  | RestoreRefusal
+
+/**
+ * Why a page of the file was not written. `there`: the folder has a page of its own. `link`: the
+ * file has a link, or one stands there. `name`: this computer cannot hold that name.
+ */
+export type BackupLeftWhy =
+  'there' | 'link' | 'name' | 'in-the-way' | 'unreadable' | 'write-failed' | 'disk-full'
+
+export type LoadBackupAnswer =
+  | { ok: true; written: string[]; left: { path: string; why: BackupLeftWhy }[] }
+  | {
+      ok: false
+      /** The file is another project's memory: give `token` back as `confirm`. */
+      why: 'confirm'
+      token: string
+      would: { path: string; what: 'bring-back' }[]
+      source: RestoreSource
+    }
+  | { ok: false; why: BadBackup }
+  | RestoreRefusal
+
+export type ClearHistoryAnswer =
+  | { ok: true }
+  /** `versions` saved since `since` would go. */
+  | { ok: false; why: 'confirm'; token: string; versions: number; since: number }
+  | { ok: false; why: 'held' }
+  | RestoreRefusal
+
+const tokenOf = (shown: unknown): string =>
+  createHash('sha256').update(JSON.stringify(shown)).digest('hex')
+
+// ---- Save -----------------------------------------------------------------------
+
+/** Where the folder of `file` really is, against the folders nothing is saved into. */
+async function isInside(file: string, folders: string[]): Promise<boolean> {
+  const real = (dir: string): Promise<string> => fs.realpath(dir).catch(() => path.resolve(dir))
+  const at = await real(path.dirname(path.resolve(file)))
+  for (const folder of folders) if (within(at, await real(folder))) return true
+  return false
+}
+
+/** Write the memory's history to `file`, over what is there, by a temporary file and a rename. */
+export function saveBackup(
+  memoryDir: string,
+  file: string,
+  { global }: { global: boolean }
+): Promise<SaveBackupAnswer> {
+  const dir = path.resolve(memoryDir)
+  return restoring<SaveBackupAnswer>(dir, async () => {
+    if (await isInside(file, [dir, historyRoot()])) return { ok: false, why: 'inside-memory' }
+    const status = await historyStatus(dir)
+    const tmp = path.join(
+      path.dirname(file),
+      `.${path.basename(file).slice(0, 64)}.${process.pid}.tmp`
+    )
+    try {
+      if ((await writeBundle(dir, tmp, global)) === 'busy') return { ok: false, why: 'busy' }
+      // It holds every version of a private memory.
+      await fs.chmod(tmp, 0o600).catch(() => {})
+      await fs.rename(tmp, file)
+    } catch (err) {
+      console.warn('[memory history] a backup was not saved:', (err as Error).message)
+      return { ok: false, why: isDiskFull(err) ? 'disk-full' : 'save-failed' }
+    } finally {
+      for (const left of [tmp, `${tmp}.lock`]) await fs.rm(left, { force: true }).catch(() => {})
+    }
+    // A link is in the file as its text, and a load makes none.
+    const links = [...(await entriesAt(dir, 'HEAD'))].filter(([, e]) => e.mode === LINK)
+    const named = new Set(status.leftOut.map((f) => f.path))
+    return {
+      ok: true,
+      leftOut: [
+        ...status.leftOut.map(({ path: at, why }) => ({ path: at, why })),
+        ...links
+          .filter(([at]) => !named.has(at))
+          .map(([at]) => ({ path: at, why: 'link' as const }))
+      ]
+    }
+  })
+}
+
+// ---- Load -----------------------------------------------------------------------
+
+/** Names Windows keeps for itself, and characters it cannot put in one. */
+const WINDOWS_NAME = /[<>:"\\|?*\p{Cc}]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)|^git~\d/iu
+
+const canHold = (page: string): boolean =>
+  page
+    .split('/')
+    .every(
+      (part) =>
+        Buffer.byteLength(part) <= 255 && (process.platform !== 'win32' || !WINDOWS_NAME.test(part))
+    )
+
+/** A page of the file to write. `seed`: the bytes of the untouched seed it takes the place of. */
+interface Missing {
+  entry: BackupEntry
+  seed?: Buffer
+}
+
+/** What the file would write here, and what it leaves with the reason. */
+async function planOf(
+  dir: string,
+  opened: OpenedBackup
+): Promise<{ plan: Missing[]; left: { path: string; why: BackupLeftWhy }[] }> {
+  const plan: Missing[] = []
+  const left: { path: string; why: BackupLeftWhy }[] = []
+  for (const entry of opened.entries) {
+    const { path: page } = entry
+    // Harnu's own, made again on each computer: the index, and where the project is.
+    if (isLeftOutByName(page) || page === WHERE_FILE) continue
+    const leave = (why: BackupLeftWhy): void => void left.push({ path: page, why })
+    if (!canHold(page)) {
+      leave('name')
+      continue
+    }
+    let now = await look(dir, page).catch(() => 'unreadable' as const)
+    // A link on the way to the page is in its way: the page itself is no link.
+    if (now === 'link' && page.includes('/')) {
+      if ((await look(dir, path.posix.dirname(page))) === 'link') now = 'in-the-way'
+    }
+    if (entry.mode === LINK) {
+      // No link is made from a file. One that is there already with the same target is the same.
+      const same = async (): Promise<boolean> =>
+        blobId(entry.oid, Buffer.from(await fs.readlink(path.join(dir, page)))) === entry.oid
+      if (now !== 'link' || !(await same().catch(() => false))) leave('link')
+    } else if (now === 'unreadable' || now === 'link' || now === 'in-the-way') leave(now)
+    else if (now === 'absent') plan.push({ entry })
+    else if (blobId(entry.oid, now.bytes) !== entry.oid) {
+      // The page Harnu starts a memory with holds nothing of anyone's.
+      if (pageText(now.bytes) === SEEDS[page]) plan.push({ entry, seed: now.bytes })
+      else leave('there')
+    }
+  }
+  return { plan, left }
+}
+
+/** Pages read from the history and written together. */
+const BATCH_PAGES = 16
+const BATCH_BYTES = 32 * 1024 * 1024
+
+function batches(plan: Missing[]): Missing[][] {
+  const out: Missing[][] = []
+  let bytes = 0
+  for (const step of plan) {
+    const last = out[out.length - 1]
+    if (!last || last.length === BATCH_PAGES || bytes + step.entry.size > BATCH_BYTES) {
+      out.push([step])
+      bytes = step.entry.size
+    } else {
+      last.push(step)
+      bytes += step.entry.size
+    }
+  }
+  return out
+}
+
+/** One missing page, under its lock: never over anything but the seed that was there. */
+function writeMissing(
+  dir: string,
+  { entry, seed }: Missing,
+  bytes: Buffer,
+  home: string
+): Promise<BackupLeftWhy | null> {
+  const { path: page, mode } = entry
+  return withPageFileLock(path.join(dir, page), async () => {
+    const now = await look(dir, page)
+    if (now === 'link' || now === 'in-the-way') return now
+    if (now !== 'absent') {
+      if (!seed || !now.bytes.equals(seed) || !(await isKept(dir, page, seed))) return 'there'
+    }
+    return (await write(dir, page, mode, bytes, now, home)) ? null : 'there'
+  })
+}
+
+/**
+ * Load the backup at `file`: its history joins the one here, and the pages that are not in the
+ * folder are written. A file of another project needs a second call with the `confirm` it is given.
+ */
+export function loadBackup(
+  memoryDir: string,
+  file: string,
+  { global, confirm }: { global: boolean; confirm?: string }
+): Promise<LoadBackupAnswer> {
+  const dir = path.resolve(memoryDir)
+  return restoring<LoadBackupAnswer>(
+    dir,
+    async (home) => {
+      const opened = await openBundle(dir, file)
+      if (typeof opened === 'string') return { ok: false, why: opened }
+      try {
+        // The whole file is refused: Harnu never writes such a path or mode.
+        const bad = opened.entries.some(
+          (e) => !isPagePath(e.path) || (e.mode !== '100644' && e.mode !== LINK)
+        )
+        if (bad) return { ok: false, why: 'not-backup' }
+        const { plan, left } = await planOf(dir, opened)
+        const same = global
+          ? opened.global
+          : !opened.global && (await isProjectOf(dir, opened.project))
+        if (!same) {
+          const token = tokenOf([dir, opened.tip, plan.map((p) => p.entry.path)])
+          if (confirm !== token) {
+            const would = plan.map(({ entry }) => ({
+              path: entry.path,
+              what: 'bring-back' as const
+            }))
+            const source = { projectKnown: false, setAside: null }
+            return { ok: false, why: 'confirm', token, would, source }
+          }
+        }
+        try {
+          if ((await joinHistory(dir, opened)) === 'busy') return { ok: false, why: 'busy' }
+        } catch (err) {
+          if (isDiskFull(err)) return { ok: false, why: 'disk-full' }
+          throw err
+        }
+
+        const written: string[] = []
+        let stopped = false
+        for (const batch of batches(plan)) {
+          const bytes: Buffer[] = []
+          await eachBlob(
+            dir,
+            batch.map((p) => p.entry.oid),
+            (blob) => bytes.push(blob)
+          )
+          await Promise.all(
+            batch.map(async (step, i) => {
+              const page = step.entry.path
+              const why = await writeMissing(dir, step, bytes[i], home).catch((err) => {
+                if (err instanceof Moved) stopped = true
+                return isDiskFull(err) ? 'disk-full' : ('write-failed' as const)
+              })
+              if (why) left.push({ path: page, why })
+              else written.push(page)
+            })
+          )
+          if (stopped) return moved(dir)
+        }
+        written.sort((a, b) => a.localeCompare(b))
+        left.sort((a, b) => a.path.localeCompare(b.path))
+        // Also with nothing written: the list shows what joined.
+        await settle(dir, written)
+        return { ok: true, written, left }
+      } finally {
+        await opened.close()
+      }
+    },
+    { empty: true }
+  )
+}
+
+// ---- Clear history --------------------------------------------------------------
+
+/**
+ * Remove every earlier version and keep what the folder holds now. It asks first, with what is
+ * lost, and refuses while history has the only copy of something.
+ */
+export function clearHistory(
+  memoryDir: string,
+  { confirm }: { confirm?: string } = {}
+): Promise<ClearHistoryAnswer> {
+  const dir = path.resolve(memoryDir)
+  return restoring<ClearHistoryAnswer>(dir, async () => {
+    const status = await historyStatus(dir)
+    if (status.folderMissing || status.held.length > 0) return { ok: false, why: 'held' }
+    const size = await historySize(dir)
+    const token = tokenOf([dir, size])
+    if (confirm !== token) return { ok: false, why: 'confirm', token, ...size }
+    const done = await rebuildHistory(dir)
+    return done === 'cleared' ? { ok: true } : { ok: false, why: done }
+  })
+}
