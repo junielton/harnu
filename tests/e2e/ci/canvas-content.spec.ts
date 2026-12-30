@@ -672,9 +672,13 @@ function writeBoard(nodes: readonly Record<string, unknown>[]): void {
 
 /** Read the file again and fit it. */
 async function reload(): Promise<void> {
+  // The same count of shapes is on screen before the file is read again, so wait for one of the
+  // drawn shapes to be replaced.
+  const drawn = await pane().locator('g.x6-node').first().elementHandle()
   await pane()
     .getByRole('button', { name: /^(Reload canvas|Recarregar canvas)$/ })
     .click()
+  await page.waitForFunction((el) => !el?.isConnected, drawn)
   await expect(pane().locator('g.x6-node')).toHaveCount(readBoard().nodes.length)
   await pane()
     .getByRole('button', { name: /^(Fit to view|Ajustar à tela)$/ })
