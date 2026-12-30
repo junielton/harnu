@@ -17,6 +17,12 @@ vi.mock('electron', () => ({
 vi.mock('node-pty', () => ({ spawn: (): unknown => ({}) }))
 
 import { createRoadmapWatcher } from '../src/main/roadmap-watcher'
+import { appendMemoryEntry, readMemoryForFolder } from '../src/main/mcp/memory-store'
+import {
+  memoryHistoryIdle,
+  quitMemoryHistory,
+  registerMemoryHistory
+} from '../src/main/memory-history'
 import { realEventSourceDeps } from '../src/main/automations/event-sources-wiring'
 import { realTmpdir } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
@@ -182,6 +188,27 @@ describe('a board that is open when a link arrives', () => {
   )
 
   it.skipIf(posixOnly)(
+    'a card that changes is asked about before it is read',
+    async () => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      await put(path.join(memory, 'pages', 'note.md'), 'Note.\n')
+      const { sent } = await openBoard()
+      // No folder on the way changes, and the whole memory is not looked at again for seconds.
+      await fs.symlink(
+        path.join(outside, 'roadmap', 'bug-9-x.md'),
+        path.join(memory, 'pages', 'rule-x.md')
+      )
+      git({}, 'add', '-f', '.harnu/memory/pages/rule-x.md')
+
+      await put(path.join(board, 'bug-2-b.md'), card('BUG-2', 'After the link'))
+
+      await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked']), { timeout: 4_000 })
+      expect(JSON.stringify(sent)).not.toContain('After the link')
+    },
+    30_000
+  )
+
+  it.skipIf(posixOnly)(
     'a board opened on a closed memory opens by itself when the link is gone',
     async () => {
       await trackedFolder()
@@ -245,5 +272,49 @@ describe('the automation card source', () => {
       await vi.waitFor(() => expect(got).toContain('card:BUG-1:done'), { timeout: 8_000 })
     },
     30_000
+  )
+})
+
+describe('a project with no link never waits for git', () => {
+  it.skipIf(posixOnly)(
+    'with a lock that stays: a board, its cards, a read, a write and the periodic snapshot',
+    async () => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      await put(path.join(memory, 'hot.md'), 'HOT\n')
+      const lock = path.join(repo, '.git', 'index.lock')
+      // What a git command that was killed leaves behind.
+      await fs.writeFile(lock, '')
+      const lstat = vi.spyOn(fs, 'lstat')
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      await registerMemoryHistory()
+      try {
+        await readMemoryForFolder(repo)
+        const written = await appendMemoryEntry({
+          memoryDir: memory,
+          page: 'hot',
+          entry: 'NEW.',
+          author: 'agent',
+          now: Date.now()
+        })
+        expect(written.ok).toBe(true)
+        await memoryHistoryIdle()
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        await memoryHistoryIdle()
+      } finally {
+        await quitMemoryHistory()
+        vi.useRealTimers()
+      }
+
+      const got = watchCards()
+      const { sent } = await openBoard()
+      await put(path.join(board, 'bug-2-b.md'), card('BUG-2', 'Second'))
+
+      await vi.waitFor(() => expect(JSON.stringify(sent)).toContain('BUG-2'), { timeout: 30_000 })
+      await vi.waitFor(() => expect(got).toContain('card:BUG-2:ready'), { timeout: 30_000 })
+      const waits = lstat.mock.calls.filter(([file]) => file === lock).length
+      lstat.mockRestore()
+      expect(waits).toBe(0)
+    },
+    90_000
   )
 })
