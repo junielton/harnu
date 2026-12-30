@@ -779,8 +779,6 @@
       "decisions": "decisões",
       "timeline": "sessões",
       "graph": "grafo",
-      "global": "global",
-      "proposed": "propostas",
       "review": "revisão"
     },
     "empty": {
@@ -884,8 +882,6 @@
     },
     "proposed": {
       "waiting": "Esperando você",
-      "applied": "Aplicadas",
-      "empty": "Nada esperando e nada para reverter.",
       "unreadable": "O Harnu não consegue ler ou gravar {file} na memória deste projeto. Nada é consolidado e nenhuma proposta pode ser vista ou respondida até você corrigir ou mover esse item.",
       "kind": {
         "decision": "Decisão",
@@ -966,12 +962,8 @@
       }
     },
     "global": {
-      "waiting": "Esperando você",
-      "accepted": "Aceitas",
-      "empty": "Ainda não há memória global. Uma sessão propõe uma regra ou gotcha com memory_promote, e ela espera aqui por você.",
       "unreadable": "Não foi possível ler a memória global em ~/.harnu/global.",
       "from": "De {folder}",
-      "pendingFacts": "De {folder} · salva como {page}",
       "note": "Nota: {note}",
       "anotherRepo": "outro repo",
       "accept": "Aceitar",

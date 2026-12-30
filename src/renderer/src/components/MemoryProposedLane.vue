@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, FileText, Undo2 } from '@lucide/vue'
 import { useMemoryStore } from '../stores/memory'
@@ -12,31 +12,35 @@ import type { LaneRow } from '../../../preload'
 import { comparedBody, normalizedTitle } from '../../../shared/memory-duplicate'
 
 /**
- * The lane of the Memory pane's "Proposed" tab (memory U3, design.md §6 — Memory pane): the
- * proposals that wait for the operator, then the applied ones they can still take back. A row's
- * text was written by a model from transcripts, so it is only ever interpolated: never markdown,
- * never HTML. The one rendered view is a page of the memory, opened on a click.
+ * This project's proposals in the "review" tab (memory U3, design.md §6 — Memory pane): either the
+ * ones that wait for the operator or the applied ones they can still take back. A row's text was
+ * written by a model from transcripts, so it is only ever interpolated: never markdown, never HTML.
+ * The one rendered view is a page of the memory, opened on a click.
  */
-const props = defineProps<{ folder: string }>()
+const props = defineProps<{
+  folder: string
+  part: 'waiting' | 'kept'
+  /** The element that holds the whole list this lane is a part of: where the focus goes on. */
+  list?: HTMLElement | null
+}>()
+const emit = defineEmits<{
+  /** A row was answered and the list has none left to go to. */
+  spent: []
+  /** A page is shown in the place of the rows, or no longer is. */
+  view: [shown: boolean]
+}>()
 
 const { t, te } = useI18n()
 const memory = useMemoryStore()
 
 type Section = 'parked' | 'applied'
 
-const sections = computed<{ key: Section; rows: LaneRow[] }[]>(() => {
-  const lane = memory.lane(props.folder)
-  return [
-    { key: 'parked' as const, rows: lane?.parked ?? [] },
-    { key: 'applied' as const, rows: lane?.applied ?? [] }
-  ].filter((s) => s.rows.length > 0)
-})
+const section = computed<Section>(() => (props.part === 'waiting' ? 'parked' : 'applied'))
+const rows = computed<LaneRow[]>(() => memory.lane(props.folder)?.[section.value] ?? [])
 /** The part of the log main cannot use: said in the lane's place, never "nothing waits". */
-const unreadable = computed(() => memory.lane(props.folder)?.unreadable)
-const empty = computed(
-  () => memory.lane(props.folder) !== null && !unreadable.value && sections.value.length === 0
+const unreadable = computed(() =>
+  props.part === 'waiting' ? memory.lane(props.folder)?.unreadable : undefined
 )
-const ids = (): string[] => sections.value.flatMap((s) => s.rows.map((r) => r.id))
 
 const root = ref<HTMLElement | null>(null)
 const opened = ref<Set<string>>(new Set())
@@ -55,7 +59,9 @@ function load(): Promise<void[]> {
 }
 
 let unsubscribe: (() => void) | undefined
+// The waiting half is always in the tab: it reads, and follows the changes, for both.
 onMounted(() => {
+  if (props.part === 'kept') return
   void load()
   unsubscribe = window.api.onMemoryProposalsChanged?.(() => void load())
 })
@@ -77,12 +83,19 @@ function toggle(id: string): void {
   opened.value = next
 }
 
+/** The rows of the whole list, this lane's and any other's, as they stand on screen. */
+function listed(): HTMLElement[] {
+  const all = (props.list ?? root.value)?.querySelectorAll<HTMLElement>('[data-proposal]')
+  return [...(all ?? [])]
+}
+const ids = (): string[] => listed().map((el) => el.dataset.proposal!)
+
+/** The row's toggle, or the row itself where it has none: never a button that answers. */
 function focusRow(id: string | undefined): void {
   void nextTick(() => {
-    const el = id
-      ? root.value?.querySelector<HTMLElement>(`[data-proposal="${id}"] [data-act="toggle"]`)
-      : null
-    ;(el ?? root.value)?.focus()
+    const row = id ? listed().find((el) => el.dataset.proposal === id) : undefined
+    if (!row) return emit('spent')
+    ;(row.querySelector<HTMLElement>('button[data-act="toggle"]') ?? row).focus()
   })
 }
 
@@ -100,6 +113,7 @@ async function answer(
   const res = await run().catch(() => ({ ok: false, code: 'FAILED', file: undefined }))
   await load()
   busy.value = false
+  await nextTick()
   if (res.ok) {
     notice.value = ''
     // An edit under way on another row is the operator's: it stays.
@@ -173,6 +187,13 @@ async function openPage(
   void nextTick(() => root.value?.querySelector<HTMLElement>('[data-act="back"]')?.focus())
 }
 
+watch(
+  () => view.value !== null,
+  (shown) => emit('view', shown)
+)
+// A lane that goes while it shows a page gives the others back.
+onBeforeUnmount(() => view.value && emit('view', false))
+
 function back(): void {
   const was = view.value
   view.value = null
@@ -220,7 +241,7 @@ const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id
 </script>
 
 <template>
-  <div ref="root" class="outline-none" tabindex="-1" style="margin-top: 10px">
+  <div ref="root" class="outline-none empty:hidden" tabindex="-1">
     <p v-if="notice" role="status" class="text-warning" style="font-size: 12px; margin-bottom: 8px">
       {{ notice }}
     </p>
@@ -253,155 +274,149 @@ const canAccept = (row: LaneRow): boolean => !row.duplicate || editing.value?.id
       >
         {{ $t('memoryPane.proposed.unreadable', { file: unreadable }) }}
       </p>
-      <p v-if="empty" class="text-text-3" style="font-size: 12px">
-        {{ $t('memoryPane.proposed.empty') }}
-      </p>
-      <section v-for="section in sections" :key="section.key" style="margin-bottom: 10px">
-        <h3 class="text-eyebrow text-text-4" style="margin-bottom: 4px">
-          {{ $t(`memoryPane.proposed.${section.key === 'parked' ? 'waiting' : 'applied'}`) }}
-        </h3>
-        <ul style="display: flex; flex-direction: column; gap: 4px">
-          <MemoryRow
-            v-for="row in section.rows"
-            :key="row.id"
-            :data-proposal="row.id"
-            :title="row.title"
-            :kind="$t(`memoryPane.proposed.kind.${row.kind}`)"
-            :open="opened.has(row.id)"
-            @toggle="toggle(row.id)"
+      <ul v-if="rows.length" style="display: flex; flex-direction: column; gap: 4px">
+        <MemoryRow
+          v-for="row in rows"
+          :key="row.id"
+          :data-proposal="row.id"
+          :title="row.title"
+          :kind="$t(`memoryPane.proposed.kind.${row.kind}`)"
+          :open="opened.has(row.id)"
+          @toggle="toggle(row.id)"
+        >
+          <template v-if="section === 'applied'" #cells>
+            <MemoryRowCell
+              data-act="open"
+              :label="$t('memoryPane.proposed.openPage')"
+              @click="openPage(row, 'open', row.page!, row.title)"
+            >
+              <FileText :size="12" :stroke-width="1.6" />
+            </MemoryRowCell>
+            <MemoryRowCell
+              v-if="!row.replacedBy"
+              data-act="revert"
+              danger
+              :label="$t('memoryPane.proposed.revert')"
+              :disabled="busy"
+              @click="revert(row)"
+            >
+              <Undo2 :size="12" :stroke-width="1.6" />
+            </MemoryRowCell>
+            <span v-else class="size-4" />
+          </template>
+
+          <p
+            v-if="section === 'parked'"
+            class="text-text-4"
+            style="font-size: 11px; margin-top: 3px"
           >
-            <template v-if="section.key === 'applied'" #cells>
-              <MemoryRowCell
-                data-act="open"
-                :label="$t('memoryPane.proposed.openPage')"
-                @click="openPage(row, 'open', row.page!, row.title)"
-              >
-                <FileText :size="12" :stroke-width="1.6" />
-              </MemoryRowCell>
-              <MemoryRowCell
-                v-if="!row.replacedBy"
-                data-act="revert"
-                danger
-                :label="$t('memoryPane.proposed.revert')"
-                :disabled="busy"
-                @click="revert(row)"
-              >
-                <Undo2 :size="12" :stroke-width="1.6" />
-              </MemoryRowCell>
-              <span v-else class="size-4" />
-            </template>
+            {{ $t('memoryPane.review.thisProject') }}
+          </p>
+          <p
+            v-if="row.replaces"
+            class="text-text-4 [overflow-wrap:anywhere]"
+            style="font-size: 11px; margin-top: 3px"
+          >
+            {{
+              $t(`memoryPane.proposed.${replacesKey(section, row)}`, {
+                title: row.replaces.title
+              })
+            }}
+          </p>
+          <p
+            v-if="row.replacedBy"
+            class="text-text-4 [overflow-wrap:anywhere]"
+            style="font-size: 11px; margin-top: 3px"
+          >
+            {{ $t('memoryPane.proposed.replacedBy', { title: row.replacedBy.title }) }}
+          </p>
+          <p
+            v-if="section === 'parked'"
+            class="text-text-3"
+            style="font-size: 11.5px; line-height: 1.45; margin-top: 4px"
+          >
+            {{ whyOf(row) }} {{ effectOf(row) }}
+          </p>
 
-            <p
-              v-if="row.replaces"
-              class="text-text-4 [overflow-wrap:anywhere]"
-              style="font-size: 11px; margin-top: 3px"
+          <div
+            v-if="editing?.id === row.id"
+            class="flex flex-col"
+            style="gap: 6px; margin-top: 6px"
+          >
+            <input
+              v-model="editing.title"
+              class="w-full rounded-sm border border-border bg-bg text-text"
+              style="font-size: 12px; padding: 4px 6px"
+              :aria-label="$t('memoryPane.proposed.titleLabel')"
+            />
+            <textarea
+              v-model="editing.body"
+              rows="5"
+              class="w-full resize-y rounded-sm border border-border bg-bg text-text-2"
+              style="font-size: 11.5px; line-height: 1.45; padding: 4px 6px"
+              :aria-label="$t('memoryPane.proposed.bodyLabel')"
+            />
+          </div>
+
+          <template v-if="opened.has(row.id)">
+            <MemoryRowBody v-if="editing?.id !== row.id" :text="row.body" />
+            <button
+              v-if="!row.digestMissing"
+              type="button"
+              data-act="evidence"
+              class="rounded-xs text-left text-text-3 underline-offset-2 transition-colors hover:text-text hover:underline"
+              style="font-size: 11px; margin-top: 4px"
+              @click="openPage(row, 'evidence', row.digest, nameOf(row.digest))"
             >
-              {{
-                $t(`memoryPane.proposed.${replacesKey(section.key, row)}`, {
-                  title: row.replaces.title
-                })
-              }}
+              {{ $t('memoryPane.proposed.source', { name: nameOf(row.digest) }) }}
+            </button>
+            <p v-else class="text-text-4" style="font-size: 11px; margin-top: 4px">
+              {{ $t('memoryPane.proposed.source', { name: nameOf(row.digest) }) }} ·
+              {{ $t('memoryPane.proposed.digestMissing') }}
             </p>
-            <p
-              v-if="row.replacedBy"
-              class="text-text-4 [overflow-wrap:anywhere]"
-              style="font-size: 11px; margin-top: 3px"
-            >
-              {{ $t('memoryPane.proposed.replacedBy', { title: row.replacedBy.title }) }}
-            </p>
-            <p
-              v-if="section.key === 'parked'"
-              class="text-text-3"
-              style="font-size: 11.5px; line-height: 1.45; margin-top: 4px"
-            >
-              {{ whyOf(row) }} {{ effectOf(row) }}
-            </p>
+          </template>
 
-            <div
-              v-if="editing?.id === row.id"
-              class="flex flex-col"
-              style="gap: 6px; margin-top: 6px"
-            >
-              <input
-                v-model="editing.title"
-                class="w-full rounded-sm border border-border bg-bg text-text"
-                style="font-size: 12px; padding: 4px 6px"
-                :aria-label="$t('memoryPane.proposed.titleLabel')"
-              />
-              <textarea
-                v-model="editing.body"
-                rows="5"
-                class="w-full resize-y rounded-sm border border-border bg-bg text-text-2"
-                style="font-size: 11.5px; line-height: 1.45; padding: 4px 6px"
-                :aria-label="$t('memoryPane.proposed.bodyLabel')"
-              />
-            </div>
-
-            <template v-if="opened.has(row.id)">
-              <MemoryRowBody v-if="editing?.id !== row.id" :text="row.body" />
-              <button
-                v-if="!row.digestMissing"
-                type="button"
-                data-act="evidence"
-                class="rounded-xs text-left text-text-3 underline-offset-2 transition-colors hover:text-text hover:underline"
-                style="font-size: 11px; margin-top: 4px"
-                @click="openPage(row, 'evidence', row.digest, nameOf(row.digest))"
-              >
-                {{ $t('memoryPane.proposed.source', { name: nameOf(row.digest) }) }}
-              </button>
-              <p v-else class="text-text-4" style="font-size: 11px; margin-top: 4px">
-                {{ $t('memoryPane.proposed.source', { name: nameOf(row.digest) }) }} ·
-                {{ $t('memoryPane.proposed.digestMissing') }}
-              </p>
-            </template>
-
-            <div
-              v-if="section.key === 'parked'"
-              class="flex flex-wrap items-center"
-              style="gap: 6px; margin-top: 6px"
-            >
-              <template v-if="canAccept(row)">
-                <template v-if="row.weak">
-                  <MemoryRowButton
-                    data-act="replace"
-                    tone="accent"
-                    :disabled="busy"
-                    @click="accept(row)"
-                  >
-                    {{ $t('memoryPane.proposed.replace') }}
-                  </MemoryRowButton>
-                  <MemoryRowButton data-act="keep-both" :disabled="busy" @click="accept(row, true)">
-                    {{ $t('memoryPane.proposed.keepBoth') }}
-                  </MemoryRowButton>
-                </template>
+          <div
+            v-if="section === 'parked'"
+            class="flex flex-wrap items-center"
+            style="gap: 6px; margin-top: 6px"
+          >
+            <template v-if="canAccept(row)">
+              <template v-if="row.weak">
                 <MemoryRowButton
-                  v-else
-                  data-act="accept"
+                  data-act="replace"
                   tone="accent"
                   :disabled="busy"
                   @click="accept(row)"
                 >
-                  {{ $t('memoryPane.proposed.accept') }}
+                  {{ $t('memoryPane.proposed.replace') }}
+                </MemoryRowButton>
+                <MemoryRowButton data-act="keep-both" :disabled="busy" @click="accept(row, true)">
+                  {{ $t('memoryPane.proposed.keepBoth') }}
                 </MemoryRowButton>
               </template>
-              <MemoryRowButton v-if="editing?.id !== row.id" data-act="edit" @click="edit(row)">
-                {{ $t('memoryPane.proposed.edit') }}
-              </MemoryRowButton>
-              <MemoryRowButton v-else data-act="cancel" @click="cancel(row)">
-                {{ $t('memoryPane.proposed.cancel') }}
-              </MemoryRowButton>
               <MemoryRowButton
-                data-act="reject"
-                tone="danger"
+                v-else
+                data-act="accept"
+                tone="accent"
                 :disabled="busy"
-                @click="reject(row)"
+                @click="accept(row)"
               >
-                {{ $t('memoryPane.proposed.reject') }}
+                {{ $t('memoryPane.proposed.accept') }}
               </MemoryRowButton>
-            </div>
-          </MemoryRow>
-        </ul>
-      </section>
+            </template>
+            <MemoryRowButton v-if="editing?.id !== row.id" data-act="edit" @click="edit(row)">
+              {{ $t('memoryPane.proposed.edit') }}
+            </MemoryRowButton>
+            <MemoryRowButton v-else data-act="cancel" @click="cancel(row)">
+              {{ $t('memoryPane.proposed.cancel') }}
+            </MemoryRowButton>
+            <MemoryRowButton data-act="reject" tone="danger" :disabled="busy" @click="reject(row)">
+              {{ $t('memoryPane.proposed.reject') }}
+            </MemoryRowButton>
+          </div>
+        </MemoryRow>
+      </ul>
     </template>
   </div>
 </template>
