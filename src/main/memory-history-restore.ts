@@ -32,7 +32,8 @@ import { noteMemoryWrite } from './mcp/memory-write-note'
 export type LeftWhy = 'left-out' | 'link' | 'in-the-way' | 'changed' | 'write-failed'
 
 export type RestoreRefusal =
-  | { ok: false; why: 'not-followed'; link: string }
+  /** `unchecked`: git could not say whether it tracks the link, so it is worth trying again. */
+  | { ok: false; why: 'not-followed'; link: string; unchecked?: true }
   | {
       ok: false
       why:
@@ -394,7 +395,13 @@ async function refused(dir: string): Promise<RestoreRefusal | null> {
   const outcome = await snapshotMemory(dir)
   if (outcome === 'not-followed') {
     const { notFollowed } = await historyStatus(dir)
-    return { ok: false, why: 'not-followed', link: notFollowed?.link ?? '' }
+    const link = notFollowed?.link ?? ''
+    return {
+      ok: false,
+      why: 'not-followed',
+      link,
+      ...(notFollowed?.why === 'unknown' && { unchecked: true })
+    }
   }
   if (outcome === 'busy') return { ok: false, why: 'busy' }
   if (outcome === 'off') return { ok: false, why: 'no-git' }
