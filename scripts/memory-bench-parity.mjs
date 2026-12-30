@@ -6,6 +6,7 @@
 //
 //   npm run memory:parity -- --tool harnu|ai-memory [--set <dir|name>] [--questions <overlay>]
 //                            [--pages <n>] [--code <checkout>] [--out <json>] [--shell]
+//                            [--history by-hand] [--with <option>]
 //   npm run memory:parity -- --fetch [--tool <name>]
 //
 // The result: `metrics` holds the spec's keys, plus what is not judged: `units.<key>` (the same
@@ -18,11 +19,13 @@
 // An adapter is `scripts/memory-bench-<tool>.mjs`, the tool's name without hyphens
 // (`memory-bench-harnu.mjs`, `memory-bench-aimemory.mjs`). It exports
 //
-//   create({ workDir, codeDir, log, now, sessions, history }) → adapter (may be a promise)
+//   create({ workDir, codeDir, log, now, sessions, history, with }) → adapter (may be a promise)
 //     workDir   an empty folder of this run; write nowhere else. The runner removes it after close.
 //     codeDir   the Harnu checkout under test.
 //     history   'by-hand' with `--history by-hand`: bring the history in with the tool's own command,
 //               for a tool whose automatic import did not run. Otherwise not set.
+//     with      the `--with` option, one the module lists in `OPTIONS`: a setting of the tool that
+//               is not its default. The adapter says so in `notes`. Otherwise not set.
 //     log       (message) → void, for progress. It goes to stderr.
 //     now       the run's clock in ms. `daysAgo` and `expiresDaysAgo` count back from it (0 days is
 //               ten minutes ago: `atDaysAgo` in memory-bench-corpus.mjs).
@@ -130,7 +133,7 @@ const TIMING =
 
 const USAGE = `usage: memory-bench-parity --tool ${TOOLS.join('|')} [--set <dir|name>]
          [--questions <overlay>] [--pages <n>] [--code <checkout>] [--out <json>] [--shell]
-         [--history by-hand]
+         [--history by-hand] [--with <option>]
        memory-bench-parity --fetch [--tool <name>]`
 
 /** By its full address, so no bundler reads the name as a set of files to take in. */
@@ -296,6 +299,7 @@ function parse(argv) {
       pages: { type: 'string', default: '3600' },
       code: { type: 'string', default: ROOT },
       history: { type: 'string' },
+      with: { type: 'string' },
       out: { type: 'string' },
       fetch: { type: 'boolean', default: false },
       shell: { type: 'boolean', default: false },
@@ -478,9 +482,14 @@ async function runOnce(options, { load, log, print, lockFile, sayLeft, done }) {
 
   try {
     const module = await load(options.tool)
+    // An option an adapter does not know would be passed over, and the result read as if it held.
+    if (options.with !== undefined && !module.OPTIONS?.includes(options.with)) {
+      throw new Error(`--with: ${options.tool} has no option "${options.with}"`)
+    }
     const { history } = options
     const { sessions, pages: notes } = set
     const context = { workDir, codeDir, log, now: Date.now(), sessions, pages: notes, history }
+    context.with = options.with
     creating = module.create(context)
     const adapter = stoppable(await creating, () => interrupted)
     if (typeof adapter.version !== 'string' || !adapter.version.trim()) {
