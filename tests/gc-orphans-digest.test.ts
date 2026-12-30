@@ -403,6 +403,34 @@ describe('digestOrphans', () => {
     expect(order).toHaveLength(5)
   })
 
+  it('digests a full session before an older short one, whatever page the short one holds', async () => {
+    const file = (n: string, mtimeMs: number): OrphanSessionFile => ({
+      sessionId: n.padEnd(36, '0'),
+      transcriptPath: `/t/${n}.jsonl`,
+      mtimeMs
+    })
+    const short = file('short', 1)
+    const long = file('long', 2)
+    const order: string[] = []
+    const made = new Map<string, true | 'brief'>([[long.sessionId, 'brief']])
+    const deps: OrphanDigestDeps = {
+      repoPaths: ['/r'],
+      probe: { exists: async () => true, isCheckout: async () => true },
+      sessionsOf: async () => [short, long],
+      inspect: async (f) => ({ userTurns: f === long ? 3 : 1, gitBranch: null, answered: true }),
+      hasDigest: async (_h, sid) => made.get(sid) ?? false,
+      digest: async (a) => {
+        order.push(a.sessionId)
+        made.set(a.sessionId, true)
+      },
+      maxPerGather: 1
+    }
+    const item = { ...goneItem(), folder: '/r/.claude/worktrees/x' }
+    const [out] = await digestOrphans([item], deps)
+    expect(order).toEqual([long.sessionId])
+    expect(out!.digest).toMatchObject({ done: 1, total: 2 })
+  })
+
   it('counts an item with no owning repo as undigested and writes nothing', async () => {
     const engine = engineOver()
     const calls: string[] = []

@@ -15,6 +15,8 @@ import {
   GIT_LOG_SEP,
   parseGitLog,
   parseNumstat,
+  committedBy,
+  noteTypedAnswer,
   planDigest,
   renderDigest,
   shortSessionId,
@@ -617,5 +619,39 @@ describe('digestTargetAllowed', () => {
     } finally {
       log.mockRestore()
     }
+  })
+})
+
+describe('what a session is worth', () => {
+  const line = (type: string, text: string, more: object = {}): string =>
+    JSON.stringify({
+      type,
+      uuid: text,
+      timestamp: '2026-11-03T10:00:00.000Z',
+      message: { role: type, content: type === 'user' ? text : [{ type: 'text', text }] },
+      ...more
+    })
+
+  it('counts only a real answer of the model', () => {
+    const answered = (reply: string): boolean => {
+      const facts = emptyFacts()
+      noteTypedAnswer([line('user', 'Where is it?'), reply], facts)
+      return !!facts.answered
+    }
+    expect(answered(line('assistant', 'Here.'))).toBe(true)
+    expect(answered(line('assistant', 'API Error: 529', { isApiErrorMessage: true }))).toBe(false)
+    expect(answered(line('assistant', 'Done.', { isSidechain: true }))).toBe(false)
+    const synthetic = { message: { model: '<synthetic>', content: [{ type: 'text', text: 'No' }] } }
+    expect(answered(line('assistant', 'x', synthetic))).toBe(false)
+  })
+
+  it('takes a git call for a commit only where the commit cannot be read', () => {
+    const none = { head: 'a', commits: [], fileStats: [], dirtyCount: 0 }
+    expect(committedBy({ kind: 'repo', ...none }, true)).toBe(false)
+    expect(committedBy({ kind: 'not-found' }, true)).toBe(false)
+    expect(committedBy({ kind: 'unavailable' }, true)).toBe(true)
+    expect(committedBy({ kind: 'branch-gone' }, true)).toBe(true)
+    expect(committedBy({ kind: 'not-a-repo' }, true)).toBe(true)
+    expect(committedBy({ kind: 'unavailable' }, false)).toBe(false)
   })
 })
