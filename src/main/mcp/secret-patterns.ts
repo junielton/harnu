@@ -441,20 +441,28 @@ function isWrittenSecret(value: string): boolean {
   return !/^[\p{L}_.-]+$/u.test(value) || (value.length >= 12 && !isSecretName(value, ''))
 }
 
-/** Whether a name says a default written for it is a secret. */
-export function holdsSecret(name: string): boolean {
+/** What a value must be where its name alone does not say a secret is written. */
+export const LOOKS_LIKE_KEY = /^(?=[^\s/#=]{16,}$)(?=.*\p{L})(?=.*\p{N})/u
+
+/** A setting of a login, `AUTH_HEADER`, beside a value that is no key. */
+export function isPlainSetting(name: string, value: string): boolean {
+  return SETTING.test(name.split(PART).pop()!) && !LOOKS_LIKE_KEY.test(value)
+}
+
+/** Whether a name says `value`, written as its default, is a secret. */
+function holdsSecret(name: string, value: string): boolean {
   if (PREDICATE.test(name) || !isSecretName(name, '')) return false
-  return !SETTING.test(name.split(PART).pop()!)
+  return !isPlainSetting(name, value)
 }
 
 /** Whether a name in `code` says secret: the last part of each chain. */
-function readsSecret(code: string): boolean {
+function readsSecret(code: string, value: string): boolean {
   for (const [chain] of code.matchAll(CHAINED)) {
     const last = chain
       .split(/\?\.|\.|->|::/)
       .pop()!
       .replace('$', '')
-    if (holdsSecret(last)) return true
+    if (holdsSecret(last, value)) return true
   }
   return false
 }
@@ -501,7 +509,7 @@ function callOpen(text: string, at: number): number {
 }
 
 /** Whether the literal after the `,` at `at` is the default of a getter that reads a secret. */
-function isGetterDefault(text: string, at: number): boolean {
+function isGetterDefault(text: string, at: number, value: string): boolean {
   const open = callOpen(text, at)
   if (open < 0) return false
   const from = Math.max(0, open - 80)
@@ -512,9 +520,9 @@ function isGetterDefault(text: string, at: number): boolean {
   if (NAMED_GETTER.test(name)) return true
   if (!PLAIN_GETTER.test(name)) return false
   const read = FIRST_ARGUMENT.exec(text.slice(open + 1, at))?.[1]
-  if (read && holdsSecret(read.split('.').pop()!)) return true
+  if (read && holdsSecret(read.split('.').pop()!, value)) return true
   const assigned = ASSIGNED_TO.exec(before.slice(0, callee.index))?.[1]
-  return !!assigned && holdsSecret(assigned)
+  return !!assigned && holdsSecret(assigned, value)
 }
 
 /** `or` as a word of its own, and a `:` that is no part of `::` or `?:`. */
@@ -524,16 +532,16 @@ function isOperator(text: string, at: number, operator: string): boolean {
 }
 
 /** Whether the literal after `operator` at `at` stands as a default for something secret. */
-function isDefaultOfSecret(text: string, at: number, operator: string): boolean {
-  if (operator.startsWith(',')) return isGetterDefault(text, at)
+function isDefaultOfSecret(text: string, at: number, operator: string, value: string): boolean {
+  if (operator.startsWith(',')) return isGetterDefault(text, at, value)
   const code = text.slice(expressionStart(text, at), at)
-  if (operator !== ':') return readsSecret(code)
+  if (operator !== ':') return readsSecret(code, value)
   // A ternary's second branch: the first one, or what the whole is assigned to, names the secret.
   const mark = code.search(/\?(?![.?:\]])/)
   if (mark < 0) return false
-  if (readsSecret(code.slice(mark + 1))) return true
+  if (readsSecret(code.slice(mark + 1), value)) return true
   const assigned = /([A-Za-z_$][\w$]*)["'\]]{0,2}[ \t]*(?:=(?!=)|:)/.exec(code.slice(0, mark))?.[1]
-  return !!assigned && holdsSecret(assigned)
+  return !!assigned && holdsSecret(assigned, value)
 }
 
 /** The literal that opens with `quote` at `from`, when its line closes it. */
@@ -566,7 +574,7 @@ export const credentialDefault: SecretPattern = {
       if (m[1].startsWith(',') && !/^,?[ \t\r\n]{0,40}\)/.test(text.slice(end + 1, end + 48)))
         continue
       if (!SECRET_HINT.test(text.slice(Math.max(0, m.index - LOOKBACK), m.index))) continue
-      if (isDefaultOfSecret(text, m.index, m[1])) found.push({ start, end })
+      if (isDefaultOfSecret(text, m.index, m[1], value)) found.push({ start, end })
     }
     for (const m of text.includes('${') ? text.matchAll(SHELL_DEFAULT) : []) {
       const start = m.index + m[0].length
