@@ -503,6 +503,19 @@ describe('what is kept is counted', () => {
     expect(spy.mock.calls.filter(([file]) => String(file).endsWith('links.json'))).toEqual([])
   })
 
+  it('keeps a memory that is over the limit without its links', async () => {
+    const dir = await tmp()
+    await write(dir, linked(40, 1))
+    settle()
+    await queryMemory(dir, 'needle')
+    const [whole] = pageCacheContents()
+    releasePageCache()
+    // A little under what the pages take: the links are a small part of it, and not why.
+    configurePageCache({ oneBytes: Math.round(whole.bytes / 2) })
+    await queryMemory(dir, 'needle')
+    expect(pageCacheContents()[0].pages).toHaveLength(40)
+  })
+
   it('keeps no string cut from a page', async () => {
     const dir = await tmp()
     const small = await tmp()
