@@ -14,11 +14,13 @@ import { lastInjection, type InjectionRecord } from './handoff-injection'
 import { dismissMemoryFlag, memoryCheckList, type CheckList, type CheckRow } from './memory-checks'
 import { onMemoryNote } from './mcp/memory-write-note'
 import { claimMemoryAnnouncement } from './memory-announce'
-import { forgetKeptPrompts, keptPromptSessions } from './mcp/prompt-index'
+import { eraseRefusedPrompts, forgetKeptPrompts, keptPromptSessions } from './mcp/prompt-index'
 import { folderExists } from './memory-digest'
 import {
+  captureByDefault,
   SessionDigestsUnreadable,
   sessionDigestSetting,
+  setCaptureByDefault,
   setSessionDigests
 } from './session-digests'
 import {
@@ -126,6 +128,13 @@ export type SessionDigestsResult =
   | { ok: false; code: MemoryDenyCode }
   | { ok: false; code: 'switch-unreadable'; file: string }
 
+export type CaptureDefaultResult =
+  /** `erasing`: it is being turned off, and what that refuses is not all erased yet. */
+  | { ok: true; enabled: boolean; erasing?: true }
+  /** `erase-failed`: it is off, and some of what that refuses is still there. */
+  | { ok: false; code: 'save-failed' | 'erase-failed' }
+  | { ok: false; code: 'switch-unreadable'; file: string }
+
 /** The newest boot injection of this folder's memory (memory U2, F-6). */
 export async function readLastInjection(rawFolder: string): Promise<LastInjectionResult> {
   const at = await confine(rawFolder)
@@ -153,9 +162,9 @@ export async function writeHandoffInjection(
 }
 
 /** A switch file that cannot be read is an answer the menu and the pane can say, not a throw. */
-async function sayingUnreadable(
-  answer: () => Promise<SessionDigestsResult>
-): Promise<SessionDigestsResult> {
+async function sayingUnreadable<T>(
+  answer: () => Promise<T>
+): Promise<T | { ok: false; code: 'switch-unreadable'; file: string }> {
   try {
     return await answer()
   } catch (err) {
@@ -185,6 +194,53 @@ export async function writeSessionDigests(
     await setSessionDigests(at.folder, enabled)
     return { ok: true, enabled }
   })
+}
+
+/** The last change of the default asked for, while it has not ended. */
+let changing: Promise<CaptureDefaultResult> | null = null
+
+/**
+ * Whether a folder with no value of its own is captured. `untilEnd` waits for a change in the
+ * making, whose answer also says when the erase failed.
+ */
+export async function readCaptureDefault(untilEnd = false): Promise<CaptureDefaultResult> {
+  if (untilEnd && changing) return changing
+  return sayingUnreadable(async () => {
+    const enabled = await captureByDefault()
+    return { ok: true, enabled, ...(changing && !enabled ? { erasing: true as const } : {}) }
+  })
+}
+
+async function changeCaptureDefault(enabled: boolean): Promise<CaptureDefaultResult> {
+  try {
+    await setCaptureByDefault(enabled)
+  } catch (err) {
+    if (err instanceof SessionDigestsUnreadable) {
+      return { ok: false, code: 'switch-unreadable', file: err.file }
+    }
+    console.warn('[memory] the capture default was not saved', err)
+    return { ok: false, code: 'save-failed' }
+  }
+  if (!enabled) {
+    try {
+      await eraseRefusedPrompts()
+    } catch (err) {
+      console.warn('[memory] kept text not erased', (err as Error).message)
+      return { ok: false, code: 'erase-failed' }
+    }
+  }
+  return { ok: true, enabled }
+}
+
+/** Sets the default; off also erases what is kept of folders that are not on. One at a time. */
+export function writeCaptureDefault(enabled: boolean): Promise<CaptureDefaultResult> {
+  if (typeof enabled !== 'boolean') return Promise.resolve({ ok: false, code: 'save-failed' })
+  const run = (changing ?? Promise.resolve()).then(() => changeCaptureDefault(enabled))
+  changing = run
+  void run.finally(() => {
+    if (changing === run) changing = null
+  })
+  return run
 }
 
 export type ConsolidationSetResult =
@@ -479,6 +535,12 @@ export function registerMemoryReadHandlers(): void {
   ipcMain.handle('memory:folderExists', (_e, folder: string) => folderExists(folder))
   registerGlobalMemoryHandlers()
   registerCheckHandlers()
+  ipcMain.handle('memory:captureDefault:get', (_e, args?: { untilEnd?: boolean }) =>
+    readCaptureDefault(args?.untilEnd === true)
+  )
+  ipcMain.handle('memory:captureDefault:set', (_e, args: { enabled: boolean }) =>
+    writeCaptureDefault(args?.enabled)
+  )
   ipcMain.handle('memory:sessionDigests:get', (_e, args: { folder: string }) =>
     readSessionDigests(args?.folder ?? '')
   )

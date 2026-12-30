@@ -69,7 +69,7 @@ import {
   serializeDigestState,
   type DigestState
 } from './mcp/digest-state'
-import { digestRefusal, sessionDigestsStamp } from './session-digests'
+import { captureByDefault, digestRefusal, sessionDigestsStamp } from './session-digests'
 import {
   digestTriggerFor,
   type DigestWorth,
@@ -407,7 +407,8 @@ const livePromptIndex = (): PromptIndex =>
     // The fleet model the app already holds: a build lists nothing from disk on its own.
     sessions: async () => importSessions(await getFleetFolders()).filter((s) => !s.sidechain),
     refusal: digestRefusal,
-    switchStamp: sessionDigestsStamp
+    switchStamp: sessionDigestsStamp,
+    captureByDefault
   })
 
 /** A digest edge is when a session has something new to index. */

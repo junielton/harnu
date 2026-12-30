@@ -1403,7 +1403,11 @@
       "eyebrow": "Capture",
       "label": "Capture sessions by default",
       "hint": "Off: only folders where you chose “{item}” are captured. Turning it off also erases the prompts, Claude's replies and command output kept from every other folder.",
-      "failed": "Couldn't change the capture setting. Try again."
+      "failed": "Couldn't change the capture setting. Try again.",
+      "stays": "Session summaries already written stay.",
+      "working": "Erasing kept text…",
+      "eraseFailed": "Capture is off, but some kept text couldn't be erased. Harnu tries again at its next start.",
+      "eraseAgain": "Erase again"
     }
   },
   "newFolder": {

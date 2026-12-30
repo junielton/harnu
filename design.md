@@ -10443,8 +10443,15 @@ color/radius/easing.
 - **Eyebrow "CAPTURE"** and one row (memory chapter 6): the label **"Capture sessions by default"** on the left, a
   `ToggleSwitch` on the right, **on** by default, and under it a `SettingHint` that is always there, so the click moves
   nothing: "Off: only folders where you chose “Write session summaries” are captured. Turning it off also erases the
-  prompts, Claude's replies and command output kept from every other folder." A change that could not be saved says so in the hint's
-  place. Keys: `memoryLocation.capture.*`.
+  prompts, Claude's replies and command output kept from every other folder. Session summaries already written stay."
+  - While the change is made the switch is disabled, and turning it off says **"Erasing kept text…"** with a
+    12px spinner in the hint's place. A pane opened over that erase shows the same and follows it to its end.
+  - A change that could not be saved says so in the hint's place, and the switch shows what is stored.
+  - An erase that did not finish says "Capture is off, but some kept text couldn't be erased. Harnu tries again
+    at its next start.", with the button **Erase again** under it.
+  - A switch file that cannot be read says the Memory pane's own line, naming the file, and the switch is
+    disabled.
+  - All these notes share one grid cell, so which one shows moves nothing. Keys: `memoryLocation.capture.*`.
 
 ### New session dialog
 

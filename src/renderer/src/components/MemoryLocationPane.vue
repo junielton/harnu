@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FolderOpen, TriangleAlert } from '@lucide/vue'
+import { FolderOpen, Loader2, TriangleAlert } from '@lucide/vue'
 import SegmentedControl from './ui/SegmentedControl.vue'
 import SettingHint from './ui/SettingHint.vue'
-import type { MemoryLocationConfig } from '../../../preload'
+import ToggleSwitch from './ui/ToggleSwitch.vue'
+import type { CaptureDefaultResult, MemoryLocationConfig } from '../../../preload'
 import Button from './ui/Button.vue'
+import { useMemoryStore } from '../stores/memory'
 
 /**
  * Settings → Memory (T89): the GLOBAL default for where Harnu stores project
  * memory — `in-project` (default) or a `central` root outside the repo (Drive /
  * Obsidian vault / external disk). Per-project overrides live in the folder menu;
  * this pane sets the app-wide default and offers the assisted batch migration
- * ("move existing memories to the new default"). design.md §6 "Memory (Settings)".
+ * ("move existing memories to the new default"), and the switch that says whether a
+ * folder with no switch of its own is captured. design.md §6 "Memory (Settings)".
  */
 
 const { t } = useI18n()
@@ -108,6 +111,65 @@ async function migrateAll(): Promise<void> {
     migrateSummary.value = e instanceof Error ? e.message : String(e)
   } finally {
     migrating.value = false
+  }
+}
+
+// ---- Capture sessions by default --------------------------------------------------
+
+const memory = useMemoryStore()
+const captureSection = ref<HTMLElement | null>(null)
+const captureLoaded = ref(false)
+const captureOn = ref(true)
+/** A change is in the making: the switch cannot be pressed again. */
+const capturing = ref(false)
+/** Turning it on is over at once; only turning it off erases. */
+const erasing = computed(() => capturing.value && !captureOn.value)
+const captureProblem = ref<Extract<CaptureDefaultResult, { ok: false }> | null>(null)
+const unreadableFile = computed(() =>
+  captureProblem.value?.code === 'switch-unreadable' ? captureProblem.value.file : null
+)
+
+/** An IPC call that did not get through is a change that was not saved. */
+const asked = (call: Promise<CaptureDefaultResult>): Promise<CaptureDefaultResult> =>
+  call.catch(() => ({ ok: false as const, code: 'save-failed' as const }))
+
+function show(res: CaptureDefaultResult): void {
+  if (res.ok) captureOn.value = res.enabled
+  else if (res.code === 'erase-failed') captureOn.value = false
+  captureProblem.value = res.ok ? null : res
+}
+
+async function loadCapture(): Promise<void> {
+  const res = await asked(window.api.memoryCaptureDefaultGet())
+  show(res)
+  captureLoaded.value = true
+  if (!res.ok || !res.erasing) return
+  // Opened over an erase begun earlier: follow it to its end.
+  capturing.value = true
+  show(await asked(window.api.memoryCaptureDefaultGet(true)))
+  capturing.value = false
+}
+onMounted(loadCapture)
+
+async function setCapture(enabled: boolean): Promise<void> {
+  if (capturing.value) return
+  const hadFocus = captureSection.value?.contains(document.activeElement)
+  capturing.value = true
+  captureProblem.value = null
+  captureOn.value = enabled
+  const res = await asked(window.api.memoryCaptureDefaultSet(enabled))
+  show(res)
+  if (!res.ok && res.code === 'save-failed') {
+    const now = await asked(window.api.memoryCaptureDefaultGet())
+    captureOn.value = now.ok ? now.enabled : !enabled
+  }
+  capturing.value = false
+  // The folders with no switch of their own followed the default.
+  await memory.reloadSessionDigests()
+  await nextTick()
+  // A disabled or hidden control drops the keyboard's place; give it back.
+  if (hadFocus && document.activeElement === document.body) {
+    captureSection.value?.querySelector<HTMLElement>('[role="switch"]')?.focus()
   }
 }
 
@@ -237,6 +299,80 @@ const modeOptions = computed(() => [
       >
         {{ migrateSummary }}
       </p>
+
+      <section v-if="captureLoaded" ref="captureSection" style="margin-top: 22px">
+        <div
+          class="text-text-3"
+          style="
+            font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+          "
+        >
+          {{ t('memoryLocation.capture.eyebrow') }}
+        </div>
+        <div class="flex items-center justify-between" style="gap: 12px">
+          <span class="text-text-2" style="font-size: 12px">{{
+            t('memoryLocation.capture.label')
+          }}</span>
+          <ToggleSwitch
+            :model-value="captureOn"
+            :disabled="capturing || unreadableFile !== null"
+            :aria-label="t('memoryLocation.capture.label')"
+            @update:model-value="setCapture"
+          />
+        </div>
+
+        <!-- Every note shares one cell, so that changing which shows moves nothing. -->
+        <div data-capture-note class="grid">
+          <SettingHint
+            style="grid-area: 1 / 1"
+            :class="{ invisible: erasing || captureProblem !== null }"
+          >
+            {{ t('memoryLocation.capture.hint', { item: t('folderMenu.sessionDigestsOn') }) }}
+            {{ t('memoryLocation.capture.stays') }}
+          </SettingHint>
+          <p
+            role="status"
+            class="flex items-center self-start text-text-2"
+            :class="{ invisible: !erasing }"
+            style="grid-area: 1 / 1; gap: 6px; font-size: 11px; line-height: 1.5; margin-top: 3px"
+          >
+            <template v-if="erasing">
+              <Loader2 :size="12" :stroke-width="1.7" class="shrink-0 animate-spin" />
+              {{ t('memoryLocation.capture.working') }}
+            </template>
+          </p>
+          <div
+            role="alert"
+            class="self-start"
+            :class="{ invisible: captureProblem === null }"
+            style="grid-area: 1 / 1; font-size: 11px; line-height: 1.5; margin-top: 3px"
+          >
+            <p class="text-warning" style="overflow-wrap: anywhere">
+              <template v-if="unreadableFile !== null">
+                {{ t('memoryPane.injection.digestsUnreadable', { file: unreadableFile }) }}
+              </template>
+              <template v-else-if="captureProblem?.code === 'erase-failed'">
+                {{ t('memoryLocation.capture.eraseFailed') }}
+              </template>
+              <template v-else-if="captureProblem">
+                {{ t('memoryLocation.capture.failed') }}
+              </template>
+            </p>
+            <Button
+              v-if="captureProblem?.code === 'erase-failed'"
+              size="sm"
+              style="margin-top: 6px"
+              @click="setCapture(false)"
+            >
+              {{ t('memoryLocation.capture.eraseAgain') }}
+            </Button>
+          </div>
+        </div>
+      </section>
     </template>
   </div>
 </template>

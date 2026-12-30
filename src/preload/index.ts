@@ -191,6 +191,7 @@ import type {
   ProposalActionResult,
   ProposalsResult,
   SessionDigestsResult,
+  CaptureDefaultResult,
   WaitingRepo
 } from '../main/memory-ipc'
 import type { CheckRow } from '../main/memory-checks'
@@ -418,7 +419,7 @@ export type {
 export type { MemoryReadResult, MemoryGraphResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
 export type { CheckList, CheckRow } from '../main/memory-checks'
-export type { SessionDigestsResult } from '../main/memory-ipc'
+export type { CaptureDefaultResult, SessionDigestsResult } from '../main/memory-ipc'
 export type {
   AcceptRemovalResult,
   ClearHistoryResult,
@@ -2212,7 +2213,13 @@ const api = {
     ipcRenderer.invoke('memory:handoffInjection:get', { folder }),
   memoryHandoffInjectionSet: (folder: string, enabled: boolean): Promise<HandoffInjectionResult> =>
     ipcRenderer.invoke('memory:handoffInjection:set', { folder, enabled }),
-  // The folder's switch for session digests (on by default).
+  // Whether a folder with no switch of its own is captured (Settings → Memory). Off also erases
+  // what is kept of folders that are not on; `untilEnd` waits for a change still in the making.
+  memoryCaptureDefaultGet: (untilEnd?: boolean): Promise<CaptureDefaultResult> =>
+    ipcRenderer.invoke('memory:captureDefault:get', { untilEnd }),
+  memoryCaptureDefaultSet: (enabled: boolean): Promise<CaptureDefaultResult> =>
+    ipcRenderer.invoke('memory:captureDefault:set', { enabled }),
+  // The folder's switch for session digests.
   memorySessionDigestsGet: (folder: string): Promise<SessionDigestsResult> =>
     ipcRenderer.invoke('memory:sessionDigests:get', { folder }),
   memorySessionDigestsSet: (folder: string, enabled: boolean): Promise<SessionDigestsResult> =>
