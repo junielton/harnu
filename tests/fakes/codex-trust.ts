@@ -12,6 +12,10 @@ export interface Folder {
   project: string | null
   /** It has a `.codex` folder. `second-only`: it is Codex's own home, which only the second Codex takes for a project's. */
   codex?: boolean | 'second-only'
+  /** The folders above it, up to `root`, whose `.codex` counts here too. */
+  above?: string[]
+  /** The checkout it is in, where that is not `project`: a worktree. */
+  root?: string
 }
 
 type List = Record<string, string | null>
@@ -60,10 +64,22 @@ export class TrustWorld {
     return { project: codex || existsSync(join(cwd, '.git', 'HEAD')) ? cwd : null, codex }
   }
 
-  private level(c: FakeCall, cwd: string): string | null {
+  /** The first of these the list has an entry for decides, also one without a level. */
+  private first(c: FakeCall, paths: Array<string | null | undefined>): string | null {
     const list = this.listOf(c)
-    const { project } = this.folder(cwd)
-    return list[cwd] ?? (project === null ? null : (list[project] ?? null))
+    const hit = paths.find((p) => typeof p === 'string' && p in list)
+    return hit ? list[hit] : null
+  }
+
+  /** The trust a start goes by: never that of a folder in between, nor of the worktree. */
+  private level(c: FakeCall, cwd: string): string | null {
+    return this.first(c, [cwd, this.folder(cwd).project])
+  }
+
+  /** The trust the `.codex` in `at` goes by. */
+  private layerLevel(c: FakeCall, cwd: string, at: string): string | null {
+    const { root, project } = this.folder(cwd)
+    return this.first(c, [at, root, project])
   }
 
   private answer(c: FakeCall, value: unknown): void {
@@ -72,16 +88,15 @@ export class TrustWorld {
 
   private readConfig(c: FakeCall): void {
     const cwd = String(c.params.cwd)
-    const { project, codex } = this.folder(cwd)
-    const level = this.level(c, cwd)
+    const { project, codex, above = [] } = this.folder(cwd)
     const list = this.listOf(c)
-    const why =
+    const why = (level: string | null): string | null =>
       level === 'trusted'
         ? null
         : level === 'untrusted'
           ? `${project ?? cwd} is marked as untrusted in the effective configuration.`
           : `To load project-local config, hooks, and exec policies, add ${project ?? cwd} as a trusted project in /x/config.toml.`
-    const shows = codex === true || (codex === 'second-only' && this.isSecond(c))
+    const own = codex === true || (codex === 'second-only' && this.isSecond(c)) ? [cwd] : []
     this.answer(c, {
       config: {
         ...(this.isSecond(c) ? {} : this.settings),
@@ -91,15 +106,11 @@ export class TrustWorld {
       },
       origins: {},
       layers: [
-        ...(shows
-          ? [
-              {
-                name: { type: 'project', dotCodexFolder: join(cwd, '.codex') },
-                config: {},
-                disabledReason: why
-              }
-            ]
-          : []),
+        ...[...own, ...above].map((at) => ({
+          name: { type: 'project', dotCodexFolder: join(at, '.codex') },
+          config: {},
+          disabledReason: why(this.layerLevel(c, cwd, at))
+        })),
         { name: { type: 'user', file: '/x/config.toml' }, config: {}, disabledReason: null }
       ]
     })
@@ -108,7 +119,7 @@ export class TrustWorld {
   private startSecond(c: FakeCall): void {
     const cwd = String(c.params.cwd)
     const writes = c.params.sandbox === 'workspace-write'
-    const { project, codex } = this.folder(cwd)
+    const { project, codex, above = [] } = this.folder(cwd)
     const level = this.level(c, cwd)
     const saves = writes && level === null && project !== null
     if (saves) {
@@ -116,7 +127,9 @@ export class TrustWorld {
       const entry = `\n[projects.${JSON.stringify(project)}]\ntrust_level = "trusted"\n`
       writeFileSync(file, readFileSync(file, 'utf8') + entry)
     }
-    const loadedProject = !!codex && (level === 'trusted' || saves) && basename(cwd) !== 'control'
+    const loadedProject =
+      [...(codex ? [cwd] : []), ...above].some((at) => this.layerLevel(c, cwd, at) === 'trusted') &&
+      basename(cwd) !== 'control'
     this.asked.push({ cwd, writes, loadedProject })
     const own = loadedProject ? this.projectAnswer : null
     this.answer(c, {

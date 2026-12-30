@@ -190,6 +190,106 @@ describe('a new session that could write', () => {
     expect(starts()).toBe(0)
   })
 
+  describe('a trusted folder in between, or a trusted worktree, is not the repository', () => {
+    /** A start in `at` of `repo`, below `mid`, whose `.codex` is the only one that counts. */
+    const below = (over: { at?: string; root?: string } = {}) => {
+      const repo = dir('repo')
+      const mid = over.root ?? dir('repo/pkg', '.codex')
+      const cwd = dir(over.at ?? 'repo/pkg/deep')
+      world.folders.set(cwd, { project: repo, above: [mid], root: over.root })
+      return { repo, mid, cwd }
+    }
+    /** No second Codex loaded the settings of the part that is trusted. */
+    const noneLoaded = (): void => expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+
+    it.each(['ask', 'bypass'] as const)(
+      'is not started where the repository is not trusted; the message names it (%s)',
+      async (posture) => {
+        const { repo, mid, cwd } = below()
+        world.list = { [mid]: 'trusted' }
+        const said = await refusal(launch(cwd, { posture }))
+        expect(said).toMatch(RUN_CODEX)
+        expect(said).toContain(repo)
+        expect(said).not.toContain(mid)
+        expect(starts()).toBe(0)
+        noneLoaded()
+        await allGone()
+      }
+    )
+
+    it('is not started where that is a worktree trusted by an entry of its own', async () => {
+      const wt = dir('wt', '.codex')
+      const { repo, cwd } = below({ root: wt, at: 'wt/deep' })
+      world.list = { [wt]: 'trusted' }
+      const said = await refusal(launch(cwd))
+      expect(said).toMatch(RUN_CODEX)
+      expect(said).toContain(repo)
+      expect(said).not.toContain(wt)
+      expect(starts()).toBe(0)
+      noneLoaded()
+    })
+
+    it.each(['ask', 'bypass'] as const)(
+      'is not started where the repository is marked untrusted; the message says so (%s)',
+      async (posture) => {
+        const { repo, mid, cwd } = below()
+        world.list = { [mid]: 'trusted', [repo]: 'untrusted' }
+        const said = await refusal(launch(cwd, { posture }))
+        expect(said).toMatch(/marked/)
+        expect(said).toContain(repo)
+        expect(said).not.toContain(mid)
+        expect(starts()).toBe(0)
+        noneLoaded()
+      }
+    )
+
+    it('is not started where the folder itself is marked untrusted', async () => {
+      const { repo, mid, cwd } = below()
+      world.list = { [mid]: 'trusted', [repo]: 'trusted', [cwd]: 'untrusted' }
+      expect(await refusal(launch(cwd))).toContain(cwd)
+      expect(starts()).toBe(0)
+      noneLoaded()
+    })
+
+    it('with no posture of Harnu’s, the trusted part’s own settings can make it write', async () => {
+      const { repo, mid, cwd } = below()
+      world.list = { [mid]: 'trusted' }
+      await launch(cwd, { posture: undefined })
+      expect(starts()).toBe(1)
+      await adapter.release({ harnuSessionId: 'row-1' })
+      world.settings = { sandbox_mode: 'workspace-write' }
+      expect(await refusal(launch(cwd, { posture: undefined }))).toContain(repo)
+      expect(starts()).toBe(1)
+    })
+
+    it.each<[string, (o: { repo: string; mid: string; cwd: string }) => TrustWorld['list']]>([
+      ['the repository', ({ repo }) => ({ [repo]: 'trusted' })],
+      ['both', ({ repo, mid }) => ({ [repo]: 'trusted', [mid]: 'trusted' })],
+      ['the folder itself', ({ mid, cwd }) => ({ [mid]: 'trusted', [cwd]: 'trusted' })],
+      [
+        'the folder itself, in a repository marked untrusted',
+        ({ repo, mid, cwd }) => ({ [repo]: 'untrusted', [mid]: 'trusted', [cwd]: 'trusted' })
+      ]
+    ])('starts where %s is trusted', async (_, list) => {
+      const at = below()
+      world.list = list(at)
+      await launch(at.cwd)
+      expect(starts()).toBe(1)
+      noneLoaded()
+    })
+
+    it('starts in a worktree of a trusted repository that has settings of its own', async () => {
+      const wt = dir('wt', '.codex')
+      const { repo, cwd } = below({ root: wt, at: 'wt/deep' })
+      world.folders.set(wt, { project: repo, codex: true })
+      world.list = { [repo]: 'trusted' }
+      await launch(wt)
+      await launch(cwd, { harnuSessionId: 'row-2' })
+      expect(starts()).toBe(2)
+      noneLoaded()
+    })
+  })
+
   it.each([
     ['the subfolder', ['pkg'], [null, 'left out']],
     ['the root', ['.'], ['left out', null]],
