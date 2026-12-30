@@ -312,6 +312,9 @@ const data = computed<MemoryPaneData | null>(() =>
   state.value.status === 'ready' ? state.value.data : null
 )
 
+/** Why the project's memory is closed, when it is: nothing of it was read. */
+const closed = computed(() => data.value?.notFollowed ?? null)
+
 /** Content for the active tab (hot/decisions), or `null` when that page is absent. */
 const activePageContent = computed<string | null>(() => {
   const d = data.value
@@ -489,7 +492,7 @@ function reload(): void {
  * otherwise take it away.
  */
 const showImport = computed<boolean>(() => {
-  if (!data.value) return false
+  if (!data.value || closed.value) return false
   if (tab.value === 'timeline' || !data.value.exists) return true
   const phase = imports.peek(paneFolder.value)?.phase
   if (phase && phase !== 'idle') return true
@@ -630,9 +633,27 @@ useFocusRegion(props.pane.id, rootEl, {
       data-testid="memory-body"
       :style="boardShown ? undefined : 'padding: 14px 16px'"
     >
+      <!-- A closed memory says why, and shows nothing of it. -->
+      <div
+        v-if="closed && tab !== 'review'"
+        class="flex h-full flex-col items-center justify-center text-center"
+        style="padding: 24px; gap: 6px"
+        data-testid="memory-closed"
+      >
+        <div class="text-text-2" style="font-size: 12.5px; font-weight: 600">
+          {{ $t('memoryPane.closed.title') }}
+        </div>
+        <div
+          class="break-words text-text-3"
+          style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
+        >
+          {{ $t(`memoryPane.closed.${closed.why}`, { link: closed.link }) }}
+        </div>
+      </div>
+
       <!-- review: what waits also before the repository has memory files -->
       <MemoryReview
-        v-if="tab === 'review'"
+        v-else-if="tab === 'review'"
         :folder="paneFolder"
         :worktree-path="worktreePath"
         :checks="checks"

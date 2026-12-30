@@ -179,6 +179,7 @@ import { registerMemoryImportHandlers } from './memory-import-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
 import { quitMemoryHistory, registerMemoryHistory } from './memory-history'
 import { registerMemoryHistoryHandlers } from './memory-history-ipc'
+import { registerMemoryClosedNotice } from './memory-closed-notice'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
 import {
@@ -1024,6 +1025,8 @@ app.whenReady().then(async () => {
   )
   // The digest engine (registered above) posts its "Session summary failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
+  // One Activity notice for a project whose memory is closed, however many sessions meet it.
+  registerMemoryClosedNotice((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   setMemoryRunnerNoticeBridge(cmdBridge.bridge)
   // T474: terminal lifecycle IPC. After the bridge, so its `renderer:ready` listener runs once
   // the bridge's own has opened the dispatch gate.

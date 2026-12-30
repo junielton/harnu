@@ -105,6 +105,7 @@ import { buildHarnuMcpInstructions } from './instructions'
 import { appLocale } from '../app-locale'
 import { memoryLanguageLine } from '../memory-language'
 import { findMemoryEntry, resolveMemoryLocation } from './memory-store'
+import { MemoryNotFollowedError } from './memory-folder-link'
 import {
   CONFIRM_WINDOW_MS,
   type ConfirmCore,
@@ -1147,7 +1148,13 @@ export async function actuate(
 
   const deadlineFlag = createDeadlineFlag()
   const caller = callerOfCall.getStore()
-  const work = def.handler(args, { ...ctx, deadlineFlag, ...(caller ? { caller } : {}) })
+  // A closed memory is an answer, not a crash: the call is over, so the same one can be made again.
+  const work = def
+    .handler(args, { ...ctx, deadlineFlag, ...(caller ? { caller } : {}) })
+    .catch((err: unknown) => {
+      if (err instanceof MemoryNotFollowedError) return errorResult(err.message)
+      throw err
+    })
   const raced = await withDeadline(
     work,
     TOOL_CALL_DEADLINE_MS,
