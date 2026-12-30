@@ -39,6 +39,12 @@ const K1 = 1.2
 const B = 0.75
 /** A word of the title counts this many times more than one of the body. */
 const TITLE_EXTRA = 4
+/**
+ * A page longer than this many times the average is a very long one: it is weighed whole, or by its
+ * best passage read as a page of its own, whichever earns more. A step, so a page just under it is
+ * weighed whole. Picked, not swept.
+ */
+const LONG_PAGE = 4
 
 /** Signs memory notes are full of that neither form nor folding changes: not worth a look. */
 export const SIGNS_AS_THEY_ARE = '·–—‘’“”•←↑→↓⇒✓✗'
@@ -840,7 +846,12 @@ export interface Outline {
   headings: readonly number[]
 }
 
-export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSearch {
+export function wordSearch(
+  query: string,
+  asking?: ReadonlySet<string>,
+  /** Whether a very long page is weighed by its best passage too ({@link LONG_PAGE}). */
+  { longByPassage = false }: { longByPassage?: boolean } = {}
+): WordSearch {
   const { keys, shown, parts, wholes } = queryWords(query, asking)
   /** The words looked for: those of the query, then the other parts of its capitalized ones. */
   const sought = [...new Set([...keys, ...parts.flatMap((of) => of ?? [])])]
@@ -1113,6 +1124,46 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     }
   }
 
+  const average = (): number => totalLength / pages || 1
+  const normOf = (length: number): number => K1 * (1 - B + (B * length) / average())
+  /** What the word `at`, found `count` times, earns in a page of that norm. */
+  const earns = (at: number, count: number, norm: number): number => {
+    const idf = Math.log(1 + (pages - df[at] + 0.5) / (df[at] + 0.5))
+    return (idf * count * (K1 + 1)) / (count + norm)
+  }
+
+  /**
+   * `atLeast`, or what a passage of the page earns read as a page of its own, when one earns more:
+   * a word counts once for each line of the passage that holds it.
+   */
+  const bestAlone = (scan: Scan, headings: readonly number[], atLeast: number): number => {
+    const { at, mask } = scan.lines
+    const text = linesOf(scan)
+    const last = typeof scan.source === 'string' ? Infinity : linesIn(scan.source)
+    const count = new Array<number>(keys.length)
+    let best = atLeast
+    let next = 0
+    for (let i = 0; i < at.length; i++) {
+      const first = at[i]
+      while (next < headings.length && headings[next] <= first) next++
+      const end = Math.min(first + PASSAGE_LINES, headings[next] ?? Infinity)
+      count.fill(0)
+      for (let j = i; j < at.length && at[j] < end; j++) {
+        for (let word = 0; word < keys.length; word++) if (mask[j] & (1 << word)) count[word]++
+      }
+      const earned = (norm: number): number =>
+        count.reduce((sum, n, word) => (n ? sum + earns(word, n, norm) : sum), 0)
+      // No length earns more than none, so most passages are not measured.
+      if (earned(normOf(0)) <= best) continue
+      let length = 0
+      for (let line = first; line < end && line <= last; line++) {
+        length += (text(line) ?? '').trimEnd().length
+      }
+      best = Math.max(best, earned(normOf(length)))
+    }
+    return best
+  }
+
   const weigh = (scan: Scan, title: string): number => {
     const inTitle = new Array<number>(df.length).fill(0)
     const cased = fold(title)
@@ -1130,13 +1181,11 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
         inTitle[keys.length + at] = countWhole(lower, whole)
       })
     }
-    const norm = K1 * (1 - B + (B * scan.length) / (totalLength / pages || 1))
+    const norm = normOf(scan.length)
     let weight = 0
     scan.count.forEach((count, at) => {
       if (!count) return
-      const tf = count + TITLE_EXTRA * inTitle[at]
-      const idf = Math.log(1 + (pages - df[at] + 0.5) / (df[at] + 0.5))
-      weight += (idf * tf * (K1 + 1)) / (tf + norm)
+      weight += earns(at, count + TITLE_EXTRA * inTitle[at], norm)
     })
     return weight
   }
@@ -1211,7 +1260,12 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       const { title, headings } = scan.outline ?? entryOf(scan.page, textOf(scan))
       const lacks = asWritten ? 0 : keys.length - bestPassage(scan.lines, headings, bits(scan.held))
 
-      return hitOf(scan, lines, weigh(scan, title), {
+      let weight = weigh(scan, title)
+      if (longByPassage && scan.length > LONG_PAGE * average()) {
+        weight = bestAlone(scan, headings, weight)
+      }
+
+      return hitOf(scan, lines, weight, {
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
         ...(lacks ? { lacks } : {}),
