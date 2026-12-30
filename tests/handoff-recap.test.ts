@@ -17,6 +17,19 @@ vi.mock('electron', () => ({
   app: { getPath: () => join(process.env.HOME!, 'user-data'), isPackaged: false },
   ipcMain: { handle: (): void => {} }
 }))
+/** Set: the brief is asked and never answers. It is called once the recap asks. */
+const brief = vi.hoisted(() => ({ silent: null as null | (() => void) }))
+vi.mock('../src/main/handoff-brief', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/main/handoff-brief')>()
+  return {
+    ...actual,
+    briefNamesReads: (at: { cwd: string; sessionId: string }) => {
+      if (!brief.silent) return actual.briefNamesReads(at)
+      brief.silent()
+      return new Promise<boolean>(() => {})
+    }
+  }
+})
 useFakeHome()
 
 const SID = '3f6c1a52-9d40-4b7e-8c11-52aa0d9e7b10'
@@ -28,6 +41,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-30T10:00:05.000Z'))
   repo = mkRealTmp('recap')
+  brief.silent = null
   resetSessionRecordsForTest()
   resetScopedSessionsForTest()
 })
@@ -525,5 +539,25 @@ describe('compactRecap and what surrounds it', () => {
     const out = await recap()
     expect(out).toContain('after')
     expect(out).not.toContain('BRIEF-MARK')
+  })
+
+  it('waits 700 ms for the brief, then names memory_query on its own', async () => {
+    keep([reply('REPLY')])
+    await noteSessionStarted(SID, 'dispatched')
+    // The clock of the reads stands still; only the wait's own timer moves.
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-30T10:00:05.000Z'))
+    const asked = new Promise<void>((resolve) => (brief.silent = resolve))
+
+    let out: string | undefined
+    const running = recap().then((text) => (out = text))
+    await asked
+    await vi.advanceTimersByTimeAsync(699)
+    expect(out).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    await running
+    expect(out).toContain('REPLY')
+    expect(out).toContain('memory_query')
   })
 })
