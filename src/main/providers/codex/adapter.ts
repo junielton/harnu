@@ -23,9 +23,10 @@ import type {
   Posture
 } from '../../../shared/agent-adapter'
 import { providerProbeStore } from '../probe-store'
-import { createBorrowedServer } from './borrowed-server'
+import { createBorrowedServer, createServerLoan, type LoanDeps } from './borrowed-server'
 import { codexBinaryStamp, resolveCodexPath, runCodex } from './cli'
 import { CODEX_TESTED_RANGE } from './contract/contract'
+import { createFolderTrust, type FolderTrust } from './folder-trust'
 import { createCodexListing } from './listing'
 import { codexProbeHome } from './paths'
 import { createCodexProber, type CodexProbeDeps, type ManifestDefaults } from './probe'
@@ -85,6 +86,8 @@ export interface CodexAdapterDeps {
   handoverMs?: number
   /** Makes the sockets' folder, for the operator alone. */
   prepareSocketDir?: (dir: string) => Promise<void>
+  /** Says whether a new session may start in its folder. */
+  trust?: FolderTrust
 }
 
 /** Whoever can connect to a session's socket drives that session, so only the operator can reach it. */
@@ -130,15 +133,17 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
     )
   }
 
-  const borrowed = createBorrowedServer({
+  const loans: LoanDeps = {
     host: () => ctx,
-    bin: binary,
     prepareSocketDir,
     clientVersion: () => app.getVersion(),
     ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
     ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
     ...(deps.reconnectDelaysMs ? { reconnectDelaysMs: deps.reconnectDelaysMs } : {})
-  })
+  }
+  const borrowed = createBorrowedServer({ ...loans, bin: binary })
+  const trust =
+    deps.trust ?? createFolderTrust({ host: () => ctx, bin: binary, lend: createServerLoan(loans) })
   const listing = createCodexListing({ running: () => sessions.ask(), borrow: borrowed.borrow })
 
   /** The binary to run, or a throw that says what is missing, before anything starts. */
@@ -186,6 +191,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
           log: host.log,
           emit: (event) => host.emit(event),
           moveThread: (id) => claim.move(id),
+          mayStart: (question) => trust.check(question),
           clientVersion: app.getVersion(),
           ...(deps.openSocket ? { openSocket: deps.openSocket } : {}),
           ...(deps.requestTimeoutMs !== undefined
@@ -228,11 +234,12 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): AgentAdapter {
       return prober.probe(CODEX_MANIFEST_DEFAULTS)
     },
     async start(context): Promise<void> {
+      trust.clear(context.dataDir)
       ctx = context
     },
     async dispose(): Promise<void> {
       ctx = null
-      await Promise.all([sessions.releaseAll(), borrowed.stop()])
+      await Promise.all([sessions.releaseAll(), borrowed.stop(), trust.stop()])
     },
     launch: (req) => open(req),
     resume: (req) => open(req, { resumeId: req.nativeId }),

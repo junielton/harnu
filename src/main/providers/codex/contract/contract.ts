@@ -77,7 +77,10 @@ const f5 = (what: string): string => `${RPC} (T545 F5): ${what}`
 
 export const CODEX_DECLARED_CLIENT_REQUESTS: readonly DeclaredMethod[] = [
   { method: 'initialize', usedBy: f5('the handshake') },
-  { method: 'config/read', usedBy: f5('the operator’s own instructions, which Harnu’s follow') },
+  {
+    method: 'config/read',
+    usedBy: f5('the operator’s own instructions, which Harnu’s follow, and the folders they trust')
+  },
   { method: 'thread/start', usedBy: f5('a new session') },
   {
     method: 'thread/name/set',
@@ -143,6 +146,7 @@ const RECHECK = 'Run evals/t545-codex/run.sh against the new version.'
 const RECHECK_R =
   'Run evals/t545-codex/run.sh with SCENARIOS=recheck.mjs, then adapter.mjs, against the new version.'
 
+const RECHECK_T = 'Run evals/t545-codex/run.sh with SCENARIOS=trust.mjs against the new version.'
 const RECHECK_L = 'Run evals/t545-codex/run.sh with SCENARIOS=listing.mjs against the new version.'
 
 /** What Harnu relies on that neither the help nor the schema says. */
@@ -280,6 +284,20 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       'A `thread/start` that may write in a folder Codex does not know marks the folder as trusted in `config.toml`, without a question, and uses the config of that project from then on. A read-only one does not.',
     evidence: `${RECHECKED}, L6`,
     recheck: RECHECK_L
+  },
+  {
+    id: 'trust-shows-in-a-start',
+    claim:
+      'A `thread/start` with no sandbox of its own answers with `workspaceWrite` and `on-request` where the config trusts the project, `workspaceWrite` and `untrusted` where it marks it untrusted, and `readOnly` and `on-request` where it says neither. One with `ephemeral: true` that may write saves the same trust entry as any other, and none where there is nothing to trust.',
+    evidence: `${RECHECKED}, T1`,
+    recheck: RECHECK_T
+  },
+  {
+    id: 'trust-shows-in-the-settings',
+    claim:
+      '`config/read` with `includeLayers` has a layer of type `project` for each `.codex` folder that counts for the `cwd`. Its `disabledReason` is null where the project is trusted, else a sentence with the folder to trust. Codex reads `config.toml` again for each request.',
+    evidence: `${RECHECKED}, T1`,
+    recheck: RECHECK_T
   },
   {
     id: 'one-writer',

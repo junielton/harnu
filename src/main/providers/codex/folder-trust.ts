@@ -1,0 +1,344 @@
+/**
+ * Whether the operator trusts a folder, asked of Codex itself (T545 F5, ac-8 and ac-9).
+ *
+ * A `thread/start` that may write in a folder Codex does not know saves the folder as trusted, with no
+ * question, and the settings of that project can run code from then on. Codex has no request that says
+ * whether it trusts a folder. So before such a start a second Codex runs for a moment, in a home of
+ * Harnu's own whose config has only the operator's list of projects, as `config/read` gives it. What
+ * that one makes of the folder is what the operator's would: which repository a worktree belongs to is
+ * Codex's to work out, never Harnu's.
+ *
+ * It rests on what 0.180.0 does and no document says (`contract/contract.ts`, the `trust-shows-*` pins).
+ * So each time it is first asked about a folder nobody trusts, and unless every answer is the expected
+ * one, nothing that writes starts.
+ *
+ * Between the answer and the start are a few milliseconds in which the operator could take the trust
+ * away or replace the folder: that is not seen.
+ */
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { access, realpath, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join } from 'node:path'
+import type { AdapterContext, Posture, ServerSpec } from '../../../shared/agent-adapter'
+import type { CodexAsk } from './listing'
+import type { ServerLoan } from './borrowed-server'
+import { CODEX_PROVIDER_ID } from './provider-id'
+import { CodexRpcError } from './rpc-client'
+import { codexServerSpec, codexSocketDir } from './server-spec'
+
+export interface TrustQuestion {
+  cwd: string
+  posture: Posture | undefined
+  /** `config/read` of the operator's own Codex for this folder. */
+  config(): Promise<unknown>
+}
+
+export interface FolderTrust {
+  /** Resolves when a new session may start here; rejects with what to do, for the operator. */
+  check(question: TrustQuestion): Promise<void>
+  /** Remove what a crash of Harnu left in its data folder. */
+  clear(dataDir: string): void
+  /** End the questions that run. Resolves when their servers and folders are gone. */
+  stop(): Promise<void>
+}
+
+export interface FolderTrustDeps {
+  host(): AdapterContext | null
+  bin(): Promise<string>
+  /** Run `use` against a server that is let go of afterwards, whatever happens. */
+  lend: ServerLoan
+}
+
+const NOT_TRUSTED = (project: string): string =>
+  `Codex CLI does not trust ${project} yet, so Harnu did not start the session. ` +
+  'Open a terminal in that folder, run "codex" once and answer its question, then start the session again.'
+const UNTRUSTED = (project: string): string =>
+  `Codex CLI's settings mark ${project} as untrusted, so Harnu did not start a session that can write there. ` +
+  "To allow it, change that project's trust_level in Codex CLI's config.toml. A read-only session starts as it is."
+const NO_METHOD =
+  'Harnu cannot check which folders are trusted with this Codex CLI, or with the settings this computer has for ' +
+  'every user, so it starts no Codex session that can write. A read-only session starts as it is.'
+const CANNOT_TELL =
+  'Harnu could not find out whether Codex CLI trusts this folder, so it did not start the session. ' +
+  'Try again. A read-only session starts as it is.'
+
+/** An answer nobody has seen before. */
+class Unclear extends Error {
+  override name = 'Unclear'
+}
+const unclear = (): Error => new Unclear('Codex gave an answer Harnu does not know.')
+
+type Table = Record<string, unknown>
+const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The operator's list, by folder. Null: an entry without a level. */
+type TrustList = Record<string, 'trusted' | 'untrusted' | null>
+
+function listIn(answer: unknown): TrustList {
+  const config = isTable(answer) ? answer.config : undefined
+  if (!isTable(config)) throw unclear()
+  const projects = config.projects ?? {}
+  if (!isTable(projects)) throw unclear()
+  return Object.fromEntries(
+    Object.entries(projects).map(([path, entry]) => {
+      const level = isTable(entry) ? (entry.trust_level ?? null) : undefined
+      if (level !== null && level !== 'trusted' && level !== 'untrusted') throw unclear()
+      return [path, level]
+    })
+  )
+}
+
+/** For each `.codex` folder that counts here: why Codex leaves its settings out, or null. */
+function projectLayers(answer: unknown): Array<string | null> {
+  const layers = isTable(answer) ? answer.layers : undefined
+  if (!Array.isArray(layers)) throw unclear()
+  return layers.flatMap((layer: unknown) => {
+    if (!isTable(layer) || !isTable(layer.name)) throw unclear()
+    if (layer.name.type !== 'project') return []
+    const why = layer.disabledReason ?? null
+    if (why !== null && typeof why !== 'string') throw unclear()
+    return [why]
+  })
+}
+
+/**
+ * Whether the session could write: always, only where the operator trusts the folder (Codex's own
+ * default), or never. What is not known to be read-only counts as writing.
+ */
+function writes(posture: Posture | undefined, config: unknown): 'always' | 'if-trusted' | 'never' {
+  if (posture) return posture === 'read-only' ? 'never' : 'always'
+  const own = isTable(config) ? config.config : undefined
+  if (!isTable(own)) throw unclear()
+  const [mode, profile] = [own.sandbox_mode ?? null, own.default_permissions ?? null]
+  if (mode === null && profile === null) return 'if-trusted'
+  const reads =
+    (mode === 'read-only' || mode === null) && (profile === ':read-only' || profile === null)
+  return reads ? 'never' : 'always'
+}
+
+/** TOML's basic strings are JSON's, except that DEL must be escaped too. */
+const tomlString = (s: string): string => JSON.stringify(s).replaceAll('\u007f', '\\u007f')
+
+/**
+ * With an empty home Codex fetches plugins, reads the login shell's profile and opens a connection to
+ * its model as soon as a thread starts. These settings keep it from all three; none bears on trust.
+ */
+const QUIET = `model_provider = "none"
+[model_providers.none]
+name = "none"
+base_url = "http://127.0.0.1:1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+[features]
+plugins = false
+shell_snapshot = false
+`
+
+const configOf = (list: TrustList): string =>
+  QUIET +
+  Object.entries(list)
+    .map(
+      ([path, level]) =>
+        `[projects.${tomlString(path)}]\n${level ? `trust_level = "${level}"\n` : ''}`
+    )
+    .join('')
+
+/** The name of the folder to trust, in Codex's own words for a project it left out. */
+const ADD_TO_TRUST = / add (.+) as a trusted project in /
+
+interface Questions {
+  read(cwd: string): Promise<unknown>
+  says(cwd: string): Promise<'trusted' | 'untrusted' | 'unknown'>
+  saved(cwd: string): Promise<string | null>
+  project(cwd: string): Promise<string | null>
+}
+
+/** The questions, put to a second Codex whose config is the file `write` replaces. */
+function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): Questions {
+  const read = (cwd: string): Promise<unknown> => ask('config/read', { cwd, includeLayers: true })
+
+  /** What a start here would be, with no wish of Harnu's. */
+  async function says(cwd: string): Promise<'trusted' | 'untrusted' | 'unknown'> {
+    const answer = await ask<unknown>('thread/start', { cwd, ephemeral: true })
+    const { sandbox, approvalPolicy } = isTable(answer) ? answer : {}
+    const kind = `${isTable(sandbox) ? String(sandbox.type) : ''} ${String(approvalPolicy)}`
+    if (kind === 'workspaceWrite on-request') return 'trusted'
+    if (kind === 'workspaceWrite untrusted') return 'untrusted'
+    if (kind === 'readOnly on-request') return 'unknown'
+    throw unclear()
+  }
+
+  /** The folder a start that may write saves as trusted, seen by letting this Codex do it. */
+  async function saved(cwd: string): Promise<string | null> {
+    await write({})
+    await ask('thread/start', { cwd, ephemeral: true, sandbox: 'workspace-write' })
+    const paths = Object.keys(listIn(await read(cwd)))
+    if (paths.length > 1) throw unclear()
+    return paths[0] ?? null
+  }
+
+  /**
+   * The folder the operator has to trust for a session in `cwd`, or null when there is nothing to trust.
+   * Where the project has settings of its own no start is tried: it would load them, programs included.
+   */
+  async function project(cwd: string): Promise<string | null> {
+    await write({})
+    const [why] = projectLayers(await read(cwd))
+    if (why === undefined) return saved(cwd)
+    const named = why && ADD_TO_TRUST.exec(why)?.[1]
+    // Running codex in the folder itself asks about the right project too.
+    return named && isAbsolute(named) ? named : cwd
+  }
+
+  return { read, says, saved, project }
+}
+
+/** A `.git` in the folder or above it. */
+async function inRepository(folder: string): Promise<boolean> {
+  for (let at = folder; ; at = dirname(at)) {
+    const here = await access(join(at, '.git')).then(
+      () => true,
+      () => false
+    )
+    if (here || dirname(at) === at) return here
+  }
+}
+
+const FOLDER = /^trust-[0-9a-f]{8}$/
+
+/** Whether this Codex answers as Harnu expects about a folder that nobody trusts. */
+async function expected({ read, says, saved }: Questions, control: string): Promise<boolean> {
+  try {
+    const layers = projectLayers(await read(control))
+    if (layers.length !== 1 || layers[0] === null) return false
+    return (await says(control)) === 'unknown' && (await saved(control)) === control
+  } catch (err) {
+    if (err instanceof Unclear) return false
+    throw err
+  }
+}
+
+/** What stops a start in `cwd` that could write, if anything. `operators`: what their own Codex says. */
+async function verdict(
+  to: Questions,
+  o: { cwd: string; list: TrustList; operators: unknown; always: boolean }
+): Promise<string | undefined> {
+  const { cwd, list } = o
+  const layers = projectLayers(await to.read(cwd))
+  const loaded = layers.filter((why) => why === null).length
+  if (layers.length > 0 && loaded === layers.length) return undefined
+  // Asking on would load the settings of the part that is trusted.
+  if (loaded > 0) throw unclear()
+  const said = await to.says(cwd)
+  if (said === 'trusted') {
+    if (layers.length > 0) throw unclear()
+    return undefined
+  }
+  if (said === 'untrusted') {
+    // The mark on the folder itself counts before the one on its repository.
+    const marked = list[cwd] === 'untrusted' ? cwd : await to.project(cwd)
+    return UNTRUSTED(marked ?? cwd)
+  }
+  // Left to itself Codex starts read-only here.
+  if (!o.always) return undefined
+  // The operator's Codex sees no project where only its own home is; this one, with another home, does.
+  const isCodexHome = layers.length > 0 && projectLayers(o.operators).length === 0
+  if (isCodexHome && !(await inRepository(cwd))) return undefined
+  const project = await to.project(cwd)
+  return project === null ? undefined : NOT_TRUSTED(project)
+}
+
+export function createFolderTrust(deps: FolderTrustDeps): FolderTrust {
+  /** The questions that run, each until its server and its folder are gone. */
+  const running = new Set<{ end: AbortController; gone: Promise<void> }>()
+
+  /** Run `use` against a second Codex that has the operator's list. */
+  async function withSecond<T>(
+    list: TrustList,
+    use: (to: Questions, write: (list: TrustList) => Promise<void>, control: string) => Promise<T>
+  ): Promise<T> {
+    const host = deps.host()
+    if (!host) throw unclear()
+    const bin = await deps.bin()
+    const name = `trust-${randomUUID().slice(0, 8)}`
+    const root = join(codexSocketDir(host.dataDir), name)
+    const [codexHome, home, control] = ['codex', 'home', 'control'].map((d) => join(root, d))
+    const file = join(codexHome, 'config.toml')
+    const write = (l: TrustList): Promise<void> => writeFile(file, configOf(l))
+    const end = new AbortController()
+    const spec = (socketPath: string): ServerSpec => {
+      const key = `${CODEX_PROVIDER_ID}:${name}`
+      const base = codexServerSpec({ bin, key, cwd: home, socketPath })
+      const env = { HOME: home, CODEX_HOME: codexHome }
+      return { ...base, process: { ...base.process, env }, ownEnv: true }
+    }
+    // In one go with the loan, which removes them: `control` looks like a project with settings.
+    try {
+      for (const dir of [codexHome, home, join(control, '.git'), join(control, '.codex')]) {
+        mkdirSync(dir, { recursive: true, mode: 0o700 })
+      }
+      writeFileSync(file, configOf(list), { mode: 0o600 })
+    } catch (err) {
+      rmSync(root, { recursive: true, force: true })
+      throw err
+    }
+    const loan = deps.lend({ host, holder: 'trust', spec, signal: end.signal }, async (ask) =>
+      use(questionsTo(ask, write), write, await realpath(control))
+    )
+    const one = {
+      end,
+      gone: loan.gone.then(() => {
+        // In one go: when Harnu quits, nothing later may run.
+        rmSync(root, { recursive: true, force: true })
+        running.delete(one)
+      })
+    }
+    running.add(one)
+    return loan.answer
+  }
+
+  async function check({ cwd, posture, config }: TrustQuestion): Promise<string | undefined> {
+    if (posture === 'read-only') return undefined
+    const operators = await config()
+    const how = writes(posture, operators)
+    if (how === 'never') return undefined
+    const list = listIn(operators)
+    const folder = await realpath(cwd)
+    const stop = await withSecond(list, async (to, write, control) => {
+      if (!(await expected(to, control))) return NO_METHOD
+      await write(list)
+      return verdict(to, { cwd: folder, list, operators, always: how === 'always' })
+    })
+    if (stop === undefined && (await realpath(cwd)) !== folder) throw unclear()
+    return stop
+  }
+
+  return {
+    async check(question) {
+      const stop = await check(question).catch((err: unknown) => {
+        // Its message can name the operator's folders or quote their config.
+        const what = err instanceof CodexRpcError ? err.code : (err as Error).name
+        deps.host()?.log.warn(`[codex] could not tell whether a folder is trusted (${what})`)
+        return CANNOT_TELL
+      })
+      if (stop !== undefined) throw new Error(stop)
+    },
+    clear(dataDir) {
+      const parent = codexSocketDir(dataDir)
+      let names: string[] = []
+      try {
+        names = readdirSync(parent)
+      } catch {
+        return // no session ran here yet
+      }
+      for (const name of names.filter((n) => FOLDER.test(n))) {
+        rmSync(join(parent, name), { recursive: true, force: true })
+      }
+    },
+    async stop() {
+      for (const { end } of running) end.abort()
+      await Promise.all([...running].map((r) => r.gone))
+    }
+  }
+}
