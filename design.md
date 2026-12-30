@@ -9520,6 +9520,10 @@ global, "Inherit" on folder/session). The cascade is **global → folder → ses
 (merge `global ⊕ folder ⊕ session`, the rightmost layer wins when set;
 boolean `false` explicitly turns off an earlier layer's `true`).
 
+**No client info.** When the client list failed, or answered without this client, the form shows
+`clientLaunch.unavailable` in `text-warning` in place of its intro line, and no sections. Nothing shows while the
+list is still loading.
+
 **Merge semantics — scalar replaces, additive accumulates.** Most fields
 are **scalar**: the lowest layer that sets the value wins (model, effort,
 permission-mode, `--system-prompt`, boolean flags…). But fields with **additive**

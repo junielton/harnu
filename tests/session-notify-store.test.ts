@@ -73,6 +73,34 @@ describe('applyTaskState → notification wiring', () => {
     expect(store.allSessions.find((s) => s.sessionId === 's1')?.taskState).toBe('needs-input')
   })
 
+  it('a call held for approval notifies once, unless the session already waits (review of #528)', async () => {
+    const store = useSessionsStore()
+    await store.reloadModel()
+    const wire = (requestId: string) => ({
+      requestId,
+      sessionId: 's1',
+      provider: 'copilot',
+      cwd: '/repos/alpha',
+      toolName: 'bash',
+      toolInput: { command: 'ls' },
+      summary: 'bash(ls)',
+      createdAtMs: 1,
+      deadlineMs: 2
+    })
+    store.applyTaskState('s1', 'working')
+    // Re-read after a reload: shown, not announced again.
+    store.addPendingApproval(wire('r0'))
+    expect(notify).not.toHaveBeenCalled()
+    store.announceApproval(wire('r1'))
+    store.announceApproval(wire('r1'))
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify.mock.calls[0][0].sessionId).toBe('s1')
+    store.applyTaskState('s1', 'needs-input')
+    notify.mockClear()
+    store.announceApproval(wire('r2'))
+    expect(notify).not.toHaveBeenCalled()
+  })
+
   it('reloadModel preserves runtime taskState for a real session (no reset, no re-notify)', async () => {
     const store = useSessionsStore()
     await store.reloadModel()

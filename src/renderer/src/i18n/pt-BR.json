@@ -6410,6 +6410,7 @@
     "chooseClient": "Opções para",
     "globalIntro": "Flags padrão passadas ao {client} quando uma sessão inicia. Vale só para sessões novas.",
     "unsetPlaceholder": "Padrão do {client}",
+    "unavailable": "Não foi possível carregar as configurações deste cliente. Reinicie o Harnu para tentar de novo.",
     "sections": {
       "model": "Modelo e esforço",
       "context": "Contexto",

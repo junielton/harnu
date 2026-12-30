@@ -91,6 +91,28 @@ afterEach(() => {
 })
 
 describe('ClientLaunchForm', () => {
+  it('says so when the client list failed, and not while it loads (review of #528)', async () => {
+    let fail!: (e: Error) => void
+    ;(globalThis as unknown as { window: Window }).window.api = {
+      clientsList: vi.fn(() => new Promise((_ok, no) => (fail = no))),
+      onClientsChanged: vi.fn().mockReturnValue(() => {}),
+      claudeConfigGetGlobal: vi.fn().mockResolvedValue({}),
+      claudeConfigListEndpoints: vi.fn().mockResolvedValue([])
+    } as unknown as Window['api']
+    const loading = useClientsStore().load()
+    const w = mount(ClientLaunchForm, {
+      global: { plugins: [i18n] },
+      props: { provider: 'fake', modelValue: {}, scope: 'global' }
+    })
+    wrappers.push(w)
+    await flushPromises()
+    expect(w.text()).not.toContain(en.clientLaunch.unavailable)
+    fail(new Error('gone'))
+    await loading
+    await flushPromises()
+    expect(w.text()).toContain(en.clientLaunch.unavailable)
+  })
+
   it("renders a client's declared rows, with no endpoint picker when it takes none", async () => {
     const w = await render(fakeInfo())
     const text = w.text()

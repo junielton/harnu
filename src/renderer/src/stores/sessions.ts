@@ -1262,6 +1262,17 @@ export const useSessionsStore = defineStore('sessions', () => {
     queueAddApproval(wire)
     markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
   }
+  /**
+   * A request that just arrived (never one re-read after a reload). The hook that holds a call reports
+   * no `needs-input`, so nothing else would tell the operator before the short window closes: it is the
+   * same edge, under the same preferences (review of #528).
+   */
+  function announceApproval(wire: PendingApprovalWire): void {
+    const known = pendingApprovals.value.has(wire.requestId)
+    addPendingApproval(wire)
+    const s = findSessionById(wire.sessionId)
+    if (!known && s && s.taskState !== 'needs-input') maybeNotify(s, 'working', 'needs-input')
+  }
   function removePendingApproval(requestId: string): void {
     const held = pendingApprovals.value.get(requestId)
     queueRemoveApproval(requestId)
@@ -7390,7 +7401,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
     // Approval Inbox (T545 stp-18): a client's held tool call streams in; an answered, timed-out or
     // cancelled one streams its removal. Re-hydrate so a renderer reload keeps the live ones.
-    cleanupFns.push(window.api.onApprovalPending((wire) => addPendingApproval(wire)))
+    cleanupFns.push(window.api.onApprovalPending(announceApproval))
     cleanupFns.push(
       window.api.onApprovalResolved(({ requestId }) => removePendingApproval(requestId))
     )
@@ -7834,6 +7845,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     pendingApprovalList,
     pendingApprovalCount,
     addPendingApproval,
+    announceApproval,
     removePendingApproval,
     resolveApproval,
     parkedConfirms,

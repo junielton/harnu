@@ -6410,6 +6410,7 @@
     "chooseClient": "Options for",
     "globalIntro": "Default flags passed to {client} when a session starts. Applies to new sessions only.",
     "unsetPlaceholder": "{client} default",
+    "unavailable": "Couldn't load this client's settings. Restart Harnu to try again.",
     "sections": {
       "model": "Model & effort",
       "context": "Context",

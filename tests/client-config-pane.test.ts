@@ -75,6 +75,25 @@ describe('the config tab follows the client', () => {
     expect(api.clientSettingsRead).not.toHaveBeenCalled()
   })
 
+  it('a file with only a status line backup key shows no managed note (review of #528)', async () => {
+    const pane = async (settings: Record<string, unknown>): Promise<string> => {
+      stubApi([claudeClientInfoForTests()])
+      api.claudeSettingsRead.mockResolvedValue({
+        path: '/s',
+        settings,
+        exists: true,
+        corrupt: false
+      })
+      await useClientsStore().load()
+      const w = mount(ClaudeConfigPane, { global: { plugins: [i18n] } })
+      wrappers.push(w)
+      await flushPromises()
+      return w.text()
+    }
+    expect(await pane({ statusLine_harnu: {} })).not.toContain(en.claudeConfig.managedNote)
+    expect(await pane({ hooks: {} })).toContain(en.claudeConfig.managedNote)
+  })
+
   it("with two, Copilot's chip shows its own rows and keeps hooks read-only", async () => {
     const w = await mountPane([claudeClientInfoForTests(), copilotClientInfoForTests()])
     expect(chips(w).map((c) => c.text())).toEqual(['Claude Code', 'Copilot CLI Experimental'])

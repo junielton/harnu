@@ -217,7 +217,11 @@ const unknownKeys = computed<string[]>(() => {
   const known = knownTopLevelKeys(descriptor.value)
   return Object.keys(settings.value).filter((k) => !known.has(k) && uncoveredValue(k) !== undefined)
 })
-const hasManaged = computed(() => descriptor.value.ownedKeys.some((k) => k in settings.value))
+// The keys the note names. `ownedKeys` also lists the status line's backup keys, which show nothing.
+const MANAGED_KEYS = ['hooks', 'statusLine']
+const hasManaged = computed(() =>
+  descriptor.value.ownedKeys.some((k) => MANAGED_KEYS.includes(k) && k in settings.value)
+)
 function rawValue(key: string): string {
   return JSON.stringify(uncoveredValue(key), null, 2)
 }

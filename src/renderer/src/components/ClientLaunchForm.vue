@@ -55,6 +55,10 @@ onMounted(() => void boot.init())
 
 const isDefaultClient = computed(() => props.provider === DEFAULT_SESSION_PROVIDER)
 const clientName = computed(() => clients.infoFor(props.provider)?.displayName ?? props.provider)
+/** The list answered without this client, or did not answer: say so instead of an empty form. */
+const unavailable = computed(
+  () => !clients.infoFor(props.provider)?.settings && (clients.loaded || clients.failed)
+)
 const catalog = computed(() => clients.infoFor(props.provider)?.settings?.launch ?? null)
 const SECTIONS = computed<LaunchSection[]>(() => {
   const settings = clients.infoFor(props.provider)?.settings
@@ -264,8 +268,11 @@ const eyebrowText = (k: string): string =>
 <template>
   <div>
     <!-- "applies to new sessions" note -->
-    <p class="text-text-3" style="font-size: 11px; line-height: 1.5; margin-bottom: 14px">
-      {{ introText }}
+    <p
+      :class="unavailable ? 'text-warning' : 'text-text-3'"
+      style="font-size: 11px; line-height: 1.5; margin-bottom: 14px"
+    >
+      {{ unavailable ? t('clientLaunch.unavailable') : introText }}
     </p>
 
     <!-- Provider (custom Anthropic-compatible endpoint) -->

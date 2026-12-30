@@ -17,6 +17,8 @@ import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
 export const useClientsStore = defineStore('clients', () => {
   const infos = ref<ClientInfo[]>([])
   const loaded = ref(false)
+  /** The last read of the list failed, so what a client offers may be missing. */
+  const failed = ref(false)
   let unsubscribe: (() => void) | null = null
 
   /** The gates per provider, recomputed only when the list changes. */
@@ -71,10 +73,12 @@ export const useClientsStore = defineStore('clients', () => {
     try {
       const list = await window.api.clientsList()
       // A main process that predates the list (an HMR-staggered reload) answers nothing usable.
+      failed.value = !Array.isArray(list)
       if (!Array.isArray(list)) return
       infos.value = list
       loaded.value = true
     } catch (err) {
+      failed.value = true
       console.error('[clients] list failed', err)
     }
   }
@@ -103,6 +107,7 @@ export const useClientsStore = defineStore('clients', () => {
   return {
     infos,
     loaded,
+    failed,
     enabledClients,
     pendingRestart,
     load,
