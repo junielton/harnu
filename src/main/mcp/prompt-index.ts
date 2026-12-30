@@ -35,8 +35,10 @@ import {
   quotePrompt,
   searchPrompts,
   serializeIndex,
+  stillHeld,
   withKept,
   type IndexedSession,
+  type Prompt,
   type PromptAnswer,
   type PromptHit,
   type SessionRead
@@ -80,14 +82,14 @@ export interface PromptIndex {
   refreshFolder(folder: string): Promise<void>
   search(checkout: string, query: string, opts?: PromptSearchOptions): Promise<PromptAnswer>
   /**
-   * How many sessions of this repository are answered only from what was kept of them. Rejects
-   * when the index or the switch cannot be read.
+   * How many sessions of this repository have text that only the index still holds: their
+   * transcript is gone, or no longer holds it. Rejects when the index or the switch cannot be read.
    */
   keptSessions(checkout: string): Promise<number>
   /**
-   * Erases what is kept of this repository's transcripts that are gone, and resolves with how many
-   * sessions that was: null when a file did not parse, and so could not be counted. Rejects when
-   * nothing could be written; it is then as it was.
+   * Erases that text, and resolves with how many sessions had some: null when a file did not parse
+   * or a transcript could not be read, whose record stays as it is. Rejects when nothing could be
+   * written; it is then as it was.
    */
   forget(checkout: string): Promise<number | null>
   /** Resolves once no build is waiting or running. */
@@ -409,6 +411,14 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     return disk
   }
 
+  /** Whether both files are still as `disk` read them. */
+  async function unchanged(checkout: string, disk: Disk): Promise<boolean> {
+    for (const [i, name] of [keptName(checkout), legacyName(checkout)].entries()) {
+      if ((await readIfThere(join(deps.dir(), name))) !== disk.texts[i]) return false
+    }
+    return true
+  }
+
   /** Runs `work` while no other writer, of this or of another Harnu, touches that repository. */
   async function locked<T>(hash: string, work: () => Promise<T>): Promise<T> {
     await fs.mkdir(deps.dir(), { recursive: true, mode: 0o700 })
@@ -483,10 +493,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       const text = await serializeIndex(checkout, next, pause)
       if (closed) return
       const written = await locked(hashOf(checkout), async () => {
-        const names = [keptName(checkout), legacyName(checkout)]
-        for (const [i, name] of names.entries()) {
-          if ((await readIfThere(join(deps.dir(), name))) !== disk.texts[i]) return false
-        }
+        if (!(await unchanged(checkout, disk))) return false
         for (const name of disk.broken) {
           const path = join(deps.dir(), name)
           await fs.rename(path, `${path}.${randomUUID()}.aside`)
@@ -619,15 +626,68 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     if (whole) visited = stamp
   }
 
-  /** Every record of this repository that only the index still holds, and the switch allows. */
+  /** The prompts these transcripts hold now; null when one of them cannot be read. */
+  async function promptsIn(paths: readonly string[]): Promise<Prompt[] | null> {
+    const held: Prompt[] = []
+    for (const path of paths) {
+      const read: SessionRead = { prompts: [], firstAt: null, lastAt: null }
+      const offset = await readTranscriptLines(path, 0, (lines) => {
+        foldPromptLines(lines, read)
+      })
+      if (offset === null) return null
+      held.push(...endRead(read).prompts)
+    }
+    return held
+  }
+
+  /**
+   * Takes what only the index holds out of the records: `left` is them without it, `only` those
+   * that had some. `unread` says a transcript could not be read, and its record is left whole.
+   */
+  async function apart(
+    records: Iterable<IndexedSession>,
+    listed: readonly PromptSession[]
+  ): Promise<{ left: IndexedSession[]; only: IndexedSession[]; unread: boolean }> {
+    const paths = new Map<string, string[]>()
+    for (const s of listed) {
+      paths.set(s.sessionId, [...(paths.get(s.sessionId) ?? []), s.transcriptPath])
+    }
+    const left: IndexedSession[] = []
+    const only: IndexedSession[] = []
+    let unread = false
+    for (const record of records) {
+      await pause()
+      if (closed) throw new Error('the index is closed')
+      const present: string[] = []
+      for (const path of new Set([record.path, ...(paths.get(record.sessionId) ?? [])])) {
+        if (!(await gone(path))) present.push(path)
+      }
+      if (!present.length) {
+        if (record.prompts.length) only.push(record)
+        continue
+      }
+      // Built from the one transcript there is, as it is now, and holding no more than it: nothing
+      // to read. A record that does hold more has no offset.
+      const stat = present.length === 1 && record.offset ? await statOrNull(record.path) : null
+      const asBuilt =
+        present[0] === record.path && stat?.size === record.size && stat.mtimeMs === record.mtimeMs
+      const held = asBuilt || !record.prompts.length ? undefined : await promptsIn(present)
+      if (held === null) unread = true
+      const rest = held ? stillHeld(record, held) : null
+      if (rest?.only) only.push(record)
+      left.push(rest && rest.left !== record ? fromStart(rest.left) : record)
+    }
+    return { left, only, unread }
+  }
+
+  /** Every record of this repository with text only the index holds, that the switch allows. */
   async function keptSessions(checkout: string): Promise<number> {
     if (!digestTargetAllowed(checkout, homedir())) return 0
     await refusal(checkout, checkout, null)
     const disk = await load(checkout)
     if (disk.newer) throw new Error('written by a newer Harnu')
     let count = 0
-    for (const s of disk.records.values()) {
-      if (!s.prompts.length || !(await gone(s.path))) continue
+    for (const s of (await apart(disk.records.values(), await deps.sessions())).only) {
       if (!(await refusalOf(s.folder, checkout, s.lastAt))) count++
     }
     return count
@@ -636,33 +696,40 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   async function erase(checkout: string): Promise<number | null> {
     if (closed) throw new Error('the index is closed')
     if (!digestTargetAllowed(checkout, homedir())) return 0
-    return locked(hashOf(checkout), async () => {
+    const listed = await deps.sessions()
+    for (let tries = 0; tries < WRITE_TRIES; tries++) {
+      // Transcripts are read before the lock is taken: it is held for one read and one write.
       const disk = await load(checkout)
       if (disk.newer) throw new Error('written by a newer Harnu')
-      const left: IndexedSession[] = []
-      let count = 0
-      for (const s of disk.records.values()) {
-        if (!(await gone(s.path))) left.push(s)
-        else if (s.prompts.length) count++
-      }
-      if (disk.texts.some((text) => text !== null)) {
-        const text = await serializeIndex(checkout, left, pause)
-        const file = join(deps.dir(), keptName(checkout))
-        if (disk.texts[1] === null) await atomicWriteFile(file, text, 0o600)
-        else {
-          // Through the old file's name and then over the other one: stopped anywhere, no file
-          // still holds what another has already lost.
-          const legacy = join(deps.dir(), legacyName(checkout))
-          await atomicWriteFile(legacy, text, 0o600)
-          await fs.rename(legacy, file)
+      const { left, only, unread } = await apart(disk.records.values(), listed)
+      const text = disk.texts.some((t) => t !== null)
+        ? await serializeIndex(checkout, left, pause)
+        : null
+      const done = await locked(hashOf(checkout), async () => {
+        if (!(await unchanged(checkout, disk))) return false
+        if (text !== null) {
+          const file = join(deps.dir(), keptName(checkout))
+          if (disk.texts[1] === null) await atomicWriteFile(file, text, 0o600)
+          else {
+            // Through the old file's name and then over the other one: stopped anywhere, no file
+            // still holds what another has already lost.
+            const legacy = join(deps.dir(), legacyName(checkout))
+            await atomicWriteFile(legacy, text, 0o600)
+            await fs.rename(legacy, file)
+          }
         }
-      }
-      // A copy left by a crash or set aside may hold the same text.
-      for (const name of await filesOf(hashOf(checkout))) {
-        if (/\.(tmp|aside)$/.test(name)) await fs.rm(join(deps.dir(), name), { force: true })
-      }
-      return disk.broken.length ? null : count
-    })
+        // A copy left by a crash or set aside may hold the same text.
+        for (const name of await filesOf(hashOf(checkout))) {
+          if (/\.(tmp|aside)$/.test(name)) await fs.rm(join(deps.dir(), name), { force: true })
+        }
+        return true
+      })
+      if (!done) continue
+      // A further transcript of a session is read again: what it gave may be out now.
+      copiesRead.clear()
+      return disk.broken.length || unread ? null : only.length
+    }
+    throw new Error('the index keeps changing')
   }
 
   // ---- One build at a time -------------------------------------------------------
