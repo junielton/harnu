@@ -931,3 +931,158 @@ describe('what a fault would let through', () => {
     expect((await records())[0].output).toBe('')
   })
 })
+
+// ---- The second look, at 9a519da8e ---------------------------------------------
+
+describe('a listed name whose role is not known', () => {
+  const bash = (c: string): string =>
+    execFileSync('bash', ['-c', c], { cwd: repo, encoding: 'utf8' })
+
+  it.each([
+    'bash <<< "cat ledger.txt"',
+    'echo "cat ledger.txt" | bash',
+    "echo 'cat ledger.txt' | sh",
+    "script -qc 'cat ledger.txt' /dev/null",
+    "env -S 'cat ledger.txt'",
+    "git show HEAD:$'ledger.txt'",
+    "git show HEAD:$'my files/a.txt'"
+  ])('keeps no text of %s', async (command) => {
+    await listIn(repo, 'ledger.txt\nmy files/\n')
+    await write(path.join(repo, 'ledger.txt'), 'owner: quokka\n')
+    await write(path.join(repo, 'my files', 'a.txt'), 'owner: quokka\n')
+    git(repo, 'add', '-f', 'ledger.txt', 'my files/a.txt')
+    git(repo, 'commit', '-q', '-m', 'add')
+    await session(repo, ran('q1', command, bash(command)))
+    await recorded()
+    expect(await commandLog()).not.toContain('quokka')
+  })
+
+  const rules = (): ReturnType<typeof createCaptureIgnore> => rulesFor('ledger.txt\n*.csv\n')
+
+  it('leaves out a quoted text handed to a shell or to a reader of files', () => {
+    for (const command of [
+      'concurrently "cat ledger.txt" "npm start"',
+      'printf "cat ledger.txt\\n" | ssh host',
+      "env -S 'git show HEAD:ledger.txt'",
+      'bash <<< "git show HEAD:ledger.txt"',
+      'echo "git show HEAD:ledger.txt" | sh',
+      'script -qc "git show HEAD:ledger.txt" /dev/null',
+      'powershell -c "Get-Content ledger.txt"'
+    ]) {
+      expect(rules().command(command, ROOT), command).toBe('out')
+    }
+  })
+
+  it('keeps the command and not its output for any other quoted text', () => {
+    for (const command of [
+      'concurrently "git show HEAD:ledger.txt"',
+      'psql -c "\\copy t from people.csv csv"',
+      'git commit -m "drop ledger.txt"',
+      'docker run -e "ENV_FILE=ledger.txt now" img',
+      'psql <<EOF\n\\copy t from people.csv\nEOF'
+    ]) {
+      expect(rules().command(command, ROOT), command).toBe('no-output')
+    }
+    expect(rules().command('git commit -m "fix the loader"', ROOT)).toBe('keep')
+  })
+
+  it('reads $-quotes as the word they stand for', () => {
+    for (const command of [
+      "cat $'ledger\\x2etxt'",
+      "tool $'ledger.txt'",
+      'tool $"ledger.txt"',
+      "grep 'x$' src/a.ts && cat $'ledger.txt'",
+      "cat <<EOF\ndon't\nEOF\ngit show HEAD:$'ledger.txt'"
+    ]) {
+      expect(rules().command(command, ROOT), command).toBe('out')
+    }
+    expect(rules().command("cat $'src/app.ts'", ROOT)).toBe('keep')
+  })
+
+  it('keeps no output of a git reader handed a variable', () => {
+    for (const command of ['git blame -- "$F"', 'git show "$SHA"', 'git log -p $RANGE']) {
+      expect(rules().command(command, ROOT), command).toBe('no-output')
+    }
+    expect(rules().command('git commit -m "$MESSAGE"', ROOT)).toBe('keep')
+  })
+})
+
+describe('a listed name in an output', () => {
+  const shown = (
+    rules: ReturnType<typeof createCaptureIgnore>,
+    command: string,
+    output: string
+  ): boolean => rules.shows(output, output, command, ROOT)
+  const nothing = { isDir: (): boolean => false }
+
+  it('is searched as text, whatever the shape of the line', () => {
+    const rules = rulesFor('my vault/\ncaf\u00e9/\n', nothing)
+    for (const [command, output] of [
+      ['git diff --numstat HEAD', '4\t0\tmy vault/keys.txt'],
+      ['git ls-files -s', '100644 6bb90df9 0\tmy vault/keys.txt'],
+      ['git ls-tree -r HEAD', '100644 blob 6bb90df9\tmy vault/keys.txt'],
+      ['git ls-tree -r HEAD', '100644 blob 8748de96\t"caf\\303\\251/menu.txt"'],
+      ['git log --name-status -1', 'commit 16\nAuthor: t\n\n    side\n\nM\tmy vault/keys.txt'],
+      [
+        'git merge side',
+        'Auto-merging my vault/keys.txt\nCONFLICT (content): Merge conflict in my vault/keys.txt'
+      ],
+      ['git commit -m moved', '[main 5c] moved\n rename my vault/move.txt => moved.txt (100%)']
+    ]) {
+      expect(shown(rules, command, output), output).toBe(true)
+    }
+    expect(shown(rules, 'git status', 'not my vaulted key.txt')).toBe(false)
+  })
+
+  it('drops the output of git when one line cannot be read and a wildcard line is hard', () => {
+    const rules = rulesFor('q3 *.txt\n', nothing)
+    expect(shown(rules, 'git show --summary HEAD', ' M a.ts\n create mode 100644 q3 a.txt')).toBe(
+      true
+    )
+    expect(shown(rules, 'ls', 'a.ts\nb.ts')).toBe(false)
+    expect(shown(rules, 'npm test', 'two words')).toBe(false)
+  })
+
+  it('counts a bare word or a wildcard only where a path stands', () => {
+    const rules = rulesFor('data\nnotes\n*.log\n', nothing)
+    for (const [command, output] of [
+      ['npm test', '  \u2713 loads data (2 ms)\n  \u2713 saves notes'],
+      ['npm test', 'Tests 4 passed, no data'],
+      ['npm test', 'stdout | a.test.ts\nconsole.log'],
+      ['curl -s http://localhost/api', '{\n  "data": [1,2]\n}'],
+      ['git log --oneline -3', 'a1 fix: data loading\nb2 docs: release notes'],
+      ['gh pr view 12', 'title: add notes\nstate: OPEN'],
+      ['cat conf.yml', 'data:\n  notes: none'],
+      ['npm test', "TypeError: Cannot read properties of undefined (reading 'data')"]
+    ]) {
+      expect(shown(rules, command, output), output).toBe(false)
+    }
+    for (const [command, output] of [
+      ['ls', 'data\nsrc'],
+      ['git ls-files', 'data'],
+      ['git diff --name-only', 'app.log'],
+      ['find .', './data/x'],
+      ['git status --short', ' M data'],
+      ['grep -rn x .', 'data:3: x'],
+      ['grep -r x .', 'notes:some x'],
+      ['git diff', 'diff --git a/data b/data'],
+      ['npm test', 'saved to out/app.log']
+    ]) {
+      expect(shown(rules, command, output), output).toBe(true)
+    }
+  })
+
+  it('reads a long run of blanks in time that grows with its length', () => {
+    const rules = rulesFor('data\nmy vault/\n*.log\n', nothing)
+    const timed = (length: number): number => {
+      const line = `diff --stat\n ${' '.repeat(length)}x`
+      const from = performance.now()
+      shown(rules, 'git diff --stat', line)
+      return performance.now() - from
+    }
+    const small = timed(10_000)
+    const large = timed(100_000)
+    expect(rules.steps()).toBeGreaterThan(1_000)
+    expect(large).toBeLessThan(Math.max(500, small * 40))
+  })
+})
