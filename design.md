@@ -6983,11 +6983,15 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   help, **Try again**. It lists the pages left with their reason and, per page of entries, how many came back ("12
   decisions came back"); over three other pages fold under **Pages ({count})**. No toast. Leaving the view, or looking
   at another memory, drops it.
-- **Foot:** **Save backup…**, **Restore from backup…** and **Clear history…**, acting on the list's scope, in the
-  foot anatomy (buttons only, wrapping at 320px). Clear history is `aria-disabled` while the folder is missing or
-  anything is held, its tooltip "You can't clear it while pages
-  are missing or cut short: history has the only copy of their text."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost and that a saved backup still holds
-  it, with a destructive **Clear history**.
+- **Foot:** **Save backup…**, **Restore from backup…** and **Clear history…** (`MemoryBackupFoot.vue`), acting on the
+  list's scope, in the foot anatomy (buttons only, right-aligned, wrapping at 320px), under the result of the last one
+  and above the import strip. While one runs, its label says so ("Saving backup…") in a width that does not change and
+  all three are `aria-disabled`. **Save backup…** has a tooltip: the file holds every kept version, so a secret removed
+  from a page is still in it. A closed file dialog says nothing. **Restore from backup…** of a file from another memory
+  asks first, with the pages that would come back. Clear history is `aria-disabled` while the folder is missing or
+  anything is held, its tooltip "You can't clear it while pages are missing or cut short: history has the only copy of
+  their text."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost (how many versions, since when)
+  and that a saved backup still holds it, with a destructive (`danger`) **Clear history**.
 - **Empty and off:** "No changes recorded yet."; "Loading history…"; "Couldn't read the history."; without `git`,
   one line, "History is off: git is not installed on this computer.", with no list and no foot.
 
@@ -6999,7 +7003,9 @@ memory yet still shows the empty state, never an error. With digests off for the
 summaries are off for this folder, so nothing is being written." with a primary **Turn on**, which stays with the
 failure sentence when a press left something off. While the history holds
 pages back (`held`, the list Restore memory brings back), it is "The history holds 42 pages, last saved yesterday at
-18:02." with a primary **Restore memory** and **Restore from backup…**; this wins over the digests-off body. With
+18:02." with a primary **Restore memory** and **Restore from backup…**; this wins over the digests-off body. Every
+other empty pane offers **Restore from backup…** alone under its body, with or without a history, unless history is off
+(no `git`): a new computer is where a backup is loaded. With
 nothing held but a page removed and still gone (board cards and `index.md` apart), one line, "The history has pages
 that were removed.", with **Open history**, stands above the body. Today's empty sessions list (S2's digest doesn't run
 yet) falls to `memoryPane.timelineEmpty`.
