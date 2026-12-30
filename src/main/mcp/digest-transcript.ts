@@ -65,14 +65,23 @@ export const GIT_WINDOW_BEFORE_MS = 2_000
 /** And closes this long after its result line. */
 export const GIT_WINDOW_AFTER_MS = 5_000
 
-const GIT_MUTATING = /\bgit\b[^\n]*\b(commit|merge|rebase|cherry-pick|revert|am|pull)\b/
+// `git merge-base` and its `merge-*` kin only read: no commit comes out of them.
+const GIT_MUTATING = /\bgit\b[^\n]*\b(commit|merge|rebase|cherry-pick|revert|am|pull)\b(?!-)/
 const INLINE_CODE = /`+[^`]*`+/g
 /**
  * The spec's question pattern. {@link questionMatches} computes the same matches in linear time
  * (the regex backtracks quadratically on a long run with no terminator); a test pins the two equal.
  */
 export const QUESTION = /[^.!?\n]*\?(?=\s|$)/g
-export const NOT_A_TURN = ['<local-command-', '<command-', '[Request interrupted']
+export const NOT_A_TURN = [
+  '<local-command-',
+  '<command-',
+  // A `!` line and what it printed: run by the operator, not said to the model.
+  '<bash-input',
+  '<bash-stdout',
+  '<bash-stderr',
+  '[Request interrupted'
+]
 const FENCE = /^\s*(```|~~~)/
 
 // ---- Small helpers -----------------------------------------------------------
