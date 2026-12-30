@@ -552,6 +552,29 @@ describe('what is kept is counted', () => {
     expect(cuts.count).toBe(0)
   })
 
+  it('does not drop another memory to make room for pages it passes over', async () => {
+    const dir = await tmp()
+    const other = await tmp()
+    await write(dir, linked(40, 30))
+    await write(other, linked(10, 1))
+    settle()
+    await queryMemory(dir, 'needle')
+    const [whole] = pageCacheContents()
+    const oneBytes = Math.round(whole.bytes / 2)
+    releasePageCache()
+    configurePageCache({ oneBytes })
+    await queryMemory(dir, 'needle')
+    await queryMemory(other, 'needle')
+    const [first, second] = pageCacheContents()
+
+    // Room for both as they are kept, and not for the pages the first one passes over too.
+    configurePageCache({ oneBytes, maxBytes: first.bytes + second.bytes + 1000 })
+    cuts.count = 0
+    for (const each of [dir, other, dir, other]) await queryMemory(each, 'needle')
+    expect(cuts.count).toBe(0)
+    expect(pageCacheContents()).toHaveLength(2)
+  })
+
   it('keeps a memory that is over the limit without its links', async () => {
     const dir = await tmp()
     await write(dir, linked(40, 1))
