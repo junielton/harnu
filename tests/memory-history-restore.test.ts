@@ -753,6 +753,25 @@ describe('a memory whose project cannot be told', () => {
       expect(await fs.readdir(outside)).toEqual([])
     }
   )
+
+  it.skipIf(!posix)('a link that could not be checked is refused, and says so', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const kept = path.join(root, 'kept')
+    await fs.rename(dir, kept)
+    await fs.symlink(kept, dir)
+    await fs.rm(path.join(kept, 'hot.md'))
+    // git does not answer what it tracks.
+    failing('ls-files')
+
+    expect(await restoreMemory(dir)).toEqual({
+      ok: false,
+      why: 'not-followed',
+      link: '.harnu/memory',
+      unchecked: true
+    })
+    await expect(fs.stat(path.join(kept, 'hot.md'))).rejects.toThrow('ENOENT')
+  })
 })
 
 // ---- Others at work ---------------------------------------------------------------------------
