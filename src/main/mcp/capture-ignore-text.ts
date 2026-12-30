@@ -151,9 +151,11 @@ export const printingOf = (command: string): Printing => ({
       command
     ),
   status: /\bstatus\b/.test(command),
-  nameless: /\b(?:[efz]?grep|rg|ag|ack)\b[^|;&\n]*\s(?:-[a-zA-Z]*h[a-zA-Z]*|--no-filename)\b/.test(
-    command
-  )
+  // One simple command at a time, so that each is gone over once.
+  nameless: command.split(/[|;&\n]/).some((part) => {
+    const at = part.search(/\b(?:[efz]?grep|rg|ag|ack)\b/)
+    return at >= 0 && /\s(?:-[a-zA-Z]*h|--no-filename\b)/.test(part.slice(at))
+  })
 })
 
 type Shape = [RegExp, ((printing: Printing) => boolean)?]
