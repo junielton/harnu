@@ -693,12 +693,8 @@ function bestLine(text: string, words: readonly string[]): number {
   return best
 }
 
-/** Whether a reply holds a word of the query or of another phrasing: what gets it quoted. */
-export const repliesTo = (reply: string | undefined, asked: readonly string[]): boolean =>
-  !!reply && quoteReply(reply, asked) !== null
-
 /** Around the reply's words of the query, or else of another phrasing; nothing without one. */
-function quoteReply(reply: string, asked: readonly string[]): string | null {
+export function quoteReply(reply: string, asked: readonly string[]): string | null {
   const masked = maskCapture(reply)
   for (const phrasing of asked) {
     const line = bestLine(masked, queryWords(phrasing, ASKING_WORDS).keys)
@@ -748,17 +744,22 @@ function around(text: string, line: number, query: string): string {
   return out.trim()
 }
 
-/** One found prompt as the answer gives it, with `also` the other phrasings it was searched by. */
+/**
+ * One found prompt as the answer gives it, with `also` the other phrasings it was searched by.
+ * `reply` is what its reply is quoted as, where the caller has looked already.
+ */
 export function quotePrompt(
   found: FoundPrompt,
   query: string,
-  also: readonly string[] = []
+  also: readonly string[] = [],
+  reply: string | null = found.prompt.reply
+    ? quoteReply(found.prompt.reply, [query, ...also])
+    : null
 ): PromptHit {
   const text = maskCapture(found.prompt.text)
   // A prompt the ranking found has no line yet.
   const line = found.line || bestLine(text, queryWords(query, ASKING_WORDS).keys) || 1
   const quoted = around(text, line, query)
-  const reply = found.prompt.reply ? quoteReply(found.prompt.reply, [query, ...also]) : null
   return {
     sessionId: found.session.sessionId,
     at: found.prompt.at,

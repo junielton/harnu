@@ -20,7 +20,8 @@ query as written, and the same text once (from the older session)." with:
 A prompt that holds the query leads; every other follows by how rare the words are that the prompt
 and its reply hold, the newest first among equals. It does not need every word: half of them are
 enough unless they are all common ones, and fewer when they are rare. The same text is quoted once,
-with the newest reply to it that holds a word you searched for. A folder that is blocked or switched
+with the newest reply to it that holds a word you searched for, looking at the 200 newest times you
+asked it. A folder that is blocked or switched
 off changes nothing in what the others answer.
 A word of 4 letters or more is also found at the start of a longer one (`install` in `installed`).
 
@@ -81,7 +82,8 @@ the first build is done, lines appended since, a query with a word over 32 bytes
 lines when there is no room. The prompts' pieces, one set a session, are built inside the search that
 asks, which waits for them. All of it lives under AC-5's 200 MB with the pages, taking what they
 leave up to 35 MB, and pages are never dropped for it. It is kept in memory only, each repository's
-released after 30 idle minutes, and dropped when what it was made of is erased or written anew; a
+released after 30 idle minutes, and dropped when what it was made of is erased or written anew (a
+query that reads no past session, `prompts: false`, lets it go too); a
 record is quoted only when it still stands where it was found, and a prompt only when the kept file
 still holds it at the end of the search.
 
@@ -89,6 +91,9 @@ still holds it at the end of the search.
 and `memory_query` waits 2 s for past sessions, so on a large log the first answer can be in part and
 says so.
 
-**Limits left (B-S-5).** Out of time, the oldest lines of the log are read first, so the newest
+**Limits left (B-S-5).** The reply quoted for a prompt asked over and over is looked for among its
+200 newest askings, so a word only an older reply holds brings the prompt without that reply. A
+command log that names thousands of folders, or a session-summaries switch just turned off and on
+again, adds up to 300 ms to the first query, with no stall. Out of time, the oldest lines of the log are read first, so the newest
 commands are the ones missing, with `promptIndex: 'unavailable'`. In a Windows path, a backslash
 before `n` or `t` reads as an escape: `C:\notes` is also found by `otes`.
