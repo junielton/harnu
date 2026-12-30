@@ -71,7 +71,12 @@ import {
 } from '../src/main/experimental-clients'
 import { createServerPort, realServerPortDeps } from '../src/main/server-port'
 import { noteRunSpawnedSession } from '../src/main/automations/tick-sessions'
-import { clearAuditLog, getAuditLog } from '../src/main/mcp/audit-log'
+import {
+  clearAuditLog,
+  getAuditLog,
+  parseFromPersist,
+  serializeForPersist
+} from '../src/main/mcp/audit-log'
 import { createConfirmCore } from '../src/main/mcp/confirm-core'
 import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
 import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
@@ -410,6 +415,8 @@ describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another 
       expect(mine.map((r) => (r as { session?: string }).session)).toEqual(
         mine.map(() => `${P}:n-audit`)
       )
+      parseFromPersist(serializeForPersist())
+      expect(getAuditLog()).toEqual(mine)
       clearAuditLog()
       await call(await connect(main), 'mission_list', { folder: repo })
       expect(getAuditLog().length).toBeGreaterThan(0)

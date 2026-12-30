@@ -42,7 +42,7 @@
  * env-bound (HTTP + electron + fs + the SDK) ⇒ e2e-only per ADR-0001.
  */
 
-import { canonicalizeSessionIdArgs } from './session-id-args'
+import { CALLER_SESSION_OPS, canonicalizeSessionIdArgs, withCallersOwnId } from './session-id-args'
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
@@ -50,6 +50,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { promises as fs, existsSync } from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
+import { z } from 'zod'
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -87,7 +88,13 @@ import {
   readMcpAutoRegister,
   writeMcpAutoRegister
 } from './prefs'
-import { appendAudit, getAuditLog, serializeForPersist, parseFromPersist } from './audit-log'
+import {
+  appendAudit,
+  getAuditLog,
+  serializeForPersist,
+  parseFromPersist,
+  setAuditSession
+} from './audit-log'
 import { withDeadline, TOOL_CALL_DEADLINE_MS, createDeadlineFlag } from './deadline'
 import { callIdFor, beginCall, completeCall, wasRecentlyFailed } from './idempotency-registry'
 import {
@@ -149,7 +156,20 @@ import {
   readUserProjects,
   setUserProjectInheritAgentControl
 } from '../user-projects'
-import { setMcpArgsProvider, setRecipientConfigWriter, setScopedMcpArgsProvider } from '../pty'
+import {
+  setClientMcpProvider,
+  setMcpArgsProvider,
+  setRecipientConfigWriter,
+  setScopedMcpArgsProvider,
+  type ClientMcp
+} from '../pty'
+import {
+  endSession,
+  isSessionLive,
+  issueSessionBearer,
+  sessionOfBearer,
+  type ClientSession
+} from './session-bearers'
 import { configureScopedSessionStore } from './scoped-sessions'
 import { gateTerminalOp, type TerminalGateState } from '../terminal-gate-core'
 import { resolveTerminalGate } from '../terminal-gate'
@@ -232,10 +252,25 @@ const transports = new Map<string, StreamableHTTPServerTransport>()
  * or the observe worker of one folder, recognised by its scoped bearer. `scope.sessionId` is the
  * caller's id. The server — not the model's obedience to argv — enforces its role.
  */
-export type McpCaller = HandlerCaller
+export type McpCaller = HandlerCaller | ClientCaller
 
-/** The key an MCP session is bound to: the scope's key, or '' (ordinary). */
-const callerKey = (caller?: McpCaller): string => (!caller ? '' : scopeKey(caller.scope))
+/**
+ * T545 F5: a session of another client, by a bearer of its own. It holds what an ordinary client holds
+ * and no handler is told of it (`ctx.caller` stays absent), so nothing it may do differs from what a
+ * Claude session may do in the folder. Only its own id and its audit lines are the credential's.
+ */
+interface ClientCaller {
+  kind: 'client'
+  session: ClientSession
+}
+
+/** The key an MCP session is bound to: the scope's key, the client session's, or '' (ordinary). */
+const callerKey = (caller?: McpCaller): string =>
+  !caller ? '' : caller.kind === 'client' ? `client:${caller.session.id}` : scopeKey(caller.scope)
+
+/** T545 F5: the client session whose call is in flight, for every audit line written on its behalf. */
+const clientOfCall = new AsyncLocalStorage<string>()
+setAuditSession(() => clientOfCall.getStore())
 
 /**
  * Missions v4 S-24: who is calling the tool call now in flight, as the transport proved it. Set in
@@ -383,6 +418,35 @@ export async function writeScopedMcpConfig(scope: Scope): Promise<string | undef
 async function scopedMcpArgsFor(scope: Scope): Promise<string[]> {
   const file = await writeScopedMcpConfig(scope)
   return file ? [...mcpConfigArgs(file), '--allowedTools', scopedAllowedTools(scope).join(',')] : []
+}
+
+/**
+ * T545 F5: Harnu's MCP server for one session of another client that starts in `cwd`, or undefined where
+ * it gets none: the control server or auto-register is off, or the operator blocked the folder (its
+ * real path, so a link to it is blocked too).
+ */
+async function clientSessionMcp(cwd: string): Promise<ClientMcp | undefined> {
+  const { projects } = await readUserProjects()
+  const denied = projects.filter((p) => p.agentDenied === true).map((p) => p.path)
+  const home = os.homedir()
+  const real = await realPathLookup([cwd, ...denied], home)
+  if (isFolderDenied(real(cwd), denied.map(real), home)) return undefined
+  // Read last: the operator may have switched it off meanwhile.
+  if (!running || !autoRegisterEnabled || listeningPort === 0) return undefined
+  const { bearer, session } = issueSessionBearer()
+  const { url, headers } = buildHarnuMcpConfig({ port: listeningPort, token: bearer }).mcpServers
+    .harnu
+  return {
+    mcp: { name: MCP_SERVER_NAME, url, headers },
+    runsAs: (address) => void (session.address = address),
+    end() {
+      endSession(session)
+      const key = callerKey({ kind: 'client', session })
+      for (const [sid, transport] of [...transports]) {
+        if (transportCallers.get(sid) === key) void transport.close().catch(() => {})
+      }
+    }
+  }
 }
 
 // ---- Audit persistence ------------------------------------------------------
@@ -1185,6 +1249,15 @@ export async function handleToolCall(
   // Missions v4 S-25: a session Harnu spawned is judged the same way, before anything else: the verb
   // is in its role, the folder, mission and step are its own, and the arguments it runs with are the
   // scope's (a step it left out is its own). Its session id is the credential's, never an argument.
+  if (caller?.kind === 'client') {
+    const { session } = caller
+    // It may have ended while the request was on its way.
+    if (!isSessionLive(session)) return errorResult('SESSION_ENDED')
+    if (session.address === undefined)
+      return errorResult('SESSION_STARTING: call again in a moment')
+    const own = withCallersOwnId(def.op, args, session.address)
+    return clientOfCall.run(session.address, () => handleToolCall(def, own))
+  }
   if (caller?.kind === 'scoped') {
     const judged = scopeCallRefusal({
       op: def.op,
@@ -1910,6 +1983,14 @@ async function applyInheritDiscoveryScope(
 
 // ---- SDK server + transport wiring ------------------------------------------
 
+/** T545 F5: the server fills in a proven session's own id, so no verb asks that session for it. */
+function ownIdOptional(def: McpToolDef): McpToolDef['inputSchema'] {
+  const schema = def.inputSchema
+  if (!CALLER_SESSION_OPS.has(def.op) || !(schema instanceof z.ZodObject)) return schema
+  // `safeExtend` keeps the schema's own refinements.
+  return schema.safeExtend({ sessionId: (schema.shape.sessionId as z.ZodType).optional() })
+}
+
 /** Register every catalog tool on a fresh {@link McpServer}. Dispatches through {@link WIRED_TOOLS} — the `handler`-enriched array — never the raw `MCP_TOOLS`. */
 function registerTools(server: McpServer, caller?: McpCaller): void {
   // Missions v4 S-25: a scoped session is offered the verbs of its role and no others, so the model
@@ -1921,7 +2002,7 @@ function registerTools(server: McpServer, caller?: McpCaller): void {
       def.name,
       {
         description: def.description,
-        inputSchema: def.inputSchema,
+        inputSchema: caller?.kind === 'client' ? ownIdOptional(def) : def.inputSchema,
         // T93: opt a core verb out of `claude`'s default MCP-tool deferral so the
         // session sees it on turn 1 (no ToolSearch round-trip). The rest stay
         // deferred — the client reads this `_meta` key off the tools/list entry.
@@ -2008,11 +2089,14 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   const scope = presented ? verifyScopedBearer(token, presented) : null
   // Automations P5 S-12: a run's credential is its own kind of caller, which no step or observer check
   // narrows: it holds every verb, and the verbs that start or reach a session read it.
-  const caller: McpCaller | undefined = !scope
-    ? undefined
-    : isRunScope(scope)
-      ? { kind: 'run', scope }
-      : { kind: 'scoped', scope }
+  const client = presented && !scope ? sessionOfBearer(presented) : undefined
+  const caller: McpCaller | undefined = client
+    ? { kind: 'client', session: client }
+    : !scope
+      ? undefined
+      : isRunScope(scope)
+        ? { kind: 'run', scope }
+        : { kind: 'scoped', scope }
   const guard = parseMcpRequest({
     method: req.method,
     url: req.url,
@@ -2033,6 +2117,12 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     return
   }
   const body = parsed.body
+  // The session may have ended while the body arrived.
+  if (client && !isSessionLive(client)) {
+    res.writeHead(401)
+    res.end()
+    return
+  }
 
   const sidHeader = req.headers['mcp-session-id']
   const sessionId = Array.isArray(sidHeader) ? sidHeader[0] : sidHeader
@@ -2218,6 +2308,7 @@ export async function registerMcpServer(
   // ...and the observe tick's: its observer credential, for its folder.
   setObserverMcpConfigWriter(writeScopedMcpConfig)
   setRecipientConfigWriter(writeScopedMcpConfig)
+  setClientMcpProvider(clientSessionMcp)
 
   ipcMain.handle('mcp:status', async () => ({
     enabled: await readMcpEnabled(),

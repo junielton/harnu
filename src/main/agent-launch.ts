@@ -82,6 +82,8 @@ export interface AgentLaunchOptions {
   messageTool?: (address: string) => Promise<string | undefined>
   /** T545 F5: composes Harnu's instructions ('' = none). Asked only for a client that takes them. */
   instructions?: () => Promise<string>
+  /** T545 F5: Harnu's MCP server for this one session, or none. Asked only for a client that takes it. */
+  mcp?: () => Promise<LaunchRequest['mcp']>
   /**
    * BUG-24: asked once, if this launch fails: whether no other launch or live PTY holds the row. False
    * leaves what the adapter and the router hold for it, which is the other one's. Absent: true.
@@ -271,11 +273,13 @@ export async function resolveAgentLaunch(
       : null
     const injects = deps.injects?.(opts.provider)
     const instructions = injects?.instructions ? await opts.instructions?.() : undefined
+    const mcp = injects?.mcp ? await opts.mcp?.() : undefined
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
       ...launchFields(opts, defaults),
-      ...(instructions ? { instructions } : {})
+      ...(instructions ? { instructions } : {}),
+      ...(mcp ? { mcp } : {})
     }
     if (opts.resumeNativeId && !adapter.resume) {
       throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)
