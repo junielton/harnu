@@ -5,7 +5,7 @@
 ### Added
 
 - The Memory pane has a **History** button beside reload. It lists what changed, day by day, with **Restore previous** on every change that has an earlier version, for this project or for the global memory. One press brings a page back; Harnu asks first for an older version of a page, before undoing a restore, or when the history may be another project's.
-- When pages disappear or are emptied, the button turns warning-coloured and History offers **Restore memory** and **Accept removal**, which says how many pages. A memory that is gone says how many pages its history holds and when they were saved, with **Restore memory** right there; one that only lost a page or two says so and opens History.
+- When pages disappear or are emptied, the button turns warning-coloured and History offers **Restore memory** and **Accept removal**, which says how many pages. An empty pane says what the history can give back: how many pages it holds and when they were saved, with **Restore memory** right there, or, when nothing is held but pages were removed, one line with **Open history**. A memory that still shows pages says nothing about removed ones.
 
 ## docs/harnu-features.md
 
@@ -22,6 +22,6 @@ On the project memory page, in the "History" section, before what D-S-2 and D-S-
 - The line at the top says when the history was last saved, or why it could not be saved and what to do, and names the files that are not kept, with the reason.
 - While pages are held back or a save failed, the History button is warning-coloured; its tooltip says why. Pages held in the global memory colour it too.
 - **Accept removal** says how many pages it accepts; if more went meanwhile, it accepts nothing and shows the new number.
-- **Restore memory** brings back what is held. A memory with nothing held, but with a page that was removed, says so and offers **Open history**. Accepting records that the pages are gone; their older versions stay in the list.
+- **Restore memory** brings back what is held. When the pane is empty, nothing is held but a page was removed, it says so and offers **Open history**. Accepting records that the pages are gone; their older versions stay in the list.
 - What a restore did is said at the foot of the pane: the pages written, how many entries came back to each, and any page left as it was, with the reason and what to do.
 - History is off without `git`. The memory stays inside its project; a tracked link is not followed.
