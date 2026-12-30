@@ -382,6 +382,173 @@ describe('a new session that could write', () => {
   })
 })
 
+describe('with `project_root_markers` in Codex’s settings, outside git', () => {
+  const ENTRY = (folder: string): string => `[projects.${JSON.stringify(folder)}]`
+  beforeEach(() => void (world.settings = { project_root_markers: ['.git', '.hg'] }))
+  /** A folder with `.hg`, and one below it. */
+  const marked = (...inside: string[]) => {
+    const top = dir('top', '.hg', ...inside)
+    const below = dir('top/pkg')
+    world.folders.set(top, { project: null, hg: top, codex: inside.includes('.codex') })
+    world.folders.set(below, {
+      project: null,
+      hg: top,
+      codex: inside.includes('pkg/.codex'),
+      above: inside.includes('.codex') ? [top] : []
+    })
+    return { top, below }
+  }
+  /** What the second Codex had for its settings, at the last start. */
+  let wrote: string[]
+  beforeEach(() => {
+    wrote = []
+    world.twist = (c, a) => {
+      const file = join(c.server.spec.process.env.CODEX_HOME, 'config.toml')
+      wrote.push(readFileSync(file, 'utf8'))
+      return a
+    }
+  })
+
+  const wishes: Array<[string, Partial<LaunchRequest>, Record<string, unknown>]> = [
+    ['ask', {}, {}],
+    ['bypass', { posture: 'bypass' }, {}],
+    ['their own', { posture: undefined }, { sandbox_mode: 'workspace-write' }]
+  ]
+  it.each(wishes)('is not started where the folder has a marker (%s)', async (_, over, own) => {
+    Object.assign(world.settings, own)
+    const { top } = marked()
+    const said = await refusal(launch(top, over))
+    expect(said).toMatch(RUN_CODEX)
+    expect(said).toContain(top)
+    expect(starts()).toBe(0)
+    await allGone()
+  })
+
+  it.each(wishes)(
+    'is not started below a marker, and the message names the entry that helps (%s)',
+    async (_, over, own) => {
+      Object.assign(world.settings, own)
+      const { top, below } = marked()
+      for (const list of [{}, { [top]: 'trusted' }, { [top]: 'untrusted' }]) {
+        world.list = list
+        const said = await refusal(launch(below, over))
+        expect(said).toContain(ENTRY(below))
+        // Codex would ask about the folder with the marker there, or not at all.
+        expect(said).not.toMatch(RUN_CODEX)
+        expect(said).not.toContain(ENTRY(top))
+      }
+      expect(starts()).toBe(0)
+      world.list = { [below]: 'trusted' }
+      await launch(below, over)
+      expect(starts()).toBe(1)
+    }
+  )
+
+  it.each([[['.codex']], [['pkg/.codex']], [['.codex', 'pkg/.codex']]])(
+    'is not started below a trusted marker where there are settings too, and none is loaded (%s)',
+    async (inside) => {
+      const { top, below } = marked(...inside)
+      world.list = { [top]: 'trusted' }
+      expect(await refusal(launch(below))).toContain(ENTRY(below))
+      expect(starts()).toBe(0)
+      expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+    }
+  )
+
+  it('starts where Codex saves nothing: no marker, a trusted folder, an empty list', async () => {
+    await launch(dir('plain'))
+    const { top, below } = marked()
+    world.list = { [top]: 'trusted' }
+    await launch(top, { harnuSessionId: 'row-2' })
+    world.list = {}
+    world.settings = { project_root_markers: [] }
+    await launch(below, { harnuSessionId: 'row-3' })
+    expect(starts()).toBe(3)
+  })
+
+  it('goes by the setting as it is at each start, and the control question does too', async () => {
+    const { top } = marked()
+    expect(await refusal(launch(top))).toMatch(RUN_CODEX)
+    expect(wrote.every((w) => w.startsWith('project_root_markers = [".git",".hg"]\n'))).toBe(true)
+    world.settings = {}
+    await launch(top)
+    expect(starts()).toBe(1)
+    world.settings = { project_root_markers: ['.hg'] }
+    expect(await refusal(launch(top, { harnuSessionId: 'row-2' }))).toMatch(RUN_CODEX)
+    world.twist = (c, a) =>
+      c.method === 'thread/start' && String(c.params.cwd).endsWith('/control')
+        ? { ...(a as object), sandbox: { type: 'workspaceWrite' } }
+        : a
+    expect(await refusal(launch(top, { harnuSessionId: 'row-3' }))).toMatch(NO_METHOD)
+  })
+
+  it('goes by the operator’s setting, never by the one of a project they trust', async () => {
+    const { top, below } = marked('.codex')
+    world.list = { [top]: 'trusted' }
+    world.projectMarkers = ['other']
+    expect(await refusal(launch(below))).toContain(ENTRY(below))
+    world.settings = {}
+    world.projectMarkers = ['.hg']
+    await launch(below)
+    expect(starts()).toBe(1)
+    expect(wrote.at(-1)).not.toContain('project_root_markers')
+  })
+
+  it('hands on any name as it is', async () => {
+    world.settings = { project_root_markers: ['a"b\\c', 'd\u007f', 'ü'] }
+    await launch(dir('plain'))
+    expect(wrote[0]).toMatch(/^project_root_markers = \["a\\"b\\\\c","d\\u007f","ü"\]\n/)
+  })
+
+  it('says that the settings cannot be read, where they cannot', async () => {
+    const { top } = marked()
+    const bad = [
+      (c: FakeCall) => c.fail('/x/config.toml:1:24: invalid type: string "secret"'),
+      ...['.hg', [1], { a: 1 }].map((value) => (c: FakeCall) => {
+        const user = { name: { type: 'user' }, config: { project_root_markers: value } }
+        c.reply({ config: { projects: null }, layers: [user] })
+      })
+    ]
+    const was = codex.scripted('config/read')
+    for (const [i, answer] of bad.entries()) {
+      codex.on('config/read', (c) => (world.isSecond(c) ? was(c) : answer(c)))
+      const said = await refusal(launch(top, { harnuSessionId: `row-${i}` }))
+      expect(said).toMatch(/settings cannot be read/)
+      expect(said).not.toMatch(/Try again|secret/)
+    }
+    expect(starts()).toBe(0)
+    expect(logged.join('\n')).not.toContain('secret')
+  })
+
+  it('changes nothing inside git, also where the `.git` is no repository', async () => {
+    const repo = dir('repo', '.git', 'sub')
+    const sub = join(repo, 'sub')
+    world.folders.set(sub, { project: repo })
+    expect(await refusal(launch(sub))).toContain(repo)
+    world.list = { [repo]: 'trusted' }
+    await launch(sub)
+    expect(starts()).toBe(1)
+    expect(wrote.filter((w) => w.includes('project_root_markers'))).toEqual([])
+  })
+
+  it('the folder that has Codex’s own home in it needs trust only with a marker', async () => {
+    const home = dir('home', '.codex', 'x')
+    world.folders.set(home, { project: null, codex: 'second-only' })
+    await launch(home)
+    expect(starts()).toBe(1)
+    dir('home', '.hg')
+    world.folders.set(home, { project: null, hg: home, codex: 'second-only' })
+    expect(await refusal(launch(home, { harnuSessionId: 'row-2' }))).toMatch(RUN_CODEX)
+    world.list = { [home]: 'trusted' }
+    await launch(home, { harnuSessionId: 'row-3' })
+    world.list = {}
+    world.settings = { project_root_markers: [] }
+    await launch(home, { harnuSessionId: 'row-4' })
+    expect(starts()).toBe(3)
+    expect(world.asked.filter((a) => a.loadedProject)).toEqual([])
+  })
+})
+
 describe('with no posture of Harnu’s, Codex’s own settings decide', () => {
   const cases: Array<[string, Record<string, unknown>, boolean]> = [
     ['workspace-write', { sandbox_mode: 'workspace-write' }, false],
