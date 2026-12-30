@@ -288,5 +288,9 @@ Not measured: how often the clash rules are wrong on real entries. On this memor
 
 ## Amendments · Deviations
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind      | what changed                                                                                                                   | by     |
+| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| 2026-12-30 | deviation | Found by D-S-7. `expires` is a day on the computer's local calendar, while `valid_from` stays UTC.                             | leader |
+| 2026-12-30 | deviation | Found by D-S-7. A past `expires` is refused.                                                                                   | leader |
+| 2026-12-30 | deviation | Found by D-S-7. A page with an end date is not promoted to global memory.                                                      | leader |
+| 2026-12-30 | deviation | Found by D-S-7. When past sessions are consolidated, what had ended is judged on the digest's date, not on the day of the run. | leader |
