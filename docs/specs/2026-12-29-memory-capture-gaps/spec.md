@@ -318,3 +318,11 @@ pane's foot, below the scroll body, so nothing moves.
 | D-8  | What about secrets in pages already written (R-1)?                                            | leave them as written · mask them in `memory_read` and `memory_query` · a button that rewrites them        | leave them as written                | decided · chosen: leave them as written · operator, 2026-12-29                |
 | D-9  | Is a global opt-in mode needed (R-6)?                                                         | a switch in Settings → Memory · none                                                                       | the switch, on by default            | decided · chosen: the switch, on by default · operator, 2026-12-29            |
 | D-10 | Are chosen paths left out (R-7)?                                                              | `.harnu/capture-ignore` · only the built-in secret files                                                   | the file                             | decided · chosen: the file · operator, 2026-12-29                             |
+
+## Amendments · Deviations
+
+Append-only after approval.
+
+| date       | kind      | what changed                                                                                                                                                                                                                                                                                                                                     | by     |
+| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| 2026-12-30 | deviation | Found by C-S-3. AC-10: for a session whose transcript is present, Forget also erases the kept prompts and replies that no transcript of it holds any more. The count is the sessions with text only memory holds, of either kind, whatever the switch says. When a transcript cannot be read, that record stays whole and Forget answers `null`. | leader |
