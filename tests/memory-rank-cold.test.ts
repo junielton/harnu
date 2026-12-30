@@ -478,6 +478,47 @@ describe('S-11 — among the pages that lack a word, cold is one part of the bou
   })
 })
 
+describe('S-11 — coldness costs the merge no page', () => {
+  it('pushes no page of the query down to bring up fresh pages of a phrasing', async () => {
+    const first = session(RECENT, 'a')
+    const second = session(RECENT, 'b')
+    const old = session('2030-01-01', 'c')
+    const fresh = [session(RECENT, 'd'), session(RECENT, 'e'), session(RECENT, 'f')]
+    const dir = await memory({
+      [first]: digest(RECENT, 'the harbor stands here'),
+      [second]: digest(RECENT, 'the harbor stands here'),
+      [old]: digest('2030-01-01', 'violet anchor'),
+      ...Object.fromEntries(fresh.map((page) => [page, digest(RECENT, 'violet anchor')]))
+    })
+    const got = await listed(dir, 'zzz harbor', { also: ['violet anchor'], limit: 4 })
+    expect(got.slice(0, 3)).toEqual([first, old, second])
+  })
+
+  it('keeps the one page with every word where a fresh one would stand, when it is cold', async () => {
+    const whole = session('2030-01-01', 'a')
+    const partial = session(RECENT, 'b')
+    const other = session(RECENT, 'c')
+    const sections = (...lines: string[]): string =>
+      lines.map((line, at) => `## Part ${at}\n\n${line}`).join('\n\n')
+    const dir = await memory({
+      // Every word, each in a section of its own.
+      [whole]: digest(
+        '2030-01-01',
+        sections('the harbor', 'the lantern', 'the quartz'),
+        'filler word number 0 here',
+        'filler word number 1 here'
+      ),
+      [partial]: digest(RECENT, sections('the harbor lantern')),
+      [concept('quartz-only')]: typed(1, {}, sections('the quartz')),
+      [other]: digest(RECENT, 'violet anchor')
+    })
+    const query = 'harbor lantern quartz'
+    // On its own the factor puts it after the fresh page of close weight.
+    expect((await listed(dir, query))[0]).toBe(partial)
+    expect(await listed(dir, query, { also: ['violet anchor'], limit: 2 })).toContain(whole)
+  })
+})
+
 // ---- Generated memories ---------------------------------------------------------
 
 function random(seed: number): (n: number) => number {
