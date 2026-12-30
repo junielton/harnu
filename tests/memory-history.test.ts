@@ -46,7 +46,7 @@ import {
   quitMemoryHistory,
   registerMemoryHistory
 } from '../src/main/memory-history'
-import { clonedMemoryLink } from '../src/main/mcp/memory-link'
+import { clonedMemoryLink } from '../src/main/mcp/memory-folder-link'
 import { centralMemoryFolderName } from '../src/main/mcp/memory-core'
 import { runFile } from '../src/main/spawn-runner'
 import { noteMemoryWrite } from '../src/main/mcp/memory-write-note'
