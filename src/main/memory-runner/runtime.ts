@@ -180,6 +180,8 @@ export type TickReport = {
 /** What the Memory pane shows of a repository's consolidation. */
 export interface ConsolidationView {
   enabled: boolean
+  /** The main checkout of the folder's repository: whose switch this is. */
+  checkout: string
   /** The operator accepts every proposal before it is written. */
   approval: boolean
   /** Proposals parked for the operator. */
@@ -1676,6 +1678,7 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
   const { waiting, applied, unreadable } = await laneCounts(at.memoryDir)
   return {
     enabled,
+    checkout: at.checkout,
     approval: await getUserProjectMemoryApproval(at.checkout),
     waiting,
     applied,

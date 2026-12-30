@@ -3,7 +3,6 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight } from '@lucide/vue'
 import { useMemoryStore } from '../stores/memory'
-import { useMemoryImportStore } from '../stores/memory-import'
 import { useSessionsStore } from '../stores/sessions'
 import Button from './ui/Button.vue'
 import MemoryProposedLane from './MemoryProposedLane.vue'
@@ -23,7 +22,6 @@ const emit = defineEmits<{ spent: []; decision: [id: string] }>()
 
 const { t, locale } = useI18n()
 const memory = useMemoryStore()
-const imports = useMemoryImportStore()
 const sessions = useSessionsStore()
 
 const lane = computed(() => memory.lane(props.folder))
@@ -41,8 +39,11 @@ const nothing = computed(
 
 // The consolidation line.
 const view = computed(() => memory.consolidation(props.folder))
-/** The switch belongs to the repository: a linked worktree's pane switches its main checkout. */
-const checkout = computed(() => imports.checkoutOf(props.folder) ?? props.folder)
+/**
+ * The switch belongs to the repository: a linked worktree's pane switches its main checkout, which
+ * the view it was drawn from names. There is no switch before there is a view.
+ */
+const checkout = computed(() => view.value?.checkout ?? props.folder)
 const failed = computed(() => sessions.consolidationFailed === checkout.value)
 
 /** The reasons that name where they were found: a worktree, a folder or a file. */

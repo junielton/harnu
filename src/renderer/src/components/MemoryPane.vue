@@ -14,6 +14,7 @@ import MarkdownRenderer from './MarkdownRenderer.vue'
 import Button from './ui/Button.vue'
 import { closedMemoryText } from '../lib/memory-closed-text'
 import MemoryImportStrip from './MemoryImportStrip.vue'
+import MemoryKeptStrip from './MemoryKeptStrip.vue'
 import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryReview from './MemoryReview.vue'
 import MemoryHistoryView from './MemoryHistoryView.vue'
@@ -677,9 +678,12 @@ useFocusRegion(props.pane.id, rootEl, {
       >
         {{ $t('memoryPane.error') }}
       </div>
+      <!-- Top-aligned under "sessions": the kept row takes height from below, and centred
+           words would rise with it. -->
       <div
         v-else-if="data && !data.exists"
-        class="flex h-full flex-col items-center justify-center text-center"
+        class="flex h-full flex-col items-center text-center"
+        :class="tab === 'timeline' ? 'justify-start' : 'justify-center'"
         style="padding: 24px; gap: 6px"
       >
         <div class="text-text-2" style="font-size: 12.5px; font-weight: 600">
@@ -870,6 +874,11 @@ useFocusRegion(props.pane.id, rootEl, {
       <MemoryRestoreSaid :restore="restore" @spent="focusBody" />
       <!-- Under what is said, so that the buttons stay where they were pressed. -->
       <div ref="backupHost" />
+      <!-- Under "sessions" for as long as that tab is open, with or without a row: its live
+           region outlives the row. -->
+      <div v-if="tab === 'timeline'" v-show="!historyOpen">
+        <MemoryKeptStrip :folder="paneFolder" />
+      </div>
       <MemoryImportStrip
         v-if="showImport"
         v-show="!historyOpen"
