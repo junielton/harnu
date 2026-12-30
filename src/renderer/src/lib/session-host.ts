@@ -660,11 +660,20 @@ function dropCreating(sessionId: string): boolean {
   return true
 }
 
-/** A synthetic got its real uuid (U-1.6): move the same live terminal under the new key. */
-function moveLiveTerminal(live: LiveTerminal, toId: string): void {
+/**
+ * A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
+ *
+ * T545 F5: that row can have a terminal already, when `/resume` opened its conversation in it. If one
+ * of the two has ended, it makes way for the running one, and this returns true.
+ */
+function moveLiveTerminal(live: LiveTerminal, toId: string): boolean {
   const sessions = useSessionsStore()
   const fromId = live.sessionId
+  const there = liveTerminals.get(toId)
+  const oneEnded = there !== undefined && there.dead !== live.dead
+  if (oneEnded) disposeLiveTerminal(live.dead ? live : there)
   liveTerminals.delete(fromId)
+  if (oneEnded && live.dead) return true
   liveTerminals.set(toId, live)
   live.sessionId = toId
   sessions.unregisterLiveSession(fromId)
@@ -673,6 +682,7 @@ function moveLiveTerminal(live: LiveTerminal, toId: string): void {
   unregisterWriter(fromId)
   registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
   window.api.ptyRekey(fromId, toId)
+  return oneEnded
 }
 
 /**
@@ -1588,23 +1598,26 @@ export function installSessionHost(): void {
     const pending = creatingTerminals.get(fromId)
     const starting = pending !== undefined && !pending.closed
     if (!live && !starting) return
-    const boot = boots.get(fromId)
-    if (boot) {
-      boots.delete(fromId)
-      boots.set(toId, boot)
-    }
-    if (live) moveLiveTerminal(live, toId)
+    let madeWay = false
+    if (live) madeWay = moveLiveTerminal(live, toId)
     else if (starting) {
       // Moved once it is there: main still knows it by the id it was launched with.
       pending.movedTo = toId
       creatingTerminals.delete(fromId)
       creatingTerminals.set(toId, pending)
     }
+    // After the move: the terminal that made way took its own boot with it.
+    const boot = boots.get(fromId)
+    if (boot) {
+      boots.delete(fromId)
+      boots.set(toId, boot)
+    }
     for (const host of hosts.values()) {
       if (host.want !== fromId) continue
       host.want = toId
       publishView(host)
     }
+    if (madeWay) reconcile()
   })
 
   const mcp = getMcpApi()
