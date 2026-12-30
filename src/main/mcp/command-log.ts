@@ -4,9 +4,9 @@
  * {@link createCommandLog} is driven by the prompt index, which places the sessions in their
  * repository, asks the digest switch, holds the lock and runs Forget.
  *
- * A command and its output are masked as a whole before anything cuts them; a text too long for
- * that is masked at its two ends, and nothing near the place the reading stopped is kept. An output
- * that comes from a secret file or an environment dump is not kept at all ({@link withholdsOutput}).
+ * What of a command and its output may be kept is `command-withhold.ts`: Harnu leaves out the output
+ * of commands that it knows to read secret files or to print settings, and hides what looks like a
+ * secret in the rest. It cannot know every command.
  *
  * The log grows by appending. It is written anew only to erase (the switch, Forget) and, past the
  * size cap, to drop the oldest.
@@ -17,20 +17,23 @@ import { createReadStream, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
+import { keptOutput, masked, maskedCommand, withholdsOutput } from './command-withhold'
 import { digestTargetAllowed, type DigestRefusal } from './digest-core'
 import { readTranscriptLines } from './digest-io'
-import { cutText } from './digest-transcript'
 import { contentBlocks, isObj, type Obj } from './memory-typed-core'
 import { queryWords } from './memory-words-core'
 import { ASKING_WORDS, lineField, PROMPT_INDEX_SCHEMA } from './prompt-index-core'
 import { maskCapture } from './prompt-mask-core'
-import { keyBlockEnd, leavesKeyBlockOpen } from './secret-patterns'
+
+export {
+  COMMAND_MAX_CHARS,
+  excerptOutput,
+  maskedCommand,
+  OUTPUT_MAX_BYTES,
+  withholdsOutput
+} from './command-withhold'
 
 export const COMMAND_LOG_SCHEMA = 1
-/** The most characters kept of a command. */
-export const COMMAND_MAX_CHARS = 500
-/** The most bytes kept of an output, its head and its tail. */
-export const OUTPUT_MAX_BYTES = 2_000
 /** The most commands one answer gives. */
 export const ANSWER_COMMANDS_MAX = 3
 /** The most a repository's log takes on disk; past it, the oldest go. */
@@ -61,416 +64,6 @@ export interface CommandHit {
   failed: boolean
 }
 
-// ---- Masked, then cut ------------------------------------------------------------
-
-/**
- * Where only an end of a long text is read, a secret that crosses the place the reading stopped has
- * no shape left. Nothing this close to it, counted in the masked text, is kept.
- */
-const CUT_GUARD = 16_384
-const GAP = '\n…\n'
-
-/** A mask never runs over the tag of a paste (the rule for typed text), so no tag is left here. */
-const untagged = (text: string): string =>
-  text.replace(/<(\/?)pasted_content\b/g, '<$1pasted-content')
-
-const masked = (text: string): string => maskCapture(untagged(text))
-
-/** The masked start of `text`, enough for `keep` characters of it. */
-function maskedHead(text: string, keep: number): string {
-  const window = keep + 2 * CUT_GUARD
-  return text.length <= window ? masked(text) : masked(text.slice(0, window)).slice(0, -CUT_GUARD)
-}
-
-/** The masked end of a `text` longer than that window. */
-function maskedTail(text: string, keep: number): string {
-  const from = text.length - keep - 2 * CUT_GUARD
-  const part = text.slice(from)
-  // A key block open where the reading starts has no BEGIN line there for the mask to find.
-  if (leavesKeyBlockOpen(text.slice(0, from))) {
-    const end = keyBlockEnd(part)
-    return end < 0 ? '' : masked(part.slice(end))
-  }
-  return masked(part).slice(CUT_GUARD)
-}
-
-function firstBytes(text: string, max: number): string {
-  let used = 0
-  let end = 0
-  for (const char of text.slice(0, max)) {
-    used += Buffer.byteLength(char)
-    if (used > max) break
-    end += char.length
-  }
-  return text.slice(0, end)
-}
-
-function lastBytes(text: string, max: number): string {
-  // The slice may start in the middle of a pair: that half is no character.
-  const chars = Array.from(text.slice(-max).replace(/^[\uDC00-\uDFFF]/, ''))
-  let used = 0
-  let start = chars.length
-  while (start > 0 && used + Buffer.byteLength(chars[start - 1]) <= max) {
-    used += Buffer.byteLength(chars[--start])
-  }
-  return chars.slice(start).join('')
-}
-
-/**
- * At most {@link OUTPUT_MAX_BYTES} of an output, masked first: whole, or its head and its tail.
- * `headOnly` is for an output that was already cut before it got here, whose end is no end.
- */
-export function excerptOutput(text: string, headOnly = false): { output: string; cut: boolean } {
-  const whole = text.length <= 2 * (OUTPUT_MAX_BYTES + 2 * CUT_GUARD) ? masked(text) : null
-  const head = whole ?? maskedHead(text, OUTPUT_MAX_BYTES)
-  if (headOnly) return { output: firstBytes(head, OUTPUT_MAX_BYTES), cut: true }
-  if (whole !== null && Buffer.byteLength(whole) <= OUTPUT_MAX_BYTES) {
-    return { output: whole, cut: false }
-  }
-  const room = OUTPUT_MAX_BYTES - Buffer.byteLength(GAP)
-  const tail = whole ?? maskedTail(text, OUTPUT_MAX_BYTES)
-  return {
-    output: firstBytes(head, Math.floor(room / 2)) + GAP + lastBytes(tail, Math.ceil(room / 2)),
-    cut: true
-  }
-}
-
-export function maskedCommand(command: string): { command: string; cut: boolean } {
-  const head = maskedHead(command, COMMAND_MAX_CHARS)
-  const kept = cutText(head, COMMAND_MAX_CHARS)
-  return { command: kept, cut: kept !== head || command.length > COMMAND_MAX_CHARS + 2 * CUT_GUARD }
-}
-
-// ---- Output that comes from a secret source ----------------------------------------
-
-const SECRET_DIRS: ReadonlySet<string> = new Set(['.ssh', '.aws', '.kube'])
-const SECRET_NAME =
-  /^(?:\.env|id_|\.?credentials|\.netrc$|_netrc$|\.npmrc$|\.pypirc$|\.pgpass$|\.git-credentials$)|credentials[^.]*\.json$|\.(?:pem|key|tfstate)(?:\.backup)?$|^secrets?\.(?:json|ya?ml|env|txt|toml|ini|properties)$/
-/** `process.env` is code, not a file. */
-const ENV_FILE = /^(?!(?:process|import\.meta|deno|bun)\.env$).*\.env$/
-const SECRET_PATH = /\.docker\/config\.json$|(?:^|\/)gh\/hosts\.yml$|^\/proc\/[^/]+\/environ$/
-
-function isSecretFile(word: string): boolean {
-  const path = word.toLowerCase()
-  const parts = path.split('/')
-  const name = parts[parts.length - 1]
-  return (
-    SECRET_NAME.test(name) ||
-    ENV_FILE.test(name) ||
-    SECRET_PATH.test(path) ||
-    parts.some((part) => SECRET_DIRS.has(part))
-  )
-}
-
-/** Names a glob is tried against: it may mean one of them. */
-const GLOB_TRIALS = [
-  '.env',
-  '.env.local',
-  '.netrc',
-  '.npmrc',
-  '.pypirc',
-  '.pgpass',
-  '.git-credentials',
-  'server.pem',
-  'server.key',
-  'id_rsa',
-  'credentials',
-  'credentials.json',
-  'terraform.tfstate'
-]
-
-function globsSecret(pattern: string): boolean {
-  // A pattern this wild may mean anything, and would take for ever to try.
-  if (pattern.length > 200 || pattern.split('*').length > 5) return true
-  const name = basename(pattern.toLowerCase())
-    .replace(/\[[^\]]*\]/g, '?')
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*+/g, '.*')
-    .replace(/\?/g, '.')
-  const re = new RegExp(`^${name}$`)
-  return GLOB_TRIALS.some((trial) => re.test(trial))
-}
-
-/** Commands that print what a file holds. */
-const READERS: ReadonlySet<string> = new Set(
-  (
-    'cat tac head tail less more most bat batcat nl grep egrep fgrep zgrep zcat rg ag ack awk gawk ' +
-    'mawk sed cut sort uniq tee strings xxd od hexdump base64 base32 jq yq diff cmp comm paste ' +
-    'fold column rev pr view vim nvim vi nano openssl gpg'
-  ).split(' ')
-)
-/** After one of these, `env` is a word, not a command. */
-const ABOUT_WORDS: ReadonlySet<string> = new Set(
-  'grep egrep fgrep rg ag ls echo printf which type man cd git find mkdir rm cp mv touch test'.split(
-    ' '
-  )
-)
-const SHELLS = /^(?:ba|z|da|fi)?sh$|^ssh$/
-const SECRET_VARIABLE = /KEY|TOKEN|SECRET|PASS|PWD|CRED|AUTH/i
-/**
- * Commands that print a secret by their nature, with nothing around it to name it: each row is
- * what has to be in the part, all of it. Apart, so that a long command stays linear to read.
- */
-const PRINTS_SECRET: readonly RegExp[][] = [
-  [/\bgh auth token\b/],
-  [/\bgh auth status\b/, /(?:\s-t\b|--show-token)/],
-  [/\bgcloud\b/, /\bprint-(?:access|identity)-token\b/],
-  [/\b(?:secretsmanager get-secret-value|sts (?:get-session-token|assume-role))/],
-  [/\bconfigure export-credentials\b/],
-  [/\bssm get-parameters?\b/, /--with-decryption/],
-  [/\b(?:op (?:read|item get)|pass show|vault (?:read|kv get)|secret-tool lookup)\b/],
-  [/\bsecurity find-(?:generic|internet)-password\b/],
-  [/\bkubectl\b/, /\bcreate token\b/],
-  [/\bkubectl\b/, /\bconfig view\b/, /--raw/]
-]
-
-interface Word {
-  text: string
-  /** Holds a variable or a substitution: what it stands for is not known. */
-  expands: boolean
-  /** Variables it names. */
-  vars: string[]
-  /** An unquoted glob or brace. */
-  glob: boolean
-  brace: boolean
-}
-
-const blank = (text = ''): Word => ({ text, expands: false, vars: [], glob: false, brace: false })
-
-interface Heredoc {
-  end: string
-  quoted: boolean
-  owner: Word[]
-}
-
-/** A command's simple commands as words, its substitutions apart; null when it cannot be read. */
-function shellParts(
-  command: string
-): { parts: Word[][]; bodies: Heredoc[]; text: string[] } | null {
-  const parts: Word[][] = []
-  const bodies: Heredoc[] = []
-  const text: string[] = []
-  const pending: Heredoc[] = []
-  const frames: { part: Word[]; word: Word | null; quote: string; close: string }[] = []
-  let part: Word[] = []
-  let word: Word | null = null
-  let quote = ''
-  const here = (): Word => (word ??= blank())
-  const flush = (): void => {
-    if (word) part.push(word)
-    word = null
-  }
-  const cut = (): void => {
-    flush()
-    if (part.length) parts.push(part)
-    part = []
-  }
-  const open = (close: string): void => {
-    here().expands = true
-    frames.push({ part, word, quote, close })
-    part = []
-    word = null
-    quote = ''
-  }
-  const shut = (): void => {
-    cut()
-    const outer = frames.pop()!
-    part = outer.part
-    word = outer.word
-    quote = outer.quote
-  }
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i]
-    const next = command[i + 1] ?? ''
-    if (quote === "'") {
-      if (c === "'") quote = ''
-      else here().text += c
-    } else if (c === '\\') {
-      if (next !== '\n') here().text += next
-      i++
-    } else if (c === '`') {
-      if (frames[frames.length - 1]?.close === '`') shut()
-      else open('`')
-    } else if (c === '$' && next === '(') {
-      open(')')
-      i++
-    } else if (c === '$' && /[A-Za-z_0-9{@*?#!'"]/.test(next)) {
-      here().expands = true
-      const name = /^\$\{?#?([A-Za-z_]\w*)/.exec(command.slice(i, i + 80))?.[1]
-      if (name) here().vars.push(name)
-      here().text += c
-    } else if (quote === '"') {
-      if (c === '"') quote = ''
-      else here().text += c
-    } else if (c === '"' || c === "'") {
-      quote = c
-      here()
-    } else if (c === ')' && frames[frames.length - 1]?.close === ')') {
-      shut()
-    } else if ('|;&()\n'.includes(c)) {
-      cut()
-      if (c !== '\n') continue
-      // The bodies of the heredocs of this line follow it.
-      for (const doc of pending.splice(0)) {
-        const lines: string[] = []
-        while (i + 1 < command.length) {
-          const stop = command.indexOf('\n', i + 1)
-          const line = command.slice(i + 1, stop < 0 ? undefined : stop)
-          i = stop < 0 ? command.length : stop
-          if (line.trim() === doc.end) break
-          lines.push(line)
-        }
-        bodies.push(doc)
-        text.push(lines.join('\n'))
-      }
-    } else if (c === '<' && next === '<' && command[i + 2] !== '<') {
-      const found = /^<<-?[ \t]*(["'\\]?)([A-Za-z_]\w*)\1?/.exec(command.slice(i, i + 200))
-      if (!found) return null
-      flush()
-      part.push(blank('<<'))
-      pending.push({ end: found[2], quoted: !!found[1], owner: part })
-      i += found[0].length - 1
-    } else if (c === '<' || c === '>') {
-      flush()
-      const here3 = command.startsWith('<<<', i)
-      part.push(blank(here3 ? '<<<' : c))
-      if (here3) i += 2
-    } else if (c === ' ' || c === '\t') {
-      flush()
-    } else if (c === '#' && !word) {
-      const stop = command.indexOf('\n', i)
-      i = (stop < 0 ? command.length : stop) - 1
-    } else {
-      if ('*?['.includes(c)) here().glob = true
-      if (c === '{') here().brace = true
-      here().text += c
-    }
-  }
-  if (quote || frames.length) return null
-  cut()
-  return { parts, bodies, text }
-}
-
-/** Whether one simple command, its quotes taken off, dumps the environment or a stored secret. */
-function dumps(part: string): boolean {
-  const tokens = part.match(/\d*[<>]+&?\d*|[^\s<>]+/g) ?? []
-  const words: string[] = []
-  for (let i = 0; i < tokens.length; i++) {
-    if (!/^\d*[<>]/.test(tokens[i])) words.push(tokens[i])
-    else if (!/\d$/.test(tokens[i])) i++
-  }
-  while (['{', 'then', 'do', 'else', '!'].includes(words[0])) words.shift()
-  if (!words.length) return false
-  const [first] = words
-  const bare = words.slice(1).every((w) => w.startsWith('-') || w === '}')
-  if (first === 'set' && words.length === 1) return true
-  if (['export', 'declare', 'typeset'].includes(first) && bare) return true
-  const line = words.join(' ')
-  if (PRINTS_SECRET.some((all) => all.every((re) => re.test(line)))) return true
-  if (
-    words.some((w) => /^(?:kubectl|kubecolor|oc|k)$/.test(basename(w))) &&
-    words.includes('get') &&
-    words.some((w) => /(?:^|,)secrets?(?:$|[,./])/.test(w))
-  ) {
-    return true
-  }
-  return words.some((w, i) => {
-    const name = basename(w)
-    if (name !== 'env' && name !== 'printenv') return false
-    if (i && ABOUT_WORDS.has(basename(first))) return false
-    if (name === 'printenv') return true
-    // `env` alone, or with options and values only: nothing is run, so it prints.
-    let at = i + 1
-    while (at < words.length && /^-|^[A-Za-z_]\w*=|^\}$/.test(words[at])) {
-      at += /^(?:-u|-C|-S|--unset|--chdir)$/.test(words[at]) ? 2 : 1
-    }
-    return at >= words.length
-  })
-}
-
-/** An interpreter given the whole environment, not one variable of it. */
-const INTERPRETER = /\b(?:node|bun|deno|tsx|python3?|ruby|php)\b/
-const WHOLE_ENVIRONMENT = /\b(?:process\.env|os\.environ)\b(?![.[\w])/
-
-/** Whether a simple command prints a file or a variable that cannot be told apart from a secret. */
-function reads(words: Word[]): boolean {
-  const names = words.map((w) => basename(w.text))
-  if (
-    words.some((w) => /(?:^|\/)\.[^/]*[*?[]/.test(w.text) && globsSecret(w.text)) ||
-    words.some((w) => w.vars.some((v) => /^!/.test(v)) || w.text.includes('${!'))
-  ) {
-    return true
-  }
-  // A file fed in by a name that is not known may be any file.
-  if (words.some((w, i) => w.text === '<' && words[i + 1]?.expands)) return true
-  const reader = names.some((n) => READERS.has(n)) || names[0] === 'source' || names[0] === '.'
-  const prints = reader || names.some((n) => ['echo', 'printf', 'print'].includes(n))
-  if (
-    (prints || words.some((w) => w.text === '<<<')) &&
-    words.some((w) => w.vars.some((v) => SECRET_VARIABLE.test(v) && !/^(?:OLD)?PWD$/.test(v)))
-  ) {
-    return true
-  }
-  if (!reader) return false
-  return (
-    names.includes('xargs') ||
-    words.some(
-      (w) =>
-        w.expands ||
-        (w.brace && w.text !== '{') ||
-        (w.glob && !w.text.startsWith('-') && globsSecret(w.text))
-    )
-  )
-}
-
-/**
- * Whether the output of `command` is left out. It is asked of the whole command: any word that names
- * a secret file, any part that dumps the environment, and whatever a reading command is given that
- * cannot be told (a variable, a substitution). A command that cannot be read at all is one of them.
- */
-export function withholdsOutput(command: string, depth = 0): boolean {
-  const flat = command.replace(/\\\n/g, '').replace(/["'\\]/g, '')
-  const words = flat.split(/[\s|;&<>()`{}=,:@$[\]]+/).filter(Boolean)
-  if (words.some(isSecretFile)) return true
-  if (
-    words.some((w) => w.split('/').includes('.docker')) &&
-    words.some((w) => basename(w) === 'config.json')
-  ) {
-    return true
-  }
-  if (flat.split(/[|;&\n()`]|\$\(/).some(dumps)) return true
-  if (INTERPRETER.test(flat) && WHOLE_ENVIRONMENT.test(flat)) return true
-  const read = shellParts(command)
-  if (!read) return true
-  if (read.parts.some(reads)) return true
-  return read.bodies.some((doc, i) => {
-    const body = read.text[i]
-    const shell = doc.owner.some((w) => SHELLS.test(basename(w.text)))
-    if ((shell || (!doc.quoted && /\$\(|`/.test(body))) && depth < 2) {
-      return withholdsOutput(body, depth + 1)
-    }
-    if (doc.quoted) return false
-    return [...body.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some(
-      ([, name]) => SECRET_VARIABLE.test(name) && !/^(?:OLD)?PWD$/.test(name)
-    )
-  })
-}
-
-const SHOWN_FILE =
-  /^(?:(?:diff --git|\+\+\+|---|==>)[ \t]+"?([^\s"]{1,300})(?:[ \t]+([^\s"]{1,300}))?|([^\s:]{1,300}):)/gm
-
-/** Whether an output shows lines of a secret file, as a search or a diff prints them. */
-function showsSecretFile(output: string): boolean {
-  for (const [, header, second, prefix] of output.matchAll(SHOWN_FILE)) {
-    if (prefix !== undefined) {
-      if (/\/|^\./.test(prefix) && isSecretFile(prefix)) return true
-    } else if (isSecretFile(header) || (second !== undefined && isSecretFile(second))) {
-      return true
-    }
-  }
-  return false
-}
-
 // ---- What a transcript says --------------------------------------------------------
 
 /** A call whose result has not been read yet. */
@@ -494,14 +87,6 @@ interface Transcript {
 
 type Printed = { output: string; cut: boolean }
 
-/** What Claude Code writes where it cut a long output short: the last bytes may be half a secret. */
-const CUT_SHORT = /truncated\][ .]*$/
-
-const kept = (text: string, headOnly: boolean): Printed =>
-  showsSecretFile(text)
-    ? { output: '', cut: false }
-    : excerptOutput(text, headOnly || CUT_SHORT.test(text.trimEnd().slice(-80)))
-
 /** What the call printed, as its result line holds it. */
 function printedBy(entry: Obj, block: Obj): Printed {
   const result = entry.toolUseResult
@@ -509,7 +94,7 @@ function printedBy(entry: Obj, block: Obj): Printed {
     if (result.isImage === true) return { output: '', cut: false }
     const text = [result.stdout, result.stderr].filter((s) => typeof s === 'string' && s).join('\n')
     // Claude Code keeps only the start of a long output in the transcript.
-    return kept(text, result.persistedOutputPath !== undefined)
+    return keptOutput(text, result.persistedOutputPath !== undefined)
   }
   const content =
     typeof block.content === 'string'
@@ -520,7 +105,7 @@ function printedBy(entry: Obj, block: Obj): Printed {
             .map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : ''))
             .join('\n')
         : ''
-  if (!content.startsWith('<persisted-output>')) return kept(content, false)
+  if (!content.startsWith('<persisted-output>')) return keptOutput(content, false)
   const preview = /\nPreview \(first [^)\n]*\):\n/.exec(content)
   if (!preview) return { output: '', cut: true }
   const shown = content
@@ -528,8 +113,29 @@ function printedBy(entry: Obj, block: Obj): Printed {
     .replace(/(?:\n\.\.\.)?\n<\/persisted-output>\s*$/, '')
   // The preview stops anywhere: its last line may be half of something.
   const end = Math.max(shown.lastIndexOf('\n'), 0) || Math.max(shown.lastIndexOf(' '), 0)
-  return { output: kept(shown.slice(0, end), false).output, cut: true }
+  return { output: keptOutput(shown.slice(0, end), false).output, cut: true }
 }
+
+const recordOf = (
+  call: OpenCall,
+  about: Transcript,
+  printed: Printed,
+  failed: boolean
+): CommandRecord => ({
+  sessionId: about.sessionId,
+  folder: about.folder,
+  toolUseId: call.id,
+  at: call.at,
+  command: call.command,
+  output: call.withheld ? '' : printed.output,
+  failed,
+  cut: call.cut || (!call.withheld && printed.cut),
+  ...(call.cwd ? { cwd: call.cwd } : {}),
+  from: about.path
+})
+
+/** What is left of a result that was not read. */
+const UNREAD: Printed = { output: '', cut: true }
 
 /** Folds transcript lines: a call joins `open`, and leaves it for `out` with its result. */
 function foldCommandLines(
@@ -541,18 +147,7 @@ function foldCommandLines(
 ): void {
   const done = (call: OpenCall, printed: Printed, failed: boolean): void => {
     open.delete(call.id)
-    out.push({
-      sessionId: about.sessionId,
-      folder: about.folder,
-      toolUseId: call.id,
-      at: call.at,
-      command: call.command,
-      output: call.withheld ? '' : printed.output,
-      failed,
-      cut: call.cut || (!call.withheld && printed.cut),
-      ...(call.cwd ? { cwd: call.cwd } : {}),
-      from: about.path
-    })
+    out.push(recordOf(call, about, printed, failed))
   }
   for (const raw of lines) {
     if (!raw.includes('tool_') && !raw.includes('"assistant"')) continue
@@ -570,7 +165,7 @@ function foldCommandLines(
         isObj(entry.message) && typeof entry.message.id === 'string' ? entry.message.id : ''
       // Results come before the next message: a call still open lost the line that held its own.
       for (const call of [...open.values()]) {
-        if (call.chain === chain && call.msg !== msg) done(call, { output: '', cut: true }, false)
+        if (call.chain === chain && call.msg !== msg) done(call, UNREAD, false)
       }
       for (const block of contentBlocks(entry)) {
         const { id, input } = block
@@ -641,6 +236,13 @@ interface LogIndex {
   damaged: boolean
 }
 
+export interface CommandSearch {
+  commands: CommandHit[]
+  /** Something found is refused now, and still to be erased. */
+  stale: boolean
+  incomplete: boolean
+}
+
 export interface CommandLogDeps {
   dir(): string
   /** The digest switch, as the prompt index asks it. */
@@ -665,19 +267,40 @@ const TALK_WORDS: ReadonlySet<string> = new Set([
   )
 ])
 
-const hashOf = (checkout: string): string =>
+export const hashOf = (checkout: string): string =>
   createHash('sha256').update(checkout).digest('hex').slice(0, 24)
 
-const statOrNull = (
+export const statOrNull = (
   path: string
 ): Promise<{ size: number; mtimeMs: number; birthtimeMs: number; ino: number } | null> =>
   fs.stat(path).catch(() => null)
 
-const gone = (path: string): Promise<boolean> =>
+/** Not there at all: a path that cannot be looked at may well be. */
+export const gone = (path: string): Promise<boolean> =>
   fs.stat(path).then(
     () => false,
     (err: NodeJS.ErrnoException) => err.code === 'ENOENT' || err.code === 'ENOTDIR'
   )
+
+/**
+ * Which of these calls have a result among the lines read, between `from` and `to`: a line too long
+ * for the reader is one it never gave.
+ */
+async function answered(path: string, from: number, to: number, ids: string[]): Promise<string[]> {
+  if (!ids.length || to <= from) return []
+  const found = new Set<string>()
+  let rest = ''
+  for await (const chunk of createReadStream(path, {
+    encoding: 'utf8',
+    start: from,
+    end: to - 1
+  })) {
+    const text = rest + (chunk as string)
+    for (const id of ids) if (text.includes(`"tool_use_id":"${id}"`)) found.add(id)
+    rest = text.slice(-200)
+  }
+  return [...found]
+}
 
 /** The lines of a file, a chunk read at a time. */
 async function* linesOf(path: string): AsyncGenerator<string> {
@@ -729,27 +352,45 @@ function add(index: LogIndex, record: CommandRecord): void {
   }
 }
 
-/**
- * Lower case, without accents, as the words of a query are. Only a line with letters that may carry
- * one is taken apart: the ellipsis of a cut output, a box or a check mark is none of them.
- */
-const plain = (text: string): string =>
-  /[\u00c0-\u1fff]/.test(text)
-    ? text
-        .normalize('NFD')
-        .replace(/\p{M}+/gu, '')
-        .toLowerCase()
-    : text.toLowerCase()
+/** The letters a word of a query, which has no accents, may carry one on in a text. */
+const ACCENTED: Record<string, string> = {
+  a: 'àáâãäåāăą',
+  c: 'çćĉċč',
+  d: 'ďđ',
+  e: 'èéêëēĕėęě',
+  g: 'ĝğġģ',
+  i: 'ìíîïĩīĭį',
+  l: 'ĺļľł',
+  n: 'ñńņň',
+  o: 'òóôõöøōŏő',
+  r: 'ŕŗř',
+  s: 'śŝşš',
+  t: 'ţťŧ',
+  u: 'ùúûüũūŭůűų',
+  y: 'ýÿŷ',
+  z: 'źżž'
+}
+
+/** Finds a word of a query in a text as it stands: no copy of it is made, folded or lowered. */
+const matcher = (key: string): RegExp =>
+  new RegExp(
+    Array.from(key, (c) =>
+      ACCENTED[c] ? `[${c}${ACCENTED[c]}]` : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    ).join('[\\u0300-\\u036f]*'),
+    'i'
+  )
 
 type Refused = (record: { folder: string; at: string; cwd?: string }) => Promise<boolean>
 
 export function createCommandLog(deps: CommandLogDeps): {
   build(checkout: string, sessions: ReadonlyMap<string, readonly Listed[]>): Promise<void>
+  /** Looks until `deadline` (`performance.now`); `incomplete` when the log was not all looked at. */
   search(
     checkout: string,
     query: string,
-    denied?: (folder: string) => boolean
-  ): Promise<{ commands: CommandHit[]; stale: boolean }>
+    denied: ((folder: string) => boolean) | undefined,
+    deadline: number
+  ): Promise<CommandSearch>
   /** The sessions with a command that no transcript holds any more. */
   kept(checkout: string): Promise<string[]>
   /** Erases those commands, and resolves with their sessions. */
@@ -866,6 +507,14 @@ export function createCommandLog(deps: CommandLogDeps): {
       return (await refused({ folder, cwd, at: lineField(line, 'at') ?? '0' })) ? null : line
     }
 
+  async function holdsRefused(path: string, refused: Refused): Promise<boolean> {
+    const keep = allowed(refused)
+    for await (const line of linesOf(path)) {
+      if (!line.startsWith('{"schema"') && (await keep(line)) === null) return true
+    }
+    return false
+  }
+
   /**
    * Takes out of the files what the switch refuses now, and masks again what older masks wrote.
    * Copies a crash left go.
@@ -879,11 +528,10 @@ export function createCommandLog(deps: CommandLogDeps): {
         const path = join(deps.dir(), name)
         // Written only under this lock: one found here was left behind.
         if (name.endsWith('.tmp')) await fs.rm(path, { force: true })
-        else if (name.endsWith('.aside')) {
+        else if (name.endsWith('.aside') && (await holdsRefused(path, refused))) {
           await rewrite(path, headLine(checkout), allowed(refused))
         }
       }
-      indexes.delete(checkout)
       const index = await indexOf(checkout)
       if (!index) return
       if (!index.schema) {
@@ -963,6 +611,7 @@ export function createCommandLog(deps: CommandLogDeps): {
     await deps.locked(hashOf(checkout), async () => {
       if (deps.closed()) return
       await fs.mkdir(deps.dir(), { recursive: true, mode: 0o700 })
+      await fs.chmod(deps.dir(), 0o700)
       const file = logOf(checkout)
       if (!(await statOrNull(file))) {
         await fs.writeFile(file, `${headLine(checkout)}\n`, { flag: 'wx', mode: 0o600 })
@@ -978,7 +627,8 @@ export function createCommandLog(deps: CommandLogDeps): {
       }
       const index = (await indexOf(checkout))!
       let text = ''
-      for (const record of records) {
+      for (const [i, record] of records.entries()) {
+        if (i % BATCH === BATCH - 1) await deps.pause()
         if (index.ids.has(record.toolUseId)) continue
         add(index, record)
         text += `${JSON.stringify(record)}\n`
@@ -1012,6 +662,7 @@ export function createCommandLog(deps: CommandLogDeps): {
   ): Promise<void> {
     if (!digestTargetAllowed(checkout, homedir())) return
     const refused = judge(checkout)
+    await fs.chmod(deps.dir(), 0o700).catch(() => undefined)
     await settle(checkout, refused)
     const state = await readState(checkout)
     const off = async (folder: string): Promise<boolean> =>
@@ -1090,12 +741,17 @@ export function createCommandLog(deps: CommandLogDeps): {
       })
       if (deps.closed()) return
       if (offset === null) continue
+      for (const id of await answered(path, grown ? cursor.offset : 0, offset, [...open.keys()])) {
+        found.push(recordOf(open.get(id)!, file, UNREAD, false))
+        open.delete(id)
+      }
       // Read from the start, it may hold less than was taken from it.
       if (!grown) {
         const held = (await indexOf(checkout))?.from.get(path)
         if (held && [...held.keys()].some((id) => !seen.has(id))) lost.set(path, seen)
       }
-      for (const record of found) {
+      for (const [i, record] of found.entries()) {
+        if (i % BATCH === BATCH - 1) await deps.pause()
         if (record.at > state.floor && !(await refused(record))) records.push(record)
       }
       const waiting: OpenCall[] = []
@@ -1115,22 +771,25 @@ export function createCommandLog(deps: CommandLogDeps): {
   async function search(
     checkout: string,
     query: string,
-    denied?: (folder: string) => boolean
-  ): Promise<{ commands: CommandHit[]; stale: boolean }> {
-    const keys = queryWords(query, TALK_WORDS).keys
+    denied: ((folder: string) => boolean) | undefined,
+    deadline: number
+  ): Promise<CommandSearch> {
+    const keys = queryWords(query, TALK_WORDS).keys.map(matcher)
     const best: CommandRecord[] = []
     let stale = false
+    let incomplete = false
     const file = logOf(checkout)
     if (keys.length && (await statOrNull(file))) {
       const refused = judge(checkout)
       const head = await headOf(file)
-      const readable = head?.checkout === checkout && (head.schema as number) <= COMMAND_LOG_SCHEMA
-      const holds = (text: string): boolean => {
-        const low = plain(text)
-        return keys.every((key) => low.includes(key))
-      }
-      for await (const line of readable ? linesOf(file) : []) {
-        if (deps.closed()) break
+      // A log a later Harnu wrote is not read: what it holds is not in the answer.
+      incomplete = Number(head?.schema) > COMMAND_LOG_SCHEMA
+      const holds = (text: string): boolean => keys.every((key) => key.test(text))
+      for await (const line of head?.checkout === checkout && !incomplete ? linesOf(file) : []) {
+        if (deps.closed() || performance.now() >= deadline) {
+          incomplete = true
+          break
+        }
         if (!holds(line)) continue
         const record = parseRecord(line)
         if (!record) continue
@@ -1153,7 +812,7 @@ export function createCommandLog(deps: CommandLogDeps): {
       output: maskCapture(output),
       failed
     }))
-    return { commands, stale }
+    return { commands, stale, incomplete }
   }
 
   /** The transcripts that are gone, with the sessions of what was taken from them. */
