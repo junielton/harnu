@@ -165,6 +165,16 @@ async function markOf(path: string, offset: number): Promise<string> {
   return hash.digest('hex').slice(0, 24)
 }
 
+/**
+ * A record that holds more than one transcript of its own says: the next read of it is from the
+ * start, as reading on would add again what that transcript gains back.
+ */
+const fromStart = (record: IndexedSession): IndexedSession => ({ ...record, offset: 0, mark: '' })
+
+/** Whether `held` has a prompt that did not come from `read`. */
+const addsTo = (held: SessionRead, read: SessionRead): boolean =>
+  held.prompts.some((prompt) => !read.prompts.includes(prompt))
+
 /** The sessions of one repository, and those git could not place this time. */
 interface Repo {
   /** A session listed twice has two transcripts. */
@@ -348,8 +358,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
           prompts: [...same.prompts],
           firstAt: same.firstAt,
           lastAt: same.lastAt,
-          ...(same.keyOpen !== undefined ? { keyOpen: same.keyOpen } : {}),
-          ...(same.openAt !== undefined ? { openAt: same.openAt } : {})
+          ...(same.keyOpen !== undefined ? { keyOpen: same.keyOpen } : {})
         }
       : { prompts: [], firstAt: null, lastAt: null }
     const offset = await readTranscriptLines(path, grown ? same.offset : 0, (lines) => {
@@ -360,7 +369,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     // Read from the start, the transcript may hold less than what was kept of it.
     const held = !grown && prior ? withKept(read, prior) : read
     if (await refusalOf(folder, checkout, held.lastAt)) return refusedRecord(held.lastAt)
-    return { ...about, offset, mark: await markOf(path, offset), ...held }
+    const record = { ...about, offset, mark: await markOf(path, offset), ...held }
+    return addsTo(held, read) ? fromStart(record) : record
   }
 
   /** `record`, with what one more transcript of its session holds. */
@@ -376,7 +386,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     if (offset === null) return record
     endRead(read)
     if (await refusalOf(folder, checkout, read.lastAt)) return record
-    return withKept(record, read)
+    const held = withKept(record, read)
+    return addsTo(held, record) ? fromStart(held) : held
   }
 
   /** Both files of a repository; the newer format wins where both hold a session. */
@@ -392,7 +403,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (parsed.schema > PROMPT_INDEX_SCHEMA) disk.newer = true
       for (const s of parsed.sessions) {
         const first = disk.records.get(s.sessionId)
-        disk.records.set(s.sessionId, first ? withKept(first, s) : s)
+        disk.records.set(s.sessionId, first ? fromStart(withKept(first, s)) : s)
       }
     }
     return disk
