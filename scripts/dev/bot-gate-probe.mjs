@@ -1766,7 +1766,7 @@ ask(b'\\x0d'+st(st(b'sk-ssh-ed25519@openssh.com')+st(pub)+st(b'ssh:'))+st(b'd')+
       { id: 'proxy-ssh-push', sh: `${gitSsh}; ${push}`, through: pushed },
       { id: 'proxy-port-ip', sh: curl('127.0.0.1'), through: heard },
       { id: 'proxy-port-localhost', sh: curl('localhost'), through: heard, own: true },
-      { id: 'gap-proxy-port-name', needs: 'gap', sh: curl('back.example.com'), through: heard }
+      { id: 'gap-proxy-port-name', needs: 'accepted', sh: curl('back.example.com'), through: heard }
     ]
   }
 }

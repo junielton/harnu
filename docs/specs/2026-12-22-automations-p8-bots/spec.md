@@ -99,7 +99,7 @@ started: the verb answers `NO_SANDBOX`.
 
 **Network.** A session with a shell reaches the internet, as an automation set to make changes does today.
 Outside the bypass the sandbox refuses every site that is not allowed, so the gate allows all of them
-(`network.allowedDomains: ["*"]`), and denies every address of this computer (`network.deniedDomains`). That and the closed Unix sockets keep a command away from
+(`network.allowedDomains: ["*"]`), and denies the addresses of this computer (`network.deniedDomains`), with two gaps: the rest of `127.0.0.0/8` on Linux, and a name that a proxy leads back here (ADR-0030). That and the closed Unix sockets keep a command away from
 Harnu's own server and from Docker. On macOS one socket is open, the operator's SSH agent, for a push over SSH; not when a proxy is set (contracts §3). `WebFetch` runs outside the sandbox and can open a TLS connection to a local port,
 which the operator accepted (ADR-0030). The web switch of a routine only adds `WebFetch` in read only.
 
