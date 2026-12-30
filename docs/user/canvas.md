@@ -45,7 +45,7 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 
 - **Boxes** are labelled rounded rectangles. **Ellipses** and **diamonds** are labelled too, and look like boxes with a different outline: use an ellipse for a state or a start/end point, and a diamond for a decision in a flow. **Text** nodes are bare labels with no frame, for annotations. **Image** nodes show a picture stored next to the canvas in `assets/`.
 - **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least. Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
-- A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both.
+- A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both. A session sets them, and so can you: see [A box's subtitle and icon](#a-boxs-subtitle-and-icon).
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
 
 ## Frames
@@ -143,6 +143,21 @@ Everything else:
 A short drag counts as a click, not a box — you can click around without littering the canvas. Switching tools never touches your undo history.
 
 Undo history is **per pane and not saved**. Close the canvas or reload it and the history is gone; the file holds a drawing, not a timeline. The same goes for the tool: each pane starts on Select, and your choice is not written into the file.
+
+## A box's subtitle and icon
+
+**Subtitle.** In Select, Hand or Arrow, double-click the line under a box's name; double-clicking anywhere else on the box renames it. **Tab** while renaming moves to the subtitle, also on a box that has none yet, and **Shift+Tab** moves back. The **Subtitle** button in the Properties panel opens the same field, for one box at a time.
+
+- **Enter** or a click elsewhere keeps both the name and the subtitle. **Esc** drops what you typed in the open field and keeps what you wrote in the other one.
+- One **undo** takes back everything you wrote from opening the first field to closing the last.
+- To remove a subtitle, empty the field and press **Enter**.
+- A subtitle is one line. A line break you paste becomes a space.
+
+**Icon.** Select one or more boxes and press **Icon** in the Properties panel. Pick one of the 30 icons, or **No icon** to remove it. The choice applies to every selected box, in one undo step. The arrow keys move through the icons, **Enter** chooses and **Esc** closes.
+
+**A box grows when it has to.** Adding an icon or a subtitle to a box that is too small for it makes the box wider or taller, only as much as it needs, with its top left corner where it was. Nothing else on the board moves. A box never shrinks by itself.
+
+The **Content** group shows only when everything selected is a box: not an ellipse, a diamond, a text label or an arrow.
 
 ## Styling shapes and arrows
 
@@ -354,7 +369,7 @@ The pane refuses rather than guessing, and says which of these it is:
 ## What is not built yet
 
 - **There is one kind of card, and you cannot make new kinds yourself.** The card described above is the only component node Harnu ships; adding another is a code change, not a setting. That is the trade for the guarantee that no session can define how something on your board draws.
-- **Icons and subtitles are set by sessions only.** Renaming a box by hand keeps both.
+- **Only boxes take a subtitle and an icon**, and only the 30 icons in the list.
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.

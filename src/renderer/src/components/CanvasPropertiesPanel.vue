@@ -29,6 +29,8 @@ import {
   type StyleOptions
 } from './canvas/canvas-style'
 import { LAYER_MOVES, type LayerMove } from './canvas/canvas-layers'
+import { CANVAS_ICON_PATHS } from './canvas/canvas-icons'
+import { CanvasIconGlyph } from './canvas/canvas-icon-glyph'
 
 const props = withDefaults(
   defineProps<{
@@ -46,14 +48,29 @@ const props = withDefaults(
     layers: boolean
     /** Only arrows are selected: tones draw as line glyphs in the tone's colour, not fill swatches. */
     edgeOnly?: boolean
+    /** Only boxes are selected: offer the Content group (canvas shapes S-1). */
+    content?: { icon: string | null | undefined; single: boolean } | null
+    /** The icon popover is open. */
+    iconsOpen?: boolean
+    /** The room the panel has in its pane; past it the panel scrolls. */
+    maxHeight?: number
   }>(),
-  { options: () => ({}), edgeOnly: false }
+  {
+    options: () => ({}),
+    edgeOnly: false,
+    content: null,
+    iconsOpen: false,
+    maxHeight: undefined
+  }
 )
 
 const emit = defineEmits<{
   change: [patch: CanvasStylePatch]
   layer: [move: LayerMove]
   toggle: []
+  /** The Icon button, which the popover opens beside and gives the focus back to. */
+  icons: [button: HTMLElement]
+  subtitle: []
 }>()
 
 const { t } = useI18n()
@@ -128,6 +145,9 @@ function pick(key: CanvasStyleKey, value: CanvasStyleValue): void {
 const BTN = 'grid h-6 min-w-6 place-items-center rounded-sm px-1 transition-colors'
 const ACTIVE = 'bg-accent-soft text-accent'
 const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
+const WIDE =
+  'flex h-6 items-center justify-center gap-1 rounded-sm border border-border text-caption transition-colors'
+const WIDE_IDLE = 'text-text-2 hover:bg-surface-2 hover:text-text'
 </script>
 
 <template>
@@ -135,6 +155,7 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
     data-testid="canvas-properties"
     data-canvas-chrome
     class="inline-flex flex-col items-start gap-1"
+    :style="maxHeight === undefined ? undefined : { maxHeight: `${maxHeight}px` }"
     @pointerdown.stop
     @mousedown.stop
   >
@@ -143,7 +164,7 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
       data-testid="canvas-properties-toggle"
       type="button"
       :class="[
-        'grid h-7 w-7 place-items-center rounded border border-border bg-surface shadow-pop transition-colors',
+        'grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-surface shadow-pop transition-colors',
         open ? 'text-accent' : 'text-text-3 hover:bg-surface-2 hover:text-text'
       ]"
       :title="$t('diagramPane.style.show')"
@@ -158,9 +179,55 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
     <div
       v-if="showGroups()"
       role="group"
+      data-canvas-panel
       :aria-label="$t('diagramPane.style.panel')"
-      class="flex w-[184px] flex-col gap-2 rounded border border-border bg-surface p-2 shadow-pop"
+      class="flex min-h-0 w-[184px] flex-col gap-2 overflow-y-auto rounded border border-border bg-surface p-2 shadow-pop"
     >
+      <!-- Content (canvas shapes S-1): a box's icon and subtitle. -->
+      <div v-if="content" data-testid="canvas-content" class="flex flex-col gap-1">
+        <span class="eyebrow text-text-4">{{ $t('diagramPane.content.group') }}</span>
+        <div class="grid grid-cols-2 gap-0.5">
+          <button
+            data-testid="canvas-content-icon"
+            data-canvas-icon-opener
+            type="button"
+            :class="[WIDE, iconsOpen ? ACTIVE : WIDE_IDLE]"
+            :title="$t('diagramPane.content.iconTitle')"
+            :aria-label="$t('diagramPane.content.iconTitle')"
+            aria-haspopup="true"
+            :aria-expanded="iconsOpen"
+            @click="emit('icons', $event.currentTarget as HTMLElement)"
+          >
+            <CanvasIconGlyph
+              v-if="content.icon"
+              :elements="CANVAS_ICON_PATHS[content.icon]"
+              :size="14"
+              data-testid="canvas-content-current"
+              :data-icon="content.icon"
+            />
+            {{ $t('diagramPane.content.icon') }}
+          </button>
+          <button
+            data-testid="canvas-content-subtitle"
+            type="button"
+            :class="[WIDE, content.single ? WIDE_IDLE : 'cursor-default text-text-disabled']"
+            :title="
+              content.single
+                ? $t('diagramPane.content.subtitleTitle')
+                : $t('diagramPane.content.subtitleOne')
+            "
+            :aria-label="
+              content.single
+                ? $t('diagramPane.content.subtitleTitle')
+                : $t('diagramPane.content.subtitleOne')
+            "
+            :aria-disabled="!content.single"
+            @click="content.single && emit('subtitle')"
+          >
+            {{ $t('diagramPane.content.subtitle') }}
+          </button>
+        </div>
+      </div>
       <div v-for="key in keys" :key="key" class="flex flex-col gap-1">
         <span class="eyebrow text-text-4">{{ $t(`diagramPane.style.group.${key}`) }}</span>
         <div
