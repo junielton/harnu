@@ -420,14 +420,15 @@ export function branchWords(name: string): string[] {
 export type DecisionEntry = ParsedEntry & { page: string }
 
 /**
- * The decisions live on `today`, at most five: those whose `watches` overlap the files or the
+ * The decisions live on `today`, at most `max` (the handoff's five): those whose `watches` overlap the files or the
  * branch words first, then the newest. A replaced entry appears again once its replacement is in `retracted`.
  */
 export function rankDecisions(
   decisions: readonly DecisionEntry[],
   retracted: ReadonlySet<string>,
   query: { paths: string[]; topics: string[] },
-  today: string
+  today: string,
+  max = DECISIONS_MAX
 ): HandoffInput['decisions'] {
   return decisions
     .map((e, at) => ({
@@ -442,7 +443,7 @@ export function rankDecisions(
         (b.e.meta.validFrom ?? '').localeCompare(a.e.meta.validFrom ?? '') ||
         b.at - a.at
     )
-    .slice(0, DECISIONS_MAX)
+    .slice(0, max)
     .map(({ e }) => ({
       id: e.meta.id,
       text: e.title,
