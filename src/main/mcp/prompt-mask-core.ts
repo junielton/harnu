@@ -172,6 +172,9 @@ const assignments: Rule = function* (text) {
   let m: RegExpExecArray | null
   const value = (found: RegExpExecArray): string =>
     at(/[^\s&#"'`<>]{0,200}/y, text, found.index + found[0].length)![0]
+  // Up to where, by the stop that read it, an unquoted value holds no digit: a `tokens` inside it,
+  // read by the same stop, holds none either. A blank is the widest stop, so it covers the others.
+  const noDigit = new Map<string, number>()
   while ((m = next(re, text)) !== null) {
     const [whole, name, nameQuote, separator] = m
     // `=>` is an entry of a table only after a quoted name; elsewhere it is an arrow.
@@ -199,13 +202,26 @@ const assignments: Rule = function* (text) {
     const loose = envKey && has(LOOSE_KEY, name)
     // These also end patterns, sort keys and switches: only a value that looks like a key is one.
     if (loose && end >= 0 && !has(LOOKS_LIKE_KEY, text.slice(start, end))) continue
-    if (end < 0) {
+    // `tokens` is a count or a list, not one secret, unless it holds a digit.
+    const counted = has(/tokens$/i, name) && !isEnvName(name)
+    // What ends an unquoted value: a query's next field, the quote around it, or a blank.
+    const bound =
+      around === '?' || around === '&'
+        ? '&'
+        : around === '"' || around === "'" || around === '`'
+          ? around
+          : ''
+    const unquoted = end < 0
+    if (unquoted) {
+      // A line of `tokens=`, glued, would be read once for each.
+      const read = Math.max(noDigit.get('') ?? 0, noDigit.get(bound) ?? 0)
+      if (counted && start < read) continue
       // Inside quotes the value ends at the closing one; in a query, at the next field.
       const stop =
-        around === '?' || around === '&'
+        bound === '&'
           ? /[^\s&#"'`<>]*/y
-          : around === '"' || around === "'" || around === '`'
-            ? new RegExp(`(?:(?!${around}|</?pasted_content)\\S)*`, 'y')
+          : bound
+            ? new RegExp(`(?:(?!${bound}|</?pasted_content)\\S)*`, 'y')
             : /(?:(?!<\/?pasted_content)\S)*/y
       // A line of such names, glued, would be read once for each: its start says enough.
       if (loose) {
@@ -230,8 +246,10 @@ const assignments: Rule = function* (text) {
     if (name === 'auth' && separator === ':' && quotedWhole && has(SELECTOR, word)) continue
     // `ok ? 'PASS' : 'FAIL'` picks between two words.
     if (separator === ':' && has(TERNARY, text.slice(Math.max(0, m.index - 4), m.index))) continue
-    // `tokens` is a count or a list, not one secret, unless it holds a digit.
-    if (has(/tokens$/i, name) && !isEnvName(name) && !has(/\d/, found)) continue
+    if (counted && !has(/\d/, found)) {
+      if (unquoted) noDigit.set(bound, end)
+      continue
+    }
     if (found.length === 1) continue
     const env = isEnvName(name)
     if (cannotBeSecret(text, start, end, { separator, quoted: !!quote, env, name })) continue
@@ -483,6 +501,9 @@ function fromTheShell(value: string): boolean {
   return comesFromCommand(value.slice(1, -1))
 }
 
+/** A CI expression that is only a name: `${{ secrets.TOKEN }}`. */
+const CI_REFERENCE = /^\$\{\{[ \t]*[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+[ \t]*\}\}$/
+
 /**
  * Whether the value at `from` is no password. It vetoes the first mask's rules too, so it may only
  * name forms that cannot hold a secret.
@@ -492,6 +513,7 @@ function isNoPassword(from: string, quote: string | undefined, value: string): b
   if (quote?.endsWith("'")) return false
   // The close of a stretch of prose is no command either, so what follows it is hidden.
   if (quote?.endsWith('`')) return comesFromCommand(value)
+  if (!quote && has(CI_REFERENCE, value)) return true
   return fromTheShell(trimMarks(from, `"'`))
 }
 
