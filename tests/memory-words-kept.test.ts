@@ -173,10 +173,11 @@ describe('the kept form of a page', () => {
   })
 
   it('takes little more than the page', () => {
+    // The buffer alone: `keptBytes` also counts the objects, see `counts what a kept page holds`.
     for (const size of [2_000, 13_000, 100_000]) {
       const all = Object.values(set.pages).join('\n')
       const page = all.slice(0, size)
-      expect(keptBytes(cutPage(page)) / Buffer.byteLength(page), `${size}`).toBeLessThan(2.1)
+      expect(cutPage(page).data.length / Buffer.byteLength(page), `${size}`).toBeLessThan(2.1)
     }
   })
 })
@@ -300,6 +301,8 @@ describe('a kept page in another script', () => {
   })
 
   it('counts what a kept page holds', async () => {
+    // Kept until the end, so nothing of one case is freed while the next is measured.
+    const alive: unknown[] = []
     for (const [script, size, count] of made) {
       const texts = Array.from({ length: count }, (_, i) =>
         flat(scriptPage(script as 'ru', size, i))
@@ -309,6 +312,7 @@ describe('a kept page in another script', () => {
       const kept = texts.map((text) => cutPage(text))
       const held = (await holding()) - before
       const counted = kept.reduce((sum, k) => sum + keptBytes(k), 0)
+      alive.push(texts, kept)
       expect(counted / held, `${script} ${size}`).toBeGreaterThan(0.9)
       expect(counted / held, `${script} ${size}`).toBeLessThan(1.1)
     }
