@@ -7,6 +7,10 @@
 - Harnu also hides a password typed inside a command before project memory keeps it, for the tools
   it knows: `zip -P`, `7z -p`, `htpasswd -b` or a password piped into `sudo -S`, for example. It
   cannot know every tool.
+- A password written as the default of a variable (`${PW:-…}`), echoed inside `$(…)` or put as one
+  word between backticks is hidden too.
+- Beside the name of a setting, such as `AUTH_HEADER`, only a short value, an address or plain words
+  stay as written.
 - Names such as `DB_PW`, `GH_PAT` or `STRIPE_SK` are read as secrets too, and in a connection string
   such as `DATABASE_DSN` only the password is hidden.
 - Keys from more vendors are recognised by their shape, among them Twilio, Shopify, DigitalOcean
@@ -30,17 +34,25 @@ Harnu also hides a password typed inside a command: after the flag of a tool tha
 `smbclient -U user%password`, `net use`, `curl -b`), piped into `sudo -S`, `--password-stdin` or
 `--with-token`, written by `npm config set`, `aws configure set` or `git config`, or placed by a
 `printf` after a secret's name. These are examples: it knows a list of tools and cannot know every
-one, and a sentence that names a tool and its flag may lose the word after it. A variable in that
-place (`$PASSWORD`, `$(pass show x)`) is not a password and stays.
+one, and a sentence that names a tool and its flag may lose the word after it. A variable or a
+command in that place (`$PASSWORD`, `$(pass show x)`) says where the password comes from, so it
+stays. A password written inside one is hidden: `${PW:-…}`, `$(echo …)`, or one word between
+backticks.
+
+`sudo -S` takes the first line of its input as the password, so whatever is piped into it is hidden.
+Two things stay: an answer such as `yes`, `n` or a number of up to three digits, and a text with
+spaces on its way to `tee`, `cat`, `dd`, `xargs` or a shell that reads it.
 
 A name ending in `_PAT`, `_SK` or `_SIGNING` also names patterns, sort keys and switches, so only a
-value of 16 characters or more that looks like a key is hidden there. The same goes for a value
-beside the name of a setting, such as `AUTH_HEADER` or `AUTH_URL`.
+value of 16 characters or more that looks like a key is hidden there.
+
+Beside the name of a setting, such as `AUTH_HEADER` or `AUTH_URL`, a value shorter than 16
+characters, an address with no user in it and plain words stay. Anything else is hidden.
 
 Some ways of passing a password are not recognised, among them `mysqladmin password X`,
 `smbclient //host/share X -U name`, `gh secret set NAME -b"X"`, `sudo --user root --stdin`,
-`<<< "X" sudo -S`, `rar`, `openssl passwd` and `curl -U`. A default is also missed when a comment or
-a blank line stands between `||` and the value.
+`PGPASSWORD=${PW:-X}`, `$(cat <<< X)`, `rar`, `openssl passwd` and `curl -U`. A default is also
+missed when a comment or a blank line stands between `||` and the value.
 
 Replace the sentence "A default written on the same line as such code
 (`process.env.API_KEY || \"…\"`) is hidden." with:
