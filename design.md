@@ -10880,7 +10880,9 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 - **Lessons row (memory chapter 6):** one, after the proposals rows, while lessons wait for every project, also when
   nothing else waits: "{n} lesson to share with every project waits for you", the sub-line "from {folder}" (the oldest one's
   origin, else "another repo"). Same anatomy. A click opens the pane of the selected folder, else of the first pinned
-  one, on "review". It appears and goes with no pane open. Keys: `approvalInbox.memory.lessons*`, `.openLessons`.
+  one, on "review". It appears and goes with no pane open. With no folder whose directory is there, the sub-line says
+  "Add a folder to review them." and the row stays. Keys: `approvalInbox.memory.lessons*`, `.openLessons`, `.noFolder`.
+  Both memory rows also work over a full-area view (Automations): the view closes and the pane shows.
 - **Allow/Deny buttons:** combinations of existing tokens, **no new color**. **Allow**
   = `bg-green-soft` / `text-green`; **Deny** = `bg-red-soft` / `text-red`
   (same anatomy as `SessionMenu`'s destructive item). `check` / `x` icons,
