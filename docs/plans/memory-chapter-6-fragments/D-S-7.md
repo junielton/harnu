@@ -45,3 +45,6 @@ force. On a typed page a comment after the date (`expires: 2027-03-31 # end of Q
 The global memory cannot end a rule, so a page with an end date is not copied there, even when the
 date was added after you were asked to accept it: take the date off first, or keep the rule in this
 project. A `contradicts` is not copied.
+
+When Harnu consolidates past sessions, what had ended is judged on the day of the session, not on
+today: a session from before the end does not write the same decision again, one from after it may.

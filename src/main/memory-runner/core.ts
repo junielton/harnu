@@ -48,6 +48,7 @@ import {
   normalizedTitle,
   stripHidden
 } from './seam'
+import { isExpired } from '../mcp/memory-entries'
 
 export type Kind = TypedPageKind
 
@@ -77,8 +78,17 @@ export interface LiveTarget {
   watches: string[]
   author: 'human' | 'agent' | 'worker'
   validFrom: string
+  /** The last day it holds. */
+  expires?: string
   bodyHash: string
 }
+
+/**
+ * The targets still there on the day of the digest being consolidated, not on today's: a digest
+ * from before the end of one meets it as live, so it cannot write it again with no end.
+ */
+export const liveOn = (targets: readonly LiveTarget[], date: string): LiveTarget[] =>
+  targets.filter((t) => !isExpired(t, date))
 
 /** A proposal as the reply carries it. Nothing in it is trusted, its types included. */
 export interface RawProposal {
@@ -675,7 +685,7 @@ export function simulateSweep(
       if (!checked.ok) return outcome('refuse', checked.code)
       const p = checked.proposal
       const twin = [p.kind, normalizedTitle(p.title), bodyHash(p.body)].join('\n')
-      const match = matchSupersede(p, snapshot)
+      const match = matchSupersede(p, liveOn(snapshot, staged.date))
       if (seen.has(twin) || (match && 'duplicate' in match)) return outcome('refuse', 'DUPLICATE')
       seen.add(twin)
       const decided = applyDecision(p, match, ctx)

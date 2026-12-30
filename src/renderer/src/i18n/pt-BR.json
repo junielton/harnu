@@ -999,6 +999,7 @@
       },
       "refused": {
         "PROMOTE_PRIVACY": "Não aceita: a página contém {kinds} ({where}). Edite a página de origem e proponha de novo, ou rejeite esta.",
+        "PROMOTE_NOT_PROMOTABLE": "Não aceita: a página de origem agora tem uma data de fim, que uma página compartilhada não guardaria. Tire a data e aceite de novo, ou rejeite esta e mantenha a regra neste projeto.",
         "PROMOTE_UNCHECKED": "O Harnu não conseguiu verificar nomes privados nesta página, então nada foi gravado. Tente de novo.",
         "PROPOSAL_CHANGED": "Esta proposta mudou depois de ser exibida. Agora está atualizada: leia e responda de novo.",
         "PROPOSAL_NOT_FOUND": "Essa proposta já foi respondida.",
