@@ -24,8 +24,7 @@ import {
   entryMatches,
   localDate,
   looksLikePath,
-  retractedIds,
-  type ParsedEntry
+  retractedIds
 } from './mcp/memory-entries'
 import type { MemoryFile } from './mcp/memory-core'
 import { parseTypedPage, typedPageKind } from './mcp/memory-pages-core'
@@ -186,20 +185,30 @@ async function durableFiles(memoryDir: string): Promise<MemoryFile[]> {
 const isConcept = (page: string): boolean =>
   page.startsWith('pages/') && typedPageKind(page.slice('pages/'.length)) === 'concept'
 
+/** A page as its entries are cut from it: split once, however many entries it holds. */
+interface Source {
+  typed: ReturnType<typeof parseTypedPage>
+  lines: string[]
+}
+
+const sourceOf = (file: MemoryFile): Source => {
+  const typed = parseTypedPage(file.content)
+  return { typed, lines: typed ? typed.body.split('\n') : file.content.split(/\r?\n/) }
+}
+
 /**
  * One whole entry as a list row: its title and every other line of it, masked, unable to touch the
  * fence, and every line after the first set in, so none of them starts one of the brief's own.
+ * `''` when its saved text is longer than `room`: masking costs, and it is not spent on those.
  */
-function rowOf(file: MemoryFile, entry: DecisionEntry): string {
-  const typed = parseTypedPage(file.content)
-  const own = typed
-    ? typed.body.split('\n')
-    : file.content.split(/\r?\n/).slice(entry.startLine - 1, entry.endLine)
+function rowOf({ typed, lines }: Source, entry: DecisionEntry, room: number): string {
+  const own = typed ? lines : lines.slice(entry.startLine - 1, entry.endLine)
   const body = own.filter((line) => !/^\s*> (?:entry|provenance):/.test(line))
   while (body.length > 0 && !body[0].trim()) body.shift()
   // The first line is the title: an entry's own, or a page's heading that repeats it.
   if (!typed || body[0]?.replace(/^\s*#+\s*/, '').trim() === entry.title) body.shift()
   const whole = [entry.title, ...body].join('\n').trimEnd().split(LINE_BREAKS).join('\n')
+  if (whole.length > room) return ''
   const [first, ...rest] = fenced(maskCapture(whole)).split('\n')
   const where = `(${entry.page} · ${entry.meta.id})`
   return [`- ${first} ${where}`, ...rest.map((line) => `  ${line}`)].join('\n')
@@ -207,30 +216,27 @@ function rowOf(file: MemoryFile, entry: DecisionEntry): string {
 
 /**
  * The entries that name this work, the most matches first, then as the handoff orders them: live on
- * `today` only, the newest first. Lazy: nothing past the last one taken is ranked.
+ * `today` only, the newest first.
  */
-function* ranked(
+function ranked(
   entries: readonly DecisionEntry[],
   retracted: ReadonlySet<string>,
   work: { sources: string[]; paths: string[] },
   today: string
-): Generator<{ page: string; id: string }> {
+): Array<{ page: string; id: string }> {
   const scored = entries
     .map((e) => ({ e, score: watchScore(e.meta.watches ?? [], work) }))
     .filter((s) => s.score > 0)
-  for (const score of [...new Set(scored.map((s) => s.score))].sort((a, b) => b - a)) {
-    let left = scored.filter((s) => s.score === score).map((s) => s.e)
-    // `rankDecisions` gives a few at a time.
-    for (;;) {
-      const next = rankDecisions(left, retracted, { paths: [], topics: [] }, today)
-      if (next.length === 0) break
-      for (const d of next) yield { page: d.page ?? '', id: d.id }
-      const taken = new Set(next.map((d) => `${d.page} ${d.id}`))
-      left = left.filter(
-        (e: ParsedEntry & { page: string }) => !taken.has(`${e.page} ${e.meta.id}`)
-      )
-    }
-  }
+  return [...new Set(scored.map((s) => s.score))]
+    .sort((a, b) => b - a)
+    .flatMap((score) => {
+      const group = scored.filter((s) => s.score === score).map((s) => s.e)
+      const none = { paths: [], topics: [] }
+      return rankDecisions(group, retracted, none, today, group.length).map((d) => ({
+        page: d.page ?? '',
+        id: d.id
+      }))
+    })
 }
 
 /** Whether the session holds `memory_read` and `memory_query`. `record` is its process's. */
@@ -247,7 +253,7 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   if (await blockedForAgents([cwd, checkout])) return ''
 
   const files = await durableFiles(memoryDir)
-  const byPage = new Map(files.map((f) => [f.page, f]))
+  const sources = new Map(files.map((f) => [f.page, sourceOf(f)]))
   const entries = files.flatMap((f) =>
     isConcept(f.page) ? [] : entriesOf(f).map((e): DecisionEntry => ({ ...e, page: f.page }))
   )
@@ -283,12 +289,12 @@ async function briefFor(cwd: string, sessionId: string): Promise<string> {
   const tail = (await holdsReads(record, !!step)) ? [CLOSE, READS_LINE] : [CLOSE]
   let room = BRIEF_MAX_CHARS - [...head, ...tail].join('\n').length
   const rows: string[] = []
+  const byId = new Map(entries.map((e) => [`${e.page} ${e.meta.id}`, e]))
   for (const { page, id } of ranked(entries, retractedIds(files), work, localDate(Date.now()))) {
     if (rows.length === ENTRIES_MAX) break
-    const entry = entries.find((e) => e.page === page && e.meta.id === id)!
-    const row = rowOf(byPage.get(page)!, entry)
+    const row = rowOf(sources.get(page)!, byId.get(`${page} ${id}`)!, room)
     // Whole or not at all: a shorter one further down may still fit.
-    if (row.length + 1 > room) continue
+    if (!row || row.length + 1 > room) continue
     rows.push(row)
     room -= row.length + 1
   }
