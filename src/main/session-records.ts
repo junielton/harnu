@@ -3,11 +3,13 @@
  * Stored in `userData/session-records.json`, so an agent's session stays an agent's across a restart
  * (BUG-390).
  *
- * This is about rights, so a damaged or unreadable file never reads as "nobody was an agent": from
- * then on an id the file does not name is treated as `spawned` (no full server, no permission
- * bypass), and a warning says so. A damaged file is kept as `.damaged` and the loss is written into
- * the new file (`historyLost`), so it survives the next restart. A file that cannot be read is left
- * alone.
+ * This is about rights, so a damaged or unreadable file never reads as "nobody was an agent":
+ *  - each good write keeps the previous good file as `.prev`, which is read when the file cannot be;
+ *  - with neither readable the history is lost: from then on an id that is not named is `spawned`
+ *    (no full server, no permission bypass), and the operator is told once;
+ *  - a damaged file is kept as `.damaged`; a file that cannot be read is never written over;
+ *  - a write that fails is tried again. While a loss or an agent's session is not on disk, an empty
+ *    `.lost` file says so to the next start.
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -32,22 +34,43 @@ const ORIGINS = new Set<unknown>(['yours', 'spawned', 'dispatched'])
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 export const isSafeSessionId = (id: string): boolean => SAFE_ID.test(id)
 
+/** How long after a failed write it is tried again. */
+export const RECORDS_RETRY_MS = 30_000
+const NOTICE_MAX_TRIES = 30
+const NOTICE_RETRY_MS = 2_000
+
+/** What the operator is told: records were lost, or cannot be saved. */
+export type RecordsProblem = 'lost' | 'unwritten'
+/** Tell the operator; `true` once it reached them. */
+export type RecordsNotifier = (problem: RecordsProblem) => Promise<boolean>
+
 let file: string | undefined
 const sessions = new Map<string, SessionRecord>()
 let historyLost: string | undefined
-let writable = true
+/** The loss the operator has been told of, and the one a file on disk already states. */
+let told: string | undefined
+let savedLoss: string | undefined
+/** Agents' sessions a file on disk names. */
+let savedAgents = new Set<string>()
+/** The file could not be read, or set aside: it is not written over until it can be. */
+let blocked = false
+/** The text of the file as last read or written whole; it becomes `.prev`. */
+let good: string | undefined
+let failures = 0
+let retry: NodeJS.Timeout | undefined
+let notifier: RecordsNotifier | undefined
+const untold = new Set<RecordsProblem>()
 /** Changes apply in the order asked, after the load; disk writes follow on their own chain. */
 let changes: Promise<void> = Promise.resolve()
 let writes: Promise<void> = Promise.resolve()
 /** Ids started in this run: their transcript may not be written yet, so they are never pruned. */
 const touched = new Set<string>()
 
+const prevOf = (main: string): string => `${main}.prev`
+const lostMarkOf = (main: string): string => `${main}.lost`
 const now = (): string => new Date().toISOString()
 const warn = (what: string, err?: unknown): void =>
-  console.warn(
-    `[session-records] ${what}: a session this file does not name is treated as an agent's` +
-      ` (file: ${file})${err ? ` ${String(err)}` : ''}`
-  )
+  console.warn(`[session-records] ${what} (file: ${file})${err ? ` ${String(err)}` : ''}`)
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -63,13 +86,185 @@ function parseRecord(raw: unknown): SessionRecord {
   }
 }
 
+function deliver(): void {
+  const send = notifier
+  if (!send) return
+  for (const problem of untold) {
+    untold.delete(problem)
+    const loss = historyLost
+    void send(problem)
+      .then((delivered) => {
+        if (!delivered || problem !== 'lost') return
+        told = loss
+        persist()
+      })
+      .catch((err) => console.warn('[session-records] notice failed', err))
+  }
+}
+
+function tell(problem: RecordsProblem): void {
+  untold.add(problem)
+  deliver()
+}
+
+/** Where the notices go. What happened before this was set is delivered now. */
+export function setSessionRecordsNotifier(next: RecordsNotifier): void {
+  notifier = next
+  deliver()
+}
+
+/**
+ * The notices as Activity rows, through the command bridge's `notify.push`. The bridge refuses until
+ * the window has announced itself, so it is asked again for a minute.
+ */
+export function sessionRecordsNotice(
+  dispatch: (command: string, payload: unknown) => Promise<unknown>,
+  folderPath: string,
+  wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+): RecordsNotifier {
+  const texts = {
+    lost: {
+      key: 'recordsLost',
+      title: 'Harnu lost track of which sessions agents opened',
+      description:
+        "Older sessions now resume without Harnu's tools and without the permission flags. A new session has everything."
+    },
+    unwritten: {
+      key: 'recordsUnwritten',
+      title: 'Harnu cannot save which sessions agents opened',
+      description:
+        'Harnu keeps trying. Check the disk space and the permissions of its data folder. Restarting before it can save may change the rights an older session resumes with.'
+    }
+  }
+  return async (problem) => {
+    const { key, title, description } = texts[problem]
+    for (let attempt = 0; attempt < NOTICE_MAX_TRIES; attempt++) {
+      try {
+        await dispatch('notify.push', {
+          folderPath,
+          title,
+          description,
+          titleKey: `scheduler.notice.${key}Title`,
+          descriptionKey: `scheduler.notice.${key}`,
+          kind: 'warning'
+        })
+        return true
+      } catch {
+        await wait(NOTICE_RETRY_MS)
+      }
+    }
+    return false
+  }
+}
+
+interface Stored {
+  text: string
+  sessions: Array<[string, SessionRecord]>
+  historyLost?: string
+  told?: string
+}
+
+type Read =
+  | { kind: 'ok'; stored: Stored }
+  | { kind: 'missing' }
+  | { kind: 'damaged'; text: string; err: unknown }
+  | { kind: 'unreadable'; err: unknown }
+
+async function readStore(from: string): Promise<Read> {
+  let text: string
+  try {
+    text = await fs.readFile(from, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' }
+    return { kind: 'unreadable', err }
+  }
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (!isObject(parsed) || !isObject(parsed.sessions)) throw new Error('not a record file')
+    return {
+      kind: 'ok',
+      stored: {
+        text,
+        sessions: Object.entries(parsed.sessions).map(([id, r]) => [id, parseRecord(r)]),
+        ...(typeof parsed.historyLost === 'string' ? { historyLost: parsed.historyLost } : {}),
+        ...(typeof parsed.told === 'string' ? { told: parsed.told } : {})
+      }
+    }
+  } catch (err) {
+    return { kind: 'damaged', text, err }
+  }
+}
+
+/** Take in a file's records. What is already held stays; an agent's session stays an agent's. */
+function take(stored: Stored): void {
+  for (const [id, record] of stored.sessions) {
+    const held = sessions.get(id)
+    if (!held) sessions.set(id, record)
+    else if (record.origin === 'spawned') held.origin = 'spawned'
+  }
+  historyLost ??= stored.historyLost
+  told ??= stored.told
+}
+
+const agentsNow = (): string[] =>
+  [...sessions].filter(([, r]) => r.origin === 'spawned').map(([id]) => id)
+
+/** Keep a damaged file for the operator. `false` leaves the file where it is, never written over. */
+async function setAside(from: string, text: string): Promise<boolean> {
+  try {
+    await fs.writeFile(`${from}.damaged`, text, { mode: 0o600 })
+    return true
+  } catch (err) {
+    warn('the damaged file could not be kept aside, so it is not replaced', err)
+    return false
+  }
+}
+
+async function writeNow(to: string): Promise<void> {
+  if (blocked) {
+    const again = await readStore(to)
+    if (again.kind === 'unreadable') throw again.err
+    if (again.kind === 'ok') {
+      take(again.stored)
+      good = again.stored.text
+    } else if (again.kind === 'damaged' && !(await setAside(to, again.text))) throw again.err
+    blocked = false
+  }
+  const agents = agentsNow()
+  const loss = historyLost
+  const body = `${JSON.stringify({ version: 1, historyLost, told, sessions: Object.fromEntries(sessions) })}\n`
+  await fs.mkdir(path.dirname(to), { recursive: true })
+  // The file that goes is kept first. Failing at that must not stop the new one.
+  if (good !== undefined) await atomicWriteFile(prevOf(to), good, 0o600).catch(() => {})
+  await atomicWriteFile(to, body, 0o600)
+  good = body
+  savedAgents = new Set(agents)
+  savedLoss = loss
+  await fs.rm(lostMarkOf(to), { force: true }).catch(() => {})
+}
+
 function persist(): void {
   writes = writes
     .then(async () => {
-      if (!file || !writable) return
-      const body = { version: 1, historyLost, sessions: Object.fromEntries(sessions) }
-      await fs.mkdir(path.dirname(file), { recursive: true })
-      await atomicWriteFile(file, `${JSON.stringify(body)}\n`, 0o600)
+      const to = file
+      if (!to) return
+      try {
+        await writeNow(to)
+        failures = 0
+        clearTimeout(retry)
+        retry = undefined
+      } catch (err) {
+        console.warn('[session-records] not written', err)
+        // Something is missing from the disk that the next start would read as the operator's.
+        if (historyLost !== savedLoss || agentsNow().some((id) => !savedAgents.has(id)))
+          await fs.writeFile(lostMarkOf(to), '', { mode: 0o600 }).catch(() => {})
+        if (++failures === 2) tell('unwritten')
+        retry ??= setTimeout(() => {
+          retry = undefined
+          persist()
+        }, RECORDS_RETRY_MS)
+        retry.unref?.()
+      }
     })
     .catch((err) => console.warn('[session-records] not written', err))
 }
@@ -84,34 +279,39 @@ function change(apply: () => boolean): Promise<void> {
   return changes
 }
 
+function lose(why: string, err?: unknown): void {
+  historyLost = now()
+  warn(`${why}: a session that is not named is treated as an agent's`, err)
+}
+
 async function load(from: string): Promise<void> {
-  let raw: string
-  try {
-    raw = await fs.readFile(from, 'utf8')
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
-    writable = false
-    historyLost = now()
-    warn('cannot read the file', err)
-    return
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!isObject(parsed) || !isObject(parsed.sessions)) throw new Error('not a record file')
-    if (typeof parsed.historyLost === 'string') historyLost = parsed.historyLost
-    for (const [id, entry] of Object.entries(parsed.sessions)) sessions.set(id, parseRecord(entry))
-    if (historyLost) warn(`records were lost on ${historyLost}`)
-  } catch (err) {
-    historyLost = now()
-    warn('the file is damaged', err)
-    try {
-      await fs.writeFile(`${from}.damaged`, raw, { mode: 0o600 })
-      persist()
-    } catch (copyErr) {
-      writable = false
-      warn('the damaged file could not be kept aside, so it is not replaced', copyErr)
+  const main = await readStore(from)
+  const unfinished = await fs.access(lostMarkOf(from)).then(
+    () => true,
+    () => false
+  )
+  if (main.kind === 'ok') {
+    take(main.stored)
+    good = main.stored.text
+  } else {
+    const prev = await readStore(prevOf(from))
+    if (prev.kind === 'ok') {
+      take(prev.stored)
+      good = prev.stored.text
+      warn(`the file is ${main.kind}, so the one before it is read`)
+    } else if (main.kind !== 'missing' || prev.kind !== 'missing') {
+      lose(`the file is ${main.kind} and the one before it is ${prev.kind}`)
     }
+    if (main.kind === 'unreadable') blocked = true
+    if (main.kind === 'damaged') blocked = !(await setAside(from, main.text))
   }
+  savedAgents = new Set(good === undefined ? [] : agentsNow())
+  savedLoss = good === undefined ? undefined : historyLost
+  if (unfinished) lose('the last run could not save everything')
+  if (historyLost && told !== historyLost) tell('lost')
+  // Put a good file back, or write down what this load found out.
+  const restore = main.kind !== 'ok' && (main.kind !== 'missing' || good !== undefined)
+  if (unfinished || restore || historyLost !== savedLoss) persist()
 }
 
 /** Drop the records of sessions whose transcript is gone. A failed or empty listing proves nothing. */
@@ -159,8 +359,13 @@ export function resetSessionRecordsForTest(): void {
   file = undefined
   sessions.clear()
   touched.clear()
-  historyLost = undefined
-  writable = true
+  untold.clear()
+  historyLost = told = savedLoss = good = notifier = undefined
+  savedAgents = new Set()
+  blocked = false
+  failures = 0
+  clearTimeout(retry)
+  retry = undefined
   changes = Promise.resolve()
   writes = Promise.resolve()
 }
@@ -196,6 +401,7 @@ function started(id: string, record: SessionRecord): boolean {
 export function noteSessionStarted(id: string, origin: SessionOrigin): Promise<void> {
   return change(() => {
     const record = sessions.get(id) ?? { origin }
+    delete record.of
     if (origin === 'spawned') record.origin = 'spawned'
     return started(id, record)
   })
@@ -213,27 +419,38 @@ export function noteSessionResumed(id: string, origin: SessionOrigin): Promise<v
       if (origin === 'dispatched' || (origin === 'yours' && historyLost)) return false
       record = { origin }
     } else if (origin === 'spawned') record.origin = 'spawned'
+    delete record.of
     return started(id, record)
   })
 }
 
-/** A process moved on from session `of` to `id` (`/clear`): the new id inherits the origin. */
+/**
+ * The process of session `of` moved on to `id` (`/clear`, `/branch`). The new id takes the origin of
+ * `from`, the conversation on screen, which `/resume` may have made another than `of`.
+ */
 export function noteSessionContinued(
   id: string,
   of: string,
-  otherwise: SessionOrigin
+  otherwise: SessionOrigin,
+  from: string = of
 ): Promise<void> {
   return change(() => {
-    const record = sessions.get(id) ?? { origin: sessions.get(of)?.origin ?? otherwise, of }
+    const unknown = from !== of && historyLost ? 'spawned' : otherwise
+    const record = sessions.get(id) ?? { origin: sessions.get(from)?.origin ?? unknown, of }
     return started(id, record)
   })
 }
 
-/** A session that is already recorded started again (the hook's own word, no origin to add). */
-export function noteRecordedStart(id: string): Promise<void> {
+/**
+ * A session that is already recorded started again (the hook's own word, no origin to add). Chosen
+ * `again`, it is no longer the continuation of the pane it came from.
+ */
+export function noteRecordedStart(id: string, again = false): Promise<void> {
   return change(() => {
     const record = sessions.get(id)
-    return record ? started(id, record) : false
+    if (!record) return false
+    if (again) delete record.of
+    return started(id, record)
   })
 }
 
@@ -252,24 +469,22 @@ export function noteSessionEnded(id: string): Promise<void> {
 }
 
 /**
- * The transcript of a session, from its id and folder only. The folder's own project directory is
- * looked at first; a session whose `cd` moved inside the project is found by its id in the others.
- * A transcript that is not written yet gets the path it would have. Undefined for an unsafe id.
+ * The transcript of a session, from its id and folder only: the folder's own project directory, then
+ * those of the folders above it (a `cd` moves a session's folder, not its transcript). Never another
+ * project's. A transcript that is not written yet gets the path it would have. Undefined for an
+ * unsafe id.
  */
 export async function transcriptOf(cwd: string, sessionId: string): Promise<string | undefined> {
   if (!isSafeSessionId(sessionId)) return undefined
   const root = claudeProjectsRoot()
   const name = `${sessionId}.jsonl`
-  const expected = path.join(root, encodePathToSlug(cwd), name)
-  const exists = (candidate: string): Promise<boolean> =>
-    fs.access(candidate).then(
+  const of = (dir: string): string => path.join(root, encodePathToSlug(dir), name)
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    const found = await fs.access(of(dir)).then(
       () => true,
       () => false
     )
-  if (await exists(expected)) return expected
-  for (const project of await fs.readdir(root).catch(() => [])) {
-    const candidate = path.join(root, project, name)
-    if (await exists(candidate)) return candidate
+    if (found) return of(dir)
+    if (path.dirname(dir) === dir) return of(cwd)
   }
-  return expected
 }

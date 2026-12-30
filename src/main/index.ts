@@ -214,7 +214,11 @@ import {
 } from './hook-bridge'
 import { createRecapInjection, createSessionStartInjection } from './handoff-injection'
 import { BOOT_HOOK_ENV } from './hook-settings-blob'
-import { configureSessionRecords } from './session-records'
+import {
+  configureSessionRecords,
+  sessionRecordsNotice,
+  setSessionRecordsNotifier
+} from './session-records'
 import { registerCompanionHost, closeCompanionHost } from './companion/host'
 import {
   initTerminalLedger,
@@ -1006,6 +1010,13 @@ app.whenReady().then(async () => {
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
   // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
+  // Lost or unsaved session records take rights away from resumes: the operator is told in Activity.
+  setSessionRecordsNotifier(
+    sessionRecordsNotice(
+      (command, payload) => cmdBridge.bridge.dispatch(command, payload),
+      app.getPath('userData')
+    )
+  )
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
   setMemoryRunnerNoticeBridge(cmdBridge.bridge)
