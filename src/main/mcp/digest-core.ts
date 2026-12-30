@@ -492,6 +492,8 @@ export interface DigestRenderInput {
   lastPrompt?: string
   /** Commits on the checkout not attributed to this session (S-4). */
   otherCommits?: number
+  /** The page is marked so no consolidation sends it (capture gaps S-5). */
+  localOnly?: true
 }
 
 /**
@@ -640,8 +642,9 @@ export function renderDigest(raw: DigestRenderInput): string {
   // An imported page is read long after its session, so its heading says which day it is about.
   const verb =
     input.reason === 'import' ? `imported, last active ${input.date}` : REASON_VERB[input.reason]
-  // A short session's page says so in the header of its entry (capture gaps S-2).
-  const mark = input.plan.brief ? ' · brief' : ''
+  // A short session's page says so in the header of its entry (S-2), and one that is never sent to
+  // a model says `local only` (S-5). `brief` goes first: it is the stronger of the two marks.
+  const mark = (input.plan.brief ? ' · brief' : '') + (input.localOnly ? ' · local only' : '')
   const header = `_Session \`${input.sessionShort}\`${branchPart}${mark} · ${verb} · auto-digest · evidence: ${input.plan.evidence}_`
 
   // Sections 4 to 8 (index 0 to 4), each null when it has nothing to show.
