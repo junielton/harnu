@@ -1,0 +1,2335 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifact owner · final</title><link rel="icon" href="data:,"><style>:root{
+  /* core surfaces — Ink ramp (warm neutral) */
+  --color-bg: #17120e;
+  --color-sidebar: #211c18;
+  --color-surface: #251f1b;
+  --color-surface-2: #29231f;
+  --color-border: #302a25;
+  --color-border-2: #38312c;
+
+  /* text scale — Ink ramp (warm neutral) */
+  --color-text: #faf8f6;
+  --color-text-2: #ada59d;
+  --color-text-3: #948b80;
+  --color-text-4: #8e867e;
+  --color-text-disabled: #4a423c;
+
+  /* accent + semantic — Dusk accent, desaturated status hues */
+  --color-accent: #8090b4;
+  --color-accent-soft: rgba(128, 144, 180, 0.12);
+  --color-accent-line: rgba(128, 144, 180, 0.35);
+  --color-accent-ink: #17120e;
+  --color-green: #7a9455;
+  --color-green-soft: rgba(122, 148, 85, 0.18);
+  --color-red: #d1717c;
+  --color-red-soft: rgba(209, 113, 124, 0.1);
+  --color-warning: #c08a3e;
+  --color-green-line: rgba(122, 148, 85, 0.35);
+  --color-red-line: rgba(209, 113, 124, 0.3);
+  --color-warning-soft: rgba(192, 138, 62, 0.1);
+  --color-warning-line: rgba(192, 138, 62, 0.3);
+  --color-blue: #6f9fd0;
+  --color-blue-soft: rgba(111, 159, 208, 0.18);
+  --color-purple: #a98bc9;
+  --color-purple-soft: rgba(169, 139, 201, 0.18);
+
+  /* shape */
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+
+  /* Scroll cap of the lists inside the Cleanup confirm dialogs (design.md §9). The name predates the
+   * slim Folder View, where it started. Theme-invariant. */
+  --fv-rail-list-max-h: 280px;
+
+  /* Cleanup layout dimensions (design.md §4, "Workspace GC — unified Cleanup"). Theme-invariant. */
+  --gc-panel-w: 320px;
+  --gc-dialog-w: min(720px, 90vw);
+
+  /* Scheduler list: the open Stewards block scrolls inside this height (design.md §6 Scheduler →
+   * Stewards, §9). Theme-invariant; ≈ 6 rows. */
+
+  /* Dialog viewport cap (design.md §4 "Dialog — viewport cap"): every dialog card is at most this tall;
+   * its body scrolls, header and footer stay on screen. Theme-invariant. */
+  --dialog-max-h: 84vh;
+
+  /* Dialog shell tokens (design.md §6 "Dialog", T460): the scrim behind every modal card, the size
+   * scale a dialog picks from (width is always min(<size>, 90vw)) and the dialog z-layers. All
+   * theme-invariant — the scrim stays black at 0.55 in light themes. `--color-scrim-strong` is the
+   * Image lightbox's heavier scrim; `--z-palette` also carries the comboboxes' dropdown panels,
+   * which must float above a dialog. */
+  --color-scrim: rgba(0, 0, 0, 0.55);
+  --color-scrim-strong: rgba(0, 0, 0, 0.82);
+  --dialog-w-sm: 480px;
+  --dialog-w-md: 560px;
+  --dialog-w-lg: 720px;
+  --dialog-w-xl: 940px;
+  --z-dialog: 60;
+  --z-dialog-raised: 65;
+  --z-palette: 70;
+
+  /* motion */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 100ms;
+  --dur: 140ms;
+  --dur-slow: 220ms;
+  --dur-slower: 360ms;
+  --dur-enter: 400ms;
+  --dur-boot-exit: 600ms;
+
+  /* shadow (popovers only) */
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+--font-sans:'Inter',system-ui,sans-serif;--font-mono:'JetBrainsMono Nerd Font Mono','JetBrains Mono',ui-monospace,monospace;--radius-xs:3px}
+:root{
+  --tag-red: #f27979;
+  --tag-orange: #efa46e;
+  --tag-yellow: #e6c453;
+  --tag-green: #87c984;
+  --tag-blue: #7fb1ff;
+  --tag-purple: #caa1f0;
+  --tag-min-lightness: 0.76;
+  --tag-max-lightness: 1;
+  --picker-white: #fff;
+  --picker-black: #000;
+  --picker-hues: #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. Kept here rather than in @theme for the same reason as the ANSI
+   * palette: they are consumed through the .diff-* / .t-* helper classes in
+   * main.css, not through Tailwind utilities. The LINE backgrounds reuse
+   * --color-green-soft/--color-red-soft; only the word marks need their own
+   * weight, since anything soft enough to be a line background disappears
+   * when painted on top of one. */
+  --diff-add-word: rgba(122, 148, 85, 0.34);
+  --diff-del-word: rgba(209, 113, 124, 0.26);
+
+  /* Floating panels (design.md §6 "Floating panels layout", §9).
+   * The canvas is derived from the theme's own --color-bg, which is right
+   * for every dark theme and for extension themes (they never define it); the four light
+   * themes override it below with a hand-picked value. */
+  --color-canvas: color-mix(in oklab, var(--color-bg) 62%, black);
+  --float-gap: 4px;
+  --float-radius: 4px;
+  --float-band: 42px;
+
+  /* Sidebar marks (design.md §6 "Row states" and "Group rail", §9). Derived from the theme's own
+   * green and accent, which is right for every dark theme and for extension themes (they never
+   * define them); the four light themes override them where the derived colour does not read. */
+  --color-rail-working: color-mix(in oklab, var(--color-green) 40%, transparent);
+  --color-bar-selected: var(--color-accent);
+
+  /* Syntax colours (design.md §9 "Syntax colours (code editor)"), read by
+   * lib/code-editor/highlight.ts. Kept out of @theme like the ANSI palette: Tailwind drops an
+   * @theme variable no utility class uses, and these are read only through var() in the editor. */
+  --color-syntax-comment: #8e867e;
+  --color-syntax-keyword: #a384a5;
+  --color-syntax-string: #7a9455;
+  --color-syntax-constant: #cf8e6a;
+  --color-syntax-function: #8090b4;
+  --color-syntax-type: #639c9f;
+  --color-syntax-property: #b7bfd6;
+  --color-syntax-tag: #d1717c;
+  --color-syntax-attribute: #ebb368;
+
+  /* Token-type colours (design.md §9 "Token-type colours (Usage Dashboard)"), read by the
+   * Usage Dashboard's token chart and Top models mix bar through var(). Kept out of @theme like
+   * the syntax colours: no utility class uses them. */
+  --color-tok-input: #8090b4;
+  --color-tok-output: #c9a26b;
+  --color-tok-cache-write: #7a9455;
+  --color-tok-cache-read: #4a423c;
+
+  --term-ansi-black: #302a25;
+  --term-ansi-red: #c6675a;
+  --term-ansi-green: #7a9455;
+  --term-ansi-yellow: #c08a3e;
+  --term-ansi-blue: #8090b4;
+  --term-ansi-magenta: #a384a5;
+  --term-ansi-cyan: #639c9f;
+  --term-ansi-white: #ada59d;
+  --term-ansi-bright-black: #5d554e;
+  --term-ansi-bright-red: #ef8c7d;
+  --term-ansi-bright-green: #a7c382;
+  --term-ansi-bright-yellow: #ebb368;
+  --term-ansi-bright-blue: #c3cadd;
+  --term-ansi-bright-magenta: #d3b2d5;
+  --term-ansi-bright-cyan: #91cbce;
+  --term-ansi-bright-white: #faf8f6;
+}
+:root[data-theme='light']{
+  --color-bg: #fafafa;
+  --color-sidebar: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-2: #ececef;
+  --color-border: #e4e4e7;
+  --color-border-2: #d4d4d8;
+  --color-canvas: #ececef; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #55a06c;
+  --color-bar-selected: #1d4ed8;
+
+  --color-text: #18181b;
+  --color-text-2: #3f3f46;
+  --color-text-3: #52525b;
+  --color-text-4: #696972;
+  --color-text-disabled: #d4d4d8;
+
+  --color-accent: #c2410c;
+  --color-accent-soft: rgba(194, 65, 12, 0.1);
+  --color-accent-line: rgba(194, 65, 12, 0.3);
+  --color-accent-ink: #fff7ed;
+
+  --color-green: #16a34a;
+  --color-green-soft: rgba(22, 163, 74, 0.15);
+  --color-red: #dc2626;
+  --color-red-soft: rgba(220, 38, 38, 0.1);
+  --color-warning: #926100;
+  --color-green-line: rgba(22, 163, 74, 0.35);
+  --color-red-line: rgba(220, 38, 38, 0.3);
+  --color-warning-soft: rgba(146, 97, 0, 0.1);
+  --color-warning-line: rgba(146, 97, 0, 0.3);
+  --color-blue: #2563eb;
+  --color-blue-soft: rgba(37, 99, 235, 0.12);
+  --color-purple: #9333ea;
+  --color-purple-soft: rgba(147, 51, 234, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #71717a;
+  --color-syntax-keyword: #9333ea;
+  --color-syntax-string: #15803d;
+  --color-syntax-constant: #c2410c;
+  --color-syntax-function: #2563eb;
+  --color-syntax-type: #0e7490;
+  --color-syntax-property: #0369a1;
+  --color-syntax-tag: #dc2626;
+  --color-syntax-attribute: #a16207;
+
+  --color-tok-input: #2563eb;
+  --color-tok-output: #d97706;
+  --color-tok-cache-write: #16a34a;
+  --color-tok-cache-read: #a1a1aa;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(22, 163, 74, 0.3);
+  --diff-del-word: rgba(220, 38, 38, 0.22);
+
+  --term-ansi-black: #18181b;
+  --term-ansi-red: #dc2626;
+  --term-ansi-green: #16a34a;
+  --term-ansi-yellow: #ca8a04;
+  --term-ansi-blue: #2563eb;
+  --term-ansi-magenta: #9333ea;
+  --term-ansi-cyan: #0891b2;
+  --term-ansi-white: #71717a;
+  --term-ansi-bright-black: #3f3f46;
+  --term-ansi-bright-red: #ef4444;
+  --term-ansi-bright-green: #22c55e;
+  --term-ansi-bright-yellow: #eab308;
+  --term-ansi-bright-blue: #3b82f6;
+  --term-ansi-bright-magenta: #a855f7;
+  --term-ansi-bright-cyan: #06b6d4;
+  --term-ansi-bright-white: #18181b;
+}
+:root[data-theme='tokyo-night']{
+  --color-bg: #1a1b26;
+  --color-sidebar: #16161e;
+  --color-surface: #1f2335;
+  --color-surface-2: #24283b;
+  --color-border: #2f3349;
+  --color-border-2: #3b4261;
+
+  --color-text: #c0caf5;
+  --color-text-2: #9aa5ce;
+  --color-text-3: #565f89;
+  --color-text-4: #414868;
+  --color-text-disabled: #2f3349;
+
+  --color-accent: #7aa2f7;
+  --color-accent-soft: rgba(122, 162, 247, 0.12);
+  --color-accent-line: rgba(122, 162, 247, 0.35);
+  --color-accent-ink: #0b0e1a;
+
+  --color-green: #9ece6a;
+  --color-green-soft: rgba(158, 206, 106, 0.2);
+  --color-red: #f7768e;
+  --color-red-soft: rgba(247, 118, 142, 0.12);
+  --color-warning: #e0af68;
+  --color-green-line: rgba(158, 206, 106, 0.35);
+  --color-red-line: rgba(247, 118, 142, 0.3);
+  --color-warning-soft: rgba(224, 175, 104, 0.1);
+  --color-warning-line: rgba(224, 175, 104, 0.3);
+  --color-blue: #7dcfff;
+  --color-blue-soft: rgba(125, 207, 255, 0.18);
+  --color-purple: #bb9af7;
+  --color-purple-soft: rgba(187, 154, 247, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a83ac;
+  --color-syntax-keyword: #bb9af7;
+  --color-syntax-string: #9ece6a;
+  --color-syntax-constant: #ff9e64;
+  --color-syntax-function: #7aa2f7;
+  --color-syntax-type: #2ac3de;
+  --color-syntax-property: #73daca;
+  --color-syntax-tag: #f7768e;
+  --color-syntax-attribute: #e0af68;
+
+  --color-tok-input: #7aa2f7;
+  --color-tok-output: #e0af68;
+  --color-tok-cache-write: #9ece6a;
+  --color-tok-cache-read: #414868;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(158, 206, 106, 0.34);
+  --diff-del-word: rgba(247, 118, 142, 0.26);
+
+  --term-ansi-black: #15161e;
+  --term-ansi-red: #f7768e;
+  --term-ansi-green: #9ece6a;
+  --term-ansi-yellow: #e0af68;
+  --term-ansi-blue: #7aa2f7;
+  --term-ansi-magenta: #bb9af7;
+  --term-ansi-cyan: #7dcfff;
+  --term-ansi-white: #a9b1d6;
+  --term-ansi-bright-black: #414868;
+  --term-ansi-bright-red: #f7768e;
+  --term-ansi-bright-green: #9ece6a;
+  --term-ansi-bright-yellow: #e0af68;
+  --term-ansi-bright-blue: #7aa2f7;
+  --term-ansi-bright-magenta: #bb9af7;
+  --term-ansi-bright-cyan: #7dcfff;
+  --term-ansi-bright-white: #c0caf5;
+}
+:root[data-theme='dracula']{
+  --color-bg: #282a36;
+  --color-sidebar: #21222c;
+  --color-surface: #343746;
+  --color-surface-2: #44475a;
+  --color-border: #44475a;
+  --color-border-2: #4f536a;
+
+  --color-text: #f8f8f2;
+  --color-text-2: #bd93f9;
+  --color-text-3: #6272a4;
+  --color-text-4: #4a526e;
+  --color-text-disabled: #3a4055;
+
+  --color-accent: #ff79c6;
+  --color-accent-soft: rgba(255, 121, 198, 0.12);
+  --color-accent-line: rgba(255, 121, 198, 0.35);
+  --color-accent-ink: #1f0a18;
+
+  --color-green: #50fa7b;
+  --color-green-soft: rgba(80, 250, 123, 0.2);
+  --color-red: #ff5555;
+  --color-red-soft: rgba(255, 85, 85, 0.12);
+  --color-warning: #f1fa8c;
+  --color-green-line: rgba(80, 250, 123, 0.35);
+  --color-red-line: rgba(255, 85, 85, 0.3);
+  --color-warning-soft: rgba(241, 250, 140, 0.1);
+  --color-warning-line: rgba(241, 250, 140, 0.3);
+  --color-blue: #8be9fd;
+  --color-blue-soft: rgba(139, 233, 253, 0.18);
+  --color-purple: #bd93f9;
+  --color-purple-soft: rgba(189, 147, 249, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8791c0;
+  --color-syntax-keyword: #ff79c6;
+  --color-syntax-string: #f1fa8c;
+  --color-syntax-constant: #bd93f9;
+  --color-syntax-function: #50fa7b;
+  --color-syntax-type: #8be9fd;
+  --color-syntax-property: #d6acff;
+  --color-syntax-tag: #ff6e6e;
+  --color-syntax-attribute: #ffb86c;
+
+  --color-tok-input: #8be9fd;
+  --color-tok-output: #ffb86c;
+  --color-tok-cache-write: #50fa7b;
+  --color-tok-cache-read: #6272a4;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(80, 250, 123, 0.34);
+  --diff-del-word: rgba(255, 85, 85, 0.26);
+
+  --term-ansi-black: #21222c;
+  --term-ansi-red: #ff5555;
+  --term-ansi-green: #50fa7b;
+  --term-ansi-yellow: #f1fa8c;
+  --term-ansi-blue: #bd93f9;
+  --term-ansi-magenta: #ff79c6;
+  --term-ansi-cyan: #8be9fd;
+  --term-ansi-white: #f8f8f2;
+  --term-ansi-bright-black: #6272a4;
+  --term-ansi-bright-red: #ff6e6e;
+  --term-ansi-bright-green: #69ff94;
+  --term-ansi-bright-yellow: #ffffa5;
+  --term-ansi-bright-blue: #d6acff;
+  --term-ansi-bright-magenta: #ff92df;
+  --term-ansi-bright-cyan: #a4ffff;
+  --term-ansi-bright-white: #ffffff;
+}
+:root[data-theme='catppuccin-mocha']{
+  --color-bg: #1e1e2e;
+  --color-sidebar: #181825;
+  --color-surface: #313244;
+  --color-surface-2: #45475a;
+  --color-border: #45475a;
+  --color-border-2: #585b70;
+
+  --color-text: #cdd6f4;
+  --color-text-2: #bac2de;
+  --color-text-3: #9399b2;
+  --color-text-4: #7f849c;
+  --color-text-disabled: #6c7086;
+
+  --color-accent: #fab387;
+  --color-accent-soft: rgba(250, 179, 135, 0.12);
+  --color-accent-line: rgba(250, 179, 135, 0.35);
+  --color-accent-ink: #1e1e2e;
+
+  --color-green: #a6e3a1;
+  --color-green-soft: rgba(166, 227, 161, 0.18);
+  --color-red: #f38ba8;
+  --color-red-soft: rgba(243, 139, 168, 0.1);
+  --color-warning: #f9e2af;
+  --color-green-line: rgba(166, 227, 161, 0.35);
+  --color-red-line: rgba(243, 139, 168, 0.3);
+  --color-warning-soft: rgba(249, 226, 175, 0.1);
+  --color-warning-line: rgba(249, 226, 175, 0.3);
+  --color-blue: #89b4fa;
+  --color-blue-soft: rgba(137, 180, 250, 0.18);
+  --color-purple: #cba6f7;
+  --color-purple-soft: rgba(203, 166, 247, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8a8fa8;
+  --color-syntax-keyword: #cba6f7;
+  --color-syntax-string: #a6e3a1;
+  --color-syntax-constant: #fab387;
+  --color-syntax-function: #89b4fa;
+  --color-syntax-type: #f9e2af;
+  --color-syntax-property: #94e2d5;
+  --color-syntax-tag: #f38ba8;
+  --color-syntax-attribute: #f5c2e7;
+
+  --color-tok-input: #89b4fa;
+  --color-tok-output: #f9e2af;
+  --color-tok-cache-write: #a6e3a1;
+  --color-tok-cache-read: #585b70;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(166, 227, 161, 0.34);
+  --diff-del-word: rgba(243, 139, 168, 0.26);
+
+  --term-ansi-black: #45475a;
+  --term-ansi-red: #f38ba8;
+  --term-ansi-green: #a6e3a1;
+  --term-ansi-yellow: #f9e2af;
+  --term-ansi-blue: #89b4fa;
+  --term-ansi-magenta: #f5c2e7;
+  --term-ansi-cyan: #94e2d5;
+  --term-ansi-white: #bac2de;
+  --term-ansi-bright-black: #585b70;
+  --term-ansi-bright-red: #f38ba8;
+  --term-ansi-bright-green: #a6e3a1;
+  --term-ansi-bright-yellow: #f9e2af;
+  --term-ansi-bright-blue: #89b4fa;
+  --term-ansi-bright-magenta: #f5c2e7;
+  --term-ansi-bright-cyan: #94e2d5;
+  --term-ansi-bright-white: #a6adc8;
+}
+:root[data-theme='catppuccin-latte']{
+  --color-bg: #eff1f5;
+  --color-sidebar: #e6e9ef;
+  --color-surface: #e6e9ef;
+  --color-surface-2: #dce0e8;
+  --color-border: #ccd0da;
+  --color-border-2: #bcc0cc;
+  --color-canvas: #d8dce5; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #5a8c50;
+  --color-bar-selected: #1e66f5;
+
+  --color-text: #4c4f69;
+  --color-text-2: #5c5f77;
+  --color-text-3: #5f627a;
+  --color-text-4: #626579;
+  --color-text-disabled: #9ca0b0;
+
+  --color-accent: #fe640b;
+  --color-accent-soft: rgba(254, 100, 11, 0.1);
+  --color-accent-line: rgba(254, 100, 11, 0.3);
+  --color-accent-ink: #eff1f5;
+
+  --color-green: #40a02b;
+  --color-green-soft: rgba(64, 160, 43, 0.15);
+  --color-red: #d20f39;
+  --color-red-soft: rgba(210, 15, 57, 0.1);
+  --color-warning: #845500;
+  --color-green-line: rgba(64, 160, 43, 0.35);
+  --color-red-line: rgba(210, 15, 57, 0.3);
+  --color-warning-soft: rgba(132, 85, 0, 0.1);
+  --color-warning-line: rgba(132, 85, 0, 0.3);
+  --color-blue: #1a5de0;
+  --color-blue-soft: rgba(26, 93, 224, 0.12);
+  --color-purple: #8839ef;
+  --color-purple-soft: rgba(136, 57, 239, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #646779;
+  --color-syntax-keyword: #8839ef;
+  --color-syntax-string: #2f7a1f;
+  --color-syntax-constant: #b5470a;
+  --color-syntax-function: #1858d6;
+  --color-syntax-type: #8f5806;
+  --color-syntax-property: #0b7279;
+  --color-syntax-tag: #d20f39;
+  --color-syntax-attribute: #b0407f;
+
+  --color-tok-input: #1e66f5;
+  --color-tok-output: #df8e1d;
+  --color-tok-cache-write: #40a02b;
+  --color-tok-cache-read: #9ca0b0;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(64, 160, 43, 0.3);
+  --diff-del-word: rgba(210, 15, 57, 0.22);
+
+  --term-ansi-black: #5c5f77;
+  --term-ansi-red: #d20f39;
+  --term-ansi-green: #40a02b;
+  --term-ansi-yellow: #df8e1d;
+  --term-ansi-blue: #1e66f5;
+  --term-ansi-magenta: #ea76cb;
+  --term-ansi-cyan: #179299;
+  --term-ansi-white: #acb0be;
+  --term-ansi-bright-black: #6c6f85;
+  --term-ansi-bright-red: #d20f39;
+  --term-ansi-bright-green: #40a02b;
+  --term-ansi-bright-yellow: #df8e1d;
+  --term-ansi-bright-blue: #1e66f5;
+  --term-ansi-bright-magenta: #ea76cb;
+  --term-ansi-bright-cyan: #179299;
+  --term-ansi-bright-white: #bcc0cc;
+}
+:root[data-theme='one-dark']{
+  --color-bg: #282c34;
+  --color-sidebar: #21252b;
+  --color-surface: #2c313a;
+  --color-surface-2: #353b45;
+  --color-border: #3b4048;
+  --color-border-2: #4b5263;
+
+  --color-text: #abb2bf;
+  --color-text-2: #9da5b4;
+  --color-text-3: #7f848e;
+  --color-text-4: #5c6370;
+  --color-text-disabled: #4b5263;
+
+  --color-accent: #d19a66;
+  --color-accent-soft: rgba(209, 154, 102, 0.12);
+  --color-accent-line: rgba(209, 154, 102, 0.35);
+  --color-accent-ink: #282c34;
+
+  --color-green: #98c379;
+  --color-green-soft: rgba(152, 195, 121, 0.18);
+  --color-red: #e06c75;
+  --color-red-soft: rgba(224, 108, 117, 0.1);
+  --color-warning: #e5c07b;
+  --color-green-line: rgba(152, 195, 121, 0.35);
+  --color-red-line: rgba(224, 108, 117, 0.3);
+  --color-warning-soft: rgba(229, 192, 123, 0.1);
+  --color-warning-line: rgba(229, 192, 123, 0.3);
+  --color-blue: #61afef;
+  --color-blue-soft: rgba(97, 175, 239, 0.18);
+  --color-purple: #c678dd;
+  --color-purple-soft: rgba(198, 120, 221, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #9097a4;
+  --color-syntax-keyword: #c678dd;
+  --color-syntax-string: #98c379;
+  --color-syntax-constant: #d19a66;
+  --color-syntax-function: #61afef;
+  --color-syntax-type: #e5c07b;
+  --color-syntax-property: #56b6c2;
+  --color-syntax-tag: #e8737d;
+  --color-syntax-attribute: #d19a66;
+
+  --color-tok-input: #61afef;
+  --color-tok-output: #e5c07b;
+  --color-tok-cache-write: #98c379;
+  --color-tok-cache-read: #5c6370;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(152, 195, 121, 0.34);
+  --diff-del-word: rgba(224, 108, 117, 0.26);
+
+  --term-ansi-black: #282c34;
+  --term-ansi-red: #e06c75;
+  --term-ansi-green: #98c379;
+  --term-ansi-yellow: #e5c07b;
+  --term-ansi-blue: #61afef;
+  --term-ansi-magenta: #c678dd;
+  --term-ansi-cyan: #56b6c2;
+  --term-ansi-white: #abb2bf;
+  --term-ansi-bright-black: #5c6370;
+  --term-ansi-bright-red: #e06c75;
+  --term-ansi-bright-green: #98c379;
+  --term-ansi-bright-yellow: #e5c07b;
+  --term-ansi-bright-blue: #61afef;
+  --term-ansi-bright-magenta: #c678dd;
+  --term-ansi-bright-cyan: #56b6c2;
+  --term-ansi-bright-white: #ffffff;
+}
+:root[data-theme='github-dark']{
+  --color-bg: #0d1117;
+  --color-sidebar: #010409;
+  --color-surface: #161b22;
+  --color-surface-2: #21262d;
+  --color-border: #30363d;
+  --color-border-2: #3d444d;
+
+  --color-text: #e6edf3;
+  --color-text-2: #c9d1d9;
+  --color-text-3: #8b949e;
+  --color-text-4: #6e7681;
+  --color-text-disabled: #484f58;
+
+  --color-accent: #58a6ff;
+  --color-accent-soft: rgba(88, 166, 255, 0.12);
+  --color-accent-line: rgba(88, 166, 255, 0.35);
+  --color-accent-ink: #0d1117;
+
+  --color-green: #3fb950;
+  --color-green-soft: rgba(63, 185, 80, 0.18);
+  --color-red: #f85149;
+  --color-red-soft: rgba(248, 81, 73, 0.1);
+  --color-warning: #d29922;
+  --color-green-line: rgba(63, 185, 80, 0.35);
+  --color-red-line: rgba(248, 81, 73, 0.3);
+  --color-warning-soft: rgba(210, 153, 34, 0.1);
+  --color-warning-line: rgba(210, 153, 34, 0.3);
+  --color-blue: #79c0ff;
+  --color-blue-soft: rgba(121, 192, 255, 0.18);
+  --color-purple: #bc8cff;
+  --color-purple-soft: rgba(188, 140, 255, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8b949e;
+  --color-syntax-keyword: #ff7b72;
+  --color-syntax-string: #a5d6ff;
+  --color-syntax-constant: #79c0ff;
+  --color-syntax-function: #d2a8ff;
+  --color-syntax-type: #ffa657;
+  --color-syntax-property: #79c0ff;
+  --color-syntax-tag: #7ee787;
+  --color-syntax-attribute: #ffa657;
+
+  --color-tok-input: #58a6ff;
+  --color-tok-output: #d29922;
+  --color-tok-cache-write: #3fb950;
+  --color-tok-cache-read: #484f58;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(63, 185, 80, 0.34);
+  --diff-del-word: rgba(248, 81, 73, 0.26);
+
+  --term-ansi-black: #484f58;
+  --term-ansi-red: #ff7b72;
+  --term-ansi-green: #3fb950;
+  --term-ansi-yellow: #d29922;
+  --term-ansi-blue: #58a6ff;
+  --term-ansi-magenta: #bc8cff;
+  --term-ansi-cyan: #39c5cf;
+  --term-ansi-white: #b1bac4;
+  --term-ansi-bright-black: #6e7681;
+  --term-ansi-bright-red: #ffa198;
+  --term-ansi-bright-green: #56d364;
+  --term-ansi-bright-yellow: #e3b341;
+  --term-ansi-bright-blue: #79c0ff;
+  --term-ansi-bright-magenta: #d2a8ff;
+  --term-ansi-bright-cyan: #56d4dd;
+  --term-ansi-bright-white: #f0f6fc;
+}
+:root[data-theme='github-light']{
+  --color-bg: #ffffff;
+  --color-sidebar: #f6f8fa;
+  --color-surface: #f6f8fa;
+  --color-surface-2: #eaeef2;
+  --color-border: #d0d7de;
+  --color-border-2: #afb8c1;
+  --color-canvas: #eaeef2; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #53966a;
+
+  --color-text: #1f2328;
+  --color-text-2: #424a53;
+  --color-text-3: #59636e;
+  --color-text-4: #646c75;
+  --color-text-disabled: #afb8c1;
+
+  --color-accent: #0969da;
+  --color-accent-soft: rgba(9, 105, 218, 0.1);
+  --color-accent-line: rgba(9, 105, 218, 0.3);
+  --color-accent-ink: #ffffff;
+
+  --color-green: #1a7f37;
+  --color-green-soft: rgba(26, 127, 55, 0.15);
+  --color-red: #cf222e;
+  --color-red-soft: rgba(207, 34, 46, 0.1);
+  --color-warning: #9a6700;
+  --color-green-line: rgba(26, 127, 55, 0.35);
+  --color-red-line: rgba(207, 34, 46, 0.3);
+  --color-warning-soft: rgba(154, 103, 0, 0.1);
+  --color-warning-line: rgba(154, 103, 0, 0.3);
+  --color-blue: #0a53a8;
+  --color-blue-soft: rgba(10, 83, 168, 0.12);
+  --color-purple: #8250df;
+  --color-purple-soft: rgba(130, 80, 223, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6e7781;
+  --color-syntax-keyword: #cf222e;
+  --color-syntax-string: #0a3069;
+  --color-syntax-constant: #0550ae;
+  --color-syntax-function: #8250df;
+  --color-syntax-type: #953800;
+  --color-syntax-property: #0550ae;
+  --color-syntax-tag: #116329;
+  --color-syntax-attribute: #953800;
+
+  --color-tok-input: #0969da;
+  --color-tok-output: #bf8700;
+  --color-tok-cache-write: #1a7f37;
+  --color-tok-cache-read: #afb8c1;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(26, 127, 55, 0.3);
+  --diff-del-word: rgba(207, 34, 46, 0.22);
+
+  --term-ansi-black: #24292f;
+  --term-ansi-red: #cf222e;
+  --term-ansi-green: #116329;
+  --term-ansi-yellow: #4d2d00;
+  --term-ansi-blue: #0969da;
+  --term-ansi-magenta: #8250df;
+  --term-ansi-cyan: #1b7c83;
+  --term-ansi-white: #6e7781;
+  --term-ansi-bright-black: #57606a;
+  --term-ansi-bright-red: #a40e26;
+  --term-ansi-bright-green: #1a7f37;
+  --term-ansi-bright-yellow: #633c01;
+  --term-ansi-bright-blue: #218bff;
+  --term-ansi-bright-magenta: #a475f9;
+  --term-ansi-bright-cyan: #3192aa;
+  --term-ansi-bright-white: #8c959f;
+}
+:root[data-theme='gruvbox-dark']{
+  --color-bg: #282828;
+  --color-sidebar: #1d2021;
+  --color-surface: #32302f;
+  --color-surface-2: #3c3836;
+  --color-border: #504945;
+  --color-border-2: #665c54;
+
+  --color-text: #ebdbb2;
+  --color-text-2: #d5c4a1;
+  --color-text-3: #bdae93;
+  --color-text-4: #a89984;
+  --color-text-disabled: #665c54;
+
+  --color-accent: #fe8019;
+  --color-accent-soft: rgba(254, 128, 25, 0.12);
+  --color-accent-line: rgba(254, 128, 25, 0.35);
+  --color-accent-ink: #282828;
+
+  --color-green: #b8bb26;
+  --color-green-soft: rgba(184, 187, 38, 0.18);
+  --color-red: #fb4934;
+  --color-red-soft: rgba(251, 73, 52, 0.1);
+  --color-warning: #fabd2f;
+  --color-green-line: rgba(184, 187, 38, 0.35);
+  --color-red-line: rgba(251, 73, 52, 0.3);
+  --color-warning-soft: rgba(250, 189, 47, 0.1);
+  --color-warning-line: rgba(250, 189, 47, 0.3);
+  --color-blue: #83a598;
+  --color-blue-soft: rgba(131, 165, 152, 0.18);
+  --color-purple: #d3869b;
+  --color-purple-soft: rgba(211, 134, 155, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #a89984;
+  --color-syntax-keyword: #ff6a56;
+  --color-syntax-string: #b8bb26;
+  --color-syntax-constant: #d3869b;
+  --color-syntax-function: #8ec07c;
+  --color-syntax-type: #fabd2f;
+  --color-syntax-property: #83a598;
+  --color-syntax-tag: #ff6a56;
+  --color-syntax-attribute: #fe8019;
+
+  --color-tok-input: #83a598;
+  --color-tok-output: #fabd2f;
+  --color-tok-cache-write: #b8bb26;
+  --color-tok-cache-read: #665c54;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(184, 187, 38, 0.34);
+  --diff-del-word: rgba(251, 73, 52, 0.26);
+
+  --term-ansi-black: #282828;
+  --term-ansi-red: #cc241d;
+  --term-ansi-green: #98971a;
+  --term-ansi-yellow: #d79921;
+  --term-ansi-blue: #458588;
+  --term-ansi-magenta: #b16286;
+  --term-ansi-cyan: #689d6a;
+  --term-ansi-white: #a89984;
+  --term-ansi-bright-black: #928374;
+  --term-ansi-bright-red: #fb4934;
+  --term-ansi-bright-green: #b8bb26;
+  --term-ansi-bright-yellow: #fabd2f;
+  --term-ansi-bright-blue: #83a598;
+  --term-ansi-bright-magenta: #d3869b;
+  --term-ansi-bright-cyan: #8ec07c;
+  --term-ansi-bright-white: #ebdbb2;
+}
+:root[data-theme='gruvbox-light']{
+  --color-bg: #fbf1c7;
+  --color-sidebar: #f9f5d7;
+  --color-surface: #f2e5bc;
+  --color-surface-2: #ebdbb2;
+  --color-border: #d5c4a1;
+  --color-border-2: #bdae93;
+  --color-canvas: #ebdbb2; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #6f8c38;
+  --color-bar-selected: #458588;
+
+  --color-text: #3c3836;
+  --color-text-2: #504945;
+  --color-text-3: #665c54;
+  --color-text-4: #72665c;
+  --color-text-disabled: #a89984;
+
+  --color-accent: #d65d0e;
+  --color-accent-soft: rgba(214, 93, 14, 0.1);
+  --color-accent-line: rgba(214, 93, 14, 0.3);
+  --color-accent-ink: #fbf1c7;
+
+  --color-green: #79740e;
+  --color-green-soft: rgba(121, 116, 14, 0.15);
+  --color-red: #9d0006;
+  --color-red-soft: rgba(157, 0, 6, 0.1);
+  --color-warning: #955700;
+  --color-green-line: rgba(121, 116, 14, 0.35);
+  --color-red-line: rgba(157, 0, 6, 0.3);
+  --color-warning-soft: rgba(149, 87, 0, 0.1);
+  --color-warning-line: rgba(149, 87, 0, 0.3);
+  --color-blue: #076678;
+  --color-blue-soft: rgba(7, 102, 120, 0.12);
+  --color-purple: #8f3f71;
+  --color-purple-soft: rgba(143, 63, 113, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6b5f55;
+  --color-syntax-keyword: #9d0006;
+  --color-syntax-string: #6a650a;
+  --color-syntax-constant: #8f3f71;
+  --color-syntax-function: #386a4c;
+  --color-syntax-type: #8f5a0c;
+  --color-syntax-property: #076678;
+  --color-syntax-tag: #9d0006;
+  --color-syntax-attribute: #af3a03;
+
+  --color-tok-input: #076678;
+  --color-tok-output: #b57614;
+  --color-tok-cache-write: #79740e;
+  --color-tok-cache-read: #a89984;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(121, 116, 14, 0.3);
+  --diff-del-word: rgba(157, 0, 6, 0.22);
+
+  --term-ansi-black: #fbf1c7;
+  --term-ansi-red: #cc241d;
+  --term-ansi-green: #98971a;
+  --term-ansi-yellow: #d79921;
+  --term-ansi-blue: #458588;
+  --term-ansi-magenta: #b16286;
+  --term-ansi-cyan: #689d6a;
+  --term-ansi-white: #7c6f64;
+  --term-ansi-bright-black: #928374;
+  --term-ansi-bright-red: #9d0006;
+  --term-ansi-bright-green: #79740e;
+  --term-ansi-bright-yellow: #b57614;
+  --term-ansi-bright-blue: #076678;
+  --term-ansi-bright-magenta: #8f3f71;
+  --term-ansi-bright-cyan: #427b58;
+  --term-ansi-bright-white: #3c3836;
+}
+:root[data-theme='nord']{
+  --color-bg: #2e3440;
+  --color-sidebar: #272b35;
+  --color-surface: #3b4252;
+  --color-surface-2: #434c5e;
+  --color-border: #434c5e;
+  --color-border-2: #4c566a;
+
+  --color-text: #eceff4;
+  --color-text-2: #d8dee9;
+  --color-text-3: #97a0b5;
+  --color-text-4: #6e7790;
+  --color-text-disabled: #4c566a;
+
+  --color-accent: #88c0d0;
+  --color-accent-soft: rgba(136, 192, 208, 0.12);
+  --color-accent-line: rgba(136, 192, 208, 0.35);
+  --color-accent-ink: #2e3440;
+
+  --color-green: #a3be8c;
+  --color-green-soft: rgba(163, 190, 140, 0.18);
+  --color-red: #bf616a;
+  --color-red-soft: rgba(191, 97, 106, 0.1);
+  --color-warning: #ebcb8b;
+  --color-green-line: rgba(163, 190, 140, 0.35);
+  --color-red-line: rgba(191, 97, 106, 0.3);
+  --color-warning-soft: rgba(235, 203, 139, 0.1);
+  --color-warning-line: rgba(235, 203, 139, 0.3);
+  --color-blue: #81a1c1;
+  --color-blue-soft: rgba(129, 161, 193, 0.18);
+  --color-purple: #bd9ab7;
+  --color-purple-soft: rgba(189, 154, 183, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #929cb2;
+  --color-syntax-keyword: #81a1c1;
+  --color-syntax-string: #a3be8c;
+  --color-syntax-constant: #bf98b8;
+  --color-syntax-function: #88c0d0;
+  --color-syntax-type: #8fbcbb;
+  --color-syntax-property: #d8dee9;
+  --color-syntax-tag: #81a1c1;
+  --color-syntax-attribute: #dc9680;
+
+  --color-tok-input: #81a1c1;
+  --color-tok-output: #ebcb8b;
+  --color-tok-cache-write: #a3be8c;
+  --color-tok-cache-read: #4c566a;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(163, 190, 140, 0.34);
+  --diff-del-word: rgba(191, 97, 106, 0.26);
+
+  --term-ansi-black: #3b4252;
+  --term-ansi-red: #bf616a;
+  --term-ansi-green: #a3be8c;
+  --term-ansi-yellow: #ebcb8b;
+  --term-ansi-blue: #81a1c1;
+  --term-ansi-magenta: #b48ead;
+  --term-ansi-cyan: #88c0d0;
+  --term-ansi-white: #e5e9f0;
+  --term-ansi-bright-black: #4c566a;
+  --term-ansi-bright-red: #bf616a;
+  --term-ansi-bright-green: #a3be8c;
+  --term-ansi-bright-yellow: #ebcb8b;
+  --term-ansi-bright-blue: #81a1c1;
+  --term-ansi-bright-magenta: #b48ead;
+  --term-ansi-bright-cyan: #8fbcbb;
+  --term-ansi-bright-white: #eceff4;
+}
+:root[data-theme='monospace']{
+  --color-bg: #0c0c0c;
+  --color-sidebar: #141414;
+  --color-surface: #1a1a1a;
+  --color-surface-2: #222222;
+  --color-border: #2a2a2a;
+  --color-border-2: #333333;
+
+  --color-text: #e8e8e8;
+  --color-text-2: #b4b4b4;
+  --color-text-3: #808080;
+  --color-text-4: #5a5a5a;
+  --color-text-disabled: #3a3a3a;
+
+  --color-accent: #cfcfcf;
+  --color-accent-soft: rgba(207, 207, 207, 0.1);
+  --color-accent-line: rgba(207, 207, 207, 0.3);
+  --color-accent-ink: #0c0c0c;
+
+  --color-green: #8faf8f;
+  --color-green-soft: rgba(143, 175, 143, 0.16);
+  --color-red: #c08f8f;
+  --color-red-soft: rgba(192, 143, 143, 0.1);
+  --color-warning: #c0b48f;
+  --color-green-line: rgba(143, 175, 143, 0.35);
+  --color-red-line: rgba(192, 143, 143, 0.3);
+  --color-warning-soft: rgba(192, 180, 143, 0.1);
+  --color-warning-line: rgba(192, 180, 143, 0.3);
+  --color-blue: #8f9fb8;
+  --color-blue-soft: rgba(143, 159, 184, 0.18);
+  --color-purple: #a99ab8;
+  --color-purple-soft: rgba(169, 154, 184, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a7a7a;
+  --color-syntax-keyword: #b4b4b4;
+  --color-syntax-string: #8faf8f;
+  --color-syntax-constant: #bcb18f;
+  --color-syntax-function: #a0b2c8;
+  --color-syntax-type: #8fb0b0;
+  --color-syntax-property: #d0d0d0;
+  --color-syntax-tag: #b08a8a;
+  --color-syntax-attribute: #a89aae;
+
+  --color-tok-input: #a0b2c8;
+  --color-tok-output: #c0b48f;
+  --color-tok-cache-write: #8faf8f;
+  --color-tok-cache-read: #4a4a4a;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(143, 175, 143, 0.34);
+  --diff-del-word: rgba(192, 143, 143, 0.26);
+
+  --term-ansi-black: #1a1a1a;
+  --term-ansi-red: #b08a8a;
+  --term-ansi-green: #8faf8f;
+  --term-ansi-yellow: #bcb18f;
+  --term-ansi-blue: #8f9fb0;
+  --term-ansi-magenta: #a89aae;
+  --term-ansi-cyan: #8fb0b0;
+  --term-ansi-white: #b4b4b4;
+  --term-ansi-bright-black: #5a5a5a;
+  --term-ansi-bright-red: #c8a0a0;
+  --term-ansi-bright-green: #a4c2a4;
+  --term-ansi-bright-yellow: #d0c4a0;
+  --term-ansi-bright-blue: #a0b2c8;
+  --term-ansi-bright-magenta: #bcaebf;
+  --term-ansi-bright-cyan: #a0c8c8;
+  --term-ansi-bright-white: #e8e8e8;
+}
+.tk.t-default{
+  /* core surfaces — Ink ramp (warm neutral) */
+  --color-bg: #17120e;
+  --color-sidebar: #211c18;
+  --color-surface: #251f1b;
+  --color-surface-2: #29231f;
+  --color-border: #302a25;
+  --color-border-2: #38312c;
+
+  /* text scale — Ink ramp (warm neutral) */
+  --color-text: #faf8f6;
+  --color-text-2: #ada59d;
+  --color-text-3: #948b80;
+  --color-text-4: #8e867e;
+  --color-text-disabled: #4a423c;
+
+  /* accent + semantic — Dusk accent, desaturated status hues */
+  --color-accent: #8090b4;
+  --color-accent-soft: rgba(128, 144, 180, 0.12);
+  --color-accent-line: rgba(128, 144, 180, 0.35);
+  --color-accent-ink: #17120e;
+  --color-green: #7a9455;
+  --color-green-soft: rgba(122, 148, 85, 0.18);
+  --color-red: #d1717c;
+  --color-red-soft: rgba(209, 113, 124, 0.1);
+  --color-warning: #c08a3e;
+  --color-green-line: rgba(122, 148, 85, 0.35);
+  --color-red-line: rgba(209, 113, 124, 0.3);
+  --color-warning-soft: rgba(192, 138, 62, 0.1);
+  --color-warning-line: rgba(192, 138, 62, 0.3);
+  --color-blue: #6f9fd0;
+  --color-blue-soft: rgba(111, 159, 208, 0.18);
+  --color-purple: #a98bc9;
+  --color-purple-soft: rgba(169, 139, 201, 0.18);
+
+  /* shape */
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+
+  /* Scroll cap of the lists inside the Cleanup confirm dialogs (design.md §9). The name predates the
+   * slim Folder View, where it started. Theme-invariant. */
+  --fv-rail-list-max-h: 280px;
+
+  /* Cleanup layout dimensions (design.md §4, "Workspace GC — unified Cleanup"). Theme-invariant. */
+  --gc-panel-w: 320px;
+  --gc-dialog-w: min(720px, 90vw);
+
+  /* Scheduler list: the open Stewards block scrolls inside this height (design.md §6 Scheduler →
+   * Stewards, §9). Theme-invariant; ≈ 6 rows. */
+
+  /* Dialog viewport cap (design.md §4 "Dialog — viewport cap"): every dialog card is at most this tall;
+   * its body scrolls, header and footer stay on screen. Theme-invariant. */
+  --dialog-max-h: 84vh;
+
+  /* Dialog shell tokens (design.md §6 "Dialog", T460): the scrim behind every modal card, the size
+   * scale a dialog picks from (width is always min(<size>, 90vw)) and the dialog z-layers. All
+   * theme-invariant — the scrim stays black at 0.55 in light themes. `--color-scrim-strong` is the
+   * Image lightbox's heavier scrim; `--z-palette` also carries the comboboxes' dropdown panels,
+   * which must float above a dialog. */
+  --color-scrim: rgba(0, 0, 0, 0.55);
+  --color-scrim-strong: rgba(0, 0, 0, 0.82);
+  --dialog-w-sm: 480px;
+  --dialog-w-md: 560px;
+  --dialog-w-lg: 720px;
+  --dialog-w-xl: 940px;
+  --z-dialog: 60;
+  --z-dialog-raised: 65;
+  --z-palette: 70;
+
+  /* motion */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 100ms;
+  --dur: 140ms;
+  --dur-slow: 220ms;
+  --dur-slower: 360ms;
+  --dur-enter: 400ms;
+  --dur-boot-exit: 600ms;
+
+  /* shadow (popovers only) */
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 12px 32px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+
+  --tag-red: #f27979;
+  --tag-orange: #efa46e;
+  --tag-yellow: #e6c453;
+  --tag-green: #87c984;
+  --tag-blue: #7fb1ff;
+  --tag-purple: #caa1f0;
+  --tag-min-lightness: 0.76;
+  --tag-max-lightness: 1;
+  --picker-white: #fff;
+  --picker-black: #000;
+  --picker-hues: #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. Kept here rather than in @theme for the same reason as the ANSI
+   * palette: they are consumed through the .diff-* / .t-* helper classes in
+   * main.css, not through Tailwind utilities. The LINE backgrounds reuse
+   * --color-green-soft/--color-red-soft; only the word marks need their own
+   * weight, since anything soft enough to be a line background disappears
+   * when painted on top of one. */
+  --diff-add-word: rgba(122, 148, 85, 0.34);
+  --diff-del-word: rgba(209, 113, 124, 0.26);
+
+  /* Floating panels (design.md §6 "Floating panels layout", §9).
+   * The canvas is derived from the theme's own --color-bg, which is right
+   * for every dark theme and for extension themes (they never define it); the four light
+   * themes override it below with a hand-picked value. */
+  --color-canvas: color-mix(in oklab, var(--color-bg) 62%, black);
+  --float-gap: 4px;
+  --float-radius: 4px;
+  --float-band: 42px;
+
+  /* Sidebar marks (design.md §6 "Row states" and "Group rail", §9). Derived from the theme's own
+   * green and accent, which is right for every dark theme and for extension themes (they never
+   * define them); the four light themes override them where the derived colour does not read. */
+  --color-rail-working: color-mix(in oklab, var(--color-green) 40%, transparent);
+  --color-bar-selected: var(--color-accent);
+
+  /* Syntax colours (design.md §9 "Syntax colours (code editor)"), read by
+   * lib/code-editor/highlight.ts. Kept out of @theme like the ANSI palette: Tailwind drops an
+   * @theme variable no utility class uses, and these are read only through var() in the editor. */
+  --color-syntax-comment: #8e867e;
+  --color-syntax-keyword: #a384a5;
+  --color-syntax-string: #7a9455;
+  --color-syntax-constant: #cf8e6a;
+  --color-syntax-function: #8090b4;
+  --color-syntax-type: #639c9f;
+  --color-syntax-property: #b7bfd6;
+  --color-syntax-tag: #d1717c;
+  --color-syntax-attribute: #ebb368;
+
+  /* Token-type colours (design.md §9 "Token-type colours (Usage Dashboard)"), read by the
+   * Usage Dashboard's token chart and Top models mix bar through var(). Kept out of @theme like
+   * the syntax colours: no utility class uses them. */
+  --color-tok-input: #8090b4;
+  --color-tok-output: #c9a26b;
+  --color-tok-cache-write: #7a9455;
+  --color-tok-cache-read: #4a423c;
+
+  --term-ansi-black: #302a25;
+  --term-ansi-red: #c6675a;
+  --term-ansi-green: #7a9455;
+  --term-ansi-yellow: #c08a3e;
+  --term-ansi-blue: #8090b4;
+  --term-ansi-magenta: #a384a5;
+  --term-ansi-cyan: #639c9f;
+  --term-ansi-white: #ada59d;
+  --term-ansi-bright-black: #5d554e;
+  --term-ansi-bright-red: #ef8c7d;
+  --term-ansi-bright-green: #a7c382;
+  --term-ansi-bright-yellow: #ebb368;
+  --term-ansi-bright-blue: #c3cadd;
+  --term-ansi-bright-magenta: #d3b2d5;
+  --term-ansi-bright-cyan: #91cbce;
+  --term-ansi-bright-white: #faf8f6;
+}
+.tk.t-light{
+  --color-bg: #fafafa;
+  --color-sidebar: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-2: #ececef;
+  --color-border: #e4e4e7;
+  --color-border-2: #d4d4d8;
+  --color-canvas: #ececef; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #55a06c;
+  --color-bar-selected: #1d4ed8;
+
+  --color-text: #18181b;
+  --color-text-2: #3f3f46;
+  --color-text-3: #52525b;
+  --color-text-4: #696972;
+  --color-text-disabled: #d4d4d8;
+
+  --color-accent: #c2410c;
+  --color-accent-soft: rgba(194, 65, 12, 0.1);
+  --color-accent-line: rgba(194, 65, 12, 0.3);
+  --color-accent-ink: #fff7ed;
+
+  --color-green: #16a34a;
+  --color-green-soft: rgba(22, 163, 74, 0.15);
+  --color-red: #dc2626;
+  --color-red-soft: rgba(220, 38, 38, 0.1);
+  --color-warning: #926100;
+  --color-green-line: rgba(22, 163, 74, 0.35);
+  --color-red-line: rgba(220, 38, 38, 0.3);
+  --color-warning-soft: rgba(146, 97, 0, 0.1);
+  --color-warning-line: rgba(146, 97, 0, 0.3);
+  --color-blue: #2563eb;
+  --color-blue-soft: rgba(37, 99, 235, 0.12);
+  --color-purple: #9333ea;
+  --color-purple-soft: rgba(147, 51, 234, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #71717a;
+  --color-syntax-keyword: #9333ea;
+  --color-syntax-string: #15803d;
+  --color-syntax-constant: #c2410c;
+  --color-syntax-function: #2563eb;
+  --color-syntax-type: #0e7490;
+  --color-syntax-property: #0369a1;
+  --color-syntax-tag: #dc2626;
+  --color-syntax-attribute: #a16207;
+
+  --color-tok-input: #2563eb;
+  --color-tok-output: #d97706;
+  --color-tok-cache-write: #16a34a;
+  --color-tok-cache-read: #a1a1aa;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(22, 163, 74, 0.3);
+  --diff-del-word: rgba(220, 38, 38, 0.22);
+
+  --term-ansi-black: #18181b;
+  --term-ansi-red: #dc2626;
+  --term-ansi-green: #16a34a;
+  --term-ansi-yellow: #ca8a04;
+  --term-ansi-blue: #2563eb;
+  --term-ansi-magenta: #9333ea;
+  --term-ansi-cyan: #0891b2;
+  --term-ansi-white: #71717a;
+  --term-ansi-bright-black: #3f3f46;
+  --term-ansi-bright-red: #ef4444;
+  --term-ansi-bright-green: #22c55e;
+  --term-ansi-bright-yellow: #eab308;
+  --term-ansi-bright-blue: #3b82f6;
+  --term-ansi-bright-magenta: #a855f7;
+  --term-ansi-bright-cyan: #06b6d4;
+  --term-ansi-bright-white: #18181b;
+}
+.tk.t-tokyo-night{
+  --color-bg: #1a1b26;
+  --color-sidebar: #16161e;
+  --color-surface: #1f2335;
+  --color-surface-2: #24283b;
+  --color-border: #2f3349;
+  --color-border-2: #3b4261;
+
+  --color-text: #c0caf5;
+  --color-text-2: #9aa5ce;
+  --color-text-3: #565f89;
+  --color-text-4: #414868;
+  --color-text-disabled: #2f3349;
+
+  --color-accent: #7aa2f7;
+  --color-accent-soft: rgba(122, 162, 247, 0.12);
+  --color-accent-line: rgba(122, 162, 247, 0.35);
+  --color-accent-ink: #0b0e1a;
+
+  --color-green: #9ece6a;
+  --color-green-soft: rgba(158, 206, 106, 0.2);
+  --color-red: #f7768e;
+  --color-red-soft: rgba(247, 118, 142, 0.12);
+  --color-warning: #e0af68;
+  --color-green-line: rgba(158, 206, 106, 0.35);
+  --color-red-line: rgba(247, 118, 142, 0.3);
+  --color-warning-soft: rgba(224, 175, 104, 0.1);
+  --color-warning-line: rgba(224, 175, 104, 0.3);
+  --color-blue: #7dcfff;
+  --color-blue-soft: rgba(125, 207, 255, 0.18);
+  --color-purple: #bb9af7;
+  --color-purple-soft: rgba(187, 154, 247, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a83ac;
+  --color-syntax-keyword: #bb9af7;
+  --color-syntax-string: #9ece6a;
+  --color-syntax-constant: #ff9e64;
+  --color-syntax-function: #7aa2f7;
+  --color-syntax-type: #2ac3de;
+  --color-syntax-property: #73daca;
+  --color-syntax-tag: #f7768e;
+  --color-syntax-attribute: #e0af68;
+
+  --color-tok-input: #7aa2f7;
+  --color-tok-output: #e0af68;
+  --color-tok-cache-write: #9ece6a;
+  --color-tok-cache-read: #414868;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(158, 206, 106, 0.34);
+  --diff-del-word: rgba(247, 118, 142, 0.26);
+
+  --term-ansi-black: #15161e;
+  --term-ansi-red: #f7768e;
+  --term-ansi-green: #9ece6a;
+  --term-ansi-yellow: #e0af68;
+  --term-ansi-blue: #7aa2f7;
+  --term-ansi-magenta: #bb9af7;
+  --term-ansi-cyan: #7dcfff;
+  --term-ansi-white: #a9b1d6;
+  --term-ansi-bright-black: #414868;
+  --term-ansi-bright-red: #f7768e;
+  --term-ansi-bright-green: #9ece6a;
+  --term-ansi-bright-yellow: #e0af68;
+  --term-ansi-bright-blue: #7aa2f7;
+  --term-ansi-bright-magenta: #bb9af7;
+  --term-ansi-bright-cyan: #7dcfff;
+  --term-ansi-bright-white: #c0caf5;
+}
+.tk.t-dracula{
+  --color-bg: #282a36;
+  --color-sidebar: #21222c;
+  --color-surface: #343746;
+  --color-surface-2: #44475a;
+  --color-border: #44475a;
+  --color-border-2: #4f536a;
+
+  --color-text: #f8f8f2;
+  --color-text-2: #bd93f9;
+  --color-text-3: #6272a4;
+  --color-text-4: #4a526e;
+  --color-text-disabled: #3a4055;
+
+  --color-accent: #ff79c6;
+  --color-accent-soft: rgba(255, 121, 198, 0.12);
+  --color-accent-line: rgba(255, 121, 198, 0.35);
+  --color-accent-ink: #1f0a18;
+
+  --color-green: #50fa7b;
+  --color-green-soft: rgba(80, 250, 123, 0.2);
+  --color-red: #ff5555;
+  --color-red-soft: rgba(255, 85, 85, 0.12);
+  --color-warning: #f1fa8c;
+  --color-green-line: rgba(80, 250, 123, 0.35);
+  --color-red-line: rgba(255, 85, 85, 0.3);
+  --color-warning-soft: rgba(241, 250, 140, 0.1);
+  --color-warning-line: rgba(241, 250, 140, 0.3);
+  --color-blue: #8be9fd;
+  --color-blue-soft: rgba(139, 233, 253, 0.18);
+  --color-purple: #bd93f9;
+  --color-purple-soft: rgba(189, 147, 249, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8791c0;
+  --color-syntax-keyword: #ff79c6;
+  --color-syntax-string: #f1fa8c;
+  --color-syntax-constant: #bd93f9;
+  --color-syntax-function: #50fa7b;
+  --color-syntax-type: #8be9fd;
+  --color-syntax-property: #d6acff;
+  --color-syntax-tag: #ff6e6e;
+  --color-syntax-attribute: #ffb86c;
+
+  --color-tok-input: #8be9fd;
+  --color-tok-output: #ffb86c;
+  --color-tok-cache-write: #50fa7b;
+  --color-tok-cache-read: #6272a4;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(80, 250, 123, 0.34);
+  --diff-del-word: rgba(255, 85, 85, 0.26);
+
+  --term-ansi-black: #21222c;
+  --term-ansi-red: #ff5555;
+  --term-ansi-green: #50fa7b;
+  --term-ansi-yellow: #f1fa8c;
+  --term-ansi-blue: #bd93f9;
+  --term-ansi-magenta: #ff79c6;
+  --term-ansi-cyan: #8be9fd;
+  --term-ansi-white: #f8f8f2;
+  --term-ansi-bright-black: #6272a4;
+  --term-ansi-bright-red: #ff6e6e;
+  --term-ansi-bright-green: #69ff94;
+  --term-ansi-bright-yellow: #ffffa5;
+  --term-ansi-bright-blue: #d6acff;
+  --term-ansi-bright-magenta: #ff92df;
+  --term-ansi-bright-cyan: #a4ffff;
+  --term-ansi-bright-white: #ffffff;
+}
+.tk.t-catppuccin-mocha{
+  --color-bg: #1e1e2e;
+  --color-sidebar: #181825;
+  --color-surface: #313244;
+  --color-surface-2: #45475a;
+  --color-border: #45475a;
+  --color-border-2: #585b70;
+
+  --color-text: #cdd6f4;
+  --color-text-2: #bac2de;
+  --color-text-3: #9399b2;
+  --color-text-4: #7f849c;
+  --color-text-disabled: #6c7086;
+
+  --color-accent: #fab387;
+  --color-accent-soft: rgba(250, 179, 135, 0.12);
+  --color-accent-line: rgba(250, 179, 135, 0.35);
+  --color-accent-ink: #1e1e2e;
+
+  --color-green: #a6e3a1;
+  --color-green-soft: rgba(166, 227, 161, 0.18);
+  --color-red: #f38ba8;
+  --color-red-soft: rgba(243, 139, 168, 0.1);
+  --color-warning: #f9e2af;
+  --color-green-line: rgba(166, 227, 161, 0.35);
+  --color-red-line: rgba(243, 139, 168, 0.3);
+  --color-warning-soft: rgba(249, 226, 175, 0.1);
+  --color-warning-line: rgba(249, 226, 175, 0.3);
+  --color-blue: #89b4fa;
+  --color-blue-soft: rgba(137, 180, 250, 0.18);
+  --color-purple: #cba6f7;
+  --color-purple-soft: rgba(203, 166, 247, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8a8fa8;
+  --color-syntax-keyword: #cba6f7;
+  --color-syntax-string: #a6e3a1;
+  --color-syntax-constant: #fab387;
+  --color-syntax-function: #89b4fa;
+  --color-syntax-type: #f9e2af;
+  --color-syntax-property: #94e2d5;
+  --color-syntax-tag: #f38ba8;
+  --color-syntax-attribute: #f5c2e7;
+
+  --color-tok-input: #89b4fa;
+  --color-tok-output: #f9e2af;
+  --color-tok-cache-write: #a6e3a1;
+  --color-tok-cache-read: #585b70;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(166, 227, 161, 0.34);
+  --diff-del-word: rgba(243, 139, 168, 0.26);
+
+  --term-ansi-black: #45475a;
+  --term-ansi-red: #f38ba8;
+  --term-ansi-green: #a6e3a1;
+  --term-ansi-yellow: #f9e2af;
+  --term-ansi-blue: #89b4fa;
+  --term-ansi-magenta: #f5c2e7;
+  --term-ansi-cyan: #94e2d5;
+  --term-ansi-white: #bac2de;
+  --term-ansi-bright-black: #585b70;
+  --term-ansi-bright-red: #f38ba8;
+  --term-ansi-bright-green: #a6e3a1;
+  --term-ansi-bright-yellow: #f9e2af;
+  --term-ansi-bright-blue: #89b4fa;
+  --term-ansi-bright-magenta: #f5c2e7;
+  --term-ansi-bright-cyan: #94e2d5;
+  --term-ansi-bright-white: #a6adc8;
+}
+.tk.t-catppuccin-latte{
+  --color-bg: #eff1f5;
+  --color-sidebar: #e6e9ef;
+  --color-surface: #e6e9ef;
+  --color-surface-2: #dce0e8;
+  --color-border: #ccd0da;
+  --color-border-2: #bcc0cc;
+  --color-canvas: #d8dce5; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #5a8c50;
+  --color-bar-selected: #1e66f5;
+
+  --color-text: #4c4f69;
+  --color-text-2: #5c5f77;
+  --color-text-3: #5f627a;
+  --color-text-4: #626579;
+  --color-text-disabled: #9ca0b0;
+
+  --color-accent: #fe640b;
+  --color-accent-soft: rgba(254, 100, 11, 0.1);
+  --color-accent-line: rgba(254, 100, 11, 0.3);
+  --color-accent-ink: #eff1f5;
+
+  --color-green: #40a02b;
+  --color-green-soft: rgba(64, 160, 43, 0.15);
+  --color-red: #d20f39;
+  --color-red-soft: rgba(210, 15, 57, 0.1);
+  --color-warning: #845500;
+  --color-green-line: rgba(64, 160, 43, 0.35);
+  --color-red-line: rgba(210, 15, 57, 0.3);
+  --color-warning-soft: rgba(132, 85, 0, 0.1);
+  --color-warning-line: rgba(132, 85, 0, 0.3);
+  --color-blue: #1a5de0;
+  --color-blue-soft: rgba(26, 93, 224, 0.12);
+  --color-purple: #8839ef;
+  --color-purple-soft: rgba(136, 57, 239, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #646779;
+  --color-syntax-keyword: #8839ef;
+  --color-syntax-string: #2f7a1f;
+  --color-syntax-constant: #b5470a;
+  --color-syntax-function: #1858d6;
+  --color-syntax-type: #8f5806;
+  --color-syntax-property: #0b7279;
+  --color-syntax-tag: #d20f39;
+  --color-syntax-attribute: #b0407f;
+
+  --color-tok-input: #1e66f5;
+  --color-tok-output: #df8e1d;
+  --color-tok-cache-write: #40a02b;
+  --color-tok-cache-read: #9ca0b0;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(64, 160, 43, 0.3);
+  --diff-del-word: rgba(210, 15, 57, 0.22);
+
+  --term-ansi-black: #5c5f77;
+  --term-ansi-red: #d20f39;
+  --term-ansi-green: #40a02b;
+  --term-ansi-yellow: #df8e1d;
+  --term-ansi-blue: #1e66f5;
+  --term-ansi-magenta: #ea76cb;
+  --term-ansi-cyan: #179299;
+  --term-ansi-white: #acb0be;
+  --term-ansi-bright-black: #6c6f85;
+  --term-ansi-bright-red: #d20f39;
+  --term-ansi-bright-green: #40a02b;
+  --term-ansi-bright-yellow: #df8e1d;
+  --term-ansi-bright-blue: #1e66f5;
+  --term-ansi-bright-magenta: #ea76cb;
+  --term-ansi-bright-cyan: #179299;
+  --term-ansi-bright-white: #bcc0cc;
+}
+.tk.t-one-dark{
+  --color-bg: #282c34;
+  --color-sidebar: #21252b;
+  --color-surface: #2c313a;
+  --color-surface-2: #353b45;
+  --color-border: #3b4048;
+  --color-border-2: #4b5263;
+
+  --color-text: #abb2bf;
+  --color-text-2: #9da5b4;
+  --color-text-3: #7f848e;
+  --color-text-4: #5c6370;
+  --color-text-disabled: #4b5263;
+
+  --color-accent: #d19a66;
+  --color-accent-soft: rgba(209, 154, 102, 0.12);
+  --color-accent-line: rgba(209, 154, 102, 0.35);
+  --color-accent-ink: #282c34;
+
+  --color-green: #98c379;
+  --color-green-soft: rgba(152, 195, 121, 0.18);
+  --color-red: #e06c75;
+  --color-red-soft: rgba(224, 108, 117, 0.1);
+  --color-warning: #e5c07b;
+  --color-green-line: rgba(152, 195, 121, 0.35);
+  --color-red-line: rgba(224, 108, 117, 0.3);
+  --color-warning-soft: rgba(229, 192, 123, 0.1);
+  --color-warning-line: rgba(229, 192, 123, 0.3);
+  --color-blue: #61afef;
+  --color-blue-soft: rgba(97, 175, 239, 0.18);
+  --color-purple: #c678dd;
+  --color-purple-soft: rgba(198, 120, 221, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #9097a4;
+  --color-syntax-keyword: #c678dd;
+  --color-syntax-string: #98c379;
+  --color-syntax-constant: #d19a66;
+  --color-syntax-function: #61afef;
+  --color-syntax-type: #e5c07b;
+  --color-syntax-property: #56b6c2;
+  --color-syntax-tag: #e8737d;
+  --color-syntax-attribute: #d19a66;
+
+  --color-tok-input: #61afef;
+  --color-tok-output: #e5c07b;
+  --color-tok-cache-write: #98c379;
+  --color-tok-cache-read: #5c6370;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(152, 195, 121, 0.34);
+  --diff-del-word: rgba(224, 108, 117, 0.26);
+
+  --term-ansi-black: #282c34;
+  --term-ansi-red: #e06c75;
+  --term-ansi-green: #98c379;
+  --term-ansi-yellow: #e5c07b;
+  --term-ansi-blue: #61afef;
+  --term-ansi-magenta: #c678dd;
+  --term-ansi-cyan: #56b6c2;
+  --term-ansi-white: #abb2bf;
+  --term-ansi-bright-black: #5c6370;
+  --term-ansi-bright-red: #e06c75;
+  --term-ansi-bright-green: #98c379;
+  --term-ansi-bright-yellow: #e5c07b;
+  --term-ansi-bright-blue: #61afef;
+  --term-ansi-bright-magenta: #c678dd;
+  --term-ansi-bright-cyan: #56b6c2;
+  --term-ansi-bright-white: #ffffff;
+}
+.tk.t-github-dark{
+  --color-bg: #0d1117;
+  --color-sidebar: #010409;
+  --color-surface: #161b22;
+  --color-surface-2: #21262d;
+  --color-border: #30363d;
+  --color-border-2: #3d444d;
+
+  --color-text: #e6edf3;
+  --color-text-2: #c9d1d9;
+  --color-text-3: #8b949e;
+  --color-text-4: #6e7681;
+  --color-text-disabled: #484f58;
+
+  --color-accent: #58a6ff;
+  --color-accent-soft: rgba(88, 166, 255, 0.12);
+  --color-accent-line: rgba(88, 166, 255, 0.35);
+  --color-accent-ink: #0d1117;
+
+  --color-green: #3fb950;
+  --color-green-soft: rgba(63, 185, 80, 0.18);
+  --color-red: #f85149;
+  --color-red-soft: rgba(248, 81, 73, 0.1);
+  --color-warning: #d29922;
+  --color-green-line: rgba(63, 185, 80, 0.35);
+  --color-red-line: rgba(248, 81, 73, 0.3);
+  --color-warning-soft: rgba(210, 153, 34, 0.1);
+  --color-warning-line: rgba(210, 153, 34, 0.3);
+  --color-blue: #79c0ff;
+  --color-blue-soft: rgba(121, 192, 255, 0.18);
+  --color-purple: #bc8cff;
+  --color-purple-soft: rgba(188, 140, 255, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #8b949e;
+  --color-syntax-keyword: #ff7b72;
+  --color-syntax-string: #a5d6ff;
+  --color-syntax-constant: #79c0ff;
+  --color-syntax-function: #d2a8ff;
+  --color-syntax-type: #ffa657;
+  --color-syntax-property: #79c0ff;
+  --color-syntax-tag: #7ee787;
+  --color-syntax-attribute: #ffa657;
+
+  --color-tok-input: #58a6ff;
+  --color-tok-output: #d29922;
+  --color-tok-cache-write: #3fb950;
+  --color-tok-cache-read: #484f58;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(63, 185, 80, 0.34);
+  --diff-del-word: rgba(248, 81, 73, 0.26);
+
+  --term-ansi-black: #484f58;
+  --term-ansi-red: #ff7b72;
+  --term-ansi-green: #3fb950;
+  --term-ansi-yellow: #d29922;
+  --term-ansi-blue: #58a6ff;
+  --term-ansi-magenta: #bc8cff;
+  --term-ansi-cyan: #39c5cf;
+  --term-ansi-white: #b1bac4;
+  --term-ansi-bright-black: #6e7681;
+  --term-ansi-bright-red: #ffa198;
+  --term-ansi-bright-green: #56d364;
+  --term-ansi-bright-yellow: #e3b341;
+  --term-ansi-bright-blue: #79c0ff;
+  --term-ansi-bright-magenta: #d2a8ff;
+  --term-ansi-bright-cyan: #56d4dd;
+  --term-ansi-bright-white: #f0f6fc;
+}
+.tk.t-github-light{
+  --color-bg: #ffffff;
+  --color-sidebar: #f6f8fa;
+  --color-surface: #f6f8fa;
+  --color-surface-2: #eaeef2;
+  --color-border: #d0d7de;
+  --color-border-2: #afb8c1;
+  --color-canvas: #eaeef2; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #53966a;
+
+  --color-text: #1f2328;
+  --color-text-2: #424a53;
+  --color-text-3: #59636e;
+  --color-text-4: #646c75;
+  --color-text-disabled: #afb8c1;
+
+  --color-accent: #0969da;
+  --color-accent-soft: rgba(9, 105, 218, 0.1);
+  --color-accent-line: rgba(9, 105, 218, 0.3);
+  --color-accent-ink: #ffffff;
+
+  --color-green: #1a7f37;
+  --color-green-soft: rgba(26, 127, 55, 0.15);
+  --color-red: #cf222e;
+  --color-red-soft: rgba(207, 34, 46, 0.1);
+  --color-warning: #9a6700;
+  --color-green-line: rgba(26, 127, 55, 0.35);
+  --color-red-line: rgba(207, 34, 46, 0.3);
+  --color-warning-soft: rgba(154, 103, 0, 0.1);
+  --color-warning-line: rgba(154, 103, 0, 0.3);
+  --color-blue: #0a53a8;
+  --color-blue-soft: rgba(10, 83, 168, 0.12);
+  --color-purple: #8250df;
+  --color-purple-soft: rgba(130, 80, 223, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6e7781;
+  --color-syntax-keyword: #cf222e;
+  --color-syntax-string: #0a3069;
+  --color-syntax-constant: #0550ae;
+  --color-syntax-function: #8250df;
+  --color-syntax-type: #953800;
+  --color-syntax-property: #0550ae;
+  --color-syntax-tag: #116329;
+  --color-syntax-attribute: #953800;
+
+  --color-tok-input: #0969da;
+  --color-tok-output: #bf8700;
+  --color-tok-cache-write: #1a7f37;
+  --color-tok-cache-read: #afb8c1;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(26, 127, 55, 0.3);
+  --diff-del-word: rgba(207, 34, 46, 0.22);
+
+  --term-ansi-black: #24292f;
+  --term-ansi-red: #cf222e;
+  --term-ansi-green: #116329;
+  --term-ansi-yellow: #4d2d00;
+  --term-ansi-blue: #0969da;
+  --term-ansi-magenta: #8250df;
+  --term-ansi-cyan: #1b7c83;
+  --term-ansi-white: #6e7781;
+  --term-ansi-bright-black: #57606a;
+  --term-ansi-bright-red: #a40e26;
+  --term-ansi-bright-green: #1a7f37;
+  --term-ansi-bright-yellow: #633c01;
+  --term-ansi-bright-blue: #218bff;
+  --term-ansi-bright-magenta: #a475f9;
+  --term-ansi-bright-cyan: #3192aa;
+  --term-ansi-bright-white: #8c959f;
+}
+.tk.t-gruvbox-dark{
+  --color-bg: #282828;
+  --color-sidebar: #1d2021;
+  --color-surface: #32302f;
+  --color-surface-2: #3c3836;
+  --color-border: #504945;
+  --color-border-2: #665c54;
+
+  --color-text: #ebdbb2;
+  --color-text-2: #d5c4a1;
+  --color-text-3: #bdae93;
+  --color-text-4: #a89984;
+  --color-text-disabled: #665c54;
+
+  --color-accent: #fe8019;
+  --color-accent-soft: rgba(254, 128, 25, 0.12);
+  --color-accent-line: rgba(254, 128, 25, 0.35);
+  --color-accent-ink: #282828;
+
+  --color-green: #b8bb26;
+  --color-green-soft: rgba(184, 187, 38, 0.18);
+  --color-red: #fb4934;
+  --color-red-soft: rgba(251, 73, 52, 0.1);
+  --color-warning: #fabd2f;
+  --color-green-line: rgba(184, 187, 38, 0.35);
+  --color-red-line: rgba(251, 73, 52, 0.3);
+  --color-warning-soft: rgba(250, 189, 47, 0.1);
+  --color-warning-line: rgba(250, 189, 47, 0.3);
+  --color-blue: #83a598;
+  --color-blue-soft: rgba(131, 165, 152, 0.18);
+  --color-purple: #d3869b;
+  --color-purple-soft: rgba(211, 134, 155, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #a89984;
+  --color-syntax-keyword: #ff6a56;
+  --color-syntax-string: #b8bb26;
+  --color-syntax-constant: #d3869b;
+  --color-syntax-function: #8ec07c;
+  --color-syntax-type: #fabd2f;
+  --color-syntax-property: #83a598;
+  --color-syntax-tag: #ff6a56;
+  --color-syntax-attribute: #fe8019;
+
+  --color-tok-input: #83a598;
+  --color-tok-output: #fabd2f;
+  --color-tok-cache-write: #b8bb26;
+  --color-tok-cache-read: #665c54;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(184, 187, 38, 0.34);
+  --diff-del-word: rgba(251, 73, 52, 0.26);
+
+  --term-ansi-black: #282828;
+  --term-ansi-red: #cc241d;
+  --term-ansi-green: #98971a;
+  --term-ansi-yellow: #d79921;
+  --term-ansi-blue: #458588;
+  --term-ansi-magenta: #b16286;
+  --term-ansi-cyan: #689d6a;
+  --term-ansi-white: #a89984;
+  --term-ansi-bright-black: #928374;
+  --term-ansi-bright-red: #fb4934;
+  --term-ansi-bright-green: #b8bb26;
+  --term-ansi-bright-yellow: #fabd2f;
+  --term-ansi-bright-blue: #83a598;
+  --term-ansi-bright-magenta: #d3869b;
+  --term-ansi-bright-cyan: #8ec07c;
+  --term-ansi-bright-white: #ebdbb2;
+}
+.tk.t-gruvbox-light{
+  --color-bg: #fbf1c7;
+  --color-sidebar: #f9f5d7;
+  --color-surface: #f2e5bc;
+  --color-surface-2: #ebdbb2;
+  --color-border: #d5c4a1;
+  --color-border-2: #bdae93;
+  --color-canvas: #ebdbb2; /* hand-picked: the dark-theme mix reads as a heavy slab on light */
+  --color-rail-working: #6f8c38;
+  --color-bar-selected: #458588;
+
+  --color-text: #3c3836;
+  --color-text-2: #504945;
+  --color-text-3: #665c54;
+  --color-text-4: #72665c;
+  --color-text-disabled: #a89984;
+
+  --color-accent: #d65d0e;
+  --color-accent-soft: rgba(214, 93, 14, 0.1);
+  --color-accent-line: rgba(214, 93, 14, 0.3);
+  --color-accent-ink: #fbf1c7;
+
+  --color-green: #79740e;
+  --color-green-soft: rgba(121, 116, 14, 0.15);
+  --color-red: #9d0006;
+  --color-red-soft: rgba(157, 0, 6, 0.1);
+  --color-warning: #955700;
+  --color-green-line: rgba(121, 116, 14, 0.35);
+  --color-red-line: rgba(157, 0, 6, 0.3);
+  --color-warning-soft: rgba(149, 87, 0, 0.1);
+  --color-warning-line: rgba(149, 87, 0, 0.3);
+  --color-blue: #076678;
+  --color-blue-soft: rgba(7, 102, 120, 0.12);
+  --color-purple: #8f3f71;
+  --color-purple-soft: rgba(143, 63, 113, 0.12);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #6b5f55;
+  --color-syntax-keyword: #9d0006;
+  --color-syntax-string: #6a650a;
+  --color-syntax-constant: #8f3f71;
+  --color-syntax-function: #386a4c;
+  --color-syntax-type: #8f5a0c;
+  --color-syntax-property: #076678;
+  --color-syntax-tag: #9d0006;
+  --color-syntax-attribute: #af3a03;
+
+  --color-tok-input: #076678;
+  --color-tok-output: #b57614;
+  --color-tok-cache-write: #79740e;
+  --color-tok-cache-read: #a89984;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(121, 116, 14, 0.3);
+  --diff-del-word: rgba(157, 0, 6, 0.22);
+
+  --term-ansi-black: #fbf1c7;
+  --term-ansi-red: #cc241d;
+  --term-ansi-green: #98971a;
+  --term-ansi-yellow: #d79921;
+  --term-ansi-blue: #458588;
+  --term-ansi-magenta: #b16286;
+  --term-ansi-cyan: #689d6a;
+  --term-ansi-white: #7c6f64;
+  --term-ansi-bright-black: #928374;
+  --term-ansi-bright-red: #9d0006;
+  --term-ansi-bright-green: #79740e;
+  --term-ansi-bright-yellow: #b57614;
+  --term-ansi-bright-blue: #076678;
+  --term-ansi-bright-magenta: #8f3f71;
+  --term-ansi-bright-cyan: #427b58;
+  --term-ansi-bright-white: #3c3836;
+}
+.tk.t-nord{
+  --color-bg: #2e3440;
+  --color-sidebar: #272b35;
+  --color-surface: #3b4252;
+  --color-surface-2: #434c5e;
+  --color-border: #434c5e;
+  --color-border-2: #4c566a;
+
+  --color-text: #eceff4;
+  --color-text-2: #d8dee9;
+  --color-text-3: #97a0b5;
+  --color-text-4: #6e7790;
+  --color-text-disabled: #4c566a;
+
+  --color-accent: #88c0d0;
+  --color-accent-soft: rgba(136, 192, 208, 0.12);
+  --color-accent-line: rgba(136, 192, 208, 0.35);
+  --color-accent-ink: #2e3440;
+
+  --color-green: #a3be8c;
+  --color-green-soft: rgba(163, 190, 140, 0.18);
+  --color-red: #bf616a;
+  --color-red-soft: rgba(191, 97, 106, 0.1);
+  --color-warning: #ebcb8b;
+  --color-green-line: rgba(163, 190, 140, 0.35);
+  --color-red-line: rgba(191, 97, 106, 0.3);
+  --color-warning-soft: rgba(235, 203, 139, 0.1);
+  --color-warning-line: rgba(235, 203, 139, 0.3);
+  --color-blue: #81a1c1;
+  --color-blue-soft: rgba(129, 161, 193, 0.18);
+  --color-purple: #bd9ab7;
+  --color-purple-soft: rgba(189, 154, 183, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #929cb2;
+  --color-syntax-keyword: #81a1c1;
+  --color-syntax-string: #a3be8c;
+  --color-syntax-constant: #bf98b8;
+  --color-syntax-function: #88c0d0;
+  --color-syntax-type: #8fbcbb;
+  --color-syntax-property: #d8dee9;
+  --color-syntax-tag: #81a1c1;
+  --color-syntax-attribute: #dc9680;
+
+  --color-tok-input: #81a1c1;
+  --color-tok-output: #ebcb8b;
+  --color-tok-cache-write: #a3be8c;
+  --color-tok-cache-read: #4c566a;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(163, 190, 140, 0.34);
+  --diff-del-word: rgba(191, 97, 106, 0.26);
+
+  --term-ansi-black: #3b4252;
+  --term-ansi-red: #bf616a;
+  --term-ansi-green: #a3be8c;
+  --term-ansi-yellow: #ebcb8b;
+  --term-ansi-blue: #81a1c1;
+  --term-ansi-magenta: #b48ead;
+  --term-ansi-cyan: #88c0d0;
+  --term-ansi-white: #e5e9f0;
+  --term-ansi-bright-black: #4c566a;
+  --term-ansi-bright-red: #bf616a;
+  --term-ansi-bright-green: #a3be8c;
+  --term-ansi-bright-yellow: #ebcb8b;
+  --term-ansi-bright-blue: #81a1c1;
+  --term-ansi-bright-magenta: #b48ead;
+  --term-ansi-bright-cyan: #8fbcbb;
+  --term-ansi-bright-white: #eceff4;
+}
+.tk.t-monospace{
+  --color-bg: #0c0c0c;
+  --color-sidebar: #141414;
+  --color-surface: #1a1a1a;
+  --color-surface-2: #222222;
+  --color-border: #2a2a2a;
+  --color-border-2: #333333;
+
+  --color-text: #e8e8e8;
+  --color-text-2: #b4b4b4;
+  --color-text-3: #808080;
+  --color-text-4: #5a5a5a;
+  --color-text-disabled: #3a3a3a;
+
+  --color-accent: #cfcfcf;
+  --color-accent-soft: rgba(207, 207, 207, 0.1);
+  --color-accent-line: rgba(207, 207, 207, 0.3);
+  --color-accent-ink: #0c0c0c;
+
+  --color-green: #8faf8f;
+  --color-green-soft: rgba(143, 175, 143, 0.16);
+  --color-red: #c08f8f;
+  --color-red-soft: rgba(192, 143, 143, 0.1);
+  --color-warning: #c0b48f;
+  --color-green-line: rgba(143, 175, 143, 0.35);
+  --color-red-line: rgba(192, 143, 143, 0.3);
+  --color-warning-soft: rgba(192, 180, 143, 0.1);
+  --color-warning-line: rgba(192, 180, 143, 0.3);
+  --color-blue: #8f9fb8;
+  --color-blue-soft: rgba(143, 159, 184, 0.18);
+  --color-purple: #a99ab8;
+  --color-purple-soft: rgba(169, 154, 184, 0.18);
+
+  /* syntax highlighting (design.md §9 "Syntax") — read by lib/code-editor/highlight.ts */
+  --color-syntax-comment: #7a7a7a;
+  --color-syntax-keyword: #b4b4b4;
+  --color-syntax-string: #8faf8f;
+  --color-syntax-constant: #bcb18f;
+  --color-syntax-function: #a0b2c8;
+  --color-syntax-type: #8fb0b0;
+  --color-syntax-property: #d0d0d0;
+  --color-syntax-tag: #b08a8a;
+  --color-syntax-attribute: #a89aae;
+
+  --color-tok-input: #a0b2c8;
+  --color-tok-output: #c0b48f;
+  --color-tok-cache-write: #8faf8f;
+  --color-tok-cache-read: #4a4a4a;
+
+  /* diff surfaces (design.md §6 "Review pane", §9) — word-level intra-line
+   * marks. The LINE backgrounds reuse --color-green-soft/--color-red-soft;
+   * only the word marks need their own weight, since anything soft enough
+   * to be a line background disappears when painted on top of one. */
+  --diff-add-word: rgba(143, 175, 143, 0.34);
+  --diff-del-word: rgba(192, 143, 143, 0.26);
+
+  --term-ansi-black: #1a1a1a;
+  --term-ansi-red: #b08a8a;
+  --term-ansi-green: #8faf8f;
+  --term-ansi-yellow: #bcb18f;
+  --term-ansi-blue: #8f9fb0;
+  --term-ansi-magenta: #a89aae;
+  --term-ansi-cyan: #8fb0b0;
+  --term-ansi-white: #b4b4b4;
+  --term-ansi-bright-black: #5a5a5a;
+  --term-ansi-bright-red: #c8a0a0;
+  --term-ansi-bright-green: #a4c2a4;
+  --term-ansi-bright-yellow: #d0c4a0;
+  --term-ansi-bright-blue: #a0b2c8;
+  --term-ansi-bright-magenta: #bcaebf;
+  --term-ansi-bright-cyan: #a0c8c8;
+  --term-ansi-bright-white: #e8e8e8;
+}
+*{box-sizing:border-box}
+html{background:var(--color-canvas)}
+body{margin:0;font-family:var(--font-sans);color:var(--color-text);background:var(--color-canvas);font-size:13px;line-height:20px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--color-accent);outline-offset:-2px}
+svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.wrap{max-width:1248px;margin:0 auto;padding:16px}
+h1{font-size:20px;line-height:28px;margin:0 0 4px}h2{font-size:15px;line-height:22px;margin:32px 0 4px}h3{font-size:13px;margin:16px 0 6px}
+p{color:var(--color-text-2);margin:2px 0 8px;max-width:980px}
+.switch{position:sticky;top:0;z-index:100;background:var(--color-bg);border:1px solid var(--color-border-2);border-radius:var(--radius);padding:8px;display:flex;flex-wrap:wrap;gap:8px 16px;box-shadow:var(--shadow-pop)}
+.seg{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--color-text-3)}
+.seg button{border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:0 8px;height:22px;color:var(--color-text-2);font-size:11px}
+.seg button[aria-pressed=true]{background:var(--color-accent-soft);border-color:var(--color-accent-line);color:var(--color-text)}
+
+.app{display:flex;flex-direction:column;height:430px;background:var(--color-canvas);border:1px solid var(--color-border);border-radius:var(--radius);padding:var(--float-gap);gap:var(--float-gap)}
+.cols{display:flex;gap:var(--float-gap);flex:1;min-height:0}
+.side{width:148px;flex:none;background:var(--color-sidebar);border:1px solid var(--color-border);border-radius:var(--float-radius);padding:6px 4px;font-size:12px}
+.side h4{margin:0 4px 4px;font-size:10.5px;line-height:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--color-text-3);font-weight:500}
+.srow{display:flex;align-items:center;gap:6px;height:26px;padding:0 4px 0 6px;width:100%;color:var(--color-text-2);border-radius:var(--radius-sm)}
+.srow[aria-current=true]{background:var(--color-accent-soft);color:var(--color-text);box-shadow:inset 2px 0 var(--color-accent)}
+.group{display:flex;flex-direction:column;min-width:0;background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--float-radius);position:relative}
+.g-s,.g-a{flex:1 1 0}
+.narrow .g-a{flex:0 0 282px}.narrowT .g-s{flex:0 0 282px}
+.strip{height:30px;flex:none;display:flex;background:var(--color-sidebar);border-bottom:1px solid var(--color-border);font-size:12px;overflow:hidden}
+.tab{position:relative;display:flex;align-items:center;gap:6px;padding:0 5px 0 10px;border-right:1px solid var(--color-border);min-width:96px;flex:0 1 210px;color:var(--color-text-3);cursor:pointer}
+.tab:hover{color:var(--color-text)}
+.tab.on{background:var(--color-bg);color:var(--color-text);flex-shrink:0;max-width:210px}
+.tab.on.act::before{content:'';position:absolute;inset:0 0 auto;height:2px;background:var(--color-accent)}
+.g{width:12px;height:12px;display:grid;place-items:center;flex:none}
+.dot{width:6px;height:6px;border-radius:99px;background:var(--color-text-4)}.dot.work{background:var(--color-green)}
+.tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the one trailing container: equal 16px cells, 4px gap */
+.cells{display:flex;align-items:center;gap:4px;flex:none}
+.cell{width:16px;height:16px;display:grid;place-items:center;flex:none;border-radius:var(--radius-xs);text-align:center}
+button.cell:hover{background:var(--color-surface-2);color:var(--color-text)}
+.tab .x{opacity:0;color:var(--color-text-3)}
+.tab.on .x,.tab:hover .x,.x:focus-visible{opacity:1}
+.ph{container-type:inline-size;height:24px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--color-border);background:var(--color-surface);font-size:11px;line-height:16px;color:var(--color-text-2)}
+.ph .file{flex:1 1 0;min-width:48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pages{flex:1 1 0;min-width:96px;display:flex;align-self:stretch;overflow:hidden}
+.page{display:flex;align-items:center;gap:4px;padding:0 6px;border-right:1px solid var(--color-border);min-width:0;flex:0 1 96px}
+.page.on{background:var(--color-bg);color:var(--color-text)}
+.page span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body{flex:1;min-height:0;position:relative;overflow:hidden}
+.md{padding:12px 16px;font-size:12.5px;line-height:19px;color:var(--color-text-2)}
+.md h5{font-size:15px;color:var(--color-text);margin:0 0 8px}.md p{margin:0 0 8px}
+.img{margin:16px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px}
+.img i{height:72px;background:var(--color-surface-2);border:1px solid var(--color-border-2);border-radius:var(--radius-sm)}
+.canvas{position:absolute;inset:0;background-image:radial-gradient(var(--color-border-2) 1px,transparent 1px);background-size:16px 16px}
+.node{position:absolute;border:1px solid var(--color-text-3);background:var(--color-bg);border-radius:var(--radius);padding:4px 10px;font-size:11px}
+.web{position:absolute;inset:0;background:var(--color-surface);padding:16px;font-size:12px;color:var(--color-text-2)}
+.web b{display:block;color:var(--color-text);font-size:15px}.web i{display:block;height:24px;margin:8px 0;background:var(--color-surface-2)}
+
+.term{position:absolute;inset:0;display:flex;flex-direction:column;font-family:var(--font-mono);font-size:11.5px;line-height:18px;color:var(--color-text-2)}
+.scroll{flex:1;min-height:0;overflow:hidden;padding:0 12px 0 8px;display:flex;flex-direction:column;justify-content:flex-end}
+.scroll div{white-space:pre;overflow:hidden;flex:none;height:18px}
+.prompt{flex:none;margin:4px 12px 6px 8px;border-top:1px solid var(--color-border-2);border-bottom:1px solid var(--color-border-2);padding:3px 0;color:var(--color-text)}
+.caret{display:inline-block;width:7px;height:13px;background:var(--color-accent);vertical-align:-2px}
+.sbar{position:absolute;right:2px;top:40%;bottom:8px;width:8px;background:var(--color-border-2);border-radius:99px}
+
+/* bubbles: overlays, so no state ever resizes the grid */
+.bub{position:absolute;z-index:20;background:var(--color-surface-2);border:1px solid var(--color-border-2);box-shadow:var(--shadow-pop);font:11px/16px var(--font-sans);color:var(--color-text-2);display:flex;align-items:center;transition:opacity var(--dur-fast) var(--ease)}
+.bub:hover{color:var(--color-text);border-color:var(--color-text-3)}
+.selecting .bub{opacity:.15;pointer-events:none}
+.seal{right:12px;top:6px;height:26px;gap:4px;padding:0 6px 0 4px;border-radius:var(--radius);max-width:min(240px,calc(100% - 20px));white-space:nowrap}
+.seal .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.num{font-variant-numeric:tabular-nums}
+
+.pop{position:absolute;z-index:40;width:264px;max-width:calc(100% - 44px);background:var(--color-surface-2);border:1px solid var(--color-border-2);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);padding:6px;font-family:var(--font-sans)}
+.pop .h{font-size:11px;font-weight:600;padding:0 6px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--color-text)}
+.list{max-height:200px;overflow-y:auto;scrollbar-width:thin;scrollbar-gutter:stable}
+.row{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:28px;padding:0 6px;border-radius:var(--radius-sm);font-size:12px;line-height:18px;color:var(--color-text)}
+.row:hover{background:var(--color-surface)}
+.row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .k{font-size:11px;color:var(--color-text-2)}
+.empty{font-size:12px;color:var(--color-text-3);padding:4px 6px}
+.footer{height:24px;flex:none;display:flex;align-items:center;gap:12px;padding:0 10px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--float-radius);font-size:11px;color:var(--color-text-2)}
+
+.close{display:grid;grid-template-columns:110px 440px 282px;gap:4px 16px;align-items:center;font-size:11px;color:var(--color-text-3)}
+.close .bar{border:1px solid var(--color-border);background:var(--color-bg)}
+.close .ph{border-bottom:0;height:24px}
+.scroller{overflow-x:auto}
+table{border-collapse:collapse;font-size:12px}td,th{border:1px solid var(--color-border-2);padding:2px 10px;text-align:left}
+.rec{border:1px solid var(--color-accent-line);background:var(--color-accent-soft);border-radius:var(--radius);padding:12px 16px;margin:32px 0}
+.rec h2{margin-top:0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.ph.multi .owner{max-width:42cqw}
+.ph.multi .pages{min-width:128px}
+
+:root,.tk{--link-mine:var(--color-accent);--link-other:var(--color-warning);--link-unknown:var(--color-text-3)}
+/* ONE owner mark: top bar, owner tab, sidebar row and seal */
+.mark{width:16px;height:16px;flex:none;display:grid;place-items:center;border-radius:var(--radius-xs)}
+.mark>i{width:14px;height:14px;display:grid;place-items:center;border-radius:var(--radius-xs)}
+.mark svg.i{width:12px;height:12px;stroke-width:1.8}
+.mark.mine{color:var(--link-mine)}
+.mark.other{color:var(--color-bg)}.mark.other>i{background:var(--link-other)}.mark.other svg.i{width:10px;height:10px;stroke-width:2.2}
+.mark.unknown{color:var(--link-unknown)}
+.mark.bot>i{border-radius:99px}
+button.mark:hover>i{outline:1px solid var(--color-text);outline-offset:1px}
+.tip{position:fixed;z-index:200;max-width:300px;background:var(--color-surface);border:1px solid var(--color-border-2);border-radius:var(--radius);box-shadow:var(--shadow-pop);padding:4px 8px;font:11px/16px var(--font-sans);color:var(--color-text);pointer-events:none}
+.tip[hidden]{display:none}
+.themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tk{background:var(--color-bg);color:var(--color-text);border:1px solid var(--color-border-2);border-radius:var(--radius);padding:8px;display:flex;flex-direction:column;gap:6px;font-size:11px}
+.tk .ph{border:1px solid var(--color-border)}
+.tk .strip{border:1px solid var(--color-border)}
+.tk .bub{position:static;align-self:flex-start}
+.legend{display:flex;gap:24px;flex-wrap:wrap;color:var(--color-text-2);font-size:12px}
+.legend span{display:flex;align-items:center;gap:6px}
+@media(max-width:900px){.themes{grid-template-columns:1fr 1fr}}
+:root[data-theme='catppuccin-latte'],.tk.t-catppuccin-latte{--link-mine:color-mix(in oklab,var(--color-accent) 70%,var(--color-text))}
+:root[data-theme='tokyo-night'],:root[data-theme='dracula'],.tk.t-tokyo-night,.tk.t-dracula{--link-unknown:var(--color-text-2)}
+.pop .row.go{grid-template-columns:16px minmax(0,1fr)}
+.pop .sep{height:1px;background:var(--color-border-2);margin:4px 0}
+</style></head><body><div class="wrap">
+<h1>Artifact owner, for approval</h1><p>A seal on the terminal and an icon in the pane bar. Clicking the icon goes to the owner session; clicking the seal lists the session’s artifacts. When the artifact belongs to another session, the same colored square appears in the bar, on the owner’s tab and on the seal. The seal does not grow: only the icon changes color. The owner’s name is in the tooltip, and the list gains a “Go to” row at the top.</p>
+<div class="legend"><span><span class="mark mine"><i id="l1"></i></span>From this session (accent, no fill)</span><span><span class="mark other"><i id="l2"></i></span>From another session (warning, filled; also when parked or its tab is closed)</span><span><span class="mark unknown"><i id="l3"></i></span>Origin unknown (dimmed)</span></div><p></p>
+<div class="switch"><div class="seg" role="group" aria-label="State">State<button data-set="scene:match">Same session</button><button data-set="scene:mismatch">Other session</button><button data-set="scene:parked">Owner parked</button><button data-set="scene:closed">Tab closed</button><button data-set="scene:unknown">Origin unknown</button><button data-set="scene:many">Many (11)</button><button data-set="scene:none">Session with no artifacts</button></div>
+<div class="seg" role="group" aria-label="Artifact">Artifact<button data-set="kind:md">Markdown</button><button data-set="kind:img">Image</button><button data-set="kind:canvas">Canvas</button><button data-set="kind:web">Browser</button><button data-set="kind:walk">Walk</button></div>
+<div class="seg" role="group" aria-label="Width">Width<button data-set="width:wide">Wide</button><button data-set="width:narrow">Artifact 280</button><button data-set="width:narrowT">Terminal 280</button></div>
+<div class="seg" role="group" aria-label="Theme">Theme<button data-set="theme:dark">Dark</button><button data-set="theme:light">Light</button></div></div>
+<h2>The screen</h2><div id="frame"></div>
+<h2>The top bar, at real size</h2><p>The icon is always the last cell on the right, in every pane and at every width. In the browser it is the robot itself, with Disconnect beside it.</p><div id="close"></div>
+<h2>In six themes</h2><div class="themes" id="themes"></div>
+</div><div class="tip" id="tip" role="tooltip" hidden></div><script>const ICONS={"file":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","image":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>","shapes":"<path d=\"M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><circle cx=\"17.5\" cy=\"17.5\" r=\"3.5\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","help":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\"/><path d=\"M12 17h.01\"/>","moon":"<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","reopen":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","unplug":"<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>","comment":"<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"/><path d=\"M12 8v6\"/><path d=\"M9 11h6\"/>","more":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","walk":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","library":"<path d=\"m16 6 4 14\"/><path d=\"M12 6v14\"/><path d=\"M8 8v12\"/><path d=\"M4 4v16\"/>","text":"<path d=\"m15 16 2.536-7.328a1.02 1.02 1 0 1 1.928 0L22 16\"/><path d=\"M15.697 14h5.606\"/><path d=\"m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16\"/><path d=\"M3.304 13h6.392\"/>"};
+for(const[i,n]of[['l1','layers'],['l2','layers'],['l3','help']])document.getElementById(i).innerHTML='<svg class="i" viewBox="0 0 24 24">'+ICONS[n]+'</svg>';
+const S={X:{t:'Refactor payment webhook retries and dead-letter handling',run:'work'},Y:{t:'Onboarding copy pass',run:'idle'},Z:{t:'Nightly import flake',run:'idle'}};
+const KINDS={md:{i:'file',n:'retry-plan.md'},img:{i:'image',n:'retry-timeline.png'},canvas:{i:'shapes',n:'dead-letter-flow'},web:{i:'globe',n:'Retry dashboard'},walk:{i:'walk',n:'Guided walk · Retry checks'}};
+const st={scene:'mismatch',kind:'md',width:'wide',sel:null,pop:null,pick:null};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+function model(scene=st.scene,selOverride=st.sel){
+  const owner=scene==='unknown'?null:'X';
+  const sel=selOverride||(['match','many'].includes(scene)?'X':scene==='none'?'Z':'Y');
+  const where=scene==='parked'?'parked':scene==='closed'?'closed':'open';
+  const rel=!owner?'unknown':owner===sel?'mine':'other';
+  const count={X:scene==='many'?11:3,Y:scene==='none'?0:2,Z:0};
+  const names=['retry-plan.md','retry-timeline.png','dead-letter-flow','Retry dashboard','backoff-table.md','alerts.md','queue-depth.png','rollback-notes.md','payload-sample.json','error-budget.md','runbook.md'];
+  const list=id=>{if(!count[id])return[];
+    if(id==='Y')return[{i:'file',n:'onboarding-copy.md',k:'doc'},{i:'image',n:'empty-state.png',k:'image'}];
+    return names.slice(0,count.X).map(n=>{const i=/png/.test(n)?'image':/flow/.test(n)?'shapes':/dashboard/.test(n)?'globe':'file';return{n,i,k:{image:'image',shapes:'canvas',globe:'page',file:'doc'}[i]}})};
+  return{owner,sel,where,rel,count,list};
+}
+/* ONE mark: kind = mine | other | unknown */
+const glyph=(kind,bot)=>`<i>${ic(bot?'bot':kind==='unknown'?'help':'layers')}</i>`;
+function words(m){if(m.rel==='unknown')return'Origin unknown';
+  const n=S[m.owner].t,s=m.where==='parked'?' Owner is parked.':m.where==='closed'?' Owner tab is closed.':'';
+  return m.rel==='mine'?`This session: ${n}`:`From ${n}. Click to ${m.where==='closed'?'reopen':'go to'} it.${s}`}
+function owner(m,agent){
+  const cls=`mark ${m.rel} ${agent?'bot':''}`,t=words(m)+(agent?' Agent connected.':'');
+  if(m.rel==='unknown')return`<span class="${cls}" data-owner data-tip="${esc(t)}" tabindex="0" role="img" aria-label="${esc(t)}">${glyph('unknown')}</span>`;
+  return`<button class="${cls}" data-owner data-go="${m.owner}" data-tip="${esc(t)}" aria-label="${esc(t)}">${glyph(m.rel,agent)}</button>`;
+}
+const btn=(i,l)=>`<button class="cell" title="${l}" aria-label="${l}">${ic(i)}</button>`;
+/* ONE pane bar: the owner is always the last trailing cell */
+function bar(m,kind,multi){
+  const k=KINDS[kind],web=kind==='web',agent=web&&m.owner&&m.where==='open';
+  const title=multi?`<span class="pages" role="tablist" aria-label="Pages"><span class="page on" role="tab" aria-selected="true">${ic('globe')}<span>Retries</span></span><span class="page" role="tab">${ic('globe')}<span>Queue</span></span></span>`
+    :`${ic(k.i)}<span class="file" title="${k.n}">${k.n}</span>`;
+  const tools=web?btn('comment','Comment on the page')+btn('more','Browser menu')+(agent?btn('unplug','Disconnect agent'):''):kind==='walk'?btn('text','Text size')+btn('library','All walks'):'';
+  return`<div class="ph" data-m data-bar>${title}<span class="cells">${tools}${owner(m,agent)}</span></div>`;
+}
+function artBody(){return{md:'<div class="md"><h5>Retry plan</h5><p>Failed webhooks move to a dead-letter queue after five attempts, with exponential backoff.</p><p>Operators can replay one event or a whole time window.</p><p>Alerts fire when the queue holds more than 50 events.</p></div>',
+  img:'<div class="img"><i></i><i></i><i></i><i></i><i></i><i></i></div>',canvas:'<div class="canvas"><span class="node" style="left:24px;top:32px">Webhook</span><span class="node" style="left:130px;top:100px">Retry ×5</span><span class="node" style="left:60px;top:180px">Dead letter</span></div>',
+  web:'<div class="web"><b>Retry dashboard</b><i></i><i></i><i></i><i></i></div>',walk:'<div class="md"><h5>Check 2 of 6</h5><p>Open the dead-letter list and replay one event.</p><p>It passes when the event leaves the list.</p></div>'}[st.kind]}
+const FILL=['⏺ Bash(npm test -- webhooks/dispatch.spec.ts --reporter=verbose) · 41 passed, 1 skipped, 0 failed in 12.4s on the local runner with cache',
+'  ⎿  ✓ retries a 503 response five times with exponential backoff and jitter, then moves the event to the dead-letter queue (812 ms)',
+'     ✓ keeps the original signature header on every replay so the receiver can still verify the payload without a new secret (44 ms)',
+'⏺ Update(src/webhooks/dispatch.ts) with 18 additions and 6 removals: the delay now doubles from two seconds and stops at five minutes',
+'  41      const delay = Math.min(BASE_MS * 2 ** attempt + jitter(), MAX_DELAY_MS) // capped so a long outage cannot starve the queue',
+'  42      if (attempt >= MAX_ATTEMPTS) return deadLetter.push({ event, reason: lastError.message, failedAt: clock.now(), attempt })',
+'⏺ The queue keeps the failure reason next to each event, so an operator can filter by status code before replaying a time window.'];
+function terminal(){
+  const lines=[];for(let i=0;i<24;i++)lines.push(FILL[i%FILL.length]);
+  return`<div class="term"><div class="scroll">${lines.map(l=>`<div>${l}</div>`).join('')}</div><div class="prompt" data-prompt>› <span class="caret"></span></div></div><span class="sbar"></span>`;
+}
+function popList(m,style){const id=m.sel,l=m.list(id);
+  return`<div class="pop" data-m style="${style}" role="dialog" aria-label="Session artifacts"><div class="h">${l.length} open · ${S[id].t}</div>${m.rel==='other'?`<button class="row go" data-go="${m.owner}" title="Go to ${esc(S[m.owner].t)}"><span class="mark other">${glyph('other')}</span><span class="n">Go to ${S[m.owner].t}</span></button><div class="sep" role="separator"></div>`:''}<div class="list">${l.map(a=>`<button class="row" data-pick="${id}" data-n="${esc(a.n)}" title="${esc(a.n)}"><span class="cell">${ic(a.i)}</span><span class="n">${a.n}</span><span class="k">${a.k}</span></button>`).join('')||'<div class="empty">No artifacts open in this session.</div>'}</div></div>`}
+function seal(m){
+  const n=m.count[m.sel],other=m.rel==='other';if(!n&&!other)return'';
+  const own=`${n||'No'} artifact${n===1?'':'s'} open in this session`;
+  const tip=other?`Viewing ${S[m.owner].t}'s artifact. ${own}`:own;
+  return`<button class="bub seal" data-m data-bub data-pop="s" aria-label="${esc(tip)}" data-tip="${esc(tip)}" aria-expanded="${st.pop==='s'}">${other?`<span class="mark other">${glyph('other')}</span>`:`<span class="cell">${ic('layers')}</span>`}${n?`<span class="num">${n}</span>`:''}</button>`+(st.pop==='s'?popList(m,'right:12px;top:36px'):'');
+}
+function frame(){
+  const m=model(),k=KINDS[st.kind];
+  const ids=['X','Y','Z'].filter(id=>!(id==='X'&&m.where==='closed'&&m.sel!=='X'));
+  if(m.sel==='Y')ids.sort((a,b)=>(a!=='X')-(b!=='X'));
+  const mark=(id)=>m.rel==='other'&&id===m.owner;
+  const cell=id=>mark(id)?`<span class="mark other" data-tabmark role="img" aria-label="Owns the artifact on screen" data-tip="Owns the artifact on screen">${glyph('other')}</span>`:`<span class="cell"></span>`;
+  const run=id=>id==='X'&&m.where==='parked'?ic('moon'):`<span class="dot ${S[id].run}"></span>`;
+  return`<div class="app ${st.width}"><div class="cols">
+  <nav class="side" aria-label="Sessions"><h4>Sessions</h4>${['X','Y','Z'].map(id=>`<button class="srow" data-go="${id}" aria-current="${id===m.sel}" title="${S[id].t}"><span class="g">${run(id)}</span><span class="tt">${S[id].t}</span>${mark(id)&&m.where!=='open'?cell(id):'<span class="cell"></span>'}</button>`).join('')}</nav>
+  <div class="group g-s"><div class="strip" role="tablist">${ids.map(id=>`<div class="tab ${id===m.sel?'on act':''}" role="tab" tabindex="0" aria-selected="${id===m.sel}" data-go="${id}" data-tab="${id}" title="${S[id].t}"><span class="g">${run(id)}</span><span class="tt">${S[id].t}</span><span class="cells">${cell(id)}<button class="cell x" aria-label="Close tab" title="Close tab">${ic('x')}</button></span></div>`).join('')}</div>
+   <div class="body" data-termbody>${terminal()}${seal(m)}</div></div>
+  <div class="group g-a"><div class="strip" role="tablist"><div class="tab on" role="tab" aria-selected="true" tabindex="0" title="${k.n}"><span class="g">${ic(k.i)}</span><span class="tt">${st.pick||k.n}</span><span class="cells"><button class="cell x" aria-label="Close tab" title="Close tab">${ic('x')}</button></span></div></div>${bar(m,st.kind,false)}<div class="body">${artBody()}</div></div>
+  </div><div class="footer"><span>opus</span><span>ctx 31%</span><span>main</span></div></div>`;
+}
+function closeups(){
+  const types=[['Markdown','md'],['Image','img'],['Canvas','canvas'],['Browser, one page','web'],['Browser, several pages','web',true],['Walk','walk']];
+  const states=[['Same session','match'],['Other session','mismatch'],['Owner parked','parked'],['Owner closed','closed'],['Origin unknown','unknown']];
+  return types.map(([t,k,multi])=>`<h3>${t}</h3><div class="scroller"><div class="close"><span></span><span>440 px</span><span>280 px</span>${states.map(([l,s])=>{const b=bar(model(s,null),k,multi);return`<span>${l}</span><div class="bar">${b}</div><div class="bar">${b}</div>`}).join('')}</div></div>`).join('');
+}
+function themeCards(){
+  const tab=`<div class="strip"><div class="tab"><span class="g"><span class="dot"></span></span><span class="tt">Refactor payment webhooks</span><span class="cells"><span class="mark other">${glyph('other')}</span><span class="cell"></span></span></div></div>`;
+  const s=`<span class="bub seal"><span class="mark other">${glyph('other')}</span><span class="num">2</span></span>`;
+  return['default','light','catppuccin-latte','gruvbox-light','tokyo-night','dracula'].map(t=>`<div class="tk t-${t}" data-card="${t}"><b>${t}</b>${['match','mismatch','unknown'].map(x=>bar(model(x,null),'md')).join('')}${bar(model('mismatch',null),'web')}${tab}${s}</div>`).join('');
+}
+function render(){
+  document.getElementById('frame').innerHTML=frame();
+  document.getElementById('close').innerHTML=closeups();
+  document.getElementById('themes').innerHTML=themeCards();
+  document.querySelectorAll('[data-set]').forEach(b=>{const[k,v]=b.dataset.set.split(':');const cur=k==='theme'?(document.documentElement.dataset.theme||'dark'):st[k];b.setAttribute('aria-pressed',cur===v)});
+}
+/* one tooltip for every [data-tip], on hover and on keyboard focus */
+const tipEl=document.getElementById('tip');
+function showTip(e){const t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tipEl.hidden=true;return}
+  tipEl.textContent=t.dataset.tip;tipEl.hidden=false;const r=t.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;
+  tipEl.style.left=Math.max(4,Math.min(innerWidth-w-4,r.right-w))+'px';tipEl.style.top=(r.bottom+4+h>innerHeight?r.top-h-4:r.bottom+4)+'px'}
+document.addEventListener('mouseover',showTip);document.addEventListener('focusin',showTip);
+document.addEventListener('focusout',()=>tipEl.hidden=true);document.addEventListener('scroll',()=>tipEl.hidden=true,true);
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-set],[data-pop],[data-pick],[data-go]');
+  if(!b){if(st.pop&&!e.target.closest('.pop')){st.pop=null;render()}return}
+  if(e.target.closest('.x'))return;
+  if(b.dataset.set){const[k,v]=b.dataset.set.split(':');
+    if(k==='theme'){v==='light'?document.documentElement.dataset.theme='light':delete document.documentElement.dataset.theme}
+    else{st[k]=v;if(k==='scene'){st.sel=null}st.pick=null;st.pop=null}}
+  else if(b.dataset.pop)st.pop=st.pop===b.dataset.pop?null:b.dataset.pop;
+  else if(b.dataset.pick){st.pick=b.dataset.n;st.pop=null;st.sel=b.dataset.pick;const x=st.pick.split('.').pop();st.kind={png:'img',md:'md',json:'md'}[x]||(/flow/.test(st.pick)?'canvas':'web')}
+  else{st.sel=b.dataset.go;st.pop=null}
+  tipEl.hidden=true;
+  render();
+  if(b.dataset.pop&&st.pop)document.querySelector('.app .pop .row')?.focus({preventScroll:true});
+});
+/* While a selection drag runs in the terminal, the bubble steps aside. */
+let down=null;
+document.addEventListener('mousedown',e=>{const t=e.target.closest('[data-termbody]');if(t&&!e.target.closest('.bub,.pop'))down={t,x:e.clientX,y:e.clientY}});
+document.addEventListener('mousemove',e=>{if(down&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>4)down.t.classList.add('selecting')});
+document.addEventListener('mouseup',()=>{if(down){down.t.classList.remove('selecting');down=null}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&st.pop){st.pop=null;render()}
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('.tab[data-go]')){e.preventDefault();e.target.click()}});
+render();
+</script></body></html>
