@@ -19,6 +19,7 @@ import { useCanvasGestures } from '../composables/useCanvasGestures'
 import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
+import { arrowActions, runArrowAction, type CanvasAction } from './canvas/canvas-arrow-actions'
 import {
   applyCanvasPalette,
   CANVAS_DERIVED_CHANGE,
@@ -485,10 +486,12 @@ const text = useCanvasRename({
   takenIds,
   toCell,
   selectMade: selection.selectMade,
-  toolDone
+  toolDone,
+  fontFamily: () => palette.fontSans
 })
 const {
   rename,
+  renameLook,
   startRename,
   commitRename,
   cancelRename,
@@ -530,7 +533,8 @@ const arrows = useCanvasArrows({
   palette: () => palette,
   activeTool,
   selection,
-  toolDone
+  toolDone,
+  write: text.startArrowText
 })
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
@@ -567,6 +571,7 @@ useCanvasKeys({
     arrows.cancel()
     deleteSelection()
   },
+  write: arrows.writeSelected,
   gestures: {
     inFlight: () => gestures.inFlight() || arrows.inFlight(),
     cancelGesture: () => {
@@ -659,6 +664,16 @@ watch(panelVisible, async (visible) => {
   await nextTick()
   measureStylePanel()
 })
+
+/** The arrow's buttons in the panel; empty unless one arrow is selected alone. */
+const panelActions = computed(() => arrowActions(panelCells.value))
+
+function applyAction(id: CanvasAction['id']): void {
+  runArrowAction(panelCells.value, id)
+  // A button that did its job turns disabled and drops the focus out of the pane, and with
+  // it every board shortcut, undo first.
+  void nextTick(focusBody)
+}
 
 /** The properties panel's history batch: one pick, one undo step. */
 const STYLE_BATCH = 'style'
@@ -1364,6 +1379,7 @@ useFocusRegion(props.pane.id, rootEl, {
       @mouseleave="arrows.onLeave"
       @click.capture="arrows.onClickCapture"
       @dblclick.capture="arrows.onDoubleClickCapture"
+      @mouseup.capture="arrows.onRelease"
       @pointerdown="focusBody"
       @paste="onPaste"
       @dragover="onDragOver"
@@ -1425,15 +1441,10 @@ useFocusRegion(props.pane.id, rootEl, {
         v-if="rename"
         ref="renameEl"
         v-model="rename.value"
+        v-bind="renameLook"
         data-testid="diagram-rename-input"
-        class="absolute rounded border border-accent-line bg-surface px-1 text-center text-[12px] text-text outline-none"
-        :style="{
-          left: `${rename.left}px`,
-          top: `${rename.top}px`,
-          width: `${rename.width}px`,
-          height: `${rename.height}px`
-        }"
-        :aria-label="$t('diagramPane.rename')"
+        :aria-label="$t(rename.arrow ? 'diagramPane.arrowText' : 'diagramPane.rename')"
+        @pointerdown.stop
         @mousedown.stop
         @keydown.enter.prevent="commitRename"
         @keydown.esc.prevent="cancelRename"
@@ -1515,6 +1526,8 @@ useFocusRegion(props.pane.id, rootEl, {
           :collapsed="panelCollapsed"
           :open="panelOpen"
           :layers="panelNodes.length > 0"
+          :actions="panelActions"
+          @action="applyAction"
           @change="applyStylePatch"
           @layer="applyLayerMove"
           @toggle="onPanelToggle"

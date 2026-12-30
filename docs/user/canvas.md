@@ -44,7 +44,7 @@ Save that as `.harnu/out/canvas/board.harnucanvas.json` inside a worktree and op
 ## Reading the board
 
 - **Boxes** are labelled rounded rectangles. **Ellipses** and **diamonds** are labelled too, and look like boxes with a different outline: use an ellipse for a state or a start/end point, and a diamond for a decision in a flow. **Text** nodes are bare labels with no frame, for annotations. **Image** nodes show a picture stored next to the canvas in `assets/`.
-- **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least. Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
+- **Arrows** are routed for you: a soft curve between neighbouring shapes, a path with rounded corners when something is in the way. They go around other shapes and frame names, they keep unrelated arrows apart when there is room (on a crowded or hand-placed board two can still share a line), and their label sits in a rounded tag, in the arrow's colour, where it covers the least unless you [put it somewhere yourself](#writing-on-an-arrow-and-moving-its-text). Moving a shape routes them again: while you drag it, its arrows follow as straight lines, and the whole board is routed when you let go.
 - A box can carry an **icon** and a **subtitle**, a second line under its name. A subtitle needs a box of some height; on a short one only the name shows, and hovering shows both.
 - The dotted grid behind everything is what makes panning legible — without it, dragging an empty area looks like nothing happening.
 
@@ -102,21 +102,21 @@ Fit runs when the board first opens, and when you press it. A board that opens b
 
 What a click or a drag does depends on the tool:
 
-| Tool          | Click on empty board                        | Drag on empty board                                                            | Click a box                                                     | Drag from a box                                                 |
-| ------------- | ------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| **Select**    | Clears the selection.                       | Draws a selection rectangle around whatever it touches.                        | Selects it.                                                     | Moves it, and anything else selected.                           |
-| **Hand**      | Nothing.                                    | Pans the board.                                                                | Nothing.                                                        | Pans the board; the box does not move.                          |
-| **Rectangle** | Places a standard-size box on the spot.     | Draws a box to the size you dragged (never smaller than a small minimum).      | Places a new box on top of it.                                  | Draws a new box over it; the old one stays put.                 |
-| **Diamond**   | Places a standard-size diamond on the spot. | Draws a diamond to the size you dragged (never smaller than a small minimum).  | Places a new diamond on top of it.                              | Draws a new diamond over it; the old one stays put.             |
-| **Ellipse**   | Places a standard-size ellipse on the spot. | Draws an ellipse to the size you dragged (never smaller than a small minimum). | Places a new ellipse on top of it.                              | Draws a new ellipse over it; the old one stays put.             |
-| **Arrow**     | Nothing.                                    | Nothing — an arrow must start on a shape.                                      | Starts an arrow from that box.                                  | Draws the arrow; let go on or near another shape to connect it. |
-| **Text**      | Places a label and opens it for typing.     | Same as a click.                                                               | On a text label, edits it. On a box, places a new label on top. | Nothing.                                                        |
-| **Eraser**    | Nothing.                                    | Everything the pointer crosses fades; letting go deletes all of it.            | Deletes it.                                                     | Same as a drag on empty board.                                  |
+| Tool          | Click on empty board                        | Drag on empty board                                                             | Click a box                                                     | Drag from a box                                                 |
+| ------------- | ------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
+| **Select**    | Clears the selection.                       | Draws a selection rectangle around whatever it touches.                         | Selects it.                                                     | Moves it, and anything else selected.                           |
+| **Hand**      | Nothing.                                    | Pans the board.                                                                 | Nothing.                                                        | Pans the board; the box does not move.                          |
+| **Rectangle** | Places a standard-size box on the spot.     | Draws a box to the size you dragged (never smaller than a small minimum).       | Places a new box on top of it.                                  | Draws a new box over it; the old one stays put.                 |
+| **Diamond**   | Places a standard-size diamond on the spot. | Draws a diamond to the size you dragged (never smaller than a small minimum).   | Places a new diamond on top of it.                              | Draws a new diamond over it; the old one stays put.             |
+| **Ellipse**   | Places a standard-size ellipse on the spot. | Draws an ellipse to the size you dragged (never smaller than a small minimum).  | Places a new ellipse on top of it.                              | Draws a new ellipse over it; the old one stays put.             |
+| **Arrow**     | Nothing.                                    | Nothing, unless it starts within a short reach of a shape: that draws an arrow. | Starts an arrow from that box.                                  | Draws the arrow; let go on or near another shape to connect it. |
+| **Text**      | Places a label and opens it for typing.     | Same as a click.                                                                | On a text label, edits it. On a box, places a new label on top. | Nothing.                                                        |
+| **Eraser**    | Nothing.                                    | Everything the pointer crosses fades; letting go deletes all of it.             | Deletes it.                                                     | Same as a drag on empty board.                                  |
 
 A few things worth knowing:
 
 - **A new box, diamond, ellipse or label opens its name field straight away** — just type. **Enter** keeps the name, **Esc** throws it away. Leave a new text label empty and it disappears; a new box, diamond or ellipse stays, unnamed.
-- **An arrow only ever joins two shapes.** While you draw, the arrow follows the pointer and the shape it would join is outlined; letting go within a short reach of that shape is enough. Let go on empty board, or back on the shape you started from, and nothing is made. The arrow can start from anywhere on a shape, not only from its four dots.
+- **An arrow only ever joins two shapes.** While you draw, the arrow follows the pointer and the shape it would join is outlined; letting go within a short reach of that shape is enough. Let go on empty board, or back on the shape you started from, and nothing is made. The arrow can start from anywhere on a shape, or just outside it, not only from its four dots.
 - **The eraser is one undo step.** A single stroke can remove many things at once, arrows attached to erased boxes go with them, and one **Ctrl/⌘ + Z** brings them all back. **Esc** during a stroke cancels it and nothing is deleted. If you let go outside the pane, the stroke still finishes and deletes what it marked.
 - **A shape you let go of outside the pane is still drawn**, to the size you dragged. An arrow let go outside is cancelled.
 - **Shapes may overlap.** Placing or drawing a shape on top of another one is allowed.
@@ -127,6 +127,7 @@ Everything else:
 | To do this            | Do this                                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Rename something      | **Double-click** it in Select, Hand or Arrow. **Enter** keeps the new name, **Esc** throws it away.           |
+| Write on an arrow     | **Double-click** it in Select, Hand or Arrow, or select one arrow and press **Enter**.                        |
 | Place a label quickly | **Double-click** empty board in Select.                                                                       |
 | Connect two things    | Use the Arrow tool, or in Select hover a box and drag from one of the four dots on its edge onto another box. |
 | Select several        | Drag a rectangle round them in Select (no modifier needed), or **Ctrl/⌘ + A** for everything.                 |
@@ -193,7 +194,7 @@ In **Select**, click on or close to an arrow's line, or on its label. The arrow 
 
 - **Drag a dot onto another shape** to move that end there. The shape lights up as you get close, so you do not have to let go exactly on it. The arrow keeps its label and style, and one **Ctrl/⌘ + Z** puts it back.
 - **Let go anywhere that cannot take it** and the end goes back where it was: empty board, the empty part of a frame, the shape at the other end, a shape that already has this same arrow, or outside the pane. **Esc** during the drag does the same.
-- **Dragging the line itself does nothing** for now, and with several arrows selected their dots show but cannot be dragged.
+- **Dragging the line itself does nothing** for now (dragging its [label](#writing-on-an-arrow-and-moving-its-text) slides it), and with several arrows selected their dots show but cannot be dragged.
 - The dots are drawn over the board, so they are never part of a saved file or an exported picture.
 
 ### Styling arrows
@@ -220,6 +221,18 @@ A few things worth knowing:
 Arrow styles are saved with the arrow when you press **Save**. **Arrow width and arrow stacking are not available:** you cannot make an arrow thicker, and arrows are never moved in front of shapes.
 
 > **Older Harnu versions drop an arrow's extra data, and cover arrows with frames.** A board with styled arrows still opens in an older Harnu, and the arrows draw in the default accent colour. But Harnu 0.3.46 and earlier removes **all of an arrow's extra data** from the file whenever it writes the board, that is its colour and line style and any other extra data stored on the arrow. This happens both when someone presses **Save** in that version and when a session running in that version draws on the board. Shapes, shape styles, text, labels, routes and ids are kept. The first release that includes arrow styling keeps arrow styles. If a board is shared with people who have not updated, expect to restyle the arrows after one of them saves or draws on it. Frames are a separate matter: a Harnu from before frames draws one as a filled dashed box over the arrows inside it (the shapes stay on top), so those arrows stay hidden there until it is updated.
+
+### Writing on an arrow, and moving its text
+
+**Double-click** an arrow or its label, in Select, Hand or Arrow, or select one arrow and press **Enter**. The text opens on the line, in the label's own tag, and widens as you type. A double-click a few pixels off the line counts too.
+
+- **Enter** or a click elsewhere keeps the text, **Esc** throws it away. An empty text (or only spaces) removes the label, and a spot you had chosen for it goes with it.
+- One line, up to 2000 characters. Each change is one undo step.
+- On an arrow with no label yet, you type at the middle of the line. If Harnu would then have put the text somewhere else, for example because another line crosses there, it stays where you typed it.
+
+**Drag a label** in Select to slide it along its own line. It never leaves the line, the arrow's ends do not move, and the arrow is not selected by it. **Esc** during the drag puts it back. The label keeps the same share of the line (say, a quarter of the way) when you move a shape or reopen the board, and other labels keep clear of it.
+
+To give the spot back to Harnu, select that arrow alone and press **Automatic text place** in the **Actions** group at the bottom of the Properties panel. The button is greyed out when there is nothing to give back.
 
 ### Layers
 
@@ -358,7 +371,6 @@ The pane refuses rather than guessing, and says which of these it is:
 - **You cannot draw a frame by hand**, and there is no button that lays the board out: only a session's drawing call does that.
 - **A very wide framed phase can read oddly.** A frame wider than a row folds onto a second line, and when two such phases run side by side an arrow from one to the other can point back.
 - **You cannot edit a card's fields in the pane.** Renaming sets its title; the subtitle, status and body come from the file — edit it directly, or ask the session that drew it.
-- **You cannot rename an arrow.** Arrow labels can only be written into the file by hand. This is deliberate for now: it keeps Harnu's reading of a label and the drawing library's copy of it from ever disagreeing, which is the bug that would have an agent tell you an arrow says something it no longer says.
 - **Unused images are never cleaned up.** Delete an image node, or paste one and never save, and its file stays in `assets/`. Under `.harnu/out/canvas/` — the default board — that folder is gitignored, so it costs you nothing but disk. Under `docs/canvas/` it is **not**: that is a tracked path, so its `assets/` is tracked too, and stale binaries there will follow you into a commit unless you delete them.
 - **Arrows cannot float free.** An arrow always joins two shapes; there is no way to draw one that starts or ends on empty board.
 - **A small set of shapes.** Boxes, ellipses, diamonds and text labels; there are no other outlines (triangles, cylinders, and so on) yet.

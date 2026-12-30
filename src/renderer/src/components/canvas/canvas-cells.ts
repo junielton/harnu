@@ -1,5 +1,6 @@
 import type { CanvasDocument, CanvasEdge, CanvasNode } from '../../../../main/canvas-core'
 import type { CanvasPalette } from './canvas-theme'
+import { readCanvasPath } from '../../../../main/canvas-path'
 import { renderStackZ } from './canvas-layers'
 import {
   DASH_BY_STROKE,
@@ -723,19 +724,13 @@ export function toX6Node(
 /**
  * Edge → cell.
  *
- * **The edge-label trap (carried from U1's verification).** X6 stores an edge
- * label in a differently-shaped `labels[]` array, and `canvas-core.ts` reads an
- * edge's label straight from `raw.label` — in-spec, because §4.5 scopes
- * normalization to nodes. This unit keeps that safe by making the DOCUMENT the
- * only author of an edge label: `labels[]` is derived from `edge.label` on
- * every render and X6 never writes back (U2 is read-only). U3 adds operator
- * editing, and the moment a rename can reach `labels[]` the stale-label trap
- * reopens ON EDGES — so U3 must either normalize the edge label on the way out
- * or keep the document authoritative the way this does.
+ * **The edge-label trap (carried from U1's verification).** X6 stores an edge label in a
+ * differently-shaped `labels[]` array, and `canvas-core.ts` reads an edge's label straight
+ * from `raw.label`. So `data.label` is the only author: `labels[]` is drawn from it and is
+ * never read back.
  *
- * `data.label` (with `router` and `props`) is the document's own copy, carried
- * through the graph so an arrow restored by undo after a Save keeps them (U4). It
- * is never X6's `labels[]`, which stays derived and is never read back.
+ * `data` (label, router, props) is what the graph carries of the document, so an arrow
+ * restored by undo after a Save keeps them (U4), and writing on the arrow changes it.
  */
 export function toX6Edge(edge: CanvasEdge, palette: CanvasPalette): X6CellSpec {
   return {
@@ -754,7 +749,13 @@ export function toX6Edge(edge: CanvasEdge, palette: CanvasPalette): X6CellSpec {
     connector: { name: 'rounded', args: { radius: 8 } },
     // Tone, stroke and motion come from `props.style` (T536 U5, canvas map S-2).
     attrs: { line: edgeLineAttrs(edge.props, palette) },
-    ...(edge.label ? { labels: [edgeLabelSpec(edge.label, edge.props, palette)] } : {})
+    ...(edge.label
+      ? {
+          labels: [
+            edgeLabelSpec(edge.label, edge.props, palette, readCanvasPath(edge.props).labelAt)
+          ]
+        }
+      : {})
   }
 }
 

@@ -4,6 +4,7 @@ import { History } from '@antv/x6-plugin-history'
 import { Transform } from '@antv/x6-plugin-transform'
 import { Snapline } from '@antv/x6-plugin-snapline'
 import type { CanvasDocument, CanvasNode } from '../../../../main/canvas-core'
+import { readCanvasPath } from '../../../../main/canvas-path'
 import {
   BOX_CELL_SHAPE,
   CANVAS_DERIVED_CHANGE,
@@ -422,13 +423,19 @@ export function restyleCanvasNode(
  * wide transparent `wrap` path goes, which is what makes a 1.5px arrow clickable.
  */
 export function restyleCanvasEdge(edge: Edge, palette: CanvasPalette): void {
-  const data = edge.getData() as { label?: unknown; props?: unknown } | undefined
-  // The pill takes the arrow's colour, and keeps the place the router gave it.
+  const data = edge.getData() as { label?: unknown; props?: unknown; router?: unknown } | undefined
+  // The label is drawn from `data` and only from it, so one that is gone there goes here too.
+  // The pill takes the arrow's colour and sits at its stored place, else where the router put
+  // it; an arrow with its own router is not routed here, and its label stays in the middle.
   if (typeof data?.label === 'string' && data.label) {
-    const distance = (edge.getLabelAt(0)?.position as { distance?: number } | undefined)?.distance
+    const routed = (edge.getLabelAt(0)?.position as { distance?: number } | undefined)?.distance
+    const distance =
+      readCanvasPath(data.props).labelAt ?? (data.router === undefined ? routed : undefined)
     edge.setLabels([edgeLabelSpec(data.label, data.props, palette, distance) as Edge.Label], {
       [CANVAS_DERIVED_CHANGE]: true
     })
+  } else if (edge.getLabels().length > 0) {
+    edge.setLabels([], { [CANVAS_DERIVED_CHANGE]: true })
   }
   const defaults = (edge.constructor as typeof Edge).getDefaults().attrs ?? {}
   const attrs = ObjectExt.merge({}, defaults, { line: edgeLineAttrs(data?.props, palette) })

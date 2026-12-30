@@ -373,6 +373,7 @@
     "undo": "Desfazer",
     "redo": "Refazer",
     "rename": "Renomear este nó",
+    "arrowText": "Texto da seta",
     "unsaved": {
       "title": "Este canvas tem edições não salvas.",
       "discard": "Descartar"
@@ -380,6 +381,10 @@
     "changedOnDisk": {
       "title": "Este canvas mudou no disco.",
       "reload": "Recarregar"
+    },
+    "actions": {
+      "group": "Ações",
+      "autoTextPlace": "Posição automática do texto"
     },
     "layers": {
       "group": "Camadas",

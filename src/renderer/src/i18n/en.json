@@ -373,6 +373,7 @@
     "undo": "Undo",
     "redo": "Redo",
     "rename": "Rename this node",
+    "arrowText": "Arrow text",
     "unsaved": {
       "title": "This canvas has unsaved edits.",
       "discard": "Discard"
@@ -380,6 +381,10 @@
     "changedOnDisk": {
       "title": "This canvas changed on disk.",
       "reload": "Reload"
+    },
+    "actions": {
+      "group": "Actions",
+      "autoTextPlace": "Automatic text place"
     },
     "layers": {
       "group": "Layers",

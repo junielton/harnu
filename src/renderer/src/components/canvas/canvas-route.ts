@@ -39,6 +39,8 @@ export interface RouteArrow {
   look: string
   /** The size of its label pill; absent without a label. */
   pill?: { width: number; height: number }
+  /** Where the file says the pill sits; the router then only keeps the other pills clear of it. */
+  labelAt?: number
 }
 export interface RouteInput {
   nodes: readonly RouteNode[]
@@ -819,7 +821,7 @@ function routeRows(input: RouteInput): Route[] {
       ...(placed.kind === 'curve'
         ? { curve: placed.start.side === 'right' ? ('H' as const) : ('V' as const) }
         : {}),
-      labelAt: pills.get(arrow.id) ?? 0.5
+      labelAt: arrow.labelAt ?? pills.get(arrow.id) ?? 0.5
     }
   })
 }
@@ -853,10 +855,18 @@ function placePills(
 ): Map<string, number> {
   const out = new Map<string, number>()
   const taken: RouteBox[] = []
+  // Stored places first, so every other pill keeps clear of them whatever the file's order.
+  for (const arrow of fileOrder) {
+    const line = lines.find((p) => p.arrow.id === arrow.id)!
+    if (!arrow.pill || arrow.labelAt === undefined || line.kind === 'search') continue
+    const centre = pointAt(line.points, arrow.labelAt)
+    const { width, height } = arrow.pill
+    taken.push({ x: centre.x - width / 2, y: centre.y - height / 2, width, height })
+  }
   for (const arrow of fileOrder) {
     const line = lines.find((p) => p.arrow.id === arrow.id)!
     // A line the search draws is not known here, so its pill stays in the middle.
-    if (!arrow.pill || line.kind === 'search') continue
+    if (!arrow.pill || arrow.labelAt !== undefined || line.kind === 'search') continue
     const source = board.nodes.get(arrow.source)!
     const target = board.nodes.get(arrow.target)!
     const { width, height } = arrow.pill

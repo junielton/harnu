@@ -4,7 +4,8 @@
 // selection shares and what value each has (canvas/canvas-style.ts `panelValues`),
 // and this component reports the user's pick as a `change` patch. It never reads
 // the graph and never writes the file. Placement is the parent's job. The Layers
-// group (T536 U4) is the same deal: it reports a `layer` move, the pane restacks.
+// group (T536 U4) is the same deal: it reports a `layer` move, the pane restacks. So is
+// the Actions group: its buttons come as data and it reports the one pressed.
 import { useI18n } from 'vue-i18n'
 import {
   AlignCenter,
@@ -29,6 +30,7 @@ import {
   type StyleOptions
 } from './canvas/canvas-style'
 import { LAYER_MOVES, type LayerMove } from './canvas/canvas-layers'
+import type { CanvasAction } from './canvas/canvas-arrow-actions'
 
 const props = withDefaults(
   defineProps<{
@@ -46,13 +48,16 @@ const props = withDefaults(
     layers: boolean
     /** Only arrows are selected: tones draw as line glyphs in the tone's colour, not fill swatches. */
     edgeOnly?: boolean
+    /** The buttons of the Actions group, which is last. */
+    actions?: readonly CanvasAction[]
   }>(),
-  { options: () => ({}), edgeOnly: false }
+  { options: () => ({}), edgeOnly: false, actions: () => [] }
 )
 
 const emit = defineEmits<{
   change: [patch: CanvasStylePatch]
   layer: [move: LayerMove]
+  action: [id: CanvasAction['id']]
   toggle: []
 }>()
 
@@ -106,7 +111,8 @@ const LAYER_ICON = {
 } as const
 
 const showGroups = (): boolean =>
-  (!props.collapsed || props.open) && (props.keys.length > 0 || props.layers)
+  (!props.collapsed || props.open) &&
+  (props.keys.length > 0 || props.layers || props.actions.length > 0)
 
 function valuesFor(key: CanvasStyleKey): readonly CanvasStyleValue[] {
   return props.options[key] ?? CANVAS_STYLE_VALUES[key]
@@ -257,6 +263,31 @@ const IDLE = 'text-text-3 hover:bg-surface-2 hover:text-text'
             @click="emit('layer', move)"
           >
             <component :is="LAYER_ICON[move]" :size="16" />
+          </button>
+        </div>
+      </div>
+      <div v-if="actions.length > 0" class="flex flex-col gap-1">
+        <span class="eyebrow text-text-4">{{ $t('diagramPane.actions.group') }}</span>
+        <div
+          role="group"
+          data-testid="canvas-actions"
+          :aria-label="$t('diagramPane.actions.group')"
+          class="flex flex-wrap gap-0.5"
+        >
+          <button
+            v-for="action in actions"
+            :key="action.id"
+            :data-testid="`canvas-action-${action.id}`"
+            type="button"
+            :class="[BTN, action.disabled ? 'text-text-disabled' : IDLE]"
+            :title="$t(action.label)"
+            :aria-label="$t(action.label)"
+            :disabled="action.disabled"
+            @mousedown.stop
+            @pointerdown.stop
+            @click="emit('action', action.id)"
+          >
+            <component :is="action.icon" :size="16" />
           </button>
         </div>
       </div>

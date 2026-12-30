@@ -882,6 +882,10 @@ textarea,
   stroke-width: 16px;
   vector-effect: non-scaling-stroke;
 }
+/* The arrow being written on: the input stands in for its label. */
+[data-testid='diagram-canvas-host'] [data-canvas-writing] .x6-edge-label {
+  visibility: hidden;
+}
 [data-canvas-cursor='grab'],
 [data-canvas-cursor='grab'] * {
   cursor: grab !important;

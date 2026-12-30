@@ -31,20 +31,15 @@ import { CANVAS_LOAD_Z, liveStackOrder, savedZIndexes } from './canvas-layers'
  * would quietly claim the operator drew something they did not, which is
  * precisely the answer the field exists to give.
  *
- * **2. The DOCUMENT stays the author of an edge label (carried finding).**
+ * **2. An edge's label is `data.label`, never `labels[]` (carried finding).**
  * X6 stores an edge label in a differently-shaped `labels[]` array, and
  * `canvas-core.ts` reads an edge's label straight from `raw.label` — in-spec,
- * because §4.5 scopes normalization to NODES. U2 kept that safe by rendering
- * `labels[]` from the document and never reading it back. U3 keeps the same
- * property: the pane offers no edge-label editing, and
- * {@link buildCanvasDocumentFromCells} takes an edge's label from the cell's
- * `data.label` — the document's own copy, carried through the graph by
- * `toX6Edge` (U4), so an arrow restored by undo after a Save is not stripped —
- * and falls back to the BASE DOCUMENT by id, never to `labels[]`. So an
- * agent-written edge label survives an operator's Save untouched, and no rename
- * can ever reach `labels[]` to go stale there. A node label — which the operator
- * CAN edit — goes the other way: it is normalized out of the graph across both
- * attribute paths by {@link normalizeCellLabel}, exactly as §4.5 requires.
+ * because §4.5 scopes normalization to NODES. `labels[]` is drawn from
+ * `data.label` and never read back. `data.label` is what `toX6Edge` carries through
+ * the graph and what writing on the arrow changes, so there is no fallback to the
+ * base document: a label removed by hand stays removed. A node label goes the other
+ * way: it is normalized out of the graph across both attribute paths by
+ * {@link normalizeCellLabel}, exactly as §4.5 requires.
  */
 
 /**
@@ -399,9 +394,10 @@ function edgeFromCell(cell: Record<string, unknown>, base?: CanvasEdge): CanvasE
   // `toX6Edge` mirrors the document's label, router and props into `data`, so an
   // arrow absent from `base` (restored by undo after a Save) keeps them. The base
   // only fills in what a cell's data lacks.
-  const label = typeof data.label === 'string' ? data.label : base?.label
+  // No fallback for the label: the data is complete, and a label removed by hand stays so.
+  const label = typeof data.label === 'string' ? data.label : undefined
   const router = typeof data.router === 'string' ? data.router : base?.router
-  // No base fallback for props: every edge cell is rendered by `toX6Edge` or minted
+  // No base fallback for props either: every edge cell is rendered by `toX6Edge` or minted
   // by `operatorEdgeSpec`, so its data is complete, and a reset-to-default (U5)
   // must be able to remove them.
   const props = isPlainObject(data.props) ? (data.props as Record<string, unknown>) : undefined

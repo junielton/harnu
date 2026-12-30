@@ -2247,3 +2247,136 @@ describe('draw_canvas — canvas map S-4', () => {
     expect(ops).not.toMatch(/router/i)
   })
 })
+
+// ---------------------------------------------------------------- path ------
+
+describe('path labelAt', () => {
+  const ENDS: CanvasDocument['nodes'] = [
+    { id: 'a', shape: 'box', x: 0, y: 0, origin: 'operator' },
+    { id: 'b', shape: 'box', x: 300, y: 0, origin: 'operator' }
+  ]
+  const board = (props?: Record<string, unknown>, label = 'yes'): CanvasDocument =>
+    docWith(ENDS, [
+      {
+        id: 'e1',
+        source: 'a',
+        target: 'b',
+        label,
+        origin: 'operator',
+        ...(props === undefined ? {} : { props })
+      }
+    ])
+  const update = (
+    op: Record<string, unknown>,
+    doc: CanvasDocument
+  ): ReturnType<typeof applyCanvasOps> =>
+    applyCanvasOps({
+      doc,
+      ops: [{ op: 'update_edge', id: 'e1', ...op }],
+      mintId: counterMinter()
+    })
+  const edgeOf = (res: ReturnType<typeof applyCanvasOps>): Record<string, unknown> => {
+    if (!res.ok) throw new Error(res.error)
+    return res.doc.edges[0] as unknown as Record<string, unknown>
+  }
+
+  it('add_edge sets the place, and writes no props without one', () => {
+    const add = (path: unknown): Record<string, unknown> => {
+      const res = applyCanvasOps({
+        doc: docWith(ENDS),
+        ops: [{ op: 'add_edge', source: 'a', target: 'b', label: 'go', path }],
+        mintId: counterMinter()
+      })
+      if (!res.ok) throw new Error(res.error)
+      return res.doc.edges[0] as unknown as Record<string, unknown>
+    }
+    expect(add({ labelAt: 0.2 }).props).toEqual({ path: { labelAt: 0.2 } })
+    expect('props' in add({ labelAt: null })).toBe(false)
+    expect('props' in add(null)).toBe(false)
+  })
+
+  it('add_edge takes style and path together', () => {
+    const res = applyCanvasOps({
+      doc: docWith(ENDS),
+      ops: [
+        {
+          op: 'add_edge',
+          source: 'a',
+          target: 'b',
+          style: { tone: 'green' },
+          path: { labelAt: 1 }
+        }
+      ],
+      mintId: counterMinter()
+    })
+    expect(res.ok && res.doc.edges[0].props).toEqual({
+      style: { tone: 'green' },
+      path: { labelAt: 1 }
+    })
+  })
+
+  it('update_edge with only path merges per key and keeps the rest of props', () => {
+    const doc = board({ style: { tone: 'red' }, path: { labelAt: 0.9, later: 1 }, weight: 2 })
+    expect(edgeOf(update({ path: { labelAt: 0 } }, doc)).props).toEqual({
+      style: { tone: 'red' },
+      path: { labelAt: 0, later: 1 },
+      weight: 2
+    })
+  })
+
+  it('labelAt null removes the place; an emptied path and emptied props go with it', () => {
+    expect(
+      'props' in edgeOf(update({ path: { labelAt: null } }, board({ path: { labelAt: 0.3 } })))
+    ).toBe(false)
+    const styled = board({ style: { tone: 'red' }, path: { labelAt: 0.3 } })
+    expect(edgeOf(update({ path: { labelAt: null } }, styled)).props).toEqual({
+      style: { tone: 'red' }
+    })
+  })
+
+  it('path null removes the whole key, whatever the file holds there', () => {
+    const doc = board({ path: { labelAt: 0.3, later: 1 }, weight: 2 })
+    expect(edgeOf(update({ path: null }, doc)).props).toEqual({ weight: 2 })
+    expect('props' in edgeOf(update({ path: null }, board({ path: 'odd' })))).toBe(false)
+  })
+
+  it('a label that goes takes its place with it', () => {
+    const doc = board({ path: { labelAt: 0.3 } })
+    expect('props' in edgeOf(update({ label: '  ' }, doc))).toBe(false)
+    expect(edgeOf(update({ label: 'new' }, doc)).props).toEqual({ path: { labelAt: 0.3 } })
+  })
+
+  it.each([
+    ['over 1', { labelAt: 1.5 }],
+    ['under 0', { labelAt: -0.1 }],
+    ['a string', { labelAt: '0.5' }],
+    ['not finite', { labelAt: Number.NaN }],
+    ['a boolean', { labelAt: true }],
+    ['an unknown key', { labelat: 0.5 }],
+    ['a number for path', 0.5],
+    ['a string for path', 'middle'],
+    ['a list for path', [0.5]]
+  ])('refuses %s with BAD_PROPS and no document', (_what, path) => {
+    const res = update({ path }, board())
+    expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+    expect('doc' in res).toBe(false)
+    const added = applyCanvasOps({
+      doc: docWith(ENDS),
+      ops: [{ op: 'add_edge', source: 'a', target: 'b', path }],
+      mintId: counterMinter()
+    })
+    expect(added).toMatchObject({ ok: false, code: 'BAD_PROPS' })
+  })
+
+  it('refuses an empty path as it refuses an empty style', () => {
+    expect(update({ path: {} }, board())).toMatchObject({ ok: false, code: 'BAD_ARGS' })
+  })
+
+  it('the description tells a session how to set and clear the place', () => {
+    const tool = MCP_TOOLS.find((t) => t.op === 'draw_canvas')!
+    const ops = (tool.inputSchema as unknown as { shape: { ops: { description: string } } }).shape
+      .ops.description
+    expect(ops).toMatch(/path\?/)
+    expect(ops).toMatch(/labelAt/)
+  })
+})
