@@ -458,6 +458,12 @@ describe('the Harnu adapter: a failure is never a miss', () => {
     return { ...answer, content: [{ type: 'text', text: JSON.stringify(body) }] }
   }
 
+  /** A repository no session was played in has no prompt index to search yet. */
+  async function ready(adapter: Any, set: Any): Promise<void> {
+    await adapter.playSession(set.sessions.find((s: Line) => s.id === 'frost-fix'))
+    await adapter.nextStart()
+  }
+
   async function run(plant: object, work: (adapter: Any, set: Any) => Promise<void>) {
     state.broken = false
     const { set, adapter } = await overSeed(plant)
@@ -471,10 +477,11 @@ describe('the Harnu adapter: a failure is never a miss', () => {
   it('stops at a search whose prompt search fails', async () => {
     const index = (deps: Any) => ({
       ...deps,
-      refusal: (...args: Any[]) => (state.broken ? fail() : deps.refusal(...args))
+      // Asked on every search; the switch's own answer is remembered between them.
+      switchStamp: () => (state.broken ? fail() : deps.switchStamp())
     })
-    await run({ index }, async (adapter) => {
-      await adapter.nextStart()
+    await run({ index }, async (adapter, set) => {
+      await ready(adapter, set)
       await expect(adapter.search('tariff rounding')).resolves.toHaveProperty('units')
       state.broken = true
       await expect(adapter.search('tariff rounding')).rejects.toThrow(/promptIndex "unavailable"/)
@@ -482,8 +489,9 @@ describe('the Harnu adapter: a failure is never a miss', () => {
   }, 120_000)
 
   it('stops at a search whose link index was cut at its time limit', async () => {
-    await run({ app: withTool('memory_query', changed({ graph: 'unavailable' })) }, async (a) => {
-      await a.nextStart()
+    const app = withTool('memory_query', changed({ graph: 'unavailable' }))
+    await run({ app }, async (a, set) => {
+      await ready(a, set)
       state.broken = true
       await expect(a.search('tariff rounding')).rejects.toThrow(
         /link index was cut at its time limit.*quiet machine/
@@ -494,8 +502,8 @@ describe('the Harnu adapter: a failure is never a miss', () => {
   it('stops at a call that gets no answer in time', async () => {
     const never = () => new Promise(() => {})
     const plant = { app: withTool('memory_query', never), callLimitMs: 10_000 }
-    await run(plant, async (adapter) => {
-      await adapter.nextStart()
+    await run(plant, async (adapter, set) => {
+      await ready(adapter, set)
       state.broken = true
       await expect(adapter.search('tariff rounding')).rejects.toThrow(/memory_query.*no answer/)
     })

@@ -176,13 +176,27 @@ function findingMetrics(set, findings) {
   return out
 }
 
+/**
+ * What it took to reach the text of the biggest page: the default read and, when that brought no
+ * body (`readPageNext`), the next one. The sum is what is judged.
+ */
+function readPageMetrics({ readPage, readPageNext }) {
+  if (readPage === UNSUPPORTED) return { 'chars.readPage': UNSUPPORTED }
+  if (readPageNext === undefined) return { 'chars.readPage': { value: readPage } }
+  return {
+    'chars.readPage': { value: readPage + readPageNext },
+    'chars.readPage.default': { value: readPage },
+    'chars.readPage.next': { value: readPageNext }
+  }
+}
+
 function costMetrics(cost) {
   const parts = [cost.toolDefs, cost.instructions, cost.boot, cost.defaultRead]
   return {
     'chars.text': parts.includes(UNSUPPORTED)
       ? UNSUPPORTED
       : { value: parts.reduce((sum, n) => sum + n, 0) },
-    'chars.readPage': cost.readPage === UNSUPPORTED ? UNSUPPORTED : { value: cost.readPage }
+    ...readPageMetrics(cost)
   }
 }
 
