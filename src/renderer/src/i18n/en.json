@@ -1156,7 +1156,7 @@
         "link": "{page}: a link is not followed or written over. Put a file there, then try again.",
         "in-the-way": "{page}: something that is not a file stands there. Move it away, then try again.",
         "changed": "{page} changed while it was being restored, so it was left as it is. Try again.",
-        "write-failed": "{page} couldn't be written. Check the disk, then try again.",
+        "write-failed": "{page} couldn't be written, so it stands as it was. Check the disk, then try again.",
         "unreadable": "{page} couldn't be read, so it was left as it is. Check its permissions, then try again.",
         "too-many-versions": "{page} was written from its kept version and its newest 500. Older entries may be missing: check its rows in History.",
         "folder": "Harnu doesn't know this folder anymore. Add it to the sidebar again."
@@ -1174,6 +1174,7 @@
         "other": "{line}.",
         "unknown": "the history could not be written."
       },
+      "nothingWritten": "Nothing was written. Check the disk, then try again.",
       "acceptChanged": "What is held changed, so nothing was accepted. Check the number and press again."
     },
     "backup": {
