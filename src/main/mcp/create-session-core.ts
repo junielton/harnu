@@ -259,7 +259,7 @@ export async function runCreateSession(
       // tool-handlers.ts. Carry the syntheticId so the caller can adopt/poll it.
       heldOnTimeout = true
       deps.onNotMaterialized?.(syntheticId)
-      return steerError('SPAWN_NOT_MATERIALIZED', folder, syntheticId)
+      return steerError('SPAWN_NOT_MATERIALIZED', folder, syntheticId, ack.provider)
     }
     let bound: Record<string, unknown> | undefined
     if (deps.bindMaterialized) {

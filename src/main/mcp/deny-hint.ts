@@ -53,7 +53,7 @@ export interface SteerableDenial {
  */
 export function shapeDenial(
   result: string,
-  ctx: { folder?: string; syntheticId?: string } = {}
+  ctx: { folder?: string; syntheticId?: string; provider?: string } = {}
 ): SteerableDenial | null {
   const at = ctx.folder ? ` (${ctx.folder})` : ''
   // T564 U1: the browser verbs' refusals carry their own hints.
@@ -431,6 +431,15 @@ export function shapeDenial(
         error: result,
         message: `create_session was dispatched for this folder${at} but no session materialized (process + on-disk transcript) within the deadline. The reserved budget was refunded. The session was NOT torn down and the folder stays reserved until it resolves${ctx.syntheticId ? ` — adopt it via get_session({ sessionId: '${ctx.syntheticId}' })` : ''}.`,
         nextActions: [
+          // Another client may be stopped at its own folder-trust question, which only its terminal shows.
+          ...(ctx.provider
+            ? [
+                {
+                  do: "Ask the operator to look at the new session's terminal: the client may be asking whether to trust this folder.",
+                  why: 'A client other than Claude Code asks that in its own terminal before it reads the first prompt, and Harnu cannot see or answer it.'
+                }
+              ]
+            : []),
           {
             do: ctx.syntheticId
               ? `Poll get_session({ sessionId: '${ctx.syntheticId}' }) (it reports status "spawning" until the transcript lands) instead of retrying create_session for this folder.`

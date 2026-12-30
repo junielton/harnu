@@ -42,12 +42,16 @@
  * entry contract so its caller can release through that identical path.
  */
 
+import type { ProviderId } from '../../shared/agent-adapter'
+
 /** One agent-created synthetic Harnu believes it dispatched but hasn't observed on disk yet. */
 export interface InflightEntry {
   syntheticId: string
   folderPath: string
   /** The `AgentSession` correlation token, when the caller has one to hand. */
   correlationId?: string
+  /** The client it was started on; absent for the default client. */
+  provider?: ProviderId
   createdAt: number
 }
 
@@ -189,6 +193,7 @@ export function registerInflightSession(entry: {
   syntheticId: string
   folderPath: string
   correlationId?: string
+  provider?: ProviderId
   createdAt?: number
 }): void {
   store = register(store, { ...entry, createdAt: entry.createdAt ?? Date.now() })

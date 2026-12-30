@@ -69,9 +69,10 @@ export function ackIsSuccess(res: CallToolResult): boolean {
 export function steerError(
   result: string,
   folder: string | undefined,
-  syntheticId?: string
+  syntheticId?: string,
+  provider?: string
 ): CallToolResult {
-  const denial = shapeDenial(result, { folder, syntheticId })
+  const denial = shapeDenial(result, { folder, syntheticId, provider })
   if (!denial) return errorResult(result)
   return { content: [{ type: 'text', text: JSON.stringify(denial) }], isError: true }
 }

@@ -561,8 +561,8 @@ function inflightToFleetInputs(entries: readonly InflightEntry[]): FleetSessionI
     status: 'active' as SessionStatus,
     isSidechain: false,
     modified: new Date(e.createdAt).toISOString(),
-    // `create_session` launches Claude, and Harnu holds the process it is starting.
-    provider: DEFAULT_SESSION_PROVIDER,
+    // Harnu holds the process it is starting, on the client `create_session` was asked for.
+    provider: e.provider ?? DEFAULT_SESSION_PROVIDER,
     owner: 'harnu' as const
   }))
 }
@@ -1282,7 +1282,8 @@ const createSessionHandler: Handler = async (args, ctx) => {
           registerInflightSession({
             syntheticId,
             folderPath: folder,
-            ...(correlationId ? { correlationId } : {})
+            ...(correlationId ? { correlationId } : {}),
+            ...(client.provider ? { provider: client.provider } : {})
           })
         }
       }
@@ -3096,10 +3097,14 @@ const messageSessionHandler: Handler = async (args, ctx) => {
 
   // 2b. T545 D2: a client that cannot receive a message is refused before any ownership work or wake.
   //     D7 (D-5): the refusal says why, after the client's name.
-  const cannot = cannotReceiveWhy(sessionId)
+  //     A session still starting is named by its launch id, which says nothing about its client: the
+  //     in-flight entry does (review of #528).
+  const starting = listInflightSessions().find((e) => e.syntheticId === sessionId)?.provider
+  const clientId = starting ? `${starting}:${sessionId.replace(/^synthetic-/, '')}` : sessionId
+  const cannot = cannotReceiveWhy(clientId)
   if (cannot) {
     return steerError(
-      `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | ${cannot}`,
+      `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(clientId)} | ${cannot}`,
       ctx.folder
     )
   }
@@ -4335,6 +4340,11 @@ const archiveSessionHandler: Handler = async (args, ctx) => {
       folderBySession.set(id, s.projectPath ?? f.path)
       storeKeyOf.set(id, s.sessionId)
     }
+  }
+  // A session still starting has no row in the scan yet, on any client: `get_fleet` lists it by its
+  // launch id, which is also the key its row and terminal use.
+  for (const e of listInflightSessions()) {
+    if (!folderBySession.has(e.syntheticId)) folderBySession.set(e.syntheticId, e.folderPath)
   }
   const keyOf = (id: string): string => storeKeyOf.get(id) ?? id
 

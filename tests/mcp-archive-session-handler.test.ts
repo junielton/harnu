@@ -48,6 +48,10 @@ import {
   setSessionArchive
 } from '../src/main/session-archive-core'
 import type { FolderEntry } from '../src/main/folder-model'
+import {
+  _resetInflightRegistry,
+  registerInflightSession
+} from '../src/main/mcp/inflight-session-registry'
 import { realTmpdir } from './helpers/tmp'
 
 const tool = WIRED_TOOLS.find((t) => t.op === 'archive_session')
@@ -92,6 +96,7 @@ beforeEach(async () => {
   setSessionArchive(await openSessionArchive(path.join(dir, 'archived-sessions.json')))
   live.taskStates.clear()
   live.liveKeys.clear()
+  _resetInflightRegistry()
   clearAuditLog()
 })
 
@@ -128,6 +133,25 @@ describe('archive_session handler', () => {
     expect(rowsOf(bare)).toEqual([{ sessionId: UUID, outcome: 'notFound' }])
     const restored = await handler({ sessionIds: [`copilot:${UUID}`], unarchive: true }, c)
     expect(rowsOf(restored)).toEqual([{ sessionId: `copilot:${UUID}`, outcome: 'restored' }])
+  })
+
+  it('review of #528: a session still starting can be archived by the launch id get_fleet lists', async () => {
+    const id = 'synthetic-0f8fad5b-d9cb-469f-a165-70867728950e'
+    registerInflightSession({ syntheticId: id, folderPath: ALPHA, provider: 'antigravity' })
+    const blocked = 'synthetic-1f8fad5b-d9cb-469f-a165-70867728950e'
+    registerInflightSession({ syntheticId: blocked, folderPath: BLOCKED })
+    expect(rowsOf(await handler({ sessionIds: [id, blocked] }, ctx()))).toEqual([
+      { sessionId: id, outcome: 'archived' },
+      { sessionId: blocked, outcome: 'refused', reason: 'FOLDER_NOT_ALLOWED' }
+    ])
+  })
+
+  it('review of #528: get_fleet names the client of a session still starting', async () => {
+    const id = 'synthetic-0f8fad5b-d9cb-469f-a165-70867728950e'
+    registerInflightSession({ syntheticId: id, folderPath: ALPHA, provider: 'antigravity' })
+    const fleet = WIRED_TOOLS.find((t) => t.op === 'get_session')!.handler
+    const s = payload(await fleet({ sessionId: id }, ctx())).session
+    expect(s).toMatchObject({ sessionId: id, provider: 'antigravity', inflight: true })
   })
 
   it('idempotent: archive, archive again, restore, restore again', async () => {

@@ -65,6 +65,13 @@ describe('shapeDenial (T44 S1 — errors that steer)', () => {
     expect(d!.nextActions[0].do).toMatch(/wait/i)
   })
 
+  it('SPAWN_NOT_MATERIALIZED on another client: its trust question may be waiting (review of #528)', () => {
+    const own = shapeDenial('SPAWN_NOT_MATERIALIZED', { folder: '/w', provider: 'antigravity' })
+    expect(own!.nextActions[0].do).toMatch(/trust this folder/)
+    const claude = shapeDenial('SPAWN_NOT_MATERIALIZED', { folder: '/w' })
+    expect(JSON.stringify(claude)).not.toMatch(/trust this folder/)
+  })
+
   it('SPAWN_NOT_MATERIALIZED (this card, AC2) → names the timeout and the refund', () => {
     const d = shapeDenial('SPAWN_NOT_MATERIALIZED', { folder: '/home/u/repo' })
     expect(d).not.toBeNull()
