@@ -23,7 +23,8 @@ export function openCache(dir, pid = process.pid) {
   const scratch = join(dir, `${SHARED}.${pid}${SCRATCH_SUFFIX}`)
   mkdirSync(dir, { recursive: true })
   for (const name of readdirSync(dir)) {
-    if (name.endsWith(SCRATCH_SUFFIX) && isStale(join(dir, name))) rmSync(join(dir, name))
+    if (name.endsWith(SCRATCH_SUFFIX) && isStale(join(dir, name)))
+      rmSync(join(dir, name), { force: true })
   }
   const cached = readValid(shared)
   if (cached !== null) writeFileSync(scratch, cached)
