@@ -538,7 +538,7 @@ it('checkout pins the commit, drops the remote and reuses the mirror', async () 
   expect(missing.message).not.toContain(source)
 
   // `setup` is bounded by the command timeout of the Limits table.
-  vi.stubEnv('HARNU_BAKEOFF_TIMEOUT_SCALE', '0.005')
+  vi.stubEnv('HARNU_BAKEOFF_COMMAND_MS', '3000')
   const started = Date.now()
   const timedOut = await checkoutTarget(
     { dir: problemDir, target: { inline: 'source' }, setup: ['sleep 60; touch too-late'] },
@@ -617,13 +617,17 @@ it('a problem command reports its exit and is killed with its children at the ti
   })
   expect(capped.stdout).toBe('1')
 
-  // Long enough for a niced shell to start and write the pid on a loaded machine.
-  const killed = await runProblemCommand('sleep 60 & echo $! > child.pid; wait', tmp, {
-    timeoutMs: 1_000
-  })
+  // A niced shell may need longer than the limit to write the pid on a loaded machine, and then
+  // there is nothing to check: try again with a longer one.
+  const pidFile = join(tmp, 'child.pid')
+  let killed = { timedOut: false, exitCode: 0 }
+  for (const timeoutMs of [1_000, 5_000, 15_000]) {
+    killed = await runProblemCommand('sleep 60 & echo $! > child.pid; wait', tmp, { timeoutMs })
+    if (existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() !== '') break
+  }
   expect(killed.timedOut).toBe(true)
   expect(killed.exitCode).not.toBe(0)
-  const pid = Number(readFileSync(join(tmp, 'child.pid'), 'utf8'))
+  const pid = Number(readFileSync(pidFile, 'utf8'))
   // Polled: the pipes close while the child is still exiting, and `kill(pid, 0)` succeeds
   // until it is reaped (measured: gone within 10 ms). A real survivor sleeps past this bound.
   await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), {
@@ -691,6 +695,21 @@ it('limits scale the time limits and leave the counts alone', async () => {
   vi.stubEnv('HARNU_BAKEOFF_TIMEOUT_SCALE', '0.01')
   expectTimes(0.01)
   expect(invocation.judge).toBe(9_000)
+
+  // One limit's own override replaces it, whatever the scale, and leaves the rest scaled.
+  vi.stubEnv('HARNU_BAKEOFF_COMMAND_MS', '700')
+  expect(limits.commandMs).toBe(700)
+  expect(limits.validationMs).toBe(Math.round(5 * MIN * 0.01))
+  for (const name of ['CONTESTANT', 'OPERATOR', 'JUDGE', 'BUILDER', 'RUN', 'VALIDATION']) {
+    vi.stubEnv(`HARNU_BAKEOFF_${name}_MS`, '800')
+  }
+  expect({ ...limits.invocationMs }).toEqual({
+    contestant: 800,
+    operator: 800,
+    judge: 800,
+    builder: 800
+  })
+  expect([limits.runMs, limits.validationMs]).toEqual([800, 800])
 
   vi.unstubAllEnvs()
   delete process.env.HARNU_BAKEOFF_TIMEOUT_SCALE

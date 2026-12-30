@@ -92,7 +92,7 @@ function isValidReply(parsed, label) {
 }
 
 /** The reply's parsed block when it is valid by the schema of Judging, else null. */
-function parseReply(reply, label) {
+export function parseReply(reply, label) {
   const text = jsonBlock(reply)
   if (text === null) return null
   let parsed

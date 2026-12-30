@@ -82,7 +82,7 @@ export async function runHiddenCommand(problem, clone, junitPath) {
 const readable = (junit) => junit !== null && !('code' in junit)
 
 /** Score the validated test set from the hidden runs; see "The build". */
-function scoreHidden(testSet, junits) {
+export function scoreHidden(testSet, junits) {
   const runs = junits.map((junit) => (readable(junit) ? passedNames(junit.testcases) : null))
   const failed = []
   const flaky = []

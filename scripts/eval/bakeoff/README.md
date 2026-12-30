@@ -102,6 +102,13 @@ is below `minPassRate`, or when no per-run rate is available); it meets nothing.
 limit 1.50 met` and `goal control superpowers: lowest run hiddenPassRate 90.00 floor 70.00 met`.
 `compare.json` adds `goal` and `observed: { control, tokensRatio, lowestRunPassRate, met }` (`met` on dev only).
 
+## Tests
+
+The harness tests (`tests/eval-bakeoff-*.test.ts`) are the `eval` Vitest project, not part of
+`npm test`. Run them with `npm run test:eval`. CI runs them from `.github/workflows/eval.yml` when
+this directory or the tests change, and every night. `tests/eval-bakeoff-corpus-v1.test.ts` checks
+the shipped corpus and stays in `npm test`.
+
 ## Environment variables
 
 | variable                        | meaning                                                                      | default                                           |
@@ -112,6 +119,7 @@ limit 1.50 met` and `goal control superpowers: lowest run hiddenPassRate 90.00 f
 | `HARNU_BAKEOFF_CLAUDE_BIN`      | the `claude` executable (tests point it at a fake)                           | `claude`                                          |
 | `HARNU_BAKEOFF_CLAUDE_PROJECTS` | where `claude` writes session transcripts                                    | `~/.claude/projects`                              |
 | `HARNU_BAKEOFF_TIMEOUT_SCALE`   | test-only: a float that multiplies every time limit (never a count)          | `1`                                               |
+| `HARNU_BAKEOFF_<NAME>_MS`       | test-only: replaces one time limit, in ms (names in `limits.mjs`)            | none                                              |
 
 The holdout, cache and work paths must resolve (realpath) outside the repository and the main
 checkout, and the work root also outside the cache and the holdout clone; otherwise the command

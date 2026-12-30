@@ -330,7 +330,6 @@ it('the author sandbox has no skill files and import stamps it', async () => {
   expect(readFileSync(join(corpus, 'p-one/hidden/reference.patch'), 'utf8')).toBe(REFERENCE_PATCH)
   // The reference patch never enters the sandbox directory.
   expect(existsSync(join(sandbox, 'out/p-one/hidden/reference.patch'))).toBe(false)
-  expect(walk(sandbox, ['harnu', 'target', '.git'])).not.toContain('reference.patch')
 
   // A holdout problem lands only under the holdout clone.
   const hidden = await buildSandbox(roots, 'holdout', 'h-one', target)

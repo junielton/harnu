@@ -2,6 +2,21 @@ import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import path from 'node:path'
 
+// Tests of the developer-only bake-off harness (`scripts/eval/bakeoff`). Minutes of subprocess
+// work, so they are their own project: `npm run test:eval`, and `.github/workflows/eval.yml`.
+const EVAL_TESTS = ['tests/eval-bakeoff-{author,build,corpus,judge,report,round,runner}.test.ts']
+
+// What both projects share. No login shell, real home folder or git config in a test: see
+// the setup file.
+const shared = {
+  environment: 'node',
+  globals: false,
+  setupFiles: ['tests/setup/isolate-machine.ts'],
+  // Vitest 5 turned `clearMocks` on by default (a `vi.clearAllMocks()` before
+  // every test). Keep the 2.x behavior the suite was written against.
+  clearMocks: false
+}
+
 export default defineConfig({
   // Vue SFC compilation for component tests. Node-environment logic tests
   // never import `.vue`, so the plugin is inert for them; component tests opt
@@ -9,16 +24,15 @@ export default defineConfig({
   // `.mts` (ESM) because `@vitejs/plugin-vue` v6 is ESM-only.
   plugins: [vue()],
   test: {
-    environment: 'node',
-    include: ['tests/**/*.test.ts'],
-    globals: false,
     // One temp root per run, removed at the end: see the file.
     globalSetup: ['tests/setup/tmp-root.ts'],
-    // No login shell, real home folder or git config in a unit test: see the file.
-    setupFiles: ['tests/setup/isolate-machine.ts'],
-    // Vitest 5 turned `clearMocks` on by default (a `vi.clearAllMocks()` before
-    // every test). Keep the 2.x behavior the suite was written against.
-    clearMocks: false,
+    projects: [
+      {
+        extends: true,
+        test: { ...shared, name: 'unit', include: ['tests/**/*.test.ts'], exclude: EVAL_TESTS }
+      },
+      { extends: true, test: { ...shared, name: 'eval', include: EVAL_TESTS } }
+    ],
     reporters: ['default'],
     coverage: {
       provider: 'v8',

@@ -449,7 +449,7 @@ it(
 it(
   'a reply counts only by the schema of Judging',
   async () => {
-    const { runJudge } = await import('../scripts/eval/bakeoff/judge.mjs')
+    const { runJudge, parseReply } = await import('../scripts/eval/bakeoff/judge.mjs')
     const body = (overrides: Json): string => `${fenced(replyBody('R', overrides))}\n`
     const invalid: [string, Entry][] = [
       ['JSON with no fence', { reply: JSON.stringify(replyBody('R')) }],
@@ -479,20 +479,9 @@ it(
         { reply: body({ acceptance_criteria: { total: 1, executable: -1 } }) }
       ],
       ['no acceptance criteria', { reply: body({ acceptance_criteria: undefined }) }],
-      ['no notes', { reply: body({ notes: undefined }) }],
-      ['no result event', { noResult: true, reply: fenced(replyBody('R')) }]
+      ['no notes', { reply: body({ notes: undefined }) }]
     ]
-    const args = judgeArgs()
-    let n = 0
-    for (const [name, entry] of invalid) {
-      n += 1
-      setScenario([entry, { reply: validReply('R') }])
-      const before = invocations().length
-      const result = await runJudge({ ...args, n })
-      expect(invocations().length - before, name).toBe(2)
-      expect(result.status, name).toBe('done')
-      expect(readJson(join(args.unitDir, `judge-${n}/discarded.json`)), name).toHaveLength(1)
-    }
+    for (const [name, entry] of invalid) expect(parseReply(entry.reply, 'R'), name).toBeNull()
 
     const valid: [string, string][] = [
       ['a block alone', `${fenced(replyBody('R'))}\n`],
@@ -501,13 +490,28 @@ it(
       ['another fence before it', '```text\nscratch\n```\n\n' + `${fenced(replyBody('R'))}\n`],
       ['an empty atoms object', `${fenced(replyBody('R', { atoms: {} }))}\n`]
     ]
-    for (const [name, reply] of valid) {
-      n += 1
-      setScenario([{ reply }])
+    for (const [name, reply] of valid) expect(parseReply(reply, 'R'), name).not.toBeNull()
+
+    // End to end: an invalid reply or a missing result is retried once, a valid reply is not.
+    const args = judgeArgs()
+    const runs: [string, Entry[]][] = [
+      ['malformed JSON', [{ reply: '```json\n{ "spec": \n```\n' }, { reply: validReply('R') }]],
+      [
+        'no result event',
+        [{ noResult: true, reply: fenced(replyBody('R')) }, { reply: validReply('R') }]
+      ],
+      ['a valid reply', [{ reply: validReply('R') }]]
+    ]
+    for (const [i, [name, entries]] of runs.entries()) {
+      const n = i + 1
+      setScenario(entries)
       const before = invocations().length
       const result = await runJudge({ ...args, n })
-      expect(invocations().length - before, name).toBe(1)
+      expect(invocations().length - before, name).toBe(entries.length)
       expect(result.status, name).toBe('done')
+      if (entries.length === 2) {
+        expect(readJson(join(args.unitDir, `judge-${n}/discarded.json`)), name).toHaveLength(1)
+      }
     }
   },
   SLOW_TEST_MS

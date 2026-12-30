@@ -201,6 +201,51 @@ async function build(problem: Json, artifactDir: string, testSet = TEST_SET): Pr
   })
 }
 
+const HIDDEN_CHILD = {
+  pass: '',
+  fail: '<failure message="assertion failed">boom</failure>',
+  skip: '<skipped message="not today"/>',
+  error: '<error message="fixture blew up">boom</error>',
+  collect: '<error message="collection failure">boom</error>'
+}
+
+/** What `runHiddenCommand` returns for one planned run of the fixture's hidden suite. */
+async function hiddenRun(run: HiddenRun): Promise<Json> {
+  const { parseJunit } = await import('../scripts/eval/bakeoff/junit.mjs')
+  const cases = Object.entries(run.cases ?? {})
+  const body = cases.map(
+    ([name, status]) =>
+      `<testcase classname="hidden" name="${name}">${HIDDEN_CHILD[status]}</testcase>`
+  )
+  let xml: string | null =
+    `<testsuites><testsuite name="s">${body.join('')}</testsuite></testsuites>`
+  if (run.xml === 'corrupt') xml = '<testsuites><testsuite name="cut"><testcase name="a'
+  if (run.xml === 'missing') xml = null
+  return {
+    exitCode: run.exit ?? (cases.every(([, status]) => status === 'pass') ? 0 : 1),
+    stdout: run.stdout ?? '',
+    stderr: '',
+    xml,
+    junit: xml === null ? null : parseJunit(xml)
+  }
+}
+
+/** The score of the validated test set over these hidden runs. */
+async function scored(runs: HiddenRun[]): Promise<Json> {
+  const { scoreHidden } = await import('../scripts/eval/bakeoff/build.mjs')
+  const results = await Promise.all(runs.map(hiddenRun))
+  return scoreHidden(
+    TEST_SET,
+    results.map((r) => r.junit)
+  )
+}
+
+/** The defect `validateProblem` finds in this pristine run. */
+async function pristineCode(run: HiddenRun, compileErrorPattern = 'undefined: '): Promise<string> {
+  const { pristineDefect } = await import('../scripts/eval/bakeoff/validate.mjs')
+  return pristineDefect({ hidden: { compileErrorPattern } }, await hiddenRun(run))?.code
+}
+
 const SPEC = { 'docs/spec.md': '# The spec\n', 'docs/z plan.md': '# A plan\n' }
 const ALL_PASS: HiddenRun = { cases: { a: 'pass', b: 'pass', c: 'pass' } }
 
@@ -298,52 +343,27 @@ describe('runBuild (AC-10)', () => {
   it.each<[string, HiddenRun[]]>([
     ['missing', [{ xml: 'missing', exit: 1 }]],
     ['corrupt', [{ xml: 'corrupt', exit: 1 }]]
-  ])(
-    'a run whose JUnit XML is %s fails every test and none is flaky',
-    async (_name, pristine) => {
-      setScenario([{ reply: 'done' }])
-      const result = await build(makeProblem({ pristine }), makeArtifact(SPEC))
-      expect(result.hidden).toEqual({
-        passed: 0,
-        total: 3,
-        flaky: [],
-        failed: TEST_SET
-      })
-      expect(result.status).toBe('done')
-    },
-    SLOW_TEST_MS
-  )
+  ])('a run whose JUnit XML is %s fails every test and none is flaky', async (_name, runs) => {
+    expect(await scored(runs)).toEqual({ passed: 0, total: 3, flaky: [], failed: TEST_SET })
+  })
 
-  it(
-    'one unreadable run of two fails every test without calling any flaky',
-    async () => {
-      setScenario([{ reply: 'done' }])
-      const result = await build(
-        makeProblem({ pristine: [ALL_PASS, { xml: 'corrupt', exit: 1 }] }),
-        makeArtifact(SPEC)
-      )
-      expect(result.hidden).toEqual({ passed: 0, total: 3, flaky: [], failed: TEST_SET })
-    },
-    SLOW_TEST_MS
-  )
+  it('one unreadable run of two fails every test without calling any flaky', async () => {
+    expect(await scored([ALL_PASS, { xml: 'corrupt', exit: 1 }])).toEqual({
+      passed: 0,
+      total: 3,
+      flaky: [],
+      failed: TEST_SET
+    })
+  })
 
-  it(
-    'counts only the validated test set, and a validated test the run lost is failed',
-    async () => {
-      setScenario([{ reply: 'done' }])
-      const result = await build(
-        makeProblem({ pristine: [{ cases: { a: 'pass', b: 'pass', builderOwn: 'fail' } }] }),
-        makeArtifact(SPEC)
-      )
-      expect(result.hidden).toEqual({
-        passed: 2,
-        total: 3,
-        flaky: [],
-        failed: ['hidden::c']
-      })
-    },
-    SLOW_TEST_MS
-  )
+  it('counts only the validated test set, and a validated test the run lost is failed', async () => {
+    expect(await scored([{ cases: { a: 'pass', b: 'pass', builderOwn: 'fail' } }])).toEqual({
+      passed: 2,
+      total: 3,
+      flaky: [],
+      failed: ['hidden::c']
+    })
+  })
 
   it(
     'the existing suite never sees the hidden files, so a failing hidden test leaves it green',
@@ -405,8 +425,8 @@ describe('runBuild (AC-10)', () => {
   it(
     'a builder that hits its invocation deadline still runs the hidden command',
     async () => {
-      // 90 min x 0.004 is a 21.6 s deadline; commands keep 3.6 s, plenty for a local git.
-      vi.stubEnv('HARNU_BAKEOFF_TIMEOUT_SCALE', '0.004')
+      // Long enough for the fake to start and write before it is killed, on a loaded machine.
+      vi.stubEnv('HARNU_BAKEOFF_BUILDER_MS', '5000')
       setScenario([
         { hangMs: 90_000, reply: 'never', writes: [{ path: 'impl.txt', content: 'partial\n' }] }
       ])
@@ -630,15 +650,9 @@ describe('validateProblem (AC-11)', () => {
       { cases: { a: 'collect', b: 'fail' }, exit: 2 },
       'PRISTINE_COLLECTION_FAILURE'
     ]
-  ])(
-    'fails a pristine run with %s',
-    async (_name, run, code) => {
-      const result = await validate(makeProblem({ pristine: [run] }))
-      expect(result.ok).toBe(false)
-      expect(codes(result)).toEqual([code])
-    },
-    SLOW_TEST_MS
-  )
+  ])('fails a pristine run with %s', async (_name, run, code) => {
+    expect(await pristineCode(run)).toBe(code)
+  })
 
   const GO_OUTPUT = './hidden_test.go:4:2: undefined: NewThing\nFAIL\texample [build failed]\n'
 
@@ -656,63 +670,25 @@ describe('validateProblem (AC-11)', () => {
     SLOW_TEST_MS
   )
 
-  it(
-    'the same compile output fails the check when the pattern does not match',
-    async () => {
-      const result = await validate(
-        makeProblem({
-          pristine: [{ xml: 'missing', exit: 1, stdout: GO_OUTPUT }],
-          compileErrorPattern: 'SyntaxError'
-        })
-      )
-      expect(result.ok).toBe(false)
-      expect(codes(result)).toEqual(['PRISTINE_JUNIT_MISSING'])
-    },
-    SLOW_TEST_MS
-  )
+  it('the same compile output fails the check when the pattern does not match', async () => {
+    const run: HiddenRun = { xml: 'missing', exit: 1, stdout: GO_OUTPUT }
+    expect(await pristineCode(run, 'SyntaxError')).toBe('PRISTINE_JUNIT_MISSING')
+  })
 
-  it(
-    'a matching pattern does not excuse a run that exits zero',
-    async () => {
-      const result = await validate(
-        makeProblem({
-          pristine: [{ xml: 'missing', exit: 0, stdout: GO_OUTPUT }],
-          compileErrorPattern: 'undefined: '
-        })
-      )
-      expect(codes(result)).toEqual(['PRISTINE_JUNIT_MISSING'])
-    },
-    SLOW_TEST_MS
-  )
+  it('a matching pattern does not excuse a run that exits zero', async () => {
+    const run: HiddenRun = { xml: 'missing', exit: 0, stdout: GO_OUTPUT }
+    expect(await pristineCode(run)).toBe('PRISTINE_JUNIT_MISSING')
+  })
 
-  it(
-    'a matching pattern does not excuse a run that reported passing testcases',
-    async () => {
-      const result = await validate(
-        makeProblem({
-          pristine: [{ ...ALL_PASS, exit: 1, stdout: GO_OUTPUT }],
-          fixed: [ALL_PASS],
-          compileErrorPattern: 'undefined: '
-        })
-      )
-      expect(codes(result)).toEqual(['PRISTINE_PASSES'])
-    },
-    SLOW_TEST_MS
-  )
+  it('a matching pattern does not excuse a run that reported passing testcases', async () => {
+    const run: HiddenRun = { ...ALL_PASS, exit: 1, stdout: GO_OUTPUT }
+    expect(await pristineCode(run)).toBe('PRISTINE_PASSES')
+  })
 
-  it(
-    'a matching pattern does not excuse a collection failure reported as a testcase',
-    async () => {
-      const result = await validate(
-        makeProblem({
-          pristine: [{ cases: { a: 'collect' }, exit: 2, stdout: 'ImportError: no module\n' }],
-          compileErrorPattern: 'ImportError'
-        })
-      )
-      expect(codes(result)).toEqual(['PRISTINE_COLLECTION_FAILURE'])
-    },
-    SLOW_TEST_MS
-  )
+  it('a matching pattern does not excuse a collection failure reported as a testcase', async () => {
+    const run: HiddenRun = { cases: { a: 'collect' }, exit: 2, stdout: 'ImportError: no module\n' }
+    expect(await pristineCode(run, 'ImportError')).toBe('PRISTINE_COLLECTION_FAILURE')
+  })
 
   it.each<[string, HiddenRun[], string, string[]]>([
     [
@@ -736,17 +712,14 @@ describe('validateProblem (AC-11)', () => {
     ['missing XML', [ALL_PASS, { xml: 'missing', exit: 1 }], 'REFERENCE_JUNIT_MISSING', []],
     ['corrupt XML', [{ xml: 'corrupt', exit: 1 }], 'REFERENCE_JUNIT_CORRUPT', []],
     ['zero testcases', [{ cases: {} }], 'REFERENCE_NO_TESTCASES', []]
-  ])(
-    'fails a reference run with %s',
-    async (_name, fixed, code, tests) => {
-      const result = await validate(makeProblem({ pristine: validPlan().pristine, fixed }))
-      expect(result.ok).toBe(false)
-      expect(codes(result)).toEqual([code])
-      expect(result.defects[0].tests ?? []).toEqual(tests)
-      expect(result.testSet).toEqual([])
-    },
-    SLOW_TEST_MS
-  )
+  ])('fails a reference run with %s', async (_name, fixed, code, tests) => {
+    const { judgeReferenceRuns } = await import('../scripts/eval/bakeoff/validate.mjs')
+    // The fixture repeats its last run; a reference is judged over three.
+    const planned = [0, 1, 2].map((n) => fixed[Math.min(n, fixed.length - 1)])
+    const judged = judgeReferenceRuns(await Promise.all(planned.map(hiddenRun)))
+    expect(judged.defect.code).toBe(code)
+    expect(judged.defect.tests ?? []).toEqual(tests)
+  })
 
   it(
     'fails a problem whose existing suite fails on the reference',
@@ -788,8 +761,8 @@ describe('validateProblem (AC-11)', () => {
   ])(
     'fails a problem whose %s reaches the validation limit',
     async (_name, options, code) => {
-      // 5 min x 0.02 is 6 s, against 18 s for the git and hidden commands.
-      vi.stubEnv('HARNU_BAKEOFF_TIMEOUT_SCALE', '0.02')
+      // Only the validation limit is short: the git and hidden commands keep theirs.
+      vi.stubEnv('HARNU_BAKEOFF_VALIDATION_MS', '3000')
       const started = Date.now()
       const result = await validate(makeProblem({ ...validPlan(), ...options }))
       expect(result.ok).toBe(false)
