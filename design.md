@@ -2185,6 +2185,11 @@ minmax(280px,1fr)`, `gap: 14px`.
     (10px `--text-4`, right-aligned, centered on their gridline), and the
     gridlines sit behind the scroll box and span the visible plot at every
     scroll position. Neither overlaps a bar or takes its hover.
+    **Bars are true to that axis**: 190px is 100%, every bar stands on the
+    zero line, and it never shrinks to make room for a label. The row
+    reserves that room outside the scale: 24px above and 24px below the
+    bars, or 54px and 40px when the labels rotate (more than 14 days). A
+    rotated total reads bottom to top, centered over its bar.
     - **Tokens metric.** A sub-row under the header holds a **Split by**
       `SegmentedControl` (**Token type** / **Model**, Token type by default),
       an **Include cache reads** checkbox (off by default) and, for the type

@@ -160,13 +160,27 @@ const tallestBarPx = computed(() =>
   Math.max(CHART_H, ...rows.value.map((r) => (r.weeklyReset ? weeklyStackPx(r) : barH(r))))
 )
 
-/** Height of the scrolled row: the tallest bar plus room for its total and the day label. */
-const plotHeightPx = computed(() => tallestBarPx.value + 40)
+/**
+ * Room reserved above the tallest bar for its total, and below the zero line for the day
+ * labels. Both sit outside the scale, so a label never takes height from a bar. Rotated labels
+ * need more: a total up to `$12,345`, and a day label turned by 55°.
+ */
+const TOTAL_ROOM_PX = 24
+const TOTAL_ROOM_ROTATED_PX = 54
+const DAY_LABEL_ROOM_PX = 24
+const DAY_LABEL_ROOM_ROTATED_PX = 40
+const totalRoomPx = computed(() => (rotate.value ? TOTAL_ROOM_ROTATED_PX : TOTAL_ROOM_PX))
+const dayLabelRoomPx = computed(() =>
+  rotate.value ? DAY_LABEL_ROOM_ROTATED_PX : DAY_LABEL_ROOM_PX
+)
+
+/** Height of the scrolled row: the room for the totals, the tallest bar and the day labels. */
+const plotHeightPx = computed(() => totalRoomPx.value + tallestBarPx.value + dayLabelRoomPx.value)
 
 const GRID_FRACTIONS = [0.25, 0.5, 0.75, 1]
 /** Distance of a gridline (and its axis label) from the bottom of the scrolled row. */
 function gridBottomPx(fraction: number): number {
-  return fraction * CHART_H + 20
+  return fraction * CHART_H + dayLabelRoomPx.value
 }
 
 function segTitle(row: StackedBarRow, seg: StackSegment): string {
@@ -278,7 +292,7 @@ function gridLabel(fraction: number): string {
            of the native white one for the horizontal scroll that DOES apply. -->
       <div class="scrollable col-start-1 row-start-1 overflow-x-auto overflow-y-hidden pb-1">
         <div
-          class="relative flex items-end gap-2.5 pt-5"
+          class="relative flex items-end gap-2.5 pt-0.5"
           :style="{ height: plotHeightPx + 'px', minWidth: '100%' }"
         >
           <div
@@ -295,7 +309,8 @@ function gridLabel(fraction: number): string {
                  pass the 100% line. -->
             <div
               v-if="row.weeklyReset"
-              class="flex w-3/5 min-w-[20px] max-w-[42px] flex-col overflow-visible rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
+              data-testid="chart-bar"
+              class="flex w-3/5 min-w-[20px] max-w-[42px] shrink-0 flex-col overflow-visible rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
             >
               <div
                 class="relative w-full rounded-t border-b-2 border-surface"
@@ -339,13 +354,14 @@ function gridLabel(fraction: number): string {
 
             <template v-else>
               <div
-                class="mb-1 whitespace-nowrap tabular-nums text-[11px] font-bold text-text-2"
-                :class="rotate ? 'origin-bottom -rotate-90 mb-4' : ''"
+                class="mb-1 shrink-0 whitespace-nowrap tabular-nums text-[11px] font-bold text-text-2"
+                :class="rotate ? 'rotate-180 [writing-mode:vertical-rl]' : ''"
               >
                 {{ totalLabel(row) }}
               </div>
               <div
-                class="flex w-3/5 min-w-[20px] max-w-[42px] flex-col-reverse overflow-hidden rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
+                data-testid="chart-bar"
+                class="flex w-3/5 min-w-[20px] max-w-[42px] shrink-0 flex-col-reverse overflow-hidden rounded-t shadow-[inset_0_0_0_1px_var(--color-border)]"
                 :style="{ height: barH(row) + 'px' }"
               >
                 <div
@@ -359,13 +375,19 @@ function gridLabel(fraction: number): string {
             </template>
 
             <div
-              class="mt-2 whitespace-nowrap text-[10.5px] text-text-3"
-              :class="[
-                row.isToday ? 'font-bold text-accent' : '',
-                rotate ? 'origin-top -rotate-[55deg] translate-x-[-6px] mt-3.5' : ''
-              ]"
+              data-testid="chart-day-label"
+              class="shrink-0"
+              :style="{ height: dayLabelRoomPx + 'px' }"
             >
-              {{ row.day.slice(5) }}
+              <div
+                class="mt-2 whitespace-nowrap text-[10.5px] text-text-3"
+                :class="[
+                  row.isToday ? 'font-bold text-accent' : '',
+                  rotate ? 'origin-top -rotate-[55deg] translate-x-[-6px] mt-3.5' : ''
+                ]"
+              >
+                {{ row.day.slice(5) }}
+              </div>
             </div>
           </div>
         </div>
