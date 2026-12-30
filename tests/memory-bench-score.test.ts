@@ -910,3 +910,56 @@ describe('on the public set', () => {
     300_000
   )
 })
+
+describe('a run that fails', () => {
+  const stops = async (over: Record<string, unknown>, said: RegExp): Promise<void> => {
+    const out = join(tmp(), 'result.json')
+    const adapter = fake({ over })
+    await expect(
+      main(
+        ['--tool', 'harnu', '--set', writeSet(), '--pages', String(SET.pages.length), '--out', out],
+        { ...QUIET, load: adapter.load }
+      )
+    ).rejects.toThrow(said)
+    expect(existsSync(out)).toBe(false)
+  }
+
+  it('says which step and which question, and leaves no result', async () => {
+    const searching = SET.questions.find((q) => q.ask === 'search') as Line
+    await stops(
+      {
+        search: async (text: string) => {
+          if (text === searching.text) throw new Error('planted')
+          return { units: [], quotes: [], ms: 1 }
+        }
+      },
+      new RegExp(`question "${searching.id}", plain track: planted`)
+    )
+    await stops(
+      {
+        playSession: async () => {
+          throw new Error('planted')
+        }
+      },
+      /playing session ".+": planted/
+    )
+    await stops(
+      {
+        nextStart: async () => {
+          throw new Error('planted')
+        }
+      },
+      /the next start: planted/
+    )
+  })
+
+  it('judges the whole of what reading a page took, and keeps both reads', async () => {
+    const cost = { toolDefs: 1, instructions: 1, boot: 1, defaultRead: 1, readPage: 50 }
+    const adapter = fake({ over: { cost: async () => ({ ...cost, readPageNext: 7 }) } })
+    expect((await bench(adapter)).metrics).toMatchObject({
+      'chars.readPage': { value: 57 },
+      'chars.readPage.default': { value: 50 },
+      'chars.readPage.next': { value: 7 }
+    })
+  })
+})
