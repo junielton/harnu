@@ -228,7 +228,8 @@ const SHAPES: [string, (size: number) => string][] = [
   ['a loose name with a colon', (n) => fill('A_SK:', n)],
   ['a connection string, glued', (n) => fill('A_DSN=a:', n)],
   ['a count of tokens, glued', (n) => fill('tokens=', n)],
-  ['the same with a colon', (n) => fill('tokens:', n)]
+  ['the same with a colon', (n) => fill('tokens:', n)],
+  ['the same in a query', (n) => fill('?tokens=', n)]
 ]
 
 describe('time grows with the text', () => {
