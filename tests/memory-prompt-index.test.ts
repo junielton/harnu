@@ -1052,6 +1052,7 @@ describe('what a past command printed', () => {
 
   it('answers what a command printed', async () => {
     const s = await session(repo, [
+      typed('install what the project needs', 0),
       ...ran('toolu_1', 'npm install', 'added 3 packages\nwarn: pangolin is deprecated', 1),
       ...ran('toolu_2', 'ls', 'src tests', 2)
     ])
@@ -1070,6 +1071,9 @@ describe('what a past command printed', () => {
     sessions = []
     await index.refresh()
     await index.refresh()
+    // The first search after a transcript went looks at the folders again.
+    await verb('pangolin')
+    await index.settled()
     const after = await verb('pangolin')
     expect(after.commands).toEqual([hit])
     expect(after).not.toHaveProperty('promptIndex')
