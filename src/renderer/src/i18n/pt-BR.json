@@ -779,7 +779,7 @@
     },
     "empty": {
       "title": "Ainda sem memória de projeto",
-      "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e digests de sessão. Aparece aqui assim que uma sessão registrar algo.",
+      "body": "O Harnu mantém uma memória compartilhada por repo — onde você parou, decisões e resumos de sessão. Aparece aqui assim que uma sessão registrar algo.",
       "off": "Os resumos de sessão estão desligados nesta pasta, então nada está sendo escrito."
     },
     "injection": {
@@ -794,7 +794,7 @@
     },
     "hotEmpty": "Ainda não há nada aqui. É onde fica o “onde paramos”.",
     "decisionsEmpty": "Nenhuma decisão registrada ainda.",
-    "timelineEmpty": "Ainda sem digests de sessão — eles aparecem aqui conforme as sessões se encerram.",
+    "timelineEmpty": "Ainda sem resumos de sessão — eles aparecem aqui conforme as sessões se encerram.",
     "openSession": "Abrir sessão",
     "sessionNotFound": "Essa sessão não está carregada.",
     "import": {
@@ -841,7 +841,7 @@
       "noGit": "Sem git",
       "orphan": "Recuperado",
       "noCommitsHint": "Escrito só a partir da conversa: nenhum commit é atribuído à sessão.",
-      "noGitHint": "Esta pasta não é um repositório git, então o digest não tem evidência de git.",
+      "noGitHint": "Esta pasta não é um repositório git, então o resumo não tem evidência de git.",
       "orphanHint": "Recuperado do transcript de uma pasta removida antes de o Cleanup poder mandá-lo para a lixeira."
     },
     "sweep": {
@@ -853,7 +853,7 @@
       "timeout": "A sessão {session} não foi consolidada: a chamada demorou demais",
       "stopped": "Parou na sessão {session}: alguém começou a trabalhar aqui",
       "otherModel": "{n} sessão ficou de fora: a Anthropic não a respondeu diretamente, ou não foi possível ler o transcript | {n} sessões ficaram de fora: a Anthropic não as respondeu diretamente, ou não foi possível ler os transcripts",
-      "digestsOffIn": "Não rodou: os digests de sessão estão desligados na pasta “{folder}”.",
+      "digestsOffIn": "Não rodou: os resumos de sessão estão desligados na pasta “{folder}”.",
       "settingsUnreadableIn": "Não rodou: não foi possível ler um arquivo de configurações do Claude na pasta “{folder}”. Corrija o arquivo para a consolidação voltar a rodar.",
       "transcriptsUnreadableIn": "Não rodou: o Harnu não consegue abrir a pasta “{folder}”, então não dá para saber quem respondeu nas sessões em espera. A consolidação aguarda até conseguir.",
       "otherProviderIn": "Não rodou: a pasta “{folder}” usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
@@ -865,7 +865,7 @@
         "daily-budget": "Pausado por hoje: o orçamento diário deste repositório acabou",
         "global-budget": "Pausado por hoje: o orçamento diário de todos os repositórios acabou",
         "consolidation-off": "A consolidação está desligada",
-        "digests-off": "Não rodou: os digests de sessão estão desligados nesta pasta.",
+        "digests-off": "Não rodou: os resumos de sessão estão desligados nesta pasta.",
         "blocked": "Pausado: os agentes estão bloqueados nesta pasta",
         "state-unreadable": "Pausado por hoje: não foi possível ler o estado salvo da consolidação",
         "other-provider": "Não rodou: esta pasta usa outro provedor. Por enquanto, a consolidação só pode usar a conta em que o claude está conectado.",
@@ -921,7 +921,7 @@
       "back": "Voltar às propostas",
       "titleLabel": "Título",
       "bodyLabel": "Texto",
-      "source": "Digest de origem {name}",
+      "source": "Resumo de origem {name}",
       "digestMissing": "o arquivo não existe mais",
       "pageGone": "Não foi possível ler essa página.",
       "refused": {

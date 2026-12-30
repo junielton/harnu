@@ -310,16 +310,12 @@ describe('the first day', () => {
     expect(closeButton(worktree).exists()).toBe(false)
   })
 
-  it('says summaries in every sentence of the strip, in both languages', () => {
+  it('says summaries in every sentence of the screen, in both languages', () => {
     const words = (node: object): string[] =>
       Object.values(node).flatMap((v) => (typeof v === 'string' ? [v] : words(v as object)))
-    // The strip and the line also say why nothing runs while the switch file cannot be read,
-    // and the folder menu's toast is titled with the same thing.
-    const borrowed = [en, ptBR].flatMap((m) => [
-      m.memoryPane.injection.digestsUnreadable,
-      m.folderMenu.sessionDigestsStopped
-    ])
-    for (const said of [en, ptBR].flatMap((m) => words(m.memoryPane.import)).concat(borrowed))
+    // Every string of the pane, tooltips included, and the folder menu's toast about the switch.
+    const toast = [en, ptBR].map((m) => m.folderMenu.sessionDigestsStopped)
+    for (const said of [en, ptBR].flatMap((m) => words(m.memoryPane)).concat(toast))
       expect(said).not.toMatch(/digest/i)
   })
 })
@@ -459,7 +455,7 @@ describe('a folder that is switched off', () => {
   it('counts again once the summaries are on, whoever turned them on', async () => {
     digests = false
     let pane = await open()
-    await arrive({ phase: 'off' })
+    await arrive({ phase: 'off', folder: FOLDER })
     await press(pane)
     expect(sent).toEqual(['scan'])
 
@@ -468,7 +464,7 @@ describe('a folder that is switched off', () => {
     digests = false
     sent = []
     pane = await open()
-    await arrive({ phase: 'off' })
+    await arrive({ phase: 'off', folder: FOLDER })
     expect(sent).toEqual([])
     await useMemoryStore().setSessionDigestsEnabled(FOLDER, true)
     await flushPromises()
@@ -477,7 +473,7 @@ describe('a folder that is switched off', () => {
     // Turned on while the pane was closed: main still holds the old answer.
     restart()
     sent = []
-    importState = { phase: 'off' }
+    importState = { phase: 'off', folder: FOLDER }
     await open()
     expect(sent).toEqual(['scan'])
   })
@@ -486,8 +482,36 @@ describe('a folder that is switched off', () => {
     await open()
     // Switched off from elsewhere: the pane's copy is behind.
     digests = false
-    await arrive({ phase: 'off' })
+    await arrive({ phase: 'off', folder: FOLDER })
     expect(sent).toEqual([])
+  })
+
+  it('leaves an "off" answer to the folder that asked', async () => {
+    // Summaries off in the checkout and on in a worktree: both panes open, one shared count.
+    const WORKTREE = OTHER
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    const asked: string[] = []
+    api.memorySessionDigestsGet = async (folder: string) => ({
+      ok: true,
+      enabled: folder === WORKTREE || digests
+    })
+    api.memoryImport = async (folder: string, action: string) => {
+      if (action !== 'state') asked.push(`${action} ${folder}`)
+      return { ok: true, checkout: FOLDER, state: importState }
+    }
+    digests = false
+    const worktree = await open(WORKTREE)
+    const checkout = await open(FOLDER)
+    await arrive({ phase: 'off', folder: FOLDER })
+    expect(asked).toEqual([])
+    expect(strip(checkout).text()).toContain(en.memoryPane.import.off)
+    // The worktree is not off: its strip keeps the offer, and its button works.
+    expect(strip(worktree).text()).not.toContain(en.memoryPane.import.off)
+    expect(importButton(worktree).exists()).toBe(true)
+
+    await useMemoryStore().setSessionDigestsEnabled(FOLDER, true)
+    await flushPromises()
+    expect(asked).toEqual([`scan ${FOLDER}`])
   })
 
   it('never has two "Turn on" buttons for the summaries on one screen', async () => {
@@ -496,7 +520,7 @@ describe('a folder that is switched off', () => {
       exists = memory
       digests = false
       const pane = await open()
-      await arrive({ phase: 'off' })
+      await arrive({ phase: 'off', folder: FOLDER })
       expect(strip(pane).text()).toContain(en.memoryPane.import.off)
       expect(turnOns(pane), `memory ${memory}`).toHaveLength(1)
       expect(turnOns(pane)[0].element.closest('[data-testid="memory-import"]')).toBeNull()
