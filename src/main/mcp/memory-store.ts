@@ -97,12 +97,11 @@ import {
   type PageHits,
   type RankInput,
   type RankedAnswer,
-  type RankedList,
   type RankedMatch,
   type RankedPage,
   type PageScope
 } from './memory-rank-core'
-import { PAGES_PER_PAUSE, pageText, wordSearch } from './memory-words-core'
+import { PAGES_PER_PAUSE, pageText, wordSearch, type WordSearch } from './memory-words-core'
 import { globalPageFiles, readGlobalPages, type GlobalPage } from './memory-global-store'
 import {
   dropStaleRoots,
@@ -1740,15 +1739,19 @@ export async function queryMemory(
   const own = (repo?.pages ?? []).filter((p) => !opts.only || opts.only.has(p.page))
   const pages = [...own, ...(scope === 'repo' ? [] : global.pages)]
 
-  // The query first, then each phrasing: all of them over the pages of this one read.
-  const searches = [query, ...phrasings.also].map((each) => wordSearch(each))
+  // The query first, then each phrasing, one after the other over the pages of this one read. The
+  // query's pass also says which pages can hold a hit, and what one search counted is not held
+  // for the next.
   const searched = new Map<string, CachedPage>()
   // The entries of the pages that can hold one.
   const entries = new Map<string, ParsedEntry[]>()
-  // With more searches a page costs more, so the process is given back after fewer of them.
-  const stretch = Math.ceil(PAGES_PER_PAUSE / searches.length)
+  const readPage = (search: WordSearch, page: CachedPage): void => {
+    if (page.kept) search.readKept(page.page, page.kept, page.entry)
+    else search.read({ page: page.page, content: page.content! })
+  }
+  const main = wordSearch(query)
   for (let i = 0; i < pages.length; i++) {
-    if (i && i % stretch === 0) await turn()
+    if (i && i % PAGES_PER_PAUSE === 0) await turn()
     const page = pages[i]
     if (page.entries) {
       entries.set(page.page, page.entries)
@@ -1757,21 +1760,17 @@ export async function queryMemory(
       if (page.entries.some((e) => e.retracted)) continue
     }
     searched.set(page.page, page)
-    for (const search of searches) {
-      if (page.kept) search.readKept(page.page, page.kept, page.entry)
-      else search.read({ page: page.page, content: page.content! })
-    }
+    readPage(main, page)
   }
 
   const entryOf = (page: string): PageEntry => searched.get(page)!.entry
-  const inputs: RankInput[] = []
-  for (const search of searches) {
+  const rankInput = async (search: WordSearch, limit?: number): Promise<RankInput> => {
     const hits: PageHits[] = (await search.found(entryOf, turn)).map((found) => {
       const { kind, title } = entryOf(found.page)
       // The hit is the target, so no page is quoted here: a spread of it would quote every one.
       return Object.assign(found, { kind, title })
     })
-    inputs.push({
+    return {
       hits,
       index,
       // Only a page a link added is shown from its content.
@@ -1781,21 +1780,28 @@ export async function queryMemory(
       },
       searched: (page) => searched.has(page),
       graph,
-      // Each list goes as deep as an answer can, whatever the answer's own limit.
-      limit: phrasings.also.length ? QUERY_LIMIT_MAX : opts.limit,
+      limit,
       missingOf: search.missingOf
-    })
+    }
   }
 
   let ranked: RankedAnswer
-  if (!phrasings.also.length) ranked = rankMemoryQuery(inputs[0])
+  if (!phrasings.also.length) ranked = rankMemoryQuery(await rankInput(main, opts.limit))
   else {
-    const lists: RankedList[] = []
-    for (const input of inputs) {
-      lists.push(rankList(input))
+    // Each list goes as deep as an answer can, whatever the answer's own limit.
+    const lists = [rankList(await rankInput(main, QUERY_LIMIT_MAX))]
+    for (const phrasing of phrasings.also) {
       await turn()
+      const search = wordSearch(phrasing)
+      let read = 0
+      for (const page of searched.values()) {
+        if (read && read % PAGES_PER_PAUSE === 0) await turn()
+        read++
+        readPage(search, page)
+      }
+      lists.push(rankList(await rankInput(search, QUERY_LIMIT_MAX)))
     }
-    ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, searches[0].missingOf)
+    ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, main.missingOf)
   }
   return {
     graph: !graph ? 'off' : index || linkless ? 'on' : 'unavailable',

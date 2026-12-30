@@ -322,7 +322,7 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
       await memory()
     }
     const first = await timed(() => ask(now, dir, QUERIES[0]))
-    const round = { first: first.ms, stall: first.stall, warm: [], phrased: [] }
+    const round = { first: first.ms, stall: first.stall, warm: [], phrased: [], phrasedStall: 0 }
     for (const [q, query] of QUERIES.entries()) {
       const times = []
       for (let i = 0; i < runs; i++) {
@@ -335,12 +335,15 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
       }
       round.warm.push(median(times))
     }
+    // Counted on the first round, before anything was read a second time and before the
+    // phrasings: what one query at a time leaves is what AC-5 bounds.
+    if (!r) out.kept = over(await memory(), base)
     for (const [p, { query, also }] of PHRASED.entries()) {
       const times = []
       for (let i = 0; i < runs; i++) {
         const run = await timed(() => ask(now, dir, query, also))
         times.push(run.ms)
-        round.stall = Math.max(round.stall, run.stall)
+        round.phrasedStall = Math.max(round.phrasedStall, run.stall)
         const answer = hashOf(run.answer)
         out.phrasedAnswers[p] ??= answer
         if (answer !== out.phrasedAnswers[p]) out.unsteady = true
@@ -348,8 +351,7 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
       round.phrased.push(median(times))
     }
     out.rounds.push(round)
-    // Counted on the first round, before anything was read a second time.
-    if (!r) out.kept = over(await memory(), base)
+    if (!r) out.phrasedKept = over(await memory(), base)
   }
   await sleep(Number(idle) + 500)
   out.released = over(await memory(), base)
@@ -448,6 +450,9 @@ async function main(args) {
         const cells = [phrased[p], worst].map((v) => String(ms(v)).padStart(5))
         console.log(`  ${cells.join(' |')}  ${named(query)}`)
       }
+      const phrasedStalls = run.rounds.map((round) => round.phrasedStall)
+      console.log(`  longest stall of each round with them: ${ms(phrasedStalls).join(' / ')} ms`)
+      console.log(`  kept after them: ${mb(run.phrasedKept)}`)
       const same = run.answers.every((answer, q) => answer === today[i].answers[q])
       if (!same) failed.push(`${pages}: answers differ from today's`)
       if (run.unsteady) failed.push(`${pages}: a query answered two ways`)
@@ -470,12 +475,19 @@ async function main(args) {
           ' ms'
         )
       }
+      limit(
+        `${pages} longest stall, five phrasings`,
+        median(phrasedStalls),
+        LIMITS.stall * ratio,
+        ' ms'
+      )
       limit(`${pages} first query`, run.rounds[0].first / today[i].first, LIMITS.first, 'x today')
       limit(`${pages} longest stall`, median(stalls), LIMITS.stall * ratio, ' ms')
       limit(`${pages} left after idle`, run.released.kept, RELEASED_MB, ' MB')
       if (i === 0) {
         limit(`${pages} kept heap+buffers`, run.kept.kept, LIMITS.kept, ' MB')
         limit(`${pages} RSS over one query of today's`, run.kept.rss, LIMITS.kept, ' MB')
+        limit(`${pages} RSS after five phrasings`, run.phrasedKept.rss, LIMITS.kept, ' MB')
         const fresh = spawn(dir, 'fresh', times, memories[i])
         console.log(`  over a process that never searched (no limit): ${mb(fresh.kept)}`)
       }
