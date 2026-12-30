@@ -182,8 +182,16 @@ const historyHolds = computed<string | null>(() => {
   return t('memoryPane.history.emptyHolds', { count, when }, count)
 })
 
-async function openHistory(): Promise<void> {
+/** Which memory the history view opens on. */
+const historyStartsOn = ref<'project' | 'global'>('project')
+/** The button warns of pages held back in the memory of every project, and of no other. */
+const onlyGlobalHeld = computed(
+  () => !!history.value?.enabled && !history.value.held.length && globalHeld.value.length > 0
+)
+
+async function openHistory(on: 'project' | 'global'): Promise<void> {
   if (historyOpen.value) return closeHistory(true)
+  historyStartsOn.value = on
   // A hidden scroller may forget where it was.
   tabScroll = bodyEl.value?.scrollTop ?? 0
   historyOpen.value = true
@@ -563,7 +571,7 @@ useFocusRegion(props.pane.id, rootEl, {
         :aria-pressed="historyOpen"
         data-testid="memory-history-button"
         @mousedown.stop
-        @click="openHistory"
+        @click="openHistory(onlyGlobalHeld ? 'global' : 'project')"
       >
         <History :size="12" :stroke-width="1.5" />
       </button>
@@ -621,6 +629,7 @@ useFocusRegion(props.pane.id, rootEl, {
         :restore="restore"
         :revision="graphRevision"
         :foot="backupHost"
+        :starts-on="historyStartsOn"
         @back="onHistoryBack"
         @read="loadHistory"
       />
@@ -724,7 +733,7 @@ useFocusRegion(props.pane.id, rootEl, {
           >
             {{ $t('memoryPane.history.emptyRemoved') }}
           </div>
-          <Button size="xs" variant="ghost" data-act="open-history" @click="openHistory">
+          <Button size="xs" variant="ghost" data-act="open-history" @click="openHistory('project')">
             {{ $t('memoryPane.history.openHistory') }}
           </Button>
         </template>
