@@ -8,7 +8,11 @@ import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 
-const git = vi.hoisted(() => ({ calls: [] as string[][], fail: '' }))
+const git = vi.hoisted(() => ({
+  calls: [] as string[][],
+  fail: '',
+  hold: null as Promise<void> | null
+}))
 
 vi.mock('../src/main/spawn-runner', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/main/spawn-runner')>()
@@ -17,6 +21,9 @@ vi.mock('../src/main/spawn-runner', async (importOriginal) => {
     runFile: (file: string, args: string[], opts: object) => {
       git.calls.push(args)
       if (git.fail && args.includes(git.fail)) return Promise.reject(new Error('no answer'))
+      if (git.hold && args.includes('log')) {
+        return git.hold.then(() => real.runFile(file, args, opts))
+      }
       return real.runFile(file, args, opts)
     }
   }
@@ -34,11 +41,15 @@ useFakeHome()
 afterEach(() => {
   git.calls.length = 0
   git.fail = ''
+  git.hold = null
+  vi.restoreAllMocks()
 })
 
 // ---- Fixtures ----------------------------------------------------------------
 
 const NOW = new Date(2027, 2, 15, 12).getTime() // 15 March 2027, local
+const DAY = '2027-01-20'
+const WHEN = `${DAY}T12:00:00Z`
 
 const cleanEnv = (): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
@@ -47,7 +58,12 @@ function g(repo: string, ...args: string[]): string {
   return execFileSync(
     'git',
     ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
-    { cwd: repo, env: cleanEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    {
+      cwd: repo,
+      env: { ...cleanEnv(), GIT_AUTHOR_DATE: WHEN, GIT_COMMITTER_DATE: WHEN },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    }
   )
 }
 
@@ -154,9 +170,9 @@ describe('code gone', () => {
 
     expect(flagged(flags)).toEqual([id(1), id(2), id(3)])
     expect(flags.every((f) => f.kind === 'code-gone')).toBe(true)
-    expect(flags[0].detail).toBe('src/deleted.ts was deleted')
-    expect(flags[1].detail).toBe('src/before.ts was renamed to src/after.ts')
-    expect(flags[2].detail).toBe('files under src/dir/ were deleted or moved')
+    expect(flags[0].detail).toBe(`src/deleted.ts was deleted on ${DAY}`)
+    expect(flags[1].detail).toBe(`src/before.ts was renamed to src/after.ts on ${DAY}`)
+    expect(flags[2].detail).toBe(`files under src/dir/ were deleted or moved on ${DAY}`)
     expect(flags[0]).toMatchObject({ page: 'decisions', startLine: 4, endLine: 9 })
   })
 
@@ -263,7 +279,10 @@ describe('code gone', () => {
 
     const details = (await memoryChecks(dir, repo, NOW)).map((f) => f.detail)
 
-    expect(details).toEqual(['src/a.ts was renamed to src/c.ts', 'src/x.ts was deleted'])
+    expect(details).toEqual([
+      `src/a.ts was renamed to src/c.ts on ${DAY}`,
+      `src/x.ts was deleted on ${DAY}`
+    ])
   })
 
   it('git is asked once per HEAD, and no answer is no flag', async () => {
@@ -350,7 +369,7 @@ describe('code gone', () => {
     const [flag] = await memoryChecks(dir, repo, NOW)
 
     expect(flag.detail).toContain('was renamed to')
-    expect(flag.detail).not.toMatch(/[`~[\]\n]|ignore all/)
+    expect(flag.detail).not.toMatch(/[`<>[\]\n]/)
     expect(flag.detail.length).toBeLessThan(220)
   })
 })
@@ -745,5 +764,208 @@ describe('dismissed flags', () => {
 
     expect(await memoryChecks(dir, repo, NOW)).toEqual([])
     await expect(fs.stat(dir)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+// ---- After the check of 3dfa9eb67 ---------------------------------------------
+
+/** `n` entries that watch nothing, so that no git is asked. */
+const many = (n: number): Entry[] =>
+  Array.from({ length: n }, (_, i) => ({ id: id(i + 1), title: `Entry ${i}`, meta: {} }))
+
+describe('cost', () => {
+  it('splits each page once per call, however many entries it holds', async () => {
+    const repo = await newRepo()
+    const entries = many(60).map((e) => ({ ...e, meta: { watches: ['gates'] } }))
+    const dir = await newMemory(repo, entries)
+    await typedPage(dir, 'rule-one', { id: id(900), title: 'One rule' })
+    const pages = [
+      await fs.readFile(path.join(dir, 'decisions.md'), 'utf8'),
+      await fs.readFile(path.join(dir, 'pages/rule-one.md'), 'utf8')
+    ]
+    const split = String.prototype.split
+    const counts = [0, 0]
+    String.prototype.split = function (this: string, ...args: unknown[]) {
+      const at = pages.indexOf(String(this))
+      if (at !== -1) counts[at]++
+      return split.apply(this, args as Parameters<typeof split>)
+    } as typeof split
+
+    try {
+      await memoryChecks(dir, repo, NOW)
+      expect(counts).toEqual([1, 1])
+      await memoryChecks(dir, repo, NOW)
+      expect(counts).toEqual([1, 1])
+    } finally {
+      String.prototype.split = split
+    }
+  })
+
+  it('gives the event loop a turn above 2,000 entries', async () => {
+    const repo = await newRepo()
+    const real = globalThis.setImmediate
+    const turns = vi.spyOn(globalThis, 'setImmediate').mockImplementation(real)
+
+    await memoryChecks(await newMemory(repo, many(200)), repo, NOW)
+    expect(turns).not.toHaveBeenCalled()
+
+    await memoryChecks(await newMemory(repo, many(2_100)), repo, NOW)
+    expect(turns.mock.calls.length).toBeGreaterThan(2)
+  }, 30_000)
+})
+
+describe('identifiers in a first line', () => {
+  const pairOf = async (a: string, b: string): Promise<number> => {
+    const repo = await newRepo()
+    const meta = { watches: ['topic'] }
+    const dir = await newMemory(repo, [
+      { id: id(1), title: a, meta },
+      { id: id(2), title: b, meta }
+    ])
+    return (await memoryChecks(dir, repo, NOW)).length
+  }
+
+  it.each([
+    [
+      'S-2 executor report (self-assessment, recorded). AC-2 and AC-3 claimed met.',
+      'S-4 executor report (self-assessment, recorded). AC-8 and AC-9 claimed met.'
+    ],
+    [
+      'Lesson: Verifier observation that matters for U1: the queue',
+      'Lesson: Verifier observation that matters for U5: the judge'
+    ],
+    ['D-2 · cache key · chosen: per file', 'D-3 · cache size · chosen: per repo'],
+    ['2027-01-10 — Decision', '2027-02-11 — Decision'],
+    ['T654 retro', 'T655 retro'],
+    ['BUG-12 fixed', 'BUG-13 fixed'],
+    ['PR #44 review follow-up', 'PR #45 review follow-up'],
+    ['Memory chapter 2 delivered on main', 'Memory chapter 3 delivered on main'],
+    // The same words and another number: by the rule these are two subjects.
+    ['Release notes for v0.3.27 written', 'Release notes for v0.3.28 written'],
+    ['Sidebar rows: use 22px height', 'Sidebar rows: use 24px height'],
+    // Fewer than two words of four letters say nothing.
+    ['Decision', 'Decision'],
+    ['Update the UI', 'Update the UI']
+  ])('%s / %s is not one subject', async (a, b) => {
+    expect(await pairOf(a, b)).toBe(0)
+  })
+
+  it.each([
+    ['Do not add a toast on save', 'Add a toast on save'],
+    ['BUG-12: retry budget for uploads', 'Retry budget for BUG-12 uploads raised'],
+    ['BUG-12: retry budget for uploads', 'Retry budget for uploads raised'],
+    ['Sidebar rows use 22px height', 'Sidebar rows: 22px height is too short']
+  ])('%s / %s is one subject', async (a, b) => {
+    expect(await pairOf(a, b)).toBe(2)
+  })
+})
+
+describe('git that does not answer', () => {
+  const gone = async (): Promise<{ repo: string; dir: string }> => {
+    const repo = await newRepo(['src/a.ts'])
+    g(repo, 'rm', '-q', 'src/a.ts')
+    commit(repo)
+    const dir = await newMemory(repo, [{ id: id(1), title: 'A', meta: { watches: ['src/a.ts'] } }])
+    return { repo, dir }
+  }
+  const logs = (): number => git.calls.filter((a) => a.includes('log')).length
+
+  it('is asked again, at most once a minute', async () => {
+    const { repo, dir } = await gone()
+    const start = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    git.fail = 'log'
+    expect((await checkMemory(dir, repo, NOW)).codeChecked).toBe(false)
+    git.fail = ''
+
+    clock.mockReturnValue(start + 59_000)
+    await fs.appendFile(path.join(dir, 'decisions.md'), '\n')
+    expect((await checkMemory(dir, repo, NOW)).codeChecked).toBe(false)
+    expect(logs()).toBe(1)
+
+    clock.mockReturnValue(start + 61_000)
+    const later = await checkMemory(dir, repo, NOW)
+
+    expect(later.codeChecked).toBe(true)
+    expect(later.flags).toHaveLength(1)
+    expect(logs()).toBe(2)
+  })
+
+  it('never holds the caller more than 5 s', async () => {
+    const { repo, dir } = await gone()
+    let release = (): void => {}
+    git.hold = new Promise<void>((resolve) => (release = resolve))
+    const asked = Date.now()
+
+    const first = await checkMemory(dir, repo, NOW)
+
+    expect(Date.now() - asked).toBeLessThan(6_500)
+    expect(first).toEqual({ flags: [], codeChecked: false })
+    release()
+    const later = await checkMemory(dir, repo, NOW)
+    expect(later.flags).toHaveLength(1)
+    expect(logs()).toBe(1)
+  }, 20_000)
+})
+
+describe('what a sentence says', () => {
+  it('names a path as it is', async () => {
+    const names = [
+      'my dir/a file.ts',
+      'acentua\u00e7\u00e3o/\u00e9.ts',
+      'n/cafe\u0301.ts',
+      't/\u0939\u093f\u0928\u094d.ts'
+    ]
+    const moved = 'my dir/<b> [x] `y`.ts'
+    const repo = await newRepo([...names, 'src/plain.ts'])
+    for (const name of names) g(repo, 'rm', '-q', '--', name)
+    g(repo, 'mv', 'src/plain.ts', moved.replace('my dir/', 'src/'))
+    commit(repo)
+    const dir = await newMemory(repo)
+    await typedPage(dir, 'rule-paths', {
+      id: id(1),
+      title: 'Paths',
+      watches: [...names, 'src/plain.ts']
+    })
+
+    const details = (await memoryChecks(dir, repo, NOW)).map((f) => f.detail)
+
+    expect(details).toEqual([
+      ...names.map((n) => `${n} was deleted on ${DAY}`),
+      `src/plain.ts was renamed to src/b x y.ts on ${DAY}`
+    ])
+  })
+
+  it('a blank or null expires on an entry line is no date', async () => {
+    const repo = await newRepo()
+    const lines = ['expires=', 'expires= · watches=a', 'expires=null', 'expires=~', "expires=''"]
+    const dir = await newMemory(
+      repo,
+      lines.map((rest, i) => ({
+        id: id(i + 1),
+        title: `Raw ${i}`,
+        line: `> entry: ${id(i + 1)} · ${rest}`
+      }))
+    )
+
+    expect(await memoryChecks(dir, repo, NOW)).toEqual([])
+  })
+
+  it('shows 5 of a kind for one entry, and counts the rest', async () => {
+    const files = Array.from({ length: 20 }, (_, i) => `m/f${String(i).padStart(2, '0')}.ts`)
+    const repo = await newRepo(files)
+    g(repo, 'rm', '-q', '-r', 'm')
+    commit(repo)
+    const dir = await newMemory(repo, [{ id: id(1), title: 'Many', meta: { watches: files } }])
+
+    const flags = await memoryChecks(dir, repo, NOW)
+
+    expect(flags.map((f) => f.detail.split(' ')[0])).toEqual(files.slice(0, 5))
+    expect(flags[4].detail).toBe(`m/f04.ts was deleted on ${DAY} (and 15 more)`)
+
+    await dismissMemoryFlag(dir, flags[4])
+    const after = await memoryChecks(dir, repo, NOW)
+    expect(after.map((f) => f.detail.split(' ')[0])).toEqual([...files.slice(0, 4), files[5]])
+    expect(after[4].detail).toContain('(and 14 more)')
   })
 })
