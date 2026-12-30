@@ -495,8 +495,13 @@ function valuesOf(kept: KeptPage, sought: Buffer): number[] {
 const linesIn = (kept: KeptPage): number => (kept.linesEnd - kept.capsEnd) / (2 * kept.wide)
 
 /** Where the text of line `i` (from 0) starts, or with `field` 1 the place of its first word. */
-const lineAt = (kept: KeptPage, i: number, field: 0 | 1): number =>
-  kept.data.readUIntLE(kept.capsEnd + (i * 2 + field) * kept.wide, kept.wide)
+function lineAt(kept: KeptPage, i: number, field: 0 | 1): number {
+  // By hand, as `readUIntLE` is most of a search's time.
+  const { data, wide } = kept
+  const at = kept.capsEnd + (i * 2 + field) * wide
+  const low = data[at] | (data[at + 1] << 8)
+  return wide === 2 ? low : low + data[at + 2] * 0x10000 + data[at + 3] * 0x1000000
+}
 
 /** The last line (from 0) whose text starts, or first word stands, at or before `value`. */
 function lineOf(kept: KeptPage, value: number, field: 0 | 1): number {
@@ -709,19 +714,26 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
 
   /** How often each identifier written whole stands in the page. */
   const countWholes = (kept: KeptPage, count: number[]): void => {
+    const { data } = kept
     wholes.forEach((whole, at) => {
-      let text: string
       // Folding can give an identifier a sign that joins nothing, and a mark can start a part of
       // one: then the page is folded again.
-      if (!ONLY_JOINED.test(whole)) text = fold(pageText(kept)).toLowerCase()
-      else {
-        const from = kept.refolded ? kept.linesEnd : 0
-        const to = kept.refolded ? kept.joinedEnd : kept.textEnd
-        const found = kept.data.indexOf(wholeBytes[at], from)
-        if (found < 0 || found + wholeBytes[at].length > to) return
-        text = kept.data.toString('utf8', from, to)
+      if (!ONLY_JOINED.test(whole)) {
+        count[keys.length + at] = countWhole(fold(pageText(kept)).toLowerCase(), whole)
+        return
       }
-      count[keys.length + at] = countWhole(text, whole)
+      const from = kept.refolded ? kept.linesEnd : 0
+      const to = kept.refolded ? kept.joinedEnd : kept.textEnd
+      const bytes = wholeBytes[at]
+      // Only the lines that hold it are decoded: it never crosses one.
+      let found = data.indexOf(bytes, from)
+      while (found >= 0 && found + bytes.length <= to) {
+        const start = Math.max(from, data.lastIndexOf(NEWLINE, found) + 1)
+        const next = data.indexOf(NEWLINE, found)
+        const end = next < 0 || next > to ? to : next
+        count[keys.length + at] += countWhole(data.toString('utf8', start, end), whole)
+        found = data.indexOf(bytes, end)
+      }
     })
   }
 
