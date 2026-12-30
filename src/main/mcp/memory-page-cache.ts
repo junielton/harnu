@@ -5,7 +5,8 @@
  *
  * Every load looks at each file's size, modification time and change time and reads again what
  * changed. Only what was read from a page is kept, never an answer about it. A root is dropped when
- * idle, when the least recently used one must make room, and when it is gone or blocked.
+ * idle, when the least recently used one must make room, when a load of it fails, and when it is
+ * gone or blocked. The link index built over a root's pages is kept and counted with them.
  */
 
 import { existsSync, lstatSync, statSync } from 'node:fs'
@@ -18,23 +19,33 @@ import { cutPage, keptBytes, PAGES_PER_PAUSE, type KeptPage } from './memory-wor
 const IDLE_MS = 30 * 60_000
 /** Over all roots, as counted here. The process grows by somewhat more than the count. */
 const MAX_BYTES = 180e6
-/** What a kept page takes beside its cut form: its link entry, its entries and its stamp. */
+/** One memory keeps no link index that takes it over this. */
+const ONE_BYTES = 100e6
+/** What a kept page takes beside its cut form and its links: its entries and its stamp. */
 const PAGE_EXTRA = 1500
+/** What a file that is no page takes: its name and its stamp. */
+const NO_PAGE_BYTES = 200
+/** One link as a page's entry keeps it, one edge and one unresolved link of the index. */
+const LINK_BYTES = 80
+const EDGE_BYTES = 80
+const UNRESOLVED_BYTES = 180
 /** The cut form of a page takes about this much for each byte of its file. */
 const CUT_GROWS = 1.45
 /**
  * A file changed this shortly before it was read is read again the next time: two writes so close
- * can leave the same times behind.
+ * can leave the same times behind. Some file systems keep them to two seconds.
  */
-const RACY_MS = 50
+const RACY_MS = 2000
 /** The longest stretch of reading before the process gets a turn. */
 const STRETCH_MS = 25
 
 export interface PageFile {
   page: string
   file: string
-  /** The page's content; null when it is gone or is no page. */
-  read: () => Promise<string | null>
+  /** The page's content; null when it is no page, undefined when it could not be read this time. */
+  read: () => Promise<string | null | undefined>
+  /** Told when the file cannot be looked at, and the file is left out. Unset: the load fails. */
+  unseen?: (err: unknown) => void
 }
 
 export interface CachedPage {
@@ -55,7 +66,18 @@ export interface KeptPages {
   /** Another number whenever a page was read, added or dropped. */
   version: number
   /** The link index last built over these pages; it is dropped with them. */
-  memo: { links?: { index: LinkIndex; version: number; globals?: string; seen?: string } }
+  memo: { links?: KeptLinks }
+}
+
+/** What is remembered of the last link index built over a memory's pages. */
+export interface KeptLinks {
+  version: number
+  globals?: string
+  /** The stamp of `links.json` once it was seen to hold this index. */
+  seen?: string
+  builtAt: string
+  /** Gone when the memory has no room for it: it is then built again for each query. */
+  index?: LinkIndex
 }
 
 interface Stamp {
@@ -68,30 +90,37 @@ interface Stamp {
 }
 
 interface Held {
-  page: CachedPage
+  /** Unset for a file that is no page. */
+  page?: CachedPage
   stamp: Stamp
   bytes: number
+  /** The part of `bytes` that the page's links take. */
+  links: number
 }
 
 interface Root {
   pages: Map<string, Held>
   /** The folders that searched this memory. */
   askers: Set<string>
+  /** Of the pages, and of them what their links take. */
   bytes: number
-  used: number
+  linkBytes: number
+  /** Of the kept link index. */
+  indexBytes: number
   version: number
   memo: KeptPages['memo']
   idle?: NodeJS.Timeout
 }
 
+/** By path, the one used longest ago first. */
 const roots = new Map<string, Root>()
 const locks = new Map<string, Promise<unknown>>()
-let limits = { idleMs: IDLE_MS, maxBytes: MAX_BYTES }
-let clock = 0
+const DEFAULTS = { idleMs: IDLE_MS, maxBytes: MAX_BYTES, oneBytes: ONE_BYTES }
+let limits = DEFAULTS
 
 /** Other limits, for a test or a measurement; with none, the app's. */
 export function configurePageCache(next: Partial<typeof limits> = {}): void {
-  limits = { idleMs: IDLE_MS, maxBytes: MAX_BYTES, ...next }
+  limits = { ...DEFAULTS, ...next }
 }
 
 function drop(key: string): void {
@@ -103,9 +132,19 @@ export function releasePageCache(): void {
   for (const key of [...roots.keys()]) drop(key)
 }
 
-/** What is kept: each root, its pages and its counted bytes. */
-export function pageCacheContents(): { root: string; pages: string[]; bytes: number }[] {
-  return [...roots].map(([root, { pages, bytes }]) => ({ root, pages: [...pages.keys()], bytes }))
+/** What is kept: each root, its pages, its counted bytes and whether its link index is kept. */
+export function pageCacheContents(): {
+  root: string
+  pages: string[]
+  bytes: number
+  links: boolean
+}[] {
+  return [...roots].map(([root, { pages, bytes, indexBytes, memo }]) => ({
+    root,
+    pages: [...pages].filter(([, held]) => held.page).map(([page]) => page),
+    bytes: bytes + indexBytes,
+    links: memo.links?.index !== undefined
+  }))
 }
 
 /**
@@ -123,29 +162,46 @@ export function dropStaleRoots(
   }
 }
 
-/** Drop the least recently used roots but `keep` until `more` bytes fit, as far as that goes. */
-function makeRoom(more: number, keep: Root): void {
-  for (;;) {
-    let total = more
-    for (const root of roots.values()) total += root.bytes
-    if (total <= limits.maxBytes) return
-    let oldest: [string, Root] | undefined
-    for (const each of roots) {
-      if (each[1] !== keep && each[1].bytes && (!oldest || each[1].used < oldest[1].used)) {
-        oldest = each
-      }
-    }
-    if (!oldest) return
-    drop(oldest[0])
+/**
+ * Drop the least recently used roots but `keep` until its `bytes` fit beside the others; false when
+ * they do not.
+ */
+function makeRoom(bytes: number, keep: Root): boolean {
+  let total = bytes
+  for (const root of roots.values()) if (root !== keep) total += root.bytes + root.indexBytes
+  for (const [key, root] of roots) {
+    if (total <= limits.maxBytes) break
+    if (root === keep || !root.bytes) continue
+    total -= root.bytes + root.indexBytes
+    drop(key)
   }
+  return total <= limits.maxBytes
 }
 
-/** Whether `bytes` more fit beside the other roots. */
-function fits(bytes: number, keep: Root): boolean {
-  makeRoom(bytes - keep.bytes, keep)
-  let total = bytes
-  for (const root of roots.values()) if (root !== keep) total += root.bytes
-  return total <= limits.maxBytes
+/** What the links of a page's entry take. */
+const entryBytes = (entry: PageEntry): number =>
+  entry.links.reduce((sum, link) => sum + LINK_BYTES + link.raw.length, entry.headings.length * 8)
+
+const indexSize = (index: LinkIndex): number =>
+  index.unresolved.reduce(
+    (sum, link) => sum + UNRESOLVED_BYTES + link.target.length + link.candidates.length * 8,
+    index.edges.length * EDGE_BYTES
+  )
+
+/**
+ * Remember the link index built over `kept`. It is not kept when there is no room for it, or when
+ * the links are what takes its memory over the limit for one.
+ */
+export function keepLinkIndex(kept: KeptPages, links: KeptLinks): void {
+  kept.memo.links = links
+  const root = [...roots.values()].find((each) => each.memo === kept.memo)
+  if (!root || !links.index) return
+  const size = indexSize(links.index)
+  const all = root.bytes + size
+  const linksAreWhy = all > limits.oneBytes && root.bytes - root.linkBytes <= limits.oneBytes
+  const fits = !linksAreWhy && makeRoom(all, root)
+  if (!fits) delete links.index
+  root.indexBytes = fits ? size : 0
 }
 
 /** A file's times and size; null when there is none. */
@@ -175,18 +231,15 @@ const same = (a: Stamp, b: Stamp): boolean =>
  */
 const ownStrings = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 
+export const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
 /** A turn for the process every {@link PAGES_PER_PAUSE} calls, or sooner when they are slow. */
 function pacer(): () => Promise<void> | void {
   let calls = 0
   let since = performance.now()
   return () => {
     if (++calls % PAGES_PER_PAUSE && performance.now() - since < STRETCH_MS) return
-    return new Promise((resolve) =>
-      setImmediate(() => {
-        since = performance.now()
-        resolve()
-      })
-    )
+    return turn().then(() => void (since = performance.now()))
   }
 }
 
@@ -205,19 +258,28 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
     drop(key)
     return { pages: [], version: 0, memo: {} }
   }
-  let root = roots.get(key)
-  if (!root) {
-    root = { pages: new Map(), askers: new Set(), bytes: 0, used: 0, version: 0, memo: {} }
-    roots.set(key, root)
+  const root: Root = roots.get(key) ?? {
+    pages: new Map(),
+    askers: new Set(),
+    bytes: 0,
+    linkBytes: 0,
+    indexBytes: 0,
+    version: 0,
+    memo: {}
   }
+  // Last in the map: the one used last.
+  roots.delete(key)
+  roots.set(key, root)
   if (asker) root.askers.add(asker)
-  root.used = ++clock
   clearTimeout(root.idle)
   try {
-    return await refresh(root, files)
-  } finally {
-    // Also after a read that failed: what was kept before still has to go when idle.
+    const kept = await refresh(root, files)
     release(key, root)
+    return kept
+  } catch (err) {
+    // What was kept may no longer be what the files hold, and nothing will look again.
+    if (roots.get(key) === root) drop(key)
+    throw err
   }
 }
 
@@ -228,43 +290,65 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
   const started = Date.now()
   const stamps: (Stamp | null)[] = []
   const unchanged: CachedPage[] = []
+  let still = 0
   let incoming = 0
-  for (const { page, file } of files) {
+  for (const { page, file, unseen } of files) {
     await pause()
-    const stamp = look(file)
+    let stamp: Stamp | null = null
+    try {
+      stamp = look(file)
+    } catch (err) {
+      if (!unseen) throw err
+      unseen(err)
+    }
     stamps.push(stamp)
     const held = root.pages.get(page)
-    if (stamp && held && same(held.stamp, stamp)) unchanged.push(held.page)
-    else if (stamp) incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
+    if (stamp && held && same(held.stamp, stamp)) {
+      still++
+      if (held.page) unchanged.push(held.page)
+    } else if (stamp) incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
   }
-  // The same pages as last time, all kept and unchanged: there is nothing to do over.
-  const asBefore = unchanged.length === files.length && files.length === root.pages.size
+  // The same files as last time, all kept and unchanged: there is nothing to do over.
+  const asBefore = still === files.length && files.length === root.pages.size
   if (asBefore && root.bytes <= limits.maxBytes) {
     return { pages: unchanged, version: root.version, memo: root.memo }
   }
-  makeRoom(incoming, root)
+  makeRoom(root.bytes + incoming, root)
 
   const next = new Map<string, Held>()
   const pages: CachedPage[] = []
   let bytes = 0
+  let linkBytes = 0
   let changed = false
+  const keep = (page: string, held: Held): boolean => {
+    if (!makeRoom(bytes + held.bytes, root)) return false
+    next.set(page, held)
+    bytes += held.bytes
+    linkBytes += held.links
+    root.bytes = Math.max(root.bytes, bytes)
+    return true
+  }
   for (let i = 0; i < files.length; i++) {
     const stamp = stamps[i]
     if (!stamp) continue
     const { page, read } = files[i]
     const held = root.pages.get(page)
     if (held && same(held.stamp, stamp)) {
-      pages.push(held.page)
-      if (fits(bytes + held.bytes, root)) {
-        next.set(page, held)
-        bytes += held.bytes
-      }
+      if (held.page) pages.push(held.page)
+      keep(page, held)
       continue
     }
     await pause()
     const content = await read()
-    if (content === null) continue
+    if (content === undefined) continue
     changed = true
+    // A file just changed is not trusted to show the next change in its times.
+    const trusted = stamp.ctimeMs < started - RACY_MS
+    const as = trusted ? stamp : { ...stamp, ctimeMs: NaN }
+    if (content === null) {
+      keep(page, { stamp: as, bytes: NO_PAGE_BYTES, links: 0 })
+      continue
+    }
     const { mtimeMs, size } = stamp
     const about = {
       page,
@@ -274,29 +358,28 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
         : {}),
       regular: stamp.regular
     }
+    const links = entryBytes(about.entry)
     // Over the limit for sure: it is not cut, only to be thrown away.
-    const kept = fits(bytes + PAGE_EXTRA, root) ? cutPage(content) : undefined
-    const cost = kept ? keptBytes(kept) + PAGE_EXTRA : 0
-    if (!kept || !fits(bytes + cost, root)) {
-      pages.push({ ...about, content })
-      continue
+    const cut = makeRoom(bytes + PAGE_EXTRA + links, root) ? cutPage(content) : undefined
+    if (cut) {
+      const cached = { ...about, kept: cut }
+      const cost = keptBytes(cut) + PAGE_EXTRA + links
+      if (keep(page, { page: cached, stamp: as, bytes: cost, links })) {
+        pages.push(cached)
+        continue
+      }
     }
-    const cached = { ...about, kept }
-    pages.push(cached)
-    // A file just changed is not trusted to show the next change in its times.
-    const trusted = stamp.ctimeMs < started - RACY_MS
-    next.set(page, {
-      page: cached,
-      stamp: trusted ? stamp : { ...stamp, ctimeMs: NaN },
-      bytes: cost
-    })
-    bytes += cost
-    root.bytes = Math.max(root.bytes, bytes)
+    pages.push({ ...about, content })
   }
 
-  if (changed || next.size !== root.pages.size) root.version++
+  if (changed || next.size !== root.pages.size) {
+    root.version++
+    delete root.memo.links
+    root.indexBytes = 0
+  }
   root.pages = next
   root.bytes = bytes
+  root.linkBytes = linkBytes
   return { pages, version: root.version, memo: root.memo }
 }
 
