@@ -68,8 +68,14 @@ interface Options {
   install?: 'ignored' | 'live'
   /** Events ai-memory loses between the hook and its store. */
   lose?: (hook: Hook) => boolean
-  /** The history is not imported. */
+  /** The history is not imported on its own. */
   noImport?: boolean
+  /** Only the first so many history transcripts are imported. */
+  imports?: number
+  /** `ai-memory backfill`, run by hand, takes nothing. */
+  emptyBackfill?: boolean
+  /** Reading a session back fails with this. */
+  failRead?: string
   /** Changes what `ai-memory status` says, `restarts` times after the first start. */
   status?: (report: Any, restarts: number) => void
   /** The answers of `memory_query` and of a session start hook, as text. */
@@ -93,6 +99,10 @@ function fakeDocker(options: Options = {}) {
   const rules = { allowlist: false, liveHooks: false }
   /** Human prompts of every transcript that was there before the first event. */
   const history = new Map<string, number>()
+  const transcripts = new Map<string, number>()
+  const take = (): void => {
+    for (const [id, prompts] of [...transcripts].slice(0, options.imports)) history.set(id, prompts)
+  }
   const links: string[] = []
   const restarts = (): number => reached.filter((r) => r === 'restart').length
   function observed(session: string, kind: string): number | undefined {
@@ -229,6 +239,7 @@ function fakeDocker(options: Options = {}) {
         }
         return ok(JSON.stringify(answer))
       }
+      if (hooks.length === 0 && !options.noImport) take()
       hooks.push({ event, cwd, env, argv: rest, payload })
       if (admits(payload.cwd) && !isCopy(env)) captured.push(hooks.at(-1)!)
       reached.push(`hook ${event} ${cwd}`)
@@ -249,6 +260,7 @@ function fakeDocker(options: Options = {}) {
       tools.push({ name, args: parsed, cwd })
       reached.push(`call ${name ?? '(list)'}`)
       if (name === 'memory_read_session_observations') {
+        if (options.failRead) return no(options.failRead)
         const total = observed(parsed.session_id, parsed.kinds[0])
         if (total === undefined) return no(`session ${parsed.session_id} not found`)
         return ok(JSON.stringify({ total, observations: [] }))
@@ -259,6 +271,10 @@ function fakeDocker(options: Options = {}) {
     reached.push(command)
     if (command === 'write-page') return ok()
     if (command === 'status') return ok(status())
+    if (command === 'backfill') {
+      if (!options.emptyBackfill) take()
+      return ok(JSON.stringify({ imported_sessions: history.size, skipped_non_empty: false }))
+    }
     if (command === 'install-hooks') {
       if (options.install === 'ignored') return ok()
       const file = tail.indexOf('--config-file')
@@ -314,7 +330,7 @@ function fakeDocker(options: Options = {}) {
           .split('\n')
           .map((line) => JSON.parse(line))
         const prompts = lines.filter((l) => l.origin?.kind === 'human').length
-        if (!options.noImport) history.set(name.split('/').at(-1)!.replace('.jsonl', ''), prompts)
+        transcripts.set(name.split('/').at(-1)!.replace('.jsonl', ''), prompts)
       }
       copies.push(names.filter(Boolean).map((n) => n.replace(/^\.\//, '')))
       for (const name of names.filter((n) => n.endsWith('/.ai-memory.toml'))) {
@@ -421,10 +437,10 @@ const PAGES = [
   { id: 'big', kind: 'concept', daysAgo: 30, title: 'big', body: 'x '.repeat(100_000) }
 ]
 
-async function adapterFor(fake: Fake, more: Record<string, unknown> = {}) {
+async function adapterFor(fake: Fake, more: Record<string, unknown> = {}, run: object = {}) {
   const workDir = tmp()
   const context = { workDir, codeDir: ROOT, log: () => {}, now: NOW, sessions: SESSIONS }
-  return create(context, depsFor(fake, more))
+  return create({ ...context, ...run }, depsFor(fake, more))
 }
 
 const removals = (fake: Fake): string[][] =>
@@ -1017,6 +1033,119 @@ describe('memory-bench-aimemory', () => {
     expect(JSON.parse(readFileSync(out, 'utf8')).notes).toEqual([
       expect.stringMatching(/`ai-memory lint` by hand/)
     ])
+  })
+
+  const OLDER = session('s-older', 60, [user('The walnut9 list'), assistant('Noted.')], {
+    history: true
+  })
+  const BY_HAND =
+    'history imported by its own backfill command, run by hand, because its automatic import ' +
+    'did not run'
+
+  /** The message a history ends with, or '' when it goes through. */
+  async function historyStop(options: Options, run: object = {}): Promise<string> {
+    const adapter = await adapterFor(fakeDocker(options), {}, run)
+    const said = await adapter.seedHistory([OLDER, OLD]).then(
+      () => '',
+      (err: Error) => err.message
+    )
+    await adapter.close()
+    return said
+  }
+
+  it('tells a lost race from a loss and from a read that failed', async () => {
+    // Our first session start is stored and none of the history is: the race, and what to run.
+    const race = await historyStop({ noImport: true })
+    expect(race).toMatch(/lost the race/)
+    expect(race).toMatch(/--history by-hand/)
+
+    // Part of the history, nothing at all, or nothing after the command run by hand: a loss.
+    const losses = [
+      await historyStop({ imports: 1 }),
+      await historyStop({ noImport: true, lose: (h) => h.event === 'session-start' }),
+      await historyStop({ noImport: true, emptyBackfill: true }, { history: 'by-hand' })
+    ]
+    for (const said of losses) {
+      expect(said).toMatch(/did not store all it was sent .*s-old|s-older/)
+      expect(said).not.toMatch(/race/)
+    }
+
+    const unread = await historyStop({ failRead: 'Error: the server is busy' })
+    expect(unread).toMatch(/could not read back .*the server is busy/)
+    expect(unread).not.toMatch(/race|did not store/)
+  })
+
+  it('imports the history by hand when asked, and says so', async () => {
+    const fake = fakeDocker({ noImport: true })
+    const adapter = await adapterFor(fake, {}, { history: 'by-hand' })
+    await adapter.seedHistory([OLD])
+    expect(fake.commands).toContain(`${APP} backfill --json`)
+    const started = fake.reached.indexOf(`hook session-start ${APP}`)
+    expect(fake.reached.indexOf('backfill')).toBeLessThan(started)
+    expect(adapter.notes).toContain(BY_HAND)
+    await adapter.close()
+
+    // On its own the adapter runs no import and says nothing of one.
+    const own = fakeDocker()
+    const plain = await adapterFor(own)
+    await plain.seedHistory([OLD])
+    expect(own.reached).not.toContain('backfill')
+    expect(plain.notes).not.toContain(BY_HAND)
+    await plain.close()
+
+    const out = join(tmp(), 'result.json')
+    await runSeed(fakeDocker({ noImport: true }), ['--history', 'by-hand', '--out', out])
+    expect(JSON.parse(readFileSync(out, 'utf8')).notes).toContain(BY_HAND)
+    await expect(runSeed(fakeDocker(), ['--history', 'twice'])).rejects.toThrow(/by-hand/)
+  })
+
+  it('ends every stop with the next step', async () => {
+    const through = async (options: Options, more: Record<string, unknown> = {}) => {
+      const adapter = await adapterFor(fakeDocker(options), more)
+      try {
+        await adapter.seedHistory([OLD])
+        await adapter.seedPages(PAGES)
+        await adapter.playSession(CLEAN)
+        await adapter.boot('startup')
+        await adapter.nextStart()
+        await adapter.search('alpha')
+        await adapter.seedPages([{ ...PAGES[3], expiresDaysAgo: 2 }])
+      } finally {
+        await adapter.close()
+      }
+    }
+    const fetching = (more: Record<string, unknown>) =>
+      fetchDownloads({ log: () => {} }, depsFor(fakeDocker(), { cacheDir: tmp(), ...more }))
+    const stops: [string, () => Promise<unknown>][] = [
+      ['open', () => through({ tamper: (i) => (i.HostConfig.Privileged = true) })],
+      ['remote', () => through({ host: 'tcp://10.0.0.1' })],
+      ['arm64', () => through({ server: 'linux/arm64' })],
+      ['pins', () => through({}, { pins: pinsFor('') })],
+      ['no model', () => through({}, { cacheDir: tmp() })],
+      ['other model', () => through({}, { cacheDir: cacheWith({ ...MODEL, 'config.json': 'x' }) })],
+      ['no image', () => through({ fail: (a) => a[0] === 'image' })],
+      ['other image', () => through({ repoDigests: ['other@sha256:00'] })],
+      ['docker', () => through({ fail: (a) => a[0] === 'create' })],
+      ['command', () => through({ fail: (a) => a.includes('write-page') })],
+      ['allowlist', () => through({ install: 'ignored' })],
+      ['race', () => through({ noImport: true })],
+      ['unread', () => through({ failRead: 'busy' })],
+      ['unsent', () => through({ unsent: '1\n' })],
+      ['embedder', () => through({ status: (s) => (s.providers.embedding.status = 'error') })],
+      ['vectors', () => through({ status: (s) => (s.derived.embedding_rows = 0) })],
+      ['start', () => through({ start: { stdout: 'no' } })],
+      ['search', () => through({ query: '{}' })],
+      ['too large', () => through({})],
+      ['removal', () => through({ fail: (a) => a[0] === 'rm' })],
+      ['download', () => fetching({ download: async () => Buffer.from('other') })]
+    ]
+    for (const [what, run] of stops) {
+      const said = await run().then(
+        () => 'did not stop',
+        (err: Error) => err.message
+      )
+      expect(said, what).toMatch(/\nNext: \S[^\n]+$/)
+    }
   })
 
   it('downloads the pinned image and model once, and keeps only a file that matches', async () => {
