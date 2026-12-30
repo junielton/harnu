@@ -687,6 +687,28 @@ describe('what grows a box and what does not', () => {
     expect(sizeOf(saved, 'n-k')).toEqual([60, 30])
   })
 
+  it.each(['', '   '])(
+    'a visit that only renames leaves the size, with the subtitle field opened over %j',
+    async (stored) => {
+      doc = withNode('n-k', { width: 60, height: 30, props: { subtitle: stored } })
+      const w = await mountPaneReady(ids(doc))
+      await settle()
+      await select(w, 'n-k')
+      await click(w, 'canvas-content-subtitle')
+      const field = (): ReturnType<typeof w.find> => w.find('[data-testid="diagram-rename-input"]')
+      await field().trigger('keydown', { key: 'Tab', shiftKey: true })
+      await settle()
+      await field().setValue('a much longer name than this small box can show')
+      await field().trigger('keydown', { key: 'Enter' })
+      await settle()
+
+      const saved = await saveAndRead(w)
+      expect(nodeOf(saved, 'n-k').label).toBe('a much longer name than this small box can show')
+      expect(sizeOf(saved, 'n-k')).toEqual([60, 30])
+      expect(nodeOf(saved, 'n-k').props).toEqual({ subtitle: stored })
+    }
+  )
+
   it.each(['Enter', 'Tab'])(
     'an empty subtitle the file holds is left alone by a visit that changes nothing: %s',
     async (leave) => {

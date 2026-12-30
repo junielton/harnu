@@ -328,7 +328,8 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     try {
       if (out.name) node.attr({ text: { text: held.name }, label: { text: held.name } })
       if (changedProps) node.setData(withProps(held.data, out.props), { overwrite: true })
-      if (held.openedSub && typeof out.props?.subtitle === 'string') {
+      const sub = out.props?.subtitle
+      if (held.openedSub && typeof sub === 'string' && sub.trim() !== '') {
         const size = node.getSize()
         const grown = grownBoxSize(contentOfNode(node, held.name, out.props), size)
         if (!ObjectExt.isEqual(grown, size)) node.resize(grown.width, grown.height)
