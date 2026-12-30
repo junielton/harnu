@@ -1148,6 +1148,23 @@ describe('what could not be looked at is not open', () => {
     expect(await memoryNotFollowed(p.memory, asker(), -1)).toMatchObject({ why: 'unknown' })
   })
 
+  it('a look lists each folder once and looks at no file of it', async () => {
+    const p = await project('walked')
+    for (let i = 0; i < 40; i++) await put(path.join(p.memory, 'pages', `page-${i}.md`), 'x\n')
+    const spies = [vi.spyOn(fs, 'lstat'), vi.spyOn(fs, 'stat'), vi.spyOn(fs, 'readlink')]
+    const listed = vi.spyOn(fs, 'readdir')
+
+    expect(await memoryNotFollowed(p.memory)).toBeNull()
+
+    const perFile = spies
+      .flatMap((spy) => spy.mock.calls as unknown[][])
+      .filter(([file]) => /page-\d+\.md$/.test(String(file)))
+    const folders = listed.mock.calls.map(([dir]) => String(dir))
+    for (const spy of [...spies, listed]) spy.mockRestore()
+    expect(perFile).toEqual([])
+    expect(folders.length).toBe(new Set(folders).size)
+  })
+
   it.skipIf(posixOnly)('git is asked once for all the links of a memory', async () => {
     const p = await project('many')
     await put(path.join(p.away, 'page.md'), 'MINE\n')
