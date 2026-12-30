@@ -484,19 +484,24 @@ describe('a port that another program took', () => {
     const peer = await bridge()
     const own = await answering((_req, res) => res.end('mine'))
     const theirs = { type: 'command', command: `curl -s http://127.0.0.1:${foreign[1]}/hook/a/b/c` }
-    const entries = [...foreign, peer].map(
-      (port) => buildHookConfig(port, '5b1f6c0e-8a1d-4f0b-9a3c-2d7e9f4b6a10').SessionStart[0]
-    )
+    // A Harnu from before the reply, running beside this one: it has no start line to lose.
+    const older = await answering((_req, res) => res.writeHead(404).end())
+    const token = '5b1f6c0e-8a1d-4f0b-9a3c-2d7e9f4b6a10'
+    const entries = [...foreign, peer].flatMap((port) => buildHookConfig(port, token).SessionStart)
+    const olderStop = buildHookConfig(older, token).Stop
     mkdirSync(join(settings, '..'), { recursive: true })
     writeFileSync(
       settings,
-      JSON.stringify({ hooks: { SessionStart: entries, Stop: [{ hooks: [theirs] }] } })
+      JSON.stringify({
+        hooks: { SessionStart: entries, Stop: [{ hooks: [theirs] }, ...olderStop] }
+      })
     )
     try {
       await registerHookBridge(() => null)
       const written = readFileSync(settings, 'utf8')
       for (const port of foreign) expect(written).not.toContain(`:${port}/hook/5b1f`)
       expect(written).toContain(`:${peer}/hook/5b1f`)
+      expect(written).toContain(`:${older}/hook/5b1f`)
       // A hook of yours that only looks like ours is kept while its program runs.
       expect(written).toContain(theirs.command)
       expect(written).not.toContain(`:${own}/`)
@@ -505,6 +510,26 @@ describe('a port that another program took', () => {
       rmSync(settings, { force: true })
     }
   }, 30_000)
+})
+
+describe('who the bridge says it is', () => {
+  const ask = (port: number, headers: Record<string, string>): Promise<[number, string]> =>
+    new Promise((done, reject) => {
+      request({ host: '127.0.0.1', port, path: '/harnu', headers }, (res) => {
+        let text = ''
+        res.on('data', (c) => (text += c))
+        res.on('end', () => done([res.statusCode ?? 0, text]))
+      })
+        .on('error', reject)
+        .end()
+    })
+
+  it('answers a fixed word, and only to a loopback caller that is no web page', async () => {
+    const port = await bridge()
+    expect(await ask(port, {})).toEqual([200, 'harnu-hook-bridge'])
+    for (const headers of [{ host: 'evil.example' }, { origin: 'https://evil.example' }])
+      expect((await ask(port, headers))[1]).not.toContain('harnu')
+  })
 })
 
 describe('claimStart', () => {
