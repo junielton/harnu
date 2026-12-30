@@ -137,7 +137,12 @@ function show(res: CaptureDefaultResult): void {
   if (res.ok) captureOn.value = res.enabled
   // Off after a failed erase, and nothing is captured while the file cannot be read.
   else if (res.code !== 'save-failed') captureOn.value = false
-  captureProblem.value = res.ok ? null : res
+  if (!res.ok) captureProblem.value = res
+  // An erase from before this pane was opened, or from a build, left text behind.
+  else {
+    captureProblem.value =
+      !res.enabled && res.eraseFailed ? { ok: false, code: 'erase-failed' } : null
+  }
 }
 
 async function loadCapture(): Promise<void> {
