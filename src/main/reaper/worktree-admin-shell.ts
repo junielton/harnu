@@ -7,6 +7,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { matchAdminDir } from './executor-core'
+import { readPlain } from '../plain-file'
 import { rawRm } from '../raw-fs'
 
 /**
@@ -46,7 +47,7 @@ export async function findAdminDir(
       () => false
     )
     try {
-      const written = (await fs.readFile(path.join(dir, 'gitdir'), 'utf8')).trim()
+      const written = (await readPlain(path.join(dir, 'gitdir'))).trim()
       const absolute = path.isAbsolute(written) ? written : path.resolve(dir, written)
       // `<worktree>/.git`: resolve the worktree part, which is the one that can be a symlink.
       const gitdir = `${await realOrGiven(path.dirname(absolute))}/.git`
