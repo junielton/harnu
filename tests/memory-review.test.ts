@@ -593,6 +593,19 @@ describe('when something cannot be read, or changes elsewhere', () => {
     expect(count(w)).toBe('')
   })
 
+  it('stops saying there is nothing once a later read of the lessons fails', async () => {
+    const w = await review()
+    expect(w.text()).toContain(en.memoryPane.review.nothing)
+
+    unreadableLessons()
+    onGlobal.forEach((cb) => cb())
+    await flushPromises()
+
+    expect(w.text()).toContain(en.memoryPane.global.unreadable)
+    expect(w.text()).not.toContain(en.memoryPane.review.nothing)
+    expect(w.find('[data-testid="memory-fold-shared"]').exists()).toBe(false)
+  })
+
   it('counts what changed while the pane shows another tab', async () => {
     const w = await pane()
     expect(count(w)).toBe('')
