@@ -1,0 +1,465 @@
+/**
+ * T545 F5: Harnu's MCP server for a session of another client, end to end without that client: the real
+ * control server over HTTP, the real `pty:create`, and a fake client that keeps what it was launched
+ * with. The credential is judged by using it, never by asking the code that made it.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { realTmpdir } from './helpers/tmp'
+
+const h = vi.hoisted(() => ({
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+  spawned: [] as Array<{ exit: (evt: { exitCode: number }) => void; env: Record<string, string> }>,
+  failSpawn: false,
+  userDataDir: ''
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: () => h.userDataDir,
+    getAppPath: () => h.userDataDir,
+    commandLine: { getSwitchValue: () => '' }
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (name: string, fn: (...args: unknown[]) => unknown) => void h.handlers.set(name, fn),
+    on: (name: string, fn: (...args: unknown[]) => void) => void h.listeners.set(name, fn)
+  }
+}))
+// A killed process stays until a test ends it: what must hold at once cannot lean on its exit.
+vi.mock('node-pty', () => ({
+  spawn: (_cmd: string, _args: string[], opts: { env: Record<string, string> }): unknown => {
+    if (h.failSpawn) throw new Error('posix_spawnp failed')
+    const fake = {
+      pid: 4000 + h.spawned.length,
+      env: opts.env,
+      exit: (_evt: { exitCode: number }): void => {},
+      onData: (): void => {},
+      onExit: (fn: (evt: { exitCode: number }) => void): void => void (fake.exit = fn),
+      write: (): void => {},
+      resize: (): void => {},
+      kill: (): void => {},
+      pause: (): void => {},
+      resume: (): void => {}
+    }
+    h.spawned.push(fake)
+    return fake
+  }
+}))
+vi.mock('../src/main/appimage-env', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loginPathOnce: async (): Promise<null> => null
+}))
+vi.mock('../src/main/claude-reader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scanFolders: async (): Promise<unknown[]> => []
+}))
+
+import type { AdapterContext, LaunchRequest } from '../src/shared/agent-adapter'
+import { registerFactoryForTests } from '../src/main/adapter-registry'
+import { resetAdapterRouterForTests, startAdapterRouter } from '../src/main/adapter-router'
+import {
+  loadExperimentalClients,
+  resetExperimentalClientsForTests
+} from '../src/main/experimental-clients'
+import { createServerPort, realServerPortDeps } from '../src/main/server-port'
+import { noteRunSpawnedSession } from '../src/main/automations/tick-sessions'
+import { clearAuditLog, getAuditLog } from '../src/main/mcp/audit-log'
+import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { closeMcpServer, registerMcpServer } from '../src/main/mcp/server'
+import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
+import {
+  createServerShapedAdapter,
+  SERVER_SHAPED_MANIFEST,
+  SERVER_SHAPED_PROVIDER_ID as P
+} from './fakes/server-shaped-adapter'
+
+const quiet = { info: () => {}, warn: () => {}, error: () => {} }
+const LEADER = '3f1c9a52-7d4e-4b8a-9c21-5e6a0b7d8f10'
+
+type Mcp = NonNullable<LaunchRequest['mcp']>
+
+const serverDeps = () => ({
+  bridge: { dispatch: async () => ({}) } as never,
+  confirm: createConfirmCore({
+    send: () => true,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    now: () => Date.now()
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('Harnu’s MCP server for another client', () => {
+  let dir: string
+  let repo: string
+  let pty: typeof import('../src/main/pty')
+  let port: ReturnType<typeof createServerPort>
+  let undo: () => void
+  let ctx: AdapterContext
+  let failLaunch = false
+  let main: Mcp
+  const asked: LaunchRequest[] = []
+  const clients: Client[] = []
+
+  const readMain = (): Mcp => {
+    const file = JSON.parse(readFileSync(join(h.userDataDir, 'harnu.mcp.json'), 'utf8')) as {
+      mcpServers: { harnu: Mcp }
+    }
+    return file.mcpServers.harnu
+  }
+
+  beforeAll(async () => {
+    h.userDataDir = mkdtempSync(join(realTmpdir(), 'mcp-ud-'))
+    dir = mkdtempSync(join(realTmpdir(), 'mcp-'))
+    repo = join(dir, 'main')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    pty = await import('../src/main/pty')
+    pty.registerPtyHandlers(() => ({ webContents: { send: (): void => {} } }) as never)
+    await registerMcpServer(() => null, serverDeps())
+    main = readMain()
+    await loadExperimentalClients(async () => [P], {})
+    port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
+    const base = createServerShapedAdapter({ dir })
+    const keep = (req: LaunchRequest): void => {
+      asked.push(req)
+      if (failLaunch) throw new Error('the handshake failed')
+    }
+    const adapter = {
+      ...base,
+      start: async (c: AdapterContext) => ((ctx = c), base.start(c)),
+      launch: async (req: LaunchRequest) => (keep(req), base.launch(req)),
+      resume: async (req: LaunchRequest & { nativeId: string }) => (keep(req), base.resume!(req))
+    }
+    undo = registerFactoryForTests(P, {
+      make: () => adapter,
+      defaults: { ...SERVER_SHAPED_MANIFEST, mcpRegistration: 'launch' }
+    })
+    await startAdapterRouter([P], {
+      dataDir: '',
+      log: quiet,
+      runFile: async () => ({ stdout: '', stderr: '' }),
+      servers: port
+    })
+  }, 30_000)
+  beforeEach(() => {
+    asked.splice(0)
+    clearAuditLog()
+  })
+  afterEach(async () => {
+    failLaunch = false
+    h.failSpawn = false
+    for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
+    for (const c of clients.splice(0)) await c.close().catch(() => {})
+  })
+  afterAll(async () => {
+    pty.stopHibernationSweep()
+    port.stopAllNow()
+    await closeMcpServer()
+    undo()
+    resetExperimentalClientsForTests()
+    resetAdapterRouterForTests()
+    for (const d of [dir, h.userDataDir]) rmSync(d, { recursive: true, force: true })
+  })
+
+  let rows = 0
+  /** Open a session the way the app does; what its client was launched with. */
+  async function open(over: Record<string, unknown> = {}, agent: Record<string, unknown> = {}) {
+    const row = (over.sessionKey as string) ?? `synthetic-${++rows}`
+    const id = (await h.handlers.get('pty:create')!(
+      {},
+      { cwd: repo, cols: 80, rows: 24, sessionKey: row, agent: { provider: P, ...agent }, ...over }
+    )) as string
+    const req = asked.at(-1)!
+    return { id, row, req, mcp: req.mcp as Mcp, process: h.spawned.at(-1)! }
+  }
+
+  async function connect(mcp: Mcp): Promise<Client> {
+    const c = new Client({ name: 'session-test', version: '0.0.0' })
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: mcp.headers } })
+    )
+    clients.push(c)
+    return c
+  }
+  const refused = async (p: Promise<unknown>): Promise<boolean> =>
+    p.then(
+      () => false,
+      () => true
+    )
+  /** Neither the open connection nor a new one gets an answer. */
+  async function expectOver(mcp: Mcp, c: Client): Promise<void> {
+    expect(await refused(c.listTools())).toBe(true)
+    expect(await refused(c.callTool({ name: 'get_fleet', arguments: {} }))).toBe(true)
+    expect(await refused(connect(mcp))).toBe(true)
+  }
+  const call = async (c: Client, name: string, args: Record<string, unknown>) => {
+    const res = (await c.callTool({ name, arguments: args })) as {
+      isError?: boolean
+      content: Array<{ text?: string }>
+    }
+    return { isError: res.isError === true, text: res.content[0]?.text ?? '' }
+  }
+
+  describe('a session the operator starts', () => {
+    it('gets the server with a token of its own, and every verb an ordinary session has', async () => {
+      const { req, mcp } = await open()
+      expect(mcp.name).toBe('harnu')
+      expect(mcp.url).toBe(main.url)
+      expect(mcp.headers.Authorization).toMatch(/^Bearer \S{32,}$/)
+      const names = async (m: Mcp): Promise<string[]> =>
+        (await (await connect(m)).listTools()).tools.map((t) => t.name)
+      expect(await names(mcp)).toEqual(await names(main))
+      expect(JSON.stringify(req)).not.toContain(main.headers.Authorization.slice('Bearer '.length))
+    })
+
+    it('two sessions have two tokens, and neither can use the other’s connection', async () => {
+      const a = await open()
+      const b = await open()
+      expect(a.mcp.headers.Authorization).not.toBe(b.mcp.headers.Authorization)
+      const post = (bearer: string, sid?: string) =>
+        fetch(a.mcp.url, {
+          method: 'POST',
+          headers: {
+            Authorization: bearer,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            ...(sid ? { 'mcp-session-id': sid } : {})
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            ...(sid
+              ? { method: 'tools/list' }
+              : {
+                  method: 'initialize',
+                  params: {
+                    protocolVersion: '2025-06-18',
+                    capabilities: {},
+                    clientInfo: { name: 't', version: '0' }
+                  }
+                })
+          })
+        })
+      const sid = (await post(a.mcp.headers.Authorization)).headers.get('mcp-session-id')!
+      expect((await post(a.mcp.headers.Authorization, sid)).status).toBe(200)
+      expect((await post(b.mcp.headers.Authorization, sid)).status).toBe(403)
+      expect((await post(main.headers.Authorization, sid)).status).toBe(403)
+    })
+
+    it('the token is in no file of Harnu and not in the terminal’s environment', async () => {
+      const { mcp, process } = await open()
+      const token = mcp.headers.Authorization.slice('Bearer '.length)
+      expect(JSON.stringify(process.env)).not.toContain(token)
+      const files = readdirSync(h.userDataDir, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
+      expect(files.length).toBeGreaterThan(0)
+      expect(files.filter((text) => text.includes(token))).toEqual([])
+    })
+  })
+
+  describe('the token ends with its session', () => {
+    type Opened = Awaited<ReturnType<typeof open>>
+    const ends: Array<[string, (s: Opened) => void]> = [
+      [
+        'its row is closed, before its process is gone',
+        (s) => h.listeners.get('pty:destroy')!({}, s.id)
+      ],
+      ['its terminal quits', (s) => s.process.exit({ exitCode: 0 })],
+      ['its terminal crashes', (s) => s.process.exit({ exitCode: 139 })],
+      ['it is parked', (s) => void h.handlers.get('pty:park')!({}, s.row)],
+      [
+        'it loses its server',
+        (s) =>
+          ctx.emit({
+            ref: { harnuSessionId: s.row },
+            at: Date.now(),
+            type: 'provider.error',
+            kind: 'disconnected'
+          })
+      ],
+      ['Harnu quits', () => pty.killAllPtys()]
+    ]
+    it.each(ends)('when %s, also on an open connection', async (_, end) => {
+      const session = await open()
+      const c = await connect(session.mcp)
+      expect((await c.listTools()).tools.length).toBeGreaterThan(0)
+      end(session)
+      await expectOver(session.mcp, c)
+    })
+
+    it('another session’s token goes on', async () => {
+      const [a, b] = [await open(), await open()]
+      const c = await connect(b.mcp)
+      h.listeners.get('pty:destroy')!({}, a.id)
+      expect((await c.listTools()).tools.length).toBeGreaterThan(0)
+    })
+
+    it('a launch that fails leaves no token behind, whether its client or its terminal fails', async () => {
+      failLaunch = true
+      expect(await refused(open())).toBe(true)
+      failLaunch = false
+      h.failSpawn = true
+      expect(await refused(open())).toBe(true)
+      expect(asked).toHaveLength(2)
+      for (const { mcp } of asked) expect(await refused(connect(mcp as Mcp))).toBe(true)
+    })
+
+    it('opened again, the session gets a new token and the old one stays refused', async () => {
+      const first = await open()
+      const c = await connect(first.mcp)
+      first.process.exit({ exitCode: 0 })
+      const again = await open({ sessionKey: first.row }, { resumeNativeId: 'n-1' })
+      expect(again.mcp.headers.Authorization).not.toBe(first.mcp.headers.Authorization)
+      expect((await (await connect(again.mcp)).listTools()).tools.length).toBeGreaterThan(0)
+      await expectOver(first.mcp, c)
+    })
+
+    it('opened again before its old process is gone, its new token outlives that process', async () => {
+      const first = await open()
+      h.listeners.get('pty:destroy')!({}, first.id)
+      const again = await open({ sessionKey: first.row }, { resumeNativeId: 'n-1' })
+      first.process.exit({ exitCode: 0 })
+      expect((await (await connect(again.mcp)).listTools()).tools.length).toBeGreaterThan(0)
+      expect(await refused(connect(first.mcp))).toBe(true)
+    })
+
+    it('a request that is still arriving when the session ends does nothing', async () => {
+      const { mcp, id } = await open()
+      const c = await connect(mcp)
+      const sent = call(c, 'mission_list', { folder: repo })
+      h.listeners.get('pty:destroy')!({}, id)
+      expect(await refused(sent)).toBe(true)
+      expect(getAuditLog()).toEqual([])
+    })
+  })
+
+  describe('who gets none', () => {
+    it.each([
+      ['a session an agent starts', { spawnedBy: 'agent' }],
+      ['an agent-controlled one', { agentControlled: true }],
+      ['a read-only one', { readOnly: true }]
+    ])('%s', async (_, over) => {
+      expect(await open(over)).not.toHaveProperty('req.mcp')
+    })
+
+    it('a session an automation’s run started, by whichever id it is opened again', async () => {
+      await noteRunSpawnedSession('synthetic-of-a-run')
+      await noteRunSpawnedSession(`${P}:n-of-a-run`)
+      const byRow = await open({ sessionKey: 'synthetic-of-a-run' })
+      const byId = await open({}, { resumeNativeId: 'n-of-a-run' })
+      expect(byRow.req).not.toHaveProperty('mcp')
+      expect(byId.req).not.toHaveProperty('mcp')
+    })
+
+    it('one in a blocked folder, below it, or behind a link to it; each opening is judged again', async () => {
+      const blocked = join(dir, 'blocked')
+      mkdirSync(join(blocked, 'sub'), { recursive: true })
+      symlinkSync(blocked, join(dir, 'link'))
+      await addUserProject({ path: blocked, addedAt: new Date().toISOString() } as never)
+      const gets = async (cwd: string): Promise<boolean> =>
+        (await open({ cwd }, { resumeNativeId: `n-${++rows}` })).req.mcp !== undefined
+      expect(await gets(blocked)).toBe(true)
+      await setUserProjectAgentDenied(blocked, true)
+      for (const cwd of [blocked, join(blocked, 'sub'), join(dir, 'link')]) {
+        expect(await gets(cwd), cwd).toBe(false)
+      }
+      expect(await gets(repo)).toBe(true)
+      await setUserProjectAgentDenied(blocked, false)
+      expect(await gets(blocked)).toBe(true)
+    })
+
+    it.each([
+      ['auto-register is off', 'mcp:autoRegister:set'],
+      ['the control server is off', 'mcp:setEnabled']
+    ])('while %s the session starts without it', async (_, channel) => {
+      await h.handlers.get(channel)!({}, false)
+      try {
+        const { req, process } = await open()
+        expect(req).not.toHaveProperty('mcp')
+        expect(process).toBeDefined()
+      } finally {
+        await h.handlers.get(channel)!({}, true)
+      }
+      expect((await open()).req.mcp).toBeDefined()
+    })
+  })
+
+  describe('what is recorded', () => {
+    const missions = (root: string): string => join(root, '.harnu', 'missions-v4')
+    const plan = {
+      title: 'Export the report',
+      doneWhen: 'The CSV export is merged and a spreadsheet opens it',
+      steps: [
+        { title: 'Add the CSV exporter', criteria: [{ text: 'The exporter writes valid CSV' }] }
+      ]
+    }
+
+    it('its calls carry its id in the audit log; an ordinary client’s records stay as they are', async () => {
+      const session = await open({}, { resumeNativeId: 'n-audit' })
+      await call(await connect(session.mcp), 'mission_list', { folder: repo })
+      const mine = getAuditLog()
+      expect(mine.length).toBeGreaterThan(0)
+      expect(mine.map((r) => (r as { session?: string }).session)).toEqual(
+        mine.map(() => `${P}:n-audit`)
+      )
+      clearAuditLog()
+      await call(await connect(main), 'mission_list', { folder: repo })
+      expect(getAuditLog().length).toBeGreaterThan(0)
+      for (const r of getAuditLog()) expect(Object.keys(r)).not.toContain('session')
+    })
+
+    it.each([
+      ['another session’s id', { sessionId: LEADER }],
+      ['none', {}]
+    ])('a mission it creates is led by it, when the call names %s', async (_, named) => {
+      const root = mkdtempSync(join(dir, 'lead-'))
+      mkdirSync(join(root, '.git'))
+      const session = await open({}, { resumeNativeId: 'n-lead' })
+      const made = await call(await connect(session.mcp), 'mission_create', {
+        folder: root,
+        ...plan,
+        ...named
+      })
+      expect(made.isError, made.text).toBe(false)
+      const [file] = readdirSync(missions(root)).filter((f) => f.endsWith('.md'))
+      const text = readFileSync(join(missions(root), file), 'utf8')
+      expect(text).toContain(`${P}:n-lead`)
+      expect(text).not.toContain(LEADER)
+    })
+
+    it.each(['get_session', 'message_session', 'orchestrator_arm', 'orchestrator_disarm'])(
+      'the session %s is asked about stays the one it names',
+      async (verb) => {
+        const session = await open()
+        const args = { sessionId: LEADER, ...(verb === 'message_session' ? { message: 'hi' } : {}) }
+        const mine = await call(await connect(session.mcp), verb, args)
+        expect(mine).toEqual(await call(await connect(main), verb, args))
+      }
+    )
+  })
+
+  it('after Harnu starts again, a token of before is refused and the main one still works', async () => {
+    const { mcp } = await open()
+    await connect(mcp)
+    await closeMcpServer()
+    vi.resetModules()
+    const next = await import('../src/main/mcp/server')
+    await next.registerMcpServer(() => null, serverDeps())
+    try {
+      const { url } = readMain()
+      expect(readMain().headers).toEqual(main.headers)
+      expect((await (await connect(readMain())).listTools()).tools.length).toBeGreaterThan(0)
+      expect(await refused(connect({ ...mcp, url }))).toBe(true)
+    } finally {
+      await next.closeMcpServer()
+    }
+  })
+})
