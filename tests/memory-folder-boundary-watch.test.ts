@@ -1,0 +1,228 @@
+/**
+ * The memory stays inside its project; a tracked link is not followed (BUG-394): the two
+ * watchers that hold a board's folder while they run.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: (): string => '', getAppPath: (): string => '' },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+vi.mock('node-pty', () => ({ spawn: (): unknown => ({}) }))
+
+import { createRoadmapWatcher } from '../src/main/roadmap-watcher'
+import { realEventSourceDeps } from '../src/main/automations/event-sources-wiring'
+import { realTmpdir } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
+
+const posixOnly = process.platform === 'win32'
+const OUTSIDE = 'OUTSIDE-TITLE'
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+const card = (id: string, title: string, status = 'ready'): string =>
+  `---\nid: ${id}\ntitle: ${title}\nstatus: ${status}\n---\nBody.\n`
+
+let root: string
+let repo: string
+let memory: string
+let board: string
+/** A folder outside the project that holds a board of its own. */
+let outside: string
+const stops: (() => void)[] = []
+
+function git(env: NodeJS.ProcessEnv, ...args: string[]): void {
+  execFileSync('git', ['-C', repo, ...args], {
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@example.test',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@example.test',
+      ...env
+    }
+  })
+}
+
+async function put(file: string, text: string): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, text)
+}
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-boundary-watch-'))
+  repo = path.join(root, 'repo')
+  memory = path.join(repo, '.harnu', 'memory')
+  board = path.join(memory, 'roadmap')
+  outside = path.join(root, 'outside')
+  await put(path.join(repo, 'README.md'), 'x\n')
+  git({}, 'init', '-q', '-b', 'main')
+  git({}, 'add', 'README.md')
+  git({}, 'commit', '-qm', 'start')
+  await put(path.join(outside, 'roadmap', 'bug-9-x.md'), card('BUG-9', OUTSIDE))
+})
+afterEach(async () => {
+  for (const stop of stops.splice(0)) stop()
+  await sleep(100)
+  await fs.rm(root, { recursive: true, force: true })
+})
+
+/** A card of the board replaced by a link out, added to the project. */
+async function trackedCard(name: string): Promise<void> {
+  await fs.mkdir(board, { recursive: true })
+  await fs.symlink(path.join(outside, 'roadmap', 'bug-9-x.md'), path.join(board, name))
+  git({}, 'add', '-f', path.posix.join('.harnu/memory/roadmap', name))
+}
+
+/** The whole memory replaced by a link to a folder outside, added to the project. */
+async function trackedFolder(): Promise<void> {
+  await fs.mkdir(path.dirname(memory), { recursive: true })
+  await fs.rm(memory, { recursive: true, force: true })
+  await fs.symlink(outside, memory)
+  git({}, 'add', '-f', '.harnu/memory')
+}
+
+interface Sent {
+  channel: string
+  payload: { closed?: { why: string } | null; cards?: { id: string }[]; card?: { id: string } }
+}
+
+/** The open board: what it was seeded with and everything it was sent since. */
+async function openBoard(): Promise<{ seed: unknown; sent: Sent[] }> {
+  const sent: Sent[] = []
+  const watcher = createRoadmapWatcher((channel, payload) =>
+    sent.push({ channel, payload: payload as Sent['payload'] })
+  )
+  stops.push(() => void watcher.close())
+  const seed = await watcher.retarget(board, memory)
+  await sleep(300)
+  return { seed, sent }
+}
+
+const closedSent = (sent: Sent[]): (string | null)[] =>
+  sent.filter((s) => s.channel === 'roadmap:memory').map((s) => s.payload.closed?.why ?? null)
+
+describe('a board that is open when a link arrives', () => {
+  it.skipIf(posixOnly).each(['a card', 'the whole memory'])(
+    'as %s: nothing from outside is carried, and it closes and opens again by itself',
+    async (what) => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      const { sent } = await openBoard()
+
+      if (what === 'a card') await trackedCard('bug-9-x.md')
+      else await trackedFolder()
+
+      await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked']), { timeout: 8_000 })
+      await sleep(500)
+      expect(JSON.stringify(sent)).not.toContain(OUTSIDE)
+
+      if (what === 'a card') await fs.rm(path.join(board, 'bug-9-x.md'))
+      else {
+        await fs.rm(memory)
+        await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      }
+
+      await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked', null]), {
+        timeout: 8_000
+      })
+      const reopened = sent.filter((s) => s.channel === 'roadmap:memory').at(-1)!
+      expect(reopened.payload.cards?.map((c) => c.id)).toEqual(['BUG-1'])
+      // And it watches again.
+      await put(path.join(board, 'bug-2-b.md'), card('BUG-2', 'Second'))
+      await vi.waitFor(() => expect(JSON.stringify(sent)).toContain('BUG-2'), { timeout: 8_000 })
+    },
+    30_000
+  )
+
+  it.skipIf(posixOnly)(
+    'a running git command is waited for before anything is read',
+    async () => {
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      const { sent } = await openBoard()
+      const index = path.join(repo, '.git', 'index')
+      // A git command that has not finished.
+      await fs.copyFile(index, `${index}.lock`)
+      await fs.symlink(path.join(outside, 'roadmap', 'bug-9-x.md'), path.join(board, 'bug-9-x.md'))
+      await sleep(800)
+      git({ GIT_INDEX_FILE: `${index}.lock` }, 'add', '-f', '.harnu/memory/roadmap/bug-9-x.md')
+      await fs.rename(`${index}.lock`, index)
+
+      await vi.waitFor(() => expect(closedSent(sent)).toEqual(['tracked']), { timeout: 8_000 })
+      expect(JSON.stringify(sent)).not.toContain(OUTSIDE)
+    },
+    30_000
+  )
+
+  it.skipIf(posixOnly)(
+    'a board opened on a closed memory opens by itself when the link is gone',
+    async () => {
+      await trackedFolder()
+      const { seed, sent } = await openBoard()
+      expect(seed).toEqual([])
+
+      await fs.rm(memory)
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+
+      await vi.waitFor(() => expect(closedSent(sent).at(-1)).toBeNull(), { timeout: 8_000 })
+    },
+    30_000
+  )
+})
+
+/** What the automation card source saw. */
+function watchCards(): string[] {
+  const got: string[] = []
+  stops.push(
+    realEventSourceDeps.watchCards(repo, {
+      seed: (cards) => got.push(...cards.map((c) => `seed:${c.id}:${c.status}`)),
+      card: (c) => got.push(`card:${c.id}:${c.status}`)
+    })
+  )
+  return got
+}
+
+describe('the automation card source', () => {
+  it.skipIf(posixOnly).each(['a card', 'the whole memory', 'the first memory'])(
+    'reads nothing from outside when a link arrives as %s',
+    async (what) => {
+      if (what !== 'the first memory') {
+        await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+      }
+      const got = watchCards()
+      await sleep(900)
+
+      if (what === 'a card') await trackedCard('bug-9-x.md')
+      else await trackedFolder()
+      await sleep(3_000)
+
+      expect(got.join(' ')).not.toContain('BUG-9')
+    },
+    30_000
+  )
+
+  it.skipIf(posixOnly)(
+    'starting on a closed memory, it begins once the link is gone',
+    async () => {
+      await trackedFolder()
+      const got = watchCards()
+      await sleep(900)
+      expect(got).toEqual([])
+
+      await fs.rm(memory)
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine'))
+
+      await vi.waitFor(() => expect(got).toContain('seed:BUG-1:ready'), { timeout: 8_000 })
+      await sleep(500)
+      await put(path.join(board, 'bug-1-a.md'), card('BUG-1', 'Mine', 'done'))
+      await vi.waitFor(() => expect(got).toContain('card:BUG-1:done'), { timeout: 8_000 })
+    },
+    30_000
+  )
+})
