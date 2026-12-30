@@ -1,0 +1,15 @@
+# Words a reworded question may share with its gold. Only words of 4 letters or more matter;
+# case and accents are folded. Lines starting with # are comments.
+# English
+about above after again against also because been before being below between both cannot could
+does doing done down during each even ever every from further have having here into just like made
+make many more most much must need once only other over same shall should some still such than that
+their theirs them then there these they this those through under until upon very want were what
+when where whether which while whom whose will with within without would your yours
+# Portuguese
+agora ainda antes aquela aquele aquilo assim cada como deles delas depois desde dessa desse desta
+deste deve devem devemos elas eles entao entre essa essas esse esses esta estao estas estava este
+estes feita feito fazer foram isso isto mais menos mesma mesmo muita muitas muito muitos nessa
+nesse nesta neste nossa nosso numa nunca onde outra outras outro outros para pela pelas pelo pelos
+pode podem podemos porque pouco precisa quais qual quando quem quero sempre sendo sera seria seus
+suas sobre tambem temos tinha toda todas todo todos tudo voce voces dele dela
