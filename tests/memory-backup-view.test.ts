@@ -179,6 +179,7 @@ describe('the foot of the history', () => {
     api.memoryBackupLoad.mockResolvedValue({ ok: true, canceled: true })
     await history()
     await press(act('save'))
+    expect(said()).toBe('')
     await press(act('load'))
     expect(said()).toBe('')
   })
