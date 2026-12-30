@@ -5,7 +5,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  renameSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
@@ -50,6 +58,7 @@ import {
   LONG_IDLE_MS,
   type DigestEngineDeps
 } from '../src/main/mcp/digest-engine'
+import { createCommandLog } from '../src/main/mcp/command-log'
 import { emptyFacts } from '../src/main/mcp/digest-transcript'
 import { buildMemoryWrite, memoryDirFor } from '../src/main/mcp/memory-core'
 import { createHandoffWriter } from '../src/main/memory-handoff'
@@ -626,6 +635,86 @@ describe('the default turned off', () => {
     await newIndex().refresh()
     for (const [word] of on) expect([word, holds(word)]).toEqual([word, ALL])
     expect(holds('walrus')).toEqual(NONE)
+  })
+
+  it('keeps the rows of a folder that is gone from the disk while its own value or its main checkout is on', async () => {
+    const volume = join(tmp, 'volume')
+    mkdirSync(volume)
+    const main = makeRepo('volume/example-api')
+    const beside = addWorktree(main, 'card-eight', true)
+    const bare = makeRepo('volume/portal')
+    const own = addWorktree(bare, 'card-nine')
+    await setSessionDigests(main, true)
+    await setSessionDigests(own, true)
+    const made = [session(main, 'ibex'), session(beside, 'okapi'), session(own, 'civet')]
+    session(bare, 'walrus')
+    const index = newIndex()
+    await index.refresh()
+    remove(...made)
+    await index.refresh()
+    // The disk that held the repositories is not mounted, and the worktree beside them is gone.
+    renameSync(volume, `${volume}-unplugged`)
+    rmSync(beside, { recursive: true, force: true })
+    await setCaptureByDefault(false)
+    await newIndex().eraseRefused()
+    for (const word of ['ibex', 'okapi', 'civet']) expect([word, holds(word)]).toEqual([word, ALL])
+    expect(holds('walrus')).toEqual(NONE)
+  })
+
+  // The erase answers for a folder when it writes, not when it first looked.
+  it('takes nothing from a folder turned on while it runs', async () => {
+    const late = makeRepo('portal')
+    const other = makeRepo('api-gateway')
+    const made = [session(late, 'walrus'), session(other, 'narwhal')]
+    const index = newIndex()
+    await index.refresh()
+    remove(...made)
+    await index.refresh()
+    await setCaptureByDefault(false)
+    let turned = false
+    await newIndex({
+      refusal: async (source) => {
+        const answer = await digestRefusal(source)
+        // Told no, then turned on: its session is active after the moment recorded.
+        if (!turned && source.folder === late) {
+          turned = true
+          await setSessionDigests(late, true, T0 - 86_400_000)
+        }
+        return answer
+      }
+    }).eraseRefused()
+    expect(turned).toBe(true)
+    expect(holds('walrus')).toEqual(ALL)
+    expect(holds('narwhal')).toEqual(NONE)
+  })
+
+  it('takes no command of a folder turned on while the command log is being erased', async () => {
+    const late = makeRepo('portal')
+    session(late, 'walrus')
+    await newIndex().refresh()
+    await setCaptureByDefault(false)
+    let turned = false
+    const ask = (folder: string, ownerRepo: string, lastAt: string | null) =>
+      digestRefusal({ folder, ownerRepo, lastAt })
+    await createCommandLog({
+      dir: logDir,
+      refusal: ask,
+      refusalOf: async (folder, ownerRepo, lastAt) => {
+        const answer = await ask(folder, ownerRepo, lastAt)
+        if (!turned) {
+          turned = true
+          await setSessionDigests(late, true, T0 - 86_400_000)
+        }
+        return answer
+      },
+      switchStamp: sessionDigestsStamp,
+      locked: async (_hash, work) => work(),
+      markOf: async (_path, offset) => String(offset),
+      pause: async () => undefined,
+      closed: () => false
+    }).build(late, new Map())
+    expect(turned).toBe(true)
+    expect(kept(logDir())).toContain('walrus printed')
   })
 
   it('keeps what came from a folder that is on when the session is now listed in one that is not', async () => {
