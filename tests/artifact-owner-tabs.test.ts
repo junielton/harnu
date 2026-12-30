@@ -365,6 +365,8 @@ beforeEach(async () => {
   // The repo keeps its files; walks of an earlier test must not be "live" for this one.
   await fs.rm(path.join(h.repo, '.harnu'), { recursive: true, force: true })
   for (const p of browserRegistry.list()) browserRegistry.remove(p.paneId)
+  // And no terminal of an earlier test counts against the folder's cap.
+  for (const t of terminalRegistry.list()) terminalRegistry.forget(t.terminalId)
   await bootRenderer()
 })
 
@@ -415,6 +417,28 @@ describe('owner of each kind of tab', () => {
 
     expect(tabOfKind('file', 'run.md').ownerSessionId).toBe(run)
     expect(tabOfKind('terminal').ownerSessionId).toBe(run)
+  })
+
+  it('an automation run owns every kind it opens: image, canvas, page and walk too', async () => {
+    const run = randomUUID()
+    const config = await writeScopedMcpConfig({
+      role: 'run',
+      automationId: 'auto-1',
+      folder: h.repo,
+      sessionId: run
+    })
+    await openEachKind(await connectAs(await bearerIn(config!)))
+    await settle()
+
+    const tabs = tabsOf()
+    expect(tabs.map((t) => t.kind).sort()).toEqual([...KINDS, 'file'].sort())
+    for (const tab of tabs) {
+      expect(tab.ownerSessionId, `${tab.kind} ${tab.target ?? ''}`).toBe(run)
+    }
+    expect(browserRegistry.list().map((p) => p.ownerSessionId)).toEqual([run])
+    const { store } = walkServiceFor(h.repo)
+    const walk = (await store.listWalks())[0]
+    expect((await store.listRuns(walk.walkId)).map((r) => r.ownerSessionId)).toEqual([run])
   })
 
   it('a proven opener wins over a declared id', async () => {
