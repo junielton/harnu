@@ -151,7 +151,8 @@ describe('a value like a key beside the name of a setting', () => {
     "env('AUTH_HEADER', 'x-harness-auth')",
     `const c = ${env}.AUTH_COOKIE || 'harnu_session'`,
     `const u = ${env}.AUTH_URL || 'http://localhost:4000'`,
-    "const t = cfg.token_uri ?? '/v2/token1'"
+    "const t = cfg.token_uri ?? '/v2/token1'",
+    `const u = ${env}.AUTH_URL || 'localhost:4000'`
   ])('a plain one stays: %j', (line) => {
     keeps(line)
     expect(findSecret(line)).toBeNull()
@@ -160,7 +161,7 @@ describe('a value like a key beside the name of a setting', () => {
 
 describe('faults that changed an answer and no test saw', () => {
   it('reads more than eight arguments', () => {
-    hides(`curl -sS -o a.bin -H 'A: 1' -H 'B: 2' --retry 3 -L -u bob:${V} https://${HOST}/`)
+    hides(`zip -r -9 -q -x a -x b -x c -x d -P ${V} out.zip`)
   })
 
   it('skips the word of sudo -u and sudo -p', () => {
@@ -173,7 +174,7 @@ describe('faults that changed an answer and no test saw', () => {
   })
 
   it('holds a substitution in one word', () => {
-    hides(`curl -o $(ls -t out | head -1) -u bob:${V} https://${HOST}/`)
+    hides(`zip -r $(ls -t out | head -1).zip . -P ${V}`)
   })
 
   it('keeps an escaped blank inside its word', () => {
@@ -196,5 +197,12 @@ describe('faults that changed an answer and no test saw', () => {
 
   it('finds default= on the next line', () => {
     hides(`os.getenv("API_KEY",\n  default="${V}")`)
+  })
+})
+
+describe('a backtick after a flag', () => {
+  it('is a substitution only when a command starts in it', () => {
+    hides(`mysql -u app -p\`, ${V} \``)
+    keeps('mysql -u app -p`pass show db` shop')
   })
 })

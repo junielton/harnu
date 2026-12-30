@@ -413,7 +413,8 @@ function isNoPassword(
 ): boolean {
   if (FORMAT.test(value)) return true
   if (quote?.endsWith("'")) return false
-  if (quote?.endsWith('`')) return true
+  // A backtick before anything but a command is the close of a stretch of prose.
+  if (quote?.endsWith('`')) return /^[\w$(]/.test(value)
   let word = value.replace(/["']+$/, '')
   // A substitution holds blanks, where the rule's value stopped.
   if (!quote && /^(?:\$\(|`)/.test(word)) {
@@ -981,7 +982,11 @@ const toolPasswords: Rule = function* (text) {
       const words = [tool, ...args.map((a) => a.value)]
       if (command.here && readsPassword(words, command.here.value)) values.push(command.here)
       values.push(pipedValue(text, tool, command))
-      for (const value of values) if (value && isWritten(value.value)) found.push(value)
+      for (const value of values) {
+        // A command between backticks is where the password comes from.
+        const run = value && text[value.from - 1] === '`' && /^[\w$]\S*\s/.test(value.value)
+        if (value && !run && isWritten(value.value)) found.push(value)
+      }
     }
   }
   let last = 0
