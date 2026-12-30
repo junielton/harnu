@@ -62,6 +62,23 @@ export const isDiskFull = (err: unknown): boolean =>
     err instanceof Error ? `${(err as NodeJS.ErrnoException).code} ${err.message}` : String(err)
   )
 
+/** Bytes free on the disk `at` is on, or would be; null where the system does not say. */
+async function freeAt(at: string): Promise<number | null> {
+  try {
+    const disk = await fs.statfs(at)
+    return disk.blocks > 0 ? disk.bavail * disk.bsize : null
+  } catch (err) {
+    const up = path.dirname(at)
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || up === at) return null
+    return freeAt(up)
+  }
+}
+
+export async function hasRoom(at: string, bytes: number): Promise<boolean> {
+  const free = await freeAt(at)
+  return free === null || free >= bytes
+}
+
 /** The history's lock, in this Harnu's turn. Null while another one is at work. */
 function locked<T>(gitDir: string, run: () => Promise<T>): Promise<T | 'busy'> {
   return inHistoryQueue(gitDir, async () => {
@@ -227,8 +244,11 @@ export async function openBundle(
     const entries = listed.map((line) => {
       const tab = line.indexOf('\t')
       const [mode, , oid, size] = line.slice(0, tab).split(/ +/)
-      return { path: line.slice(tab + 1), mode, oid, size: Number(size) }
+      // What is no file has no size: it is refused by its mode.
+      return { path: line.slice(tab + 1), mode, oid, size: Number(size) || 0 }
     })
+    // A blob counts each time a page names it: that is what would be written.
+    if (entries.reduce((sum, e) => sum + e.size, 0) > MAX_BUNDLE_BYTES) return 'too-big'
     return { gitDir, tip, format: header.format, ...meta, entries, close }
   }
   try {
