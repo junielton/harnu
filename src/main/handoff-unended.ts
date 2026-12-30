@@ -329,7 +329,10 @@ export async function unendedRecap({
       file,
       until,
       async (last) =>
-        last.at > since && !last.entrypoint.startsWith('sdk-') && (await samePlace(cwd, last))
+        last.at > since &&
+        // A headless run, an IDE or an app may run without appearing in the CLI's registry.
+        (last.entrypoint || 'cli') === 'cli' &&
+        (await samePlace(cwd, last))
     )
     if (tail) return render(id, tail, handoffAt)
   }

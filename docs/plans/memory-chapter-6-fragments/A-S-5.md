@@ -19,6 +19,6 @@ reply, up to ten edited files and its last command with how it ended. It goes to
 model provider, like the handoff. The folder's handoff switch turns it off too.
 
 Harnu gives none when it cannot be sure. It looks only at sessions it saw start, from the last seven
-days, started in this folder or one above it, and only when the CLI's list of running sessions can be
+days, started in a terminal in this folder or one above it, and only when the CLI's list of running sessions can be
 read. With Harnu's per-session hooks off, a session you closed normally can still be recapped if the
 CLI left no closing line.
