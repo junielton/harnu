@@ -5,6 +5,7 @@ import type {
   RestoreMemoryResult,
   RestorePageResult
 } from '../../../preload'
+import { asOfTime } from '../components/pr-stack-format'
 
 /**
  * The restores of a memory's history (memory safe store S-4), for the history view and the empty
@@ -13,13 +14,23 @@ import type {
  */
 
 export type RestoreRequest =
-  | { kind: 'page'; scope: MemoryScope; commit: string; page: string }
+  // `at`: when the change was made. `undo`: it was a restore, so the view asks before it writes.
+  | {
+      kind: 'page'
+      scope: MemoryScope
+      commit: string
+      page: string
+      at: number
+      undo?: boolean
+    }
   | { kind: 'memory'; scope: MemoryScope }
   | { kind: 'accept'; scope: MemoryScope }
 
 export type RestoreAnswer = RestorePageResult | RestoreMemoryResult | AcceptRemovalResult
 
-export type RestoreQuestion = Extract<RestoreAnswer, { why: 'confirm' }>
+/** What waits for a yes: the history's own question, or the view's before it undoes a restore. */
+export type RestoreQuestion =
+  Extract<RestoreAnswer, { why: 'confirm' }> | { why: 'undo'; token: undefined }
 
 export interface MemoryRestore {
   /** What is on its way: a second press does nothing while it is. */
@@ -85,7 +96,12 @@ export function useMemoryRestore(): MemoryRestore {
     ask,
     said,
     changed,
-    run: (request) => run(request),
+    run: async (request) => {
+      if (request.kind !== 'page' || !request.undo) return run(request)
+      if (running.value) return
+      said.value = null
+      ask.value = { request, answer: { why: 'undo', token: undefined }, again: false }
+    },
     confirm: async () => {
       const open = ask.value
       if (open) await run(open.request, open.answer.token)
@@ -115,12 +131,14 @@ export function historyWhen(
   return t(`memoryPane.history.when.${day}`, { time })
 }
 
-export function historyTime(at: number, locale: string): string {
-  return new Date(at).toLocaleTimeString(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  })
+export const historyTime = (at: number, locale: string): string => asOfTime(at, at, locale)
+
+/**
+ * For every button here that writes (design.md — Memory pane): a button that appears, or moves,
+ * where the first click landed does not take the second click of a double-click.
+ */
+export function ignoreSecondClick(event: MouseEvent): void {
+  if (event.detail > 1) event.stopPropagation()
 }
 
 export function historyDay(at: number): 'today' | 'yesterday' | 'date' {

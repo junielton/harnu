@@ -132,8 +132,15 @@ async function pane(folder = REPO): Promise<VueWrapper> {
   return wrapper
 }
 
+/**
+ * Vue drops an event that is not later than its listener, and a listener above the button stamps
+ * it first: with the clock held, a press has to move it.
+ */
+const tick = (): void => void vi.setSystemTime(Date.now() + 1)
+
 const press = async (el: Element | null | undefined): Promise<void> => {
   expect(el, 'the button to press').toBeTruthy()
+  tick()
   ;(el as HTMLElement).click()
   await flushPromises()
 }
@@ -228,7 +235,7 @@ describe('the way into the history (AC-15)', () => {
 
     await press(button())
     expect(text('[data-testid="history-state"]')).toContain(
-      'The last save failed: no space left on device'
+      'The last save failed: the disk is full.'
     )
     const reads = api.memoryHistoryList.mock.calls.length
     status = statusOf()
@@ -393,6 +400,7 @@ describe('restore previous', () => {
     api.memoryHistoryRestorePage.mockReturnValue(answer.promise)
     rows = [row('hot.md'), row('decisions.md', 'changed', today(9, 0))]
     await history()
+    tick()
     restoreOf()!.click()
     restoreOf()!.click()
     restoreOf(1)!.click()
@@ -838,6 +846,7 @@ describe('what the running app showed', () => {
 /** A mouse press: `detail` is 2 for the second click of a double-click, 0 for a key. */
 async function click(el: Element | null | undefined, detail = 1): Promise<void> {
   expect(el, 'the button to press').toBeTruthy()
+  tick()
   el!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
   await flushPromises()
 }
@@ -911,7 +920,7 @@ describe('a second click does not undo a restore (M1)', () => {
       [600, 1],
       [2000, 1]
     ]) {
-      vi.setSystemTime(NOW + after)
+      vi.setSystemTime(NOW.getTime() + after)
       await click(restoreOf(0), detail)
       expect(calls(), `a press after ${after} ms`).toBe(1)
     }
@@ -933,10 +942,10 @@ describe('a second click does not undo a restore (M1)', () => {
     await history()
     await click(restoreOf(1))
     // Where b was, a is now.
-    vi.setSystemTime(NOW + 600)
+    vi.setSystemTime(NOW.getTime() + 600)
     await click(restoreOf(1))
     expect(calls()).toBe(1)
-    vi.setSystemTime(NOW + 2000)
+    vi.setSystemTime(NOW.getTime() + 2000)
     await click(restoreOf(1))
     expect(calls()).toBe(2)
   })
@@ -993,7 +1002,7 @@ describe('why a save failed, in words (M3)', () => {
     '\n'
 
   async function line(message: string): Promise<string> {
-    status = statusOf({ lastFailure: { at: NOW, message } })
+    status = statusOf({ lastFailure: { at: NOW.getTime(), message } })
     await history()
     const said = text('[data-testid="history-state"]')
     expect(said).not.toContain('Command failed')
