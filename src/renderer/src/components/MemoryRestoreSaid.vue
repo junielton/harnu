@@ -3,14 +3,29 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, X } from '@lucide/vue'
 import { historyWhen, ignoreSecondClick, type MemoryRestore } from '../composables/useMemoryRestore'
-import type { LeftWhy, Written } from '../../../preload'
+import {
+  backupSaid,
+  FINAL,
+  isBackupRequest,
+  NONE,
+  notFollowedText,
+  whyText as why,
+  type Said
+} from '../lib/memory-history-said'
+import type {
+  AcceptRemovalResult,
+  LeftWhy,
+  RestoreMemoryResult,
+  RestorePageResult,
+  Written
+} from '../../../preload'
 import Button from './ui/Button.vue'
 import Dialog from './ui/Dialog.vue'
 import MemoryRowCell from './MemoryRowCell.vue'
 
 /**
- * What a restore asks before it writes, and how it ended (memory safe store S-4, design.md §6 —
- * Memory pane). It stands in the pane's foot: saying it there moves no row. Every refusal has its
+ * What a restore, a backup or Clear history asks before it writes, and how it ended (memory safe
+ * store S-4 and S-5, design.md §6 — Memory pane). It stands in the pane's foot: saying it there moves no row. Every refusal has its
  * words and, where pressing again can help, its button.
  */
 const props = defineProps<{ restore: MemoryRestore }>()
@@ -27,6 +42,37 @@ const question = computed(() => {
   const asked = open.value
   if (!asked) return null
   const { request, answer, again } = asked
+  const changed = again ? [t('memoryPane.history.confirm.changed')] : []
+  if (request.kind === 'clear' && 'versions' in answer) {
+    const whose = 'global' in request.scope ? 'titleGlobal' : 'titleProject'
+    const count = answer.versions
+    const when = historyWhen(answer.since, locale.value, t)
+    return {
+      title: t(`memoryPane.backup.confirm.${whose}`),
+      run: t('memoryPane.backup.confirm.run'),
+      danger: true,
+      lines: [
+        ...changed,
+        t('memoryPane.backup.confirm.body'),
+        t('memoryPane.backup.confirm.lost', { count, when }, count)
+      ],
+      would: []
+    }
+  }
+  if (request.kind === 'load' && 'would' in answer) {
+    return {
+      title: t('memoryPane.history.confirm.titleCheck'),
+      run: t('memoryPane.history.confirm.run'),
+      danger: false,
+      lines: [
+        ...changed,
+        t('memoryPane.backup.confirm.otherProject'),
+        t('memoryPane.backup.confirm.joins')
+      ],
+      would: answer.would
+    }
+  }
+  if (answer.why !== 'undo' && !('source' in answer)) return null
   const version =
     request.kind === 'page'
       ? t('memoryPane.history.confirm.version', {
@@ -38,6 +84,7 @@ const question = computed(() => {
     return {
       title: t('memoryPane.history.confirm.titleUndo'),
       run: t('memoryPane.history.confirm.undo'),
+      danger: false,
       lines: [version],
       would: []
     }
@@ -49,8 +96,7 @@ const question = computed(() => {
       ?.replace(/[/\\]+$/, '')
       .split(/[/\\]/)
       .pop() ?? ''
-  const lines: string[] = []
-  if (again) lines.push(t('memoryPane.history.confirm.changed'))
+  const lines = changed
   if (unsure) lines.push(t('memoryPane.history.confirm.otherProject', { project }))
   if ('linesLost' in answer && request.kind === 'page') {
     lines.push(
@@ -67,6 +113,7 @@ const question = computed(() => {
   return {
     title: t(`memoryPane.history.confirm.${older ? 'title' : 'titleCheck'}`),
     run: t('memoryPane.history.confirm.run'),
+    danger: false,
     lines,
     would: 'would' in answer ? answer.would : []
   }
@@ -74,29 +121,7 @@ const question = computed(() => {
 
 // ---- How it ended ---------------------------------------------------------------
 
-/** Refusals that pressing the same again cannot change. */
-const FINAL = ['unknown-change', 'no-earlier-version', 'outside-roots', 'invalid-path']
-const FOLDER = ['outside-roots', 'invalid-path']
-
-interface Said {
-  /** A failure is an alert, the rest a status. */
-  failed: boolean
-  lines: string[]
-  came: string[]
-  /** Pages written whose entries are not counted. */
-  pages: string[]
-  /** What says that pages were left, over their reasons. */
-  leftHead: string
-  left: string[]
-  retry: boolean
-}
-
-const whyText = (why: string, page: string): string =>
-  t(`memoryPane.history.why.${FOLDER.includes(why) ? 'folder' : why}`, { page })
-
-function notFollowed(link: string, unchecked?: boolean): string {
-  return t(`memoryPane.history.${unchecked ? 'notChecked' : 'notFollowed'}`, { link })
-}
+const whyText = (code: string, page: string): string => why(t, code, page)
 
 function writtenLines(written: Written[]): Pick<Said, 'came' | 'pages'> {
   const came = written.filter((w) => !!w.broughtBack)
@@ -113,15 +138,17 @@ function writtenLines(written: Written[]): Pick<Said, 'came' | 'pages'> {
 const outcome = computed<Said | null>(() => {
   const last = props.restore.said.value
   if (!last) return null
-  const { request, answer } = last
-  const none = { came: [], pages: [], leftHead: '', left: [], retry: false }
+  const { request } = last
+  if (isBackupRequest(request)) return backupSaid(t, request.kind, last.answer)
+  // What is left is a restore's answer, or an Accept removal's.
+  const answer = last.answer as RestoreMemoryResult | RestorePageResult | AcceptRemovalResult | null
   const failure = (line: string, retry = true): Said => ({
-    ...none,
+    ...NONE,
     failed: true,
     lines: [line],
     retry
   })
-  const done = (line: string): Said => ({ ...none, failed: false, lines: [line] })
+  const done = (line: string): Said => ({ ...NONE, failed: false, lines: [line] })
   const page = request.kind === 'page' ? request.page : ''
 
   if (!answer) {
@@ -136,7 +163,7 @@ const outcome = computed<Said | null>(() => {
     }
     const said = failure(
       answer.why === 'not-followed'
-        ? notFollowed(answer.link, answer.unchecked)
+        ? notFollowedText(t, answer.link, answer.unchecked)
         : answer.why === 'write-failed'
           ? t('memoryPane.history.restoreFailed')
           : whyText(answer.why, page),
@@ -297,7 +324,11 @@ function dismiss(): void {
         <Button variant="ghost" data-act="cancel" @click="restore.cancel()">
           {{ t('memoryPane.history.confirm.cancel') }}
         </Button>
-        <Button variant="primary" data-act="confirm" @click="restore.confirm()">
+        <Button
+          :variant="question?.danger ? 'danger' : 'primary'"
+          data-act="confirm"
+          @click="restore.confirm()"
+        >
           {{ question?.run }}
         </Button>
       </span>

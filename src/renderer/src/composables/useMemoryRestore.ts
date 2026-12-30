@@ -1,15 +1,18 @@
 import { onScopeDispose, ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import type {
   AcceptRemovalResult,
+  ClearHistoryResult,
+  LoadBackupResult,
   MemoryScope,
   RestoreMemoryResult,
-  RestorePageResult
+  RestorePageResult,
+  SaveBackupResult
 } from '../../../preload'
 import { asOfTime } from '../components/pr-stack-format'
 
 /**
- * The restores of a memory's history (memory safe store S-4), for the history view and the empty
- * pane. The pane owns it, so an answer outlives the view that asked: what was written is read
+ * What is done to a memory's history (memory safe store S-4 and S-5): its restores, the backup file
+ * and Clear history, for the history view and the empty pane. The pane owns it, so an answer outlives the view that asked: what was written is read
  * again, and its words are shown only to who is still looking.
  */
 
@@ -26,12 +29,24 @@ export type RestoreRequest =
   | { kind: 'memory'; scope: MemoryScope }
   // `token`: what was held when it was shown; only that is accepted.
   | { kind: 'accept'; scope: MemoryScope; token: string }
+  // `title`: the file dialog's.
+  | { kind: 'save' | 'load'; scope: MemoryScope; title: string }
+  | { kind: 'clear'; scope: MemoryScope }
 
-export type RestoreAnswer = RestorePageResult | RestoreMemoryResult | AcceptRemovalResult
+export type RestoreAnswer =
+  | RestorePageResult
+  | RestoreMemoryResult
+  | AcceptRemovalResult
+  | SaveBackupResult
+  | LoadBackupResult
+  | ClearHistoryResult
 
 /** What waits for a yes: the history's own question, or the view's before it undoes a restore. */
 export type RestoreQuestion =
-  | Extract<RestorePageResult | RestoreMemoryResult, { why: 'confirm' }>
+  | Extract<
+      RestorePageResult | RestoreMemoryResult | LoadBackupResult | ClearHistoryResult,
+      { why: 'confirm' }
+    >
   | { why: 'undo'; token: undefined }
 
 export interface MemoryRestore {
@@ -68,7 +83,14 @@ export function useMemoryRestore(): MemoryRestore {
     if (request.kind === 'memory') {
       return window.api.memoryHistoryRestoreMemory(request.scope, token)
     }
-    return window.api.memoryHistoryAcceptRemoval(request.scope, request.token)
+    if (request.kind === 'accept') {
+      return window.api.memoryHistoryAcceptRemoval(request.scope, request.token)
+    }
+    if (request.kind === 'save') return window.api.memoryBackupSave(request.scope, request.title)
+    if (request.kind === 'load') {
+      return window.api.memoryBackupLoad(request.scope, request.title, token)
+    }
+    return window.api.memoryHistoryClear(request.scope, token)
   }
 
   async function run(request: RestoreRequest, token?: string): Promise<void> {
@@ -85,9 +107,13 @@ export function useMemoryRestore(): MemoryRestore {
     }
     running.value = null
     if (gone) return
+    // The file dialog was closed: nothing happened, and nothing is said.
+    if (answer?.ok && 'canceled' in answer) return
     // An Accept removal that no longer matches is no question: it is pressed again, on new numbers.
-    if (answer && !answer.ok && answer.why === 'confirm' && 'source' in answer) {
-      if (at === generation) ask.value = { request, answer, again: token !== undefined }
+    if (answer && !answer.ok && answer.why === 'confirm' && request.kind !== 'accept') {
+      if (at === generation) {
+        ask.value = { request, answer: answer as RestoreQuestion, again: token !== undefined }
+      }
       return
     }
     changed.value++

@@ -183,6 +183,9 @@ import type {
 import type { Accept } from '../main/memory-runner/proposals'
 import type {
   AcceptRemovalResult,
+  ClearHistoryResult,
+  LoadBackupResult,
+  SaveBackupResult,
   HistoryListResult,
   HistoryStatusResult,
   MemoryScope,
@@ -402,6 +405,9 @@ export type { InjectionRecord } from '../main/handoff-injection'
 export type { SessionDigestsResult } from '../main/memory-ipc'
 export type {
   AcceptRemovalResult,
+  ClearHistoryResult,
+  LoadBackupResult,
+  SaveBackupResult,
   HistoryListResult,
   HistoryStatusResult,
   MemoryScope,
@@ -2161,6 +2167,18 @@ const api = {
     ipcRenderer.invoke('memoryHistory:restoreMemory', { ...scope, confirm }),
   memoryHistoryAcceptRemoval: (scope: MemoryScope, token?: string): Promise<AcceptRemovalResult> =>
     ipcRenderer.invoke('memoryHistory:acceptRemoval', { ...scope, token }),
+  // Memory safe store S-5: the history as one file, and Clear history. Main asks for the file;
+  // `title` is the dialog's, and `confirm` the token of the question that was shown.
+  memoryBackupSave: (scope: MemoryScope, title: string): Promise<SaveBackupResult> =>
+    ipcRenderer.invoke('memoryHistory:saveBackup', { ...scope, title }),
+  memoryBackupLoad: (
+    scope: MemoryScope,
+    title: string,
+    confirm?: string
+  ): Promise<LoadBackupResult> =>
+    ipcRenderer.invoke('memoryHistory:loadBackup', { ...scope, title, confirm }),
+  memoryHistoryClear: (scope: MemoryScope, confirm?: string): Promise<ClearHistoryResult> =>
+    ipcRenderer.invoke('memoryHistory:clear', { ...scope, confirm }),
   // Memory U2: the newest boot injection of a folder's memory, and the folder's switch for it.
   memoryLastInjection: (folder: string): Promise<LastInjectionResult> =>
     ipcRenderer.invoke('memory:lastInjection', { folder }),

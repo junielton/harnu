@@ -16,6 +16,7 @@ import MemoryGraphView from './MemoryGraphView.vue'
 import MemoryReview from './MemoryReview.vue'
 import MemoryHistoryView from './MemoryHistoryView.vue'
 import MemoryRestoreSaid from './MemoryRestoreSaid.vue'
+import MemoryBackupFoot from './MemoryBackupFoot.vue'
 import type {
   HelperPane,
   HistoryStatus,
@@ -96,6 +97,8 @@ const history = ref<HistoryStatus | null>(null)
 const globalHeld = ref<HistoryStatus['held']>([])
 /** The tab's scroll while the history is in its place. */
 let tabScroll = 0
+/** Where the history view puts its backup buttons. */
+const backupHost = ref<HTMLElement | null>(null)
 
 async function loadHistory(): Promise<void> {
   const folder = paneFolder.value
@@ -570,6 +573,7 @@ useFocusRegion(props.pane.id, rootEl, {
         :folder="paneFolder"
         :restore="restore"
         :revision="graphRevision"
+        :foot="backupHost"
         @back="onHistoryBack"
         @read="loadHistory"
       />
@@ -619,16 +623,18 @@ useFocusRegion(props.pane.id, rootEl, {
           >
             {{ historyHolds }}
           </div>
-          <Button
-            size="xs"
-            variant="primary"
-            data-act="restore-all"
-            :class="{ 'opacity-40': restore.running.value }"
-            :aria-disabled="!!restore.running.value || undefined"
-            @click="restore.run({ kind: 'memory', scope: { folder: paneFolder } })"
-          >
-            {{ $t('memoryPane.history.restoreAll') }}
-          </Button>
+          <MemoryBackupFoot :restore="restore" :scope="{ folder: paneFolder }" :acts="['load']">
+            <Button
+              size="xs"
+              variant="primary"
+              data-act="restore-all"
+              :class="{ 'opacity-40': restore.running.value }"
+              :aria-disabled="!!restore.running.value || undefined"
+              @click="restore.run({ kind: 'memory', scope: { folder: paneFolder } })"
+            >
+              {{ $t('memoryPane.history.restoreAll') }}
+            </Button>
+          </MemoryBackupFoot>
         </div>
         <template v-else-if="removedKnown">
           <div
@@ -667,6 +673,13 @@ useFocusRegion(props.pane.id, rootEl, {
         >
           {{ stoppedReason }}
         </div>
+        <!-- With or without a history, a saved file brings a memory back. -->
+        <MemoryBackupFoot
+          v-if="!historyHolds && history?.enabled !== false"
+          :restore="restore"
+          :scope="{ folder: paneFolder }"
+          :acts="['load']"
+        />
       </div>
 
       <!-- graph: the pages that link to each other (memory U4) -->
@@ -785,6 +798,8 @@ useFocusRegion(props.pane.id, rootEl, {
 
     <div ref="footEl" class="shrink-0">
       <MemoryRestoreSaid :restore="restore" @spent="focusBody" />
+      <!-- Under what is said, so that the buttons stay where they were pressed. -->
+      <div ref="backupHost" />
       <MemoryImportStrip
         v-if="showImport"
         v-show="!historyOpen"

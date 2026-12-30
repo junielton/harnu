@@ -1137,7 +1137,8 @@
         "not-a-file": "not a file",
         "broken-link": "a link to nothing",
         "outside": "leads out of the memory",
-        "in-the-way": "stands where a kept page was"
+        "in-the-way": "stands where a kept page was",
+        "link": "a link"
       },
       "why": {
         "no-history": "Nothing is recorded yet, so there is nothing to bring back. Try again once a page is written.",
@@ -1192,10 +1193,30 @@
         "titleGlobal": "Clear the history of what every project shares?",
         "body": "This removes every earlier version, so a page you deleted can no longer be brought back. Today's pages stay. A backup file you saved before still holds the old text.",
         "run": "Clear history",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "lost": "History holds {count} saved version, from {when}. | History holds {count} saved versions, the oldest from {when}.",
+        "otherProject": "This backup is not from this memory: it may be another project's. Check before you bring it in.",
+        "joins": "Its history is added beside the one here."
       },
       "cleared": "History cleared",
-      "clearFailed": "Couldn't clear the history."
+      "clearFailed": "Couldn't clear the history.",
+      "saveHint": "The file holds every kept version: text you took out of a page is still in it.",
+      "saveInside": "It can't be saved inside the memory or its history. Choose another place.",
+      "saveFull": "The disk is full. Free some space, or save it somewhere else.",
+      "saveElsewhere": "Check that you may write there, or choose another place.",
+      "badFileNext": "Choose a file made with “Save backup…”.",
+      "newer": "A newer Harnu saved this backup, so nothing was loaded. Update Harnu, then try again.",
+      "damaged": "This backup is cut short or damaged, so nothing was loaded. Copy it again, or choose another file.",
+      "tooBig": "That file is too big to be a memory backup, so nothing was loaded. Choose another file.",
+      "unreadable": "That file couldn't be read. Check that it is still there and that you may open it.",
+      "loadFull": "The disk is full, so nothing was loaded. Free some space, then try again.",
+      "clearNext": "Check the disk, then try again.",
+      "why": {
+        "there": "{page}: a page with other text stands there. Move it away, then restore from the file again.",
+        "link": "{page}: a link is not made from a file, or written over.",
+        "name": "{page}: this computer can't hold that name, so it stays in the file.",
+        "disk-full": "{page} wasn't written: the disk is full. Free some space, then try again."
+      }
     },
     "kept": {
       "row": "{count} deleted session is still searchable | {count} deleted sessions are still searchable",
