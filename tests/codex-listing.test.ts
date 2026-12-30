@@ -187,6 +187,51 @@ describe('with no Codex session running', () => {
     expect(h.codex.live()).toEqual([])
   })
 
+  it('of two questions the second waits for the server of the first to be gone', async () => {
+    const held: FakeCall[] = []
+    h.codex.on('thread/list', (c) => void held.push(c))
+    h.codex.on('thread/read', (c) => c.reply({ thread: {} }))
+    const first = list({ fresh: true })
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    const second = h.adapter.sessionExists!({ nativeId: 't1' })
+    await tick(30)
+    expect(h.codex.started).toHaveLength(1)
+    held[0].reply({ data: threads, nextCursor: null })
+    expect(ids(await first)).toEqual(['t1'])
+    expect(await second).toBe(true)
+    expect(h.codex.started).toHaveLength(2)
+  })
+
+  it('a shutdown ends a question that runs, however long Codex may take', async () => {
+    const slow = await codexHarness({ requestTimeoutMs: 60_000 })
+    const held: FakeCall[] = []
+    slow.codex.on('thread/list', (c) => void held.push(c))
+    const pending = slow.adapter.listSessions!({ limit: 10 })
+    pending.catch(() => {})
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    const stopped = slow.adapter.dispose().then(() => 'stopped')
+    expect(await Promise.race([stopped, tick(2000).then(() => 'still waiting')])).toBe('stopped')
+    await expect(pending).rejects.toThrow()
+    expect(slow.codex.live()).toEqual([])
+  })
+
+  it('an answer that was on its way when the list was forgotten is not kept', async () => {
+    const answers: Array<(rows: unknown[]) => void> = []
+    const ask = (() =>
+      new Promise((done) =>
+        answers.push((data) => done({ data, nextCursor: null }))
+      )) as unknown as CodexAsk
+    const listing = createCodexListing({ running: () => undefined, borrow: (use) => use(ask) })
+    const asked = listing.list({ limit: 10 })
+    listing.forget() // a session closed meanwhile
+    answers[0]([thread('t1')])
+    await asked
+    const next = listing.list({ limit: 10 })
+    expect(answers).toHaveLength(2)
+    answers[1]([thread('t2'), thread('t1')])
+    expect((await next).map((s) => s.nativeId)).toEqual(['t2', 't1'])
+  })
+
   it('a shutdown while it asks leaves no server', async () => {
     let asked = (): void => {}
     const reached = new Promise<void>((r) => (asked = r))
