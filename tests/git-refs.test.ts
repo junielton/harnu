@@ -37,6 +37,14 @@ beforeAll(async () => {
 })
 
 describe('git/refs', () => {
+  it('a folder in the place of a loose ref is no ref, and not "cannot tell"', async () => {
+    const dirs = await resolveGitDirs(main)
+    if (dirs === null || dirs === UNSURE) throw new Error('unreachable')
+    // `feat/child` is there, so `refs/heads/feat` is a folder.
+    expect((await fs.stat(path.join(dirs.commonDir, 'refs/heads/feat'))).isDirectory()).toBe(true)
+    expect(await readRef(dirs, 'refs/heads/feat')).toBeNull()
+  })
+
   it('resolves refs across layouts and falls back when unsure', async () => {
     // A main checkout: `.git` is a directory, git dir and common dir are one.
     const mainDirs = await resolveGitDirs(main)
