@@ -695,6 +695,8 @@ const SHELL_OWN =
 /** Folders whose name says nothing of a secret. */
 const HARMLESS_FOLDERS = ['HOME', 'PWD', 'OLDPWD', 'TMPDIR']
 const A_FOLDER = '/d'
+/** zsh changes a value where it is used: `$F:r` drops an extension, `$F[1,5]` cuts a piece. */
+const CHANGED_IN_USE = /\$[A-Za-z_]\w*(?::[A-Za-z&]|\[)/
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/
 const REFERENCE = /\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g
 /** The most words one word with loop variables in it is taken to stand for. */
@@ -711,6 +713,7 @@ function expanded(text: string, refs: number | null, known: Known): string[] | n
   if ((refs !== null && names.length !== refs) || !names.every((name) => known.has(name))) {
     return null
   }
+  if (CHANGED_IN_USE.test(text)) return null
   let out = ['']
   let last = 0
   for (const match of text.matchAll(REFERENCE)) {
