@@ -304,3 +304,6 @@ Not measured: how often the clash rules are wrong on real entries. On this memor
 | 2026-12-30 | deviation | Found by D-S-8. The bar for few flags is two of three flagged entries worth a second look (13 of 19 on the real memory, one judge), not 5% of the entries.         | leader |
 | 2026-12-30 | deviation | Found by D-S-3. Restore memory brings back the union of the entries of every version kept since the page was whole, entries cut by hand included, and counts them. | leader |
 | 2026-12-30 | deviation | Found by D-S-3. `hot.md` is never held for being shorter.                                                                                                          | leader |
+| 2026-12-30 | deviation | Found by D-S-9. A read waits up to 150 ms for the checks, then answers without flags.                                                                              | leader |
+| 2026-12-30 | deviation | Found by D-S-9. `hot.md` as `memory_read` returns it and a match's `supersededBy` are flagged too.                                                                 | leader |
+| 2026-12-30 | deviation | Found by D-S-9. One file outside the list is changed: `handoff-injection.ts`.                                                                                      | leader |
