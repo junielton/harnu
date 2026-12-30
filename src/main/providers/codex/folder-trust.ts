@@ -161,9 +161,12 @@ const configOf = (list: TrustList): string =>
 /** The name of the folder to trust, in Codex's own words for a project it left out. */
 const ADD_TO_TRUST = / add (.+) as a trusted project in /
 
+type Trust = 'trusted' | 'untrusted' | 'unknown'
+
 interface Questions {
   read(cwd: string): Promise<unknown>
-  says(cwd: string): Promise<'trusted' | 'untrusted' | 'unknown'>
+  says(cwd: string): Promise<Trust>
+  unloaded(cwd: string, list: TrustList): Promise<Trust>
   saved(cwd: string): Promise<string | null>
   project(cwd: string): Promise<string | null>
 }
@@ -173,7 +176,7 @@ function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): 
   const read = (cwd: string): Promise<unknown> => ask('config/read', { cwd, includeLayers: true })
 
   /** What a start here would be, with no wish of Harnu's. */
-  async function says(cwd: string): Promise<'trusted' | 'untrusted' | 'unknown'> {
+  async function says(cwd: string): Promise<Trust> {
     const answer = await ask<unknown>('thread/start', { cwd, ephemeral: true })
     const { sandbox, approvalPolicy } = isTable(answer) ? answer : {}
     const kind = `${isTable(sandbox) ? String(sandbox.type) : ''} ${String(approvalPolicy)}`
@@ -181,6 +184,22 @@ function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): 
     if (kind === 'workspaceWrite untrusted') return 'untrusted'
     if (kind === 'readOnly on-request') return 'unknown'
     throw unclear()
+  }
+
+  /**
+   * The same where settings of the project's own count, which a start would load, programs included. So
+   * the list goes in with no trust in it: first each "trusted" as "untrusted" and the rest without a
+   * level, then only what is marked untrusted. An entry without a level still hides the one above it.
+   */
+  async function unloaded(cwd: string, list: TrustList): Promise<Trust> {
+    for (const level of ['trusted', 'untrusted'] as const) {
+      const only = Object.entries(list).map(([p, l]) => [p, l === level ? 'untrusted' : null])
+      await write(Object.fromEntries(only) as TrustList)
+      const said = await says(cwd)
+      if (said === 'trusted') throw unclear()
+      if (said === 'untrusted') return level
+    }
+    return 'unknown'
   }
 
   /** The folder a start that may write saves as trusted, seen by letting this Codex do it. */
@@ -206,7 +225,7 @@ function questionsTo(ask: CodexAsk, write: (list: TrustList) => Promise<void>): 
     return named && isAbsolute(named) ? named : cwd
   }
 
-  return { read, says, saved, project }
+  return { read, says, unloaded, saved, project }
 }
 
 /** A `.git` in the folder or above it. */
@@ -242,16 +261,18 @@ async function verdict(
   const { cwd, list } = o
   const layers = projectLayers(await to.read(cwd))
   const left = layers.filter(({ why }) => why !== null)
-  if (layers.length > 0 && left.length === 0) return undefined
-  if (left.length < layers.length) {
+  if (left.length > 0 && left.length < layers.length) {
     // Asking on would load the settings of the part that is trusted.
     const folders = left.flatMap(({ folder }) => folder ?? [])
     if (folders.length < left.length) throw unclear()
     return PARTLY(folders)
   }
-  const said = await to.says(cwd)
+  // A `.codex` counts by the trust of the folder it is in, or of its worktree. What a start saves goes by
+  // the trust of `cwd` itself and of its repository.
+  const loads = layers.length > 0 && left.length === 0
+  const said = loads ? await to.unloaded(cwd, list) : await to.says(cwd)
   if (said === 'trusted') {
-    if (layers.length > 0) throw unclear()
+    if (left.length > 0) throw unclear()
     return undefined
   }
   if (said === 'untrusted') {
