@@ -1,5 +1,6 @@
 import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { updateClaudeSettings, claudeSettingsPath } from './claude-settings'
+import { BOOT_HOOK_ENV } from './hook-settings-blob'
 
 /**
  * Installs/uninstalls Harnu's observer hooks into the user's global
@@ -13,8 +14,10 @@ import { updateClaudeSettings, claudeSettingsPath } from './claude-settings'
  * of `ECONNREFUSED` spam in later Claude sessions) and our own prior entry,
  * keeps LIVE peers + foreign hooks, and re-adds ours with the live port.
  *
- * The hooks are pure observers: the bridge always answers 200 with no decision
- * field, so they can never block or alter a session (spec §4.1).
+ * The observer hooks can never block or alter a session: the bridge always
+ * answers 200 with no decision field (spec §4.1). The two `SessionStart` hooks
+ * also give a session Harnu did not launch its memory handoff as context
+ * ({@link startEntries}).
  */
 
 export const SENTINEL = '_harnu'
@@ -49,7 +52,6 @@ const EVENT_SPECS: Array<{ event: string; settingsMatcher?: string; tag: string 
   { event: 'Stop', tag: '_' },
   { event: 'StopFailure', tag: '_' },
   { event: 'UserPromptSubmit', tag: '_' },
-  { event: 'SessionStart', tag: '_' },
   { event: 'SessionEnd', tag: '_' },
   { event: 'PreToolUse', settingsMatcher: '*', tag: '_' },
   { event: 'PermissionRequest', tag: '_' },
@@ -73,13 +75,33 @@ function makeHandler(
   return { ...base, timeout: HOOK_TIMEOUT_S, [SENTINEL]: SENTINEL_VERSION }
 }
 
+/**
+ * The two `SessionStart` hooks (memory chapter 6, S-4): the boot hook and the recap hook of a session
+ * Harnu did not launch, such as `claude` in your own terminal. They are `command` hooks on every
+ * transport, since the CLI skips `http` hooks there. What Harnu launches has {@link BOOT_HOOK_ENV} set
+ * and speaks through its own per-session hooks, so there these do nothing. With Harnu closed the start
+ * goes on and nothing is printed.
+ */
+function startEntries(port: number, token: string): MatcherEntry[] {
+  const handler = (event: string): Handler => ({
+    type: 'command',
+    command: `[ -n "$${BOOT_HOOK_ENV}" ] || curl -s --noproxy 127.0.0.1 --max-time 4 -X POST --data-binary @- http://127.0.0.1:${port}/hook/${token}/${event}/global || true`,
+    timeout: HOOK_TIMEOUT_S,
+    [SENTINEL]: SENTINEL_VERSION
+  })
+  return [
+    { hooks: [handler('SessionStart')] },
+    { matcher: 'startup|clear|compact', hooks: [handler('Recap')] }
+  ]
+}
+
 /** Build the `hooks` fragment Harnu owns: `{ [event]: [{ matcher?, hooks: [handler] }] }`. */
 export function buildHookConfig(
   port: number,
   token: string,
   transport: Transport = 'http'
 ): HookConfig {
-  const cfg: HookConfig = {}
+  const cfg: HookConfig = { SessionStart: startEntries(port, token) }
   for (const spec of EVENT_SPECS) {
     const entry: MatcherEntry = {
       ...(spec.settingsMatcher ? { matcher: spec.settingsMatcher } : {}),
