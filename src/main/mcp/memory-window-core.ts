@@ -36,7 +36,12 @@ export interface PageWindow {
   column?: number
   /** A part of a line only, with more of it to come: where the next part starts. */
   nextColumn?: number
+  /** A card in part only: what to do before replacing its body. */
+  note?: string
 }
+
+const CARD_NOTE =
+  'Part of the card only. Before update_card replaceBody, read it whole: max_chars 64000, or from_line 1 and every nextLine.'
 
 /** The window arguments as the tool takes them, or why they cannot apply to this read. */
 export function parseWindowArgs(
@@ -147,10 +152,23 @@ function cursorLines(page: string, content: string): string[] {
   return lines
 }
 
+/**
+ * The window line (the number `from_line` and `before_line` take) that holds line `fileLine` of the
+ * page's file, as `memory_query` and a file tool count it.
+ */
+export function windowLineOf(page: string, content: string, fileLine: number): number {
+  const lines = cursorLines(page, content)
+  let inFile = 0
+  for (let i = 0; i < lines.length; i++) {
+    inFile += lines[i]!.match(/[^\n]*\n|[^\n]+$/g)!.length
+    if (inFile >= fileLine) return i + 1
+  }
+  return lines.length
+}
+
 /** The window of `content` that `request` asks for. */
 export function windowPage(page: string, content: string, request: WindowRequest): PageWindow {
   const lines = cursorLines(page, content)
-  const total = lines.length
   const max = Math.min(
     WINDOW_MAX_CHARS,
     Math.max(WINDOW_MIN_CHARS, request.maxChars ?? WINDOW_DEFAULT_CHARS)
@@ -165,6 +183,14 @@ export function windowPage(page: string, content: string, request: WindowRequest
     span = forward(lines, Math.max(0, (request.fromLine ?? 1) - 1), offset, max)
   }
 
+  const answer = describe(lines, span, content.length)
+  if (page.startsWith('roadmap/') && answer.truncated) answer.note = CARD_NOTE
+  return answer
+}
+
+/** What a span of a page of `length` characters answers. */
+function describe(lines: string[], span: Span, length: number): PageWindow {
+  const total = lines.length
   if ('line' in span) {
     const line = lines[span.line]!
     const more = span.to < line.length
@@ -177,7 +203,7 @@ export function windowPage(page: string, content: string, request: WindowRequest
       totalLines: total,
       nextLine: more ? number : number < total ? number + 1 : null,
       previousLine: span.line > 0 || span.from > 0 ? number : null,
-      truncated: text.length < content.length,
+      truncated: text.length < length,
       column: span.from + 1,
       ...(more ? { nextColumn: span.to + 1 } : {})
     }
@@ -190,6 +216,6 @@ export function windowPage(page: string, content: string, request: WindowRequest
     totalLines: total,
     nextLine: span.end < total ? span.end + 1 : null,
     previousLine: span.first > 0 ? span.first + 1 : null,
-    truncated: text.length < content.length
+    truncated: text.length < length
   }
 }
