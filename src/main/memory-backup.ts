@@ -22,6 +22,7 @@ import {
   historySize,
   hasRoom,
   isDiskFull,
+  isHistoryTooLarge,
   MAX_BUNDLE_BYTES,
   joinHistory,
   isProjectOf,
@@ -57,7 +58,11 @@ import { isPidAlive } from './mcp/memory-history-pack'
 export type SaveBackupAnswer =
   /** `leftOut`: what of the folder is not in the file, or will not come back from it. */
   | { ok: true; leftOut: { path: string; why: LeftOutFile['why'] | 'link' }[] }
-  | { ok: false; why: 'inside-memory' | 'disk-full' | 'save-failed' }
+  /** `too-big`: the pages are more than a load takes. `history-too-big`: the whole file is. */
+  | {
+      ok: false
+      why: 'inside-memory' | 'disk-full' | 'save-failed' | 'too-big' | 'history-too-big'
+    }
   | RestoreRefusal
 
 /**
@@ -130,16 +135,20 @@ async function dropKilledSaves(file: string): Promise<void> {
   }
 }
 
-/** Write the memory's history to `file`, over what is there, by a temporary file and a rename. */
+/**
+ * Write the memory's history to `file`, over what is there, by a temporary file and a rename.
+ * Nothing that a load would refuse is saved: `limit` is what a load takes.
+ */
 export function saveBackup(
   memoryDir: string,
   file: string,
-  { global }: { global: boolean }
+  { global, limit = MAX_BUNDLE_BYTES }: { global: boolean; limit?: number }
 ): Promise<SaveBackupAnswer> {
   const dir = path.resolve(memoryDir)
   return restoring<SaveBackupAnswer>(dir, async () => {
     if (await isInside(file, [dir, historyRoot()])) return { ok: false, why: 'inside-memory' }
     const status = await historyStatus(dir)
+    if (await isHistoryTooLarge(dir, limit)) return { ok: false, why: 'too-big' }
     await dropKilledSaves(file)
     // Git writes the file, and its partial one, in a folder that only this person may open.
     let own: string | null = null
@@ -147,6 +156,8 @@ export function saveBackup(
       own = await fs.mkdtemp(path.join(path.dirname(file), `${workOf(file)}${process.pid}.tmp-`))
       const tmp = path.join(own, 'backup')
       if ((await writeBundle(dir, tmp, global)) === 'busy') return { ok: false, why: 'busy' }
+      // Only the written file says how large the old versions make it.
+      if ((await fs.stat(tmp)).size > limit) return { ok: false, why: 'history-too-big' }
       // It holds every version of a private memory.
       await fs.chmod(tmp, 0o600).catch(() => {})
       await fs.rename(tmp, file)

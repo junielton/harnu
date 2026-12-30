@@ -1217,6 +1217,8 @@
       "saveInside": "It can't be saved inside the memory or its history. Choose another place.",
       "saveFull": "The disk is full. Free some space, or save it somewhere else.",
       "saveElsewhere": "Check that you may write there, or choose another place.",
+      "saveTooBig": "No backup was saved: this memory is too big to restore, so copy its folder to keep it.",
+      "saveHistoryTooBig": "No backup was saved: the earlier versions make it over 1 GB, and Clear history removes them.",
       "badFileNext": "Choose a file made with “Save backup…”.",
       "newer": "A newer Harnu saved this backup, so nothing was loaded. Update Harnu, then try again.",
       "otherFormat": "This backup was made with another git format and cannot be joined with this history.",

@@ -92,6 +92,30 @@ function locked<T>(gitDir: string, run: () => Promise<T>): Promise<T | 'busy'> {
   })
 }
 
+/** Each page of a commit, with its size. */
+async function sizedAt(gitDir: string, commit: string): Promise<BackupEntry[]> {
+  const listed = await runGitAt(gitDir, ['ls-tree', '-r', '-l', '-z', commit])
+  return listed
+    .split('\0')
+    .filter(Boolean)
+    .map((line) => {
+      const tab = line.indexOf('\t')
+      const [mode, , oid, size] = line.slice(0, tab).split(/ +/)
+      // What is no file has no size: it is refused by its mode.
+      return { path: line.slice(tab + 1), mode, oid, size: Number(size) || 0 }
+    })
+}
+
+/**
+ * Whether these pages are more than a load takes, so more than a save may offer. A blob counts
+ * each time a page names it: that is what would be written.
+ */
+const tooLarge = (pages: BackupEntry[], limit = MAX_BUNDLE_BYTES): boolean =>
+  pages.length > MAX_PAGES || pages.reduce((sum, page) => sum + page.size, 0) > limit
+
+export const isHistoryTooLarge = async (memoryDir: string, limit?: number): Promise<boolean> =>
+  tooLarge(await sizedAt(historyDirFor(memoryDir), 'HEAD'), limit)
+
 // ---- Writing a backup -----------------------------------------------------------
 
 /** Write the whole history to `file`, one git bundle. `global`: it is every project's memory. */
@@ -239,16 +263,8 @@ export async function openBundle(
       if (type === 'blob' && Number(size) > MAX_FILE_BYTES) return 'not-backup'
     }
     await git('rev-list', '--objects', '--verify-objects', '--quiet', note)
-    const listed = (await git('ls-tree', '-r', '-l', '-z', tip)).split('\0').filter(Boolean)
-    if (listed.length > MAX_PAGES) return 'too-big'
-    const entries = listed.map((line) => {
-      const tab = line.indexOf('\t')
-      const [mode, , oid, size] = line.slice(0, tab).split(/ +/)
-      // What is no file has no size: it is refused by its mode.
-      return { path: line.slice(tab + 1), mode, oid, size: Number(size) || 0 }
-    })
-    // A blob counts each time a page names it: that is what would be written.
-    if (entries.reduce((sum, e) => sum + e.size, 0) > MAX_BUNDLE_BYTES) return 'too-big'
+    const entries = await sizedAt(gitDir, tip)
+    if (tooLarge(entries)) return 'too-big'
     return { gitDir, tip, format: header.format, ...meta, entries, close }
   }
   try {
