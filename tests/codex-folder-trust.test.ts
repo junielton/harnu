@@ -172,6 +172,16 @@ describe('a new session that could write', () => {
     }
   )
 
+  it('names the folder that is marked, where that is a worktree and not its repository', async () => {
+    const [repo, wt] = [dir('repo'), dir('wt')]
+    world.folders.set(wt, { project: repo })
+    world.list = { [repo]: 'trusted', [wt]: 'untrusted' }
+    const said = await refusal(launch(wt))
+    expect(said).toMatch(/untrusted/)
+    expect(said).toContain(wt)
+    expect(said).not.toContain(repo)
+  })
+
   it('starts in a folder with nothing to trust: no git, no .codex', async () => {
     const plain = dir('plain')
     world.folders.set(plain, { project: null })
