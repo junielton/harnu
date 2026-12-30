@@ -82,7 +82,7 @@ async function session(name, nativeId) {
     ...r,
     bearer,
     async end() {
-      bearers.endSession(own)
+      bearers.revokeSessionBearer(own)
       await L.tuiKill(name)
       await adapter.release({ harnuSessionId: name }, 'stop')
     }
