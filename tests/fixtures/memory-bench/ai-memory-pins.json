@@ -1,0 +1,30 @@
+{
+  "version": "3.8.1",
+  "commit": "6e63c512",
+  "source": "https://github.com/akitaonrails/ai-memory",
+  "image": {
+    "repository": "akitaonrails/ai-memory",
+    "digest": "sha256:cf5a5142174260dcf92857f21e36b9f93b8423a3aeacecceb99bbeee16dfda89",
+    "platform": "linux/amd64",
+    "from": "Docker Hub tag listing of akitaonrails/ai-memory:3.8.1, amd64 manifest, read 2026-12-29 (not pulled then)"
+  },
+  "model": {
+    "name": "all-MiniLM-L6-v2",
+    "url": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main",
+    "from": "MODEL_FILES and MODEL_BASE_URL in crates/ai-memory-llm/src/local.rs of ai-memory at 6e63c512, read 2026-12-30",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "sha256": "53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db"
+      },
+      {
+        "name": "tokenizer.json",
+        "sha256": "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"
+      },
+      {
+        "name": "config.json",
+        "sha256": "953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41"
+      }
+    ]
+  }
+}
