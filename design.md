@@ -7021,9 +7021,10 @@ same repo's memory returns the existing pane). **No new §9 token** — reuses t
 header, `MarkdownRenderer`'s prose, the existing dots/chips, and colors.
 
 **Closed memory.** The memory stays inside its project; a tracked link is not followed. A memory that is closed
-for that takes the whole body of every tab but **global**, in the empty state's anatomy: title
+for that takes the whole body of every tab, in the empty state's anatomy: title
 `memoryPane.closed.title` and one sentence naming the link, `memoryPane.closed.tracked` (replace the link or
-stop tracking it) or `memoryPane.closed.unknown` (git gave no answer; reload). No import strip and no injection
+stop tracking it) or `memoryPane.closed.unknown` (git gave no answer; reload). On **review**, whose lessons for
+every project are not this project's, it sits above them. No import strip and no injection
 line. It is never shown as an empty memory. The roadmap board's error line shows the same sentence, takes the
 place of the columns and the filter bar, and changes by itself when the board closes or opens again. A tracked
 link has three forms of that sentence: `trackedCommand` when its path is plain and in the project's own
