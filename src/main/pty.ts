@@ -2393,6 +2393,13 @@ async function createPtyUnguarded(
       ...(opts.agent.prompt ? { prompt: opts.agent.prompt } : {}),
       ...(opts.agent.options !== undefined ? { options: opts.agent.options } : {}),
       endsRow: () => failLaunch(launch),
+      // T545 F5: what a Claude session is told too, for a client whose manifest takes instructions.
+      instructions: async () => {
+        const doc = harnuPreambleProvider()
+        const mode = await resolveModeContract(opts.mode)
+        const board = doc ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? '')) : ''
+        return [doc, mode, board].filter(Boolean).join('\n\n')
+      },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
       // operator's own (message_session refuses those anyway).
       ...(opts.spawnedBy === 'agent' && !opts.readOnly && recipientConfigWriter

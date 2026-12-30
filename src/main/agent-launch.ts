@@ -26,6 +26,7 @@ import {
   adapterExists,
   adapterFor,
   clientInfos,
+  injectsAtLaunch,
   launchCatalogFor,
   mintsSessionIdFor,
   probeManifest
@@ -79,6 +80,8 @@ export interface AgentLaunchOptions {
    * Passed only for a session Harnu starts for an agent.
    */
   messageTool?: (address: string) => Promise<string | undefined>
+  /** T545 F5: composes Harnu's instructions ('' = none). Asked only for a client that takes them. */
+  instructions?: () => Promise<string>
   /**
    * BUG-24: asked once, if this launch fails: whether no other launch or live PTY holds the row. False
    * leaves what the adapter and the router hold for it, which is the other one's. Absent: true.
@@ -127,6 +130,8 @@ export interface AgentLaunchDeps {
   releaseLaunch?: (provider: ProviderId, harnuSessionId: string) => void
   /** T545 D7: whether the client's manifest (probed) says it can receive a message. */
   receivesMessages?: (provider: ProviderId) => boolean | Promise<boolean>
+  /** T545 F5: which of Harnu's own settings the client's manifest takes (absent: none). */
+  injects?: typeof injectsAtLaunch
   /** The client's saved launch defaults; absent or null = none. */
   launchDefaults?: (
     provider: ProviderId,
@@ -174,6 +179,7 @@ const DEFAULT_DEPS: AgentLaunchDeps = {
   releaseLaunch: (provider, harnuSessionId) =>
     releaseAdapterSession(provider, { harnuSessionId }, 'stop'),
   receivesMessages: manifestReceivesMessages,
+  injects: injectsAtLaunch,
   launchDefaults: savedLaunchDefaults
 }
 
@@ -263,10 +269,13 @@ export async function resolveAgentLaunch(
     const defaults = deps.launchDefaults
       ? await deps.launchDefaults(opts.provider, opts.cwd, opts.options)
       : null
+    const injects = deps.injects?.(opts.provider)
+    const instructions = injects?.instructions ? await opts.instructions?.() : undefined
     const req = {
       harnuSessionId: opts.harnuSessionId,
       cwd: opts.cwd,
-      ...launchFields(opts, defaults)
+      ...launchFields(opts, defaults),
+      ...(instructions ? { instructions } : {})
     }
     if (opts.resumeNativeId && !adapter.resume) {
       throw new AgentLaunchError('NO_RESUME', `${adapter.displayName} cannot resume a session`)

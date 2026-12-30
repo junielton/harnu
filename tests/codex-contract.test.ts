@@ -128,7 +128,8 @@ describe('Codex CLI contract', () => {
       'empty-thread-needs-name',
       'pending-request-sent-again',
       'list-needs-a-turn',
-      'fork-leaves-source'
+      'fork-leaves-source',
+      'instructions-beside-codex'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) expect(pin.evidence).toContain('T545-F5')
