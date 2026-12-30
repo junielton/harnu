@@ -12,7 +12,7 @@
  */
 
 import { notesPage, replaceNotes } from './handoff-core'
-import { promises as fs, type Dirent, type Stats } from 'node:fs'
+import { constants, promises as fs, type Dirent, type Stats } from 'node:fs'
 import * as path from 'node:path'
 import { probeGitMeta } from '../git-probe'
 import { serializeByKey } from '../roadmap-core'
@@ -299,7 +299,7 @@ export async function updateRollupPage(
     if (there && !there.isFile()) throw new Error(`sessions/rollup-${week}.md is not a file`)
     const next = build(there ? await fs.readFile(file, 'utf8') : null)
     if (next === null) return false
-    await writePageFile(file, next, 0o644)
+    await writePageFile(file, next, { newMode: 0o644 })
     noteMemoryWrite(memoryDir)
     return true
   })
@@ -307,7 +307,7 @@ export async function updateRollupPage(
 
 /** A page the runner rewrote itself: whole or not at all, its link and mode kept. */
 export async function rewritePage(memoryDir: string, file: string, content: string): Promise<void> {
-  await writePageFile(file, content, 0o644)
+  await writePageFile(file, content, { newMode: 0o644 })
   noteMemoryWrite(memoryDir)
 }
 
@@ -434,8 +434,24 @@ export async function regenerateIndex(
     generatedAt: formatMemoryDate(now)
   })
   const file = path.join(memoryDir, 'index.md')
-  if (onlyIfChanged && (await readAsSaved(file)) === index) return
-  await writePageFile(file, index)
+  // A read-only index is not left alone: writing it is what refuses the append, before it lands.
+  if (onlyIfChanged && (await readAsSaved(file)) === index && (await mayWrite(file))) return
+  await writePageFile(file, index, { refuseReadOnly: true })
+}
+
+const mayWrite = (file: string): Promise<boolean> =>
+  fs.access(file, constants.W_OK).then(
+    () => true,
+    () => false
+  )
+
+/** For an index that follows a write already made: a failure is said, never the write's. */
+export async function indexAfterWrite(memoryDir: string, now: number): Promise<void> {
+  await regenerateIndex(memoryDir, now).catch(warnIndex)
+}
+
+function warnIndex(err: unknown): void {
+  console.warn('[memory] index.md was not updated:', (err as Error).message)
 }
 
 // ---- Read -------------------------------------------------------------------
@@ -815,9 +831,10 @@ async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> 
           })
 
     await mkdirDataDir(path.dirname(file))
-    await writePageFile(file, content)
+    // A card was always replaced, read-only or not; every other page was written in place.
+    await writePageFile(file, content, { refuseReadOnly: !parsed.value.requireExists })
     noteMemoryWrite(input.memoryDir)
-    await regenerateIndex(input.memoryDir, input.now)
+    await indexAfterWrite(input.memoryDir, input.now)
 
     return {
       ok: true,
@@ -898,7 +915,7 @@ export async function finishSupersede(
   )
   if (!marked) return
   noteMemoryWrite(memoryDir)
-  await regenerateIndex(memoryDir, Date.now())
+  await indexAfterWrite(memoryDir, Date.now())
 }
 
 /**
@@ -922,7 +939,7 @@ export async function retractTypedPage(
   })
   if (done) {
     noteMemoryWrite(memoryDir)
-    await regenerateIndex(memoryDir, now)
+    await indexAfterWrite(memoryDir, now)
   }
   return done
 }
@@ -992,7 +1009,7 @@ async function writeTypedPage(input: MemoryEntryInput, kind: TypedPageKind): Pro
       }
     }
     noteMemoryWrite(input.memoryDir)
-    await regenerateIndex(input.memoryDir, input.now)
+    await indexAfterWrite(input.memoryDir, input.now)
 
     return {
       ok: true,
@@ -1025,9 +1042,9 @@ export async function writeHandoffPage(input: {
     const existing = await readMaybe(file)
     const content = input.build(existing === null ? null : existing.replace(/\r\n/g, '\n'))
     if (content === null) return null
-    await writePageFile(file, content, 0o644)
+    await writePageFile(file, content, { newMode: 0o644 })
     noteMemoryWrite(input.memoryDir)
-    await ensureScaffold(input.memoryDir, input.now, input.backlink)
+    await ensureScaffold(input.memoryDir, input.now, input.backlink).catch(warnIndex)
     return content
   })
 }
