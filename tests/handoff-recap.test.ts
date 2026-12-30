@@ -435,6 +435,18 @@ describe('compactRecap and what surrounds it', () => {
     }
   }, 30_000)
 
+  it('drops the word a long reply was cut in, however long the secret in it', async () => {
+    const part = ['Zq7x', 'Rm2k'].join('').repeat(1_000)
+    const url = ['postgres://app:', part, '@db.example.com/shop'].join('')
+    const jwt = [['eyJ', 'hbGciOiJIUzI1NiJ9'].join(''), `eyJ${part}`, 'sig'].join('.')
+    for (const secret of [url, jwt]) {
+      keep([reply(`BEFORE-IT ${'w '.repeat(250)}${secret}`)])
+      const out = await recap()
+      expect(out).toContain('BEFORE-IT')
+      expect(out).not.toContain(part.slice(0, 16))
+    }
+  })
+
   it('tells one message written over two lines as one reply', async () => {
     keep([
       said([], { message: { id: 'one', content: [{ type: 'text', text: 'PART-ONE' }] } }),
