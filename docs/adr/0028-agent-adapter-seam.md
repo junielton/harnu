@@ -680,6 +680,8 @@ from the spike:
   along, and the session it left is listed by itself. `fork` is a way to launch (`fork` beside `launch` and `resume`), offered where the
   manifest says so. `instructionInjection` decides whether a launch carries Harnu's instructions
   (`LaunchRequest.instructions`), so Copilot and Antigravity launch as before. §5 has Codex's measured deadline.
+  Codex takes them in place of the operator's own `developer_instructions`, so its adapter reads those first and sends
+  both, or leaves Harnu's out when it cannot tell what the operator's are.
   `mcpRegistration` stays `none` for Codex: a command it runs can read its server's environment, the token included
   ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), and the operator decides what to do about that.
 

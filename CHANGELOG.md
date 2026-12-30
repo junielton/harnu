@@ -14,9 +14,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
-- **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row, which you can open once that Codex has quit.
+- **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. One that is open in a plain terminal can be opened about a minute after you quit it there. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row, which you can open once that Codex has quit.
 - **Experimental: fork a Codex session** from its row's right-click menu. You get a copy with the history; the original stays as it was.
-- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets. It has no Harnu agent verbs yet.
+- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets, after your own `developer_instructions`. It has no Harnu agent verbs yet.
 
 ### Changed
 

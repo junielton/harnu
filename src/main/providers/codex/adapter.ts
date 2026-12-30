@@ -62,7 +62,7 @@ export const CODEX_MANIFEST_DEFAULTS: ManifestDefaults = {
   toolRestriction: 'sandbox',
   toolRestrictionExact: false,
   toolCallGate: 'none', // 'per-call' after F6
-  instructionInjection: 'append', // developerInstructions, beside Codex's own
+  instructionInjection: 'append', // developerInstructions, after the operator's own
   mcpRegistration: 'none', // 'launch' after F5
   headless: false, // F9
   answersApprovals: true, // from the Inbox, once each; the terminal keeps its own prompt
