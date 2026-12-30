@@ -1206,6 +1206,7 @@
         "run": "Limpar histórico",
         "cancel": "Cancelar",
         "lost": "O histórico guarda {count} versão salva, de {when}. | O histórico guarda {count} versões salvas, a mais antiga de {when}.",
+        "unreadable": "{count} página não pode ser lida agora e não vai estar no novo histórico. | {count} páginas não podem ser lidas agora e não vão estar no novo histórico.",
         "apart": "Um histórico mais antigo, guardado à parte, continua no disco, em {path}. | {count} históricos mais antigos, guardados à parte, continuam no disco, em {path}.",
         "otherProject": "Este backup não é desta memória: pode ser de outro projeto. Verifique antes de trazer.",
         "joins": "O histórico dele entra ao lado do que já está aqui."

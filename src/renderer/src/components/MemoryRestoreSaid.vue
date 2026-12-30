@@ -49,7 +49,7 @@ const question = computed(() => {
     const whose = 'global' in request.scope ? 'titleGlobal' : 'titleProject'
     const count = answer.versions
     const when = historyWhen(answer.since, locale.value, t)
-    const apart = answer.apart
+    const { apart, unreadable } = answer
     return {
       title: t(`memoryPane.backup.confirm.${whose}`),
       run: t('memoryPane.backup.confirm.run'),
@@ -58,6 +58,9 @@ const question = computed(() => {
         ...changed,
         t('memoryPane.backup.confirm.body'),
         t('memoryPane.backup.confirm.lost', { count, when }, count),
+        ...(unreadable
+          ? [t('memoryPane.backup.confirm.unreadable', { count: unreadable }, unreadable)]
+          : []),
         ...(apart ? [t('memoryPane.backup.confirm.apart', { ...apart }, apart.count)] : [])
       ],
       would: []
