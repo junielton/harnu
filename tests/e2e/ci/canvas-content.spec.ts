@@ -563,6 +563,74 @@ test.describe('canvas box content by hand (S-1)', () => {
     })
   })
 
+  test('scroll with a subtitle open', async () => {
+    test.setTimeout(90_000)
+    await showBoard()
+    const boardAt = (): Promise<Point> =>
+      pane()
+        .locator('.x6-graph-svg-viewport')
+        .evaluate((el) => {
+          const { e, f } = (el as SVGGraphicsElement).getCTM()!
+          return { x: e, y: f }
+        })
+
+    await test.step('a plain scroll keeps the field open and on its line', async () => {
+      await openName('n-two')
+      await page.keyboard.press('Tab')
+      for (const [dx, dy] of [
+        [0, 90],
+        [-60, -40]
+      ]) {
+        const from = await boardAt()
+        const at = centre(await boxOf(field()))
+        await page.mouse.move(at.x, at.y + 90)
+        await page.mouse.wheel(dx, dy)
+        await expect.poll(boardAt).toEqual({ x: from.x - dx, y: from.y - dy })
+        await settled()
+        await expect(field()).toHaveAccessibleName('Box subtitle')
+        await expect(field()).toBeFocused()
+        await expectOnLine('two hours', 'n-two')
+        const now = centre(await boxOf(field()))
+        expect(now.x, 'it went with the board').toBeCloseTo(at.x - dx, 0)
+        expect(now.y, 'it went with the board').toBeCloseTo(at.y - dy, 0)
+      }
+      // The visit is still the same one: what is typed now is kept.
+      await page.keyboard.type('one hour')
+      await page.keyboard.press('Enter')
+      expect(saved(await saveAndRead(), 'n-two').props?.subtitle).toBe('one hour')
+    })
+
+    await test.step('over the icon popover it scrolls the popover and not the board', async () => {
+      // A pane too low for the whole popover, so that it has something to scroll.
+      const low = await page.addStyleTag({
+        content:
+          '[data-testid="diagram-pane"] { width: 600px !important; height: 190px !important; flex: none !important; }'
+      })
+      try {
+        await showBoard()
+        await select('n-two')
+        await iconButton().click()
+        const scrolled = (): Promise<number> => picker().evaluate((el) => el.scrollTop)
+        const hidden = await picker().evaluate((el) => el.scrollHeight - el.clientHeight)
+        expect(hidden, 'the popover has more than it shows').toBeGreaterThan(40)
+        const from = await boardAt()
+        await page.mouse.move(...xy(centre(await boxOf(picker()))))
+        await page.mouse.wheel(0, 30)
+        await expect.poll(scrolled).toBeGreaterThan(0)
+        // Past its end too: what is left over does not go to the board.
+        for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 200)
+        await expect.poll(scrolled).toBeGreaterThanOrEqual(hidden - 1)
+        await page.mouse.wheel(0, 200)
+        await page.waitForTimeout(300)
+        expect(await boardAt()).toEqual(from)
+        await expect(picker()).toBeVisible()
+      } finally {
+        await low.evaluate((el) => (el as Element).remove())
+        await page.keyboard.press('Escape')
+      }
+    })
+  })
+
   test('leaves a visit half way', async () => {
     test.setTimeout(120_000)
 
