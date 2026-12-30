@@ -2,8 +2,8 @@
 
 ### Changed
 
-- Agents now ask project memory again with other words, and in the other language, when a search finds
-  nothing: `memory_query`'s description and the server's instructions both say so.
+- `memory_query`'s description and the server's instructions now tell agents to ask again with other
+  words, and in the other language, when a search finds nothing.
 
 ## docs/harnu-features.md
 
