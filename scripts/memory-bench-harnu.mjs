@@ -5,8 +5,16 @@
 // It bundles the app's own main-process modules from `codeDir` and calls them as the app does: the
 // MCP tool handlers, the digest engine, the hook fold, the start injections, the importer's
 // first-open pass. What the app does that no function can be called for, it imitates, and says so
-// in the result's notes. A failure inside the app is never a miss: the app answers with less and
-// says so in a field of the answer or in a log, and either one stops the run.
+// in the result's notes.
+//
+// A failure inside the app must not be scored as a miss. The run stops when the app says that it
+// answers with less, in a field of the answer or in a log. Of what the app does not say, the run
+// sees two things and stops on them: a start text that took 600 ms or more, where the app's own
+// deadline cuts it short, and, after the next start, a session with no prompts in the index or
+// without the digest it is due. It does not see the two waits of 150 ms inside the start text: past
+// them the app reads the transcript folder instead of the session list, or leaves out the check
+// marks.
+//
 // HOME, Electron's userData and every path the app sees are inside
 // `workDir`: nothing here opens the operator's home.
 
@@ -35,6 +43,12 @@ const CALL_LIMIT_MS = 120_000
 /** How often, and how long apart, the memory checks are asked until they have looked at the code. */
 const CHECK_TRIES = 20
 const CHECK_PAUSE_MS = 500
+/**
+ * The app's own deadline for reading transcripts into a start text: `READ_UNTIL_MS` in
+ * src/main/handoff-unended.ts and `PENDING_UNTIL_MS` in handoff-injection.ts, neither exported.
+ * Past it the app answers with less and says nothing.
+ */
+const START_TEXT_LIMIT_MS = 600
 /** What the adapter is asked for, as far as a failure of the app can change it. */
 const STEPS = [
   'seedHistory',
@@ -81,6 +95,7 @@ const MODULES = [
   'mcp/digest-engine',
   'mcp/digest-import',
   'mcp/digest-io',
+  'mcp/digest-state',
   'mcp/memory-core',
   'mcp/memory-entries',
   'mcp/memory-global-store',
@@ -245,6 +260,19 @@ export function quotesOf({ prompts = [], commands = [] }) {
   return quotes
 }
 
+/** The sessions the prompt index holds at least one prompt of. */
+async function indexedSessions(dir) {
+  const found = new Set()
+  for (const name of await readdir(dir).catch(() => [])) {
+    if (!name.endsWith('.kept.jsonl')) continue
+    for (const line of (await readFile(path.join(dir, name), 'utf8')).split('\n')) {
+      const record = line ? JSON.parse(line) : {}
+      if (record.prompts?.length) found.add(record.sessionId)
+    }
+  }
+  return found
+}
+
 /** Every file below `dir`, but for git's own and the source transcripts. */
 async function filesBelow(dir, skip) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
@@ -322,6 +350,7 @@ function harnu(made) {
   const { app, clock, context, codeDir, version, home, userData, repo, other, restore } = made
   const { failures, failed, deps } = made
   const { callLimitMs = CALL_LIMIT_MS, checkPauseMs = CHECK_PAUSE_MS } = deps
+  const { stopwatch = () => performance.now() } = deps
   const { log, now, sessions, pages = [] } = context
   const ctx = { folder: repo, folders: [], denyFolders: [] }
   const tools = new Map(app.WIRED_TOOLS.map((tool) => [tool.name, tool]))
@@ -466,6 +495,35 @@ function harnu(made) {
     await settle()
   }
 
+  // ---- what a silent failure leaves out ------------------------------------------------------------
+
+  /** The sessions written for the memory's own repository, by the id the app knows them under. */
+  const wrote = new Map()
+  const has = (session, type) => session.events.some((e) => e.type === type)
+
+  /** An answered session gets a digest; a crashed one only while the next start still reads it. */
+  const digestDue = (session) =>
+    has(session, 'assistant') &&
+    (session.end !== 'crash' || session.daysAgo * 86_400_000 < (app.CATCH_UP_MAX_AGE_MS ?? 0))
+
+  /** Stops the run when the next start left a session out: nothing else says so. */
+  async function nothingLeftOut() {
+    const indexed = await indexedSessions(path.join(userData, 'prompt-index'))
+    const stop = (what, session) => {
+      throw new Error(
+        `${what} session "${session.id}" after the next start: the app left it out and said ` +
+          'nothing, so nothing here counts as a miss. Run it again on a quiet machine.'
+      )
+    }
+    for (const [sessionId, { session, played }] of wrote) {
+      if (has(session, 'user') && !indexed.has(sessionId))
+        stop('no prompts in the index for', session)
+      if (played && digestDue(session) && !(await app.hasDigest(repo, sessionId))) {
+        stop('no digest of', session)
+      }
+    }
+  }
+
   // ---- the run -----------------------------------------------------------------------------------
 
   /** Writes a session's transcript and commits, and lets the fleet list see it. */
@@ -519,11 +577,15 @@ function harnu(made) {
       // The app's first start comes before the first session that is played.
       const oldest = Math.max(0, ...sessions.filter((s) => !s.history).map((s) => s.daysAgo))
       clock.set(atDaysAgo(oldest, now) - 60 * 60_000)
-      if (history.length > 0)
-        await writeTranscript(
+      if (history.length > 0) {
+        const made = await writeTranscript(
           repo,
           history.map((s) => s.id)
         )
+        for (const { id, sessionId } of made) {
+          wrote.set(sessionId, { session: history.find((s) => s.id === id), played: false })
+        }
+      }
       await firstOpen()
     },
 
@@ -598,6 +660,7 @@ function harnu(made) {
       const cwd = session.excluded ? other : repo
       if (session.excluded) await app.setSessionDigests(other, false, clock.now())
       const [made] = await writeTranscript(cwd, [session.id])
+      if (!session.excluded) wrote.set(made.sessionId, { session, played: true })
       const run = { ...made, cwd }
       lastProject = path.join(home, '.claude', 'projects', slugOfPath(repo))
       const said = (type) => session.events.findLast((e) => e.type === type)?.text
@@ -636,8 +699,17 @@ function harnu(made) {
         transcript_path: session.transcript
       }
       adapter.lastStart = body
+      const before = stopwatch()
       const handoff = await app.createSessionStartInjection()(body, {})
       const recap = app.createRecapInjection ? await app.createRecapInjection()(body, {}) : ''
+      const took = stopwatch() - before
+      if (took >= START_TEXT_LIMIT_MS) {
+        throw new Error(
+          `the start text after session "${adapter.played?.id}" took ${Math.round(took)} ms: from ` +
+            `${START_TEXT_LIMIT_MS} ms on the app answers with less and says nothing, so it is not ` +
+            'scored. Run it again on a quiet machine.'
+        )
+      }
       handoff?.delivered()
       return [handoff?.context, recap].filter(Boolean).join('\n\n')
     },
@@ -671,6 +743,8 @@ function harnu(made) {
       }
       await index.refresh()
       await settle()
+      // A failure the app said is reported as that failure, by the check every step ends with.
+      if (failures.length === 0) await nothingLeftOut()
     },
 
     async search(text, also) {
