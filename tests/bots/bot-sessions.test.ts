@@ -2284,17 +2284,20 @@ describe('a big project, and what the system does not start', () => {
     await vi.waitFor(async () => expect(await kept()).toEqual([]))
   })
 
-  it.each([126, 127])(
-    '`env` says it cannot run the program (%i): Harnu adds why',
-    async (exitCode) => {
-      await terminal(startOf(await bot()))
-      const line = "env: '/x y/claude': Permission denied"
-      h.says[0](`${line}\r\n`)
-      h.exits[0]({ exitCode })
-      await ended()
-      expect(shown()).toBe(`${line}\r\n${notStarted('it may not run the program')}\r\n`)
-    }
-  )
+  const hint = 'env: use -[v]S to pass options in shebang lines'
+  it.each<[number, string, string, string]>([
+    [126, 'Permission denied', '', 'it may not run the program'],
+    [127, 'Permission denied', '', 'it may not run the program'],
+    // A newer `env` adds a line of advice.
+    [127, 'No such file or directory', `${hint}\r\n`, 'the program or its folder is not there']
+  ])('`env` cannot run the program (%i, %s): Harnu adds why', async (exitCode, said, more, why) => {
+    await terminal(startOf(await bot()))
+    const text = `env: '/x y/claude': ${said}\r\n${more}`
+    h.says[0](text)
+    h.exits[0]({ exitCode })
+    await ended()
+    expect(shown()).toBe(`${text}${notStarted(why)}\r\n`)
+  })
 
   it.each<[string, string, number]>([
     ['more before it', 'hello\r\nexecvp(3) failed.: Permission denied\r\n', 1],
@@ -3024,7 +3027,9 @@ describe('a folder that a bot swapped for a link', () => {
       params: { ...params, bot: 'Max' }
     })
     expect((await stored()).bots?.[0].real).toBe(repo)
-    expect(await save({ chosen: disk })).toMatchObject({ ok: true, row: { bot: { folder: repo } } })
+    const yes = (await save({ chosen: disk })) as BotSaved
+    expect(yes).toMatchObject({ ok: true, row: { bot: { folder: repo, real: disk } } })
+    expect(yes.row).not.toHaveProperty('blocked')
     expect((await stored()).bots?.[0]).toMatchObject({ folder: repo, real: disk })
     const [free] = await call<BotRow[]>('bots:list')
     expect([free.bot.name, free.blocked, free.way, free.leads]).toEqual([
@@ -3172,7 +3177,8 @@ describe('a folder that a bot swapped for a link', () => {
     expect(await save({ home: 'general' })).toEqual(asks(named, real))
     expect(await fs.readdir(disk)).toEqual([])
     expect(await fs.readdir(other)).toEqual([])
-    expect(await save({ ...project, chosen: other })).toMatchObject({ ok: true })
+    const yes = (await save({ ...project, chosen: other })) as BotSaved
+    expect([yes.ok, yes.row.bot.real, yes.row.blocked]).toEqual([true, other, undefined])
     expect(
       await save({ name: 'Zoe', home: 'general', chosen: path.join(disk, 'bots/zoe') })
     ).toMatchObject({ ok: true })

@@ -280,8 +280,8 @@ export async function programFor(
   }
 }
 
-/** What `env` says when it cannot run the program. */
-const ENV_FAILED = /^env: [^\r\n]+: ([^\r\n:]+)\r?\n$/
+/** What `env` says when it cannot run the program. A newer one adds a line of advice when the program is not there. */
+const ENV_FAILED = /^env: [^\r\n]+: ([^\r\n:]+)\r?\n(?:env: use -\[v\]S [^\r\n]*\r?\n)?$/
 
 /**
  * The command line of a terminal, so that its shells see the real folder in `PWD`. The terminal library puts the name
