@@ -9,6 +9,7 @@
  */
 
 import { isChainParticipant, isNoiseEntry } from '../transcript-truth'
+import type { CommandHit } from './command-log'
 import { cutText, NOT_A_TURN } from './digest-transcript'
 import { compareFound } from './memory-rank-core'
 import {
@@ -38,7 +39,7 @@ export const ANSWER_TEXT_MAX = 240
  * Words about asking, sessions and time, as folded (no accents). "What did I ask about X last
  * week" is a search for X: for prompts they do not count unless the query has nothing else.
  */
-const ASKING_WORDS: ReadonlySet<string> = new Set(
+export const ASKING_WORDS: ReadonlySet<string> = new Set(
   (
     'ask asked asking asks session sessions last week weeks yesterday today ' +
     'pedi pediu pedimos perguntei perguntou perguntamos sessao sessoes ' +
@@ -99,6 +100,8 @@ export interface PromptHit {
 /** What `memory_query` adds to its answer. */
 export interface PromptAnswer {
   prompts?: PromptHit[]
+  /** What past commands printed, newest first. */
+  commands?: CommandHit[]
   /** Only when the list may be incomplete. */
   promptIndex?: 'building' | 'unavailable'
 }

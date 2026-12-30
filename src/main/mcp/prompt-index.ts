@@ -13,6 +13,9 @@
  *
  * The digest switch decides whose prompts exist, and it is asked again for every answer. No
  * Electron here: what only the app knows comes in as {@link PromptIndexDeps}.
+ *
+ * The command log (`command-log.ts`) is built, answered, erased and forgotten from here, so one
+ * switch, one lock and one Forget hold for both.
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -22,6 +25,7 @@ import { dirname, join, sep } from 'node:path'
 import { withLockFile } from '../gc/repo-lock-shell'
 import { probeGitIdentity } from '../git-probe'
 import { atomicWriteFile } from './atomic-write'
+import { createCommandLog } from './command-log'
 import { digestTargetAllowed, type DigestRefusal, type DigestSource } from './digest-core'
 import { readTranscriptLines } from './digest-io'
 import { resolveMemoryCheckout } from './memory-core'
@@ -64,6 +68,8 @@ export interface PromptIndexDeps {
   /** Changes whenever the switch does. */
   switchStamp(): Promise<string>
   now?(): number
+  /** The most a repository's command log takes; {@link LOG_MAX_BYTES} when left out. */
+  commandLogMaxBytes?: number
   /** Gives the process back between two pieces of work. */
   pause?(): Promise<unknown>
 }
@@ -436,6 +442,17 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     }
   }
 
+  const commands = createCommandLog({
+    dir: () => join(dirname(deps.dir()), 'command-log'),
+    refusal,
+    refusalOf,
+    locked,
+    markOf,
+    pause,
+    closed: () => closed,
+    maxBytes: deps.commandLogMaxBytes
+  })
+
   /**
    * Brings one repository's index up to date. `complete` says that `repo` lists every session the
    * repository has; `unlisted`, that the file is only here for what was kept.
@@ -603,6 +620,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (closed) return
       built.set(hashOf(checkout), checkout)
       await attempt(checkout, () => buildRepository(checkout, repo, complete))
+      await attempt(checkout, () => commands.build(checkout, repo.sessions))
     }
 
     // A repository that lists no session is looked at only here: by every pass of all of them, and
@@ -610,15 +628,20 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const stamp = await deps.switchStamp()
     if (only && stamp === visited) return
     const names = await fs.readdir(deps.dir()).catch((): string[] => [])
-    const hashes = names.flatMap((name) => OWN_FILE.exec(name)?.[1] ?? [])
+    const hashes = [
+      ...names.flatMap((name) => OWN_FILE.exec(name)?.[1] ?? []),
+      ...(await commands.hashes())
+    ]
     for (const hash of new Set(hashes)) {
       if (closed) return
       await attempt(hash, async () => {
-        const checkout = built.get(hash) ?? (await checkoutOfFiles(hash))
+        const checkout =
+          built.get(hash) ?? (await checkoutOfFiles(hash)) ?? (await commands.checkoutOf(hash))
         if (checkout && !built.has(hash)) {
           await attempt(checkout, () =>
             buildRepository(checkout, noSessions(), !only && complete, true)
           )
+          await attempt(checkout, () => commands.build(checkout, new Map()))
         }
         await tidy(hash, checkout)
       })
@@ -688,13 +711,17 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     await refusal(checkout, checkout, null)
     const disk = await load(checkout)
     if (disk.newer) throw new Error('written by a newer Harnu')
-    return (await apart(disk.records.values(), await deps.sessions())).only.length
+    const { only } = await apart(disk.records.values(), await deps.sessions())
+    const ran = await commands.kept(checkout)
+    return new Set([...only.map((r) => r.sessionId), ...ran]).size
   }
 
   async function erase(checkout: string): Promise<number | null> {
     if (closed) throw new Error('the index is closed')
     if (!digestTargetAllowed(checkout, homedir())) return 0
     const listed = await deps.sessions()
+    const repo = (await byRepository(listed, checkout)).get(checkout)
+    const ran = await commands.forget(checkout, repo?.sessions ?? new Map())
     for (let tries = 0; tries < WRITE_TRIES; tries++) {
       // Transcripts are read before the lock is taken: it is held for one read and one write.
       const disk = await load(checkout)
@@ -725,7 +752,9 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (!done) continue
       // A further transcript of a session is read again: what it gave may be out now.
       copiesRead.clear()
-      return disk.broken.length || unread ? null : only.length
+      return disk.broken.length || unread
+        ? null
+        : new Set([...only.map((r) => r.sessionId), ...ran]).size
     }
     throw new Error('the index keeps changing')
   }
@@ -796,6 +825,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     if (!digestTargetAllowed(checkout, homedir())) return {}
     // The switch first: unreadable, nothing is answered.
     await refusal(checkout, checkout, null)
+    const ran = await commands.search(checkout, query, denied)
+    const shell = ran.commands.length ? { commands: ran.commands } : {}
     const raw = await readIfThere(join(deps.dir(), keptName(checkout))).catch(() => null)
     const parsed = raw === null ? null : await parseIndex(raw, checkout, pause)
     const sessions = parsed?.schema === PROMPT_INDEX_SCHEMA ? parsed.sessions : null
@@ -804,9 +835,9 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const ask = mayBuild && !failing
     if (!sessions) {
       if (ask) void refresh(checkout)
-      return { promptIndex: ask ? 'building' : 'unavailable' }
+      return { ...shell, promptIndex: ask ? 'building' : 'unavailable' }
     }
-    let old = parsed!.damaged || (await isOld(checkout, sessions))
+    let old = parsed!.damaged || ran.stale || (await isOld(checkout, sessions))
     const allowed: IndexedSession[] = []
     for (const session of sessions) {
       if (await refusalOf(session.folder, checkout, session.lastAt)) {
@@ -837,6 +868,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const incomplete = building ? 'building' : old && failing ? 'unavailable' : null
     return {
       ...(prompts.length ? { prompts } : {}),
+      ...shell,
       ...(incomplete ? { promptIndex: incomplete } : {})
     }
   }
