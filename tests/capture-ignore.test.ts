@@ -596,9 +596,9 @@ describe('a listed path after a prefix, in an output, on Windows', () => {
     ]) {
       expect(rules.shows(output, output, command, ROOT), output).toBe(false)
     }
-    // Where every line of the list is plain, an output with no path in it is kept.
+    // A search told to leave the names out loses its output, over a subfolder too.
     const plain = rulesFor('vault-data/\n')
-    expect(plain.shows('quokka', 'quokka', 'grep -rh quokka src', ROOT)).toBe(false)
+    expect(plain.shows('quokka', 'quokka', 'grep -rh quokka src', ROOT)).toBe(true)
   })
 
   it('reads a path as Git Bash writes it on Windows', () => {
@@ -1130,4 +1130,57 @@ it('keeps no output of a program that prints files without naming them', () => {
   expect(shown('grep -h KEY src/a.ts src/b.ts', 'KEY=1')).toBe(false)
   expect(shown('grep -rn KEY src', 'src/a.ts:3:KEY=1')).toBe(false)
   expect(rules.command('git ls-files | xargs grep -n KEY', ROOT)).toBe('keep')
+})
+
+describe('text a search or a diff prints without saying whose', () => {
+  const nothing = { isDir: (): boolean => false }
+  const unnamed = [
+    'grep -rh KEY src',
+    'grep -r --no-filename KEY src',
+    'rg -I KEY src',
+    'git grep -h KEY -- src',
+    'grep -rn KEY src | cut -d: -f3',
+    'rg KEY src | sed "s/^[^:]*://"',
+    'git grep KEY | awk -F: "{print $2}"',
+    "git diff | grep '^+'",
+    'git log -p -3 | grep KEY',
+    'git show HEAD | head -50 | cut -c2-',
+    'bash -c "git diff" | cut -c2-',
+    'bash -c "grep -rn KEY src | cut -d: -f2"',
+    '(git diff; echo) | tr -d +'
+  ]
+
+  it('is not kept, over any folder and through a pipe that can take the names away', () => {
+    const rules = rulesFor('.env\n', nothing)
+    for (const command of unnamed) {
+      expect(rules.shows('KEY=1', 'KEY=1', command, ROOT), command).toBe(true)
+      expect(rules.command(command, ROOT), command).not.toBe('out')
+    }
+  })
+
+  it('is kept where the names stay, and where no files are read', () => {
+    const rules = rulesFor('.env\n', nothing)
+    for (const command of [
+      'grep -rn KEY src',
+      'grep -rn KEY src | head -20',
+      'rg KEY src | sort | uniq | wc -l',
+      'git diff | tail -5 | cat',
+      'git diff --stat 2>&1 | tee out.txt',
+      'git log --oneline | grep fix',
+      'ps aux | rg node | cut -c1-80',
+      'npm test | grep -h fail',
+      'git status | grep modified'
+    ]) {
+      expect(rules.shows('all fine', 'all fine', command, ROOT), command).toBe(false)
+    }
+  })
+
+  it('is kept where the project has no list', () => {
+    for (const rules of [rulesFor('', nothing), rulesFor('# nothing yet\n', nothing)]) {
+      for (const command of unnamed) {
+        expect(rules.shows('KEY=1', 'KEY=1', command, ROOT), command).toBe(false)
+        expect(rules.command(command, ROOT), command).toBe('keep')
+      }
+    }
+  })
 })
