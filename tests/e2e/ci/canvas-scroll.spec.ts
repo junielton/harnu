@@ -213,10 +213,15 @@ test.describe('canvas scroll (S-2)', () => {
         await page.mouse.move(from.x, from.y)
         await page.mouse.down()
         await page.mouse.move(to.x, to.y, { steps: 10 })
-        const off = async (): Promise<number> => distance(await drawnEnd(), to)
-        await expect.poll(off).toBeLessThanOrEqual(2)
+        // The line stops short of the pointer, under its head: by the same gap, on its own line.
+        await settled()
+        const gap = (await drawnEnd(to)).short
+        expect(gap, 'the line reaches the pointer').toBeLessThanOrEqual(2.5 * zoom + 1)
         await scrollBoard(scroll.x, -scroll.y)
-        await follows(`zoom ${zoom} arrow`, off, 2)
+        await follows(`zoom ${zoom} arrow`, async () => {
+          const end = await drawnEnd(to)
+          return Math.max(Math.abs(end.short - gap), end.aside)
+        })
         await page.mouse.up()
       })
 
@@ -229,7 +234,8 @@ test.describe('canvas scroll (S-2)', () => {
           await setZoom(zoom)
           await pane().getByTestId(`canvas-tool-${moving}`).click()
           const start = await blank()
-          const to = at(start, -64, -48)
+          // No scroll below leaves the box flat: a flat one is drawn as its two borders.
+          const to = at(start, -64, -32)
           await page.mouse.move(start.x, start.y)
           await page.mouse.down()
           await page.mouse.move(to.x, to.y, { steps: 6 })
@@ -256,7 +262,7 @@ test.describe('canvas scroll (S-2)', () => {
       await showBoard()
       await pane().getByTestId('canvas-tool-rectangle').click()
       const start = await blank()
-      const to = at(start, -64, -48)
+      const to = at(start, 64, 48)
       await page.mouse.move(start.x, start.y)
       await page.mouse.down()
       await page.mouse.move(to.x, to.y, { steps: 6 })
@@ -576,19 +582,31 @@ function offCorners(box: Box, first: Point, pointer: Point): number {
   )
 }
 
-/** Where the arrow being drawn ends, on screen. */
-async function drawnEnd(): Promise<Point> {
-  return pane()
-    .locator('g.x6-edge path')
-    .last()
-    .evaluate(() => {
-      const path = [...document.querySelectorAll('[data-testid="diagram-pane"] g.x6-edge')]
-        .at(-1)!
-        .querySelector('path')!
-      const end = path.getPointAtLength(path.getTotalLength())
-      const m = path.getScreenCTM()!
-      return { x: m.a * end.x + m.c * end.y + m.e, y: m.b * end.x + m.d * end.y + m.f }
-    })
+/**
+ * The end of the arrow being drawn, against `pointer`: how far short of it the line stops, and
+ * how far to the side of the line's own direction the pointer is. Both in screen pixels.
+ */
+async function drawnEnd(pointer: Point): Promise<{ short: number; aside: number }> {
+  return page.evaluate(([x, y]) => {
+    const path = [...document.querySelectorAll('[data-testid="diagram-pane"] g.x6-edge')]
+      .at(-1)!
+      .querySelector('path')!
+    const m = path.getScreenCTM()!
+    const onScreen = (length: number): { x: number; y: number } => {
+      const p = path.getPointAtLength(length)
+      return { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f }
+    }
+    const total = path.getTotalLength()
+    const end = onScreen(total)
+    const before = onScreen(total - 1)
+    const size = Math.hypot(end.x - before.x, end.y - before.y)
+    const along = { x: (end.x - before.x) / size, y: (end.y - before.y) / size }
+    const rest = { x: x - end.x, y: y - end.y }
+    return {
+      short: rest.x * along.x + rest.y * along.y,
+      aside: Math.abs(rest.x * along.y - rest.y * along.x)
+    }
+  }, xy(pointer))
 }
 
 async function capture(name: string): Promise<void> {

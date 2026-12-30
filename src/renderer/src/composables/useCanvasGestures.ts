@@ -38,6 +38,7 @@ import {
 import type { CanvasPalette } from '../components/canvas/canvas-theme'
 import type { CanvasRename } from './useCanvasRename'
 import type { CanvasSelection } from './useCanvasSelection'
+import { isScrollMove } from './useCanvasScroll'
 
 /**
  * The canvas pane's tool gestures (design.md §6, "Diagram pane"): draw, place, eraser, pan,
@@ -99,8 +100,9 @@ type Gesture =
     }
   | {
       kind: 'pan'
+      /** The last CLIENT point the board was panned to: each move adds to it, so that a
+       *  scroll during the drag is kept. */
       client: { x: number; y: number }
-      origin: { tx: number; ty: number }
       moved: boolean
     }
   | {
@@ -282,17 +284,10 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
     selection.keepThroughRelease()
     const { x, y } = g.clientToLocal(pressClient.x, pressClient.y)
     switch (tool) {
-      case 'hand': {
-        const t = g.translate()
-        beginGesture({
-          kind: 'pan',
-          client: { ...pressClient },
-          origin: { tx: t.tx, ty: t.ty },
-          moved: false
-        })
+      case 'hand':
+        beginGesture({ kind: 'pan', client: { ...pressClient }, moved: false })
         panning.value = true
         return
-      }
       case 'rectangle':
       case 'diamond':
       case 'ellipse':
@@ -422,7 +417,8 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
       const dx = ev.clientX - gs.client.x
       const dy = ev.clientY - gs.client.y
       if (dx !== 0 || dy !== 0) gs.moved = true
-      g.translate(gs.origin.tx + dx, gs.origin.ty + dy)
+      gs.client = { x: ev.clientX, y: ev.clientY }
+      g.translateBy(dx, dy)
       return
     }
     if (gs.kind === 'erase') {
@@ -433,6 +429,8 @@ export function useCanvasGestures(options: CanvasGesturesOptions): CanvasGesture
         cancelGesture()
         return
       }
+      // A scroll marks nothing by itself: the next move of the pointer marks.
+      if (isScrollMove(ev)) return
       moveErase(g, gs, ev)
       return
     }
