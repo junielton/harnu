@@ -470,7 +470,8 @@ describe('what is kept is counted', () => {
     // Built for the query, it is still the index of the pages as they are, and on disk.
     await write(dir, { 'sessions/2099-01-01-page-0': '# Zero\n\nA needle. [[roadmap/T9-new]]\n' })
     await write(dir, { 'roadmap/T9-new': '# The new card\n\nNothing.\n' })
-    expect(pagesOf(await queryMemory(dir, 'needle'))).toContain('roadmap/T9-new')
+    // Past the ten of a short answer: the page is reached by the link alone.
+    expect(pagesOf(await queryMemory(dir, 'needle', { limit: 100 }))).toContain('roadmap/T9-new')
     expect(await fs.readFile(path.join(dir, '.index', 'links.json'), 'utf8')).toContain('T9-new')
 
     // Pages over the limit by themselves: the links are not why, so their index stays.
@@ -535,7 +536,8 @@ describe('what decides which memory and which index stay', () => {
       pagesOf(await queryMemory(dir, 'needle', { globalRoot: global }))
     expect(await ask()).not.toContain('global/rules/late')
     await ask()
-    await write(global, { 'rules/late': rule('Late') })
+    // It holds no word of the query: only the link brings it.
+    await write(global, { 'rules/late': rule('Late').replace('The needle rule.', 'Nothing.') })
     expect(await ask()).toContain('global/rules/late')
     await fs.rm(fileOf(global, 'rules/late'))
     expect(await ask()).not.toContain('global/rules/late')
