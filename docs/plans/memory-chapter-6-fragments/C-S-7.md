@@ -58,8 +58,8 @@ left out. The listed paths are also left out of the file list of session digests
   `xargs`, or a wildcard that could reach a listed path, or runs after a `cd` into a variable;
 - a search over folders, or a diff (`git diff`, `show`, `log -p`, `gh pr diff`), can print text
   without saying whose: a search told to leave file names out or to print them another way
-  (`grep -rh`, `rg -I`, `rg --heading`, `--json`, `-z`), over any folder; and either of the two piped
-  into anything but `head`, `tail`, `sort`, `uniq`, `wc`, `less`, `cat` or `tee`, since a `grep`,
+  (`grep -rh`, `rg -I`, `rg --heading`, `--json`, `-z`); and either of the two piped into anything
+  but `head`, `tail`, `sort`, `uniq`, `wc`, `less`, `cat` or `tee`, since a `grep`,
   `cut`, `sed` or `awk` after it can take the names away. A diff loses its output through `tail` too,
   which can cut its header off. This holds as soon as your project has a list, whatever it lists;
 - the output names a listed path, as a search, a diff, a status or a listing does;
@@ -78,8 +78,8 @@ too long to check against your list is left out; an output too long to check is 
   subjects, notes, and what a session tells itself after its context is compacted can still name a
   listed path.
 - Harnu knows `grep`, `rg`, `git grep` and git's diffs. Text that another tool printed from a file
-  (`tar -xO`, a test run), or that was filtered in another way (through a file, or `<(…)`), can be
-  kept. So the list is not a safe: a secret belongs outside the project.
+  (`tar -xO`, a test run), or that was filtered in another way (through a file, `<(…)` or `>(…)`),
+  can be kept. So the list is not a safe: a secret belongs outside the project.
 - A listed path reached by another name is not recognised, so its text can be kept: a link inside the
   project, a flag glued to the path (`-xfvault-data/x`), the path as WSL writes it (`/mnt/c/…`), or
   with its accents stored another way (macOS).
