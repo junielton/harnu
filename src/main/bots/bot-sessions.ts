@@ -41,6 +41,7 @@ import {
   gateInFile,
   gateProblems,
   hasShell,
+  NOTES,
   recordBase,
   settingsText,
   tooManyPlaces,
@@ -940,7 +941,10 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const { env } = process
     const configDir = env.CLAUDE_CONFIG_DIR && path.resolve(workFolder, env.CLAUDE_CONFIG_DIR)
     const claudeAt = configDir ? { configDir } : {}
-    const needs = [home, workFolder, repo.mainCheckout, repo.gitDir].filter((p) => p !== undefined)
+    const notes = NOTES.map((n) => path.join(home, n))
+    const needs = [...notes, workFolder, repo.mainCheckout, repo.gitDir].filter(
+      (p) => p !== undefined
+    )
     const privatePaths = await privateFiles({ userData, ...claudeAt, needs })
     const bots = [home, ...otherHomes, ...(repo.gitDir ? [repo.gitDir] : [])]
     const mayWrite = await Promise.all([...new Set([...bots, ...projects])].map(nameOf))
