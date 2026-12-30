@@ -126,7 +126,7 @@ import {
   setScreenModel
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
-import { adapterFor } from './adapter-registry'
+import { adapterFor, knownProviders } from './adapter-registry'
 import {
   adapterBindings,
   addRouterSink,
@@ -2668,12 +2668,16 @@ async function createPtyUnguarded(
         terminalRegistry.hasPty(id) ? tailSnapshot(ptys.get(id)?.ring.snapshot() ?? '') : undefined
       )
       if (terminalRec) scheduleScreenModelDrop(terminalRec.terminalId, TOMBSTONE_MS)
+      // T545 F5: with no hook to tell the end, the exit itself does.
+      const client = rec.agent?.provider
+      const endsItsRow =
+        client !== undefined && knownProviders().includes(client) && !readsHooks(client)
       getWindow()?.webContents.send('pty:exit', {
         id,
         exitCode: evt.exitCode,
         signal: evt.signal,
         reason,
-        ...(rec.agent && !readsHooks(rec.agent.provider) ? { endsItsRow: true } : {})
+        ...(endsItsRow ? { endsItsRow } : {})
       })
       const r = ptys.get(id)
       if (r?.flush.timer) clearTimeout(r.flush.timer)
