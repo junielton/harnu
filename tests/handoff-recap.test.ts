@@ -7,6 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { compactRecap } from '../src/main/handoff-recap'
 import { noteSessionStarted, resetSessionRecordsForTest } from '../src/main/session-records'
+import { rememberScopedSession, resetScopedSessionsForTest } from '../src/main/mcp/scoped-sessions'
 import { encodePathToSlug } from '../src/shared/claude-slug'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-30T10:00:05.000Z'))
   repo = mkRealTmp('recap')
   resetSessionRecordsForTest()
+  resetScopedSessionsForTest()
 })
 
 afterEach(() => {
@@ -273,6 +275,22 @@ describe('compactRecap', () => {
     const out = await recap()
     expect(out).toContain('REPLY')
     expect(out).not.toContain('memory_query')
+  })
+
+  it.each(['worker', 'verifier'] as const)(
+    'names memory_query to the %s of a step, which holds the verb',
+    async (role) => {
+      keep([reply('REPLY')])
+      await noteSessionStarted(SID, 'spawned', { capped: true })
+      await rememberScopedSession(SID, { role, missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' }, repo)
+      expect(await recap()).toContain('memory_query')
+    }
+  )
+
+  it('names memory_query to an agent session that reads memory', async () => {
+    keep([reply('REPLY')])
+    await noteSessionStarted(SID, 'spawned', { reader: true, capped: true })
+    expect(await recap()).toContain('memory_query')
   })
 
   it('says nothing when there is nothing to tell', async () => {
