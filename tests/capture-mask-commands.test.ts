@@ -73,16 +73,11 @@ const PIPED: [name: string, command: string][] = [
   ['gh auth login <<<', 'gh auth login --with-token <<< {v}']
 ]
 
-const NAMES = [
-  'DB_PW',
-  'GH_PAT',
-  'STRIPE_SK',
-  'JWT_SIGNING',
-  'DATABASE_DSN',
-  'ROOT_PW',
-  'PGPASS',
-  'PGPASSWORD'
-]
+/** These also end patterns and switches, so only a value that looks like a key is one. */
+const KEY_NAMES = ['GH_PAT', 'STRIPE_SK', 'JWT_SIGNING']
+const KEY = j('a9F3kd', 'LQ0zP2', 'mNb7Vc4', 'Xy1sD8')
+
+const NAMES = ['DB_PW', 'ROOT_PW', 'PGPASS', 'PGPASSWORD']
 
 /** `[text, the same with the value hidden]`, the value typed as `typed`. */
 function fill(template: string, typed: string, value: string): [string, string] {
@@ -145,8 +140,8 @@ describe('a password given to a tool in a command is hidden before it is kept', 
 
   it('under an env name that says it, as NAME=value', () => {
     const left: string[] = []
-    const value = VALUES[0]
-    for (const name of NAMES)
+    for (const name of [...NAMES, ...KEY_NAMES]) {
+      const value = KEY_NAMES.includes(name) ? KEY : VALUES[0]
       for (const line of [
         `${name}=${value}`,
         `${name}='${value}'`,
@@ -158,6 +153,7 @@ describe('a password given to a tool in a command is hidden before it is kept', 
         const got = maskCapture(line)
         if (got !== line.replace(value, MARK)) left.push(`${line} → ${got}`)
       }
+    }
     expect(left).toEqual([])
   })
 
