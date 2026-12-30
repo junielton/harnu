@@ -366,6 +366,61 @@ describe('no handoff no digest no prompts', () => {
     }
   })
 
+  // Safe store S-6 answers a named page with a window of it: the filter comes before any page is read.
+  it('a window of a page it may not read is refused as the page is, telling nothing of it', async () => {
+    const windows = [
+      { max_chars: 500, from_line: 2 },
+      { before_line: 3 },
+      { from_line: 1, column: 2 }
+    ]
+    const closed = [
+      'hot',
+      'index',
+      `sessions/${DIGEST}`,
+      'archive/walrus-old',
+      'roadmap/walrus-card',
+      'global/rules/walrus',
+      LINKED,
+      'pages/rule-missing'
+    ]
+    for (const scope of narrowScopes(repo)) {
+      const client = await connectAs(scope)
+      for (const page of closed) {
+        const whole = await callVerb(client, 'memory_read', { folder: repo, page })
+        for (const window of windows) {
+          const what = `${scope.role} ${page} ${JSON.stringify(window)}`
+          const part = await callVerb(client, 'memory_read', { folder: repo, page, ...window })
+          expect({ isError: part.isError, text: part.text }, what).toEqual({
+            isError: whole.isError,
+            text: whole.text
+          })
+          expect(part.text, what).not.toMatch(/totalLines|startLine|nextLine|truncated/)
+          clean(part, what)
+        }
+      }
+    }
+  })
+
+  it('a window of a page it may read works', async () => {
+    for (const scope of narrowScopes(repo)) {
+      const client = await connectAs(scope)
+      const later = await callVerb(client, 'memory_read', {
+        folder: repo,
+        page: 'decisions',
+        from_line: 3
+      })
+      expect(later.body, scope.role).toMatchObject({ ok: true, page: 'decisions', startLine: 3 })
+      expect(later.body.content, scope.role).toContain('seen-decision')
+      expect(later.body.content, scope.role).not.toContain('# Decisions')
+      const rule = await callVerb(client, 'memory_read', {
+        folder: repo,
+        page: RULE,
+        max_chars: 500
+      })
+      expect(rule.body.content, scope.role).toContain('seen-rule')
+    }
+  })
+
   it('memory_query finds the decision and the typed page, whatever scope it asks for', async () => {
     const before = await snapshot(path.join(repo, '.harnu'))
     for (const scope of narrowScopes(repo)) {
@@ -797,6 +852,29 @@ describe('what a session that only reads is told', () => {
       const named = MCP_TOOLS.filter((t) => new RegExp(`\\b${t.name}\\b`).test(all))
       for (const tool of named)
         expect(held, `${scope.role} is told of ${tool.name}`).toContain(tool.name)
+    }
+  })
+
+  // What the catalog says of the two reads that is also true for a narrow role, in the same words.
+  it('carries the same advice on searching and on long pages', async () => {
+    const carried: Array<[string, string]> = [
+      [
+        'memory_query',
+        'If nothing answers, ask again with other words, and in the other language.'
+      ],
+      [
+        'memory_read',
+        'A long page comes as a window: `truncated` says so, and `decisions` opens on its newest entries. For the rest, pass `previousLine` as `before_line` (plus `column`, if given) or `nextLine` as `from_line` (plus `nextColumn` as `column`). To read around a `memory_query` match, set `from_line` a few lines above its line number.'
+      ]
+    ]
+    for (const scope of narrowScopes(repo)) {
+      const tools = (await (await connectAs(scope)).listTools()).tools
+      for (const [verb, advice] of carried) {
+        expect(MCP_TOOLS.find((t) => t.name === verb)?.description, verb).toContain(advice)
+        expect(tools.find((t) => t.name === verb)?.description, `${scope.role} ${verb}`).toContain(
+          advice
+        )
+      }
     }
   })
 
