@@ -22,7 +22,8 @@ async function bundle(root, userData) {
       contents: `
         export { createCodexAdapter } from './providers/codex/adapter'
         export { createServerPort, realServerPortDeps } from './server-port'
-        export { createTelemetryStore } from './telemetry-store'`,
+        export { createTelemetryStore } from './telemetry-store'
+        export * as bearers from './mcp/session-bearers'`,
       resolveDir: SRC,
       loader: 'ts'
     },
@@ -146,12 +147,16 @@ export async function startHarnu(d) {
     reconnectDelaysMs: Array(200).fill(100)
   })
   const events = []
+  const warnings = []
   await adapter.start({
     dataDir: userData,
     servers: port,
     log: {
       info: () => undefined,
-      warn: (m) => console.log('  warn', m),
+      warn(m) {
+        warnings.push(m)
+        console.log('  warn', m)
+      },
       error: (m) => console.log('  error', m)
     },
     emit(e) {
@@ -163,9 +168,11 @@ export async function startHarnu(d) {
   const pids = new Set()
   return {
     adapter,
+    bearers: h.bearers,
     port,
     line,
     events,
+    warnings,
     userData,
     pids,
     of,
