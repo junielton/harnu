@@ -1,0 +1,969 @@
+/**
+ * Memory chapter 6 D-S-3 (spec docs/specs/2026-12-29-memory-safe-store/spec.md, S-3, AC-8 and
+ * AC-9): a page or a whole memory is brought back from its history, and a restore never loses what
+ * it replaces. Real git and real files, all of it invented, under a fake home.
+ */
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { execFile, execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { buildSync } from 'esbuild'
+
+const app = vi.hoisted(() => ({
+  userData: '',
+  handlers: new Map<string, (event: unknown, args?: unknown) => unknown>()
+}))
+vi.mock('electron', () => ({
+  app: { getPath: (): string => app.userData, isPackaged: false, getAppPath: () => process.cwd() },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: {
+    handle: (channel: string, fn: (event: unknown, args?: unknown) => unknown): void => {
+      app.handlers.set(channel, fn)
+    },
+    on: (): void => {}
+  }
+}))
+// Passes through: some tests make git fail, or act in the middle of a restore.
+vi.mock('../src/main/spawn-runner', async (original) => {
+  const real = await original<typeof import('../src/main/spawn-runner')>()
+  return { ...real, runFile: vi.fn(real.runFile) }
+})
+
+import { appendMemoryEntry, ensureScaffold } from '../src/main/mcp/memory-store'
+import { globalRoot } from '../src/main/mcp/memory-global-store'
+import { historyDirFor, historyStatus, snapshotMemory } from '../src/main/mcp/memory-history-core'
+import { packHistory } from '../src/main/mcp/memory-history-pack'
+import { listHistory, restoreMemory, restorePage } from '../src/main/memory-history-restore'
+import { registerMemoryHistoryHandlers } from '../src/main/memory-history-ipc'
+import { runFile } from '../src/main/spawn-runner'
+import { realTmpdir } from './helpers/tmp'
+
+const NOW = Date.parse('2026-11-02T10:00:00Z')
+const HOME_KEYS = ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME'] as const
+const realEnv = Object.fromEntries(HOME_KEYS.map((k) => [k, process.env[k]]))
+const posix = process.platform !== 'win32'
+
+let root: string
+let home: string
+const realRunFile = vi.mocked(runFile).getMockImplementation()!
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-restore-'))
+  home = path.join(root, 'home')
+  app.userData = path.join(root, 'userData')
+  await fs.mkdir(home)
+  await fs.mkdir(app.userData)
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+  delete process.env.XDG_CONFIG_HOME
+  // Nothing below may reach the operator's own history.
+  expect(os.homedir()).toBe(home)
+})
+
+afterEach(async () => {
+  vi.mocked(runFile).mockImplementation(realRunFile)
+  for (const key of HOME_KEYS) {
+    if (realEnv[key] === undefined) delete process.env[key]
+    else process.env[key] = realEnv[key]
+  }
+  await fs.rm(root, { recursive: true, force: true })
+})
+
+// ---- The test's own git and files -------------------------------------------------------------
+
+function cleanEnv(): NodeJS.ProcessEnv {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  return {
+    ...env,
+    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'fixture',
+    GIT_AUTHOR_EMAIL: 'fixture@example.com',
+    GIT_COMMITTER_NAME: 'fixture',
+    GIT_COMMITTER_EMAIL: 'fixture@example.com'
+  }
+}
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', args, { cwd, env: cleanEnv(), encoding: 'utf8', stdio: 'pipe' })
+
+/** git on the history of `memoryDir`. */
+function hgit(memoryDir: string, ...args: string[]): string {
+  const at = historyDirFor(memoryDir)
+  expect(at.startsWith(root)).toBe(true)
+  return git(root, '--git-dir', at, ...args)
+}
+
+const head = (memoryDir: string): string => hgit(memoryDir, 'rev-parse', 'HEAD').trim()
+
+/** Whether some commit of the history holds `content` at `page`. */
+function everKept(memoryDir: string, page: string, content: string): boolean {
+  return hgit(memoryDir, 'log', '--format=%H', 'HEAD', '--', page)
+    .split('\n')
+    .filter(Boolean)
+    .some((commit) => {
+      try {
+        return hgit(memoryDir, 'show', `${commit}:${page}`) === content
+      } catch {
+        return false
+      }
+    })
+}
+
+async function put(dir: string, page: string, body: string | Uint8Array): Promise<void> {
+  const file = path.join(dir, page)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, body)
+}
+
+const read = (dir: string, page: string): Promise<string> =>
+  fs.readFile(path.join(dir, page), 'utf8')
+
+/** Every file of the memory by its path, `index.md` aside: it is not kept. */
+async function contents(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  const names = await fs.readdir(dir, { recursive: true, withFileTypes: true }).catch(() => [])
+  for (const entry of names) {
+    if (!entry.isFile()) continue
+    const file = path.join(entry.parentPath, entry.name)
+    const page = path.relative(dir, file).split(path.sep).join('/')
+    if (page !== 'index.md') out[page] = (await fs.readFile(file)).toString('base64')
+  }
+  return out
+}
+
+/** A repository with a commit, its `.harnu/` ignored as in a real project. */
+async function newRepo(name = 'project'): Promise<{ repo: string; dir: string }> {
+  const repo = path.join(root, name)
+  await fs.mkdir(repo)
+  git(repo, 'init', '-q')
+  await put(repo, '.gitignore', '.harnu/\n')
+  await put(repo, 'code.txt', `code of ${name}\n`)
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-qm', `first of ${name}`)
+  return { repo, dir: path.join(repo, '.harnu', 'memory') }
+}
+
+const decide = (dir: string, entry: string): ReturnType<typeof appendMemoryEntry> =>
+  appendMemoryEntry({ memoryDir: dir, page: 'decisions', entry, author: 'agent', now: NOW })
+
+const ASSET = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 0xff, 0xfe, 0x0d, 0x0a, 0])
+
+/** A memory with every kind of page, and a snapshot of it. */
+async function memory(dir: string): Promise<Record<string, string>> {
+  await ensureScaffold(dir, NOW)
+  await decide(dir, '## Poll every minute\nInvented reason one.')
+  await decide(dir, '## Keep the queue short\nInvented reason two.')
+  await decide(dir, '## Name the worker\nInvented reason three.')
+  await put(dir, 'hot.md', '# hot\nWe stopped at the invented queue.\n')
+  await put(dir, 'pages/concept-queue.md', '# Queue\nAn invented page.\n')
+  await put(dir, 'sessions/2026-11-01-abcd1234.md', 'an invented digest\n')
+  await put(dir, 'roadmap/T1-card.md', '---\nid: T1\nstatus: backlog\n---\nbody\n')
+  await put(dir, 'assets/shot.png', ASSET)
+  await put(dir, 'notes/latin.md', Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]))
+  expect(await snapshotMemory(dir)).toBe('committed')
+  return contents(dir)
+}
+
+/** Each version of a page as a commit of its own; the ids of the commits. */
+async function versions(dir: string, page: string, bodies: string[]): Promise<string[]> {
+  const out: string[] = []
+  for (const body of bodies) {
+    await put(dir, page, body)
+    expect(await snapshotMemory(dir)).toBe('committed')
+    out.push(head(dir))
+  }
+  return out
+}
+
+const PAGE = 'pages/concept-queue.md'
+const ONE = 'one\nshared\n'
+const TWO = 'two\nshared\nsecond\n'
+const THREE = 'three\nshared\nby hand\nby hand again\n'
+
+/** Make one git command of the history fail, as git would on a full disk. */
+function failing(command: string): void {
+  vi.mocked(runFile).mockImplementation((file, args, opts) => {
+    if (args.includes(command)) {
+      return Object.assign(Promise.reject(new Error(`${command}: No space left on device`)), {
+        kill: () => false
+      })
+    }
+    return realRunFile(file, args, opts)
+  })
+}
+
+/** Run `act` once, when git is first asked for `command`. */
+function during(command: string, act: () => Promise<unknown>): void {
+  let done = false
+  vi.mocked(runFile).mockImplementation((file, args, opts) => {
+    if (done || !args.includes(command)) return realRunFile(file, args, opts)
+    done = true
+    const run = act().then(() => realRunFile(file, args, opts))
+    return Object.assign(run, { kill: () => false })
+  })
+}
+
+// ---- AC-8 -------------------------------------------------------------------------------------
+
+describe('AC-8', () => {
+  it('restore never loses the current page', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    // A hand edit a moment before, which nothing has taken yet.
+    await put(dir, PAGE, THREE)
+
+    // The row of the second version is no longer the newest: nothing is written unconfirmed.
+    const asked = await restorePage(dir, { commit: second, page: PAGE })
+    expect(asked).toMatchObject({
+      ok: false,
+      why: 'confirm',
+      newest: false,
+      linesLost: 3,
+      source: { projectKnown: true, setAside: null }
+    })
+    expect(await read(dir, PAGE)).toBe(THREE)
+    expect(everKept(dir, PAGE, THREE), 'the hand edit is kept before anything').toBe(true)
+    if (asked.ok || asked.why !== 'confirm') return
+
+    expect(await restorePage(dir, { commit: second, page: PAGE, confirm: asked.token })).toEqual({
+      ok: true,
+      written: true
+    })
+    expect(await read(dir, PAGE)).toBe(ONE)
+
+    // The restore is a change of its own, the newest one: one call brings the hand edit back.
+    expect(await restorePage(dir, { commit: head(dir), page: PAGE })).toEqual({
+      ok: true,
+      written: true
+    })
+    expect(await read(dir, PAGE)).toBe(THREE)
+    expect(everKept(dir, PAGE, ONE)).toBe(true)
+  })
+
+  it('the newest row is restored in one call, and the same again writes nothing', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    expect(await restorePage(dir, { commit: second, page: PAGE })).toEqual({
+      ok: true,
+      written: true
+    })
+    expect(await read(dir, PAGE)).toBe(ONE)
+    const again = await restorePage(dir, { commit: second, page: PAGE })
+    expect(again).toEqual({ ok: true, written: false })
+  })
+
+  it('a confirmation is for what was shown: a page that changed since is asked about again', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO, THREE])
+    const asked = await restorePage(dir, { commit: second, page: PAGE })
+    if (asked.ok || asked.why !== 'confirm') throw new Error('no confirmation asked')
+    await put(dir, PAGE, 'written while the dialog was open\n')
+
+    const stale = await restorePage(dir, { commit: second, page: PAGE, confirm: asked.token })
+    expect(stale).toMatchObject({ ok: false, why: 'confirm' })
+    expect(await read(dir, PAGE)).toBe('written while the dialog was open\n')
+  })
+
+  it('a removed page comes back, its bytes as they were', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(path.join(dir, 'assets/shot.png'))
+    expect(await snapshotMemory(dir)).toBe('committed')
+
+    expect(await restorePage(dir, { commit: head(dir), page: 'assets/shot.png' })).toEqual({
+      ok: true,
+      written: true
+    })
+    expect(await fs.readFile(path.join(dir, 'assets/shot.png'))).toEqual(ASSET)
+  })
+
+  it('a change with no earlier version, or that is none of the page, is refused', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const first = head(dir)
+    const [second] = await versions(dir, 'hot.md', ['another\n'])
+    const before = await contents(dir)
+
+    expect(await restorePage(dir, { commit: first, page: PAGE })).toEqual({
+      ok: false,
+      why: 'no-earlier-version'
+    })
+    for (const [commit, page] of [
+      [second, PAGE],
+      ['0'.repeat(40), PAGE],
+      ['HEAD', PAGE],
+      [second, '../code.txt'],
+      [second, '.git/config'],
+      [second, 'pages']
+    ]) {
+      expect(await restorePage(dir, { commit, page }), `${commit} ${page}`).toEqual({
+        ok: false,
+        why: 'unknown-change'
+      })
+    }
+    expect(await contents(dir)).toEqual(before)
+  })
+
+  it('a memory with no history says so', async () => {
+    const { dir } = await newRepo()
+    expect(await restoreMemory(dir)).toEqual({ ok: false, why: 'no-history' })
+    expect(await restorePage(dir, { commit: '1'.repeat(40), page: PAGE })).toEqual({
+      ok: false,
+      why: 'no-history'
+    })
+    await expect(fs.stat(historyDirFor(dir))).rejects.toThrow('ENOENT')
+  })
+
+  it('the global memory is restored from a history of its own', async () => {
+    const global = globalRoot()
+    await put(global, 'rules/tidy.md', 'keep it tidy\n')
+    expect(await snapshotMemory(global)).toBe('committed')
+    await fs.rm(global, { recursive: true })
+
+    expect(await restoreMemory(global)).toMatchObject({ ok: true, written: ['rules/tidy.md'] })
+    expect(await read(global, 'rules/tidy.md')).toBe('keep it tidy\n')
+    // No project memory's pages are made in it.
+    expect(Object.keys(await contents(global))).toEqual(['rules/tidy.md'])
+  })
+})
+
+// ---- AC-9 -------------------------------------------------------------------------------------
+
+describe('AC-9', () => {
+  it('restore after a new write', async () => {
+    const { dir } = await newRepo()
+    const was = await memory(dir)
+    const old = await read(dir, 'decisions.md')
+
+    await fs.rm(dir, { recursive: true })
+    await decide(dir, '## Written after the loss\nInvented reason four.')
+    const added = await read(dir, 'decisions.md')
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true, left: [] })
+
+    const now = await contents(dir)
+    for (const [page, bytes] of Object.entries(was)) {
+      if (page !== 'decisions.md') expect(now[page], page).toBe(bytes)
+    }
+    const decisions = await read(dir, 'decisions.md')
+    expect(decisions.startsWith(old), 'the old page first, byte for byte').toBe(true)
+    for (const heading of ['Poll every', 'Keep the queue', 'Name the worker', 'after the loss']) {
+      expect(decisions.split(heading).length - 1, heading).toBe(1)
+    }
+    // The new entry is whole, with its own id and provenance.
+    const block = added.slice(added.indexOf('## Written after the loss'))
+    expect(decisions.endsWith(block)).toBe(true)
+
+    // Once more changes nothing, and nothing is held any longer.
+    expect(await restoreMemory(dir)).toEqual({ ok: true, written: [], left: [] })
+    expect((await historyStatus(dir)).held).toEqual([])
+    expect(await read(dir, 'decisions.md')).toBe(decisions)
+  })
+
+  it('a folder that is gone comes back whole', async () => {
+    const { dir } = await newRepo()
+    const was = await memory(dir)
+    await fs.rm(dir, { recursive: true })
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true, left: [] })
+    if (!answer.ok) return
+    expect([...answer.written].sort()).toEqual(Object.keys(was).sort())
+    expect(await contents(dir)).toEqual(was)
+  })
+
+  it('pages that are neither missing nor the seed are left alone', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const old = await read(dir, 'decisions.md')
+    await fs.rm(dir, { recursive: true })
+    await put(dir, 'decisions.md', '# my own page\nwritten by hand\n')
+    await put(dir, 'hot.md', 'a new state\n')
+    await put(dir, PAGE, 'a new page of that name\n')
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true })
+    if (!answer.ok) return
+    expect(answer.left).toEqual(
+      expect.arrayContaining([
+        { path: 'decisions.md', why: 'changed' },
+        { path: 'hot.md', why: 'changed' }
+      ])
+    )
+    expect(await read(dir, 'decisions.md')).toBe('# my own page\nwritten by hand\n')
+    expect(await read(dir, 'hot.md')).toBe('a new state\n')
+    expect(await read(dir, PAGE)).toBe('a new page of that name\n')
+    expect(everKept(dir, 'decisions.md', old)).toBe(true)
+  })
+
+  it('a decisions page cut down by hand is left alone, not filled in again', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const old = await read(dir, 'decisions.md')
+    // The first entry only: less than half, so the history holds the page as emptied.
+    const cut = old.slice(0, old.indexOf('## Keep the queue'))
+    await put(dir, 'decisions.md', cut)
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toEqual({
+      ok: true,
+      written: [],
+      left: [{ path: 'decisions.md', why: 'changed' }]
+    })
+    expect(await read(dir, 'decisions.md')).toBe(cut)
+  })
+})
+
+// ---- Nothing is written without a snapshot ----------------------------------------------------
+
+describe('when the snapshot before a restore cannot be made', () => {
+  it.each([
+    ['the disk is full', 'commit-tree', 'snapshot-failed'],
+    ['git is gone', '', 'no-git'],
+    ['another instance is at work', 'lock', 'busy']
+  ])('%s: nothing is written and the answer says why', async (_, fault, why) => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    await fs.rm(path.join(dir, 'sessions/2026-11-01-abcd1234.md'))
+    await fs.rm(path.join(dir, 'notes/latin.md'))
+    await fs.rm(path.join(dir, 'assets/shot.png'))
+    await fs.rm(path.join(dir, 'roadmap/T1-card.md'))
+    await put(dir, 'hot.md', THREE)
+    const before = await contents(dir)
+
+    if (fault === 'lock') await put(historyDirFor(dir), 'harnu.lock', 'held')
+    else if (fault) failing(fault)
+    else {
+      vi.mocked(runFile).mockImplementation(() =>
+        Object.assign(Promise.reject(new Error('spawn git ENOENT')), { kill: () => false })
+      )
+    }
+
+    expect(await restorePage(dir, { commit: second, page: PAGE })).toEqual({ ok: false, why })
+    expect(await restoreMemory(dir)).toEqual({ ok: false, why })
+    expect(await contents(dir)).toEqual(before)
+  })
+})
+
+// ---- What a restore never writes over ---------------------------------------------------------
+
+describe('a path the history does not have as it is', () => {
+  it('a page too big to be kept is not overwritten, asked or not', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    const big = 'x'.repeat(20 * 1024 * 1024 + 1)
+    await put(dir, PAGE, big)
+
+    const answer = await restorePage(dir, { commit: second, page: PAGE, confirm: 'anything' })
+    expect(answer).toEqual({ ok: false, why: 'left-out' })
+    expect((await read(dir, PAGE)).length).toBe(big.length)
+  })
+
+  it('a repository where a lost folder was is not written into', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(path.join(dir, 'pages'), { recursive: true })
+    await fs.writeFile(path.join(dir, 'pages'), 'a file where a folder was\n')
+
+    const answer = await restoreMemory(dir)
+    expect(answer).toMatchObject({ ok: true })
+    if (!answer.ok) return
+    expect(answer.left.map((l) => l.path)).toContain(PAGE)
+    expect(await read(dir, 'pages')).toBe('a file where a folder was\n')
+  })
+
+  it.skipIf(!posix)('a link where a page was is left, and what it leads to', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const outside = path.join(root, 'outside.txt')
+    await fs.writeFile(outside, 'not part of the memory\n')
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    await fs.rm(path.join(dir, PAGE))
+    await fs.symlink(outside, path.join(dir, PAGE))
+
+    const one = await restorePage(dir, { commit: second, page: PAGE, confirm: 'anything' })
+    expect(one).toMatchObject({ ok: false, why: expect.stringMatching(/^(link|left-out)$/) })
+    await restoreMemory(dir)
+    expect(await fs.readFile(outside, 'utf8')).toBe('not part of the memory\n')
+    expect(await fs.readlink(path.join(dir, PAGE))).toBe(outside)
+  })
+
+  it.skipIf(!posix)('a folder made a link is not written through', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const outside = path.join(root, 'elsewhere')
+    await fs.mkdir(outside)
+    await fs.rm(path.join(dir, 'pages'), { recursive: true })
+    await fs.symlink(outside, path.join(dir, 'pages'))
+
+    await restoreMemory(dir)
+    expect(await fs.readdir(outside)).toEqual([])
+    expect(await fs.readlink(path.join(dir, 'pages'))).toBe(outside)
+  })
+
+  it.skipIf(!posix)('a removed link comes back as a link, only inside the memory', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    // As the history keeps a link: its target as text, under the mode of a link.
+    const link = (name: string, to: string): void => {
+      const oid = execFileSync(
+        'git',
+        ['--git-dir', historyDirFor(dir), 'hash-object', '-w', '--stdin'],
+        {
+          env: cleanEnv(),
+          input: to,
+          encoding: 'utf8'
+        }
+      ).trim()
+      hgit(dir, 'update-index', '--add', '--cacheinfo', `120000,${oid},${name}`)
+    }
+    hgit(dir, 'read-tree', 'HEAD')
+    link('pages/alias.md', '../hot.md')
+    link('pages/away.md', '../../../code.txt')
+    const tree = hgit(dir, 'write-tree').trim()
+    const env = cleanEnv()
+    const withLinks = execFileSync(
+      'git',
+      ['--git-dir', historyDirFor(dir), 'commit-tree', tree, '-p', 'HEAD', '-m', 'links'],
+      { env, encoding: 'utf8' }
+    ).trim()
+    hgit(dir, 'update-ref', 'HEAD', withLinks)
+
+    // Neither is in the folder, so the next snapshot records their removal.
+    expect(await snapshotMemory(dir)).toBe('committed')
+    const removed = head(dir)
+    expect(await restorePage(dir, { commit: removed, page: 'pages/alias.md' })).toEqual({
+      ok: true,
+      written: true
+    })
+    expect(await fs.readlink(path.join(dir, 'pages/alias.md'))).toBe('../hot.md')
+    const away = await restorePage(dir, {
+      commit: removed,
+      page: 'pages/away.md',
+      confirm: 'anything'
+    })
+    expect(away).toEqual({ ok: false, why: 'link' })
+    await expect(fs.lstat(path.join(dir, 'pages/away.md'))).rejects.toThrow('ENOENT')
+  })
+})
+
+// ---- Another project, or one that cannot be told ----------------------------------------------
+
+describe('a memory whose project cannot be told', () => {
+  it('shows what would come back first, and writes only when confirmed', async () => {
+    const { repo, dir } = await newRepo()
+    const was = await memory(dir)
+    await fs.rm(dir, { recursive: true })
+    await fs.rm(path.join(repo, '.git'), { recursive: true })
+
+    const asked = await restoreMemory(dir)
+    expect(asked).toMatchObject({
+      ok: false,
+      why: 'confirm',
+      source: { projectKnown: false, setAside: null }
+    })
+    if (asked.ok || asked.why !== 'confirm') return
+    expect(asked.would.map((w) => w.path).sort()).toEqual(Object.keys(was).sort())
+    await expect(fs.stat(dir)).rejects.toThrow('ENOENT')
+
+    expect(await restoreMemory(dir, { confirm: 'not what was shown' })).toMatchObject({
+      why: 'confirm'
+    })
+    await expect(fs.stat(dir)).rejects.toThrow('ENOENT')
+    expect(await restoreMemory(dir, { confirm: asked.token })).toMatchObject({ ok: true })
+    expect(await contents(dir)).toEqual(was)
+  })
+
+  it('the newest row needs a confirmation too', async () => {
+    const { repo, dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    await fs.rm(path.join(repo, '.git'), { recursive: true })
+
+    const asked = await restorePage(dir, { commit: second, page: PAGE })
+    expect(asked).toMatchObject({ why: 'confirm', newest: true })
+    expect(await read(dir, PAGE)).toBe(TWO)
+  })
+
+  it('another project at the path gets none of the old one', async () => {
+    const { repo, dir } = await newRepo()
+    await memory(dir)
+    const old = head(dir)
+    await fs.rm(repo, { recursive: true })
+    await newRepo('other')
+    await fs.rename(path.join(root, 'other'), repo)
+    await put(dir, 'hot.md', 'the other project\n')
+
+    expect(await restoreMemory(dir)).toEqual({ ok: true, written: [], left: [] })
+    expect(await restorePage(dir, { commit: old, page: PAGE, confirm: 'x' })).toEqual({
+      ok: false,
+      why: 'unknown-change'
+    })
+    expect(Object.keys(await contents(dir))).toEqual(['hot.md'])
+
+    // What its own history holds is brought back, after it is shown: an old history was set aside.
+    await fs.rm(dir, { recursive: true })
+    const asked = await restoreMemory(dir)
+    expect(asked).toMatchObject({ why: 'confirm', source: { projectKnown: true } })
+    if (asked.ok || asked.why !== 'confirm') return
+    expect(asked.source.setAside?.name).toContain('.aside-')
+    expect(asked.would.map((w) => w.path)).toEqual(['hot.md'])
+  })
+
+  it.skipIf(!posix)(
+    'a memory folder that is not followed is refused, naming the link',
+    async () => {
+      const { repo, dir } = await newRepo()
+      await memory(dir)
+      const [, second] = await versions(dir, PAGE, [ONE, TWO])
+      const outside = path.join(root, 'elsewhere')
+      await fs.mkdir(outside)
+      await fs.rm(dir, { recursive: true })
+      await fs.symlink(outside, dir)
+      git(repo, 'add', '-f', '.harnu/memory')
+      git(repo, 'commit', '-qm', 'a link')
+
+      const refusal = { ok: false, why: 'not-followed', link: '.harnu/memory' }
+      expect(await restoreMemory(dir, { confirm: 'x' })).toEqual(refusal)
+      expect(await restorePage(dir, { commit: second, page: PAGE, confirm: 'x' })).toEqual(refusal)
+      expect(await fs.readdir(outside)).toEqual([])
+    }
+  )
+})
+
+// ---- Others at work ---------------------------------------------------------------------------
+
+describe('others at work during a restore', () => {
+  it('an entry an agent appends at that moment is kept, with all the old ones', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(dir, { recursive: true })
+    await decide(dir, '## After the loss\nInvented.')
+
+    let appended: Promise<unknown> = Promise.resolve()
+    during('unpack-file', async () => {
+      // Not awaited here: it may have to wait for the page's lock.
+      appended = decide(dir, '## During the restore\nInvented.')
+    })
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true })
+    await appended
+
+    const decisions = await read(dir, 'decisions.md')
+    for (const heading of ['Poll every', 'Name the worker', 'After the loss', 'During the']) {
+      expect(decisions.split(heading).length - 1, heading).toBe(1)
+    }
+  })
+
+  it('a page written by hand in the middle of a restore is kept in history first', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    during('unpack-file', () => put(dir, PAGE, THREE))
+
+    const answer = await restorePage(dir, { commit: second, page: PAGE })
+    // The row is no longer the newest one once the page changed under it.
+    expect(answer).toMatchObject({ why: 'confirm' })
+    expect(await read(dir, PAGE)).toBe(THREE)
+    expect(everKept(dir, PAGE, THREE)).toBe(true)
+  })
+
+  it('a restore of another instance makes this one wait its turn, unless it died', async () => {
+    const { dir } = await newRepo()
+    const was = await memory(dir)
+    await fs.rm(dir, { recursive: true })
+    const lock = path.join(historyDirFor(dir), 'harnu-restore.lock')
+
+    await fs.writeFile(lock, `${process.ppid}\n`)
+    expect(await restoreMemory(dir)).toEqual({ ok: false, why: 'busy' })
+    await expect(fs.stat(dir)).rejects.toThrow('ENOENT')
+
+    // A process that is not there any more.
+    await fs.writeFile(lock, '2147483646\n')
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true })
+    expect(await contents(dir)).toEqual(was)
+    await expect(fs.stat(lock)).rejects.toThrow('ENOENT')
+  })
+
+  describe('in another process', () => {
+    let built: string
+    let driver: string
+
+    beforeAll(async () => {
+      built = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-restore-driver-'))
+      driver = path.join(built, 'driver.cjs')
+      const stub = path.join(built, 'electron.cjs')
+      await fs.writeFile(stub, 'exports.app = { getPath: () => process.env.HOME }\n')
+      const restore = path.resolve(__dirname, '../src/main/memory-history-restore.ts')
+      buildSync({
+        stdin: {
+          contents: `
+            import { restoreMemory } from ${JSON.stringify(restore)}
+            restoreMemory(process.argv[2]).then((a) => process.stdout.write(JSON.stringify(a)))
+          `,
+          resolveDir: path.resolve(__dirname, '..'),
+          loader: 'ts'
+        },
+        // Dies, as a killed app would, before its n-th step: a git command or a change of a file.
+        banner: {
+          js: `
+            const __cp = require('node:child_process')
+            const __util = require('node:util')
+            const __fs = require('node:fs').promises
+            let __n = 0
+            const __step = () => {
+              if (++__n === Number(process.env.KILL_AT || 0)) process.kill(process.pid, 'SIGKILL')
+            }
+            const __exec = __cp.execFile
+            const __custom = __exec[__util.promisify.custom]
+            __cp.execFile = function (...a) { __step(); return __exec.apply(this, a) }
+            __cp.execFile[__util.promisify.custom] = (...a) => { __step(); return __custom(...a) }
+            for (const name of ['writeFile', 'rename', 'link', 'unlink', 'mkdir', 'rmdir', 'symlink']) {
+              const real = __fs[name]
+              __fs[name] = (...a) => { __step(); return real(...a) }
+            }
+          `
+        },
+        bundle: true,
+        platform: 'node',
+        format: 'cjs',
+        outfile: driver,
+        alias: { electron: stub },
+        loader: { '.md': 'text' },
+        logLevel: 'error'
+      })
+    })
+
+    const run = (dir: string, killAt = 0): Promise<{ killed: boolean; stdout: string }> =>
+      new Promise((resolve, reject) => {
+        execFile(
+          process.execPath,
+          [driver, dir],
+          { env: { ...process.env, KILL_AT: String(killAt) } },
+          (err, stdout, stderr) => {
+            const signal = (err as { signal?: string } | null)?.signal
+            if (err && signal !== 'SIGKILL') reject(new Error(`${err.message}\n${stderr}`))
+            else resolve({ killed: signal === 'SIGKILL', stdout })
+          }
+        )
+      })
+
+    /** Every lock of the history, as old as one a dead process left. */
+    async function ageLocks(at: string): Promise<void> {
+      const long = new Date(Date.now() - 6 * 60_000)
+      for (const name of await fs.readdir(at, { recursive: true })) {
+        if (name.endsWith('.lock')) await fs.utimes(path.join(at, name), long, long)
+      }
+    }
+
+    /** A memory lost and started again, and its history. */
+    async function lost(): Promise<{
+      dir: string
+      check: () => Promise<void>
+      reset: () => Promise<void>
+    }> {
+      const { dir } = await newRepo()
+      const was = await memory(dir)
+      const old = await read(dir, 'decisions.md')
+      await fs.rm(dir, { recursive: true })
+      await decide(dir, '## After the loss\nInvented.')
+      const history = historyDirFor(dir)
+      const keptAt = path.join(root, 'kept')
+      await fs.cp(dir, path.join(keptAt, 'memory'), { recursive: true })
+      await fs.cp(history, path.join(keptAt, 'history'), { recursive: true })
+      return {
+        dir,
+        reset: async () => {
+          await fs.rm(dir, { recursive: true, force: true })
+          await fs.rm(history, { recursive: true, force: true })
+          await fs.cp(path.join(keptAt, 'memory'), dir, { recursive: true })
+          await fs.cp(path.join(keptAt, 'history'), history, { recursive: true })
+        },
+        check: async () => {
+          const now = await contents(dir)
+          for (const [page, bytes] of Object.entries(was)) {
+            if (page !== 'decisions.md') expect(now[page], page).toBe(bytes)
+          }
+          const decisions = await read(dir, 'decisions.md')
+          expect(decisions.startsWith(old)).toBe(true)
+          expect(decisions.split('After the loss').length - 1).toBe(1)
+          expect(decisions.split('Poll every').length - 1).toBe(1)
+          expect(Object.keys(now).filter((p) => p.endsWith('.tmp'))).toEqual([])
+        }
+      }
+    }
+
+    it('two instances restoring the same memory', async () => {
+      const at = await lost()
+      const answers = await Promise.all([run(at.dir), run(at.dir)])
+      for (const { stdout } of answers) {
+        const answer = JSON.parse(stdout)
+        expect(answer.ok || answer.why === 'busy', stdout).toBe(true)
+      }
+      await at.check()
+    }, 120_000)
+
+    it('killed at every step, a restore is finished by the next one', async () => {
+      const at = await lost()
+      let step = 1
+      for (; step < 400; step++) {
+        await at.reset()
+        const { killed } = await run(at.dir, step)
+        if (!killed) break
+        await ageLocks(historyDirFor(at.dir))
+        const next = await restoreMemory(at.dir)
+        expect(next, `killed at step ${step}`).toMatchObject({ ok: true, left: [] })
+        // A temporary file a killed write left is no page: the next write of the folder sweeps it.
+        for (const name of await fs.readdir(at.dir, { recursive: true })) {
+          if (name.endsWith('.tmp')) await fs.rm(path.join(at.dir, name))
+        }
+        await at.check()
+      }
+      expect(step, 'the restore has many steps').toBeGreaterThan(20)
+      await at.check()
+    }, 480_000)
+  })
+})
+
+// ---- The list ---------------------------------------------------------------------------------
+
+describe('the history list', () => {
+  it('newest first, 100 a page, and a page of its own on request', async () => {
+    const { dir } = await newRepo()
+    await ensureScaffold(dir, NOW)
+    for (let i = 0; i < 120; i++) await put(dir, `pages/concept-${i}.md`, `page ${i}\n`)
+    expect(await snapshotMemory(dir)).toBe('committed')
+    await put(dir, 'pages/concept-7.md', 'changed\n')
+    await snapshotMemory(dir)
+    await fs.rm(path.join(dir, 'pages/concept-8.md'))
+    // The list takes a snapshot first, so that what was just done is in it.
+    const first = await listHistory(dir)
+    expect(first.rows).toHaveLength(100)
+    expect(first.rows.slice(0, 2)).toEqual([
+      expect.objectContaining({ page: 'pages/concept-8.md', change: 'removed' }),
+      expect.objectContaining({ page: 'pages/concept-7.md', change: 'changed' })
+    ])
+    expect(first.rows[0].commit).toBe(head(dir))
+    expect(first.rows[0].at).toBeGreaterThan(Date.parse('2026-01-01'))
+    expect(first.next).not.toBeNull()
+
+    // A change made while the next page is asked for moves nothing in it.
+    await put(dir, 'hot.md', 'later\n')
+    await snapshotMemory(dir)
+    const second = await listHistory(dir, { cursor: first.next! })
+    expect(second.next).toBeNull()
+    const all = [...first.rows, ...second.rows]
+    // 120 pages, the two seeds, one change and one removal.
+    expect(all).toHaveLength(124)
+    expect(new Set(all.map((r) => `${r.commit} ${r.page}`)).size).toBe(124)
+
+    const one = await listHistory(dir, { page: 'pages/concept-7.md' })
+    expect(one.rows.map((r) => r.change)).toEqual(['changed', 'added'])
+    expect(await listHistory(dir, { cursor: 'HEAD:0' })).toEqual({ rows: [], next: null })
+  })
+})
+
+// ---- The doors --------------------------------------------------------------------------------
+
+describe('the IPC doors', () => {
+  const ask = (channel: string, args: unknown): Promise<unknown> =>
+    Promise.resolve(app.handlers.get(channel)!(null, args))
+
+  it('answer in facts for a known folder and the global memory, and refuse any other', async () => {
+    registerMemoryHistoryHandlers()
+    const { repo, dir } = await newRepo()
+    await memory(dir)
+    const [, second] = await versions(dir, PAGE, [ONE, TWO])
+    await put(
+      app.userData,
+      'projects.json',
+      JSON.stringify({ version: 1, projects: [{ path: repo, addedAt: NOW }] })
+    )
+    const at = { folder: repo }
+
+    expect(await ask('memoryHistory:status', at)).toMatchObject({
+      ok: true,
+      status: { held: [], projectKnown: true }
+    })
+    expect(await ask('memoryHistory:list', { ...at, page: PAGE })).toMatchObject({
+      ok: true,
+      rows: [{ page: PAGE }, { page: PAGE }, { page: PAGE }],
+      next: null
+    })
+    await fs.rm(path.join(repo, '.git'), { recursive: true })
+    expect(
+      await ask('memoryHistory:restorePage', { ...at, commit: second, page: PAGE })
+    ).toMatchObject({ why: 'confirm', source: { projectKnown: false, checkout: repo } })
+    await fs.rm(path.join(dir, 'assets/shot.png'))
+    await fs.rm(path.join(dir, 'notes/latin.md'))
+    await fs.rm(path.join(dir, 'roadmap/T1-card.md'))
+    await fs.rm(path.join(dir, 'sessions/2026-11-01-abcd1234.md'))
+    await fs.rm(path.join(dir, 'hot.md'))
+    expect(await ask('memoryHistory:acceptRemoval', at)).toMatchObject({
+      ok: true,
+      outcome: 'committed'
+    })
+    expect(await ask('memoryHistory:restoreMemory', at)).toEqual({
+      ok: true,
+      written: [],
+      left: []
+    })
+    expect(await ask('memoryHistory:list', { folder: 'global' })).toMatchObject({ ok: false })
+    expect(await ask('memoryHistory:list', { global: true })).toEqual({
+      ok: true,
+      rows: [],
+      next: null
+    })
+    for (const channel of ['status', 'list', 'restorePage', 'restoreMemory', 'acceptRemoval']) {
+      expect(await ask(`memoryHistory:${channel}`, { folder: root }), channel).toEqual({
+        ok: false,
+        why: 'outside-roots'
+      })
+    }
+  })
+})
+
+// ---- Disk -------------------------------------------------------------------------------------
+
+describe('packing the history', () => {
+  const run =
+    (dir: string) =>
+    (args: string[]): Promise<string> =>
+      Promise.resolve(hgit(dir, ...args))
+
+  const loose = (dir: string): number =>
+    Number(/^count: (\d+)/m.exec(hgit(dir, 'count-objects', '-v'))![1])
+
+  it('by the size of what is loose, not by the number of objects', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await versions(dir, PAGE, [ONE, TWO, THREE])
+    const before = loose(dir)
+    expect(before).toBeGreaterThan(10)
+
+    await packHistory(historyDirFor(dir), run(dir), 1024 * 1024)
+    expect(loose(dir)).toBe(before)
+    await packHistory(historyDirFor(dir), run(dir), 4)
+    expect(loose(dir)).toBe(0)
+    hgit(dir, 'fsck', '--full', '--strict')
+  })
+
+  it('never while a restore is at work', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const before = loose(dir)
+    await fs.writeFile(path.join(historyDirFor(dir), 'harnu-restore.lock'), `${process.pid}\n`)
+
+    await packHistory(historyDirFor(dir), run(dir), 4)
+    expect(loose(dir)).toBe(before)
+  })
+})
