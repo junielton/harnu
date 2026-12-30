@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { judge } from '../scripts/memory-bench-rows.mjs'
+import { judge, render } from '../scripts/memory-bench-rows.mjs'
 import { realTmpdir } from './helpers/tmp'
 
 const ROOT = resolve(__dirname, '..')
@@ -15,6 +15,7 @@ type Row = {
   owner: string[]
   evidence: 'bench' | 'probe' | 'read'
   keys?: string[]
+  acceptedBy?: { decision: string; option: string }
 }
 type Metric = { value: unknown; of?: number } | 'unsupported'
 type Metrics = Record<string, Metric>
@@ -53,7 +54,35 @@ const spec = (status: string): string =>
     '| D-3 | three?   | open |',
     ''
   ].join('\n')
-const SPECS: Record<string, string> = { [APPROVED]: spec('approved'), [DRAFT]: spec('draft') }
+const real = (name: string): string => `docs/specs/2026-12-29-memory-${name}/spec.md`
+const PARITY = real('parity-proof')
+const SEARCH = real('search-by-meaning')
+const EVERY = real('every-session')
+const STORE = real('safe-store')
+/** An approved spec whose decisions were resolved with the given options. */
+const decided = (options: Record<string, string>, status = 'approved'): string =>
+  [
+    '---',
+    `status: ${status}`,
+    '---',
+    '',
+    '## Open decisions',
+    '',
+    '| id | question | status |',
+    '| -- | -------- | ------ |',
+    ...Object.entries(options).map(
+      ([id, option]) => `| ${id} | which? | decided · chosen: ${option} · operator |`
+    ),
+    ''
+  ].join('\n')
+const SPECS: Record<string, string> = {
+  [APPROVED]: spec('approved'),
+  [DRAFT]: spec('draft'),
+  [PARITY]: decided({ 'D-1': '(a)', 'D-3': '(a)' }),
+  [SEARCH]: decided({ 'D-1': '(a)' }),
+  [EVERY]: decided({ 'D-1': 'the brief' }),
+  [STORE]: decided({ 'D-4': '(a)', 'D-5': '(a)' })
+}
 const readSpec = (path: string): string | null => SPECS[path] ?? null
 
 /** Every metric of every bench row, on both tracks where the key comes from a search. */
@@ -86,7 +115,7 @@ const result = (
 
 const side = (kind: string): { kind: string; text: string } => ({
   kind,
-  text: 'a command and what it printed'
+  text: 'a command and what it printed, at commit abc1234'
 })
 
 /** One entry per probe and read row, all `equal`; bench rows need none. */
@@ -176,8 +205,9 @@ describe('memory-bench-rows', () => {
     expect(verdictOf('R14', counts(pages, 40, 42))).toBe('equal') // 5 % of 48 is 2.4
     expect(verdictOf('R14', counts(pages, 40, 43))).toBe('worse')
     expect(verdictOf('R14', counts(pages, 43, 40))).toBe('better')
-    expect(verdictOf('R14', counts(pages, 18, 20, 20))).toBe('equal') // the floor of 2
-    expect(verdictOf('R14', counts(pages, 17, 20, 20))).toBe('worse')
+    const sessions = 'right.sessions.plain'
+    expect(verdictOf('R15', counts(sessions, 18, 20, 20))).toBe('equal') // the floor of 2
+    expect(verdictOf('R15', counts(sessions, 17, 20, 20))).toBe('worse')
     expect(verdictOf('R14', counts(pages, 133, 140, 140))).toBe('equal')
     expect(verdictOf('R14', counts(pages, 132, 140, 140))).toBe('worse')
     // a row with several keys, and the second track
@@ -282,19 +312,19 @@ describe('memory-bench-rows', () => {
     const chose = (decision: string | undefined, row = 'R25'): string =>
       typed(row, { verdict: 'by-choice', decision })
     expect(chose(undefined)).toBe('unknown')
-    expect(chose(`${APPROVED}#D-1`)).toBe('by-choice')
-    expect(chose(`${APPROVED}#D-2`)).toBe('by-choice')
-    expect(chose(`${APPROVED}#D-3`)).toBe('unknown')
-    expect(chose(`${APPROVED}#D-9`)).toBe('unknown')
+    expect(chose(`${PARITY}#D-3`)).toBe('by-choice')
+    expect(chose(`${APPROVED}#D-1`)).toBe('unknown')
+    expect(chose(`${PARITY}#D-9`)).toBe('unknown')
     expect(chose(`${DRAFT}#D-1`)).toBe('unknown')
     expect(chose('docs/specs/2099-01-01-gone/spec.md#D-1')).toBe('unknown')
-    expect(chose('D-1')).toBe('unknown')
-    const accepted = entries({ R02: { verdict: 'by-choice', decision: `${APPROVED}#D-1` } })
-    expect(verdictOf('R02', { ...behind, entries: accepted })).toBe('by-choice')
-    expect(verdictOf('R02', { results: { harnu: [], theirs: [] }, entries: accepted })).toBe(
+    expect(chose('D-3')).toBe('unknown')
+    const accepted = entries({ R21: { verdict: 'by-choice', decision: `${STORE}#D-4` } })
+    const disagreeing = counts('cases.conflicts', 0, 3, 3)
+    expect(verdictOf('R21', { ...disagreeing, entries: accepted })).toBe('by-choice')
+    expect(verdictOf('R21', { results: { harnu: [], theirs: [] }, entries: accepted })).toBe(
       'unknown'
     )
-    expect(run({ ...behind, entries: accepted }).ok).toBe(true)
+    expect(run({ ...disagreeing, entries: accepted }).ok).toBe(true)
 
     // one worse or one unknown and it is not "not inferior"
     expect(run(behind).ok).toBe(false)
@@ -374,6 +404,256 @@ describe('memory-bench-rows', () => {
     }
   })
 
+  it('gives its exit code through a symlinked path', () => {
+    const dir = mkdtempSync(join(realTmpdir(), 'memory-bench-rows-link-'))
+    const link = join(dir, 'tree')
+    symlinkSync(ROOT, link, 'junction')
+    try {
+      const r = spawnSync(process.execPath, [join(link, 'scripts/memory-bench-rows.mjs')], {
+        encoding: 'utf8'
+      })
+      expect(r.status).toBe(1)
+      expect(r.stdout).toContain('unknown 41')
+    } finally {
+      unlinkSync(link)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not judge secrets unless the same shapes were tried on both sides', () => {
+    const secrets = (harnu: unknown, theirs: unknown): string =>
+      verdictOf('R27', {
+        harnu: { 'secrets.leaked': harnu as Metric },
+        theirs: { 'secrets.leaked': theirs as Metric }
+      })
+    const ten = { value: [], of: 10 }
+    expect(secrets({ value: [], of: 0 }, { value: [], of: 0 })).toBe('unknown')
+    expect(secrets({ value: [] }, { value: [] })).toBe('unknown')
+    expect(secrets({ value: [], of: 1 }, ten)).toBe('unknown')
+    expect(secrets({ value: 0, of: 10 }, ten)).toBe('unknown')
+    expect(secrets({ value: 'none', of: 10 }, ten)).toBe('unknown')
+    expect(secrets({ value: [1], of: 10 }, ten)).toBe('unknown')
+    expect(secrets({ value: ['a', 'a'], of: 10 }, ten)).toBe('unknown')
+    expect(secrets({ value: ['a', 'b'], of: 1 }, { value: [], of: 1 })).toBe('unknown')
+  })
+
+  it('takes by-choice only through the decision that accepts the row', () => {
+    expect(
+      Object.fromEntries(
+        ROWS.filter((r) => r.acceptedBy).map((r) => [
+          r.row,
+          `${r.acceptedBy!.decision} ${r.acceptedBy!.option}`
+        ])
+      )
+    ).toEqual({
+      R18: `${SEARCH}#D-1 (a)`,
+      R19: `${PARITY}#D-3 (a)`,
+      R21: `${STORE}#D-4 (a)`,
+      R22: `${STORE}#D-5 (a)`,
+      R24: `${PARITY}#D-3 (a)`,
+      R25: `${PARITY}#D-3 (a)`,
+      R26: `${PARITY}#D-3 (a)`,
+      N1: `${EVERY}#D-1 the brief`
+    })
+    // every named decision is a row of a spec in this repository
+    for (const { acceptedBy } of ROWS.filter((r) => r.acceptedBy)) {
+      const [file, id] = acceptedBy!.decision.split('#')
+      expect(readFileSync(join(ROOT, file), 'utf8')).toMatch(new RegExp(`^\\| ${id} +\\|`, 'm'))
+    }
+
+    const behind = counts('boot.crash', 0, 3, 3)
+    const claim = (row: string, decision: string, over: Over = {}): string =>
+      verdictOf(row, { ...over, entries: entries({ [row]: { verdict: 'by-choice', decision } }) })
+    for (const row of ROWS.filter((r) => r.acceptedBy)) {
+      expect(claim(row.row, row.acceptedBy!.decision)).toBe('by-choice')
+    }
+    // another row or another decision is refused: the row keeps what was measured, or is unknown
+    expect(claim('R02', `${PARITY}#D-3`, behind)).toBe('worse')
+    expect(claim('R02', `${PARITY}#D-3`)).toBe('equal')
+    expect(
+      claim('R27', `${PARITY}#D-1`, { harnu: { 'secrets.leaked': { value: ['a'], of: 10 } } })
+    ).toBe('worse')
+    expect(claim('R21', `${STORE}#D-5`, counts('cases.conflicts', 0, 3, 3))).toBe('worse')
+    expect(claim('R25', `${SEARCH}#D-1`)).toBe('unknown')
+    expect(claim('R01', `${PARITY}#D-3`)).toBe('unknown')
+
+    // resolved for another option, or saying no option, it accepts nothing
+    const under = (text: string): string =>
+      judge({
+        rows: ROWS,
+        results: { harnu: [], theirs: [] },
+        verdicts: entries({ R25: { verdict: 'by-choice', decision: `${PARITY}#D-3` } }),
+        readSpec: () => text
+      }).rows.find((r) => r.row === 'R25')!.verdict
+    expect(under(decided({ 'D-3': '(a)' }))).toBe('by-choice')
+    expect(under(decided({ 'D-3': '(b)' }))).toBe('unknown')
+    expect(under(decided({ 'D-3': '(a)' }).replace('decided · chosen: (a)', 'resolved'))).toBe(
+      'unknown'
+    )
+    expect(under(decided({ 'D-3': '(a)' }, 'draft'))).toBe('unknown')
+
+    // measured worse is written beside by-choice
+    const table = render(
+      run({
+        ...counts('cases.expired', 0, 3, 3),
+        entries: entries({ R22: { verdict: 'by-choice', decision: `${STORE}#D-5` } })
+      })
+    )
+    expect(table).toMatch(/^\| R22 \|[^|]*\| by-choice \(measured worse\) \|/m)
+    expect(table).not.toMatch(/^\| R25 .*measured worse/m)
+  })
+
+  it('reads every search key on both tracks', () => {
+    const searched: [string, string][] = [
+      ['R04', 'cases.short'],
+      ['R05', 'cases.toolOutput'],
+      ['R07', 'cases.history'],
+      ['R28', 'cases.excluded'],
+      ['R22', 'cases.expired'],
+      ['R14', 'right.pages.plain'],
+      ['R14', 'right.pages.reworded'],
+      ['R15', 'right.sessions.plain'],
+      ['R15', 'right.sessions.reworded'],
+      ['N3', 'right.reworded.en'],
+      ['N3', 'right.reworded.pt']
+    ]
+    for (const track of ['', 'agent.']) {
+      for (const [row, key] of searched) {
+        expect(verdictOf(row, counts(`${track}${key}`, 1, 20)), `${track}${key}`).toBe('worse')
+      }
+      expect(verdictOf('N4', plain(`${track}ms.p50`, 900, 100)), `${track}ms.p50`).toBe('worse')
+    }
+  })
+
+  it('opens with what was judged, and never passes a small set', () => {
+    const text = render(run())
+    expect(text.split('\n').slice(0, 2)).toEqual([
+      'Harnu side: tool harnu · version 1 · commit abc1234 · set public · pages 3600, 8100',
+      'ai-memory side: tool ai-memory · version 1 · commit abc1234 · set public · pages 3600, 8100'
+    ])
+    expect(render(run({ results: { harnu: [], theirs: [] } }))).toMatch(/^Harnu side: no result/)
+
+    for (const field of ['version', 'commit', 'set', 'pages']) {
+      const r: Record<string, unknown> = result('harnu', 3600)
+      delete r[field]
+      expect(
+        () =>
+          judge({
+            rows: ROWS,
+            results: { harnu: [r], theirs: [] },
+            verdicts: entries(),
+            readSpec
+          }),
+        field
+      ).toThrow(new RegExp(field))
+    }
+    expect(() =>
+      judge({
+        rows: ROWS,
+        results: {
+          harnu: [result('harnu', 3600), { ...result('harnu', 8100), version: '2' }],
+          theirs: []
+        },
+        verdicts: entries(),
+        readSpec
+      })
+    ).toThrow(/version/)
+
+    const smallest: [string, string, number][] = [
+      ['R14', 'right.pages.plain', 48],
+      ['R14', 'right.pages.reworded', 48],
+      ['R15', 'right.sessions.plain', 20],
+      ['R15', 'right.sessions.reworded', 20],
+      ['N3', 'right.reworded.en', 34],
+      ['N3', 'right.reworded.pt', 42]
+    ]
+    for (const [row, key, floor] of smallest) {
+      for (const track of ['', 'agent.']) {
+        const k = `${track}${key}`
+        expect(verdictOf(row, counts(k, floor, floor, floor)), k).toBe('equal')
+        expect(verdictOf(row, counts(k, floor - 1, floor - 1, floor - 1)), k).toBe('unknown')
+      }
+    }
+    // the floor holds when the other tool lacks the capability
+    expect(
+      verdictOf('R14', {
+        harnu: { 'right.pages.plain': { value: 2, of: 2 } },
+        theirs: { 'right.pages.plain': 'unsupported' }
+      })
+    ).toBe('unknown')
+  })
+
+  it('judges no malformed value and asks evidence for a commit or a version', () => {
+    const odd = (key: string, row: string, value: unknown): string =>
+      verdictOf(row, { harnu: { [key]: value as Metric }, theirs: { [key]: 'unsupported' } })
+    expect(odd('boot.crash', 'R02', {})).toBe('unknown')
+    expect(odd('boot.crash', 'R02', null)).toBe('unknown')
+    expect(odd('boot.crash', 'R02', 3)).toBe('unknown')
+    expect(odd('boot.crash', 'R02', { value: 999, of: 48 })).toBe('unknown')
+    expect(odd('boot.crash', 'R02', { value: -1, of: 48 })).toBe('unknown')
+    expect(odd('boot.crash', 'R02', { value: 1.5, of: 48 })).toBe('unknown')
+    expect(odd('boot.crash', 'R02', { value: 1, of: 2.5 })).toBe('unknown')
+    expect(odd('chars.readPage', 'R13', { value: -5 })).toBe('unknown')
+    expect(odd('boot.crash', 'R02', { value: 1, of: 3 })).toBe('better')
+
+    const none = run({
+      harnu: { 'cases.history': 'unsupported' },
+      theirs: { 'cases.history': 'unsupported' }
+    }).rows.find((r) => r.row === 'R07')!
+    expect(none.verdict).toBe('equal')
+    expect(none.note).toContain('cases.history unsupported on both sides')
+
+    const said = (text: string, kind = 'probe'): string =>
+      verdictOf('R17', { entries: entries({ R17: { harnu: { kind, text } } }) })
+    for (const text of ['x', 'read the code', 'on 2026-12-24, 1234567 bytes', 'decided again']) {
+      expect(said(text), text).toBe('unknown')
+      expect(said(text, 'read'), text).toBe('unknown')
+    }
+    for (const text of [
+      'memory-store.ts:12 at 811e96caf',
+      'commit 6e63c512',
+      'commit 1234567',
+      'ai-memory v3.8.1',
+      'app 0.3.46',
+      'version 7'
+    ]) {
+      expect(said(text), text).toBe('equal')
+    }
+    // a probe row is not filled by a number typed as `bench`
+    expect(verdictOf('R01', { entries: entries({ R01: { harnu: side('bench') } }) })).toBe(
+      'unknown'
+    )
+  })
+
+  it('names the owner of each row', () => {
+    expect(
+      Object.fromEntries(ROWS.filter((r) => r.owner.length).map((r) => [r.row, r.owner.join('')]))
+    ).toEqual({
+      R02: 'A',
+      R04: 'C',
+      R05: 'C',
+      R07: 'CF',
+      R11: 'A',
+      R13: 'D',
+      R14: 'B',
+      R15: 'B',
+      R18: 'B',
+      R19b: 'E',
+      R20: 'F',
+      R21: 'DF',
+      R22: 'D',
+      R24: 'F',
+      R27: 'C',
+      R28: 'C',
+      R31: 'DF',
+      R32: 'E',
+      N1: 'A',
+      N2: 'A',
+      N3: 'BE',
+      N4: 'B'
+    })
+  })
+
   describe('the comparison of 2026-12-24', () => {
     const table = readFileSync(join(REPORT_DIR, 'comparison.md'), 'utf8')
       .split('\n')
@@ -410,7 +690,9 @@ describe('memory-bench-rows', () => {
         harnu: side(ROWS[i].evidence === 'read' || r.id === 'N2' ? 'read' : 'probe'),
         theirs: side('read'),
         ...(ROWS[i].evidence === 'bench' ? {} : { verdict: r.verdict }),
-        ...(r.verdict === 'by-choice' ? { decision: `${APPROVED}#D-1` } : {})
+        ...(r.verdict === 'by-choice'
+          ? { decision: r.id === 'R18' ? `${SEARCH}#D-1` : `${PARITY}#D-3` }
+          : {})
       }))
       const out = run({ results: { harnu: [], theirs: [] }, entries: first })
       const kept = out.rows.filter((r) => r.verdict !== 'unknown')
