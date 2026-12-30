@@ -1,0 +1,74 @@
+# B-S-5: past sessions, answers and command output
+
+## CHANGELOG.md
+
+### Changed
+
+- A memory search now finds what Claude answered in past sessions, not only what you asked: the quote carries the part of the reply that holds your words. Past prompts and past commands are ranked by how rare the words they hold are, so a result no longer needs most of your words, and one that only shares everyday words is left out. Commands come best match first (before: newest first), and both use the other ways of asking that a session sends with a search.
+
+## docs/harnu-features.md
+
+In **It also searches what was asked**, replace the sentence that gives the shape of `prompts` with:
+`prompts` (beside `pages`, at most 5, one a session; absent when nothing is close) is
+`{ sessionId, at, text, reply?, missing? }`: `text` quotes a prompt from a past session of this
+repository (main checkout and worktrees) and `reply`, when it holds a word you searched for, quotes
+what Claude answered to it, each at most 240 characters, common secret shapes masked (not every
+secret: never repeat a value from a quote as if it were safe).
+
+Replace "A prompt is answered only when it lacks at most half of the words that count or holds the
+query as written, and the same text once (from the older session)." with:
+A prompt that holds the query leads; every other follows by how rare the words are that the prompt
+and its reply hold, the newest first among equals. It does not need every word: half of them are
+enough unless they are all common ones, and fewer when they are rare. The same text is quoted once.
+A word of 4 letters or more is also found at the start of a longer one (`install` in `installed`).
+
+Replace "Pasted text, commands, tool results, replies and later messages from other sessions are not
+searched" with: Pasted text, tool results and later messages from other sessions are not searched as
+prompts.
+
+For `commands`: at most 3, **best match first** then newest, ranked by the same rule over the command
+and its output as one text. `also` searches them too, merged as pages are.
+
+## docs/user/project-memory.md
+
+In **What you asked in past sessions**, replace "Only a prompt close to the search is quoted: it
+lacks at most half of the words that count, or holds what was searched as written." with:
+Harnu searches what you typed and what Claude answered to it. A prompt that holds your words comes
+first; the others follow by how rare the words are that they hold, so a rare word such as a name
+counts for much more than an everyday one. A result does not need all your words, and one that only
+shares everyday words with them is left out. A word of four letters or more is also found at the
+start of a longer one. When the reply holds one of your words, the quote shows that part of it too,
+at most 240 characters.
+
+Where the page says commands are listed newest first, say: best match first, then newest, at most
+three, by the same rule.
+
+In **What is kept**, "it is kept but not yet searched or quoted" becomes "it is searched and quoted
+with your prompt".
+
+## docs/user/agent-control.md
+
+In "Searching memory", change "up to 5 short quotes from past sessions of the repository (what a
+person typed, and the prompt a session was started with, also when another session wrote it)" to:
+up to 5 short quotes from past sessions of the repository (what a person typed, the prompt a session
+was started with, also when another session wrote it, and what Claude answered to it)
+
+## docs/specs/2026-12-29-memory-search-by-meaning/spec.md
+
+Add under "Amendments · Deviations":
+
+**Past sessions rank instead of refusing (B-S-5).** S-5 searched prompt and reply as one text under
+the old rule (half of the words), which reaches about 4 of the 21 answers the comparison missed.
+Built instead, for prompts and commands alike: a word weighs `ln(1 + (N - df + 0.5) / (df + 0.5))`
+over the records searched; a record answers when it holds every word; or half of them with at least
+15% of the weight of the words some record holds; or fewer with at least 50% of the weight of all the
+words. No length norm, the newest first among equals. A word of 4 letters or more also matches the
+start of a longer one; commands used to match it anywhere inside a word.
+
+A prompt that holds every word, or the query as written, keeps the place today's prompt rule gives
+it, above every reply match. `reply` is taken from the query's words, or, when the reply holds none,
+from a phrasing of `also`. `missing` names the words in neither the prompt nor the reply.
+
+The command log is read whole by each search and nothing of it is kept, so an erasing needs no
+cache to be cleared. A log put in the old one's place while it is read is read again, at most three
+times, and then nothing of it is answered.
