@@ -78,7 +78,7 @@ import {
   sealBriefEntry
 } from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
-import { importSessions, noteMemory } from './mcp/digest-import'
+import { importSessions, isKeptLocal, noteMemory } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
 
 export { LONG_IDLE_MS } from './mcp/digest-engine'
@@ -298,6 +298,7 @@ const liveDeps: DigestEngineDeps = {
   writeDigest,
   captureRefusal: digestRefusal,
   writeHandoff,
+  keptLocal: (id) => isKeptLocal(app.getPath('home'), id),
   memoryCheckout,
   folderExists,
   subagentTranscripts,
@@ -342,17 +343,18 @@ function fillNewMemories(stopped: () => boolean): Promise<void> {
   })
 }
 
-/** Posts a notice to Activity, waiting for the app to be able to show it. */
-export async function postMemoryNotice(notice: object): Promise<void> {
+/** Posts a notice to Activity, waiting for the app to be able to show it: false when it could not. */
+export async function postMemoryNotice(notice: object): Promise<boolean> {
   for (let i = 0; i < NOTICE_TRIES; i++) {
     try {
-      if (!noticeBridge) return
+      if (!noticeBridge) return false
       await noticeBridge.dispatch('notify.push', notice)
-      return
+      return true
     } catch {
       await new Promise((resolve) => setTimeout(resolve, NOTICE_RETRY_MS))
     }
   }
+  return false
 }
 
 // ---- Catch-up sweep (S-4) ----------------------------------------------------

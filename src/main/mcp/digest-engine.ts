@@ -115,6 +115,8 @@ export interface DigestEngineDeps {
     sessionId: string,
     opts?: { trailing?: boolean; after?: Promise<unknown> }
   ): Promise<void>
+  /** A session whose pages are never sent, until a person asks for it (capture gaps S-5). */
+  keptLocal?(sessionId: string): Promise<boolean>
   /** The checkout whose memory serves `folder` (S-3's unsafe-root guard checks it). */
   memoryCheckout(folder: string): Promise<string>
   /**
@@ -184,7 +186,8 @@ export interface ImportArgs {
   dryRun?: true
 }
 
-export type ImportOutcome = 'written' | 'busy' | 'has-digest' | 'off' | 'too-short' | 'failed'
+export type ImportOutcome =
+  'written' | 'busy' | 'has-digest' | 'off' | 'too-short' | 'unchecked' | 'failed'
 
 /** A session the catch-up sweep may digest, from the fleet model. */
 export interface CatchUpSession extends CatchUpCandidate {
@@ -489,7 +492,8 @@ export function createDigestEngine(
       ...(awaySummary ? { awaySummary } : {}),
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
-      ...(otherCommits > 0 ? { otherCommits } : {})
+      ...(otherCommits > 0 ? { otherCommits } : {}),
+      ...((await deps.keptLocal?.(id)) ? { localOnly: true as const } : {})
     })
 
     const source = { folder: session.folder, lastAt: facts.lastAt }
@@ -669,7 +673,8 @@ export function createDigestEngine(
       ...(awaySummary ? { awaySummary } : {}),
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
-      ...(otherCommits > 0 ? { otherCommits } : {})
+      ...(otherCommits > 0 ? { otherCommits } : {}),
+      ...((await deps.keptLocal?.(a.sessionId)) ? { localOnly: true as const } : {})
     })
     // No `hot.md`: a removed folder's last prompt is not where the project stands now.
     await writeDigestNoticing(
@@ -690,30 +695,32 @@ export function createDigestEngine(
     a: ImportArgs,
     facts: TranscriptFacts,
     gone: boolean
-  ): Promise<{ git: GitEvidence; otherCommits: number }> {
+  ): Promise<{ git: GitEvidence; otherCommits: number; failed?: true }> {
     const dir = gone ? a.memoryFolder : a.folder
     const lastSec = unixSec(facts.lastAt) ?? Math.floor(a.mtimeMs / 1000)
     const since = unixSec(facts.firstAt) ?? lastSec - DAY_SEC
     const rev = a.branch && a.branch !== 'HEAD' && safeBranch(a.branch) ? a.branch : null
     const probed = await deps.gatherGit(dir, since - 60, null, rev ?? 'HEAD', lastSec + 60)
+    // Git gave no answer: what follows from the evidence is not a no.
+    const failed = 'failed' in probed && probed.failed ? { failed: true as const } : {}
     if (probed.kind !== 'repo') {
-      return { git: gone ? { kind: 'unavailable' } : probed, otherCommits: 0 }
+      return { git: gone ? { kind: 'unavailable' } : probed, otherCommits: 0, ...failed }
     }
     if (!rev || probed.head === null) {
-      return { git: { kind: gone ? 'unavailable' : 'branch-gone' }, otherCommits: 0 }
+      return { git: { kind: gone ? 'unavailable' : 'branch-gone' }, otherCommits: 0, ...failed }
     }
     const own = await attribute(a.sessionId, dir, probed, facts)
     let git = own.git
     // History may have been rewritten since: "none" is only true of a session that ran no git.
     if (git.kind === 'repo' && git.commits.length === 0 && (await ranGit(a.sessionId, facts))) {
-      return { git: { kind: 'not-found' }, otherCommits: own.otherCommits }
+      return { git: { kind: 'not-found' }, otherCommits: own.otherCommits, ...failed }
     }
     if (git.kind === 'repo' && git.commits.length > 0 && git.fileStats.length === 0) {
       const hashes = git.commits.map((c) => c.hash)
       const fileStats = deps.commitFileStats ? await deps.commitFileStats(dir, hashes) : []
       git = { ...git, fileStats }
     }
-    return { git, otherCommits: own.otherCommits }
+    return { git, otherCommits: own.otherCommits, ...failed }
   }
 
   async function runImport(a: ImportArgs): Promise<ImportOutcome> {
@@ -742,7 +749,7 @@ export function createDigestEngine(
     const standsIn = await gitCallStandsIn(id, facts, git)
     const orphan = gone ? { orphan: true } : {}
     const plan = planDigest({ facts, git, last: null, ranGit: standsIn, ...orphan })
-    if (plan.action === 'skip') return 'too-short'
+    if (plan.action === 'skip') return evidence.failed ? 'unchecked' : 'too-short'
     const date = formatMemoryDate(at)
     let digestPage = `sessions/${digestSlug(date, id)}`
     if (plan.brief) {
@@ -778,7 +785,7 @@ export function createDigestEngine(
       ...(truth.titles.taskSummary ? { taskSummary: truth.titles.taskSummary } : {}),
       ...(lastPrompt ? { lastPrompt } : {}),
       ...(otherCommits > 0 ? { otherCommits } : {}),
-      ...(a.automatic ? { localOnly: true as const } : {})
+      ...(a.automatic || (await deps.keptLocal?.(id)) ? { localOnly: true as const } : {})
     })
     // Always into the memory's own folder, so nothing here can create the session's folder again.
     const wrote = await writeDigestNoticing(
