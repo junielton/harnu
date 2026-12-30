@@ -615,7 +615,10 @@ describe('restore memory', () => {
       'Older versions stay.'
     )
     await press(q('[data-act="accept-removal"]'))
-    expect(api.memoryHistoryAcceptRemoval).toHaveBeenCalledWith({ folder: REPO })
+    expect(api.memoryHistoryAcceptRemoval).toHaveBeenCalledWith(
+      { folder: REPO },
+      expect.any(String)
+    )
     expect(q('[data-testid="history-held"]')).toBeNull()
   })
 

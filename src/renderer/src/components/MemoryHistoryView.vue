@@ -225,6 +225,12 @@ const heldText = computed(() => {
   return t(`memoryPane.history.${key}`, { count }, count)
 })
 
+/** Accepts what the line says is held: the token is of the same read. */
+function accept(): void {
+  const token = status.value?.heldToken ?? ''
+  void props.restore.run({ kind: 'accept', scope: target(), token })
+}
+
 /** Why nothing is being saved, when something is in the way. */
 const trouble = computed(() => {
   const s = status.value
@@ -364,9 +370,9 @@ const leftOut = computed(() => {
             data-act="accept-removal"
             :title="t('memoryPane.history.acceptRemovalHint')"
             :aria-disabled="busy || undefined"
-            @click="restore.run({ kind: 'accept', scope: target() })"
+            @click="accept"
           >
-            {{ t('memoryPane.history.acceptRemoval') }}
+            {{ t('memoryPane.history.acceptRemoval', { count: held.length }, held.length) }}
           </MemoryRowButton>
         </span>
       </div>
