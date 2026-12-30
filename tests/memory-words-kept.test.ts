@@ -16,7 +16,7 @@ import { searchPrompts } from '../src/main/mcp/prompt-index-core'
 import { MEMORY_QUERY_PAGE_MATCHES } from '../src/main/mcp/memory-rank-core'
 import { cutPage, keptBytes, pageText, wordSearch } from '../src/main/mcp/memory-words-core'
 // @ts-expect-error - a script of plain JavaScript, shared with the recorder
-import { answersOf, makeSet } from './fixtures/memory-search/golden/set.mjs'
+import { answersOf, makeSet, pagesOf } from './fixtures/memory-search/golden/set.mjs'
 import { realTmpdir } from './helpers/tmp'
 
 // Counts the lines quoted for an answer.
@@ -101,6 +101,17 @@ describe('the recorded answers', () => {
   }
 
   it('answers as the recorded ones', compare, 120_000)
+
+  it('finds the pages the old search found, however it orders them', async () => {
+    const recorded = (
+      await fs.readFile(path.join(__dirname, 'fixtures/memory-search/golden/pages.jsonl'), 'utf8')
+    )
+      .trimEnd()
+      .split('\n')
+    const now: string[] = await pagesOf({ queryMemory }, path.join(root, 'sets'))
+    expect(recorded).toHaveLength(200)
+    for (let i = 0; i < recorded.length; i++) expect(now[i]).toBe(recorded[i])
+  }, 180_000)
 
   it('answers as the recorded ones from kept pages', async () => {
     fromKept.on = true

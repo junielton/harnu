@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { answersOf } from './set.mjs'
+import { answersOf, pagesOf } from './set.mjs'
 import { answersOfLong } from './long.mjs'
 
 const COMMIT = 'cc8d1f6b1'
@@ -58,6 +58,8 @@ try {
   const lines = await answersOf(await import(pathToFileURL(bundle).href), path.join(work, 'set'))
   await fs.writeFile(path.join(here, 'answers.jsonl'), lines.join('\n') + '\n')
   console.log(`recorded ${lines.length} answers from ${COMMIT}`)
+  const sets = await pagesOf(await import(pathToFileURL(bundle).href), path.join(work, 'sets'))
+  await fs.writeFile(path.join(here, 'pages.jsonl'), sets.join('\n') + '\n')
 
   const words = path.join(work, 'words.mjs')
   await build({
