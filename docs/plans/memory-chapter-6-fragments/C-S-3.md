@@ -4,8 +4,9 @@
 
 ### Changed
 
-- A memory search still finds what you typed after Claude Code removed the session's transcript.
-  Turning session digests off for the folder erases it.
+- A memory search still finds what you typed after Claude Code removed the session's transcript,
+  or after the transcript got shorter or was rewritten. Turning session digests off for the folder
+  erases it.
 - The search of past prompts keeps up to 16,000 characters of a prompt (before: 2,000), and keeps
   the reply each prompt got, up to 2,000 characters with secrets masked. Replies are not searched
   or quoted yet. The first update after installing reads your transcripts again.
@@ -30,16 +31,21 @@ Replace **Turning it off** with:
 folder with digests off is not indexed, and what was already kept from it stops being quoted at once
 and is erased at the next update, also for sessions whose transcript is long gone. After you turn
 digests back on, only sessions active since then are indexed, and such a session is indexed whole,
-including what you typed while digests were off.
+including what you typed while digests were off. Turning them off erases every kept prompt of the
+folder for good, also if you turn them back on right away: what came from a deleted transcript
+cannot be read again.
 
 Replace **Deleting it** with:
 
 **Deleting it.** A prompt stays searchable after its transcript is deleted, by you or by Claude
-Code's own clean-up: from then on the index holds the only copy. To erase what is kept of deleted
-sessions, use **Forget** in the Memory pane, which works one repository at a time, or turn digests
-off for the folder. For a repository you moved or removed, delete its file in `prompt-index/`: the
-first line of each file names its repository. Deleting the whole `prompt-index/` folder erases
-everything kept; Harnu then rebuilds only what your transcripts still hold.
+Code's own clean-up, and after the transcript gets shorter or is rewritten: the index then holds the
+only copy. To erase what is kept of deleted sessions, use **Forget** in the Memory pane, which works
+one repository at a time, or turn digests off for the folder. If you move a repository, what was
+kept of deleted sessions is not found at the new place. For a repository you moved or removed,
+delete its files in `prompt-index/`: the first line of each names its repository, and the files of
+one repository start with the same letters, also the ones Harnu set aside because they were
+damaged. Deleting the whole `prompt-index/` folder erases everything kept; Harnu then rebuilds only
+what your transcripts still hold.
 
 (**Forget** is the row C-S-8 builds and F-S-5 places; drop that clause if it did not ship.)
 
