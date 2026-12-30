@@ -75,6 +75,14 @@ describe('one word between backticks', () => {
   ])('is the password in %j', (line) => hides(line))
 })
 
+describe('prose after a closing backtick', () => {
+  it.each([
+    `use mysql -u app -p${BT}. ${V} ${BT}`,
+    `use redis-cli -a ${BT}.. ${V} ${BT}`,
+    `use redis-cli -a ${BT}~ ${V} ${BT}`
+  ])('is no command: %j', (line) => hides(line))
+})
+
 describe('what sudo -S reads is the first line of its input', () => {
   const readers = [
     "sh -c 'apt update'",
@@ -116,6 +124,19 @@ describe('what sudo -S reads is the first line of its input', () => {
     }
   )
 
+  // These stayed until the first line of the input was known to be the password.
+  it.each([
+    ['performance', 'echo performance | sudo -S tee /sys/devices/system/cpu/cpu0/scaling_governor'],
+    ['net.ipv4.ip_forward=1', 'echo "net.ipv4.ip_forward=1" | sudo -S tee /etc/sysctl.d/x.conf'],
+    ['performance', 'echo performance | sudo -S dd of=/sys/x'],
+    ['mem', 'echo mem | sudo -S sh -c "cat > /sys/power/state"'],
+    ['welcome', 'sudo -S tee /etc/motd <<< welcome']
+  ])('%s is hidden in %j', (value, line) => {
+    expect(maskCapture(line)).toContain('[redacted:')
+    expect(maskCapture(line)).not.toContain(` ${value} `)
+    expect(maskCapture(line)).not.toContain(`"${value}"`)
+  })
+
   it.each([
     'echo y | sudo -S bash x.sh',
     'echo n | sudo -S sh -c x',
@@ -126,15 +147,19 @@ describe('what sudo -S reads is the first line of its input', () => {
 
 describe('a long value beside the name of a setting', () => {
   it.each([
-    [`env('AUTH_HEADER', 'Basic ${B64}')`, B64],
     [`${env}.SECRET_COOKIE || '${B64}'`, B64],
     [`env('AUTH_HEADER', 'abc#def=${V}')`, V],
-    [`env('AUTH_URL', 'https://${j('aB3dE5', 'gH7k9LmN')}@${HOST}/x')`, j('aB3dE5', 'gH7k9LmN')],
     [`os.getenv("SECRET_PREFIX", "${V}:${V}")`, V]
   ])('is hidden and refused in %j', (line, value) => {
     hides(line, value)
     expect(findSecret(line)).not.toBeNull()
   })
+
+  // The write check never refused these two: only the mask hid them, and still does.
+  it.each([
+    [`env('AUTH_HEADER', 'Basic ${B64}')`, B64],
+    [`env('AUTH_URL', 'https://${j('aB3dE5', 'gH7k9LmN')}@${HOST}/x')`, j('aB3dE5', 'gH7k9LmN')]
+  ])('is hidden in %j', (line, value) => hides(line, value))
 
   it.each([
     `env('AUTH_URL', 'https://auth.${HOST}/oauth/token')`,
