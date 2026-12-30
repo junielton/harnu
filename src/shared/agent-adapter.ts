@@ -199,7 +199,13 @@ export interface LaunchRequest {
    * Harnu's MCP server; applied per `mcpRegistration`. The headers hold a secret: it goes to the client
    * in an environment named in `secretEnv`, never in a config, an argv or a log.
    */
-  mcp?: { name: string; url: string; headers: Record<string, string> }
+  mcp?: {
+    name: string
+    url: string
+    headers: Record<string, string>
+    /** What only a session with these verbs is told: it follows `instructions`, or is left out with the server. */
+    instructions?: string
+  }
   /**
    * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential
    * that reads only its own messages. Set only when the manifest says `receivesMessages` and Harnu
