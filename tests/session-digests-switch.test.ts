@@ -1372,10 +1372,18 @@ describe('an erase that could not be done is remembered', () => {
     await expect(readCaptureDefault()).resolves.toEqual(offAnswer)
   })
 
+  // A later build failed: one that looks at another repository only has not erased anything there.
   it('is still said after a build of another repository gets through', async () => {
-    const index = await withText()
+    const portal = makeRepo('portal')
+    await setSessionDigests(portal, true)
+    session(portal, 'walrus')
+    const index = newIndex()
+    setPromptIndex(index)
+    await index.refresh()
+    await expect(writeCaptureDefault(false)).resolves.toEqual(offAnswer)
     await stuck('walrus')
-    await writeCaptureDefault(false)
+    await index.refresh()
+    await expect(readCaptureDefault()).resolves.toEqual(failedAnswer)
     await index.refreshFolder(makeRepo('api-gateway'))
     await expect(readCaptureDefault()).resolves.toEqual(failedAnswer)
   })
