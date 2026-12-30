@@ -213,6 +213,17 @@ describe('the page cache', () => {
     expect(await queryMemory(dir, 'needle')).toEqual(first)
   })
 
+  it('releases a memory whose last query failed on a page', async () => {
+    const dir = await tmp()
+    await write(dir, memory())
+    configurePageCache({ idleMs: 40 })
+    await queryMemory(dir, 'needle')
+    // A directory where a page is expected: the read fails.
+    await fs.mkdir(fileOf(dir, 'sessions/2099-01-09-z'), { recursive: true })
+    await expect(queryMemory(dir, 'needle')).rejects.toThrow()
+    await vi.waitFor(() => expect(pageCacheContents()).toEqual([]))
+  })
+
   it('drops the least recently used memory before it builds the next', async () => {
     const a = await tmp()
     const b = await tmp()
