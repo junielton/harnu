@@ -418,7 +418,48 @@ const l4 = () =>
     }
   })
 
-await Promise.all([l1(), l2(), l3(), l4()])
+// ---------------------------------------------------------------- L5: who sees the token
+const l5 = () =>
+  check('L5', async () => {
+    const d = await L.makeHome('l5')
+    const toml = path.join(d.codexHome, 'config.toml')
+    // The operator's own rule for the commands' environment. It must hold beside Harnu's.
+    await fs.appendFile(toml, '\n[shell_environment_policy]\nexclude = ["OPERATORS_OWN"]\n')
+    const srv = await L.startServer(d, 'l5.sock', {
+      env: { [TOKEN_VAR]: TOKEN, OPERATORS_OWN: 'hidden by the operator', PLAIN: 'yes' }
+    })
+    const c = srv.client
+    const look = `SHELL echo "token=\${${TOKEN_VAR}:+SEEN} own=\${OPERATORS_OWN:+SEEN} plain=\${PLAIN:+SEEN}"`
+    const base = { approvalPolicy: 'never', sandbox: 'workspace-write' }
+    const seen = async (key, id) => {
+      await turn(c, id, `${look} # ${key}`)
+      const calls = (await L.readJsonl(MOCK_LOG)).filter((e) => e.user?.endsWith(`# ${key}`))
+      const text = calls.map((e) => e.toolOutput || '').join('')
+      return /token=\S* ?own=\S* ?plain=\S*/.exec(text)?.[0]?.replace(/["\\n]+$/, '') ?? text
+    }
+    const plain = await startThread(c, d, 'plain', base)
+    const rule = { config: { [`shell_environment_policy.set.${TOKEN_VAR}`]: '' } }
+    const hiding = await startThread(c, d, 'hiding', { ...base, ...rule })
+    await attach('l5', d, srv.sock, hiding.id)
+    // Joined with Harnu's rule while the terminal has it open: a loaded thread takes no setting.
+    const fresh = await newInTui(c, 'l5')
+    await c.request('thread/name/set', { threadId: fresh, name: 'fresh' })
+    await c.request('thread/resume', { threadId: fresh, excludeTurns: true, ...rule })
+    const evidence = {
+      asItIs: await seen('L5a', plain.id),
+      withHarnusRule: await seen('L5b', hiding.id),
+      threadOfNew: await seen('L5c', fresh)
+    }
+    await L.tuiKill('l5')
+    await L.stopChild(srv.child)
+    return {
+      pass: /token= own= plain=SEEN/.test(evidence.withHarnusRule),
+      summary: 'commands do not see the token with one setting, and the operator’s own rule holds',
+      evidence
+    }
+  })
+
+await Promise.all([l1(), l2(), l3(), l4(), l5()])
 await L.cleanup()
 const d = L.homeDirs('version')
 await fs.mkdir(d.codexHome, { recursive: true })
