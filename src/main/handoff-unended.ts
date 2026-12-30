@@ -275,11 +275,16 @@ async function handoffTime(cwd: string, branch: string | undefined): Promise<num
 /** Masked, and unable to open or close any tag. Always before a cut. */
 const quoted = (text: string): string => maskCapture(text).replace(/</g, '‹')
 
+// A cut also drops the run of non-blank characters it splits: a long token shown in part keeps no
+// shape the mask knows.
+
 /** The start of a text, quoted. */
-const headOf = (text: string): string =>
-  text.length <= SCAN_MAX
-    ? quoted(text)
-    : `${quoted(text.slice(0, SCAN_MAX)).slice(0, -SPLIT_TAIL)}…`
+function headOf(text: string): string {
+  if (text.length <= SCAN_MAX) return quoted(text)
+  // The lookbehind keeps the search linear: only the start of a run is tried.
+  const whole = text.slice(0, SCAN_MAX).replace(/(?<!\S)\S+$/, '')
+  return `${quoted(whole).slice(0, -SPLIT_TAIL)}…`
+}
 
 /** The end of a text, quoted. A private key the cut would leave without its first line goes. */
 function tailOf(text: string): string {
@@ -287,7 +292,8 @@ function tailOf(text: string): string {
   const cut = text.length - SCAN_MAX
   const tail = text.slice(cut)
   // The margin is for a first line that the cut itself splits.
-  if (!leavesKeyBlockOpen(text.slice(0, cut + 200))) return quoted(tail).slice(SPLIT_TAIL)
+  if (!leavesKeyBlockOpen(text.slice(0, cut + 200)))
+    return quoted(tail.replace(/^\S+/, '')).slice(SPLIT_TAIL)
   const end = keyBlockEnd(tail)
   return end < 0 ? '' : quoted(tail.slice(end))
 }
