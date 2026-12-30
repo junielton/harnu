@@ -1128,7 +1128,7 @@
       "save": "Save backup…",
       "restore": "Restore from backup…",
       "clear": "Clear history…",
-      "clearBlocked": "You can't clear it while pages are missing: history has the only copy.",
+      "clearBlocked": "You can't clear it while pages are missing or cut short: history has the only copy of their text.",
       "saving": "Saving backup…",
       "restoring": "Restoring from backup…",
       "clearing": "Clearing history…",
