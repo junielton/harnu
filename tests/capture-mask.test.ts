@@ -403,6 +403,9 @@ const DEFAULTS: [string, string][] = [
   [`apiKey = readKey('prod', '${VALUE}')`, `apiKey = readKey('prod', 'default')`]
 ]
 
+/** `n` hexadecimal characters. */
+const hex = (n: number): string => body(n, '0a9f3c7b5e1d')
+
 /** One bare value of every shape the write lint has, by kind. */
 const BARE: Record<string, string> = {
   'private-key-block': `-----BEGIN ${'PRIVATE'} KEY-----\n${body(64)}\n-----END ${'PRIVATE'} KEY-----`,
@@ -432,7 +435,23 @@ const BARE: Record<string, string> = {
   'url-password': `postgres://app:${VALUE}@db.example.test/app`,
   'credential-default': `apiKey = ${env}.API_KEY || '${VALUE}'`,
   'credential-assignment': `${password}: ${VALUE}`,
-  'harnu-scoped-bearer': j('scp', '_', body(24), '.', '0123456789abcdef'.repeat(3).slice(0, 40))
+  'harnu-scoped-bearer': j('scp', '_', body(24), '.', '0123456789abcdef'.repeat(3).slice(0, 40)),
+  'twilio-api-key': j('S', 'K', hex(32)),
+  'shopify-token': j('shp', 'at_', hex(32)),
+  'digitalocean-token': j('dop', '_v1_', hex(64)),
+  'databricks-token': j('da', 'pi', hex(32)),
+  'age-secret-key': j('AGE-SECRET-', 'KEY-1', body(58, 'QPZRY9X8GF2T')),
+  'linear-key': j('lin_', 'api_', body(40)),
+  'newrelic-user-key': j('NR', 'AK-', body(27, 'QPZRY9X8GF2T')),
+  'grafana-service-token': j('gl', 'sa_', body(32), '_', hex(8)),
+  'doppler-token': j('dp.', 'pt.', body(43)),
+  'postman-key': j('PM', 'AK-', hex(24), '-', hex(34)),
+  'rubygems-key': j('ruby', 'gems_', hex(48)),
+  'sentry-user-token': j('snt', 'ryu_', hex(64)),
+  'perplexity-key': j('pp', 'lx-', body(48)),
+  'shippo-token': j('shippo_', 'live_', hex(40)),
+  'heroku-key': j('HRKU-', 'AA', body(58)),
+  'gitlab-other-token': j('gl', 'dt-', body(20))
 }
 
 describe('a default written beside code that reads a secret', () => {
