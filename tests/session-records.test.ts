@@ -11,6 +11,9 @@ import { randomUUID } from 'node:crypto'
 import { realTmpdir } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 import { encodePathToSlug } from '../src/shared/claude-slug'
+import { noticeI18nOf } from '../src/renderer/src/stores/command-router'
+import en from '../src/renderer/src/i18n/en.json'
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -123,6 +126,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await records.sessionRecordsSettled()
+  vi.restoreAllMocks()
 })
 
 async function create(opts: Record<string, unknown>): Promise<{
@@ -301,6 +305,235 @@ describe('session records', () => {
     await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
   })
 
+  // ── Delta 1: the record file survives damage, and a loss is said out loud ──────────────────
+
+  const recordFile = (): string => path.join(storeDir, 'session-records.json')
+  const onDisk = async (): Promise<{ told?: string; sessions: Record<string, unknown> }> =>
+    JSON.parse(await fs.readFile(recordFile(), 'utf8'))
+
+  /** An agent's session with a transcript, noted as started. */
+  async function agentSession(): Promise<string> {
+    const id = randomUUID()
+    await wrote(id)
+    await records.noteSessionStarted(id, 'spawned')
+    await records.sessionRecordsSettled()
+    return id
+  }
+
+  /** A folder where the record file is: it can neither be read nor written over. */
+  async function block(): Promise<() => Promise<void>> {
+    const kept = `${recordFile()}.kept`
+    await fs.rename(recordFile(), kept).catch(() => {})
+    await fs.mkdir(recordFile())
+    return async () => {
+      await fs.rmdir(recordFile())
+      await fs.rename(kept, recordFile()).catch(() => {})
+    }
+  }
+
+  /** What the operator is told from here on. */
+  function listen(delivers = true): string[] {
+    const told: string[] = []
+    records.setSessionRecordsNotifier(async (problem) => {
+      told.push(problem)
+      return delivers
+    })
+    return told
+  }
+
+  const quiet = (): void => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  }
+
+  it.each(['{"version":1,"sess', ''])(
+    'a damaged record file (%j) is read from the good file before it',
+    async (damage) => {
+      quiet()
+      const first = await agentSession()
+      await agentSession()
+      await fs.writeFile(recordFile(), damage)
+      await restart()
+      const told = listen()
+      await expect(records.sessionOrigin(first)).resolves.toBe('spawned')
+      await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
+      await records.sessionRecordsSettled()
+      expect((await onDisk()).sessions[first]).toBeDefined()
+      await expect(fs.readFile(`${recordFile()}.damaged`, 'utf8')).resolves.toBe(damage)
+      expect(told).toEqual([])
+    }
+  )
+
+  it('an unreadable record file is read from the good file before it, and a new agent session is not lost', async () => {
+    quiet()
+    const first = await agentSession()
+    await agentSession()
+    const unblock = await block()
+    await restart()
+    await expect(records.sessionOrigin(first)).resolves.toBe('spawned')
+    await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
+
+    const later = await agentSession() // cannot be written
+    await restart()
+    await expect(records.sessionOrigin(later)).resolves.toBe('spawned')
+    await unblock()
+  })
+
+  it('with neither file readable the history is lost, also across a restart, and is recorded once a write works', async () => {
+    quiet()
+    const old = await agentSession() // one write: there is no file before it yet
+    let unblock = await block()
+    await restart()
+    const told = listen()
+    expect(told).toEqual(['lost'])
+    await expect(records.sessionOrigin(randomUUID())).resolves.toBe('spawned')
+    const during = await agentSession()
+
+    // Readable again only after Harnu has quit: nothing of that run reached the file.
+    await unblock()
+    await restart()
+    await expect(records.sessionOrigin(during)).resolves.toBe('spawned')
+    await expect(records.sessionOrigin(old)).resolves.toBe('spawned')
+
+    // Readable again while Harnu runs: what started meanwhile is written, beside what was there.
+    await fs.rm(`${recordFile()}.prev`, { force: true })
+    unblock = await block()
+    await restart()
+    const meanwhile = await agentSession()
+    await unblock()
+    await agentSession()
+    const saved = (await onDisk()).sessions
+    expect(Object.keys(saved)).toEqual(expect.arrayContaining([old, meanwhile]))
+  })
+
+  it('a write that keeps failing is tried again and told once', async () => {
+    quiet()
+    await agentSession()
+    const told = listen()
+    const unblock = await block()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const unsaved = await agentSession()
+      expect(told).toEqual([])
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(records.RECORDS_RETRY_MS)
+        await records.sessionRecordsSettled()
+      }
+      expect(told).toEqual(['unwritten'])
+      await unblock()
+      await vi.advanceTimersByTimeAsync(records.RECORDS_RETRY_MS)
+      await records.sessionRecordsSettled()
+      expect((await onDisk()).sessions[unsaved]).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+    // It was saved in the end: nothing is lost.
+    await restart()
+    await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
+  })
+
+  it('a failed write that loses no agent session takes no rights away later', async () => {
+    quiet()
+    await agentSession()
+    const unblock = await block()
+    await records.noteSessionStarted(randomUUID(), 'yours')
+    await records.sessionRecordsSettled()
+    await unblock()
+    await restart()
+    await expect(records.sessionOrigin(randomUUID())).resolves.toBe('yours')
+  })
+
+  it('a loss is told once, and again while the notice was not delivered', async () => {
+    quiet()
+    await fs.writeFile(recordFile(), '{')
+    await restart()
+    expect(listen(false)).toEqual(['lost'])
+    await restart()
+    expect(listen()).toEqual(['lost'])
+    await vi.waitFor(async () => expect((await onDisk()).told).toBeDefined())
+    await restart()
+    expect(listen()).toEqual([])
+  })
+
+  it('the notice is an Activity one, with keys both languages have', async () => {
+    const sent: Array<[string, Record<string, unknown>]> = []
+    let refusals = 2
+    const tell = records.sessionRecordsNotice(
+      async (command, payload) => {
+        if (refusals-- > 0) throw new Error('renderer not ready')
+        sent.push([command, payload as Record<string, unknown>])
+      },
+      storeDir,
+      async () => {}
+    )
+    for (const problem of ['lost', 'unwritten'] as const)
+      await expect(tell(problem)).resolves.toBe(true)
+    expect(sent).toHaveLength(2)
+    for (const [command, payload] of sent) {
+      expect(command).toBe('notify.push')
+      expect(payload).toMatchObject({ folderPath: storeDir, kind: 'warning' })
+      const keys = noticeI18nOf(payload)!
+      for (const key of [keys.titleKey!, keys.descriptionKey!]) {
+        const leaf = key.replace('scheduler.notice.', '')
+        expect(en.scheduler.notice).toHaveProperty(leaf)
+        expect(ptBR.scheduler.notice).toHaveProperty(leaf)
+      }
+    }
+  })
+
+  it('a session chosen again is no longer closed with the pane it came from', async () => {
+    const [pane, moved] = [randomUUID(), randomUUID()]
+    const of = async (): Promise<string | undefined> => (await records.sessionRecord(moved))!.of
+    await records.noteSessionContinued(moved, pane, 'yours')
+    await records.noteRecordedStart(moved, false) // a compaction is not a new start
+    await expect(of()).resolves.toBe(pane)
+
+    for (const again of [
+      () => records.noteSessionResumed(moved, 'yours'),
+      () => records.noteSessionStarted(moved, 'yours'),
+      () => records.noteRecordedStart(moved, true)
+    ]) {
+      await records.resetSessionRecordsForTest()
+      await records.configureSessionRecords(storeDir)
+      await records.noteSessionContinued(moved, pane, 'yours')
+      await again()
+      await expect(of()).resolves.toBeUndefined()
+      await records.noteSessionEnded(pane)
+      expect((await records.sessionRecord(moved))!.endedAt).toBeUndefined()
+      await records.sessionRecordsSettled()
+      await fs.rm(recordFile(), { force: true })
+      await fs.rm(`${recordFile()}.prev`, { force: true })
+    }
+  })
+
+  it('a transcript listing that fails prunes nothing', async () => {
+    const id = await agentSession()
+    const projects = path.join(process.env.HOME!, '.claude', 'projects')
+    await fs.rename(projects, `${projects}.aside`)
+    await fs.writeFile(projects, 'not a folder')
+    try {
+      await restart()
+      await records.sessionRecordsSettled()
+      await expect(records.sessionRecord(id)).resolves.toMatchObject({ origin: 'spawned' })
+    } finally {
+      await fs.rm(projects)
+      await fs.rename(`${projects}.aside`, projects)
+    }
+  })
+
+  it('a read-only copy of an agent session is an agent session', async () => {
+    const sid = sidOf((await create(spawned)).args)
+    const copy = await create({ kind: 'claude-fork', claudeSessionId: sid, readOnly: true })
+    await expect(records.sessionOrigin(sidOf(copy.args))).resolves.toBe('spawned')
+  })
+
+  it('a session judged while the store still loads waits for it', async () => {
+    const id = await agentSession()
+    records.resetSessionRecordsForTest()
+    const loaded = records.configureSessionRecords(storeDir)
+    await expect(records.sessionOrigin(id)).resolves.toBe('spawned')
+    await loaded
+  })
+
   // Last: a quit leaves the PTY host down, so nothing can be spawned after it.
   it('a close, a park and a quit are each seen as the end; a resume is a start again', async () => {
     const ended = async (id: string): Promise<boolean> =>
@@ -321,6 +554,10 @@ describe('session records', () => {
     const running = await create({ sessionKey: 'synthetic-running' })
     await expect(ended(sidOf(running.args))).resolves.toBe(false)
     await pty.quitPtys()
+    // Quitting waits for the disk: the file says it already.
+    const file = path.join(storeDir, 'session-records.json')
+    const disk = JSON.parse(await fs.readFile(file, 'utf8'))
+    expect(disk.sessions[sidOf(running.args)].endedAt).toBeDefined()
     await expect(ended(sidOf(running.args))).resolves.toBe(true)
   })
 })
