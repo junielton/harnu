@@ -9,7 +9,7 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import chokidar from 'chokidar'
 import { randomUUID } from 'node:crypto'
-import { realpath, stat } from 'node:fs/promises'
+import { lstat, realpath, stat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { mergeAutomation, stampOff } from '../automations/ipc'
 import type { StoredAutomation } from '../automations/store'
@@ -26,6 +26,7 @@ import {
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
 import {
+  choiceChanged,
   choosePlace,
   linkOnWay,
   openTalk,
@@ -98,7 +99,10 @@ export interface BotDraft {
   who?: string
   connectors: string[]
   newRoutines: RoutineDraft[]
-  /** The operator chose the folder of a bot that exists again: where the form said that it leads. */
+  /**
+   * Where the form said that the folder leads, and the operator chose that: for a bot that exists, or when a link is
+   * on the way to the folder of a new one (`linkedAsk`).
+   */
   chosen?: string
 }
 
@@ -156,7 +160,7 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     unread,
     ...(blocked ? { blocked } : {}),
     ...(linked ? { way: { path: linked.params.path, real: linked.params.real } } : {}),
-    ...(typeof leads === 'string' ? { leads } : {})
+    ...(leads && !('ok' in leads) && leads.real !== undefined ? { leads: leads.real } : {})
   }
 }
 
@@ -215,14 +219,27 @@ async function botFrom(d: BotDraft, bots: readonly Bot[]): Promise<Bot | BotRefu
 
 const isRefusal = (x: Bot | BotRefusal): x is BotRefusal => 'ok' in x
 
-/** Where the folder of `bot` leads, now that the operator chooses it, or why it is no choice. */
-async function placeChosen(bot: Bot, chosen?: string): Promise<{ real?: string } | BotRefusal> {
-  const real = await choosePlace(bot)
-  if (typeof real === 'object') return refuse(real.key, 'home', real.params)
-  // Not what the form said when they chose it.
-  if (chosen !== undefined && real !== chosen) {
-    const now = { bot: bot.name, path: bot.folder, real: real ?? bot.folder }
-    return refuse('linkedFolder', 'home', now)
+/**
+ * Where the folder of `bot` leads, now that the operator chooses it, or why it is no choice. With a link on the way
+ * it is one only when the form showed that place: `chosen`.
+ */
+async function placeChosen(
+  bot: Bot,
+  isNew: boolean,
+  chosen?: string
+): Promise<{ real?: string } | BotRefusal> {
+  const place = await choosePlace(bot)
+  if ('ok' in place) return refuse(place.key, 'home', place.params)
+  const { real, linked } = place
+  if (real !== chosen && (linked || chosen !== undefined)) {
+    const now = { path: bot.folder, real: real ?? bot.folder }
+    if (!isNew) return refuse('linkedFolder', 'home', { bot: bot.name, ...now })
+    // A general bot's own folder is Harnu's to make: a link in its place is nothing to ask about.
+    const own = bot.home === 'general' && (await lstat(bot.folder).catch(() => null))
+    if (own && own.isSymbolicLink()) return refuse('badHome', 'home')
+    if (linked) return refuse('linkedAsk', 'home', now)
+    const no = choiceChanged(bot, bot.folder)
+    return refuse(no.key, 'home', no.params)
   }
   return real === undefined ? {} : { real }
 }
@@ -250,14 +267,14 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
   let undo = async (): Promise<void> => {}
   // Before anything is written there.
   const chooses = d.id === undefined || typeof d.chosen === 'string'
-  let place = chooses ? await placeChosen(bot, d.chosen) : {}
+  let place = chooses ? await placeChosen(bot, d.id === undefined, d.chosen) : {}
   if ('ok' in place) return place
   if (d.id === undefined) {
     const made = await createHome(home, d.who as string)
     if (!made.ok) return refuse(made.error, made.error === 'homeTaken' ? 'name' : 'home')
     undo = made.undo
     // A general bot's folder is there only now.
-    place = await placeChosen(bot)
+    place = await placeChosen(bot, true, d.chosen)
     if ('ok' in place) {
       await undo()
       return place

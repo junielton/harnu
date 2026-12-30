@@ -417,9 +417,28 @@ async function linksTo(
   return { links, end, ...(error !== undefined ? { error } : {}) }
 }
 
-/** Whether the folder with the operator's SSH keys is `real`, or in it. */
-const holdsKeys = async (real: string): Promise<boolean> =>
-  within(real, await nameOf(path.join(homedir(), '.ssh')))
+/** Whether the folder with the operator's SSH keys is `real`, or in it: by its name, and by where that leads. */
+async function holdsKeys(real: string): Promise<boolean> {
+  const keys = path.join(homedir(), '.ssh')
+  const named = path.join(await nameOf(homedir()), '.ssh')
+  return within(real, named) || within(real, await nameOf(keys))
+}
+
+/**
+ * `full` by its real name, when it is reached through a folder above one of `chosen`: who chose `~/Dev/app` chose the
+ * link `~/Dev` too, as long as it leads there still. Else `full`.
+ */
+async function besideChosen(full: string, chosen: readonly Chosen[]): Promise<string> {
+  for (const c of chosen) {
+    let [name, real] = [c.name, isPath(c.real) ? c.real : '']
+    while (name !== real && real !== '' && path.basename(name) === path.basename(real)) {
+      ;[name, real] = [path.dirname(name), path.dirname(real)]
+      if (within(name, full) && (await nameOf(name)) === real)
+        return path.join(real, path.relative(name, full))
+    }
+  }
+  return full
+}
 
 /**
  * The real path of `named`, when it is still what the operator chose. The nearest of `chosen` that it is or lies in
@@ -444,7 +463,7 @@ async function wayTo(named: string, chosen: readonly Chosen[]): Promise<string> 
     const same = reals.length > 0 ? reals.some(is) : !linked
     if (!same || (linked && (await holdsKeys(now)))) throw new NotChosen(name, now)
     start = path.join(now, path.relative(name, full))
-  }
+  } else start = await besideChosen(full, chosen)
   const { links, error } = await linksTo(start)
   if (links.length > 0) throw new NotChosen(named, await nameOf(start))
   if (error !== undefined) throw error
@@ -499,28 +518,51 @@ export async function newLinkOn(real: string): Promise<string | null> {
   return (await linksTo(real)).links[0] ?? null
 }
 
+/** Where a folder leads that the operator chooses now. */
+export interface Place {
+  /** None: it is not there, or has no real path, and no link is on the way. */
+  real?: string
+  /** A link is on the way, so the operator has to see `real` before it is kept. */
+  linked: boolean
+}
+
 /**
- * The real path of `folder`, which the operator chooses for `bot` now; undefined when it is not there. A link that a
- * bot can have made, and one that leads to the operator's SSH keys, is no choice of theirs.
+ * Where `folder` leads, which the operator chooses for `bot` now, or why it is no choice of theirs: a link on the way
+ * that a bot can have made, or one that leads to the operator's SSH keys. One look at the way decides. In a second one
+ * a link could be a folder again, so where the first ended must be its own real path.
  */
 export async function chooseFolder(
   bot: Pick<Bot, 'name'>,
   folder: string
-): Promise<string | BotRefusal | undefined> {
-  const { links, end } = await linksTo(path.resolve(folder))
-  const real = end === null ? undefined : await fs.realpath(end).catch(() => undefined)
-  const toKeys = links.length > 0 && end !== null && (await holdsKeys(await nameOf(end)))
-  const link = (await botLinkOn(folder)) ?? (toKeys || end === null ? links[0] : undefined)
-  return link === undefined ? real : refuse('linkedChoice', { bot: bot.name, path: folder, link })
+): Promise<Place | BotRefusal> {
+  const places = await botPlaces((await storeNow()) ?? { bots: [], automations: [] })
+  const named = path.resolve(folder)
+  const { links, end } = await linksTo(named)
+  const linked = links.length > 0
+  const now = end === null ? undefined : await fs.realpath(end).catch(() => undefined)
+  // Not there yet: where it will be. A folder that has no real path (`/.vol`) has none to show.
+  const gone = end !== null && now === undefined && (await lookAt(end).catch(() => null)) === null
+  const real = now ?? (gone ? await nameOf(end) : undefined)
+  const swapped = real !== undefined && (!inOneOf([end!], real) || !inOneOf([real], end!))
+  const link =
+    links.find((l) => inOneOf(places, path.dirname(l))) ??
+    (real === undefined || (linked && (await holdsKeys(real))) ? links[0] : undefined) ??
+    (swapped ? named : undefined)
+  if (link !== undefined) return refuse('linkedChoice', { bot: bot.name, path: folder, link })
+  return { linked, ...(linked || !gone ? { real } : {}) }
 }
 
+/** `at` is no link now, and the form had shown where one led: something changes it. */
+export const choiceChanged = (bot: Pick<Bot, 'name'>, at: string): BotRefusal =>
+  refuse('linkedChoice', { bot: bot.name, path: at, link: at })
+
 /** The same for the folder of `bot` itself: from there to its notes no link may be on the way either. */
-export async function choosePlace(bot: Bot): Promise<string | BotRefusal | undefined> {
-  const real = await chooseFolder(bot, bot.folder)
-  if (typeof real !== 'string' || bot.home === 'general') return real
-  const at = path.dirname(botHome({ ...bot, folder: real }))
+export async function choosePlace(bot: Bot): Promise<Place | BotRefusal> {
+  const place = await chooseFolder(bot, bot.folder)
+  if ('ok' in place || place.real === undefined || bot.home === 'general') return place
+  const at = path.dirname(botHome({ ...bot, folder: place.real }))
   const [link] = (await linksTo(at)).links
-  return link === undefined ? real : refuse('linkedChoice', { bot: bot.name, path: at, link })
+  return link === undefined ? place : refuse('linkedChoice', { bot: bot.name, path: at, link })
 }
 
 /** The projects of the routine `a` that lead elsewhere than when the operator chose them, and where to. */
