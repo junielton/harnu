@@ -5,6 +5,16 @@
 
 import * as path from 'node:path'
 
+/**
+ * A temporary file of a memory write: `.<name>.<pid>.<uuid>.tmp`, or a card's
+ * `<card>.md.harnu-tmp-<pid>-<n>.tmp` (without the last `.tmp` in an older Harnu).
+ */
+const TEMP_NAME =
+  /^\..+\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$|\.md\.harnu-tmp-\d+-\d+(\.tmp)?$/
+
+/** Whether `name` (a file name, no folder) is one of them, and so not a page. */
+export const isMemoryTemp = (name: string): boolean => TEMP_NAME.test(name)
+
 export interface MemoryListener {
   /** A project memory directory, the first time Harnu resolves it. */
   resolved?(dir: string): void

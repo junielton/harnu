@@ -280,12 +280,9 @@ export function resolveCardFile(roadmapDir: string, slug: unknown): string | nul
 
 /** Atomic write (temp + rename) of a card; its link and mode stay. */
 export async function atomicWrite(file: string, content: string): Promise<void> {
-  await writePageFile(
-    file,
-    content,
-    undefined,
-    (target) => `${target}.harnu-tmp-${process.pid}-${tmpCounter++}.tmp`
-  )
+  await writePageFile(file, content, {
+    temp: (target) => `${target}.harnu-tmp-${process.pid}-${tmpCounter++}.tmp`
+  })
   noteBoardWrite(file)
   noteCardWrite(file)
 }

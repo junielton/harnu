@@ -665,7 +665,7 @@ describe('delta 1 · only our temporary files are swept, and no trigger hears th
   const theirs = [
     `.report.xlsx.${uuid(3)}.tmp`,
     `.${uuid(4)}.tmp`,
-    'export.harnu-tmp-12-3',
+    'export.harnu-tmp-2-3',
     'mine.tmp'
   ]
   const hourAgo = new Date(Date.now() - 2 * 3_600_000)
