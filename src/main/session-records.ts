@@ -4,7 +4,7 @@
  * (BUG-390).
  *
  * This is about rights, so a damaged or unreadable file never reads as "nobody was an agent":
- *  - each good write keeps the previous good file as `.prev`, which is read when the file cannot be;
+ *  - each write puts the same text in the file and then in `.prev`, read when the file cannot be;
  *  - with neither readable the history is lost: from then on an id that is not named is `spawned`
  *    (no full server, no permission bypass), and the operator is told once;
  *  - a damaged file is kept as `.damaged`; a file that cannot be read is never written over;
@@ -54,8 +54,6 @@ let savedLoss: string | undefined
 let savedAgents = new Set<string>()
 /** The file could not be read, or set aside: it is not written over until it can be. */
 let blocked = false
-/** The text of the file as last read or written whole; it becomes `.prev`. */
-let good: string | undefined
 let failures = 0
 let retry: NodeJS.Timeout | undefined
 let notifier: RecordsNotifier | undefined
@@ -158,7 +156,6 @@ export function sessionRecordsNotice(
 }
 
 interface Stored {
-  text: string
   sessions: Array<[string, SessionRecord]>
   historyLost?: string
   told?: string
@@ -184,7 +181,6 @@ async function readStore(from: string): Promise<Read> {
     return {
       kind: 'ok',
       stored: {
-        text,
         sessions: Object.entries(parsed.sessions).map(([id, r]) => [id, parseRecord(r)]),
         ...(typeof parsed.historyLost === 'string' ? { historyLost: parsed.historyLost } : {}),
         ...(typeof parsed.told === 'string' ? { told: parsed.told } : {})
@@ -224,20 +220,20 @@ async function writeNow(to: string): Promise<void> {
   if (blocked) {
     const again = await readStore(to)
     if (again.kind === 'unreadable') throw again.err
-    if (again.kind === 'ok') {
-      take(again.stored)
-      good = again.stored.text
-    } else if (again.kind === 'damaged' && !(await setAside(to, again.text))) throw again.err
+    if (again.kind === 'ok') take(again.stored)
+    else if (again.kind === 'damaged' && !(await setAside(to, again.text))) throw again.err
     blocked = false
   }
   const agents = agentsNow()
   const loss = historyLost
   const body = `${JSON.stringify({ version: 1, historyLost, told, sessions: Object.fromEntries(sessions) })}\n`
   await fs.mkdir(path.dirname(to), { recursive: true })
-  // The file that goes is kept first. Failing at that must not stop the new one.
-  if (good !== undefined) await atomicWriteFile(prevOf(to), good, 0o600).catch(() => {})
   await atomicWriteFile(to, body, 0o600)
-  good = body
+  // The copy never stops the file. One that cannot be written is removed: left behind, it would
+  // lack the newest records without saying so.
+  await atomicWriteFile(prevOf(to), body, 0o600).catch(() =>
+    fs.rm(prevOf(to), { force: true }).catch(() => {})
+  )
   savedAgents = new Set(agents)
   savedLoss = loss
   await fs.rm(lostMarkOf(to), { force: true }).catch(() => {})
@@ -290,27 +286,26 @@ async function load(from: string): Promise<void> {
     () => true,
     () => false
   )
-  if (main.kind === 'ok') {
-    take(main.stored)
-    good = main.stored.text
-  } else {
+  let read = main.kind === 'ok'
+  if (main.kind === 'ok') take(main.stored)
+  else {
     const prev = await readStore(prevOf(from))
     if (prev.kind === 'ok') {
       take(prev.stored)
-      good = prev.stored.text
-      warn(`the file is ${main.kind}, so the one before it is read`)
+      read = true
+      warn(`the file is ${main.kind}, so its copy is read`)
     } else if (main.kind !== 'missing' || prev.kind !== 'missing') {
-      lose(`the file is ${main.kind} and the one before it is ${prev.kind}`)
+      lose(`the file is ${main.kind} and its copy is ${prev.kind}`)
     }
     if (main.kind === 'unreadable') blocked = true
     if (main.kind === 'damaged') blocked = !(await setAside(from, main.text))
   }
-  savedAgents = new Set(good === undefined ? [] : agentsNow())
-  savedLoss = good === undefined ? undefined : historyLost
+  savedAgents = new Set(read ? agentsNow() : [])
+  savedLoss = read ? historyLost : undefined
   if (unfinished) lose('the last run could not save everything')
   if (historyLost && told !== historyLost) tell('lost')
   // Put a good file back, or write down what this load found out.
-  const restore = main.kind !== 'ok' && (main.kind !== 'missing' || good !== undefined)
+  const restore = main.kind !== 'ok' && (main.kind !== 'missing' || read)
   if (unfinished || restore || historyLost !== savedLoss) persist()
 }
 
@@ -360,7 +355,7 @@ export function resetSessionRecordsForTest(): void {
   sessions.clear()
   touched.clear()
   untold.clear()
-  historyLost = told = savedLoss = good = notifier = undefined
+  historyLost = told = savedLoss = notifier = undefined
   savedAgents = new Set()
   blocked = false
   failures = 0
