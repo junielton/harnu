@@ -4,12 +4,13 @@
 
 ### Fixed
 
-- Harnu also hides a password typed inside a command before project memory keeps it: a flag of the
-  tool that takes it (`htpasswd -b`, `zip -P`, `7z -p`, `openssl -k`, `ldapsearch -w`,
-  `smbclient -U user%password`, `net use`), a value piped into `sudo -S`, `--password-stdin` or
-  `--with-token`, a cookie given to `curl -b`, a setting written by `npm config set`,
-  `aws configure set` or `git config`, the value a `printf` puts after a secret's name, and names
-  such as `DB_PW` or `GH_PAT`. It cannot know every tool.
+- Harnu also hides a password typed inside a command before project memory keeps it, for the tools
+  it knows: `zip -P`, `7z -p`, `htpasswd -b` or a password piped into `sudo -S`, for example. It
+  cannot know every tool.
+- Names such as `DB_PW`, `GH_PAT` or `STRIPE_SK` are read as secrets too, and in a connection string
+  such as `DATABASE_DSN` only the password is hidden.
+- Keys from more vendors are recognised by their shape, among them Twilio, Shopify, DigitalOcean
+  and Linear.
 - A default password written on the line after the code that reads it is hidden too.
 - Fewer harmless lines are hidden: an auth scope or a token lifetime with a plain default, the key
   of a translated label, and `mysql -p$DB_PASS`, which names a variable, stay as written.
@@ -23,8 +24,18 @@ Harnu also hides a password typed inside a command: after the flag of a tool tha
 (`htpasswd -b`, `zip -P`, `7z -p`, `openssl -k`, `ldapsearch -w`, `mongosh -p`,
 `smbclient -U user%password`, `net use`, `curl -b`), piped into `sudo -S`, `--password-stdin` or
 `--with-token`, written by `npm config set`, `aws configure set` or `git config`, or placed by a
-`printf` after a secret's name. It knows a list of tools and cannot know every one. A variable in
-that place (`$PASSWORD`, `$(pass show x)`) is not a password and stays.
+`printf` after a secret's name. These are examples: it knows a list of tools and cannot know every
+one, and a sentence that names a tool and its flag may lose the word after it. A variable in that
+place (`$PASSWORD`, `$(pass show x)`) is not a password and stays.
+
+A name ending in `_PAT`, `_SK` or `_SIGNING` also names patterns, sort keys and switches, so only a
+value of 16 characters or more that looks like a key is hidden there. The same goes for a value
+beside the name of a setting, such as `AUTH_HEADER` or `AUTH_URL`.
+
+Some ways of passing a password are not recognised, among them `mysqladmin password X`,
+`smbclient //host/share X -U name`, `gh secret set NAME -b"X"`, `sudo --user root --stdin`,
+`<<< "X" sudo -S`, `rar`, `openssl passwd` and `curl -U`. A default is also missed when a comment or
+a blank line stands between `||` and the value.
 
 Replace the sentence "A default written on the same line as such code
 (`process.env.API_KEY || \"…\"`) is hidden." with:
