@@ -7054,8 +7054,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     const via: MigrateVia = c.via === 'identity' ? 'identity-bound' : 'companion'
     const row = findSessionById(c.key)
     if (!row) return false
-    // Already done: the transcript's id is the row's, or a collapse already took it.
-    if (row.sessionId === sessionId || bornSyntheticIds.has(sessionId)) return true
+    // Already done: the transcript's id is the row's, or a collapse already took it. T545 F5: not when
+    // the client itself named the row's conversation, since a new one can resume one made here.
+    if (row.sessionId === sessionId) return true
+    if (c.via !== 'identity' && bornSyntheticIds.has(sessionId)) return true
     const folder = folders.value.find((f) => f.sessions.includes(row))
     if (!folder) return false
     if (row.synthetic === true) {
