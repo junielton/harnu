@@ -843,6 +843,8 @@ describe('identifiers in a first line', () => {
     // The same words and another number: by the rule these are two subjects.
     ['Release notes for v0.3.27 written', 'Release notes for v0.3.28 written'],
     ['Sidebar rows: use 22px height', 'Sidebar rows: use 24px height'],
+    ['S-2 of chapter 6: executor report recorded', 'S-4 of chapter 6: executor report recorded'],
+    ['Retention for chapter 2 agreed', 'Retention for release 2 agreed'],
     // Fewer than two words of four letters say nothing.
     ['Decision', 'Decision'],
     ['Update the UI', 'Update the UI']

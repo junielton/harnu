@@ -7,7 +7,7 @@
  */
 
 import type { MemoryFile } from './memory-core'
-import { entriesOf, isExpired, isStanding, retractedIds, type ParsedEntry } from './memory-entries'
+import { entriesOf, isExpired, isStanding, type ParsedEntry } from './memory-entries'
 import { readExpires } from './memory-pages-core'
 
 export type CheckKind = 'expired' | 'code-gone' | 'clash'
@@ -28,60 +28,73 @@ export interface MemoryFlag {
 
 interface Located {
   page: string
+  content: string
   entry: ParsedEntry
 }
 
 const DETAIL_PART_MAX = 80
 
 /**
- * Text that came from a page or from a file name, made safe to put in a sentence an agent reads: no
- * space, line break, fence or bracket survives, and a long one keeps its end.
+ * Text that came from a page or from a file name, fit for a sentence an agent reads: nothing that
+ * breaks a line, reorders it or poses as markup, and a long one keeps its end.
  */
 function plain(text: string): string {
-  const safe = text.replace(/[^\p{L}\p{N}._/@+$()-]+/gu, '-')
-  return safe.length > DETAIL_PART_MAX ? `...${safe.slice(3 - DETAIL_PART_MAX)}` : safe
+  const safe = Array.from(
+    text.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069`<>[\]]+/gu, '')
+  )
+  return safe.length > DETAIL_PART_MAX
+    ? `...${safe.slice(3 - DETAIL_PART_MAX).join('')}`
+    : safe.join('')
 }
 
 const trimPath = (p: string): string => p.replace(/^(\.\/)+/, '').replace(/\/+$/, '')
 
-/** The entries that still stand. Only `decisions` and typed pages hold entries that are checked. */
-function standingEntries(files: readonly MemoryFile[]): Located[] {
-  const retracted = retractedIds(files)
-  return files
+/**
+ * The entries that still stand. Only `decisions` and typed pages hold entries that are checked. Each
+ * page is parsed here, so call this once and hand the result to both readers below.
+ */
+export function standingEntries(files: readonly MemoryFile[]): Located[] {
+  const all = files
     .filter((f) => f.page === 'decisions' || f.page.startsWith('pages/'))
-    .flatMap((f) =>
-      entriesOf(f)
-        .filter((entry) => isStanding(entry, retracted))
-        .map((entry) => ({ page: f.page, entry }))
+    .flatMap(({ page, content }) =>
+      entriesOf({ page, content }).map((entry) => ({ page, content, entry }))
     )
+  // As `retractedIds`, without parsing every page again.
+  const retracted = new Set(all.filter((l) => l.entry.retracted).map((l) => l.entry.meta.id))
+  return all.filter((l) => isStanding(l.entry, retracted))
 }
+
+export type Standing = ReturnType<typeof standingEntries>
 
 // ---- expired ----------------------------------------------------------------
 
-/**
- * Whether the entry says `expires` in a way nothing reads (`2027-13-40`, a block list), so that it
- * silently never ends. A blank or null value is no value.
- */
-function unreadableExpires(file: MemoryFile, entry: ParsedEntry): boolean {
-  if (entry.meta.expires) return false
-  const lines = file.content.split(/\r?\n/)
-  if (!file.page.startsWith('pages/')) {
-    for (let i = entry.endLine - 1; i >= 0; i--) {
-      const line = lines[i].trim()
-      if (line.startsWith('> entry:') && line.includes(entry.meta.id)) {
-        return /(?:\s|·)expires\s*[=:]/i.test(line)
-      }
-    }
-    return false
+const isBlank = (value: string): boolean => /^(|null|~|''|"")$/i.test(value)
+
+/** The `> entry:` line of every entry on a page, by id; the last one wins, as in the parser. */
+function entryLines(content: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [line, id] of content.matchAll(/^[ \t]*> entry:[ \t]*(e-[0-9a-f]{8}).*$/gm)) {
+    out.set(id, line.trimEnd())
   }
-  for (let i = 1; i < lines.length && lines[i].trimEnd() !== '---'; i++) {
-    const value = /^expires\s*:(.*)$/i.exec(lines[i])?.[1]
-    if (value === undefined) continue
-    const written = value.replace(/(^|\s)#.*$/, '').trim()
-    if (written === '') return /^\s*-\s+\S/.test(lines[i + 1] ?? '')
-    return !/^(null|~|''|"")$/i.test(written) && !readExpires(written)
-  }
-  return false
+  return out
+}
+
+/** Whether a `> entry:` line gives `expires` a value, which the parser then could not read. */
+function lineSaysExpires(line: string): boolean {
+  const field = /(?:\s|·)expires\s*[=:]([^·]*?)(?=·|\s(?:expires|contradicts)\s*=|$)/gi
+  return [...line.matchAll(field)].some((m) => !isBlank(m[1].trim()))
+}
+
+/** The same for the front matter of a typed page, where a value may also be a block list. */
+function frontMatterSaysExpires(content: string): boolean {
+  const end = content.indexOf('\n---', 3)
+  const front = content.slice(0, end === -1 ? content.length : end)
+  const field = /^expires[ \t]*:(.*)(?:\r?\n([ \t]*-[ \t]+\S.*))?$/gim
+  return [...front.matchAll(field)].some(([, rest, item]) => {
+    const value = rest.replace(/(^|\s)#.*$/, '').trim()
+    if (value === '') return item !== undefined
+    return !isBlank(value) && !readExpires(value)
+  })
 }
 
 // ---- code-gone --------------------------------------------------------------
@@ -97,9 +110,9 @@ function isRepoPath(watch: string): boolean {
 }
 
 /** The paths the standing entries watch, as written: a trailing `/` says it is a folder. */
-export function watchedPaths(files: readonly MemoryFile[], today: string): string[] {
+export function watchedPaths(standing: Standing, today: string): string[] {
   const out = new Set<string>()
-  for (const { entry } of standingEntries(files)) {
+  for (const { entry } of standing) {
     if (isExpired(entry.meta, today)) continue
     for (const w of entry.meta.watches ?? []) if (isRepoPath(w)) out.add(w)
   }
@@ -113,18 +126,44 @@ export interface GitChange {
   from: string
   /** Set for a rename. */
   to?: string
+  /** The day of the commit, `YYYY-MM-DD`. */
+  date: string
 }
 
-/** The output of `git log --diff-filter=DR --name-status -z --format=`, newest first. */
-export function parseGitChanges(stdout: string): GitChange[] {
+/** What the history says, indexed once so that asking about a path costs no walk over it. */
+export interface GitHistory {
+  /** Newest first. */
+  changes: GitChange[]
+  /** Where each path was deleted or renamed, as indexes into `changes`, newest first. */
+  from: Map<string, number[]>
+  /** The newest change under each folder. */
+  folders: Map<string, number>
+}
+
+/** The output of `git log --diff-filter=DR --name-status -z --format=%x01%cs`, newest first. */
+export function parseGitHistory(stdout: string): GitHistory {
+  const history: GitHistory = { changes: [], from: new Map(), folders: new Map() }
   const parts = stdout.split('\0')
-  const out: GitChange[] = []
+  let date = ''
   for (let i = 0; i < parts.length; i++) {
-    const status = parts[i].replace(/^\n+/, '')
-    if (status === 'D') out.push({ from: parts[++i] })
-    else if (/^R\d+$/.test(status)) out.push({ from: parts[++i], to: parts[++i] })
+    const token = parts[i].replace(/^\n+/, '')
+    if (token.startsWith('\x01')) {
+      date = token.slice(1).trim()
+      continue
+    }
+    if (token !== 'D' && !/^R\d+$/.test(token)) continue
+    const change: GitChange = { from: parts[++i], date }
+    if (token !== 'D') change.to = parts[++i]
+    const at = history.changes.push(change) - 1
+    const known = history.from.get(change.from)
+    if (known) known.push(at)
+    else history.from.set(change.from, [at])
+    for (let cut = change.from.indexOf('/'); cut !== -1; cut = change.from.indexOf('/', cut + 1)) {
+      const folder = change.from.slice(0, cut)
+      if (!history.folders.has(folder)) history.folders.set(folder, at)
+    }
   }
-  return out
+  return history
 }
 
 /** What `HEAD` holds, compared without case: a case-only rename does not make a path gone. */
@@ -160,40 +199,64 @@ export function headHolds(tree: HeadTree, watch: string): boolean {
 /**
  * The sentence for a path that is neither on disk nor in `HEAD`, when the history says it was
  * deleted or renamed; null when the history never held it. A rename is followed to the last name.
+ * It is a fact with its day, not a verdict: the entry may record that very removal.
  */
-export function goneDetail(
-  watch: string,
-  changes: readonly GitChange[],
-  tree: HeadTree
-): string | null {
+export function goneDetail(watch: string, history: GitHistory, tree: HeadTree): string | null {
+  const { changes, from, folders } = history
   const name = trimPath(watch)
-  const at = watch.endsWith('/') ? -1 : changes.findIndex((c) => c.from === name)
-  if (at === -1) {
-    const under = changes.some((c) => c.from.startsWith(`${name}/`))
-    return under ? `files under ${plain(name)}/ were deleted or moved` : null
+  let at = watch.endsWith('/') ? undefined : from.get(name)?.[0]
+  if (at === undefined) {
+    const under = folders.get(name)
+    return under === undefined
+      ? null
+      : `files under ${plain(name)}/ were deleted or moved on ${changes[under].date}`
   }
-  let change = changes[at]
   // Only a newer change can move on what this one made, so the walk goes one way and ends.
-  for (let i = at - 1; i >= 0 && change.to; i--) {
-    if (changes[i].from === change.to) change = changes[i]
+  for (let to = changes[at].to; to; to = changes[at].to) {
+    const before: number = at
+    const newer = from.get(to)?.filter((i) => i < before)
+    if (!newer?.length) break
+    at = newer[newer.length - 1]
   }
-  return change.to && tree.paths.has(fold(change.to))
-    ? `${plain(name)} was renamed to ${plain(change.to)}`
-    : `${plain(name)} was deleted`
+  const { to, date } = changes[at]
+  return to && tree.paths.has(fold(to))
+    ? `${plain(name)} was renamed to ${plain(to)} on ${date}`
+    : `${plain(name)} was deleted on ${date}`
 }
 
 // ---- clash ------------------------------------------------------------------
 
 /** A first line without what it quotes from somewhere else, and without dates. */
 const ownWords = (title: string): string =>
-  title.replace(/"[^"]*"|“[^”]*”|«[^»]*»/g, ' ').replace(/\d{4}-\d{2}-\d{2}/g, ' ')
+  title
+    .normalize('NFC')
+    .replace(/"[^"]*"|“[^”]*”|«[^»]*»/g, ' ')
+    .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
 
-const subjectWords = (title: string): Set<string> =>
-  new Set(
+/**
+ * A first line split into what it is about and which one it is. An identifier is a run that holds a
+ * digit, with its letters and joining `-`, `#` or `.` (`S-2`, `#44`, `v0.3.27`); a bare number
+ * takes the word before it (`chapter 2`). The rest gives the words of four letters or more.
+ */
+function subjectOf(title: string): { words: Set<string>; identifiers: string } {
+  const tokens =
     ownWords(title)
       .toLowerCase()
-      .match(/[\p{L}\p{N}]{4,}/gu) ?? []
-  )
+      .match(/#?[\p{L}\p{M}\p{N}]+(?:[-#.][\p{L}\p{M}\p{N}]+)*/gu) ?? []
+  const identifiers = new Set<string>()
+  const kept: Array<string | null> = []
+  for (const token of tokens) {
+    if (!/\p{N}/u.test(token)) {
+      kept.push(token)
+      continue
+    }
+    const before = /^[\p{N}.]+$/u.test(token) ? kept.pop() : null
+    identifiers.add(before ? `${before} ${token}` : token)
+    kept.push(null)
+  }
+  const words = kept.flatMap((t) => t?.match(/[\p{L}\p{M}]{4,}/gu) ?? [])
+  return { words: new Set(words), identifiers: [...identifiers].sort().join(' ') }
+}
 
 const decisionNumbers = (title: string): number[] =>
   [...ownWords(title).matchAll(/(?<![\p{L}\p{N}-])D-(\d+)(?![\p{L}\p{N}]|-[\p{L}\p{N}])/gu)].map(
@@ -205,28 +268,35 @@ const isSpecFile = (watch: string): boolean => /^docs\/specs\/[^*]*\.[A-Za-z0-9]
 interface Subject {
   id: string
   contradicts?: string
-  watches: string[]
+  watches: Set<string>
   numbers: number[]
   words: Set<string>
+  /** The identifiers of the first line, as one string; empty without any. */
+  identifiers: string
 }
 
 /** The sentence the two entries share, or null when they do not clash. The strongest rule wins. */
 function clashDetail(a: Subject, b: Subject): string | null {
-  const pair = [a.id, b.id].sort().join(' and ')
-  if (a.contradicts === b.id || b.contradicts === a.id) {
-    return `${pair}: one says it contradicts the other`
-  }
-  const shared = a.watches.filter((w) => b.watches.includes(w)).sort()
-  if (shared.length === 0) return null
+  let shared: string[] | undefined
+  for (const w of a.watches) if (b.watches.has(w)) (shared ??= []).push(w)
+  const declared = a.contradicts === b.id || b.contradicts === a.id
+  if (!declared && !shared) return null
 
-  const spec = shared.find(isSpecFile)
+  const pair = (): string => [a.id, b.id].sort().join(' and ')
+  if (declared) return `${pair()}: one says it contradicts the other`
+  shared!.sort()
+
+  const spec = shared!.find(isSpecFile)
   const number = a.numbers.filter((n) => b.numbers.includes(n)).sort((x, y) => x - y)[0]
-  if (spec && number !== undefined) return `${pair} both record D-${number} of ${plain(spec)}`
+  if (spec && number !== undefined) return `${pair()} both record D-${number} of ${plain(spec)}`
 
-  const both = [...a.words].filter((w) => b.words.has(w)).length
-  const all = a.words.size + b.words.size - both
-  if (both === 0 || both * 2 < all) return null
-  return `${pair} say much the same about ${plain(shared[0])}`
+  // Two lines that name different things are not one subject, however alike their words.
+  if (a.identifiers && b.identifiers && a.identifiers !== b.identifiers) return null
+  if (a.words.size < 2 || b.words.size < 2) return null
+  let both = 0
+  for (const w of a.words) if (b.words.has(w)) both++
+  if (both * 2 < a.words.size + b.words.size - both) return null
+  return `${pair()} say much the same about ${plain(shared![0])}`
 }
 
 // ---- All of them ------------------------------------------------------------
@@ -239,26 +309,41 @@ export interface CheckInput {
   gone: ReadonlyMap<string, string>
 }
 
-/** Every flag over `files`, in page order. */
-export function checkFlags({ files, today, gone }: CheckInput): MemoryFlag[] {
+/** A few milliseconds of comparisons. */
+const PAIRS_PER_PIECE = 20_000
+
+/**
+ * Every flag over `files`, in page order. It pauses between pieces of the pair comparison, which
+ * grows with the square of the entries, so that the caller can let other work run.
+ */
+export function* flagPieces(
+  { files, today, gone }: CheckInput,
+  standing: Standing = standingEntries(files)
+): Generator<void, MemoryFlag[]> {
   const flags: MemoryFlag[] = []
-  const live: Array<Located & { subject: Subject }> = []
-  const byPage = new Map(files.map((f) => [f.page, f]))
+  const live: Array<{ found: Located; subject: Subject }> = []
+  const lines = new Map<string, Map<string, string>>()
   const at = ({ page, entry }: Located): Omit<MemoryFlag, 'kind' | 'detail'> => ({
     entryId: entry.meta.id,
     page,
     startLine: entry.fromLine ?? entry.startLine,
     endLine: entry.endLine
   })
+  const unreadable = ({ page, content, entry }: Located): boolean => {
+    if (page.startsWith('pages/')) return frontMatterSaysExpires(content)
+    let ofPage = lines.get(page)
+    if (!ofPage) lines.set(page, (ofPage = entryLines(content)))
+    return lineSaysExpires(ofPage.get(entry.meta.id) ?? '')
+  }
 
-  for (const found of standingEntries(files)) {
-    const { page, entry } = found
+  for (const found of standing) {
+    const { entry } = found
     if (isExpired(entry.meta, today)) {
       const detail = `its last day was ${entry.meta.expires}`
       flags.push({ ...at(found), kind: 'expired', detail })
       continue
     }
-    if (unreadableExpires(byPage.get(page)!, entry)) {
+    if (!entry.meta.expires && unreadable(found)) {
       const detail = 'expires is written but is not a date (YYYY-MM-DD), so it never ends'
       flags.push({ ...at(found), kind: 'expired', detail })
     }
@@ -267,37 +352,77 @@ export function checkFlags({ files, today, gone }: CheckInput): MemoryFlag[] {
       if (detail) flags.push({ ...at(found), kind: 'code-gone', detail })
     }
     live.push({
-      ...found,
+      found,
       subject: {
         id: entry.meta.id,
         contradicts: entry.meta.contradicts,
-        watches: (entry.meta.watches ?? []).map(trimPath),
+        watches: new Set((entry.meta.watches ?? []).map(trimPath)),
         numbers: decisionNumbers(entry.title),
-        words: subjectWords(entry.title)
+        ...subjectOf(entry.title)
       }
     })
   }
 
+  let pairs = 0
   for (let i = 0; i < live.length; i++) {
     for (let j = i + 1; j < live.length; j++) {
+      if (++pairs % PAIRS_PER_PIECE === 0) yield
       const [a, b] = [live[i], live[j]]
       if (a.subject.id === b.subject.id) continue
       const detail = clashDetail(a.subject, b.subject)
       if (!detail) continue
-      flags.push({ ...at(a), kind: 'clash', detail, other: b.subject.id })
-      flags.push({ ...at(b), kind: 'clash', detail, other: a.subject.id })
+      flags.push({ ...at(a.found), kind: 'clash', detail, other: b.subject.id })
+      flags.push({ ...at(b.found), kind: 'clash', detail, other: a.subject.id })
     }
   }
 
-  const pageOrder = files.map((f) => f.page)
-  return flags.sort(
-    (a, b) => pageOrder.indexOf(a.page) - pageOrder.indexOf(b.page) || a.startLine - b.startLine
-  )
+  const order = new Map(files.map((f, i) => [f.page, i]))
+  return flags.sort((a, b) => order.get(a.page)! - order.get(b.page)! || a.startLine - b.startLine)
 }
 
-// ---- Dismissed ----------------------------------------------------------------
+/** {@link flagPieces} in one go. */
+export function checkFlags(input: CheckInput, standing?: Standing): MemoryFlag[] {
+  const pieces = flagPieces(input, standing)
+  for (;;) {
+    const piece = pieces.next()
+    if (piece.done) return piece.value
+  }
+}
+
+// ---- Dismissed, and how many are shown ----------------------------------------
 
 /** What a dismissal is keyed by. */
 export type Dismissal = Pick<MemoryFlag, 'entryId' | 'kind' | 'detail'>
 
-export const dismissalKey = (d: Dismissal): string => `${d.entryId}\n${d.kind}\n${d.detail}`
+/** Most flags of one kind that one entry shows. */
+export const FLAGS_PER_KIND = 5
+
+/** A sentence without the count {@link capFlags} added: that changes, the flag does not. */
+export const baseDetail = (detail: string): string => detail.replace(/ \(and \d+ more\)$/, '')
+
+export const dismissalKey = (d: Dismissal): string =>
+  `${d.entryId}\n${d.kind}\n${baseDetail(d.detail)}`
+
+/**
+ * The first {@link FLAGS_PER_KIND} of each kind for each entry, the last one counting the rest. It
+ * runs after the dismissed are gone, so dismissing one brings the next into view.
+ */
+export function capFlags(flags: readonly MemoryFlag[]): MemoryFlag[] {
+  const seen = new Map<string, number>()
+  const fifth = new Map<string, MemoryFlag>()
+  const out: MemoryFlag[] = []
+  for (const flag of flags) {
+    const key = `${flag.entryId}\n${flag.kind}`
+    const n = (seen.get(key) ?? 0) + 1
+    seen.set(key, n)
+    if (n > FLAGS_PER_KIND) continue
+    const copy = { ...flag }
+    out.push(copy)
+    if (n === FLAGS_PER_KIND) fifth.set(key, copy)
+  }
+  for (const [key, flag] of fifth) {
+    const rest = seen.get(key)! - FLAGS_PER_KIND
+    if (rest > 0) flag.detail += ` (and ${rest} more)`
+  }
+  return out
+}
