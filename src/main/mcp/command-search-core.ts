@@ -11,7 +11,7 @@
 
 import { RRF_K } from './memory-rank-core'
 
-/** The most records of one ranked list, before rights are asked. */
+/** The most records of one ranked list of commands, before the digest switch is asked. */
 export const RANKED_MAX = 64
 /** Half the words are answered from this share of the weight of the words some record holds. */
 const FLOOR_SHARE = 0.15
@@ -224,12 +224,19 @@ export interface Ranking<T> {
   count: (records: number) => void
   /** One record that holds some word: its bits, its time, and what stands for it. */
   add: (mask: ArrayLike<number>, at: number, record: T) => void
-  /** The list of each query, best first, at most {@link RANKED_MAX}; the newest of equals first. */
+  /** The list of each query, best first, at most `most`; the newest of equals first. */
   lists: () => Ranked<T>[][]
 }
 
-/** `words` is how many there are, and each query is the numbers of its words among them. */
-export function ranking<T>(words: number, queries: readonly (readonly number[])[]): Ranking<T> {
+/**
+ * `words` is how many there are, and each query is the numbers of its words among them. `most` cuts
+ * each list: a caller that filters or groups what is listed gives none.
+ */
+export function ranking<T>(
+  words: number,
+  queries: readonly (readonly number[])[],
+  most = Infinity
+): Ranking<T> {
   const width = Math.max(1, Math.ceil(words / 32))
   const df = new Array<number>(words).fill(0)
   const masks: number[] = []
@@ -244,8 +251,15 @@ export function ranking<T>(words: number, queries: readonly (readonly number[])[
       all += idf[word]
       if (df[word]) present += idf[word]
     }
-    const best: { at: number; score: number; full: boolean; i: number }[] = []
-    // Backwards: equal in score and time, the later record stays ahead.
+    interface Scored {
+      at: number
+      score: number
+      full: boolean
+      i: number
+    }
+    /** Negative when `a` comes first; of two equal in score and time, the later record does. */
+    const order = (a: Scored, b: Scored): number => b.score - a.score || b.at - a.at || b.i - a.i
+    const best: Scored[] = []
     for (let i = records.length - 1; i >= 0; i--) {
       let held = 0
       let score = 0
@@ -261,17 +275,17 @@ export function ranking<T>(words: number, queries: readonly (readonly number[])[
         (held * 2 >= query.length && score >= FLOOR_SHARE * present) ||
         score >= RARE_SHARE * all
       if (!answers) continue
-      const at = times[i]
-      let place = best.length
-      while (place) {
-        const above = best[place - 1]
-        if (above.score > score || (above.score === score && above.at >= at)) break
-        place--
-      }
-      if (place >= RANKED_MAX) continue
-      best.splice(place, 0, { at, score, full, i })
-      if (best.length > RANKED_MAX) best.pop()
+      const scored = { at: times[i], score, full, i }
+      // Cut as it goes: a full log has a hundred thousand records, and the cut is small.
+      if (most !== Infinity) {
+        let place = best.length
+        while (place && order(best[place - 1], scored) > 0) place--
+        if (place >= most) continue
+        best.splice(place, 0, scored)
+        if (best.length > most) best.pop()
+      } else best.push(scored)
     }
+    if (most === Infinity) best.sort(order)
     return best.map(({ i, full }) => ({ record: records[i], full }))
   }
 
