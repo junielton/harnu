@@ -84,7 +84,12 @@ import type { createPty as CreatePty } from '../src/main/pty'
 import { ACCUMULATE_SEP } from '../src/main/claude-args'
 import { autoOrganizeLine } from '../src/main/auto-organize-line'
 import { HARNU_ORCHESTRATOR_DOC } from '../src/main/harnu-orchestrator'
-import { registerPendingSpawn, scopedSpawnLine, type PendingSpawn } from '../src/main/mcp/scope'
+import {
+  READER_SPAWN_LINE,
+  registerPendingSpawn,
+  scopedSpawnLine,
+  type PendingSpawn
+} from '../src/main/mcp/scope'
 import { resetSessionRecordsForTest } from '../src/main/session-records'
 
 const RESUME_ID = '0b9d2f64-6c1e-4a52-9d0e-3f6a8c1b7e21'
@@ -297,7 +302,10 @@ describe('configured: a boot config and every injector', () => {
     ).toEqual(['--resume', RESUME_ID, ...BOOT('manual'), ...TAIL])
   })
 
+  // Memory chapter 6, S-2: a child with no step takes the reader's credential and one line naming it.
   it('claude-new (agent-controlled, minted id)', async () => {
+    const boot = BOOT('manual')
+    boot[7] = `${PREAMBLE_ON}\n\n${READER_SPAWN_LINE}${ACCUMULATE_SEP}USER APPEND`
     expect(
       (
         await spawnOf({
@@ -307,7 +315,7 @@ describe('configured: a boot config and every injector', () => {
           spawnedBy: 'agent'
         })
       ).args
-    ).toEqual(['--session-id', MINTED_ID, ...BOOT('manual'), ...TAIL])
+    ).toEqual([...SCOPED_MCP, '--session-id', MINTED_ID, ...boot, ...TAIL])
   })
 
   it('claude-new (agent-controlled, a mission step): the scoped credential first, the step line in the append', async () => {
