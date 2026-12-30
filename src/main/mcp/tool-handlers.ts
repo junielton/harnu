@@ -804,6 +804,7 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     prompts?: boolean
     scope?: 'repo' | 'global' | 'all'
   }
+  const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
   if (durableOnly(ctx)) {
     // No global memory, no prompts, no index written.
     const only = new Set(await listDurablePages(memoryDir))
@@ -812,7 +813,9 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
       limit,
       persist: false,
       scope: 'repo',
-      only
+      only,
+      folder: checkout,
+      denied
     })
     return textResult({
       ok: true,
@@ -822,7 +825,6 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
   }
   // An observe run may write nothing, so its search does not store the index it refreshes.
   const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
-  const denied = (dir: string): boolean => isFolderDenied(dir, ctx.denyFolders)
   const answer = await queryMemory(memoryDir, query, {
     graph,
     limit,
