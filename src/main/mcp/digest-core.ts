@@ -27,6 +27,7 @@
 import { createHash } from 'node:crypto'
 import * as path from 'node:path'
 import { isChainParticipant } from '../transcript-truth'
+import type { CaptureIgnore } from './capture-ignore'
 import { cutText, type TranscriptFacts } from './digest-transcript'
 import { contentBlocks, isObj, type Obj } from './memory-typed-core'
 import { typedText } from './prompt-index-core'
@@ -494,6 +495,8 @@ export interface DigestRenderInput {
   otherCommits?: number
   /** The page is marked so no consolidation sends it (capture gaps S-5). */
   localOnly?: true
+  /** The paths the project leaves out, which its file list never names (capture gaps S-7). */
+  ignore?: Pick<CaptureIgnore, 'file'>
 }
 
 /**
@@ -618,7 +621,9 @@ function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
         ? {
             ...git,
             commits: sanitizeCommits(git.commits),
-            fileStats: git.fileStats.map((f) => ({ ...f, file: maskCapture(f.file) }))
+            fileStats: git.fileStats
+              .filter((f) => !input.ignore?.file(f.file))
+              .map((f) => ({ ...f, file: maskCapture(f.file) }))
           }
         : git
   }

@@ -445,6 +445,21 @@ describe('paths left out', () => {
     expect(await recorded()).toEqual(['t01'])
   })
 
+  it('keeps the output of a command whose quoted text is only prose', () => {
+    const rules = rulesOf('data/private\n')
+    expect(rules.command(`git commit -m "it doesn't break the build"`, ROOT)).toBe('keep')
+    expect(rules.command(`cat "src/app.ts`, ROOT)).toBe('no-output')
+  })
+
+  it('follows a link of a worktree into its own repository', async () => {
+    await listIn(repo, 'vault-data\n')
+    const wt = addWorktree(repo, 'wt')
+    await fs.symlink(path.join(repo, '.harnu'), path.join(wt, '.harnu'))
+    const rules = loadCaptureIgnore(wt, repo)
+    expect(rules.all).toBe(false)
+    expect(rules.command('ls vault-data', wt)).toBe('out')
+  })
+
   it('reads the main checkout’s list in a worktree without one', async () => {
     await listIn(repo, 'vault-data\n')
     const wt = addWorktree(repo, 'wt')
