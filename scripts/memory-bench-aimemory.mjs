@@ -94,13 +94,19 @@ const RUN_FETCH = 'run npm run memory:parity -- --fetch'
 
 /** What `--with` can switch on: nothing that is on by default, and nothing that is judged. */
 const CAPTURE_ASSISTANT = 'capture-assistant'
-export const OPTIONS = [CAPTURE_ASSISTANT]
+const NO_EMBEDDINGS = 'no-embeddings'
+export const OPTIONS = [CAPTURE_ASSISTANT, NO_EMBEDDINGS]
 
 const CAPTURE_NOTE =
   "ai-memory's assistant capture is switched on (--with capture-assistant), " +
   'which is not its default, and these numbers are not judged: the server runs with ' +
   'AI_MEMORY_CAPTURE_ASSISTANT=true and the stop hook with --capture-assistant, which keeps up ' +
   "to 2 KB of each turn's final reply."
+const NO_EMBEDDINGS_NOTE =
+  "ai-memory's embeddings are switched off (--with no-embeddings), which is not its default, " +
+  'and these numbers are not judged: the server runs with AI_MEMORY_EMBEDDING_PROVIDER=none, so ' +
+  'its search has no vectors.'
+const OPTION_NOTES = { [CAPTURE_ASSISTANT]: CAPTURE_NOTE, [NO_EMBEDDINGS]: NO_EMBEDDINGS_NOTE }
 
 /** What the result says when the history did not come from ai-memory's own automatic import. */
 const BY_HAND =
@@ -515,6 +521,7 @@ export async function create(context, deps = {}) {
     throw stop(`ai-memory has no option "${option}"`, `use --with ${OPTIONS.join(', ')} or none.`)
   }
   const keepsReplies = option === CAPTURE_ASSISTANT
+  const wordsOnly = option === NO_EMBEDDINGS
   checkPins(pins)
   const modelDir = path.join(cacheDir, pins.model.name)
   await checkModel(pins, modelDir)
@@ -667,6 +674,7 @@ export async function create(context, deps = {}) {
       String(CPU_SHARES),
       ...cpuSet(),
       ...(keepsReplies ? ['--env', 'AI_MEMORY_CAPTURE_ASSISTANT=true'] : []),
+      ...(wordsOnly ? ['--env', 'AI_MEMORY_EMBEDDING_PROVIDER=none'] : []),
       '--mount',
       `type=volume,src=${volume},dst=/data`,
       image
@@ -933,11 +941,27 @@ export async function create(context, deps = {}) {
     )
   }
 
+  /** With embeddings off, a vector anywhere would repeat the default under another name. */
+  async function mustNotEmbed() {
+    const report = JSON.parse((await exec(['ai-memory', 'status', '--json'])).stdout)
+    const seen = {
+      embedder: report.providers?.embedding?.status,
+      vectors: report.derived?.embedding_rows
+    }
+    if (seen.embedder !== 'disabled' || seen.vectors !== 0) {
+      throw stop(
+        `ai-memory still embeds although embeddings are switched off: ${JSON.stringify(seen)}`,
+        'check `AI_MEMORY_EMBEDDING_PROVIDER` at the pinned version.'
+      )
+    }
+  }
+
   /**
    * A model that does not load is only a warning to ai-memory, which then searches by words alone
    * and would be scored as if that were its best.
    */
   async function mustHaveEmbedded(pages) {
+    if (wordsOnly) return mustNotEmbed()
     let seen
     await until(
       async () => {
@@ -1052,7 +1076,7 @@ export async function create(context, deps = {}) {
     return { json: result.stdout, ms: Number(/__ms (\d+)/.exec(result.stderr)[1]) }
   }
 
-  const notes = [...NOTES, ...(keepsReplies ? [CAPTURE_NOTE] : [])]
+  const notes = [...NOTES, ...(option ? [OPTION_NOTES[option]] : [])]
 
   return {
     version: pins.version,
