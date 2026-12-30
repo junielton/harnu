@@ -202,12 +202,12 @@ async function settleUntil(done: () => boolean, timeoutMs = 5000): Promise<void>
 }
 
 /**
- * Mount the pane and wait until every node of the board has rendered. One `settle()`
+ * Mount the pane and wait until every node and the arrow have rendered. One `settle()`
  * is not always enough on a loaded CI runner: X6 renders in time-sliced jobs.
  */
 async function mountReady(): Promise<VueWrapper> {
   const w = mountPane()
-  await settleUntil(() => FILE_ORDER.every((id) => nodeEl(w, id) !== null))
+  await settleUntil(() => [...FILE_ORDER, 'e-1'].every((id) => nodeEl(w, id) !== null))
   return w
 }
 
