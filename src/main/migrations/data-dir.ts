@@ -39,7 +39,7 @@ import {
   ensureDataDirExcluded
 } from '../data-dir'
 import { memoryNotFollowed } from '../mcp/memory-folder-link'
-import { memoryClosedMessage } from '../../shared/memory-closed'
+import { memoryClosedMessage, type NotFollowed } from '../../shared/memory-closed'
 
 /** `<target>/.migrated-from-<legacy name without its dot>` — present ⇒ "this copy is ours". */
 export const MIGRATED_MARKER_PREFIX = '.migrated-from-'
@@ -53,7 +53,8 @@ export type DataDirOutcome =
   | { outcome: 'copied'; from: string; rewrittenMd: number }
   /** Both dirs exist and the target is not our copy: left alone, the operator must resolve it. */
   | { outcome: 'conflict'; from: string }
-  | { outcome: 'error'; message: string }
+  /** `closed`: held back by a link, and tried again once that is gone. */
+  | { outcome: 'error'; message: string; closed?: NotFollowed }
 
 export interface MigrateDataDirOptions {
   /** The target dir name. Test seam — production uses {@link DATA_DIR}. */
@@ -146,7 +147,7 @@ async function migrate(
 
     // The memory stays inside its project; a tracked link is not followed, by the copy either.
     const closed = await memoryNotFollowed(path.join(root, legacyName, 'memory'))
-    if (closed) return { outcome: 'error', message: memoryClosedMessage(closed) }
+    if (closed) return { outcome: 'error', message: memoryClosedMessage(closed), closed }
 
     // The temp sibling must never show up as untracked while it fills (best-effort).
     await ensureDataDirExcluded(root)

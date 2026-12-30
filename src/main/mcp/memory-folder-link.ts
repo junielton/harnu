@@ -19,7 +19,7 @@ export class MemoryNotFollowedError extends Error {
   readonly why: NotFollowed['why']
 
   constructor(
-    closed: NotFollowed,
+    readonly closed: NotFollowed,
     /** Where the memory would be, for what shows it. */
     readonly place: { memoryDir: string; checkout: string; branch?: string }
   ) {
@@ -32,11 +32,17 @@ export class MemoryNotFollowedError extends Error {
 
 /** All the questions of one look at the project together: they are small, or they never answer. */
 const PROJECT_MS = 5_000
+/** The listing of one memory's folders: past it, it could not be checked. */
+const WALK_MS = 5_000
 const GIT_TIMEOUT_MS = 2 * 60_000
 const MAX_OUTPUT = 64 * 1024 * 1024
 
 export const within = (file: string, folder: string): boolean =>
   file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`)
+
+/** Whether a disk error says only that nothing is there. */
+const gone = (err: unknown): boolean =>
+  ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')
 
 export async function statMaybe(file: string): Promise<Stats | null> {
   try {
@@ -175,20 +181,48 @@ interface Link {
 
 const posix = (file: string): string => file.split(path.sep).join('/')
 
-/** So that no command line grows past what a machine takes. */
-const PATHS_A_QUESTION = 200
+/** A name a project chose, fit to be shown: no line break and no control character. */
+const shown = (name: string): string => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?')
+
+/** A path that means itself in any shell. */
+const PLAIN = /^(?!-)[A-Za-z0-9._/-]+$/
+
+/** The same file, however a disk or git spells it. */
+const spelled = (file: string): string => file.normalize('NFC').toLowerCase()
+
+/** The index entries of an `ls-files -s -z` answer that are links, as spelled. */
+const indexLinks = (answer: string): string[] =>
+  answer
+    .split('\0')
+    .filter((entry) => entry.startsWith('120000 '))
+    .map((entry) => spelled(entry.slice(entry.indexOf('\t') + 1)))
+
+/** The deepest folder that holds every one of these repository paths; '' for the repository. */
+function commonFolder(paths: string[]): string {
+  const [first, ...rest] = paths.map((p) => p.split('/').slice(0, -1))
+  let n = 0
+  while (n < first!.length && rest.every((parts) => parts[n] === first![n])) n++
+  return first!.slice(0, n).join('/')
+}
+
+/** `folder` as the person knows it. */
+const fromHome = (folder: string): string => {
+  const home = os.homedir()
+  return shown(within(folder, home) ? `~${folder.slice(home.length)}` : folder)
+}
 
 /**
- * The first link, in the order given, that git tracks; else the first it could not say that of. Each
- * repository that holds some is asked about them `together` at a time.
+ * The first link, in the order given, that git's index holds as a link; else the first it could not
+ * say that of. Each repository that holds some is asked once, or `oneByOne`.
  */
 async function firstNotFollowed(
   links: Link[],
   ask: Ask,
-  together: number
+  project: string,
+  oneByOne: boolean
 ): Promise<NotFollowed | null> {
   let unasked: NotFollowed | null = null
-  const cannot = (link: Link): void => void (unasked ??= { link: link.name, why: 'unknown' })
+  const cannot = (link: Link): void => void (unasked ??= { link: shown(link.name), why: 'unknown' })
   const repos = new Map<string, Link[]>()
   for (const link of links) {
     const repo = await repoOf(path.dirname(link.file)).catch(() => undefined)
@@ -197,45 +231,63 @@ async function firstNotFollowed(
   }
   // A file of ours that cannot be written is git's to judge, by answering or not.
   if (repos.size > 0) await ensureEmpty().catch(() => {})
-  const tracked = new Set<Link>()
+  const tracked = new Map<Link, { repo: string; at: string }>()
   for (const [repo, held] of repos) {
-    for (let from = 0; from < held.length; from += together) {
-      const asked = held.slice(from, from + together)
-      const at = asked.map((link) => posix(path.relative(repo, link.file)))
+    const paths = held.map((link) => posix(path.relative(repo, link.file)))
+    const size = oneByOne ? 1 : held.length
+    for (let from = 0; from < held.length; from += size) {
+      const asked = held.slice(from, from + size)
+      const at = paths.slice(from, from + size)
+      // One question for many links: the folder that holds them all, not a path each.
+      const about = oneByOne ? at[0]! : commonFolder(at)
       const answer = await ask(
         repo,
         [
           '-c',
           'core.fsmonitor=false',
           'ls-files',
+          '-s',
           '-z',
           '--',
-          ...at.map((p) => `:(icase,literal)${p}`)
+          ...(about ? [`:(icase,literal)${about}`] : [])
         ],
         { GIT_CONFIG_GLOBAL: ownerConfig() }
       )
       if (answer === null) asked.forEach(cannot)
       if (!answer) continue
-      const found = answer
-        .split('\0')
-        .filter(Boolean)
-        .map((entry) => entry.toLowerCase())
-      const named = asked.filter((_, i) => {
-        const of = at[i]!.toLowerCase()
-        return found.some((entry) => entry === of || entry.startsWith(`${of}/`))
+      const found = indexLinks(answer)
+      const names = new Set(found)
+      asked.forEach((link, i) => {
+        const of = spelled(at[i]!)
+        // Asked about one path, a link the answer holds that is not under it is that path,
+        // spelled another way.
+        const otherwise = oneByOne && found.some((entry) => !entry.startsWith(`${of}/`))
+        if (names.has(of) || otherwise) tracked.set(link, { repo, at: at[i]! })
       })
-      // An answer that names none of them by these letters still says something there is tracked.
-      for (const link of named.length > 0 ? named : asked) tracked.add(link)
     }
   }
   const first = links.find((link) => tracked.has(link))
-  return first ? { link: first.name, why: 'tracked' } : unasked
+  if (!first) return unasked
+  const { repo, at } = tracked.get(first)!
+  const where =
+    repo !== project ? { folder: fromHome(repo) } : PLAIN.test(at) ? { untrack: at } : {}
+  return { link: shown(first.name), why: 'tracked', ...where }
 }
 
-/** The links on the way to `<project>/<data>/memory`, the one nearest its end first. */
+/**
+ * The links on the way to `<project>/<data>/memory`, the one nearest its end first. A plain file
+ * on the way counts too: a disk without links checks a link out as one.
+ */
 async function linksToMemory(project: string, data: string): Promise<Link[]> {
   const { links } = await follow(project, [data, 'memory'], (link) => within(link, project))
-  return links.reverse().map((file) => ({ file, name: posix(path.relative(project, file)) }))
+  const files: string[] = []
+  for (const way of [path.join(project, data, 'memory'), path.join(project, data)]) {
+    if ((await fs.lstat(way).catch(() => null))?.isFile()) files.push(way)
+  }
+  return [...links.reverse(), ...files].map((file) => ({
+    file,
+    name: posix(path.relative(project, file))
+  }))
 }
 
 /** The project whose `<data>/memory` this is, for the data folders named, or null. */
@@ -261,22 +313,33 @@ export async function trackedMemoryLink(
   ask: Ask = asker()
 ): Promise<NotFollowed | null> {
   const of = await projectOf(memoryDir, [DATA_DIR])
+  if (!of) return null
   // One question a link: there are few, and one that gets no answer hides none that is tracked.
-  return of ? firstNotFollowed(await linksToMemory(of.project, of.data), ask, 1) : null
+  const closed = await firstNotFollowed(
+    await linksToMemory(of.project, of.data),
+    ask,
+    of.project,
+    true
+  )
+  // The history only says which link and why: what to do about it is the memory's to say.
+  return closed && { link: closed.link, why: closed.why }
 }
 
 /**
  * The links under these folders that lead out of the memory, by the real path, found by the entry
  * types of the folders' own listings, so a page that is no link is never looked at; and the folders
- * they lead to inside the project.
+ * they lead to inside the project. `missed` is a folder that could not be listed, or not in time.
  */
 async function linksOut(
   folders: string[],
   { memory, project, data }: { memory: string; project: string; data: string },
-  seen: Set<string>
-): Promise<{ links: Link[]; folders: string[] }> {
+  seen: Set<string>,
+  until: number
+): Promise<{ links: Link[]; folders: string[]; missed: string | null }> {
   const links = new Map<string, Link>()
   const out: string[] = []
+  let missed: string | null = null
+  const miss = (dir: string): void => void (missed ??= nameOf(dir))
   const nameOf = (file: string): string =>
     posix(
       within(file, memory)
@@ -286,7 +349,11 @@ async function linksOut(
   const walk = async (dir: string): Promise<void> => {
     if (seen.has(dir)) return
     seen.add(dir)
-    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    if (Date.now() > until) return miss(dir)
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch((err) => {
+      if (!gone(err)) miss(dir)
+      return []
+    })
     const below: Promise<void>[] = []
     for (const entry of entries) {
       if (entry.isDirectory()) {
@@ -294,6 +361,7 @@ async function linksOut(
         continue
       }
       if (!entry.isSymbolicLink()) continue
+      if (Date.now() > until) return miss(dir)
       const way = await follow(
         dir,
         [entry.name],
@@ -309,7 +377,8 @@ async function linksOut(
   await Promise.all(folders.map(walk))
   return {
     links: [...links.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    folders: out
+    folders: out,
+    missed
   }
 }
 
@@ -321,20 +390,30 @@ async function linksOut(
  */
 export async function memoryNotFollowed(
   memoryDir: string,
-  ask: Ask = asker()
+  ask: Ask = asker(),
+  walkMs = WALK_MS
 ): Promise<NotFollowed | null> {
   const of = await projectOf(memoryDir, [DATA_DIR, ...LEGACY_DATA_DIRS])
   if (!of) return null
-  const closed = await firstNotFollowed(await linksToMemory(of.project, of.data), ask, 1)
+  const way = await linksToMemory(of.project, of.data)
+  const closed = await firstNotFollowed(way, ask, of.project, true)
   if (closed) return closed
-  const memory = await fs.realpath(memoryDir).catch(() => null)
-  if (!memory) return null
+  const unchecked = (link: string): NotFollowed => ({ link: shown(link), why: 'unknown' })
+  let memory: string
+  try {
+    memory = await fs.realpath(memoryDir)
+  } catch (err) {
+    return gone(err) ? null : unchecked(`${of.data}/memory`)
+  }
+  const until = Date.now() + walkMs
   const seen = new Set<string>()
+  let missed: string | null = null
   for (let folders = [memory]; folders.length > 0;) {
-    const found = await linksOut(folders, { memory, ...of }, seen)
-    const inside = await firstNotFollowed(found.links, ask, PATHS_A_QUESTION)
+    const found = await linksOut(folders, { memory, ...of }, seen, until)
+    const inside = await firstNotFollowed(found.links, ask, of.project, false)
     if (inside) return inside
+    missed ??= found.missed
     folders = found.folders
   }
-  return null
+  return missed === null ? null : unchecked(missed)
 }
