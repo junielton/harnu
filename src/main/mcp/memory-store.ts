@@ -329,6 +329,20 @@ export async function readTypedPages(memoryDir: string): Promise<MemoryFile[]> {
   return out
 }
 
+/**
+ * The pages a session that only reads may see: `decisions` and the typed pages, each a file of its
+ * own. A link is not followed: what it points to may be a page such a session must not read.
+ */
+export async function listDurablePages(memoryDir: string): Promise<string[]> {
+  const typed = await listTypedPages(memoryDir)
+  const ids = ['decisions', ...typed.map((n) => `pages/${n.slice(0, -3)}`)]
+  const own = await Promise.all(
+    ids.map(async (id) => (await lstatMaybe(path.join(memoryDir, `${id}.md`)))?.isFile() === true)
+  )
+  const pagesDir = await lstatMaybe(path.join(memoryDir, 'pages'))
+  return ids.filter((id, i) => own[i] && (id === 'decisions' || pagesDir?.isDirectory() === true))
+}
+
 /** The `decisions` entry or typed page an id names, for the operator who approves replacing it. */
 export async function findMemoryEntry(
   memoryDir: string,
@@ -512,7 +526,14 @@ export type ListReadResult =
  */
 export async function readMemoryList(
   memoryDir: string,
-  opts: { view: ListView; status?: string; limit?: number; cursor?: string }
+  opts: {
+    view: ListView
+    status?: string
+    limit?: number
+    cursor?: string
+    /** `pages` view only: the pages the caller may see; the others are neither listed nor counted. */
+    only?: ReadonlySet<string>
+  }
 ): Promise<ListReadResult> {
   const limit = Math.min(
     LIST_LIMIT_MAX,
@@ -540,7 +561,8 @@ export async function readMemoryList(
   }
 
   if (opts.view === 'pages') {
-    const names = await listTypedPages(memoryDir)
+    const all = await listTypedPages(memoryDir)
+    const names = opts.only ? all.filter((n) => opts.only!.has(`pages/${n.slice(0, -3)}`)) : all
     const items: ListItem[] = []
     for (const name of names.slice(offset, offset + limit)) {
       const content = await readMaybe(path.join(memoryDir, 'pages', name))
@@ -1391,10 +1413,14 @@ export async function readMemoryGraph(
 
 // ---- Query ------------------------------------------------------------------
 
-/** Read every page of the memory into {@link MemoryFile}s for grep. */
-async function readAllMemoryFiles(memoryDir: string): Promise<MemoryFile[]> {
+/** Read every page of the memory, or only those named, into {@link MemoryFile}s for grep. */
+async function readAllMemoryFiles(
+  memoryDir: string,
+  only?: ReadonlySet<string>
+): Promise<MemoryFile[]> {
   const out: MemoryFile[] = []
   for (const page of await listPagesInReadOrder(memoryDir)) {
+    if (only && !only.has(page)) continue
     const content = await readMaybe(path.join(memoryDir, `${page}.md`))
     if (content !== null) out.push({ page, content })
   }
@@ -1453,6 +1479,8 @@ export interface MemoryQueryOptions {
   scope?: 'repo' | 'global' | 'all'
   /** The global memory; without it only the repository is searched. */
   globalRoot?: string
+  /** The pages of the repository that are searched; a link to any other is not followed. */
+  only?: ReadonlySet<string>
 }
 
 /** The refreshed index, or null when it failed or took too long: a search never fails on it. */
@@ -1509,7 +1537,7 @@ export async function queryMemory(
   // With no global page to search, there is nothing to link: an empty index, not a failed one.
   const linkless = scope === 'global' && global.length === 0
   const files = [
-    ...(scope === 'global' ? [] : await readAllMemoryFiles(memoryDir)),
+    ...(scope === 'global' ? [] : await readAllMemoryFiles(memoryDir, opts.only)),
     ...(scope === 'repo' ? [] : global.map(({ page, content }) => ({ page, content })))
   ]
 

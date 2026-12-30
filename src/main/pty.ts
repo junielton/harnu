@@ -50,12 +50,19 @@ import {
   noteSessionResumed,
   noteSessionStarted,
   sessionOrigin,
+  sessionRecord,
   sessionRecordsSettled,
   type SessionOrigin
 } from './session-records'
 import { forceDowngradePermission } from './mcp/agent-boot'
 import { orderMcpArgs } from './mcp/config-file'
-import { scopedSpawnLine, takePendingSpawn, type PendingSpawn, type Scope } from './mcp/scope'
+import {
+  READER_SPAWN_LINE,
+  scopedSpawnLine,
+  takePendingSpawn,
+  type PendingSpawn,
+  type Scope
+} from './mcp/scope'
 import { rememberScopedSession, scopedSessionFor } from './mcp/scoped-sessions'
 import {
   isWithheldSession,
@@ -2107,12 +2114,41 @@ async function createPtyUnguarded(
     // as the orchestrator doc, now id-agnostic to whether the mode is
     // builtin or extension-contributed.
     const modeDoc = await resolveModeContract(opts.mode)
+    // Memory chapter 6, S-2. A step session's credential also reads memory, unless a run started it.
+    const stepScope =
+      scopedSpawn && effectiveClaudeSessionId
+        ? {
+            ...scopedSpawn,
+            sessionId: effectiveClaudeSessionId,
+            folder: scopedFolder ?? opts.cwd ?? '',
+            ...(runWithheld ? {} : { memory: true as const })
+          }
+        : undefined
+    // A `create_session` child with no step is a `reader` from its start, and its record carries
+    // that to a resume or a fork. A run's session is never one.
+    const reader =
+      !opts.readOnly &&
+      !scopedSpawn &&
+      !runWithheld &&
+      (kind === 'claude-new'
+        ? !!opts.agentControlled
+        : !!carried && !!(await sessionRecord(carried))?.reader)
+    const readerArgs =
+      reader && recordId
+        ? await scopedMcpArgsProvider({
+            role: 'reader',
+            sessionId: recordId,
+            folder: opts.cwd ?? ''
+          })
+        : []
     const harnuPreamble = [
       harnuPreambleBase,
       orchestratorArmed ? HARNU_ORCHESTRATOR_DOC : '',
       modeDoc,
       autoOrganizeAwareness,
-      scopedSpawn ? scopedSpawnLine(scopedSpawn) : ''
+      scopedSpawn ? scopedSpawnLine(scopedSpawn, !runWithheld) : '',
+      // Named only when the control server gave it the verbs.
+      readerArgs.length > 0 ? READER_SPAWN_LINE : ''
     ]
       .filter(Boolean)
       .join('\n\n')
@@ -2144,13 +2180,7 @@ async function createPtyUnguarded(
       // Missions v4 S-26: a card the drain or the board dispatches for a step. It is the operator's own
       // dispatch, so its boot config stands as it is, but it holds the scoped verbs of its step and not
       // the whole server: the app-managed --mcp-config is replaced by the credential of its role.
-      const scopedArgs = effectiveClaudeSessionId
-        ? await scopedMcpArgsProvider({
-            ...scopedSpawn,
-            sessionId: effectiveClaudeSessionId,
-            folder: scopedFolder ?? opts.cwd ?? ''
-          })
-        : []
+      const scopedArgs = stepScope ? await scopedMcpArgsProvider(stepScope) : []
       args = orderMcpArgs(scopedArgs, spawnCfg.args)
     } else if (agentControlled) {
       // MCP-spawned agent: untrusted. Re-resolve the merged boot cfg
@@ -2163,14 +2193,8 @@ async function createPtyUnguarded(
       // Missions v4 S-25 (BUG-253): a session started for one step of a mission is the exception to
       // the withholding. It gets a config of its OWN (the scoped credential of its role, in a 0600 file;
       // argv carries the path only) and never the full server, so there is still no recursive Conductor.
-      const scopedArgs =
-        scopedSpawn && effectiveClaudeSessionId
-          ? await scopedMcpArgsProvider({
-              ...scopedSpawn,
-              sessionId: effectiveClaudeSessionId,
-              folder: scopedFolder ?? opts.cwd ?? ''
-            })
-          : []
+      // S-2: one with no step gets the reader's, two memory reads.
+      const scopedArgs = stepScope ? await scopedMcpArgsProvider(stepScope) : readerArgs
       args = orderMcpArgs(
         scopedArgs,
         buildClaudeArgs(base, forceDowngradePermission(merged), harnuPreamble)
@@ -2209,7 +2233,8 @@ async function createPtyUnguarded(
       else
         void noteSessionStarted(
           recordId,
-          stored === 'spawned' || asked === 'yours' ? stored : asked
+          stored === 'spawned' || asked === 'yours' ? stored : asked,
+          reader
         )
     }
     companionPlan = await companionSpawnProvider({
