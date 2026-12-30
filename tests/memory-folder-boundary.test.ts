@@ -1,0 +1,713 @@
+/**
+ * The memory stays inside its project; a tracked link is not followed (BUG-394). Every verb and
+ * every part of Harnu that reads or writes a project's memory, against real repositories made
+ * here, under a fake home.
+ */
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+
+const h = vi.hoisted(() => ({ userData: '', projects: [] as string[] }))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: (): string => h.userData,
+    getAppPath: (): string => h.userData
+  },
+  dialog: {},
+  shell: {},
+  BrowserWindow: class {},
+  ipcMain: { handle: (): void => {}, on: (): void => {} }
+}))
+vi.mock('node-pty', () => ({ spawn: (): unknown => ({}) }))
+vi.mock('../src/main/claude-reader', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scanFolders: async (): Promise<unknown[]> => []
+}))
+vi.mock('../src/main/user-projects', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readUserProjects: async (): Promise<unknown> => ({
+    projects: h.projects.map((p) => ({ path: p }))
+  })
+}))
+
+import { handleToolCall, registerMcpServer } from '../src/main/mcp/server'
+import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
+import { createConfirmCore } from '../src/main/mcp/confirm-core'
+import { _resetIdempotencyRegistry } from '../src/main/mcp/idempotency-registry'
+import {
+  migrateMemory,
+  readMemoryForFolder,
+  resolveMemoryLocation
+} from '../src/main/mcp/memory-store'
+import { acceptProposal, globalRoot, proposeGlobalPage } from '../src/main/mcp/memory-global-store'
+import { renderTypedPage } from '../src/main/mcp/memory-pages-core'
+import { createDigestEngine, type DigestEngineDeps } from '../src/main/mcp/digest-engine'
+import { emptyFacts } from '../src/main/mcp/digest-transcript'
+import { hasDigest, indexImported, writeDigest } from '../src/main/memory-digest'
+import { createHandoffWriter } from '../src/main/memory-handoff'
+import { createSessionStartInjection } from '../src/main/handoff-injection'
+import { recordMemoryDrafts } from '../src/main/mission-record'
+import { resolveRoadmap, scanArtifactConventions } from '../src/main/roadmap-ipc'
+import { defaultPrWatchDeps, runPrWatchPass } from '../src/main/roadmap-pr-watch'
+import { migrateDataDir } from '../src/main/migrations/data-dir'
+import { registerMemoryClosedNotice } from '../src/main/memory-closed-notice'
+import { realTmpdir } from './helpers/tmp'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
+
+const OUTSIDE = 'OUTSIDE-CONTENT that is no page of this memory'
+const HOT = 'MEMORY-HOT where we left off'
+const SESSION = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
+const NOW = Date.parse('2026-11-02T10:00:00Z')
+
+let root: string
+
+beforeAll(async () => {
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-boundary-ud-'))
+  h.userData = base
+  await registerMcpServer(() => null, {
+    bridge: { dispatch: vi.fn(async () => ({})) } as never,
+    confirm: createConfirmCore({
+      send: () => true,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
+      isFocused: () => false
+    })
+  })
+})
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-boundary-'))
+  h.projects = []
+  _resetIdempotencyRegistry()
+})
+afterEach(async () => {
+  await fs.rm(root, { recursive: true, force: true })
+})
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync('git', ['-C', cwd, ...args], {
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@example.test',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@example.test'
+    }
+  })
+}
+
+async function put(file: string, text: string): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, text)
+}
+
+interface Project {
+  repo: string
+  memory: string
+  /** A folder outside the project, standing for what is the person's own. */
+  away: string
+}
+
+const CARD = [
+  '---',
+  'id: BUG-1',
+  'title: A card',
+  'status: in-progress',
+  'kind: bug',
+  'complexity: trivial',
+  'executedIn: card/a',
+  'substrate: worktree',
+  '---',
+  '',
+  'Body.',
+  ''
+].join('\n')
+
+/** A repository with a memory of its own, untracked, as Harnu leaves one. */
+async function project(name: string): Promise<Project> {
+  const repo = path.join(root, name)
+  const memory = path.join(repo, '.harnu', 'memory')
+  await put(path.join(repo, 'README.md'), 'x\n')
+  git(repo, 'init', '-q', '-b', 'main')
+  git(repo, 'add', 'README.md')
+  git(repo, 'commit', '-qm', 'start')
+  await put(path.join(memory, 'hot.md'), `# Where we left off\n\n${HOT}\n`)
+  await put(path.join(memory, 'decisions.md'), '# Decisions\n')
+  await put(path.join(memory, 'sessions', '2026-11-01-aaaaaaaa.md'), '# A session\n')
+  await put(path.join(memory, 'roadmap', 'bug-1-a-card.md'), CARD)
+  h.projects.push(repo)
+  return { repo, memory, away: path.join(root, `${name}-own`) }
+}
+
+/** The whole memory moved to a folder of the person's, and a link to it left in its place. */
+async function linkMemory(p: Project): Promise<string> {
+  const to = path.join(p.away, 'memory')
+  await fs.mkdir(p.away, { recursive: true })
+  await fs.rename(p.memory, to)
+  await fs.symlink(to, p.memory)
+  await put(path.join(to, 'other.md'), OUTSIDE)
+  return to
+}
+
+/** `rel` of the memory replaced by a link to `to`. */
+async function linkPage(p: Project, rel: string, to: string): Promise<void> {
+  const link = path.join(p.memory, rel)
+  await fs.mkdir(path.dirname(link), { recursive: true })
+  await fs.rm(link, { recursive: true, force: true })
+  await fs.symlink(to, link)
+}
+
+/** A link that git tracks: added to the project and committed. */
+function track(p: Project, rel = ''): void {
+  git(p.repo, 'add', '-f', path.posix.join('.harnu/memory', rel))
+  git(p.repo, 'commit', '-qm', 'a link')
+}
+
+/** Every file under `dir` and what it holds. */
+async function held(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const e of await fs.readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!e.isFile()) continue
+    const file = path.join(e.parentPath, e.name)
+    out[path.relative(dir, file)] = await fs.readFile(file, 'utf8')
+  }
+  return out
+}
+
+async function call(op: string, p: Project, args: Record<string, unknown> = {}): Promise<string> {
+  const def = WIRED_TOOLS.find((t) => t.op === op)!
+  const res: CallToolResult = await handleToolCall(def, { folder: p.repo, ...args })
+  return res.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n')
+}
+
+const VERBS: [string, Record<string, unknown>][] = [
+  ['memory_read', {}],
+  ['memory_read', { page: 'hot' }],
+  ['memory_query', { query: 'left' }],
+  ['memory_append', { page: 'decisions', entry: 'A decision.' }],
+  ['memory_append', { page: 'hot', entry: 'A new hot.' }],
+  ['create_card', { title: 'Another', kind: 'bug', complexity: 'trivial', body: 'Body text.' }],
+  ['update_card', { slug: 'bug-1-a-card', appendBody: 'More.' }],
+  ['move_card', { slug: 'bug-1-a-card', to: 'review' }]
+]
+
+describe('a memory folder that is a tracked link is not read or written', () => {
+  async function tracked(): Promise<{ p: Project; to: string }> {
+    const p = await project('tracked')
+    const to = await linkMemory(p)
+    track(p)
+    return { p, to }
+  }
+
+  it.skipIf(process.platform === 'win32').each(VERBS)(
+    'by %s: the answer says why and names the link, and nothing changes',
+    async (op, args) => {
+      const { p, to } = await tracked()
+      const before = await held(to)
+
+      const answer = await call(op, p, args)
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).toContain('.harnu/memory')
+      expect(answer).not.toContain(HOT)
+      expect(answer).not.toContain('OUTSIDE-CONTENT')
+      expect(await held(to)).toEqual(before)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'the same call works once the link is a folder again, with no restart',
+    async () => {
+      const { p, to } = await tracked()
+      const args = { page: 'decisions', entry: 'A decision.' }
+      expect(await call('memory_append', p, args)).toContain('MEMORY_LINK_TRACKED')
+
+      await fs.rm(p.memory)
+      await fs.rename(to, p.memory)
+
+      expect(await call('memory_append', p, args)).toContain('"ok":true')
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'by the pane: it says why and names the link, and shows nothing of it',
+    async () => {
+      const { p } = await tracked()
+
+      const data = await readMemoryForFolder(p.repo)
+
+      expect(data).toMatchObject({
+        notFollowed: { link: '.harnu/memory', why: 'tracked' },
+        hot: null,
+        hotPreview: '',
+        decisions: null,
+        timeline: []
+      })
+    }
+  )
+
+  it.skipIf(process.platform === 'win32').each(['startup', 'compact'])(
+    'by a session start (%s): the session starts, with no memory of the project',
+    async (source) => {
+      const { p } = await tracked()
+      const answerer = createSessionStartInjection({
+        enabled: async () => true,
+        globalBlock: async () => 'GLOBAL-BLOCK',
+        sessions: async () => []
+      })
+
+      const answer = await answerer(
+        { source, cwd: p.repo, session_id: SESSION },
+        { role: 'inject' }
+      )
+
+      expect(answer?.context).toBe('GLOBAL-BLOCK')
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'by the handoff file, a digest, the link index and a mission record: nothing is written',
+    async () => {
+      const { p, to } = await tracked()
+      const before = await held(to)
+      const write = createHandoffWriter({
+        now: () => NOW,
+        locale: () => 'en',
+        prs: async () => null,
+        log: () => {}
+      })
+
+      await expect(write(p.repo, SESSION)).resolves.toBeUndefined()
+      await expect(
+        writeDigest(p.repo, 'sessions/2026-11-02-bbbbbbbb', '# Digest\n', SESSION)
+      ).rejects.toThrow('MEMORY_LINK_TRACKED')
+      await expect(hasDigest(p.repo, SESSION)).rejects.toThrow('MEMORY_LINK_TRACKED')
+      await expect(indexImported(p.repo)).rejects.toThrow('MEMORY_LINK_TRACKED')
+      const drafts = [{ id: 'd1', page: 'decisions', entry: 'x', mission: 'mnt-00000001' }]
+      const recorded = await recordMemoryDrafts(p.repo, drafts as never, ['d1'], NOW)
+
+      expect(recorded.written).toEqual([])
+      expect(recorded.failed[0]?.error).toContain('MEMORY_LINK_TRACKED')
+      expect(await held(to)).toEqual(before)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'by the board: it is not listed, and the project’s own documents still are',
+    async () => {
+      const { p } = await tracked()
+      await put(path.join(p.repo, 'docs', 'adr', 'BUG-1-x.md'), 'x\n')
+
+      await expect(resolveRoadmap(p.repo)).rejects.toThrow('MEMORY_LINK_TRACKED')
+      expect(await scanArtifactConventions(p.repo, 'BUG-1')).toEqual({
+        prd: null,
+        adr: 'docs/adr/BUG-1-x.md'
+      })
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')('by moving the memory elsewhere', async () => {
+    const { p, to } = await tracked()
+    const before = await held(to)
+    const central = path.join(root, 'central')
+
+    const report = await migrateMemory({
+      folder: p.repo,
+      from: { mode: 'in-project' },
+      to: { mode: 'central', root: central }
+    })
+
+    expect(report).toMatchObject({ ok: false })
+    expect(report.detail).toContain('MEMORY_LINK_TRACKED')
+    expect(await held(to)).toEqual(before)
+    await expect(fs.stat(central)).rejects.toThrow()
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'by the check of a global page, which reads the names of the memory',
+    async () => {
+      const p = await project('global')
+      const name = 'rule-retry'
+      await put(
+        path.join(p.memory, 'pages', `${name}.md`),
+        renderTypedPage(
+          {
+            id: 'e-0a1b2c3d',
+            kind: 'rule',
+            title: 'Retry once',
+            valid_from: '2026-12-01',
+            author: 'agent',
+            evidence: ['[[decisions]]']
+          },
+          'Retry the call once, as UTF-8 asks.\n'
+        )
+      )
+      const root2 = globalRoot()
+      const proposed = await proposeGlobalPage(root2, {
+        checkout: p.repo,
+        memoryDir: p.memory,
+        page: `pages/${name}`,
+        proposedBy: 'agent',
+        now: new Date(NOW)
+      })
+      if (!proposed.ok) throw new Error(`${proposed.error}: ${proposed.detail}`)
+      await linkMemory(p)
+      track(p)
+
+      const accepted = await acceptProposal(root2, proposed.proposalId, { now: new Date(NOW) })
+
+      expect(accepted).toMatchObject({ ok: false })
+      expect(JSON.stringify(accepted)).toContain('MEMORY_LINK_TRACKED')
+    }
+  )
+
+  it.skipIf(process.platform === 'win32').each(['.capy', '.capy/memory'])(
+    'by the copy of an older data folder, where %s is the link',
+    async (at) => {
+      const p = await project('older')
+      await fs.rm(path.join(p.repo, '.harnu'), { recursive: true })
+      const to = path.join(p.away, 'data')
+      await put(path.join(to, at === '.capy' ? 'memory/hot.md' : 'hot.md'), 'see .capy/x\n')
+      const link = path.join(p.repo, at)
+      await fs.mkdir(path.dirname(link), { recursive: true })
+      await fs.symlink(to, link)
+      git(p.repo, 'add', '-f', at)
+      git(p.repo, 'commit', '-qm', 'a link')
+      const before = await held(to)
+
+      const res = await migrateDataDir(p.repo)
+
+      expect(res).toMatchObject({ outcome: 'error' })
+      expect(JSON.stringify(res)).toContain('MEMORY_LINK_TRACKED')
+      await expect(fs.lstat(path.join(p.repo, '.harnu'))).rejects.toThrow()
+      expect(await held(to)).toEqual(before)
+    }
+  )
+})
+
+describe('a page inside the memory that is a tracked link leading out of it', () => {
+  /** Where the link leads: out of the project, or into the project and out of the memory. */
+  const places: [string, (p: Project) => string][] = [
+    ['out of the project', (p) => path.join(p.away, 'page.md')],
+    ['into the project', (p) => path.join(p.repo, 'docs', 'page.md')]
+  ]
+
+  it.skipIf(process.platform === 'win32').each(places)(
+    'leading %s: neither it nor anything of that memory is read or written',
+    async (_, to) => {
+      const p = await project('page')
+      const target = to(p)
+      await put(target, OUTSIDE)
+      await linkPage(p, 'pages/rule-x.md', target)
+      track(p, 'pages/rule-x.md')
+
+      for (const [op, args] of [
+        ['memory_read', { page: 'pages/rule-x' }],
+        ['memory_read', { page: 'hot' }],
+        ['memory_append', { page: 'pages/rule-x', entry: 'More.' }],
+        ['memory_query', { query: 'OUTSIDE' }]
+      ] as const) {
+        const answer = await call(op, p, args)
+        expect(answer).toContain('MEMORY_LINK_TRACKED')
+        expect(answer).toContain('.harnu/memory/pages/rule-x.md')
+        expect(answer).not.toContain('OUTSIDE-CONTENT')
+      }
+      expect(await fs.readFile(target, 'utf8')).toBe(OUTSIDE)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'whose target is not made yet: it is not made',
+    async () => {
+      const p = await project('dangling')
+      const target = path.join(p.away, 'not-yet.md')
+      await fs.mkdir(p.away, { recursive: true })
+      await linkPage(p, 'hot.md', target)
+      track(p, 'hot.md')
+
+      const answer = await call('memory_append', p, { page: 'hot', entry: 'A new hot.' })
+
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      await expect(fs.lstat(target)).rejects.toThrow()
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')('that is a folder of pages', async () => {
+    const p = await project('folder')
+    const to = path.join(p.away, 'board')
+    await put(path.join(to, 'keep.md'), OUTSIDE)
+    await linkPage(p, 'roadmap', to)
+    track(p, 'roadmap')
+
+    const answer = await call('create_card', p, {
+      title: 'Another',
+      kind: 'bug',
+      complexity: 'trivial',
+      body: 'Body text.'
+    })
+
+    expect(answer).toContain('.harnu/memory/roadmap')
+    expect(await held(to)).toEqual({ 'keep.md': OUTSIDE })
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'reached through another link of the memory',
+    async () => {
+      const p = await project('chain')
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      // The first link stays inside the memory; only the one it leads to is tracked.
+      await linkPage(p, 'pages/rule-second.md', path.join(p.away, 'page.md'))
+      track(p, 'pages/rule-second.md')
+      await linkPage(p, 'pages/rule-first.md', 'rule-second.md')
+
+      expect(await call('memory_read', p, { page: 'pages/rule-first' })).toContain(
+        '.harnu/memory/pages/rule-second.md'
+      )
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'found through a folder link of the person’s own that leads into the project',
+    async () => {
+      const p = await project('through')
+      const docs = path.join(p.repo, 'docs', 'notes')
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      await fs.mkdir(docs, { recursive: true })
+      await fs.symlink(path.join(p.away, 'page.md'), path.join(docs, 'rule-deep.md'))
+      git(p.repo, 'add', '-f', 'docs/notes/rule-deep.md')
+      git(p.repo, 'commit', '-qm', 'a link')
+      await linkPage(p, 'pages', docs)
+
+      expect(await call('memory_read', p, { page: 'pages/rule-deep' })).toContain(
+        'docs/notes/rule-deep.md'
+      )
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'a tracked link from inside the memory to inside it works',
+    async () => {
+      const p = await project('inside')
+      await linkPage(p, 'pages/rule-x.md', path.join('..', 'decisions.md'))
+      track(p, 'pages/rule-x.md')
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain(HOT)
+    }
+  )
+})
+
+describe('a person’s own linked memory folder works as before', () => {
+  it.skipIf(process.platform === 'win32')('read, written and shown', async () => {
+    const p = await project('own')
+    const to = await linkMemory(p)
+
+    expect(await call('memory_read', p, { page: 'hot' })).toContain(HOT)
+    expect(await call('memory_append', p, { page: 'decisions', entry: 'MINE.' })).toContain(
+      '"ok":true'
+    )
+    expect(await fs.readFile(path.join(to, 'decisions.md'), 'utf8')).toContain('MINE.')
+    expect((await readMemoryForFolder(p.repo)).hot).toContain(HOT)
+    expect((await readMemoryForFolder(p.repo)).notFollowed).toBeUndefined()
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'a page of the person’s own that is a link out is written through',
+    async () => {
+      const p = await project('own-page')
+      const target = path.join(p.away, 'hot.md')
+      await put(target, 'MINE\n')
+      await linkPage(p, 'hot.md', target)
+
+      expect(await call('memory_append', p, { page: 'hot', entry: 'WRITTEN.' })).toContain(
+        '"ok":true'
+      )
+      expect(await fs.readFile(target, 'utf8')).toContain('WRITTEN.')
+    }
+  )
+
+  it('central storage works as before', async () => {
+    const p = await project('central')
+    const central = path.join(root, 'storage')
+    await migrateMemory({
+      folder: p.repo,
+      from: { mode: 'in-project' },
+      to: { mode: 'central', root: central }
+    })
+
+    expect((await fs.readdir(central)).length).toBe(1)
+  })
+
+  it('a memory with no link asks git nothing', async () => {
+    const p = await project('plain')
+    const found = process.env.PATH
+    process.env.PATH = path.join(root, 'empty')
+    try {
+      await expect(resolveMemoryLocation(p.repo)).resolves.toMatchObject({ memoryDir: p.memory })
+    } finally {
+      process.env.PATH = found
+    }
+  })
+})
+
+describe('when git gives no answer', () => {
+  it.skipIf(process.platform === 'win32').each(['the folder', 'a page'])(
+    'the link (%s) is named as unchecked, never as an empty memory, and nothing is written',
+    async (what) => {
+      const p = await project('unknown')
+      if (what === 'the folder') await linkMemory(p)
+      else {
+        await put(path.join(p.away, 'page.md'), 'MINE\n')
+        await linkPage(p, 'pages/rule-x.md', path.join(p.away, 'page.md'))
+      }
+      const decisions = await fs.readFile(path.join(p.memory, 'decisions.md'), 'utf8')
+      const found = process.env.PATH
+      process.env.PATH = path.join(root, 'empty')
+      try {
+        const answer = await call('memory_append', p, { page: 'decisions', entry: 'x' })
+        expect(answer).toContain('MEMORY_LINK_UNKNOWN')
+        expect(answer).not.toContain('MEMORY_LINK_TRACKED')
+        expect((await readMemoryForFolder(p.repo)).notFollowed?.why).toBe('unknown')
+      } finally {
+        process.env.PATH = found
+      }
+      expect(await fs.readFile(path.join(p.memory, 'decisions.md'), 'utf8')).toBe(decisions)
+    }
+  )
+})
+
+describe('many projects, the closed one in the middle', () => {
+  it.skipIf(process.platform === 'win32')(
+    'the pull request pass skips it and moves the cards of the others',
+    async () => {
+      const [a, b, c] = [await project('one'), await project('two'), await project('three')]
+      await linkMemory(b)
+      track(b)
+      const moved: string[] = []
+
+      await runPrWatchPass({
+        ...defaultPrWatchDeps(),
+        enabled: async () => true,
+        findPrs: async () => ({
+          ghAvailable: true,
+          branches: { 'card/a': [{ number: 7, state: 'OPEN', branch: 'card/a' }] } as never
+        }),
+        move: async (folder) => {
+          moved.push(folder)
+          return { ok: true, moved: true } as never
+        },
+        notify: () => {}
+      })
+
+      expect(moved).toEqual([a.repo, c.repo])
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'the catch-up of digests skips it without a notice per session, and writes the others',
+    async () => {
+      const [a, b, c] = [await project('one'), await project('two'), await project('three')]
+      await linkMemory(b)
+      track(b)
+      const folders: Record<string, string> = { s1: a.repo, s2: b.repo, s3: c.repo }
+      const notify = vi.fn()
+      const written: string[] = []
+      const facts = {
+        ...emptyFacts(),
+        userTurns: 5,
+        firstAt: '2026-11-02T08:00:00.000Z',
+        lastAt: '2026-11-02T09:00:00.000Z'
+      }
+      const engine = createDigestEngine({
+        resolveSession: async (id) => ({
+          transcriptPath: `/t/${id}.jsonl`,
+          folder: folders[id]!,
+          created: '2026-11-02T07:00:00.000Z'
+        }),
+        readFacts: async () => ({ facts, offset: 1 }),
+        readTruth: async () => ({ titles: {} }) as never,
+        gatherGit: async () => ({ kind: 'no-repo' }) as never,
+        writeDigest: async (folder, page, entry, id) => {
+          const res = await writeDigest(folder, page, entry, id)
+          written.push(folder)
+          return res
+        },
+        writeHandoff: async () => undefined,
+        captureRefusal: async () => null,
+        memoryCheckout: async (folder) => folder,
+        hasDigest,
+        notify,
+        now: () => NOW + 2 * 60 * 60 * 1000,
+        setTimer: () => 0,
+        clearTimer: () => {}
+      } as DigestEngineDeps)
+
+      await engine.catchUp(
+        ['s1', 's2', 's3'].map((sessionId) => ({
+          sessionId,
+          folder: folders[sessionId]!,
+          transcriptPath: `/t/${sessionId}.jsonl`,
+          mtimeMs: NOW
+        }))
+      )
+      await engine.digestNow('s2', 'compacted' as never)
+      engine.close()
+
+      expect(written.sort()).toEqual([a.repo, c.repo].sort())
+      expect(notify).not.toHaveBeenCalled()
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'the person is told once for each project, naming the link and what to do',
+    async () => {
+      const [a, b] = [await project('one'), await project('two')]
+      for (const p of [a, b]) {
+        await linkMemory(p)
+        track(p)
+      }
+      const told: { folderPath: string; description: string }[] = []
+      const stop = registerMemoryClosedNotice(async (notice) => {
+        told.push(notice)
+      })
+
+      for (const p of [a, a, b, a]) {
+        await expect(resolveMemoryLocation(p.repo)).rejects.toThrow('MEMORY_LINK_TRACKED')
+      }
+      await vi.waitFor(() => expect(told).toHaveLength(2))
+      stop()
+
+      expect(told.map((n) => n.folderPath).sort()).toEqual([a.repo, b.repo].sort())
+      expect(told[0]!.description).toContain('.harnu/memory')
+      expect(told[0]!.description).toContain('git rm --cached')
+    }
+  )
+})
+
+describe('the unchecked way to the memory folder', () => {
+  it('is imported only by what shows where it is or looks for the checkout', async () => {
+    const src = path.join(__dirname, '..', 'src')
+    const users: string[] = []
+    for (const e of await fs.readdir(src, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile() || !/\.(ts|vue)$/.test(e.name)) continue
+      const file = path.join(e.parentPath, e.name)
+      if (/\bmemoryPlace\b/.test(await fs.readFile(file, 'utf8'))) {
+        users.push(path.relative(src, file).split(path.sep).join('/'))
+      }
+    }
+
+    expect(users.sort()).toEqual([
+      'main/mcp/memory-store.ts',
+      'main/memory-location-ipc.ts',
+      'main/roadmap-ipc.ts',
+      'main/roadmap-pr-watch.ts'
+    ])
+  })
+})
