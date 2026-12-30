@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@renderer/i18n'
+import en from '../src/renderer/src/i18n/en.json'
 import ptBR from '../src/renderer/src/i18n/pt-BR.json'
 import MemoryImportStrip from '../src/renderer/src/components/MemoryImportStrip.vue'
 import { useMemoryImportStore } from '../src/renderer/src/stores/memory-import'
@@ -81,6 +82,9 @@ describe('the import strip on what is sent', () => {
     await flushPromises()
     expect(wrapper.text()).toContain(ptBR.memoryPane.import.local)
     expect(ptBR.memoryPane.import.local).toMatch(/consolida/i)
+    // What is imported may be read by a model: the one place that says so before it happens.
+    expect(ptBR.memoryPane.import.local).toMatch(/modelo pode ler o que você importar/)
+    expect(en.memoryPane.import.local).toMatch(/model may read what you import/)
   })
 })
 
