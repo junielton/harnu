@@ -345,12 +345,12 @@ export async function findMemoryEntry(
 
 // ---- Scaffold (lazy, on first write) ---------------------------------------
 
-const HOT_SEED =
+export const HOT_SEED =
   '# Harnu — hot (where we left off)\n' +
   '> Derived by Harnu · add a note with memory_append(page:hot).\n\n' +
   '_(memory just created — no state recorded yet)_\n'
 
-const DECISIONS_SEED =
+export const DECISIONS_SEED =
   '# Harnu — decisions (append-only, most recent at the bottom)\n' +
   '> Each entry: date · decision · why · provenance (stamped by Harnu). Do not edit old entries — only append at the bottom.\n'
 
