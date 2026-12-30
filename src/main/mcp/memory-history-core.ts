@@ -25,7 +25,7 @@ import {
   within,
   type Ask,
   type NotFollowed
-} from './memory-link'
+} from './memory-folder-link'
 import { DECISIONS_SEED, HOT_SEED } from './memory-store'
 
 export interface HeldPage {
