@@ -85,8 +85,9 @@ function isExact(query: string | undefined, { page, title }: PageHits): boolean 
 }
 
 /**
- * `items` in their order, but none before the one that replaced it: such an item follows that one.
- * In a chain that closes on itself every item keeps its place at the end.
+ * `items` in their order, but the successors of an item that stand below it come up directly before
+ * it, the one that holds first. Nothing else moves, so a limit cuts no item for its successor's
+ * place. In a chain that closes on itself nothing moves.
  */
 export function afterSuccessors<T>(
   items: readonly T[],
@@ -95,34 +96,49 @@ export function afterSuccessors<T>(
 ): T[] {
   // Most lists hold no replaced page, and keep their order.
   if (items.every((item) => successorOf(pageOf(item)) === undefined)) return [...items]
-  const present = new Set(items.map(pageOf))
-  const waiting = new Map<string, T[]>()
-  const out: T[] = []
+  const at = new Map(items.map((item) => [pageOf(item), item]))
   const placed = new Set<string>()
-  const place = (item: T): void => {
-    out.push(item)
-    placed.add(pageOf(item))
-    for (const older of waiting.get(pageOf(item)) ?? []) place(older)
-  }
+  const out: T[] = []
   for (const item of items) {
-    const successor = successorOf(pageOf(item))
-    if (successor === undefined || !present.has(successor) || placed.has(successor)) place(item)
-    else if (waiting.has(successor)) waiting.get(successor)!.push(item)
-    else waiting.set(successor, [item])
+    if (placed.has(pageOf(item))) continue
+    const chain = [item]
+    const seen = new Set([pageOf(item)])
+    let next = successorOf(pageOf(item))
+    while (next !== undefined && at.has(next) && !placed.has(next)) {
+      if (seen.has(next)) {
+        chain.splice(0, chain.length - 1)
+        break
+      }
+      seen.add(next)
+      chain.unshift(at.get(next)!)
+      next = successorOf(next)
+    }
+    for (const each of chain) {
+      out.push(each)
+      placed.add(pageOf(each))
+    }
   }
-  for (const item of items) if (!placed.has(pageOf(item))) out.push(item)
   return out
 }
 
 /**
- * The successor a page is ordered after: the one that replaced its decision, unless the page holds
- * the query as written, or is named by it, and the successor less so.
+ * The successor that comes up before a page: the one that replaced its decision, when both are hits,
+ * unless the page holds the query as written, or is named by it, and the successor less so.
  */
 export const replacing =
-  (claim: (page: string) => number, successorOf?: (page: string) => string | undefined) =>
+  (
+    claim: (page: string) => number,
+    isHit: (page: string) => boolean,
+    successorOf?: (page: string) => string | undefined
+  ) =>
   (page: string): string | undefined => {
     const successor = successorOf?.(page)
-    return successor !== undefined && claim(successor) <= claim(page) ? successor : undefined
+    return successor !== undefined &&
+      isHit(page) &&
+      isHit(successor) &&
+      claim(successor) <= claim(page)
+      ? successor
+      : undefined
   }
 
 /** Which of two found things comes first, before anything about their kind. */
@@ -322,6 +338,8 @@ interface Placed {
 /** The pages of one query in order, and what their rows of matches are cut from. */
 export interface RankedList {
   pages: RankedPage[]
+  /** The row of a page with a hit or a link, listed or not. */
+  rowOf: (page: string) => RankedPage
   /** What the matcher found: every page with a hit, listed or not, in word-match order. */
   hits: readonly PageHits[]
   hitOf: (page: string) => PageHits | undefined
@@ -410,7 +428,8 @@ export function rankList(input: RankInput): RankedList {
     all.push({ page, via: 'link', from, group, score: score(page, entry.kind) })
   }
   all.sort((a, b) => a.group - b.group || b.score - a.score || byText(a.page, b.page))
-  const ordered = afterSuccessors(all, (row) => row.page, replacing(claim, input.successorOf))
+  const successor = replacing(claim, (page) => found.has(page), input.successorOf)
+  const ordered = afterSuccessors(all, (row) => row.page, successor)
 
   const rowOf = ({ page, via, from, score }: Placed): RankedPage => {
     if (via === 'hit') {
@@ -444,6 +463,7 @@ export function rankList(input: RankInput): RankedList {
 
   return {
     pages,
+    rowOf: (page) => rowOf(all.find((row) => row.page === page)!),
     hits: lexical,
     hitOf: (page) => found.get(page)?.hits,
     claim,

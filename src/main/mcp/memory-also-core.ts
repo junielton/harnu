@@ -58,7 +58,7 @@ export function readAlso(query: string, also: unknown = []): AlsoRead {
   return { ok: true, also: kept }
 }
 
-/** A page some list holds: its row in each such list, in the lists' order. */
+/** A page of the merge: its row in each list that holds it, in the lists' order. */
 interface Held {
   in: { list: RankedList; row: RankedPage }[]
   ranks: number[]
@@ -69,7 +69,8 @@ const fused = (ranks: number[]): number =>
   [...ranks].sort((a, b) => a - b).reduce((sum, rank) => sum + 1 / (RRF_K + rank), 0)
 
 /**
- * One answer from the list of the query and those of its phrasings. The query's full matches lead,
+ * One answer from the list of the query and those of its phrasings, each made without the successor
+ * step: that is taken once, here, so it moves no page but a successor. The query's full matches lead,
  * at most {@link LEADS_MAX}; every other page follows by the best place any list gives it, so the
  * first page of each list stays near the top, and among equals by its ranks in all of them. A row's
  * fields are those of the first list that holds the page, its `missing` the words of the query.
@@ -79,37 +80,55 @@ export function mergeRanked(
   limit: number,
   /** The words of the query nowhere on a page. */
   missingOf: (page: string) => string[],
-  /** The page that replaced a page's decision: no page comes before the one that replaced it. */
+  /** The page that replaced a page's decision: it comes up to stand before that page. */
   successorOf?: (page: string) => string | undefined
 ): RankedAnswer {
   const [own] = lists
+  const successor = replacing(
+    own.claim,
+    (page) => lists.some((list) => list.hitOf(page) !== undefined),
+    successorOf
+  )
   // In the order the lists first name a page, which is how a tie is settled.
   const held = new Map<string, Held>()
   for (const list of lists) {
-    list.pages.forEach((row, at) => {
+    list.pages.forEach((row, i) => {
       let page = held.get(row.page)
       if (!page) held.set(row.page, (page = { in: [], ranks: [] }))
       page.in.push({ list, row })
-      page.ranks.push(at + 1)
+      page.ranks.push(i + 1)
     })
   }
-  const leads = own.pages
-    .filter(
-      // A title or path the query names leads, whatever words the page holds.
-      (row) => row.via === 'hit' && (own.claim(row.page) < 0 || isFullMatch(own.hitOf(row.page)!))
-    )
-    .slice(0, LEADS_MAX)
-    .map((row) => row.page)
+  // A successor below every list is held too, with no rank of its own: it only comes up. The walk
+  // takes what it adds, so a chain comes whole.
+  for (const [page] of held) {
+    const next = successor(page)
+    if (next === undefined || held.has(next)) continue
+    const found = lists.filter((list) => list.hitOf(next) !== undefined)
+    held.set(next, { in: found.map((list) => ({ list, row: list.rowOf(next) })), ranks: [] })
+  }
+  const full = new Set(
+    own.pages
+      .filter(
+        // A title or path the query names leads, whatever words the page holds.
+        (row) => row.via === 'hit' && (own.claim(row.page) < 0 || isFullMatch(own.hitOf(row.page)!))
+      )
+      .map((row) => row.page)
+  )
   const sums = new Map([...held].map(([page, { ranks }]) => [page, fused(ranks)]))
   const best = new Map([...held].map(([page, { ranks }]) => [page, Math.min(...ranks)]))
-  const rest = [...held.keys()]
-    .filter((page) => !leads.includes(page))
-    .sort((a, b) => best.get(a)! - best.get(b)! || sums.get(b)! - sums.get(a)!)
-  const chosen = afterSuccessors(
-    [...leads, ...rest],
-    (page) => page,
-    replacing(own.claim, successorOf)
+  const sorted = [...held.keys()].sort(
+    (a, b) => best.get(a)! - best.get(b)! || sums.get(b)! - sums.get(a)!
   )
+  const up = (pages: string[]): string[] => afterSuccessors(pages, (page) => page, successor)
+  // The first full matches lead, with what comes up before them: a pair counts as two of them.
+  const stepped = up([...full, ...sorted.filter((page) => !full.has(page))])
+  let end = 0
+  for (let at = 0; at < stepped.length && end < LEADS_MAX; at++) {
+    if (full.has(stepped[at])) end = at + 1
+  }
+  const leads = stepped.slice(0, end)
+  const chosen = up([...leads, ...sorted.filter((page) => !leads.includes(page))])
     .slice(0, limit)
     .map((page) => held.get(page)!)
 
