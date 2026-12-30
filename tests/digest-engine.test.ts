@@ -936,7 +936,7 @@ describe('brief pages: a short session leaves a digest too', () => {
       expect(await w.page(sid(2))).toBe(unchanged)
 
       // Harnu was closed, and both sessions went on to three turns.
-      const grown = { typed: ['One', 'Two', 'Three'] }
+      const grown = { typed: ['Where is the retry limit set?', 'Two', 'Three'] }
       const first = await w.session(sid(1), grown)
       const second = await w.session(sid(2), grown)
       const reopened = createDigestEngine(w.deps, { state: saved.at(-1) })

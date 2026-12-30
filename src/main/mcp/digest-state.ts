@@ -10,7 +10,7 @@
  * selection's two probes are injected.
  */
 
-import { shortSessionId } from './digest-core'
+import { shortSessionId, type DigestWorth } from './digest-core'
 import type { TranscriptFacts } from './digest-transcript'
 
 /** The file's version; any other version reads as empty. */
@@ -31,7 +31,7 @@ export interface DigestStateEntry {
   /** Epoch ms of the last successful digest. */
   lastDigestAt: number
   /** What that digest saw. */
-  last: { head: string | null; userTurns: number }
+  last: { head: string | null; userTurns: number; brief?: true }
   /** Where the transcript read stopped, and the facts folded so far. */
   scan: { offset: number; facts: TranscriptFacts }
 }
@@ -177,6 +177,8 @@ export interface CatchUpProbe<C extends CatchUpCandidate> {
   hasDigest(c: C): Promise<boolean>
   /** The session's user-turn count. */
   userTurns(c: C): Promise<number>
+  /** What a session under the turn gate is worth; absent, such a session gets nothing. */
+  short?(c: C): Promise<DigestWorth | null>
 }
 
 export interface CatchUpOptions {
@@ -189,9 +191,10 @@ export interface CatchUpOptions {
 
 /**
  * The catch-up selection: sessions whose transcript was modified within
- * {@link CATCH_UP_MAX_AGE_MS} and at least `minQuietMs` ago, with no state entry, no digest and at
- * least `minUserTurns` user turns; oldest mtime first; at most {@link CATCH_UP_LIMIT}. The probes
- * run only for sessions that pass the cheap checks, in order, until the limit is reached.
+ * {@link CATCH_UP_MAX_AGE_MS} and at least `minQuietMs` ago, with no digest and no state entry (or a
+ * brief one the session has moved past), worth a page; the full ones before
+ * the brief ones, oldest mtime first; at most {@link CATCH_UP_LIMIT}. The probes run only for
+ * sessions that pass the cheap checks, in order, until the limit is filled with full ones.
  */
 export async function selectCatchUp<C extends CatchUpCandidate>(
   candidates: readonly C[],
@@ -205,15 +208,26 @@ export async function selectCatchUp<C extends CatchUpCandidate>(
   const quiet = candidates
     .filter((c) => {
       const age = nowMs - c.mtimeMs
-      return age >= opts.minQuietMs && age <= maxAge && !Object.hasOwn(state.sessions, c.sessionId)
+      if (age < opts.minQuietMs || age > maxAge) return false
+      return (
+        !Object.hasOwn(state.sessions, c.sessionId) || !!state.sessions[c.sessionId]!.last.brief
+      )
     })
     .sort((a, b) => a.mtimeMs - b.mtimeMs || (a.sessionId < b.sessionId ? -1 : 1))
-  const picked: C[] = []
+  const full: C[] = []
+  const brief: C[] = []
   for (const c of quiet) {
-    if (picked.length >= limit) break
+    if (full.length >= limit) break
     if (await probe.hasDigest(c)) continue
-    if ((await probe.userTurns(c)) < opts.minUserTurns) continue
-    picked.push(c)
+    // A brief digest is looked at again only for a file written since, or with other turns.
+    const seen = Object.hasOwn(state.sessions, c.sessionId) ? state.sessions[c.sessionId] : null
+    if (seen && c.mtimeMs <= seen.lastDigestAt) {
+      if ((await probe.userTurns(c)) === seen.last.userTurns) continue
+    }
+    const enough = (await probe.userTurns(c)) >= opts.minUserTurns
+    const worth = enough ? 'full' : await probe.short?.(c)
+    if (worth === 'full') full.push(c)
+    else if (worth === 'brief') brief.push(c)
   }
-  return picked
+  return [...full, ...brief].slice(0, limit)
 }
