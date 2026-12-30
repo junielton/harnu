@@ -757,8 +757,9 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     ran: PromiseSettledResult<unknown>
   ): string {
     const why = (side: PromiseSettledResult<unknown>): string =>
-      side.status === 'rejected' ? (side.reason as Error).message : ''
-    if (typed.status === 'fulfilled') {
+      side.status === 'rejected' ? (side.reason as Error).message : 'some text may remain'
+    // A null typed side ran and could not read everything: nothing is said to be erased of it.
+    if (typed.status === 'fulfilled' && typed.value !== null) {
       return `the command log could not be erased (${why(ran)}); the typed prompts were erased`
     }
     if (ran.status === 'fulfilled') {
