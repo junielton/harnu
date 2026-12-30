@@ -10,6 +10,18 @@ import * as path from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 
 const userData = vi.hoisted(() => ({ dir: '' }))
+/** Set to make the search of the prompts fail. */
+const broken = vi.hoisted(() => ({ prompts: false }))
+vi.mock('../src/main/mcp/past-words-index', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/past-words-index')>()
+  return {
+    ...real,
+    promptWords: (checkout: string) => {
+      if (broken.prompts) throw new Error('the prompts fail')
+      return real.promptWords(checkout)
+    }
+  }
+})
 vi.mock('electron', () => ({
   app: { getPath: () => userData.dir },
   BrowserWindow: { getAllWindows: (): never[] => [] },
@@ -24,12 +36,13 @@ import {
   type PromptIndexDeps,
   type PromptSession
 } from '../src/main/mcp/prompt-index'
-import { searchPrompts, type IndexedSession } from '../src/main/mcp/prompt-index-core'
+import { quotePrompt, searchPrompts, type IndexedSession } from '../src/main/mcp/prompt-index-core'
 import {
   configurePastWords,
   pastBuilds,
   pastBytes,
-  pastLogBytes
+  pastLogBytes,
+  promptWords
 } from '../src/main/mcp/past-words-index'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { findSecret } from '../src/main/mcp/secret-patterns'
@@ -496,14 +509,26 @@ describe('the word index', () => {
   }
 
   async function answers(
-    queries: { query: string; also?: string[] }[]
+    queries: { query: string; also?: string[] }[],
+    denied?: (folder: string) => boolean
   ): Promise<Pick<PromptAnswer, 'prompts' | 'commands'>[]> {
     const out: Pick<PromptAnswer, 'prompts' | 'commands'>[] = []
     for (const { query, also } of queries) {
-      const { prompts, commands } = await index.search(repo, query, { build: false, also })
+      const { prompts, commands } = await index.search(repo, query, {
+        build: false,
+        also,
+        denied
+      })
       out.push({ prompts, commands })
     }
     return out
+  }
+
+  /** Builds the index over the log as it stands: nothing is read into it again, as `ask` would. */
+  async function build(): Promise<void> {
+    await index.search(repo, 'walrus', { build: false })
+    await pastBuilds()
+    expect(pastLogBytes()).toBeGreaterThan(0)
   }
 
   async function invent(seed: number, count: number): Promise<void> {
@@ -542,6 +567,81 @@ describe('the word index', () => {
     expect(read.filter((a) => a.commands).length).toBeGreaterThan(300)
     expect(read.filter((a) => a.prompts).length).toBeGreaterThan(300)
   }, 300_000)
+
+  it('answers as reading does with folders that may not be seen', async () => {
+    const side = sideWorktree()
+    const off = path.join(tmp, 'example-web-off')
+    git(repo, 'worktree', 'add', '-q', off)
+    const made = invented(11)
+    for (let i = 0; i < 90; i++) {
+      const folder = [repo, side, off][i % 3]
+      await session(
+        [
+          typed(made.text(12), 10 * i),
+          said(made.text(40), 10 * i),
+          ...ran(made.text(4), made.text(40), 10 * i + 1, folder),
+          ...ran(made.text(3), made.text(20), 10 * i + 2, [folder, side, off][i % 7 ? 0 : 1])
+        ],
+        folder
+      )
+    }
+    await index.refresh(repo)
+    await setSessionDigests(off, false)
+    await setSessionDigests(off, true, Date.parse(at(400)))
+    const denied = (dir: string): boolean => dir === side
+    const queries = asked(12, 200)
+
+    configurePastWords({ ceiling: 0 })
+    const read = await answers(queries, denied)
+    configurePastWords({ piece: 4_000 })
+    await build()
+    expect(await answers(queries, denied)).toEqual(read)
+    expect(read.filter((a) => a.commands).length).toBeGreaterThan(100)
+  }, 300_000)
+
+  it('answers as reading does over a log with damaged bytes', async () => {
+    configurePastWords({ piece: 4_000 })
+    await invent(7, 60)
+    const file = await logFile()
+    const rows = (await fs.readFile(file)).toString('latin1').split('\n')
+    const damaged = rows.map((row, i) => {
+      if (!i || !row) return row
+      // A byte that starts a character of two, before the end of a line.
+      if (i % 3 === 0) return `${row}\xc3`
+      const middle = row.indexOf('"output":"') + 30
+      if (i % 5 === 0) return `${row.slice(0, middle)}\xc3\xff\x80\xe2${row.slice(middle + 4)}`
+      // A torn line.
+      if (i % 11 === 0) return row.slice(0, middle)
+      return row
+    })
+    await fs.writeFile(`${file}.tmp`, Buffer.from(damaged.join('\n'), 'latin1'), { mode: 0o600 })
+    await fs.rename(`${file}.tmp`, file)
+    const queries = asked(8, 300)
+
+    configurePastWords({ ceiling: 0 })
+    const read = await answers(queries)
+    configurePastWords({ piece: 4_000 })
+    await build()
+    expect(await answers(queries)).toEqual(read)
+    expect(read.filter((a) => a.commands).length).toBeGreaterThan(100)
+  }, 300_000)
+
+  it('grows back once there is room again', async () => {
+    await invent(3, 40)
+    configurePastWords({ piece: 4_000 })
+    await warm('walrus')
+    const whole = pastLogBytes()
+    const prompts = pastBytes() - whole
+    configurePastWords({ piece: 4_000, bytes: prompts + whole / 4, least: 0 })
+    await ask('walrus')
+    await pastBuilds()
+    expect(pastLogBytes()).toBeLessThanOrEqual(whole / 4)
+
+    configurePastWords({ piece: 4_000 })
+    await search('walrus')
+    await pastBuilds()
+    expect(pastLogBytes()).toBeGreaterThan(whole / 2)
+  })
 
   it('finds what was appended after it was built', async () => {
     await session(ran('echo first-walrus', 'walrus', 1))
@@ -652,5 +752,318 @@ describe('the word index', () => {
     expect(pastLogBytes()).toBeGreaterThan(0)
     expect(pastLogBytes()).toBeLessThanOrEqual(logs / 4)
     expect(pageCacheContents()[0].pages).toHaveLength(60)
+  })
+})
+
+// ---- Edges ----------------------------------------------------------------------
+
+const SHA = '9f2c4e1ab7d05c3e8a91f4b6c2d7e0a19f2c4e1a'
+
+const promptHeld = (): number => pastBytes() - pastLogBytes()
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+const search = (query: string, denied?: (folder: string) => boolean): Promise<PromptAnswer> =>
+  index.search(repo, query, { build: false, denied })
+
+async function logFile(): Promise<string> {
+  const dir = path.join(userData.dir, 'command-log')
+  const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+  return path.join(dir, name)
+}
+
+/** A second worktree of the repository. */
+function sideWorktree(): string {
+  const side = path.join(tmp, 'example-web-side')
+  git(repo, 'worktree', 'add', '-q', side)
+  return side
+}
+
+describe('past 512 K characters of prompts', () => {
+  it('gives a hit to its own prompt, also for a word over 32 bytes', async () => {
+    const pad = 'The yard and the sheds stay as they were. '.repeat(40)
+    for (let s = 0; s < 20; s++) {
+      await session(
+        Array.from({ length: 20 }, (_, t) => [
+          typed(`Question ${s}-${t}`, 100 * s + t),
+          said(`${s === 17 && t === 3 ? `zebra ${SHA} . ` : ''}${pad}`, 100 * s + t)
+        ]).flat()
+      )
+    }
+    await session(ran(`echo zebra ${SHA}`, 'walrus', 1))
+    await index.refresh(repo)
+    const found = async (query: string, also?: string[]): Promise<void> => {
+      const answer = await index.search(repo, query, { build: false, also })
+      expect(textsOf(answer)).toEqual(['Question 17-3'])
+      expect(answer.prompts![0].reply).toContain('zebra')
+      expect(commandsOf(answer)).toEqual([`echo zebra ${SHA}`])
+      expect(answer.promptIndex).toBeUndefined()
+    }
+    await found(`zebra ${SHA}`)
+    await found('zebra', [SHA])
+    configurePastWords({ ceiling: 0 })
+    await found('zebra')
+  }, 60_000)
+
+  it('keeps the commands when the search of the prompts fails', async () => {
+    await session([typed('Feed the walrus.', 1), ...ran('echo walrus', 'walrus', 1)])
+    await index.refresh(repo)
+    broken.prompts = true
+    try {
+      const answer = await search('walrus')
+      expect(commandsOf(answer)).toEqual(['echo walrus'])
+      expect(answer.prompts).toBeUndefined()
+      expect(answer.promptIndex).toBe('unavailable')
+    } finally {
+      broken.prompts = false
+    }
+  })
+})
+
+describe('what may not be seen', () => {
+  /** What the weights of these make of them changes as soon as hidden records are counted. */
+  const seen = [
+    ...ran('echo one', 'walrus', 1),
+    ...['two', 'three', 'four', 'five'].flatMap((n, i) => ran(`echo ${n}`, 'yard frost', 2 + i)),
+    ...Array.from({ length: 4 }, (_, i) => ran(`echo quiet ${i}`, 'nothing', 6 + i)).flat()
+  ]
+  const unseen = (side: string): Rec[] =>
+    [
+      ...Array.from({ length: 80 }, (_, i) => ran(`echo hid ${i}`, 'walrus', 100 + i, side)),
+      ...Array.from({ length: 320 }, (_, i) => ran(`echo mute ${i}`, 'nothing', 200 + i, side))
+    ].flat()
+
+  it.each([
+    ['blocked', false],
+    ['switched off', true]
+  ])('changes neither what answers nor its order: a %s folder', async (_how, off) => {
+    const side = sideWorktree()
+    await session(seen)
+    await index.refresh(repo)
+    const alone = commandsOf(await search('walrus yard frost'))
+    expect(alone).toEqual(['echo one', 'echo five', 'echo four'])
+
+    // In a session of the side folder, and run there by one of this folder.
+    await session(unseen(side).slice(0, 400), side)
+    await session(unseen(side).slice(400))
+    await index.refresh(repo)
+    if (off) await setSessionDigests(side, false)
+    const denied = off ? undefined : (dir: string): boolean => dir === side
+    expect(commandsOf(await search('walrus yard frost', denied))).toEqual(alone)
+    await pastBuilds()
+    expect(pastLogBytes()).toBeGreaterThan(0)
+    expect(commandsOf(await search('walrus yard frost', denied))).toEqual(alone)
+    // Judged at each query: allowed again, they answer.
+    if (off) await setSessionDigests(side, true, T0)
+    expect(commandsOf(await search('walrus yard frost'))).not.toEqual(alone)
+  })
+
+  it('hides what was run before the switch was turned back on, and no more', async () => {
+    const side = sideWorktree()
+    await session(
+      [...ran('echo early', 'walrus', 10, side), ...ran('echo late', 'walrus', 60, side)],
+      side
+    )
+    await index.refresh(repo)
+    await setSessionDigests(side, false)
+    await setSessionDigests(side, true, Date.parse(at(50)))
+    expect(commandsOf(await search('walrus'))).toEqual(['echo late'])
+    await pastBuilds()
+    expect(commandsOf(await search('walrus'))).toEqual(['echo late'])
+  })
+})
+
+describe('what was erased leaves the memory', () => {
+  const pad = 'the yard and the sheds '.repeat(60)
+
+  async function two(): Promise<PromptSession> {
+    const gone = await session([
+      typed('Feed the gone-walrus.', 1),
+      said(`${pad} gone-walrus`, 1),
+      ...ran('echo gone-walrus', 'walrus', 1)
+    ])
+    await session([typed('Feed the here-walrus.', 2), said('walrus', 2)])
+    await index.refresh(repo)
+    await warm('walrus')
+    return gone
+  }
+
+  async function forget(gone: PromptSession): Promise<void> {
+    await fs.rm(gone.transcriptPath)
+    sessions = sessions.filter((s) => s !== gone)
+    await index.refresh(repo)
+    await index.forget(repo)
+  }
+
+  it('after a query with a word over 32 bytes', async () => {
+    const gone = await two()
+    const before = promptHeld()
+    await forget(gone)
+    await search(`walrus ${SHA}`)
+    expect(promptHeld()).toBeLessThan(before)
+  })
+
+  it('at once when the log is written anew', async () => {
+    const gone = await two()
+    await forget(gone)
+    expect(pastLogBytes()).toBe(0)
+  })
+
+  it('after the command log is gone', async () => {
+    await two()
+    await fs.rename(await logFile(), path.join(tmp, 'moved.jsonl'))
+    await search('walrus')
+    await pastBuilds()
+    expect(pastLogBytes()).toBe(0)
+  })
+
+  it('after the kept prompts are gone', async () => {
+    await two()
+    const [name] = (await fs.readdir(indexDir())).filter((n) => n.endsWith('.kept.jsonl'))
+    await fs.rm(path.join(indexDir(), name))
+    await search('walrus')
+    expect(promptHeld()).toBe(0)
+  })
+
+  it('of a session that is no longer asked', async () => {
+    const side = sideWorktree()
+    await session([typed('Feed the walrus.', 1), said(pad, 1)])
+    await session([typed('Feed the side walrus.', 2), said(pad, 2)], side)
+    await index.refresh(repo)
+    await warm('walrus')
+    const both = promptHeld()
+    await search('walrus', (dir) => dir === side)
+    expect(promptHeld()).toBeLessThan(both)
+  })
+
+  it('when idle: the log', async () => {
+    configurePastWords({ idleMs: 500 })
+    await session(ran('echo walrus', 'walrus', 1))
+    await index.refresh(repo)
+    await warm('walrus')
+    await sleep(1_500)
+    expect(pastLogBytes()).toBe(0)
+  })
+
+  it('when idle: each repository by itself', async () => {
+    configurePastWords({ idleMs: 500 })
+    const ask = async (checkout: string): Promise<void> => {
+      const words = promptWords(checkout)
+      await words.pieces(
+        'session',
+        [{ text: 'walrus' }],
+        (p) => `${p.text}\n`,
+        async () => {}
+      )
+      words.done()
+    }
+    await ask('/work/other')
+    const one = promptHeld()
+    await ask('/work/asked-once')
+    for (let i = 0; i < 12; i++) {
+      await sleep(100)
+      await ask('/work/other')
+    }
+    expect(promptHeld()).toBe(one)
+  })
+
+  it('leaves out a prompt forgotten while the query runs', async () => {
+    let during: (() => Promise<void>) | null = null
+    index = newIndex({
+      pause: async () => {
+        const work = during
+        during = null
+        await work?.()
+      }
+    })
+    const gone = await session([typed('Feed the gone-walrus.', 1)])
+    await session([typed('Feed the here-walrus.', 2)])
+    await index.refresh(repo)
+    const other = newIndex()
+    during = async () => {
+      await fs.rm(gone.transcriptPath)
+      sessions = sessions.filter((s) => s !== gone)
+      await other.refresh(repo)
+      await other.forget(repo)
+    }
+    const answer = await search('walrus')
+    expect(during).toBeNull()
+    expect(textsOf(answer)).toEqual(['Feed the here-walrus.'])
+  })
+
+  it('never returns an erased command, at whatever moment the log is written anew', async () => {
+    let calls = 0
+    let at_ = 0
+    let during: (() => Promise<void>) | null = null
+    index = newIndex({
+      pause: async () => {
+        if (++calls !== at_) return
+        const work = during
+        during = null
+        await work?.()
+      }
+    })
+    await session([typed('Feed the walrus.', 1), ...ran('echo gone-walrus', 'walrus', 1)])
+    await index.refresh(repo)
+    const file = await logFile()
+    const whole = await fs.readFile(file)
+    let rewritten = 0
+    for (let moment = 1; moment <= 12; moment++) {
+      await fs.writeFile(file, whole)
+      await warm('walrus')
+      during = async () => {
+        rewritten++
+        const head = whole.subarray(0, whole.indexOf(10) + 1)
+        await fs.writeFile(`${file}.tmp`, head, { mode: 0o600 })
+        await fs.rename(`${file}.tmp`, file)
+      }
+      calls = 0
+      at_ = moment
+      const answer = await search('walrus')
+      if (!during) expect(answer.commands).toBeUndefined()
+    }
+    expect(rewritten).toBeGreaterThan(2)
+  })
+})
+
+describe('the reply that is quoted', () => {
+  it('is the newest one that holds a word of the query', async () => {
+    const asked = 'How many retries does the printer get?'
+    await session([typed(asked, 1), said('The printer gets 2 retries.', 1)])
+    const later = await session([typed(asked, 5), said('The printer now gets 9 retries.', 5)])
+    const answer = await ask('printer retries')
+    expect(answer.prompts).toHaveLength(1)
+    expect(answer.prompts![0].reply).toContain('9 retries')
+    expect(answer.prompts![0].sessionId).toBe(later.sessionId)
+  })
+
+  it('is the older one when the newer holds no word of the query', async () => {
+    const asked = 'How long does the label wait?'
+    const first = await session([typed(asked, 1), said('It waits for the spooler 2 s.', 1)])
+    await session([typed(asked, 5), said('Nine.', 5)])
+    const answer = await ask('label spooler')
+    expect(answer.prompts![0].reply).toContain('spooler')
+    expect(answer.prompts![0].sessionId).toBe(first.sessionId)
+  })
+
+  it('is masked as it is quoted, whatever was kept', () => {
+    const key = ['sk', 'ant', 'api03', 'B'.repeat(40)].join('-')
+    const hit = quotePrompt(
+      {
+        session: { sessionId: 's', prompts: [] } as unknown as IndexedSession,
+        prompt: { at: at(1), text: 'Feed it.', reply: `The walrus key is ${key} today.` },
+        line: 0
+      },
+      'walrus'
+    )
+    expect(hit.reply).toContain('walrus')
+    expect(findSecret(hit.reply!)).toBeNull()
+  })
+
+  it('is found again when the reply changes under the same prompt', async () => {
+    const s = await session([typed('Feed it.', 1), said('With fish.', 1)])
+    await index.refresh(repo)
+    await warm('fish')
+    await fs.writeFile(s.transcriptPath, lines([typed('Feed it.', 1), said('With squid.', 1)]))
+    await index.refresh(repo)
+    expect(textsOf(await search('squid'))).toEqual(['Feed it.'])
   })
 })
