@@ -496,7 +496,7 @@ export interface DigestRenderInput {
   /** The page is marked so no consolidation sends it (capture gaps S-5). */
   localOnly?: true
   /** The paths the project leaves out, which its file list never names (capture gaps S-7). */
-  ignore?: Pick<CaptureIgnore, 'file'>
+  ignore?: Pick<CaptureIgnore, 'file' | 'broken'>
 }
 
 /**
@@ -576,6 +576,8 @@ function evidenceContent(input: DigestRenderInput): string {
       ...commitEvidenceLines(repo?.commits ?? [], repo?.fileStats ?? [], repo?.dirtyCount ?? 0)
     )
   }
+  // A list nobody can apply is said where the files would stand.
+  if (input.ignore?.broken) lines.push('', input.ignore.broken)
   const others = input.otherCommits ?? 0
   if (others > 0) {
     const noun = others === 1 ? 'commit' : 'commits'
