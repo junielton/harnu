@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,8 +13,14 @@ import {
 } from '../src/main/gc/gc-orphan-digest'
 import { orphanTranscriptId, type OrphanTranscriptItem } from '../src/main/gc/gc-orphan-transcripts'
 import { slugOfPath } from '../src/main/gc/gc-transcripts'
-import { createDigestEngine, type DigestEngine } from '../src/main/mcp/digest-engine'
 import {
+  createDigestEngine,
+  type DigestEngine,
+  type DigestEngineDeps
+} from '../src/main/mcp/digest-engine'
+import {
+  findBriefEntry,
+  branchTip,
   commitFileStats,
   gatherGitEvidence,
   hasSessionDigest,
@@ -37,6 +44,12 @@ import { realTmpdir } from './helpers/tmp'
 const REPLAY = atMinute(2 * 24 * 60)
 const id = (id8: string): string => `${id8}-0000-4000-8000-000000000000`
 
+// Every read of a transcript goes through this one function: counted, never changed.
+vi.mock('../src/main/mcp/digest-io', async (original) => {
+  const real = await original<typeof import('../src/main/mcp/digest-io')>()
+  return { ...real, readTranscriptFacts: vi.fn(real.readTranscriptFacts) }
+})
+
 let tmp: string
 let fx: MemoryU1Home
 
@@ -59,7 +72,7 @@ afterAll(async () => {
 /** The real engine over the fixture, writing through the real memory store. */
 const hotCalls: string[] = []
 
-function engineOver(): DigestEngine {
+function engineOver(over: Partial<DigestEngineDeps> = {}): DigestEngine {
   return createDigestEngine({
     resolveSession: async () => null,
     readFacts: readTranscriptFacts,
@@ -85,7 +98,8 @@ function engineOver(): DigestEngine {
     setTimer: () => {
       throw new Error('no timer')
     },
-    clearTimer: () => undefined
+    clearTimer: () => undefined,
+    ...over
   })
 }
 
@@ -442,6 +456,86 @@ describe('digestOrphans', () => {
     const [out] = await digestOrphans([goneItem()], deps)
     expect(calls).toEqual([])
     expect(out!.digest).toEqual({ done: 0, total: 2, home: null })
+  })
+})
+
+describe('a scan that finds nothing new', () => {
+  it('opens no transcript that did not change, and reads again one that grew', async () => {
+    const root = join(tmp, 'scan-projects')
+    await fs.mkdir(join(root, 'short'), { recursive: true })
+    const git = (...args: string[]): void =>
+      void execFileSync('git', ['-C', fx.repo, ...args], { stdio: 'ignore' })
+    git('branch', 'scan-branch')
+    const sid = (n: number): string => `c000000${n}-0000-4000-8000-000000000000`
+    const path = (n: number): string => join(root, 'short', `${sid(n)}.jsonl`)
+    const at = new Date('2026-11-20T10:00:00.000Z')
+    const write = async (n: number, lines: object[]): Promise<void> => {
+      const base = { sessionId: sid(n), cwd: fx.gone, gitBranch: 'scan-branch' }
+      const text = lines.map((l, i) =>
+        JSON.stringify({ ...base, uuid: `${n}-${i}`, timestamp: at.toISOString(), ...l })
+      )
+      await fs.writeFile(path(n), text.join('\n') + '\n')
+      // The same time throughout: only the size says that a file grew.
+      await fs.utimes(path(n), at, at)
+    }
+    const asked = (more: object = {}): object => ({
+      type: 'user',
+      message: { role: 'user', content: 'Where is the limit set?' },
+      ...more
+    })
+    const said = (text: string): object => ({
+      type: 'assistant',
+      message: { id: text, content: [{ type: 'text', text }] }
+    })
+    const ran = [
+      {
+        type: 'assistant',
+        message: {
+          id: 'g',
+          content: [
+            { type: 'tool_use', id: 'g1', name: 'Bash', input: { command: 'git commit -m x' } }
+          ]
+        }
+      },
+      {
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'g1' }] }
+      }
+    ]
+    const first = [asked(), said('In the config.')]
+    await write(1, first)
+    // A program's prompt and a git call that committed nothing: worth no page.
+    await write(2, [asked({ turnOrigin: 'scheduled' }), ...ran, said('Nothing to commit.')])
+    await write(3, [asked(), ...ran, said('Nothing to commit.')])
+
+    const engine = engineOver({ subagentTranscripts: async () => [] })
+    const deps: OrphanDigestDeps = {
+      ...realDeps(engine),
+      sessionsOf: fsOrphanSessions(root),
+      heldBrief: (home, id) => findBriefEntry(memoryDirFor(home), id),
+      worth: (a) => engine.orphanWorth(a),
+      tip: branchTip
+    }
+    const item = { ...goneItem(), id: orphanTranscriptId('short'), slug: 'short' }
+    const reads = async (): Promise<{ done: number; total: number; opened: string[] }> => {
+      vi.mocked(readTranscriptFacts).mockClear()
+      const [out] = await digestOrphans([item], deps)
+      const opened = vi.mocked(readTranscriptFacts).mock.calls.map((c) => c[0])
+      return { ...out!.digest!, opened: [...new Set(opened)].sort() }
+    }
+
+    expect(await reads()).toMatchObject({ done: 2, total: 2 })
+    expect(await reads()).toMatchObject({ done: 2, total: 2, opened: [] })
+
+    await write(1, [...first, said('It moved to limits.ts.')])
+    expect(await reads()).toMatchObject({ done: 2, total: 2, opened: [path(1)] })
+
+    // The commits are still asked after: without its branch a git call stands for one.
+    git('branch', '-D', 'scan-branch')
+    const gone = await reads()
+    expect(gone).toMatchObject({ done: 3, total: 3 })
+    expect(gone.opened).toEqual([path(2), path(3)])
+    engine.close()
   })
 })
 
