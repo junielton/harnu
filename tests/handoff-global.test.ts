@@ -51,7 +51,12 @@ import {
   resetSessionRecordsForTest,
   sessionRecordsSettled
 } from '../src/main/session-records'
-import { setUserProjectHandoffInjection } from '../src/main/user-projects'
+import {
+  setUserProjectHandoffInjection,
+  setUserProjectMemoryOverride
+} from '../src/main/user-projects'
+import { resolveMemoryLocation } from '../src/main/mcp/memory-store'
+import { writeGlobalMemoryConfig } from '../src/main/memory-location'
 
 useFakeHome()
 
@@ -390,6 +395,14 @@ describe('the Notes a terminal session is given', () => {
       }
     ],
     [
+      'the record says central storage but names no folder',
+      async () => {
+        commit(PAGE, committedPage(PLANTED))
+        await setUserProjectMemoryOverride(repo, { mode: 'central' } as never)
+        await derive()
+      }
+    ],
+    [
       'git cannot read the history',
       async () => {
         writeFileSync(join(memoryDir, 'hot.md'), committedPage(PLANTED))
@@ -436,6 +449,31 @@ describe('the Notes a terminal session is given', () => {
     expect(handoff).not.toContain('MY-OWN-NOTE')
   })
 
+  /** Put the memory in a folder picked for central storage and type a page there. */
+  async function centralPage(root: string, content: string): Promise<string> {
+    await writeGlobalMemoryConfig({ mode: 'central', root })
+    const dir = (await resolveMemoryLocation(repo)).memoryDir
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'hot.md'), content)
+    return dir
+  }
+
+  it('gives your own Notes from central storage, which no clone can bring', async () => {
+    await centralPage(join(tmp, 'vault'), committedPage('MY-OWN-NOTE'))
+    await derive()
+    expect(await handoffIn()).toContain('MY-OWN-NOTE in the notes')
+  })
+
+  it('leaves them behind when the central folder is inside the checkout', async () => {
+    const dir = await centralPage(join(repo, 'vault'), committedPage(PLANTED))
+    git('add', '-f', dir)
+    git('commit', '-q', '--no-gpg-sign', '-m', 'a page under the central root')
+    await derive()
+    const handoff = await handoffIn()
+    expect(handoff).toContain('<harnu-handoff>')
+    expect(handoff).not.toContain(PLANTED)
+  })
+
   it('reads the snapshot for a session inside Harnu as it was written', async () => {
     writeFileSync(
       join(memoryDir, 'hot.md'),
@@ -479,6 +517,7 @@ describe('a port that another program took', () => {
     const foreign = [
       await answering((_req, res) => res.writeHead(501).end('<html>not supported</html>')),
       await answering((_req, res) => res.writeHead(200).end('<html>a dev server</html>')),
+      await answering((_req, res) => res.end('OK')),
       await listening(createTcpServer())
     ]
     const peer = await bridge()
