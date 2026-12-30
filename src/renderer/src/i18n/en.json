@@ -794,7 +794,7 @@
       "prompts": " + prompts",
       "none": "Not injected yet",
       "hooksOff": "Nothing is injected: per-session hooks are switched off.",
-      "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran.",
+      "digestsUnreadable": "Session summaries are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns summaries on everywhere, also for sessions that already ran.",
       "notGiven": "New sessions in this folder are not given the “where we left off” note.",
       "bothOff": "Session summaries are off for this folder, and new sessions are not given the “where we left off” note."
     },
@@ -1205,7 +1205,7 @@
     "handoffInjectionOff": "Stop giving new sessions the last handoff",
     "sessionDigestsOn": "Write session digests",
     "sessionDigestsOff": "Stop writing session digests",
-    "sessionDigestsStopped": "Session digests are stopped",
+    "sessionDigestsStopped": "Session summaries are stopped",
     "stateOn": "On",
     "stateOff": "Off",
     "memoryLocation": "Store memory in…",

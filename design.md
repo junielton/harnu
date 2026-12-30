@@ -6716,10 +6716,10 @@ switch that could not be flipped says "Couldn't turn it on. Try again." in place
 `memoryPane.turnOn`, `memoryPane.turnOnFailed`.
 
 While the switch file cannot be read, capture is stopped for every folder, and the line says so instead: **"Session
-digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on
+summaries are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns summaries on
 everywhere, also for sessions that already ran."** This line **wraps**, is `--warning`, and has no button, because
 it holds what to do. A folder with no memory yet shows the same sentence under the empty state's body. A click on the
-folder menu's digest item then raises a sticky `warning` toast, **"Session digests are stopped"**, with the same
+folder menu's digest item then raises a sticky `warning` toast, **"Session summaries are stopped"**, with the same
 sentence, and the item shows no **On** / **Off**. Keys: `memoryPane.injection.digestsUnreadable`,
 `folderMenu.sessionDigestsStopped`.
 
