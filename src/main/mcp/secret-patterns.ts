@@ -395,7 +395,7 @@ const LOOKBACK = 200
 /** No name in reach says secret without one of these: asked first, so most text costs nothing. */
 const SECRET_HINT = /pass|pwd|secret|token|key|auth|credential|senha/i
 /** Words a developer writes where the real value comes from somewhere else. */
-const STAND_IN =
+export const STAND_IN =
   /^(?:test|testing|dev|development|local|localhost|example|sample|demo|dummy|fake|default|none|empty|root|admin|guest|placeholder|change[-_]?me|changeit)$/i
 /** A URL or a path. A password in a URL is the URL rule's. */
 const ADDRESS = /^(?:[a-z][\w+.-]{0,20}:\/\/|\.{0,2}\/|~\/)/i

@@ -20,6 +20,7 @@ import {
   PLAIN_MAX,
   redactionMarker,
   redactSecrets,
+  STAND_IN,
   stripControlChars,
   trimMarks
 } from './secret-patterns'
@@ -542,6 +543,8 @@ const placed = PLACES.map(
         re.lastIndex = Math.max(end, re.lastIndex)
         const value = text.slice(start, end)
         if (!value || isMask(value) || (envKey && !KEY_VALUE.test(value))) continue
+        // A getter's second argument is a written default, where a stand-in word stays.
+        if (/^(?:get)?env|^environ/.test(m[0]) && STAND_IN.test(value)) continue
         const how = { separator: '=', quoted: !!quote, env: true, name: name ?? '' }
         if (cannotBeSecret(text, start, end, how)) continue
         yield [start, end]
