@@ -14,7 +14,13 @@ import { elideLine } from '../src/main/mcp/memory-core'
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { searchPrompts } from '../src/main/mcp/prompt-index-core'
 import { MEMORY_QUERY_PAGE_MATCHES } from '../src/main/mcp/memory-rank-core'
-import { cutPage, keptBytes, pageText, wordSearch } from '../src/main/mcp/memory-words-core'
+import {
+  cutPage,
+  keptBytes,
+  pageText,
+  wordSearch,
+  type Looked
+} from '../src/main/mcp/memory-words-core'
 // @ts-expect-error - a script of plain JavaScript, shared with the recorder
 import { answersOf, makeSet, pagesOf } from './fixtures/memory-search/golden/set.mjs'
 import { realTmpdir } from './helpers/tmp'
@@ -418,4 +424,28 @@ describe('queries far longer than typed', () => {
     },
     90_000
   )
+})
+
+describe('what one page was asked is looked up once', () => {
+  it('shares the lookups among the searches that read the page, and changes no answer', async () => {
+    const kept = cutPage(
+      '# Title\n\nalpha beta src/main/pty.ts here.\n\nbeta beta gamma, keepPages there.\n'
+    )
+    const queries = ['alpha beta', 'beta gamma keepPages', 'src/main/pty.ts alpha']
+    const answerOf = async (query: string, seen?: Looked): Promise<unknown> => {
+      const search = wordSearch(query)
+      search.readKept('p', kept, undefined, seen)
+      return search.found(
+        () => ({ title: 'Title', headings: [1] }),
+        async () => {}
+      )
+    }
+    const seen: Looked = new Map()
+    for (const query of queries) {
+      expect(await answerOf(query, seen), query).toEqual(await answerOf(query))
+    }
+    const words = [...seen.keys()]
+    expect(words).toEqual(expect.arrayContaining(['alpha', 'beta', 'gamma']))
+    expect(words.filter((word) => word === 'beta')).toHaveLength(1)
+  })
 })
