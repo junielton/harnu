@@ -84,7 +84,7 @@ async function writePage(
   name: string,
   title: string,
   body = 'Retry the call once, then report it.',
-  extra: { retracted?: string } = {}
+  extra: { retracted?: string; expires?: string } = {}
 ): Promise<string> {
   const kind = name.split('-')[0] as TypedPageKind
   const content = renderTypedPage(
@@ -222,6 +222,34 @@ describe('proposing a page', () => {
     expect(await inRoot('gotchas')).toEqual([])
     const after = await snapshot(repo.memoryDir)
     for (const [rel, content] of Object.entries(before)) expect(after[rel]).toBe(content)
+  })
+
+  it('refuses a page with an end date, at propose and again at accept', async () => {
+    const refusal = {
+      ok: false,
+      error: 'PROMOTE_NOT_PROMOTABLE',
+      detail: expect.stringMatching(/end date.*take.*off.*this project/s)
+    }
+    // Past its date or not: global memory has no way to end a rule.
+    for (const [name, expires] of [
+      ['rule-ended', '2026-12-01'],
+      ['rule-ends', '2027-03-12']
+    ]) {
+      const page = await writePage(repo, name, `Lesson ${name}`, 'Until then.', { expires })
+      expect(await propose(repo, page), name).toMatchObject(refusal)
+    }
+    expect(await inRoot('pending')).toEqual([])
+
+    // Given the date after it was proposed: Accept reads the source page again.
+    const page = await writePage(repo, 'rule-retry', 'Retry once')
+    const id = await proposed(repo, page)
+    await writePage(repo, 'rule-retry', 'Retry once', undefined, { expires: '2027-03-12' })
+    expect(await accept(id)).toMatchObject(refusal)
+    expect(await inRoot('rules')).toEqual([])
+    expect(await inRoot('pending')).toEqual([`${id}.md`])
+
+    await writePage(repo, 'rule-retry', 'Retry once')
+    expect((await accept(id)).ok).toBe(true)
   })
 
   it('refuses a page that names its repository, saying the kind and never the text', async () => {
