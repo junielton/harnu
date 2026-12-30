@@ -12,7 +12,8 @@ import { setActivePinia, createPinia } from 'pinia'
  */
 async function mountSidebar(platform: string) {
   vi.resetModules()
-  vi.stubGlobal('navigator', { platform })
+  // The sidebar reaches the terminal library, which reads the user agent as it loads.
+  vi.stubGlobal('navigator', { platform, userAgent: '' })
   localStorage.clear()
 
   const { mount } = await import('@vue/test-utils')
