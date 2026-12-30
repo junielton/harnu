@@ -331,6 +331,21 @@ function isStale(leftOut: LeftOutFile[], file: string, { mode }: Entry): boolean
   })
 }
 
+/** The pages a history with no past would not hold, because they cannot be read now. */
+export async function unreadablePages(memoryDir: string): Promise<number> {
+  const { leftOut } = await readState(historyDirFor(memoryDir))
+  const unread = leftOut.filter((f) => f.why === 'unreadable')
+  if (unread.length === 0) return 0
+  // What history has of them is left behind, and what it never had does not come in.
+  const kept = [...(await entriesAt(memoryDir, 'HEAD'))]
+    .filter(([file, entry]) => isStale(unread, file, entry))
+    .map(([file]) => file)
+  const never = unread.filter(
+    ({ path: at }) => !kept.some((file) => file === at || file.startsWith(`${at}/`))
+  )
+  return kept.length + never.length
+}
+
 /** A history at `next` with what the folder holds now, as the last snapshot took it, and no past. */
 async function build(dir: string, next: string, state: State): Promise<void> {
   const gitDir = historyDirFor(dir)
