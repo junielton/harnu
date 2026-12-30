@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import type { HookTaskEvent } from '../detect/task-state-hub'
 import { pickTitle, type deriveTranscriptTruth } from '../transcript-truth'
 import { formatMemoryDate } from './memory-core'
+import { MemoryNotFollowedError } from './memory-folder-link'
 import {
   DIGEST_GATE,
   digestSlug,
@@ -328,7 +329,10 @@ export function createDigestEngine(
         ? deps.writeDigest(folder, page, entry, id, imported)
         : deps.writeDigest(folder, page, entry, id))
     } catch (err) {
-      notifyFailure(folder, err instanceof Error ? err.message : String(err))
+      // A closed memory is told once for the project, never once a session.
+      if (!(err instanceof MemoryNotFollowedError)) {
+        notifyFailure(folder, err instanceof Error ? err.message : String(err))
+      }
       throw err
     }
     if (res.ok) return 'written'
@@ -934,7 +938,13 @@ export function createDigestEngine(
               notifyFailure(s.folder, err instanceof Error ? err.message : String(err))
               throw err
             }
-            return (await deps.hasDigest?.(s.folder, s.sessionId)) === true
+            try {
+              return (await deps.hasDigest?.(s.folder, s.sessionId)) === true
+            } catch (err) {
+              // One closed memory is left for a later pass, and the pass goes on.
+              if (err instanceof MemoryNotFollowedError) return true
+              throw err
+            }
           },
           userTurns: async (s) => (await factsOf(s)).userTurns,
           short: async (s) => {

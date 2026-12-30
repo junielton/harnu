@@ -39,6 +39,7 @@ import { localDate } from './mcp/memory-entries'
 import { buildGlobalHandoffBlock, GLOBAL_BLOCK_JOINER } from './mcp/memory-global-core'
 import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
+import { MemoryNotFollowedError } from './mcp/memory-folder-link'
 import { sanitizeQuoted } from './mcp/secret-patterns'
 import {
   flagsForRead,
@@ -414,7 +415,12 @@ async function handoffFor(
   memoryDir: string
   page: Pick<InjectionRecord, 'branch' | 'snapshot' | 'promptChars'>
 } | null> {
-  const loc = await deps.locate(cwd)
+  // A closed memory gives a session nothing of the project, and the session still starts.
+  const loc = await deps.locate(cwd).catch((err: unknown) => {
+    if (err instanceof MemoryNotFollowedError) return null
+    throw err
+  })
+  if (!loc) return null
   const writing = local ? undefined : deps.pendingWrite(loc.memoryDir)
   if (writing) await within(writing, Math.max(0, asked + PENDING_UNTIL_MS - Date.now()), undefined)
 

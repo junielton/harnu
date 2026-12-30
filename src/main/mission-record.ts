@@ -40,7 +40,15 @@ export async function recordMemoryDrafts(
   const result: RecordResult = { written: [], failed: [] }
   const picked = (drafts ?? []).filter((d) => ticked.has(d.id))
   if (picked.length === 0) return result
-  const { memoryDir, branch, mode, checkout } = await resolveMemoryLocation(root)
+  let location: Awaited<ReturnType<typeof resolveMemoryLocation>>
+  try {
+    location = await resolveMemoryLocation(root)
+  } catch (err) {
+    // The end door goes on: the drafts stay on the closed mission's record.
+    for (const d of picked) result.failed.push({ id: d.id, error: (err as Error).message })
+    return result
+  }
+  const { memoryDir, branch, mode, checkout } = location
   for (const d of picked) {
     try {
       const res = await appendMemoryEntry({
