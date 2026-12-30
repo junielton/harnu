@@ -38,6 +38,8 @@ export const ALLOWED_PATHS = [
   /^tests\/memory-global-rules\.test\.ts$/,
   // Asserts the pt-BR name of the review bucket (D2): a locale fixture.
   /^tests\/cleanup-gc-i18n\.test\.ts$/,
+  // The pt-BR words of the Memory chapter: tab names and the on/off pair (memory chapter 6, F-S-1).
+  /^tests\/memory-chapter-copy-pt\.test\.ts$/,
   /^tests\/branch-slug\.test\.ts$/,
   /^tests\/claude-watcher\.test\.ts$/,
   /^tests\/pr-stack-format\.test\.ts$/,
