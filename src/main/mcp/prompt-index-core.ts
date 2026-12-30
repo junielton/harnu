@@ -18,7 +18,7 @@ import {
   ranking,
   unionOf
 } from './command-search-core'
-import { canLookUp, lookUp, pieceBytes, type Piece } from './past-words-core'
+import { canLookUp, lookUp, type Piece } from './past-words-core'
 import { cutText, NOT_A_TURN } from './digest-transcript'
 import { compareFound } from './memory-rank-core'
 import {
@@ -545,13 +545,14 @@ export interface PromptWords {
   /** Whether there is room to hold them. */
   fit(): boolean
   /** The pieces of one session's prompts, in order, one line a prompt as `lineOf` gives it. */
-  pieces<T extends object>(
+  pieces<T extends { text: string; reply?: string }>(
+    session: string,
     prompts: readonly T[],
     lineOf: (prompt: T) => string,
     pause: () => Promise<unknown>
   ): Promise<readonly Piece[]>
-  /** What the pieces of the prompts just asked take. */
-  hold(bytes: number): void
+  /** Every session of this search has been asked. */
+  done(): void
 }
 
 /**
@@ -601,7 +602,6 @@ export async function rankPrompts(
     await pause()
   }
   let looked = 0
-  let kept = 0
   for (const session of sessions) {
     let record = records.length
     for (const prompt of session.prompts) records.push({ session, prompt })
@@ -615,8 +615,7 @@ export async function rankPrompts(
       }
       continue
     }
-    for (const piece of await index!.pieces(session.prompts, lineOf, pause)) {
-      kept += pieceBytes(piece)
+    for (const piece of await index!.pieces(session.path, session.prompts, lineOf, pause)) {
       const held = new Uint32Array(piece.lines * width)
       lookUp(piece, needles, held, width)
       for (let line = 0; line < piece.lines; line++, record++) {
@@ -632,7 +631,7 @@ export async function rankPrompts(
     }
   }
   if (lines.length) await search()
-  if (look) index!.hold(kept)
+  if (look) index!.done()
 
   interface Group {
     holders: FoundPrompt[]
