@@ -56,7 +56,9 @@ function refused(t: Translate, kind: BackupKind, answer: Refused): string[] {
     save: {
       'inside-memory': () => [b('saveFailed'), b('saveInside')],
       'disk-full': () => [b('saveFailed'), b('saveFull')],
-      'save-failed': () => [b('saveFailed'), b('saveElsewhere')]
+      'save-failed': () => [b('saveFailed'), b('saveElsewhere')],
+      'too-big': () => [b('saveTooBig')],
+      'history-too-big': () => [b('saveHistoryTooBig')]
     },
     load: {
       'not-backup': () => [b('badFile'), b('badFileNext')],
@@ -103,8 +105,14 @@ export function backupSaid(
   const result = answer as BackupAnswer
   if (!result.ok) {
     if (result.why === 'confirm') return null
-    // Pressing the same again cannot change either of these.
-    const retry = !FINAL.includes(result.why) && !['held', 'other-format'].includes(result.why)
+    // Pressing the same again cannot change any of these.
+    const same = [
+      'held',
+      'other-format',
+      'history-too-big',
+      ...(kind === 'save' ? ['too-big'] : [])
+    ]
+    const retry = !FINAL.includes(result.why) && !same.includes(result.why)
     return failure(refused(t, kind, result), retry)
   }
   const done = (lines: string[]): Said => ({ ...NONE, failed: false, lines })

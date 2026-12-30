@@ -365,6 +365,23 @@ describe('the foot of the history', () => {
   })
 
   it.each([
+    [
+      'too-big',
+      'No backup was saved: this memory is too big to restore, so copy its folder to keep it.'
+    ],
+    [
+      'history-too-big',
+      'No backup was saved: the earlier versions make it over 1 GB, and Clear history removes them.'
+    ]
+  ])('says in one sentence why a backup too big to load was not saved: %s', async (why, words) => {
+    api.memoryBackupSave.mockResolvedValue({ ok: false, why })
+    await history()
+    await press(act('save'))
+    expect(said()).toContain(words.replace('’', "'"))
+    expect(q('[data-testid="memory-restore-said"] [data-act="try-again"]')).toBeNull()
+  })
+
+  it.each([
     ['inside-memory', 'inside the memory'],
     ['disk-full', 'The disk is full'],
     ['save-failed', 'choose another place'],
