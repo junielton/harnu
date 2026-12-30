@@ -445,6 +445,11 @@ Where M starts is declared too (`liveness.countsFrom`, added in T545 E5): `launc
 its first prompt is on the command line, so an idle session nobody has prompted never shows "no signal". The clock
 stays in Harnu's signal monitor for every adapter; only its start moves.
 
+Codex's M is a formality today. Its adapter tells `session.started` only once Codex has answered, together with the
+thread's state, so the clock starts and stops at once. A Codex that hangs at its start ends in a launch error after the
+adapter's own time limits (10 s for the server, 30 s for a request), not in "no signal". M would show only for an
+answer whose state Harnu does not know.
+
 The rule for setting M: three times the measured cold-start p99 on the reference fleet (P8), rounded up to 5 s,
 floor 5 s, ceiling 60 s. The ceiling keeps "no signal" visible before `create_session`'s own deadline. Until C5
 measures Claude, its 30 s is a judgement, not a measurement.

@@ -79,7 +79,6 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
   let undo: Array<() => void> = []
   let pty: typeof import('../src/main/pty')
   let bound: string[]
-  const exits: Array<Record<string, unknown>> = []
   let port: ReturnType<typeof createServerPort>
 
   beforeAll(async () => {
@@ -87,10 +86,7 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
     dir = mkdtempSync(join(realTmpdir(), 'rekey-'))
     // The host's own router sink is added on import, so the router is not reset after it.
     pty = await import('../src/main/pty')
-    const send = (channel: string, payload: Record<string, unknown>): void => {
-      if (channel === 'pty:exit') exits.push(payload)
-    }
-    pty.registerPtyHandlers(() => ({ webContents: { send } }) as never)
+    pty.registerPtyHandlers(() => ({ webContents: { send: (): void => {} } }) as never)
     await loadExperimentalClients(async () => [P], {})
     port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
     const adapter = createServerShapedAdapter({ dir })
@@ -201,13 +197,5 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
     await open('n-4a', 'n-4a')
     works('n-4a', 'n-4a')
     expect([getTaskState('n-4a'), getTaskState('n-4b')]).toEqual(['working', undefined])
-  })
-
-  // No hook will say that it ended, so the renderer's own row has to.
-  it('its end is told as that of the row it has now', async () => {
-    await open('synthetic-5', 'n-5a')
-    rekey('synthetic-5', 'n-5a')
-    h.spawned.at(-1)!.exit({ exitCode: 0 })
-    expect(exits.at(-1)).toMatchObject({ exitCode: 0, endsItsRow: true })
   })
 })

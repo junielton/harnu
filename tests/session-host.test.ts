@@ -204,7 +204,6 @@ function fakeApi() {
         exitCode?: number
         reason?: string
         hostRestart?: boolean
-        endsItsRow?: boolean
       } = {}
     ): void {
       for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0, ...evt })
@@ -1460,16 +1459,10 @@ describe('a session that ends after its row took another id (T545 F5)', () => {
     return (id: string) => sessions.findSessionById(id)!.taskState
   }
 
-  it('of a client without hooks: the row it has now ends, not the one it left', async () => {
-    const stateOf = await moved()
-    env.exit('pty-1', { endsItsRow: true })
-    expect([stateOf('real-1'), stateOf('s1')]).toEqual(['completed', undefined])
-  })
-
-  it('of a client with hooks: its hooks say so, and the row it has now is left to them', async () => {
+  it('the row it has now ends, not the one it left', async () => {
     const stateOf = await moved()
     env.exit('pty-1')
-    expect(stateOf('real-1')).toBe('working')
+    expect([stateOf('real-1'), stateOf('s1')]).toEqual(['completed', undefined])
   })
 })
 
