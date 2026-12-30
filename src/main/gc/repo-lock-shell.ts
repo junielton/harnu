@@ -133,7 +133,12 @@ export async function withLockFile<T>(
         await fh.close()
       }
       // Frozen between the two, this holder was taken for a dead one: the lock may be another's.
-      return (await readHolder(file))?.token === token
+      const back = await fs.readFile(file, 'utf8').catch(async (err: NodeJS.ErrnoException) => {
+        // Unread, it cannot be shown to be ours: given up, so that nobody waits out its age.
+        if (err.code !== 'ENOENT') await fs.rm(file, { force: true })
+        return ''
+      })
+      return back.includes(token)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false
       throw err
