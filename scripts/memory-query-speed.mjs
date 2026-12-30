@@ -555,17 +555,22 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
         for (const end = performance.now() + 10; performance.now() < end;);
         setImmediate(work)
       }
+      let searched = 0
       const run = await timed(async () => {
         work()
-        await search(PAST[0], true)
+        const t0 = performance.now()
+        // Past sessions alone, waited for to the end: the memory's search stops waiting at 2 s.
+        await index.search(checkout, PAST[0].query, { build: false })
+        searched = performance.now() - t0
         await now.pastBuilds()
         other = false
       })
-      return { ms: run.ms, stall: run.stall }
+      if (!now.pastBytes()) throw new Error('no word index was built')
+      return { ms: run.ms, build: run.ms - searched, stall: run.stall }
     }
     out.busy = await ready(true)
     now.configurePastWords({ ceiling: 0 })
-    await search(PAST[0], true)
+    await index.search(checkout, PAST[0].query, { build: false })
     now.configurePastWords()
     out.idle = await ready(false)
     out.index = now.pastBytes() / MB
@@ -786,7 +791,7 @@ async function main(args) {
       }
       console.log(`  kept: ${mb(run.kept)}, peak RSS +${run.peak.toFixed(1)} MB`)
       console.log(
-        `  word index: ${run.index.toFixed(1)} MB counted (pages ${run.pages.toFixed(1)} MB), ready ${ms(run.idle.ms)} ms after the first search (stall ${ms(run.idle.stall)}), ${ms(run.busy.ms)} ms with the thread busy (stall ${ms(run.busy.stall)})`
+        `  word index: ${run.index.toFixed(1)} MB counted (pages ${run.pages.toFixed(1)} MB), built in ${ms(run.idle.build)} ms after a first search of ${ms(run.idle.ms - run.idle.build)} ms (stall ${ms(run.idle.stall)}); with 10 ms of other work in every turn ${ms(run.busy.build)} ms after ${ms(run.busy.ms - run.busy.build)} ms (stall ${ms(run.busy.stall)})`
       )
       limit('past sessions stall while the index is built', run.idle.stall, LIMITS.stall, ' ms')
       const added = (phrased) =>
