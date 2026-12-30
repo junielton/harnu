@@ -770,4 +770,4 @@ proxy.close()
 
 for (const pid of pids)
   if ((await processesOf('\0', new Set([pid]))).length) console.log('  left running', pid)
-await finish(d, 'trust', checks, facts)
+await finish(d, 'trust', checks, facts, [[await fs.realpath(L.SPIKE_DIR), '$SPIKE_DIR']])

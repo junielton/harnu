@@ -2069,7 +2069,7 @@
     "the folder with Codex's own home, a repository: not started": {
       "pass": true,
       "detail": {
-        "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/own-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+        "said": "Codex CLI does not trust $SPIKE_DIR/own-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
         "saved": false
       }
     },
@@ -2103,11 +2103,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
           "saved": false
         }
       ]
@@ -2142,11 +2142,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2155,11 +2155,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2181,11 +2181,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2194,11 +2194,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2246,11 +2246,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again.",
           "saved": false
         }
       ]
@@ -2285,11 +2285,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2298,11 +2298,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/x yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/x\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2324,11 +2324,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
@@ -2337,11 +2337,11 @@
       "pass": true,
       "detail": [
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         },
         {
-          "said": "Codex CLI does not trust /private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"/private/tmp/claude-501/s/328693789958/scratchpad/t5c/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
+          "said": "Codex CLI does not trust $SPIKE_DIR/marked-home-link/home/y yet, so Harnu did not start the session. project_root_markers in Codex CLI's settings makes that folder a part of a bigger project, where \"codex\" asks only about the whole. Add [projects.\"$SPIKE_DIR/marked-home-link/home/y\"] with trust_level = \"trusted\" to Codex CLI's config.toml, then start the session again.",
           "saved": false
         }
       ]
