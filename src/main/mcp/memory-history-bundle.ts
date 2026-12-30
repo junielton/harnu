@@ -40,6 +40,7 @@ import {
   READY_FILE,
   restoreLockOf
 } from './memory-history-pack'
+import { rawRm } from '../raw-fs'
 
 /** Raised when a backup is written so that an older Harnu cannot read it. */
 const FORMAT = 1
@@ -190,7 +191,7 @@ export async function openBundle(
   if (!header || !tip || !note || header.refs.size !== 2) return 'not-backup'
 
   const gitDir = path.join(historyDirFor(memoryDir), INCOMING)
-  const close = (): Promise<void> => fs.rm(gitDir, { recursive: true, force: true })
+  const close = (): Promise<void> => rawRm(gitDir, { recursive: true, force: true })
   const git = (...args: string[]): Promise<string> => runGitAt(gitDir, args)
   const open = async (): Promise<OpenedBackup | BadBackup> => {
     await close()
@@ -291,7 +292,7 @@ async function build(dir: string, next: string, state: State): Promise<void> {
   const gitDir = historyDirFor(dir)
   const head = await headOf(dir)
   const format = (await runGitAt(gitDir, ['rev-parse', '--show-object-format'])).trim()
-  await fs.rm(next, { recursive: true, force: true })
+  await rawRm(next, { recursive: true, force: true })
   await initHistory(next, format === 'sha1' ? undefined : format)
   const entries = [...(await entriesAt(dir, head!))].filter(
     ([file, entry]) => !isStale(state.leftOut, file, entry)
@@ -375,7 +376,7 @@ export function rebuildHistory(memoryDir: string): Promise<'cleared' | 'held' | 
       await build(dir, nextOf(gitDir), state)
       await fs.rename(gitDir, oldOf(gitDir))
       await putInPlace(nextOf(gitDir), gitDir)
-      await fs.rm(oldOf(gitDir), { recursive: true, force: true })
+      await rawRm(oldOf(gitDir), { recursive: true, force: true })
       return 'cleared'
     } finally {
       await unlock?.()

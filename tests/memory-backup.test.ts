@@ -802,7 +802,7 @@ describe('a backup file that is not to be trusted', () => {
 
 // ---- AC-12 ------------------------------------------------------------------------------------
 
-const SECRET = 'invented-sentence-that-must-go-4417'
+const SECRET = 'invented sentence that must be gone'
 
 /** A memory with an old page version, a removed page and a secret in both. */
 async function withPast(dir: string): Promise<Record<string, string>> {
