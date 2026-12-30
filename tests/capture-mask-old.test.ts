@@ -10,15 +10,31 @@ import { OLD_CASES, type Case } from './helpers/capture-old-set'
 
 /** A setting beside a secret's word: the address of a provider, the name of a header. */
 const SETTING = /_(?:HEADER|URL|COOKIE|SCOPE)$/
+/** An address or a path, with no user before the host. */
+const ADDRESS =
+  /^(?:https?:\/\/[^\s@]*|\/[\w./-]*|[a-z0-9.-]+\.[a-z]+(?:\/[\w./-]*)?|localhost:\d+[\w./-]*)$/
+/** Words of letters with what separates them. */
+const WORDS = /^[A-Za-z]+(?:[ _.:,-]+[A-Za-z]+)*$/
+
+/** A whole text that cannot hold a secret: the only forms the shell's reading excuses. */
+const FROM_THE_SHELL = [
+  /^\$\w+$/,
+  /^\$\{\w+\}$/,
+  /^%\w+%$/,
+  /^\$\((?!echo|printf)[^()]*\)$/,
+  /^`(?!echo|printf)(?:[^` ]+ [^`]*|\.{0,2}\/[^` ]*)`$/
+]
 
 /** The only reasons a value the old mask hid may be shown. */
 const ALLOWED: Record<string, (c: Case) => boolean> = {
   'the shell reads it: a variable or a substitution outside single quotes': (c) =>
-    !c.literal && /^(?:\$\w+|\$\{\w+\}|\$\([^()]*\)|`[^`]*`|%\w+%)$/.test(c.value),
+    !c.literal && FROM_THE_SHELL.some((form) => form.test(c.value)),
   'the %s of a format': (c) => c.value === '%s',
   'a number, true, false or null': (c) => /^(?:\d+|true|false|null)$/.test(c.value),
-  'a plain value or an address beside a setting': (c) =>
-    !!c.name && SETTING.test(c.name) && (c.value.length < 16 || /[/#= ]/.test(c.value)),
+  'a short value, an address or plain words beside a setting': (c) =>
+    !!c.name &&
+    SETTING.test(c.name) &&
+    (c.value.length < 16 || ADDRESS.test(c.value) || WORDS.test(c.value)),
   'the flag takes no value': (c) => c.text.includes('tool --password-stdin')
 }
 
