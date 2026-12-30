@@ -505,6 +505,170 @@ describe('keeps what a person relies on', () => {
       expect(names(answer)[0], `${also}`).toBe('pages/decision-b')
     }
   })
+
+  const hex = (n: number): string => `e-${n.toString(16).padStart(8, '0')}`
+  /** A decision page, replaced by entry `by` when given. */
+  const decision = (n: number, title: string, body: string, by?: number): string =>
+    typed(hex(n), title, body, ...(by ? [`superseded_by: ${hex(by)}`] : []))
+  /** Twenty pages with two of the query's words each. */
+  const fillers = (line: string): Record<string, string> =>
+    Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [id(`filler-${i + 10}`), note(`Filler ${i}`, line)])
+    )
+  const LIMITS = [1, 3, 10, 20]
+
+  it('brings the successor up before the page it replaced, so that no limit cuts both', async () => {
+    const dir = await memory({
+      'pages/decision-old': decision(
+        1,
+        'Old door',
+        'At dawn the brass lantern opens the gate of quartz.',
+        2
+      ),
+      'pages/decision-new': decision(
+        2,
+        'New door',
+        'The quartz gate now opens at dusk, with a long explanation of why that is so, more words, more words, more words.'
+      ),
+      ...fillers('A quartz gate.')
+    })
+    for (const also of [undefined, ['lantern gate'], ['quartz gate']]) {
+      for (const limit of LIMITS) {
+        const answer = await queryMemory(dir, 'brass lantern dawn quartz gate', {
+          also,
+          limit,
+          graph: false
+        })
+        expect(names(answer).slice(0, 2), `${limit} ${also}`).toEqual(
+          ['pages/decision-new', 'pages/decision-old'].slice(0, limit)
+        )
+      }
+    }
+  })
+
+  it('brings a whole chain to its best place, the one that holds first', async () => {
+    const dir = await memory({
+      'pages/decision-a': decision(10, 'First', 'The amber lantern at the harbor.', 11),
+      'pages/decision-b': decision(11, 'Second', 'A lantern at the harbor.', 12),
+      'pages/decision-c': decision(
+        12,
+        'Third',
+        'A lantern now and then, near the old harbor, among many other things said here.'
+      ),
+      ...fillers('An amber harbor.')
+    })
+    for (const also of [undefined, ['old harbor lantern']]) {
+      for (const limit of LIMITS) {
+        const answer = await queryMemory(dir, 'harbor amber lantern', { also, limit, graph: false })
+        expect(names(answer).slice(0, 3), `${limit} ${also}`).toEqual(
+          ['pages/decision-c', 'pages/decision-b', 'pages/decision-a'].slice(0, limit)
+        )
+      }
+    }
+  })
+
+  it('moves nothing in a loop, or for a page replaced by itself', async () => {
+    const pages = (a: number, b: number, own: number): Record<string, string> => ({
+      'pages/decision-a': decision(20, 'Loop A', 'The amber lantern at the harbor.', a),
+      'pages/decision-b': decision(21, 'Loop B', 'A lantern near the harbor.', b),
+      'pages/decision-own': decision(22, 'Own', 'One lantern, one harbor, much amber.', own),
+      ...fillers('A harbor, amber.')
+    })
+    const looped = await memory(pages(21, 20, 22))
+    // The same pages, each replaced by an entry that nobody has.
+    const alone = await memory(pages(91, 92, 93))
+    for (const also of [undefined, ['amber lantern']]) {
+      const ask = async (dir: string): Promise<string[]> =>
+        names(await queryMemory(dir, 'harbor amber lantern', { also, limit: 20, graph: false }))
+      expect(await ask(looped), `${also}`).toEqual(await ask(alone))
+    }
+  })
+
+  it('counts a pair as two of the three leading full matches', async () => {
+    const full = (times: number): string => 'The amber lantern at the harbor. '.repeat(times)
+    const dir = await memory({
+      [id('current')]: note('Current', full(1)),
+      'pages/decision-old': decision(30, 'Old', full(4), 31),
+      'pages/decision-new': decision(
+        31,
+        'New',
+        'A lantern, and much else said about other things.'
+      ),
+      'pages/decision-older': decision(32, 'Older', full(2), 33),
+      'pages/decision-newer': decision(33, 'Newer', 'A harbor, and much else said about things.'),
+      [id('phrased')]: note('Phrased', 'The copper meadow.')
+    })
+    const answer = await queryMemory(dir, 'harbor amber lantern', {
+      also: ['copper meadow'],
+      limit: 20,
+      graph: false
+    })
+    expect(names(answer).slice(0, 4)).toEqual([
+      id('current'),
+      'pages/decision-new',
+      'pages/decision-old',
+      id('phrased')
+    ])
+  })
+
+  it('loses no page to its successor, on memories made at random', async () => {
+    const WORDS = 'harbor lantern amber quartz gate dawn copper meadow violet anchor'.split(' ')
+    let state = 11
+    const below = (n: number): number => {
+      state = (state * 48271) % 2147483647
+      return state % n
+    }
+    const some = (count: number): string =>
+      Array.from({ length: count }, () => WORDS[below(WORDS.length)]).join(' ')
+    for (let made = 0; made < 6; made++) {
+      // Every third page is a decision, most of them replaced by a later one.
+      const bodies = Array.from({ length: 36 }, () => `${some(2 + below(7))}.`)
+      const by = bodies.map((_, i) => (i % 3 === 0 && i < 33 ? 3 * (1 + below(2)) + i : 0))
+      const pages = (replaced: boolean): Record<string, string> =>
+        Object.fromEntries(
+          bodies.map((body, i) => [
+            `pages/decision-${i}`,
+            decision(
+              100 + i,
+              `Decision ${i}`,
+              body,
+              by[i] && by[i] < 36 ? (replaced ? 100 + by[i] : 900 + i) : undefined
+            )
+          ])
+        )
+      const after = await memory(pages(true))
+      // The successor step has nothing to do here: every successor is an entry nobody has.
+      const before = await memory(pages(false))
+      const successors = new Map(
+        by.flatMap((to, i) =>
+          to && to < 36 ? [[`pages/decision-${i}`, `pages/decision-${to}`] as const] : []
+        )
+      )
+      const came = new Set(successors.values())
+      for (let asked = 0; asked < 12; asked++) {
+        const query = some(2 + below(3))
+        const also = asked % 2 ? [some(2), some(3)] : undefined
+        for (const limit of LIMITS) {
+          const of = async (dir: string): Promise<string[]> =>
+            names(await queryMemory(dir, query, { also, limit, graph: false }))
+          const was = await of(before)
+          const is = await of(after)
+          const label = `memory ${made}, "${query}", ${also}, limit ${limit}`
+          // What gets in is a successor, so only a successor can have taken another page's place.
+          expect(is.length, label).toBe(was.length)
+          expect(
+            is.filter((page) => !was.includes(page) && !came.has(page)),
+            label
+          ).toEqual([])
+          if (also) continue
+          // One search: what is no successor keeps its order, and only the last places are lost.
+          const still = is.filter((page) => !came.has(page))
+          const stood = was.filter((page) => !came.has(page))
+          expect(still, label).toEqual(stood.slice(0, still.length))
+        }
+      }
+    }
+  }, 60_000)
 })
 
 // ---- A very long page beside short ones ---------------------------------------
