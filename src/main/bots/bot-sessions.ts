@@ -940,7 +940,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
     const { env } = process
     const configDir = env.CLAUDE_CONFIG_DIR && path.resolve(workFolder, env.CLAUDE_CONFIG_DIR)
     const claudeAt = configDir ? { configDir } : {}
-    const privatePaths = await privateFiles({ userData, ...claudeAt })
+    const needs = [home, workFolder, repo.mainCheckout, repo.gitDir].filter((p) => p !== undefined)
+    const privatePaths = await privateFiles({ userData, ...claudeAt, needs })
     const bots = [home, ...otherHomes, ...(repo.gitDir ? [repo.gitDir] : [])]
     const mayWrite = await Promise.all([...new Set([...bots, ...projects])].map(nameOf))
     const network = await networkFacts({ env, ...claudeAt, mayWrite })
