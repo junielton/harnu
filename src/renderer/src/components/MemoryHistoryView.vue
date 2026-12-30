@@ -27,6 +27,8 @@ const props = defineProps<{
   revision: number
   /** Where the backup buttons stand: the pane's foot. */
   foot?: HTMLElement | null
+  /** The memory the view opens on: the one the button that opened it warns of. */
+  startsOn: 'project' | 'global'
 }>()
 const emit = defineEmits<{
   back: []
@@ -36,7 +38,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 
-const scope = ref<'project' | 'global'>('project')
+const scope = ref<'project' | 'global'>(props.startsOn)
 const target = (): MemoryScope =>
   scope.value === 'global' ? { global: true } : { folder: props.folder }
 
