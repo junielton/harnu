@@ -292,5 +292,6 @@ parameter, so the release is checked in seconds. It exits non-zero past a limit.
 
 ## Amendments · Deviations
 
-| date | kind | what changed | by  |
-| ---- | ---- | ------------ | --- |
+| date       | kind      | what changed                                                                                                                                                                                                                                                        | by     |
+| ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 2026-12-30 | deviation | Found by B-S-3. AC-4's 100 and 150 ms hold for a query of up to five words; a longer one, a path or an identifier has 250 and 500 ms; a very common word 125 and 200 ms (before this slice 1.3 and 2.6 to 3.5 s). The numbers measured are in the slice's fragment. | leader |
