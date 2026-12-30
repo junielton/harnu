@@ -170,8 +170,8 @@ function fakeApi() {
       for (const cb of dataSubs.get(ptyId) ?? []) cb(data, 0)
     },
     /** A PTY ended on its own. */
-    exit(ptyId: string): void {
-      for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0 })
+    exit(ptyId: string, evt: { exitCode?: number; endsItsRow?: boolean } = {}): void {
+      for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0, ...evt })
     },
     /** Main parked a session. */
     park(sessionKey: string): void {
@@ -794,6 +794,34 @@ describe('a row that goes away while it starts (T545 F5)', () => {
     expect(host.sessionInHost('A')).toBe('real-1')
     expect(env.api.ptyRekey).toHaveBeenCalledWith(id, 'real-1')
     expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+})
+
+describe('a session that ends after its row took another id (T545 F5)', () => {
+  /** A session opened as `s1`, whose row is `real-1` by now, as after `/new` in Codex. */
+  async function moved() {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    const row = sessions.findSessionById('s1')!
+    row.sessionId = 'real-1'
+    for (const fn of [...migrateHandlers]) fn('s1', 'real-1')
+    // The conversation it left has a row of its own.
+    sessions.folders[0].sessions.push({ ...row, sessionId: 's1', taskState: undefined })
+    sessions.applyTaskState('real-1', 'working')
+    return (id: string) => sessions.findSessionById(id)!.taskState
+  }
+
+  it('of a client without hooks: the row it has now ends, not the one it left', async () => {
+    const stateOf = await moved()
+    env.exit('pty-1', { endsItsRow: true })
+    expect([stateOf('real-1'), stateOf('s1')]).toEqual(['completed', undefined])
+  })
+
+  it('of a client with hooks: its hooks say so, and the row it has now is left to them', async () => {
+    const stateOf = await moved()
+    env.exit('pty-1')
+    expect(stateOf('real-1')).toBe('working')
   })
 })
 

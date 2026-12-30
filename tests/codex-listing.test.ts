@@ -248,6 +248,23 @@ describe('with a Codex session running', () => {
     await list()
     expect(h.codex.started).toHaveLength(started)
   })
+
+  it('forgets, when it closes, a result that was asked for while it started', async () => {
+    // Its server cannot be asked yet, so the host's question borrows one, and that answer is kept.
+    let answer = (): void => {}
+    h.codex.on('thread/start', (c) => {
+      answer = () => c.reply(h.codex.threadAnswer('thr-1'))
+    })
+    const launched = h.adapter.launch(launchReq('row-a', CWD))
+    await vi.waitFor(() => expect(h.codex.started[0]?.methods()).toContain('thread/start'))
+    expect(ids(await list())).toEqual(['t1'])
+    expect(lists[0].server).not.toBe(h.codex.started[0])
+    answer()
+    await launched
+    await h.adapter.release({ harnuSessionId: 'row-a' as never }, 'stop')
+    threads = [thread('thr-1'), thread('t1')]
+    expect(ids(await list())).toEqual(['thr-1', 't1'])
+  })
 })
 
 describe('whether a session exists', () => {
