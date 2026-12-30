@@ -150,9 +150,9 @@ describe('the import strip’s words', () => {
     await push(one)
     expect(wrapper.text()).toContain('1 running or active in the last 5 minutes')
     await push({ phase: 'running', done: 0, total: 1 })
-    expect(announced()).toBe('Writing digests for 1 session…')
+    expect(announced()).toBe('Writing summaries for 1 session…')
     await push({ ...READY, beforeOn: 1 })
-    expect(wrapper.text()).toContain('1 ran before digests were turned back on')
+    expect(wrapper.text()).toContain('1 ran before summaries were turned back on')
 
     i18n.global.locale.value = 'pt-BR'
     await push(one)
@@ -200,7 +200,7 @@ describe('the import strip for a screen reader', () => {
     await push({ phase: 'running', done: 2, total: 400 })
     expect(announced()).toBe(first)
     await push(DONE)
-    expect(announced()).toContain('2 digests written.')
+    expect(announced()).toContain('2 summaries written.')
   })
 
   it('announces what the count found', async () => {
