@@ -306,7 +306,9 @@ async function save(raw: unknown): Promise<BotSaved | BotRefusal> {
     if (isAutomationsReadOnly(e)) return refuse('storeUnread')
     throw e
   }
-  return { ok: true, row: await rowOf(bot, await readBots()) }
+  // As it was saved: the store adds where its folder leads.
+  const now = await readBots()
+  return { ok: true, row: await rowOf(now.bots.find((b) => b.id === bot.id) ?? bot, now) }
 }
 
 /** Take a bot off the list: its routines turn off and stay its own, and its folder stays. */
