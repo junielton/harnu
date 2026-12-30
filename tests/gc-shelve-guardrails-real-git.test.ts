@@ -2,7 +2,7 @@
 // durable — refs only under refs/archive/**, nothing pushed or fetched, no git gc by the engine, and
 // a shelve record is never expired while its branch exists.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { expiredArchives } from '../src/main/gc/archives-core'
@@ -11,15 +11,20 @@ import { preserveWorktree, restoreWorktree, verifyPreservation } from '../src/ma
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
 import { digestTree, git, makeFixture, refNames, type Fixture } from './gc-shelve-fixture'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 const DAY = 86_400_000
 const FAR = NOW + 3650 * DAY
 
 let fx: Fixture
-beforeEach(() => {
-  fx = makeFixture()
-})
-afterEach(() => fx.cleanup())
+function useFixture(): void {
+  beforeEach(() => {
+    fx = makeFixture()
+  })
+  afterEach(() => fx.cleanup())
+}
 
 async function preserve(wt = fx.wt, branch: string | null = 'feat/x'): Promise<ShelveRecord> {
   const r = await preserveWorktree({ repoPath: fx.repo, worktreePath: wt, branch, now: NOW })
@@ -28,6 +33,8 @@ async function preserve(wt = fx.wt, branch: string | null = 'feat/x'): Promise<S
 }
 
 describe('local only', () => {
+  useFixture()
+
   it('preserve, verify and restore work with an unreachable remote and never touch remote state', async () => {
     git(fx.repo, 'remote', 'add', 'origin', path.join(fx.root, 'no-such-remote.git'))
     const remoteConfig = git(fx.repo, 'config', '--get-regexp', '^remote\\.')
@@ -50,15 +57,11 @@ describe('local only', () => {
     expect(refNames(fx.repo)).toEqual(refs)
     expect(git(fx.repo, 'stash', 'list')).toBe(stash)
   })
-
-  it('the engine source never pushes, fetches, pulls, clones or runs gc, and never mutates the stash stack', () => {
-    const src = readFileSync(path.join(__dirname, '../src/main/gc/shelve-shell.ts'), 'utf8')
-    expect(src).not.toMatch(/'(push|fetch|pull|clone|gc|filter-branch|reflog)'/)
-    expect(src).not.toMatch(/'stash',\s*'(push|pop|drop|clear|apply|save|branch|store|create)'/)
-  })
 })
 
 describe('durable', () => {
+  useFixture()
+
   it('survives the reflogs expiring and a gc that prunes everything unreachable', async () => {
     const before = digestTree(fx.wt, ['node_modules'])
     const record = await preserve()
@@ -89,18 +92,15 @@ describe('durable', () => {
 })
 
 describe('never expired while the branch exists', () => {
-  it('a shelved branch archive is not expired by any retention, however old', async () => {
+  useFixture()
+
+  it('a shelved branch archive expires only once the caller proves the branch is gone', async () => {
     await preserve()
     const entries = await listRepoArchives(execGit, fx.repo)
     expect(entries).toHaveLength(1)
     expect(entries[0]!.shelved).toBe(true)
     expect(expiredArchives(entries, 1, FAR)).toEqual([])
     expect(expiredArchives(entries, 1, FAR, new Set(['some-other-branch']))).toEqual([])
-  })
-
-  it('the same archive does expire once the caller proves the branch is gone', async () => {
-    await preserve()
-    const entries = await listRepoArchives(execGit, fx.repo)
     expect(expiredArchives(entries, 1, FAR, new Set(['feat/x']))).toHaveLength(1)
   })
 
@@ -111,5 +111,13 @@ describe('never expired while the branch exists', () => {
     const entries = await listRepoArchives(execGit, fx.repo)
     expect(entries.every((e) => e.shelved)).toBe(true)
     expect(expiredArchives(entries, 1, FAR, new Set(['feat/x', 'main']))).toEqual([])
+  })
+})
+
+describe('local only, by source', () => {
+  it('the engine source never pushes, fetches, pulls, clones or runs gc, and never mutates the stash stack', () => {
+    const src = readFileSync(path.join(__dirname, '../src/main/gc/shelve-shell.ts'), 'utf8')
+    expect(src).not.toMatch(/'(push|fetch|pull|clone|gc|filter-branch|reflog)'/)
+    expect(src).not.toMatch(/'stash',\s*'(push|pop|drop|clear|apply|save|branch|store|create)'/)
   })
 })

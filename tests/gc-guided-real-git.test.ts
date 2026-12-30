@@ -2,14 +2,17 @@
 // back through the real porcelain, "Unlock and remove" unlocking it with the real git, and main's
 // real `canUnregister` (the check that refuses a lock) flipping from false to true.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import * as path from 'node:path'
 import { cpSync as copyDir } from 'node:fs'
 import { createGitGuided } from '../src/main/gc/gc-guided'
 import { canUnregister } from '../src/main/reaper/worktree-admin-shell'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const git = async (repo: string, args: string[]): Promise<string> =>
   execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
@@ -18,16 +21,26 @@ let root = ''
 let repo = ''
 let wt = ''
 
+// init and commit once; each test copies that repository (which has no worktree yet, so nothing in it
+// records an absolute path) and adds its own worktree.
+let template = ''
+beforeAll(() => {
+  template = mkdtempSync(path.join(realTmpdir(), 'harnu-guided-tpl-'))
+  const run = (...a: string[]): void =>
+    void execFileSync('git', ['-C', template, ...a], { stdio: 'ignore' })
+  run('init', '-q', '-b', 'main')
+  run('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init')
+})
+afterAll(() => rmSync(template, { recursive: true, force: true }))
+
 beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(realTmpdir(), 'harnu-guided-git-')))
   repo = path.join(root, 'repo')
   wt = path.join(root, 'wt')
-  mkdirSync(repo)
-  const run = (...a: string[]): void =>
-    void execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' })
-  run('init', '-q', '-b', 'main')
-  run('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init')
-  run('worktree', 'add', '-q', '-b', 'feat/x', wt)
+  copyDir(template, repo, { recursive: true })
+  execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'feat/x', wt], {
+    stdio: 'ignore'
+  })
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

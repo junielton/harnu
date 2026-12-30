@@ -1,7 +1,7 @@
 // Real-git coverage of restoreWorktree (U2.1 AC-5 / design AC-U2a): preserve → the folder is removed
 // (the test does it; U2.2 will) → restore recreates it at the same path, byte for byte.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
@@ -9,13 +9,18 @@ import { preserveWorktree, restoreWorktree, verifyPreservation } from '../src/ma
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
 import { digestTree, git, makeFixture, type Fixture } from './gc-shelve-fixture'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 
 let fx: Fixture
-beforeEach(() => {
-  fx = makeFixture()
-})
-afterEach(() => fx.cleanup())
+function useFixture(): void {
+  beforeEach(() => {
+    fx = makeFixture()
+  })
+  afterEach(() => fx.cleanup())
+}
 
 async function preserve(wt = fx.wt, branch: string | null = 'feat/x'): Promise<ShelveRecord> {
   const r = await preserveWorktree({ repoPath: fx.repo, worktreePath: wt, branch, now: NOW })
@@ -54,13 +59,20 @@ function collidingSnapshot(record: ShelveRecord): ShelveRecord {
 /** What the folder holds that survives a shelve: everything but `.git` and the dependency dirs. */
 const digest = (wt: string): Record<string, string> => digestTree(wt, ['node_modules'])
 
-describe('restoreWorktree — the round trip (AC-5)', () => {
-  it('recreates the worktree at its path with every file byte-identical', async () => {
-    const before = digest(fx.wt)
-    const record = await preserve()
+describe('restoreWorktree — one round trip, inspected (AC-5)', () => {
+  let before: Record<string, string>
+  let record: ShelveRecord
+  let r: Awaited<ReturnType<typeof restoreWorktree>>
+  beforeAll(async () => {
+    fx = makeFixture()
+    before = digest(fx.wt)
+    record = await preserve()
     rmSync(fx.wt, { recursive: true, force: true }) // the registration in git goes stale, as after rm -rf
+    r = await restoreWorktree(record)
+  })
+  afterAll(() => fx.cleanup())
 
-    const r = await restoreWorktree(record)
+  it('recreates the worktree at its path with every file byte-identical', async () => {
     expect(r).toMatchObject({ ok: true, path: fx.wt, attached: true, reason: null })
     expect(digest(fx.wt)).toEqual(before)
     // Spot checks the digest covers: the deleted tracked file stays deleted, the executable keeps its
@@ -74,9 +86,6 @@ describe('restoreWorktree — the round trip (AC-5)', () => {
   })
 
   it('lands on the branch, with the work uncommitted exactly as it was', async () => {
-    const record = await preserve()
-    rmSync(fx.wt, { recursive: true, force: true })
-    await restoreWorktree(record)
     expect(git(fx.wt, 'symbolic-ref', '--short', 'HEAD')).toBe('feat/x')
     expect(git(fx.wt, 'rev-parse', 'HEAD')).toBe(record.headSha)
     // `git()` trims its output, so compare the entries without their (significant) leading column.
@@ -88,6 +97,14 @@ describe('restoreWorktree — the round trip (AC-5)', () => {
     expect(status).toContain('?? notes/')
     expect(status).toContain('?? staged.txt')
   })
+
+  it('a restored worktree verifies against its record', async () => {
+    expect(await verifyPreservation(record)).toEqual({ ok: true, mode: 'live' })
+  })
+})
+
+describe('restoreWorktree — the round trip (AC-5)', () => {
+  useFixture()
 
   it('works after the stale registration was pruned as well', async () => {
     const before = digest(fx.wt)
@@ -127,6 +144,8 @@ describe('restoreWorktree — the round trip (AC-5)', () => {
 })
 
 describe('restoreWorktree — when the branch cannot be re-attached', () => {
+  useFixture()
+
   it('restores detached at the archived HEAD when the branch moved, never putting old bytes on new commits', async () => {
     const before = digest(fx.wt)
     const record = await preserve()
@@ -167,6 +186,8 @@ describe('restoreWorktree — when the branch cannot be re-attached', () => {
 })
 
 describe('restoreWorktree — refusals', () => {
+  useFixture()
+
   it('never overwrites a folder that is already there', async () => {
     const record = await preserve()
     rmSync(fx.wt, { recursive: true, force: true })
@@ -202,12 +223,5 @@ describe('restoreWorktree — refusals', () => {
     expect(existsSync(fx.wt)).toBe(false)
     const again = await restoreWorktree(record)
     expect(again.ok).toBe(true)
-  })
-
-  it('a restored worktree verifies against its record', async () => {
-    const record = await preserve()
-    rmSync(fx.wt, { recursive: true, force: true })
-    await restoreWorktree(record)
-    expect(await verifyPreservation(record)).toEqual({ ok: true, mode: 'live' })
   })
 })

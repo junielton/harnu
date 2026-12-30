@@ -4,7 +4,7 @@
 // reads `null` (not `false`), that the probe writes nothing (no fetch, no ref), and that an
 // answer is remembered per (repo, tip, head).
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
@@ -22,6 +22,9 @@ vi.mock('../src/main/hook-bridge', () => ({ getTaskStates: () => new Map() }))
 
 import { probeMergedPrContainment } from '../src/main/reaper/scanner-shell'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 let repo = ''
 
@@ -56,17 +59,17 @@ function pr(over: Partial<PrFacts>): PrFacts {
 
 const ABSENT = 'f'.repeat(40)
 
-beforeEach(() => {
+function makeRepo(): void {
   repo = mkdtempSync(path.join(realTmpdir(), 'harnu-u1-probe-'))
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   commit('base.txt', 'c0')
-})
-
-afterEach(() => {
-  rmSync(repo, { recursive: true, force: true })
-})
+}
+const cleanup = (): void => rmSync(repo, { recursive: true, force: true })
 
 describe('probeMergedPrContainment (U1)', () => {
+  beforeEach(makeRepo)
+  afterEach(cleanup)
+
   it('tip contained in the merged PR head, merged straight into default → true / true', async () => {
     git('checkout', '-q', '-b', 'feat/a')
     const tip = commit('a.txt', 'a1')
@@ -129,84 +132,6 @@ describe('probeMergedPrContainment (U1)', () => {
     expect([...out.landed.keys()]).toEqual([])
   })
 
-  describe('stacked landing', () => {
-    // main ── c0 ; feat/base ── b1 ── M(merge of the child PR head) ── b3
-    // The child PR merged into feat/base; feat/base's own PR then merged into main.
-    let tip = ''
-    let childHead = ''
-    let merge = ''
-    let baseHead = ''
-
-    beforeEach(() => {
-      git('checkout', '-q', '-b', 'feat/base')
-      commit('b1.txt', 'b1')
-      git('checkout', '-q', '-b', 'feat/child')
-      tip = commit('k1.txt', 'k1')
-      childHead = commit('k2.txt', 'k2')
-      git('checkout', '-q', 'feat/base')
-      git(
-        '-c',
-        'user.name=t',
-        '-c',
-        'user.email=t@example.com',
-        'merge',
-        '--no-ff',
-        '-q',
-        '-m',
-        'merge child',
-        'feat/child'
-      )
-      merge = git('rev-parse', 'HEAD')
-      baseHead = commit('b3.txt', 'b3')
-    })
-
-    const run = (childPr: Partial<PrFacts>, basePr: Partial<PrFacts> | null) =>
-      probeMergedPrContainment(
-        repo,
-        'main',
-        [ref('feat/child', tip)],
-        new Map<string, PrFacts>([
-          [
-            'feat/child',
-            pr({
-              headRefOid: childHead,
-              baseRefName: 'feat/base',
-              mergeCommitOid: merge,
-              ...childPr
-            })
-          ],
-          ...(basePr
-            ? ([['feat/base', pr({ number: 97, headRefOid: baseHead, ...basePr })]] as Array<
-                [string, PrFacts]
-              >)
-            : [])
-        ])
-      )
-
-    it('landed when the base PR merged into default and its head contains the merge commit', async () => {
-      const out = await run({}, {})
-      expect(out.tipInPrHead.get('feat/child')).toBe(true)
-      expect(out.landed.get('feat/child')).toBe(true)
-    })
-
-    it('not landed when the base PR head does not contain the merge commit', async () => {
-      git('checkout', '-q', 'main')
-      const stray = commit('stray.txt', 'stray') // on main only, never in the base branch
-      const out = await run({ mergeCommitOid: stray }, {})
-      expect(out.tipInPrHead.get('feat/child')).toBe(true)
-      expect(out.landed.get('feat/child')).toBe(false)
-    })
-
-    it('not landed while the base PR is OPEN', async () => {
-      expect((await run({}, { state: 'OPEN' })).landed.get('feat/child')).toBe(false)
-    })
-
-    it('unknown when the base PR is not in the list or the merge commit is absent locally', async () => {
-      expect((await run({}, null)).landed.get('feat/child')).toBeNull()
-      expect((await run({ mergeCommitOid: ABSENT }, {})).landed.get('feat/child')).toBeNull()
-    })
-  })
-
   it('writes nothing: no fetch, no new ref', async () => {
     git('checkout', '-q', '-b', 'feat/ro')
     const tip = commit('r1.txt', 'r1')
@@ -243,5 +168,88 @@ describe('probeMergedPrContainment (U1)', () => {
     } finally {
       renameSync(moved, repo)
     }
+  })
+})
+
+// The probe writes nothing, so these share one graph. Its memo is keyed by (repo, two commit ids),
+// which fully determine an answer.
+describe('probeMergedPrContainment (U1): stacked landing', () => {
+  // main ── c0 ; feat/base ── b1 ── M(merge of the child PR head) ── b3
+  // The child PR merged into feat/base; feat/base's own PR then merged into main.
+  let tip = ''
+  let childHead = ''
+  let merge = ''
+  let baseHead = ''
+  let stray = ''
+
+  beforeAll(() => {
+    makeRepo()
+    git('checkout', '-q', '-b', 'feat/base')
+    commit('b1.txt', 'b1')
+    git('checkout', '-q', '-b', 'feat/child')
+    tip = commit('k1.txt', 'k1')
+    childHead = commit('k2.txt', 'k2')
+    git('checkout', '-q', 'feat/base')
+    git(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.com',
+      'merge',
+      '--no-ff',
+      '-q',
+      '-m',
+      'merge child',
+      'feat/child'
+    )
+    merge = git('rev-parse', 'HEAD')
+    baseHead = commit('b3.txt', 'b3')
+    git('checkout', '-q', 'main')
+    stray = commit('stray.txt', 'stray') // on main only, never in the base branch
+  })
+  afterAll(cleanup)
+
+  const run = (childPr: Partial<PrFacts>, basePr: Partial<PrFacts> | null) =>
+    probeMergedPrContainment(
+      repo,
+      'main',
+      [ref('feat/child', tip)],
+      new Map<string, PrFacts>([
+        [
+          'feat/child',
+          pr({
+            headRefOid: childHead,
+            baseRefName: 'feat/base',
+            mergeCommitOid: merge,
+            ...childPr
+          })
+        ],
+        ...(basePr
+          ? ([['feat/base', pr({ number: 97, headRefOid: baseHead, ...basePr })]] as Array<
+              [string, PrFacts]
+            >)
+          : [])
+      ])
+    )
+
+  it('landed when the base PR merged into default and its head contains the merge commit', async () => {
+    const out = await run({}, {})
+    expect(out.tipInPrHead.get('feat/child')).toBe(true)
+    expect(out.landed.get('feat/child')).toBe(true)
+  })
+
+  it('not landed when the base PR head does not contain the merge commit', async () => {
+    const out = await run({ mergeCommitOid: stray }, {})
+    expect(out.tipInPrHead.get('feat/child')).toBe(true)
+    expect(out.landed.get('feat/child')).toBe(false)
+  })
+
+  it('not landed while the base PR is OPEN', async () => {
+    expect((await run({}, { state: 'OPEN' })).landed.get('feat/child')).toBe(false)
+  })
+
+  it('unknown when the base PR is not in the list or the merge commit is absent locally', async () => {
+    expect((await run({}, null)).landed.get('feat/child')).toBeNull()
+    expect((await run({ mergeCommitOid: ABSENT }, {})).landed.get('feat/child')).toBeNull()
   })
 })

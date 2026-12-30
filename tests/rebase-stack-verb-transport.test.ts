@@ -68,6 +68,9 @@ import {
 } from '../src/main/missions/model'
 import { realTmpdir } from './helpers/tmp'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const LEADER = '11111111-2222-4333-8444-555555555555'
 const OTHER_LEADER = '22222222-3333-4444-8555-666666666666'
 const STRANGER = '99999999-9999-4999-8999-999999999999'

@@ -1,19 +1,17 @@
 // The facts a shelve decision is bound to (U2.2 AC-4): HEAD, a fingerprint of the uncommitted work,
 // the newest edited file, and when the last commit was made. Against real git.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { probeShelve, sameBinding } from '../src/main/gc/shelve-probe-shell'
 import { git, makeFixture, type Fixture } from './gc-shelve-fixture'
 
-let fx: Fixture
-beforeEach(() => {
-  fx = makeFixture()
-})
-afterEach(() => fx.cleanup())
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
+let fx: Fixture
 /** A second worktree with nothing uncommitted and a commit dated 2026-10-01T12:00:00Z. */
 function cleanWorktree(): { wt: string; commitMs: number } {
   const wt = path.join(fx.root, 'trees', 'clean')
@@ -30,6 +28,11 @@ function cleanWorktree(): { wt: string; commitMs: number } {
 const itemOf = (wt: string) => ({ item: { repoPath: fx.repo, path: wt } })
 
 describe('probeShelve (AC-4)', () => {
+  beforeEach(() => {
+    fx = makeFixture()
+  })
+  afterEach(() => fx.cleanup())
+
   it('a clean worktree has no work stamp and no edited file; it reports its HEAD and last commit', async () => {
     const { wt, commitMs } = cleanWorktree()
     const p = await probeShelve(itemOf(wt), { readManifest: async () => ({ delegates: false }) })

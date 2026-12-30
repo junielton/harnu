@@ -69,13 +69,13 @@ const counting = (): { io: ReflogIo; calls: string[][] } => {
 describe('archiveReflog — nothing is dropped silently (delta-2, item 1)', () => {
   it('keeps every reflog-only commit even when more than the cap of reachable entries came after', async () => {
     const { wt, moveTo } = worktree()
-    // 150 commits only the reflog reaches, oldest ...
-    const lost = Array.from({ length: 150 }, (_, i) => leaf(i))
+    // A small cap stands in for the real one. 3 commits only the reflog reaches, oldest ...
+    const lost = Array.from({ length: 3 }, (_, i) => leaf(i))
     for (const sha of lost) moveTo(sha)
-    // ... then 450 steps along a chain a branch reaches: 600 entries, newest 450 reachable
+    // ... then 10 steps along a chain a branch reaches: 13 entries, the newest 10 reachable
     let parent = git(repo, 'rev-parse', 'HEAD')
     const chain: string[] = []
-    for (let i = 0; i < 450; i++) {
+    for (let i = 0; i < 10; i++) {
       parent = leaf(1000 + i, parent)
       chain.push(parent)
     }
@@ -83,22 +83,9 @@ describe('archiveReflog — nothing is dropped silently (delta-2, item 1)', () =
     for (const sha of chain) moveTo(sha)
 
     const prefix = `refs/archive/detached/scale-a-${n}/reflog`
-    const written = await createReflogArchiver().archive(repo, prefix, wt)
-    expect(written).toHaveLength(150)
+    const written = await createReflogArchiver({ limit: 5 }).archive(repo, prefix, wt)
+    expect(written).toHaveLength(3)
     for (const sha of lost) git(repo, 'cat-file', '-e', `${prefix}/${sha.slice(0, 12)}`)
-  })
-
-  it('refuses with a clear reason, writing nothing, when more commits than the cap need archiving', async () => {
-    const { wt, moveTo } = worktree()
-    for (let i = 0; i < 600; i++) moveTo(leaf(i))
-    // HEAD ends back at A: the commit it sits on is the tip ref's business, not the reflog's
-    moveTo(git(repo, 'rev-parse', 'HEAD'))
-
-    const prefix = `refs/archive/detached/scale-b-${n}/reflog`
-    await expect(createReflogArchiver().archive(repo, prefix, wt)).rejects.toThrow(
-      new RegExp(`reflog-limit.*600 separate lines.*more than the ${REFLOG_REF_LIMIT} tips`, 's')
-    )
-    expect(refsUnder(prefix)).toEqual([])
   })
 
   it('archives only the tips of a chain: its ancestors are reached once the tip is kept', async () => {
@@ -213,5 +200,19 @@ describe('archiveReflog — the limit counts tips, and says so (delta-3)', () =>
       /reflog-limit: .*6 separate lines of commits.*more than the 5 tips/s
     )
     expect(refsUnder(prefix)).toEqual([])
+  })
+
+  it('keeps 500 tips unless told otherwise, and refuses the 501st', async () => {
+    expect(REFLOG_REF_LIMIT).toBe(500)
+    const shas = Array.from({ length: 501 }, (_, i) => i.toString(16).padStart(40, '0'))
+    // Git is faked: only the count against the default is under test.
+    const io: ReflogIo = {
+      run: async () => shas.join('\n'),
+      runIn: async (_cwd, args) =>
+        shas.map((s) => (args[0] === 'cat-file' ? `${s} commit 1` : s)).join('\n')
+    }
+    await expect(createReflogArchiver({ io }).check(repo, repo)).rejects.toThrow(
+      /reflog-limit: .*501 separate lines of commits.*more than the 500 tips/s
+    )
   })
 })

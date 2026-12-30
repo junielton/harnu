@@ -1,7 +1,7 @@
 // Real-git coverage of preserveWorktree (U2.1 AC-1, AC-2, AC-3): what a shelve keeps of a worktree
 // that git does not already hold, where it keeps it, and when it refuses.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { listShelveRecords, preserveWorktree, readShelveRecord } from '../src/main/gc/shelve-shell'
@@ -15,13 +15,18 @@ import {
   type Fixture
 } from './gc-shelve-fixture'
 
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 
 let fx: Fixture
-beforeEach(() => {
-  fx = makeFixture()
-})
-afterEach(() => fx.cleanup())
+function useFixture(): void {
+  beforeEach(() => {
+    fx = makeFixture()
+  })
+  afterEach(() => fx.cleanup())
+}
 
 const input = (over: Record<string, unknown> = {}) => ({
   repoPath: fx.repo,
@@ -34,12 +39,23 @@ const input = (over: Record<string, unknown> = {}) => ({
 const files = (repo: string, ref: string): string[] =>
   git(repo, 'ls-tree', '-r', '--name-only', ref).split('\n').filter(Boolean).sort()
 
-describe('preserveWorktree — what it keeps (AC-1)', () => {
+describe('preserveWorktree — one preservation, read back (AC-1)', () => {
+  let refsBefore: string[]
+  let result: Awaited<ReturnType<typeof preserveWorktree>>
+  beforeAll(async () => {
+    fx = makeFixture()
+    refsBefore = refNames(fx.repo)
+    result = await preserveWorktree(input())
+  })
+  afterAll(() => fx.cleanup())
+
+  const record = () => {
+    if (!result.ok) throw new Error(result.message)
+    return result.record
+  }
+
   it('keeps uncommitted + untracked state in the wip archive and the tip', async () => {
-    const r = await preserveWorktree(input())
-    expect(r.ok).toBe(true)
-    if (!r.ok) return
-    const rec = r.record
+    const rec = record()
     expect(rec.branch).toBe('feat/x')
     expect(rec.headSha).toBe(git(fx.repo, 'rev-parse', 'feat/x'))
     expect(git(fx.repo, 'rev-parse', rec.tipRef)).toBe(rec.headSha)
@@ -55,15 +71,32 @@ describe('preserveWorktree — what it keeps (AC-1)', () => {
   })
 
   it('snapshots gitignored files outside dependency dirs, and leaves the dependency dirs out', async () => {
-    const r = await preserveWorktree(input())
-    expect(r.ok).toBe(true)
-    if (!r.ok || !r.record.ignored) throw new Error('expected a snapshot')
-    expect(files(fx.repo, r.record.ignored.ref)).toEqual(['.env', '.harnu/out/shot.txt'])
-    expect(r.record.ignored.fileCount).toBe(2)
-    expect(r.record.ignored.bytes).toBe(IGNORED_BYTES)
-    expect(r.record.dependencyDirs).toContain('node_modules')
-    expect(git(fx.repo, 'show', `${r.record.ignored.ref}:.env`)).toBe('SECRET=1')
+    const { ignored, dependencyDirs } = record()
+    if (!ignored) throw new Error('expected a snapshot')
+    expect(files(fx.repo, ignored.ref)).toEqual(['.env', '.harnu/out/shot.txt'])
+    expect(ignored.fileCount).toBe(2)
+    expect(ignored.bytes).toBe(IGNORED_BYTES)
+    expect(dependencyDirs).toContain('node_modules')
+    expect(git(fx.repo, 'show', `${ignored.ref}:.env`)).toBe('SECRET=1')
   })
+
+  it('persists a record that reads back identical, and lists it', async () => {
+    const rec = record()
+    expect(await readShelveRecord(fx.repo, rec.namespace)).toEqual(rec)
+    expect(await listShelveRecords(fx.repo)).toEqual([rec])
+  })
+
+  it('adds refs under refs/archive/ and nothing else', async () => {
+    record()
+    expect(refNames(fx.repo).filter((n) => !n.startsWith('refs/archive/'))).toEqual(
+      refsBefore.filter((n) => !n.startsWith('refs/archive/'))
+    )
+    expect(archiveRefs(fx.repo).length).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('preserveWorktree — what it keeps (AC-1)', () => {
+  useFixture()
 
   it('takes the dependency dirs from the caller: with none listed, node_modules is snapshotted too', async () => {
     const r = await preserveWorktree(input({ dependencyDirs: [] }))
@@ -98,16 +131,11 @@ describe('preserveWorktree — what it keeps (AC-1)', () => {
     const r = await preserveWorktree(input({ capBytes: IGNORED_BYTES }))
     expect(r.ok).toBe(true)
   })
-
-  it('persists a record that reads back identical, and lists it', async () => {
-    const r = await preserveWorktree(input())
-    if (!r.ok) throw new Error(r.message)
-    expect(await readShelveRecord(fx.repo, r.record.namespace)).toEqual(r.record)
-    expect(await listShelveRecords(fx.repo)).toEqual([r.record])
-  })
 })
 
 describe('preserveWorktree — stashes (AC-2)', () => {
+  useFixture()
+
   it('copies the stash entries that name the branch under its archive refs and never touches the stack', async () => {
     // Two stashes from feat/x, one from a branch whose name merely starts the same way.
     writeFileSync(path.join(fx.wt, 'tracked.txt'), 'stash one\n')
@@ -139,6 +167,8 @@ describe('preserveWorktree — stashes (AC-2)', () => {
 })
 
 describe('preserveWorktree — detached HEAD (AC-3)', () => {
+  useFixture()
+
   it('archives the commit a detached worktree stands on', async () => {
     const det = path.join(fx.root, 'trees', 'det')
     git(fx.repo, 'worktree', 'add', '-q', '--detach', det)
@@ -156,6 +186,8 @@ describe('preserveWorktree — detached HEAD (AC-3)', () => {
 })
 
 describe('preserveWorktree — refusals leave nothing behind', () => {
+  useFixture()
+
   it('refuses a nested git repository: add -A would record an empty pointer, not its files', async () => {
     const nested = path.join(fx.wt, 'vendored-clone')
     mkdirSync(nested)
@@ -196,15 +228,5 @@ describe('preserveWorktree — refusals leave nothing behind', () => {
     if (!second.ok) expect(second.reason).toBe('ref-exists')
     expect(refNames(fx.repo)).toEqual(before)
     expect(git(fx.repo, 'rev-parse', first.record.wipRef)).toBe(first.record.wipCommit)
-  })
-})
-
-describe('preserveWorktree — only refs/archive/** is written', () => {
-  it('adds refs under refs/archive/ and nothing else', async () => {
-    const before = refNames(fx.repo).filter((n) => !n.startsWith('refs/archive/'))
-    const r = await preserveWorktree(input())
-    expect(r.ok).toBe(true)
-    expect(refNames(fx.repo).filter((n) => !n.startsWith('refs/archive/'))).toEqual(before)
-    expect(archiveRefs(fx.repo).length).toBeGreaterThanOrEqual(4)
   })
 })

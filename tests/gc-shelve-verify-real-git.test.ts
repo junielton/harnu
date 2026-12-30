@@ -2,7 +2,7 @@
 // tracked, untracked and ignored-outside-dependency file of the worktree is recoverable from the
 // record — and fails closed on any mismatch or probe error.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import {
@@ -12,6 +12,10 @@ import {
 } from '../src/main/gc/shelve-shell'
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
 import { git, makeFixture, type Fixture } from './gc-shelve-fixture'
+import { snapshotDir } from './helpers/snapshot-dir'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 
@@ -31,11 +35,18 @@ async function preserve(): Promise<ShelveRecord> {
 
 const reason = (v: VerifyResult): string => (v.ok ? 'ok' : v.reason)
 
-beforeEach(async () => {
+// Built and preserved once; every test gets that state back, so it can damage it freely.
+let pristine: ReturnType<typeof snapshotDir>
+beforeAll(async () => {
   fx = makeFixture()
   record = await preserve()
+  pristine = snapshotDir(fx.root)
 })
-afterEach(() => fx.cleanup())
+beforeEach(() => pristine.restore())
+afterAll(() => {
+  pristine.cleanup()
+  fx.cleanup()
+})
 
 describe('verifyPreservation — a sound preservation', () => {
   it('passes in both modes, and by default checks the live worktree', async () => {

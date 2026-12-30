@@ -2,7 +2,7 @@
 // existing dated archive for that folder and commit (the newest one) instead of opening a new one,
 // so the reflog refs and working states of one removal stay in ONE group.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
@@ -26,6 +26,9 @@ import type { ExecutorDeps } from '../src/main/reaper/executor-core'
 import { canUnregister, removeWorktreeAdmin } from '../src/main/reaper/worktree-admin-shell'
 import { bundle, NOW, reapItem } from './gc-fixtures'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -69,25 +72,6 @@ let root: string
 let repo: string
 let wt: string
 let head: string
-
-beforeEach(() => {
-  root = mkdtempSync(path.join(realTmpdir(), 'harnu-e6-'))
-  repo = path.join(root, 'org', 'proj', 'www')
-  mkdirSync(repo, { recursive: true })
-  git(repo, 'init', '-q', '-b', 'main')
-  git(repo, ...ID, 'commit', '-q', '--allow-empty', '-m', 'init')
-  wt = path.join(root, 'trees', 'bisect-1')
-  git(repo, 'worktree', 'add', '-q', '--detach', wt)
-  writeFileSync(path.join(wt, 'a.txt'), 'one\n')
-  git(wt, 'add', 'a.txt')
-  git(wt, ...ID, 'commit', '-q', '-m', 'work')
-  head = git(wt, 'rev-parse', 'HEAD')
-  // A commit only the reflog reaches, then back to HEAD, then uncommitted work.
-  git(wt, ...ID, 'commit', '-q', '--allow-empty', '-m', 'reflog only')
-  git(wt, 'checkout', '-q', '--detach', head)
-  writeFileSync(path.join(wt, 'notes.md'), 'untracked\n')
-})
-afterEach(() => rmSync(root, { recursive: true, force: true }))
 
 const detachedBundle = () => {
   const b = bundle(wt, 'review', { reason: { code: 'detached', detail: 'x' } })
@@ -162,6 +146,25 @@ function world(now: number, over: Partial<ExecutorDeps> = {}): GcShellDeps {
 }
 
 describe('a retried forced removal reuses its archive group', () => {
+  beforeEach(() => {
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-e6-'))
+    repo = path.join(root, 'org', 'proj', 'www')
+    mkdirSync(repo, { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, ...ID, 'commit', '-q', '--allow-empty', '-m', 'init')
+    wt = path.join(root, 'trees', 'bisect-1')
+    git(repo, 'worktree', 'add', '-q', '--detach', wt)
+    writeFileSync(path.join(wt, 'a.txt'), 'one\n')
+    git(wt, 'add', 'a.txt')
+    git(wt, ...ID, 'commit', '-q', '-m', 'work')
+    head = git(wt, 'rev-parse', 'HEAD')
+    // A commit only the reflog reaches, then back to HEAD, then uncommitted work.
+    git(wt, ...ID, 'commit', '-q', '--allow-empty', '-m', 'reflog only')
+    git(wt, 'checkout', '-q', '--detach', head)
+    writeFileSync(path.join(wt, 'notes.md'), 'untracked\n')
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
   it('two retries of the same folder at the same commit leave ONE group, reflog refs included', async () => {
     // Attempt 1 archives, then the reprobe of a later step refuses: nothing was removed.
     await createForcedGcOps(world(NOW)).reprobe(detachedBundle())

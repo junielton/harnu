@@ -5,7 +5,7 @@
 // path, so it expires like any other archive, is deleted as a whole, and still restores. Refs an
 // older Harnu wrote without a stamp are grouped the same way and keep an unknown age.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
@@ -14,6 +14,9 @@ import { archiveTip, archiveWip, createReflogArchiver } from '../src/main/reaper
 import { deleteArchiveEntries, execGit, listRepoArchives } from '../src/main/gc/archives-shell'
 import { confirmedArchives, expiredArchives } from '../src/main/gc/archives-core'
 import { realTmpdir } from './helpers/tmp'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
 const git = (cwd: string, ...args: string[]): string =>
@@ -26,7 +29,7 @@ let root: string
 let repo: string
 let wt: string
 
-beforeEach(() => {
+function makeRemovableWorktree(): void {
   root = mkdtempSync(path.join(realTmpdir(), 'harnu-nde-ac-'))
   repo = path.join(root, 'org', 'proj', 'www')
   mkdirSync(repo, { recursive: true })
@@ -39,9 +42,15 @@ beforeEach(() => {
   git(wt, 'add', 'a.txt')
   git(wt, ...ID, 'commit', '-q', '-m', 'orphan work')
   writeFileSync(path.join(wt, 'a.txt'), 'orphan work\nedited\n')
-})
+}
 
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+const cleanup = (): void => rmSync(root, { recursive: true, force: true })
+
+/** A fresh repository per test, for the tests that change what they archived. */
+function useRepo(): void {
+  beforeEach(makeRemovableWorktree)
+  afterEach(cleanup)
+}
 
 /** What a real removal of the detached worktree writes: tip, wip, an earlier wip kept as a sibling, reflog refs. */
 async function archiveTheWayARemovalDoes(at = REMOVED_AT): Promise<string> {
@@ -68,9 +77,15 @@ const allRefs = (): string[] =>
     .filter(Boolean)
     .sort()
 
-describe('a detached removal is one archive in the Archives category (A × C × E)', () => {
+describe('a detached removal, read back from one archive (A × C × E)', () => {
+  let ns: string
+  beforeAll(async () => {
+    makeRemovableWorktree()
+    ns = await archiveTheWayARemovalDoes()
+  })
+  afterAll(cleanup)
+
   it('stamps the namespace with the archive time and groups every ref A wrote into ONE entry', async () => {
-    const ns = await archiveTheWayARemovalDoes()
     expect(ns).toMatch(/^refs\/archive\/detached\/20261012T100000Z\/bisect-1-[0-9a-f]{12}$/)
     const written = allRefs()
     // Guard the premise: all four kinds of ref really exist, or this test would prove nothing.
@@ -98,13 +113,16 @@ describe('a detached removal is one archive in the Archives category (A × C × 
   })
 
   it('applies the retention to the group as a whole: it expires once, as one archive', async () => {
-    await archiveTheWayARemovalDoes()
     const entries = await listRepoArchives(execGit, repo)
     expect(expiredArchives(entries, 30, REMOVED_AT + 10 * DAY)).toEqual([])
     const expired = expiredArchives(entries, 30, REMOVED_AT + 31 * DAY)
     expect(expired).toHaveLength(1)
     expect(expired[0]!.refs.length).toBe(allRefs().length)
   })
+})
+
+describe('a detached removal is one archive in the Archives category (A × C × E)', () => {
+  useRepo()
 
   it('deleting the group deletes all of its refs, and only under refs/archive/', async () => {
     await archiveTheWayARemovalDoes()
@@ -187,6 +205,8 @@ describe('a detached removal is one archive in the Archives category (A × C × 
 })
 
 describe('refs an older Harnu wrote without a stamp (A × C)', () => {
+  useRepo()
+
   /** The layout before unit E: `refs/archive/detached/<folder>-<sha12>/…`, no time in it. */
   async function legacyRemoval(): Promise<string> {
     const head = git(wt, 'rev-parse', 'HEAD')

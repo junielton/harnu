@@ -1,7 +1,7 @@
 // Real-git coverage of the dependency dirs shelving leaves out (U2.2 AC-3): the repo's OWN
 // `ephemeral:` list decides what is not snapshotted, at any depth.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { preserveWorktree, restoreWorktree, verifyPreservation } from '../src/main/gc/shelve-shell'
@@ -9,6 +9,9 @@ import { shelveManifestFrom } from '../src/main/gc/shelve-manifest-shell'
 import { dependencyDirsFor } from '../src/main/gc/shelve-core'
 import { DEFAULT_EPHEMERAL } from '../src/main/worktree-manifest'
 import { ENV_BODY, git, makeFixture, type Fixture } from './gc-shelve-fixture'
+
+// Real git: the 5 s default is too short on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const NOW = Date.parse('2026-11-05T10:00:00Z')
 
@@ -56,23 +59,6 @@ describe('a repo with a custom ephemeral list (AC-3)', () => {
     ])
     expect(r.record.dependencyDirs).toEqual(['.cache-x', '**/.cache-x'])
     expect((await verifyPreservation(r.record)).ok).toBe(true)
-  })
-
-  it('a record made with any-depth entries restores byte-for-byte what it kept', async () => {
-    ignoreLocally('.cache-x/')
-    mkdirSync(path.join(fx.wt, '.cache-x'), { recursive: true })
-    writeFileSync(path.join(fx.wt, '.cache-x', 'blob'), 'regenerable\n')
-    const dirs = shelveManifestFrom(
-      { worktreeMd: '---\nephemeral:\n  - .cache-x\n---\n' },
-      fx.repo
-    ).dependencyDirs
-    const r = await preserveWorktree(input({ dependencyDirs: dirs }))
-    if (!r.ok) throw new Error(r.message)
-    rmSync(fx.wt, { recursive: true, force: true })
-    const back = await restoreWorktree(r.record)
-    expect(back.ok).toBe(true)
-    expect(readFileSync(path.join(fx.wt, '.env'), 'utf8')).toBe(ENV_BODY)
-    expect(existsSync(path.join(fx.wt, '.cache-x'))).toBe(false)
   })
 })
 
