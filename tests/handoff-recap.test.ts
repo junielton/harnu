@@ -247,6 +247,11 @@ describe('compactRecap', () => {
     expect(seen.match(/<\s*\/?\s*harnu-[a-z-]*/gi)).toEqual(['<harnu-recap', '</harnu-recap'])
   })
 
+  it('keeps a reply that only names a Harnu tag', async () => {
+    keep([reply('The `<harnu-handoff>` fence is built there. AFTER-THE-NAME')])
+    expect(await recap()).toContain('AFTER-THE-NAME')
+  })
+
   it('names memory_query only when the session has it', async () => {
     keep([reply('REPLY')])
     expect(await recap()).toContain('memory_query')
