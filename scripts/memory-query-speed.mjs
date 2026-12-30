@@ -5,8 +5,12 @@
 // for time and memory, and exits non-zero past a limit. The answers are not compared with that
 // commit's: the order was changed on purpose, and the recorded answers in the tests hold it.
 //
+// `--check` ends with what past sessions cost (S-5, AC-12): a warm query with 5 MB of invented
+// prompts and replies and a full command log, against the same query without them; `--only past`
+// judges that alone.
+//
 //   node scripts/memory-query-speed.mjs --check [--pages 3600] [--large 8100] [--idle 2000]
-//     [--rounds 5] [--runs 3]
+//     [--rounds 5] [--runs 3] [--only past]
 //   node scripts/memory-query-speed.mjs --sets [--pages 3600] [--large 8100] [--runs 7]
 //
 // `--sets` judges nothing: it times a query alone and with five phrasings on two sets of pages, one
@@ -15,11 +19,12 @@
 //
 // A warm time and a stall are judged by their median over the rounds, so that one slow spell of a
 // busy machine fails nothing by itself. Each case runs in a process of its own, with a heap limit. Run it on a quiet machine: the times
-// mean little above a load of 10. About 300 MB of temporary pages at most, removed at the end.
+// mean little above a load of 10, and AC-12's are taken below 9. About 420 MB of temporary files at
+// most, removed at the end.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { loadavg, tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -134,6 +139,17 @@ const PHRASED = [
 const PHRASED_LIMITS = { worst: [500, 1500], spread: [150, 600] }
 /** AC-5: the process's memory after five phrasings, at the small size. */
 const PHRASED_RSS = 150
+/** AC-12: what past sessions may add to a warm query. */
+const PAST_LIMIT = 500
+/** Past sessions at their largest: the log is just under the 100 MiB that is kept of it. */
+const PROMPT_BYTES = 5 * MB
+const LOG_BYTES = 104 * MB
+const PAST = [
+  { query: 'zzqqxx' },
+  { query: 'picking barcode scanner shipment refund' },
+  { query: 'the warehouse stock' },
+  ...PHRASED
+]
 /** The ones today's search is timed on more than once: the three the limits were first set with. */
 const TIMED_TODAY = 3
 
@@ -250,6 +266,89 @@ const SPREAD_PHRASED = [3, 29, 51].map((subject) => {
   }
 })
 
+/**
+ * Past sessions of `checkout` as the app keeps them, under `root`: prompts with their replies, and a
+ * full command log. Every word the queries ask for is in most records, the worst case for ranking.
+ */
+async function writePast(app, root, checkout) {
+  const hash = createHash('sha256').update(checkout).digest('hex').slice(0, 24)
+  const indexDir = path.join(root, 'userData', 'prompt-index')
+  const logDir = path.join(root, 'userData', 'command-log')
+  mkdirSync(indexDir, { recursive: true })
+  mkdirSync(logDir, { recursive: true })
+  mkdirSync(checkout, { recursive: true })
+  const r = rng(29)
+  const pick = (list) => list[Math.floor(r() * list.length)]
+  const word = () => {
+    const roll = r()
+    return roll < 0.05 ? pick(ID) : roll < 0.3 ? pick(PT) : pick(EN)
+  }
+  const text = (bytes) => {
+    let out = ''
+    while (out.length < bytes) out += word() + (r() < 0.1 ? '\n' : ' ')
+    return out
+  }
+  const at = (i) => new Date(Date.UTC(2099, 0, 1) + i * 1000).toISOString()
+
+  const sessions = []
+  let prompts = 0
+  for (let written = 0; written < PROMPT_BYTES;) {
+    const i = sessions.length
+    const held = Array.from({ length: 20 }, () => {
+      const prompt = {
+        at: at(prompts++),
+        text: text(80 + r() * 200),
+        reply: text(200 + r() * 1700)
+      }
+      written += prompt.text.length + prompt.reply.length
+      return prompt
+    })
+    sessions.push({
+      sessionId: `session-${i}`,
+      path: path.join(root, 'gone', `${i}.jsonl`),
+      folder: checkout,
+      size: 1,
+      mtimeMs: 1,
+      born: i,
+      offset: 1,
+      mark: '',
+      firstAt: held[0].at,
+      lastAt: held.at(-1).at,
+      prompts: held
+    })
+  }
+  writeFileSync(
+    path.join(indexDir, `${hash}.kept.jsonl`),
+    await app.serializeIndex(checkout, sessions, async () => {})
+  )
+
+  const log = path.join(logDir, `${hash}.jsonl`)
+  writeFileSync(log, `${JSON.stringify({ schema: 1, masks: 7, checkout })}\n`)
+  let buffer = ''
+  let records = 0
+  for (let written = 0; written < LOG_BYTES; records++) {
+    const line = `${JSON.stringify({
+      sessionId: `session-${records % sessions.length}`,
+      folder: checkout,
+      toolUseId: `toolu_${records}`,
+      at: at(records),
+      command: `npm run ${pick(EN)} -- ${records}`,
+      output: text(r() < 0.3 ? 1900 : 300),
+      failed: false,
+      cut: false,
+      from: path.join(root, 'gone', 'x.jsonl')
+    })}\n`
+    written += Buffer.byteLength(line)
+    buffer += line
+    if (buffer.length > 1e6) {
+      appendFileSync(log, buffer)
+      buffer = ''
+    }
+  }
+  appendFileSync(log, buffer)
+  return { prompts, records, bytes: statSync(log).size }
+}
+
 // ---- The two searches -------------------------------------------------------
 
 async function bundle(tree, outfile, entry) {
@@ -294,7 +393,9 @@ async function bundleBoth(dir) {
     repo,
     path.join(dir, 'now.mjs'),
     search +
-      "export { configurePageCache, pageCacheContents, releasePageCache } from './src/main/mcp/memory-page-cache'\n"
+      "export { configurePageCache, pageCacheContents, releasePageCache } from './src/main/mcp/memory-page-cache'\n" +
+      "export { createPromptIndex } from './src/main/mcp/prompt-index'\n" +
+      "export { serializeIndex } from './src/main/mcp/prompt-index-core'\n"
   )
 }
 
@@ -390,6 +491,55 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
       }
       out.warm.push(median(times))
     }
+    return out
+  }
+
+  if (mode === 'past') {
+    const [dir, root, checkout] = dirs
+    const index = now.createPromptIndex({
+      dir: () => path.join(root, 'userData', 'prompt-index'),
+      sessions: async () => [],
+      refusal: async () => null,
+      switchStamp: async () => '',
+      // Never cut short here: the time itself is what is judged.
+      commandBudgetMs: 600_000
+    })
+    const search = ({ query, also }, past) =>
+      now.queryMemory(dir, query, {
+        indexBudgetMs: 600_000,
+        ...(also ? { also } : {}),
+        ...(past ? { prompts: () => index.search(checkout, query, { build: false, also }) } : {})
+      })
+    for (const each of PAST) await search(each, false)
+    const base = await memory()
+    let peak = 0
+    const sample = setInterval(() => (peak = Math.max(peak, process.memoryUsage.rss())), 5)
+    out.queries = []
+    for (const each of PAST) {
+      const without = []
+      const withPast = []
+      let stall = 0
+      let answer
+      for (let r = 0; r < Number(rounds); r++) {
+        without.push((await timed(() => search(each, false))).ms)
+        const run = await timed(() => search(each, true))
+        withPast.push(run.ms)
+        stall = Math.max(stall, run.stall)
+        answer = run.answer
+      }
+      out.queries.push({
+        without: median(without),
+        with: median(withPast),
+        stall,
+        prompts: answer.prompts?.length ?? 0,
+        commands: answer.commands?.length ?? 0,
+        incomplete: answer.promptIndex ?? null
+      })
+    }
+    clearInterval(sample)
+    out.kept = over(await memory(), base)
+    out.peak = (peak - base.rss) / MB
+    out.load = loadavg()[0]
     return out
   }
 
@@ -545,137 +695,181 @@ async function main(args) {
       sets(dir, sizes, times)
       return
     }
+    const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null
     const memories = sizes.map((pages, i) => {
       const memoryDir = path.join(dir, `m${i}`)
       writeMemory(memoryDir, pages)
       return memoryDir
     })
-    const second = path.join(dir, 'second')
-    writeMemory(second, sizes[0])
+    if (only !== 'past') await judgePages()
+    await judgePast()
+    console.log(`\nload ${loadavg()[0].toFixed(1)} at the end`)
 
-    const today = memories.map((m) => spawn(dir, 'today', times, m))
-    const timedToday = today[1].warm.slice(0, TIMED_TODAY)
-    const ratio = Math.max(1, Math.max(...timedToday) / TODAY_LARGE_MS)
-    console.log(
-      `today's warm search at ${sizes[1]} pages: ${ms(timedToday).join(' / ')} ms; time limits x${ratio.toFixed(2)}`
-    )
-
-    for (const [i, pages] of sizes.entries()) {
-      const run = spawn(dir, 'new', times, memories[i])
-      console.log(`\n${pages} pages`)
-      const stalls = run.rounds.map((round) => round.stall)
-      const warm = QUERIES.map((_, q) => median(run.rounds.map((round) => round.warm[q])))
+    async function judgePast() {
+      const root = path.join(dir, 'past')
+      const checkout = path.join(root, 'repo')
+      const app = await import(pathToFileURL(path.join(dir, 'now.mjs')).href)
+      const held = await writePast(app, root, checkout)
+      const run = spawn(dir, 'past', times, memories[0], root, checkout)
       console.log(
-        `  first query: today ${ms(today[i].first)} ms, now ${ms(run.rounds[0].first)} ms`
+        `\npast sessions: ${held.prompts} prompts with replies, ${held.records} commands in ${(held.bytes / MB).toFixed(1)} MB (load ${loadavg()[0].toFixed(1)})`
       )
-      console.log(`  longest stall of each round: ${ms(stalls).join(' / ')} ms`)
-      console.log(`  warm, ms: now (median of ${rounds} rounds) | worst round | today`)
-      for (const [q, query] of QUERIES.entries()) {
-        const worst = Math.max(...run.rounds.map((round) => round.warm[q]))
-        const cells = [warm[q], worst, today[i].warm[q]].map((v) => String(ms(v)).padStart(5))
-        console.log(`  ${cells.join(' |')}  ${named(query)}`)
+      console.log(`  warm over ${sizes[0]} pages, ms: without | with | added | stall`)
+      for (const [q, { query, also }] of PAST.entries()) {
+        const row = run.queries[q]
+        const cells = [row.without, row.with, row.with - row.without, row.stall]
+        console.log(
+          `  ${cells.map((v) => String(ms(v)).padStart(5)).join(' |')}  ${also ? 'five phrasings: ' : ''}${named(query)}`
+        )
+        if (row.incomplete) failed.push(`past: ${query} was answered in part`)
       }
-      console.log(`  kept:  ${mb(run.kept)}`)
-      console.log(`  after ${idle} ms idle: ${mb(run.released)}`)
-      const phrased = PHRASED.map((_, p) => median(run.rounds.map((round) => round.phrased[p])))
-      console.log('  warm with five phrasings, ms: median of the rounds | worst round')
-      for (const [p, { query }] of PHRASED.entries()) {
-        const worst = Math.max(...run.rounds.map((round) => round.phrased[p]))
-        const cells = [phrased[p], worst].map((v) => String(ms(v)).padStart(5))
-        console.log(`  ${cells.join(' |')}  ${named(query)}`)
-      }
-      const phrasedStalls = run.rounds.map((round) => round.phrasedStall)
-      console.log(`  longest stall of each round with them: ${ms(phrasedStalls).join(' / ')} ms`)
-      console.log(`  kept after them: ${mb(run.phrasedKept)}`)
-      if (run.unsteady) failed.push(`${pages}: a query answered two ways`)
-      if (!run.again) failed.push(`${pages}: another answer after the release`)
-      if (run.releasedRoots) failed.push(`${pages}: still kept after the idle time`)
-      for (const { name, limits, queries } of KINDS) {
+      console.log(`  kept: ${mb(run.kept)}, peak RSS +${run.peak.toFixed(1)} MB`)
+      const added = (phrased) =>
+        Math.max(
+          ...PAST.map((each, q) =>
+            !!each.also === phrased ? run.queries[q].with - run.queries[q].without : 0
+          )
+        )
+      limit('past sessions add to a warm query', added(false), PAST_LIMIT, ' ms', run.load)
+      limit('past sessions add, five phrasings', added(true), PAST_LIMIT, ' ms', run.load)
+      limit(
+        'past sessions longest stall',
+        Math.max(...run.queries.map((row) => row.stall)),
+        LIMITS.stall,
+        ' ms',
+        run.load
+      )
+      limit('past sessions kept heap+buffers', run.kept.kept, LIMITS.roots, ' MB', run.load)
+      limit('past sessions peak RSS', run.peak, LIMITS.roots, ' MB', run.load)
+    }
+
+    async function judgePages() {
+      const second = path.join(dir, 'second')
+      writeMemory(second, sizes[0])
+
+      const today = memories.map((m) => spawn(dir, 'today', times, m))
+      const timedToday = today[1].warm.slice(0, TIMED_TODAY)
+      const ratio = Math.max(1, Math.max(...timedToday) / TODAY_LARGE_MS)
+      console.log(
+        `today's warm search at ${sizes[1]} pages: ${ms(timedToday).join(' / ')} ms; time limits x${ratio.toFixed(2)}`
+      )
+
+      for (const [i, pages] of sizes.entries()) {
+        const run = spawn(dir, 'new', times, memories[i])
+        console.log(`\n${pages} pages`)
+        const stalls = run.rounds.map((round) => round.stall)
+        const warm = QUERIES.map((_, q) => median(run.rounds.map((round) => round.warm[q])))
+        console.log(
+          `  first query: today ${ms(today[i].first)} ms, now ${ms(run.rounds[0].first)} ms`
+        )
+        console.log(`  longest stall of each round: ${ms(stalls).join(' / ')} ms`)
+        console.log(`  warm, ms: now (median of ${rounds} rounds) | worst round | today`)
+        for (const [q, query] of QUERIES.entries()) {
+          const worst = Math.max(...run.rounds.map((round) => round.warm[q]))
+          const cells = [warm[q], worst, today[i].warm[q]].map((v) => String(ms(v)).padStart(5))
+          console.log(`  ${cells.join(' |')}  ${named(query)}`)
+        }
+        console.log(`  kept:  ${mb(run.kept)}`)
+        console.log(`  after ${idle} ms idle: ${mb(run.released)}`)
+        const phrased = PHRASED.map((_, p) => median(run.rounds.map((round) => round.phrased[p])))
+        console.log('  warm with five phrasings, ms: median of the rounds | worst round')
+        for (const [p, { query }] of PHRASED.entries()) {
+          const worst = Math.max(...run.rounds.map((round) => round.phrased[p]))
+          const cells = [phrased[p], worst].map((v) => String(ms(v)).padStart(5))
+          console.log(`  ${cells.join(' |')}  ${named(query)}`)
+        }
+        const phrasedStalls = run.rounds.map((round) => round.phrasedStall)
+        console.log(`  longest stall of each round with them: ${ms(phrasedStalls).join(' / ')} ms`)
+        console.log(`  kept after them: ${mb(run.phrasedKept)}`)
+        if (run.unsteady) failed.push(`${pages}: a query answered two ways`)
+        if (!run.again) failed.push(`${pages}: another answer after the release`)
+        if (run.releasedRoots) failed.push(`${pages}: still kept after the idle time`)
+        for (const { name, limits, queries } of KINDS) {
+          limit(
+            `${pages} warm median, ${name}`,
+            Math.max(...queries.map((query) => warm[QUERIES.indexOf(query)])),
+            limits[i] * ratio,
+            ' ms',
+            run.load
+          )
+        }
         limit(
-          `${pages} warm median, ${name}`,
-          Math.max(...queries.map((query) => warm[QUERIES.indexOf(query)])),
-          limits[i] * ratio,
+          `${pages} warm median, five phrasings, every word on every page`,
+          Math.max(...phrased),
+          PHRASED_LIMITS.worst[i] * ratio,
           ' ms',
           run.load
         )
-      }
-      limit(
-        `${pages} warm median, five phrasings, every word on every page`,
-        Math.max(...phrased),
-        PHRASED_LIMITS.worst[i] * ratio,
-        ' ms',
-        run.load
-      )
-      limit(
-        `${pages} longest stall, five phrasings`,
-        median(phrasedStalls),
-        LIMITS.stall * ratio,
-        ' ms',
-        run.load
-      )
-      limit(
-        `${pages} first query`,
-        run.rounds[0].first / today[i].first,
-        LIMITS.first,
-        'x today',
-        run.load
-      )
-      limit(`${pages} longest stall`, median(stalls), LIMITS.stall * ratio, ' ms', run.load)
-      limit(`${pages} left after idle`, run.released.kept, RELEASED_MB, ' MB')
-      if (i === 0) {
-        limit(`${pages} kept heap+buffers`, run.kept.kept, LIMITS.kept, ' MB')
-        limit(`${pages} RSS over one query of today's`, run.kept.rss, LIMITS.kept, ' MB')
-        limit(`${pages} RSS after five phrasings`, run.phrasedKept.rss, PHRASED_RSS, ' MB')
-        const fresh = spawn(dir, 'fresh', times, memories[i])
-        console.log(`  over a process that never searched (no limit): ${mb(fresh.kept)}`)
-      }
-
-      const spreadDir = path.join(dir, `spread${i}`)
-      writeSpread(spreadDir, pages)
-      const spread = spawn(dir, 'spread', { ...times, runs: rounds }, spreadDir)
-      console.log(`\n${pages} pages, words spread as in writing`)
-      console.log('  warm, ms (median): the query alone | with five in `also`')
-      for (const { query, alone, five } of spread.cases) {
-        const cells = [alone.ms, five.ms].map((v) => String(ms(v)).padStart(5))
-        console.log(`  ${cells.join(' |')}  ${named(query)}`)
-      }
-      console.log(`  kept:  ${mb(spread.kept)}`)
-      console.log(`  kept after five phrasings: ${mb(spread.phrasedKept)}`)
-      limit(
-        `${pages} warm median, five phrasings, words spread`,
-        Math.max(...spread.cases.map(({ five }) => five.ms)),
-        PHRASED_LIMITS.spread[i] * ratio,
-        ' ms',
-        spread.load
-      )
-      limit(
-        `${pages} longest stall, five phrasings, words spread`,
-        median(spread.stalls),
-        LIMITS.stall * ratio,
-        ' ms',
-        spread.load
-      )
-      if (i === 0) {
-        limit(`${pages} kept heap+buffers, words spread`, spread.kept.kept, LIMITS.kept, ' MB')
         limit(
-          `${pages} RSS after five phrasings, words spread`,
-          spread.phrasedKept.rss,
-          PHRASED_RSS,
-          ' MB'
+          `${pages} longest stall, five phrasings`,
+          median(phrasedStalls),
+          LIMITS.stall * ratio,
+          ' ms',
+          run.load
         )
-      }
-      rmSync(spreadDir, { recursive: true, force: true, maxRetries: 3 })
-    }
+        limit(
+          `${pages} first query`,
+          run.rounds[0].first / today[i].first,
+          LIMITS.first,
+          'x today',
+          run.load
+        )
+        limit(`${pages} longest stall`, median(stalls), LIMITS.stall * ratio, ' ms', run.load)
+        limit(`${pages} left after idle`, run.released.kept, RELEASED_MB, ' MB')
+        if (i === 0) {
+          limit(`${pages} kept heap+buffers`, run.kept.kept, LIMITS.kept, ' MB')
+          limit(`${pages} RSS over one query of today's`, run.kept.rss, LIMITS.kept, ' MB')
+          limit(`${pages} RSS after five phrasings`, run.phrasedKept.rss, PHRASED_RSS, ' MB')
+          const fresh = spawn(dir, 'fresh', times, memories[i])
+          console.log(`  over a process that never searched (no limit): ${mb(fresh.kept)}`)
+        }
 
-    const both = spawn(dir, 'both', times, memories[1], second)
-    console.log(`\n${sizes[1]} pages, then a second memory of ${sizes[0]}`)
-    console.log(`  after the first: ${mb(both.first)}`)
-    console.log(`  after both:      ${mb(both.after)}, peak RSS +${both.peak.toFixed(1)} MB`)
-    console.log(`  pages kept by memory: ${both.roots.join(', ')}`)
-    limit('all memories kept heap+buffers', both.after.kept, LIMITS.roots, ' MB')
-    limit('all memories RSS', both.after.rss, LIMITS.roots, ' MB')
-    limit('all memories peak RSS', both.peak, LIMITS.roots, ' MB')
-    console.log(`\nload ${loadavg()[0].toFixed(1)} at the end`)
+        const spreadDir = path.join(dir, `spread${i}`)
+        writeSpread(spreadDir, pages)
+        const spread = spawn(dir, 'spread', { ...times, runs: rounds }, spreadDir)
+        console.log(`\n${pages} pages, words spread as in writing`)
+        console.log('  warm, ms (median): the query alone | with five in `also`')
+        for (const { query, alone, five } of spread.cases) {
+          const cells = [alone.ms, five.ms].map((v) => String(ms(v)).padStart(5))
+          console.log(`  ${cells.join(' |')}  ${named(query)}`)
+        }
+        console.log(`  kept:  ${mb(spread.kept)}`)
+        console.log(`  kept after five phrasings: ${mb(spread.phrasedKept)}`)
+        limit(
+          `${pages} warm median, five phrasings, words spread`,
+          Math.max(...spread.cases.map(({ five }) => five.ms)),
+          PHRASED_LIMITS.spread[i] * ratio,
+          ' ms',
+          spread.load
+        )
+        limit(
+          `${pages} longest stall, five phrasings, words spread`,
+          median(spread.stalls),
+          LIMITS.stall * ratio,
+          ' ms',
+          spread.load
+        )
+        if (i === 0) {
+          limit(`${pages} kept heap+buffers, words spread`, spread.kept.kept, LIMITS.kept, ' MB')
+          limit(
+            `${pages} RSS after five phrasings, words spread`,
+            spread.phrasedKept.rss,
+            PHRASED_RSS,
+            ' MB'
+          )
+        }
+        rmSync(spreadDir, { recursive: true, force: true, maxRetries: 3 })
+      }
+
+      const both = spawn(dir, 'both', times, memories[1], second)
+      console.log(`\n${sizes[1]} pages, then a second memory of ${sizes[0]}`)
+      console.log(`  after the first: ${mb(both.first)}`)
+      console.log(`  after both:      ${mb(both.after)}, peak RSS +${both.peak.toFixed(1)} MB`)
+      console.log(`  pages kept by memory: ${both.roots.join(', ')}`)
+      limit('all memories kept heap+buffers', both.after.kept, LIMITS.roots, ' MB')
+      limit('all memories RSS', both.after.rss, LIMITS.roots, ' MB')
+      limit('all memories peak RSS', both.peak, LIMITS.roots, ' MB')
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   }
