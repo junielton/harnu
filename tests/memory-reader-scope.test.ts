@@ -786,6 +786,13 @@ describe('what a session that only reads is told', () => {
       expect(all, scope.role).not.toMatch(
         /no `?page`? |with no|global|\bhot\b|past session|prompts? of|digest|sessions\/|roadmap\/|IMMEDIATELY/i
       )
+      // A step session reads the whole mission with `mission_get`; only its writes are its step's.
+      if (scope.role !== 'reader') {
+        expect(instructions, scope.role).toContain('`mission_get` reads the whole mission')
+        expect(instructions, scope.role).toContain(
+          '`mission_link`, `mission_log`, `mission_set_blocker`, `mission_settle_ac` write only on your own step'
+        )
+      }
       const held = await listedVerbs(client)
       const named = MCP_TOOLS.filter((t) => new RegExp(`\\b${t.name}\\b`).test(all))
       for (const tool of named)
