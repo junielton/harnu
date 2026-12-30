@@ -1889,7 +1889,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         .string()
         .optional()
         .describe(
-          "decisions and typed pages only: the id (`e-1a2b3c4d`) of what this one replaces — an entry's `> entry:` line or, from a typed page, another typed page's `id:`. The old one gains `superseded_by`; memory_query then shows it with its successor. Refused SUPERSEDES_NOT_FOUND for an id that is not live (on `decisions`, not on that page)"
+          "decisions and typed pages only: the id (`e-1a2b3c4d`) of what this one replaces — an entry's `> entry:` line or, from a typed page, another typed page's `id:`. The old one gains `superseded_by`; memory_query then shows it with its successor. Refused SUPERSEDES_NOT_FOUND for an id that is missing, retracted or already replaced (on `decisions`, not on that page); an expired one can still be replaced"
         ),
       watches: z
         .array(z.string())
@@ -1902,6 +1902,18 @@ export const MCP_TOOLS: McpToolDef[] = [
         .optional()
         .describe(
           'The `mnt-…` mission this entry is recorded for; stamped as `provenance.mission`.'
+        ),
+      expires: z
+        .string()
+        .optional()
+        .describe(
+          'decisions and typed pages only: `YYYY-MM-DD`, today or later, the last day this holds. From the next day mission recall and the handoff leave it out; it stays on the page and in search.'
+        ),
+      contradicts: z
+        .string()
+        .optional()
+        .describe(
+          'decisions and typed pages only: the id (`e-1a2b3c4d`) of a standing entry this one disagrees with and does not replace (both stay). To replace one, send `supersedes` instead.'
         ),
       title: z
         .string()
