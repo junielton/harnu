@@ -20,7 +20,9 @@ import {
 } from './mcp/memory-history-core'
 import {
   historySize,
+  hasRoom,
   isDiskFull,
+  MAX_BUNDLE_BYTES,
   joinHistory,
   isProjectOf,
   openBundle,
@@ -243,17 +245,24 @@ function writeMissing(
   })
 }
 
+/** With less than this free, a load that failed is told as a full disk. */
+const NO_ROOM = 1024 * 1024
+
 /**
  * Load the backup at `file`: its history joins the one here, and the pages that are not in the
  * folder are written. A file of another project needs a second call with the `confirm` it is given.
  */
-export function loadBackup(
+export async function loadBackup(
   memoryDir: string,
   file: string,
   { global, confirm }: { global: boolean; confirm?: string }
 ): Promise<LoadBackupAnswer> {
   const dir = path.resolve(memoryDir)
-  return restoring<LoadBackupAnswer>(
+  const full = { ok: false, why: 'disk-full' } as const
+  // The file is unpacked beside the history: without room for it, nothing is begun.
+  const size = (await fs.stat(file).catch(() => null))?.size ?? 0
+  if (size <= MAX_BUNDLE_BYTES && !(await hasRoom(historyRoot(), size))) return full
+  const answer = await restoring<LoadBackupAnswer>(
     dir,
     async (home) => {
       const opened = await openBundle(dir, file)
@@ -265,6 +274,8 @@ export function loadBackup(
         )
         if (bad) return { ok: false, why: 'not-backup' }
         const { plan, left } = await planOf(dir, opened)
+        const need = plan.reduce((sum, p) => sum + p.entry.size, 0)
+        if (!(await hasRoom(dir, need + need / 10))) return full
         const same = global
           ? opened.global
           : !opened.global && (await isProjectOf(dir, opened.project))
@@ -320,6 +331,15 @@ export function loadBackup(
     },
     { empty: true }
   )
+  // Neither git nor the system always says that it was the room.
+  if (
+    !answer.ok &&
+    ['write-failed', 'snapshot-failed', 'damaged'].includes(answer.why) &&
+    !((await hasRoom(historyRoot(), NO_ROOM)) && (await hasRoom(dir, NO_ROOM)))
+  ) {
+    return full
+  }
+  return answer
 }
 
 // ---- Clear history --------------------------------------------------------------
