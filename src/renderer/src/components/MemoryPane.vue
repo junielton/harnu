@@ -697,7 +697,14 @@ useFocusRegion(props.pane.id, rootEl, {
           >
             {{ historyHolds }}
           </div>
-          <MemoryBackupFoot :restore="restore" :scope="{ folder: paneFolder }" :acts="['load']">
+          <!-- One under the other, the way back to the memory first. -->
+          <MemoryBackupFoot
+            class="flex-col items-center"
+            style="gap: 10px"
+            :restore="restore"
+            :scope="{ folder: paneFolder }"
+            :acts="['load']"
+          >
             <Button
               size="xs"
               variant="primary"
