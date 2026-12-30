@@ -16,7 +16,8 @@ import type { MemoryChecks } from '../composables/useMemoryChecks'
  * line, what waits for a yes, the checks line, then two folded lists. The rows and their answers
  * are the lanes'; this puts them in order and keeps the focus going from one to the next.
  */
-const props = defineProps<{ folder: string; worktreePath: string; checks: MemoryChecks }>()
+/** `checks` is the pane's, which counts it on the tab; without it there is no checks line. */
+const props = defineProps<{ folder: string; worktreePath: string; checks?: MemoryChecks }>()
 /** `spent`: an answer left no row to go to, so the pane takes the focus on its body. */
 const emit = defineEmits<{ spent: []; decision: [id: string] }>()
 
@@ -248,6 +249,7 @@ watch(
     </p>
 
     <MemoryChecksLine
+      v-if="checks"
       v-show="!viewing"
       :folder="folder"
       :worktree-path="worktreePath"
