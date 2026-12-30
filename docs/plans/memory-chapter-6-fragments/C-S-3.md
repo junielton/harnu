@@ -39,8 +39,9 @@ Replace **Deleting it** with:
 
 **Deleting it.** A prompt stays searchable after its transcript is deleted, by you or by Claude
 Code's own clean-up, and after the transcript gets shorter or is rewritten: the index then holds the
-only copy. To erase what is kept of deleted sessions, use **Forget** in the Memory pane, which works
-one repository at a time, or turn digests off for the folder. If you move a repository, what was
+only copy. **Forget** in the Memory pane erases everything only Harnu still holds, one repository at
+a time: what came from deleted transcripts, and prompts and replies that a transcript which is still
+there no longer holds. Turning digests off for the folder erases everything kept. If you move a repository, what was
 kept of deleted sessions is not found at the new place. For a repository you moved or removed,
 delete its files in `prompt-index/`: the first line of each names its repository, and the files of
 one repository start with the same letters, also the ones Harnu set aside because they were
