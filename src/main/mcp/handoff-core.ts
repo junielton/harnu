@@ -75,6 +75,8 @@ export interface HandoffInput {
   branch?: HandoffBranch
   pr?: HandoffPr
   files: Array<{ path: string; added: number; deleted: number }>
+  /** Said in place of the files, when the project's capture-ignore cannot be applied. */
+  filesNote?: string
   /** `at` dates a question borrowed from an earlier session. */
   next: { text: string; source: NextSource; at?: string } | null
   lastSession?: LastSession
@@ -208,9 +210,11 @@ function render(input: HandoffInput, step: number): string {
   if (input.pr) add(labels.pullRequest, [prLine(input.pr, labels)])
   add(
     labels.filesTouched,
-    input.files
-      .slice(0, step >= 5 ? FILES_CUT : FILES_MAX)
-      .map((f) => `- ${line(f.path)} (+${f.added} −${f.deleted})`)
+    input.filesNote
+      ? [input.filesNote]
+      : input.files
+          .slice(0, step >= 5 ? FILES_CUT : FILES_MAX)
+          .map((f) => `- ${line(f.path)} (+${f.added} −${f.deleted})`)
   )
   const next = input.next ? clip(line(input.next.text), NEXT_MAX) : '—'
   add(labels.nextAction, [aged(`- ${next}`, input.next?.at)], true)

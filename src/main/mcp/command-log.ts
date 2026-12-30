@@ -20,7 +20,7 @@ import { createReadStream, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
-import { loadCaptureIgnore, type CaptureIgnore } from './capture-ignore'
+import { createCaptureIgnore, loadCaptureIgnore, type CaptureIgnore } from './capture-ignore'
 import { keptOutput, masked, maskedCommand, withholdsOutput } from './command-withhold'
 import { digestTargetAllowed, type DigestRefusal } from './digest-core'
 import { readTranscriptLines } from './digest-io'
@@ -732,12 +732,14 @@ export function createCommandLog(deps: CommandLogDeps): {
 
     // Asked once per folder and working directory for the whole pass.
     const lists = new Map<string, CaptureIgnore>()
-    const ignored = (folder: string, cwd: string): CaptureIgnore => {
+    const load = async (folder: string, cwd: string): Promise<CaptureIgnore> => {
       const key = `${folder}\0${cwd}`
       let list = lists.get(key)
-      if (!list) lists.set(key, (list = loadCaptureIgnore(folder, checkout, cwd)))
+      if (!list) lists.set(key, (list = await loadCaptureIgnore(folder, checkout, cwd)))
       return list
     }
+    /** Stands for a list not yet asked for: what is read under it is read again. */
+    const unasked = createCaptureIgnore(false, { roots: [], home: '', caseless: false })
 
     let records: CommandRecord[] = []
     let lost = new Map<string, Set<string>>()
@@ -755,7 +757,7 @@ export function createCommandLog(deps: CommandLogDeps): {
       if (await off(folder)) continue
       // A list that cannot be applied leaves everything out: nothing is read, so that what is
       // there is read once the list is put right.
-      if (ignored(folder, folder).all) continue
+      if ((await load(folder, folder)).all) continue
       await deps.pause()
       if (deps.closed()) return
       const grown =
@@ -763,16 +765,32 @@ export function createCommandLog(deps: CommandLogDeps): {
         size > cursor.size &&
         cursor.offset > 0 &&
         (await deps.markOf(path, cursor.offset)) === cursor.mark
-      const open = new Map((grown ? cursor.open : []).map((call) => [call.id, call]))
-      const seen = new Set<string>()
-      const found: CommandRecord[] = []
-      const offset = await readTranscriptLines(path, grown ? cursor.offset : 0, (lines) => {
-        if (!deps.closed()) {
-          foldCommandLines(lines, file, open, seen, found, (cwd) => ignored(folder, cwd))
+      // The list of each folder a command ran in has its say before the cursor moves on.
+      let open: Map<string, OpenCall>
+      let seen: Set<string>
+      let found: CommandRecord[]
+      let offset: number | null
+      let held = false
+      for (;;) {
+        const wanted = new Set<string>()
+        const listFor = (cwd: string): CaptureIgnore => {
+          const list = lists.get(`${folder}\0${cwd}`)
+          if (!list) wanted.add(cwd)
+          else held ||= list.all
+          return list ?? unasked
         }
-      })
+        open = new Map((grown ? cursor.open : []).map((call) => [call.id, call]))
+        seen = new Set()
+        found = []
+        offset = await readTranscriptLines(path, grown ? cursor.offset : 0, (lines) => {
+          if (!deps.closed()) foldCommandLines(lines, file, open, seen, found, listFor)
+        })
+        if (!wanted.size || deps.closed()) break
+        for (const cwd of wanted) await load(folder, cwd)
+      }
       if (deps.closed()) return
-      if (offset === null) continue
+      // A broken one holds this transcript where it is: nothing is lost once it is mended.
+      if (offset === null || held) continue
       for (const id of await answered(path, grown ? cursor.offset : 0, offset, [...open.keys()])) {
         found.push(recordOf(open.get(id)!, file, UNREAD, false))
         open.delete(id)

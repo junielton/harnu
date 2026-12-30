@@ -176,15 +176,6 @@ function showsSecretFile(output: string): boolean {
   return false
 }
 
-/** The paths an output names over or before lines of a file, as a search or a diff prints them. */
-export function* shownPaths(output: string): Generator<string> {
-  for (const shape of [HEADER, NUMBERED, PREFIX]) {
-    for (const [, ...paths] of output.matchAll(shape)) {
-      for (const path of paths) if (path !== undefined) yield path
-    }
-  }
-}
-
 /** What Claude Code writes where it cut a long output short: the last bytes may be half a secret. */
 const CUT_SHORT = /truncated\][ .]*$/
 
@@ -363,7 +354,7 @@ const SSH_VALUE = /^-[bcDEeFIiJLlmOopQRSWw]$/
 const WATCH_VALUE = /^(?:-n|--interval)$/
 
 /** The strings a simple command runs as commands of their own. */
-function innerCommands(words: readonly Word[]): string[] {
+export function innerCommands(words: readonly Word[]): string[] {
   const names = namesOf(words)
   const out: string[] = []
   const shell = names.findIndex((name) => SHELLS.test(name))

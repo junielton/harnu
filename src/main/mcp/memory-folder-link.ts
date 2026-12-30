@@ -435,3 +435,18 @@ export async function memoryNotFollowed(
   }
   return missed === null ? null : unchecked(missed)
 }
+
+/**
+ * The same rule for any path of a project: the link on the way from its top folder along `parts`
+ * that is not followed. `project` is the folder's real path. Only links are asked about.
+ */
+export async function trackedLink(
+  project: string,
+  parts: string[],
+  ask: Ask = asker()
+): Promise<NotFollowed | null> {
+  const { links } = await follow(project, parts, (link) => within(link, project))
+  const way = links.reverse().map((file) => ({ file, name: posix(path.relative(project, file)) }))
+  const closed = await firstNotFollowed(way, ask, project, true)
+  return closed && { link: closed.link, why: closed.why }
+}
