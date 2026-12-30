@@ -573,14 +573,9 @@ function bestPassage(lines: Map<number, number>, headings: readonly number[]): n
   return best
 }
 
-/** What one page holds of the query. */
-interface Scan {
+/** What is counted of one page. */
+interface Counted {
   page: string
-  /** The page as written, and its line `line` (from 1). */
-  text: () => string
-  line: (line: number) => string
-  /** What the page says of itself, when the reader gave it. */
-  outline?: Outline
   /** The page's characters, for BM25's length. */
   length: number
   /** Occurrences of each word, then of each identifier written whole. */
@@ -591,6 +586,15 @@ interface Scan {
   lines: Map<number, number>
   /** The lines where the query stands as written. */
   asWritten: number[]
+}
+
+/** What one page holds of the query. */
+interface Scan extends Counted {
+  /** The page as written, and its line `line` (from 1). */
+  text: () => string
+  line: (line: number) => string
+  /** What the page says of itself, when the reader gave it. */
+  outline?: Outline
 }
 
 export interface PageFound extends Found {
@@ -721,7 +725,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     })
   }
 
-  const blank = (page: string, length: number, asWritten: number[]) => ({
+  const blank = (page: string, length: number, asWritten: number[]): Counted => ({
     page,
     length,
     count: new Array<number>(df.length).fill(0),
