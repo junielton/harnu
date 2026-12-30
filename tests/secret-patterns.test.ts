@@ -9,6 +9,7 @@ import { lintSecrets, validateEntry, parseMemoryPage } from '../src/main/mcp/mem
 import { SECRET_FIXTURES, body, j, secretValueOf as valueOf } from './helpers/secret-fixtures'
 import { maskCapture } from '../src/main/mcp/prompt-mask-core'
 import { PROMPT_INDEX_SCHEMA } from '../src/main/mcp/prompt-index-core'
+import { expectLinear, UP_TO_5_MB } from './helpers/linear-time'
 
 /**
  * Memory S-1b (mission step "Redact secrets instead of dropping the digest"): the one pattern
@@ -215,15 +216,13 @@ describe('the fixed formats of memory capture gaps S-1 (AC-4)', () => {
     // 5 MB of near-matches of the shared list and the wide mask together.
     const near =
       'password= sk-abc ghp_abc1ef eyJabcdef. ://a:b SG.ab hf_ab 123456789:AA AccountKey=a '
-    const text = near.repeat(Math.ceil((5 * (1 << 20)) / near.length))
-    // The best of three, as `expectLinear` does: a busy machine slows one run, not the work.
-    const took = [0, 1, 2].map(() => {
-      const started = performance.now()
-      maskCapture(text)
-      return performance.now() - started
-    })
-    expect(Math.min(...took)).toBeLessThan(2_000)
+    expectLinear(
+      maskCapture,
+      (size) => near.repeat(Math.ceil(size / near.length)),
+      'near-matches',
+      UP_TO_5_MB
+    )
 
     expect(PROMPT_INDEX_SCHEMA).toBeGreaterThanOrEqual(5)
-  }, 60_000)
+  }, 300_000)
 })
