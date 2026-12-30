@@ -1142,13 +1142,15 @@
       "clearFailed": "Não deu para limpar o histórico."
     },
     "kept": {
-      "row": "A busca ainda encontra {count} sessão apagada | A busca ainda encontra {count} sessões apagadas",
+      "row": "O texto apagado de {count} sessão ainda pode ser encontrado | O texto apagado de {count} sessões ainda pode ser encontrado",
       "forget": "Esquecer",
-      "forgetHint": "Apagar o que ficou guardado das sessões apagadas",
-      "confirm": "Esquecer? Os prompts, as respostas do Claude e as saídas de comando dela são apagados de vez. Os resumos de sessão ficam. | Esquecer? Os prompts, as respostas do Claude e as saídas de comando delas são apagados de vez. Os resumos de sessão ficam.",
-      "alsoGone": "Os prompts e as respostas que um transcript não tem mais também são apagados.",
+      "forgetHint": "Remover de vez o texto apagado que o Harnu guardou",
+      "confirm": "Esquecer? O texto apagado dessa sessão (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão ficam. | Esquecer? O texto apagado dessas sessões (prompts, respostas do Claude e saídas de comando) é removido de vez. Os resumos de sessão ficam.",
       "cancel": "Cancelar",
+      "close": "Fechar",
       "forgetting": "Esquecendo…",
+      "slow": "Ainda esquecendo. Você pode fechar; continua sozinho.",
+      "done": "Esquecido.",
       "failed": "Não deu para esquecer. Tente de novo.",
       "partial": "O Harnu não conseguiu ler todos os arquivos, então algum texto pode ter ficado. Tente de novo."
     }
