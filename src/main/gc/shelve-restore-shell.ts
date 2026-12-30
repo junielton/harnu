@@ -118,7 +118,7 @@ export function createShelveRestorer(deps: ShelveRestoreDeps): ShelveRestorer {
         `the shelve record under ${entry.namespace} cannot be read`
       )
     }
-    // Before anything is moved or made: a restore goes where the path leads.
+    // Before anything is moved or made: a restore goes where the path leads. Git keeps the real path of a worktree.
     const link = await deps.botLink(path.dirname(entry.worktreePath))
     if (link !== null) {
       return failed(
@@ -242,7 +242,7 @@ export function defaultShelveRestoreDeps(over: Partial<ShelveRestoreDeps> = {}):
         () => true,
         () => false
       ),
-    botLink: async (p) => (await import('../bots/bot-sessions')).botLinkOn(p),
+    botLink: async (p) => (await import('../bots/bot-sessions')).newLinkOn(p),
     inUse: async (p) => (await import('../reaper/scanner-shell')).isFolderInUse(p),
     moveAside: (from, to) => fs.rename(from, to),
     lock: (repoPath, work) => withRepoLock(repoPath, work),

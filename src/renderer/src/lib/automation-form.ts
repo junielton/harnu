@@ -39,6 +39,8 @@ export interface AutomationDraft {
   /** A `do` that is not a prompt, kept as it is. */
   otherDo?: Exclude<AutomationView['do'], { kind: 'prompt' }>
   folders: string[]
+  /** The projects picked in this form: one that was there and is picked again is chosen again. */
+  chosen?: string[]
   mode: Mode
   model: string
   effort: Effort
@@ -108,7 +110,9 @@ export function draftFrom(a?: AutomationView | null, folder?: string): Automatio
 }
 
 /** What `automations:save` gets: every field the window may write. An every-day interval has no days. */
-export function draftToSave(d: AutomationDraft): Partial<AutomationView> {
+export function draftToSave(
+  d: AutomationDraft
+): Partial<AutomationView> & Pick<AutomationDraft, 'chosen'> {
   return {
     ...(d.id ? { id: d.id } : {}),
     name: d.name.trim(),
@@ -118,6 +122,7 @@ export function draftToSave(d: AutomationDraft): Partial<AutomationView> {
     conditions: d.conditions,
     do: d.otherDo ?? { kind: 'prompt', prompt: d.prompt },
     folders: d.folders,
+    ...(d.chosen?.length ? { chosen: d.chosen } : {}),
     mode: d.mode,
     model: d.model,
     effort: d.effort,

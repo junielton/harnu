@@ -77,7 +77,7 @@ import type { LeftSteward } from './automations/migrate'
 import { skillsNotFound, withMissingSkills } from './automations/skills-core'
 import { AutomationRuleError, automationRuleRefusal } from './automations/rules-core'
 import { projectRefusal } from './automations/project-checks'
-import { applyRoutineRules } from './bots/bots-core'
+import { applyRoutineRules, keepBotChosen, keepChosen, type Choice } from './bots/bots-core'
 import {
   botRefusal,
   checkFinal,
@@ -425,32 +425,42 @@ function writableStore(): AutomationsStore {
 const project = (s: AutomationsState): Worker[] => s.automations.flatMap((a) => toWorker(a) ?? [])
 
 /** The one write path: decide on the committed automations, then refresh the projection. */
-async function writeAutomations(decide: (s: AutomationsState) => AutomationsState): Promise<void> {
+async function writeAutomations(
+  decide: (s: AutomationsState) => AutomationsState,
+  choice?: Choice
+): Promise<void> {
   const store = writableStore()
-  await store.transact((s) => ({ next: settleEdits(s, decide(s)), result: null }))
+  await store.transact((s) => ({ next: settleEdits(s, decide(s), choice), result: null }))
   workersCache = project(store.state())
 }
 
 /**
  * Every automation an edit touched, with its clocks settled (`settleEdit`) and, for a bot's routine,
- * its folders as the bot's rules say. Every save goes through here, whatever door it comes from.
+ * its folders as the bot's rules say. Every save goes through here, whatever door it comes from: so none
+ * but the operator's `choice` changes where a chosen folder is.
  */
-function settleEdits(prev: AutomationsState, next: AutomationsState): AutomationsState {
+function settleEdits(
+  prev: AutomationsState,
+  next: AutomationsState,
+  choice?: Choice
+): AutomationsState {
   if (next === prev) return next
   const before = new Map(prev.automations.map((a) => [a.id, a]))
-  const now = Date.now()
-  return {
-    ...next,
-    automations: next.automations.map((a) =>
-      before.get(a.id) === a
-        ? a
-        : settleEdit(
-            before.get(a.id),
-            applyRoutineRules(before.has(a.id) ? a : { ...a, createdAt: now }, next.bots ?? []),
-            now
-          )
+  const bots = next.bots?.map((b) =>
+    keepBotChosen(
+      prev.bots?.find((p) => p.id === b.id),
+      b,
+      choice
     )
+  )
+  const now = Date.now()
+  const settle = (a: StoredAutomation): StoredAutomation => {
+    const was = before.get(a.id)
+    if (was === a) return a
+    const placed = applyRoutineRules(was ? a : { ...a, createdAt: now }, bots ?? [])
+    return settleEdit(was, keepChosen(was, placed, bots ?? [], choice), now)
   }
+  return { ...next, ...(bots ? { bots } : {}), automations: next.automations.map(settle) }
 }
 
 /** `s` with the automation `id` replaced by `change(it)`; untouched when it returns nothing. */
@@ -925,7 +935,7 @@ async function claimManual(worker: TickWorker, at: number, again: boolean): Prom
 
 async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promise<void> {
   const { trigger } = start
-  if (worker.ownerBot !== undefined) await openForRoutine(worker.ownerBot, worker.folder)
+  if (worker.ownerBot !== undefined) await openForRoutine(worker.ownerBot, worker.folder, worker.id)
   // The vanished-folder rule: check BEFORE spawning, never spawn into a dead cwd. That project
   // waits for its folder; the others keep running.
   if (!(await folderExists(worker.folder))) {
@@ -1225,7 +1235,7 @@ export async function routineRefusals(
     let asked = byBot.get(ownerBot)
     if (!asked) byBot.set(ownerBot, (asked = botRefusal(ownerBot)))
     const held = heldBack.get(id)
-    if (held && !(await stillHolds(ownerBot, held))) heldBack.delete(id)
+    if (held && !(await stillHolds(ownerBot, held, id))) heldBack.delete(id)
     const no = (await asked) ?? heldBack.get(id)
     if (no) out.set(id, no)
   }
@@ -2133,13 +2143,14 @@ export async function readBots(): Promise<{
 
 /** Automations P8: change bots and their routines in one write. */
 export async function transactBots<T>(
-  decide: (s: AutomationsState) => { next: AutomationsState; result: T }
+  decide: (s: AutomationsState) => { next: AutomationsState; result: T },
+  choice?: Choice
 ): Promise<T> {
   await ready
   const store = writableStore()
   const result = await store.transact((s) => {
     const decided = decide(s)
-    return { next: settleEdits(s, decided.next), result: decided.result }
+    return { next: settleEdits(s, decided.next, choice), result: decided.result }
   })
   workersCache = project(store.state())
   emitChanged()
@@ -2205,13 +2216,16 @@ export const liveStarts = (id: string): (StartedBy | undefined)[] => [
 /** Replace or append one automation with what `build` makes of the stored one. */
 export async function putAutomation(
   id: string,
-  build: (prev: StoredAutomation | undefined) => StoredAutomation
+  build: (prev: StoredAutomation | undefined) => StoredAutomation,
+  choice?: Choice
 ): Promise<void> {
   await ready
-  await writeAutomations((s) =>
-    s.automations.some((a) => a.id === id)
-      ? replaceAutomation(s, id, build)
-      : { ...s, automations: [...s.automations, build(undefined)] }
+  await writeAutomations(
+    (s) =>
+      s.automations.some((a) => a.id === id)
+        ? replaceAutomation(s, id, build)
+        : { ...s, automations: [...s.automations, build(undefined)] },
+    choice
   )
   emitChanged()
 }
@@ -2221,14 +2235,15 @@ export async function putAutomation(
  * state (Needs you's Choose folder and Remove it here). Returning none writes nothing.
  */
 export async function rewriteAutomations(
-  decide: (automations: readonly StoredAutomation[]) => StoredAutomation[]
+  decide: (automations: readonly StoredAutomation[]) => StoredAutomation[],
+  choice?: Choice
 ): Promise<void> {
   await ready
   await writeAutomations((s) => {
     const next = new Map(decide(s.automations).map((a) => [a.id, a]))
     if (next.size === 0) return s
     return { ...s, automations: s.automations.map((a) => next.get(a.id) ?? a) }
-  })
+  }, choice)
   emitChanged()
 }
 
