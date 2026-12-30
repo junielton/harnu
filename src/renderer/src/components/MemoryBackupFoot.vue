@@ -43,8 +43,8 @@ const title = (act: 'save' | 'load' | 'clear'): string | undefined => {
   return act === 'clear' && props.blocked ? t('memoryPane.backup.clearBlocked') : undefined
 }
 
-function press(act: 'save' | 'load' | 'clear'): void {
-  if (off(act)) return
+function press(act: 'save' | 'load' | 'clear', event: MouseEvent): void {
+  if (off(act) || !props.restore.press(event)) return
   const { scope } = props
   if (act === 'clear') return void props.restore.run({ kind: 'clear', scope })
   const dialog = act === 'save' ? 'saveDialog' : 'openDialog'
@@ -71,7 +71,7 @@ function press(act: 'save' | 'load' | 'clear'): void {
       :title="title(act)"
       :class="{ 'opacity-40': off(act) }"
       :aria-disabled="off(act) || undefined"
-      @click="press(act)"
+      @click="press(act, $event)"
     >
       <!-- Both labels share a cell, so the button keeps its width while it works. -->
       <span class="grid">

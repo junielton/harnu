@@ -184,6 +184,31 @@ describe('the foot of the history', () => {
     expect(said()).toBe('')
   })
 
+  const pointer = async (el: Element, x: number, y: number): Promise<void> => {
+    vi.setSystemTime(Date.now() + 1)
+    const init = { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }
+    el.dispatchEvent(new MouseEvent('click', init))
+    await flushPromises()
+  }
+
+  it('takes no pointer press on the spot where a write has just been pressed', async () => {
+    await history()
+    await press(act('clear'))
+    await pointer(inAsk('confirm')!, 40, 600)
+    await pointer(act('save')!, 40, 600)
+    expect(api.memoryBackupSave).not.toHaveBeenCalled()
+    await pointer(act('save')!, 140, 600)
+    expect(api.memoryBackupSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the same spot again after a file dialog that was only closed', async () => {
+    api.memoryBackupSave.mockResolvedValue({ ok: true, canceled: true })
+    await history()
+    await pointer(act('save')!, 40, 600)
+    await pointer(act('save')!, 40, 600)
+    expect(api.memoryBackupSave).toHaveBeenCalledTimes(2)
+  })
+
   it('does not take the second click of a double-click', async () => {
     await history()
     await press(act('save'), 2)
