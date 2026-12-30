@@ -1111,6 +1111,16 @@ describe('the files', () => {
     expect(await onDisk()).not.toContain('waiting-narwhal')
   })
 
+  it('drops a waiting call that ran in a folder turned off since', async () => {
+    const side = addWorktree(repo, 'side')
+    await session(repo, [call('toolu_b', 'echo waiting-narwhal', 2, { cwd: side })])
+    await index.refresh(repo)
+    expect(await onDisk()).toContain('waiting-narwhal')
+    await setSessionDigests(side, false)
+    await index.refresh(repo)
+    expect(await onDisk()).not.toContain('waiting-narwhal')
+  })
+
   it('does not take in what is older than what it dropped for size', async () => {
     const small = newIndex({ commandLogMaxBytes: 20_000 })
     const many = Array.from({ length: 60 }, (_, i) =>
