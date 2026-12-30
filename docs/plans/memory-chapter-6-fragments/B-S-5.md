@@ -69,6 +69,14 @@ A prompt that holds every word, or the query as written, keeps the place today's
 it, above every reply match. `reply` is taken from the query's words, or, when the reply holds none,
 from a phrasing of `also`. `missing` names the words in neither the prompt nor the reply.
 
-The command log is read whole by each search and nothing of it is kept, so an erasing needs no
-cache to be cleared. A log put in the old one's place while it is read is read again, at most three
-times, and then nothing of it is answered.
+**A word index in memory replaces reading the log (B-S-5).** Reading a full 100 MB log at each
+query was measured and is three times over AC-12's 500 ms. Built instead: for each piece of about
+half a megabyte of the log, its words once, sorted, folded and split as the reading search finds
+them, with the lines that hold each; prompts and replies the same way, one piece a session. The rule
+and the order are the reading search's; a test asks both the same 500 queries. It is built in the
+background when a search first asks for past sessions, one build at a time, and the log is read for
+whatever it does not cover: everything until the first build is done, lines appended since, a query
+with a word over 32 bytes, and the oldest lines when there is no room. It lives under AC-5's 200 MB
+with the pages, taking what they leave up to 35 MB, and pages are never dropped for it. It is kept
+in memory only, released after 30 idle minutes, and dropped when the log is not the file it was made
+of up to where it ends; a record is quoted only when it still stands where it was found.
