@@ -17,6 +17,7 @@
  * with the credential each spawn was actually given, read from the config file named on its argv.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -157,7 +158,6 @@ const REACH: ReadonlyArray<readonly [string | undefined, boolean]> = [
   [RULE, true],
   [`${RULE}.md`, true],
   [undefined, false],
-  ['', false],
   ['hot', false],
   ['hot.md', false],
   [' hot ', false],
@@ -222,7 +222,10 @@ async function makeRepo(everything: boolean): Promise<string> {
   await fs.mkdir(path.join(root, '.git'), { recursive: true })
   const memory = path.join(root, '.harnu', 'memory')
   await write(path.join(memory, 'decisions.md'), DECISIONS)
-  await write(path.join(memory, `${RULE}.md`), '# Walrus naming\n\nwalrus seen-rule\n')
+  await write(
+    path.join(memory, `${RULE}.md`),
+    '---\nid: e-0a1b2c3d\nkind: rule\ntitle: Walrus naming\nvalid_from: 2026-01-01\nauthor: agent\n---\n\n# Walrus naming\n\nwalrus seen-rule\n'
+  )
   if (!everything) return root
   await write(path.join(memory, 'hot.md'), '# Walrus hot\n\nwalrus zzhandoff\n')
   await write(path.join(memory, 'index.md'), '# Walrus index\n\nwalrus zzindex\n')
@@ -331,6 +334,14 @@ describe('no handoff no digest no prompts', () => {
         }
       }
     }
+  })
+
+  // An empty page is not a form the verb accepts: its schema refuses it before the scope is asked.
+  it('an empty page is refused by the schema', async () => {
+    const client = await connectAs({ role: 'reader', sessionId: SESSION, folder: repo })
+    const res = await callVerb(client, 'memory_read', { folder: repo, page: '' })
+    expect(res.isError).toBe(true)
+    clean(res, 'empty page')
   })
 
   it('a link to a digest is not followed, and is not counted as a page', async () => {
@@ -462,6 +473,33 @@ describe('a child without a step keeps the two reads', () => {
     await restart()
     expect(await verbsOf(await spawnArgv(repo, resume(next)))).toEqual(MEMORY_VERBS)
     expect(await verbsOf(await spawnArgv(repo, resume(next)))).toEqual(MEMORY_VERBS)
+  })
+
+  // The base's rule for a pane that moved on: `/clear` is the pane's, `/branch` takes the fewer
+  // rights of the pane and of the conversation on screen.
+  it('a /branch is a reader when the fewer rights are a reader’s, and never more', async () => {
+    const child = sessionIdOf(await spawnArgv(repo, spawned))
+    const mine = sessionIdOf(await spawnArgv(repo, { spawnedBy: 'operator' }))
+    noteRunSpawn({ run: RUN, folder: repo, agentOnly: true })
+    const ran = sessionIdOf(await spawnArgv(repo, spawned))
+
+    /** The verbs of the id a pane of `pane` moved on to; `from` is what was on screen (`/branch`). */
+    const moved = async (pane: string, from?: string): Promise<string[] | 'none' | 'full'> => {
+      const id = randomUUID()
+      await noteSessionContinued(id, pane, 'spawned', from)
+      const argv = await spawnArgv(repo, resume(id))
+      const at = argv.indexOf('--mcp-config')
+      return argv[at + 1] === path.join(h.userDataDir, 'harnu.mcp.json') ? 'full' : verbsOf(argv)
+    }
+
+    expect(await moved(mine, child), 'yours, branching a reader').toEqual(MEMORY_VERBS)
+    expect(await moved(child, mine), 'a reader, branching yours').toEqual(MEMORY_VERBS)
+    expect(await moved(child, ran), 'a reader, branching a run’s').toBe('none')
+    expect(await moved(ran, child), 'a run’s, branching a reader').toBe('none')
+    expect(await moved(ran, mine), 'a run’s, branching yours').toBe('none')
+    expect(await moved(child), '/clear in a reader').toEqual(MEMORY_VERBS)
+    expect(await moved(mine), '/clear in yours, whatever was on screen').toBe('full')
+    expect(await moved(mine, mine), 'yours, branching yours').toBe('full')
   })
 
   it('a read-only companion of it takes nothing', async () => {
