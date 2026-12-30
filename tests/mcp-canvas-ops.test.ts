@@ -346,6 +346,100 @@ describe('U5-1 — each of the seven ops applies correctly and in order (§8.2)'
     expect(res.ok && res.doc.edges[0]).toMatchObject({ label: 'is', router: 'orth', source: 'a' })
   })
 
+  const movable = (): CanvasDocument =>
+    docWith(
+      [
+        { id: 'a', shape: 'box', x: 0, y: 0, origin: 'agent' },
+        { id: 'b', shape: 'box', x: 300, y: 0, origin: 'agent' },
+        { id: 'c', shape: 'box', x: 300, y: 200, origin: 'operator' },
+        { id: 'f', shape: 'frame', x: -20, y: -40, origin: 'agent', props: { around: ['a'] } }
+      ],
+      [
+        {
+          id: 'e1',
+          source: 'a',
+          target: 'b',
+          label: 'was',
+          router: 'manhattan',
+          origin: 'operator',
+          props: { style: { tone: 'green' }, kept: 1 }
+        }
+      ]
+    )
+  const moveEnd = (op: Record<string, unknown>): ReturnType<typeof applyCanvasOps> =>
+    applyCanvasOps({
+      doc: movable(),
+      ops: [{ op: 'update_edge', id: 'e1', ...op }],
+      mintId: counterMinter()
+    })
+
+  it('update_edge moves an end', () => {
+    const before = movable().edges[0]
+    const target = moveEnd({ target: 'c' })
+    expect(target.ok && target.doc.edges).toEqual([{ ...before, target: 'c' }])
+    const source = moveEnd({ source: 'c' })
+    expect(source.ok && source.doc.edges).toEqual([{ ...before, source: 'c' }])
+    const both = moveEnd({ source: 'c', target: 'a' })
+    expect(both.ok && both.doc.edges).toEqual([{ ...before, source: 'c', target: 'a' }])
+    // The description is how a session learns that the two fields exist.
+    const draw = MCP_TOOLS.find((t) => t.name === 'draw_canvas')!
+    expect(JSON.stringify(draw)).toContain('update_edge{id, any of source,target,label,style}')
+  })
+
+  it('update_edge takes the key of a node added earlier in the call', () => {
+    const res = applyCanvasOps({
+      doc: movable(),
+      ops: [
+        { op: 'add_node', shape: 'box', key: 'new', label: 'New' },
+        { op: 'update_edge', id: 'e1', target: 'new' }
+      ],
+      mintId: counterMinter()
+    })
+    expect(res.ok && res.doc.edges[0]).toMatchObject({
+      source: 'a',
+      target: res.ok && res.keys.new
+    })
+  })
+
+  it('update_edge accepts a repeated arrow and a loop, as add_edge does', () => {
+    const loop = moveEnd({ target: 'a' })
+    expect(loop.ok && loop.doc.edges[0]).toMatchObject({ source: 'a', target: 'a' })
+    const twice = applyCanvasOps({
+      doc: movable(),
+      ops: [
+        { op: 'add_edge', source: 'a', target: 'c' },
+        { op: 'update_edge', id: 'e1', target: 'c' }
+      ],
+      mintId: counterMinter()
+    })
+    expect(twice.ok && twice.doc.edges.map((e) => e.target)).toEqual(['c', 'c'])
+  })
+
+  it.each([
+    ['an unknown node', { target: 'nope' }, 'UNKNOWN_ID'],
+    ['an unknown source', { source: 'nope', target: 'c' }, 'UNKNOWN_ID'],
+    ['a frame', { target: 'f' }, 'BAD_ARGS'],
+    ['a frame as source', { source: 'f' }, 'BAD_ARGS'],
+    ['an empty string', { target: '' }, 'BAD_ARGS'],
+    ['a number', { source: 3 }, 'BAD_ARGS']
+  ])('update_edge refuses %s and writes nothing', (_what, op, code) => {
+    const res = moveEnd(op)
+    expect(res).toMatchObject({ ok: false, code })
+    expect('doc' in res).toBe(false)
+  })
+
+  it('update_edge refuses a node removed earlier in the same call', () => {
+    const res = applyCanvasOps({
+      doc: movable(),
+      ops: [
+        { op: 'remove_node', id: 'c' },
+        { op: 'update_edge', id: 'e1', target: 'c' }
+      ],
+      mintId: counterMinter()
+    })
+    expect(res).toMatchObject({ ok: false, code: 'UNKNOWN_ID' })
+  })
+
   it('T536 U2 — agent edits leave an edge’s props untouched', () => {
     const props = { style: { tone: 'green' } }
     const doc = docWith(
