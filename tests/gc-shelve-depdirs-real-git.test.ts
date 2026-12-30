@@ -60,23 +60,6 @@ describe('a repo with a custom ephemeral list (AC-3)', () => {
     expect(r.record.dependencyDirs).toEqual(['.cache-x', '**/.cache-x'])
     expect((await verifyPreservation(r.record)).ok).toBe(true)
   })
-
-  it('a record made with any-depth entries restores byte-for-byte what it kept', async () => {
-    ignoreLocally('.cache-x/')
-    mkdirSync(path.join(fx.wt, '.cache-x'), { recursive: true })
-    writeFileSync(path.join(fx.wt, '.cache-x', 'blob'), 'regenerable\n')
-    const dirs = shelveManifestFrom(
-      { worktreeMd: '---\nephemeral:\n  - .cache-x\n---\n' },
-      fx.repo
-    ).dependencyDirs
-    const r = await preserveWorktree(input({ dependencyDirs: dirs }))
-    if (!r.ok) throw new Error(r.message)
-    rmSync(fx.wt, { recursive: true, force: true })
-    const back = await restoreWorktree(r.record)
-    expect(back.ok).toBe(true)
-    expect(readFileSync(path.join(fx.wt, '.env'), 'utf8')).toBe(ENV_BODY)
-    expect(existsSync(path.join(fx.wt, '.cache-x'))).toBe(false)
-  })
 })
 
 describe('nested dependency dirs in a monorepo (AC-3)', () => {

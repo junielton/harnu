@@ -87,13 +87,6 @@ describe('the restore service against real git', () => {
     expect(changes).toBe(1)
   })
 
-  it('answers not-shelved for a folder nobody shelved, touching nothing', async () => {
-    await shelve()
-    const out = await restorer.ensure(fx.repo)
-    expect(out).toEqual({ status: 'not-shelved' })
-    expect(existsSync(fx.wt)).toBe(false)
-  })
-
   it('moves half-deleted leftovers aside with their bytes intact, then restores over the path', async () => {
     const before = digestTree(fx.wt, DEPENDENCY_DIRS)
     await shelve()

@@ -12,11 +12,6 @@ import { git, makeFixture, type Fixture } from './gc-shelve-fixture'
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 let fx: Fixture
-beforeEach(() => {
-  fx = makeFixture()
-})
-afterEach(() => fx.cleanup())
-
 /** A second worktree with nothing uncommitted and a commit dated 2026-10-01T12:00:00Z. */
 function cleanWorktree(): { wt: string; commitMs: number } {
   const wt = path.join(fx.root, 'trees', 'clean')
@@ -33,6 +28,11 @@ function cleanWorktree(): { wt: string; commitMs: number } {
 const itemOf = (wt: string) => ({ item: { repoPath: fx.repo, path: wt } })
 
 describe('probeShelve (AC-4)', () => {
+  beforeEach(() => {
+    fx = makeFixture()
+  })
+  afterEach(() => fx.cleanup())
+
   it('a clean worktree has no work stamp and no edited file; it reports its HEAD and last commit', async () => {
     const { wt, commitMs } = cleanWorktree()
     const p = await probeShelve(itemOf(wt), { readManifest: async () => ({ delegates: false }) })

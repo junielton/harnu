@@ -73,25 +73,6 @@ let repo: string
 let wt: string
 let head: string
 
-beforeEach(() => {
-  root = mkdtempSync(path.join(realTmpdir(), 'harnu-e6-'))
-  repo = path.join(root, 'org', 'proj', 'www')
-  mkdirSync(repo, { recursive: true })
-  git(repo, 'init', '-q', '-b', 'main')
-  git(repo, ...ID, 'commit', '-q', '--allow-empty', '-m', 'init')
-  wt = path.join(root, 'trees', 'bisect-1')
-  git(repo, 'worktree', 'add', '-q', '--detach', wt)
-  writeFileSync(path.join(wt, 'a.txt'), 'one\n')
-  git(wt, 'add', 'a.txt')
-  git(wt, ...ID, 'commit', '-q', '-m', 'work')
-  head = git(wt, 'rev-parse', 'HEAD')
-  // A commit only the reflog reaches, then back to HEAD, then uncommitted work.
-  git(wt, ...ID, 'commit', '-q', '--allow-empty', '-m', 'reflog only')
-  git(wt, 'checkout', '-q', '--detach', head)
-  writeFileSync(path.join(wt, 'notes.md'), 'untracked\n')
-})
-afterEach(() => rmSync(root, { recursive: true, force: true }))
-
 const detachedBundle = () => {
   const b = bundle(wt, 'review', { reason: { code: 'detached', detail: 'x' } })
   b.item = reapItem(wt, {
@@ -165,6 +146,25 @@ function world(now: number, over: Partial<ExecutorDeps> = {}): GcShellDeps {
 }
 
 describe('a retried forced removal reuses its archive group', () => {
+  beforeEach(() => {
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-e6-'))
+    repo = path.join(root, 'org', 'proj', 'www')
+    mkdirSync(repo, { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, ...ID, 'commit', '-q', '--allow-empty', '-m', 'init')
+    wt = path.join(root, 'trees', 'bisect-1')
+    git(repo, 'worktree', 'add', '-q', '--detach', wt)
+    writeFileSync(path.join(wt, 'a.txt'), 'one\n')
+    git(wt, 'add', 'a.txt')
+    git(wt, ...ID, 'commit', '-q', '-m', 'work')
+    head = git(wt, 'rev-parse', 'HEAD')
+    // A commit only the reflog reaches, then back to HEAD, then uncommitted work.
+    git(wt, ...ID, 'commit', '-q', '--allow-empty', '-m', 'reflog only')
+    git(wt, 'checkout', '-q', '--detach', head)
+    writeFileSync(path.join(wt, 'notes.md'), 'untracked\n')
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
   it('two retries of the same folder at the same commit leave ONE group, reflog refs included', async () => {
     // Attempt 1 archives, then the reprobe of a later step refuses: nothing was removed.
     await createForcedGcOps(world(NOW)).reprobe(detachedBundle())

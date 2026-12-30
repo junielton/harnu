@@ -2,7 +2,7 @@
 // listing, and expiry by deleting refs (never `git gc`). A mock could not say whether
 // `rev-list --objects --disk-usage` really leaves out what a branch also reaches.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -41,13 +41,18 @@ function commitBlob(file: string, bytes: number, msg: string): string {
   return git(repo, 'rev-parse', 'HEAD')
 }
 
-beforeEach(() => {
+function makeRepo(): void {
   root = mkdtempSync(path.join(realTmpdir(), 'harnu-archives-'))
   repo = path.join(root, 'repo')
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env: ENV })
   commitBlob('shared.bin', 1_000_000, 'main work')
-})
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+}
+const cleanup = (): void => rmSync(root, { recursive: true, force: true })
+/** A fresh repository per test, for the tests that archive something. */
+function useRepo(): void {
+  beforeEach(makeRepo)
+  afterEach(cleanup)
+}
 
 /** A feature branch with its own 2 MB blob, archived the way a sweep does, then deleted. */
 async function archiveFeature(branch: string, stamp: string, withWip: boolean): Promise<string> {
@@ -67,10 +72,52 @@ async function archiveFeature(branch: string, stamp: string, withWip: boolean): 
   return tip
 }
 
-describe('archiveBytes (AC-C1)', () => {
+// None of these writes to the repository, so they share one.
+describe('a repo with no archives', () => {
+  beforeAll(makeRepo)
+  afterAll(cleanup)
+
   it('is 0 for a repo with no archives', async () => {
     expect(await archiveBytes(execGit, repo)).toBe(0)
   })
+
+  it('is null when git cannot answer, never a made-up figure', async () => {
+    const failing = async (): Promise<string> => {
+      throw new Error('git: unknown option `disk-usage`')
+    }
+    expect(await archiveBytes(failing, repo)).toBeNull()
+  })
+
+  it('is empty, not an error, for a repo with no archive refs', async () => {
+    expect(await listRepoArchives(execGit, repo)).toEqual([])
+  })
+
+  it('never deletes a ref outside refs/archive/', async () => {
+    const result = await deleteArchiveEntries(execGit, repo, [
+      {
+        repoPath: repo,
+        namespace: 'refs/heads/main',
+        refs: ['refs/heads/main'],
+        tipRef: 'refs/heads/main',
+        tipSha: git(repo, 'rev-parse', 'main'),
+        wipRef: null,
+        wipSha: null,
+        hasWip: false,
+        branch: 'main',
+        detached: false,
+        at: 0,
+        restoreCommand: null,
+        wipRestoreCommand: null
+      }
+    ])
+    expect(result.deleted).toEqual([])
+    expect(result.failed).toHaveLength(1)
+    expect(git(repo, 'rev-parse', '--verify', 'refs/heads/main')).toMatch(/^[0-9a-f]{40}$/)
+  })
+})
+
+describe('archiveBytes (AC-C1)', () => {
+  useRepo()
 
   it('counts what ONLY the archive refs keep alive, not what a branch also reaches', async () => {
     await archiveFeature('feat/login', '20261002T101500Z', true)
@@ -117,16 +164,11 @@ describe('archiveBytes (AC-C1)', () => {
     const after = await archiveBytes(execGit, repo)
     expect(after!).toBeLessThan(before! - 1_400_000)
   })
-
-  it('is null when git cannot answer, never a made-up figure', async () => {
-    const failing = async (): Promise<string> => {
-      throw new Error('git: unknown option `disk-usage`')
-    }
-    expect(await archiveBytes(failing, repo)).toBeNull()
-  })
 })
 
 describe('listRepoArchives', () => {
+  useRepo()
+
   it('lists one entry per archived sweep with its tip, wip and date', async () => {
     const tip = await archiveFeature('feat/login', '20261002T101500Z', true)
     await archiveFeature('feat/other', '20261003T101500Z', false)
@@ -147,13 +189,11 @@ describe('listRepoArchives', () => {
     expect(entries).toHaveLength(2)
     expect(entries.some((e) => e.detached)).toBe(true)
   })
-
-  it('is empty, not an error, for a repo with no archive refs', async () => {
-    expect(await listRepoArchives(execGit, repo)).toEqual([])
-  })
 })
 
 describe('deleteArchiveEntries + retention (AC-C2)', () => {
+  useRepo()
+
   it('deletes only the expired refs, and never runs git gc: their objects are still there', async () => {
     const oldTip = await archiveFeature('feat/old', '20260801T000000Z', true)
     const newTip = await archiveFeature('feat/new', '20261010T000000Z', true)
@@ -187,32 +227,11 @@ describe('deleteArchiveEntries + retention (AC-C2)', () => {
     expect(result.failed).toHaveLength(1)
     expect(git(repo, 'rev-parse', entry!.tipRef!)).toBe(other)
   })
-
-  it('never deletes a ref outside refs/archive/', async () => {
-    const result = await deleteArchiveEntries(execGit, repo, [
-      {
-        repoPath: repo,
-        namespace: 'refs/heads/main',
-        refs: ['refs/heads/main'],
-        tipRef: 'refs/heads/main',
-        tipSha: git(repo, 'rev-parse', 'main'),
-        wipRef: null,
-        wipSha: null,
-        hasWip: false,
-        branch: 'main',
-        detached: false,
-        at: 0,
-        restoreCommand: null,
-        wipRestoreCommand: null
-      }
-    ])
-    expect(result.deleted).toEqual([])
-    expect(result.failed).toHaveLength(1)
-    expect(git(repo, 'rev-parse', '--verify', 'refs/heads/main')).toMatch(/^[0-9a-f]{40}$/)
-  })
 })
 
 describe('hand-made refs never auto-expire (delta-1 item 7)', () => {
+  useRepo()
+
   it('a ref with no stamp in its name has an unknown age and is never expired', async () => {
     const head = git(repo, 'rev-parse', 'HEAD')
     git(repo, 'update-ref', 'refs/archive/hand-made', head)
@@ -227,6 +246,8 @@ describe('hand-made refs never auto-expire (delta-1 item 7)', () => {
 })
 
 describe('runGitGc', () => {
+  useRepo()
+
   it('runs git gc with a one-hour prune window and keeps everything reachable', async () => {
     const oldTip = await archiveFeature('feat/old', '20260801T000000Z', false)
     const entries = await listRepoArchives(execGit, repo)

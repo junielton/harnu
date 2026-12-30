@@ -4,7 +4,7 @@
 // that are about git itself: the refs resolve, the objects are real, the folder is gone and the
 // registration with it, and a failed archive leaves the folder exactly where it was.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
@@ -33,29 +33,6 @@ let root: string
 let repo: string
 let wt: string
 let head: string
-
-beforeEach(() => {
-  root = mkdtempSync(path.join(realTmpdir(), 'harnu-nde-a-'))
-  repo = path.join(root, 'org', 'proj', 'www')
-  mkdirSync(repo, { recursive: true })
-  git(repo, 'init', '-q', '-b', 'main')
-  const id = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
-  git(repo, ...id, 'commit', '-q', '--allow-empty', '-m', 'init')
-
-  // A detached worktree with a commit that is on NO branch, a tracked edit, and an untracked file.
-  wt = path.join(root, 'trees', 'bisect-1')
-  git(repo, 'worktree', 'add', '-q', '--detach', wt)
-  writeFileSync(path.join(wt, 'only-here.txt'), 'committed on no branch\n')
-  git(wt, 'add', 'only-here.txt')
-  git(wt, ...id, 'commit', '-q', '-m', 'orphan work')
-  head = git(wt, 'rev-parse', 'HEAD').trim()
-  writeFileSync(path.join(wt, 'only-here.txt'), 'committed on no branch\nedited since\n')
-  writeFileSync(path.join(wt, 'notes.md'), 'untracked, exists nowhere else\n')
-})
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
-})
 
 const detachedBundle = () => {
   const b = bundle(wt, 'review', { reason: { code: 'detached', detail: 'x' } })
@@ -139,11 +116,43 @@ const refs = (): string[] =>
     .filter(Boolean)
     .sort()
 
-describe('removing a detached worktree from review (AC-A1, AC-A2)', () => {
+// Predicates only: no repository, so the paths just have to be shaped like one.
+describe('a detached worktree confirmed from review (AC-A1)', () => {
+  beforeAll(() => {
+    repo = '/w/org/proj/www'
+    wt = '/w/trees/bisect-1'
+    head = 'a'.repeat(40)
+  })
+
   it('the predicate and main both take it once confirmed', () => {
     const b = detachedBundle()
     expect(bundleRemovability(b, NOW + DAY)).toEqual({ ok: true })
     expect(refusalFor(b, defaultGcPrefs(), { confirmed: true })).toBeNull()
+  })
+})
+
+describe('removing a detached worktree from review (AC-A1, AC-A2)', () => {
+  beforeEach(() => {
+    root = mkdtempSync(path.join(realTmpdir(), 'harnu-nde-a-'))
+    repo = path.join(root, 'org', 'proj', 'www')
+    mkdirSync(repo, { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+    const id = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
+    git(repo, ...id, 'commit', '-q', '--allow-empty', '-m', 'init')
+
+    // A detached worktree with a commit that is on NO branch, a tracked edit, and an untracked file.
+    wt = path.join(root, 'trees', 'bisect-1')
+    git(repo, 'worktree', 'add', '-q', '--detach', wt)
+    writeFileSync(path.join(wt, 'only-here.txt'), 'committed on no branch\n')
+    git(wt, 'add', 'only-here.txt')
+    git(wt, ...id, 'commit', '-q', '-m', 'orphan work')
+    head = git(wt, 'rev-parse', 'HEAD').trim()
+    writeFileSync(path.join(wt, 'only-here.txt'), 'committed on no branch\nedited since\n')
+    writeFileSync(path.join(wt, 'notes.md'), 'untracked, exists nowhere else\n')
+  })
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true })
   })
 
   it('archives the commit and the uncommitted work by sha, then removes the folder and its registration', async () => {

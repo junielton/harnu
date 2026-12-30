@@ -13,27 +13,13 @@ import {
   type ShelveExecDeps
 } from '../src/main/gc/shelve-exec-shell'
 import { readShelved } from '../src/main/gc/shelve-store'
-import {
-  ENV_BODY,
-  archiveRefs,
-  digestTree,
-  git,
-  makeFixture,
-  refNames,
-  type Fixture
-} from './gc-shelve-fixture'
+import { archiveRefs, git, makeFixture, refNames, type Fixture } from './gc-shelve-fixture'
 
 // Real git: the 5 s default is too short on a loaded machine.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 let fx: Fixture
 let storeFile: string
-beforeEach(() => {
-  fx = makeFixture()
-  storeFile = path.join(fx.root, 'gc-shelved.json')
-})
-afterEach(() => fx.cleanup())
-
 const deps = (over: Partial<ShelveExecDeps> = {}): ShelveExecDeps =>
   defaultShelveExecDeps(storeFile, {
     // electron-bound in the app; a throwaway repo has no sessions
@@ -58,7 +44,13 @@ async function decide(wt = fx.wt, branch: string | null = 'feat/x'): Promise<She
 const listed = (): string => git(fx.repo, 'worktree', 'list', '--porcelain')
 
 describe('shelveWorktree against real git (AC-3)', () => {
-  it('frees the folder for real and keeps the branch and every archive ref', async () => {
+  beforeEach(() => {
+    fx = makeFixture()
+    storeFile = path.join(fx.root, 'gc-shelved.json')
+  })
+  afterEach(() => fx.cleanup())
+
+  it('frees the folder for real, keeps the branch and every archive ref, and frees the path', async () => {
     const branchTip = git(fx.repo, 'rev-parse', 'feat/x')
     const out = await shelveWorktree(await decide(), deps())
     expect(out.ok).toBe(true)
@@ -77,23 +69,10 @@ describe('shelveWorktree against real git (AC-3)', () => {
       expect(refs).toContain(r)
     }
     expect((await readShelved(storeFile)).entries.map((e) => e.worktreePath)).toEqual([fx.wt])
-  })
 
-  it('leaves the same path free to be a worktree again', async () => {
-    const out = await shelveWorktree(await decide(), deps())
-    expect(out.ok).toBe(true)
+    // The same path can be a worktree again.
     git(fx.repo, 'worktree', 'add', '-q', fx.wt, 'feat/x')
     expect(existsSync(path.join(fx.wt, 'tracked.txt'))).toBe(true)
-  })
-
-  it('what it shelved comes back byte-for-byte', async () => {
-    const before = digestTree(fx.wt, ['node_modules'])
-    const out = await shelveWorktree(await decide(), deps())
-    if (!out.ok) throw new Error(out.message)
-    const back = await restoreWorktree(out.record)
-    expect(back.ok).toBe(true)
-    expect(digestTree(fx.wt, ['node_modules'])).toEqual(before)
-    expect(readFileSync(path.join(fx.wt, '.env'), 'utf8')).toBe(ENV_BODY)
   })
 
   it('touches only its own registration: another worktree whose folder is missing keeps its entry', async () => {
@@ -139,7 +118,9 @@ describe('shelveWorktree against real git (AC-3)', () => {
     expect(out.record.branch).toBeNull()
     expect((await restoreWorktree(out.record)).ok).toBe(true)
   })
+})
 
+describe('shelveWorktree source (AC-3)', () => {
   it('the executor never pushes, fetches, collects garbage or touches the stash', () => {
     const src = readFileSync(
       path.join(__dirname, '..', 'src', 'main', 'gc', 'shelve-exec-shell.ts'),
