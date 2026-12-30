@@ -50,6 +50,8 @@ import {
   type RestoreRefusal,
   type RestoreSource
 } from './memory-history-restore'
+import { rawRm } from './raw-fs'
+import { isPidAlive } from './mcp/memory-history-pack'
 
 export type SaveBackupAnswer =
   /** `leftOut`: what of the folder is not in the file, or will not come back from it. */
@@ -111,6 +113,21 @@ async function isInside(file: string, folders: string[]): Promise<boolean> {
   return false
 }
 
+/** The start of the name of the folder a save of `file` works in: the process's number follows. */
+const workOf = (file: string): string => `.${path.basename(file).slice(0, 64)}.`
+
+/** What saves of `file` left when they were killed: folders of that name whose process is gone. */
+async function dropKilledSaves(file: string): Promise<void> {
+  const folder = path.dirname(file)
+  const start = workOf(file)
+  for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !entry.name.startsWith(start)) continue
+    const pid = /^(\d+)\.tmp-[A-Za-z0-9]{6}$/.exec(entry.name.slice(start.length))?.[1]
+    if (!pid || isPidAlive(Number(pid))) continue
+    await rawRm(path.join(folder, entry.name), { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 /** Write the memory's history to `file`, over what is there, by a temporary file and a rename. */
 export function saveBackup(
   memoryDir: string,
@@ -121,11 +138,12 @@ export function saveBackup(
   return restoring<SaveBackupAnswer>(dir, async () => {
     if (await isInside(file, [dir, historyRoot()])) return { ok: false, why: 'inside-memory' }
     const status = await historyStatus(dir)
-    const tmp = path.join(
-      path.dirname(file),
-      `.${path.basename(file).slice(0, 64)}.${process.pid}.tmp`
-    )
+    await dropKilledSaves(file)
+    // Git writes the file, and its partial one, in a folder that only this person may open.
+    let own: string | null = null
     try {
+      own = await fs.mkdtemp(path.join(path.dirname(file), `${workOf(file)}${process.pid}.tmp-`))
+      const tmp = path.join(own, 'backup')
       if ((await writeBundle(dir, tmp, global)) === 'busy') return { ok: false, why: 'busy' }
       // It holds every version of a private memory.
       await fs.chmod(tmp, 0o600).catch(() => {})
@@ -134,7 +152,7 @@ export function saveBackup(
       console.warn('[memory history] a backup was not saved:', (err as Error).message)
       return { ok: false, why: isDiskFull(err) ? 'disk-full' : 'save-failed' }
     } finally {
-      for (const left of [tmp, `${tmp}.lock`]) await fs.rm(left, { force: true }).catch(() => {})
+      if (own) await rawRm(own, { recursive: true, force: true }).catch(() => {})
     }
     // A link is in the file as its text, and a load makes none.
     const links = [...(await entriesAt(dir, 'HEAD'))].filter(([, e]) => e.mode === LINK)
