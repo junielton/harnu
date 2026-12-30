@@ -6,6 +6,9 @@
  * file.
  */
 
+/** `MAX_CANVAS_LABEL_CHARS` of `canvas-core.ts`, mirrored for the renderer, which cannot load it. */
+export const MAX_ARROW_LABEL_CHARS = 2000
+
 export interface CanvasPath {
   /** Where the label sits, as a share of the line's length. Absent: the router places it. */
   labelAt?: number

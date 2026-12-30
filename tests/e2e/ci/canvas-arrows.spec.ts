@@ -535,11 +535,18 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await expect(input).toBeFocused()
       const box = await boxOf(input)
       expectNear(centre(box), centre(was), 1.5, 'the input sits on the text')
-      expect(box.height).toBeCloseTo(was.height, 0)
+      // The pill is 24 high; the browser pads the box of a stroked path, so not `was.height`.
+      expect(box.height).toBeCloseTo(24, 0)
       expect(await input.evaluate((el) => getComputedStyle(el).fontSize)).toBe('11px')
       await expect(input).toHaveAttribute('maxlength', '2000')
       // The pill under it is not seen twice.
       await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] .x6-edge-label')).toBeHidden()
+    })
+
+    await test.step('a click inside it does not close it', async () => {
+      await page.mouse.click(...xy(centre(await boxOf(input))))
+      await expect(input).toBeFocused()
+      await page.keyboard.press('Control+a')
     })
 
     await test.step('it widens while typing', async () => {

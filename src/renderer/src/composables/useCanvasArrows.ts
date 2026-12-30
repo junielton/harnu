@@ -45,6 +45,8 @@ export interface CanvasArrowsOptions {
   activeTool: Ref<CanvasTool>
   selection: Pick<CanvasSelection, 'selectedIds' | 'selectOnly' | 'selectMade'>
   toolDone: (tool: CanvasTool) => void
+  /** Open the text of an arrow for writing. */
+  write: (edgeId: string) => void
 }
 
 export interface OverlayOutline {
@@ -83,6 +85,10 @@ export interface CanvasArrows {
   onLeave: () => void
   onClickCapture: (ev: MouseEvent) => void
   onDoubleClickCapture: (ev: MouseEvent) => void
+  /** The end of a press: the second of a double one, if it was not dragged, writes. */
+  onRelease: (ev: MouseEvent) => void
+  /** Write on the arrow selected alone; says whether there was one. */
+  writeSelected: () => boolean
   inFlight: () => boolean
   /** Drop the gesture in flight and put the board back as it was. */
   cancel: () => void
@@ -128,6 +134,11 @@ type Gesture =
 const DRAFT_ID = 'harnu-draft-arrow'
 const DERIVED = { [CANVAS_DERIVED_CHANGE]: true }
 const LISTENER = { capture: true } as const
+/** Two presses this close in time and place are a double one. */
+const DOUBLE_MS = 400
+const DOUBLE_PX = 6
+/** The tools in which an arrow is written on. */
+const WRITING_TOOLS: readonly CanvasTool[] = ['select', 'hand', 'arrow']
 const EMPTY: ArrowOverlayData = { outline: null, dots: [], hot: null, aim: null }
 
 function lookOf(edge: Edge): Look {
@@ -218,6 +229,9 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   let gesture: Gesture | null = null
   /** The last press was taken here: the click and double-click it makes are ours too. */
   let taken = false
+  /** The last press on an arrow, and the double press whose release will write. */
+  let lastPress: { at: number; point: Point; edge: string } | null = null
+  let writeNext: { edge: string; start: Point } | null = null
   /** The shape lit now, the pointer it is lit for, and the dot under the pointer. */
   let lit: { node: string; at: Point } | null = null
   let hot: { edge: string; end: ArrowEnd } | null = null
@@ -524,13 +538,54 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     else g.select(edge)
   }
 
+  // ── Writing ───────────────────────────────────────────────────────────────
+  /** The arrow a press is the second of a double one on. */
+  function doublePress(g: Graph, target: Element, ev: MouseEvent): string | null {
+    const was = lastPress
+    lastPress = null
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || !WRITING_TOOLS.includes(activeTool.value)) {
+      return null
+    }
+    const take = takeAt(g, target, ev)
+    if (take.kind !== 'end' && take.kind !== 'label' && take.kind !== 'line') return null
+    const point = { x: ev.clientX, y: ev.clientY }
+    if (
+      was?.edge === take.edge &&
+      ev.timeStamp - was.at <= DOUBLE_MS &&
+      Math.hypot(point.x - was.point.x, point.y - was.point.y) <= DOUBLE_PX
+    ) {
+      return take.edge
+    }
+    lastPress = { at: ev.timeStamp, point, edge: take.edge }
+    return null
+  }
+
+  function onRelease(ev: MouseEvent): void {
+    const next = writeNext
+    writeNext = null
+    const g = graph.value
+    if (g && next && ev.button === 0 && !dragged(g, next.start, ev)) options.write(next.edge)
+  }
+
+  function writeSelected(): boolean {
+    const g = graph.value
+    if (!g || !WRITING_TOOLS.includes(activeTool.value)) return false
+    const ids = selection.selectedIds.value
+    if (ids.length !== 1 || !g.getCellById(ids[0])?.isEdge()) return false
+    options.write(ids[0])
+    return true
+  }
+
   // ── The body's events ─────────────────────────────────────────────────────
   function onPress(ev: MouseEvent): void {
     taken = false
+    writeNext = null
     const g = graph.value
     const target = onBoard(ev)
     if (!g || !target || ev.button !== 0) return
     const start = { x: ev.clientX, y: ev.clientY }
+    const written = doublePress(g, target, ev)
+    if (written) writeNext = { edge: written, start }
     let next: Gesture | null = null
     if (activeTool.value === 'arrow') {
       const source = aim(g, local(g, ev), () => false)
@@ -593,7 +648,7 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
   function onDoubleClickCapture(ev: MouseEvent): void {
     const g = graph.value
     const target = onBoard(ev)
-    if (!g || !target || activeTool.value !== 'select') return
+    if (!g || !target || !WRITING_TOOLS.includes(activeTool.value)) return
     if (isArrowTake(takeAt(g, target, ev))) ev.stopPropagation()
   }
 
@@ -624,6 +679,8 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     onLeave,
     onClickCapture,
     onDoubleClickCapture,
+    onRelease,
+    writeSelected,
     inFlight: () => gesture !== null && gesture.kind !== 'take',
     cancel
   }

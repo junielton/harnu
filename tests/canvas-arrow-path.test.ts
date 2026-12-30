@@ -3,11 +3,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import {
+  MAX_CANVAS_LABEL_CHARS,
   serializeCanvasDocument,
   type CanvasDocument,
   type CanvasEdge
 } from '../src/main/canvas-core'
-import { mergeCanvasPath, readCanvasPath } from '../src/main/canvas-path'
+import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath, readCanvasPath } from '../src/main/canvas-path'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import {
   down,
@@ -26,6 +27,10 @@ installJsdomSvgShim()
  * `props.path` of an arrow (arrows spec, S-3): what this build reads of it, how a change is
  * merged, and that a board it did not touch leaves the file as it came.
  */
+
+it('mirrors the label cap of the file format', () => {
+  expect(MAX_ARROW_LABEL_CHARS).toBe(MAX_CANVAS_LABEL_CHARS)
+})
 
 describe('readCanvasPath', () => {
   it('reads a place between 0 and 1, ends included', () => {

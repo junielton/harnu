@@ -1,16 +1,27 @@
-import { nextTick, onBeforeUnmount, ref, type Ref, type ShallowRef } from 'vue'
-import type { Cell, Graph, Node } from '@antv/x6'
+import { computed, nextTick, onBeforeUnmount, ref, type Ref, type ShallowRef } from 'vue'
+import type { Cell, Edge, Graph, Node } from '@antv/x6'
+import { MAX_ARROW_LABEL_CHARS, mergeCanvasPath } from '../../../main/canvas-path'
 import { isCanvasFrame } from '../components/canvas/canvas-graph'
 import type { X6CellSpec } from '../components/canvas/canvas-cells'
-import { FRAME_NAME_INSET, FRAME_NAME_X, FRAME_NAME_Y } from '../components/canvas/canvas-text'
+import {
+  FRAME_NAME_INSET,
+  FRAME_NAME_X,
+  FRAME_NAME_Y,
+  PILL_FONT_SIZE,
+  PILL_HEIGHT,
+  PILL_PADDING
+} from '../components/canvas/canvas-text'
+import { measureWith } from '../components/canvas/canvas-label'
+import { routeCanvasNow } from '../components/canvas/canvas-routing'
+import { EDGE_STYLE_KIND, readCanvasStyle } from '../components/canvas/canvas-style'
 import { operatorNode, placedRect } from '../components/canvas/canvas-edit'
 import { blankIntent, type CanvasTool } from '../components/canvas/canvas-tools'
 import type { CanvasNode } from '../../../main/canvas-core'
 
 /**
- * Writing on the canvas pane (design.md §6, "Diagram pane"): the inline rename, and placing a new
- * node, which opens that rename. The two are one job because a placed text is only finished once
- * its name is written, and both share the history batch that says so.
+ * Writing on the canvas pane (design.md §6, "Diagram pane"): the inline rename, writing on an
+ * arrow, and placing a new node, which opens that rename. They are one job: one input, one way to
+ * keep or throw away a text, and a placed text is only finished once its name is written.
  *
  * The input is in the pane's template and its handlers are bound there, so this adds no listeners.
  */
@@ -30,6 +41,8 @@ export interface CanvasRenameOptions {
   selectMade: (g: Graph, cell: Cell) => void
   /** A tool made something: note the use and hand the tool back. */
   toolDone: (tool: CanvasTool) => void
+  /** The font the board's texts are drawn and measured in. */
+  fontFamily: () => string
 }
 
 export interface CanvasRenameState {
@@ -39,17 +52,83 @@ export interface CanvasRenameState {
   top: number
   width: number
   height: number
+  /** Present when the text is an arrow's: the input is then its pill, centred on left/top. */
+  arrow?: { tone: string; zoom: number }
 }
 
 export interface CanvasRename {
   /** The rename in progress, positioned over its node; `null` when none. */
   rename: Ref<CanvasRenameState | null>
   startRename: (nodeId: string) => void
+  /** Write on an arrow, where its label is, or at the middle of its line without one. */
+  startArrowText: (edgeId: string) => void
+  /** What the input looks like and where it is. */
+  renameLook: Ref<Record<string, unknown>>
   commitRename: () => void
   cancelRename: () => void
   createNode: (node: CanvasNode, tool: CanvasTool) => void
   placeTextOnDoubleClick: () => void
   endPlaceTextBatch: () => void
+}
+
+/** Set on the arrow being written on: its own label is then not drawn under the input. */
+const WRITING = 'data-canvas-writing'
+/** How far, as a share of the line, the router may move a first text before its place is kept. */
+const TYPED_AT_SLACK = 0.02
+
+const NODE_LOOK =
+  'absolute rounded border border-accent-line bg-surface px-1 text-center text-[12px] text-text outline-none'
+const PILL_LOOK = 'absolute rounded-full border bg-bg text-center outline-none'
+const PILL_TONE: Record<string, string> = {
+  default: 'border-accent text-accent',
+  green: 'border-green text-green',
+  amber: 'border-warning text-warning',
+  red: 'border-red text-red',
+  blue: 'border-blue text-blue',
+  purple: 'border-purple text-purple',
+  muted: 'border-text-3 text-text-3'
+}
+
+const labelDistance = (edge: Edge): number | undefined =>
+  (edge.getLabelAt(0)?.position as { distance?: number } | undefined)?.distance
+
+/**
+ * Put `value` on an arrow, as one undo step. A text of spaces removes the label and its stored
+ * place. A first label goes where it was typed: when the router would put it elsewhere, the
+ * middle of the line is stored.
+ */
+function writeArrowText(g: Graph, edge: Edge, value: string): void {
+  const data = { ...(edge.getData() as Record<string, unknown>) }
+  const had = typeof data.label === 'string' && data.label !== ''
+  const text = value.trim() === '' ? '' : value
+  if (text === (typeof data.label === 'string' ? data.label : '')) return
+  if (text === '') {
+    delete data.label
+    const props = mergeCanvasPath(data.props as Record<string, unknown> | undefined, {
+      labelAt: null
+    })
+    if (props === undefined) delete data.props
+    else data.props = props
+  } else data.label = text
+
+  g.startBatch('arrow-text')
+  try {
+    edge.setData(data, { overwrite: true })
+    if (text !== '' && !had && data.router === undefined) {
+      routeCanvasNow(g)
+      if (Math.abs((labelDistance(edge) ?? 0.5) - 0.5) > TYPED_AT_SLACK) {
+        const props = data.props as Record<string, unknown> | undefined
+        edge.setData(
+          { ...data, props: mergeCanvasPath(props, { labelAt: 0.5 }) },
+          {
+            overwrite: true
+          }
+        )
+      }
+    }
+  } finally {
+    g.stopBatch('arrow-text')
+  }
 }
 
 export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
@@ -139,11 +218,70 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
       width: Math.max(48, br.x - tl.x),
       height: Math.max(20, br.y - tl.y)
     }
+    focusInput()
+  }
+
+  function focusInput(): void {
     void nextTick(() => {
       renameEl.value?.focus()
       renameEl.value?.select()
     })
   }
+
+  let writingOn: Element | null = null
+  function showLabel(): void {
+    writingOn?.removeAttribute(WRITING)
+    writingOn = null
+  }
+
+  function startArrowText(edgeId: string): void {
+    const g = graph.value
+    const box = bodyEl.value
+    if (!g || !box || rename.value) return
+    const edge = g.getCellById(edgeId)
+    if (!edge?.isEdge()) return
+    const view = g.findViewByCell(edge)
+    if (!view?.isEdgeView()) return
+    const at = view.getPointAtRatio(labelDistance(edge) ?? 0.5)
+    if (!at) return
+    const data = edge.getData() as { label?: unknown; props?: unknown }
+    const client = g.localToClient(at.x, at.y)
+    const host = box.getBoundingClientRect()
+    writingOn = view.container
+    writingOn.setAttribute(WRITING, '')
+    rename.value = {
+      id: edgeId,
+      value: typeof data.label === 'string' ? data.label : '',
+      left: client.x - host.left,
+      top: client.y - host.top,
+      width: PILL_HEIGHT,
+      height: PILL_HEIGHT,
+      arrow: {
+        tone: String(readCanvasStyle(data.props, EDGE_STYLE_KIND).tone ?? 'default'),
+        zoom: g.zoom()
+      }
+    }
+    focusInput()
+  }
+
+  const renameLook = computed<Record<string, unknown>>(() => {
+    const r = rename.value
+    if (!r) return {}
+    const place = { left: `${r.left}px`, top: `${r.top}px`, height: `${r.height}px` }
+    if (!r.arrow) return { class: NODE_LOOK, style: { ...place, width: `${r.width}px` } }
+    // As wide as the pill it becomes, so it grows while typing.
+    const width = measureWith(PILL_FONT_SIZE, options.fontFamily())(r.value) + PILL_PADDING
+    return {
+      class: `${PILL_LOOK} ${PILL_TONE[r.arrow.tone] ?? PILL_TONE.default}`,
+      maxlength: MAX_ARROW_LABEL_CHARS,
+      style: {
+        ...place,
+        width: `${Math.max(PILL_HEIGHT, width)}px`,
+        fontSize: `${PILL_FONT_SIZE}px`,
+        transform: `translate(-50%, -50%) scale(${r.arrow.zoom})`
+      }
+    }
+  })
 
   /**
    * Commit the rename to BOTH X6 attribute paths in ONE `attr` call (§4.5, spike
@@ -167,9 +305,11 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     // without this the operator would have to click the board again before
     // Delete or undo did anything.
     void nextTick(focusBody)
+    showLabel()
     const g = graph.value
     if (!g || !r) return
     const cell = g.getCellById(r.id)
+    if (cell?.isEdge() && r.arrow) writeArrowText(g, cell, r.value)
     if (!cell || !cell.isNode()) return
     // A text node IS its label: committed empty, it would be an invisible node
     // nobody can find again, so it goes (spec §5). A framed shape stays,
@@ -185,6 +325,7 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
     const r = rename.value
     rename.value = null
     void nextTick(focusBody)
+    showLabel()
     // Esc on a text that was never given a label (a fresh Text-tool placement)
     // leaves nothing behind, for the same reason an empty commit does not.
     const g = graph.value
@@ -202,6 +343,8 @@ export function useCanvasRename(options: CanvasRenameOptions): CanvasRename {
   return {
     rename,
     startRename,
+    startArrowText,
+    renameLook,
     commitRename,
     cancelRename,
     createNode,

@@ -26,6 +26,8 @@ export interface CanvasKeysOptions {
   redo: () => void
   duplicate: () => void
   remove: () => void
+  /** Enter: write on what is selected; says whether something was opened. */
+  write: () => boolean
   gestures: Pick<CanvasGestures, 'inFlight' | 'cancelGesture' | 'holdSpace'>
 }
 
@@ -38,6 +40,11 @@ export function useCanvasKeys(options: CanvasKeysOptions): void {
     const root = bodyEl.value?.closest('[data-testid="diagram-pane"]')
     return !!root && root.contains(document.activeElement)
   }
+
+  const onChrome = (): boolean =>
+    !!(document.activeElement as HTMLElement | null)?.closest(
+      '[role="toolbar"], [data-canvas-chrome]'
+    )
 
   function onWindowKeydown(ev: KeyboardEvent): void {
     if (!hasFocus()) return
@@ -81,18 +88,17 @@ export function useCanvasKeys(options: CanvasKeysOptions): void {
       options.remove()
       return
     }
+    if (ev.key === 'Enter' && !mod) {
+      // Enter on a focused toolbar or properties-panel button presses that button.
+      if (!onChrome() && options.write()) ev.preventDefault()
+      return
+    }
     // Space held = a temporary Hand from any tool (spec §4.3). Below the rename
     // early return, so typing a space into a label never pans.
     if (ev.key === ' ') {
       // Space on a focused toolbar or properties-panel button activates that
       // button, as a keyboard user expects — it never pans.
-      const focused = document.activeElement
-      if (
-        focused instanceof HTMLElement &&
-        focused.closest('[role="toolbar"], [data-canvas-chrome]')
-      ) {
-        return
-      }
+      if (onChrome()) return
       ev.preventDefault()
       gestures.holdSpace()
       return

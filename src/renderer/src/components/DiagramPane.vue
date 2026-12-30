@@ -485,10 +485,12 @@ const text = useCanvasRename({
   takenIds,
   toCell,
   selectMade: selection.selectMade,
-  toolDone
+  toolDone,
+  fontFamily: () => palette.fontSans
 })
 const {
   rename,
+  renameLook,
   startRename,
   commitRename,
   cancelRename,
@@ -530,7 +532,8 @@ const arrows = useCanvasArrows({
   palette: () => palette,
   activeTool,
   selection,
-  toolDone
+  toolDone,
+  write: text.startArrowText
 })
 const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
 
@@ -567,6 +570,7 @@ useCanvasKeys({
     arrows.cancel()
     deleteSelection()
   },
+  write: arrows.writeSelected,
   gestures: {
     inFlight: () => gestures.inFlight() || arrows.inFlight(),
     cancelGesture: () => {
@@ -1364,6 +1368,7 @@ useFocusRegion(props.pane.id, rootEl, {
       @mouseleave="arrows.onLeave"
       @click.capture="arrows.onClickCapture"
       @dblclick.capture="arrows.onDoubleClickCapture"
+      @mouseup.capture="arrows.onRelease"
       @pointerdown="focusBody"
       @paste="onPaste"
       @dragover="onDragOver"
@@ -1425,15 +1430,10 @@ useFocusRegion(props.pane.id, rootEl, {
         v-if="rename"
         ref="renameEl"
         v-model="rename.value"
+        v-bind="renameLook"
         data-testid="diagram-rename-input"
-        class="absolute rounded border border-accent-line bg-surface px-1 text-center text-[12px] text-text outline-none"
-        :style="{
-          left: `${rename.left}px`,
-          top: `${rename.top}px`,
-          width: `${rename.width}px`,
-          height: `${rename.height}px`
-        }"
-        :aria-label="$t('diagramPane.rename')"
+        :aria-label="$t(rename.arrow ? 'diagramPane.arrowText' : 'diagramPane.rename')"
+        @pointerdown.stop
         @mousedown.stop
         @keydown.enter.prevent="commitRename"
         @keydown.esc.prevent="cancelRename"

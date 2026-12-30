@@ -373,6 +373,7 @@
     "undo": "Desfazer",
     "redo": "Refazer",
     "rename": "Renomear este nó",
+    "arrowText": "Texto da seta",
     "unsaved": {
       "title": "Este canvas tem edições não salvas.",
       "discard": "Descartar"
