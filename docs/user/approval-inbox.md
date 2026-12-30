@@ -174,8 +174,8 @@ character is written out here too, in the request, its folder and Codex's reason
   in the terminal.
 - **Only the conversation on screen asks here.** After `/new` or `/resume` in the terminal, a request of the
   conversation you left has no row until you return to it. Neither has one from a `/side` chat.
-- **Other questions stay in the terminal.** When Codex asks you to choose something, or an MCP server asks for input,
-  the row says the session needs your input, and a click opens it.
+- **Other questions stay in the terminal.** When Codex asks you to choose something, asks before it calls a tool of an
+  MCP server (Harnu's own verbs too), or an MCP server asks for input, the row says the session needs your input, and a click opens it.
 
 If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
 not tell Harnu which one that was.

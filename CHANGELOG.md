@@ -19,7 +19,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
 - **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. One that is open in a plain terminal can be opened about a minute after you quit it there. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row, which you can open once that Codex has quit.
 - **Experimental: fork a Codex session** from its row's right-click menu. You get a copy with the history; the original stays as it was.
-- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets, after your own `developer_instructions`. It has no Harnu agent verbs yet.
+- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets, after your own `developer_instructions`.
+- **Experimental: Codex can use Harnu's agent verbs** in a session you start: open a file beside your work, read project memory, lead a mission and more. Codex asks you in its terminal before each call. Each session has a key of its own, which stops working when the session ends. A conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex has no verbs, but a command there can read that key while the session runs; see the agent control page.
 
 ### Changed
 
@@ -45,6 +46,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
 - **Approval rows write out one more hidden carriage return**, the one right before "No newline at end of file" in a file edit with Windows line endings.
 - Experimental Copilot and Antigravity sessions: **Needs you** names a past session by its own title and folder, and a session that ends before it is listed no longer shows twice.
+- Experimental Codex sessions: `/resume` into a conversation whose row has just quit moves the row at once, and its approval requests show at that row. Before, the row could stay on its old conversation and the request reached nobody.
+- Experimental Codex sessions: a new session that goes on with a conversation you started a moment ago no longer leaves two rows for it.
 - Experimental Copilot and Antigravity sessions: a new session keeps its state in the sidebar when it gets its listed row. Before, that state could stay behind with the row's first id.
 
 ## 2026-12-29

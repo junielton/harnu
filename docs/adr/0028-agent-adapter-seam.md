@@ -685,8 +685,11 @@ from the spike:
   (`LaunchRequest.instructions`), so Copilot and Antigravity launch as before. §5 has Codex's measured deadline.
   Codex takes them in place of the operator's own `developer_instructions`, so its adapter reads those first and sends
   both, or leaves Harnu's out when it cannot tell what the operator's are.
-  `mcpRegistration` stays `none` for Codex: a command it runs can read its server's environment, the token included
-  ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), and the operator decides what to do about that.
+  `mcpRegistration` is `launch` for Codex. A command it runs can read its server's environment
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), so Codex never gets Harnu's own token. Each launch gets a
+  random bearer that the control server knows only in memory and refuses once the session's process, terminal or
+  server is gone, or Harnu is. It grants what an ordinary client may do; the server fills in the session's own id and
+  records its calls under it. Codex's config hides the variable from commands, except in a thread its terminal opens.
 
 ### 11. IPC: rename once, no alias layer
 

@@ -232,8 +232,9 @@ requests from Needs you and lists your past Codex conversations; see
 on a Codex server that Harnu starts and stops. It uses your own Codex sign-in and settings, and Harnu itself changes no
 Codex settings file. Your own `developer_instructions` stay, with Harnu's text after them. **Codex may save a folder as
 trusted:** plain `codex` asks before it does, but when Harnu starts a session in a folder Codex does not know, and your
-settings let Codex write there, Codex trusts the folder without asking and saves that in its `config.toml`. The
-settings in that folder's `.codex` then count, and they can run code. In a folder you do not trust, do not start Codex
+settings let Codex write there, Codex trusts the folder without asking and saves that in its `config.toml`. **In a git
+repository it trusts the whole repository**, with all its folders and worktrees, not only the folder you started in. The
+settings in their `.codex` then count, and they can run code. In a folder you do not trust, do not start Codex
 from Harnu. The conversations are saved where Codex always saves them.
 
 ## Quitting

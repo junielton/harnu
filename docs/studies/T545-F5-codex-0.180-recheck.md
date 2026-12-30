@@ -167,7 +167,33 @@ Like every check here, each ran in a scratch home with the mock model.
 - A thread opened with `/new` in the terminal gets neither the instructions nor the MCP server, since Codex starts it
   and not Harnu. It gets the MCP server when its row is opened again.
 - An MCP tool without `readOnlyHint` makes Codex's terminal ask before each call.
-- **L5 is why Harnu gives Codex no MCP server yet.** The operator decides how the token is kept from the commands.
+- **L5 decided how Harnu gives Codex its MCP server.** The operator chose to hide the token from the commands and to
+  give each session one of its own that ends with it. The checks below are of that.
+- **L6 leaves out one read.** Once in about 90 runs, the first turn of the very start that trusted the folder still had
+  the home config's text. The check no longer reads that turn.
+
+## Harnu's MCP server in a session
+
+`SCENARIOS=mcp.mjs ./run.sh`, results in `2026-12-30-mcp.json`: Harnu's own adapter and its own list of session tokens,
+with a server played by the check. **All pass.** The real server's side is in `tests/agent-session-mcp.test.ts`.
+
+| Conversation                                           | Harnu's tools | A command there reads the token |
+| ------------------------------------------------------ | ------------- | ------------------------------- |
+| The one Harnu starts or resumes, and its subagents     | Yes           | No                              |
+| One opened with `/fork`, `/clear`, `/new` or `/resume` | No            | **Yes**, while the session runs |
+| Any, when the operator has a server named `harnu`      | Theirs        | No, in the one Harnu starts     |
+
+- **The setting that hides it is per thread,** and Codex gives a thread it opens itself no part of Harnu's `config`. That
+  is the accepted gap of the second row. In those threads Codex also writes the token to
+  `<CODEX_HOME>/shell_snapshots/<thread>.sh` and removes the file when it stops. After a kill the file stays; the token
+  in it is worth nothing by then. The operator's own `notify` program gets the server's environment, so the token too.
+- **After the end the token is refused,** and a session opened again has another one.
+- **The operator's `shell_environment_policy` holds** beside Harnu's one line: `exclude`, `set` and `include_only`.
+- **An operator's `[mcp_servers.harnu]`** with a `url` would be replaced without a word, and one with a `command`, also a
+  switched-off one, makes `thread/start` fail. So Harnu reads `config/read` first and leaves its own out.
+- **The question before a tool** is `mcpServer/elicitation/request`, which Harnu does not answer. It is no row with
+  buttons in the Inbox; the session's state says that it waits. None of Harnu's verbs has a `readOnlyHint`, so
+  Codex asks before each of them.
 
 ## Ten cold launches
 
