@@ -25,7 +25,9 @@ import type { SessionStartRole } from './hook-settings-blob'
 import { atomicWriteFile } from './mcp/atomic-write'
 import {
   branchKeyOf,
+  checkMarks,
   handoffGenerated,
+  hasDecisionRows,
   pageBranch,
   pickBootPage,
   renderBootBlock,
@@ -38,7 +40,12 @@ import { buildGlobalHandoffBlock, GLOBAL_BLOCK_JOINER } from './mcp/memory-globa
 import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { sanitizeQuoted } from './mcp/secret-patterns'
-import { pendingHandoffWrite, readBranchSnapshot, readLocalSnapshot } from './memory-handoff'
+import {
+  flagsForRead,
+  pendingHandoffWrite,
+  readBranchSnapshot,
+  readLocalSnapshot
+} from './memory-handoff'
 import { isSafeSessionId } from './session-records'
 import { getUserProjectHandoffInjection } from './user-projects'
 
@@ -446,8 +453,16 @@ async function handoffFor(
       return null
   }
 
-  const sessionsWait = Math.min(SESSIONS_WAIT_MS, asked + SESSIONS_UNTIL_MS - Date.now())
-  const sessions = await within(deps.sessions(cwd), Math.max(0, sessionsWait), null)
+  const sessionsWait = Math.max(
+    0,
+    Math.min(SESSIONS_WAIT_MS, asked + SESSIONS_UNTIL_MS - Date.now())
+  )
+  // Asked only for a page with decision lines, and beside the sessions, so it adds no wait to theirs.
+  const flags =
+    loc.checkout && hasDecisionRows(picked.page)
+      ? flagsForRead(loc.memoryDir, loc.checkout, { waitMs: sessionsWait })
+      : []
+  const sessions = await within(deps.sessions(cwd), sessionsWait, null)
   const others =
     sessions ?? (transcript ? await siblingTranscripts(transcript).catch(() => []) : [])
 
@@ -461,6 +476,7 @@ async function handoffFor(
       : {}),
     hot: picked.page,
     today: localDate(deps.now()),
+    checks: checkMarks(await flags),
     modified,
     newer: picked.newer,
     session: newerThan(others, generated, picked.page, sessionId),
