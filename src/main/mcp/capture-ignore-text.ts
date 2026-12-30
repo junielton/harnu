@@ -140,7 +140,7 @@ function readsFiles(words: readonly Word[], fed: boolean): Source {
     if (has(/^(?:log|stash|reflog|diff-tree|diff-index|diff-files)$/) && has(PATCH)) return 'diff'
     if (has(/^format-patch$/) && has(/^--stdout$/)) return 'diff'
   }
-  if (names.includes('gh') && has(/^pr$/) && has(/^diff$/)) return 'diff'
+  if (names.some((n) => /^(?:gh)$/.test(n)) && has(/^pr$/) && has(/^diff$/)) return 'diff'
   // Fed by a pipe and not handed names, these search the pipe.
   if (names.some((n) => /^(?:rg|ag|ack)$/.test(n))) {
     return !fed || names.includes('xargs') ? 'search' : null
