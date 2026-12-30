@@ -10,7 +10,7 @@ import { promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { managedSettingsPaths } from '../companion/external-install-core'
-import { openPlain } from './files'
+import { openPlain } from '../plain-file'
 import type { NetworkFacts } from './gate-core'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -125,17 +125,25 @@ const fold = (p: string): string =>
 export const inOneOf = (roots: readonly string[], at: string): boolean =>
   roots.some((root) => within(fold(root), fold(at)))
 
-/** Where `named` leads, one link at a time, or null when `refused` says so of a step on the way. */
+/**
+ * Where `named` leads, one link at a time, or null when `refused` says so of a step on the way. `..` goes up from
+ * where the links before it lead, as the system does it, and not by the name.
+ */
 export async function leadsTo(
   named: string,
   refused: (at: string, isLink: boolean) => boolean
 ): Promise<string | null> {
-  const parts = (p: string): string[] => p.split(path.sep).filter(Boolean)
-  let left = parts(path.normalize(named))
+  const parts = (p: string): string[] => p.split(path.sep).filter((n) => n !== '' && n !== '.')
+  let left = parts(named)
   let at: string = path.sep
   for (let links = 0; left.length > 0;) {
-    const next = path.join(at, left[0])
+    const [name] = left
     left = left.slice(1)
+    if (name === '..') {
+      at = path.dirname(at)
+      continue
+    }
+    const next = path.join(at, name)
     const isLink = (await fs.lstat(next)).isSymbolicLink()
     if (refused(next, isLink)) return null
     if (!isLink) {
@@ -143,8 +151,9 @@ export async function leadsTo(
       continue
     }
     if (++links > LINKS_LIMIT) return null
-    left = [...parts(path.resolve(at, await fs.readlink(next))), ...left]
-    at = path.sep
+    const target = await fs.readlink(next)
+    left = [...parts(target), ...left]
+    if (path.isAbsolute(target)) at = path.sep
   }
   return at
 }

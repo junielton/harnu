@@ -18,13 +18,14 @@ import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
 import { botVerbs, type BotScope, type Scope } from '../mcp/scope'
+import { NOT_A_LINK, readPlain } from '../plain-file'
 import { runFile } from '../spawn-runner'
 import type { StoredAutomation } from '../automations/store'
 import type { Bot, RemovedBot } from '../automations/types'
 import { dataDirReady } from '../data-dir'
 import type { HandoffBridge } from '../missions/handoff'
 import { botHome, whenOf } from './bots-core'
-import { installGitGuard, recordBotWork } from './git-guard'
+import { botFolders, installGitGuard, recordBotWork } from './git-guard'
 import {
   homeAnswers,
   isBadHome,
@@ -55,6 +56,7 @@ import {
   homesOnDisk,
   knownFolders,
   privateFiles,
+  TooManyFiles,
   TooManyHomes,
   Unlisted
 } from './private-files'
@@ -75,6 +77,7 @@ export type BotRefusalKey =
   | 'recordLost'
   | 'noSandbox'
   | 'tooManyHomes'
+  | 'tooManyFiles'
   | 'tooBig'
   | 'tooLong'
   | 'startFailed'
@@ -111,6 +114,8 @@ const ENGLISH: Record<BotRefusalKey, string> = {
     '{routine} is paused: this computer cannot protect the rules of {bot} while it runs commands',
   tooManyHomes:
     "{path} has too many folders that are no bot's, so {bot} does not run. Delete the ones you do not need.",
+  tooManyFiles:
+    '{path} has more than 10,000 files directly in it, and the link {link} leads there, so {bot} does not run. Remove the link, or delete files there.',
   tooBig:
     '{bot} does not run: Harnu must close {count} places to it, more than Claude Code takes. Delete worktrees and bot folders you do not need.',
   tooLong:
@@ -193,6 +198,7 @@ const CODES: Record<BotRefusalKey, string> = {
   recordLost: 'BOT_RECORD_LOST',
   noSandbox: 'NO_SANDBOX',
   tooManyHomes: 'BOT_HOMES_TOO_MANY',
+  tooManyFiles: 'BOT_LINKED_FOLDER_TOO_FULL',
   tooBig: 'BOT_RULES_TOO_BIG',
   tooLong: 'BOT_START_TOO_LONG',
   startFailed: 'BOT_START_FAILED'
@@ -333,9 +339,8 @@ export interface RepoFacts {
 
 /** Whether the `.git` of `at` leads into `gitDir`: git lists what a file there names, and a bot can write one. */
 async function isWorktreeOf(gitDir: string, at: string): Promise<boolean> {
-  const dot = await fs.lstat(path.join(at, '.git')).catch(() => null)
-  if (!dot?.isFile()) return false
-  const named = /^gitdir: (.+?)\r?\n?$/.exec(await fs.readFile(path.join(at, '.git'), 'utf8'))?.[1]
+  const text = await readPlain(path.join(at, '.git'), NOT_A_LINK)
+  const named = /^gitdir: (.+?)\r?\n?$/.exec(text)?.[1]
   return (
     !!named &&
     path.dirname(await nearestReal(path.resolve(at, named))) === path.join(gitDir, 'worktrees')
@@ -946,8 +951,12 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
       (p) => p !== undefined
     )
     const bots = [home, ...otherHomes, ...(repo.gitDir ? [repo.gitDir] : [])]
-    const mayWrite = await Promise.all([...new Set([...bots, ...projects])].map(nameOf))
-    const privatePaths = await privateFiles({ userData, ...claudeAt, needs, mayWrite })
+    const real = (all: string[]): Promise<string[]> => Promise.all([...new Set(all)].map(nameOf))
+    // The agent stays closed when its socket lies in any folder Harnu knows. A link in `~/.ssh` is followed unless
+    // it leads on through a folder where a bot really can write: a wider list would leave the operator's keys open.
+    const mayWrite = await real([...bots, ...projects])
+    const didWrite = await real([...bots, workFolder, ...(await botFolders())])
+    const privatePaths = await privateFiles({ userData, ...claudeAt, needs, mayWrite: didWrite })
     const network = await networkFacts({ env, ...claudeAt, mayWrite })
 
     let context: string | undefined
@@ -1036,6 +1045,8 @@ export async function prepareBotSession(start: BotStart): Promise<BotReady | Bot
   } catch (e) {
     console.warn('[bots] a session could not be prepared', errorCode(e) ?? e)
     if (e instanceof TooManyHomes) return no('tooManyHomes', e.path)
+    if (e instanceof TooManyFiles)
+      return refuse('tooManyFiles', { bot: bot.name, path: e.path, link: e.link })
     return no('homeFailed', e instanceof Unlisted ? e.path : at)
   }
 }

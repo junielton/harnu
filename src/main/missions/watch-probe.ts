@@ -16,6 +16,7 @@
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { readPlain } from '../plain-file'
 import { runFile } from '../spawn-runner'
 import type { WorktreeProbe } from './watch'
 
@@ -53,7 +54,7 @@ const realIo: ProbeIo = {
   },
   readFile: async (p) => {
     try {
-      return await fs.readFile(p, 'utf8')
+      return await readPlain(p)
     } catch {
       return null
     }

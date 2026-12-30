@@ -24,9 +24,12 @@ vi.mock('node:fs', async (importOriginal) => {
   }
 })
 
+import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { clearRootCache, mainCheckoutRoot, repoRoot, ROOT_CACHE_TTL_MS } from '../src/main/data-dir'
+import { makePipe } from './helpers/pipe'
 import { realTmpdir } from './helpers/tmp'
 
 describe('mainCheckoutRoot cache (BUG-262 AC-2)', () => {
@@ -90,4 +93,35 @@ describe('mainCheckoutRoot cache (BUG-262 AC-2)', () => {
     await vi.waitFor(() => expect(mainCheckoutRoot(linked)).toBe(linked))
     expect(fsCalls.n).toBe(before)
   })
+
+  // The reader stands on the thread of the test, so another process lets one that waits go on.
+  const letGoLater = (pipe: string): ChildProcess =>
+    spawn('sh', ['-c', 'sleep 2; exec 3<>"$0"; sleep 0.2', pipe])
+
+  it.each(['.git', 'elsewhere/commondir'])(
+    'a named pipe at `%s` holds nothing up, on the first look and on a later one',
+    async (name) => {
+      const at = join(main, 'app')
+      const pipe = join(at, name)
+      await mkdir(join(at, 'elsewhere'), { recursive: true })
+      await writeFile(join(at, '.git'), 'gitdir: elsewhere\n')
+      if (name !== '.git') await writeFile(pipe, '../../.git\n')
+      const [before, after] = name === '.git' ? [at, main] : [main, at]
+      expect(mainCheckoutRoot(at)).toBe(before)
+
+      await makePipe(pipe)
+      const lets = letGoLater(pipe)
+      try {
+        const from = performance.now()
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(Date.now() + ROOT_CACHE_TTL_MS + 1)
+        await vi.waitFor(() => expect(mainCheckoutRoot(at)).toBe(after))
+        clearRootCache()
+        expect(mainCheckoutRoot(at)).toBe(after)
+        expect(performance.now() - from).toBeLessThan(1500)
+      } finally {
+        await once(lets, 'exit')
+      }
+    }
+  )
 })
