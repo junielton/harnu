@@ -31,13 +31,15 @@ import {
   closedPlaces,
   gateInFile,
   gateProblems,
+  LOOPBACK,
   SETTINGS_LIMIT,
   settingsText,
   tooManyPlaces as tooManyIn,
   withGate,
   type BotColumn,
   type Gate,
-  type GateInput
+  type GateInput,
+  type NetworkFacts
 } from '../../src/main/bots/gate-core'
 import { checkSandbox, type SandboxProbeDeps } from '../../src/main/bots/sandbox-probe'
 import { credentialPaths } from '../../src/main/mcp/credential-files'
@@ -47,6 +49,14 @@ import { writeEndpoint } from '../../src/main/companion/rendezvous'
 import { mkRealTmpAsync } from '../helpers/tmp'
 
 const HOME = '/work/repo/.harnu/bots/ada'
+const OWN = ['127.0.0.1', '192.0.2.7', '[::1]', '[2001:db8::7]', '[fe80::7]', '[fe80:f::7]']
+const AGENT = '/private/tmp/com.apple.launchd.x/Listeners'
+const NETWORK: NetworkFacts = {
+  ownAddresses: OWN,
+  allAddresses: true,
+  agentSocket: AGENT,
+  proxy: false
+}
 const input = (column: BotColumn, over: Partial<GateInput> = {}): GateInput => ({
   column,
   bot: { id: 'b1' },
@@ -67,6 +77,7 @@ const input = (column: BotColumn, over: Partial<GateInput> = {}): GateInput => (
   verbs: ['notify'],
   recordId: 'r1',
   hooks: null,
+  network: NETWORK,
   ...over
 })
 
@@ -78,7 +89,7 @@ interface Settings {
     autoAllowBashIfSandboxed: boolean
     allowUnsandboxedCommands: boolean
     filesystem: { allowWrite: string[]; denyWrite: string[]; denyRead: string[] }
-    network: { allowedDomains: string[] }
+    network: { allowedDomains: string[]; deniedDomains: string[]; allowUnixSockets?: string[] }
   }
   hooks: Record<string, { hooks: { type: string; command: string }[] }[]>
 }
@@ -425,6 +436,146 @@ describe('refuses symlinks', () => {
       ok: true,
       skip: [`${HOME}/memory/soft.md`, `${HOME}/journal/hard.md`]
     })
+  })
+})
+
+it('a closed folder can leave names open to commands, never to the file tools', () => {
+  const ssh = { path: '/Users/x/.ssh', kind: 'folder' as const, opens: ['known_hosts'] }
+  for (const c of ['read-only', 'make-changes', 'talk', 'talk-no-sandbox', 'child'] as const) {
+    const s = settingsOf(input(c, { privatePaths: [ssh] }))
+    expect(s.permissions.deny).toContain('Read(//Users/x/.ssh/**)')
+    expect(JSON.stringify(s.permissions)).not.toContain('known_hosts')
+    if (!s.sandbox) continue
+    expect(s.sandbox.filesystem).toMatchObject({ allowRead: ['/Users/x/.ssh/known_hosts'] })
+    expect(s.sandbox.filesystem.denyRead).toContain('/Users/x/.ssh')
+  }
+})
+
+describe('the network of a session with a shell', () => {
+  const SHELL = ['make-changes', 'talk', 'child'] as const
+  const networkOf = (c: BotColumn, over: Partial<NetworkFacts> = {}) =>
+    settingsOf(input(c, { network: { ...NETWORK, ...over } })).sandbox?.network
+
+  it('blocks this computer by every address it has, with an agent and without', () => {
+    for (const c of SHELL) {
+      for (const agentSocket of [AGENT, null]) {
+        const { deniedDomains } = networkOf(c, { agentSocket })!
+        expect(deniedDomains).toEqual(expect.arrayContaining([...LOOPBACK, ...OWN]))
+        expect(new Set(deniedDomains).size).toBe(deniedDomains.length)
+      }
+    }
+    // Each got through without its own entry (measured, 2.1.358). `fe80:1::1` is `fe80::1%lo0` of macOS.
+    const names = ['localhost', '*.localhost', '127.0.0.1', '0.0.0.0']
+    expect(LOOPBACK).toEqual([...names, '[::1]', '[::]', '[fe80::1]', '[fe80:1::1]'])
+  })
+
+  it('opens the socket of the SSH agent, and that one only', () => {
+    for (const c of SHELL) {
+      const network = networkOf(c)!
+      expect(network.allowUnixSockets).toEqual([AGENT])
+      expect(Object.keys(network).sort()).toEqual([
+        'allowUnixSockets',
+        'allowedDomains',
+        'deniedDomains'
+      ])
+    }
+  })
+
+  it.each<[string, Partial<NetworkFacts>]>([
+    ['there is no agent', { agentSocket: null }],
+    ['not every address of this computer is known', { allAddresses: false }],
+    ['a proxy is set', { proxy: true }]
+  ])('opens no socket when %s, and still blocks what it knows', (_when, over) => {
+    for (const c of SHELL) {
+      const network = networkOf(c, over)!
+      expect(network).not.toHaveProperty('allowUnixSockets')
+      expect(network.deniedDomains).toEqual(expect.arrayContaining([...LOOPBACK, ...OWN]))
+      const gate = buildGate(input(c, { network: { ...NETWORK, ...over } }))
+      expect(gateProblems(gate.flags, gate)).toEqual([])
+    }
+  })
+
+  it('a session without a shell has no word of it', () => {
+    for (const c of ['read-only', 'talk-no-sandbox'] as const)
+      expect(JSON.stringify(settingsOf(input(c)))).not.toContain(AGENT)
+  })
+})
+
+describe('refuses final settings whose network is not as it must be', () => {
+  type Network = Record<string, unknown>
+  /** A gate built wrong: its settings and its command line agree, so only the network says it. */
+  const wrong = (
+    change: (n: Network) => void,
+    facts: Partial<NetworkFacts> = {},
+    inFile = true
+  ) => {
+    const network = { ...NETWORK, ...facts }
+    const gate = buildGate(input('talk', { network }))
+    change((gate.settings as { sandbox: { network: Network } }).sandbox.network)
+    const at = gate.flags.indexOf('--settings') + 1
+    gate.flags[at] = settingsText(gate)
+    const final = inFile ? gateInFile(gate, '/data/Harnu App/bot-gates/a.json') : gate
+    return gateProblems(final.flags, final, inFile ? settingsText(final) : undefined)
+  }
+  const other = 'a socket other than the SSH agent is open'
+  const rows: [string, (n: Network) => void, Partial<NetworkFacts>, string][] = [
+    ['another socket', (n) => (n.allowUnixSockets = ['/var/run/docker.sock']), {}, other],
+    ['one more', (n) => (n.allowUnixSockets = [AGENT, '/var/run/docker.sock']), {}, other],
+    ['its folder', (n) => (n.allowUnixSockets = [path.dirname(AGENT)]), {}, other],
+    ['a pattern', (n) => (n.allowUnixSockets = ['/private/tmp/*/Listeners']), {}, other],
+    ['no list', (n) => (n.allowUnixSockets = AGENT), {}, other],
+    ['one with no agent', (n) => (n.allowUnixSockets = [AGENT]), { agentSocket: null }, other],
+    [
+      'all sockets',
+      (n) => (n.allowAllUnixSockets = true),
+      {},
+      'the network of the sandbox has allowAllUnixSockets'
+    ],
+    [
+      'local ports',
+      (n) => (n.allowLocalBinding = true),
+      {},
+      'the network of the sandbox has allowLocalBinding'
+    ],
+    [
+      'the agent with a proxy',
+      (n) => (n.allowUnixSockets = [AGENT]),
+      { proxy: true },
+      'the SSH agent is open with a proxy'
+    ],
+    [
+      'the agent with an address not known',
+      (n) => (n.allowUnixSockets = [AGENT]),
+      { allAddresses: false },
+      'the SSH agent is open and not every address of this computer is known'
+    ],
+    [
+      'one address less',
+      (n) => (n.deniedDomains = (n.deniedDomains as string[]).filter((a) => a !== '[fe80:f::7]')),
+      {},
+      'an address of this computer is not blocked'
+    ]
+  ]
+  it.each(rows)('%s', (_what, change, facts, said) => {
+    expect(wrong(change, facts)).toEqual([said])
+    expect(wrong(change, facts, false)).toEqual([said])
+  })
+
+  it('no block of loopback, also where there is no agent', () => {
+    for (const lost of LOOPBACK) {
+      const without = (n: Network): void => {
+        n.deniedDomains = (n.deniedDomains as string[]).filter((a) => a !== lost)
+      }
+      expect(wrong(without, { agentSocket: null })).toContain('this computer is not blocked')
+    }
+    expect(wrong((n) => delete n.deniedDomains)).toContain('this computer is not blocked')
+  })
+
+  it('any network at all in a session that runs no commands', () => {
+    const gate = buildGate(input('read-only'))
+    gate.settings.sandbox = settingsOf(input('talk')).sandbox
+    gate.flags[gate.flags.indexOf('--settings') + 1] = settingsText(gate)
+    expect(gateProblems(gate.flags, gate)).toEqual([other])
   })
 })
 

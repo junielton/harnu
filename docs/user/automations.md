@@ -246,12 +246,13 @@ A bot can never open these, from its first start, whether it is a routine, a Tal
 
 - **The notes and instructions of your other bots**, also of bots you removed.
 - **Claude Code's private files**: your sign-in, also when it is a key in an environment variable such as `ANTHROPIC_API_KEY`, your settings (they can hold keys), the saved sessions of all your projects, your prompt history, pasted text, plans and tasks.
+- **Your SSH keys** in `~/.ssh`. A bot's commands can still read your list of known servers and your public keys, which hold no secret.
 - **Your macOS keychain**, with every password in it, because Claude Code keeps your sign-in there.
 - **Harnu's own data**, except the skills Harnu gives its sessions.
 
 Harnu looks up where these are each time a bot's session starts, resumes or is forked. If it cannot, the session does not start, and Harnu says which place it could not read.
 
-**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. Claude Code keeps a bot's commands from reading a private key in `~/.ssh`, but do not count on that for other places. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
+**It can still read your other files**, on the whole computer: documents, and keys such as the ones in `~/.netrc`. A private key somewhere else than `~/.ssh` is one of them, unless a link in `~/.ssh` leads to it or to its folder ([more on links](#links-in-your-ssh-folder)). A hard link that you made elsewhere to a key of `~/.ssh` can be read too. So give a bot only work you would trust it with, above all one that reads web pages. Some of what stays readable is easy to miss:
 
 - **Images you pasted into a session.** Claude Code keeps them in its temporary folder, which a bot can read.
 - **The rest of `~/.claude`**: your `CLAUDE.md`, rules, skills, agents, commands and plugins, and `shell-snapshots`, a copy of your shell's setup.
@@ -260,7 +261,57 @@ Harnu looks up where these are each time a bot's session starts, resumes or is f
 - **Notes of a bot you removed, after you move its project** to a place Harnu does not know. Add the project to Harnu again, or delete the notes.
 - **A bot you make while another bot's session is open.** That session may read the new bot's notes until it ends.
 
-**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. **A push over SSH does not work either** with a key in `~/.ssh` or one your SSH agent holds, because Claude Code closes both to a bot's commands. Push the bot's branch yourself.
+**On a Mac, a bot cannot push over HTTPS with a password from your keychain**, which is where Git on a Mac usually keeps it. It can push over SSH instead.
+
+### Pushing over SSH
+
+**On a Mac, a bot that may run commands can push over SSH with a key your SSH agent holds.** The SSH agent is the program that keeps your keys ready after you add them with `ssh-add`. It works when all of this is true:
+
+- the project's remote is an SSH address, such as `git@github.com:you/project.git`;
+- `ssh-add -l` lists the key;
+- you have connected to that server from this Mac before, so it is in your list of known servers, `~/.ssh/known_hosts`. That must be a plain file: when it is a link to another place, a bot cannot read it, and the push stops with "Host key verification failed". Your public keys must be plain files too if a bot should sign its commits with a key from the agent;
+- Harnu uses the same agent as your terminal, and the agent's socket is not inside a folder that Harnu knows as a project (see below);
+- no network proxy is set. With one (`HTTPS_PROXY` and similar, common in company networks) the agent stays closed to bots, and **a push over SSH fails**. Push the bot's branch yourself then.
+
+A bot cannot read your `~/.ssh/config`, so a short server name you made up there does not work for it. **On Linux, bots cannot use the SSH agent**, because the protection there can only open every such connection or none.
+
+**If a push fails, ask the bot in a Talk to run `ssh-add -l`** and look at the answer:
+
+- **It lists your key:** the agent works, and the reason is one of the others above.
+- **"The agent has no identities":** Harnu uses another agent than your terminal, or an empty one. That can happen when you open Harnu from the Dock and your terminal sets up its own agent. Run `echo $SSH_AUTH_SOCK` in your terminal, and have the bot run it too. If you set `SSH_AUTH_SOCK` in `~/.zshenv`, this comparison does not help: the bot's shell reads that file and shows your terminal's agent, while Harnu may use another. If the answers differ, or you set it there, quit Harnu and start it from that terminal with `/Applications/Harnu.app/Contents/MacOS/Harnu`.
+- **"Could not open a connection to your authentication agent":** Harnu has no agent at all. Start Harnu from a terminal where `ssh-add -l` lists your key, as above.
+- **"Error connecting to agent":** the agent is closed to bots. If you set `SSH_AUTH_SOCK` in `~/.zshenv`, start Harnu from a terminal first, as above. Otherwise, either a network proxy is set, or the agent's socket, the path that `echo $SSH_AUTH_SOCK` shows, lies inside a folder Harnu knows as a project. Harnu keeps it closed there because a bot could put something else in its place. This happens most when your home folder is one of the projects, because some password managers keep their socket under it. Removing the folder from the sidebar is not enough if it ever had a Claude Code session, so use an agent whose socket is elsewhere, such as the one macOS starts by itself.
+
+**What a bot can do with your keys.** It cannot read or copy a key. But while its session runs it can use **every** key the agent holds, for anything that key opens: push to any of your repositories, or sign in to your servers and run commands there. It can also lend the keys to a server it signs in to, for as long as it is connected, and it can add keys to the agent, lock it, or remove your keys from it. Then you have to unlock it or add your keys again.
+
+**To limit that:**
+
+- Keep only the keys a bot may use in the agent. `ssh-add -d` with the path of a key takes that one out, and `ssh-add -D` takes out all. With no key in the agent, bots have none.
+- Limit a key to one server when you add it, for example `ssh-add -h github.com ~/.ssh/id_ed25519`. The agent then refuses to use it anywhere else. Some password managers have an agent of their own that may not support this.
+- Protect the branches that matter on GitHub, so that a push there needs a review.
+- Do not start your agent with `ssh-agent -P '*'`. A bot could then run a program outside its protection.
+
+**A bot's commands cannot reach your own computer**: no program that listens on it, and no signing in to it over SSH. There are gaps you should know about:
+
+- **On Linux, a bot can still reach programs that listen on every address** of the computer (`0.0.0.0` or `[::]`), through `127.0.0.2` and similar addresses. Harnu found no setting that closes only these. Have your development servers and databases listen on `127.0.0.1` only.
+- If Harnu cannot read all addresses of your computer, which is rare, a bot still starts, without the SSH agent. It can then reach programs through an address Harnu does not know.
+- An address your computer gets while a session is open, for example on another Wi-Fi, is not blocked until that bot's next session.
+- A bot could sign in to another computer, and from there back to your computer, if both accept a key from your agent.
+- With a network proxy set, a bot's commands can reach programs on your computer through a name that the proxy leads back to it.
+
+On a Mac, to close the ways back over SSH, keep **Remote Login** off (System Settings → General → Sharing), or do not accept the agent's keys on your Mac: leave them out of `~/.ssh/authorized_keys`.
+
+### Links in your SSH folder
+
+Harnu follows the links in `~/.ssh` and in the folders inside it, and closes what they lead to: a file, or a whole folder with everything in it.
+
+- **A linked folder is closed for everything, not only for keys.** If you link your dotfiles folder and your real `.gitconfig` is in it too, a bot's commits fail with "unable to access '.gitconfig'". Link the key files one by one, or keep the keys in a folder of their own and link that.
+- **A folder the bot needs stays open.** That is a folder that is, or holds, its project, its notes, your home folder, Claude Code's settings or its temporary files in `/tmp`. Only the private keys directly in it are closed. A key in a folder inside it, or one that another link in it leads to, can be read. So can a key that is not a text file, such as a `.p12`, or that comes after the first 64 KB of a file.
+- **Such a folder with more than 10,000 files directly in it stops the bot.** Harnu says that it cannot read the folder. A bot can cause this too, by making that many files, but only where a link of yours leads: in a project, it stops all bots of that project and of projects inside it; in Claude Code's temporary folder in `/tmp`, all bots. Remove the link from `~/.ssh`, or delete the files.
+- **A second link on the way is not followed when it lies in one of your projects** or in another place where a bot may write, because a bot could have made it. The key it leads to can then be read. Link straight to where the key really is.
+- **A link to something that is not there yet**, such as a USB stick you plug in later, closes it only from the bot's next session.
+
+### Other effects
 
 **If the folders of your bots are committed in a project**, `git status` and commits work for a bot, with warnings about the folders it cannot open. Commands that rewrite those files, such as `git stash`, can fail.
 

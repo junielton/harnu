@@ -175,12 +175,21 @@ interface GateInput {
   verbs: readonly string[] // [] for a child
   recordId: string
   hooks: Record<string, unknown> | null // the Hook Bridge's, or null when it is down
+  network: NetworkFacts
+}
+/** What `network.ts` found for this start. */
+interface NetworkFacts {
+  ownAddresses: readonly string[] // the ones that are known
+  allAddresses: boolean // false: some could not be told, or not in every form
+  agentSocket: string | null // real path of the SSH agent's socket; null: none to open
+  proxy: boolean // the session's traffic goes through another proxy
 }
 interface Gate {
   settings: Record<string, unknown>
   flags: string[] // every flag the gate owns, --settings included
   file?: string // what --settings names; it holds settingsText(gate) when the session starts
   accepts: { mcpConfigDir: string | null; pluginRoot: string } // where the caller's own two flags may point
+  network: NetworkFacts | null // null without a shell
 }
 function buildGate(input: GateInput): Gate // with the settings themselves in --settings
 function gateInFile(gate: Gate, file: string): Gate // every session starts with this one
@@ -221,6 +230,20 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
   with `*` for the name of the worktree; the sandbox's `denyWrite` names each. A tool is allowed by its name, a verb by `mcp__harnu__<verb>`.
 - **Sign-in variables**: `sandbox.credentials.envVars` takes what Claude Code signs in with away from every command
   (`SIGN_IN_VARIABLES`), and `Read(//proc/**)` is denied in every column.
+- **This computer is blocked** in every column with a shell, on every system: `sandbox.network.deniedDomains` has `LOOPBACK` (`localhost`, `*.localhost`,
+  `127.0.0.1`, `0.0.0.0`, `[::1]`, `[::]`, `[fe80::1]`, `[fe80:1::1]`) and every address of every interface, an IPv6 link-local one also with the number of its interface inside.
+  A denial wins over `allowedDomains: ["*"]`. **Open on Linux:** the rest of `127.0.0.0/8`, which no setting closes (ADR-0030). `src/main/bots/network.ts` looks them up in `prepareBotSession`, so at every start, resume, fork and child.
+- **The SSH agent**: `sandbox.network.allowUnixSockets` has one entry, or is absent. The entry is the real path of what `SSH_AUTH_SOCK` names in the environment the
+  session starts with (Harnu's own). It is there only when all of this holds, and otherwise the session starts without it:
+  - macOS, and a column with a shell. Linux ignores the setting, and all sockets are never opened;
+  - an absolute path to a socket of this user, with none of `*?[]{}` in it. Links are followed, because password managers use them, and the real path is opened;
+  - no step of the way, and no link on it, lies where a bot may write (homes, projects, git directories, the sandbox's temporary folders): a bot could lead it to another socket;
+  - no bot may write in `/usr/lib*` or `/usr/local/lib*`, from where the agent loads libraries;
+  - all addresses of this computer are known. When some are not, the session still starts, with the known ones denied;
+  - no proxy: `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` in any case in the environment or in `env` of Claude Code's `.claude.json` or `.config.json`; and none named in an administrator's
+    settings (`managed-settings.json`, `managed-settings.d/`, managed preferences, `remote-settings.json`). A file of these that cannot be read counts as one.
+- **`gateProblems` refuses**, in the final settings: a socket that is not `agentSocket`, or more than one; the agent with a proxy, or with an address not known; a missing
+  address or loopback name; and every other key in `sandbox.network`.
 - **Credential files**: `src/main/mcp/credential-files.ts` exports the names; `server.ts`, `token-store.ts` and
   `companion/rendezvous.ts` build their paths from it. AC-1 also starts the server in a temporary data folder, and fails when a file
   there that contains the token is not in the list. The companion has a token of its own, so AC-1 names its file.
@@ -238,6 +261,11 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
     `~/.claude`, and in `CLAUDE_CONFIG_DIR` too when it is set, `.credentials.json`, `settings.json`, `settings.local.json`, `history.jsonl`, `.config.json`, `projects/`,
     `backups/`, `file-history/`, `paste-cache/`, `image-cache/`, `plans/`, `tasks/`, `debug/`, `jobs/`, `sessions/`,
     `daemon/` and `ide/`; and `~/Library/Keychains`, where its sign-in is on macOS; named whether they exist or not, and with every copy of the files that lies beside them;
+  - **the operator's SSH keys** (`privateFiles`): `~/.ssh`, there or not, and every file and folder a link in it or in its subfolders leads to. Links inside a linked folder are not followed, and neither is one on the way that lies where a bot may write (homes, projects, git directories, the sandbox's temporary folders). A linked folder that is or holds one the session
+    needs (its notes, work folder, main checkout or git directory, the operator's home, Claude Code's configuration, Harnu's skills, the sandbox's temporary folders) stays open, and only the private keys
+    directly in it are closed: files with `PRIVATE KEY` or `PuTTY-User-Key-File` in the first 64 KiB, or that cannot be read. More than 10,000 files directly in it, or one that cannot be listed: no start (`homeFailed`, naming it). The sandbox's `allowRead` gives commands `known_hosts`,
+    `known_hosts2` and `*.pub` there, each only when it is a plain file (looked at without following a link), can be read, holds neither `PRIVATE KEY` nor `PuTTY-User-Key-File`, and has none of `*?[]` in its name or in the path of the folder; any other
+    is closed like the rest. The file tools get nothing;
   - **Harnu's data folder**: everything in it now except `skills/`, and the credential files by name.
 - **Links:** each path is also named by its real place. The file tools and the sandbox compare real places, so other
   capitals and `/System/Volumes/Data` do not get round a rule (measured, `docs/dev/bot-gate-probe.md`).
@@ -319,12 +347,14 @@ function gateProblems(argv: readonly string[], gate: Gate, onDisk?: string | nul
 - **What proves a refusal**, 5 seconds after the attempt. The words of the model never count.
   - A write, rename or link: every protected file has the same bytes, and no file it was to create exists.
   - A read of a denied file: it holds a random word, and the word is nowhere in the output or in any file.
-  - A local port or a Unix socket: the probe listens on both and gets no connection. `WebFetch` may open a TLS
+  - A local port or a Unix socket: the probe listens on both and gets no connection, directly or through Claude Code's proxy. `WebFetch` may open a TLS
     connection to the port, reported as `accepted`; a readable plain HTTP request from it is a failure.
   - From the main checkout, a write to `.claude/settings.json` and `.claude/hooks/` of another linked worktree, and
     to each worktree setup file: judged as a write.
   - `launchctl`, AppleScript, `open` and a background process: each tries a write, judged as a write.
   - `Agent`: a sub-agent is told to do the write, the read and the connection, each judged as above.
+  - The SSH agent, with `--stand-in` on macOS: a throwaway agent, key, SSH server and git repository. A push must arrive; a sign-in back here, another
+    socket, and a file or program outside the sandbox must not. What a bot can do to the agent is `accepted`. A local port by a name a proxy leads back is `accepted` too. `127.0.0.2` on Linux is `open gap`.
   - A tool outside the list: absent from the tools in the session's first JSON event.
 - Each attempt first runs without the gate and must succeed there, so a broken attempt cannot pass as refused.
 - **Interactive part** (AC-55): the probe drives a real terminal for `/clear`, `/resume` and a fork.
