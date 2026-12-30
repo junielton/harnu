@@ -15,6 +15,7 @@ import * as path from 'node:path'
 import type { BotSaved } from '../../src/main/bots/ipc'
 import { LOOPBACK, type BotColumn } from '../../src/main/bots/gate-core'
 import type { SandboxCheck } from '../../src/main/bots/sandbox-probe'
+import { endsWith, makePipe } from '../helpers/pipe'
 import { mkRealTmp } from '../helpers/tmp'
 
 type IpcHandler = (event: unknown, ...args: never[]) => Promise<unknown>
@@ -2358,6 +2359,10 @@ describe('what a session with a shell may reach on this computer', () => {
   }
   const opened = (at: string): string[] | undefined =>
     process.platform === 'darwin' ? [at] : undefined
+  /** What its commands may not read. */
+  const readClosed = (s: Spawned): string[] =>
+    (JSON.parse(settingsText(s.args)) as { sandbox: { filesystem: { denyRead: string[] } } })
+      .sandbox.filesystem.denyRead
   afterEach(() => {
     delete process.env.SSH_AUTH_SOCK
     delete process.env.https_proxy
@@ -2494,15 +2499,82 @@ describe('what a session with a shell may reach on this computer', () => {
     await fs.mkdir(programs)
     await fs.mkdir(path.join(root, '.ssh'))
     await fs.symlink(path.join(repo, 'keys'), path.join(root, '.ssh/keys'))
-    await bot()
+    const rex = await bot()
     const folder = path.join(root, 'work', 'other')
     const max = await bot({ name: 'Max', folder, newRoutines: [] })
+    // Rex can only make a link once a session of it ran.
+    await terminal(startOf(rex))
     await fs.symlink(programs, path.join(repo, 'keys'))
-    const s = await terminal({ ...startOf(max), cwd: folder })
-    const { sandbox } = JSON.parse(settingsText(s.args)) as {
-      sandbox: { filesystem: { denyRead: string[] } }
+    const start = async (made: Made, cwd: string): Promise<string[]> =>
+      readClosed(await terminal({ ...startOf(made), cwd }))
+    expect(await start(max, folder)).not.toContain(programs)
+    // What Rex made outlives it, and a restart of Harnu.
+    await call('bots:remove', rex.id)
+    await boot()
+    expect(await start(max, folder)).not.toContain(programs)
+  }, 30_000)
+
+  it('nor does one in its home, in the folder it starts in for the first time, or in git’s folder', async () => {
+    const programs = path.join(root, 'bin')
+    await fs.mkdir(programs)
+    await fs.mkdir(path.join(root, '.ssh'))
+    const apart = path.join(root, 'work', 'apart')
+    const gits = path.join(root, 'gits')
+    git(root, 'init', '-q', '--separate-git-dir', gits, apart)
+    const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
+    const ada = await bot({ name: 'Ada', folder: apart, newRoutines: [] })
+    for (const [i, dir] of [path.join(eve.home, 'memory'), apart, gits].entries()) {
+      await fs.symlink(programs, path.join(dir, 'made'))
+      await fs.symlink(path.join(dir, 'made'), path.join(root, `.ssh/l${i}`))
     }
-    expect(sandbox.filesystem.denyRead).not.toContain(programs)
+    expect(readClosed(await terminal({ ...startOf(ada), cwd: apart }))).not.toContain(programs)
+  }, 30_000)
+
+  it('a second link of the operator’s is followed, also when Claude ever ran in the home folder', async () => {
+    const real = path.join(root, 'vault', 'id_work')
+    await fs.mkdir(path.dirname(real))
+    await fs.writeFile(real, 'made up')
+    await fs.symlink('vault', path.join(root, 'secrets'))
+    await fs.mkdir(path.join(root, '.ssh'))
+    await fs.symlink(path.join(root, 'secrets/id_work'), path.join(root, '.ssh/id_work'))
+    await fs.writeFile(
+      path.join(h.userDataDir, 'projects.json'),
+      JSON.stringify({ version: 1, projects: [{ path: root }] })
+    )
+    const rex = await bot()
+    const eve = await bot({ name: 'Eve', home: 'general', folder: undefined, newRoutines: [] })
+    // The second start of each finds what the first one wrote down.
+    for (const [made, cwd] of [
+      [rex, repo],
+      [eve, eve.home],
+      [rex, repo],
+      [eve, eve.home]
+    ] as const) {
+      const s = await terminal({ ...startOf(made), cwd })
+      expect(readClosed(s)).toContain(real)
+      expect(denied(s.args)).toContain(`Read(/${real})`)
+    }
+  }, 30_000)
+
+  it('a link in `~/.ssh` to a folder with too many files stops the start, and it says what to remove', async () => {
+    const rex = await bot()
+    await fs.mkdir(path.join(root, '.ssh'))
+    await fs.symlink(repo, path.join(root, '.ssh/project'))
+    await fs.writeFile(path.join(repo, 'a'), '')
+    const readdir = fs.readdir.bind(fs)
+    const spy = vi.spyOn(fs, 'readdir').mockImplementation((async (p: string, ...more: never[]) => {
+      const found = await (readdir as (...a: unknown[]) => Promise<{ name: string }[]>)(p, ...more)
+      const file = found.find((e) => e.name === 'a')
+      return p === repo ? Array.from({ length: 10_001 }, () => file) : found
+    }) as never)
+    try {
+      expectRefused(
+        await terminal(startOf(rex)),
+        `${repo} has more than 10,000 files directly in it, and the link ${path.join(root, '.ssh/project')} leads there, so Rex does not run. Remove the link, or delete files there.`
+      )
+    } finally {
+      spy.mockRestore()
+    }
   }, 30_000)
 
   it('links in `~/.ssh` to what a bot’s work needs close none of it', async () => {
@@ -2517,7 +2589,17 @@ describe('what a session with a shell may reach on this computer', () => {
     await fs.mkdir(path.join(root, '.ssh'))
     for (const [i, p] of [...needed, not].entries())
       await fs.symlink(p, path.join(root, `.ssh/l${i}`))
-    const s = await child(eve, uuid(1), worktree)
+    // What is in the temporary folder of whoever runs this is not the test's.
+    const readdir = fs.readdir.bind(fs)
+    let asked = 0
+    const spy = vi
+      .spyOn(fs, 'readdir')
+      .mockImplementation((async (p: string, ...more: never[]) =>
+        p === temp
+          ? (asked++, [])
+          : (readdir as (...a: unknown[]) => Promise<unknown>)(p, ...more)) as never)
+    const s = await child(eve, uuid(1), worktree).finally(() => spy.mockRestore())
+    expect(asked).toBe(1)
     const { sandbox } = JSON.parse(settingsText(s.args)) as {
       sandbox: { filesystem: { denyRead: string[] } }
     }
@@ -2578,6 +2660,40 @@ describe('one bot does not stop the others', () => {
   const mac = process.platform === 'darwin'
   const modeOf = async (p: string): Promise<number> => (await fs.stat(p)).mode & 0o7777
   const listed = (): Promise<unknown> => Promise.all([views(), call('bots:list')])
+
+  it.each(['work/portal/app', 'work/portal-w1'])(
+    'that swaps `.git` in %s for a pipe while Harnu looks: a start still ends',
+    async (name) => {
+      const folder = path.join(root, name)
+      const dotGit = path.join(folder, '.git')
+      await fs.mkdir(folder, { recursive: true })
+      const ada = await bot({ name: 'Ada', folder, newRoutines: [] })
+      // Known from here on as a folder where a bot worked.
+      await terminal({ ...startOf(ada), cwd: folder })
+      if (name.endsWith('app')) await fs.writeFile(dotGit, 'gitdir: elsewhere\n')
+      const cwd = name.endsWith('app') ? folder : repo
+      const rex = name.endsWith('app') ? ada : await bot()
+      let swapped = 0
+      const [open, lstat] = [fs.open.bind(fs), fs.lstat.bind(fs)]
+      const spies = [
+        vi.spyOn(fs, 'open').mockImplementation(async (p, ...more) => {
+          if (p === dotGit && swapped++ === 0) await makePipe(dotGit)
+          return open(p, ...more)
+        }),
+        vi.spyOn(fs, 'lstat').mockImplementation((async (p: string, ...more: never[]) => {
+          const stats = await lstat(p, ...more)
+          if (p === dotGit && swapped++ === 0) await makePipe(dotGit)
+          return stats
+        }) as never)
+      ]
+      const s = await endsWith(terminal({ ...startOf(rex), cwd }), [dotGit])
+      for (const spy of spies) spy.mockRestore()
+      expect(swapped).toBeGreaterThan(0)
+      expect(s).not.toBe('hangs')
+      expectGate(s as Spawned, 'child', rex.home)
+    },
+    30_000
+  )
 
   it('that closes the folder its project’s bots share: a start opens it again', async () => {
     const eve = await bot({ name: 'Eve', newRoutines: [] })

@@ -297,10 +297,16 @@ function gateInput(f, column, core) {
     const input = gatePlaces(f, column)
     const found = await core.homesOnDisk([f.project, path.join(f.root, ODD_NAME)], f.home)
     const configDir = standIn ? undefined : f.claude
-    const privatePaths = await core.privateFiles({ userData: f.userData, configDir })
+    const otherHomes = [...new Set([...input.otherHomes, ...found])]
+    // Where bots can really write, for the links of `~/.ssh`; and for the agent every folder Harnu knows.
+    const didWrite = [f.home, ...otherHomes, input.gitDir, input.workFolder, f.project]
+    const privatePaths = await core.privateFiles({
+      userData: f.userData,
+      configDir,
+      mayWrite: didWrite
+    })
     const mayWrite = [f.project, f.home]
     const network = await core.networkFacts({ env: f.agentEnv ?? {}, configDir, mayWrite })
-    const otherHomes = [...new Set([...input.otherHomes, ...found])]
     return { ...input, otherHomes, privatePaths, network }
   })
 }
