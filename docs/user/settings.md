@@ -126,7 +126,7 @@ The **General** tab has a SIDEBAR section that controls how the folder/session l
 
 While "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs Harnu recognizes in a terminal but does not run (Codex, Aider).
 
-Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere. The **Approval Inbox** row reads **In the client** for Claude Code, whose permission prompts Harnu never answers, and a check for Copilot CLI and Antigravity CLI, whose tool calls wait for you in Needs you.
+Below them, **What each client can do** is a table with one row per Harnu feature and one column per client. A check means the feature works with that client. Otherwise the cell says what Harnu does instead: **Hidden**, **Refused**, **Not delivered**, **Not registered**, or **Unknown** while Harnu has not read the client's capabilities yet. Every cell comes from what the installed client reports, the same data the rest of the app reads, so the table never disagrees with what you see elsewhere. The **Approval Inbox** row reads **In the client** for Claude Code, whose permission prompts Harnu never answers, and a check for Copilot CLI, Antigravity CLI and Codex CLI, whose requests wait for you in Needs you.
 
 ## Experimental clients
 
@@ -223,6 +223,14 @@ Antigravity updates itself. When the installed version is one Harnu has not test
 and the session's hover say "tested up to …" with the last
 tested version, and Antigravity's settings are read-only in Harnu. The `harnu` group stays in place and
 its hooks keep working. Sessions Harnu starts run standalone, never inside Antigravity's shared server.
+
+**Codex CLI** (`codex`) is the third. Settings → Clients does not list it yet either: turn it on with
+`"experimentalClients": ["codex"]` or `HARNU_EXPERIMENTAL_CLIENTS=codex`, and restart Harnu. To have more than one
+client on, name them together, as in `["copilot", "codex"]`. Harnu then starts Codex sessions, answers their
+requests from Needs you and lists your past Codex conversations; see
+[Codex CLI sessions](sessions.md#codex-cli-sessions-experimental) for what works and what does not yet. Each session runs
+on a Codex server that Harnu starts and stops. It uses your own Codex sign-in and settings, and Harnu changes no Codex
+settings file. The conversations are saved where Codex always saves them.
 
 ## Quitting
 

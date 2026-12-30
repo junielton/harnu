@@ -17,6 +17,9 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - Experimental: Harnu can start a Codex CLI session, off and hidden by default. Open its row again after Codex quits to go on with the conversation Harnu started. Each session runs on a Codex server of its own, which Harnu stops when you close it. The session's dot shows when Codex works, waits for you or is idle, and the footer shows how full the context is and the tokens of the latest turn. Past Codex sessions are not listed yet.
 - **Experimental: answer Codex's approval requests from Needs you.** A Codex session that asks to run a command, change files or get more permissions shows a row with **Allow** and **Deny**, and you can still answer in Codex's terminal instead. The row names the folder the command runs in and Codex's reason. Before you open it, a file change names its files and a permission request names what it asks for. Allow appears only once the whole request is on screen, a request of a subagent shows under its session, and a lost connection drops the rows without answering anything.
 - **Experimental: a Codex session follows its terminal.** After `/new`, `/clear`, `/fork` or `/resume` in Codex, the row's dot, tokens and approvals are those of the conversation on screen, and opening the row again returns to it.
+- **Experimental: past Codex sessions are in the sidebar.** With the Codex client on, your Codex conversations show under their folder, also the ones you started in your own terminal and after you restart Harnu. Click one to go on with its history on screen. After `/new` or `/resume` in Codex the row is the conversation on screen, and the one you left gets its own row.
+- **Experimental: fork a Codex session** from its row's right-click menu. You get a copy with the history; the original stays as it was.
+- **Experimental: Codex is told that it runs inside Harnu**, with the same description a Claude Code session gets. It has no Harnu agent verbs yet.
 
 ### Changed
 
@@ -24,6 +27,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **Experimental: a queued message to a Copilot CLI session says what it waits for.** When the session is idle but its prompt can't take the notice, the sending session is now told whether the prompt holds unsent text, can't be read, or is busy, instead of just "unknown".
 - **Experimental: read-only automations on Copilot CLI run in a Copilot home of Harnu's own.** A folder you trusted in Copilot loads that repository's own hooks and MCP servers, commands included, even in a read-only run. Harnu's runs now use a separate Copilot home where no folder is trusted, so none of those load, and the runs no longer show in the sidebar as sessions to resume. Your Copilot sign-in still applies when it is in the system's credential store.
 - **Approval rows say once that a file has Windows line endings.** In an opened Copilot or Codex file edit whose lines all end in CRLF, the row says "Windows line endings (CRLF)" above the text. Text with mixed line endings shows each carriage return as `\u{D}`.
+- **A Codex session that gives no sign of life shows "no signal" after 5 seconds** instead of 10, from ten timed starts.
 
 ### Fixed
 
@@ -40,6 +44,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **The tallest bars in the Usage dashboard chart are drawn at their real height.** They used to shrink to make room for their labels, so a $110 day and a $141 day could look the same. Every bar now starts at zero and lines up with the dashed lines, on every range, and long totals no longer run into the bars.
 - **The window no longer stops answering while you type in a file with an agent at work.** Typing fast on a slow or busy computer could pile up work faster than the window drew it, until it froze for tens of seconds and an agent's request timed out. Each key now costs far less, most of all with browser panes open. The text cursor stays solid while you type and blinks again when you pause.
 - **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
+- **Approval rows write out one more hidden carriage return**, the one right before "No newline at end of file" in a file edit with Windows line endings.
 
 ## 2026-12-29
 
