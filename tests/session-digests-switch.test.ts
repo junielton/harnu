@@ -688,6 +688,34 @@ describe('the default turned off', () => {
     expect(holds('narwhal')).toEqual(NONE)
   })
 
+  // Turned on after one session was refused and before the file is written.
+  it('writes no refusal it was given before the folder was turned on', async () => {
+    const late = makeRepo('portal')
+    const made = [session(late, 'walrus'), session(late, 'lemur')]
+    const index = newIndex()
+    await index.refresh()
+    remove(...made)
+    await index.refresh()
+    await setCaptureByDefault(false)
+    let refused = false
+    let turned = false
+    await newIndex({
+      refusal: async (source) => {
+        const answer = await digestRefusal(source)
+        refused ||= answer === 'off'
+        return answer
+      },
+      pause: async () => {
+        if (!refused || turned) return
+        turned = true
+        await setSessionDigests(late, true, T0 - 86_400_000)
+      }
+    }).eraseRefused()
+    expect(turned).toBe(true)
+    expect(holds('walrus')).toEqual(ALL)
+    expect(holds('lemur')).toEqual(ALL)
+  })
+
   it('takes no command of a folder turned on while the command log is being erased', async () => {
     const late = makeRepo('portal')
     session(late, 'walrus')
