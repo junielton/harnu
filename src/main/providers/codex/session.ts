@@ -404,8 +404,11 @@ export function openCodexSession(
         `[codex] left out Harnu’s MCP server: the operator has one named "${req.mcp.name}" in Codex’s config, or Codex could not say`
       )
     }
-    const instructions = req.instructions && besideOwn(config, req.instructions)
-    if (req.instructions && instructions === undefined) {
+    const ours = [req.instructions, registerMcp && req.mcp?.instructions]
+      .filter(Boolean)
+      .join('\n\n')
+    const instructions = ours && besideOwn(config, ours)
+    if (instructions === undefined) {
       deps.log.warn(
         '[codex] left out Harnu’s instructions: the operator’s own in Codex’s config are not certain'
       )

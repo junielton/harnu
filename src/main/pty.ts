@@ -2746,15 +2746,19 @@ async function createPtyUnguarded(
         const doc = harnuPreambleProvider(clientDoc)
         if (clientDoc !== undefined) return doc
         const mode = await resolveModeContract(opts.mode)
-        const board = doc ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? '')) : ''
-        return [doc, mode, board].filter(Boolean).join('\n\n')
+        return [doc, mode].filter(Boolean).join('\n\n')
       },
       mcp: async () => {
         launch.mcp = await clientMcpFor(opts, opts.agent!, agentRow)
         if (opts.agent!.resumeNativeId) {
           launch.mcp?.runsAs(sessionAddress(opts.agent!.provider, opts.agent!.resumeNativeId))
         }
-        return launch.mcp?.mcp
+        if (!launch.mcp) return undefined
+        // It asks for draft cards, which only a session with Harnu's verbs can make.
+        const board = harnuPreambleProvider()
+          ? autoOrganizeLine(await getUserProjectAutoOrganize(opts.cwd ?? ''))
+          : ''
+        return { ...launch.mcp.mcp, ...(board ? { instructions: board } : {}) }
       },
       // T545 D7: a session Harnu starts for an agent can read the messages sent to it, never the
       // operator's own (message_session refuses those anyway).
