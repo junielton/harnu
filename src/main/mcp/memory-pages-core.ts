@@ -260,7 +260,11 @@ export function parseTypedPage(content: string): TypedPage | null {
     }
     return found
   }
-  const expires = byHand('expires', readExpires)
+  // A comment after a space is ordinary YAML, and no date holds a `#`.
+  const expires = byHand('expires', (raw) => {
+    const comment = raw.search(/\s#/)
+    return readExpires(comment < 0 ? raw : unquote(raw.slice(0, comment)))
+  })
   if (expires) fields.expires = expires
   const contradicts = byHand('contradicts', readContradicts)
   if (contradicts) fields.contradicts = contradicts
