@@ -660,7 +660,7 @@ export async function flagsForRead(
 ): Promise<MemoryFlag[]> {
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<{ flags: MemoryFlag[]; ids: PageIds }>((resolve) => {
-    timer = setTimeout(resolve, Math.max(0, waitMs), { flags: [], ids: new Map() })
+    timer = setTimeout(() => resolve({ flags: [], ids: new Map() }), Math.max(0, waitMs))
   })
   const { flags, ids } = await Promise.race([checkMemoryWithIds(memoryDir, checkout), late])
   clearTimeout(timer)
