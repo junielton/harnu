@@ -698,6 +698,7 @@ describe('the sweep report, the watermark and the Memory pane view', () => {
 
     expect(await view(r)).toEqual({
       enabled: true,
+      checkout: r.path,
       approval: false,
       waiting: 1,
       applied: 1,
