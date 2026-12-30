@@ -479,19 +479,42 @@ test.describe('canvas arrows by hand (S-2)', () => {
     await showBoard()
     for (const theme of ['default-dark', 'light']) {
       await setTheme(theme)
-      await setZoom(1)
-      await clickLine('e-1')
-      const d = await nodeBox('n-d')
-      await page.mouse.move(...xy(centre(await boxOf(dot('e-1', 'target')))))
-      await capture(`selected-${theme}`)
-      await page.mouse.down()
-      await page.mouse.move(d.x + d.width + 8, d.y + d.height / 2, { steps: 12 })
-      await expect(lit()).toHaveAttribute('data-node', 'n-d')
-      await expect(pane().getByTestId('canvas-aim-dot')).toHaveCount(1)
-      await capture(`aim-${theme}`)
-      await page.keyboard.press('Escape')
-      await page.mouse.up()
-      await page.keyboard.press('Escape')
+      for (const zoom of [0.5, 1, 1.5] as const) {
+        const name = `${theme}-zoom-${zoom}`
+        await setZoom(zoom)
+        await clickLine('e-1')
+        for (const end of ['source', 'target'] as const) {
+          await expectDotOnEnd('e-1', end, end === 'source' ? 'n-a' : 'n-b')
+        }
+        const d = await nodeBox('n-d')
+        await page.mouse.move(...xy(centre(await boxOf(dot('e-1', 'target')))))
+        await capture(`selected-${name}`)
+        await page.mouse.down()
+        await page.mouse.move(d.x + d.width + 8, d.y + d.height / 2, { steps: 12 })
+        await expect(lit()).toHaveAttribute('data-node', 'n-d')
+        await expect(pane().getByTestId('canvas-aim-dot')).toHaveCount(1)
+        await capture(`aim-${name}`)
+        // Over blank board: no shape lit, a straight line up to the pointer.
+        await page.mouse.move(d.x + d.width + 70, d.y - 10, { steps: 6 })
+        await expect(lit()).toHaveCount(0)
+        await capture(`blank-${name}`)
+        await page.keyboard.press('Escape')
+        await page.mouse.up()
+        await page.keyboard.press('Escape')
+
+        await page.keyboard.press('a')
+        const c = await nodeBox('n-c')
+        await page.mouse.move(...xy(centre(c)))
+        await expect(lit()).toHaveAttribute('data-node', 'n-c')
+        await capture(`arrow-tool-before-press-${name}`)
+        await page.mouse.down()
+        await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 12 })
+        await expect(lit()).toHaveAttribute('data-node', 'n-d')
+        await capture(`arrow-tool-drawing-${name}`)
+        await page.keyboard.press('Escape')
+        await page.mouse.up()
+        await page.keyboard.press('v')
+      }
     }
     await setTheme('default-dark')
   })
@@ -735,22 +758,20 @@ const lineEnd = (id: string, end: End): Promise<Point> => lineAt(id, end === 'so
 
 /**
  * The dot is centred on the end of the arrow: on the outline of its shape, where the head's tip
- * is. The drawn line stops a little short of the tip, under the head.
+ * is. The line starts exactly there; at the head's end it is drawn a little short, under the head.
  */
 async function expectDotOnEnd(edge: string, end: End, node: string): Promise<void> {
   await expect
-    .poll(
-      async () => toOutline(centre(await boxOf(dot(edge, end))), await nodeBox(node)),
-      `${end} dot on the outline`
-    )
-    .toBeLessThanOrEqual(1)
+    .poll(async () => {
+      // The box on screen takes in the shape's 1.5px border, and an arrow ends on either edge
+      // of it: on the geometry when Harnu routed it, outside the border when the file did.
+      const off = toOutline(centre(await boxOf(dot(edge, end))), await nodeBox(node))
+      return off - 0.75 * (await viewScale())
+    }, `${end} dot on the outline`)
+    .toBeLessThanOrEqual(0.5)
   const at = centre(await boxOf(dot(edge, end)))
-  expectNear(
-    at,
-    await lineEnd(edge, end),
-    2.5 * (await viewScale()),
-    `${end} dot on the line's end`
-  )
+  const within = end === 'source' ? 1 : 2.5 * (await viewScale())
+  expectNear(at, await lineEnd(edge, end), within, `${end} dot on the line's end`)
 }
 
 /** Distance from `p` to the sides of the rectangle `b`, from inside or outside. */
