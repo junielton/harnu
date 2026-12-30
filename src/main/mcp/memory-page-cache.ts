@@ -19,7 +19,7 @@ import { cutPage, keptBytes, PAGES_PER_PAUSE, type KeptPage } from './memory-wor
 const IDLE_MS = 30 * 60_000
 /** Over all roots, as counted here. The process grows by somewhat more than the count. */
 const MAX_BYTES = 180e6
-/** One memory keeps no link index that takes it over this. */
+/** What one memory may take when its links are what takes it over: see {@link linksPass}. */
 const ONE_BYTES = 100e6
 /** What a kept page takes beside its cut form and its links: its entries and its stamp. */
 const PAGE_EXTRA = 1500
@@ -73,6 +73,8 @@ export interface KeptPages {
 export interface KeptLinks {
   version: number
   globals?: string
+  /** The global pages the index was built with. */
+  named: readonly string[]
   /** The stamp of `links.json` once it was seen to hold this index. */
   seen?: string
   builtAt: string
@@ -90,8 +92,10 @@ interface Stamp {
 }
 
 interface Held {
-  /** Unset for a file that is no page. */
+  /** Unset for a file that is no page, and for a page there was no room for. */
   page?: CachedPage
+  /** A page there was no room for: read again each time, and a change only when its file does. */
+  passed?: boolean
   stamp: Stamp
   bytes: number
   /** The part of `bytes` that the page's links take. */
@@ -189,6 +193,13 @@ const indexSize = (index: LinkIndex): number =>
   )
 
 /**
+ * Whether `bytes`, of which `links` are taken by links, are over the limit for one memory because
+ * of them. A memory that is over without its links is held to the limit over all roots alone.
+ */
+const linksPass = (bytes: number, links: number): boolean =>
+  bytes > limits.oneBytes && bytes - links <= limits.oneBytes
+
+/**
  * Remember the link index built over `kept`. It is not kept when there is no room for it, or when
  * the links are what takes its memory over the limit for one.
  */
@@ -198,8 +209,7 @@ export function keepLinkIndex(kept: KeptPages, links: KeptLinks): void {
   if (!root || !links.index) return
   const size = indexSize(links.index)
   const all = root.bytes + size
-  const linksAreWhy = all > limits.oneBytes && root.bytes - root.linkBytes <= limits.oneBytes
-  const fits = !linksAreWhy && makeRoom(all, root)
+  const fits = !linksPass(all, root.linkBytes + size) && makeRoom(all, root)
   if (!fits) delete links.index
   root.indexBytes = fits ? size : 0
 }
@@ -303,7 +313,7 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
     }
     stamps.push(stamp)
     const held = root.pages.get(page)
-    if (stamp && held && same(held.stamp, stamp)) {
+    if (stamp && held && !held.passed && same(held.stamp, stamp)) {
       still++
       if (held.page) unchanged.push(held.page)
     } else if (stamp) incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
@@ -321,6 +331,7 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
   let linkBytes = 0
   let changed = false
   const keep = (page: string, held: Held): boolean => {
+    if (linksPass(bytes + held.bytes, linkBytes + held.links)) return false
     if (!makeRoom(bytes + held.bytes, root)) return false
     next.set(page, held)
     bytes += held.bytes
@@ -333,7 +344,8 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
     if (!stamp) continue
     const { page, read } = files[i]
     const held = root.pages.get(page)
-    if (held && same(held.stamp, stamp)) {
+    const known = held !== undefined && same(held.stamp, stamp)
+    if (known && !held.passed) {
       if (held.page) pages.push(held.page)
       keep(page, held)
       continue
@@ -341,7 +353,7 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
     await pause()
     const content = await read()
     if (content === undefined) continue
-    changed = true
+    if (!known) changed = true
     // A file just changed is not trusted to show the next change in its times.
     const trusted = stamp.ctimeMs < started - RACY_MS
     const as = trusted ? stamp : { ...stamp, ctimeMs: NaN }
@@ -359,8 +371,12 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
       regular: stamp.regular
     }
     const links = entryBytes(about.entry)
-    // Over the limit for sure: it is not cut, only to be thrown away.
-    const cut = makeRoom(bytes + PAGE_EXTRA + links, root) ? cutPage(content) : undefined
+    // Over a limit for sure: it is not cut, only to be thrown away.
+    const least = PAGE_EXTRA + links
+    const cut =
+      !linksPass(bytes + least, linkBytes + links) && makeRoom(bytes + least, root)
+        ? cutPage(content)
+        : undefined
     if (cut) {
       const cached = { ...about, kept: cut }
       const cost = keptBytes(cut) + PAGE_EXTRA + links
@@ -370,6 +386,7 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
       }
     }
     pages.push({ ...about, content })
+    next.set(page, { stamp: as, bytes: 0, links: 0, passed: true })
   }
 
   if (changed || next.size !== root.pages.size) {
