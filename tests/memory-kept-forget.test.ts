@@ -191,6 +191,8 @@ describe('Forget', () => {
     await session(repo, 'walrus live')
     await index.refresh(repo)
     await remove(gone)
+    // Something new, so the other build has a file to write.
+    await session(repo, 'walrus new')
 
     let release!: () => void
     let reached!: () => void
@@ -268,6 +270,16 @@ describe('the folder switch', () => {
     await setSessionDigests(repo, false)
     // A new run of the app, with no session anywhere.
     await newIndex().refresh()
+    expect(await everything()).not.toContain('walrus')
+  })
+
+  it('erases them when the folder went off and on again before any build', async () => {
+    const gone = await session(repo, 'walrus gone')
+    await index.refresh()
+    await remove(gone)
+    await setSessionDigests(repo, false)
+    await setSessionDigests(repo, true, Date.parse(at(10)))
+    await index.refresh()
     expect(await everything()).not.toContain('walrus')
   })
 
