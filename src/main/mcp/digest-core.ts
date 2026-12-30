@@ -26,7 +26,7 @@
 
 import * as path from 'node:path'
 import { cutText, type TranscriptFacts } from './digest-transcript'
-import { sanitizeQuoted } from './secret-patterns'
+import { maskCapture } from './prompt-mask-core'
 
 // ---- Constants (all tunable knobs live here, pinned by tests) ----------------
 
@@ -242,7 +242,7 @@ function commitEvidenceLines(
 
 /** A git evidence's commit subjects and file paths, made safe to quote (S-1b). */
 function sanitizeCommits(commits: readonly DigestCommit[]): DigestCommit[] {
-  return commits.map((c) => ({ ...c, subject: sanitizeQuoted(c.subject) }))
+  return commits.map((c) => ({ ...c, subject: maskCapture(c.subject) }))
 }
 
 // ---- Memory U1 (S-1): shared types, trigger, planner, digest body ------------
@@ -447,7 +447,7 @@ function evidenceContent(input: DigestRenderInput): string {
 
 /** A string field sanitized when present. */
 function sanitizeOptional(text: string | undefined): string | undefined {
-  return text === undefined ? undefined : sanitizeQuoted(text)
+  return text === undefined ? undefined : maskCapture(text)
 }
 
 /**
@@ -460,7 +460,7 @@ function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
   const { facts, git } = input
   return {
     ...input,
-    title: sanitizeQuoted(input.title),
+    title: maskCapture(input.title),
     branch: sanitizeOptional(input.branch),
     awaySummary: sanitizeOptional(input.awaySummary),
     taskSummary: sanitizeOptional(input.taskSummary),
@@ -468,18 +468,18 @@ function sanitizeRenderInput(input: DigestRenderInput): DigestRenderInput {
     facts: {
       ...facts,
       asked: facts.asked.map((p) => ({
-        question: sanitizeQuoted(p.question),
-        answer: sanitizeQuoted(p.answer)
+        question: maskCapture(p.question),
+        answer: maskCapture(p.answer)
       })),
-      openQuestions: facts.openQuestions.map(sanitizeQuoted),
-      lastAssistantText: sanitizeQuoted(facts.lastAssistantText)
+      openQuestions: facts.openQuestions.map(maskCapture),
+      lastAssistantText: maskCapture(facts.lastAssistantText)
     },
     git:
       git.kind === 'repo'
         ? {
             ...git,
             commits: sanitizeCommits(git.commits),
-            fileStats: git.fileStats.map((f) => ({ ...f, file: sanitizeQuoted(f.file) }))
+            fileStats: git.fileStats.map((f) => ({ ...f, file: maskCapture(f.file) }))
           }
         : git
   }

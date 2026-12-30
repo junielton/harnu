@@ -39,7 +39,7 @@ import {
   type GitEvidence
 } from './digest-core'
 import type { TranscriptFacts } from './digest-transcript'
-import { sanitizeQuoted } from './secret-patterns'
+import { maskCapture } from './prompt-mask-core'
 import { attributeEvidence, sessionWindows } from './digest-attribution'
 import {
   emptyDigestState,
@@ -399,7 +399,7 @@ export function createDigestEngine(
 
     const truth = await deps.readTruth(session.transcriptPath)
     // Sanitized here too (S-1b), before the digest page quotes it.
-    const title = sanitizeQuoted(
+    const title = maskCapture(
       pickTitle(truth.titles) ||
         session.summary ||
         session.whatsHappening ||
@@ -530,7 +530,7 @@ export function createDigestEngine(
     }
 
     const truth = await deps.readTruth(a.transcriptPath)
-    const title = sanitizeQuoted(
+    const title = maskCapture(
       pickTitle(truth.titles) || truth.titles.taskSummary || `Session ${shortSessionId(id)}`
     )
     // Recovered long after it ran, so dated and stamped as the session, never as today.
@@ -559,7 +559,7 @@ export function createDigestEngine(
       entry,
       id,
       { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt },
-      { at, branch: branch && sanitizeQuoted(branch) }
+      { at, branch: branch && maskCapture(branch) }
     )
   }
 
@@ -625,7 +625,7 @@ export function createDigestEngine(
     if (!digestTargetAllowed(checkout, homedir())) return 'failed'
     // The memory's own folder may be what went: writing would create it again.
     if (deps.folderExists && !(await deps.folderExists(a.memoryFolder))) return 'failed'
-    const title = sanitizeQuoted(
+    const title = maskCapture(
       pickTitle(truth.titles) ||
         truth.titles.taskSummary ||
         a.title ||
@@ -657,7 +657,7 @@ export function createDigestEngine(
       id,
       // The repository answers for a folder that is gone by now and has no value of its own.
       { folder: a.folder, ownerRepo: a.memoryFolder, lastAt: facts.lastAt, requested: true },
-      { at, branch: branch && sanitizeQuoted(branch) }
+      { at, branch: branch && maskCapture(branch) }
     )
     // 'before-on' cannot come back for a requested digest.
     return wrote === 'written' || wrote === 'off' ? wrote : 'failed'

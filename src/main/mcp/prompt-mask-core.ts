@@ -1,6 +1,8 @@
 /**
- * The prompt index's own second mask, pure (ADR-0001): shapes a person types that
- * `secret-patterns.ts` does not know. It runs after `sanitizeQuoted` and before any cut.
+ * The wide mask, pure (ADR-0001): shapes that `secret-patterns.ts` does not know, mostly because
+ * only their context gives them away. {@link maskCapture} runs both, before any cut, on every text
+ * Harnu copies out of a transcript or git: into memory, state, the prompt index, an injected block
+ * or a consolidation input.
  *
  * It is apart from the shared list on purpose. There a false hit refuses a memory write; here it
  * costs one masked word in a quote, so these rules are far wider. It knows common shapes, not
@@ -10,7 +12,7 @@
  * rule rescans a long run (linear time).
  */
 
-import { findSecret, redactionMarker } from './secret-patterns'
+import { findSecret, redactionMarker, redactSecrets, stripControlChars } from './secret-patterns'
 
 const MASK = redactionMarker('credential')
 
@@ -51,6 +53,8 @@ const NAME_PARTS = new Set(
 /** Endings that say it however the name is glued: `PGPASSWORD`, `authtoken`. */
 const NAME_ENDINGS = /(?:password|passwords|passwd|passphrase|secret|secrets|token|tokens|apikey)$/
 const PAIRS = new Set(['apikey', 'appkey', 'accesskey', 'privatekey'])
+/** A last part that says the value describes a secret: `TOKEN_FILE`, `secretName`, `token_type`. */
+const ABOUT_A_SECRET = /^(?:limit|length|len|count|size|name|file|path|type|sock)$/
 /** Where one part of a name ends: a sign, or a change of case (`apiKey`, `APIToken`). */
 const PART = /[_.-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/
 
@@ -59,6 +63,7 @@ function isSecretName(name: string, before: string): boolean {
     .split(PART)
     .filter(Boolean)
     .map((part) => part.toLowerCase())
+  if (parts.length > 1 && ABOUT_A_SECRET.test(parts[parts.length - 1])) return false
   // "API key", written apart.
   if (parts[0] === 'key' && /\b(?:api|app|access|private)[ \t]+$/i.test(before)) return true
   return parts.some(
@@ -93,6 +98,51 @@ function closingQuote(text: string, from: number, quote: string): number {
   return -1
 }
 
+/**
+ * `DEPLOY_KEY`, an env variable's name: its value is a secret when it looks like one. A public key
+ * is not.
+ */
+const ENV_KEY = /^[A-Z][A-Z0-9_]*_KEY$/
+const KEY_VALUE = /^(?=.{8})(?=.*[A-Za-z])(?=.*\d)/
+/** A longer value is masked whatever it holds: the scan goes on inside one left, and stays linear. */
+const KEY_VALUE_MAX = 200
+
+/** A literal or a type's name, never a secret: `useAuth: false`, `password: string`. */
+const NOT_A_SECRET =
+  /^(?:true|false|null|undefined|none|nil|string|number|boolean|str|int|bool|unknown|any|never|object|await|new|yield)$/i
+/** `$NAME` and `${NAME}` point at a value and hold none. */
+const REFERENCE = /^\$(?:\{[A-Za-z_]\w*\}|[A-Z_][A-Z0-9_]*|[a-z_]+)$/
+/** Code that reads a secret: an environment accessor, or a call. */
+const CODE =
+  /^(?:(?:process\.env|import\.meta\.env)(?:\.[A-Za-z_]\w*)+\)*|[A-Za-z_]+(?:\.[A-Za-z_]+)*\(.*\))$/
+/** Only a short value is read as code: the scan goes on inside one, and must stay linear. */
+const CODE_MAX = 120
+/** After `pass`, `auth` or `token`, a plain word or a count that goes on as a sentence. */
+const PROSE_NAME = /^(?:pass|auth|token)$/i
+const PROSE_WORD = /^(?:\p{L}[\p{L}'’-]*|\d{1,4})[,;.]?$/u
+const GOES_ON = /[ \t]+[\p{L}\p{N}]/uy
+
+/** Whether the value at `[start, end)` says of itself, or of its line, that it is no secret. */
+function isPlain(
+  text: string,
+  end: number,
+  value: string,
+  { name, separator, quoted }: { name: string; separator: string; quoted: boolean }
+): boolean {
+  const bare = trimEnd(value, ',;')
+  if (NOT_A_SECRET.test(core(value)) || REFERENCE.test(bare)) return true
+  // `max_tokens=4096` counts; `pass: 12 of 12` and `auth: add the login screen` are sentences.
+  if (/tokens$/i.test(name) && /^\d[\d,._]*[km]?$/i.test(core(value))) return true
+  if (quoted) return false
+  if (bare.length <= CODE_MAX && CODE.test(bare)) return true
+  return (
+    separator === ':' &&
+    PROSE_NAME.test(name) &&
+    PROSE_WORD.test(value) &&
+    at(GOES_ON, text, end) !== null
+  )
+}
+
 const assignments: Rule = function* (text) {
   const re = new RegExp(ASSIGNMENT)
   let m: RegExpExecArray | null
@@ -100,7 +150,13 @@ const assignments: Rule = function* (text) {
     const [whole, name, nameQuote, separator] = m
     // `=>` is an entry of a table only after a quoted name; elsewhere it is an arrow.
     if (separator === '=>' && !nameQuote) continue
-    if (!isSecretName(name, text.slice(Math.max(0, m.index - 12), m.index))) continue
+    const around = text[m.index - 1]
+    // `sig` is a secret only as a query field, where it signs the URL.
+    const named =
+      isSecretName(name, text.slice(Math.max(0, m.index - 12), m.index)) ||
+      (name.toLowerCase() === 'sig' && (around === '?' || around === '&'))
+    const envKey = !named && ENV_KEY.test(name) && !name.includes('PUBLIC')
+    if (!named && !envKey) continue
     let start = m.index + whole.length
     const quote = at(QUOTE, text, start)?.[0]
     let end = -1
@@ -110,7 +166,6 @@ const assignments: Rule = function* (text) {
     }
     if (end < 0) {
       // Inside quotes the value ends at the closing one; in a query, at the next field.
-      const around = text[m.index - 1]
       const stop =
         around === '?' || around === '&'
           ? /[^\s&#"'`<>]*/y
@@ -119,8 +174,11 @@ const assignments: Rule = function* (text) {
             : /(?:(?!<\/?pasted_content)\S)*/y
       end = start + at(stop, text, start)![0].length
     }
-    re.lastIndex = Math.max(end, re.lastIndex)
     const value = text.slice(start, end)
+    // Left as it is, the value is still scanned: a secret may be assigned inside it.
+    if (envKey && value.length <= KEY_VALUE_MAX && !KEY_VALUE.test(value)) continue
+    if (isPlain(text, end, value, { name, separator, quoted: !!quote })) continue
+    re.lastIndex = Math.max(end, re.lastIndex)
     if (!value || isMask(value)) continue
     if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(value)) continue
     yield [start, end]
@@ -151,6 +209,37 @@ const authorization: Rule = function* (text) {
     }
     re.lastIndex = start + word.length
     if (!isMask(word)) yield [start, start + word.length]
+  }
+}
+
+// ---- `Cookie:` and netrc --------------------------------------------------------
+
+const COOKIE = /(?<![\p{L}\p{N}_])(?:set-)?cookie(?:\\?["'`]\]?)?[ \t]*:[ \t]*(?:\\?["'`])?/giu
+/** `name=value`, and more of them after a `;`. */
+const COOKIE_PAIRS = /[^=;\s"'`\\]{1,256}=[^;\s"'`\\]*(?:;[ \t]*[^=;\s"'`\\]{1,256}=[^;\s"'`\\]*)*/y
+
+const cookies: Rule = function* (text) {
+  const re = new RegExp(COOKIE)
+  while (re.exec(text) !== null) {
+    const start = re.lastIndex
+    const pairs = at(COOKIE_PAIRS, text, start)?.[0]
+    if (!pairs) continue
+    re.lastIndex = start + pairs.length
+    yield [start, start + pairs.length]
+  }
+}
+
+/** `machine <host> login <user> password <value>`, on one line or on several. */
+const NETRC =
+  /(?<![\p{L}\p{N}_-])(?:machine[ \t\r\n]+\S{1,255}|default)[ \t\r\n]+(?:(?:login|account)[ \t\r\n]+\S{1,255}[ \t\r\n]+){1,2}password[ \t\r\n]+/gu
+
+const netrc: Rule = function* (text) {
+  const re = new RegExp(NETRC)
+  while (re.exec(text) !== null) {
+    const start = re.lastIndex
+    const value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
+    re.lastIndex = start + value.length
+    if (value && !isMask(value)) yield [start, start + value.length]
   }
 }
 
@@ -444,6 +533,8 @@ const RULES: readonly Rule[] = [
   splitToken,
   restAfterMask,
   authorization,
+  cookies,
+  netrc,
   urlCredentials,
   curlUser,
   ...commandPasswords,
@@ -468,4 +559,21 @@ function apply(text: string, rule: Rule): string {
 /** `text` with the values of the shapes above masked. Call it after `sanitizeQuoted`. */
 export function maskPrompt(text: string): string {
   return RULES.reduce(apply, text)
+}
+
+/**
+ * The one mask on every copy: the shared list, then the wide rules. Code that reads a secret stays.
+ * It redacts and never refuses, so call it before any cut on whatever is about to be kept.
+ */
+export function maskCapture(text: string): string {
+  return maskPrompt(redactSecrets(stripControlChars(text), { keepCode: true }).text)
+}
+
+/**
+ * {@link maskCapture} for a reader with rules of its own for invisible characters: `text` as it was
+ * when the mask found nothing to hide.
+ */
+export function maskFound(text: string): string {
+  const out = maskCapture(text)
+  return out === stripControlChars(text) ? text : out
 }

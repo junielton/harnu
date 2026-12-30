@@ -13,7 +13,8 @@ import en from '../handoff-labels/en.json'
 import ptBR from '../handoff-labels/pt-BR.json'
 import { createHash } from 'node:crypto'
 import { entryMatches, isLive, type ParsedEntry } from './memory-entries'
-import { sanitizeQuoted, stripControlChars } from './secret-patterns'
+import { maskCapture } from './prompt-mask-core'
+import { stripControlChars } from './secret-patterns'
 
 export interface HandoffLabels {
   title: string
@@ -347,9 +348,9 @@ function digestEntries(content: string): string[][] {
  * words) and its `Open questions`, masked again. Nothing else is read. Undefined when it has neither.
  */
 function entryQuote(lines: string[], page: string): LastSession | undefined {
-  const conclusion = sanitizeQuoted(quoted(lines, 'Last message').join('\n')).trim()
+  const conclusion = maskCapture(quoted(lines, 'Last message').join('\n')).trim()
   const questions = quoted(lines, 'Open questions')
-    .map((l) => sanitizeQuoted(l.replace(/^- /, '')).trim())
+    .map((l) => maskCapture(l.replace(/^- /, '')).trim())
     .filter(Boolean)
   if (!conclusion && questions.length === 0) return undefined
   return { conclusion, questions, page }
@@ -556,7 +557,7 @@ function split(page: string): { frontmatter: string; body: string } {
 }
 
 const headerBranch = (raw: string | undefined): string | undefined => {
-  const name = stripControlChars(raw ?? '').trim()
+  const name = maskCapture(raw ?? '').trim()
   return HEADER_BRANCH.test(name) ? name : undefined
 }
 
@@ -674,7 +675,7 @@ export function typedPrompts(jsonl: string): string[] {
 }
 
 /** One prompt as a list row: secrets masked, on one line, unable to touch a fence. */
-const promptRow = (text: string): string => `- ${fenced(line(sanitizeQuoted(text)))}`
+const promptRow = (text: string): string => `- ${fenced(line(maskCapture(text)))}`
 
 /**
  * As many whole rows as fit in `room` characters, taken in the order given. A first row too long
@@ -731,7 +732,7 @@ function cutBody(text: string, max: number): string {
 export function renderBootBlock(input: BootBlockInput): string {
   const { frontmatter, body } = split(input.hot)
   // A derived page was masked when written; a page typed by hand or by an older Harnu was not.
-  const text = fenced(sanitizeQuoted(body.replace(/^> provenance: author=.*$/gm, ''))).trim()
+  const text = fenced(maskCapture(body.replace(/^> provenance: author=.*$/gm, ''))).trim()
   if (!text) return ''
 
   const typed = isTypedHandoff(input.hot)

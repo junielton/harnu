@@ -56,7 +56,8 @@ import {
 } from './mcp/memory-core'
 import { entriesOf, parseEntries } from './mcp/memory-entries'
 import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
-import { findSecret, sanitizeQuoted } from './mcp/secret-patterns'
+import { maskCapture } from './mcp/prompt-mask-core'
+import { findSecret } from './mcp/secret-patterns'
 import { cachedPrInputs, landedPrs } from './missions/facts'
 import { openEntry } from './missions/guard'
 import type { MissionLink, MissionV4, StepV4 } from './missions/model'
@@ -131,7 +132,7 @@ async function listPages(dir: string): Promise<string[]> {
 }
 
 /** A copied value fit to write: masked. */
-const clean = (text: string): string => sanitizeQuoted(text)
+const clean = (text: string): string => maskCapture(text)
 /** Whether a row is safe to write (the backstop behind {@link clean}). */
 const safe = (...texts: string[]): boolean => texts.every((t) => findSecret(t) === null)
 

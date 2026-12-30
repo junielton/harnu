@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { maskCapture } from '../src/main/mcp/prompt-mask-core'
 import { LEFT_LINES, SHAPES } from './helpers/capture-shapes'
+import { body, j } from './helpers/secret-fixtures'
 import { expectLinear } from './helpers/linear-time'
 
 describe('maskCapture', () => {
@@ -12,9 +13,11 @@ describe('maskCapture', () => {
     const left: string[] = []
     for (const [name, text, secret] of SHAPES) {
       const once = maskCapture(text)
-      // Half of a value is already too much.
+      // Half of a value is already too much. A marker's kind is Harnu's own word, not the value:
+      // `url-password` holds the end of a made-up one.
+      const out = once.replace(/\[redacted(?::[a-z-]+)?\]/g, '[x]')
       const half = secret.slice(0, Math.ceil(secret.length / 2))
-      if (once.includes(half) || once.includes(secret.slice(-half.length)))
+      if (out.includes(half) || out.includes(secret.slice(-half.length)))
         left.push(`${name}: ${once}`)
       expect(maskCapture(once), `${name}: a second pass`).toBe(once)
     }
@@ -26,6 +29,38 @@ describe('maskCapture', () => {
     expect(changed.map((line) => `${line} → ${maskCapture(line)}`)).toEqual([])
     const page = LEFT_LINES.join('\n')
     expect(maskCapture(page)).toBe(page)
+  })
+
+  it('holds on shapes and lines the lists do not name', () => {
+    const v = j('Zq9', 'xLm2', 'Ra7', 'vT4', 'bN8', 'kW3')
+    const secret = j('sec', 'ret')
+    const password = j('pass', 'word')
+    const hidden = [
+      `export STRIPE_${secret.toUpperCase()}='${v}'`,
+      `docker run -e REDIS_${password.toUpperCase()}=${v} redis`,
+      `${secret}_access_key = "${v}"`,
+      `aws_${secret}_access_key = ${v}`,
+      `jdbc:postgresql://h.invalid/db?user=a&${password}=${v}`,
+      `https://oauth2:${v}@git.example.invalid/r.git`,
+      // An env key's value longer than the mask reads back, digits or not.
+      `DEPLOY_KEY=${body(300, 'abcdefg')}`
+    ]
+    expect(
+      hidden.filter((t) => maskCapture(t).includes(v) || maskCapture(t).includes('abcdefg'))
+    ).toEqual([])
+    const kept = [
+      'auth: 2 tests fail on main',
+      'token: expired, ask for a new one',
+      'the cache key: user:42:profile',
+      'FOREIGN_KEY=user_id',
+      'DEPLOY_KEY=not-yet-set',
+      'tokens: 1.2k in, 340 out',
+      'SSH_AUTH_SOCK=/run/user/1000/keyring/ssh',
+      `${password} reset: send the email again`,
+      `${password}: str | None = None`,
+      'Cookie: the banner hides the button'
+    ]
+    expect(kept.filter((t) => maskCapture(t) !== t)).toEqual([])
   })
 
   it('takes linear time on near-matches of the new shapes', () => {
