@@ -193,6 +193,14 @@ import type {
 } from '../main/memory-ipc'
 import type { Accept } from '../main/memory-runner/proposals'
 import type {
+  AcceptRemovalResult,
+  HistoryListResult,
+  HistoryStatusResult,
+  MemoryScope,
+  RestoreMemoryResult,
+  RestorePageResult
+} from '../main/memory-history-ipc'
+import type {
   FolderMemoryLocationResult,
   SetGlobalResult,
   SetOverrideResult,
@@ -403,6 +411,16 @@ export type {
 export type { MemoryReadResult, MemoryGraphResult } from '../main/memory-ipc'
 export type { InjectionRecord } from '../main/handoff-injection'
 export type { SessionDigestsResult } from '../main/memory-ipc'
+export type {
+  AcceptRemovalResult,
+  HistoryListResult,
+  HistoryStatusResult,
+  MemoryScope,
+  RestoreMemoryResult,
+  RestorePageResult
+} from '../main/memory-history-ipc'
+export type { BringBack, HistoryRow, LeftWhy } from '../main/memory-history-restore'
+export type { HeldPage, HistoryStatus, LeftOutFile } from '../main/mcp/memory-history-core'
 export type { MemoryGraph, MemoryGraphNode } from '../main/mcp/memory-store'
 export type {
   GlobalListResult,
@@ -2144,6 +2162,25 @@ const api = {
   // Harnu folders. Reads never scaffold — an absent memory returns `exists:false`.
   memoryRead: (folder: string): Promise<MemoryReadResult> =>
     ipcRenderer.invoke('memory:read', { folder }),
+  // Memory safe store S-3: a memory's history, and bringing a page or all of it back.
+  memoryHistoryStatus: (scope: MemoryScope): Promise<HistoryStatusResult> =>
+    ipcRenderer.invoke('memoryHistory:status', scope),
+  memoryHistoryList: (
+    scope: MemoryScope,
+    opts: { page?: string; cursor?: string } = {}
+  ): Promise<HistoryListResult> => ipcRenderer.invoke('memoryHistory:list', { ...opts, ...scope }),
+  memoryHistoryRestorePage: (
+    scope: MemoryScope,
+    change: { commit: string; page: string; confirm?: string }
+  ): Promise<RestorePageResult> =>
+    ipcRenderer.invoke('memoryHistory:restorePage', { ...change, ...scope }),
+  memoryHistoryRestoreMemory: (
+    scope: MemoryScope,
+    confirm?: string
+  ): Promise<RestoreMemoryResult> =>
+    ipcRenderer.invoke('memoryHistory:restoreMemory', { ...scope, confirm }),
+  memoryHistoryAcceptRemoval: (scope: MemoryScope): Promise<AcceptRemovalResult> =>
+    ipcRenderer.invoke('memoryHistory:acceptRemoval', scope),
   // Memory U2: the newest boot injection of a folder's memory, and the folder's switch for it.
   memoryLastInjection: (folder: string): Promise<LastInjectionResult> =>
     ipcRenderer.invoke('memory:lastInjection', { folder }),
