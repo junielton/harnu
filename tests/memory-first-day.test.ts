@@ -337,6 +337,29 @@ describe('a folder that is switched off', () => {
     }
   })
 
+  it('says the summaries are off and then what a session was last given', async () => {
+    digests = false
+    const said = line(await open()).text()
+    expect(said).toContain(`${en.memoryPane.empty.off} ${en.memoryPane.injection.none}`)
+  })
+
+  // A shorter refusal in place of a two-line sentence would pull the note up under the pointer.
+  it('keeps the room the sentence had while it says a switch could not be flipped', async () => {
+    refuses = true
+    notes = false
+    const pane = await open()
+    await turnOn(pane).trigger('click')
+    await flushPromises()
+    const held = line(pane)
+      .findAll('span')
+      .find((s) => s.classes().includes('invisible'))
+    expect(held?.text()).toBe(en.memoryPane.injection.notGiven)
+    expect(held?.attributes('aria-hidden')).toBe('true')
+    // Both sit in the same grid cell, so the taller of the two sets the height.
+    for (const cell of [held!, pane.get('[role="alert"]')])
+      expect(cell.classes()).toEqual(expect.arrayContaining(['col-start-1', 'row-start-1']))
+  })
+
   it('says it in Portuguese', async () => {
     i18n.global.locale.value = 'pt-BR'
     notes = false
