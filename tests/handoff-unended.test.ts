@@ -980,3 +980,88 @@ describe('typed while the CLI was busy and never delivered', () => {
     expect(text).not.toContain('QUEUED-BY-A-MACHINE')
   })
 })
+
+describe('messages the CLI joined into one', () => {
+  it('are each counted as delivered', async () => {
+    const queued = (content: string): Row => ({
+      type: 'queue-operation',
+      operation: 'enqueue',
+      content
+    })
+    await dead(DEAD, {
+      rows: [
+        prompt(TASK),
+        queued('first queued thing'),
+        queued('second queued thing'),
+        prompt('first queued thing\nsecond queued thing'),
+        say('a1', 'Both done.')
+      ]
+    })
+    const given = await recap()
+    expect(given).not.toContain('not answered')
+    expect(given.split('second queued thing')).toHaveLength(2)
+  })
+})
+
+describe('a queued message the CLI did hand over', () => {
+  const enqueue = (content: string): Row => ({
+    type: 'queue-operation',
+    operation: 'enqueue',
+    content
+  })
+  /** A user line the reader does not count as typed: a program sent the message. */
+  const sent = (content: string): Row => ({
+    type: 'user',
+    promptSource: 'sdk',
+    message: { role: 'user', content }
+  })
+  const MESSAGE = 'first line of it\nsecond line of it\nthird line of it'
+
+  it('is not quoted when the queue gave it away with no line of its own', async () => {
+    const removed: Row = { type: 'queue-operation', operation: 'remove', content: MESSAGE }
+    await dead(DEAD, { rows: [prompt(TASK), enqueue(MESSAGE), removed, say('a1', 'Done.')] })
+    const given = await recap()
+    expect(given).toContain(TASK)
+    expect(given).not.toContain('second line of it')
+  })
+
+  it('is told once when only the attachment shows it arrived', async () => {
+    const attached: Row = {
+      type: 'attachment',
+      attachment: {
+        type: 'queued_command',
+        commandMode: 'prompt',
+        origin: { kind: 'human' },
+        prompt: MESSAGE
+      }
+    }
+    await dead(DEAD, { rows: [enqueue(MESSAGE), attached, say('a1', 'Done.')] })
+    const given = await recap()
+    expect(given.split('second line of it')).toHaveLength(2)
+    expect(given).not.toContain('not answered')
+  })
+
+  it('is not called unanswered when the line that delivered it is not a typed one', async () => {
+    await dead(DEAD, {
+      rows: [prompt(TASK), enqueue(MESSAGE), sent(MESSAGE), say('a1', 'Done.')]
+    })
+    const given = await recap()
+    expect(given).toContain(TASK)
+    expect(given).not.toContain('second line of it')
+  })
+
+  it('is told once when it was a slash command', async () => {
+    const asked = 'rewrite the importer in small steps'
+    await dead(DEAD, {
+      rows: [prompt(TASK), enqueue(`/plan ${asked}`), slash('/plan', asked), say('a1', 'Done.')]
+    })
+    const given = await recap()
+    expect(given.split(asked)).toHaveLength(2)
+    expect(given).not.toContain('not answered')
+  })
+
+  it('that never was, a slash command with a request, is quoted', async () => {
+    await dead(DEAD, { rows: [say('a1', 'Done.'), enqueue('/plan drop nothing else at all')] })
+    expect(await recap()).toContain('/plan drop nothing else at all')
+  })
+})
