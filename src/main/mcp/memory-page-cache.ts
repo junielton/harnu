@@ -316,10 +316,14 @@ async function refresh(root: Root, files: readonly PageFile[]): Promise<KeptPage
     }
     stamps.push(stamp)
     const held = root.pages.get(page)
-    if (stamp && held && !held.passed && same(held.stamp, stamp)) {
+    const known = stamp !== null && held !== undefined && same(held.stamp, stamp)
+    if (known && !held.passed) {
       still++
       if (held.page) unchanged.push(held.page)
-    } else if (stamp) incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
+      // No room is made for a page passed over for its links: it will be passed over again.
+    } else if (stamp && !(known && held.passed === 'links')) {
+      incoming += stamp.size * CUT_GROWS + PAGE_EXTRA
+    }
   }
   // The same files as last time, all kept and unchanged: there is nothing to do over.
   const asBefore = still === files.length && files.length === root.pages.size
