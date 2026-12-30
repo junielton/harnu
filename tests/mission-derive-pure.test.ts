@@ -17,7 +17,7 @@
  * Run for real against a throwaway git repo; only the live sources are faked at their module seams (the
  * hook FSM, the PTY set, hibernation, the Approval Inbox and the `gh`-backed PR join).
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, promises as fs, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -239,6 +239,12 @@ beforeEach(async () => {
   vi.resetModules()
 })
 
+// `vi.resetModules()` drops the link cache, not its write timer: left pending, it would write into
+// the next test's userData.
+afterEach(async () => {
+  await (await import('../src/main/mission-link-cache')).flushLinkCache()
+})
+
 // ---- Every read path is pure; the observer pass records ------------------------------------------
 
 type ToolResult = { isError?: boolean; content: Array<{ type: string; text?: string }> }
@@ -324,7 +330,8 @@ describe.each([
     expect(cache.getObservedLedger(MISSION_ID)).toEqual([])
     expect(cache.getLastKnown(root, 'pr', '8')).toBeNull()
     expect(cache.getLastKnown(root, 'pr', '7')).toBeNull()
-    await new Promise((r) => setTimeout(r, cache.LINK_CACHE_WRITE_DEBOUNCE_MS + 200))
+    // A read that remembered anything left a write pending; this performs it now.
+    await cache.flushLinkCache()
     expect(await fs.readdir(h.userDataDir)).toEqual([])
     expect(tree(root)).toEqual(before.repo)
   })

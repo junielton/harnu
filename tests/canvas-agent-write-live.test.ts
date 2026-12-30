@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import { promises as fs, mkdirSync } from 'node:fs'
@@ -36,6 +36,7 @@ import {
 import { i18n } from '@renderer/i18n'
 import { installJsdomSvgShim } from './helpers/jsdom-svg'
 import { realTmpdir } from './helpers/tmp'
+import { waitFor } from './helpers/canvas-pane-harness'
 
 installJsdomSvgShim()
 
@@ -85,14 +86,37 @@ async function fileLabels(): Promise<string[]> {
   return read.doc.nodes.map((n) => n.label ?? '').sort()
 }
 
-/** The reads and writes here hit a real disk, so give them real time to land. */
+/** The pane's reads and writes still on the disk. */
+const pendingIo = new Set<Promise<unknown>>()
+
+function io<T>(work: Promise<T>): Promise<T> {
+  const tracked: Promise<T> = work.finally(() => pendingIo.delete(tracked))
+  pendingIo.add(tracked)
+  return tracked
+}
+
+/**
+ * The reads and writes here hit a real disk: wait for the ones the pane started, however long they
+ * take, then give X6's time-sliced render a few turns. A repaint the test asserts on is waited for
+ * by state ({@link draws}).
+ */
 async function settle(): Promise<void> {
+  do {
+    await flushPromises()
+    await nextTick()
+    await Promise.allSettled([...pendingIo])
+  } while (pendingIo.size > 0)
   for (let i = 0; i < 6; i++) {
     await new Promise((r) => setTimeout(r, 15))
     await flushPromises()
     await nextTick()
   }
 }
+
+const draws = (root: Element, label: string): Promise<void> =>
+  waitFor(`the pane to draw ${label}`, () => !!root.textContent?.includes(label))
+
+enableAutoUnmount(afterEach)
 
 function mountPane() {
   return mount(DiagramPane, {
@@ -166,10 +190,10 @@ beforeEach(async () => {
   const api = {
     canvasRead: async (p: string) => {
       readCalls++
-      return readCanvasFile(p)
+      return io(readCanvasFile(p))
     },
     // The pane's Save: the real `canvas:write` handler body — the pane's own write.
-    canvasWrite: (p: string, doc: unknown) => writeCanvasFile(p, doc, { selfWrite: true }),
+    canvasWrite: (p: string, doc: unknown) => io(writeCanvasFile(p, doc, { selfWrite: true })),
     canvasWatchStart: async (p: string) => {
       addCanvasRef(p)
     },
@@ -216,11 +240,10 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     await watcherSees()
 
     expect(readCalls).toBeGreaterThan(readsBefore)
-    expect(w.element.textContent).toContain('Cache')
+    await draws(w.element, 'Cache')
     expect(dirtyDot(w.element)).toBe(false)
     expect(staleBanner(w.element)).toBe(false)
     expect(w.find('[data-testid="diagram-zoom"]').text()).toBe(zoomBefore)
-    w.unmount()
   })
 
   it('AC-2 — a pane with unsaved edits raises the stale banner and keeps the operator’s work', async () => {
@@ -236,9 +259,8 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     expect(staleBanner(w.element)).toBe(true)
     expect(dirtyDot(w.element)).toBe(true)
     expect(readCalls).toBe(readsBefore) // no silent reload over unsaved work
-    expect(w.element.textContent).toContain('Mine')
+    await draws(w.element, 'Mine')
     expect(w.element.textContent).not.toContain('Cache')
-    w.unmount()
   })
 
   it('AC-3 — agent write to a clean pane, then the operator edits and Saves: the file keeps the agent’s change', async () => {
@@ -253,7 +275,6 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
 
     expect(dirtyDot(w.element)).toBe(false)
     expect(await fileLabels()).toEqual(['Cache', 'Main', 'Mine', 'Renderer'])
-    w.unmount()
   })
 
   it('AC-3 — the same holds for an edge the agent adds and for a label it changes', async () => {
@@ -276,7 +297,6 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     if (!after.ok) throw new Error('canvas unreadable')
     expect(after.doc.edges.map((e) => e.label)).toEqual(['IPC'])
     expect(after.doc.nodes.map((n) => n.label).sort()).toEqual(['Main process', 'Mine', 'Renderer'])
-    w.unmount()
   })
 
   it('AC-4 — the pane’s own Save neither reloads the pane nor raises the stale banner', async () => {
@@ -291,7 +311,6 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     expect(readCalls).toBe(readsBefore)
     expect(staleBanner(w.element)).toBe(false)
     expect(dirtyDot(w.element)).toBe(false)
-    w.unmount()
   })
 
   it('AC-4 — and it swallows only its own Save: the next external change still arrives', async () => {
@@ -306,8 +325,7 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     await watcherSees()
 
     expect(readCalls).toBeGreaterThan(readsBefore)
-    expect(w.element.textContent).toContain('Cache')
-    w.unmount()
+    await draws(w.element, 'Cache')
   })
 
   it('AC-5 — an agent write that lands inside the Save’s settle window still reaches the pane', async () => {
@@ -325,9 +343,8 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     await watcherSees() // ONE merged event for both writes
 
     expect(readCalls).toBeGreaterThan(readsBefore)
-    expect(w.element.textContent).toContain('Cache')
+    await draws(w.element, 'Cache')
     expect(dirtyDot(w.element)).toBe(false)
-    w.unmount()
   })
 
   it('AC-5 — pinned: a Save that lands after an agent write the pane has not heard yet wins', async () => {
@@ -350,6 +367,5 @@ describe('BUG-202 — an agent write to an open canvas pane', () => {
     expect(readCalls).toBe(readsBefore)
     expect(staleBanner(w.element)).toBe(false)
     expect(dirtyDot(w.element)).toBe(false)
-    w.unmount()
   })
 })

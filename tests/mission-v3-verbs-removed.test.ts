@@ -86,6 +86,7 @@ import {
   resetUnreadableMissionFiles
 } from '../src/main/missions/store'
 import { realTmpdir } from './helpers/tmp'
+import { flushLinkCache } from '../src/main/mission-link-cache'
 
 const ROOT = path.resolve(__dirname, '..')
 const FIXTURES = path.join(__dirname, 'fixtures', 'missions-v4-compat')
@@ -168,6 +169,9 @@ function tree(dir: string): Record<string, string> {
   const out: Record<string, string> = {}
   const walk = (sub: string): void => {
     for (const e of readdirSync(path.join(dir, sub), { withFileTypes: true })) {
+      // Every MCP call is audited, and the audit ring persists on its own debounce: not a byte a
+      // read verb wrote itself.
+      if (e.name === 'mcp-audit.json') continue
       const rel = path.join(sub, e.name)
       const abs = path.join(dir, rel)
       if (e.isDirectory()) {
@@ -296,6 +300,8 @@ describe('AC-90 — a v3 record still opens after the removal', () => {
     const root = await fakeRepo()
     await seedV3(root)
     const before = tree(root)
+    // The link cache writes on a timer: an earlier test's write must land before this listing.
+    await flushLinkCache()
     const userDataBefore = tree(h.userDataDir)
 
     const got = await ok('mission_get', { folder: root, missionId: MISSION, sessionId: LEADER })
@@ -308,6 +314,8 @@ describe('AC-90 — a v3 record still opens after the removal', () => {
 
     expect(tree(root)).toEqual(before)
     expect(existsSync(path.join(root, '.harnu', 'missions-v4'))).toBe(false)
+    // Anything these reads left pending would be written here.
+    await flushLinkCache()
     expect(tree(h.userDataDir)).toEqual(userDataBefore)
   })
 
