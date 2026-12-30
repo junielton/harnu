@@ -1128,7 +1128,7 @@
       "save": "Salvar backup…",
       "restore": "Restaurar de um backup…",
       "clear": "Limpar histórico…",
-      "clearBlocked": "Não dá para limpar enquanto faltarem páginas: o histórico tem a única cópia.",
+      "clearBlocked": "Não dá para limpar enquanto faltar página ou texto: o histórico tem a única cópia.",
       "saving": "Salvando o backup…",
       "restoring": "Restaurando do backup…",
       "clearing": "Limpando o histórico…",

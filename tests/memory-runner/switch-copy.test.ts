@@ -342,7 +342,7 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.backup.restore': 'Restore from backup…',
     'memoryPane.backup.clear': 'Clear history…',
     'memoryPane.backup.clearBlocked':
-      "You can't clear it while pages are missing: history has the only copy.",
+      "You can't clear it while pages are missing or cut short: history has the only copy of their text.",
     'memoryPane.backup.saving': 'Saving backup…',
     'memoryPane.backup.restoring': 'Restoring from backup…',
     'memoryPane.backup.clearing': 'Clearing history…',
