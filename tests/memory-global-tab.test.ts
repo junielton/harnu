@@ -328,6 +328,29 @@ describe('a held key answers once', () => {
 })
 
 describe('what an answer says in its row', () => {
+  it.each(['en', 'pt-BR'] as const)(
+    'an end date refuses Accept in words of its own, with the way out (%s)',
+    async (locale) => {
+      i18n.global.locale.value = locale
+      listed.pending = [pending('p-aaaaaaaa')]
+      api.memoryGlobalAccept = vi.fn(async () => ({
+        ok: false,
+        error: 'PROMOTE_NOT_PROMOTABLE',
+        detail: 'refused'
+      }))
+      await open()
+      await act('p-aaaaaaaa', 'accept')
+
+      const said = rowOf('p-aaaaaaaa').find('[role="alert"]').text()
+      expect(said).toContain(
+        locale === 'en' ? 'Take the date off and accept again' : 'Tire a data e aceite de novo'
+      )
+      expect(said).toContain(locale === 'en' ? 'keep the rule in this project' : 'neste projeto')
+      expect(said).not.toContain(i18n.global.t('memoryPane.global.refused.FAILED'))
+      expect(rowOf('p-aaaaaaaa').exists()).toBe(true)
+    }
+  )
+
   const refused = async (): Promise<unknown> => ({
     ok: false,
     error: 'PROMOTE_PRIVACY',
