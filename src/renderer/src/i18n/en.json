@@ -810,29 +810,29 @@
       "ready": "{count} session to import, from {from}. | {count} sessions to import, from {from} to {to}.",
       "local": "Nothing is sent now. Consolidation, if on, may send recent ones later.",
       "gone": "{count} ran in a folder that was removed. | {count} ran in folders that were removed.",
-      "beforeOn": "{count} ran before digests were turned back on, including any from while they were off.",
+      "beforeOn": "{count} ran before summaries were turned back on, including any from while they were off.",
       "run": "Import",
       "cancel": "Cancel",
       "writing": "Writing {done} of {total}…",
-      "writingStarted": "Writing digests for {total} session… | Writing digests for {total} sessions…",
+      "writingStarted": "Writing summaries for {total} session… | Writing summaries for {total} sessions…",
       "stop": "Stop",
-      "written": "{count} digest written. | {count} digests written.",
+      "written": "{count} summary written. | {count} summaries written.",
       "failed": "{count} failed.",
       "leftOut": "Left out: {list}.",
       "skip": {
-        "has-digest": "{count} already digested",
+        "has-digest": "{count} already summarized",
         "running": "{count} running or active in the last 5 minutes",
         "unchecked": "{count} git could not check",
         "too-short": "{count} too short",
-        "off": "{count} with digests off",
-        "busy": "{count} being digested now"
+        "off": "{count} with summaries off",
+        "busy": "{count} being summarized now"
       },
       "stopped": {
         "operator": "Stopped. What was written stays.",
-        "off": "Stopped: session digests were turned off."
+        "off": "Stopped: session summaries were turned off."
       },
       "nothing": "Nothing to import.",
-      "off": "Session digests are off for this folder.",
+      "off": "Session summaries are off for this folder.",
       "turnOn": "Turn on",
       "error": {
         "unsafe-root": "This folder keeps no project memory.",
