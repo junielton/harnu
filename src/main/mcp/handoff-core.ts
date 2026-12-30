@@ -783,6 +783,12 @@ const ROW_CLOSES = /\]\]\)(?: · expires=\d{4}-\d{2}-\d{2})?\r?$/
 const rowEntry = (row: string): string | undefined =>
   ROW_CLOSES.test(row) ? /^- (e-[0-9a-f]{8}) · /.exec(row)?.[1] : undefined
 
+const MARKED_ROW =
+  /^(- e-[0-9a-f]{8} · .*\]\]\)(?: · expires=\d{4}-\d{2}-\d{2})?) \(check: [^()]*\)(\r?)$/gm
+
+/** `text` without the marks at the ends of its decision rows: a mark is never stored. */
+export const unmarkDecisionRows = (text: string): string => text.replace(MARKED_ROW, '$1$2')
+
 /** Whether a handoff page holds a line a flag could be marked on. */
 export const hasDecisionRows = (page: string): boolean => page.split('\n').some(rowEntry)
 
