@@ -617,6 +617,30 @@ export function pageText(kept: KeptPage): string {
   return written(kept, 0, kept.textEnd)
 }
 
+/** A word written with capitals: `at` among the query's words, `of` its parts as sought words. */
+interface Split {
+  at: number
+  of: number[]
+  /** The same parts, each once. */
+  distinct: number[]
+  /** `back[i]`: how many of the first parts still stand in a row when the one after `i` does not. */
+  back: Int32Array
+}
+
+/**
+ * The parts readied to be found in a row in one pass (Knuth-Morris-Pratt), so a query of many
+ * repeated parts costs what a page holds of them, not that times their number.
+ */
+function inARow(at: number, of: number[]): Split {
+  const back = new Int32Array(of.length)
+  for (let i = 1, run = 0; i < of.length; i++) {
+    while (run && of[i] !== of[run]) run = back[run - 1]
+    if (of[i] === of[run]) run++
+    back[i] = run
+  }
+  return { at, of, distinct: [...new Set(of)], back }
+}
+
 /** The last line (from 0) whose first place is at or before `place`. */
 function lineAmong(lineFirst: readonly number[], place: number): number {
   let from = 0
@@ -711,12 +735,20 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const { keys, shown, parts, wholes } = queryWords(query, asking)
   /** The words looked for: those of the query, then the other parts of its capitalized ones. */
   const sought = [...new Set([...keys, ...parts.flatMap((of) => of ?? [])])]
+  const soughtAt = new Map(sought.map((word, i) => [word, i]))
   const bytes = sought.map(soughtAs)
   // A word of a live page is collected only when a sought word starts as it does.
   const starts = new Set(sought.map((word) => word.charCodeAt(0)))
   // The words written with capitals, which a line also holds by their parts in a row.
   const split = parts.flatMap((of, at) =>
-    of ? [{ at, of: of.map((part) => sought.indexOf(part)) }] : []
+    of
+      ? [
+          inARow(
+            at,
+            of.map((part) => soughtAt.get(part)!)
+          )
+        ]
+      : []
   )
   const substring = substringMatcher(query)
   const needle = query.trim().toLowerCase()
@@ -724,6 +756,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   // No line holds a line break, and half a pair or a replacement mark is not looked up by bytes.
   const needleAs = /\n/.test(needle) ? 'never' : /[\p{Cs}\uFFFD]/u.test(needle) ? 'text' : 'bytes'
   const wholeBytes = wholes.map((whole) => Buffer.from(whole))
+  const joinable = wholes.map((whole) => ONLY_JOINED.test(whole))
   const scans: Scan[] = []
   /** Which words each of those pages holds. */
   const heldBy = new Map<string, number>()
@@ -733,6 +766,51 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   let totalLength = 0
   /** The words each line holds, for the page or title at hand: all zero between two. */
   let masks = new Int32Array(256)
+
+  /**
+   * Parts in a row on one line. Once a line, however often they stand there, and not again when it
+   * also writes the word joined.
+   */
+  const holdInARow = (
+    { at, of, distinct, back }: Split,
+    values: (word: number) => number[],
+    lineAtPlace: (place: number) => number,
+    count: number[]
+  ): void => {
+    /** The part that stands at each place. */
+    const standing = new Map<number, number>()
+    for (const word of distinct) {
+      const before = standing.size
+      for (const value of values(word)) if (!(value & 1)) standing.set(value >> 1, word)
+      // A part the page lacks: no row holds them all.
+      if (standing.size === before) return
+    }
+    let run = 0
+    let last = -2
+    for (const place of Int32Array.from(standing.keys()).sort()) {
+      if (place !== last + 1) run = 0
+      last = place
+      const word = standing.get(place)!
+      while (run && of[run] !== word) run = back[run - 1]
+      if (of[run] === word) run++
+      if (run < of.length) continue
+      run = back[run - 1]
+      const line = lineAtPlace(place)
+      if (lineAtPlace(place - of.length + 1) !== line || masks[line] & (1 << at)) continue
+      count[at]++
+      masks[line] |= 1 << at
+    }
+  }
+
+  /** Whether a text can hold something of the query: a word, all the parts of one, or a whole. */
+  const mayHold = (lower: string): boolean => {
+    const holds = (text: string): boolean => lower.includes(text)
+    return (
+      keys.some(holds) ||
+      split.some(({ distinct }) => distinct.every((word) => holds(sought[word]))) ||
+      wholes.some(holds)
+    )
+  }
 
   /**
    * Count the words of the query into `count`, and give each line that holds some its mask.
@@ -751,21 +829,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
         masks[lineAtPlace(value >> 1)] |= 1 << at
       }
     }
-    // Parts in a row on one line. Once a line, however often they stand there, and not again when
-    // it also writes the word joined.
-    for (const { at, of } of split) {
-      const places = of.map(
-        (word) => new Set(values(word).flatMap((value) => (value & 1 ? [] : [value >> 1])))
-      )
-      for (const end of places[places.length - 1]) {
-        const start = end - of.length + 1
-        if (start < 0 || !places.every((set, i) => set.has(start + i))) continue
-        const line = lineAtPlace(end)
-        if (lineAtPlace(start) !== line || masks[line] & (1 << at)) continue
-        count[at]++
-        masks[line] |= 1 << at
-      }
-    }
+    for (const each of split) holdInARow(each, values, lineAtPlace, count)
     const lines = new Map<number, number>()
     for (let i = 0; i < lineCount; i++) {
       if (!masks[i]) continue
@@ -796,7 +860,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     wholes.forEach((whole, at) => {
       // Folding can give an identifier a sign that joins nothing, and a mark can start a part of
       // one: then the page is folded again.
-      if (!ONLY_JOINED.test(whole)) {
+      if (!joinable[at]) {
         count[keys.length + at] = countWhole(fold(pageText(kept)).toLowerCase(), whole)
         return
       }
@@ -833,8 +897,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       source: file.content
     }
     // A page that holds no word of the query, even inside a longer one, is not cut into words.
-    const holds = (text: string): boolean => lower.includes(text)
-    if (sought.some(holds) || wholes.some(holds)) {
+    if (mayHold(lower)) {
       const { words, lineFirst } = wordsOf(cased, lower, starts)
       scan.lines = tally(
         (word) => words.get(sought[word]) ?? [],
@@ -883,9 +946,8 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     const inTitle = new Array<number>(df.length).fill(0)
     const cased = fold(title)
     const lower = cased.toLowerCase()
-    const holds = (text: string): boolean => lower.includes(text)
     // Most titles hold nothing of the query, and every hit page weighs one.
-    if (sought.some(holds) || wholes.some(holds)) {
+    if (mayHold(lower)) {
       const { words, lineFirst } = wordsOf(cased, lower, starts)
       tally(
         (word) => words.get(sought[word]) ?? [],
