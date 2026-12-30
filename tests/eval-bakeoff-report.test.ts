@@ -156,10 +156,17 @@ function addSentinelProblem(root: string, id: string): void {
   writeFileSync(hidden, read(hidden).replaceAll("test('A-", `test('${SENTINEL} A-`))
 }
 
+/** What `tests/setup/isolate-machine.ts` sets so no `git` reads the machine's config. */
+const GIT_ISOLATION = new Set(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM'])
+
 function baseEnv(root: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
   for (const k of Object.keys(env)) {
-    if (k.startsWith('HARNU_BAKEOFF_') || k.startsWith('GIT_') || k.startsWith('FAKE_CLAUDE_')) {
+    if (
+      k.startsWith('HARNU_BAKEOFF_') ||
+      (k.startsWith('GIT_') && !GIT_ISOLATION.has(k)) ||
+      k.startsWith('FAKE_CLAUDE_')
+    ) {
       delete env[k]
     }
   }
