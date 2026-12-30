@@ -688,6 +688,26 @@ describe('the default turned off', () => {
     expect(holds('narwhal')).toEqual(NONE)
   })
 
+  it('keeps no command run in another folder that is not turned on', async () => {
+    const on = makeRepo('api-gateway')
+    const other = makeRepo('portal')
+    const plain = join(tmp, 'scratch')
+    mkdirSync(plain)
+    await setSessionDigests(on, true)
+    session(on, 'ibex')
+    session(on, 'walrus', { cwd: other })
+    session(on, 'narwhal', { cwd: plain })
+    // Its own worktree kept beside it is its own.
+    session(on, 'okapi', { cwd: addWorktree(on, 'card-ten', true) })
+    await newIndex().refresh()
+    await setCaptureByDefault(false)
+    await newIndex().eraseRefused()
+    expect(holds('ibex')).toEqual(ALL)
+    expect(holds('okapi')).toEqual(ALL)
+    expect(kept(logDir())).not.toContain('walrus printed')
+    expect(kept(logDir())).not.toContain('narwhal printed')
+  })
+
   // Turned on after one session was refused and before the file is written.
   it('writes no refusal it was given before the folder was turned on', async () => {
     const late = makeRepo('portal')
