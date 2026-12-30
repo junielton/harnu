@@ -112,22 +112,25 @@ async function inBudget<T>(work: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
+/** The conversation each spawn's process has on screen, as its own starts report it. */
+const onScreen = new Map<string, string>()
+
 /**
  * What the hooks of a `SessionStart` say about the session's life (`session-records.ts`). `hookSid`
  * is the session the spawn was for: a new id after `/clear` (or a fork made inside the pane) carries
- * it on. A terminal's own start (`global`) is the operator's; no other start names an origin, which
- * the spawn has stored already.
+ * it on, with the origin of the conversation on screen. A terminal's own start (`global`) is the
+ * operator's; no other start names an origin, which the spawn has stored already.
  */
 function noteStart(body: Record<string, unknown>, tag: string, hookSid: string | undefined): void {
   const id = typeof body.session_id === 'string' ? body.session_id : ''
   if (!isSafeSessionId(id)) return
-  const continues =
-    hookSid !== undefined &&
-    isBareSessionUuid(hookSid) &&
-    id !== hookSid &&
-    (body.source === 'clear' || body.source === 'fork')
-  if (continues) void noteSessionContinued(id, hookSid, tag === 'inject' ? 'yours' : 'spawned')
-  else if (tag !== 'global') void noteRecordedStart(id)
+  const pane = hookSid !== undefined && isBareSessionUuid(hookSid) ? hookSid : undefined
+  const from = pane === undefined ? undefined : (onScreen.get(pane) ?? pane)
+  if (pane !== undefined) onScreen.set(pane, id)
+  const moved = body.source === 'clear' || body.source === 'fork'
+  if (pane !== undefined && moved && id !== pane && id !== from)
+    void noteSessionContinued(id, pane, tag === 'inject' ? 'yours' : 'spawned', from)
+  else if (tag !== 'global') void noteRecordedStart(id, body.source === 'resume')
   else if (body.source === 'startup' || body.source === 'clear')
     void noteSessionStarted(id, 'yours')
   // A conversation that already existed: unknown stays unknown once records were lost.
