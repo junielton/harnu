@@ -216,16 +216,29 @@ describe('pty:create — a session Harnu spawns for a step holds the scoped verb
     expect(argv.join('\n')).not.toContain('scp_')
   })
 
-  it('the credential is for one spawn: the next agent-controlled spawn in the folder gets nothing', async () => {
+  // Memory chapter 6, S-2: a `create_session` child with no step is a `reader` (two memory reads).
+  it('the credential is for one spawn: the next agent-controlled spawn in the folder is a reader', async () => {
     await pendingFor(STEP)
     await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
-    const next = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
-    expect(next).not.toContain('--mcp-config')
+    seen.length = 0
+    await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+    expect(seen.map((s) => s.role)).toEqual(['reader'])
+    expect(seen[0]).not.toHaveProperty('stepId')
   })
 
-  it('an agent-controlled spawn with no step stays withheld, as before', async () => {
+  it('an agent-controlled spawn with no step holds the two memory reads and no step verb', async () => {
     const argv = await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
-    expect(argv).not.toContain('--mcp-config')
+    expect(argv[argv.indexOf('--allowedTools') + 1]).toBe(
+      'mcp__harnu__memory_read,mcp__harnu__memory_query'
+    )
+    expect(argv).not.toContain(MCP_CONFIG)
+  })
+
+  it('a step session is granted the memory reads', async () => {
+    seen.length = 0
+    await pendingFor(STEP)
+    await spawnArgv({ agentControlled: true, spawnedBy: 'agent' })
+    expect(seen[0]).toMatchObject({ role: 'worker', memory: true })
   })
 
   it('a read-only companion never takes a credential, even when one is waiting in its folder', async () => {
