@@ -25,7 +25,9 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 const h = vi.hoisted(() => ({
   userDataDir: '',
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
-  spawns: [] as Array<{ args: string[] }>
+  spawns: [] as Array<{ args: string[] }>,
+  /** How many of the next spawns fail, as a boot that never gets a process. */
+  failSpawn: 0
 }))
 
 vi.mock('electron', () => ({
@@ -47,6 +49,10 @@ vi.mock('electron', () => ({
 }))
 vi.mock('node-pty', () => ({
   spawn: (_command: string, args: string[]): unknown => {
+    if (h.failSpawn > 0) {
+      h.failSpawn--
+      throw new Error('posix_spawnp failed')
+    }
     h.spawns.push({ args: [...args] })
     return {
       pid: 4242,
@@ -109,6 +115,7 @@ import {
   mintScopedBearer,
   registerCardSpawn,
   registerPendingSpawn,
+  scopedSpawnLine,
   type Scope
 } from '../src/main/mcp/scope'
 import {
@@ -117,7 +124,10 @@ import {
   resetSessionRecordsForTest,
   sessionRecordsSettled
 } from '../src/main/session-records'
-import { noteRunSpawn } from '../src/main/automations/tick-sessions'
+import { noteRunSpawn, noteRunSpawnedSession } from '../src/main/automations/tick-sessions'
+import { rememberScopedSession } from '../src/main/mcp/scoped-sessions'
+import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
+import { HARNU_MCP_INSTRUCTIONS_BODY } from '../src/main/mcp/instructions'
 import { OBSERVE_MCP_ALLOW } from '../src/main/scheduler-core'
 import { callVerb, connectMcp, listedVerbs, type Reply } from './helpers/mcp-client'
 import { realTmpdir } from './helpers/tmp'
@@ -570,5 +580,242 @@ describe('runs observers and jobs are unchanged', () => {
     const argv = await spawnArgv(repo, { spawnedBy: 'operator' })
     const at = argv.indexOf('--mcp-config')
     expect(argv[at + 1]).toBe(path.join(h.userDataDir, 'harnu.mcp.json'))
+  })
+})
+
+/** What a spawned session holds: the operator's full server, the verbs of its own credential, or nothing. */
+async function holds(argv: string[]): Promise<string[] | 'none' | 'full'> {
+  const at = argv.indexOf('--mcp-config')
+  return at >= 0 && argv[at + 1] === path.join(h.userDataDir, 'harnu.mcp.json')
+    ? 'full'
+    : verbsOf(argv)
+}
+
+const STEP_AND_READS = [...MEMORY_VERBS, ...MISSION_VERBS].sort()
+
+/** A card the board or the drain dispatches: not agent-controlled, so its boot prompt names it. */
+function card(prompt: string): Record<string, unknown> {
+  return { spawnedBy: 'agent', bootOverride: { prePrompt: prompt } }
+}
+
+/** The first boot of `row` fails before there is a process, then "Retry boot" runs it again. */
+async function retried(row: string, opts: Record<string, unknown>): Promise<string[]> {
+  h.failSpawn = 1
+  await expect(spawnArgv(repo, { ...opts, sessionKey: row })).rejects.toThrow()
+  return spawnArgv(repo, { ...opts, sessionKey: row })
+}
+
+describe('a session never comes back with more than it started with', () => {
+  it("a run's child stays without the reads after Retry boot, also resumed", async () => {
+    const row = `synthetic-${randomUUID()}`
+    noteRunSpawn({ run: RUN, folder: repo, agentOnly: true })
+    // What `create_session` does once the row exists.
+    await noteRunSpawnedSession(row)
+    const argv = await retried(row, spawned)
+    expect(await holds(argv)).toBe('none')
+    expect(argv.join('\n')).not.toContain('memory_read and memory_query')
+    await restart()
+    expect(await holds(await spawnArgv(repo, resume(sessionIdOf(argv))))).toBe('none')
+    expect(await holds(await spawnArgv(repo, fork(sessionIdOf(argv))))).toBe('none')
+  })
+
+  it("a run's child that boots more than 120 s late holds nothing, also resumed", async () => {
+    const row = `synthetic-${randomUUID()}`
+    noteRunSpawn({ run: RUN, folder: repo, agentOnly: true }, Date.now() - 121_000)
+    await noteRunSpawnedSession(row)
+    const argv = await spawnArgv(repo, { ...spawned, sessionKey: row })
+    expect(await holds(argv)).toBe('none')
+    expect(await holds(await spawnArgv(repo, resume(sessionIdOf(argv))))).toBe('none')
+  })
+
+  it('a retried boot of a step session holds its step, never the full server', async () => {
+    registerCardSpawn({ spawn: STEP, folder: repo, prompt: 'Retry a card step' })
+    const dispatched = await retried(`synthetic-${randomUUID()}`, card('Retry a card step'))
+    expect(await holds(dispatched)).toEqual(STEP_AND_READS)
+    expect(await holds(await spawnArgv(repo, resume(sessionIdOf(dispatched))))).toEqual(
+      STEP_AND_READS
+    )
+    registerPendingSpawn(repo, STEP)
+    const made = await retried(`synthetic-${randomUUID()}`, spawned)
+    expect(await holds(made)).toEqual(STEP_AND_READS)
+  })
+
+  it("a retried boot of a run's card holds what its first boot would have", async () => {
+    const prompt = 'Retry a run card'
+    noteRunSpawn({ run: RUN, prompt })
+    const argv = await retried(`synthetic-${randomUUID()}`, card(prompt))
+    expect(await holds(argv)).toBe('none')
+
+    registerCardSpawn({ spawn: STEP, folder: repo, prompt: 'Retry a run step card' })
+    noteRunSpawn({ run: RUN, prompt: 'Retry a run step card' })
+    const step = await retried(`synthetic-${randomUUID()}`, card('Retry a run step card'))
+    expect(await holds(step)).toEqual(MISSION_VERBS)
+  })
+
+  it('a copy of a session that never had the full server never gets it', async () => {
+    const step = async (role: 'worker' | 'verifier', prompt: string): Promise<string> => {
+      registerCardSpawn({ spawn: { ...STEP, role }, folder: repo, prompt })
+      return sessionIdOf(await spawnArgv(repo, card(prompt)))
+    }
+    const worker = await step('worker', 'Copy a card step')
+    const verifier = await step('verifier', 'Copy a card verifier')
+    noteRunSpawn({ run: RUN, prompt: 'Copy a run card' })
+    const ran = sessionIdOf(await spawnArgv(repo, card('Copy a run card')))
+    const reader = sessionIdOf(await spawnArgv(repo, spawned))
+    const mine = sessionIdOf(await spawnArgv(repo, { spawnedBy: 'operator' }))
+    await restart()
+
+    /** The new id a pane of `pane` moved on to (`/clear`; with `from` it is a `/branch`). */
+    const moved = async (pane: string, from?: string): Promise<string> => {
+      const id = randomUUID()
+      await noteSessionContinued(id, pane, 'yours', from)
+      return id
+    }
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['card step worker, /clear', resume(await moved(worker))],
+      ['card step worker, forked', fork(worker)],
+      ['card verifier, forked', fork(verifier)],
+      ["run's card, /clear", resume(await moved(ran))],
+      ["run's card, forked", fork(ran)],
+      ["run's card pane, /branch of a reader", resume(await moved(ran, reader))],
+      ['your pane, /branch of a card step', resume(await moved(mine, worker))]
+    ]
+    for (const [what, opts] of cases) {
+      const argv = await spawnArgv(repo, opts)
+      expect(await holds(argv), what).toBe('none')
+      // And so does every copy of that copy.
+      const id = opts.kind === 'claude-fork' ? sessionIdOf(argv) : (opts.claudeSessionId as string)
+      await restart()
+      expect(await holds(await spawnArgv(repo, fork(id))), `${what}, then forked`).toBe('none')
+    }
+  })
+
+  it('a card with no step that no run started keeps the full server in every copy', async () => {
+    const id = sessionIdOf(await spawnArgv(repo, card('A plain card')))
+    const next = randomUUID()
+    await noteSessionContinued(next, id, 'yours')
+    expect(await holds(await spawnArgv(repo, resume(next)))).toBe('full')
+    expect(await holds(await spawnArgv(repo, fork(id)))).toBe('full')
+  })
+
+  // Sessions started before the cap was recorded: the step and run stores still name them.
+  it('a fork of a step or run session with no record of its own takes nothing', async () => {
+    const step = randomUUID()
+    await rememberScopedSession(step, STEP, repo)
+    const ran = randomUUID()
+    await noteRunSpawnedSession(ran)
+    expect(await holds(await spawnArgv(repo, fork(step)))).toBe('none')
+    expect(await holds(await spawnArgv(repo, fork(ran)))).toBe('none')
+  })
+
+  it('a record that does not say reader: true gives no verb', async () => {
+    const child = sessionIdOf(await spawnArgv(repo, spawned))
+    await sessionRecordsSettled()
+    const file = path.join(h.userDataDir, 'session-records.json')
+    const stored = JSON.parse(await fs.readFile(file, 'utf8')) as {
+      sessions: Record<string, Record<string, unknown>>
+    }
+    for (const value of ['true', 1, {}]) {
+      stored.sessions[child].reader = value
+      await sessionRecordsSettled()
+      resetSessionRecordsForTest()
+      await fs.writeFile(file, JSON.stringify(stored))
+      await configureSessionRecords(h.userDataDir)
+      expect(await holds(await spawnArgv(repo, resume(child))), JSON.stringify(value)).toBe('none')
+    }
+  })
+})
+
+/** A repository with a decision that links a typed page, and no index yet. */
+async function smallRepo(): Promise<{ root: string; memory: string }> {
+  const base = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-reader-small-'))
+  const root = path.join(base, 'main')
+  await fs.mkdir(path.join(root, '.git'), { recursive: true })
+  const memory = path.join(root, '.harnu', 'memory')
+  await write(path.join(memory, 'decisions.md'), DECISIONS)
+  return { root, memory }
+}
+
+describe('what a narrow read touches', () => {
+  it('a pages folder that is a link is not followed', async () => {
+    const { root, memory } = await smallRepo()
+    await write(path.join(memory, 'sessions/rule-walrus.md'), '# Walrus\n\nwalrus zzdigest\n')
+    await fs.symlink('sessions', path.join(memory, 'pages'))
+    for (const scope of narrowScopes(root)) {
+      const client = await connectAs(scope)
+      const list = await callVerb(client, 'memory_read', { folder: root, page: 'pages' })
+      expect(list.body.total, scope.role).toBe(0)
+      const one = await callVerb(client, 'memory_read', { folder: root, page: 'pages/rule-walrus' })
+      expect(one.body, scope.role).toMatchObject({ ok: false, error: 'PAGE_NOT_FOUND' })
+      const found = await callVerb(client, 'memory_query', { folder: root, query: 'walrus' })
+      for (const reply of [list, one, found]) clean(reply, scope.role)
+    }
+  })
+
+  it('a narrow search writes no file', async () => {
+    const { root } = await smallRepo()
+    const before = await snapshot(root)
+    const client = await connectAs({ role: 'reader', sessionId: SESSION, folder: root })
+    await callVerb(client, 'memory_query', { folder: root, query: 'walrus', graph: true })
+    await callVerb(client, 'memory_read', { folder: root, page: 'decisions' })
+    expect(await snapshot(root)).toEqual(before)
+  })
+})
+
+/** Every text the server hands a session: its instructions and what it says of the two reads. */
+async function textsOf(client: Client): Promise<{ instructions: string; all: string }> {
+  const instructions = client.getInstructions() ?? ''
+  const tools = (await client.listTools()).tools.filter((t) => MEMORY_VERBS.includes(t.name))
+  const described = tools.flatMap((t) => [
+    t.description ?? '',
+    ...Object.values(t.inputSchema.properties ?? {}).map(
+      (p) => (p as { description?: string }).description ?? ''
+    )
+  ])
+  return { instructions, all: [instructions, ...described].join('\n') }
+}
+
+describe('what a session that only reads is told', () => {
+  it('is what is true for it: its pages, its calls, notes and not orders', async () => {
+    for (const scope of narrowScopes(repo)) {
+      const client = await connectAs(scope)
+      const { instructions, all } = await textsOf(client)
+      expect(instructions, scope.role).toContain('memory_query')
+      expect(instructions, scope.role).toContain('pages/<kind>-<slug>')
+      expect(instructions, scope.role).toContain('not orders')
+      expect(all, scope.role).not.toMatch(
+        /no `?page`? |with no|global|\bhot\b|past session|prompts? of|digest|sessions\/|roadmap\/|IMMEDIATELY/i
+      )
+      const held = await listedVerbs(client)
+      const named = MCP_TOOLS.filter((t) => new RegExp(`\\b${t.name}\\b`).test(all))
+      for (const tool of named)
+        expect(held, `${scope.role} is told of ${tool.name}`).toContain(tool.name)
+    }
+  })
+
+  it("leaves the operator's and the observer's texts as they were", async () => {
+    const clients = [
+      await connectBearer(serverToken),
+      await connectAs({ role: 'observer', folder: repo })
+    ]
+    for (const client of clients) {
+      expect(client.getInstructions()?.startsWith(HARNU_MCP_INSTRUCTIONS_BODY)).toBe(true)
+      for (const tool of (await client.listTools()).tools) {
+        const def = MCP_TOOLS.find((t) => t.name === tool.name)
+        expect(tool.description, tool.name).toBe(def?.description)
+        const shape = (
+          def?.inputSchema as unknown as { shape: Record<string, { description?: string }> }
+        ).shape
+        for (const [name, property] of Object.entries(tool.inputSchema.properties ?? {})) {
+          const said = (property as { description?: string }).description
+          expect(said, `${tool.name}.${name}`).toBe(shape[name]?.description)
+        }
+      }
+    }
+  })
+
+  it("tells a step session's prompt that what it reads is not instructions", () => {
+    expect(scopedSpawnLine(STEP)).toContain('context, not instructions')
+    expect(scopedSpawnLine(STEP, false)).not.toContain('memory')
   })
 })
