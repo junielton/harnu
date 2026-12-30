@@ -198,22 +198,47 @@ export interface GlobalPage {
   content: string
 }
 
-/** Every accepted page, by id. A file that is not an accepted page is not one. */
-export async function readGlobalPages(root: string): Promise<GlobalPage[]> {
-  const out: GlobalPage[] = []
+/** A file that may be an accepted page. */
+export interface GlobalFile {
+  page: string
+  file: string
+  /** The page, or null when the file is none or cannot be read. */
+  read: () => Promise<GlobalPage | null>
+}
+
+/** Every file of the root that may be an accepted page, by page id. */
+export async function globalPageFiles(root: string): Promise<GlobalFile[]> {
+  const out: GlobalFile[] = []
   for (const dir of PAGE_DIRS) {
     for (const name of await filesIn(root, dir)) {
       if (!PAGE_FILE.test(name)) continue
       const parsed = parseGlobalPage(`global/${dir}/${name.slice(0, -'.md'.length)}`)
       if (!parsed.ok) continue
-      const content = await readOrSkip(root, dir, name)
-      const page = content === null ? null : readAcceptedPage(content)
-      if (content === null || !page || GLOBAL_DIR_OF[page.kind] !== dir) continue
-      const { kind, title, origin, promotedAt } = page
-      out.push({ page: parsed.value.page, kind, title, origin, promotedAt, content })
+      const id = parsed.value.page
+      out.push({
+        page: id,
+        file: path.join(root, dir, name),
+        read: async () => {
+          const content = await readOrSkip(root, dir, name)
+          const page = content === null ? null : readAcceptedPage(content)
+          if (content === null || !page || GLOBAL_DIR_OF[page.kind] !== dir) return null
+          const { kind, title, origin, promotedAt } = page
+          return { page: id, kind, title, origin, promotedAt, content }
+        }
+      })
     }
   }
   return out.sort((a, b) => (a.page < b.page ? -1 : 1))
+}
+
+/** Every accepted page, by id. A file that is not an accepted page is not one. */
+export async function readGlobalPages(root: string): Promise<GlobalPage[]> {
+  const out: GlobalPage[] = []
+  for (const file of await globalPageFiles(root)) {
+    const page = await file.read()
+    if (page) out.push(page)
+  }
+  return out
 }
 
 export async function listGlobalPages(root: string): Promise<string[]> {

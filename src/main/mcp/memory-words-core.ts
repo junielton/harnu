@@ -775,8 +775,11 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     { at, of, distinct, back }: Split,
     values: (word: number) => number[],
     lineAtPlace: (place: number) => number,
-    count: number[]
+    count: number[],
+    has: (word: number) => boolean
   ): void => {
+    // Seen before any place is read: many words share a part a page may hold thousands of times.
+    if (!distinct.every(has)) return
     /** The part that stands at each place. */
     const standing = new Map<number, number>()
     for (const word of distinct) {
@@ -820,7 +823,9 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     values: (word: number) => number[],
     lineAtPlace: (place: number) => number,
     lineCount: number,
-    count: number[]
+    count: number[],
+    /** Whether the page holds a sought word, for a cost below that of its places. */
+    has: (word: number) => boolean = (word) => values(word).length > 0
   ): Map<number, number> => {
     if (lineCount > masks.length) masks = new Int32Array(lineCount)
     for (let at = 0; at < keys.length; at++) {
@@ -829,7 +834,7 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
         masks[lineAtPlace(value >> 1)] |= 1 << at
       }
     }
-    for (const each of split) holdInARow(each, values, lineAtPlace, count)
+    for (const each of split) holdInARow(each, values, lineAtPlace, count, has)
     const lines = new Map<number, number>()
     for (let i = 0; i < lineCount; i++) {
       if (!masks[i]) continue
@@ -922,7 +927,8 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       (word) => valuesOf(kept, bytes[word]),
       (place) => lineOf(kept, place, 1),
       linesIn(kept),
-      scan.count
+      scan.count,
+      (word) => kept.data.indexOf(bytes[word], kept.joinedEnd) >= 0
     )
     countWholes(kept, scan.count)
     count(scan)

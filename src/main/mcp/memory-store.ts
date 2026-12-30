@@ -28,6 +28,7 @@ import {
   retractedIds,
   type AnnotatedMatch,
   type EntryMeta,
+  type ParsedEntry,
   type RecallHit,
   type RecallQuery
 } from './memory-entries'
@@ -90,8 +91,15 @@ import {
   type RankedPage,
   type PageScope
 } from './memory-rank-core'
-import { PAGES_PER_PAUSE, wordSearch } from './memory-words-core'
-import { readGlobalPages, type GlobalPage } from './memory-global-store'
+import { PAGES_PER_PAUSE, pageText, wordSearch } from './memory-words-core'
+import { globalPageFiles, readGlobalPages, type GlobalPage } from './memory-global-store'
+import {
+  dropStaleRoots,
+  keptPages,
+  type CachedPage,
+  type KeptPages,
+  type PageFile
+} from './memory-page-cache'
 import type { PromptAnswer } from './prompt-index-core'
 import {
   assembleIndex,
@@ -1128,21 +1136,18 @@ function refreshGlobalIndex(
   opts: { persist: boolean; full?: boolean }
 ): Promise<LinkIndexRefresh> {
   return serializeByKey(linkIndexLocks, path.resolve(root), () =>
-    updateLinkIndex(
-      {
-        root,
-        ids: async () => [...pages],
-        fileOf: (page) => path.join(root, `${page.slice('global/'.length)}.md`),
-        globalPages: pages,
-        fileMode: 0o600,
-        dirMode: 0o700
-      },
-      now,
-      opts.full ?? false,
-      opts.persist
-    )
+    updateLinkIndex(globalSource(root, pages), now, opts.full ?? false, opts.persist)
   )
 }
+
+const globalSource = (root: string, pages: readonly string[]): IndexSource => ({
+  root,
+  ids: async () => [...pages],
+  fileOf: (page) => path.join(root, `${page.slice('global/'.length)}.md`),
+  globalPages: pages,
+  fileMode: 0o600,
+  dirMode: 0o700
+})
 
 /**
  * Bring the link index up to the files: parse the pages that are new or whose time or size changed,
@@ -1173,7 +1178,11 @@ async function updateLinkIndex(
   from: IndexSource,
   now: number,
   full: boolean,
-  persist = true
+  persist = true,
+  /** The pages already read and parsed: none is looked at here. */
+  known?: ReadonlyMap<string, PageEntry>,
+  /** Told when the stored file is left holding exactly this index. */
+  onStored?: () => void
 ): Promise<LinkIndexRefresh> {
   const dir = path.join(from.root, '.index')
   const file = path.join(dir, 'links.json')
@@ -1183,11 +1192,11 @@ async function updateLinkIndex(
     full || !there?.isDirectory() ? null : await fs.readFile(file, 'utf8').catch(() => null)
   const stored = text === null ? null : parseLinkIndex(text)
 
-  const ids = await from.ids()
+  const ids = known ? [] : await from.ids()
   const globals = from.globalPages ?? [
     ...new Set(stored?.edges.map((e) => e.to).filter((to) => to.startsWith('global/')))
   ]
-  const entries = new Map<string, PageEntry>()
+  const entries = new Map<string, PageEntry>(known)
   let parsed = 0
   for (let i = 0; i < ids.length; i += LINK_READ_BATCH) {
     await Promise.all(
@@ -1197,9 +1206,9 @@ async function updateLinkIndex(
           // `lstat`: a link is not a page of the graph, and what it points to is never read.
           const stat = await fs.lstat(source)
           if (!stat.isFile()) return
-          const known = stored && Object.hasOwn(stored.pages, page) ? stored.pages[page] : null
-          if (known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
-            entries.set(page, known)
+          const last = stored && Object.hasOwn(stored.pages, page) ? stored.pages[page] : null
+          if (last && last.mtimeMs === stat.mtimeMs && last.size === stat.size) {
+            entries.set(page, last)
             return
           }
           const content = await fs.readFile(source, 'utf8')
@@ -1222,6 +1231,7 @@ async function updateLinkIndex(
   const index = assembleIndex(entries, stored?.builtAt ?? builtAt, globals)
   if (stored && renderLinkIndex(index) === text) {
     if (persist) await ignoreItself(dir, from.fileMode).catch(warnLinkIndex)
+    onStored?.()
     return { index, rebuilt, parsed }
   }
   index.builtAt = builtAt
@@ -1254,6 +1264,45 @@ async function writeLinkIndex(
   // Written before the file it hides.
   await ignoreItself(dir, modes.fileMode)
   await atomicWriteFile(file, text, modes.fileMode)
+}
+
+/**
+ * The link index of pages kept in memory: built again only when a page changed, and the file looked
+ * at again only when somebody else wrote it.
+ */
+function keptLinkIndex(from: IndexSource, kept: KeptPages, persist: boolean): Promise<LinkIndex> {
+  return serializeByKey(linkIndexLocks, path.resolve(from.root), async () => {
+    const dir = path.join(from.root, '.index')
+    const seen = await fs.lstat(path.join(dir, 'links.json')).then(
+      (s) => `${s.ino} ${s.size} ${s.mtimeMs} ${s.ctimeMs}`,
+      () => ''
+    )
+    const held = kept.memo.links
+    const globals = from.globalPages?.join('\n')
+    if (
+      held &&
+      held.version === kept.version &&
+      held.globals === globals &&
+      // A caller that writes nothing needs the file only for the global pages it names.
+      (held.seen === seen || (!persist && globals !== undefined))
+    ) {
+      if (persist && (await fs.lstat(dir).catch(() => null))?.isDirectory()) {
+        await ignoreItself(dir, from.fileMode).catch(warnLinkIndex)
+      }
+      return held.index
+    }
+    const graph = kept.pages.filter((p) => p.regular && isGraphPage(p.page))
+    const known = new Map(graph.map((p) => [p.page, p.entry]))
+    const memo: NonNullable<KeptPages['memo']['links']> = {
+      index: undefined!,
+      version: kept.version,
+      globals
+    }
+    const onStored = (): void => void (memo.seen = seen)
+    const { index } = await updateLinkIndex(from, Date.now(), false, persist, known, onStored)
+    kept.memo.links = Object.assign(memo, { index })
+    return index
+  })
 }
 
 // ---- The graph read (memory U4) ---------------------------------------------
@@ -1453,22 +1502,23 @@ export interface MemoryQueryOptions {
   scope?: 'repo' | 'global' | 'all'
   /** The global memory; without it only the repository is searched. */
   globalRoot?: string
+  /** The folder that asks, so that its memory is dropped once it is blocked. */
+  folder?: string
+  /** Whether a folder is blocked for agents. */
+  denied?: (folder: string) => boolean
 }
 
 /** The refreshed index, or null when it failed or took too long: a search never fails on it. */
 async function indexForQuery(
-  refreshing: Promise<LinkIndexRefresh>,
+  building: Promise<LinkIndex>,
   budgetMs: number
 ): Promise<LinkIndex | null> {
   let timer: NodeJS.Timeout | undefined
   // A refresh still running after the budget goes on, and serves the next search.
-  const refresh = refreshing.then(
-    (res) => res.index,
-    (err) => {
-      warnLinkIndex(err)
-      return null
-    }
-  )
+  const refresh = building.catch((err) => {
+    warnLinkIndex(err)
+    return null
+  })
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), budgetMs)
   })
@@ -1476,6 +1526,31 @@ async function indexForQuery(
     return await Promise.race([refresh, late])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/** A repository's pages, in the order a query reads them. */
+async function repoPageFiles(memoryDir: string): Promise<PageFile[]> {
+  return (await listPagesInReadOrder(memoryDir)).map((page) => {
+    const file = path.join(memoryDir, `${page}.md`)
+    return { page, file, read: () => readMaybe(file) }
+  })
+}
+
+/** The global pages under `root`, kept; none when the global memory cannot be read. */
+async function keptGlobalPages(root: string | undefined, asker?: string): Promise<KeptPages> {
+  const none: KeptPages = { pages: [], version: 0, memo: {} }
+  if (!root) return none
+  try {
+    const files = (await globalPageFiles(root)).map(({ page, file, read }) => ({
+      page,
+      file,
+      read: async () => (await read())?.content ?? null
+    }))
+    return await keptPages(root, files, asker)
+  } catch (err) {
+    console.warn('[memory] the global memory was not read:', (err as Error).message)
+    return none
   }
 }
 
@@ -1490,64 +1565,56 @@ export async function queryMemory(
   const scope = opts.scope ?? 'all'
   const persist = opts.persist ?? true
   const budget = opts.indexBudgetMs ?? INDEX_BUDGET_MS
-  const global = await globalPagesOf(opts.globalRoot)
-  const globalIds = global.map((p) => p.page)
+  dropStaleRoots([memoryDir, opts.globalRoot], opts.denied)
+  // The pages as they are now: the answer is made of these, whoever writes meanwhile.
+  const global = await keptGlobalPages(opts.globalRoot, opts.folder)
+  const globalIds = global.pages.map((p) => p.page)
   const known = opts.globalRoot ? { globalPages: globalIds } : {}
-  const [repoIndex, globalIndex] = await Promise.all([
+  const repo =
     scope === 'global'
       ? null
-      : indexForQuery(refreshLinkIndex(memoryDir, Date.now(), { persist, ...known }), budget),
-    scope === 'repo' || !opts.globalRoot || global.length === 0
+      : await keptPages(memoryDir, await repoPageFiles(memoryDir), opts.folder)
+  const [repoIndex, globalIndex] = await Promise.all([
+    repo
+      ? indexForQuery(
+          keptLinkIndex(repoSource(memoryDir, known.globalPages), repo, persist),
+          budget
+        )
+      : null,
+    scope === 'repo' || !opts.globalRoot || globalIds.length === 0
       ? null
       : indexForQuery(
-          refreshGlobalIndex(opts.globalRoot, globalIds, Date.now(), { persist }),
+          keptLinkIndex(globalSource(opts.globalRoot, globalIds), global, persist),
           budget
         )
   ])
   const index =
     repoIndex && globalIndex ? joinIndexes(repoIndex, globalIndex) : (repoIndex ?? globalIndex)
   // With no global page to search, there is nothing to link: an empty index, not a failed one.
-  const linkless = scope === 'global' && global.length === 0
-  const files = [
-    ...(scope === 'global' ? [] : await readAllMemoryFiles(memoryDir)),
-    ...(scope === 'repo' ? [] : global.map(({ page, content }) => ({ page, content })))
-  ]
+  const linkless = scope === 'global' && globalIds.length === 0
+  const pages = [...(repo?.pages ?? []), ...(scope === 'repo' ? [] : global.pages)]
 
   const search = wordSearch(query)
-  const searched = new Map<string, string>()
-  // The pages that can hold an entry, so only those are parsed for one.
-  const withEntries: MemoryFile[] = []
-  for (let i = 0; i < files.length; i++) {
+  const searched = new Map<string, CachedPage>()
+  // The entries of the pages that can hold one.
+  const entries = new Map<string, ParsedEntry[]>()
+  for (let i = 0; i < pages.length; i++) {
     if (i && i % PAGES_PER_PAUSE === 0) await turn()
-    const file = files[i]
-    if (file.page.startsWith('pages/') || file.content.includes('> entry:')) {
-      withEntries.push(file)
+    const page = pages[i]
+    if (page.entries) {
+      entries.set(page.page, page.entries)
       // A retracted page is out of search (it can still be read by name); the chain is still
       // resolved over every entry.
-      if (entriesOf(file).some((e) => e.retracted)) continue
+      if (page.entries.some((e) => e.retracted)) continue
     }
-    searched.set(file.page, file.content)
-    search.read(file)
+    searched.set(page.page, page)
+    if (page.kept) search.readKept(page.page, page.kept, page.entry)
+    else search.read({ page: page.page, content: page.content! })
   }
 
-  // A page written since the refresh is not in the index yet, whatever its name.
-  const entries = new Map<string, Pick<PageEntry, 'kind' | 'title' | 'headings'>>()
-  const entryOf = (
-    page: string,
-    content: string
-  ): Pick<PageEntry, 'kind' | 'title' | 'headings'> => {
-    let entry = entries.get(page)
-    if (!entry) {
-      entry =
-        index && Object.hasOwn(index.pages, page)
-          ? index.pages[page]
-          : parsePage({ page, content, mtimeMs: 0, size: 0 })
-      entries.set(page, entry)
-    }
-    return entry
-  }
+  const entryOf = (page: string): PageEntry => searched.get(page)!.entry
   const hits: PageHits[] = (await search.found(entryOf, turn)).map((found) => {
-    const { kind, title } = entryOf(found.page, searched.get(found.page)!)
+    const { kind, title } = entryOf(found.page)
     // The hit is the target, so no page is quoted here: a spread of it would quote every one.
     return Object.assign(found, { kind, title })
   })
@@ -1555,7 +1622,12 @@ export async function queryMemory(
   const ranked = rankMemoryQuery({
     hits,
     index,
-    contentOf: (page) => searched.get(page),
+    // Only a page a link added is shown from its content.
+    contentOf: (page) => {
+      const found = searched.get(page)
+      return found?.kept ? pageText(found.kept) : found?.content
+    },
+    searched: (page) => searched.has(page),
     graph,
     limit: opts.limit,
     missingOf: search.missingOf
@@ -1565,7 +1637,11 @@ export async function queryMemory(
     pages: ranked.pages,
     // Campaign ch.6: a hit inside a superseded decision names the entry that replaced it. The
     // annotation keeps every other field of a match.
-    matches: annotateSuperseded(withEntries, ranked.matches) as QueryMatch[],
+    matches: annotateSuperseded(
+      [...entries.keys()].map((page) => ({ page, content: '' })),
+      ranked.matches,
+      (file) => entries.get(file.page)!
+    ) as QueryMatch[],
     truncated: ranked.truncated,
     ...(await asked)
   }

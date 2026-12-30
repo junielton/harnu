@@ -709,6 +709,8 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
     persist,
     scope,
     globalRoot: globalRoot(),
+    folder: checkout,
+    denied,
     // Prompts belong to one repository, so a search of the global memory alone has none.
     ...(prompts === false || scope === 'global'
       ? {}

@@ -167,10 +167,13 @@ export function entriesOf(file: MemoryFile): ParsedEntry[] {
 }
 
 /** The ids of the retracted pages among `files`: a `superseded_by` naming one no longer holds. */
-export function retractedIds(files: readonly MemoryFile[]): Set<string> {
+export function retractedIds(
+  files: readonly MemoryFile[],
+  read: (file: MemoryFile) => readonly ParsedEntry[] = entriesOf
+): Set<string> {
   const out = new Set<string>()
   for (const f of files) {
-    for (const e of entriesOf(f)) if (e.retracted) out.add(e.meta.id)
+    for (const e of read(f)) if (e.retracted) out.add(e.meta.id)
   }
   return out
 }
@@ -212,16 +215,18 @@ export interface AnnotatedMatch extends MemoryMatch {
  */
 export function annotateSuperseded(
   files: readonly MemoryFile[],
-  matches: readonly MemoryMatch[]
+  matches: readonly MemoryMatch[],
+  /** The entries of a file, for a caller that already parsed them. */
+  read: (file: MemoryFile) => readonly ParsedEntry[] = entriesOf
 ): AnnotatedMatch[] {
-  const byPage = new Map<string, ParsedEntry[]>()
+  const byPage = new Map<string, readonly ParsedEntry[]>()
   const byId = new Map<string, { page: string; entry: ParsedEntry }>()
   for (const f of files) {
-    const entries = entriesOf(f)
+    const entries = read(f)
     byPage.set(f.page, entries)
     for (const entry of entries) byId.set(entry.meta.id, { page: f.page, entry })
   }
-  const retracted = retractedIds(files)
+  const retracted = retractedIds(files, read)
   return matches.map((match) => {
     const inside = byPage
       .get(match.page)

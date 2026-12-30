@@ -25,6 +25,7 @@ import {
   type PromptSession
 } from '../src/main/mcp/prompt-index'
 import { queryMemory } from '../src/main/mcp/memory-store'
+import { configurePageCache } from '../src/main/mcp/memory-page-cache'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { PROMPT_MAX_CHARS } from '../src/main/mcp/prompt-index-core'
@@ -1040,6 +1041,8 @@ describe('AC-P7 — the rest of the answer keeps its bytes', () => {
   it('leaves no timer behind once the prompts answered', async () => {
     const memory = path.join(tmp, 'memory')
     await fs.cp(path.join(bench, 'memory'), memory, { recursive: true })
+    // S-3: the page cache's idle release is a timer of its own, not the prompts'.
+    configurePageCache({ idleMs: Infinity })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       await queryMemory(memory, 'sticky', { prompts: async () => ({}) })
