@@ -1,17 +1,23 @@
 /**
  * The I/O of the prompt index: one file per repository under Harnu's own settings folder (never
- * under `.harnu/`, which can be committed), built from the transcripts and nothing else, so
- * deleting it costs a rebuild. One build runs at a time, in short pieces; a query answers from the
- * file that is there and asks for a build when it looks old.
+ * under `.harnu/`, which can be committed), built from the transcripts. One build runs at a time,
+ * in short pieces; a query answers from the file that is there and asks for a build when it looks
+ * old.
+ *
+ * A record outlives its transcript, and is then the only copy of what a person typed: only Forget,
+ * the digest switch and the 200 prompts a session may hold remove it. A file that cannot be read is
+ * never written over, and one that does not parse is set aside. Another Harnu may write the same
+ * files, so a file is replaced only under its lock and only if it is still the one that was read.
  *
  * The digest switch decides whose prompts exist, and it is asked again for every answer. No
  * Electron here: what only the app knows comes in as {@link PromptIndexDeps}.
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
+import { withLockFile } from '../gc/repo-lock-shell'
 import { probeGitIdentity } from '../git-probe'
 import { atomicWriteFile } from './atomic-write'
 import { digestTargetAllowed, type DigestRefusal, type DigestSource } from './digest-core'
@@ -19,8 +25,11 @@ import { readTranscriptLines } from './digest-io'
 import { resolveMemoryCheckout } from './memory-core'
 import {
   ANSWER_PROMPTS_MAX,
+  endRead,
   foldPromptLines,
+  lineField,
   parseIndex,
+  PROMPT_INDEX_SCHEMA,
   quotePrompt,
   searchPrompts,
   serializeIndex,
@@ -67,6 +76,16 @@ export interface PromptIndex {
   /** Bring up to date the repository `folder` belongs to. */
   refreshFolder(folder: string): Promise<void>
   search(checkout: string, query: string, opts?: PromptSearchOptions): Promise<PromptAnswer>
+  /**
+   * How many sessions of this repository are answered only from what was kept of them. Rejects
+   * when the index or the switch cannot be read.
+   */
+  keptSessions(checkout: string): Promise<number>
+  /**
+   * Erases what is kept of this repository's transcripts that are gone, and resolves with how many
+   * sessions that was. Rejects when nothing could be written; it is then as it was.
+   */
+  forget(checkout: string): Promise<number>
   /** Resolves once no build is waiting or running. */
   settled(): Promise<void>
   /** Ends the build in progress without writing, and takes no other. */
@@ -80,10 +99,20 @@ const PLACE_TTL_MS = 10 * 60_000
 /** Bytes at each end of what was read that tell a grown file from a rewritten one. */
 const MARK_BYTES = 4_096
 const EVERY = '*'
-const INDEX_FILE = /^[0-9a-f]{24}\.jsonl$/
+/** A file of one repository: its index, a temporary copy, one set aside, or its lock. */
+const OWN_FILE = /^\.?([0-9a-f]{24})\./
+const LOCK_FILE = /\.lock(\.reclaim)?$/
+/** How often a build starts again because another writer got there first. */
+const WRITE_TRIES = 3
+/** A lock is held for one read and one write; an older one was left by a process that died. */
+const LOCK_STALE_MS = 60_000
+const LOCK_WAIT_MS = 15_000
 
-const fileName = (checkout: string): string =>
-  `${createHash('sha256').update(checkout).digest('hex').slice(0, 24)}.jsonl`
+const hashOf = (checkout: string): string =>
+  createHash('sha256').update(checkout).digest('hex').slice(0, 24)
+const keptName = (checkout: string): string => `${hashOf(checkout)}.kept.jsonl`
+/** Schema 5 and before. Its own name since, so a Harnu that old cannot write over what is kept. */
+const legacyName = (checkout: string): string => `${hashOf(checkout)}.jsonl`
 
 const inBotHome = (folder: string): boolean =>
   (folder + sep).includes(`${sep}.harnu${sep}bots${sep}`)
@@ -93,13 +122,22 @@ const statOrNull = (
 ): Promise<{ size: number; mtimeMs: number; birthtimeMs: number } | null> =>
   fs.stat(path).catch(() => null)
 
-async function readOrNull(path: string): Promise<string | null> {
+/** Null only for a file that is not there: one that cannot be read must not be written over. */
+async function readIfThere(path: string): Promise<string | null> {
   try {
     return await fs.readFile(path, 'utf8')
-  } catch {
-    return null
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
   }
 }
+
+/** Not there at all: a path that cannot be looked at may well be. */
+const gone = (path: string): Promise<boolean> =>
+  fs.stat(path).then(
+    () => false,
+    (err: NodeJS.ErrnoException) => err.code === 'ENOENT' || err.code === 'ENOTDIR'
+  )
 
 /** The first and last bytes before `offset`, hashed. */
 async function markOf(path: string, offset: number): Promise<string> {
@@ -127,6 +165,19 @@ interface Repo {
   unplaced: Set<string>
 }
 
+const noSessions = (): Repo => ({ sessions: new Map(), unplaced: new Set() })
+
+/** What a repository's files hold. */
+interface Disk {
+  /** The index and the file of an older schema, as they were read. */
+  texts: (string | null)[]
+  records: Map<string, IndexedSession>
+  /** Which of the two do not parse. */
+  broken: string[]
+  /** A newer Harnu wrote one: nothing here may replace it. */
+  newer: boolean
+}
+
 /** What a repository's index was last built from. */
 interface Looked {
   at: number
@@ -146,6 +197,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   let answersOf = ''
   /** A build that could not finish, and when: a search asks for no other until this is old. */
   const failed = new Map<string, number>()
+  /** The switch every kept file was last looked at under; null until the first build. */
+  let visited: string | null = null
   let closed = false
 
   /** The switch's answer, remembered until the switch changes: asking can cost a git process. */
@@ -226,7 +279,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const repos = new Map<string, Repo>()
     const repo = (checkout: string): Repo => {
       let out = repos.get(checkout)
-      if (!out) repos.set(checkout, (out = { sessions: new Map(), unplaced: new Set() }))
+      if (!out) repos.set(checkout, (out = noSessions()))
       return out
     }
     if (only) repo(only)
@@ -250,9 +303,12 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   ): Promise<IndexedSession | null> {
     const { sessionId, transcriptPath: path, folder } = session
     if ((await refusal(folder, checkout, null)) === 'off') return null
+    /** The record as it is, the only copy left, unless the switch refuses it. */
+    const kept = async (): Promise<IndexedSession | null> =>
+      old?.prompts.length && !(await refusalOf(old.folder, checkout, old.lastAt)) ? old : null
     // Taken before the read: what is written meanwhile shows as a change next time.
     const stat = await statOrNull(path)
-    if (!stat) return null
+    if (!stat) return kept()
     const { size, mtimeMs, birthtimeMs: born } = stat
     const about = { sessionId, path, folder, size, mtimeMs, born }
     const refusedRecord = (lastAt: string | null): IndexedSession => ({
@@ -276,78 +332,261 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       stat.size > same.size &&
       (await markOf(path, same.offset)) === same.mark
     const read: SessionRead = grown
-      ? { prompts: [...same.prompts], firstAt: same.firstAt, lastAt: same.lastAt }
+      ? {
+          prompts: [...same.prompts],
+          firstAt: same.firstAt,
+          lastAt: same.lastAt,
+          ...(same.keyOpen !== undefined ? { keyOpen: same.keyOpen } : {})
+        }
       : { prompts: [], firstAt: null, lastAt: null }
     const offset = await readTranscriptLines(path, grown ? same.offset : 0, (lines) => {
       foldPromptLines(lines, read)
     })
-    if (offset === null) return same ?? null
+    if (offset === null) return kept()
+    endRead(read)
     if (await refusalOf(folder, checkout, read.lastAt)) return refusedRecord(read.lastAt)
     return { ...about, offset, mark: await markOf(path, offset), ...read }
   }
 
-  async function buildRepository(checkout: string, repo: Repo): Promise<void> {
-    const file = join(deps.dir(), fileName(checkout))
-    if (!digestTargetAllowed(checkout, homedir())) return fs.rm(file, { force: true })
-    const stamp = await deps.switchStamp()
-    const raw = await readOrNull(file)
-    const old = new Map(
-      ((raw === null ? null : await parseIndex(raw, checkout, pause)) ?? []).map((s) => [
-        s.sessionId,
-        s
-      ])
-    )
-    const dirs = new Map<string, number>()
-    for (const { transcriptPath } of repo.sessions.values()) {
-      const dir = dirname(transcriptPath)
-      if (!dirs.has(dir)) dirs.set(dir, (await statOrNull(dir))?.mtimeMs ?? 0)
-    }
-    const next: IndexedSession[] = []
-    for (const session of repo.sessions.values()) {
-      await pause()
-      if (closed) return
-      const record = await lookAt(session, old.get(session.sessionId), checkout)
-      if (record) next.push(record)
-    }
-    for (const id of repo.unplaced) {
-      const kept = old.get(id)
-      if (kept && !repo.sessions.has(id)) next.push(kept)
-    }
-    const text = await serializeIndex(checkout, next, pause)
-    if (closed) return
-    if (text !== raw) {
-      await fs.mkdir(deps.dir(), { recursive: true, mode: 0o700 })
-      await atomicWriteFile(file, text, 0o600)
-    }
-    looked.set(checkout, { at: now(), stamp, dirs })
-    failed.delete(checkout)
-  }
-
-  /** The files of repositories with no session left, and what an interrupted write left behind. */
-  async function sweepFiles(repos: ReadonlyMap<string, Repo>): Promise<void> {
-    const kept = new Set([...repos.keys()].map(fileName))
-    for (const name of await fs.readdir(deps.dir()).catch((): string[] => [])) {
-      if ((INDEX_FILE.test(name) && !kept.has(name)) || name.endsWith('.tmp')) {
-        await fs.rm(join(deps.dir(), name), { force: true })
+  /** Both files of a repository; the newer format wins where both hold a session. */
+  async function load(checkout: string): Promise<Disk> {
+    const disk: Disk = { texts: [], records: new Map(), broken: [], newer: false }
+    for (const name of [keptName(checkout), legacyName(checkout)]) {
+      const raw = await readIfThere(join(deps.dir(), name))
+      disk.texts.push(raw)
+      if (raw === null) continue
+      const parsed = await parseIndex(raw, checkout, pause)
+      if (!parsed) disk.broken.push(name)
+      else if (parsed.schema > PROMPT_INDEX_SCHEMA) disk.newer = true
+      else {
+        for (const s of parsed.sessions) {
+          if (!disk.records.has(s.sessionId)) disk.records.set(s.sessionId, s)
+        }
       }
     }
+    return disk
+  }
+
+  /** Runs `work` while no other writer, of this or of another Harnu, touches that repository. */
+  async function locked<T>(hash: string, work: () => Promise<T>): Promise<T> {
+    await fs.mkdir(deps.dir(), { recursive: true, mode: 0o700 })
+    const lock = join(deps.dir(), `${hash}.lock`)
+    const until = Date.now() + LOCK_WAIT_MS
+    for (;;) {
+      const held = await withLockFile(lock, work, { staleMs: LOCK_STALE_MS })
+      if (held.ok) return held.value
+      if (held.reason === 'unavailable') throw new Error(held.message)
+      if (Date.now() > until) throw new Error('another Harnu is writing the index')
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+  }
+
+  /**
+   * Brings one repository's index up to date. `complete` says that `repo` lists every session the
+   * repository has; `unlisted`, that the file is only here for what was kept.
+   */
+  async function buildRepository(
+    checkout: string,
+    repo: Repo,
+    complete: boolean,
+    unlisted = false
+  ): Promise<void> {
+    if (!digestTargetAllowed(checkout, homedir())) return
+    const file = join(deps.dir(), keptName(checkout))
+    for (let tries = 0; tries < WRITE_TRIES; tries++) {
+      const stamp = await deps.switchStamp()
+      const disk = await load(checkout)
+      if (disk.newer) throw new Error('written by a newer Harnu')
+      const dirs = new Map<string, number>()
+      for (const { transcriptPath } of repo.sessions.values()) {
+        const dir = dirname(transcriptPath)
+        if (!dirs.has(dir)) dirs.set(dir, (await statOrNull(dir))?.mtimeMs ?? 0)
+      }
+      const wanted = new Map(repo.sessions)
+      for (const { sessionId, path, folder } of disk.records.values()) {
+        if (wanted.has(sessionId) || repo.unplaced.has(sessionId)) continue
+        // Listed nowhere here, yet folder and transcript are both there: it is another
+        // repository's now. With either one gone, this record may be all that is left.
+        if (complete && !(await gone(path)) && !(await gone(folder))) continue
+        wanted.set(sessionId, { sessionId, transcriptPath: path, folder })
+      }
+      const next: IndexedSession[] = []
+      for (const session of wanted.values()) {
+        await pause()
+        if (closed) return
+        const record = await lookAt(session, disk.records.get(session.sessionId), checkout)
+        if (record) next.push(record)
+      }
+      for (const id of repo.unplaced) {
+        const old = disk.records.get(id)
+        if (!old || repo.sessions.has(id)) continue
+        if (!(await refusalOf(old.folder, checkout, old.lastAt))) next.push(old)
+      }
+      const text = await serializeIndex(checkout, next, pause)
+      if (closed) return
+      const written = await locked(hashOf(checkout), async () => {
+        const names = [keptName(checkout), legacyName(checkout)]
+        for (const [i, name] of names.entries()) {
+          if ((await readIfThere(join(deps.dir(), name))) !== disk.texts[i]) return false
+        }
+        for (const name of disk.broken) {
+          const path = join(deps.dir(), name)
+          await fs.rename(path, `${path}.${randomUUID()}.aside`)
+        }
+        if (unlisted && !next.length) await fs.rm(file, { force: true })
+        else if (disk.broken.length || text !== disk.texts[0]) {
+          await atomicWriteFile(file, text, 0o600)
+        }
+        await fs.rm(join(deps.dir(), legacyName(checkout)), { force: true })
+        return true
+      })
+      if (!written) continue
+      looked.set(checkout, { at: now(), stamp, dirs })
+      failed.delete(checkout)
+      return
+    }
+    throw new Error('the index keeps changing')
+  }
+
+  async function filesOf(hash: string): Promise<string[]> {
+    const names = await fs.readdir(deps.dir()).catch((): string[] => [])
+    return names.filter((name) => OWN_FILE.exec(name)?.[1] === hash && !LOCK_FILE.test(name))
+  }
+
+  /** The repository a hash stands for, as its own files say. */
+  async function checkoutOfFiles(hash: string): Promise<string | null> {
+    for (const name of await filesOf(hash)) {
+      const head = (await readIfThere(join(deps.dir(), name)))?.split('\n', 1)[0]
+      const checkout = head ? lineField(head, 'checkout') : null
+      if (checkout && hashOf(checkout) === hash) return checkout
+    }
+    return null
+  }
+
+  /** Takes out of a file that is not an index what the switch refuses, line by line. */
+  async function scrub(name: string, checkout: string | null): Promise<void> {
+    const file = join(deps.dir(), name)
+    const raw = await readIfThere(file)
+    if (raw === null) return
+    const left: string[] = []
+    let rows = 0
+    let refused = false
+    for (const line of raw.split('\n').filter(Boolean)) {
+      const folder = lineField(line, 'folder')
+      if (folder === null) {
+        // What cannot be placed goes with whatever is refused; the head line stays.
+        if (lineField(line, 'checkout') !== null) left.push(line)
+      } else if (await refusalOf(folder, checkout ?? folder, lineField(line, 'lastAt'))) {
+        refused = true
+      } else {
+        left.push(line)
+        rows++
+      }
+    }
+    if (!refused) return
+    if (!rows) await fs.rm(file, { force: true })
+    else await atomicWriteFile(file, `${left.join('\n')}\n`, 0o600)
+  }
+
+  /** What is left beside an index: copies a crash left, files set aside, a newer Harnu's own. */
+  async function tidy(hash: string, checkout: string | null): Promise<void> {
+    await locked(hash, async () => {
+      for (const name of await filesOf(hash)) {
+        const path = join(deps.dir(), name)
+        // Written only under this lock: one found here was left behind.
+        if (name.endsWith('.tmp')) await fs.rm(path, { force: true })
+        else if (name.endsWith('.aside') || !checkout) await scrub(name, checkout)
+        else {
+          const head = (await readIfThere(path))?.split('\n', 1)[0] ?? ''
+          if (Number(/"schema":(\d+)/.exec(head)?.[1]) > PROMPT_INDEX_SCHEMA) {
+            await scrub(name, checkout)
+          }
+        }
+      }
+    })
   }
 
   async function build(key: string): Promise<void> {
     const only = key === EVERY ? null : key
     const listed = await deps.sessions()
     const repos = await byRepository(listed, only)
-    for (const [checkout, repo] of repos) {
-      if (closed) return
+    // An empty list is more likely a scan that failed than a machine with no session.
+    const complete = listed.length > 0
+    let whole = true
+    const attempt = async (checkout: string, work: () => Promise<void>): Promise<void> => {
       try {
-        await buildRepository(checkout, repo)
+        await work()
       } catch (err) {
+        whole = false
         failed.set(checkout, now())
         console.warn('[prompt-index] not built', (err as Error).message)
       }
     }
-    // An empty list is more likely a scan that failed than a machine with no session.
-    if (!only && listed.length && !closed) await sweepFiles(repos)
+    const built = new Set<string>()
+    for (const [checkout, repo] of repos) {
+      if (closed) return
+      built.add(hashOf(checkout))
+      await attempt(checkout, () => buildRepository(checkout, repo, complete))
+    }
+
+    // A repository that lists no session is looked at only here: by every pass of all of them, and
+    // by the first build after the start and after the switch changes.
+    const stamp = await deps.switchStamp()
+    if (only && stamp === visited) return
+    const names = await fs.readdir(deps.dir()).catch((): string[] => [])
+    const hashes = names.flatMap((name) => OWN_FILE.exec(name)?.[1] ?? [])
+    for (const hash of new Set(hashes)) {
+      if (closed) return
+      await attempt(hash, async () => {
+        const checkout = await checkoutOfFiles(hash)
+        if (checkout && !built.has(hash)) {
+          await attempt(checkout, () =>
+            buildRepository(checkout, noSessions(), !only && complete, true)
+          )
+        }
+        await tidy(hash, checkout)
+      })
+    }
+    if (whole) visited = stamp
+  }
+
+  /** Every record of this repository that only the index still holds, and the switch allows. */
+  async function keptSessions(checkout: string): Promise<number> {
+    if (!digestTargetAllowed(checkout, homedir())) return 0
+    await refusal(checkout, checkout, null)
+    const disk = await load(checkout)
+    if (disk.newer) throw new Error('written by a newer Harnu')
+    let count = 0
+    for (const s of disk.records.values()) {
+      if (!s.prompts.length || !(await gone(s.path))) continue
+      if (!(await refusalOf(s.folder, checkout, s.lastAt))) count++
+    }
+    return count
+  }
+
+  async function erase(checkout: string): Promise<number> {
+    if (closed) throw new Error('the index is closed')
+    if (!digestTargetAllowed(checkout, homedir())) return 0
+    return locked(hashOf(checkout), async () => {
+      const disk = await load(checkout)
+      if (disk.newer) throw new Error('written by a newer Harnu')
+      const left: IndexedSession[] = []
+      let count = 0
+      for (const s of disk.records.values()) {
+        if (!(await gone(s.path))) left.push(s)
+        else if (s.prompts.length) count++
+      }
+      if (disk.texts.some((text) => text !== null)) {
+        const text = await serializeIndex(checkout, left, pause)
+        await atomicWriteFile(join(deps.dir(), keptName(checkout)), text, 0o600)
+        await fs.rm(join(deps.dir(), legacyName(checkout)), { force: true })
+      }
+      // A copy left by a crash or set aside may hold the same text.
+      for (const name of await filesOf(hashOf(checkout))) {
+        if (/\.(tmp|aside)$/.test(name)) await fs.rm(join(deps.dir(), name), { force: true })
+      }
+      return count
+    })
   }
 
   // ---- One build at a time -------------------------------------------------------
@@ -380,6 +619,16 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     return run
   }
 
+  /** In the builds' own line, so that none of them writes back what was just erased. */
+  function forget(checkout: string): Promise<number> {
+    const run = tail.then(() => erase(checkout))
+    tail = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
   // ---- Search ------------------------------------------------------------------
 
   /** Whether something shows that the index no longer says what the transcripts say. */
@@ -391,8 +640,9 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (((await statOrNull(dir))?.mtimeMs ?? 0) !== mtimeMs) return true
     }
     for (const s of sessions) {
+      // A transcript that is gone says nothing new: what was kept of it is all there is.
       const stat = await statOrNull(s.path)
-      if (!stat || stat.size !== s.size || stat.mtimeMs !== s.mtimeMs) return true
+      if (stat && (stat.size !== s.size || stat.mtimeMs !== s.mtimeMs)) return true
     }
     return false
   }
@@ -405,8 +655,9 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     if (!digestTargetAllowed(checkout, homedir())) return {}
     // The switch first: unreadable, nothing is answered.
     await refusal(checkout, checkout, null)
-    const raw = await readOrNull(join(deps.dir(), fileName(checkout)))
-    const sessions = raw === null ? null : await parseIndex(raw, checkout, pause)
+    const raw = await readIfThere(join(deps.dir(), keptName(checkout))).catch(() => null)
+    const parsed = raw === null ? null : await parseIndex(raw, checkout, pause)
+    const sessions = parsed?.schema === PROMPT_INDEX_SCHEMA ? parsed.sessions : null
     // On a disk that takes no write, each search would read every transcript again for nothing.
     const failing = now() - (failed.get(checkout) ?? -Infinity) < OLD_AFTER_MS
     const ask = mayBuild && !failing
@@ -426,18 +677,18 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const answered = new Set<string>()
     for (const holders of await searchPrompts(allowed, query, pause)) {
       if (prompts.length === ANSWER_PROMPTS_MAX) break
+      // The oldest whose transcript is still there, which can be resumed; else the oldest.
+      let best = holders[0]
       for (const found of holders) {
-        // A transcript that is gone is not answered; the next holder of the same text is.
-        if (!(await statOrNull(found.session.path))) {
-          old = true
-          continue
+        if (await statOrNull(found.session.path)) {
+          best = found
+          break
         }
-        // Its session may be in the answer already, with a better text.
-        if (!answered.has(found.session.sessionId)) {
-          answered.add(found.session.sessionId)
-          prompts.push(quotePrompt(found, query))
-        }
-        break
+      }
+      // Its session may be in the answer already, with a better text.
+      if (!answered.has(best.session.sessionId)) {
+        answered.add(best.session.sessionId)
+        prompts.push(quotePrompt(best, query))
       }
     }
     if (old && ask) void refresh(checkout)
@@ -450,6 +701,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   }
 
   return {
+    keptSessions,
+    forget,
     refresh: (checkout) => refresh(checkout),
     async refreshFolder(folder) {
       const probe = await probeGitIdentity(folder)
@@ -481,6 +734,16 @@ let live: PromptIndex | null = null
 
 export function setPromptIndex(index: PromptIndex | null): void {
   live = index
+}
+
+/** {@link PromptIndex.keptSessions} of the app's index; none where no index was set up. */
+export function keptPromptSessions(checkout: string): Promise<number> {
+  return live ? live.keptSessions(checkout) : Promise.resolve(0)
+}
+
+/** {@link PromptIndex.forget} of the app's index; rejects where nothing can be erased. */
+export function forgetKeptPrompts(checkout: string): Promise<number> {
+  return live ? live.forget(checkout) : Promise.reject(new Error('there is no prompt index'))
 }
 
 /** What `memory_query` adds for this repository; nothing where no index was set up. */
