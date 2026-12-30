@@ -21,11 +21,16 @@ it never changes or removes a decision.
 - **Expired:** its end date has passed. A date that cannot be read is flagged too, because such a
   decision never ends.
 - **Code gone:** a file or folder the decision watches was deleted or renamed in the project's git
-  history. A path that is only missing from your disk, or that exists on another branch only, is not
-  flagged. Without git this is not checked.
+  history. The flag names the path and the day of that change. Only a watch with a `/` in it is
+  checked (`src/theme.ts`, `docs/`): a bare file name such as `design.md` never is. A path that is
+  only missing from your disk, or that exists on another branch only, is not flagged. Without git, or
+  while git does not answer, this is not checked.
 - **Clash:** two decisions may disagree: one says it contradicts the other, both record the same
   numbered decision (`D-3`) of one spec, or they watch the same thing and their first lines use
-  mostly the same words.
+  mostly the same words. Lines that name different things (`BUG-12` and `BUG-13`, "chapter 2" and
+  "chapter 3") are not compared.
+
+A decision shows at most five flags of one kind; the fifth says how many more there are.
 
 A flag is a reason to look, not a verdict. Fix one by recording a decision that replaces the old one.
 Flags you dismiss are kept in `checks-dismissed.json` in the memory folder.
