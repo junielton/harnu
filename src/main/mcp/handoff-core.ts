@@ -561,6 +561,8 @@ export interface BootBlockInput {
   newer?: NewerHandoff
   /** The local day of the start (`YYYY-MM-DD`): a decision row that ended before it is left out. */
   today: string
+  /** The kinds each flagged entry is marked with ({@link checkMarks}). */
+  checks?: ReadonlyMap<string, string>
   session?: NewerSession
   /** Given only after a compaction. */
   prompts?: SessionPrompts
@@ -761,6 +763,51 @@ export function dropEndedDecisions(page: string, today: string): string {
     .join('')
 }
 
+// ---- Flags (memory chapter 6, S-9) -------------------------------------------
+
+/** What a decision line is marked with, by entry id: the kinds of its flags, such as `clash`. */
+export function checkMarks(
+  flags: readonly { entryId: string; kind: string }[]
+): Map<string, string> {
+  const kinds = new Map<string, Set<string>>()
+  for (const { entryId, kind } of flags) {
+    let of = kinds.get(entryId)
+    if (!of) kinds.set(entryId, (of = new Set()))
+    of.add(kind)
+  }
+  return new Map([...kinds].map(([id, of]) => [id, [...of].join(', ')]))
+}
+
+/** A derived decision row, read by its two ends as {@link dropEndedDecisions} reads it. */
+const ROW_CLOSES = /\]\]\)(?: · expires=\d{4}-\d{2}-\d{2})?\r?$/
+const rowEntry = (row: string): string | undefined =>
+  ROW_CLOSES.test(row) ? /^- (e-[0-9a-f]{8}) · /.exec(row)?.[1] : undefined
+
+/** Whether a handoff page holds a line a flag could be marked on. */
+export const hasDecisionRows = (page: string): boolean => page.split('\n').some(rowEntry)
+
+/**
+ * `page` with ` (check: <kinds>)` at the end of each flagged decision row, while it stays within
+ * `room`: a mark that does not fit is left out, and nothing is cut to make room for it. The page on
+ * disk is never marked, since a flag can be dismissed or stop holding.
+ */
+export function markDecisionRows(
+  page: string,
+  checks: ReadonlyMap<string, string>,
+  room: number
+): string {
+  let left = room - page.length
+  const rows = page.split('\n').map((row) => {
+    const kinds = checks.get(rowEntry(row) ?? '')
+    if (!kinds) return row
+    const mark = ` (check: ${kinds})`
+    if (mark.length > left) return row
+    left -= mark.length
+    return row.replace(/\r?$/, (end) => mark + end)
+  })
+  return rows.join('\n')
+}
+
 /**
  * The `additionalContext` of a `SessionStart`: header lines that are Harnu's own words and
  * metadata, then the page body inside a fence its text cannot close. Empty when the page holds
@@ -805,5 +852,7 @@ export function renderBootBlock(input: BootBlockInput): string {
   const prompts = input.prompts ? promptsBlock(input.prompts) : ''
   const after = prompts ? `\n${prompts}` : ''
   const room = BOOT_BLOCK_MAX_CHARS - open.length - close.length - after.length - 2
-  return `${open}\n${cutBody(text, room)}\n${close}${after}`
+  // Marked after the cut, so a mark never moves it.
+  const given = markDecisionRows(cutBody(text, room), input.checks ?? new Map(), room)
+  return `${open}\n${given}\n${close}${after}`
 }
