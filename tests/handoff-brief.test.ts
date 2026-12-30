@@ -38,7 +38,11 @@ vi.mock('../src/main/mcp/memory-store', async (importOriginal) => {
 })
 
 /** Makes the git calls that have one of these words never answer. */
-const git$ = vi.hoisted(() => ({ silent: [] as string[] }))
+const git$ = vi.hoisted(() => ({
+  silent: [] as string[],
+  /** The child of a `git ls-files` that writes names and never ends. */
+  endless: null as { kill: () => boolean; killed: boolean } | null
+}))
 vi.mock('../src/main/spawn-runner', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/main/spawn-runner')>()
   const { EventEmitter } = await import('node:events')
@@ -49,10 +53,18 @@ vi.mock('../src/main/spawn-runner', async (importOriginal) => {
     ...actual,
     runFile: (...args: Parameters<typeof actual.runFile>) =>
       silent(args[0], args[1]) ? new Promise<never>(() => {}) : actual.runFile(...args),
-    spawnChild: (...args: Parameters<typeof actual.spawnChild>) =>
-      silent(args[0], args[1])
-        ? Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => true })
+    spawnChild: (...args: Parameters<typeof actual.spawnChild>) => {
+      const stdout = new PassThrough()
+      if (git$.endless && args[1].includes('ls-files')) {
+        const child = git$.endless
+        for (let i = 0; i < 30; i++)
+          stdout.write(Array.from({ length: 1_000 }, (_, j) => `n${i}-${j}\0`).join(''))
+        return Object.assign(new EventEmitter(), { stdout, kill: child.kill })
+      }
+      return silent(args[0], args[1])
+        ? Object.assign(new EventEmitter(), { stdout, kill: () => true })
         : actual.spawnChild(...args)
+    }
   }
 })
 
@@ -156,6 +168,7 @@ const titles = (text: string): string[] =>
 beforeEach(async () => {
   broken.with = null
   git$.silent = []
+  git$.endless = null
   tmp = mkRealTmp('brief-')
   dirs.push(tmp)
   userData.dir = join(tmp, 'userData')
@@ -676,6 +689,18 @@ describe('a large change set', () => {
         entryMatches([watch], { paths, topics: [] }) ? 1 : 0
       )
   })
+
+  it('stops git at 20,000 names', async () => {
+    const child = {
+      killed: false,
+      kill: () => (child.killed = true)
+    }
+    git$.endless = child
+    // Nothing ends this git but the count: the deadline is far past the test's own ceiling.
+    const names = await changedFiles(repo, 'main', Date.now() + 600_000)
+    expect(names).toHaveLength(20_000)
+    expect(child.killed).toBe(true)
+  }, 20_000)
 
   it('is read up to 20,000 names', async () => {
     mkdirSync(join(repo, 'many'))
