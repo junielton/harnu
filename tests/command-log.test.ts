@@ -341,6 +341,16 @@ describe('one masked line per Bash call', () => {
     expect(await onDisk()).not.toContain(TOKEN.slice(4, 12))
   })
 
+  it('keeps nothing of the end of an output that was cut short', async () => {
+    const stdout = `beginning\n${filler(3_000)}${TOKEN.slice(0, 10)}\n... [412 lines truncated] ...`
+    await session(repo, ran('toolu_a', 'npm run noisy', stdout))
+    await index.refresh(repo)
+    const [record] = await records()
+    expect(record.output.startsWith('beginning')).toBe(true)
+    expect(record.cut).toBe(true)
+    expect(await onDisk()).not.toContain(TOKEN.slice(4, 10))
+  })
+
   it('cuts a command to 500 characters, masked first', () => {
     for (let shift = 0; shift < 40; shift += 3) {
       const command = `echo ${'a'.repeat(450 + shift)} ${TOKEN} && ${assignment} make`
@@ -475,6 +485,8 @@ const WITHHELD = [
   'cat .{env,local}',
   `find . -name '.en*' -exec cat {} +`,
   'gh auth token',
+  `node -e 'console.log(process.env)'`,
+  `python3 -c "import os; print(dict(os.environ))"`,
   'gcloud auth print-access-token',
   'cat /proc/self/environ',
   `cat 'unterminated`
@@ -491,6 +503,8 @@ const KEPT = [
   'cd "$DIR" && npm test',
   `echo '$API_KEY'`,
   'kubectl get pods',
+  `node -e 'console.log(process.env.HOME)'`,
+  'grep -rn "process.env" src',
   'export FOO=1',
   'set -euo pipefail; npm run build',
   'env FOO=bar BAZ=1 node script.js',
@@ -529,6 +543,25 @@ describe('output that comes from a secret source', () => {
       ['env X=1 npm test', 'walrus passed'],
       ['cat README.md', '# walrus']
     ])
+  })
+
+  it('reads a hostile command in no time', () => {
+    for (const piece of ['gcloud ', 'kubectl ', 'gh auth status ', 'ssm get-parameter ']) {
+      const started = performance.now()
+      withholdsOutput(piece.repeat(30_000))
+      expect(performance.now() - started, piece).toBeLessThan(500)
+    }
+    const started = performance.now()
+    expect(withholdsOutput(`cat ${'*?'.repeat(40)}x`)).toBe(true)
+    expect(performance.now() - started).toBeLessThan(500)
+    for (const c of [
+      'gh auth status -t',
+      'gcloud auth print-access-token',
+      'kubectl create token x'
+    ]) {
+      expect(withholdsOutput(c), c).toBe(true)
+    }
+    expect(withholdsOutput('gh auth status')).toBe(false)
   })
 
   it('withholds an output that shows the lines of a secret file, whatever the command', async () => {
