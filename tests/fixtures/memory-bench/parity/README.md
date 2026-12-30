@@ -220,6 +220,9 @@ const written = writeClaudeHome(set, { home, repo, now, only })
 - Also exported: `sessionUuid(id)`, `atDaysAgo(daysAgo, now)` (for a page's date), `fold(text)` and
   `holds(text, token)` (the same matching the validator uses).
 
+The judged numbers come from 3,600 pages. A smaller run says nothing about the verdict: on the same
+code, past sessions answered 6 of 20 plain questions at 500 pages and 2 of 20 at 3,600.
+
 ## Not like a real transcript
 
 The written lines carry what a session says and does, not everything Claude Code records:
