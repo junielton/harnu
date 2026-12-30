@@ -388,6 +388,18 @@ const SECRETS: Record<string, { text: string; secret: string }> = (() => {
       secret: body(24, 'Sg3')
     },
     'bearer-token': { text: `${'Bear' + 'er'} ${bearer}`, secret: bearer },
+    'telegram-bot-token': prefixed(['12345', '6789:AA'].join(''), 33),
+    'sendgrid-key': prefixed(['SG', body(22), ''].join('.'), 43),
+    'huggingface-token': prefixed(['hf', ''].join('_'), 34),
+    'slack-webhook': {
+      text: ['https://hooks.slack', '.com/services/T00000000/B00000000/', key].join(''),
+      secret: key
+    },
+    'discord-webhook': {
+      text: ['https://discord', '.com/api/webhooks/123456789012345678/', key].join(''),
+      secret: key
+    },
+    'azure-account-key': { text: ['Account', 'Key=', key].join(''), secret: key },
     'url-password': {
       text: ['https://deploy:', password, '@db.example.invalid/app'].join(''),
       secret: password
