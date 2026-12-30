@@ -40,7 +40,10 @@ const DETAIL_PART_MAX = 80
  */
 function plain(text: string): string {
   const safe = Array.from(
-    text.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069`<>[\]]+/gu, '')
+    text.replace(
+      /[\p{Cc}\p{Zl}\p{Zp}\u200E\u200F\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}`<>[\]]+/gu,
+      ''
+    )
   )
   return safe.length > DETAIL_PART_MAX
     ? `...${safe.slice(3 - DETAIL_PART_MAX).join('')}`
@@ -233,28 +236,53 @@ const ownWords = (title: string): string =>
     .replace(/"[^"]*"|“[^”]*”|«[^»]*»/g, ' ')
     .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
 
-const UNIT = 'px|ms|s|h|d|kb|mb|gb|%|k|chars'
+const UNIT =
+  'px|ms|s|h|d|kb|mb|gb|%|k|chars|seconds?|minutes?|hours?|days?|weeks?|months?|years?|' +
+  'bytes?|characters?|words?|lines?|pages?|entries|items|times|percent|pixels'
 /** A number with a unit is a value, which two entries may disagree about, and not a name. */
 const MEASURE = new RegExp(`^[\\p{N}.]+(?:${UNIT})$`, 'u')
 const LONE_UNIT = new RegExp(`^(?:${UNIT})$`)
 
+/** `I` is a numeral after a word that gets numbered, and the pronoun after any other. */
+const NUMBERED =
+  /^(phase|wave|part|stage|tier|step|chapter|level|type|class|group|round|milestone|slice|sprint|release|version|iteration|volume|act|appendix|section)$/i
+/** One capital letter, or a Roman numeral up to 39. Longer alphabets read `CI` and `CD` as numbers. */
+const LETTER_NAME = /^(?:[A-Z]|(?=[XVI])X{0,3}(?:IX|IV|V?I{0,3}))$/
+const PLAIN_WORD = /^\p{L}[\p{L}\p{M}-]*$/u
+
+/**
+ * Whether a token names one of several by letter (`Wave A`, `Phase III`): it follows a word with
+ * only spaces between, which an article that opens a line or a clause does not.
+ */
+function isLetterName(token: string, before: string | undefined, between: string): boolean {
+  if (before === undefined || !/^[ \t]+$/.test(between)) return false
+  if (!LETTER_NAME.test(token) || !PLAIN_WORD.test(before)) return false
+  return token !== 'I' || NUMBERED.test(before)
+}
+
 /**
  * A first line split into what it is about and which one it is. An identifier is a run that holds a
  * digit, with its letters and joining `-`, `#` or `.` (`S-2`, `#44`, `v0.3.27`), but not a value
- * (`22px`, `200 MB`); a bare number takes the word before it (`chapter 2`), which stays a word. The
- * words are those of four letters or more.
+ * (`22px`, `5 seconds`); a bare number takes the word before it (`chapter 2`), which stays a word,
+ * and so does a letter name. The words are those of four letters or more.
  */
 function subjectOf(title: string): { words: Set<string>; identifiers: Set<string> } {
   const line = ownWords(title)
-    .toLowerCase()
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
-    .replace(/['’]s(?!\p{L})/gu, '')
-  const tokens = line.match(/#?[\p{L}\p{M}\p{N}]+(?:[-#.][\p{L}\p{M}\p{N}]+)*%?|%/gu) ?? []
+    .replace(/['’]s(?!\p{L})/giu, '')
+  const found = [...line.matchAll(/#?[\p{L}\p{M}\p{N}]+(?:[-#.][\p{L}\p{M}\p{N}]+)*%?|%/gu)]
+  const tokens = found.map((m) => m[0].toLowerCase())
   const identifiers = new Set<string>()
   const words = new Set<string>()
   tokens.forEach((token, i) => {
     if (!/\p{N}/u.test(token)) {
-      for (const word of token.match(/[\p{L}\p{M}]{4,}/gu) ?? []) words.add(word)
+      const last = found[i - 1]
+      const between = last ? line.slice(last.index + last[0].length, found[i].index) : ''
+      if (isLetterName(found[i][0], last?.[0], between)) {
+        identifiers.add(`${tokens[i - 1]} ${token}`)
+      } else {
+        for (const word of token.match(/[\p{L}\p{M}]{4,}/gu) ?? []) words.add(word)
+      }
       return
     }
     const bare = /^[\p{N}.]+$/u.test(token)
