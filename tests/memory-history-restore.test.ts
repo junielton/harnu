@@ -868,24 +868,28 @@ describe('all that was ever kept', () => {
     expect(await read(dir, 'decisions.md')).toBe(after)
   })
 
-  it('a reformatted page that lost an entry gets it back once, the rest as they are', async () => {
+  it('an old entry pasted back and reformatted is there once, the others come back', async () => {
     const { dir } = await newRepo()
     await memory(dir)
     const entries = ['a first thing', 'a second thing', 'a third thing'].map(lesson)
     await put(dir, `${LESSON}.md`, entries.join('\n'))
     await snapshotMemory(dir)
+    // Started again, so the page is held; then one of the old entries is pasted back.
     await lose(dir)
-    const newest = await reformat(entries[1])
-    await put(dir, `${LESSON}.md`, newest)
+    const started = lesson('a new thing')
+    await put(dir, `${LESSON}.md`, started)
+    await snapshotMemory(dir)
+    const pasted = await reformat(entries[1])
+    await put(dir, `${LESSON}.md`, `${started}\n${pasted}`)
     await snapshotMemory(dir)
 
     const answer = await restoreMemory(dir)
     expect(answer).toMatchObject({ ok: true, left: [] })
     expect(broughtBack(answer as never, `${LESSON}.md`)).toBe(2)
     const now = await read(dir, `${LESSON}.md`)
-    expect(now.split('## What we').length - 1).toBe(3)
-    // The entry that was on the page keeps the words it has now, byte for byte.
-    expect(now).toContain(newest.trim())
+    expect(now.split('## What we').length - 1).toBe(4)
+    // It keeps the words it has on the page now, byte for byte.
+    expect(now).toContain(pasted.trim())
   })
 
   it('an entry that differs by one word is another entry', async () => {
