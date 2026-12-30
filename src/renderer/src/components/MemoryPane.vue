@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFocusRegion } from '../composables/useTerminalFocus'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, GitBranch, NotebookText, RotateCcw } from '@lucide/vue'
@@ -12,14 +12,13 @@ import MarkdownRenderer from './MarkdownRenderer.vue'
 import Button from './ui/Button.vue'
 import MemoryImportStrip from './MemoryImportStrip.vue'
 import MemoryGraphView from './MemoryGraphView.vue'
-import MemoryProposedLane from './MemoryProposedLane.vue'
-import MemoryGlobalLane from './MemoryGlobalLane.vue'
+import MemoryReview from './MemoryReview.vue'
 import type { HelperPane, MemoryPaneData, DigestMeta } from '../../../preload'
 
 /**
  * Folder-backed project-memory viewer pane (T79 S3, design.md §6 — Memory pane).
  * The non-PTY twin of `MarkdownPane`: owns the pane chrome (header +
- * reload/close/resize) and a tab strip (**hot · decisions · timeline · graph · global**), reads
+ * reload/close/resize) and a tab strip (**hot · decisions · timeline · graph · review**), reads
  * the repo's memory through the confined `memory:read` IPC (via `useMemoryStore`,
  * shared with the folder-hover cue), and renders each page via the reusable
  * `MarkdownRenderer`. The timeline is the default view of the `sessions/` digests
@@ -54,27 +53,12 @@ function basename(p: string): string {
 }
 const folderName = computed<string>(() => basename(paneFolder.value))
 
-type Tab = 'hot' | 'decisions' | 'timeline' | 'graph' | 'global' | 'proposed'
+const TABS = ['hot', 'decisions', 'timeline', 'graph', 'review'] as const
+type Tab = (typeof TABS)[number]
 const tab = ref<Tab>('hot')
 
-/**
- * Memory U3: the "Proposed" tab comes last. It exists where consolidation is on, and wherever a
- * proposal still waits or can be reverted.
- */
-const consolidation = computed(() => memory.consolidation(paneFolder.value))
-const tabs = computed<Tab[]>(() => {
-  const always: Tab[] = ['hot', 'decisions', 'timeline', 'graph', 'global']
-  return memory.showsProposed(paneFolder.value) ? [...always, 'proposed'] : always
-})
-watch(tabs, (next) => {
-  if (next.includes(tab.value)) return
-  tab.value = 'hot'
-  // Answering the last proposal can take the tab, and the focused row with it: stay in the pane.
-  const at = document.activeElement
-  if (at === document.body || rootEl.value?.contains(at)) {
-    void nextTick(() => bodyEl.value?.focus())
-  }
-})
+/** What waits for a yes: the number on the "review" tab. */
+const waiting = computed(() => memory.waitingCount(paneFolder.value))
 
 // "Needs you" asks this folder's pane for the tab, whether the pane is new or already open.
 watch(
@@ -82,65 +66,14 @@ watch(
   (asked) => {
     if (!asked || asked !== paneFolder.value) return
     memory.proposedAsked = null
-    selectTab('proposed')
+    selectTab('review')
   },
   { immediate: true }
 )
 
-/** The last beat in words: what a tick did, how it ended, or why it did not run. */
-/** The reasons that name where they were found: a worktree, a folder or a file. */
-const IN_FOLDER: Record<string, string> = {
-  'digests-off': 'memoryPane.sweep.digestsOffIn',
-  'other-provider': 'memoryPane.sweep.otherProviderIn',
-  'settings-unreadable': 'memoryPane.sweep.settingsUnreadableIn',
-  'transcripts-unreadable': 'memoryPane.sweep.transcriptsUnreadableIn',
-  'digests-unreadable': 'memoryPane.injection.digestsUnreadable'
-}
-
-const runText = computed<string>(() => {
-  const report = consolidation.value?.lastReport
-  if (!report) return t('memoryPane.sweep.never')
-  if ('skipped' in report) {
-    return report.folder
-      ? t(IN_FOLDER[report.skipped], { folder: report.folder, file: report.folder })
-      : t(`memoryPane.sweep.skipped.${report.skipped}`)
-  }
-  const session = report.sessionId.slice(0, 8)
-  if (report.status !== 'ok') return t(`memoryPane.sweep.${report.status}`, { session })
-  const key = report.refused > 0 ? 'okRefused' : 'ok'
-  return t(`memoryPane.sweep.${key}`, {
-    session,
-    proposed: report.proposed,
-    applied: report.applied,
-    parked: report.parked,
-    refused: report.refused
-  })
-})
-
-/** The sweep line: the last run, then the sessions left out of it for good, when there are any. */
-const sweepText = computed<string>(() => {
-  const left = consolidation.value?.lastReport?.otherModel
-  return left ? `${runText.value} · ${t('memoryPane.sweep.otherModel', left)}` : runText.value
-})
-const sweepAt = computed<string | undefined>(() => {
-  const report = consolidation.value?.lastReport
-  return report ? new Date(report.at).toLocaleString(locale.value) : undefined
-})
-
-/** Whole days since the oldest digest still to consolidate, or null when none waits. */
-const waitingDays = computed<number | null>(() => {
-  const date = consolidation.value?.oldestPending
-  if (!date) return null
-  const [y, m, d] = date.split('-').map(Number)
-  const today = new Date()
-  const from = Date.UTC(y, m - 1, d)
-  const to = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
-  return Math.max(0, Math.round((to - from) / 86_400_000))
-})
-
 function selectTab(next: Tab): void {
   tab.value = next
-  if (next === 'proposed') void memory.loadConsolidation(paneFolder.value)
+  if (next === 'review') void memory.loadConsolidation(paneFolder.value)
 }
 
 type ViewState =
@@ -159,8 +92,9 @@ async function load(force = false): Promise<void> {
   void memory.loadConsolidation(folder)
   // The foot offers the import on every tab, so the pane asks, not only the strip.
   void imports.send(folder, 'state')
-  // The lane reads itself when it appears; the header's reload reads it again.
-  if (force) void memory.loadLane(folder)
+  // What waits is counted on the tab, so it is read before the tab is opened.
+  void memory.loadLane(folder)
+  void memory.loadGlobal()
   // Read together, so the marker is there on the first paint and nothing moves under it.
   const [data] = await Promise.all([
     memory.load(folder, { force }),
@@ -170,7 +104,16 @@ async function load(force = false): Promise<void> {
   state.value = data ? { status: 'ready', data } : { status: 'error' }
 }
 
-onMounted(() => void load())
+/** Another pane or a session answered or proposed: the number follows. */
+let unsubscribe: unknown[] = []
+onMounted(() => {
+  unsubscribe = [
+    window.api.onMemoryProposalsChanged?.(() => void memory.loadLane(paneFolder.value)),
+    window.api.onMemoryGlobalChanged?.(() => void memory.loadGlobal())
+  ]
+  void load()
+})
+onUnmounted(() => unsubscribe.forEach((off) => typeof off === 'function' && off()))
 
 // The store may swap the pane's folder (a dedup hit re-targeting the same id).
 watch(
@@ -180,7 +123,7 @@ watch(
   }
 )
 
-// The folder menu's switch adds or removes the tab of an open pane at once.
+// The folder menu's switch shows in an open pane at once.
 watch(
   () => sessions.memoryConsolidationPaths,
   () => void memory.loadConsolidation(paneFolder.value)
@@ -270,7 +213,7 @@ const emptyTurnOn = computed<boolean>(
 const offersSummaries = computed<boolean>(() => {
   const d = data.value
   if (!d || !digestsOff.value || stoppedReason.value) return false
-  return d.exists ? tab.value === 'hot' : tab.value !== 'global' && tab.value !== 'proposed'
+  return d.exists ? tab.value === 'hot' : tab.value !== 'review'
 })
 
 /** Switches on each of the two that is off; a switch still off afterwards did not take. */
@@ -356,12 +299,8 @@ const graphRevision = ref(0)
 /** The graph tab draws its own board over the whole body: no padding, no scroll. */
 const boardShown = computed(() => tab.value === 'graph' && data.value?.exists === true)
 
-/** The global tab reads its own list: the pane's reload asks it to. */
-const globalRevision = ref(0)
-
 function reload(): void {
   if (boardShown.value) graphRevision.value++
-  if (tab.value === 'global') globalRevision.value++
   void load(true)
 }
 
@@ -437,10 +376,10 @@ useFocusRegion(props.pane.id, rootEl, {
       </button>
     </header>
 
-    <!-- Tab strip: hot · decisions · timeline · graph · global · Proposed (design.md §6 — Memory pane) -->
+    <!-- Tab strip: hot · decisions · timeline · graph · review (design.md §6 — Memory pane) -->
     <div class="flex shrink-0 items-center border-b border-border bg-bg px-2" role="tablist">
       <button
-        v-for="tb in tabs"
+        v-for="tb in TABS"
         :key="tb"
         role="tab"
         :aria-selected="tab === tb"
@@ -450,6 +389,14 @@ useFocusRegion(props.pane.id, rootEl, {
         @click="selectTab(tb)"
       >
         {{ $t(`memoryPane.tab.${tb}`) }}
+        <span
+          v-if="tb === 'review' && waiting"
+          class="tabular-nums text-text-3"
+          style="font-size: 10.5px"
+          :title="$t('memoryPane.review.tabCount', { count: waiting })"
+          data-testid="memory-review-count"
+          >{{ waiting }}</span
+        >
         <span
           v-if="tab === tb"
           class="absolute inset-x-1 bottom-0 bg-accent"
@@ -465,44 +412,15 @@ useFocusRegion(props.pane.id, rootEl, {
       tabindex="-1"
       :style="boardShown ? undefined : 'padding: 14px 16px'"
     >
-      <!-- Loading / error / empty-memory states -->
-      <!-- Memory U3: the sweep line, the first row of the "Proposed" tab. Shown whether or not the
-           repository has memory files yet: the sweep is what writes them. -->
-      <template v-if="tab === 'proposed'">
-        <div
-          class="flex flex-wrap items-baseline justify-between rounded-sm border border-border bg-surface"
-          style="gap: 12px; padding: 7px 8px"
-          data-testid="memory-sweep-line"
-        >
-          <span class="min-w-0 text-text-2" style="font-size: 12px" :title="sweepAt">{{
-            sweepText
-          }}</span>
-          <span
-            v-if="waitingDays !== null"
-            class="shrink-0 whitespace-nowrap tabular-nums text-text-4"
-            style="font-size: 10.5px"
-            data-testid="memory-sweep-waiting"
-            >{{ $t('memoryPane.sweep.waiting', waitingDays) }}</span
-          >
-          <p
-            v-if="consolidation?.rollupStuck"
-            class="w-full break-words text-warning"
-            style="font-size: 12px; margin-top: -8px"
-            data-testid="memory-rollup-stuck"
-          >
-            {{ $t('memoryPane.sweep.rollupStuck', { path: consolidation.rollupStuck }) }}
-          </p>
-        </div>
-        <MemoryProposedLane :folder="paneFolder" />
-      </template>
-
-      <!-- global: shared by every project, so it needs no memory of this one -->
-      <MemoryGlobalLane
-        v-else-if="tab === 'global'"
+      <!-- review: what waits also before the repository has memory files -->
+      <MemoryReview
+        v-if="tab === 'review'"
+        :folder="paneFolder"
         :worktree-path="worktreePath"
-        :revision="globalRevision"
+        @spent="bodyEl?.focus()"
       />
 
+      <!-- Loading / error / empty-memory states -->
       <div v-else-if="state.status === 'loading'" class="text-text-3" style="font-size: 12px">
         {{ $t('memoryPane.loading') }}
       </div>

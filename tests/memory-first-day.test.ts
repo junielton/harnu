@@ -132,7 +132,7 @@ async function arrive(state: MemoryImportState, folder = FOLDER): Promise<void> 
   await flushPromises()
 }
 
-const TABS = ['now', 'decisions', 'sessions', 'graph', 'global']
+const TABS = ['now', 'decisions', 'sessions', 'graph', 'review']
 
 describe('the first day', () => {
   it('the strip offers the import on every tab', async () => {
@@ -525,7 +525,7 @@ describe('a folder that is switched off', () => {
       expect(turnOns(pane), `memory ${memory}`).toHaveLength(1)
       expect(turnOns(pane)[0].element.closest('[data-testid="memory-import"]')).toBeNull()
       // Where the pane offers none, the strip's own is there.
-      await tab(pane, memory ? 'sessions' : 'global')
+      await tab(pane, memory ? 'sessions' : 'review')
       expect(turnOns(pane), `memory ${memory}`).toHaveLength(1)
       expect(turnOns(pane)[0].element.closest('[data-testid="memory-import"]')).not.toBeNull()
     }

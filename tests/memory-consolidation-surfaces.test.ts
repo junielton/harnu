@@ -44,6 +44,7 @@ beforeEach(() => {
     memoryImport: vi.fn(async () => ({ ok: true, checkout: REPO, state: { phase: 'idle' } })),
     onMemoryImportChanged: vi.fn(() => () => {}),
     memoryProposals: vi.fn(async () => ({ ok: true, data: { parked: [], applied: [] } })),
+    memoryGlobalList: vi.fn(async () => ({ ok: true, data: { pending: [], accepted: [] } })),
     foldersLoad: vi.fn(async () => []),
     userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] }))
   }
@@ -65,8 +66,8 @@ async function pane(): Promise<ReturnType<typeof mount>> {
   await flushPromises()
   return wrapper
 }
-const proposedTab = (wrapper: ReturnType<typeof mount>): ReturnType<typeof wrapper.findAll> =>
-  wrapper.findAll('button').filter((b) => b.text() === en.memoryPane.tab.proposed)
+const reviewTab = (wrapper: ReturnType<typeof mount>): ReturnType<typeof wrapper.findAll>[number] =>
+  wrapper.findAll('[role="tab"]')[4]
 
 describe('the Timeline tab of the memory pane', () => {
   it('holds the strip that imports older sessions', async () => {
@@ -82,11 +83,15 @@ describe('the Timeline tab of the memory pane', () => {
   })
 })
 
-describe('the Proposed tab of the memory pane', () => {
-  it('is not there where consolidation is off', async () => {
+describe('the review tab of the memory pane', () => {
+  it('is there where consolidation is off, and says so', async () => {
     consolidation({ enabled: false })
     const wrapper = await pane()
-    expect(proposedTab(wrapper)).toHaveLength(0)
+    await reviewTab(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="memory-sweep-line"]').text()).toContain(
+      en.memoryPane.review.off
+    )
     wrapper.unmount()
   })
 
@@ -97,7 +102,7 @@ describe('the Proposed tab of the memory pane', () => {
       pending: 1
     })
     const wrapper = await pane()
-    await proposedTab(wrapper)[0].trigger('click')
+    await reviewTab(wrapper).trigger('click')
     await flushPromises()
 
     const line = wrapper.find('[data-testid="memory-sweep-line"]')
@@ -107,15 +112,15 @@ describe('the Proposed tab of the memory pane', () => {
   })
 })
 
-describe('the order of the Proposed tab', () => {
+describe('the order of the review tab', () => {
   it('has the sweep line above the lane', async () => {
     consolidation({ lastReport: null })
     const wrapper = await pane()
-    await proposedTab(wrapper)[0].trigger('click')
+    await reviewTab(wrapper).trigger('click')
     await flushPromises()
 
     const line = wrapper.find('[data-testid="memory-sweep-line"]').element
-    const empty = wrapper.findAll('p').find((p) => p.text() === en.memoryPane.proposed.empty)!
+    const empty = wrapper.findAll('p').find((p) => p.text() === en.memoryPane.review.nothing)!
     expect(line.compareDocumentPosition(empty.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     wrapper.unmount()
   })
@@ -132,7 +137,7 @@ describe('a sweep held by a folder that is not the one of the switch', () => {
       }
     })
     const wrapper = await pane()
-    await proposedTab(wrapper)[0].trigger('click')
+    await reviewTab(wrapper).trigger('click')
     await flushPromises()
 
     const line = wrapper.find('[data-testid="memory-sweep-line"]').text()
@@ -144,12 +149,10 @@ describe('a sweep held by a folder that is not the one of the switch', () => {
 
 describe('what else the sweep line says', () => {
   const at = new Date().toISOString()
-  async function line(lastReport: object, locale: 'en' | 'pt-BR' = 'en'): Promise<string> {
+  async function line(lastReport: object): Promise<string> {
     consolidation({ lastReport })
     const wrapper = await pane()
-    const name = (locale === 'en' ? en : ptBR).memoryPane.tab.proposed
-    const [tab] = wrapper.findAll('button').filter((b) => b.text() === name)
-    await tab.trigger('click')
+    await reviewTab(wrapper).trigger('click')
     await flushPromises()
     const text = wrapper.find('[data-testid="memory-sweep-line"]').text()
     wrapper.unmount()
@@ -164,7 +167,7 @@ describe('what else the sweep line says', () => {
     i18n.global.locale.value = locale
     try {
       const report = { kind: 'memory-sweep', at, skipped: 'transcripts-unreadable' }
-      const text = await line({ ...report, folder: '~/transcripts/x' }, locale)
+      const text = await line({ ...report, folder: '~/transcripts/x' })
       const words = messages.memoryPane.sweep.transcriptsUnreadableIn
       expect(words).toContain('{folder}')
       expect(text).toContain(words.replace('{folder}', '~/transcripts/x'))
@@ -180,7 +183,7 @@ describe('what else the sweep line says', () => {
     i18n.global.locale.value = locale
     try {
       const report = { kind: 'memory-sweep', at, skipped: 'digests-off' }
-      const text = await line({ ...report, folder: 'feat/search' }, locale)
+      const text = await line({ ...report, folder: 'feat/search' })
       const words = messages.memoryPane.sweep.digestsOffIn
       expect(words).toContain('{folder}')
       expect(text).toContain(words.replace('{folder}', 'feat/search'))
@@ -277,9 +280,7 @@ describe('old digests that could not be moved', () => {
     consolidation({ rollupStuck })
     i18n.global.locale.value = locale
     const wrapper = await pane()
-    const name = (locale === 'en' ? en : ptBR).memoryPane.tab.proposed
-    const [tab] = wrapper.findAll('button').filter((b) => b.text() === name)
-    await tab.trigger('click')
+    await reviewTab(wrapper).trigger('click')
     await flushPromises()
     const line = wrapper.find('[data-testid="memory-rollup-stuck"]')
     const text = line.exists() ? line.text() : null

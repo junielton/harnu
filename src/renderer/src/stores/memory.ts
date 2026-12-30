@@ -2,12 +2,16 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type {
   ConsolidationView,
+  GlobalListResult,
   InjectionRecord,
   Lane,
   MemoryPaneData,
   SessionDigestsResult,
   WaitingRepo
 } from '../../../preload'
+
+/** What main lists of the global memory: what waits and what was accepted. */
+export type GlobalList = Extract<GlobalListResult, { ok: true }>['data']
 
 /** What the pane and the folder menu show about boot injection (memory U2). */
 export interface HandoffInjectionState {
@@ -221,15 +225,6 @@ export const useMemoryStore = defineStore('memory', () => {
     views.value = next
   }
 
-  /**
-   * Whether the pane has a "Proposed" tab: consolidation on, or something still waiting for the
-   * operator or still theirs to take back.
-   */
-  function showsProposed(folder: string): boolean {
-    const view = consolidation(folder)
-    return !!view && (view.enabled || view.waiting > 0 || view.applied > 0 || !!view.unreadable)
-  }
-
   // Memory U3 S-5: folder → the proposals its lane lists.
   const lanes = ref<Map<string, Lane>>(new Map())
 
@@ -239,7 +234,12 @@ export const useMemoryStore = defineStore('memory', () => {
 
   async function loadLane(folder: string): Promise<void> {
     if (!folder) return
-    const res = await window.api.memoryProposals(folder).catch(() => null)
+    let res: Awaited<ReturnType<typeof window.api.memoryProposals>> | null = null
+    try {
+      res = await window.api.memoryProposals(folder)
+    } catch {
+      // No answer: the lane keeps what it last listed.
+    }
     if (!res?.ok) return
     lanes.value = new Map(lanes.value).set(folder, res.data)
   }
@@ -252,7 +252,29 @@ export const useMemoryStore = defineStore('memory', () => {
     waiting.value = res?.ok ? res.data : []
   }
 
-  /** The repository folder whose pane was asked to show "Proposed", until a pane takes it. */
+  // Memory U4: the global memory, the same for every project. The pane's number, the "review" tab
+  // and Needs you all read this one list.
+  const globalList = ref<GlobalList | null>(null)
+  /** The last read of the global memory failed: what it holds is not known. */
+  const globalFailed = ref(false)
+
+  async function loadGlobal(): Promise<void> {
+    let res: GlobalListResult | null = null
+    try {
+      res = await window.api.memoryGlobalList()
+    } catch {
+      // No answer is a read that failed.
+    }
+    globalFailed.value = !res?.ok
+    if (res?.ok) globalList.value = res.data
+  }
+
+  /** How many wait for a yes in this folder's pane: its own proposals and the lessons for every project. */
+  function waitingCount(folder: string): number {
+    return (lane(folder)?.parked.length ?? 0) + (globalList.value?.pending.length ?? 0)
+  }
+
+  /** The repository folder whose pane was asked to show "review", until a pane takes it. */
   const proposedAsked = ref<string | null>(null)
 
   return {
@@ -269,11 +291,14 @@ export const useMemoryStore = defineStore('memory', () => {
     setSessionDigestsEnabled,
     consolidation,
     loadConsolidation,
-    showsProposed,
     lane,
     loadLane,
     waiting,
     loadWaiting,
+    globalList,
+    globalFailed,
+    loadGlobal,
+    waitingCount,
     proposedAsked
   }
 })
