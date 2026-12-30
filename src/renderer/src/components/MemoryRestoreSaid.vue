@@ -68,6 +68,8 @@ interface Said {
   came: string[]
   /** Pages written whose entries are not counted. */
   pages: string[]
+  /** What says that pages were left, over their reasons. */
+  leftHead: string
   left: string[]
   retry: boolean
 }
@@ -95,7 +97,7 @@ const outcome = computed<Said | null>(() => {
   const last = props.restore.said.value
   if (!last) return null
   const { request, answer } = last
-  const none = { came: [], pages: [], left: [], retry: false }
+  const none = { came: [], pages: [], leftHead: '', left: [], retry: false }
   const failure = (line: string, retry = true): Said => ({
     ...none,
     failed: true,
@@ -153,11 +155,11 @@ const outcome = computed<Said | null>(() => {
     : kept
       ? []
       : [t('memoryPane.history.restoredNone')]
-  if (kept) lines.push(t('memoryPane.history.leftSome', { count: kept }, kept))
   return {
     ...writtenLines(written),
     failed: left.length > 0,
     lines,
+    leftHead: kept ? t('memoryPane.history.leftSome', { count: kept }, kept) : '',
     left: left.map((l: { path: string; why: LeftWhy }) => whyText(l.why, l.path)),
     retry: kept > 0
   }
@@ -203,9 +205,6 @@ function dismiss(): void {
       >
         {{ line }}
       </p>
-      <p v-for="line in outcome.left" :key="line" class="text-text-2" style="margin-top: 2px">
-        {{ line }}
-      </p>
       <p v-for="line in outcome.came" :key="line" class="text-text-3">{{ line }}</p>
       <button
         v-if="outcome.pages.length > FOLD_OVER"
@@ -227,6 +226,10 @@ function dismiss(): void {
       <template v-if="shown || outcome.pages.length <= FOLD_OVER">
         <p v-for="path in outcome.pages" :key="path" class="font-mono text-text-4">{{ path }}</p>
       </template>
+      <p v-if="outcome.leftHead" class="text-warning" style="margin-top: 4px">
+        {{ outcome.leftHead }}
+      </p>
+      <p v-for="line in outcome.left" :key="line" class="text-text-2">{{ line }}</p>
       <div v-if="outcome.retry" style="margin-top: 4px">
         <Button size="xs" variant="ghost" data-act="try-again" @click="again">
           {{ t('memoryPane.history.tryAgain') }}
