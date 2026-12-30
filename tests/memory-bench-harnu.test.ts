@@ -286,11 +286,15 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
       const inside = (file: string, dirs: string[]): boolean =>
         dirs.some((dir) => file === dir || file.startsWith(`${dir}/`))
       const touched: string[] = []
-      const written: string[] = []
+      const written: { pid: string; path: string }[] = []
+      const runnersGit = new Set<string>()
       for (const line of readFileSync(trace, 'utf8').split('\n')) {
-        const call = /^\d+\s+(\w+)\((.*)$/.exec(line)
+        const call = /^(\d+)\s+(\w+)\((.*)$/.exec(line)
         if (!call || / = -1 /.test(line)) continue
-        const [, name, args] = call
+        const [, pid, name, args] = call
+        if (name === 'execve' && args.includes(`["git", "-C", "${ROOT}", "status"`)) {
+          runnersGit.add(pid)
+        }
         const cwd = /AT_FDCWD<([^>]*)>/.exec(args)?.[1]
         const paths = [...args.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])
         const whole = paths.map((p) => (p.startsWith('/') || !cwd ? p : join(cwd, p)))
@@ -302,16 +306,21 @@ await main(process.argv.slice(2), { lockFile: ${JSON.stringify(join(box, 'lock')
         if (/^(open|openat|openat2|creat)$/.test(name) || writes) {
           touched.push(...whole.filter((p) => inside(p, forbidden)))
         }
-        if (writes) written.push(...whole.filter((p) => p.startsWith('/') && !inside(p, allowed)))
+        if (!writes) continue
+        for (const path of whole) {
+          if (path.startsWith('/') && !inside(path, allowed)) written.push({ pid, path })
+        }
       }
-      // The runner names the commit under test with `git status`, which takes git's own index
-      // lock in that checkout. It is the one write outside the box, and not the adapter's.
+      expect(touched).toEqual([])
+      // The runner names the commit under test with `git status`, which may refresh git's own
+      // index in that checkout. That one process's write is excused, and it is not the adapter's.
       const gitDir = execFileSync('git', ['-C', ROOT, 'rev-parse', '--absolute-git-dir'])
         .toString()
         .trim()
-      const others = written.filter((p) => p !== join(gitDir, 'index.lock'))
-      expect(touched).toEqual([])
-      expect(others).toEqual([])
+      const index = [join(gitDir, 'index'), join(gitDir, 'index.lock')]
+      expect(
+        written.filter((w) => !(runnersGit.has(w.pid) && index.includes(w.path))).map((w) => w.path)
+      ).toEqual([])
       // The trace was read: the runs' own writes are in it.
       expect(readFileSync(trace, 'utf8')).toContain(runTmp)
     }
