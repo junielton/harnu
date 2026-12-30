@@ -24,6 +24,13 @@ import {
 } from '../src/main/mcp/digest-transcript'
 import { realTmpdir } from './helpers/tmp'
 import { SECRET_FIXTURES, ghToken, secretValueOf } from './helpers/secret-fixtures'
+import { SHAPES } from './helpers/capture-shapes'
+import { createPromptIndex } from '../src/main/mcp/prompt-index'
+import { renderBootBlock } from '../src/main/mcp/handoff-core'
+import { createMissionRecord } from '../src/main/missions/record-store'
+import { writeDigest } from '../src/main/memory-digest'
+import { buildTickInput } from '../src/main/memory-runner/core'
+import type { TranscriptEntry } from '../src/main/transcript-truth'
 import {
   SECRET_COMMIT_MS,
   secretTranscriptLines,
@@ -450,3 +457,227 @@ async function readTree(dir: string): Promise<string> {
   }
   return out
 }
+
+describe('no listed shape survives any copy (memory capture gaps S-1)', () => {
+  /** Whether half of the value, from either end, is in `text`. */
+  const holds = (text: string, secret: string): boolean => {
+    const half = Math.ceil(secret.length / 2)
+    return text.includes(secret.slice(0, half)) || text.includes(secret.slice(-half))
+  }
+
+  /** The branch Harnu reads off the folder's own git: only a text git takes as a name. */
+  const refName = (text: string): string =>
+    /^[^\s~^:?*[\\]+$/.test(text) && !text.includes('..') && !text.includes('//')
+      ? `fix/${text}`
+      : 'fix/rotate'
+
+  /** The mission, the card and the decision the handoff copies from, each holding `text`. */
+  async function writeSources(text: string, branch: string): Promise<void> {
+    const memoryDir = memoryDirFor(folder)
+    await fs.mkdir(join(memoryDir, 'roadmap'), { recursive: true })
+    await fs.writeFile(
+      join(memoryDir, 'roadmap', 'PROJ-231.md'),
+      `---\nid: PROJ-231\ntitle: ${text.split('\n')[0]}\nstatus: in-progress\nexecutedIn: ${branch}\n---\n\n- [ ] ${text.split('\n')[0]}\n`
+    )
+    await fs.writeFile(
+      join(memoryDir, 'roadmap', 'PROJ-232.md'),
+      `---\nid: PROJ-232\ntitle: ${text.split('\n')[0]}\nstatus: in-progress\nexecutedIn: fix/other\n---\n\nbody\n`
+    )
+    await appendMemoryEntry({
+      memoryDir,
+      page: 'decisions',
+      entry: `Rotate ${text.split('\n')[0]}`,
+      author: 'operator',
+      sessionId: SID,
+      now: NOW
+    })
+    // A write that holds a fixed format is refused: a page typed by hand is not.
+    await fs.appendFile(
+      join(memoryDir, 'decisions.md'),
+      `\n## 2026-12-01\n\nKeep ${text.split('\n')[0]}\n\n> entry: e-1a2b3c4d · valid_from=2026-12-01\n> provenance: author=operator · at=2026-12-01\n`
+    )
+    await createMissionRecord(
+      folder,
+      {
+        schemaVersion: 4,
+        id: 'mnt-0a1b2c3d',
+        title: text,
+        doneWhen: text,
+        status: 'open',
+        milestones: [],
+        steps: [
+          {
+            id: 'stp-1',
+            title: text,
+            acs: [{ id: 'ac-1', text, by: 'operator' }],
+            links: [],
+            blockers: [{ id: 'blk-1', reason: text, ask: text, owner: 'operator' }]
+          }
+        ],
+        sessions: [{ id: SID, role: 'leads', from: '2026-12-01T09:00:00Z', to: null }],
+        links: [],
+        blockers: []
+      },
+      `### 2026-12-01T10:00:00Z · surprise · stp-1\n${text.split('\n')[0]}\n`,
+      'capture'
+    )
+  }
+
+  /** Every index file the typed prompt made, as one string. */
+  async function indexed(text: string): Promise<string> {
+    const dir = join(userData.dir, 'prompt-index')
+    const transcriptPath = join(tmp, 'typed.jsonl')
+    await fs.writeFile(
+      transcriptPath,
+      JSON.stringify({
+        type: 'user',
+        uuid: 'u-1',
+        timestamp: '2026-12-01T10:00:00.000Z',
+        message: { role: 'user', content: `rotate this: ${text}` },
+        origin: { kind: 'human' }
+      }) + '\n'
+    )
+    const index = createPromptIndex({
+      dir: () => dir,
+      sessions: async () => [{ sessionId: SID, transcriptPath, folder }],
+      refusal: async () => null,
+      switchStamp: () => 0,
+      now: () => NOW
+    })
+    await index.refresh(folder)
+    const answer = await index.search(folder, 'rotate this', { build: false })
+    index.close()
+    await index.settled()
+    const names = await fs.readdir(dir)
+    const files = await Promise.all(names.map((n) => fs.readFile(join(dir, n), 'utf8')))
+    expect(files.join(''), 'the prompt was indexed').toContain('rotate this')
+    return files.join('') + JSON.stringify(answer)
+  }
+
+  /** The block a session boots with, from a page typed by hand. */
+  function injected(text: string): string {
+    const branch = text.split('\n')[0].replace(/[\s<>`"\\]+/g, '_')
+    const hot = [
+      '---',
+      'kind: handoff',
+      'schema: 1',
+      'generated: 2026-12-01T10:00:00Z',
+      `session: ${SID}`,
+      `branch: ${branch}`,
+      'locale: en',
+      '---',
+      '',
+      `# Handoff\n\n${text}`,
+      ''
+    ].join('\n')
+    return renderBootBlock({
+      hot,
+      sessionId: SID,
+      source: 'startup',
+      cwd: folder,
+      branch: `${branch}-now`,
+      newer: { branch, generated: '2026-12-01T11:00:00Z' },
+      session: { id: SID, branch, at: '2026-12-01T11:30:00Z' },
+      prompts: { head: [text], tail: [text], whole: false }
+    } as Parameters<typeof renderBootBlock>[0])
+  }
+
+  /** What the consolidation call reads. */
+  function staged(text: string): string {
+    const entry = (type: 'user' | 'assistant', content: unknown): TranscriptEntry =>
+      ({
+        type,
+        uuid: `u-${type}`,
+        origin: { kind: 'human' },
+        message: { role: type, content }
+      }) as unknown as TranscriptEntry
+    return buildTickInput({
+      repo: text,
+      sessionId: SID,
+      digestPage: `sessions/2026-12-01-${SID.slice(0, 8)}`,
+      date: '2026-12-01',
+      digestText: `# ${text}\n\n_Session \`5ec2e7a1\` · ended_\n\n## Left off\n\n> ${text}\n\n## Last message\n\n> ${text}`,
+      transcript: [
+        entry('user', `please use ${text}`),
+        entry('assistant', [{ type: 'text', text: `I used ${text}` }]),
+        entry('user', [{ type: 'tool_result', tool_use_id: 't1', content: `out: ${text}` }]),
+        // The tool cut falls inside the value: a cut before the mask would keep its first half.
+        entry('user', [
+          {
+            type: 'tool_result',
+            tool_use_id: 't2',
+            content: `${'n '.repeat(1_000 - Math.ceil(text.length / 4))}${text}`
+          }
+        ])
+      ],
+      signals: {
+        stopFailure: false,
+        noCommits: false,
+        unmetCriteria: false,
+        repeatDispatch: false
+      },
+      candidates: [{ id: 'e-1a2b3c4d', title: text, watches: [], validFrom: '2026-12-01' } as never]
+    }).text
+  }
+
+  it('no listed shape survives any write', async () => {
+    const left: string[] = []
+    let n = 0
+    for (const [name, text, secret] of SHAPES) {
+      folder = join(tmp, `proj-${++n}`)
+      await fs.mkdir(folder, { recursive: true })
+      userData.dir = join(tmp, `userData-${n}`)
+      const sid = `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
+      const branch = refName(text)
+      const first = text.split('\n')[0]
+      const run = (...args: string[]): Buffer => execFileSync('git', ['-C', folder, ...args])
+      run('init', '-q', '-b', branch)
+      run('config', 'user.email', 'dev@example.test')
+      run('config', 'user.name', 'Dev')
+      run('config', 'commit.gpgsign', 'false')
+      run('commit', '-q', '--allow-empty', '-m', text)
+      if (!first.includes('/') && Buffer.byteLength(first) < 200)
+        await fs.writeFile(join(folder, `${first}.txt`), 'x\n')
+      await writeSources(text, branch)
+      const outputs: [string, string][] = []
+      // One session says the shape everywhere it can; the other only where a title does not
+      // come first, so that no earlier field hides what a later one copies.
+      const everywhere = await digestSession(
+        {
+          title: text,
+          question: `Is this right: ${text}`,
+          answer: `Use ${text}`,
+          lastText: `${text}\n\nShould I keep ${text.split('\n')[0]}?`,
+          awaySummary: `Goal: rotate. Next: ${text}`,
+          lastPrompt: `call it with ${text}`
+        },
+        { subject: text, file: `config/${first}.txt` },
+        { sid, branch: text }
+      )
+      const lastPromptOnly = await digestSession(
+        { awaySummary: '', lastPrompt: `call it with ${text}` },
+        {},
+        { sid: `f${sid.slice(1)}`, branch: text }
+      )
+      for (const [k, v] of Object.entries(everywhere))
+        outputs.push([`digest ${k}`, Array.isArray(v) ? v.join('\n') : v])
+      for (const [k, v] of Object.entries(lastPromptOnly))
+        outputs.push([`second digest ${k}`, Array.isArray(v) ? v.join('\n') : v])
+      expect(everywhere.page, name).not.toBe('')
+      expect(everywhere.hot, name).not.toBe('')
+
+      const stamped = `sessions/2026-12-01-${sid.slice(0, 8)}-late`
+      await writeDigest(folder, stamped, '# Late\n\nbody', sid, { at: NOW, branch: text })
+      outputs.push([
+        'stamped page',
+        await fs.readFile(join(memoryDirFor(folder), `${stamped}.md`), 'utf8')
+      ])
+      outputs.push(['prompt index', await indexed(text)])
+      outputs.push(['injected block', injected(text)])
+      outputs.push(['consolidation input', staged(text)])
+
+      for (const [where, out] of outputs) if (holds(out, secret)) left.push(`${name} · ${where}`)
+    }
+    expect(left).toEqual([])
+  }, 300_000)
+})
