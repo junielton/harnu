@@ -13,6 +13,11 @@ import type {
 /** What main lists of the global memory: what waits and what was accepted. */
 export type GlobalList = Extract<GlobalListResult, { ok: true }>['data']
 
+/** Where a lesson came from, as a person reads it: main names an unknown repository in English. */
+export function originName(label: string, t: (key: string) => string): string {
+  return label === 'another repo' ? t('memoryPane.global.anotherRepo') : label
+}
+
 /** What the pane and the folder menu show about boot injection (memory U2). */
 export interface HandoffInjectionState {
   enabled: boolean
