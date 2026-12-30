@@ -229,8 +229,12 @@ its hooks keep working. Sessions Harnu starts run standalone, never inside Antig
 client on, name them together, as in `["copilot", "codex"]`. Harnu then starts Codex sessions, answers their
 requests from Needs you and lists your past Codex conversations; see
 [Codex CLI sessions](sessions.md#codex-cli-sessions-experimental) for what works and what does not yet. Each session runs
-on a Codex server that Harnu starts and stops. It uses your own Codex sign-in and settings, and Harnu changes no Codex
-settings file. The conversations are saved where Codex always saves them.
+on a Codex server that Harnu starts and stops. It uses your own Codex sign-in and settings, and Harnu itself changes no
+Codex settings file. Your own `developer_instructions` stay, with Harnu's text after them. **Codex may save a folder as
+trusted:** plain `codex` asks before it does, but when Harnu starts a session in a folder Codex does not know, and your
+settings let Codex write there, Codex trusts the folder without asking and saves that in its `config.toml`. The
+settings in that folder's `.codex` then count, and they can run code. In a folder you do not trust, do not start Codex
+from Harnu. The conversations are saved where Codex always saves them.
 
 ## Quitting
 

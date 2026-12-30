@@ -511,6 +511,7 @@ const l6 = () =>
       project: {},
       worktree: { worktree: true },
       unknown: { known: false },
+      'unknown-from-config': { known: false, params: {} }, // the home config names a sandbox that writes
       'unknown-read-only': { known: false, params: READS },
       replaced: { params: { ...WRITES, developerInstructions: 'MARK-SENT' } }
     }
@@ -521,10 +522,11 @@ const l6 = () =>
     return {
       pass:
         model.join() ===
-          'developer:MARK-HOME,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-HOME,developer:MARK-SENT' &&
+          'developer:MARK-HOME,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-PROJECT,developer:MARK-HOME,developer:MARK-SENT' &&
         /MARK-HOME/.test(evidence.unknown.before.says) &&
         /MARK-PROJECT/.test(evidence.unknown.before.leftOut[0]) &&
         evidence.unknown.trusted &&
+        evidence['unknown-from-config'].trusted &&
         !evidence['unknown-read-only'].trusted,
       summary:
         'config/read says which rules count, and names the ones of a project it left out; a start that may write trusts an unknown folder',
@@ -543,42 +545,51 @@ async function stopDaemon(d) {
       process.kill(parseInt(line, 10))
   }
 }
+async function oneWriter(d) {
+  // A plain terminal, as a person opens it: it keeps its conversation in a daemon of its own.
+  await L.tuiStart('l7', d, [])
+  await L.tuiWait('l7', /Ask Codex/, { what: 'the TUI' })
+  await L.sleep(2500) // it still starts its daemon, and drops a key pressed meanwhile
+  await L.tuiSubmit('l7', 'L7 hello')
+  const srv = await L.startServer(d, 'l7.sock')
+  let id
+  for (const end = Date.now() + 30_000; !id && Date.now() < end; await L.sleep(500)) {
+    id = (await srv.client.request('thread/list', LIST)).data[0]?.id
+  }
+  const open = () =>
+    srv.client.request('thread/resume', { threadId: id, excludeTurns: true }).then(
+      () => 'opened',
+      (e) => e.message.replace(id, '<id>')
+    )
+  const whileOpen = await open()
+  const copied = await srv.client
+    .request('thread/fork', { threadId: id, excludeTurns: true })
+    .then((r) => r.thread.id !== id)
+  await L.tuiSubmit('l7', '/quit')
+  await L.tuiWait('l7', /tui exited/, { what: 'the end of the terminal' })
+  const quit = Date.now()
+  const afterQuit = await open()
+  let last = afterQuit
+  while (last !== 'opened' && Date.now() - quit < 120_000) {
+    await L.sleep(1000)
+    last = await open()
+  }
+  const heldForSeconds = Math.round((Date.now() - quit) / 1000)
+  await L.stopChild(srv.child)
+  return {
+    pass: /already has an active writer/.test(whileOpen) && copied && last === 'opened',
+    summary:
+      'a conversation a plain terminal has open is refused, also for a while after it quit; a copy is not',
+    evidence: { whileOpen, copied, afterQuit, last, heldForSeconds }
+  }
+}
 const l7 = () =>
   check('L7', async () => {
     const d = await L.makeHome('l7')
-    // A plain terminal, as a person opens it: it keeps its conversation in a daemon of its own.
-    await L.tuiStart('l7', d, [])
-    await L.tuiWait('l7', /Ask Codex/, { what: 'the TUI' })
-    await L.tuiSubmit('l7', 'L7 hello')
-    await L.sleep(4000)
-    const srv = await L.startServer(d, 'l7.sock')
-    const id = (await srv.client.request('thread/list', LIST)).data[0].id
-    const open = () =>
-      srv.client.request('thread/resume', { threadId: id, excludeTurns: true }).then(
-        () => 'opened',
-        (e) => e.message.replace(id, '<id>')
-      )
-    const whileOpen = await open()
-    const copied = await srv.client
-      .request('thread/fork', { threadId: id, excludeTurns: true })
-      .then((r) => r.thread.id !== id)
-    await L.tuiSubmit('l7', '/quit')
-    await L.tuiWait('l7', /tui exited/, { what: 'the end of the terminal' })
-    const quit = Date.now()
-    const afterQuit = await open()
-    let last = afterQuit
-    while (last !== 'opened' && Date.now() - quit < 120_000) {
-      await L.sleep(1000)
-      last = await open()
-    }
-    const heldForSeconds = Math.round((Date.now() - quit) / 1000)
-    await L.stopChild(srv.child)
-    await stopDaemon(d)
-    return {
-      pass: /already has an active writer/.test(whileOpen) && copied && last === 'opened',
-      summary:
-        'a conversation a plain terminal has open is refused, also for a while after it quit; a copy is not',
-      evidence: { whileOpen, copied, afterQuit, last, heldForSeconds }
+    try {
+      return await oneWriter(d)
+    } finally {
+      await stopDaemon(d)
     }
   })
 

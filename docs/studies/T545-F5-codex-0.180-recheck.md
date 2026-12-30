@@ -139,7 +139,7 @@ without the first prompt. The numbers are in `evals/t545-codex/results/0.180.0/2
 **Found here:** after a reconnect Codex does not send a **subagent's** waiting request again. Its row is gone, and the
 terminal's prompt still answers it.
 
-## L1 to L5: past sessions, Harnu's settings and forks
+## L1 to L7: past sessions, Harnu's settings and forks
 
 Added for pull request 4 (2026-12-30). `SCENARIOS=listing.mjs ./run.sh`, results in `2026-12-30-listing.json`. **All pass.**
 Like every check here, each ran in a scratch home with the mock model.
@@ -152,6 +152,18 @@ Like every check here, each ran in a scratch home with the mock model.
 | L4    | What does a thread started outside Harnu get when Harnu resumes it?      | **The MCP server at once, the instructions only after a compaction.** Codex writes a thread's instructions into its history once, so a thread that has turns keeps what it began with. A named thread with no turn takes them on its resume.           |
 | L5    | Can a command that Codex runs read the MCP token?                        | **Yes, unless told otherwise.** A command gets the server's environment. `config['shell_environment_policy.set.<NAME>'] = ''` empties that one variable and keeps the operator's own rules. **A thread opened with `/new` does not take the setting.** |
 
+- **L6, the operator's own instructions.** `developerInstructions` **replaces** `developer_instructions` of the config; it
+  is not added to it. `config/read { cwd, includeLayers: true }` gives the text that counts in that folder: a trusted
+  project's own, else the home config's. A project that is not trusted is in `layers` with a `disabledReason`, and its
+  text does not count yet. A worktree has the trust of its repository. So Harnu sends the operator's text, a blank
+  line, and its own, and sends nothing of its own when it cannot tell (`adapter.mjs`: on a start, a resume and a fork).
+- **L6 also found that Codex trusts a folder without asking.** A `thread/start` whose sandbox may write, from the
+  request or from the config, saves an unknown folder as `trusted` in `config.toml`, and that project's config counts at
+  once. Plain `codex` asks "Trust this folder?" first. A read-only start saves nothing. The operator decides what Harnu
+  does about it.
+- **L7, one writer for each conversation.** While a plain terminal has a conversation open, `thread/resume` elsewhere
+  fails with `thread <id> already has an active writer`. The daemon that a plain `codex` starts keeps it for about a
+  minute after the terminal quit (61 s here, 62 s in a second session's run). `thread/fork` works meanwhile.
 - A thread opened with `/new` in the terminal gets neither the instructions nor the MCP server, since Codex starts it
   and not Harnu. It gets the MCP server when its row is opened again.
 - An MCP tool without `readOnlyHint` makes Codex's terminal ask before each call.
@@ -197,7 +209,7 @@ app's process:
 
 | Step                                       | Seen                                                                                                  |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| New session and a first turn               | the model is given Harnu's text once, beside Codex's own                                              |
+| New session and a first turn               | the model is given Harnu's text once, beside Codex's base text                                        |
 | Allow, Deny, and an answer in the terminal | the file appears only after Allow or a yes in the terminal; the row leaves each time                  |
 | `/new`, then a turn                        | the row is the new conversation, and the one before has a row of its own; no conversation shows twice |
 | Harnu quits and starts again               | every conversation is listed; opening one shows its history                                           |
