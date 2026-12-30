@@ -7,7 +7,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { execFile, execFileSync } from 'node:child_process'
 import { createHook } from 'node:async_hooks'
-import { promises as fs } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { constants as fsConstants, promises as fs } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
@@ -1204,4 +1205,265 @@ describe('another project at an old path', () => {
 
     expect((await historyStatus(dir)).setAside).toBeNull()
   })
+})
+
+describe('a link is followed only inside the memory and its project', () => {
+  /** A link rule that fails must not walk the machine: nothing outside the test's folder is listed. */
+  function fence(): void {
+    const list = fs.readdir
+    vi.spyOn(fs, 'readdir').mockImplementation(((folder: string, options?: never) =>
+      path.resolve(folder).startsWith(root + path.sep)
+        ? list(folder, options)
+        : Promise.reject(new Error(`outside the test: ${folder}`))) as typeof fs.readdir)
+  }
+
+  const blobOf = (text: string): string =>
+    createHash('sha1')
+      .update(`blob ${Buffer.byteLength(text)}\0${text}`)
+      .digest('hex')
+
+  it.skipIf(process.platform === 'win32')(
+    'the root, a folder above, the history, git and any other folder are named and not read',
+    async () => {
+      const { repo, dir } = await ready('links-out')
+      // A project that holds the history itself, as a home folder under git would.
+      process.env.HOME = path.join(repo, 'home')
+      await fs.mkdir(process.env.HOME)
+      expect(await snapshotMemory(dir)).toBe('committed')
+      await put(path.join(root, 'private'), 'notes.md', 'the person own notes\n')
+
+      const links: Record<string, string> = {
+        above: path.join('..', '..'),
+        'all-the-way': '/',
+        'climbed-there': path.relative(path.join(dir, 'pages'), '/'),
+        'git-dir': path.join(repo, '.git'),
+        'git-file.md': path.join(repo, '.git', 'config'),
+        history: path.join(process.env.HOME, '.harnu', 'history'),
+        'holds-history': path.join(process.env.HOME),
+        'other.md': path.join(root, 'private', 'notes.md'),
+        'other-folder': path.join(root, 'private'),
+        'project-root': repo
+      }
+      for (const [name, to] of Object.entries(links)) {
+        await fs.symlink(to, path.join(dir, 'pages', name))
+      }
+      fence()
+
+      await stillKeeps(dir, 'links')
+
+      expect(await leftOut(dir)).toEqual(
+        Object.keys(links)
+          .map((name) => `pages/${name} outside`)
+          .sort()
+      )
+      expect(tracked(dir).filter((f) => f.startsWith('pages/') && !f.includes('concept'))).toEqual(
+        []
+      )
+      expect(() => hgit(dir, 'cat-file', '-e', blobOf('the person own notes\n'))).toThrow()
+    }
+  )
+
+  it('a link back to a folder it came through is a loop, however it got there', async () => {
+    const { dir } = await ready('loops')
+    await put(dir, 'inner/a/b/deep.md', 'deep\n')
+    await fs.symlink(path.join(dir, 'inner', 'a', 'b'), path.join(dir, 'x'))
+    await fs.symlink(path.join('..', '..'), path.join(dir, 'inner', 'a', 'b', 'up'))
+
+    await stillKeeps(dir, 'loops')
+
+    expect(await leftOut(dir)).toEqual(['inner/a/b/up broken-link', 'x/up broken-link'])
+    expect(kept(dir, 'x/deep.md')).toBe('deep\n')
+  })
+
+  it('a memory folder that is itself a link is kept, with the links inside it', async () => {
+    const { dir } = await ready('linked-memory')
+    const synced = path.join(root, 'synced')
+    await fs.rename(dir, synced)
+    await fs.symlink(synced, dir)
+    await fs.symlink(path.join(synced, 'hot.md'), path.join(dir, 'alias.md'))
+    await put(dir, 'pages/new.md', 'new\n')
+
+    await stillKeeps(dir, 'synced')
+
+    expect(kept(dir, 'pages/new.md')).toBe('new\n')
+    expect(kept(dir, 'alias.md')).toBe(await read(dir, 'hot.md'))
+    expect(await leftOut(dir)).toEqual([])
+  })
+
+  it('a memory in central storage may link into the project it says it belongs to', async () => {
+    const { repo } = await newRepo('central-project')
+    const dir = path.join(root, 'central', 'memory-of-it')
+    await put(dir, 'where.md', `- **Project:** \`${repo}\`\n`)
+    await fs.symlink(path.join(repo, 'code.txt'), path.join(dir, 'code.md'))
+
+    expect(await snapshotMemory(dir)).toBe('committed')
+
+    expect(kept(dir, 'code.md')).toBe('code\n')
+  })
+
+  it('a memory folder that holds the history is not read', async () => {
+    const { repo, dir } = await newRepo('memory-is-home')
+    await fs.mkdir(path.join(repo, '.harnu'))
+    await fs.symlink(home, dir)
+    await put(home, 'own.md', 'not a memory\n')
+
+    expect(await snapshotMemory(dir)).toBe('failed')
+
+    expect((await historyStatus(dir)).lastFailure?.message).toContain('holds the history')
+    expect(() => hgit(dir, 'cat-file', '-e', blobOf('not a memory\n'))).toThrow()
+  })
+})
+
+/** A memory with its cards gone and `hot.md` cut, so that the removal is held. */
+async function heldCard(name: string): Promise<{ repo: string; dir: string }> {
+  const at = await ready(name)
+  await fs.rm(path.join(at.dir, 'roadmap'), { recursive: true })
+  await put(at.dir, 'hot.md', 'cut\n')
+  await snapshotMemory(at.dir)
+  expect(await heldPaths(at.dir)).toContain('roadmap/T1-card.md')
+  return at
+}
+
+const heldPaths = async (dir: string): Promise<string[]> =>
+  (await historyStatus(dir)).held.map((h) => h.path).sort()
+
+describe('what is held stays held', () => {
+  it('a removal, while its path is left out', async () => {
+    const { dir } = await heldCard('held-covered')
+    await fs.symlink(path.join(dir, 'nowhere'), path.join(dir, 'roadmap'))
+    await snapshotMemory(dir)
+    expect(await heldPaths(dir)).toContain('roadmap/T1-card.md')
+
+    await fs.unlink(path.join(dir, 'roadmap'))
+    await stillKeeps(dir, 'clear again')
+
+    expect(await heldPaths(dir)).toContain('roadmap/T1-card.md')
+    expect(kept(dir, 'roadmap/T1-card.md')).toBe('a card\n')
+  })
+
+  it('an emptied page, while its path is left out', async () => {
+    const { dir } = await ready('held-emptied')
+    await put(dir, 'decisions.md', 'cut\n')
+    await snapshotMemory(dir)
+    await fs.unlink(path.join(dir, 'decisions.md'))
+    await fs.symlink(path.join(dir, 'nowhere'), path.join(dir, 'decisions.md'))
+    await snapshotMemory(dir)
+
+    expect(await heldPaths(dir)).toEqual(['decisions.md'])
+  })
+
+  it('a page where another kind of thing now stands, which is named', async () => {
+    const { dir } = await heldCard('in-the-way')
+    await put(dir, 'roadmap', 'a file where the cards were\n')
+
+    await stillKeeps(dir, 'in the way')
+
+    expect(await leftOut(dir)).toEqual(['roadmap in-the-way'])
+    expect(kept(dir, 'roadmap/T1-card.md')).toBe('a card\n')
+  })
+})
+
+describe('what is asked of the project', () => {
+  /** The project's folder taken away, and another thing put where it was. */
+  const replacements: [string, (repo: string) => Promise<void>][] = [
+    ['a repository with no commit', async (repo) => void git(root, 'init', '-q', repo)],
+    ['a plain folder', (repo) => fs.mkdir(repo)],
+    [
+      'a shallow clone',
+      async (repo) => {
+        const { repo: from } = await newRepo('source')
+        await put(from, 'code.txt', 'more\n')
+        git(from, 'commit', '-qam', 'second')
+        git(root, 'clone', '-q', '--depth', '1', `file://${from}`, repo)
+      }
+    ]
+  ]
+
+  it.each(replacements)('with the memory gone, %s is not said to be known', async (_, replace) => {
+    const { repo, dir } = await ready('replaced-by')
+    await fs.rm(repo, { recursive: true })
+    await replace(repo)
+
+    expect(await snapshotMemory(dir)).toBe('missing')
+
+    expect(await historyStatus(dir)).toMatchObject({ projectKnown: false, setAside: null })
+  })
+
+  it('a shallow clone in its place sets nothing aside', async () => {
+    const { repo, dir } = await ready('shallow')
+    await fs.rm(repo, { recursive: true })
+    await replacements[2][1](repo)
+    await put(dir, 'hot.md', 'in the clone\n')
+
+    await snapshotMemory(dir)
+
+    expect(await historyStatus(dir)).toMatchObject({ projectKnown: false, setAside: null })
+    expect(tracked(dir)).toContain('pages/concept-0.md')
+  })
+
+  it('no program of the project can be reached for, and nothing is fetched', async () => {
+    const { repo, dir } = await ready('quiet')
+    vi.mocked(runFile).mockClear()
+
+    await snapshotMemory(dir)
+
+    const asked = vi.mocked(runFile).mock.calls.filter(([, , options]) => options?.cwd === repo)
+    expect(asked).not.toEqual([])
+    for (const [, , options] of asked) {
+      expect(options?.env).toMatchObject({ GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1' })
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'a git that does not answer costs seconds, and the page is kept',
+    async () => {
+      const { repo, dir } = await ready('hangs')
+      const fifo = path.join(root, 'fifo')
+      execFileSync('mkfifo', [fifo])
+      await fs.appendFile(path.join(repo, '.git', 'config'), `[include]\n\tpath = ${fifo}\n`)
+      await put(dir, 'hot.md', 'changed while git hangs\n')
+      try {
+        const start = Date.now()
+        expect(await snapshotMemory(dir)).toBe('committed')
+        expect(Date.now() - start).toBeLessThan(9000)
+        expect(kept(dir, 'hot.md')).toBe('changed while git hangs\n')
+        expect((await historyStatus(dir)).projectKnown).toBe(false)
+      } finally {
+        // Let go of a git still reading, so that none outlives the test.
+        const flags = fsConstants.O_WRONLY | fsConstants.O_NONBLOCK
+        await fs.open(fifo, flags).then(
+          (end) => end.close(),
+          () => {}
+        )
+      }
+    },
+    30_000
+  )
+
+  it('one memory that waits holds no other one up', async () => {
+    const slow = await newRepo('slow')
+    const quick = await newRepo('quick')
+    await put(slow.dir, 'hot.md', 'slow\n')
+    await put(quick.dir, 'hot.md', 'quick\n')
+    const real = vi.mocked(runFile).getMockImplementation()!
+    let answer = (): void => {}
+    const silence = new Promise<void>((resolve) => (answer = resolve))
+    vi.mocked(runFile).mockImplementation((async (file, args, options) => {
+      if (options?.cwd === slow.repo) await silence
+      return real(file, args, options)
+    }) as typeof runFile)
+    fakeTimers()
+    try {
+      await registerMemoryHistory()
+      noteMemoryWrite(slow.dir)
+      noteMemoryWrite(quick.dir)
+      await vi.advanceTimersByTimeAsync(2000)
+
+      await vi.waitFor(() => expect(kept(quick.dir, 'hot.md')).toBe('quick\n'), { timeout: 4000 })
+    } finally {
+      answer()
+      await memoryHistoryIdle()
+      vi.mocked(runFile).mockImplementation(real)
+    }
+  }, 30_000)
 })
