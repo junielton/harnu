@@ -12,6 +12,7 @@ import {
 import { scanFolders } from './claude-reader'
 import { lastInjection, type InjectionRecord } from './handoff-injection'
 import { claimMemoryAnnouncement } from './memory-announce'
+import { forgetKeptPrompts, keptPromptSessions } from './mcp/prompt-index'
 import { folderExists } from './memory-digest'
 import {
   SessionDigestsUnreadable,
@@ -338,7 +339,28 @@ function registerGlobalMemoryHandlers(): void {
   })
 }
 
+export type KeptCountResult = { ok: true; count: number } | { ok: false; code: MemoryDenyCode }
+/** A `null` count: something could not be read, so not all of the text is known to be gone. */
+export type KeptForgetResult =
+  { ok: true; count: number | null } | { ok: false; code: MemoryDenyCode }
+
+/** One call on the kept prompts of the folder's repository: a worktree's are its checkout's. */
+async function onKept<T>(
+  rawFolder: string,
+  work: (checkout: string) => Promise<T>
+): Promise<{ ok: true; count: T } | { ok: false; code: MemoryDenyCode }> {
+  const at = await confine(rawFolder)
+  if (!at.ok) return at
+  return { ok: true, count: await work((await resolveMemoryLocation(at.folder)).checkout) }
+}
+
 export function registerMemoryReadHandlers(): void {
+  ipcMain.handle('memory:kept:count', (_e, args: { folder: string }): Promise<KeptCountResult> =>
+    onKept(args?.folder ?? '', keptPromptSessions)
+  )
+  ipcMain.handle('memory:kept:forget', (_e, args: { folder: string }): Promise<KeptForgetResult> =>
+    onKept(args?.folder ?? '', forgetKeptPrompts)
+  )
   ipcMain.handle('memory:claimAnnouncement', () => claimMemoryAnnouncement())
   ipcMain.handle('memory:folderExists', (_e, folder: string) => folderExists(folder))
   registerGlobalMemoryHandlers()
