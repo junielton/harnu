@@ -359,7 +359,7 @@ function innerCommands(words: readonly Word[]): string[] {
   const out: string[] = []
   const shell = names.findIndex((name) => SHELLS.test(name))
   if (shell >= 0) {
-    const flag = words.findIndex((w, i) => i > shell && /^-[a-z]*c[a-z]*$/.test(w.text))
+    const flag = words.findIndex((w, i) => i > shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text))
     const script = words[flag + 1]?.text === '--' ? words[flag + 2] : words[flag + 1]
     if (flag >= 0 && script) out.push(script.text)
   }
@@ -386,34 +386,124 @@ function innerCommands(words: readonly Word[]): string[] {
   return out
 }
 
-/** The name xargs puts each line in place of, where it is told one. */
-function placeholder(words: readonly Word[]): string | null {
-  const at = namesOf(words).indexOf('xargs')
-  if (at < 0) return null
-  for (let i = at + 1; i < words.length; i++) {
-    const { text } = words[i]
-    if (text === '-I' || text === '-J') return words[i + 1]?.text || null
-    const joined = /^(?:-[IJ]|--replace=)(.+)$/.exec(text)?.[1]
-    if (joined) return joined
-    if (text === '-i' || text === '--replace') return '{}'
+/*
+ * In the three readings below a flag the rule does not know means the output is left out, never that
+ * the command is of another kind.
+ */
+
+/**
+ * Where a command of this name stands in the words, behind any wrapper and its flags and assignments;
+ * -1 where there is none, or it is only a word of a command that takes words.
+ */
+function runAt(words: readonly Word[], name: RegExp): number {
+  for (const [i, { text }] of words.entries()) {
+    if (text.includes('=')) continue
+    const base = basename(text)
+    if (name.test(base)) return i
+    if (ABOUT_WORDS.has(base) && base !== 'find') break
   }
-  return null
+  return -1
 }
 
-/** A shell or an interpreter told no script of its own, which reads one from what it is given. */
-function readsScript(words: readonly Word[]): boolean {
-  const names = namesOf(words)
-  const at = names.findIndex((w) => !WRAPPERS.test(w))
-  if (at < 0 || !(SHELLS.test(names[at]) || INTERPRETERS.test(names[at]))) return false
+const XARGS = /^xargs$/
+/** Short flags of xargs that take nothing, and those that take a value, joined or as the next word. */
+const XARGS_ALONE = '0ortxp'
+const XARGS_VALUED = 'adEILnPsJRS'
+const XARGS_LONG =
+  /^--(?:null|no-run-if-empty|verbose|interactive|exit|open-tty|show-limits|(?:max-args|max-procs|max-lines|max-chars|delimiter|arg-file|eof|process-slot-var)(?:=.*)?)$/
+
+/**
+ * The name xargs puts each line in place of, where it is told one; {@link UNKNOWN_FLAG} where its
+ * flags are not all known.
+ */
+function placeholder(words: readonly Word[]): string | null {
+  const at = runAt(words, XARGS)
+  if (at < 0) return null
+  let name: string | null = null
   for (let i = at + 1; i < words.length; i++) {
     const { text } = words[i]
-    if (text === '<<<' || text === '<<') return true
-    if (text === '<' || text === '>') i++
-    else if (text === '-' || text === '-s') return true
-    // A script file, `-c` code, `-e` code or a module: what it is fed is data to that.
-    else if (!/^-[A-Za-bdf-ln-rt-z]+$|^--/.test(text) && !/^\d+$/.test(text)) return false
+    if (text === '--' || !text.startsWith('-')) break
+    if (text.startsWith('--')) {
+      const replaced = /^--replace(?:=(.*))?$/.exec(text)
+      if (replaced) name = replaced[1] || '{}'
+      else if (!XARGS_LONG.test(text)) return UNKNOWN_FLAG
+      // A long flag written without `=` takes the next word.
+      else if (/^--(?:max-args|max-procs|delimiter|arg-file|max-chars)$/.test(text)) i++
+      continue
+    }
+    for (let j = 1; j < text.length; j++) {
+      const flag = text[j]
+      const joined = text.slice(j + 1)
+      if (XARGS_ALONE.includes(flag)) continue
+      if (XARGS_VALUED.includes(flag)) {
+        const value = joined || words[++i]?.text || ''
+        if (flag === 'I' || flag === 'J') name = value || UNKNOWN_FLAG
+      } else if (flag === 'i') name = joined || '{}'
+      else if (flag !== 'e' && flag !== 'l') return UNKNOWN_FLAG
+      break
+    }
   }
-  return true
+  return name
+}
+const UNKNOWN_FLAG = '\0'
+
+const DIFF = /^(?:color)?diff$/
+/** Flags of `diff` that keep it to the two files it is given. */
+const DIFF_FLAT =
+  /^(?:-[abBcCdeEFiIlLnNpPqstTuUvwWyZ]*\d*|--(?:brief|unified|context|side-by-side|width|color|palette|minimal|new-file|report-identical-files|text|normal|label|show-c-function|show-function-line|strip-trailing-cr|suppress-common-lines|suppress-blank-empty|left-column|expand-tabs|initial-tab|tabsize|speed-large-files|horizon-lines|ed|rcs|paginate|binary|no-dereference|ignore-[a-z-]+)(?:=.*)?)$/
+
+/** A `diff` that may go through folders prints whatever it finds in them. */
+function diffsFolders(words: readonly Word[]): boolean {
+  const at = runAt(words, DIFF)
+  if (at < 0) return false
+  const rest = words.slice(at + 1).map((w) => w.text)
+  const end = rest.indexOf('--')
+  return rest
+    .slice(0, end < 0 ? rest.length : end)
+    .some((text) => text.length > 1 && text.startsWith('-') && !DIFF_FLAT.test(text))
+}
+
+const SCRIPTED = new RegExp(`${SHELLS.source}|${INTERPRETERS.source}`)
+/** Names that mean the script is what the shell is fed. */
+const STDIN = /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/
+const SHELL_ALONE =
+  /^(?:-[abefhiklmnprtuvxBCEHPT]+|--(?:norc|noprofile|posix|login|verbose|restricted|debugger)|--[\w-]+=.*)$/
+/** A cluster that ends in `-o` or `-O`, and the long flags that take the next word. */
+const SHELL_VALUED = /^(?:[-+][abefhiklmnprtuvxBCEHPT]*[oO]|--(?:rcfile|init-file))$/
+/** Code or a module given on the line: `-c`, `-e` and the like, alone or closing a cluster. */
+const CODE_GIVEN: [RegExp, RegExp][] = [
+  [SHELLS, /^-[A-Za-z]*c[A-Za-z]*$/],
+  [/^python/, /^-[bBdEhiIOPqRsSuvVx]*[cm]/],
+  [/^(?:node|nodejs|bun|tsx|ts-node)$/, /^(?:-[ep]|-pe|--eval|--print)/],
+  [/^(?:perl|ruby)/, /^-[0-9alnpswW]*[eE]/],
+  [/^php/, /^-[rBRF]/],
+  [/^lua$/, /^-e/]
+]
+const INTERPRETER_ALONE = /^(?:-[bBdEiOqsSuv]+|--no-warnings|--[\w-]+=.*)$/
+
+/**
+ * Where a shell or an interpreter takes its script from: what it is fed, or a place that cannot be
+ * told; null where there is none, or it names its own script or code.
+ */
+function scriptFrom(words: readonly Word[]): { shell: boolean } | 'untold' | null {
+  const at = runAt(words, SCRIPTED)
+  if (at < 0) return null
+  const name = basename(words[at].text)
+  const shell = SHELLS.test(name)
+  const given = CODE_GIVEN.find(([program]) => program.test(name))?.[1]
+  for (let i = at + 1; i < words.length; i++) {
+    const { text } = words[i]
+    if (text === '<<<' || text === '<<') break
+    if (text === '<' || text === '>') i++
+    else if (/^\d+$/.test(text)) continue
+    else if (STDIN.test(text) || (shell && text === '-s')) break
+    else if (given?.test(text)) return null
+    else if (shell ? SHELL_VALUED.test(text) : false) i++
+    else if ((shell ? SHELL_ALONE : INTERPRETER_ALONE).test(text)) continue
+    else if (/^[-+]./.test(text) || name === 'su') return 'untold'
+    else return null
+  }
+  return { shell }
 }
 
 /**
@@ -425,17 +515,20 @@ function fedReason(
   depth: number
 ): WithholdReason | null {
   for (const [i, words] of read.parts.entries()) {
-    if (!readsScript(words)) continue
     const given = words.findIndex((w) => w.text === '<<<')
-    let script: readonly Word[]
-    if (given >= 0) script = words.slice(given + 1)
-    else if (read.piped.has(words)) {
-      const from = read.parts[i - 1] ?? []
-      if (!/^(?:echo|printf)$/.test(from[0]?.text ?? '')) return 'unreadable'
-      script = from.slice(1)
-    } else continue
+    const file = words.some((w) => w.text === '<')
+    if (given < 0 && !file && !read.piped.has(words)) continue
+    const from = scriptFrom(words)
+    if (from === null) continue
+    if (from === 'untold' || (given < 0 && file)) return 'unreadable'
+    let script: readonly Word[] = words.slice(given + 1)
+    if (given < 0) {
+      const source = read.parts[i - 1] ?? []
+      if (!/^(?:echo|printf)$/.test(source[0]?.text ?? '')) return 'unreadable'
+      script = source.slice(1)
+    }
     const code = script.map((w) => w.text).join(' ')
-    if (words.some((w) => SHELLS.test(basename(w.text)))) {
+    if (from.shell) {
       if (depth >= MAX_NESTING) return 'unreadable'
       const why = withholdReason(code, depth + 1)
       if (why) return why
@@ -770,6 +863,8 @@ const PROGRAMS: ReadonlySet<string> = new Set(
     'unzip uptime vitest wc wget which xargs xxd yarn yq zip'
   ).split(' ')
 )
+/** A first word of another shape, such as `D+=x`, is no program. */
+const PROGRAM = /^[\w./-]+$/
 /** The shell gives these a meaning of its own. */
 const SHELL_OWN =
   /^(?:_|REPLY|reply|OPTARG|OPTIND|RANDOM|SRANDOM|SECONDS|LINENO|EPOCH\w*|BASH\w*|FUNCNAME|PIPESTATUS|UID|EUID|PPID|HOSTNAME|SHLVL|MATCH|match|argv|status|pipestatus|path|fpath|cdpath|mapfile|options|commands|functions|aliases)$/
@@ -944,7 +1039,7 @@ function withKnownValues(command: string): Word[][] | null {
       } else {
         const rest = read.slice(i)
         const program = rest[0]
-        if (exported || !program || program.expands) return null
+        if (exported || !program || program.expands || !PROGRAM.test(program.text)) return null
         if (!program.text.includes('/') && !PROGRAMS.has(program.text)) return null
         if (innerCommands(rest).length || placeholder(rest) !== null) return null
         sure = false
@@ -1027,6 +1122,7 @@ function partsReason(
   if (parts.some(readsEnvironment)) return 'environment'
   for (const words of parts) {
     const filled = placeholder(words)
+    if (filled === UNKNOWN_FLAG) return 'unreadable'
     for (const inner of innerCommands(words)) {
       if (depth >= MAX_NESTING) return 'unreadable'
       // Where xargs writes each line, the string holds a name nobody knows.
@@ -1048,7 +1144,7 @@ function partsReason(
       if (used.some(([, name]) => secretVariable(name))) return 'unknown-read'
     }
   }
-  if (parts.some(reads)) return 'unknown-read'
+  if (parts.some(diffsFolders) || parts.some(reads)) return 'unknown-read'
   return parts.some(namesSecret) ? 'secret-name' : null
 }
 

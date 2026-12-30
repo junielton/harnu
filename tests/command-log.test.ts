@@ -1536,7 +1536,7 @@ describe('a shape with a flag or a form the rule does not know is left out', () 
       none([
         "ls | xargs -0 -n1 -P 4 -d '\\n' echo",
         'ls | xargs -r --max-args=3 ls -l',
-        'grep -rn xargs --include=*.sh .'
+        'echo xargs --some-flag'
       ])
     ).toEqual([])
   })
