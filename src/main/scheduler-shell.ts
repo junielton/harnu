@@ -81,15 +81,16 @@ import { applyRoutineRules } from './bots/bots-core'
 import {
   botRefusal,
   checkFinal,
-  dropGate,
   dropStart,
+  enterFolder,
   openForRoutine,
   prepareBotSession,
   sandboxNow,
   refusalText,
+  sessionEnded,
   setBotStore,
   startFailed,
-  stillTooMany,
+  stillHolds,
   whyNotStarted,
   type BotReady,
   type BotRefusal
@@ -1058,18 +1059,23 @@ async function spawnTick(worker: TickWorker, key: string, start: StartOf): Promi
   const dropRunConfig = (): void => {
     if ((worker.mode === 'act' || isBot) && mcpConfigPath)
       void fs.rm(mcpConfigPath, { force: true }).catch(() => {})
-    if (ready) void dropGate(ready.gate)
+    if (ready) void sessionEnded(ready)
   }
   const failure = (e: unknown): string =>
     ready ? refusalText(startFailed(ready, e)) : startFailedText(e)
   let child: SpawnedChild
   try {
     child = spawnChild(claudePath, argv, {
-      cwd: worker.folder,
+      cwd: ready ? await enterFolder(ready) : worker.folder,
       stdio: ['ignore', 'pipe', 'pipe'],
       ...(env ? { env } : {})
     })
   } catch (e) {
+    const why = ready && startFailed(ready, e)
+    if (ready && why?.key === 'linkedFolder') {
+      await dropStart(ready)
+      return holdRoutine(worker, why, key, start)
+    }
     console.error('[automations] a run did not start', e)
     if (companionOwner) releaseCompanionSpawn(companionOwner, 'spawn-aborted')
     if (ready) await dropStart(ready)
@@ -1140,8 +1146,8 @@ let lastSandbox: SandboxCheck | undefined
 export const lastSandboxCheck = (): SandboxCheck | undefined => lastSandbox
 
 /**
- * Routines whose last command line lacked the gate, or whose bots folder had too many folders. Everything else
- * that stops one is read when asked.
+ * Routines whose last command line lacked the gate, whose bots folder had too many folders, or whose folder had a
+ * link of a bot's on the way. Everything else that stops one is read when asked.
  */
 const heldBack = new Map<string, BotRefusal>()
 
@@ -1160,7 +1166,7 @@ async function holdRoutine(
     lastSandbox = why.sandbox
     await pauseNoSandbox(worker.id, worker.folder)
   }
-  const kept = why.key === 'gateLost' || why.key === 'tooManyHomes'
+  const kept = ['gateLost', 'tooManyHomes', 'linkedFolder'].includes(why.key)
   if (kept) heldBack.set(worker.id, why)
   const shown = why.sandbox || kept || (await botRefusal(worker.ownerBot!)) !== null
   if (!shown) await failedStart(worker, key, start, refusalText(why))
@@ -1219,7 +1225,7 @@ export async function routineRefusals(
     let asked = byBot.get(ownerBot)
     if (!asked) byBot.set(ownerBot, (asked = botRefusal(ownerBot)))
     const held = heldBack.get(id)
-    if (held?.key === 'tooManyHomes' && !(await stillTooMany(held))) heldBack.delete(id)
+    if (held && !(await stillHolds(ownerBot, held))) heldBack.delete(id)
     const no = (await asked) ?? heldBack.get(id)
     if (no) out.set(id, no)
   }

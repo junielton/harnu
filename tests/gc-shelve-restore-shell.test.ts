@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createShelveRestorer, type ShelveRestoreDeps } from '../src/main/gc/shelve-restore-shell'
 import type { ShelveRecord } from '../src/main/gc/shelve-core'
@@ -73,6 +74,7 @@ function harness(over: Partial<ShelveRestoreDeps> = {}): Harness {
     restore,
     verifyLive: async () => verify.value,
     exists: async () => exists.value,
+    botLink: async () => null,
     inUse: async () => inUse.value,
     moveAside,
     lock: async <T>(_repo: string, work: () => Promise<T>): Promise<RepoLockResult<T>> => {
@@ -185,6 +187,18 @@ describe('createShelveRestorer.ensure', () => {
       '/t/feat-x'
     )
     expect(out).toMatchObject({ status: 'failed', reason: 'record-missing' })
+  })
+
+  it('moves and restores nothing when a bot can have put a link on the way', async () => {
+    const h = harness({ botLink: async (p) => path.join(p, 'link') })
+    h.exists.value = true
+    h.verify.value = { ok: false, reason: 'head-moved', message: 'x' }
+    const out = await createShelveRestorer(h.deps).ensure(entry.worktreePath)
+    const link = path.join(path.dirname(entry.worktreePath), 'link')
+    expect(out).toMatchObject({ status: 'failed', reason: 'path-exists' })
+    expect(out).toHaveProperty('message', expect.stringContaining(`${link} is a link that a bot`))
+    expect(h.calls).toEqual(['lock'])
+    expect(h.store.file.entries).toHaveLength(1)
   })
 
   it('reports the engine reason and keeps the entry when restoreWorktree refuses', async () => {

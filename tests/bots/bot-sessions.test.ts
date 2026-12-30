@@ -46,6 +46,10 @@ const h = vi.hoisted(() => ({
   copied: [] as string[],
   /** Every command Harnu ran and waited for, git's among them. */
   files: [] as string[][],
+  /** Done before Harnu learns whether there is a sandbox. */
+  onSandbox: null as (() => Promise<void>) | null,
+  /** Done before such a command runs. */
+  onFile: null as ((argv: string[]) => Promise<void>) | null,
   /** The addresses this computer has, when a test says them. */
   addresses: null as string[] | null
 }))
@@ -97,8 +101,9 @@ vi.mock('../../src/main/spawn-runner', async (importOriginal) => {
   return {
     ...real,
     runFile: (...a: Parameters<typeof real.runFile>): unknown => {
-      h.files.push([a[0], ...a[1]])
-      return real.runFile(...a)
+      const argv = [a[0], ...a[1]]
+      h.files.push(argv)
+      return h.onFile ? h.onFile(argv).then(() => real.runFile(...a)) : real.runFile(...a)
     },
     spawnChild: (command: string, args: string[], opts: { cwd?: string }): unknown => {
       if (command === h.refuses?.command) throw h.refuses.error
@@ -142,7 +147,7 @@ vi.mock('../../src/main/appimage-env', async (importOriginal) => ({
   loginPathOnce: async (): Promise<null> => null
 }))
 vi.mock('../../src/main/bots/sandbox-probe', () => ({
-  checkSandbox: async (): Promise<unknown> => h.sandbox
+  checkSandbox: async (): Promise<unknown> => (await h.onSandbox?.(), h.sandbox)
 }))
 
 const realHome = process.env.HOME
@@ -217,6 +222,8 @@ beforeEach(async () => {
   h.lookup = null
   h.claude = '/usr/bin/true'
   h.boot = {}
+  h.onFile = null
+  h.onSandbox = null
   h.copied = []
   await fs.mkdir(h.userDataDir)
   await fs.mkdir(repo, { recursive: true })
@@ -332,6 +339,9 @@ function expectGate(s: Spawned, column: BotColumn, home: string): void {
   expect(s.args).not.toContain('/data/harnu.mcp.json')
   expect(s.args.join(' ')).not.toContain('bypassPermissions')
 }
+/** The folder a process is in when it is started there. */
+const startedIn = (s: Spawned): string =>
+  execFileSync('/bin/pwd', ['-P'], { cwd: s.cwd, encoding: 'utf8' }).trimEnd()
 /** Nothing of Claude started: the terminal prints `text` and ends. */
 function expectRefused(s: Spawned, text: string): void {
   expect(s.command).not.toBe('/usr/bin/true')
@@ -2761,6 +2771,259 @@ describe('what a session with a shell may reach on this computer', () => {
   })
 })
 
+describe('a folder that a bot swapped for a link', () => {
+  let app = ''
+  /** What is in the operator's folders, by name: nothing of a start may be added. */
+  const inside = async (dir: string): Promise<string[]> =>
+    (await fs.readdir(dir, { recursive: true })).filter((n) => !/^(data|work)(\/|$)/.test(n)).sort()
+  const recorded = async (): Promise<string> =>
+    fs.readFile(path.join(h.userDataDir, 'bot-folders'), 'utf8')
+  const swap = async (at: string, to: string): Promise<void> => {
+    await fs.rename(at, `${at}-old`)
+    await fs.symlink(to, at)
+  }
+  const putBack = async (at: string): Promise<void> => {
+    await fs.rm(at)
+    await fs.rename(`${at}-old`, at)
+  }
+  const says = (at: string, link: string, name = 'Gen'): string =>
+    `${at} goes through the link ${link}, which a bot can have made, so ${name} does not run. Put the folder back. If the link is yours, use its target.`
+  const inFolders = (at: string, mode = 'act'): Record<string, unknown> => ({ folders: [at], mode })
+  /** A bot with its notes in the home folder, whose routine works in `at`. */
+  const general = async (at: string, mode = 'act'): Promise<Made> => {
+    const gen = await bot({ name: 'Gen', home: 'general', folder: undefined })
+    await call('automations:save', { id: gen.routine, ...inFolders(at, mode) })
+    return gen
+  }
+  const refusedRun = async (gen: Made, at: string, link: string): Promise<void> => {
+    const params = { bot: 'Gen', path: at, link }
+    await beat(61)
+    await vi.waitFor(
+      async () =>
+        expect((await routineOf(gen.routine)).blocked).toEqual({ key: 'linkedFolder', params }),
+      10_000
+    )
+    await settled(gen.routine)
+    expect(h.runs).toEqual([])
+    const { paused, failureStreak } = (await routineOf(gen.routine)).perFolder[at] ?? {}
+    expect([paused, failureStreak ?? 0]).toEqual([undefined, 0])
+  }
+  beforeEach(async () => {
+    app = path.join(repo, 'pkg', 'app')
+    await fs.mkdir(app, { recursive: true })
+  })
+
+  it.each([
+    ['the home folder', '.', 'act'],
+    ['the home folder, for a routine that only reads', '.', 'observe'],
+    ['another project', 'work/other', 'act']
+  ])(
+    'starts nothing there and writes nothing down: %s',
+    async (_what, to, mode) => {
+      const target = path.join(root, to)
+      const rex = await bot({ newRoutines: [] })
+      const gen = await general(app, mode)
+      await terminal(startOf(rex)) // it could make a link from here on
+      await child(gen, uuid(1), app)
+      await swap(app, target)
+      const before = await inside(target)
+      const had = await recorded()
+      await refusedRun(gen, app, app)
+      for (const s of [
+        () => terminal({ ...startOf(gen), cwd: app }),
+        () => resume(uuid(1), { cwd: app }),
+        () => terminal({ kind: 'claude-fork', claudeSessionId: uuid(1), cwd: app })
+      ])
+        expectRefused(await s(), says(app, app))
+      expect(h.told.at(-1)![1]).toMatch(/^BOT_FOLDER_LINKED: /)
+      expect(await inside(target)).toEqual(before)
+      expect(await recorded()).toBe(had)
+
+      await putBack(app)
+      expect((await routineOf(gen.routine)).blocked).toBeUndefined()
+      const s = await routineRun(61)
+      expect(startedIn(s)).toBe(app)
+    },
+    60_000
+  )
+
+  it('a folder above it, a second link behind one of the operator’s, and a link to a link', async () => {
+    const pkg = path.dirname(app)
+    const mine = path.join(root, 'proj')
+    await fs.symlink(repo, mine)
+    const named = path.join(mine, 'pkg', 'app')
+    const rex = await bot({ newRoutines: [] })
+    const gen = await general(named)
+    await terminal(startOf(rex))
+    expect(startedIn(await routineRun(61))).toBe(app)
+    await runEnds(gen.routine)
+    h.runs = []
+
+    await fs.mkdir(path.join(root, 'work', 'other', 'app'))
+    await swap(pkg, path.join(root, 'work', 'other'))
+    await refusedRun(gen, named, pkg)
+    await putBack(pkg)
+    await fs.symlink(root, path.join(repo, 'hop'))
+    await swap(app, path.join(repo, 'hop'))
+    await refusedRun(gen, named, app)
+    expect(await recorded()).not.toMatch(/work\/other|"at":"[^"]*harnu-bot-sessions-[^/"]*"/)
+  }, 60_000)
+
+  it('also when the operator renamed the project after the swap', async () => {
+    const rex = await bot({ newRoutines: [] })
+    const gen = await general(app)
+    await terminal(startOf(rex))
+    await swap(app, root)
+    const renamed = path.join(root, 'work', 'portal2')
+    await fs.rename(repo, renamed)
+    const at = path.join(renamed, 'pkg', 'app')
+    const had = await recorded()
+    await bot({ name: 'Max', folder: renamed, newRoutines: [] })
+    await call('automations:save', { id: gen.routine, ...inFolders(at) })
+    await refusedRun(gen, at, at)
+    expect(await recorded()).toBe(had)
+  }, 30_000)
+
+  it('the way to a bot’s home: its card, its routine, a Talk and a child say so', async () => {
+    const rex = await bot()
+    await child(rex, uuid(1))
+    const data = path.join(repo, '.harnu')
+    const away = path.join(root, 'work', 'other', 'copy')
+    await fs.cp(data, away, { recursive: true })
+    await swap(data, away)
+    const at = path.dirname(rex.home)
+    const params = { bot: 'Rex', path: at, link: data }
+    await expectRowSays(rex.routine, 'linkedFolder', params)
+    expect(await call('bots:list')).toMatchObject([
+      { blocked: 'linkedFolder', way: { path: at, link: data } }
+    ])
+    expect(await call('bots:talk', rex.id)).toMatchObject({ error: 'linkedFolder', params })
+    expect(await sessions.childRefusal(rex.id)).toMatchObject({ key: 'linkedFolder', params })
+    expectRefused(await resume(uuid(1)), says(at, data, 'Rex'))
+    await putBack(data)
+    expect((await routineOf(rex.routine)).blocked).toBeUndefined()
+    expectGate(await resume(uuid(1)), 'child', rex.home)
+  }, 30_000)
+
+  it('the operator’s own link elsewhere works, and one in the place of a project they moved', async () => {
+    const link = path.join(root, 'proj')
+    await fs.symlink(repo, link)
+    const rex = await bot({ newRoutines: [] })
+    const gen = await general(link)
+    for (let i = 0; i < 2; i++) {
+      expect(startedIn(await routineRun(61))).toBe(repo)
+      await runEnds(gen.routine)
+      expect(startedIn(await terminal({ ...startOf(rex), cwd: link }))).toBe(repo)
+    }
+    const disk = path.join(root, 'disk')
+    await fs.rename(repo, disk)
+    await fs.symlink(disk, repo)
+    expect(startedIn(await routineRun(61))).toBe(disk)
+    expect(startedIn(await terminal({ ...startOf(rex), cwd: repo }))).toBe(disk)
+  }, 30_000)
+
+  it('swapped after the gate was made: the last look refuses, in a terminal and for a routine', async () => {
+    const rex = await bot({ newRoutines: [] })
+    const gen = await general(app)
+    await terminal(startOf(rex))
+    const pkg = path.dirname(app)
+    const away = path.join(root, 'work', 'other')
+    await fs.mkdir(path.join(away, 'app'))
+    const write = fs.writeFile
+    const late = vi.spyOn(fs, 'writeFile').mockImplementation(async (...a) => {
+      await write(...a)
+      if (String(a[0]).includes('bot-gates')) await swap(pkg, away)
+    })
+    try {
+      await refusedRun(gen, app, pkg)
+      await putBack(pkg)
+      expect((await routineOf(gen.routine)).blocked).toBeUndefined()
+      expectRefused(await terminal({ ...startOf(gen), cwd: app }), says(app, pkg))
+    } finally {
+      late.mockRestore()
+    }
+    expect(await fs.readdir(path.join(h.userDataDir, 'bot-gates'))).toHaveLength(1) // Rex's
+  }, 30_000)
+
+  it('swapped while the start is prepared: nothing is written there or down', async () => {
+    git(root, 'init', '-q')
+    const rex = await bot({ newRoutines: [] })
+    const gen = await general(app)
+    await terminal(startOf(rex))
+    const had = await recorded()
+    const now = async (): Promise<void> => {
+      h.onFile = h.onSandbox = null
+      await swap(app, root)
+    }
+    for (const when of ['the sandbox', 'rev-parse', 'worktree']) {
+      const before = await inside(root)
+      if (when === 'the sandbox') h.onSandbox = now
+      else
+        h.onFile = async (argv) => (argv.includes(when) && argv.includes(app) ? now() : undefined)
+      expectRefused(await terminal({ ...startOf(gen), cwd: app }), says(app, app))
+      expect([h.onFile, h.onSandbox]).toEqual([null, null])
+      expect(await inside(root)).toEqual(before)
+      await putBack(app)
+    }
+    expect(await recorded()).toBe(had)
+  }, 30_000)
+
+  it('swapped after the last look: the session is in the folder that was looked at', async () => {
+    const gen = await general(app)
+    const s = await routineRun(61)
+    await swap(app, root)
+    expect(startedIn(s)).toBe(`${app}-old`)
+    await putBack(app)
+    const t = await terminal({ ...startOf(gen), cwd: app })
+    await swap(app, root)
+    expect(startedIn(t)).toBe(`${app}-old`)
+  }, 30_000)
+
+  it('a shelved worktree is not restored through it: the link is told, with a store that cannot be read too', async () => {
+    await terminal({ ...startOf(await general(app)), cwd: app })
+    const pkg = path.dirname(app)
+    const gone = path.join(pkg, 'shelved')
+    expect(await sessions.botLinkOn(gone)).toBeNull()
+    await swap(pkg, root)
+    expect(await sessions.botLinkOn(gone)).toBe(pkg)
+    await fs.symlink(repo, path.join(root, 'proj'))
+    expect(await sessions.botLinkOn(path.join(root, 'proj'))).toBeNull()
+    sessions.setBotStore(async () => Promise.reject(new Error('unread')))
+    expect(await sessions.botLinkOn(gone)).toBe(pkg)
+  })
+
+  it('swapped while a session of it runs, its verbs reach nothing', async () => {
+    expect(await (await sessions.repoTest(app))(app)).toBe(true)
+    await swap(app, root)
+    const has = await sessions.repoTest(app)
+    for (const p of [app, root, path.join(root, 'work', 'other')])
+      expect(await has(p), p).toBe(false)
+  })
+
+  it('a `.git` that names another repository gives the session nothing of it', async () => {
+    const { installGitGuard } = await import('../../src/main/bots/git-guard')
+    installGitGuard(h.userDataDir, { tmpDirs: [path.join(root, 'tmp')] })
+    // A dotfiles repository of the operator's, linked whole, with a key deeper in it.
+    const ops = path.join(root, 'work', 'ops')
+    git(root, 'clone', '-q', repo, ops)
+    await fs.mkdir(path.join(ops, 'deep'))
+    await fs.writeFile(path.join(ops, 'deep', 'id'), '-----BEGIN OPENSSH PRIVATE KEY-----\n')
+    await fs.mkdir(path.join(root, '.ssh'))
+    await fs.symlink(ops, path.join(root, '.ssh', 'dots'))
+    const gen = await general(app)
+    await fs.writeFile(path.join(app, '.git'), `gitdir: ${ops}/.git\n`)
+    for (let i = 0; i < 2; i++) {
+      const s = await terminal({ ...startOf(gen), cwd: app })
+      const { sandbox } = JSON.parse(settingsText(s.args)) as {
+        sandbox: { filesystem: { denyRead: string[] } }
+      }
+      expect(sandbox.filesystem.denyRead).toContain(ops)
+    }
+    const has = await sessions.repoTest(app)
+    expect([await has(ops), await has(ops, true), await has(app)]).toEqual([false, false, true])
+  }, 30_000)
+})
+
 describe('one bot does not stop the others', () => {
   const other = (): string => path.join(root, 'work', 'other')
   const closedTo = (argv: string[]): { rules: string[]; read: string[]; write: string[] } => {
@@ -2899,7 +3162,7 @@ describe('one bot does not stop the others', () => {
       expect(await modeOf(between)).toBe(0)
       const s = await start()
       expectGate(s, column as BotColumn, eve.home)
-      expect(s.cwd).toBe(at)
+      expect(startedIn(s)).toBe(at)
     }
     await fs.chmod(between, 0)
     expect(await sessions.childRefusal(eve.id)).toBeNull()
@@ -2923,7 +3186,7 @@ describe('one bot does not stop the others', () => {
     expectGate(s, 'child', rex.home)
     // The gate is the one of that folder, not of the nearest that could be opened.
     expect(closedTo(s.args).write).toEqual(open)
-    expect(s.cwd).toBe(at)
+    expect(startedIn(s)).toBe(at)
     expect(await modeOf(between)).toBe(0o700)
   })
 
@@ -2937,7 +3200,7 @@ describe('one bot does not stop the others', () => {
     try {
       const s = await terminal({ ...startOf(eve), cwd: at })
       expectGate(s, 'child', eve.home)
-      expect(s.cwd).toBe(at)
+      expect(startedIn(s)).toBe(at)
       expect(await modeOf(path.dirname(at))).toBe(0o700)
     } finally {
       await fs.chmod(path.dirname(at), 0o755)
@@ -3124,7 +3387,7 @@ describe('one bot does not stop the others', () => {
       hide()
       const s = await terminal({ ...startOf(eve), cwd: at })
       expectGate(s, 'child', eve.home)
-      expect(s.cwd).toBe(at)
+      expect(startedIn(s)).toBe(at)
       hide()
       expectGate(await routineRun(61), 'read-only', eve.home)
       await runEnds(eve.routine)

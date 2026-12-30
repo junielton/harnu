@@ -84,7 +84,7 @@ async function restoreInsideRemoved(): Promise<string> {
   expect(await shown([fx.wt, inner])).toEqual([inner])
 
   const out = await createShelveRestorer(
-    defaultShelveRestoreDeps({ inUse: async () => false })
+    defaultShelveRestoreDeps({ inUse: async () => false, botLink: async () => null })
   ).restoreById('inner')
   expect(out).toMatchObject({ status: 'restored', attached: true })
   expect(readFileSync(path.join(inner, 'tracked.txt'), 'utf8')).toBe('inner edit\n')

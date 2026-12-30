@@ -26,6 +26,7 @@ import {
 } from '../scheduler-shell'
 import { loadRuns } from '../scheduler-store'
 import {
+  linkOnWay,
   openTalk,
   sandboxLine,
   seeRecords,
@@ -77,7 +78,9 @@ export interface BotRow {
   proposals: BotProposal[]
   /** Proposal files that break a rule, or are more than Harnu reads. */
   unread: number
-  blocked?: 'badHome' | 'homeGone' | 'homeFailed' | 'storeUnread'
+  blocked?: 'badHome' | 'homeGone' | 'homeFailed' | 'linkedFolder' | 'storeUnread'
+  /** `linkedFolder` only: the folder above its home, and the link on the way to it. */
+  way?: { path: string; link: string }
 }
 
 /** What the automation dialog sends to create an automation, without folder and owner. */
@@ -120,7 +123,14 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
   const unread = await readProposals(bot)
   const { botProposals } = await readBots()
   const useful = lastUseful([...runs.values()].flat())
-  const blocked = stored.readOnly ? 'storeUnread' : found.ok ? undefined : found.error
+  const linked = stored.readOnly ? null : await linkOnWay(stored, bot)
+  const blocked = stored.readOnly
+    ? 'storeUnread'
+    : linked
+      ? 'linkedFolder'
+      : found.ok
+        ? undefined
+        : found.error
   return {
     bot,
     path: home,
@@ -137,7 +147,8 @@ async function rowOf(bot: Bot, stored: Stored): Promise<BotRow> {
     journalDays: files.journal.length,
     proposals: botProposals.filter((p) => p.botId === bot.id && isWaiting(p)),
     unread,
-    ...(blocked ? { blocked } : {})
+    ...(blocked ? { blocked } : {}),
+    ...(linked ? { way: { path: linked.params.path, link: linked.params.link } } : {})
   }
 }
 

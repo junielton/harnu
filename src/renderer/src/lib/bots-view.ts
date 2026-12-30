@@ -123,7 +123,7 @@ export function usefulAge(row: BotRow, now: number, t: Translate): string {
 /** Why a bot does not run, as main names it; its text wants the bot's name and the path. */
 export function blockedText(row: BotRow, t: Translate): string {
   return row.blocked
-    ? t(`automations.bot.${row.blocked}`, { bot: row.bot.name, path: row.path })
+    ? t(`automations.bot.${row.blocked}`, { bot: row.bot.name, path: row.path, ...row.way })
     : ''
 }
 
