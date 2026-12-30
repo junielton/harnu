@@ -112,7 +112,9 @@ import {
 } from './bundled-skills'
 import { registerModsAuditHandlers } from './mods-audit'
 import { registerAppLocaleHandlers } from './app-locale'
+import { rowKeyOf } from './adapter-router'
 import { registerAdapterRouter } from './adapter-router-ipc'
+import { addressOfRow } from './detect/task-state-hub'
 import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
@@ -442,7 +444,8 @@ async function restoreTerminalLedgerToRenderer(win: BrowserWindow | null): Promi
   if (!win || win.isDestroyed()) return
   for (const entry of getRestorableTerminalEntries({})) {
     win.webContents.send('claude:hook', {
-      sessionId: entry.sessionId,
+      // The ledger stores a session's address; the sidebar knows its row (review of #528).
+      sessionId: rowKeyOf(entry.sessionId),
       taskState: entry.state,
       event: 'LedgerRestore',
       ts: entry.at,
@@ -1565,7 +1568,9 @@ app.whenReady().then(async () => {
 const shutdownTransaction = createShutdown({
   closeAdmission: closeSpawnAdmission,
   workingSessions: () =>
-    [...getTaskStates()].filter(([, state]) => state === 'working').map(([sessionId]) => sessionId),
+    [...getTaskStates()]
+      .filter(([, state]) => state === 'working')
+      .map(([rowKey]) => addressOfRow(rowKey)),
   cleanupHost: () => quitPtys(),
   steps: [
     // BUG-54 (D7): record the sessions that were still `working` at this instant as the new `lastShutdown` set. The

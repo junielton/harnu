@@ -8,7 +8,7 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import type { CapabilityManifest } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
-import { addRouterSink } from './adapter-router'
+import { addRouterSink, rowKeyOf } from './adapter-router'
 import { clientInfos, knownProviders, probeManifest } from './adapter-registry'
 import type { HookDecision, NormalizedHook } from './hook-source'
 import { createApprovalInbox, type ApprovalInbox } from './provider-approvals-core'
@@ -57,13 +57,23 @@ export async function askOperator(
   return answer ? { permissionDecision: answer, by: 'approval-inbox' } : null
 }
 
+/** The request as the renderer reads it: named by the row its sidebar shows, not by the address. */
+const forRow = (wire: PendingApprovalWire): PendingApprovalWire => ({
+  ...wire,
+  sessionId: rowKeyOf(wire.sessionId)
+})
+
 /** Wire the inbox, its IPC and the session-ended cancel. Idempotent per boot. */
 export function registerProviderApprovals(getWindow: () => BrowserWindow | null): void {
   inbox?.close()
   inbox = createApprovalInbox({
     send: (channel, payload) => {
       const win = getWindow()
-      if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+      if (win && !win.isDestroyed())
+        win.webContents.send(
+          channel,
+          channel === 'hook:approval:pending' ? forRow(payload as PendingApprovalWire) : payload
+        )
     }
   })
   // A session that ended takes its requests with it.
@@ -81,7 +91,9 @@ export function registerProviderApprovals(getWindow: () => BrowserWindow | null)
     if (decision !== 'allow' && decision !== 'deny') return { ok: false }
     return { ok: inbox?.respond(requestId, decision) ?? false }
   })
-  ipcMain.handle('hook:approvals:list', (): PendingApprovalWire[] => inbox?.list() ?? [])
+  ipcMain.handle('hook:approvals:list', (): PendingApprovalWire[] =>
+    (inbox?.list() ?? []).map(forRow)
+  )
 }
 
 /** Teardown: settle every parked gate with no decision, so each client asks. Idempotent. */

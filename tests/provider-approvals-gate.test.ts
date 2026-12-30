@@ -25,6 +25,8 @@ vi.mock('../src/main/adapter-registry', () => ({
 }))
 let sinks: Array<(r: unknown) => void> = []
 vi.mock('../src/main/adapter-router', () => ({
+  // The row a fresh launch shows under until its PTY is re-keyed.
+  rowKeyOf: (address: string) => `row-of-${address}`,
   addRouterSink: (fn: (r: unknown) => void) => {
     sinks.push(fn)
     return () => (sinks = sinks.filter((s) => s !== fn))
@@ -127,6 +129,13 @@ describe('askOperator', () => {
     expect(sent).toEqual([])
     const answer = askOperator('copilot', perm)
     await vi.waitFor(() => expect(pendingRows()).toHaveLength(1))
+    // The row the sidebar shows, not the address (review of #528); a re-hydration says the same.
+    expect(pendingRows()[0]).toMatchObject({
+      sessionId: expect.stringMatching(/^row-of-copilot:/)
+    })
+    expect(handlers.get('hook:approvals:list')?.({})).toMatchObject([
+      { sessionId: expect.stringMatching(/^row-of-copilot:/) }
+    ])
     const { requestId, toolName } = pendingRows()[0] as { requestId: string; toolName: string }
     expect(toolName).toBe('stub-stub_ping')
     respond({ requestId, decision: 'deny' })

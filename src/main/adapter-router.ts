@@ -38,7 +38,7 @@ import type {
   HarnuSessionId,
   ProviderId
 } from '../shared/agent-adapter'
-import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
+import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../shared/session-id'
 import { adapterFor, mintsSessionIdFor, resetAdaptersForTests } from './adapter-registry'
 import { isHookSource, type HookInput } from './hook-source'
 
@@ -96,6 +96,8 @@ export interface AdapterRouter {
   release(harnuSessionId: HarnuSessionId): boolean
   addReleaseSink(sink: ReleaseSink): () => void
   bindings(): Binding[]
+  /** The row bound to a provider's native id, if one is. */
+  rowOf(provider: ProviderId, nativeId: string): HarnuSessionId | undefined
   /** Events dropped from a provider's pre-binding buffer (overflow or expiry). */
   droppedEarlyEvents(provider: ProviderId): number
   /** Events waiting in a provider's pre-binding buffer. */
@@ -293,6 +295,7 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
       }
     },
     bindings: () => [...byRow.values()],
+    rowOf: (provider, nativeId) => byNative.get(provider)?.get(nativeId)?.harnuSessionId,
     droppedEarlyEvents: (provider) => dropped.get(provider) ?? 0,
     bufferedEvents: (provider) => buffers.get(provider)?.length ?? 0
   }
@@ -330,6 +333,18 @@ export const routeAdapterEvent = (provider: ProviderId, event: AdapterEvent): Ro
   router.route(provider, event)
 export const addRouterSink = (sink: RouterSink): (() => void) => router.addSink(sink)
 export const adapterBindings = (): Binding[] => router.bindings()
+/**
+ * The key Harnu's rows, PTY index and park registry use for a session address: the row bound to it
+ * (a launch still under its `synthetic-<uuid>` id), else its bare native id, the key of a resumed or
+ * listed row. A bare id is a key already. The one place an address becomes a row key.
+ */
+export function rowKeyOf(address: string): string {
+  const parsed = parseSessionId(address)
+  if (!parsed?.qualified) return address
+  if (parsed.provider === DEFAULT_SESSION_PROVIDER) return parsed.nativeId
+  return router.rowOf(parsed.provider, parsed.nativeId) ?? parsed.nativeId
+}
+
 export const releaseAdapterBinding = (harnuSessionId: string): boolean =>
   router.release(harnuSessionId as HarnuSessionId)
 export const addReleaseSink = (sink: ReleaseSink): (() => void) => router.addReleaseSink(sink)

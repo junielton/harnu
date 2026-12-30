@@ -65,7 +65,7 @@ import type { TaskState, FailureReason } from '../hook-state'
 import { getTaskStates } from '../hook-bridge'
 import { gatherStepInputs } from '../missions/facts'
 import { readBoardCached } from '../missions/board-cache'
-import { getTaskState } from '../detect/task-state-hub'
+import { getTaskState, taskStatesOfLive } from '../detect/task-state-hub'
 import { findBaseCi, findMainCi, findPrsForWorktrees } from '../pr-stack'
 import { getLastKnown, ensureLinkCacheLoaded } from '../mission-link-cache'
 import type { FactsDeps } from '../missions/facts'
@@ -608,8 +608,7 @@ function taskStateRecord(): Record<string, TaskState> {
   // Hook FSM: only disclose a state whose session still has a live PTY (T13/BUG-1
   // backstop). A killed/closed session's stale `working`/`needs-input` is filtered
   // out — including the pre-migration race the exit-prune alone can't reach.
-  const live = liveSessionKeys()
-  for (const [id, state] of getTaskStates()) if (live.has(id)) out[id] = state // hook FSM wins on overlap
+  Object.assign(out, taskStatesOfLive(liveSessionKeys(), getTaskStates())) // hook FSM wins on overlap
   for (const [id] of getInjectionEscalations()) out[id] = 'failed'
   return out
 }

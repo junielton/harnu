@@ -19,12 +19,13 @@ import { type FailureReason, type TaskState } from '../hook-state'
 import { isHibernated } from '../hibernation'
 import { noteSubagentActivity } from '../subagent-activity'
 import type { ProviderErrorKind, ProviderId } from '../../shared/agent-adapter'
-import { DEFAULT_SESSION_PROVIDER } from '../../shared/session-id'
+import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../../shared/session-id'
 import {
   bindHookIdentity,
   forgetHook,
   ingestHook,
   resetAdapterRouterForTests,
+  rowKeyOf,
   type RoutedEvent
 } from '../adapter-router'
 import { noteSessionSign } from '../session-signal'
@@ -70,10 +71,13 @@ export interface BridgeEvent {
 }
 
 // Per-session task-state, folded in main so the renderer never imports the reducer from src/main —
-// the store just applies the resolved state. The latest state per session address, as the adapter
-// reported it; the liveness axis (T13): `pruneTaskState` drops a dead session's state and the MCP
+// the store just applies the resolved state. The latest state per ROW KEY (`rowKeyOf`): the id the
+// sidebar and the PTY index know the session by, so every reader that filters by a live PTY finds it
+// (review of #528). A hook names its session by address; the liveness axis (T13): `pruneTaskState` drops a dead session's state and the MCP
 // disclosure filters to live sessions only.
 const states = new Map<string, TaskState>()
+/** The address (`copilot:<uuid>`) behind a row key, for rows whose address is not the key itself. */
+const addresses = new Map<string, string>()
 
 /**
  * The hook bridge belongs to the provider a bare session id means (Claude Code), the only
@@ -123,6 +127,7 @@ const ended = new Set<string>()
 export function resetHubForTests(): void {
   deps = defaultDeps
   states.clear()
+  addresses.clear()
   resetAdapterRouterForTests()
   ended.clear()
   taskEventObservers.clear()
@@ -138,9 +143,47 @@ export function getTaskStates(): ReadonlyMap<string, TaskState> {
   return states
 }
 
-/** The folded state of one session, for `hooks:stateFor` (the synth→real migration resync). */
+/**
+ * The folded state of one session, for `hooks:stateFor` (the synth→real migration resync). Takes the
+ * row's key or the session's address.
+ */
 export function getTaskState(sessionId: string): TaskState | undefined {
-  return states.get(sessionId)
+  return states.get(rowKeyOf(sessionId))
+}
+
+/**
+ * The states of the rows whose key is in `live`, under the row key and, for another client's row,
+ * under its address too: `get_fleet` and the missions name such a row `copilot:<uuid>`.
+ */
+export function taskStatesOfLive(
+  live: ReadonlySet<string>,
+  from: ReadonlyMap<string, TaskState> = states
+): Record<string, TaskState> {
+  const out: Record<string, TaskState> = {}
+  for (const [key, state] of from) {
+    if (!live.has(key)) continue
+    out[key] = state
+    const address = addresses.get(key)
+    if (address !== undefined) out[address] = state
+  }
+  return out
+}
+
+/** The address of a row key, for what is stored across restarts (the key itself for a Claude row). */
+export function addressOfRow(key: string): string {
+  return addresses.get(key) ?? key
+}
+
+/** A row was re-keyed (`pty:rekey`): its state follows it. */
+export function moveTaskState(fromKey: string, toKey: string): void {
+  if (fromKey === toKey) return
+  for (const map of [states, addresses] as Array<Map<string, string>>) {
+    const held = map.get(fromKey)
+    if (held === undefined) continue
+    map.delete(fromKey)
+    // A hook that already reached the new key is newer than what the old one held.
+    if (!map.has(toKey)) map.set(toKey, held)
+  }
 }
 
 /**
@@ -149,9 +192,13 @@ export function getTaskState(sessionId: string): TaskState | undefined {
  * disclosed as `working`/`needs-input` and the map can't grow unbounded (T13/BUG-1).
  */
 export function pruneTaskState(sessionId: string): void {
+  const address = addresses.get(sessionId) ?? sessionId
   states.delete(sessionId)
-  forgetHook(HOOK_PROVIDER, sessionId)
-  ended.delete(sessionId)
+  addresses.delete(sessionId)
+  ended.delete(address)
+  const parsed = address === sessionId ? null : parseSessionId(address)
+  if (parsed) forgetHook(parsed.provider, parsed.nativeId)
+  else forgetHook(HOOK_PROVIDER, sessionId)
 }
 
 /**
@@ -161,6 +208,7 @@ export function pruneTaskState(sessionId: string): void {
  * the renderer — and thus survive a renderer reload, like the hook bridge itself.
  */
 export interface HookTaskEvent {
+  /** The session's address (`copilot:<uuid>`; a bare id for Claude), what missions and queues store. */
   sessionId: string
   /** The folded state AFTER this event (`reduceTaskState`). */
   taskState: TaskState
@@ -245,18 +293,20 @@ const isTerminalEdge = (ev: BridgeEvent): boolean =>
  * outside `active`, the terminal edge included: it selects one event, it merges no value.
  */
 export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): void {
-  if (deps.isHibernated(ev.sessionId)) return
+  if (deps.isHibernated(rowKeyOf(ev.sessionId))) return
   // T545 E1: the hook names Harnu's row and its own id: bind them before anything else, so no verdict
   // below can leave a launched session unbound. Binds only a row still awaiting its identity.
   const replayed: RoutedEvent[] =
     ev.provider !== undefined && ev.harnuSessionId !== undefined && ev.nativeId !== undefined
       ? bindHookIdentity(ev.provider, ev.harnuSessionId, ev.nativeId)
       : []
+  // After the binding above: the row this session is, wherever the sidebar and the PTY look it up.
+  const rowKey = rowKeyOf(ev.sessionId)
   // T545 C5: any hook is a sign the event channel works, whatever the arbiter decides below.
   noteSessionSign(ev.nativeId ?? ev.sessionId)
   // T547: a subagent's own tool call is a sign of life for its PARENT even though
   // the fold below keeps the parent's state honest about its main thread.
-  if (ev.agentId !== undefined && ev.source === 'hook') noteSubagentActivity(ev.sessionId, ev.ts)
+  if (ev.agentId !== undefined && ev.source === 'hook') noteSubagentActivity(rowKey, ev.ts)
   let verdict = admitSafely(ev)
   if (isTerminalEdge(ev)) {
     const eligible = ev.source === 'hook' || verdict === 'apply'
@@ -266,7 +316,7 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
     }
     if (ended.has(ev.sessionId)) {
       recordSafely(ev, 'dropped')
-      if (ev.source === 'hook') noteLiveness(ev.sessionId, ev.ts, getWindow)
+      if (ev.source === 'hook') noteLiveness(rowKey, ev.ts, getWindow)
       return
     }
     ended.add(ev.sessionId)
@@ -274,7 +324,7 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
   }
   if (verdict !== 'apply') {
     recordSafely(ev, verdict === 'drop' ? 'dropped' : 'record-only')
-    if (ev.source === 'hook') noteLiveness(ev.sessionId, ev.ts, getWindow)
+    if (ev.source === 'hook') noteLiveness(rowKey, ev.ts, getWindow)
     return
   }
   recordSafely(ev, 'applied')
@@ -298,7 +348,8 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
     else if (event.type === 'provider.error') errorKind = event.kind
   }
   if (next === undefined) return
-  states.set(ev.sessionId, next)
+  states.set(rowKey, next)
+  if (rowKey !== ev.sessionId) addresses.set(rowKey, ev.sessionId)
   // T79 S2: forward the folded edge to in-main observers (the auto-digest
   // engine) BEFORE the renderer send. An observer throw never breaks the fold.
   // `resetsAt` stays the bridge's: ADR-0028 §3's `provider.error` carries no reset time.
@@ -331,7 +382,7 @@ export function ingest(ev: BridgeEvent, getWindow: () => BrowserWindow | null): 
   const win = getWindow()
   if (win && !win.isDestroyed()) {
     win.webContents.send('claude:hook', {
-      sessionId: ev.sessionId,
+      sessionId: rowKey,
       taskState: next,
       event: ev.event,
       ts: ev.ts,

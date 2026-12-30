@@ -65,7 +65,7 @@ import {
   setCompanionSpawnKindResolver
 } from './companion/host'
 import { pruneTaskState } from './hook-bridge'
-import { getTaskState } from './detect/task-state-hub'
+import { getTaskState, moveTaskState } from './detect/task-state-hub'
 import type { TaskState } from './hook-state'
 import { RingBuffer } from './pty-ring-buffer'
 import {
@@ -1287,6 +1287,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // binding — after that call `fromKey` no longer resolves to anything.
     const ptyId = sessionIndex.getPtyId(fromKey)
     sessionIndex.rekey(fromKey, toKey)
+    moveTaskState(fromKey, toKey)
     markSessionLive(toKey) // a synthetic session just got its real transcript id
     // Carry the focus stamp across the synth→real migration, or the freshly-migrated
     // session would look like it had never been focused and become an instant victim.
