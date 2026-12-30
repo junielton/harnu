@@ -15,6 +15,7 @@ import * as path from 'node:path'
 import { NOT_A_LINK, readPlain } from '../plain-file'
 import { runFile, setCommandGuard, type GuardedCommand, type RunFileOptions } from '../spawn-runner'
 import { nearestReal, staysIn } from './files'
+import { sandboxPlaces } from './network'
 
 /** Wins over every config file. */
 const FLAGS: readonly (readonly [string, string])[] = [
@@ -246,16 +247,24 @@ async function guard(
   const cwd = opts.cwd ?? process.cwd()
   const { dir, sub } = command === 'git' ? placeOf(args, cwd) : { dir: cwd, sub: 0 }
   const writable = (p: string): boolean => under(all, p)
+  // Where any bot can write besides: a `.git` file in its project can name a git folder there.
   const inTmp = async (p: string): Promise<boolean> =>
-    (await Promise.all(tmpDirs.map(nearestReal))).some((t) => within(t, p))
+    [...(await Promise.all(tmpDirs.map(nearestReal))), ...(await sandboxPlaces())].some((t) =>
+      within(t, p)
+    )
 
   const repo = await find(dir)
   if (!repo) return writable(await nearestReal(dir)) ? withFlags(args, opts) : null
 
   if (!writable(repo.at) && !writable(repo.common)) {
     // A bot can add any folder to the list of its project's worktrees, one it made in a tmp folder too.
-    if (!(await inTmp(repo.at)) || !(await listed(repo.at, roots))) return null
-    throw no(repo.at, 'its project lists it as a worktree, which it is not')
+    if ((await inTmp(repo.at)) && (await listed(repo.at, roots)))
+      throw no(repo.at, 'its project lists it as a worktree, which it is not')
+    // The project above a submodule that a bot works in: its own config is the operator's.
+    const inside = (at: string): boolean => roots.some((r) => within(at, r))
+    if (command !== 'git' || !inside(repo.at)) return null
+    const env = opts.env ?? process.env
+    return { args: await noSubmodules(args, sub, repo, { ...opts, env }, inside), env }
   }
 
   // The project's own .git, which the gate protects, or one where no bot can write.
@@ -273,28 +282,43 @@ async function guard(
   }
   if (repo.linked) await checkWorktreeConfig(repo, config)
 
-  const out = [...args]
-  const verb = command === 'git' ? args[sub] : undefined
-  // Git looks into a submodule with the submodule's own config, and no config can stop it.
-  if (verb === 'status' || verb === 'diff') out.splice(sub + 1, 0, '--ignore-submodules=dirty')
-  if (verb === 'fetch') out.splice(sub + 1, 0, '--no-recurse-submodules')
   const done = withFlags(
-    out,
+    args,
     opts,
     repo.linked || repo.gitDir !== path.join(repo.at, '.git')
       ? repo.common
       : path.join(repo.top, '.git')
   )
-  if (verb === 'add') {
-    const { stdout } = await runFile('git', [...args.slice(0, sub), 'ls-files', '-s'], {
-      ...opts,
-      env: done.env,
-      maxBuffer: 1 << 28,
-      unguarded: true
-    })
-    if (/^160000 /m.test(stdout)) throw no(repo.at, 'it has a submodule')
-  }
-  return done
+  if (command !== 'git') return done
+  const { env } = done
+  return { args: await noSubmodules(args, sub, repo, { ...opts, env }, () => true), env }
+}
+
+/**
+ * The command, kept out of submodules. Git looks into one with the submodule's own config, and no config can stop it.
+ * Nor can an argument of `add`, which is refused when one of them, by its path, is `risky`.
+ */
+async function noSubmodules(
+  args: readonly string[],
+  sub: number,
+  repo: Repo,
+  opts: Pick<RunFileOptions, 'cwd' | 'env'>,
+  risky: (at: string) => boolean
+): Promise<string[]> {
+  const verb = args[sub]
+  const out = [...args]
+  if (verb === 'status' || verb === 'diff') out.splice(sub + 1, 0, '--ignore-submodules=dirty')
+  // Or an operator's `diff.submodule` has git show the changes in one, with that one's own programs.
+  if (verb === 'diff') out.splice(sub + 1, 0, '--submodule=short')
+  if (verb === 'fetch') out.splice(sub + 1, 0, '--no-recurse-submodules')
+  if (verb !== 'add') return out
+  // All of them: `add` does not stop at the folder it runs in.
+  const list = [...args.slice(0, sub), 'ls-files', '-s', '-z', '--full-name', ':/']
+  const { stdout } = await runFile('git', list, { ...opts, maxBuffer: 1 << 28, unguarded: true })
+  const links = stdout.split('\0').filter((l) => l.startsWith('160000 '))
+  if (links.some((l) => risky(path.join(repo.at, l.slice(l.indexOf('\t') + 1)))))
+    throw no(repo.at, 'it has a submodule')
+  return out
 }
 
 /** Whether a project of `roots` lists `at` as one of its worktrees. */
