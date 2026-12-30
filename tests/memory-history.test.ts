@@ -1474,6 +1474,35 @@ describe('only so many memories are snapshotted at once', () => {
   }, 30_000)
 })
 
+describe('a project that waits for git', () => {
+  it('holds no turn from the others', async () => {
+    const stuck: { repo: string; dir: string }[] = []
+    for (let i = 0; i < 3; i++) stuck.push(await newRepo(`stuck-${i}`))
+    const quick = await newRepo('not-stuck')
+    for (const { dir } of [...stuck, quick]) await put(dir, 'hot.md', 'here\n')
+    const real = vi.mocked(runFile).getMockImplementation()!
+    let answer = (): void => {}
+    const silence = new Promise<void>((resolve) => (answer = resolve))
+    vi.mocked(runFile).mockImplementation((async (file, args, options) => {
+      if (stuck.some((s) => options?.cwd === s.repo)) await silence
+      return real(file, args, options)
+    }) as typeof runFile)
+    const all = stuck.map((s) => snapshotMemory(s.dir))
+    all.push(snapshotMemory(quick.dir))
+    try {
+      const first = await Promise.race([
+        all[3],
+        new Promise((resolve) => setTimeout(() => resolve('still waiting'), 4000))
+      ])
+      expect(first).toBe('committed')
+    } finally {
+      answer()
+      await Promise.all(all)
+      vi.mocked(runFile).mockImplementation(real)
+    }
+  }, 30_000)
+})
+
 describe('what is held stays held', () => {
   it('a removal, while its path is left out', async () => {
     const { dir } = await heldCard('held-covered')
@@ -1758,7 +1787,7 @@ describe('a memory folder that is itself a link', () => {
     expect(asked.map(([, , options]) => options?.cwd)).toEqual([repo])
   })
 
-  it('the answer on its own: which link, or null, and no history is taken', async () => {
+  it('the answer on its own: the person own, or tracked, and no history is taken', async () => {
     const { repo, dir } = await newRepo('asked-alone')
     await put(dir, 'hot.md', 'one\n')
     expect(await clonedMemoryLink(dir)).toBeNull()
@@ -1766,8 +1795,75 @@ describe('a memory folder that is itself a link', () => {
     expect(await clonedMemoryLink(dir)).toBeNull()
     track(repo, '.harnu/memory')
 
-    expect(await clonedMemoryLink(dir)).toEqual({ link: '.harnu/memory' })
+    expect(await clonedMemoryLink(dir)).toEqual({ link: '.harnu/memory', why: 'tracked' })
     await expect(fs.stat(path.join(home, '.harnu', 'history'))).rejects.toThrow()
+  })
+
+  /** `run` while every question about what is tracked fails, as with no git or one too slow. */
+  async function unanswered<T>(run: () => Promise<T>, times = Infinity): Promise<T> {
+    const real = vi.mocked(runFile).getMockImplementation()!
+    let left = times
+    vi.mocked(runFile).mockImplementation(((file, args, options) =>
+      args.includes('ls-files') && left-- > 0
+        ? Promise.reject(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }))
+        : real(file, args, options)) as typeof runFile)
+    try {
+      return await run()
+    } finally {
+      vi.mocked(runFile).mockImplementation(real)
+    }
+  }
+
+  it('the answer on its own: could not ask, with the link', async () => {
+    const { repo, dir } = await ready('not-asked')
+    await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
+
+    expect(await unanswered(() => clonedMemoryLink(dir))).toEqual({
+      link: '.harnu/memory',
+      why: 'unknown'
+    })
+  })
+
+  it('a tracked link is told as tracked though another one could not be asked about', async () => {
+    const { repo, dir } = await ready('one-unasked')
+    await linkAway(repo, '.harnu', path.join(repo, 'docs'))
+    await linkAway(repo, 'docs/memory', path.join(root, 'private', 'folder'))
+    track(repo, '.harnu')
+
+    expect(await unanswered(() => clonedMemoryLink(dir), 1)).toEqual({
+      link: '.harnu',
+      why: 'tracked'
+    })
+  })
+
+  it('a project that cannot be looked at is an answer, not a failure', async () => {
+    const { repo, dir } = await ready('no-look')
+    await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
+    const stat = fs.stat
+    vi.spyOn(fs, 'stat').mockImplementation(((file: string, options?: never) =>
+      String(file).endsWith(`${path.sep}.git`)
+        ? Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }))
+        : stat(file, options)) as typeof fs.stat)
+
+    expect(await clonedMemoryLink(dir)).toEqual({ link: '.harnu/memory', why: 'unknown' })
+  })
+
+  it('on a full disk the answer and the status still come', async () => {
+    const { repo, dir } = await ready('full-disk')
+    await linkAway(repo, '.harnu/memory', path.join(root, 'synced'))
+    const full = Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+
+    // With our own config files there already, and with none yet.
+    for (const there of [true, false]) {
+      if (!there) await fs.rm(path.join(home, '.harnu', 'history-empty'), { recursive: true })
+      const write = vi.spyOn(fs, 'writeFile').mockRejectedValue(full)
+      try {
+        expect(await clonedMemoryLink(dir)).toBeNull()
+        expect((await historyStatus(dir)).notFollowed).toBeNull()
+      } finally {
+        write.mockRestore()
+      }
+    }
   })
 
   it('a link that was not followed is told until a snapshot succeeds', async () => {
@@ -1784,7 +1880,10 @@ describe('a memory folder that is itself a link', () => {
       vi.mocked(runFile).mockImplementation(real)
     }
 
-    expect((await historyStatus(dir)).notFollowed).toEqual({ link: '.harnu/memory' })
+    expect((await historyStatus(dir)).notFollowed).toEqual({
+      link: '.harnu/memory',
+      why: 'unknown'
+    })
 
     expect(await snapshotMemory(dir)).toBe('unchanged')
     expect((await historyStatus(dir)).notFollowed).toBeNull()
