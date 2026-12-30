@@ -74,9 +74,9 @@ minute or two; `git push --no-verify` skips it when you know CI will run them an
 
 ### Running every CI gate locally
 
-`bash scripts/ci/local-pipeline.sh` runs the same gates as CI, in the same order, and reports
-all failures in one pass instead of one push per red check. Pass `--with-e2e` to include the
-Playwright suite.
+`bash scripts/ci/local-pipeline.sh` runs the same gates as CI (the static checks at the same time,
+then the tests) and reports all failures in one pass instead of one push per red check. Pass
+`--with-e2e` to include the Playwright suite.
 
 ## Architecture orientation
 

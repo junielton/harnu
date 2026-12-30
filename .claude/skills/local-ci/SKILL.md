@@ -7,8 +7,8 @@ description: Use before pushing a branch or opening/updating a PR in this repo, 
 
 `scripts/ci/local-pipeline.sh` mirrors the gate jobs in
 `.github/workflows/ci.yml` (`gates`, `typecheck`, `lint`, `test` + `coverage`) —
-same commands, run serially here (CI runs those jobs in parallel and shards the
-test suite; the merged coverage thresholds are the same ones `npm run
+same commands. The static checks run at the same time, then the test suite runs on
+its own (CI shards it; the merged coverage thresholds are the same ones `npm run
 test:coverage` enforces). A green run means the same thing a green CI means,
 with the exceptions listed under
 **Fidelity gaps** below. Read those before you tell anyone a branch is safe.
@@ -28,6 +28,16 @@ It prints one ✅/❌/⏭️ line per gate with a duration and a log path, and e
 non-zero if anything failed. It does **not** stop at the first failure — that is
 deliberate: the whole point of running locally is to collect every problem in
 one pass instead of burning a push-and-wait cycle per gate.
+
+**From an agent session, start it with `run_in_background: true` and wait for the
+completion notification.** It takes minutes, and a foreground call that reaches its
+timeout is moved to the background anyway. Do not poll the log with `sleep` or
+`until` loops: the notification arrives by itself, and the output then holds every
+result. In the meantime, only do work that leaves this checkout alone, because the
+steps read the working tree while they run.
+
+Results always print in the order below, whichever step finishes first. Stopping the
+script (Ctrl-C, or SIGTERM) also stops the steps it started.
 
 Requires `origin/main` to exist locally — the three contract gates diff against
 it. Run `git fetch origin main` first if the ref is stale, or the gates will
@@ -51,8 +61,8 @@ judge your diff against an old base and give you a wrong answer.
 `--with-cli` adds a `cli` step (`tests/cli`: the real `claude` against the companion skeleton in a
 hermetic temp HOME, zero model calls); its log starts with `claude --version`.
 
-The three contract gates run _before_ the slow steps on purpose — a missing
-CHANGELOG entry should cost 2 seconds, not 4 minutes.
+Everything above `test` finishes before the suite starts on purpose: a missing
+CHANGELOG entry should show up before the slowest step, not after it.
 
 Gate escape labels (`no-awareness`, `no-user-docs`, …) only apply if you pass
 them: `--labels no-user-docs`. Pass the labels the PR actually carries, or a
