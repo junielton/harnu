@@ -479,7 +479,13 @@ const CODE_GIVEN: [RegExp, RegExp][] = [
   [/^php/, /^-[rBRF]/],
   [/^lua$/, /^-e/]
 ]
-const INTERPRETER_ALONE = /^(?:-[bBdEiOqsSuv]+|--no-warnings|--[\w-]+=.*)$/
+/** Short flags that take no value, known one program at a time: `php -d` and `node -r` take one. */
+const INTERPRETER_ALONE: [RegExp, RegExp][] = [
+  [/^python/, /^-[bBdEhiIOPqRsSuvVx]+$/],
+  [/^(?:perl|ruby)/, /^-[lnpsvw]+$/]
+]
+/** A long flag that takes no next word. */
+const LONG_ALONE = /^--(?:no-warnings|[\w-]+=.*)$/
 
 /**
  * Where a shell or an interpreter takes its script from: what it is fed, or a place that cannot be
@@ -491,6 +497,7 @@ function scriptFrom(words: readonly Word[]): { shell: boolean } | 'untold' | nul
   const name = basename(words[at].text)
   const shell = SHELLS.test(name)
   const given = CODE_GIVEN.find(([program]) => program.test(name))?.[1]
+  const alone = shell ? SHELL_ALONE : INTERPRETER_ALONE.find(([program]) => program.test(name))?.[1]
   for (let i = at + 1; i < words.length; i++) {
     const { text } = words[i]
     if (text === '<<<' || text === '<<') break
@@ -499,7 +506,7 @@ function scriptFrom(words: readonly Word[]): { shell: boolean } | 'untold' | nul
     else if (STDIN.test(text) || (shell && text === '-s')) break
     else if (given?.test(text)) return null
     else if (shell ? SHELL_VALUED.test(text) : false) i++
-    else if ((shell ? SHELL_ALONE : INTERPRETER_ALONE).test(text)) continue
+    else if (alone?.test(text) || (!shell && LONG_ALONE.test(text))) continue
     else if (/^[-+]./.test(text) || name === 'su') return 'untold'
     else return null
   }
