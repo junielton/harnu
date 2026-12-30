@@ -419,7 +419,7 @@ export type {
   RestoreMemoryResult,
   RestorePageResult
 } from '../main/memory-history-ipc'
-export type { BringBack, HistoryRow, LeftWhy } from '../main/memory-history-restore'
+export type { BringBack, HistoryRow, LeftWhy, Written } from '../main/memory-history-restore'
 export type { HeldPage, HistoryStatus, LeftOutFile } from '../main/mcp/memory-history-core'
 export type { MemoryGraph, MemoryGraphNode } from '../main/mcp/memory-store'
 export type {

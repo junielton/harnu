@@ -10,30 +10,46 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { mkdirDataDir } from './data-dir'
 import { atomicWriteBytes, createPageFile } from './mcp/atomic-write'
-import { parseEntries } from './mcp/memory-entries'
+import { clonedMemoryLink } from './mcp/memory-folder-link'
 import { globalRoot } from './mcp/memory-global-store'
 import {
+  entriesAt,
+  headOf,
   historyDirFor,
   historyStatus,
+  LINK,
   runHistoryGit,
+  SEEDS,
   snapshotMemory,
+  spawnHistoryGit,
+  type Entry,
   type HistoryStatus,
   type LeftOutFile
 } from './mcp/memory-history-core'
-import { restoreLockOf } from './mcp/memory-history-pack'
-import { DECISIONS_SEED, HOT_SEED, indexAfterWrite, withPageFileLock } from './mcp/memory-store'
+import { restoreAtWork, restoreLockOf } from './mcp/memory-history-pack'
+import { isEntryPage, PageEntries, pageText } from './mcp/memory-history-union'
+import { indexAfterWrite, withPageFileLock } from './mcp/memory-store'
 import { noteMemoryWrite } from './mcp/memory-write-note'
 
 /**
  * Why a page was not written. `left-out`: the history does not take it as it is now. `link`: a link
  * stands where it is, the version asked for is a link, or the one to bring back leads out of the
- * memory. `in-the-way`: something that is no file stands there. `changed`: it has content the restore is not to replace.
+ * memory. `in-the-way`: something that is no file stands there. `changed`: it has content the
+ * restore is not to replace. `unreadable`: it cannot be read. `too-many-versions`: the page was
+ * written, from its held version and its newest 500 only.
  */
-export type LeftWhy = 'left-out' | 'link' | 'in-the-way' | 'changed' | 'write-failed'
+export type LeftWhy =
+  | 'left-out'
+  | 'link'
+  | 'in-the-way'
+  | 'changed'
+  | 'write-failed'
+  | 'unreadable'
+  | 'too-many-versions'
 
 export type RestoreRefusal =
   /** `unchecked`: git could not say whether it tracks the link, so it is worth trying again. */
-  | { ok: false; why: 'not-followed'; link: string; unchecked?: true }
+  | { ok: false; why: 'not-followed'; link: string; unchecked?: true; written?: Written[] }
   | {
       ok: false
       why:
@@ -69,12 +85,18 @@ export type RestorePageAnswer =
 
 export interface BringBack {
   path: string
-  /** `join`: the old page, followed by the entries written since it was lost. */
+  /** `join`: the page as it is, with the entries it has lost. */
   what: 'bring-back' | 'join'
 }
 
+export interface Written {
+  path: string
+  /** For a page of entries: how many of them came back. */
+  broughtBack?: number
+}
+
 export type RestoreMemoryAnswer =
-  | { ok: true; written: string[]; left: { path: string; why: LeftWhy }[] }
+  | { ok: true; written: Written[]; left: { path: string; why: LeftWhy }[] }
   | { ok: false; why: 'confirm'; token: string; would: BringBack[]; source: RestoreSource }
   | RestoreRefusal
 
@@ -96,45 +118,16 @@ export interface HistoryList {
 const PAGE_SIZE = 100
 /** Pages of one memory brought back together. */
 const AT_ONCE = 8
-/** A restore lock older than this is nobody's, whatever process has its number now. */
-const LOCK_STALE_MS = 10 * 60_000
-/** The mode the history gives a link; its content is the link's target. */
-const LINK = '120000'
+/** The most versions of one page that are read; the held one is read beside them. */
+const MAX_VERSIONS = 500
+const BLOBS_MS = 2 * 60_000
 const COMMIT = /^[0-9a-f]{40}([0-9a-f]{24})?$/
-const SEEDS: Record<string, string> = { 'hot.md': HOT_SEED, 'decisions.md': DECISIONS_SEED }
 
 // ---- The history ----------------------------------------------------------------
 
 /** git on the history, a path being only itself: no pattern. */
 const git = (dir: string, ...args: string[]): Promise<string> =>
   runHistoryGit(dir, ['--literal-pathspecs', ...args])
-
-const headOf = (dir: string): Promise<string | null> =>
-  git(dir, 'rev-parse', '-q', '--verify', 'HEAD^{commit}').then(
-    (out) => out.trim(),
-    () => null
-  )
-
-interface Entry {
-  mode: string
-  oid: string
-}
-
-/** What a commit holds, by path: all of it, or what is at and under `page`. */
-async function treeOf(dir: string, commit: string, page?: string): Promise<Map<string, Entry>> {
-  const only = page === undefined ? [] : [page]
-  const out = await git(dir, 'ls-tree', '-r', '-z', commit, '--', ...only)
-  return new Map(
-    out
-      .split('\0')
-      .filter(Boolean)
-      .map((line) => {
-        const tab = line.indexOf('\t')
-        const [mode, , oid] = line.slice(0, tab).split(' ')
-        return [line.slice(tab + 1), { mode, oid }]
-      })
-  )
-}
 
 /** The bytes of a blob, through a file of the history's own: git's output is read as text. */
 async function bytesOf(dir: string, oid: string): Promise<Buffer> {
@@ -154,10 +147,90 @@ const blobId = (like: string, bytes: Buffer): string =>
     .update(bytes)
     .digest('hex')
 
+/** The blobs `page` has been as a file since the commit `since`, oldest first. */
+async function versionsOf(
+  dir: string,
+  page: string,
+  since?: string
+): Promise<{ oids: string[]; more: boolean }> {
+  const out = await git(
+    dir,
+    'log',
+    '--format=',
+    '--raw',
+    '--no-abbrev',
+    '--no-renames',
+    '-z',
+    `-n${MAX_VERSIONS + 1}`,
+    since ? `${since}..HEAD` : 'HEAD',
+    '--',
+    page
+  )
+  // `:<old mode> <new mode> <old id> <new id> <status>`, then the path.
+  const oids = out.split('\0').flatMap((token) => {
+    const meta = token.replace(/^\n/, '')
+    if (!meta.startsWith(':')) return []
+    const [, mode, , oid] = meta.slice(1).split(' ')
+    return mode === '100644' ? [oid] : []
+  })
+  return { oids: oids.slice(0, MAX_VERSIONS).reverse(), more: oids.length > MAX_VERSIONS }
+}
+
+/** The content of each blob, in the order asked, through one git that streams. */
+function eachBlob(dir: string, oids: string[], take: (bytes: Buffer) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawnHistoryGit(dir, ['cat-file', '--batch'])
+    let chunks: Buffer[] = []
+    let have = 0
+    let size = -1
+    const fail = (err: Error): void => {
+      child.kill()
+      reject(err)
+    }
+    const timer = setTimeout(() => fail(new Error('cat-file: no answer in time')), BLOBS_MS)
+    child.stdout!.on('data', (chunk: Buffer) => {
+      chunks.push(chunk)
+      have += chunk.length
+      try {
+        for (;;) {
+          if (size < 0) {
+            const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks)
+            chunks = [all]
+            const end = all.indexOf(10)
+            if (end < 0) return
+            // `<id> blob <size>`
+            size = Number(all.toString('latin1', 0, end).split(' ')[2])
+            if (!Number.isInteger(size)) throw new Error('cat-file: a version is missing')
+            chunks = [all.subarray(end + 1)]
+            have = chunks[0].length
+          }
+          if (have < size + 1) return
+          const all = Buffer.concat(chunks)
+          take(Buffer.from(all.subarray(0, size)))
+          chunks = [all.subarray(size + 1)]
+          have = chunks[0].length
+          size = -1
+        }
+      } catch (err) {
+        fail(err as Error)
+      }
+    })
+    child.stderr?.resume()
+    child.on('error', reject)
+    child.on('close', (code: number | null) => {
+      clearTimeout(timer)
+      if (code === 0) resolve()
+      else reject(new Error(`cat-file: exit ${code}`))
+    })
+    child.stdin!.on('error', () => {})
+    child.stdin!.end(`${oids.join('\n')}\n`)
+  })
+}
+
 /** Whether the history holds these bytes as the page now; a snapshot is taken if it does not. */
 async function isKept(dir: string, page: string, bytes: Buffer): Promise<boolean> {
   const held = async (): Promise<boolean> => {
-    const entry = (await treeOf(dir, 'HEAD', page)).get(page)
+    const entry = (await entriesAt(dir, 'HEAD')).get(page)
     return entry !== undefined && entry.mode !== LINK && blobId(entry.oid, bytes) === entry.oid
   }
   if (await held()) return true
@@ -219,6 +292,19 @@ async function staysInside(dir: string, page: string, target: string): Promise<b
   return true
 }
 
+/** Where the memory folder is on the disk, or would be made. */
+async function placeOf(dir: string): Promise<string> {
+  const real = await fs.realpath(dir).catch(() => null)
+  if (real) return real
+  const link = await fs.readlink(dir).catch(() => null)
+  if (link !== null) return `${dir} -> ${link}`
+  const up = path.dirname(dir)
+  return up === dir ? dir : path.join(await placeOf(up), path.basename(dir))
+}
+
+/** The memory stays inside its project: a tracked link is not followed. */
+class Moved extends Error {}
+
 /**
  * Put `bytes` at `page`, over what `now` saw there, after one last look: false when something else
  * came to stand there. A page that was not there is created and never over anything; one that was
@@ -229,7 +315,8 @@ async function write(
   page: string,
   mode: string,
   bytes: Buffer,
-  now: There
+  now: There,
+  home: string
 ): Promise<boolean> {
   const still = await look(dir, page)
   const same =
@@ -237,6 +324,7 @@ async function write(
       ? still === now
       : typeof still !== 'string' && still.bytes.equals(now.bytes)
   if (!same) return false
+  if ((await placeOf(dir)) !== home) throw new Moved()
   const file = path.join(dir, page)
   await mkdirDataDir(path.dirname(file))
   if (typeof now !== 'string') {
@@ -255,49 +343,11 @@ async function write(
 
 // ---- What to write --------------------------------------------------------------
 
-const plain = (bytes: Buffer): string =>
-  bytes
-    .toString('utf8')
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\0/g, '')
-
-/**
- * The old page followed by the entries written since it was lost, when `now` is the scaffold seed,
- * or the seed and whole entries of which the old page has none. Null for any other page.
- */
-function joined(seed: string, old: Buffer, now: Buffer): Buffer | null {
-  const top = seed.trimEnd()
-  const text = plain(now)
-  if (text.trimEnd() === top) return old
-  if (!text.startsWith(`${top}\n`)) return null
-  // Cut after each stamp, line by line: a pattern over the whole page takes time by its square.
-  const blocks: string[] = []
-  let open: string[] = []
-  for (const line of text.slice(top.length).split('\n')) {
-    open.push(line)
-    if (!line.startsWith('> provenance:')) continue
-    blocks.push(open.join('\n'))
-    open = []
-  }
-  // What follows the last stamp is no entry.
-  if (open.join('').trim() !== '') return null
-  const was = plain(old)
-  const fresh = [...new Set(blocks.map((b) => b.trim()))].filter((b) => !was.includes(b))
-  const ids = new Set(parseEntries(was).map((e) => e.meta.id))
-  // An entry the old page has in another form is an edit of it, not a new one.
-  if (fresh.length === 0 || fresh.some((b) => parseEntries(b).some((e) => ids.has(e.meta.id)))) {
-    return null
-  }
-  const gap = was.endsWith('\n') ? '\n' : '\n\n'
-  return Buffer.concat([old, Buffer.from(`${gap}${fresh.join('\n\n')}\n`)])
-}
-
 /** How many lines of `now` are not in `then`, each counted as often as it is there. */
 function linesLost(now: Buffer, then: Buffer): number {
   const left = new Map<string, number>()
-  for (const line of plain(then).split('\n')) left.set(line, (left.get(line) ?? 0) + 1)
-  return plain(now)
+  for (const line of pageText(then).split('\n')) left.set(line, (left.get(line) ?? 0) + 1)
+  return pageText(now)
     .split('\n')
     .filter((line) => {
       const n = left.get(line) ?? 0
@@ -313,49 +363,103 @@ interface Step {
   now: There
   what: BringBack['what']
   bytes: () => Promise<Buffer>
+  broughtBack?: number
+  /** Not every version of the page was read. */
+  more?: boolean
+}
+
+/** A held page: its good version, and the commit that has it. */
+interface Want {
+  entry: Entry
+  since: string
+}
+
+/** A page of entries: what it has had since it was whole, and what it has now. */
+async function entriesBack(
+  dir: string,
+  page: string,
+  now: Exclude<There, 'link' | 'in-the-way'>,
+  { entry, since }: Want
+): Promise<Step | null> {
+  const union = new PageEntries(SEEDS[page])
+  const { oids, more } = await versionsOf(dir, page, since)
+  await eachBlob(dir, [entry.oid, ...oids], (bytes) => union.add(bytes))
+  const joined = union.join(now === 'absent' ? null : now.bytes)
+  if (!joined) return null
+  const what = now === 'absent' ? 'bring-back' : 'join'
+  const { bytes, broughtBack } = joined
+  return { now, what, bytes: async () => bytes, broughtBack, more }
+}
+
+/** A page rewritten whole: with no text left, it gets the newest version that has some. */
+async function wholeBack(
+  dir: string,
+  page: string,
+  now: Exclude<There, 'link' | 'in-the-way'>,
+  { entry }: Want
+): Promise<Step | null> {
+  const hasText = (bytes: Buffer): boolean => {
+    const text = pageText(bytes)
+    return text.trim() !== '' && text !== SEEDS[page]
+  }
+  if (now !== 'absent' && hasText(now.bytes)) return null
+  const newest = async (): Promise<Buffer> => {
+    const held = await bytesOf(dir, entry.oid)
+    if (hasText(held)) return held
+    let found: Buffer | null = null
+    const { oids } = await versionsOf(dir, page)
+    await eachBlob(dir, oids, (bytes) => {
+      if (hasText(bytes)) found = bytes
+    })
+    return found ?? held
+  }
+  if (now === 'absent') return { now, what: 'bring-back', bytes: newest }
+  const next = await newest()
+  return next.equals(now.bytes) ? null : { now, what: 'bring-back', bytes: async () => next }
 }
 
 /** What a held page is to get back, as things stand: null when it has it already. */
 async function weigh(
   dir: string,
   page: string,
-  want: Entry,
+  want: Want,
   leftOut: LeftOutFile[]
 ): Promise<Step | LeftWhy | null> {
   const now = await look(dir, page)
   // Only what stands there can be written over: the list is old when the folder is gone.
   if (now !== 'absent' && isLeftOut(leftOut, page)) return 'left-out'
   if (now === 'link' || now === 'in-the-way') return now
-  if (now === 'absent') {
-    const bytes = (): Promise<Buffer> => bytesOf(dir, want.oid)
-    if (want.mode === LINK && !(await staysInside(dir, page, (await bytes()).toString()))) {
-      return 'link'
-    }
-    return { now, what: 'bring-back', bytes }
+  if (want.entry.mode === LINK) {
+    if (now !== 'absent') return 'in-the-way'
+    const bytes = await bytesOf(dir, want.entry.oid)
+    if (!(await staysInside(dir, page, bytes.toString()))) return 'link'
+    return { now, what: 'bring-back', bytes: async () => bytes }
   }
-  if (want.mode === LINK) return 'in-the-way'
-  const old = await bytesOf(dir, want.oid)
-  if (now.bytes.equals(old)) return null
-  const next = SEEDS[page] ? joined(SEEDS[page], old, now.bytes) : null
-  return next ? { now, what: 'join', bytes: async () => next } : 'changed'
+  return isEntryPage(page) ? entriesBack(dir, page, now, want) : wholeBack(dir, page, now, want)
 }
 
-/** Bring one held page back, under its lock. True when it was written. */
+/** Bring one held page back, under its lock. Null when there was nothing to write. */
 function bring(
   dir: string,
   page: string,
-  want: Entry,
-  leftOut: LeftOutFile[]
-): Promise<boolean | LeftWhy> {
+  want: Want,
+  leftOut: LeftOutFile[],
+  home: string
+): Promise<{ written: Written; more?: boolean } | LeftWhy | null> {
   return withPageFileLock(path.join(dir, page), async () => {
     // Twice: what came to stand there may be a page an agent has just started.
     for (let attempt = 0; attempt < 2; attempt++) {
       const step = await weigh(dir, page, want, leftOut)
-      if (step === null) return false
+      if (step === null) return null
       if (typeof step === 'string') return step
       const bytes = await step.bytes()
       if (typeof step.now !== 'string' && !(await isKept(dir, page, step.now.bytes))) continue
-      if (await write(dir, page, want.mode, bytes, step.now)) return true
+      if (!(await write(dir, page, want.entry.mode, bytes, step.now, home))) continue
+      const { broughtBack, more } = step
+      return {
+        written: { path: page, ...(broughtBack !== undefined && { broughtBack }) },
+        more
+      }
     }
     return 'changed'
   })
@@ -363,25 +467,11 @@ function bring(
 
 // ---- One restore at a time ------------------------------------------------------
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
 /** Null while a restore of this memory is at work, here or in another Harnu. */
 async function lockRestore(gitDir: string): Promise<(() => Promise<void>) | null> {
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
+  if (await restoreAtWork(gitDir)) return null
   const lock = restoreLockOf(gitDir)
-  const stat = await fs.stat(lock).catch(() => null)
-  if (stat) {
-    const pid = Number(await fs.readFile(lock, 'utf8').catch(() => ''))
-    if (pid > 0 && alive(pid) && Date.now() - stat.mtimeMs < LOCK_STALE_MS) return null
-    await fs.unlink(lock).catch(() => {})
-  }
   if (!(await createPageFile(lock, `${process.pid}\n`, 0o600))) return null
   return async () => {
     await fs.unlink(lock).catch(() => {})
@@ -406,17 +496,27 @@ async function refused(dir: string): Promise<RestoreRefusal | null> {
   if (outcome === 'busy') return { ok: false, why: 'busy' }
   if (outcome === 'off') return { ok: false, why: 'no-git' }
   if (outcome === 'failed') return { ok: false, why: 'snapshot-failed' }
-  return (await headOf(dir)) ? null : { ok: false, why: 'no-history' }
+  return (await headOf(dir).catch(() => null)) ? null : { ok: false, why: 'no-history' }
+}
+
+/** The answer for a memory folder the restore does not follow. */
+async function moved(dir: string, written?: Written[]): Promise<RestoreRefusal> {
+  const link = (await clonedMemoryLink(dir))?.link ?? path.basename(dir)
+  return { ok: false, why: 'not-followed', link, ...(written && { written }) }
 }
 
 /** A restore: locked, after a snapshot, and a failure of the disk or of git is an answer. */
-async function restoring<T>(dir: string, work: () => Promise<T>): Promise<T | RestoreRefusal> {
+async function restoring<T>(
+  dir: string,
+  work: (home: string) => Promise<T>
+): Promise<T | RestoreRefusal> {
   let unlock: (() => Promise<void>) | null = null
   try {
     unlock = await lockRestore(historyDirFor(dir))
     if (!unlock) return { ok: false, why: 'busy' }
-    return (await refused(dir)) ?? (await work())
+    return (await refused(dir)) ?? (await work(await placeOf(dir)))
   } catch (err) {
+    if (err instanceof Moved) return moved(dir)
     console.warn('[memory history] a restore failed:', (err as Error).message)
     return { ok: false, why: 'write-failed' }
   } finally {
@@ -425,8 +525,8 @@ async function restoring<T>(dir: string, work: () => Promise<T>): Promise<T | Re
 }
 
 /** What follows a write: the history records it, so that it too can be restored back. */
-async function settle(dir: string): Promise<void> {
-  await snapshotMemory(dir)
+async function settle(dir: string, wrote: string[]): Promise<void> {
+  await snapshotMemory(dir, { wrote })
   noteMemoryWrite(dir)
   if (dir !== path.resolve(globalRoot())) await indexAfterWrite(dir, Date.now())
 }
@@ -458,9 +558,9 @@ async function beforeChange(
     () => false
   )
   if (!ours) return 'unknown-change'
-  const after = (await treeOf(dir, commit, page)).get(page)
+  const after = (await entriesAt(dir, commit)).get(page)
   const parent = (await git(dir, 'rev-list', '--parents', '-n', '1', commit)).trim().split(' ')[1]
-  const before = parent ? (await treeOf(dir, parent, page)).get(page) : undefined
+  const before = parent ? (await entriesAt(dir, parent)).get(page) : undefined
   if (before?.oid === after?.oid) return 'unknown-change'
   if (!before) return 'no-earlier-version'
   return before.mode === LINK ? 'link' : before
@@ -475,7 +575,7 @@ export function restorePage(
   { commit, page, confirm }: { commit: string; page: string; confirm?: string }
 ): Promise<RestorePageAnswer> {
   const dir = path.resolve(memoryDir)
-  return restoring<RestorePageAnswer>(dir, async () => {
+  return restoring<RestorePageAnswer>(dir, async (home) => {
     const want = await beforeChange(dir, commit, page)
     if (typeof want === 'string') return { ok: false, why: want }
     const status = await historyStatus(dir)
@@ -509,40 +609,44 @@ export function restorePage(
             }
           }
         }
-        return (await write(dir, page, want.mode, old, now))
+        return (await write(dir, page, want.mode, old, now, home))
           ? { ok: true, written: true }
           : { ok: false, why: 'changed' }
       }
     )
-    if (answer.ok && answer.written) await settle(dir)
+    if (answer.ok && answer.written) await settle(dir, [page])
     return answer
   })
 }
 
 /**
- * Bring back every held page. A missing one is written; `hot.md` or `decisions.md` started again
- * from its seed becomes the old page followed by the new entries. Any other page stays as it is.
+ * Bring back every held page. A page of entries gets all it has had since it was whole; one that is
+ * rewritten whole, with no text left, the newest version that has some.
  */
 export function restoreMemory(
   memoryDir: string,
   { confirm }: { confirm?: string } = {}
 ): Promise<RestoreMemoryAnswer> {
   const dir = path.resolve(memoryDir)
-  return restoring<RestoreMemoryAnswer>(dir, async () => {
+  return restoring<RestoreMemoryAnswer>(dir, async (home) => {
     const status = await historyStatus(dir)
     const tip = (await headOf(dir))!
     const trees = new Map<string, Map<string, Entry>>()
     const left: { path: string; why: LeftWhy }[] = []
-    const plan: (BringBack & { want: Entry; current: string })[] = []
+    const plan: (BringBack & { want: Want; current: string })[] = []
     for (const held of status.held) {
-      const commit = held.commit || tip
-      if (!trees.has(commit)) trees.set(commit, await treeOf(dir, commit))
-      const want = trees.get(commit)!.get(held.path)
-      if (!want || !isPagePath(held.path)) continue
-      const step = await weigh(dir, held.path, want, status.leftOut)
+      const since = held.commit || tip
+      if (!trees.has(since)) trees.set(since, await entriesAt(dir, since))
+      const entry = trees.get(since)!.get(held.path)
+      if (!entry || !isPagePath(held.path)) continue
+      const want = { entry, since }
+      // One page that cannot be read does not stop the others.
+      const step = await weigh(dir, held.path, want, status.leftOut).catch(
+        () => 'unreadable' as const
+      )
       if (typeof step === 'string') left.push({ path: held.path, why: step })
       else if (step) {
-        const current = typeof step.now === 'string' ? '' : blobId(want.oid, step.now.bytes)
+        const current = typeof step.now === 'string' ? '' : blobId(entry.oid, step.now.bytes)
         plan.push({ path: held.path, what: step.what, want, current })
       }
     }
@@ -556,21 +660,35 @@ export function restoreMemory(
       }
     }
 
-    const written: string[] = []
-    for (let at = 0; at < plan.length; at += AT_ONCE) {
+    const written: Written[] = []
+    let stopped = false
+    for (let at = 0; at < plan.length && !stopped; at += AT_ONCE) {
       await Promise.all(
         plan.slice(at, at + AT_ONCE).map(async ({ path: page, want }) => {
-          const done = await bring(dir, page, want, status.leftOut).catch(
-            () => 'write-failed' as const
-          )
-          if (done === true) written.push(page)
-          else if (done) left.push({ path: page, why: done })
+          const done = await bring(dir, page, want, status.leftOut, home).catch((err) => {
+            if (!(err instanceof Moved)) return 'write-failed' as const
+            stopped = true
+            return null
+          })
+          if (typeof done === 'string') left.push({ path: page, why: done })
+          else if (done) {
+            written.push(done.written)
+            if (done.more) left.push({ path: page, why: 'too-many-versions' })
+          }
         })
       )
     }
-    if (written.length > 0) await settle(dir)
-    left.sort((a, b) => a.path.localeCompare(b.path))
-    return { ok: true, written: written.sort(), left }
+    const byPath = (a: { path: string }, b: { path: string }): number =>
+      a.path.localeCompare(b.path)
+    written.sort(byPath)
+    if (stopped) return moved(dir, written)
+    if (written.length > 0) {
+      await settle(
+        dir,
+        written.map((w) => w.path)
+      )
+    }
+    return { ok: true, written, left: left.sort(byPath) }
   })
 }
 
@@ -589,7 +707,7 @@ export async function listHistory(
   if (page !== undefined && !isPagePath(page)) return none
   if (cursor === undefined) await snapshotMemory(dir)
   const at = cursor === undefined ? null : /^([0-9a-f]{40,64}):(\d+)$/.exec(cursor)
-  const start = cursor === undefined ? await headOf(dir) : at?.[1]
+  const start = cursor === undefined ? await headOf(dir).catch(() => null) : at?.[1]
   if (!start) return none
   const skip = Number(at?.[2] ?? 0)
   const only = page === undefined ? [] : [page]

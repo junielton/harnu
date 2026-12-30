@@ -7,7 +7,7 @@ import { promises as fs, type Stats } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { DATA_DIR } from '../data-dir'
-import { runFile } from '../spawn-runner'
+import { runFile, spawnChild, type SpawnedChild } from '../spawn-runner'
 import { createPageFile } from './atomic-write'
 
 /**
@@ -80,6 +80,10 @@ function gitEnv(): NodeJS.ProcessEnv {
     GIT_COMMITTER_EMAIL: 'history@harnu.local'
   }
 }
+
+/** git whose output is taken as it comes, run as {@link gitIn} runs it. */
+export const spawnGit = (cwd: string, args: string[]): SpawnedChild =>
+  spawnChild('git', args, { cwd, env: gitEnv() })
 
 export async function gitIn(
   cwd: string | undefined,
