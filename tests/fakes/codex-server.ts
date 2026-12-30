@@ -102,6 +102,7 @@ export class FakeCodex {
     this.on('initialize', (c) => c.reply({ userAgent: 'fake/0.180.0' }))
     this.on('thread/start', (c) => c.reply(this.threadAnswer(`thr-${++this.threads}`)))
     this.on('thread/resume', (c) => c.reply(this.threadAnswer(String(c.params.threadId))))
+    this.on('thread/fork', (c) => c.reply(this.threadAnswer(`fork-${++this.threads}`)))
     this.on('thread/name/set', (c) => c.reply({}))
     this.on('turn/interrupt', (c) => c.reply({}))
     this.on('thread/turns/list', (c) =>

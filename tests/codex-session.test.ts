@@ -1051,3 +1051,84 @@ describe('release', () => {
     expect(events).toEqual([])
   })
 })
+
+describe('fork (task 4.2)', () => {
+  const fork = (row: string, fromNativeId: string, over: Partial<LaunchRequest> = {}) =>
+    adapter.fork!({ ...req(row, over), fromNativeId })
+
+  it('copies the thread on a server of its own, and opens the terminal on the copy', async () => {
+    const result = await fork('row-1', 'thr-9', {
+      model: 'gpt-6-sol',
+      effort: 'high',
+      posture: 'read-only'
+    })
+    const [server] = codex.started
+    // It has the source's name and turns, so its terminal opens it as it is.
+    expect(server.methods()).toEqual(['initialize', 'initialized', 'thread/fork'])
+    expect(server.frames[2].params).toEqual({
+      threadId: 'thr-9',
+      excludeTurns: true,
+      cwd: CWD,
+      model: 'gpt-6-sol',
+      approvalPolicy: 'on-request',
+      sandbox: 'read-only',
+      config: { model_reasoning_effort: 'high' }
+    })
+    expect(result.nativeId).toBe('fork-1')
+    expect(result.spec.args.slice(2)).toEqual(['resume', 'fork-1'])
+    expect(bound('row-1')).toMatchObject([{ nativeId: 'fork-1' }])
+  })
+
+  it('leaves the session it was made from open in its own row', async () => {
+    await resume('row-1', 'thr-9')
+    await fork('row-2', 'thr-9')
+    expect(codex.live().map((s) => s.spec.key)).toEqual(['codex:row-1', 'codex:row-2'])
+    expect(codex.started[0].methods()).toEqual(['initialize', 'initialized', 'thread/resume'])
+    expect(statesOf('row-1')).toEqual(['idle'])
+  })
+
+  it('does not count the tokens of its source as its first turn’s', async () => {
+    const store = createTelemetryStore({ emit: () => {}, now: () => 1 } as never)
+    await fork('row-1', 'thr-9')
+    const [server] = codex.started
+    const total = (n: number): void =>
+      server.notify('thread/tokenUsage/updated', {
+        threadId: 'fork-1',
+        turnId: 't',
+        tokenUsage: { total: { totalTokens: n }, last: { totalTokens: 1 } }
+      })
+    const turn = (id: string, n: number): void => {
+      server.notify(...statusNote('fork-1', 'active'))
+      server.notify('turn/started', { threadId: 'fork-1', turn: { id } })
+      total(n)
+      server.notify(...statusNote('fork-1', 'idle'))
+      server.notify('turn/completed', { threadId: 'fork-1', turn: { id, status: 'completed' } })
+    }
+    turn('t1', 9000)
+    await tick()
+    const shown = (): Array<number | undefined> => {
+      for (const e of events.splice(0)) store.ingestAdapter('row-1', e)
+      return store.getTelemetryPayload().perSession.map((t) => t.turnTokens)
+    }
+    expect(shown().filter((n) => n !== undefined && n > 0)).toEqual([])
+    turn('t2', 9500)
+    await tick()
+    expect(shown()).toEqual([500])
+  })
+
+  it.each([
+    ['fails', (c: FakeCall) => c.fail('no rollout found'), /could not fork.*no rollout found/],
+    ['has no id', (c: FakeCall) => c.reply({ thread: {} }), /could not fork.*no id/],
+    [
+      'names the source',
+      (c: FakeCall) => c.reply(codex.threadAnswer('thr-9')),
+      /could not fork.*its source/
+    ]
+  ])('an answer that %s: a sentence, and nothing is left', async (_, answer, says) => {
+    codex.on('thread/fork', answer)
+    expect(await failure(fork('row-1', 'thr-9'))).toMatch(says)
+    await adapter.release({ harnuSessionId: 'row-1' }, 'stop')
+    expect(events).toEqual([])
+    expect(codex.servers.servers()).toEqual([])
+  })
+})

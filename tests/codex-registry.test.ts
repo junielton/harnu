@@ -72,7 +72,7 @@ describe('Codex CLI in the registry', () => {
       withinTestedRange: true,
       mintsSessionId: false,
       resume: true,
-      fork: false,
+      fork: true,
       transcriptTruth: false,
       usage: 'live',
       toolRestriction: 'sandbox',

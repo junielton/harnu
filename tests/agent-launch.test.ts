@@ -528,3 +528,47 @@ describe('resolveAgentLaunch: a failed launch with no `endsRow` (BUG-24)', () =>
     expect(released).toEqual(['h'])
   })
 })
+
+describe('forking a session of another client (T545 F5, task 4.2)', () => {
+  const opts = {
+    provider: 'copilot',
+    cwd: '/w',
+    harnuSessionId: 'h',
+    model: 'm',
+    forkFromNativeId: 'src-1'
+  }
+  const forking = (d: ReturnType<typeof deps>, result: { nativeId?: string } = {}): AgentAdapter =>
+    ({
+      ...fakeAdapter(d.calls),
+      fork: async (req: LaunchRequest) => {
+        d.calls.push({ op: 'fork', req })
+        return { spec: { command: 'c', args: [], cwd: '/w', env: {}, secretEnv: [] }, ...result }
+      }
+    }) as AgentAdapter
+
+  it('goes to the adapter with the source, and binds what a client that names its own returned', async () => {
+    const noted: string[] = []
+    const d = deps({ mintsSessionId: () => false, noteLaunch: (_p, row) => noted.push(row) })
+    d.adapterFor = () => forking(d, { nativeId: 'copy-1' })
+    expect((await resolveAgentLaunch(opts, d)).nativeId).toBe('copy-1')
+    expect(d.calls).toEqual([
+      { op: 'fork', req: { harnuSessionId: 'h', cwd: '/w', model: 'm', fromNativeId: 'src-1' } }
+    ])
+    expect(noted).toEqual(['h'])
+  })
+
+  it('a client whose ids Harnu mints gets one for the copy', async () => {
+    const d = deps()
+    d.adapterFor = () => forking(d)
+    const { nativeId } = await resolveAgentLaunch(opts, d)
+    expect(nativeId).toMatch(UUID)
+    expect(d.calls[0].req).toMatchObject({ fromNativeId: 'src-1', nativeId })
+  })
+
+  it('a client that cannot fork is told so; nothing is launched in its place', async () => {
+    const d = deps()
+    const err = await resolveAgentLaunch(opts, d).catch((e) => e)
+    expect(err.code).toBe('NO_FORK')
+    expect(d.calls).toEqual([])
+  })
+})
