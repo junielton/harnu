@@ -10,10 +10,11 @@
  *    learning live in the repo's MAIN checkout, shared by every worktree.
  */
 
-import { readFileSync, statSync } from 'node:fs'
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
+import { constants, statSync } from 'node:fs'
+import { mkdir, stat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { DATA_DIR } from '../shared/data-dir'
+import { openPlain, readPlain, readPlainSync } from './plain-file'
 import { runFile } from './spawn-runner'
 
 export { DATA_DIR }
@@ -117,15 +118,12 @@ function walkSync(start: string, walked: string[]): string | null {
     const dotGit = path.join(dir, '.git')
     try {
       if (statSync(dotGit).isDirectory()) return dir
-      const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, 'utf8'))
+      const match = /^gitdir:\s*(.+)$/m.exec(readPlainSync(dotGit))
       if (!match) return dir
       const gitDir = path.resolve(dir, match[1].trim())
       let commonDir: string
       try {
-        commonDir = path.resolve(
-          gitDir,
-          readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()
-        )
+        commonDir = path.resolve(gitDir, readPlainSync(path.join(gitDir, 'commondir')).trim())
       } catch {
         return dir // a submodule-style gitdir with no `commondir`: this dir is the root
       }
@@ -148,15 +146,12 @@ async function walkAsync(start: string): Promise<{ root: string | null; walked: 
     const dotGit = path.join(dir, '.git')
     try {
       if ((await stat(dotGit)).isDirectory()) return { root: dir, walked }
-      const match = /^gitdir:\s*(.+)$/m.exec(await readFile(dotGit, 'utf8'))
+      const match = /^gitdir:\s*(.+)$/m.exec(await readPlain(dotGit))
       if (!match) return { root: dir, walked }
       const gitDir = path.resolve(dir, match[1].trim())
       let commonDir: string
       try {
-        commonDir = path.resolve(
-          gitDir,
-          (await readFile(path.join(gitDir, 'commondir'), 'utf8')).trim()
-        )
+        commonDir = path.resolve(gitDir, (await readPlain(path.join(gitDir, 'commondir'))).trim())
       } catch {
         return { root: dir, walked }
       }
@@ -337,7 +332,7 @@ async function excludeRules(root: string): Promise<void> {
   const run = prior.then(async () => {
     let existing = ''
     try {
-      existing = await readFile(file, 'utf8')
+      existing = await readPlain(file)
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
@@ -346,7 +341,13 @@ async function excludeRules(root: string): Promise<void> {
     if (missing.length === 0) return
     await mkdir(path.dirname(file), { recursive: true })
     const lead = existing.length > 0 && !existing.endsWith('\n') ? '\n' : ''
-    await appendFile(file, `${lead}${missing.join('\n')}\n`, 'utf8')
+    const out = await openPlain(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT)
+    if (!out) throw new Error(`not a plain file: ${file}`)
+    try {
+      await out.appendFile(`${lead}${missing.join('\n')}\n`, 'utf8')
+    } finally {
+      await out.close()
+    }
   })
   excludeWrites.set(
     commonDir,

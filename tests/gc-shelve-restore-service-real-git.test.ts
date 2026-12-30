@@ -39,6 +39,7 @@ beforeEach(() => {
         await updateShelved(storeFile, (c) => withoutShelved(c, [id]))
       },
       inUse: async () => false,
+      botLink: async () => null,
       sleep: async () => undefined,
       changed: () => {
         changes++

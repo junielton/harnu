@@ -12,6 +12,7 @@ import type { FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import * as path from 'node:path'
 import { atomicWriteFile } from '../mcp/atomic-write'
+import { READ } from '../plain-file'
 import { runFile } from '../spawn-runner'
 import type { Bot } from '../automations/types'
 import {
@@ -95,21 +96,6 @@ export async function inHomeFolder<T>(
   }
 }
 
-// Without `O_NONBLOCK`, opening a pipe a bot left there would wait for ever.
-const READ = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)
-/** Never follow a link in the last place of the path. */
-export const NOT_A_LINK = constants.O_NOFOLLOW ?? 0
-/** Open a plain file outside a home, whatever a bot swaps it for meanwhile. Null when it is no plain file. */
-export async function openPlain(at: string, flags = 0): Promise<FileHandle | null> {
-  const file = await fs.open(at, READ | flags)
-  const plain = await file.stat().then(
-    (s) => s.isFile(),
-    () => false
-  )
-  if (plain) return file
-  await file.close()
-  return null
-}
 /** `<sys/fcntl.h>`: a link anywhere on the path is refused. Node has no name for it. */
 const MACOS_NOFOLLOW_ANY = 0x20000000
 
@@ -355,6 +341,42 @@ export async function openWay(
     }
   } finally {
     await Promise.all(held.map((f) => f.done()))
+  }
+}
+
+/**
+ * A name for `folder`, a real path, that a process can start in, and that stays that folder whatever is put in its
+ * place meanwhile; `done` lets go of it, when the process has ended. Throws `BAD_HOME` when a link is on the way, and
+ * then nothing was followed. Where the
+ * system or the disk has no such names, as some network disks, it is the path itself.
+ */
+export async function holdToStart(
+  folder: string
+): Promise<{ name: string; done: () => Promise<void> }> {
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = constants
+  // Windows, where no bot runs.
+  if (O_DIRECTORY === undefined) return { name: folder, done: async () => {} }
+  const mac = process.platform === 'darwin'
+  const handle = await fs
+    .open(folder, O_RDONLY | O_DIRECTORY | (mac ? MACOS_NOFOLLOW_ANY : O_NOFOLLOW))
+    .catch((e) => {
+      throw LINK_CODES.includes(errorCode(e)) ? badHome(folder) : e
+    })
+  try {
+    const open = await handle.stat({ bigint: true })
+    // Another process opens it, so not `/proc/self`.
+    const name = mac ? volName(open) : `/proc/${process.pid}/fd/${handle.fd}`
+    // Where it is now, or null on a system that does not say.
+    const at = mac ? folder : await fs.readlink(name).catch(() => null)
+    if (at !== null && at !== folder) throw badHome(folder)
+    const named = await fs.stat(name, { bigint: true }).catch(() => null)
+    const steady = named?.dev === open.dev && named.ino === open.ino
+    // The name of macOS needs no open folder.
+    if (mac) await handle.close()
+    return { name: steady ? name : folder, done: async () => (mac ? undefined : handle.close()) }
+  } catch (e) {
+    await handle.close().catch(() => {})
+    throw e
   }
 }
 

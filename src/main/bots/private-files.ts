@@ -16,7 +16,8 @@ import { fleetProjectsRoot, getFleetFolders, lastScanOk } from '../fleet-model'
 import type { CredentialPath } from '../mcp/credential-files'
 import type { PrivatePath } from './gate-core'
 import { inOneOf, leadsTo, SANDBOX_TEMP } from './network'
-import { generalHome, lookAt, nameOf, nearestReal, NOT_A_LINK, openPlain } from './files'
+import { NOT_A_LINK, openPlain } from '../plain-file'
+import { generalHome, lookAt, nameOf, nearestReal } from './files'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
 /** A place that could not be listed, so the list would be short. */
@@ -29,6 +30,15 @@ export class Unlisted extends Error {
 export class TooManyHomes extends Error {
   constructor(readonly path: string) {
     super(`too many folders: ${path}`)
+  }
+}
+/** A folder that a link in `~/.ssh` leads to and the bot needs, with more than {@link WIDE_LIMIT} files in it. */
+export class TooManyFiles extends Error {
+  constructor(
+    readonly path: string,
+    readonly link: string
+  ) {
+    super(`too many files: ${path}, from ${link}`)
   }
 }
 /** Folders in one bots folder that no store or record names. Each is closed as a removed bot's home. */
@@ -258,10 +268,10 @@ async function startsAsKey(at: string): Promise<boolean> {
     return !['ENOENT', 'ELOOP'].includes(errorCode(e) ?? '')
   }
 }
-/** The plain files directly in `dir` that hold a private key. */
-async function keysIn(dir: string): Promise<string[]> {
+/** The plain files directly in `dir`, where `link` leads, that hold a private key. */
+async function keysIn(dir: string, link: string): Promise<string[]> {
   const files = (await entriesOf(dir)).filter((e) => e.isFile()).map((e) => path.join(dir, e.name))
-  if (files.length > WIDE_LIMIT) throw new Unlisted(dir)
+  if (files.length > WIDE_LIMIT) throw new TooManyFiles(dir, link)
   const keys: string[] = []
   const left = files.values()
   const look = async (): Promise<void> => {
@@ -275,10 +285,12 @@ async function keysIn(dir: string): Promise<string[]> {
  * What the links in `~/.ssh` lead to: files, and folders whole. A folder that holds one of `needs` cannot be
  * closed, or the bot could not work, so there only the private keys directly in it are. A link further on that lies
  * where a bot may write is not followed: the bot could have the programs of every other bot closed with it.
+ * `named` is `dir`, the real folder, as the operator knows it.
  */
 async function ledTo(
   links: readonly string[],
   dir: string,
+  named: string,
   needs: readonly string[],
   mayWrite: readonly string[]
 ): Promise<PrivatePath[]> {
@@ -292,14 +304,16 @@ async function ledTo(
     })
   )
   const list: PrivatePath[] = []
-  for (const at of new Set(real)) {
-    if (at === null || holds(dir, at)) continue
+  for (const [i, at] of real.entries()) {
+    if (at === null || holds(dir, at) || real.indexOf(at) !== i) continue
     const is = await fs.stat(at).catch(() => null)
     const wide = at === path.sep || needs.some((p) => holds(at, p))
     if (is?.isFile()) list.push({ path: at, kind: 'file' })
     else if (is?.isDirectory() && !wide) list.push({ path: at, kind: 'folder' })
-    else if (is?.isDirectory())
-      list.push(...(await keysIn(at)).map((p) => ({ path: p, kind: 'file' as const })))
+    else if (is?.isDirectory()) {
+      const keys = await keysIn(at, path.join(named, path.relative(dir, links[i])))
+      list.push(...keys.map((p) => ({ path: p, kind: 'file' as const })))
+    }
   }
   return list
 }
@@ -319,7 +333,7 @@ async function sshFiles(
   // The sandbox follows a link and then reads what it got, so either path counts for both.
   const odd = folders.some((p) => PATTERN.test(p.path))
   const opens = named.filter((n, i) => free[i] && !odd && !PATTERN.test(n))
-  const led = await ledTo(await linksIn(dir), dir, needs, mayWrite)
+  const led = await ledTo(await linksIn(dir), dir, folders[0].path, needs, mayWrite)
   return [...folders.map((p) => ({ ...p, opens })), ...led]
 }
 
@@ -333,7 +347,10 @@ export async function privateFiles(input: {
   userData: string
   configDir?: string
   needs?: readonly string[]
-  /** Real paths of the folders bots may write in. */
+  /**
+   * Real paths of the folders where a bot can really write, and no wider: a link of the operator's that lies in one
+   * is not followed, and the key behind it stays open.
+   */
   mayWrite?: readonly string[]
 }): Promise<PrivatePath[]> {
   const home = await nearestReal(homedir())
