@@ -745,3 +745,22 @@ describe('a memory over the limit', () => {
     expect(answered).toEqual(recorded)
   }, 120_000)
 })
+
+describe('a search narrowed to some pages', () => {
+  it('answers from those pages alone, and keeps the whole memory', async () => {
+    const dir = await tmp()
+    await write(dir, {
+      decisions: '# Decisions\nThe needle is kept.\n',
+      'sessions/2099-01-02-a': '# Session\nA needle in a session.\n'
+    })
+    settle()
+    const whole = ['decisions', 'sessions/2099-01-02-a']
+    expect(pagesOf(await queryMemory(dir, 'needle')).sort()).toEqual(whole)
+
+    const narrow = await queryMemory(dir, 'needle', { only: new Set(['decisions']) })
+    expect(pagesOf(narrow)).toEqual(['decisions'])
+    expect(narrow.matches.map((m) => m.page)).toEqual(['decisions'])
+    expect(await pagesRead(() => queryMemory(dir, 'needle'))).toEqual([])
+    expect(pagesOf(await queryMemory(dir, 'needle')).sort()).toEqual(whole)
+  })
+})
