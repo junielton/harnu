@@ -45,6 +45,7 @@ import {
   parseIndex,
   PROMPT_INDEX_SCHEMA,
   quotePrompt,
+  repliesTo,
   rankPrompts,
   serializeIndex,
   stillHeld,
@@ -987,6 +988,73 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     }
   }
 
+  /** The kept file as it stands: another one after each write. */
+  async function identityOf(path: string): Promise<string> {
+    const stat = await statOrNull(path)
+    return stat ? `${stat.ino}:${stat.size}:${stat.mtimeMs}` : ''
+  }
+
+  interface Quoted {
+    hit: PromptHit
+    path: string
+    at: string
+    text: string
+  }
+
+  const repliedAt = (prompt: IndexedSession['prompts'][number]): string =>
+    prompt.replyAt ?? prompt.at
+
+  async function quotes(
+    checkout: string,
+    allowed: IndexedSession[],
+    query: string,
+    also: readonly string[]
+  ): Promise<Quoted[]> {
+    const asked = [query, ...also]
+    const out: Quoted[] = []
+    const answered = new Set<string>()
+    for (const holders of await rankPrompts(allowed, query, also, pause, promptWords(checkout))) {
+      if (out.length === ANSWER_PROMPTS_MAX) break
+      // The newest reply that holds a word of the query is the one quoted; without one, the
+      // oldest prompt. Of those, one whose transcript is still there, which can be resumed.
+      const replied = holders
+        .filter(({ prompt }) => repliesTo(prompt.reply, asked))
+        .sort((a, b) => repliedAt(b.prompt).localeCompare(repliedAt(a.prompt)))
+      const choice = replied.length
+        ? replied.filter(({ prompt }) => prompt.reply === replied[0].prompt.reply)
+        : holders
+      let best = choice[0]
+      for (const found of choice) {
+        if (await statOrNull(found.session.path)) {
+          best = found
+          break
+        }
+      }
+      // Its session may be in the answer already, with a better text.
+      if (answered.has(best.session.sessionId)) continue
+      answered.add(best.session.sessionId)
+      const { at, text } = best.prompt
+      out.push({ hit: quotePrompt(best, query, also), path: best.session.path, at, text })
+    }
+    return out
+  }
+
+  /** The quotes whose prompt the kept file still holds: it may have been erased meanwhile. */
+  async function stillKept(
+    checkout: string,
+    identity: string,
+    quoted: readonly Quoted[]
+  ): Promise<PromptHit[]> {
+    const kept = join(deps.dir(), keptName(checkout))
+    if (!quoted.length || (await identityOf(kept)) === identity) return quoted.map((q) => q.hit)
+    const raw = await readIfThere(kept).catch(() => null)
+    const parsed = raw === null ? null : await parseIndex(raw, checkout, pause)
+    const sessions = new Map(parsed?.sessions.map((s) => [s.path, s.prompts]))
+    return quoted
+      .filter((q) => sessions.get(q.path)?.some((p) => p.at === q.at && p.text === q.text))
+      .map((q) => q.hit)
+  }
+
   async function search(
     checkout: string,
     query: string,
@@ -997,13 +1065,18 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const started = performance.now()
     // The switch first: unreadable, nothing is answered.
     await refusal(checkout, checkout, null)
-    const raw = await readIfThere(join(deps.dir(), keptName(checkout))).catch(() => null)
+    const kept = join(deps.dir(), keptName(checkout))
+    // Looked at before it is read, so a write that follows is seen at the end.
+    const identity = await identityOf(kept)
+    const raw = await readIfThere(kept).catch(() => null)
     const parsed = raw === null ? null : await parseIndex(raw, checkout, pause)
     const sessions = parsed?.schema === PROMPT_INDEX_SCHEMA ? parsed.sessions : null
     // On a disk that takes no write, each search would read every transcript again for nothing.
     const failing = now() - (failed.get(checkout) ?? -Infinity) < OLD_AFTER_MS
     const ask = mayBuild && !failing
     if (!sessions) {
+      // Nothing kept: what was made of it goes.
+      promptWords(checkout).done()
       if (ask) void refresh(checkout)
       const { commands: found } = await commandsInTime(checkout, query, opts, started)
       return {
@@ -1020,30 +1093,22 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
         if (said !== 'unknown' && session.prompts.length) old = true
       } else if (!denied?.(session.folder)) allowed.push(session)
     }
-    const prompts: PromptHit[] = []
-    const answered = new Set<string>()
-    for (const holders of await rankPrompts(allowed, query, also, pause, promptWords(checkout))) {
-      if (prompts.length === ANSWER_PROMPTS_MAX) break
-      // The oldest whose transcript is still there, which can be resumed; else the oldest.
-      let best = holders[0]
-      for (const found of holders) {
-        if (await statOrNull(found.session.path)) {
-          best = found
-          break
-        }
-      }
-      // Its session may be in the answer already, with a better text.
-      if (!answered.has(best.session.sessionId)) {
-        answered.add(best.session.sessionId)
-        prompts.push(quotePrompt(best, query, also))
-      }
+    // The prompts and the commands answer apart: a fault in one leaves the other.
+    let quoted: Quoted[] = []
+    let failedPrompts = false
+    try {
+      quoted = await quotes(checkout, allowed, query, also)
+    } catch (err) {
+      console.warn('[prompt-index] prompts not answered', (err as Error).message)
+      failedPrompts = true
     }
     // After the prompts, which a slow or broken command log must not cost.
     const ran = await commandsInTime(checkout, query, opts, started)
     old ||= ran.stale
     if (old && ask) void refresh(checkout)
     const building = pending.has(checkout) || pending.has(EVERY)
-    const unread = (old && failing) || ran.incomplete
+    const unread = (old && failing) || ran.incomplete || failedPrompts
+    const prompts = await stillKept(checkout, identity, quoted)
     const incomplete = building ? 'building' : unread ? 'unavailable' : null
     return {
       ...(prompts.length ? { prompts } : {}),

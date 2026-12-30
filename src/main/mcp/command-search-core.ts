@@ -96,7 +96,9 @@ export function folder(): (text: Buffer) => { view: Buffer; shifts: Int32Array; 
     let gone = 0
     for (let n = 0; n < found; n++) {
       const at = leads[n]
-      const to = at + 1 < text.length && FOLDED[((text[at] & 31) << 6) | (text[at + 1] & 63)]
+      // Damaged bytes: without a second byte of its own, a first one is left as it is.
+      const to =
+        (text[at + 1] & 0xc0) === 0x80 && FOLDED[((text[at] & 31) << 6) | (text[at + 1] & 63)]
       if (!to) continue
       out.copyWithin(kept, done, at)
       kept += at - done
@@ -119,6 +121,15 @@ const LETTER_OR_DIGIT = /^[\p{L}\p{M}\p{N}]/u
 const plain = (byte: number): boolean =>
   (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90)
 
+/** How many bytes the character at `at` takes: no more than follow it as its own. */
+export function sizeAt(view: Buffer, at: number): number {
+  const first = view[at]
+  const most = first < 0xc0 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4
+  let size = 1
+  while (size < most && (view[at + size] & 0xc0) === 0x80) size++
+  return size
+}
+
 /** Whether the character that starts at `at` is part of a word. */
 export function wordAt(view: Buffer, at: number): boolean {
   const byte = view[at]
@@ -135,7 +146,8 @@ export function wordBefore(view: Buffer, at: number): boolean {
   let start = at - 1
   if (view[start] >= 0x80) {
     while (start > 0 && (view[start] & 0xc0) === 0x80) start--
-    return wordAt(view, start)
+    // A stray byte of no character, as damage leaves, ends a word.
+    return start + sizeAt(view, start) === at && wordAt(view, start)
   }
   if (!plain(view[start])) return false
   if (view[at - 2] === BACKSLASH && escaped(view[start])) return false
@@ -313,8 +325,11 @@ export interface Ranking<T> {
   count: (records: number) => void
   /** One record that holds some word: its bits, its time, and what stands for it. */
   add: (mask: ArrayLike<number>, at: number, record: T) => void
-  /** The list of each query, best first, at most `most`; the newest of equals first. */
-  lists: (pause: () => Promise<unknown>) => Promise<Ranked<T>[][]>
+  /**
+   * The list of each query, best first, at most `most`; the newest of equals first. A record that
+   * is not `seen` is as if never added: it takes no place and weighs on no word.
+   */
+  lists: (pause: () => Promise<unknown>, seen?: (record: T) => boolean) => Promise<Ranked<T>[][]>
 }
 
 /**
@@ -333,7 +348,11 @@ export function ranking<T>(
   const records: T[] = []
   let total = 0
 
-  const listOf = (query: readonly number[], idf: readonly number[]): Ranked<T>[] => {
+  const listOf = (
+    query: readonly number[],
+    idf: readonly number[],
+    hidden: ReadonlySet<number>
+  ): Ranked<T>[] => {
     let all = 0
     let present = 0
     for (const word of query) {
@@ -350,6 +369,7 @@ export function ranking<T>(
     const order = (a: Scored, b: Scored): number => b.score - a.score || b.at - a.at || b.i - a.i
     const best: Scored[] = []
     for (let i = records.length - 1; i >= 0; i--) {
+      if (hidden.has(i)) continue
       let held = 0
       let score = 0
       for (const word of query) {
@@ -388,12 +408,23 @@ export function ranking<T>(
       times.push(at)
       records.push(record)
     },
-    lists: async (pause) => {
-      const idf = df.map((held) => Math.log(1 + (total - held + 0.5) / (held + 0.5)))
+    lists: async (pause, seen) => {
+      const holding = [...df]
+      const hidden = new Set<number>()
+      if (seen) {
+        for (let i = 0; i < records.length; i++) {
+          if (seen(records[i])) continue
+          hidden.add(i)
+          for (let word = 0; word < words; word++) {
+            if (holdsWord(masks, word, i * width)) holding[word]--
+          }
+        }
+      }
+      const idf = holding.map((held) => Math.log(1 + (total - held + 0.5) / (held + 0.5)))
       const out: Ranked<T>[][] = []
       for (const query of queries) {
         await pause()
-        out.push(listOf(query, idf))
+        out.push(listOf(query, idf, hidden))
       }
       return out
     }
@@ -422,9 +453,11 @@ export function mergeLists<T>(
   const leads = (lists[0] ?? []).filter(isFull).slice(0, LEADS_MAX).map(keyOf)
   const sum = (ranks: number[]): number =>
     [...ranks].sort((a, b) => a - b).reduce((all, rank) => all + 1 / (RRF_K + rank), 0)
+  // The sum of each, once: a list of thousands is compared far more often than that.
+  const sums = new Map([...held].map(([key, { ranks }]) => [key, sum(ranks)]))
   const rest = [...held.keys()]
     .filter((key) => !leads.includes(key))
-    .sort((a, b) => sum(held.get(b)!.ranks) - sum(held.get(a)!.ranks))
+    .sort((a, b) => sums.get(b)! - sums.get(a)!)
   return [...leads, ...rest].map((key) => held.get(key)!.item)
 }
 
