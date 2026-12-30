@@ -45,7 +45,7 @@ interface SecretPattern {
   /** Named in the marker and in a write refusal. Never the value. */
   kind: string
   /** The regions to replace, in order and not overlapping. */
-  find(text: string, keepCode?: boolean): Generator<Span>
+  find(text: string): Generator<Span>
 }
 
 /**
@@ -135,6 +135,147 @@ const jwt: SecretPattern = {
   }
 }
 
+// ---- Whether a value can be a secret --------------------------------------------
+
+/** A value longer than this is not read for what it is: a name that says secret points at it. */
+export const PLAIN_MAX = 200
+
+/** Literals, type names and the words that stand for a secret: `useAuth: false`, `token: string`. */
+const NOT_A_SECRET =
+  /^(?:true|false|null|undefined|none|nil|yes|no|on|off|string|number|boolean|str|int|bool|unknown|any|never|object|await|new|yield|readonly|inherit|required|optional|passwords?|passwd|secrets?|tokens?|changeme|redacted)$/i
+/** `your-api-key-here`, `<key>`, `xxxx`, `:apiKey`. */
+const PLACEHOLDER_VALUE =
+  /^(?:your[-_].*|.*[-_]here|<[^<>]*>(?:\|<[^<>]*>){0,8}|<[A-Za-z_-]*|x{3,}|\*{3,}|(?:[A-Za-z]{1,8}[_-])?(?:…|\.{3})|:[A-Za-z_]\w*)$/i
+/** A CSS variable or a flag: `--surface`. */
+const FLAG_NAME = /^--[a-z][a-z0-9-]*$/
+/**
+ * Unquoted code: a regex literal, `!name`, `++name`, the `_name` a destructuring drops, a tagged
+ * template.
+ */
+const EXPRESSION = /^(?:\/(?:\^|\[|\(|\\)|(?:!|\+\+|_)[A-Za-z]+$|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*`)/
+/** A number with more of a structure after it: `77,after:16},`. */
+const COUNTED = /^\d{1,6}[,}\])]/
+/** Code in Markdown's backticks: words and no digit. */
+const BACKTICKED =
+  /^(?:--.*|[^\d]{1,3}|[A-Za-z]+(?:(?:[-._/ ]|: ?)[A-Za-z]+)*|[\w.-]+\.(?:log|json|md|ts|js|ya?ml|txt))$/
+/** `$NAME`, `${a.b}`, `${{ x }}`, `$(cmd)`, `%NAME%`: they point at a value and hold none. */
+const REFERENCE = /^(?:\$(?:\{[A-Za-z_][\w.]*\}|[A-Z_][A-Z0-9_]*|[a-z_]+)$|\$\{\{|\$\(|%\w+%$)/
+/** A validation rule: `required|min:8|confirmed`. */
+const VALIDATION = /^[a-z_]+(?::[\w,]+)?(?:\|[a-z_]+(?::[\w,]+)?)+$/
+/** An environment accessor: `process.env.X`, `import.meta.env.X`. */
+const ENV_ACCESSOR = /^(?:process\.env|import\.meta\.env)(?:\.[A-Za-z_]\w*)+\)*$/
+/** Names joined as code joins them: `user.password`, `os.environ["X"]`, `$request->key`. */
+const CHAIN = /^!?\$?[A-Za-z_]\w*(?:(?:\?\.|\.|->|::)\$?[A-Za-z_]\w*|\[[^[\]]*\]|\(\))+!?$/
+/** A call, also one a space cut short: `getToken()`, `env('X',`, `Hash::make($x`. */
+const CALL =
+  /^!?\$?[A-Za-z_]\w*(?:(?:\?\.|\.|->|::)\$?[A-Za-z_]\w*)*(?:\?\.)?\((?:$|[()"'`$[{]|\d+(?:[,)]|$)|[A-Za-z_]+$|[A-Za-z_]\w*(?:[.,)([]|->|::))/
+/** `Record<string,`, `computed<Split>(`, `string[]`. */
+const TYPE = /^(?:[A-Z][A-Za-z]*<|[A-Za-z_]\w*<[A-Z]|[A-Za-z_]\w*(?:\[\])+)/
+/** The start of a list, an object or a bracketed expression: `['required',`, `{`, `+(a.`. */
+const STRUCTURE = /^[+!~-]?[[{(](?:["'`[\]{}()]|\.{3}|[A-Za-z_]\w*[\]}),:.]|[A-Za-z_]*$)/
+/** A file or folder path: `/etc/app/pw`, `~/.ssh/key`. */
+const PATH = /^(?:\.{1,2}|~)?\/[\w.@-]*(?:\/[\w.@-]*)+$/
+/** Where one word of an identifier ends. */
+const WORD_END = /_|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/
+/** What tells a sentence in quotes from a passphrase: `'Enter it.'`, `"{n} cache reads"`. */
+const SENTENCE_LIKE = /^(?:\p{Lu}|an? |the )|[.!?…]$|\{\w*\}|^(?:\S+ +){4}/u
+/** A label: one capitalised word, `"Tokens"`. */
+const LABEL = /^\p{Lu}\p{Ll}+$/u
+/** More words after the value, on its line. */
+const GOES_ON = /[`'")\]*]{0,4}[ \t]{1,8}(?:=[ \t]{0,4})?["'`(<\\${]{0,5}[\p{L}\p{N}]/uy
+/** `name = value`, written with spaces, as code and prose are and an env file is not. */
+const SPACED = /[ \t](?:=|:=)[ \t]{1,8}$/
+/** A file's path: `src/styles/theme.css`. */
+const FILE_PATH = /^[a-z][\w.-]*(?:\/[\w.@-]+)+\.[a-z]{1,5}(?= |$)/
+/** `name: Type = …`. */
+const ANNOTATED = /[ \t]{1,8}=(?![=>])/y
+/** A value the structure around it closes: `NAME: OTHER_NAME })`. */
+const CLOSED = /[ \t]{0,8}[,})\]]/y
+/** A word that is no word. */
+const MIXED_WORD = /^(?=.{8})(?=.*\p{L})(?=.*\p{N})/u
+/** What a value in a sentence must be to still be the secret: not a word. */
+const MIXED = /^(?=.{8})(?=.*\p{L})(?=.*\p{N})|^(?=.{6})(?=.*[^\p{L}\p{N}_.'’/:()-])/u
+
+/** `passwordSchema`, `user_token`, `API_KEY`: words joined, no digit. */
+function isIdentifier(value: string): boolean {
+  const words = value.split(WORD_END)
+  return words.length > 1 && words.every((w) => /^(?:[a-z]{2,}|[A-Z][a-z]{2,}|[A-Z]{2,})$/.test(w))
+}
+
+/** `value` without the characters of `marks` at its end: a walk, linear on any run. */
+export function trimMarks(value: string, marks: string): string {
+  let end = value.length
+  while (end > 0 && marks.includes(value[end - 1])) end--
+  return value.slice(0, end)
+}
+
+/** Where the value stands: what assigns it, and what its line says around it. */
+export interface Assigned {
+  /** `=`, `:`, `:=` or `=>`. */
+  separator: string
+  /** Between quotes: a literal, so never code. */
+  quoted: boolean
+  /** After an upper-case env name (`DB_PASSWORD`), where a lone value is the secret. */
+  env: boolean
+}
+
+/**
+ * Whether the value at `[start, end)`, which a name that says secret points at, can not be one:
+ * code, a type, a path, a placeholder, or a word of a sentence. The write lint and the capture mask
+ * both ask it, so a page the mask made is never refused. A long value is not asked about.
+ */
+export function cannotBeSecret(
+  text: string,
+  start: number,
+  end: number,
+  { separator, quoted, env }: Assigned
+): boolean {
+  if (end - start > PLAIN_MAX) return false
+  const value = text.slice(start, end)
+  const listed = /[,;]$/.test(value)
+  const bare = trimMarks(value, ',;.')
+  if (!/[\p{L}\p{N}]/u.test(bare)) return true
+  // What follows a mask is the rest of a value the list took only in part.
+  if (bare.startsWith('[redacted')) return false
+  const word = trimMarks(bare.replace(/^["'`([{]{1,4}/, ''), `"'\`)]}!?:`)
+  if (NOT_A_SECRET.test(word) || VALIDATION.test(word) || FLAG_NAME.test(bare)) return true
+  if (PLACEHOLDER_VALUE.test(bare) || PLACEHOLDER_VALUE.test(word) || COUNTED.test(bare))
+    return true
+  // A template that holds no digit of its own: `session:${id}`.
+  if (REFERENCE.test(bare) || (bare.includes('${') && !/\d/.test(bare.replace(/\$\{[^}]*\}/g, ''))))
+    return true
+  // Backticks are code in Markdown and in a template, so what is in them is read as code is.
+  const backticked = quoted && text[start - 1] === '`'
+  if (backticked && BACKTICKED.test(value)) return true
+  if (quoted && !backticked) {
+    if (env) return false
+    if (FILE_PATH.test(value)) return true
+    // A sentence or a label: no word of it mixes letters and digits as a password does.
+    if (value.split(' ').some((part) => MIXED_WORD.test(part))) return false
+    return LABEL.test(value) || (/\p{L}[^ ]* +[^ ]/u.test(value) && SENTENCE_LIKE.test(value))
+  }
+  if (ENV_ACCESSOR.test(bare) || CALL.test(bare) || TYPE.test(bare) || EXPRESSION.test(bare))
+    return true
+  if (STRUCTURE.test(bare) || PATH.test(bare)) return true
+  // A dotted path with a digit is not surely code: `a1.b2.c3` has a secret's shape.
+  if (CHAIN.test(bare) && (!/\d/.test(bare) || /->|::|\[|\(/.test(bare))) return true
+  CLOSED.lastIndex = end
+  const closed = separator === ':' && CLOSED.test(text)
+  if ((!env || listed || closed) && isIdentifier(bare)) return true
+  if (!env && closed && /^[a-z]+$/.test(bare)) return true
+  ANNOTATED.lastIndex = end
+  if (separator === ':' && /^[A-Z][A-Za-z]*$/.test(bare) && ANNOTATED.test(text)) return true
+  // After `=` only a plain word written with spaces can be a sentence's.
+  if (separator !== ':') {
+    if (env || !/^\p{Ll}+$/u.test(bare) || !SPACED.test(text.slice(Math.max(0, start - 12), start)))
+      return false
+  }
+  GOES_ON.lastIndex = end
+  if (GOES_ON.test(text) && !MIXED.test(bare)) return true
+  // `auth: fix`, `contains_secret: card`.
+  return !env && /^\p{Ll}{1,5}$/u.test(bare)
+}
+
 const CREDENTIAL_ASSIGNMENT = new RegExp(
   '(' +
     LEAD +
@@ -142,44 +283,38 @@ const CREDENTIAL_ASSIGNMENT = new RegExp(
   'gi'
 )
 
-/** An environment accessor: `process.env.X`, `import.meta.env.X`. */
-const ENV_ACCESSOR = /^(?:process\.env|import\.meta\.env)(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/
-/** A dotted identifier path with no digit in it: `config.secretValue`. */
-const DOTTED_PATH = /^[A-Za-z_]+(?:\.[A-Za-z_]+)+$/
-/** The callee of a call: `crypto.randomBytes` before `(`. */
-const CALLEE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/
-
-/** Whether an unquoted value is code that reads a secret rather than the secret itself. */
-function isCodeReference(value: string, next: string | undefined): boolean {
-  return ENV_ACCESSOR.test(value) || DOTTED_PATH.test(value) || (next === '(' && CALLEE.test(value))
-}
+/** The env name, or what is left of one, that ends where the keyword starts. */
+const NAME_BEFORE = /[A-Za-z0-9_]{0,60}$/
+/** The rest of an unquoted value, as far as it is read to tell code from a secret. */
+const RUN_AT = new RegExp(String.raw`\S{0,${PLAIN_MAX + 1}}`, 'y')
 
 /**
- * `password: <12+ characters>` and its kin; the keyword and the separator stay. Delta 1 widened
- * the anchor (a keyword after `_` or a digit, as in `db_password`), which also caught code that
- * merely reads a secret. A keyword found only through that wider anchor (a word character before
- * it, where the old word boundary failed) is skipped when its value is unquoted code: an
- * environment accessor, a dotted path with no digit, or a call (delta 2, D-8), and the scan resumes
- * inside it (D-9). Every match the old boundary allowed is kept, so nothing refused before is
- * accepted now. Linear: one regex pass plus anchored checks on each value.
- *
- * `keepCode` skips such code wherever the keyword stands: a copy is only redacted, never refused,
- * and `apiKey = process.env.API_KEY` holds no secret.
+ * `password: <12+ characters>` and its kin; the keyword and the separator stay. A value that cannot
+ * be a secret is skipped ({@link cannotBeSecret}: code, a type, a path, a sentence's word), and the
+ * scan resumes inside it (delta 2, D-9). Linear: one regex pass plus bounded checks on each value.
  */
 const credentialAssignment: SecretPattern = {
   kind: 'credential-assignment',
-  *find(text, keepCode) {
+  *find(text) {
     const re = new RegExp(CREDENTIAL_ASSIGNMENT.source, CREDENTIAL_ASSIGNMENT.flags)
     let m: RegExpExecArray | null
     while ((m = re.exec(text)) !== null) {
       const at = m.index
       const valueAt = at + m[1].length
-      const widened = keepCode || (at > 0 && /[A-Za-z0-9_]/.test(text[at - 1]))
-      if (widened && m[2] === '' && isCodeReference(m[3], text[at + m[0].length])) {
-        // The skipped reference can hold a keyword of its own (`config.password = "…"`, delta 3,
-        // D-9): the scan goes on from the start of the value, not past it. A reference holds no
-        // `:`, `=` or space, so a match found inside it takes its value from after it: each
-        // skipped value is scanned at most twice, which keeps the scan linear.
+      const quoted = m[2] !== ''
+      let end = at + m[0].length
+      // A `(` or `<` after the value: the whole run says what it is.
+      if (!quoted && (text[end] === '(' || text[end] === '<')) {
+        RUN_AT.lastIndex = valueAt
+        end = valueAt + RUN_AT.exec(text)![0].length
+      }
+      const name = NAME_BEFORE.exec(text.slice(Math.max(0, at - 60), at))![0] + m[1]
+      const separator = m[1].includes('=') ? '=' : ':'
+      const env = /^[A-Z][A-Z0-9_]*[=:]/.test(name)
+      if (cannotBeSecret(text, valueAt, end, { separator, quoted, env })) {
+        // The skipped value can hold a keyword of its own (`config.password = "…"`): the scan goes
+        // on from its start, not past it. It holds no space, `:` or `=`, so a match found inside it
+        // takes its value from after it: each is scanned at most twice, which stays linear.
         re.lastIndex = valueAt
         continue
       }
@@ -216,11 +351,16 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
     String.raw`(?:(?<![A-Za-z0-9])|(?<=bot)|(?<=\\[nrt]))\d{8,10}:AA[A-Za-z0-9_-]{30,}`
   ),
   regexPattern('sendgrid-key', LEAD + String.raw`SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,}`),
-  regexPattern('huggingface-token', LEAD + String.raw`hf_[A-Za-z0-9]{30,}`),
+  // 34 characters, no more: a longer run is an identifier.
+  regexPattern('huggingface-token', LEAD + String.raw`hf_[A-Za-z0-9]{34}(?![A-Za-z0-9])`),
+  regexPattern('stripe-webhook-secret', LEAD + String.raw`whsec_[A-Za-z0-9]{24,}`),
+  regexPattern('google-oauth-secret', LEAD + String.raw`GOCSPX-[A-Za-z0-9_-]{20,}`),
+  regexPattern('google-access-token', LEAD + String.raw`ya29\.[A-Za-z0-9_-]{30,}`),
   // A webhook URL is its own credential: the host stays, the path that posts goes.
   regexPattern(
     'slack-webhook',
-    String.raw`(hooks\.slack\.com/(?:services|workflows|triggers)/)[A-Za-z0-9_/+-]{20,}`
+    // The team's id first: `services/your-workspace/your-channel` is a placeholder.
+    String.raw`(hooks\.slack\.com/(?:services|workflows|triggers)/)T[A-Z0-9]{6,}/[A-Za-z0-9_/+-]{12,}`
   ),
   regexPattern(
     'discord-webhook',
@@ -292,10 +432,7 @@ const MAX_PASSES = 4
  * Replaces every credential shape in `text` with `[redacted:<kind>]` (a pattern with a kept
  * prefix keeps it). Returns the text and the kinds found, one entry per replacement. Idempotent.
  */
-export function redactSecrets(
-  text: string,
-  options: { keepCode?: boolean } = {}
-): { text: string; kinds: string[] } {
+export function redactSecrets(text: string): { text: string; kinds: string[] } {
   const kinds: string[] = []
   let out = text
   // Folded once, and again only after a pattern changed the text.
@@ -306,7 +443,7 @@ export function redactSecrets(
       const toOriginal = originalIndexer(fold.removed)
       let rebuilt = ''
       let last = 0
-      for (const span of p.find(fold.folded, options.keepCode)) {
+      for (const span of p.find(fold.folded)) {
         const start = toOriginal(span.start)
         const end = toOriginal(span.end - 1) + 1
         rebuilt += out.slice(last, start) + redactionMarker(p.kind)

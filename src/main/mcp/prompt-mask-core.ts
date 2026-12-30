@@ -12,7 +12,15 @@
  * rule rescans a long run (linear time).
  */
 
-import { findSecret, redactionMarker, redactSecrets, stripControlChars } from './secret-patterns'
+import {
+  cannotBeSecret,
+  findSecret,
+  PLAIN_MAX,
+  redactionMarker,
+  redactSecrets,
+  stripControlChars,
+  trimMarks
+} from './secret-patterns'
 
 const MASK = redactionMarker('credential')
 
@@ -54,7 +62,7 @@ const NAME_PARTS = new Set(
 const NAME_ENDINGS = /(?:password|passwords|passwd|passphrase|secret|secrets|token|tokens|apikey)$/
 const PAIRS = new Set(['apikey', 'appkey', 'accesskey', 'privatekey'])
 /** A last part that says the value describes a secret: `TOKEN_FILE`, `secretName`, `token_type`. */
-const ABOUT_A_SECRET = /^(?:limit|length|len|count|size|name|file|path|type|sock)$/
+const ABOUT_A_SECRET = /^(?:limit|length|len|count|size|name|file|path|type|sock|max|min|ms|rate)$/
 /** Where one part of a name ends: a sign, or a change of case (`apiKey`, `APIToken`). */
 const PART = /[_.-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/
 
@@ -107,45 +115,29 @@ const KEY_VALUE = /^(?=.{8})(?=.*[A-Za-z])(?=.*\d)/
 /** A longer value is masked whatever it holds: the scan goes on inside one left, and stays linear. */
 const KEY_VALUE_MAX = 200
 
-/** A literal or a type's name, never a secret: `useAuth: false`, `password: string`. */
-const NOT_A_SECRET =
-  /^(?:true|false|null|undefined|none|nil|string|number|boolean|str|int|bool|unknown|any|never|object|await|new|yield)$/i
-/** `$NAME` and `${NAME}` point at a value and hold none. */
-const REFERENCE = /^\$(?:\{[A-Za-z_]\w*\}|[A-Z_][A-Z0-9_]*|[a-z_]+)$/
-/** Code that reads a secret: an environment accessor, or a call. */
-const CODE =
-  /^(?:(?:process\.env|import\.meta\.env)(?:\.[A-Za-z_]\w*)+\)*|[A-Za-z_]+(?:\.[A-Za-z_]+)*\(.*\))$/
-/** Only a short value is read as code: the scan goes on inside one, and must stay linear. */
-const CODE_MAX = 120
-/** After `pass`, `auth` or `token`, a plain word or a count that goes on as a sentence. */
-const PROSE_NAME = /^(?:pass|auth|token)$/i
-const PROSE_WORD = /^(?:\p{L}[\p{L}'’-]*|\d{1,4})[,;.]?$/u
-const GOES_ON = /[ \t]+[\p{L}\p{N}]/uy
+/** A `_KEY` that names a cache entry or a ticket: `users:list:v2`, `om2tab.theme`, `PROJ-12`. */
+const KEY_NAMESPACE =
+  /^(?:[a-z][a-z0-9]{0,11}(?:[.:][a-z][A-Za-z0-9_-]{0,23})+|[A-Z]{2,10}-\d{1,6})$/
+/** A count, not a secret: `max_tokens=4096`, `"token_expires_in": 3600`. */
+const COUNT = /^\d[\d,._]*[km]?$/i
+const DECIMAL = /^\d+\.\d+$/
+const PASSWORD_NAME = /pass|pwd|pin|senha/i
+/** A line and column after a file's name: `token.ts:7:15`. */
+const SOURCE_FILE =
+  /\.(?:[cm]?[jt]sx?|vue|php|py|rb|go|rs|java|kt|swift|cs|cpp|h|md|json|ya?ml|sh|sql|css)$/i
+const LINE = /^\d+(?::\d+)*$/
+const TERNARY = /\?[ \t]*["'`]$/
+/** `'auth:sanctum'`, quoted whole: a driver's name. */
+const SELECTOR = /^[a-z]+(?:[,.-][a-z]+)*$/
 
-/** Whether the value at `[start, end)` says of itself, or of its line, that it is no secret. */
-function isPlain(
-  text: string,
-  end: number,
-  value: string,
-  { name, separator, quoted }: { name: string; separator: string; quoted: boolean }
-): boolean {
-  const bare = trimEnd(value, ',;')
-  if (NOT_A_SECRET.test(core(value)) || REFERENCE.test(bare)) return true
-  // `max_tokens=4096` counts; `pass: 12 of 12` and `auth: add the login screen` are sentences.
-  if (/tokens$/i.test(name) && /^\d[\d,._]*[km]?$/i.test(core(value))) return true
-  if (quoted) return false
-  if (bare.length <= CODE_MAX && CODE.test(bare)) return true
-  return (
-    separator === ':' &&
-    PROSE_NAME.test(name) &&
-    PROSE_WORD.test(value) &&
-    at(GOES_ON, text, end) !== null
-  )
-}
+/** `ENV_NAME`'s kind of name, whose value alone is the secret. */
+const isEnvName = (name: string): boolean => /^[A-Z][A-Z0-9_]*$/.test(name)
 
 const assignments: Rule = function* (text) {
   const re = new RegExp(ASSIGNMENT)
   let m: RegExpExecArray | null
+  const value = (found: RegExpExecArray): string =>
+    at(/[^\s&#"'`<>]{0,200}/y, text, found.index + found[0].length)![0]
   while ((m = re.exec(text)) !== null) {
     const [whole, name, nameQuote, separator] = m
     // `=>` is an entry of a table only after a quoted name; elsewhere it is an arrow.
@@ -154,7 +146,9 @@ const assignments: Rule = function* (text) {
     // `sig` is a secret only as a query field, where it signs the URL.
     const named =
       isSecretName(name, text.slice(Math.max(0, m.index - 12), m.index)) ||
-      (name.toLowerCase() === 'sig' && (around === '?' || around === '&'))
+      // A query's `sig` signs the URL; its `key` is one when it looks like one.
+      ((around === '?' || around === '&') &&
+        (name.toLowerCase() === 'sig' || (name === 'key' && TOKEN_LIKE.test(value(m)))))
     const envKey = !named && ENV_KEY.test(name) && !name.includes('PUBLIC')
     if (!named && !envKey) continue
     let start = m.index + whole.length
@@ -174,13 +168,29 @@ const assignments: Rule = function* (text) {
             : /(?:(?!<\/?pasted_content)\S)*/y
       end = start + at(stop, text, start)![0].length
     }
-    const value = text.slice(start, end)
+    const found = text.slice(start, end)
     // Left as it is, the value is still scanned: a secret may be assigned inside it.
-    if (envKey && value.length <= KEY_VALUE_MAX && !KEY_VALUE.test(value)) continue
-    if (isPlain(text, end, value, { name, separator, quoted: !!quote })) continue
+    if (envKey && found.length <= KEY_VALUE_MAX) {
+      if (!KEY_VALUE.test(found) || KEY_NAMESPACE.test(found)) continue
+    }
+    const word = found.length <= PLAIN_MAX ? core(found) : ''
+    if (separator === ':' && SOURCE_FILE.test(name) && LINE.test(word)) continue
+    // One or two digits are a count whatever the name: `pass = 0`, `minPassRate: 70`.
+    const short =
+      word.length <= 2 || DECIMAL.test(word) || (word.length <= 6 && !PASSWORD_NAME.test(name))
+    if (COUNT.test(word) && (short || /tokens$/i.test(name))) continue
+    const quotedWhole = around === '"' || around === "'"
+    if (name === 'auth' && separator === ':' && quotedWhole && SELECTOR.test(word)) continue
+    // `ok ? 'PASS' : 'FAIL'` picks between two words.
+    if (separator === ':' && TERNARY.test(text.slice(Math.max(0, m.index - 4), m.index))) continue
+    // `tokens` is a count or a list, not one secret, unless it holds a digit.
+    if (/tokens$/i.test(name) && !isEnvName(name) && !/\d/.test(found)) continue
+    if (found.length === 1) continue
+    const env = isEnvName(name)
+    if (cannotBeSecret(text, start, end, { separator, quoted: !!quote, env })) continue
     re.lastIndex = Math.max(end, re.lastIndex)
-    if (!value || isMask(value)) continue
-    if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(value)) continue
+    if (!found || isMask(found)) continue
+    if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(found)) continue
     yield [start, end]
   }
 }
@@ -206,11 +216,19 @@ const authorization: Rule = function* (text) {
     if (next && (SCHEME.test(word) || CREDENTIAL_LIKE.test(next[1]))) {
       start += word.length + next[0].length - next[1].length
       word = next[1]
+    } else if (SCHEME.test(word)) {
+      continue
     }
     re.lastIndex = start + word.length
-    if (!isMask(word)) yield [start, start + word.length]
+    const end = start + word.length
+    if (cannotBeSecret(text, start, end, { separator: ':', quoted: true, env: false })) continue
+    if (!isMask(word)) yield [start, end]
   }
 }
+
+/** `<password>` in a usage line, or punctuation and no value at all. */
+const isUsage = (value: string): boolean =>
+  /^(?:<[A-Za-z_ -]*>|[ \t])/.test(value) || !/[\p{L}\p{N}]/u.test(value)
 
 // ---- `Cookie:` and netrc --------------------------------------------------------
 
@@ -239,7 +257,7 @@ const netrc: Rule = function* (text) {
     const start = re.lastIndex
     const value = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
     re.lastIndex = start + value.length
-    if (value && !isMask(value)) yield [start, start + value.length]
+    if (value && !isMask(value) && !isUsage(value)) yield [start, start + value.length]
   }
 }
 
@@ -247,6 +265,10 @@ const netrc: Rule = function* (text) {
 
 /** One run with no space, quote or bracket: a URL is inside one. */
 const RUN = /[^\s"'`<>\\]+/g
+/** A run that is a token and no name. */
+const TOKEN_LIKE = /^(?=[A-Za-z0-9_-]{20,}$)(?=.*[A-Za-z])(?=.*\d)/
+/** A shorter one mixes both cases and digits, as `app_user_2024` does not. */
+const MIXED_TOKEN = /^(?=[A-Za-z0-9_-]{12,}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/
 /** A token alone as the user, masks and all. Short ones (`git@`) are names. */
 // The second form is the shared list's own mask of a mask, which it leaves in this position.
 const LONE_USER =
@@ -297,6 +319,9 @@ const urlCredentials: Rule = function* (text) {
         if (!user) continue
         const from = i + 3 + user[0].length
         const noUser = user[0] === ':'
+        const userName = user[0].slice(0, -1)
+        if (TOKEN_LIKE.test(userName) || MIXED_TOKEN.test(userName))
+          yield [base + i + 3, base + from - 1, USER_MASK]
         // A number there is a port, and what follows it is not a password: `host:3000/users/@me`.
         if (from >= lastAt || (!noUser && (at(PORT, word, from) || word[from] === '/'))) continue
         if (at(MASKED_PASSWORD, word, from)) continue
@@ -326,13 +351,23 @@ const curlUser: Rule = function* (text) {
   while ((m = re.exec(text)) !== null) {
     const [whole, quote, quoted, bare] = m
     const user = quoted ?? bare ?? ''
-    const start = m.index + whole.length
-    // Quoted, the password runs to the closing quote, spaces and all.
-    let end = quote ? closingQuote(text, start, quote) : -1
+    let start = m.index + whole.length
+    // Quoted whole, or the password alone: it runs to the closing quote, spaces and all.
+    const own = quote ? null : at(QUOTE, text, start)?.[0]
+    if (own) start += own.length
+    const closing = quote ?? own
+    let end = closing ? closingQuote(text, start, closing) : -1
     if (end < 0) end = start + at(/[^\s"']*/y, text, start)![0].length
     re.lastIndex = Math.max(end, start)
     const password = text.slice(start, end)
-    if (!password || isMask(password)) continue
+    // `<user:password>` is a usage line.
+    if (user.startsWith('<') || isMask(password)) continue
+    // `-u <key>:` sends the key as the user.
+    if (!password) {
+      const from = m.index + whole.lastIndexOf(user)
+      if (TOKEN_LIKE.test(user)) yield [from, from + user.length]
+      continue
+    }
     // `1000:1000` and `$(id -u):$(id -g)` are a user and a group id.
     if (/^\d+$/.test(user) && /^\d+$/.test(password)) continue
     if (user.startsWith('$') && password.startsWith('$')) continue
@@ -351,10 +386,14 @@ const PASSWORD_FLAGS: readonly { command: RegExp; flag: RegExp; repeats?: boolea
   // The first flag after the command is its own; a later `-p` is the port of what it runs.
   // With `-e`, `-f` or `-d` the password comes from elsewhere, and a later `-p` is not its own.
   { command: /\bsshpass(?![ \t]+-[efd])(?=[ \t])/g, flag: /(?<=\s)-p[ \t]*(?=\S)/g },
-  { command: /\bredis-cli\b/g, flag: /(?<=\s)-a[ \t]*(?=\S)/g }
+  { command: /\bredis-cli\b/g, flag: /(?<=\s)-a[ \t]*(?=\S)/g },
+  {
+    command: /\bdocker[ \t]+login\b/g,
+    flag: /(?<=\s)(?:-p[ \t]*|--password[ \t=]+)(?=[^\s-])/g
+  }
 ]
 
-/** `mysql -p<password>`, `sshpass -p <password>`, `redis-cli -a <password>`. */
+/** `mysql -p<password>`, `sshpass -p`, `redis-cli -a`, `docker login -p`. */
 const commandPasswords = PASSWORD_FLAGS.map(
   ({ command, flag, repeats }): Rule =>
     function* (text) {
@@ -382,7 +421,7 @@ const commandPasswords = PASSWORD_FLAGS.map(
             if (end < 0) end = start + at(/\S*/y, line, start)![0].length
             flags.lastIndex = read = Math.max(end, flags.lastIndex)
             const value = line.slice(start, end)
-            if (value && !isMask(value)) yield [from + start, from + end]
+            if (value && !isMask(value) && !isUsage(value)) yield [from + start, from + end]
             flagged = !!repeats && flags.exec(line) !== null
           }
           if (repeats) break
@@ -401,21 +440,11 @@ const OPENING = '"\'`([{'
 const CLOSING = '"\'`)]}.,;:!?…'
 const QUOTES = '"\'`'
 
-/**
- * `value` without the characters of `marks` at its end. A walk, not a `[…]+$` pattern: that one
- * starts over at every character of a long run that something else ends.
- */
-function trimEnd(value: string, marks: string): string {
-  let end = value.length
-  while (end > 0 && marks.includes(value[end - 1])) end--
-  return value.slice(0, end)
-}
-
 /** The word inside the punctuation around it. */
 function core(value: string): string {
   let start = 0
   while (start < value.length && OPENING.includes(value[start])) start++
-  return trimEnd(value.slice(start), CLOSING)
+  return trimMarks(value.slice(start), CLOSING)
 }
 
 // ---- `--password X` ------------------------------------------------------------
@@ -424,6 +453,9 @@ const FLAG = /(?<![\p{L}\p{N}_-])--([\p{L}\p{N}][\p{L}\p{N}_.-]{0,78})[ \t]+/gu
 const FLAG_QUOTE = /\\?["']/y
 /** Unquoted, these start another flag, a shell variable, a substitution or an operator. */
 const NOT_A_VALUE = /^(?:[-$`<>|&;()#]|%\w+%|\\$)/
+const PASSWORD_FLAG = /(?:password|passwd|passphrase)$/i
+/** Nothing more on the line, or the next flag. */
+const ENDS = /[ \t]*(?:\r?\n|-|$)/y
 /** Inside double quotes the shell still reads these; inside single quotes they are the value. */
 const EXPANDED = /^(?:\$\(|\$\{|\$[A-Za-z_]\w*$|`|%\w+%$)/
 
@@ -447,9 +479,13 @@ const flagValues: Rule = function* (text) {
       const run = at(/(?:(?!<\/?pasted_content)\S)*/y, text, start)![0]
       re.lastIndex = start + run.length
       // A quote at its end closes what the whole command sits in.
-      value = trimEnd(run, QUOTES)
+      value = trimMarks(run, QUOTES)
       const word = core(value)
-      if (NOT_A_VALUE.test(value) || !NOT_A_WORD.test(word) || !/[\p{L}\p{N}]/u.test(word)) continue
+      if (NOT_A_VALUE.test(value) || !/[\p{L}\p{N}]/u.test(word)) continue
+      // Letters only is a value where the command ends; more words make it a sentence.
+      const alone =
+        PASSWORD_FLAG.test(m[1]) && /^\p{L}{6,}$/u.test(value) && at(ENDS, text, re.lastIndex)
+      if (!NOT_A_WORD.test(word) && !alone) continue
     }
     if (value && !isMask(value)) yield [start, start + value.length]
   }
@@ -481,6 +517,75 @@ const phrases: Rule = function* (text) {
     if (isMask(value)) continue
     done = from + value.length
     yield [from, done]
+  }
+}
+
+// ---- Values only their place gives away ----------------------------------------
+
+/**
+ * What stands right before such a value. A captured name must say secret; with none, the place
+ * says it.
+ */
+const PLACES: readonly RegExp[] = [
+  // `env('NAME', 'value')`, PHP's `define`, `os.getenv`.
+  /(?<![\p{L}\p{N}_])(?:env|getenv|define|environ\.get)\([ \t]*["']([\p{L}\p{N}_.-]{2,80})["'][ \t]*,[ \t]*(?=["'])/gu,
+  // `ENV NAME value` of a Dockerfile.
+  /^[ \t]{0,16}ENV[ \t]+([A-Z][A-Z0-9_]{1,79})[ \t]+(?!=)/gm,
+  // Kubernetes: `- name: NAME` above its `value:`.
+  /(?<![\p{L}\p{N}_])name:[ \t]*["']?([A-Z][A-Z0-9_]{1,79})["']?[ \t]*(?:\r?\n|\\n)[ \t]*value:[ \t]*/gu,
+  /\bgh[ \t]+secret[ \t]+set[ \t][^\n]{0,200}?(?<=[ \t])(?:--body|-b)[ \t=]+/g,
+  /\b(?:WITH[ \t]+(?:ENCRYPTED[ \t]+)?PASSWORD|IDENTIFIED[ \t]+BY)[ \t]+(?=')/gi,
+  // A netrc's `password` line with its machine elsewhere.
+  /^[ \t]*password[ \t]+(?=\S*[^\p{L}\s,;.:])(?=\S+[ \t\r]*$)/gmu,
+  // `<password>value</password>`.
+  /<[\w.-]{0,40}?(?:password|passwd|secret|token|api[_-]?key)>(?=[^<\n]{1,200}<\/)/gi
+]
+
+const placed = PLACES.map(
+  (place): Rule =>
+    function* (text) {
+      const re = new RegExp(place)
+      let m: RegExpExecArray | null
+      while ((m = re.exec(text)) !== null) {
+        const name = m[1]
+        const envKey = !!name && ENV_KEY.test(name) && !name.includes('PUBLIC')
+        if (name && !envKey && !isSecretName(name, '')) continue
+        let start = re.lastIndex
+        const tag = m[0].endsWith('>')
+        const quote = tag ? undefined : at(QUOTE, text, start)?.[0]
+        let end = -1
+        if (quote) {
+          start += quote.length
+          end = closingQuote(text, start, quote)
+        }
+        if (end < 0) end = start + at(tag ? /[^<\n]*/y : /[^\s"'`]*/y, text, start)![0].length
+        re.lastIndex = Math.max(end, re.lastIndex)
+        const value = text.slice(start, end)
+        if (!value || isMask(value) || (envKey && !KEY_VALUE.test(value))) continue
+        if (cannotBeSecret(text, start, end, { separator: '=', quoted: !!quote, env: true }))
+          continue
+        yield [start, end]
+      }
+    }
+)
+
+/** `password: |` of YAML: the value is the indented lines under it. */
+const BLOCK =
+  /^([ \t]{0,32})(?:-[ \t]+)?["']?([\p{L}\p{N}_.-]{2,80})["']?:[ \t]*[|>][+-]?[ \t]*\r?\n/gmu
+
+const blockScalar: Rule = function* (text) {
+  const re = new RegExp(BLOCK)
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    if (!isSecretName(m[2], '')) continue
+    let from = re.lastIndex
+    while (from < text.length) {
+      const [line, indent, value] = at(/([ \t]*)([^\r\n]*)\r?\n?/y, text, from)!
+      if (value && indent.length <= m[1].length) break
+      if (value && !isMask(value)) yield [from + indent.length, from + indent.length + value.length]
+      from += line.length
+    }
+    re.lastIndex = from
   }
 }
 
@@ -538,6 +643,8 @@ const RULES: readonly Rule[] = [
   urlCredentials,
   curlUser,
   ...commandPasswords,
+  blockScalar,
+  ...placed,
   assignments,
   flagValues,
   phrases
@@ -566,7 +673,7 @@ export function maskPrompt(text: string): string {
  * It redacts and never refuses, so call it before any cut on whatever is about to be kept.
  */
 export function maskCapture(text: string): string {
-  return maskPrompt(redactSecrets(stripControlChars(text), { keepCode: true }).text)
+  return maskPrompt(redactSecrets(stripControlChars(text)).text)
 }
 
 /**
