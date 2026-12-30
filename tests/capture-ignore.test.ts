@@ -365,6 +365,7 @@ describe('paths left out', () => {
       'npm test',
       'cat src/app.ts',
       'echo *',
+      "grep -rE '[A-Za-z0-9_-]*' src",
       'ls -la'
     ]
     for (const command of other) expect(rules.command(command, ROOT), command).toBe('keep')
@@ -449,6 +450,28 @@ describe('paths left out', () => {
     const rules = rulesOf('data/private\n')
     expect(rules.command(`git commit -m "it doesn't break the build"`, ROOT)).toBe('keep')
     expect(rules.command(`cat "src/app.ts`, ROOT)).toBe('no-output')
+  })
+
+  it('withholds only where a reader may reach a listed file', () => {
+    const rules = rulesOf('vault-data\n*.ledger\n')
+    for (const command of [
+      'grep "$name" src/app.ts',
+      'sed -i "s/$a/$b/" src/app.ts',
+      'grep -r total src/*.ts',
+      'cd "$SOMEWHERE" && npm test',
+      'gh pr view $n'
+    ]) {
+      expect(rules.command(command, ROOT), command).toBe('keep')
+    }
+    for (const command of [
+      'grep -e total "$file"',
+      'grep total "$file"',
+      'cat src/*',
+      'cat src/*.l*',
+      'cd "$SOMEWHERE" && cat totals.txt'
+    ]) {
+      expect(rules.command(command, ROOT), command).toBe('no-output')
+    }
   })
 
   it('follows a link of a worktree into its own repository', async () => {

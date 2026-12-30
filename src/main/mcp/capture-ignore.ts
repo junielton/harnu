@@ -33,7 +33,7 @@ export const STEP_BUDGET = 500_000
 const REMEMBERED_MAX = 20_000
 const COMMAND_MAX = 256 * 1024
 /** The most folders a command's words are read from. */
-const BASES_MAX = 32
+const BASES_MAX = 128
 
 export type Verdict = 'keep' | 'no-output' | 'out'
 
@@ -186,18 +186,27 @@ const BEFORE_CD: ReadonlySet<string> = new Set(
 )
 /** How many commands inside one another are looked into. */
 const DEPTH = 4
+/** Their first operand is a pattern or a program, unless a flag gave it. */
+const PATTERN_FIRST: ReadonlySet<string> = new Set(
+  'grep egrep fgrep zgrep rg ag ack awk gawk mawk sed jq yq'.split(' ')
+)
+const PATTERN_FLAG = /^(?:-[a-zA-Z]*[ef]|--(?:regexp|expression|file|from-file)(?:=.*)?)$/
+/** Readers whose name is also a subcommand, as in `gh pr view`: read only as the command. */
+const SUBCOMMANDS: ReadonlySet<string> = new Set(['pr', 'view'])
 
 interface Named {
   /** Everything in the command that may be a path. */
   words: Set<string>
   /** The folders a `cd` or a flag sends it to. */
   moves: string[]
-  /** A path in it cannot be told: what it prints is not kept. */
+  /** What it reads cannot be told: what it prints is not kept. */
   untold: boolean
+  /** The globs a reader of files is handed. */
+  globs: string[]
 }
 
 function namedBy(command: string): Named {
-  const out: Named = { words: new Set(), moves: [], untold: false }
+  const out: Named = { words: new Set(), moves: [], untold: false, globs: [] }
   const split = (text: string): void => {
     for (const piece of text.split(BETWEEN)) {
       if (!piece) continue
@@ -206,28 +215,51 @@ function namedBy(command: string): Named {
       if (piece.startsWith('-') && piece.length > 2) out.words.add(piece.slice(2))
     }
   }
-  const takeParts = (parts: readonly Word[][], depth: number): void => {
+  /** Notes what one simple command reads that is not written out. */
+  const reads = (words: readonly Word[], at: number): boolean => {
+    const reader = words.findIndex((w, i) => {
+      const name = path.posix.basename(w.text)
+      return READERS.has(name) && (i === at || !SUBCOMMANDS.has(name))
+    })
+    if (reader < 0) return false
+    const rest = words.slice(reader + 1)
+    const operands = rest.filter((w) => !w.text.startsWith('-') && w.text !== '[')
+    const program = PATTERN_FIRST.has(path.posix.basename(words[reader].text))
+    if (program && !rest.some((w) => PATTERN_FLAG.test(w.text))) operands.shift()
+    for (const word of operands) {
+      if (word.expands || word.text === '{}') out.untold = true
+      else if (word.glob) out.globs.push(word.text)
+    }
+    return true
+  }
+  /** `judged`: these are the words to say from whether what is read can be told. */
+  const takeParts = (parts: readonly Word[][], depth: number, judged: boolean): void => {
+    let lost = false
+    let reading = false
     for (const words of parts) {
       const at = words.findIndex((w) => !BEFORE_CD.has(w.text))
       const first = words[at]?.text
       if (first === 'cd' || first === 'pushd') {
-        const to = words.slice(at + 1).find((w) => !w.text.startsWith('-'))
-        if (to) out.moves.push(to.text)
+        const to = words.slice(at + 1).find((w) => !w.text.startsWith('-') || w.text === '-')
+        if (to) {
+          out.moves.push(to.text)
+          lost ||= to.text === '-' || to.text.includes('$')
+        }
       }
-      const reader = words.some((w) => READERS.has(path.posix.basename(w.text)))
+      if (judged && reads(words, at)) reading = true
       for (const [i, word] of words.entries()) {
         const { text } = word
-        if (FOLDER_FLAG.test(text) && words[i + 1]) out.moves.push(words[i + 1].text)
-        else if (/^-C./.test(text)) out.moves.push(text.slice(2))
-        // A reader of a file whose name is not written out may be reading a left-out one.
-        const unwritten = word.expands || word.glob || (word.brace && text !== '{')
-        if (reader && unwritten && !text.startsWith('-') && text !== '[') out.untold = true
+        const to = FOLDER_FLAG.test(text) ? words[i + 1]?.text : /^-C./.test(text) && text.slice(2)
+        // `-C 3` counts lines.
+        if (to && !/^\d+$/.test(to)) out.moves.push(to)
         for (const one of word.brace ? (braces(text) ?? [text]) : [text]) out.words.add(one)
         split(text)
         // A string with blanks may be a command of its own, as `bash -c` and `ssh` run it.
         if (depth < DEPTH && /\s/.test(text)) takeText(text, depth + 1)
       }
     }
+    // A reader after a folder nobody can name.
+    if (judged && lost && reading) out.untold = true
   }
   const takeText = (text: string, depth: number): void => {
     split(text)
@@ -237,15 +269,51 @@ function namedBy(command: string): Named {
       out.untold ||= depth === 0
       return
     }
-    takeParts(read.parts, depth)
+    // Where the command sets a variable itself, the paths it then names are written in.
+    const known = depth === 0 ? withKnownValues(text) : null
+    takeParts(read.parts, depth, !known)
+    if (known) takeParts(known, DEPTH, true)
     for (const body of read.text) split(body)
   }
   takeText(command, 0)
-  // Where the command sets a variable itself, the paths it then names are written in.
-  const known = withKnownValues(command)
-  if (known) takeParts(known, DEPTH)
   return out
 }
+
+/** Whether some name is both globs'. */
+function overlap(a: readonly Atom[], b: readonly Atom[], step: () => void): boolean {
+  const star = (atom: Atom | undefined): boolean => typeof atom === 'object' && 'any' in atom
+  // What the rest of `b` can meet, from the last atom of `a` to the first.
+  let next: boolean[] = []
+  for (let i = a.length; i >= 0; i--) {
+    const row: boolean[] = new Array(b.length + 1).fill(false)
+    for (let j = b.length; j >= 0; j--) {
+      step()
+      const x = a[i]
+      const y = b[j]
+      if (x === undefined && y === undefined) row[j] = true
+      else if (star(x)) row[j] = next[j] || (y !== undefined && row[j + 1])
+      else if (star(y)) row[j] = row[j + 1] || (x !== undefined && next[j])
+      else if (x !== undefined && y !== undefined) {
+        const clash = typeof x === 'string' && typeof y === 'string' && x !== y
+        row[j] = !clash && one(x, y) && next[j + 1]
+      }
+    }
+    next = row
+  }
+  return next[0]
+}
+
+/** Whether one letter can stand for both atoms. */
+function one(x: Atom, y: Atom): boolean {
+  if (typeof x !== 'string') return typeof y !== 'string' || holds(x, y)
+  return typeof y === 'string' ? x === y : holds(y, x)
+}
+
+/** Whether a `?` or a `[…]` takes the letter. */
+const holds = (atom: Atom, letter: string): boolean =>
+  typeof atom !== 'object' ||
+  !('ranges' in atom) ||
+  atom.ranges.some(([from, to]) => letter >= from && letter <= to) !== atom.not
 
 // ---- The rules ----------------------------------------------------------------------
 
@@ -307,14 +375,7 @@ export function createCaptureIgnore(
       if (typeof atom === 'object' && 'any' in atom) {
         star = a++
         mark = n
-      } else if (
-        atom !== undefined &&
-        (typeof atom === 'string'
-          ? atom === name[n]
-          : 'one' in atom ||
-            ('ranges' in atom &&
-              atom.ranges.some(([from, to]) => name[n] >= from && name[n] <= to) !== atom.not))
-      ) {
+      } else if (atom !== undefined && one(atom, name[n])) {
         a++
         n++
       } else if (star >= 0) {
@@ -330,9 +391,9 @@ export function createCaptureIgnore(
   function meets(segment: Segment, name: string, first: boolean): boolean {
     if (name === segment.text || fits(segment, name)) return true
     // The name may be a glob of the command, which then means a file the list writes out. A
-    // bare `*` means a file only under a folder the command wrote.
+    // bare `*`, or a regex such as `[a-z]*`, means one only under a folder the command wrote.
     if (segment.wild || !/[*?[]/.test(name)) return false
-    if (first && !/[\p{L}\p{N}]/u.test(name)) return false
+    if (first && !/[\p{L}\p{N}]/u.test(name.replace(/\[[^\]]*\]/g, ''))) return false
     const glob = compile(name)
     return !!glob && fits(glob, segment.text)
   }
@@ -412,20 +473,65 @@ export function createCaptureIgnore(
         .replace(/\$(?:PWD\b|\{PWD\})/g, cwd)
     )
 
-  /** The folders a command's relative words are read from. */
-  function basesOf(moves: readonly string[], cwd: string): { bases: string[]; untold: boolean } {
-    const bases = new Set([fold(normal(cwd)), ...roots])
-    let untold = false
+  /**
+   * The folders a command's relative words are read from: where it starts, each move taken from
+   * there on its own, as in a subshell, and the moves taken one after another.
+   */
+  function basesOf(moves: readonly string[], cwd: string): string[] {
+    const starts = [fold(normal(cwd)), ...roots]
+    const bases = new Set(starts)
+    let at = starts[0]
     for (const move of moves) {
       const to = expanded(move, cwd)
-      if (to === '-') untold = true
-      else if (to.includes('$')) untold = true
-      else {
-        for (const base of [...bases]) bases.add(normal(absolute(to) ? to : `${base}/${to}`))
-        if (bases.size > BASES_MAX) throw new TooMuch()
-      }
+      if (to === '-' || to.includes('$')) continue
+      const from = (base: string): string => normal(absolute(to) ? to : `${base}/${to}`)
+      at = from(at)
+      bases.add(at)
+      for (const start of starts) bases.add(from(start))
+      if (bases.size > BASES_MAX) throw new TooMuch()
     }
-    return { bases: [...bases], untold }
+    return [...bases]
+  }
+
+  /** Whether a glob a reader is handed can reach a file the list names. */
+  function reaches(glob: string, bases: readonly string[], cwd: string): boolean {
+    const written = expanded(glob, cwd)
+    const full = absolute(written) ? [written] : bases.map((base) => `${base}/${written}`)
+    return full.some((each) => {
+      const whole = normal(each)
+      return roots.some((root) => {
+        if (!whole.startsWith(`${root}/`)) return false
+        const relative = whole.slice(root.length + 1).replace(WORKTREE, '')
+        const segments = relative.split('/').map((name) => compile(name))
+        // A bracket that is not closed cannot be read: in doubt.
+        if (segments.some((segment) => !segment)) return true
+        const names = segments as Segment[]
+        return patterns!.some((pattern) => crosses(pattern, names))
+      })
+    })
+  }
+
+  /** {@link matches}, where both sides may be globs. */
+  function crosses(pattern: (Segment | typeof DEEP)[], names: readonly Segment[]): boolean {
+    let at = new Set<number>()
+    const reach = (set: Set<number>, i: number): void => {
+      set.add(i)
+      while (pattern[i] === DEEP) set.add(++i)
+    }
+    reach(at, 0)
+    for (const name of names) {
+      const next = new Set<number>()
+      for (const i of at) {
+        const segment = pattern[i]
+        step()
+        if (segment === undefined) continue
+        if (segment === DEEP) reach(next, i)
+        else if (overlap(segment.atoms, name.atoms, step)) reach(next, i + 1)
+      }
+      if (next.has(pattern.length)) return true
+      at = next
+    }
+    return false
   }
 
   function names(word: string, bases: readonly string[], cwd: string): boolean {
@@ -480,16 +586,17 @@ export function createCaptureIgnore(
       if (command.length > COMMAND_MAX) return 'out'
       return bounded<Verdict>('out', () => {
         const named = read(command)
-        const { bases, untold } = basesOf(named.moves, cwd)
+        const bases = basesOf(named.moves, cwd)
         for (const word of named.words) if (names(word, bases, cwd)) return 'out'
-        return named.untold || untold ? 'no-output' : 'keep'
+        const untold = named.untold || named.globs.some((glob) => reaches(glob, bases, cwd))
+        return untold ? 'no-output' : 'keep'
       })
     },
     shows(full, kept, command, cwd) {
       if (all) return true
       if (!active) return false
       return bounded(true, () => {
-        const { bases } = basesOf(read(command).moves, cwd)
+        const bases = basesOf(read(command).moves, cwd)
         const seen = new Set<string>()
         const hit = (shown: string): boolean => {
           if (seen.has(shown)) return false
