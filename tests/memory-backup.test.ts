@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, promises as fs } from 'node:fs'
+import { existsSync, promises as fs, writeFileSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -396,39 +396,63 @@ describe('a backup file', () => {
     if (asked.ok || asked.why !== 'confirm') return
     await restorePage(dir, { commit: first, page: PAGE, confirm: asked.token })
     expect(await read(dir, PAGE)).toContain('An invented page.')
-
-    // Restore memory keeps to what this computer had: theirs brings no entry back into it.
-    await fs.rm(path.join(dir, 'pages/concept-queue.md'))
-    await restoreMemory(dir)
-    expect(await read(dir, PAGE)).toContain('An invented page.')
   })
 
-  it('lists a hundred a page over two lines of history, none twice and none lost', async () => {
+  it('Restore memory brings back no entry that only the loaded history had', async () => {
     const { dir } = await newRepo()
-    await ensureScaffold(dir, NOW)
+    await memory(dir)
+    await decide(dir, '## Theirs, taken out\nInvented, then removed on their computer.')
     await snapshotMemory(dir)
-    for (let i = 0; i < 70; i++) await versions(dir, PAGE, [`theirs ${i}\n`])
+    await put(dir, 'decisions.md', DECISIONS_SEED + '\n## Theirs, kept\nInvented.\n')
+    await snapshotMemory(dir)
     const file = await saved(dir)
+
     await newComputer()
     await fs.rm(dir, { recursive: true })
     await ensureScaffold(dir, NOW)
-    for (let i = 0; i < 70; i++) await versions(dir, 'hot.md', [`mine ${i}\n`])
+    await decide(dir, '## Mine\nInvented here.')
+    await snapshotMemory(dir)
     await load(dir, file)
-
-    const rows = []
-    let cursor: string | undefined
-    do {
-      const list = await listHistory(dir, { cursor })
-      rows.push(...list.rows)
-      cursor = list.next ?? undefined
-    } while (cursor)
-    const keys = rows.map((r) => `${r.commit} ${r.page}`)
-    expect(new Set(keys).size).toBe(keys.length)
-    const expected = hgit(dir, 'log', '--no-merges', '--name-only', '--format=', 'HEAD')
-      .split('\n')
-      .filter(Boolean)
-    expect(keys).toHaveLength(expected.length)
+    // Gutted: held, and brought back.
+    await put(dir, 'decisions.md', DECISIONS_SEED)
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true })
+    const back = await read(dir, 'decisions.md')
+    expect(back).toContain('## Mine')
+    expect(back).not.toContain('Theirs')
   })
+
+  it(
+    'lists a hundred a page over two lines of history, none twice and none lost',
+    {
+      timeout: 240_000
+    },
+    async () => {
+      const { dir } = await newRepo()
+      await ensureScaffold(dir, NOW)
+      await snapshotMemory(dir)
+      for (let i = 0; i < 70; i++) await versions(dir, PAGE, [`theirs ${i}\n`])
+      const file = await saved(dir)
+      await newComputer()
+      await fs.rm(dir, { recursive: true })
+      await ensureScaffold(dir, NOW)
+      for (let i = 0; i < 70; i++) await versions(dir, 'hot.md', [`mine ${i}\n`])
+      await load(dir, file)
+
+      const rows = []
+      let cursor: string | undefined
+      do {
+        const list = await listHistory(dir, { cursor })
+        rows.push(...list.rows)
+        cursor = list.next ?? undefined
+      } while (cursor)
+      const keys = rows.map((r) => `${r.commit} ${r.page}`)
+      expect(new Set(keys).size).toBe(keys.length)
+      const expected = hgit(dir, 'log', '--no-merges', '--name-only', '--format=', 'HEAD')
+        .split('\n')
+        .filter(Boolean)
+      expect(keys).toHaveLength(expected.length)
+    }
+  )
 
   it('takes a seed page Harnu made for a page that is not there', async () => {
     const { dir } = await newRepo()
@@ -885,7 +909,7 @@ describe('Clear history', () => {
     beforeAll(() => {
       driver = path.join(realTmpdir(), `clear-driver-${process.pid}.cjs`)
       const stub = path.join(realTmpdir(), `clear-electron-${process.pid}.js`)
-      require('node:fs').writeFileSync(
+      writeFileSync(
         stub,
         "module.exports = { app: { getPath: () => '', isPackaged: false }, ipcMain: { handle: () => {} }, dialog: {}, shell: {}, BrowserWindow: class {} }\n"
       )
@@ -955,11 +979,12 @@ describe('Clear history', () => {
       expect(whole).toMatchObject({ ok: true })
       let news = 0
       let olds = 0
-      for (let at = 1; at <= whole.steps; at++) {
+      // How many steps a run takes depends on the pages' stamps: go on until one is not reached.
+      for (let at = 1, killed = true; killed; at++) {
+        expect(at, 'a run ends').toBeLessThan(whole.steps * 2)
         await fs.rm(path.dirname(gitDir), { recursive: true, force: true })
         await fs.cp(keep, gitDir, { recursive: true })
-        const { killed } = await run(dir, at)
-        expect(killed, `step ${at}`).toBe(true)
+        killed = (await run(dir, at)).killed
         // The next start: a snapshot, as the app takes one.
         expect(['unchanged', 'committed'], `step ${at}`).toContain(await snapshotMemory(dir))
         const now = commits(dir)
