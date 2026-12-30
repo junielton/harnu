@@ -287,6 +287,13 @@ export interface AgentAdapter {
     cursor?: string
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
+  /** Every native id with a transcript; null when they cannot be listed, which proves nothing. */
+  transcriptIds?(): Promise<string[] | null>
+  /**
+   * Where the transcript of `nativeId`, started in `cwd`, is, or would be written. The caller has
+   * checked that the id is safe as a file name.
+   */
+  transcriptPath?(cwd: string, nativeId: string): Promise<string>
   deliverMessage?(ref: SessionRef, envelope: MessageEnvelope): Promise<DeliveryResult>
 }
 
