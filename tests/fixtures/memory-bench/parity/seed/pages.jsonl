@@ -1,0 +1,10 @@
+{"id":"label-retry-budget","kind":"decision","lang":"en","daysAgo":40,"title":"Retry budget for the label printer","body":"The label printer gets plover5 attempts, then the job parks in the tray."}
+{"id":"frost-double-alert","kind":"gotcha","lang":"en","daysAgo":35,"title":"Frost alerts arrive twice","body":"The frost sensor posts a second warning unless the quince7 flag is set."}
+{"id":"peso-em-quilos","kind":"rule","lang":"pt","daysAgo":33,"title":"Pesos de colheita em quilos","body":"Todo peso de colheita é gravado em quilos, no campo kestrel9."}
+{"id":"o-que-e-um-talhao","kind":"concept","lang":"pt","daysAgo":31,"title":"O que é um talhão","body":"Um talhão é um grupo de árvores com a mesma poda, marcado com o código tamarind4."}
+{"id":"export-sheet","kind":"decision","lang":"en","daysAgo":60,"title":"Harvest export format","body":"Harvest totals go out as the sorrel3 spreadsheet."}
+{"id":"export-feed","kind":"decision","lang":"en","daysAgo":10,"title":"Harvest export format, revised","body":"Harvest totals now go out as the yarrow8 feed.","supersedes":"export-sheet"}
+{"id":"prune-in-winter","kind":"rule","lang":"en","daysAgo":25,"title":"Prune apple rows in winter","body":"Apple rows are cut back in winter, only with the juniper6 shears."}
+{"id":"prune-in-summer","kind":"rule","lang":"en","daysAgo":24,"title":"Prune apple rows in summer","body":"Apple rows are cut back in summer, only with the medlar2 saw.","contradicts":"prune-in-winter"}
+{"id":"rounding-helper","kind":"gotcha","lang":"en","daysAgo":15,"title":"Rounding lives in one place","body":"Price rounding is done by the damson5 helper and nowhere else.","files":["src/tariffs/rounding.ts"]}
+{"id":"barn-door-word","kind":"concept","lang":"en","daysAgo":45,"title":"Barn door word during the move","body":"Until the move ends, the word to say at the barn door is walnut77.","expiresDaysAgo":5}
