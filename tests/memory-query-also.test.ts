@@ -32,6 +32,8 @@ vi.mock('../src/main/mcp/memory-page-cache', async (load) => {
 
 import { queryMemory, type MemoryQueryAnswer } from '../src/main/mcp/memory-store'
 import { releasePageCache } from '../src/main/mcp/memory-page-cache'
+import { rankList } from '../src/main/mcp/memory-rank-core'
+import { buildLinkIndex } from '../src/main/mcp/memory-links-core'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS } from '../src/main/mcp/tool-handlers'
 import { useFakeHome } from './helpers/fake-home'
@@ -849,6 +851,144 @@ describe('weighs a very long page by its best passage too', () => {
         expect(place, `${times}: ${question}`).toBeGreaterThan(0)
         expect(place, `${times}: ${question}`).toBeLessThanOrEqual(5)
       }
+    }
+  })
+})
+
+// ---- Words against length, links, kinds and ended decisions ---------------------
+
+describe('never lets length, a link, a kind or an ended decision outweigh the words', () => {
+  const first = async (pages: Record<string, string>, query: string): Promise<string> =>
+    names(await queryMemory(await memory(pages), query, { limit: 20 }))[0]
+  const many = (count: number, page: (i: number) => [string, string]): Record<string, string> =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => page(i + 10)))
+  const APART = 'The amber harbor gate.\n\n## Later\n\nThe lantern hours.'
+  const prose = (lines: number, of: number): string =>
+    Array.from({ length: lines }, (_, i) => `Plain sentence ${of}-${i} about another matter.`).join(
+      '\n'
+    )
+
+  it.each([1.5, 2, 3, 4.6])(
+    'puts a page of %sx the average length with all four words before short ones with two',
+    async (times) => {
+      const two = ['refund form has a limit', 'webhook has a retry', 'retry of a refund']
+      const others: Record<string, string> = {
+        ...many(40, (i) => [`pages/concept-n${i}`, `# Note ${i}\n\n${prose(20, i)}\n`]),
+        ...many(24, (i) => [`pages/concept-two${i}`, `# Two ${i}\n\nThe ${two[i % 3]}.\n`])
+      }
+      const answer = (lines: number): string =>
+        [
+          '# Payments runbook',
+          prose(lines, 90),
+          '## Failed calls',
+          'A refund webhook is retried five times.\nEach retry waits longer.',
+          '## Money',
+          'The limit is five.',
+          prose(lines, 91)
+        ].join('\n\n')
+      /** How many times the average of all the pages the answer is, itself counted. */
+      const ratio = (page: string): number => {
+        const all = [...Object.values(others), page]
+        return page.length / (all.reduce((sum, each) => sum + each.length, 0) / all.length)
+      }
+      let lines = 1
+      while (ratio(answer(lines)) < times) lines++
+      const pages = { ...others, 'pages/concept-answer': answer(lines) }
+      expect(await first(pages, 'refund webhook retry limit')).toBe('pages/concept-answer')
+    }
+  )
+
+  it('puts the page with all the words before pages with one that link to each other', async () => {
+    const pages = {
+      'pages/concept-answer': note('Answer', APART),
+      ...many(12, (i) => [
+        `pages/concept-one-${i}`,
+        note(`One ${i}`, `A harbor, beside [[concept-one-${10 + ((i - 9) % 12)}]].`)
+      ]),
+      ...many(20, (i) => [`pages/concept-other-${i}`, note(`Other ${i}`, 'Plain words.')])
+    }
+    expect(await first(pages, 'harbor amber lantern')).toBe('pages/concept-answer')
+  })
+
+  it('puts a session page with all the words before decision pages with one', async () => {
+    const pages = {
+      'sessions/2099-01-01-answer': note('Answer', APART),
+      ...many(40, (i) => [`pages/decision-one-${i}`, note(`One ${i}`, 'A harbor.')])
+    }
+    expect(await first(pages, 'harbor amber lantern')).toBe('sessions/2099-01-01-answer')
+  })
+
+  it.each([
+    ['an expired', 'expires: 2001-01-01'],
+    ['a replaced', 'superseded_by: e-0000000b']
+  ])('puts %s decision with all the words before pages with one', async (_, more) => {
+    const decided = (of: string, title: string, body: string, ...meta: string[]): string =>
+      [
+        '---',
+        `id: ${of}`,
+        'kind: decision',
+        `title: ${title}`,
+        'valid_from: 2026-01-01',
+        'author: agent',
+        ...meta,
+        '---',
+        '',
+        `# ${title}`,
+        '',
+        body,
+        ''
+      ].join('\n')
+    const pages = {
+      'pages/decision-old': decided('e-0000000a', 'Night rule', APART, more),
+      // What replaced it holds none of the words.
+      'pages/decision-new': decided('e-0000000b', 'Day rule', 'Shut at noon.'),
+      ...many(20, (i) => [`pages/concept-f${i}`, note(`F${i}`, 'A harbor.')])
+    }
+    expect(await first(pages, 'harbor amber lantern')).toBe('pages/decision-old')
+  })
+
+  it('stands no page before one of twice its word weight, on pages made at random', () => {
+    let state = 7
+    const below = (n: number): number => {
+      state = (state * 48271) % 2147483647
+      return state % n
+    }
+    const KINDS = ['decision', 'gotcha', 'concept', 'hot', 'card', 'learning', 'session', 'archive']
+    for (let made = 0; made < 60; made++) {
+      const size = 10 + below(30)
+      const sources = Array.from({ length: size }, (_, i) => {
+        const links = below(3) ? '' : ` [[p${below(size)}]] [[p${below(size)}]]`
+        const content = `# P${i}\n\nWords.${links}\n`
+        return { page: `pages/p${i}`, content, mtimeMs: 0, size: content.length }
+      })
+      const hits = sources.map(({ page }) => ({
+        page,
+        title: page,
+        kind: KINDS[below(KINDS.length)],
+        weight: (1 + below(400)) / 20,
+        lines: [3],
+        matches: [],
+        // Each lacks a word, so all are ranked among the rest.
+        lacks: 1 + below(3)
+      }))
+      const gone = new Set(hits.filter(() => !below(4)).map((hit) => hit.page))
+      const { pages } = rankList({
+        hits,
+        index: buildLinkIndex(sources, '2099-01-01T00:00:00.000Z'),
+        contentOf: (page) => sources.find((source) => source.page === page)?.content,
+        graph: true,
+        limit: 50,
+        ended: (page) => gone.has(page)
+      })
+      const weights = pages.map((row) => hits.find((hit) => hit.page === row.page)!.weight)
+      let least = Infinity
+      weights.forEach((weight, at) => {
+        expect(weight, `memory ${made}, place ${at}`).toBeLessThanOrEqual(2 * least)
+        least = Math.min(least, weight)
+      })
+      // The score does not contradict the order.
+      const scores = pages.map((row) => row.score)
+      expect(scores, `memory ${made}`).toEqual([...scores].sort((a, b) => b - a))
     }
   })
 })
