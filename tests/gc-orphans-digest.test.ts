@@ -44,6 +44,23 @@ import { realTmpdir } from './helpers/tmp'
 const REPLAY = atMinute(2 * 24 * 60)
 const id = (id8: string): string => `${id8}-0000-4000-8000-000000000000`
 
+/** Makes the next `left` git queries that hold `query` time out, as a git that fails does. */
+const broken = vi.hoisted(() => ({ query: '', left: 0 }))
+vi.mock('../src/main/spawn-runner', async (original) => {
+  const real = await original<typeof import('../src/main/spawn-runner')>()
+  return {
+    ...real,
+    runFile: (...args: Parameters<typeof real.runFile>) => {
+      const [, argv] = args
+      if (broken.left === 0 || !argv.includes(broken.query) || argv.includes('--quiet')) {
+        return real.runFile(...args)
+      }
+      broken.left--
+      return Promise.reject(Object.assign(new Error('timed out'), { killed: true, code: null }))
+    }
+  }
+})
+
 // Every read of a transcript goes through this one function: counted, never changed.
 vi.mock('../src/main/mcp/digest-io', async (original) => {
   const real = await original<typeof import('../src/main/mcp/digest-io')>()
@@ -539,6 +556,173 @@ describe('a scan that finds nothing new', () => {
     expect(gone).toMatchObject({ done: 3, total: 3 })
     expect(gone.opened).toEqual([path(2), path(3)])
     engine.close()
+  })
+})
+
+/** A removed worktree's short sessions, written as the test goes. */
+async function shortWorld(name: string, branch: string) {
+  const root = join(tmp, `scan-${name}`)
+  await fs.mkdir(join(root, 'short'), { recursive: true })
+  const git = (...args: string[]): void =>
+    void execFileSync('git', ['-C', fx.repo, ...args], { stdio: 'ignore' })
+  git('branch', branch)
+  const at = new Date('2026-11-20T10:00:00.000Z')
+  const sid = (n: number): string => `d000000${n}-${name.length}000-4000-8000-000000000000`
+  const path = (n: number): string => join(root, 'short', `${sid(n)}.jsonl`)
+  const lines = (n: number, of: object[]): string =>
+    of
+      .map((l, i) => {
+        const base = { sessionId: sid(n), cwd: fx.gone, gitBranch: branch, uuid: `${n}-${i}` }
+        return JSON.stringify({ ...base, timestamp: at.toISOString(), ...l })
+      })
+      .join('\n') + '\n'
+  /** The same time at every write: only the size says that a file grew. */
+  const write = async (n: number, of: object[]): Promise<void> => {
+    await fs.writeFile(path(n), lines(n, of))
+    await fs.utimes(path(n), at, at)
+  }
+  const engine = engineOver({
+    subagentTranscripts: async (id) =>
+      listSubagentTranscripts(join(root, 'short', `${id}.jsonl`), id),
+    heldBrief: (folder, id) => findBriefEntry(memoryDirFor(folder), id)
+  })
+  const deps: OrphanDigestDeps = {
+    ...realDeps(engine),
+    sessionsOf: fsOrphanSessions(root),
+    heldBrief: (home, id) => findBriefEntry(memoryDirFor(home), id),
+    worth: (a) => engine.orphanWorth(a),
+    tip: branchTip
+  }
+  const item = { ...goneItem(), id: orphanTranscriptId('short'), slug: 'short' }
+  return {
+    root,
+    git,
+    at,
+    sid,
+    lines,
+    write,
+    engine,
+    scan: async () => (await digestOrphans([item], deps))[0]!.digest!,
+    pages: async (n: number): Promise<string[]> => {
+      const names = await fs.readdir(join(memoryDirFor(fx.repo), 'sessions')).catch(() => [])
+      return (names as string[]).filter((x) => x.includes(sid(n).slice(0, 8)))
+    }
+  }
+}
+
+const userSays = (text: string, more: object = {}): object => ({
+  type: 'user',
+  message: { role: 'user', content: text },
+  ...more
+})
+const modelSays = (text: string): object => ({
+  type: 'assistant',
+  message: { id: text, content: [{ type: 'text', text }] }
+})
+const committing = [
+  {
+    type: 'assistant',
+    message: {
+      id: 'g',
+      content: [{ type: 'tool_use', id: 'g1', name: 'Bash', input: { command: 'git commit -m x' } }]
+    }
+  },
+  {
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'g1' }] }
+  }
+]
+/** A program's prompt that ran git: worth a page only for a commit. */
+const program = [
+  userSays('Where is the limit set?', { turnOrigin: 'scheduled' }),
+  ...committing,
+  modelSays('Done.')
+]
+
+describe('what a scan remembers', () => {
+  it.each([
+    { fails: 'log', times: 1, commit: true, later: { done: 1, total: 1 } },
+    { fails: 'rev-parse', times: 1, commit: false, later: { done: 0, total: 0 } },
+    { fails: 'rev-parse', times: 99, commit: false, later: { done: 0, total: 0 } }
+  ])(
+    'nothing from a `git $fails` that failed $times time(s)',
+    async ({ fails, times, commit, later }) => {
+      const w = await shortWorld(`fail-${fails}-${times}`, `b-${fails}-${times}`)
+      if (commit) {
+        const date = { ...process.env, GIT_COMMITTER_DATE: w.at.toISOString() }
+        const by = ['-c', 'user.name=x', '-c', 'user.email=x@example.invalid']
+        const run = (...args: string[]): void =>
+          void execFileSync('git', ['-C', fx.repo, ...by, ...args], { env: date, stdio: 'ignore' })
+        run('checkout', '-q', `b-${fails}-${times}`)
+        run('commit', '-q', '--allow-empty', '-m', 'fix: the limit')
+        run('checkout', '-q', '-')
+      }
+      await w.write(1, program)
+      Object.assign(broken, { query: fails === 'log' ? 'log' : '--verify', left: times })
+      await w.scan()
+      Object.assign(broken, { left: 0 })
+
+      expect(await w.scan()).toMatchObject(later)
+      expect(await w.pages(1)).toHaveLength(later.done)
+      w.engine.close()
+    }
+  )
+
+  it('not the answer for a file that has grown since, its time unchanged', async () => {
+    const w = await shortWorld('grown', 'b-grown')
+    await w.write(1, program)
+    expect(await w.scan()).toMatchObject({ done: 0, total: 0 })
+
+    await w.write(1, [...program, userSays('And where is it read?'), modelSays('In io.ts.')])
+    expect(await w.scan()).toMatchObject({ done: 1, total: 1 })
+    w.engine.close()
+  })
+
+  it('a session whose subagent alone ran git is asked about', async () => {
+    const w = await shortWorld('agents', 'b-agents')
+    await w.write(1, [
+      userSays('Fix it.', { turnOrigin: 'scheduled' }),
+      modelSays('A subagent did it.')
+    ])
+    const dir = join(w.root, 'short', w.sid(1), 'subagents')
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(join(dir, 'agent-a.jsonl'), w.lines(1, committing))
+    // Without its branch the subagent's git call stands for a commit.
+    w.git('branch', '-D', 'b-agents')
+
+    expect(await w.scan()).toMatchObject({ done: 1, total: 1 })
+    w.engine.close()
+  })
+
+  it('above 2,000 sessions, all but what does not fit: the longest unused goes first', async () => {
+    let asked = 0
+    const files = (from: number, n: number): OrphanSessionFile[] =>
+      Array.from({ length: n }, (_, i) => ({
+        sessionId: `many-${from + i}`,
+        transcriptPath: `/many/${from + i}.jsonl`,
+        mtimeMs: 1,
+        size: 1
+      }))
+    let list = files(0, 2100)
+    const deps: OrphanDigestDeps = {
+      repoPaths: ['/r'],
+      probe: { exists: async () => true, isCheckout: async () => true },
+      sessionsOf: async () => list,
+      inspect: async () => ({ userTurns: 1, gitBranch: null, ranGit: true, source: 's' }),
+      hasDigest: async () => 'brief',
+      heldBrief: async () => ({ from: 's', full: false, before: '', page: 'p' }),
+      worth: async () => (asked++, 'brief')
+    }
+    const scan = async (): Promise<number> => {
+      asked = 0
+      await digestOrphans([{ ...goneItem(), folder: '/r/.claude/worktrees/x' }], deps)
+      return asked
+    }
+    expect(await scan()).toBe(2100)
+    expect(await scan()).toBe(100)
+    list = files(5000, 10)
+    expect(await scan()).toBe(10)
+    expect(await scan()).toBe(0)
   })
 })
 

@@ -981,6 +981,28 @@ describe('brief pages: a short session leaves a digest too', () => {
     }
   })
 
+  it('a catch-up pass asks again about a session whose git failed', async () => {
+    const w = await briefWorld()
+    try {
+      const real = w.deps.gatherGit
+      let fail = 1
+      const failed = {
+        kind: 'repo' as const,
+        head: HEAD,
+        commits: [],
+        fileStats: [],
+        dirtyCount: 0
+      }
+      w.deps.gatherGit = async (...args) =>
+        fail-- > 0 ? { ...failed, failed: true as const } : real(...args)
+      const s = await w.session(sid(1), { commit: true, by: { turnOrigin: 'scheduled' } })
+      expect(await w.engine.catchUp([s])).toEqual([])
+      expect(await w.engine.catchUp([s])).toEqual([sid(1)])
+    } finally {
+      await w.done()
+    }
+  })
+
   it('the catch-up does not repeat a brief page an import wrote', async () => {
     const w = await briefWorld()
     try {
