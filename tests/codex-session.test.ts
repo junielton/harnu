@@ -1116,6 +1116,25 @@ describe('fork (task 4.2)', () => {
     expect(shown()).toEqual([500])
   })
 
+  it('shows no count for the first turn of a copy, also when Codex tells more than one total in it', async () => {
+    const store = createTelemetryStore({ emit: () => {}, now: () => 1 } as never)
+    await fork('row-1', 'thr-9')
+    const [server] = codex.started
+    server.notify(...statusNote('fork-1', 'active'))
+    server.notify('turn/started', { threadId: 'fork-1', turn: { id: 't1' } })
+    for (const totalTokens of [9000, 9100]) {
+      server.notify('thread/tokenUsage/updated', {
+        threadId: 'fork-1',
+        turnId: 't1',
+        tokenUsage: { total: { totalTokens }, last: { totalTokens: 100 } }
+      })
+    }
+    await tick()
+    for (const e of events.splice(0)) store.ingestAdapter('row-1', e)
+    // 100 would be the second response alone, not the turn.
+    expect(store.getTelemetryPayload().perSession.map((t) => t.turnTokens)).toEqual([null])
+  })
+
   it.each([
     ['fails', (c: FakeCall) => c.fail('no rollout found'), /could not fork.*no rollout found/],
     ['has no id', (c: FakeCall) => c.reply({ thread: {} }), /could not fork.*no id/],

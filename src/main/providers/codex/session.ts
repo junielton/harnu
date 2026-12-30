@@ -436,15 +436,13 @@ export function openCodexSession(
     const id = threadId as string
     const ref = { harnuSessionId: row, nativeId: id }
     const head = { ref, at: now() }
-    // Codex tells no count of a copy before its first turn, which has the source's in it.
-    const usedBefore = forkId !== undefined
-    const threadFold = createThreadFold({ ref, threadId: id, now, usedBefore })
+    const threadFold = createThreadFold({ ref, threadId: id, now })
     tell([
       { ...head, type: 'session.started', provider: CODEX_PROVIDER_ID, cwd: req.cwd },
       { ...head, type: 'identity.bound', harnuSessionId: row, nativeId: id },
       ...threadFold.status(thread?.status),
       // A new thread has used nothing yet: its first turn is counted from here. Codex itself tells the
-      // count of a resumed one.
+      // count of a resumed one, and none of a copy before its first turn.
       ...(resumeId === undefined && forkId === undefined ? [noTokensYet(head)] : [])
     ])
     fold = threadFold
