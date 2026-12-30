@@ -412,7 +412,9 @@ describe('every state of the Memory chapter has its words', () => {
     expect(text).toMatch(/turn it off, press Turn off in the review tab of Project memory\.$/i)
     const translated = (ptBR.folderMenu as Menu).memoryConsolidationDisclosure
     expect(translated).not.toMatch(/abra este menu de novo/i)
-    expect(translated).toMatch(/aba revisão da Memória do projeto\.$/)
+    // The same ending, built from the tab's and the pane's own names.
+    const { tab, label } = ptBR.memoryPane
+    expect(translated).toMatch(new RegExp(`${tab.review} .*${label}\\.$`))
   })
 
   it('names the tabs, the review sections, the strip, history, checks and the menu row', () => {
