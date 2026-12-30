@@ -45,11 +45,12 @@ import {
   parseIndex,
   PROMPT_INDEX_SCHEMA,
   quotePrompt,
-  repliesTo,
+  quoteReply,
   rankPrompts,
   serializeIndex,
   stillHeld,
   withKept,
+  type FoundPrompt,
   type IndexedSession,
   type Prompt,
   type PromptAnswer,
@@ -109,6 +110,11 @@ export interface PromptIndex {
    */
   keptSessions(checkout: string): Promise<number>
   /**
+   * For a query that reads no past session: what is held in memory of one is let go once the switch
+   * or what it was made of has changed. Never rejects.
+   */
+  release(): Promise<void>
+  /**
    * Erases that text, and resolves with how many sessions had some: null when a file did not parse
    * or a transcript could not be read, whose record stays as it is. Rejects when nothing could be
    * written; it is then as it was.
@@ -137,6 +143,11 @@ const PLACE_TTL_MS = 10 * 60_000
 /** Bytes at each end of what was read that tell a grown file from a rewritten one. */
 const MARK_BYTES = 4_096
 const EVERY = '*'
+
+/** The most askings of one text whose reply is looked at for a query, the newest first. */
+const REPLIES_MAX = 200
+/** How much of the replies is looked at between two pauses. */
+const REPLY_CHARS_PER_PAUSE = 1 << 15
 /**
  * How long into a search commands are still looked for. Under the time `memory_query` gives the
  * whole answer, and after the prompts, so a slow command log never costs them.
@@ -1004,6 +1015,11 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   const repliedAt = (prompt: IndexedSession['prompts'][number]): string =>
     prompt.replyAt ?? prompt.at
 
+  const newestFirst = (a: FoundPrompt, b: FoundPrompt): number => {
+    const [first, second] = [repliedAt(a.prompt), repliedAt(b.prompt)]
+    return first < second ? 1 : first > second ? -1 : 0
+  }
+
   async function quotes(
     checkout: string,
     allowed: IndexedSession[],
@@ -1013,19 +1029,47 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const asked = [query, ...also]
     const out: Quoted[] = []
     const answered = new Set<string>()
+    // A short prompt is asked thousands of times: each reply is masked once for a query, the
+    // process is given back while they are, and each transcript is looked for once.
+    const read = new Map<string, string | null>()
+    let since = 0
+    const quoteOf = async (reply: string): Promise<string | null> => {
+      let quote = read.get(reply)
+      if (quote !== undefined) return quote
+      if (since >= REPLY_CHARS_PER_PAUSE) {
+        since = 0
+        await pause()
+      }
+      since += reply.length
+      read.set(reply, (quote = quoteReply(reply, asked)))
+      return quote
+    }
+    const there = new Map<string, boolean>()
+    const resumable = async (path: string): Promise<boolean> => {
+      let is = there.get(path)
+      if (is === undefined) there.set(path, (is = !!(await statOrNull(path))))
+      return is
+    }
     for (const holders of await rankPrompts(allowed, query, also, pause, promptWords(checkout))) {
       if (out.length === ANSWER_PROMPTS_MAX) break
-      // The newest reply that holds a word of the query is the one quoted; without one, the
-      // oldest prompt. Of those, one whose transcript is still there, which can be resumed.
-      const replied = holders
-        .filter(({ prompt }) => repliesTo(prompt.reply, asked))
-        .sort((a, b) => repliedAt(b.prompt).localeCompare(repliedAt(a.prompt)))
-      const choice = replied.length
-        ? replied.filter(({ prompt }) => prompt.reply === replied[0].prompt.reply)
-        : holders
+      // The newest reply that holds a word of the query is the one quoted; without one among the
+      // newest askings, the oldest prompt. Of those, one whose transcript is still there, which
+      // can be resumed.
+      const newest = [...holders].sort(newestFirst)
+      let reply: string | undefined
+      let quote: string | null = null
+      for (const { prompt } of newest.slice(0, REPLIES_MAX)) {
+        if (prompt.reply) quote = await quoteOf(prompt.reply)
+        if (quote !== null) {
+          reply = prompt.reply
+          break
+        }
+      }
+      const choice =
+        reply === undefined ? holders : newest.filter(({ prompt }) => prompt.reply === reply)
       let best = choice[0]
       for (const found of choice) {
-        if (await statOrNull(found.session.path)) {
+        if (await resumable(found.session.path)) {
           best = found
           break
         }
@@ -1034,7 +1078,8 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       if (answered.has(best.session.sessionId)) continue
       answered.add(best.session.sessionId)
       const { at, text } = best.prompt
-      out.push({ hit: quotePrompt(best, query, also), path: best.session.path, at, text })
+      const hit = quotePrompt(best, query, also, quote)
+      out.push({ hit, path: best.session.path, at, text })
     }
     return out
   }
@@ -1055,6 +1100,21 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       .map((q) => q.hit)
   }
 
+  /** What the switch said and what was kept when a past search last read each repository. */
+  const readAt = new Map<string, { stamp: string; kept: string }>()
+
+  async function release(): Promise<void> {
+    if (!readAt.size) return
+    const stamp = await deps.switchStamp()
+    for (const [checkout, then] of readAt) {
+      const switched = stamp !== then.stamp
+      const kept = join(deps.dir(), keptName(checkout))
+      if (switched || (await identityOf(kept)) !== then.kept) promptWords(checkout).done()
+      await commands.release(checkout, switched)
+      if (switched) readAt.delete(checkout)
+    }
+  }
+
   async function search(
     checkout: string,
     query: string,
@@ -1068,6 +1128,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const kept = join(deps.dir(), keptName(checkout))
     // Looked at before it is read, so a write that follows is seen at the end.
     const identity = await identityOf(kept)
+    readAt.set(checkout, { stamp: await deps.switchStamp(), kept: identity })
     const raw = await readIfThere(kept).catch(() => null)
     const parsed = raw === null ? null : await parseIndex(raw, checkout, pause)
     const sessions = parsed?.schema === PROMPT_INDEX_SCHEMA ? parsed.sessions : null
@@ -1119,6 +1180,13 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
 
   return {
     keptSessions,
+    async release() {
+      try {
+        await release()
+      } catch (err) {
+        console.warn('[prompt-index] not released', (err as Error).message)
+      }
+    },
     forget,
     eraseRefused,
     eraseOwed: () => owed,
@@ -1173,6 +1241,11 @@ export function eraseRefusedPrompts(): Promise<void> {
 /** {@link PromptIndex.eraseOwed} of the index that is set up. */
 export function promptEraseOwed(): boolean {
   return live?.eraseOwed() ?? false
+}
+
+/** {@link PromptIndex.release} of the app's index. */
+export function releasePastSearch(): Promise<void> {
+  return live ? live.release() : Promise.resolve()
 }
 
 /** What `memory_query` adds for this repository; nothing where no index was set up. */

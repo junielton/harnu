@@ -496,6 +496,8 @@ export function createCommandLog(deps: CommandLogDeps): {
     deadline: number,
     also?: readonly string[]
   ): Promise<CommandSearch>
+  /** Lets go of what is held in memory of a log that was written anew; with `all`, of any. */
+  release(checkout: string, all: boolean): Promise<void>
   /** The sessions with a command that no transcript holds any more. */
   kept(checkout: string): Promise<string[]>
   /** Erases those commands, and resolves with their sessions. */
@@ -1252,6 +1254,10 @@ export function createCommandLog(deps: CommandLogDeps): {
   return {
     build,
     search,
+    async release(checkout, all) {
+      if (all) logWords.drop(logOf(checkout))
+      else await logWords.check(logOf(checkout))
+    },
     kept: async (checkout) => (await goneFrom(checkout)).sessions,
     forget,
     async hashes() {
