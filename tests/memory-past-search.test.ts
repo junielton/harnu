@@ -1,0 +1,408 @@
+/**
+ * Past sessions in `memory_query`: what Claude answered and what commands printed are searched, and
+ * both searches rank instead of refusing. Invented transcripts under a tmp dir, a real git
+ * repository, the real digest switch.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import * as path from 'node:path'
+import { mkRealTmp } from './helpers/tmp'
+
+const userData = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({
+  app: { getPath: () => userData.dir },
+  BrowserWindow: { getAllWindows: (): never[] => [] },
+  ipcMain: { handle: (): void => {} }
+}))
+
+import {
+  createPromptIndex,
+  setPromptIndex,
+  type PromptAnswer,
+  type PromptIndex,
+  type PromptIndexDeps,
+  type PromptSession
+} from '../src/main/mcp/prompt-index'
+import { searchPrompts, type IndexedSession } from '../src/main/mcp/prompt-index-core'
+import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
+import { findSecret } from '../src/main/mcp/secret-patterns'
+import { digestRefusal, sessionDigestsStamp, setSessionDigests } from '../src/main/session-digests'
+import { useFakeHome } from './helpers/fake-home'
+
+useFakeHome()
+
+const T0 = Date.parse('2026-12-20T10:00:00.000Z')
+const at = (n: number): string => new Date(T0 + n * 60_000).toISOString()
+
+let tmp: string
+let repo: string
+let sessions: PromptSession[]
+let index: PromptIndex
+let made: PromptIndex[]
+let uuid = 0
+let nextSession = 0
+
+const git = (cwd: string, ...args: string[]): void => {
+  execFileSync(
+    'git',
+    ['-C', cwd, '-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...args],
+    { stdio: 'ignore' }
+  )
+}
+
+const indexDir = (): string => path.join(userData.dir, 'prompt-index')
+
+function newIndex(over: Partial<PromptIndexDeps> = {}): PromptIndex {
+  const out = createPromptIndex({
+    dir: indexDir,
+    sessions: async () => sessions,
+    refusal: digestRefusal,
+    switchStamp: sessionDigestsStamp,
+    now: () => T0 + 24 * 3_600_000,
+    commandBudgetMs: 60_000,
+    ...over
+  })
+  made.push(out)
+  return out
+}
+
+beforeEach(async () => {
+  tmp = mkRealTmp('past-search-')
+  userData.dir = path.join(tmp, 'userData')
+  await fs.mkdir(userData.dir, { recursive: true })
+  sessions = []
+  made = []
+  repo = path.join(tmp, 'example-web')
+  await fs.mkdir(repo)
+  git(repo, 'init', '-q')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'first')
+  index = newIndex()
+})
+
+afterEach(async () => {
+  for (const each of made) {
+    each.close()
+    await each.settled()
+  }
+  setPromptIndex(null)
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+// ---- Invented transcripts -----------------------------------------------------
+
+type Rec = Record<string, unknown>
+
+const record = (over: Rec): Rec => ({ uuid: `u-${++uuid}`, ...over })
+
+const typed = (text: string, minute = 1): Rec =>
+  record({
+    type: 'user',
+    timestamp: at(minute),
+    message: { role: 'user', content: text },
+    origin: { kind: 'human' },
+    turnOrigin: 'human'
+  })
+
+const said = (text: string, minute = 2): Rec =>
+  record({
+    type: 'assistant',
+    timestamp: at(minute),
+    message: { id: `m-${uuid}`, role: 'assistant', content: [{ type: 'text', text }] }
+  })
+
+/** A Bash call and its result. */
+const ran = (command: string, output: string, minute = 1, folder = repo): Rec[] => {
+  const id = `toolu_${++uuid}`
+  return [
+    record({
+      type: 'assistant',
+      timestamp: at(minute),
+      cwd: folder,
+      message: {
+        id: `m-${id}`,
+        role: 'assistant',
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }]
+      }
+    }),
+    record({
+      type: 'user',
+      timestamp: at(minute),
+      cwd: folder,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, content: output }]
+      },
+      toolUseResult: { stdout: output, stderr: '', interrupted: false }
+    })
+  ]
+}
+
+const lines = (records: Rec[]): string => records.map((r) => `${JSON.stringify(r)}\n`).join('')
+
+async function session(records: Rec[], folder = repo): Promise<PromptSession> {
+  const id = `${(++nextSession).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
+  const transcriptPath = path.join(tmp, 'projects', 'slug', `${id}.jsonl`)
+  await fs.mkdir(path.dirname(transcriptPath), { recursive: true })
+  await fs.writeFile(transcriptPath, lines(records))
+  const out = { sessionId: id, transcriptPath, folder }
+  sessions.push(out)
+  return out
+}
+
+async function ask(
+  query: string,
+  { also, denied }: { also?: string[]; denied?: (folder: string) => boolean } = {}
+): Promise<PromptAnswer> {
+  await index.refresh(repo)
+  return index.search(repo, query, { build: false, also, denied })
+}
+
+const commandsOf = (answer: PromptAnswer): string[] => (answer.commands ?? []).map((c) => c.command)
+const textsOf = (answer: PromptAnswer): string[] => (answer.prompts ?? []).map((p) => p.text)
+
+/** The `memory_query` verb, as an agent calls it. */
+async function verb(args: Record<string, unknown>): Promise<PromptAnswer> {
+  setPromptIndex(index)
+  const handler = WIRED_TOOLS.find((t) => t.op === 'memory_query')!.handler!
+  const res = await handler({ folder: repo, ...args }, {
+    folder: repo,
+    folders: [],
+    denyFolders: [],
+    bridge: undefined
+  } as ToolHandlerCtx)
+  return JSON.parse((res.content[0] as { text: string }).text) as PromptAnswer
+}
+
+const chars = (text: string): number => Array.from(text).length
+/** A surrogate with no other half: a character cut in two. */
+const CUT = /\p{Cs}/u
+
+// ---- AC-11 ----------------------------------------------------------------------
+
+describe('what Claude answered', () => {
+  it('finds what was answered', async () => {
+    const filler = 'The rest of the notes are about the yard 🚜 and the sheds. '.repeat(14)
+    const key = ['sk', 'ant', 'api03', 'A'.repeat(40)].join('-')
+    const s = await session([
+      typed('Why does the frost alert ring twice?', 1),
+      said(`${filler}\nThe handler keeps a bucket called sloe41. Its key was ${key} 🧊.\n${filler}`)
+    ])
+
+    const answer = await ask('which bucket is sloe41')
+    expect(answer.prompts).toHaveLength(1)
+    const [hit] = answer.prompts!
+    expect(hit.sessionId).toBe(s.sessionId)
+    // The excerpt of the prompt stays what it was; the reply is beside it.
+    expect(hit.text).toBe('Why does the frost alert ring twice?')
+    expect(hit.reply).toContain('bucket called sloe41')
+    expect(chars(hit.reply!)).toBeLessThanOrEqual(240)
+    expect(hit.reply).not.toMatch(CUT)
+    expect(hit.reply).not.toContain(key)
+    expect(findSecret(hit.reply!)).toBeNull()
+    expect(hit.missing).toBeUndefined()
+
+    // No word of the query in the reply: no reply field.
+    expect((await ask('frost alert rings twice')).prompts![0].reply).toBeUndefined()
+    // Another way of asking finds it too.
+    expect((await verb({ query: 'sheaf counter', also: ['sloe41'] })).prompts![0].reply).toContain(
+      'sloe41'
+    )
+    // A blocked folder never answers.
+    expect(await ask('sloe41', { denied: (dir) => dir === repo })).toEqual({})
+
+    // The transcript is gone: what was kept still answers.
+    await fs.rm(s.transcriptPath)
+    sessions = []
+    expect((await ask('sloe41')).prompts![0].reply).toContain('sloe41')
+  })
+
+  it('keeps a precise prompt match at the top, above a match in a reply', async () => {
+    const asked = await session([typed('Set the retry budget of the label printer.', 1)])
+    const answered = await session([
+      typed('Look at the printer.', 3),
+      said('The retry budget of the label printer is 4.', 4)
+    ])
+    const found = (await ask('retry budget label printer')).prompts!
+    expect(found.map((p) => p.sessionId)).toEqual([asked.sessionId, answered.sessionId])
+  })
+})
+
+// ---- Ranking instead of refusing ------------------------------------------------
+
+describe('both searches rank instead of refusing', () => {
+  it('returns a record with fewer words when they are rare, and none that shares only common ones', async () => {
+    const rare = await session([
+      typed('Check the harvest export.', 1),
+      said('The feed is called yarrow8.', 2)
+    ])
+    for (let i = 0; i < 12; i++) {
+      await session([
+        typed(`Run the tests of page ${i}.`, 3 + i),
+        said('All tests passed on the page.', 3 + i),
+        ...ran(`npm test -- page-${i}`, 'all tests passed', 3 + i)
+      ])
+    }
+    // One word of four is in one record only.
+    const prompts = (await ask('which delivery feed name is yarrow8')).prompts!
+    expect(prompts[0].sessionId).toBe(rare.sessionId)
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0].missing).toEqual(['delivery', 'name'])
+    // Two words of three, both in every command: the third is what was asked for.
+    await session(ran('npm test -- barn', 'the slowest suite was medlar-run', 1))
+    expect(commandsOf(await ask('npm test slowest'))).toEqual(['npm test -- barn'])
+  })
+
+  it('lists commands best match first, then newest, at most three', async () => {
+    await session([
+      ...ran('make frost', 'café sensor calibration pangolin walrus', 1),
+      ...Array.from({ length: 1_000 }, (_, i) =>
+        ran(`echo ${i}`, 'sensor calibration', 10 + i)
+      ).flat(),
+      ...ran('echo two', 'calibration sensor pangolin', 2000),
+      ...ran('echo one', 'calibration sensor pangolin', 2001)
+    ])
+    const answer = await ask('cafe sensor calibration pangolin walrus')
+    expect(commandsOf(answer)).toEqual(['make frost', 'echo one', 'echo two'])
+  })
+
+  it('searches the other ways of asking in `also`, merged with the query', async () => {
+    await session([
+      ...ran('du -sh barn', 'the granary holds 4 tonnes', 1),
+      ...ran('ls barn', 'sacks', 2)
+    ])
+    expect((await verb({ query: 'silo weight' })).commands).toBeUndefined()
+    const answer = await verb({ query: 'silo weight', also: ['granary tonnes'] })
+    expect(commandsOf(answer)).toEqual(['du -sh barn'])
+  })
+
+  it('brings few quotes to questions that have no answer in the past sessions', async () => {
+    let seed = 7
+    const pick = (list: string[]): string => {
+      seed = (seed * 48271) % 2147483647
+      return list[seed % list.length]
+    }
+    const work =
+      'invoice stock order barcode shipment refund report export queue retry cache sync server token filter search build release deploy schema column tax currency label printer timeout error log metric footer dialog theme layout branch commit review test file page name value list run fix add change check'.split(
+        ' '
+      )
+    const sentence = (words: number): string =>
+      Array.from({ length: words }, () => pick(work)).join(' ')
+    for (let i = 0; i < 300; i++) {
+      await session([typed(`Please ${sentence(9)}.`, i), said(`Done: ${sentence(40)}.`, i)])
+    }
+    const garden =
+      'tomato seedling compost trellis pruning mulch harvest orchard greenhouse aphid frost soil clay shade watering rosemary basil graft rootstock blossom nectar hive pollen beetle'.split(
+        ' '
+      )
+    const some = [...garden, 'file', 'name', 'page', 'list', 'change', 'check']
+    const questions = Array.from(
+      { length: 200 },
+      () => `how do we ${pick(some)} the ${pick(garden)} ${pick(some)} before ${pick(some)}`
+    )
+    await index.refresh(repo)
+    let quotes = 0
+    for (const question of questions) {
+      quotes += (await index.search(repo, question, { build: false })).prompts?.length ?? 0
+    }
+    // Today's rule, over the same sessions' prompts, as the measure.
+    const today = sessions.map((s, i): IndexedSession => ({
+      ...s,
+      path: s.transcriptPath,
+      size: 0,
+      mtimeMs: 0,
+      born: i,
+      offset: 0,
+      mark: '',
+      firstAt: at(i),
+      lastAt: at(i),
+      prompts: []
+    }))
+    let before = 0
+    for (const [i, s] of today.entries()) {
+      const first = (await fs.readFile(s.path, 'utf8')).split('\n')[0]
+      s.prompts = [
+        { at: at(i), text: (JSON.parse(first) as { message: { content: string } }).message.content }
+      ]
+    }
+    for (const question of questions) {
+      before += Math.min(5, (await searchPrompts(today, question, async () => {})).length)
+    }
+    expect(quotes).toBeLessThanOrEqual(before + 20)
+  }, 120_000)
+})
+
+// ---- AC-13 ----------------------------------------------------------------------
+
+describe('what was erased', () => {
+  const walrus = async (): Promise<PromptAnswer> => ask('walrus')
+  const all = (answer: PromptAnswer): string => JSON.stringify(answer)
+
+  it('never returns an erased record', async () => {
+    const gone = await session([
+      typed('Feed the gone-walrus.', 1),
+      said('The gone-walrus was fed.', 1),
+      ...ran('echo gone-walrus', 'walrus', 1)
+    ])
+    await session([typed('Feed the here-walrus.', 2), ...ran('echo here-walrus', 'walrus', 2)])
+    await index.refresh(repo)
+    expect(all(await walrus())).toContain('gone-walrus')
+
+    // Forget, in this process and as a second one sees it.
+    await fs.rm(gone.transcriptPath)
+    sessions = sessions.filter((s) => s !== gone)
+    await index.refresh(repo)
+    await index.forget(repo)
+    expect(all(await walrus())).not.toContain('gone-walrus')
+    const second = newIndex()
+    expect(all(await second.search(repo, 'walrus', { build: false }))).not.toContain('gone-walrus')
+    expect(all(await walrus())).toContain('here-walrus')
+
+    // The folder switch.
+    await setSessionDigests(repo, false)
+    expect(await index.search(repo, 'walrus', { build: false })).toEqual({})
+  })
+
+  it('never returns an erased record: the size trim', async () => {
+    index = newIndex({ commandLogMaxBytes: 4_000 })
+    const s = await session(ran('echo old-walrus', 'walrus', 1))
+    await index.refresh(repo)
+    expect(commandsOf(await walrus())).toEqual(['echo old-walrus'])
+    const more = Array.from({ length: 60 }, (_, i) =>
+      ran(`echo ${i}`, 'walrus '.repeat(20), 10 + i)
+    ).flat()
+    await fs.appendFile(s.transcriptPath, lines(more))
+    expect(all(await walrus())).not.toContain('old-walrus')
+  })
+
+  it('never returns an erased record: a log rewritten while the query runs', async () => {
+    let during: (() => Promise<void>) | null = null
+    index = newIndex({
+      pause: async () => {
+        const work = during
+        during = null
+        await work?.()
+      }
+    })
+    await session(ran('echo gone-walrus', 'walrus', 1))
+    await index.refresh(repo)
+    const dir = path.join(userData.dir, 'command-log')
+    const [name] = (await fs.readdir(dir)).filter((n) => n.endsWith('.jsonl'))
+    const file = path.join(dir, name)
+    // Erased the way every erasing writes the log: a new file in the old one's place.
+    during = async () => {
+      const [head] = (await fs.readFile(file, 'utf8')).split('\n')
+      await fs.writeFile(`${file}.tmp`, `${head}\n`, { mode: 0o600 })
+      await fs.rename(`${file}.tmp`, file)
+    }
+    const answer = await index.search(repo, 'walrus', { build: false })
+    expect(during).toBeNull()
+    expect(answer.commands).toBeUndefined()
+  })
+
+  it('never returns an erased record: a blocked folder', async () => {
+    await session([typed('Feed the walrus.', 1), ...ran('echo walrus', 'walrus', 1)])
+    expect(await ask('walrus', { denied: (dir) => dir === repo })).toEqual({})
+    expect(textsOf(await walrus())).toEqual(['Feed the walrus.'])
+  })
+})
