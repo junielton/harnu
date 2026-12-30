@@ -1146,9 +1146,11 @@
       "forget": "Esquecer",
       "forgetHint": "Apagar o que ficou guardado das sessões apagadas",
       "confirm": "Esquecer? Os prompts, as respostas do Claude e as saídas de comando dela são apagados de vez. Os resumos de sessão ficam. | Esquecer? Os prompts, as respostas do Claude e as saídas de comando delas são apagados de vez. Os resumos de sessão ficam.",
+      "alsoGone": "Os prompts e as respostas que um transcript não tem mais também são apagados.",
       "cancel": "Cancelar",
       "forgetting": "Esquecendo…",
-      "failed": "Não deu para esquecer. Tente de novo."
+      "failed": "Não deu para esquecer. Tente de novo.",
+      "partial": "O Harnu não conseguiu ler todos os arquivos, então algum texto pode ter ficado. Tente de novo."
     }
   },
   "explorerPane": {
