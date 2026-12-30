@@ -14,7 +14,12 @@ import { lastInjection, type InjectionRecord } from './handoff-injection'
 import { dismissMemoryFlag, memoryCheckList, type CheckList, type CheckRow } from './memory-checks'
 import { onMemoryNote } from './mcp/memory-write-note'
 import { claimMemoryAnnouncement } from './memory-announce'
-import { eraseRefusedPrompts, forgetKeptPrompts, keptPromptSessions } from './mcp/prompt-index'
+import {
+  eraseRefusedPrompts,
+  forgetKeptPrompts,
+  keptPromptSessions,
+  promptEraseOwed
+} from './mcp/prompt-index'
 import { folderExists } from './memory-digest'
 import {
   captureByDefault,
@@ -130,7 +135,8 @@ export type SessionDigestsResult =
 
 export type CaptureDefaultResult =
   /** `erasing`: it is being turned off, and what that refuses is not all erased yet. */
-  | { ok: true; enabled: boolean; erasing?: true }
+  /** `eraseFailed`: it is off, and an earlier erase left text behind that is still there. */
+  | { ok: true; enabled: boolean; erasing?: true; eraseFailed?: true }
   /** `erase-failed`: it is off, and some of what that refuses is still there. */
   | { ok: false; code: 'save-failed' | 'erase-failed' }
   | { ok: false; code: 'switch-unreadable'; file: string }
@@ -207,7 +213,9 @@ export async function readCaptureDefault(untilEnd = false): Promise<CaptureDefau
   if (untilEnd && changing) return changing
   return sayingUnreadable(async () => {
     const enabled = await captureByDefault()
-    return { ok: true, enabled, ...(changing && !enabled ? { erasing: true as const } : {}) }
+    if (enabled) return { ok: true, enabled }
+    if (changing) return { ok: true, enabled, erasing: true as const }
+    return { ok: true, enabled, ...(promptEraseOwed() ? { eraseFailed: true as const } : {}) }
   })
 }
 
