@@ -26,6 +26,8 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 - **Approval rows write out one more hidden carriage return**, the one right before "No newline at end of file" in a file edit with Windows line endings.
 - **A double click on Allow or Deny answers one agent confirm.** Before, its second click could answer the next confirm in **Needs you**, which had moved under the pointer.
+- Experimental Copilot and Antigravity sessions: **Needs you** names a past session by its own title and folder, and a session that ends before it is listed no longer shows twice.
+- Experimental Copilot and Antigravity sessions: a new session keeps its state in the sidebar when it gets its listed row. Before, that state could stay behind with the row's first id.
 
 ## 2026-12-29
 

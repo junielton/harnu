@@ -497,17 +497,17 @@ function dropCreating(sessionId: string): boolean {
 /**
  * A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
  *
- * T545 F5: that row can have a terminal already, when `/resume` opened its conversation in it. If one
- * of the two has ended, it makes way for the running one, and this returns true.
+ * T545 F5: that row can have a terminal already, when `/resume` opened its conversation in it. One that
+ * has ended makes way for the running one (of two, the moved one stays), and this returns true.
  */
 function moveLiveTerminal(live: LiveTerminal, toId: string): boolean {
   const sessions = useSessionsStore()
   const fromId = live.sessionId
-  const there = liveTerminals.get(toId)
-  const oneEnded = there !== undefined && there.dead !== live.dead
-  if (oneEnded) disposeLiveTerminal(live.dead ? live : there)
+  const there = toId === fromId ? undefined : liveTerminals.get(toId)
+  const goes = there?.dead ? there : there && live.dead ? live : undefined
+  if (goes) disposeLiveTerminal(goes)
   liveTerminals.delete(fromId)
-  if (oneEnded && live.dead) return true
+  if (goes === live) return true
   liveTerminals.set(toId, live)
   live.sessionId = toId
   sessions.unregisterLiveSession(fromId)
@@ -516,7 +516,7 @@ function moveLiveTerminal(live: LiveTerminal, toId: string): boolean {
   unregisterWriter(fromId)
   registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
   window.api.ptyRekey(fromId, toId)
-  return oneEnded
+  return goes !== undefined
 }
 
 /**
