@@ -178,6 +178,7 @@ import { registerMemoryReadHandlers } from './memory-ipc'
 import { registerMemoryImportHandlers } from './memory-import-ipc'
 import { registerMemoryLocationHandlers } from './memory-location-ipc'
 import { quitMemoryHistory, registerMemoryHistory } from './memory-history'
+import { registerMemoryHistoryHandlers } from './memory-history-ipc'
 import { registerRoadmapHandlers, closeRoadmapWatcher } from './roadmap-ipc'
 import { registerHelpersHandlers } from './helpers-ipc'
 import {
@@ -852,6 +853,7 @@ app.whenReady().then(async () => {
   registerMemoryLocationHandlers()
   // Memory safe store S-2: every memory has a history outside its folder.
   void registerMemoryHistory().catch((err) => console.warn('[memory history] not started', err))
+  registerMemoryHistoryHandlers()
   // T80 S1: Roadmap Kanban board over `<repo>/.harnu/memory/roadmap/`. Owns the
   // per-repo roadmap watcher + the serialized, atomic frontmatter writes
   // (`roadmap:setStatus`/`bindSession`) that move a card between columns or bind
