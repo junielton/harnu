@@ -1,8 +1,8 @@
 /**
  * Bringing a page or a whole memory back from its history (memory safe store S-3). A restore is the
  * one act that can destroy what it is meant to save, so it writes only after a snapshot, under the
- * page's lock, and only over bytes the history holds. It never writes through a link. The answers
- * are facts and codes: the words are the pane's.
+ * page's lock, and only over bytes the history holds. It never writes through a link, and a link's
+ * target is never written as a page. The answers are facts and codes: the words are the pane's.
  */
 
 import { createHash } from 'node:crypto'
@@ -26,8 +26,8 @@ import { noteMemoryWrite } from './mcp/memory-write-note'
 
 /**
  * Why a page was not written. `left-out`: the history does not take it as it is now. `link`: a link
- * stands where it is, or the one to bring back leads out of the memory. `in-the-way`: something
- * that is no file stands there. `changed`: it has content the restore is not to replace.
+ * stands where it is, the version asked for is a link, or the one to bring back leads out of the
+ * memory. `in-the-way`: something that is no file stands there. `changed`: it has content the restore is not to replace.
  */
 export type LeftWhy = 'left-out' | 'link' | 'in-the-way' | 'changed' | 'write-failed'
 
@@ -82,6 +82,8 @@ export interface HistoryRow {
   at: number
   page: string
   change: 'added' | 'changed' | 'removed'
+  /** What the change replaced was a link: it is no version of a page to restore. */
+  link?: true
 }
 
 export interface HistoryList {
@@ -194,10 +196,26 @@ async function look(dir: string, page: string): Promise<There> {
   return { bytes: await fs.readFile(at), mode }
 }
 
-/** Whether a link at `page` with this target stays inside the memory. */
-function staysInside(dir: string, page: string, target: string): boolean {
-  const to = path.relative(dir, path.resolve(dir, path.dirname(page), target))
-  return !path.isAbsolute(to) && isPagePath(to.split(path.sep).join('/'))
+/** Whether a link at `page` with this target leads inside the memory, as things are now. */
+async function staysInside(dir: string, page: string, target: string): Promise<boolean> {
+  // A target may start with `..`, and has it nowhere else.
+  const parts = target.split(path.sep === '/' ? '/' : /[\\/]/).filter((p) => p && p !== '.')
+  const down = parts.findIndex((p) => p !== '..')
+  if (down !== -1 && parts.indexOf('..', down) !== -1) return false
+  const inside = (from: string, to: string): boolean =>
+    isPagePath(path.relative(from, to).split(path.sep).join('/'))
+  const to = path.resolve(dir, path.dirname(page), target)
+  if (!inside(dir, to)) return false
+  // What is on the disk on the way there counts too.
+  let at = dir
+  for (const part of path.relative(dir, to).split(path.sep)) {
+    at = path.join(at, part)
+    const stat = await fs.lstat(at).catch(() => null)
+    if (!stat?.isSymbolicLink()) continue
+    const end = await fs.realpath(at).catch(() => null)
+    if (!end || !inside(await fs.realpath(dir), end)) return false
+  }
+  return true
 }
 
 /**
@@ -252,10 +270,17 @@ function joined(seed: string, old: Buffer, now: Buffer): Buffer | null {
   const text = plain(now)
   if (text.trimEnd() === top) return old
   if (!text.startsWith(`${top}\n`)) return null
-  const rest = text.slice(top.length)
-  const blocks = rest.match(/[\s\S]*?^> provenance:.*$/gm) ?? []
+  // Cut after each stamp, line by line: a pattern over the whole page takes time by its square.
+  const blocks: string[] = []
+  let open: string[] = []
+  for (const line of text.slice(top.length).split('\n')) {
+    open.push(line)
+    if (!line.startsWith('> provenance:')) continue
+    blocks.push(open.join('\n'))
+    open = []
+  }
   // What follows the last stamp is no entry.
-  if (rest.slice(blocks.join('').length).trim() !== '') return null
+  if (open.join('').trim() !== '') return null
   const was = plain(old)
   const fresh = [...new Set(blocks.map((b) => b.trim()))].filter((b) => !was.includes(b))
   const ids = new Set(parseEntries(was).map((e) => e.meta.id))
@@ -296,12 +321,15 @@ async function weigh(
   want: Entry,
   leftOut: LeftOutFile[]
 ): Promise<Step | LeftWhy | null> {
-  if (isLeftOut(leftOut, page)) return 'left-out'
   const now = await look(dir, page)
+  // Only what stands there can be written over: the list is old when the folder is gone.
+  if (now !== 'absent' && isLeftOut(leftOut, page)) return 'left-out'
   if (now === 'link' || now === 'in-the-way') return now
   if (now === 'absent') {
     const bytes = (): Promise<Buffer> => bytesOf(dir, want.oid)
-    if (want.mode === LINK && !staysInside(dir, page, (await bytes()).toString())) return 'link'
+    if (want.mode === LINK && !(await staysInside(dir, page, (await bytes()).toString()))) {
+      return 'link'
+    }
     return { now, what: 'bring-back', bytes }
   }
   if (want.mode === LINK) return 'in-the-way'
@@ -414,7 +442,7 @@ async function beforeChange(
   dir: string,
   commit: unknown,
   page: unknown
-): Promise<Entry | 'unknown-change' | 'no-earlier-version'> {
+): Promise<Entry | 'unknown-change' | 'no-earlier-version' | 'link'> {
   if (typeof commit !== 'string' || !COMMIT.test(commit) || !isPagePath(page)) {
     return 'unknown-change'
   }
@@ -427,7 +455,8 @@ async function beforeChange(
   const parent = (await git(dir, 'rev-list', '--parents', '-n', '1', commit)).trim().split(' ')[1]
   const before = parent ? (await treeOf(dir, parent, page)).get(page) : undefined
   if (before?.oid === after?.oid) return 'unknown-change'
-  return before ?? 'no-earlier-version'
+  if (!before) return 'no-earlier-version'
+  return before.mode === LINK ? 'link' : before
 }
 
 /**
@@ -443,17 +472,16 @@ export function restorePage(
     const want = await beforeChange(dir, commit, page)
     if (typeof want === 'string') return { ok: false, why: want }
     const status = await historyStatus(dir)
-    if (isLeftOut(status.leftOut, page)) return { ok: false, why: 'left-out' }
     const answer = await withPageFileLock(
       path.join(dir, page),
       async (): Promise<RestorePageAnswer> => {
         const old = await bytesOf(dir, want.oid)
         const now = await look(dir, page)
+        if (now !== 'absent' && isLeftOut(status.leftOut, page)) {
+          return { ok: false, why: 'left-out' }
+        }
         if (now === 'link' || now === 'in-the-way') return { ok: false, why: now }
-        if (want.mode === LINK) {
-          if (now !== 'absent') return { ok: false, why: 'in-the-way' }
-          if (!staysInside(dir, page, old.toString())) return { ok: false, why: 'link' }
-        } else if (now !== 'absent') {
+        if (now !== 'absent') {
           if (now.bytes.equals(old)) return { ok: true, written: false }
           if (!(await isKept(dir, page, now.bytes))) return { ok: false, why: 'changed' }
         }
@@ -564,7 +592,7 @@ export async function listHistory(
     '--no-renames',
     '--root',
     '-z',
-    '--name-status',
+    '--raw',
     '--format=%x01%H %ct',
     // Every commit has a row at least, so this many hold one page and the row after it.
     `-n${PAGE_SIZE + 2}`,
@@ -588,11 +616,14 @@ export async function listHistory(
       continue
     }
     if (!token) continue
+    // `:<old mode> <new mode> <old id> <new id> <status>`, then the path.
+    const [from, , , , status] = token.slice(1).split(' ')
     const file = tokens[++i]
     const here = position++
     if (commit === start && here < skip) continue
     if (rows.length === PAGE_SIZE) return { rows, next: `${commit}:${here}` }
-    rows.push({ commit, at: time, page: file, change: CHANGES[token] ?? 'changed' })
+    const change = CHANGES[status] ?? 'changed'
+    rows.push({ commit, at: time, page: file, change, ...(from === LINK && { link: true }) })
   }
   return { rows, next: null }
 }
