@@ -40,6 +40,8 @@ import { createSessionApprovals } from './session-approvals'
 import { createThreadFold, type ThreadFold } from './thread-events'
 import { createThreadFollow, type OpenedThread } from './thread-follow'
 import {
+  besideOwn,
+  configReadParams,
   threadForkParams,
   threadName,
   threadResumeParams,
@@ -380,11 +382,25 @@ export function openCodexSession(
     return closing
   }
 
+  /** The request with the operator's own instructions before Harnu's, or without Harnu's. */
+  async function keepingOwnInstructions(): Promise<LaunchRequest> {
+    if (!req.instructions) return req
+    // Its error can quote a line of the config, and the config holds what is not Harnu's to log.
+    const config = await client.request('config/read', configReadParams(req)).catch(() => undefined)
+    const instructions = besideOwn(config, req.instructions)
+    if (instructions === undefined) {
+      deps.log.warn(
+        '[codex] left out Harnu’s instructions: the operator’s own in Codex’s config are not certain'
+      )
+    }
+    return { ...req, instructions }
+  }
+
   /** A copy has turns and its source's name, so its terminal opens it as it is. */
-  async function forkThread(fromNativeId: string): Promise<ThreadAnswer> {
+  async function forkThread(opened: LaunchRequest, fromNativeId: string): Promise<ThreadAnswer> {
     const sentence = 'Codex CLI could not fork this session.'
     const answer = await step(sentence, () =>
-      client.request<ThreadAnswer>('thread/fork', threadForkParams({ ...req, fromNativeId }))
+      client.request<ThreadAnswer>('thread/fork', threadForkParams({ ...opened, fromNativeId }))
     )
     const id = answer?.thread?.id
     if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
@@ -394,11 +410,12 @@ export function openCodexSession(
   }
 
   async function openThread(): Promise<ThreadAnswer> {
-    if (forkId !== undefined) return forkThread(forkId)
+    const opened = await keepingOwnInstructions()
+    if (forkId !== undefined) return forkThread(opened, forkId)
     if (resumeId === undefined) {
       const sentence = 'Codex CLI could not start a session.'
       const answer = await step(sentence, () =>
-        client.request<ThreadAnswer>('thread/start', threadStartParams(req))
+        client.request<ThreadAnswer>('thread/start', threadStartParams(opened))
       )
       const id = answer?.thread?.id
       if (typeof id !== 'string' || !id) throw new Error(`${sentence} (its answer has no id)`)
@@ -413,7 +430,7 @@ export function openCodexSession(
     const answer = await step(sentence, () =>
       client.request<ThreadAnswer>(
         'thread/resume',
-        threadResumeParams({ ...req, nativeId: resumeId })
+        threadResumeParams({ ...opened, nativeId: resumeId })
       )
     )
     if (answer?.thread?.id !== resumeId) {
