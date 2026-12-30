@@ -66,6 +66,20 @@ const sentence = (chain, random) =>
   walk(chain, random, MAX_SENTENCE_WORDS).replace(/[,;:]?$/, (end) => (end ? '.' : ''))
 
 /**
+ * `text` without the words that would spell a token. A token of several words can only end in the
+ * word being added, so each word is checked once with the few before it, and the loop ends.
+ */
+function cutTokens(text, leaks, span) {
+  if (!leaks(text)) return text
+  const kept = []
+  for (const word of text.split(' ')) {
+    kept.push(word)
+    if (leaks(kept.slice(-span).join(' '))) kept.pop()
+  }
+  return kept.join(' ')
+}
+
+/**
  * `count` pages in the shape of a `pages.jsonl` line, the first of them the 200,000-character page
  * `big`. To fill a store up to n pages, ask for `n - set.pages.length`.
  */
@@ -77,12 +91,16 @@ export function makeFiller(set, count, { seed = 1 } = {}) {
     const folded = fold(text)
     return tokens.some((token) => folded.includes(token))
   }
+  const span = Math.max(1, ...tokens.map((token) => token.split(' ').length))
+  const clean = (text) => cutTokens(text, leaks, span)
+  const taken = new Set(set.pages.map((p) => fold(p.title)))
   const chains = Object.fromEntries(
     LANGS.map((lang) => [lang, learn(textsOf(set, lang), leaks)]).filter(
       ([, chain]) => chain.starts.length > 0
     )
   )
   const langs = Object.keys(chains)
+  if (langs.length === 0 && count > 0) throw new Error('no text to make filler from')
 
   const bodyOf = (lang, chars) => {
     let body = ''
@@ -91,26 +109,22 @@ export function makeFiller(set, count, { seed = 1 } = {}) {
   }
   const pageOf = (i) => {
     if (i === 0) {
-      const body = bodyOf(langs[0], BIG_CHARS).slice(0, BIG_CHARS)
+      // Longer than needed, since cutting a token takes words away; the dots cover the worst case.
+      const long = clean(bodyOf(langs[0], BIG_CHARS * 1.5))
+      const body = long.slice(0, BIG_CHARS).padEnd(BIG_CHARS, '.')
       return { id: 'big', kind: 'concept', lang: langs[0], daysAgo: 30, title: 'big', body }
     }
     const lang = langs[Math.floor(random() * langs.length)]
     // Mostly short pages, a few long ones, as in the set.
     const chars = 80 + Math.floor(random() ** 3 * 1400)
-    return {
-      id: `filler-${String(i).padStart(6, '0')}`,
-      kind: KINDS[Math.floor(random() * KINDS.length)],
-      lang,
-      daysAgo: 1 + Math.floor(random() * 365),
-      title: walk(chains[lang], random, 3 + Math.floor(random() * 5)).replace(/[.,;:!?]+$/, ''),
-      body: bodyOf(lang, chars).trim()
-    }
+    const kind = KINDS[Math.floor(random() * KINDS.length)]
+    const daysAgo = 1 + Math.floor(random() * 365)
+    let title = walk(chains[lang], random, 3 + Math.floor(random() * 5)).replace(/[.,;:!?]+$/, '')
+    if (taken.has(fold(title))) title = `${title} ${i}`
+    const body = clean(bodyOf(lang, chars).trim())
+    const id = `filler-${String(i).padStart(6, '0')}`
+    return { id, kind, lang, daysAgo, title: clean(title), body }
   }
 
-  return Array.from({ length: count }, (_, i) => {
-    // A token made of several words could still be joined back: draw again.
-    let page = pageOf(i)
-    while (leaks(`${page.title}\n${page.body}`)) page = pageOf(i)
-    return page
-  })
+  return Array.from({ length: count }, (_, i) => pageOf(i))
 }
