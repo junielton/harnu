@@ -214,6 +214,10 @@ function fakeDocker(options: Options = {}) {
       i++
     }
     const [program, ...rest] = args.slice(i + 1)
+    if (program === 'rm') {
+      reached.push(`rm ${rest.join(' ')}`)
+      return ok()
+    }
     if (program === 'sh' && rest.length === 0) return ok()
     if (program === 'sh') {
       const [, script, , ...more] = rest
@@ -464,6 +468,21 @@ function runSeed(fake: Fake, extra: string[] = []) {
 // ---- AC-7 --------------------------------------------------------------------------------------
 
 describe('memory-bench-aimemory', () => {
+  it('removes in its container a file the repository lost', async () => {
+    // `docker cp` only adds: without this, a file removed on this side would still be in there.
+    const fake = fakeDocker()
+    const page = { id: 'p-gone', kind: 'gotcha', daysAgo: 7, title: 'Old loader', body: 'b' }
+    const adapter = await adapterFor(fake, {}, { pages: [{ ...page, files: ['src/old.ts'] }] })
+    await adapter.seedHistory([OLD])
+    expect(fake.reached.filter((r) => r.startsWith('rm '))).toEqual([])
+    await adapter.playSession(COMPACT)
+    expect(fake.reached).toContain(`rm -f -- ${APP}/src/old.ts`)
+    expect(fake.reached.lastIndexOf('cp')).toBeLessThan(
+      fake.reached.indexOf(`rm -f -- ${APP}/src/old.ts`)
+    )
+    await adapter.close()
+  })
+
   it('refuses an open container and always cleans', async () => {
     // A network, a bind mount and another digest stop it before any call to ai-memory.
     const open: Options[] = [
