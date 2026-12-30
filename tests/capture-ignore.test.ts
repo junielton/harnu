@@ -20,6 +20,7 @@ import {
   createCaptureIgnore,
   loadCaptureIgnore,
   PATTERN_MAX_CHARS,
+  readSteady,
   STEP_BUDGET
 } from '../src/main/mcp/capture-ignore'
 import type { CommandRecord } from '../src/main/mcp/command-log'
@@ -433,14 +434,16 @@ describe('paths left out', () => {
     await fs.mkdir(file)
     expect(await recorded()).toEqual([])
 
-    // A link that leads out of the project is not followed.
+    // A link that git tracks is not followed, as the memory follows none.
     await fs.rm(file, { recursive: true })
     await write(path.join(tmp, 'outside'), 'nothing-here\n')
     await fs.symlink(path.join(tmp, 'outside'), file)
-    expect(loadCaptureIgnore(repo, repo).all).toBe(true)
+    git(repo, 'add', '-f', '.harnu/capture-ignore')
+    expect((await loadCaptureIgnore(repo, repo)).all).toBe(true)
     expect(await recorded()).toEqual([])
 
     // Put right, what was not read is read now.
+    git(repo, 'rm', '-q', '--cached', '.harnu/capture-ignore')
     await fs.rm(file)
     await listIn(repo, 'data\n')
     expect(await recorded()).toEqual(['t01'])
@@ -478,7 +481,7 @@ describe('paths left out', () => {
     await listIn(repo, 'vault-data\n')
     const wt = addWorktree(repo, 'wt')
     await fs.symlink(path.join(repo, '.harnu'), path.join(wt, '.harnu'))
-    const rules = loadCaptureIgnore(wt, repo)
+    const rules = await loadCaptureIgnore(wt, repo)
     expect(rules.all).toBe(false)
     expect(rules.command('ls vault-data', wt)).toBe('out')
   })
@@ -486,15 +489,450 @@ describe('paths left out', () => {
   it('reads the main checkout’s list in a worktree without one', async () => {
     await listIn(repo, 'vault-data\n')
     const wt = addWorktree(repo, 'wt')
-    expect(loadCaptureIgnore(wt, repo).command('ls vault-data', wt)).toBe('out')
+    expect((await loadCaptureIgnore(wt, repo)).command('ls vault-data', wt)).toBe('out')
     await listIn(wt, 'other\n')
-    expect(loadCaptureIgnore(wt, repo).command('ls vault-data', wt)).toBe('keep')
-    expect(loadCaptureIgnore(wt, repo).command('ls other', wt)).toBe('out')
+    expect((await loadCaptureIgnore(wt, repo)).command('ls vault-data', wt)).toBe('keep')
+    expect((await loadCaptureIgnore(wt, repo)).command('ls other', wt)).toBe('out')
     // A folder that is gone answers with the main checkout's.
-    expect(loadCaptureIgnore(path.join(tmp, 'gone'), repo).command('ls vault-data', repo)).toBe(
-      'out'
-    )
+    expect(
+      (await loadCaptureIgnore(path.join(tmp, 'gone'), repo)).command('ls vault-data', repo)
+    ).toBe('out')
     await fs.rm(path.join(repo, '.harnu', 'capture-ignore'))
-    expect(loadCaptureIgnore(repo, repo).active).toBe(false)
+    expect((await loadCaptureIgnore(repo, repo)).active).toBe(false)
+  })
+})
+
+// ---- The check of 794d4d691 ----------------------------------------------------
+
+const ROOT = '/work/proj'
+const rulesFor = (
+  text: string,
+  over: Partial<Parameters<typeof createCaptureIgnore>[1]> = {}
+): ReturnType<typeof createCaptureIgnore> =>
+  createCaptureIgnore(text, { roots: [ROOT], home: '/work', caseless: false, ...over })
+
+const commandLog = (): Promise<string> => textUnder(path.join(userData.dir, 'command-log'))
+const sh = (command: string): string =>
+  execFileSync('sh', ['-c', command], { cwd: repo, encoding: 'utf8' })
+
+/** Two listed folders, with a space and an `@` in their names, committed. */
+async function listedFolders(): Promise<void> {
+  await listIn(repo, 'my files/\nteam@acme/\n')
+  for (const f of ['my files/a.txt', 'team@acme/b.txt']) await write(path.join(repo, f), 'old\n')
+  git(repo, 'add', 'my files', 'team@acme')
+  git(repo, 'commit', '-q', '-m', 'add')
+}
+
+describe('a listed path after a prefix, in an output, on Windows', () => {
+  it('a command naming a listed path after a prefix is not recorded', async () => {
+    await listedFolders()
+    const calls = ['git show "HEAD:my files/a.txt"', 'git show HEAD:team@acme/b.txt']
+    await session(
+      repo,
+      calls.flatMap((c, i) => ran(`x0${i}`, c, sh(c)))
+    )
+    await recorded()
+    expect(await records()).toEqual([])
+  })
+
+  it('a diff of a listed file does not keep its lines', async () => {
+    await listedFolders()
+    await write(path.join(repo, 'my files', 'a.txt'), 'quokka-line\n')
+    await session(repo, ran('x10', 'git diff', sh('git diff')))
+    await recorded()
+    expect(await commandLog()).not.toContain('quokka-line')
+  })
+
+  it('reads a path out of every prefix a word can carry', () => {
+    const rules = rulesFor('my files/\nsecret plan.md\ndata=2024/\nteam@acme/\n')
+    for (const command of [
+      'git show "HEAD:my files/a.txt"',
+      'git show HEAD:my\\ files/a.txt',
+      'curl -F "file=@my files/a.txt" https://example.invalid',
+      'tool --file="my files/a.txt"',
+      'tool "--out=my files/a.txt"',
+      'rsync "host:my files/a.txt" .',
+      'scp "host:/work/proj/secret plan.md" .',
+      'git log -p -- ":(top)my files"',
+      'git diff -- ":/secret plan.md"',
+      'python3 -c "print(open(\'my files/a.txt\').read())"',
+      'cat data=2024/a',
+      'tool --in=data=2024/a',
+      'tool --file=team@acme/a',
+      'grep -n total "my files/a.txt:3"'
+    ]) {
+      expect(rules.command(command, ROOT), command).toBe('out')
+    }
+  })
+
+  const octal = '"a/caf\\303\\251/menu.txt" "b/caf\\303\\251/menu.txt"'
+  const listed = 'vault-data/\nmy vault/\nsecret plan.md\ncaf\u00e9/\n(private)/\nteam@acme/\n'
+
+  it('reads the paths of an output from the whole line', () => {
+    const rules = rulesFor(listed)
+    for (const [command, output] of [
+      ['grep -rn quokka .', './my vault/keys.txt:3:quokka value'],
+      ['rg -n quokka', 'my vault/keys.txt:3:7:quokka value'],
+      [
+        'git diff',
+        'diff --git a/my vault/keys.txt b/my vault/keys.txt\n--- a/my vault/keys.txt\t\n+quokka'
+      ],
+      ['git diff', `diff --git ${octal}\n@@ -1 +1 @@\n+quokka`],
+      ['git status --short', ' M "caf\\303\\251/menu.txt"'],
+      ['git status --short', 'R  README.md -> secret plan.md'],
+      ['git status', '\tmodified:   secret plan.md'],
+      ['git diff --stat', ' secret plan.md | 2 +-'],
+      ['ls', 'README.md\nmy vault\nsrc'],
+      ['ls -la', 'drwxr-xr-x 2 u u 4096 Dec 30 09:00 my vault'],
+      ['tree', '.\n\u2514\u2500\u2500 my vault\n    \u2514\u2500\u2500 keys.txt'],
+      ['find . -type f', './team@acme/keys.txt\n./src/app.ts'],
+      ['grep -rh quokka .', 'quokka value of a listed file'],
+      ['git grep -h quokka', 'quokka value of a listed file'],
+      ['npm test', 'FAIL vault-data/c.test.ts']
+    ]) {
+      expect(rules.shows(output, output, command, ROOT), output).toBe(true)
+    }
+    for (const [command, output] of [
+      ['git diff', 'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+quokka'],
+      ['grep -rn quokka .', './src/app.ts:3:quokka'],
+      ['git status --short', ' M src/app.ts'],
+      ['ls', 'README.md\nsrc'],
+      ['npm test', 'all 3 passed']
+    ]) {
+      expect(rules.shows(output, output, command, ROOT), output).toBe(false)
+    }
+    // Where every line of the list is plain, an output with no path in it is kept.
+    const plain = rulesFor('vault-data/\n')
+    expect(plain.shows('quokka', 'quokka', 'grep -rh quokka src', ROOT)).toBe(false)
+  })
+
+  it('reads a path as Git Bash writes it on Windows', () => {
+    const rules = createCaptureIgnore('vault-data\n', {
+      roots: ['C:\\work\\proj'],
+      home: 'C:\\Users\\u',
+      caseless: true,
+      platform: 'win32'
+    })
+    for (const command of [
+      'cat vault-data/x',
+      'cat C:/work/proj/vault-data/x',
+      'cat "C:\\work\\proj\\vault-data\\x"',
+      "cat 'C:\\work\\proj\\vault-data\\x'",
+      'cat "vault-data\\x"',
+      'cat /c/work/proj/vault-data/x',
+      'cd /c/work/proj/vault-data && cat a',
+      'cat C:/WORK/PROJ/VAULT-DATA/x'
+    ]) {
+      expect(rules.command(command, 'C:\\work\\proj'), command).toBe('out')
+    }
+  })
+})
+
+describe('ordinary lines and ordinary commands', () => {
+  const files = [
+    'src/app.ts',
+    'src/main/index.ts',
+    'README.md',
+    'package.json',
+    'tests/a.test.ts',
+    'docs/guide.md',
+    '.github/workflows/ci.yml',
+    'src/renderer/App.vue',
+    'src/generator/x.ts',
+    'scripts/release.mjs'
+  ]
+  const harmless = [
+    ...files.flatMap((f) =>
+      [
+        'cat',
+        'head -20',
+        'wc -l',
+        'git log --oneline --',
+        'git diff',
+        'npx prettier --write',
+        'npx eslint',
+        'sed -n 1,80p',
+        'stat',
+        'rm -f'
+      ].map((c) => `${c} ${f}`)
+    ),
+    ...['src', 'tests', 'docs', 'scripts', '.'].flatMap((d) =>
+      ['ls', 'ls -la', 'grep -rn TODO', 'find', 'du -sh', 'rg -n export', 'git status --short'].map(
+        (c) => `${c} ${d}`
+      )
+    ),
+    'npm test',
+    'npm run build',
+    'npm run typecheck',
+    'npm run lint',
+    'npm ci',
+    'git status',
+    'git log --oneline -5',
+    'git commit -m "fix the data loading on first paint"',
+    'git commit -m "chore: build config"',
+    'git push -u origin HEAD',
+    'gh pr view 12',
+    'node -e "console.log(process.version)"',
+    'node -e \'console.log(require("./package.json").version)\'',
+    'python3 -c "print(1)"',
+    'echo "no data yet"',
+    'echo done',
+    'npm run test -- --run',
+    'docker compose up -d',
+    'curl -s http://localhost:3000/api/data',
+    'jq .scripts package.json',
+    'cat package.json | grep build',
+    'grep -rn "data" src',
+    'grep -rn "console.log" src',
+    'grep -rn "build" package.json',
+    'tsc --noEmit',
+    'vitest run tests/a.test.ts',
+    'git diff --stat',
+    'git fetch origin',
+    'npx vite build',
+    'cd src && ls',
+    'cd tests && npx vitest run',
+    'ssh host "uptime"',
+    'which node',
+    'env FOO=1 npm test',
+    'sqlite3 app.db "select data from t"',
+    'git show HEAD --stat',
+    'make build',
+    'cargo build',
+    'grep -rn "\\.log" src',
+    'tail -f /var/log/syslog'
+  ]
+  const nothingThere = { isDir: (): boolean => false }
+
+  it('swallows at most three of 175 harmless commands', () => {
+    expect(harmless).toHaveLength(175)
+    const rules = rulesFor('build/\n*.log\ndata\nsrc/gen/**\n', nothingThere)
+    const lost = harmless.filter((c) => rules.command(c, ROOT) !== 'keep')
+    expect(lost.length, lost.join('\n')).toBeLessThanOrEqual(3)
+  })
+
+  it('takes a piece of code for no path, in a command or an output', () => {
+    const rules = rulesFor('*.log\ndata\n', nothingThere)
+    for (const line of [
+      'src/a.ts:3:  console.log(x)',
+      '  console.log hello',
+      'Math.log(2) at app.ts',
+      'event.data is undefined',
+      'response.data.items'
+    ]) {
+      expect(rules.shows(line, line, 'npm test', ROOT), line).toBe(false)
+    }
+    expect(rules.command('node -e "console.log(Math.log(2))"', ROOT)).toBe('keep')
+    expect(rules.command('tail -n 1 app.log', ROOT)).toBe('out')
+    expect(rules.shows('> app.log', '> app.log', 'ls', ROOT)).toBe(true)
+  })
+
+  it('takes a line ending in / for a folder', () => {
+    const none = rulesFor('build/\n', nothingThere)
+    expect(none.command('npm run build', ROOT)).toBe('keep')
+    expect(none.command('ls build/', ROOT)).toBe('out')
+    expect(none.command('cat build/a.js', ROOT)).toBe('out')
+    expect(none.file('src/build')).toBe(false)
+    expect(none.file('src/build/a.js')).toBe(true)
+    const there = rulesFor('build/\n', { isDir: (p) => p === `${ROOT}/build` })
+    expect(there.command('du -sh build', ROOT)).toBe('out')
+    expect(there.command('cd build && ls', ROOT)).toBe('out')
+  })
+
+  it('matches a path from the top of its worktree, never the folder the worktree stands in', () => {
+    const WT = `${ROOT}/.claude/worktrees/fix-secret-scan`
+    const SIBLING = '/work/proj-secret'
+    const rules = rulesFor('*secret*\n.*\nvault-data\n', { roots: [WT, ROOT, SIBLING] })
+    for (const command of ['npm test', 'cat src/app.ts', `cat ${WT}/src/app.ts`]) {
+      expect(rules.command(command, WT), command).toBe('keep')
+    }
+    expect(rules.command(`cat ${SIBLING}/src/app.ts`, ROOT)).toBe('keep')
+    expect(rules.command('cat vault-data/x', WT)).toBe('out')
+    expect(rules.command(`cat ${SIBLING}/vault-data/x`, ROOT)).toBe('out')
+  })
+
+  it('knows the other worktrees of the repository, wherever they stand', async () => {
+    await listIn(repo, 'vault-data\n')
+    const sibling = path.join(tmp, 'example-web-sib')
+    git(repo, 'worktree', 'add', '-q', '-b', 'sib', sibling)
+    const rules = await loadCaptureIgnore(repo, repo)
+    expect(rules.command('cat ../example-web-sib/vault-data/x', repo)).toBe('out')
+    expect(rules.command(`cat ${sibling}/vault-data/x`, repo)).toBe('out')
+  })
+})
+
+describe('a list that cannot be applied', () => {
+  it('holds the reading of a session whose command ran under a broken list', async () => {
+    await listIn(repo, 'vault-data\n')
+    const wt = addWorktree(repo, 'wt')
+    await listIn(wt, 'broken[\n')
+    await session(repo, ran('h01', 'npm test', 'numbat', { cwd: wt }))
+    expect(await recorded()).toEqual([])
+    await listIn(wt, 'vault-data\n')
+    expect(await recorded()).toEqual(['h01'])
+  })
+
+  it('is said where the file list would stand, in the digest and in hot.md', async () => {
+    await listIn(repo, '# mine\nvault-data\nbroken[\n')
+    const said =
+      '`.harnu/capture-ignore` cannot be applied (line 3): no command is recorded and no file is listed until it is mended.'
+    await fs.appendFile(path.join(repo, 'README.md'), 'more\n')
+    expect(await digestOf(repo, ['src/app.ts'])).toContain(said)
+    expect(await hotOf(repo)).toContain(said)
+
+    await fs.rm(path.join(repo, '.harnu', 'capture-ignore'))
+    await fs.mkdir(path.join(repo, '.harnu', 'capture-ignore'))
+    const unread = await digestOf(repo, ['src/app.ts'])
+    expect(unread).toContain('`.harnu/capture-ignore` cannot be applied: no command is recorded')
+  })
+
+  it('follows a person’s own link, as the memory does', async () => {
+    await write(path.join(tmp, 'dotfiles', 'capture-ignore'), 'vault-data\n')
+    await fs.symlink(path.join(tmp, 'dotfiles'), path.join(repo, '.harnu'))
+    const rules = await loadCaptureIgnore(repo, repo)
+    expect(rules.all).toBe(false)
+    expect(rules.command('ls vault-data', repo)).toBe('out')
+  })
+
+  it('refuses a list over the size or the pattern cap', async () => {
+    await listIn(repo, `vault-data\n${'# filler\n'.repeat(8_000)}`)
+    expect((await loadCaptureIgnore(repo, repo)).all).toBe(true)
+    await listIn(repo, Array.from({ length: 501 }, (_, i) => `n${i}`).join('\n'))
+    expect((await loadCaptureIgnore(repo, repo)).all).toBe(true)
+  })
+
+  it('reads lines that end in a bare carriage return', () => {
+    expect(rulesFor('other\rvault-data\r').command('ls vault-data', ROOT)).toBe('out')
+  })
+
+  it('asks again when the file changed while it was read', () => {
+    const sizes = [3, 10, 10, 10]
+    const texts = ['vau', 'vault-data']
+    const read = readSteady(
+      () => ({ size: sizes.shift()!, mtimeMs: 1 }),
+      () => texts.shift()!
+    )
+    expect(read).toBe('vault-data')
+    let size = 0
+    const never = readSteady(
+      () => ({ size: ++size, mtimeMs: 1 }),
+      () => 'vau'
+    )
+    expect(never).toBe(false)
+  })
+
+  it('counts the work on paths as steps, however long the command', () => {
+    const rules = rulesFor('data\n')
+    const moves = Array.from({ length: 120 }, (_, i) => `cd /o${i}`).join(';')
+    const words = Array.from({ length: 28_000 }, (_, i) => `w${i}`).join(' ')
+    expect(rules.command(`${moves}; echo ${words}`, ROOT)).toBe('out')
+    expect(rules.steps()).toBeLessThanOrEqual(STEP_BUDGET + PATTERN_MAX_CHARS * 2)
+  })
+})
+
+describe('what a fault would let through', () => {
+  const evidence = (page: { entry: string }): DigestEngineDeps => ({
+    resolveSession: async () => null,
+    readFacts: async () => ({
+      facts: {
+        ...emptyFacts(),
+        userTurns: 3,
+        answered: true,
+        firstAt: '2026-12-20T09:00:00.000Z',
+        lastAt: '2026-12-20T11:00:00.000Z',
+        gitCalls: [{ startMs: 0, endMs: Number.MAX_SAFE_INTEGER }]
+      },
+      offset: 1
+    }),
+    readTruth: async () => deriveTranscriptTruth([]),
+    gatherGit: async () => ({
+      kind: 'repo',
+      head: 'a'.repeat(40),
+      commits: [
+        { hash: 'a'.repeat(40), shortHash: 'aaaaaaaa', committedAt: T0 / 1000, subject: 's' }
+      ],
+      fileStats: ['vault-data/x.csv', 'src/app.ts'].map((file) => ({ file, added: 1, deleted: 0 })),
+      dirtyCount: 0
+    }),
+    writeDigest: async (_folder, _page, entry) => {
+      page.entry = entry
+      return { ok: true }
+    },
+    captureRefusal: async () => null,
+    writeHandoff: async () => {},
+    memoryCheckout: async () => repo,
+    now: () => T0,
+    setTimer: () => 0,
+    clearTimer: () => {}
+  })
+
+  it('filters the digest of a removed folder and of an imported session', async () => {
+    await listIn(repo, 'vault-data\n')
+    const gone = path.join(tmp, 'gone')
+    const args = {
+      sessionId: SID,
+      transcriptPath: '/invented.jsonl',
+      folder: gone,
+      memoryFolder: repo,
+      branch: 'main'
+    }
+    const orphan = { entry: '' }
+    const engine = createDigestEngine(evidence(orphan))
+    await engine.digestTranscriptInto(args)
+    engine.close()
+    const imported = { entry: '' }
+    const second = createDigestEngine(evidence(imported))
+    await second.importSession({ ...args, gone: true, title: 't', mtimeMs: T0 })
+    second.close()
+    for (const { entry } of [orphan, imported]) {
+      expect(entry).toContain('src/app.ts')
+      expect(entry).not.toContain('vault-data')
+    }
+  })
+
+  it('asks again about a call that waited for its result', async () => {
+    const [call, answer] = ran('w01', 'ls vault-data', 'quokka')
+    const s = await session(repo, [call])
+    const index = newIndex()
+    await index.refresh(repo)
+    await listIn(repo, 'vault-data\n')
+    await fs.appendFile(s.transcriptPath, `${JSON.stringify(answer)}\n`)
+    await index.refresh(repo)
+    expect(await records()).toEqual([])
+  })
+
+  it('knows a checkout reached through a link by its real name', async () => {
+    await listIn(repo, 'vault-data\n')
+    const link = path.join(tmp, 'link')
+    await fs.symlink(repo, link)
+    const rules = await loadCaptureIgnore(link, link)
+    expect(rules.command(`cat ${repo}/vault-data/x`, link)).toBe('out')
+  })
+
+  it('ignores case where the disk does', async () => {
+    await listIn(repo, 'vault-data\n')
+    const file = path.join(repo, '.harnu', 'capture-ignore')
+    await fs.link(file, path.join(repo, '.harnu', 'CAPTURE-IGNORE'))
+    const rules = await loadCaptureIgnore(repo, repo)
+    expect(rules.command('ls VAULT-DATA', repo)).toBe('out')
+  })
+
+  it('leaves out a cut output whose start shows a listed file', async () => {
+    await listIn(repo, 'vault-data\n')
+    const [call, answer] = ran('p01', 'npm run dump', '')
+    const content =
+      '<persisted-output>\nOutput too large. Full output saved to: /x\n\nPreview (first 2KB):\n' +
+      'vault-data/a.csv:1:quokka\nmore\n...\n</persisted-output>'
+    const cut = {
+      ...answer,
+      toolUseResult: undefined,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'p01', content }]
+      }
+    }
+    await session(repo, [call, cut])
+    expect(await recorded()).toEqual(['p01'])
+    expect((await records())[0].output).toBe('')
   })
 })
