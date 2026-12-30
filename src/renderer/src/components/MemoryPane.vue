@@ -155,7 +155,7 @@ async function load(force = false): Promise<void> {
     return
   }
   if (state.value.status !== 'ready') state.value = { status: 'loading' }
-  turnOnFailed.value = false
+  refusedOver.value = null
   void memory.loadConsolidation(folder)
   // The foot offers the import on every tab, so the pane asks, not only the strip.
   void imports.send(folder, 'state')
@@ -253,18 +253,38 @@ const handoffLine = computed<string>(() => {
   return line
 })
 
-const turnOnFailed = ref(false)
+/** The sentence a refused press was made over, while its failure is said in its place. */
+const refusedOver = ref<string | null>(null)
+const turnOnFailed = computed<boolean>(() => refusedOver.value !== null)
+
+// The failure words belong to a press: a switch that changes any other way takes them away. Sync,
+// so the writes of the press itself are behind before it says whether one did not take.
+watch([digestsOff, notesOff, stoppedReason], () => (refusedOver.value = null), { flush: 'sync' })
+
+/** The empty pane's button: for the summaries, or to try again what a press left off. */
+const emptyTurnOn = computed<boolean>(
+  () => switchedOff.value && (digestsOff.value || turnOnFailed.value)
+)
+
+/** A "Turn on" of the pane that switches the summaries on is on screen: the strip shows none. */
+const offersSummaries = computed<boolean>(() => {
+  const d = data.value
+  if (!d || !digestsOff.value || stoppedReason.value) return false
+  return d.exists ? tab.value === 'hot' : tab.value !== 'global' && tab.value !== 'proposed'
+})
 
 /** Switches on each of the two that is off; a switch still off afterwards did not take. */
 async function turnOn(): Promise<void> {
   const folder = paneFolder.value
   const held = document.activeElement
-  turnOnFailed.value = false
-  await Promise.all([
+  const said = injectionLine.value
+  refusedOver.value = null
+  // Both writes are waited for, also when the first one to answer is a refusal.
+  await Promise.allSettled([
     digestsOff.value && memory.setSessionDigestsEnabled(folder, true),
     notesOff.value && memory.setInjectionEnabled(folder, true)
-  ]).catch(() => {})
-  turnOnFailed.value = switchedOff.value
+  ])
+  refusedOver.value = switchedOff.value ? said : null
   // The button goes with what it switched: the keyboard stays in the pane.
   await nextTick()
   if (held && !held.isConnected) bodyEl.value?.focus()
@@ -359,8 +379,13 @@ const showImport = computed<boolean>(() => {
 })
 
 const footEl = ref<HTMLDivElement | null>(null)
+/** The offer was closed in this pane, on this folder: the strip keeps its cell. */
+const closedHere = ref(false)
+watch(paneFolder, () => (closedHere.value = false))
+
 /** Closing takes its button away, and on most tabs the strip with it. */
 async function onImportClosed(): Promise<void> {
+  closedHere.value = true
   if (!footEl.value?.contains(document.activeElement)) return
   await nextTick()
   const left = footEl.value?.querySelector<HTMLButtonElement>(
@@ -498,20 +523,20 @@ useFocusRegion(props.pane.id, rootEl, {
         </div>
         <!-- Two lines held while it has a button under it, so a failure does not move it. -->
         <div
-          :class="turnOnFailed && switchedOff ? 'text-warning' : 'text-text-3'"
-          :role="turnOnFailed && switchedOff ? 'alert' : undefined"
+          :class="turnOnFailed ? 'text-warning' : 'text-text-3'"
+          :role="turnOnFailed ? 'alert' : undefined"
           style="font-size: 11.5px; max-width: 280px; line-height: 1.5"
-          :style="digestsOff && !stoppedReason ? 'min-height: 3em' : undefined"
+          :style="emptyTurnOn ? 'min-height: 3em' : undefined"
         >
           {{
-            turnOnFailed && switchedOff
+            turnOnFailed
               ? $t('memoryPane.turnOnFailed')
               : digestsOff && !stoppedReason
                 ? $t('memoryPane.empty.off')
                 : $t('memoryPane.empty.body')
           }}
         </div>
-        <Button v-if="digestsOff && !stoppedReason" size="xs" variant="primary" @click="turnOn">
+        <Button v-if="emptyTurnOn" size="xs" variant="primary" @click="turnOn">
           {{ $t('memoryPane.turnOn') }}
         </Button>
         <div
@@ -555,7 +580,7 @@ useFocusRegion(props.pane.id, rootEl, {
                 class="col-start-1 row-start-1"
                 :class="{ invisible: turnOnFailed }"
                 :aria-hidden="turnOnFailed || undefined"
-                >{{ injectionLine }}</span
+                >{{ refusedOver ?? injectionLine }}</span
               >
               <span v-if="turnOnFailed" role="alert" class="col-start-1 row-start-1 text-warning">{{
                 $t('memoryPane.turnOnFailed')
@@ -641,6 +666,8 @@ useFocusRegion(props.pane.id, rootEl, {
         :folder="paneFolder"
         @imported="reload"
         @closed="onImportClosed"
+        :turn-on-offered="offersSummaries"
+        :held-cell="closedHere"
       />
     </div>
   </div>
