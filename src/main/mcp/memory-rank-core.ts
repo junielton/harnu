@@ -178,13 +178,23 @@ export function coldLast<T>(
   groupOf: (item: T) => number,
   cold: (item: T) => boolean
 ): readonly T[] {
-  if (!items.some(cold)) return items
-  const places = items.map((_, at) => at)
-  const byGroup = (a: number, b: number): number => groupOf(items[a]) - groupOf(items[b])
-  const byCold = (a: number, b: number): number => Number(cold(items[a])) - Number(cold(items[b]))
-  const from = [...places].sort((a, b) => byGroup(a, b) || byCold(a, b) || a - b)
+  // Asked once each: a memory can hold thousands of cold pages.
+  const late = items.map(cold)
+  if (!late.includes(true)) return items
+  /** Of each group: the places it holds, and its items, the fresh ones apart from the cold. */
+  const groups = new Map<number, { places: number[]; fresh: T[]; cold: T[] }>()
+  items.forEach((item, at) => {
+    const key = groupOf(item)
+    let group = groups.get(key)
+    if (!group) groups.set(key, (group = { places: [], fresh: [], cold: [] }))
+    group.places.push(at)
+    ;(late[at] ? group.cold : group.fresh).push(item)
+  })
   const out = [...items]
-  places.sort((a, b) => byGroup(a, b) || a - b).forEach((to, n) => (out[to] = items[from[n]]))
+  for (const { places, fresh, cold } of groups.values()) {
+    let next = 0
+    for (const half of [fresh, cold]) for (const item of half) out[places[next++]] = item
+  }
   return out
 }
 
