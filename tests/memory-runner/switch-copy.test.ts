@@ -330,7 +330,8 @@ describe('every state of the Memory chapter has its words', () => {
     'memoryPane.history.heldMixed':
       '{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.',
     'memoryPane.history.restoreAll': 'Restore memory',
-    'memoryPane.history.acceptRemoval': 'Accept removal',
+    'memoryPane.history.acceptRemoval':
+      'Accept removal of {count} page | Accept removal of {count} pages',
     'memoryPane.history.acceptRemovalHint':
       'History records these pages as they are now. Older versions stay.',
     'memoryPane.history.acceptRemovalFailed': "Couldn't accept the removal. Try again.",
