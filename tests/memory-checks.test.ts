@@ -842,9 +842,9 @@ describe('identifiers in a first line', () => {
     ['Memory chapter 2 delivered on main', 'Memory chapter 3 delivered on main'],
     // The same words and another number: by the rule these are two subjects.
     ['Release notes for v0.3.27 written', 'Release notes for v0.3.28 written'],
-    ['Sidebar rows: use 22px height', 'Sidebar rows: use 24px height'],
     ['S-2 of chapter 6: executor report recorded', 'S-4 of chapter 6: executor report recorded'],
     ['Retention for chapter 2 agreed', 'Retention for release 2 agreed'],
+    ["Chapter 2's retention rule agreed", "Chapter 3's retention rule agreed"],
     // Fewer than two words of four letters say nothing.
     ['Decision', 'Decision'],
     ['Update the UI', 'Update the UI']
@@ -856,7 +856,22 @@ describe('identifiers in a first line', () => {
     ['Do not add a toast on save', 'Add a toast on save'],
     ['BUG-12: retry budget for uploads', 'Retry budget for BUG-12 uploads raised'],
     ['BUG-12: retry budget for uploads', 'Retry budget for uploads raised'],
-    ['Sidebar rows use 22px height', 'Sidebar rows: 22px height is too short']
+    ['Sidebar rows use 22px height', 'Sidebar rows: 22px height is too short'],
+    // Two values of one thing are what a clash is.
+    ['Sidebar rows: use 22px height', 'Sidebar rows: use 24px height'],
+    ['Upload retry waits 5s between tries', 'Upload retry waits 30s between tries'],
+    ['Request deadline is 200ms for search', 'Request deadline is 900ms for search'],
+    ['Cache budget capped at 200 MB per folder', 'Cache budget capped at 500 MB per folder'],
+    ['Mission title limit stays 60 chars', 'Mission title limit stays 80 chars'],
+    ['Sidebar opens at 40% of window', 'Sidebar opens at 30% of window'],
+    ['Scrollback keeps 2k lines per terminal', 'Scrollback keeps 10k lines per terminal'],
+    ['Idle sessions park after 1h quiet', 'Idle sessions park after 2d quiet'],
+    ['Transcript read stops at 64 KB head', 'Transcript read stops at 1 GB head'],
+    ['Poll timeout raised to 1,500 ms', 'Poll timeout raised to 3,000 ms'],
+    // One line names everything the other does, and one thing more.
+    ['Retry budget for BUG-12 uploads, see PR #44', 'Retry budget for BUG-12 uploads'],
+    // The word beside a shared number still counts as a word.
+    ['Chapter 2: sidebar focus restored', 'Chapter 2: sidebar focus moves left']
   ])('%s / %s is one subject', async (a, b) => {
     expect(await pairOf(a, b)).toBe(2)
   })
