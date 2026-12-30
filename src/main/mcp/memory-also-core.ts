@@ -20,7 +20,7 @@ import {
 
 export const ALSO_MAX = 5
 export const ALSO_MAX_CHARS = 200
-/** Takes the match groups of a phrasing below every one of the query's, so the two stay apart. */
+/** Takes the match groups of a phrasing below every one of the query's, and each stretch apart. */
 const PHRASED = 10
 /** The most full matches of the query that lead the merged pages. */
 const LEADS_MAX = 3
@@ -150,18 +150,24 @@ export function mergeRanked(
     const brought = sorted.find((page) => opens.has(page) && !shown.has(page))
     if (brought !== undefined) first = [...first.slice(0, limit - 1), brought]
   }
-  // A page the query does not find is grouped by the phrasing that holds it best.
+  const merged = [...first, ...sorted.filter((page) => !first.includes(page))]
+  // A page the query does not find is grouped by the phrasing that holds it best, and only with
+  // those that stand with it: no page of the query in between but a cold full match, so that a
+  // phrasing's coldness pushes no other page of the query down.
+  const stretch = new Map<string, number>()
+  let passed = 0
+  for (const page of merged) {
+    if (!own.hitOf(page)) stretch.set(page, passed)
+    else if (!own.cold(page) || own.standing(page) === REST) passed++
+  }
   const standing = (page: string): number => {
     if (own.hitOf(page)) return own.standing(page)
     const best = Math.min(...lists.map((list) => list.standing(page)))
-    return best >= LINKED || best === REST ? best : best - PHRASED
+    if (best >= LINKED || best === REST) return best
+    return best - PHRASED * (stretch.get(page)! + 1)
   }
-  // Cold pages last among those of their group, so a fresh full match leads before a cold one.
-  const placed = coldLast(
-    [...first, ...sorted.filter((page) => !first.includes(page))],
-    standing,
-    own.cold
-  )
+  // Cold pages behind those of their group, so a fresh full match leads before a cold one.
+  const placed = coldLast(merged, standing, own.cold)
   let ordered = up([...placed]).slice(0, limit)
 
   // The only page with all the words of the query has a place, never in a leading page's or in the
