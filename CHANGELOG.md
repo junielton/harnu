@@ -14,6 +14,7 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 
 ### Added
 
+- **Scroll moves the canvas board.** The mouse wheel or two fingers on a touchpad move it, up, down and sideways (**Shift** with an ordinary wheel), also while you are dragging a shape, drawing an arrow or pulling a selection box. **Ctrl** (or **⌘**) with scroll still zooms.
 - **You can write a box's subtitle and choose its icon on the canvas.** Double-click the line under a box's name, or press **Tab** while renaming it, to write the subtitle. With one or more boxes selected, the Properties panel has a **Content** group with **Icon** (30 to choose from, or none) and **Subtitle**. A box that is too small for what you add grows to show it, and one undo takes it all back.
 - **Canvas arrows can be moved by hand.** A selected arrow shows a dot on each end; drag a dot onto another shape to move that end there. The shape lights up as you get close, the arrow keeps its label and style, and one undo puts it back. Letting go on empty board changes nothing.
 - A session can move an arrow's ends too, with `update_edge` taking `source` and `target`, instead of deleting the arrow and drawing another.
@@ -21,6 +22,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 ### Changed
 
 - **Selecting and drawing canvas arrows.** A selected arrow no longer gets a box around it, a click anywhere within a few pixels of its line selects it, and the Arrow tool draws the real arrow while you drag, outlining the shape it will join.
+
+### Fixed
+
+- The percentage beside the canvas zoom buttons now follows a zoom made with **Ctrl** and scroll.
 
 ## 2026-12-28
 
