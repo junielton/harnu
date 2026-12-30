@@ -2382,6 +2382,17 @@ async function createPtyUnguarded(
     const existing = sessionIndex.getPtyId(opts.sessionKey)
     if (existing && ptys.has(existing)) return existing
   }
+  const id = randomUUID()
+  // S-12, as for Claude below: a new session of another client that a run asked for. Its row is in the
+  // run set before anything here can fail, for the operator can start a failed row again much later;
+  // its own id goes there before its terminal starts.
+  if (opts.agent && (opts.agentControlled || opts.spawnedBy === 'agent') && !opts.readOnly) {
+    const { resumeNativeId, forkFromNativeId, prompt } = opts.agent
+    const claim = { agentControlled: !!opts.agentControlled, prompt }
+    if (!resumeNativeId && !forkFromNativeId && takeRunSpawn(opts.cwd ?? '', Date.now(), claim)) {
+      await noteRunSpawnedSession(opts.sessionKey ?? `synthetic-${id}`)
+    }
+  }
   // U2.3a (design C3): a session or terminal starting in a shelved worktree brings it back first.
   // Every spawn funnels through here (resume, new session, terminal, MCP `spawn_terminal`), so this
   // is the one place. A failed restore must never start anything in another folder (BUG-144 shape):
@@ -2401,7 +2412,6 @@ async function createPtyUnguarded(
   // parks nobody and lets the spawn through — when nothing is eligible (spec §3.5).
   if (opts.sessionKey) runPolicy('cap')
 
-  const id = randomUUID()
   const kind: PtyKind = opts.kind ?? 'shell'
 
   // Resolve binary + args per kind. `claude-*` paths surface a clear error
@@ -2729,18 +2739,6 @@ async function createPtyUnguarded(
     count(launchingHolders, agentRoute.harnuSessionId)
     count(launchingProviders, agentRoute.provider)
     const agentRow = agentRoute.harnuSessionId
-    // S-12, as for Claude above: a new session a run asked for. Its row is in the run set before its
-    // client starts, and its own id before its terminal does.
-    const { resumeNativeId: resumes, forkFromNativeId: copies } = opts.agent
-    const asked = opts.agentControlled || opts.spawnedBy === 'agent'
-    const run =
-      asked && !opts.readOnly && !resumes && !copies
-        ? takeRunSpawn(opts.cwd ?? '', Date.now(), {
-            agentControlled: !!opts.agentControlled,
-            prompt: opts.agent.prompt
-          })
-        : undefined
-    if (run) await noteRunSpawnedSession(agentRow)
     const agentLaunch = await resolveAgentLaunch({
       provider: opts.agent.provider,
       cwd: opts.cwd ?? os.homedir(),
@@ -2791,7 +2789,7 @@ async function createPtyUnguarded(
     if (agentLaunch.nativeId !== null) {
       const address = sessionAddress(agentRoute.provider, agentLaunch.nativeId)
       launch.mcp?.runsAs(address)
-      if (run) await noteRunSpawnedSession(address)
+      if (isWithheldSession(agentRow)) await noteRunSpawnedSession(address)
     }
     // The adapter announced `session.started`: a failure from here on routes the end.
     announceLaunch(launch, agentRoute.harnuSessionId)
