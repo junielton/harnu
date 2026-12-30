@@ -269,3 +269,9 @@ R31 → AC-15 to AC-17, D-7 · hard to find → AC-2, AC-3.
 | D-5 | Does the graph keep its tab (R-9)?                                | keep it; move it behind a header button                                                                           | keep it: a header button saves one label and hides a view just built                       | decided · chosen: keep it · operator, 2026-12-29                                          |
 | D-6 | Where is the import offered until closed (R-7)?                   | a strip on every tab; on "sessions" only                                                                          | every tab: a person with a memory never opens "sessions" on day one                        | decided · chosen: every tab · operator, 2026-12-29                                        |
 | D-7 | Where do history and the check list sit (R-5, R-6)?               | header button, and the list in "review"; a sixth tab and a line in "decisions", as the safe store first drew them | header button and "review": five tabs, and one place for what needs a look                 | decided · chosen: header button and "review" · operator, 2026-12-29                       |
+
+## Amendments · Deviations
+
+| date       | kind      | what changed                                                                    | by     |
+| ---------- | --------- | ------------------------------------------------------------------------------- | ------ |
+| 2026-12-30 | deviation | Found by D-S-4. How a restore ended is said in the pane's foot, not in a toast. | leader |
