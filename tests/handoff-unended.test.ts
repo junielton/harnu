@@ -890,3 +890,93 @@ describe('a very long token across the cap', () => {
     expect(given).not.toContain(token.slice(-20))
   })
 })
+
+// ---- After the leader's second reading ---------------------------------------
+
+describe('a slash command with words after it', () => {
+  it.each([
+    ['/plan', 'rewrite the importer in small steps'],
+    ['/plan', 'fix the importer']
+  ])('%s %s is something asked', async (name, args) => {
+    await dead(DEAD, { rows: [slash(name, args)] })
+    expect(await recap()).toContain(`${name} ${args}`)
+  })
+
+  it.each([
+    ['/model', 'opus'],
+    ['/plan', 'fix it']
+  ])('%s %s says nothing', async (name, args) => {
+    await dead(DEAD, { rows: [slash(name, args)] })
+    expect(await recap()).toBe('')
+  })
+})
+
+describe('typed while the CLI was busy and never delivered', () => {
+  const STOP = 'STOP. Do not drop anything else.'
+  const REPLY = 'Dropped staging_orders. Dropping staging_users next.'
+  const queued = (operation: string, content?: string): Row => ({
+    type: 'queue-operation',
+    operation,
+    ...(content === undefined ? {} : { content })
+  })
+  /** What the CLI writes when it hands a queued message to the running turn. */
+  const absorbed = (text: string): Row => ({
+    type: 'attachment',
+    attachment: {
+      type: 'queued_command',
+      commandMode: 'prompt',
+      origin: { kind: 'human' },
+      prompt: text
+    }
+  })
+  const unanswered = `\nTyped after it, not answered: ${STOP}\n`
+  const given = async (...rows: Row[]): Promise<string> => {
+    await dead(DEAD, { rows: [prompt(TASK), ...rows] })
+    return recap()
+  }
+
+  it('is quoted as unanswered', async () => {
+    expect(await given(say('a1', REPLY), queued('enqueue', STOP))).toContain(unanswered)
+  })
+
+  it('is quoted as unanswered when it was typed while that reply was written', async () => {
+    const text = await given(queued('enqueue', STOP), say('a1', REPLY))
+    expect(text).toContain(unanswered)
+    expect(text).toContain('staging_users')
+  })
+
+  it('is enough to make a session worth telling', async () => {
+    await dead(DEAD, { rows: [say('a1', REPLY), queued('enqueue', STOP)] })
+    expect(await recap()).toContain(STOP)
+  })
+
+  it('is left out when it was taken back', async () => {
+    const text = await given(say('a1', REPLY), queued('enqueue', STOP), queued('popAll', STOP))
+    expect(text).toContain(TASK)
+    expect(text).not.toContain(STOP)
+  })
+
+  it.each([
+    ['inside the turn', [queued('remove', STOP), absorbed(STOP)]],
+    ['as the next turn', [queued('dequeue'), prompt(STOP)]]
+  ])('is told once, as answered, when it was delivered %s', async (_how, delivery) => {
+    const text = await given(queued('enqueue', STOP), ...delivery, say('a1', REPLY))
+    expect(text.split(STOP)).toHaveLength(2)
+    expect(text).not.toContain('not answered')
+  })
+
+  it('is quoted once each when typed twice and delivered once', async () => {
+    const rows = [queued('enqueue', STOP), queued('enqueue', STOP), queued('remove', STOP)]
+    const text = await given(say('a1', REPLY), ...rows, absorbed(STOP))
+    expect(text.split(STOP)).toHaveLength(3)
+  })
+
+  it.each([
+    ['a task notification', '<task-notification>QUEUED-BY-A-MACHINE</task-notification>'],
+    ['a turn Harnu typed', '[harnu-walk] QUEUED-BY-A-MACHINE']
+  ])('%s is not yours', async (_what, content) => {
+    const text = await given(say('a1', REPLY), queued('enqueue', content))
+    expect(text).toContain(TASK)
+    expect(text).not.toContain('QUEUED-BY-A-MACHINE')
+  })
+})
