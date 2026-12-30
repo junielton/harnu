@@ -220,7 +220,8 @@ describe('code gone', () => {
       `${repo}/lib/deep/name.ts`, // absolute
       '../outside/lib.ts',
       'ROOT.md', // no slash
-      'lib/*' // a glob
+      'lib/*', // a glob
+      'lib' // a deleted folder written with no slash
     ]
     const dir = await newMemory(
       repo,
@@ -231,10 +232,20 @@ describe('code gone', () => {
     // The same history does flag what is gone, so the rule ran.
     await newMemory(repo, [
       { id: id(99), title: 'Gone', meta: { watches: ['./lib/deep/name.ts'] } },
-      { id: id(98), title: 'Gone too', meta: { watches: ['lib'] } },
+      { id: id(98), title: 'Gone too', meta: { watches: ['lib/'] } },
       { id: id(97), title: 'Folder of one', meta: { watches: ['lib/deep/'] } }
     ])
-    expect(flagged(await memoryChecks(dir, repo, NOW))).toEqual([id(98), id(99)].sort())
+    expect(flagged(await memoryChecks(dir, repo, NOW))).toEqual([97, 98, 99].map(id))
+  })
+
+  it('one path written two ways is one flag', async () => {
+    const repo = await newRepo(['src/a.ts'])
+    g(repo, 'rm', '-q', 'src/a.ts')
+    commit(repo)
+    const watches = ['src/a.ts', './src/a.ts', 'src/a.ts']
+    const dir = await newMemory(repo, [{ id: id(1), title: 'A', meta: { watches } }])
+
+    expect(await memoryChecks(dir, repo, NOW)).toHaveLength(1)
   })
 
   it('a rename is followed to where the file is now', async () => {
@@ -514,6 +525,134 @@ describe('expired', () => {
     )
     // A day later the answer changes with nothing written.
     expect(flagged(await memoryChecks(dir, repo, NOW + 86_400_000))).toContain(id(2))
+  })
+})
+
+// ---- Near misses, rule by rule -----------------------------------------------
+
+describe('near misses', () => {
+  const SPEC = 'docs/specs/2027-01-01-gates/spec.md'
+
+  it('stays quiet for an end date that has not passed, or is not one', async () => {
+    const repo = await newRepo()
+    const raw = (n: number, rest: string, title = `Raw ${n}`): Entry => ({
+      id: id(n),
+      title,
+      line: `> entry: ${id(n)} · ${rest}`
+    })
+    const dir = await newMemory(repo, [
+      { id: id(1), title: 'Ends today', meta: { expires: '2027-03-15' } },
+      { id: id(2), title: 'Ends tomorrow', meta: { expires: '2027-03-16' } },
+      { id: id(3), title: 'Ended, replaced', meta: { expires: '2027-01-01', supersededBy: id(4) } },
+      { id: id(4), title: 'The successor', meta: {} },
+      raw(5, 'expires=2027-13-40 · expires=2027-04-01'),
+      raw(6, 'watches=docs/a,expires=soon'),
+      raw(7, 'expires = 2027-04-01'),
+      raw(8, 'valid_from=2027-01-10', 'The key expires: soon, it says'),
+      raw(9, 'superseded_by=e-00000004 · expires=never')
+    ])
+    for (const [i, line] of ['expires:', 'expires: null', 'expires: ~', "expires: ''"].entries()) {
+      await typedPage(dir, `rule-blank-${i}`, { id: id(20 + i), title: `Blank ${i}` }, [line])
+    }
+    await typedPage(dir, 'rule-comment', { id: id(30), title: 'Comment' }, [
+      'expires: 2027-04-01 # end of the quarter'
+    ])
+    await typedPage(dir, 'rule-gone', {
+      id: id(31),
+      title: 'Retracted and ended',
+      expires: '2027-01-01',
+      retracted: '2027-02-01'
+    })
+    await write(
+      dir,
+      'pages/rule-body.md',
+      renderTypedPage(
+        {
+          id: id(32),
+          kind: 'rule',
+          title: 'Body',
+          valid_from: '2027-01-10',
+          author: 'agent',
+          evidence: ['[[decisions]]']
+        },
+        'expires: whenever\n'
+      )
+    )
+
+    expect(await memoryChecks(dir, repo, NOW)).toEqual([])
+  })
+
+  it('stays quiet for a contradiction of something that no longer stands', async () => {
+    const repo = await newRepo()
+    const dir = await newMemory(repo, [
+      { id: id(1), title: 'Replaced', meta: { supersededBy: id(2) } },
+      { id: id(2), title: 'Its successor', meta: {} },
+      { id: id(3), title: 'Against a replaced one', meta: { contradicts: id(1) } },
+      { id: id(4), title: 'Ended', meta: { expires: '2027-01-01' } },
+      { id: id(5), title: 'Against an ended one', meta: { contradicts: id(4) } },
+      { id: id(6), title: 'Against an unknown one', meta: { contradicts: id(999) } },
+      { id: id(7), title: 'Against itself', meta: { contradicts: id(7) } },
+      { id: id(8), title: 'Replaced objector', meta: { contradicts: id(2), supersededBy: id(9) } },
+      { id: id(9), title: 'Objector after', meta: {} },
+      { id: id(10), title: 'Ended objector', meta: { contradicts: id(2), expires: '2027-01-01' } },
+      { id: id(11), title: 'Against a retracted page', meta: { contradicts: id(20) } },
+      { id: id(12), title: `It contradicts ${id(2)}, the text says`, meta: {} },
+      { id: id(13), title: 'Against a bad id', line: `> entry: ${id(13)} · contradicts=${id(2)}0` }
+    ])
+    await typedPage(dir, 'rule-back', { id: id(20), title: 'Withdrawn', retracted: '2027-02-01' })
+    await typedPage(dir, 'rule-objects', {
+      id: id(21),
+      title: 'Withdrawn objector',
+      contradicts: id(2),
+      retracted: '2027-02-01'
+    })
+
+    expect(of(await memoryChecks(dir, repo, NOW), 'clash')).toEqual([])
+  })
+
+  it('stays quiet for decision numbers that are not the same decision', async () => {
+    const repo = await newRepo()
+    const titles = [
+      'D-1 · amber',
+      'D-2 · teal',
+      'D-3a · pear',
+      'D-4-bis · plum',
+      'AD-5 · kiwi',
+      'D-S-6 · figs',
+      'Follow-up to “D-7 · dates” here',
+      'D7 · lime',
+      'd-8 · date'
+    ]
+    const also = [
+      'D-10 · mango',
+      'D-20 · guava',
+      'D-3 · quince',
+      'D-4 · melon',
+      'D-5 · grape',
+      'D-6 · olive',
+      'D-7 · dates',
+      'D-7 · sloe',
+      'D-8 · yuzu'
+    ]
+    const dir = await newMemory(repo, [
+      ...titles.map((title, i) => ({
+        id: id(i + 1),
+        title,
+        meta: { watches: [`docs/specs/s${i}/spec.md`] }
+      })),
+      ...also.map((title, i) => ({
+        id: id(i + 40),
+        title,
+        meta: { watches: [`docs/specs/s${i}/spec.md`] }
+      })),
+      // The same number, one side ended or replaced.
+      { id: id(60), title: 'D-9 · north', meta: { watches: [SPEC], expires: '2027-01-01' } },
+      { id: id(61), title: 'D-9 · south', meta: { watches: [SPEC] } },
+      { id: id(62), title: 'D-11 · east', meta: { watches: [SPEC], supersededBy: id(63) } },
+      { id: id(63), title: 'D-11 · west', meta: { watches: [SPEC] } }
+    ])
+
+    expect(of(await memoryChecks(dir, repo, NOW), 'clash')).toEqual([])
   })
 })
 
