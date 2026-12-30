@@ -804,29 +804,29 @@
       "ready": "{count} sessão para importar, de {from}. | {count} sessões para importar, de {from} a {to}.",
       "local": "Nada é enviado agora. A consolidação, se ligada, pode enviar as recentes depois.",
       "gone": "{count} rodou em uma pasta que foi removida. | {count} rodaram em pastas que foram removidas.",
-      "beforeOn": "{count} rodou antes de os digests serem religados, mesmo que tenha sido com eles desligados. | {count} rodaram antes de os digests serem religados, inclusive as de quando estavam desligados.",
+      "beforeOn": "{count} rodou antes de os resumos serem religados, mesmo que tenha sido com eles desligados. | {count} rodaram antes de os resumos serem religados, inclusive as de quando estavam desligados.",
       "run": "Importar",
       "cancel": "Cancelar",
       "writing": "Gravando {done} de {total}…",
-      "writingStarted": "Gravando o digest de {total} sessão… | Gravando os digests de {total} sessões…",
+      "writingStarted": "Gravando o resumo de {total} sessão… | Gravando os resumos de {total} sessões…",
       "stop": "Parar",
-      "written": "{count} digest gravado. | {count} digests gravados.",
+      "written": "{count} resumo gravado. | {count} resumos gravados.",
       "failed": "{count} falhou. | {count} falharam.",
       "leftOut": "Ficaram de fora: {list}.",
       "skip": {
-        "has-digest": "{count} já com digest",
+        "has-digest": "{count} já com resumo",
         "running": "{count} rodando ou ativa nos últimos 5 minutos | {count} rodando ou ativas nos últimos 5 minutos",
         "unchecked": "{count} que o git não conseguiu verificar",
         "too-short": "{count} curta demais | {count} curtas demais",
-        "off": "{count} com digests desligados",
+        "off": "{count} com resumos desligados",
         "busy": "{count} sendo registrada | {count} sendo registradas"
       },
       "stopped": {
         "operator": "Parado. O que foi gravado fica.",
-        "off": "Parado: os digests de sessão foram desligados."
+        "off": "Parado: os resumos de sessão foram desligados."
       },
       "nothing": "Nada para importar.",
-      "off": "Os digests de sessão estão desligados nesta pasta.",
+      "off": "Os resumos de sessão estão desligados nesta pasta.",
       "turnOn": "Ligar",
       "error": {
         "unsafe-root": "Esta pasta não guarda memória de projeto.",
