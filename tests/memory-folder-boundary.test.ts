@@ -787,6 +787,31 @@ describe('while the copy of an older data folder is held back', () => {
   )
 
   it.skipIf(posixOnly)(
+    'with something else already in the new data folder: still closed, and copied once it is gone',
+    async () => {
+      const p = await older('held-out')
+      await put(path.join(p.memory, 'hot.md'), 'OLD-HOT\n')
+      await put(path.join(p.away, 'page.md'), OUTSIDE)
+      await linkPage(p, 'pages/rule-x.md', path.join(p.away, 'page.md'))
+      git(p.repo, 'add', '-f', '.capy/memory/pages/rule-x.md')
+      expect(await call('memory_read', p)).toContain('MEMORY_LINK_TRACKED')
+
+      await put(path.join(p.repo, '.harnu', 'out', 'report.md'), 'A report.\n')
+      const answer = await call('memory_read', p)
+      expect(answer).toContain('MEMORY_LINK_TRACKED')
+      expect(answer).not.toContain('No project memory')
+
+      git(p.repo, 'rm', '-q', '--cached', '.capy/memory/pages/rule-x.md')
+      await fs.rm(path.join(p.memory, 'pages', 'rule-x.md'))
+
+      expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
+      expect(await fs.readFile(path.join(p.repo, '.harnu', 'out', 'report.md'), 'utf8')).toBe(
+        'A report.\n'
+      )
+    }
+  )
+
+  it.skipIf(posixOnly)(
     'because git gave no answer: could not check, never empty, and copied at the next call',
     async () => {
       const p = await older('slow')
