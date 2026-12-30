@@ -170,6 +170,24 @@ for (const [name, [cwd]] of Object.entries(cases)) {
   const r = await start(cwd)
   check(`trusting the folder it names is enough: ${name}`, started(r), r)
 }
+// Where git keeps the repository in a folder not named .git, Codex trusts each worktree by itself.
+// An ordinary repository needs one answer.
+facts.secondWorktree = {}
+for (const [name, of, own, ...more] of [
+  ['an ordinary repository', unknown, false],
+  ['a bare repository not named .git', d.at('store.bare'), true, '--orphan', '-b', 'h2'],
+  ['a repository with --separate-git-dir', sep, true],
+  ['a submodule', module, true]
+]) {
+  const cwd = await worktree(of, d.at('elsewhere', `second-${of.split('/').at(-1)}`), ...more)
+  const r = await start(cwd)
+  facts.secondWorktree[name] = own ? 'asked about again' : 'starts'
+  check(
+    `a second worktree of ${name}: ${own ? 'named itself' : 'starts'}`,
+    own ? refused(r, RUN, cwd) : started(r),
+    r
+  )
+}
 const homes = (await exists(ran))
   ? [...new Set((await fs.readFile(ran, 'utf8')).trim().split('\n'))]
   : []

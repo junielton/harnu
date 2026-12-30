@@ -159,14 +159,14 @@ Like every check here, each ran in a scratch home with the mock model.
   line, and its own, and sends nothing of its own when it cannot tell (`adapter.mjs`: on a start, a resume and a fork).
 - **L6 also found that Codex trusts a folder without asking.** A `thread/start` whose sandbox may write, from the
   request or from the config, saves an unknown folder as `trusted` in `config.toml`, and that project's config counts at
-  once. Plain `codex` asks "Trust this folder?" first. A read-only start saves nothing. The operator decides what Harnu
-  does about it.
+  once. Plain `codex` asks "Trust this folder?" first. A read-only start saves nothing. The operator decided that Harnu
+  must not cause it: see T1.
 - **L7, one writer for each conversation.** While a plain terminal has a conversation open, `thread/resume` elsewhere
   fails with `thread <id> already has an active writer`. The daemon that a plain `codex` starts keeps it for about a
   minute after the terminal quit (61 s here, 62 s in a second session's run). `thread/fork` works meanwhile.
 - A thread opened with `/new` in the terminal gets neither the instructions nor the MCP server, since Codex starts it
   and not Harnu. It gets the MCP server when its row is opened again.
-- An MCP tool without `readOnlyHint` makes Codex's terminal ask before each call.
+- An MCP tool without `readOnlyHint` makes Codex's terminal ask before each call, under a policy that asks (next section).
 - **L5 decided how Harnu gives Codex its MCP server.** The operator chose to hide the token from the commands and to
   give each session one of its own that ends with it. The checks below are of that.
 - **L6 leaves out one read.** Once in about 90 runs, the first turn of the very start that trusted the folder still had
@@ -193,7 +193,46 @@ with a server played by the check. **All pass.** The real server's side is in `t
   switched-off one, makes `thread/start` fail. So Harnu reads `config/read` first and leaves its own out.
 - **The question before a tool** is `mcpServer/elicitation/request`, which Harnu does not answer. It is no row with
   buttons in the Inbox; the session's state says that it waits. None of Harnu's verbs has a `readOnlyHint`, so
-  Codex asks before each of them.
+  Codex asks before each of them, where its policy asks at all. A second session measured which do:
+
+| The thread runs with                                                    | A call to one of Harnu's verbs                                 |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Harnu's Ask or Read only; own `on-request` or `on-failure`, any sandbox | asks                                                           |
+| own granular policy with `mcp_elicitations = false`                     | asks                                                           |
+| **Harnu's Bypass; own `never` with `danger-full-access`**               | **runs with no question**                                      |
+| own `never` with `read-only` or `workspace-write`                       | never runs ("requires approval, but approval policy is never") |
+
+- **More places where the token can be read,** from the same run: a command in a `/side` or `/btw` chat; a command outside
+  the sandbox, with `ps eww` on Codex's server (on Linux `/proc/<pid>/environ` should give the same; not tested); a hook of
+  the operator's config that they trusted. Not: a plain or login-shell command, `!`, `/compact`, `/plan`, `/init`, `/review`,
+  `/rename`, or an MCP server of the operator's own.
+- **Harnu's main token is in no Codex process,** but `harnu.mcp.json` in Harnu's data folder has it, and a command can read that
+  file in the Ask sandbox too, as with every client. Without a network it cannot use it there.
+
+## T1: whether a folder is trusted, and what a start leaves behind
+
+Added on 2026-12-30. `SCENARIOS=trust.mjs ./run.sh`, results in `2026-12-30-trust.json`: Harnu's own adapter in a home that
+trusts nothing. **79 of 79 pass.** The proof is the operator's `config.toml`: no start added an entry, and trusting exactly the
+folder a message names was enough for the next start.
+
+- **What Harnu does.** Before a new thread that could write it starts a second Codex, in a home of its own whose config holds
+  only the operator's list of projects, and asks it there. `thread/start` with no wishes answers `workspaceWrite` and
+  `on-request` in a trusted folder, `workspaceWrite` and `untrusted` in one marked untrusted, and `readOnly` in an unknown one.
+  No document says so. Harnu therefore asks about a folder nobody trusts first, and starts nothing that writes when an answer is
+  not one of these.
+- **Which folder has to be trusted is Codex's answer too:** the repository for a worktree, wherever it is, and the folder itself
+  without git. **One answer does not cover every worktree** where git keeps the repository in a folder not named `.git`: a bare
+  repository such as `store.bare`, one made with `--separate-git-dir`, a submodule. There Codex names the worktree itself, and a
+  second worktree needs an answer of its own. Checked: worktrees inside and outside the repository, detached, through a link, with settings of
+  their own, of a bare repository, of one with `--separate-git-dir` and of a submodule; no git, with and without a `.codex`; the
+  home folder.
+- **A folder without git and without a `.codex` is never saved,** so it starts at once. A read-only start, a resume and a fork save nothing.
+- **What the second Codex needs besides the list.** With an empty config it fetched plugins, read the login shell's
+  profile and opened a connection to its model. Five settings turn that off: with them no request left the machine,
+  without them it asked `api.github.com`, `api.openai.com`, `chatgpt.com` and `github.com`.
+- **Cost,** ten starts each: 210 to 279 ms with the check, 79 to 135 ms without, 133 ms more at the median.
+- **What is left:** the few milliseconds between the answer and the start. A computer whose `/etc/codex` settings set a sandbox
+  gives other answers; there Harnu starts no session that writes, and says so.
 
 ## Ten cold launches
 
