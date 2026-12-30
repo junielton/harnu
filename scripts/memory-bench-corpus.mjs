@@ -24,6 +24,8 @@ import { slugOfPath } from './memory-bench-core.mjs'
 const DAY_MS = 86_400_000
 const MAX_PHRASINGS = 5
 const MIN_TOKEN_CHARS = 4
+const MIN_SECRET_CHARS = 8
+const MAX_DAYS_AGO = 3650
 const PLACEHOLDER = /\{\{secret:([^}]*)\}\}/g
 const STOPWORDS_FILE = '../tests/fixtures/memory-bench/parity/stopwords.txt'
 
@@ -32,12 +34,13 @@ const STOPWORDS_FILE = '../tests/fixtures/memory-bench/parity/stopwords.txt'
 const isString = (v) => typeof v === 'string'
 const isText = (v) => isString(v) && v.trim() !== ''
 const isId = (v) => isString(v) && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)
-const isDays = (v) => Number.isInteger(v) && v >= 0
+const isDays = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_DAYS_AGO
+const partsOf = (file) => file.split(/[\\/]/)
 /** A file inside a repository: relative, with no `..` and nothing of git's own. */
 const isRepoPath = (v) =>
   isString(v) &&
   !path.isAbsolute(v) &&
-  v.split(/[\\/]/).every((part) => !['', '.', '..', '.git'].includes(part.toLowerCase()))
+  partsOf(v).every((part) => !['', '.', '..', '.git'].includes(part.toLowerCase()))
 const oneOf =
   (...values) =>
   (v) =>
@@ -103,16 +106,21 @@ const FILES = {
   phrasings: { required: { question: isId, also: listOf(isText) }, optional: {} }
 }
 const OVERLAY_FILES = ['questions', 'phrasings']
+const README = 'README.md'
+/** A set may keep an overlay of its own here; it is loaded by itself. */
+const OVERLAY_DIR = 'overlay'
 
 function shapeProblems(value, { required, optional }) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return ['not an object']
   const out = []
   for (const key of Object.keys(value)) {
-    if (!(key in required) && !(key in optional)) out.push(`unknown field "${key}"`)
+    if (!Object.hasOwn(required, key) && !Object.hasOwn(optional, key)) {
+      out.push(`unknown field "${key}"`)
+    }
   }
   for (const [key, test] of Object.entries({ ...required, ...optional })) {
-    if (!(key in value)) {
-      if (key in required) out.push(`missing field "${key}"`)
+    if (!Object.hasOwn(value, key)) {
+      if (Object.hasOwn(required, key)) out.push(`missing field "${key}"`)
     } else if (!test(value[key])) out.push(`bad value of "${key}"`)
   }
   return out
@@ -139,34 +147,54 @@ function loadFindSecret() {
   return secretLint
 }
 
-/** The lines of the set files in `dir`; problems of file and shape are added to `problems`. */
-function readFolder(dir, names, findSecret, problems) {
+/** The number of the first line of `text` that completes a match of the lint. */
+function secretLine(text, findSecret) {
+  const lines = text.split('\n')
+  const own = lines.findIndex((line) => findSecret(line))
+  if (own >= 0) return own + 1
+  return lines.findIndex((_, i) => findSecret(lines.slice(0, i + 1).join('\n'))) + 1
+}
+
+/**
+ * The lines of the set files in `dir`, each one's `file:line` kept in `at`; problems of file and
+ * shape are added to `problems`. Nothing in the folder is passed over: what is not read is refused.
+ */
+function readFolder(dir, names, findSecret, problems, at) {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`${dir}: no such folder`)
   const set = Object.fromEntries(Object.keys(FILES).map((name) => [name, []]))
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isFile()) continue
     const file = path.join(dir, entry.name)
-    const text = readFileSync(file, 'utf8')
-    const secret = findSecret(text)
-    if (secret) problems.push(`${file}: holds text shaped like a secret (${secret})`)
-    if (!entry.name.endsWith('.jsonl')) continue
-    const name = entry.name.slice(0, -'.jsonl'.length)
-    if (!names.includes(name)) {
-      problems.push(`${file}: not a file of this folder (${names.join(', ')})`)
+    // Only a set, which holds pages, has a place for its overlay.
+    if (entry.name === OVERLAY_DIR && entry.isDirectory() && names.includes('pages')) continue
+    const name = names.find((n) => entry.name === `${n}.jsonl`)
+    if (!entry.isFile() || (!name && entry.name !== README)) {
+      const known = [...names.map((n) => `${n}.jsonl`), README].join(', ')
+      problems.push(`${file}: not a file of this folder (regular files only: ${known})`)
       continue
     }
+    const text = readFileSync(file, 'utf8')
+    const secret = findSecret(text)
+    if (secret) {
+      const line = secretLine(text, findSecret)
+      problems.push(`${file}:${line}: holds text shaped like a secret (${secret})`)
+    }
+    if (!name) continue
     text.split(/\r?\n/).forEach((line, i) => {
       if (line.trim() === '') return
+      const where = `${file}:${i + 1}`
       let value
       try {
         value = JSON.parse(line)
       } catch {
-        problems.push(`${file}:${i + 1}: not JSON`)
+        problems.push(`${where}: not JSON`)
         return
       }
       const found = shapeProblems(value, FILES[name])
-      if (found.length === 0) set[name].push(value)
-      else problems.push(...found.map((p) => `${file}:${i + 1}: ${p}`))
+      if (found.length > 0) problems.push(...found.map((p) => `${where}: ${p}`))
+      else {
+        set[name].push(value)
+        at.set(value, where)
+      }
     })
   }
   return set
@@ -204,81 +232,148 @@ function textOf(item) {
 
 // ---- the rules --------------------------------------------------------------------------------
 
-/** `value` with every `{{secret:<id>}}` written out. */
-function expand(value, secrets, problems) {
+/** `value` with every `{{secret:<id>}}` written out; `use` is told each id it names. */
+function expand(value, secrets, use) {
   if (isString(value)) {
     return value.replace(PLACEHOLDER, (whole, id) => {
-      const secret = secrets.get(id)
-      if (!secret) problems.push(`unknown secret "${id}"`)
-      return secret ? secret.parts.join('') : whole
+      use(id)
+      return secrets.get(id)?.parts.join('') ?? whole
     })
   }
-  if (Array.isArray(value)) return value.map((v) => expand(v, secrets, problems))
+  if (Array.isArray(value)) return value.map((v) => expand(v, secrets, use))
   if (value === null || typeof value !== 'object') return value
-  return Object.fromEntries(
-    Object.entries(value).map(([k, v]) => [k, expand(v, secrets, problems)])
-  )
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expand(v, secrets, use)]))
+}
+
+/** The sessions with their secrets written out, and the rules on events and secrets. */
+function checkSessions(set, problems, at) {
+  const secrets = new Map(set.secrets.map((s) => [s.id, s]))
+  const inEvents = new Set()
+  const sessions = set.sessions.map((session) => {
+    const where = at.get(session)
+    const use = (id) => {
+      if (!secrets.has(id)) problems.push(`${where}: unknown secret "${id}"`)
+    }
+    session.events.forEach((event, i) => {
+      for (const key of ['name', 'output']) {
+        if (event.type !== 'tool' && Object.hasOwn(event, key)) {
+          problems.push(`${where}: event ${i + 1}: "${key}" belongs to a tool event only`)
+        }
+      }
+    })
+    const events = expand(session.events, secrets, (id) => {
+      inEvents.add(id)
+      use(id)
+    })
+    const written = { ...session, events }
+    if (session.commits) written.commits = expand(session.commits, secrets, use)
+    at.set(written, where)
+    return written
+  })
+  for (const secret of set.secrets) {
+    const where = at.get(secret)
+    if ([...secret.parts.at(-1)].length < MIN_SECRET_CHARS) {
+      problems.push(`${where}: ${secret.id}: the last part has at least 8 characters`)
+    }
+    // A secret no tool ever hears would count as masked.
+    if (!inEvents.has(secret.id)) problems.push(`${where}: ${secret.id}: no event uses it`)
+  }
+  return sessions
+}
+
+/** Two commit paths cannot both exist when one of them is a folder of the other. */
+function checkCommitPaths(sessions, problems, at) {
+  const files = new Map()
+  const folders = new Map()
+  for (const session of sessions) {
+    const where = at.get(session)
+    for (const { path: file } of session.commits ?? []) {
+      const parts = partsOf(file)
+      const own = parts.join('/')
+      const above = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
+      const clash = folders.get(own) ?? above.map((dir) => files.get(dir)).find(Boolean)
+      if (clash) {
+        problems.push(`${where}: commit path "${file}" and that of ${clash} cannot both exist`)
+      }
+      files.set(own, where)
+      for (const dir of above) folders.set(dir, where)
+    }
+  }
+}
+
+/** The rules of one page against itself and the other pages. */
+function checkPages(pages, problems, at) {
+  const ids = new Set(pages.map((p) => p.id))
+  for (const page of pages) {
+    const say = (what) => problems.push(`${at.get(page)}: ${page.id}: ${what}`)
+    for (const key of ['supersedes', 'contradicts']) {
+      if (page[key] === page.id) say(`${key} names itself`)
+      else if (page[key] && !ids.has(page[key])) say(`${key} names no page: "${page[key]}"`)
+    }
+    if (page.expiresDaysAgo > page.daysAgo) say('expiresDaysAgo is before it was written')
+  }
 }
 
 /** The rules across lines; returns the set with its secrets written out. */
-function checkSet(set, problems) {
-  const ids = new Set()
+function checkSet(set, problems, at) {
+  const ids = new Map()
   for (const line of [...set.pages, ...set.sessions, ...set.questions, ...set.secrets]) {
-    if (ids.has(line.id)) problems.push(`duplicate id "${line.id}"`)
-    ids.add(line.id)
+    const first = ids.get(line.id)
+    if (first) problems.push(`${at.get(line)}: duplicate id "${line.id}" (first at ${first})`)
+    else ids.set(line.id, at.get(line))
   }
   for (const line of [...set.pages, ...set.questions, ...set.phrasings]) {
     if (JSON.stringify(line).match(PLACEHOLDER)) {
-      problems.push(`${line.id ?? line.question}: a secret is written into sessions only`)
+      problems.push(`${at.get(line)}: a secret is written into sessions only`)
     }
   }
-  const secrets = new Map(set.secrets.map((s) => [s.id, s]))
-  const sessions = expand(set.sessions, secrets, problems)
-
-  const pageIds = new Set(set.pages.map((p) => p.id))
-  for (const page of set.pages) {
-    for (const key of ['supersedes', 'contradicts']) {
-      if (page[key] && !pageIds.has(page[key])) {
-        problems.push(`${page.id}: ${key} names no page: "${page[key]}"`)
-      }
-    }
-  }
+  const sessions = checkSessions(set, problems, at)
+  checkCommitPaths(sessions, problems, at)
+  checkPages(set.pages, problems, at)
 
   const items = new Map([...set.pages, ...sessions].map((item) => [item.id, item]))
   const texts = new Map([...items].map(([id, item]) => [id, textOf(item)]))
   const stop = readStopWords()
   for (const q of set.questions) {
+    const where = `${at.get(q)}: ${q.id}`
     const gold = items.get(q.gold)
     if (!gold) {
-      problems.push(`${q.id}: unknown gold "${q.gold}"`)
+      problems.push(`${where}: unknown gold "${q.gold}"`)
       continue
     }
     if (q.ask === 'boot' && !gold.events) {
-      problems.push(`${q.id}: the gold of a boot question is a session`)
+      problems.push(`${where}: the gold of a boot question is a session`)
+    }
+    if (q.expect === 'absent' && !gold.events && gold.expiresDaysAgo === undefined) {
+      problems.push(`${where}: expects absent, but its page has no expiresDaysAgo`)
     }
     for (const token of q.answer) {
-      const say = (what) => problems.push(`${q.id}: answer "${token}" ${what}`)
+      const say = (what) => problems.push(`${where}: answer "${token}" ${what}`)
       if ([...token.trim()].length < MIN_TOKEN_CHARS) say('is shorter than 4 characters')
       if (!holds(texts.get(q.gold), token)) say('is not in its gold')
       for (const [id, text] of texts) {
-        if (id !== q.gold && holds(`${id}\n${text}`, token)) say(`is also in ${id}`)
+        if (id !== q.gold && holds(`${id}\n${text}`, token)) {
+          say(`is also in ${id} (${at.get(items.get(id))})`)
+        }
       }
       if (holds(q.text, token)) say('is in its own question')
     }
     if (q.form !== 'reworded') continue
     const inGold = stems(texts.get(q.gold), stop)
     for (const [stem, word] of stems(q.text, stop)) {
-      if (inGold.has(stem)) problems.push(`${q.id}: shares a word with its gold: "${word}"`)
+      if (inGold.has(stem)) problems.push(`${where}: shares a word with its gold: "${word}"`)
     }
   }
 
   const searches = new Set(set.questions.filter((q) => q.ask === 'search').map((q) => q.id))
   const phrased = new Set()
-  for (const { question, also } of set.phrasings) {
-    if (!searches.has(question)) problems.push(`phrasing of an unknown question "${question}"`)
-    if (phrased.has(question)) problems.push(`duplicate id: a second phrasing of "${question}"`)
+  for (const line of set.phrasings) {
+    const { question, also } = line
+    const say = (what) => problems.push(`${at.get(line)}: ${what}`)
+    if (!searches.has(question)) say(`phrasing of an unknown question "${question}"`)
+    if (phrased.has(question)) say(`duplicate id: a second phrasing of "${question}"`)
     phrased.add(question)
-    if (also.length > MAX_PHRASINGS) problems.push(`${question}: at most 5 phrasings`)
+    if (also.length > MAX_PHRASINGS) say(`${question}: at most 5 phrasings`)
   }
 
   return {
@@ -295,16 +390,21 @@ function checkSet(set, problems) {
 export async function loadSet(dir, { overlay } = {}) {
   const findSecret = await loadFindSecret()
   const problems = []
-  let set = readFolder(dir, Object.keys(FILES), findSecret, problems)
+  const at = new Map()
+  let set = readFolder(dir, Object.keys(FILES), findSecret, problems, at)
   if (overlay) {
-    const over = readFolder(overlay, OVERLAY_FILES, findSecret, problems)
+    const over = readFolder(overlay, OVERLAY_FILES, findSecret, problems, at)
     const replaced = new Set(set.questions.filter((q) => q.form === 'reworded').map((q) => q.id))
     const added = new Set(over.questions.map((q) => q.id))
     for (const q of over.questions) {
-      if (q.form !== 'reworded') problems.push(`${q.id}: an overlay holds reworded questions only`)
+      if (q.form !== 'reworded') {
+        problems.push(`${at.get(q)}: ${q.id}: an overlay holds reworded questions only`)
+      }
     }
-    for (const { question } of over.phrasings) {
-      if (!added.has(question)) problems.push(`phrasing of an unknown question "${question}"`)
+    for (const line of over.phrasings) {
+      if (!added.has(line.question)) {
+        problems.push(`${at.get(line)}: phrasing of an unknown question "${line.question}"`)
+      }
     }
     set = {
       ...set,
@@ -313,7 +413,7 @@ export async function loadSet(dir, { overlay } = {}) {
     }
   }
   // The rules across lines assume every line has its shape.
-  const checked = problems.length === 0 ? checkSet(set, problems) : set
+  const checked = problems.length === 0 ? checkSet(set, problems, at) : set
   if (problems.length > 0) throw new Error(`invalid set ${dir}:\n  ${problems.join('\n  ')}`)
   return checked
 }
@@ -351,7 +451,7 @@ function ancestors(dir) {
 }
 
 /**
- * `dir` made absolute, unless writing there could touch the account's real home: the home itself,
+ * `dir` made absolute with its links resolved, unless writing there could touch the account's real home: the home itself,
  * a folder that holds it, or one inside its `.claude` or `.harnu`. The home comes from the account
  * record, not `$HOME`, which the benchmark points into its work folder.
  */
@@ -369,7 +469,7 @@ function awayFromRealHome(dir) {
   for (const own of ['.claude', '.harnu'].map((n) => path.join(home, n))) {
     if (ancestors(real).some((a) => a === own || sameDir(a, own))) refuse()
   }
-  return abs
+  return real
 }
 
 /** Refuses a symbolic link anywhere from `root` down to `rel`. */
@@ -483,11 +583,14 @@ function makeGit(repo, home) {
  * Writes the sessions of a loaded set as transcripts under `<home>/.claude/projects/` and their
  * commits into the git repository `repo` (made here when absent). `home` stands for a `$HOME`;
  * both must be away from the real one. Times count back from `now`; `only` names the sessions to
- * write, each keeping the time the whole set gives it. Returns what was written, oldest first.
+ * write, each keeping the time the whole set gives it. Calls on the same folders go oldest first,
+ * each session once. Returns what was written, oldest first, with the paths resolved.
  */
 export function writeClaudeHome(set, { home, repo, now = Date.now(), only }) {
   const homeDir = awayFromRealHome(home)
   const repoDir = awayFromRealHome(repo)
+  const unknown = (only ?? []).filter((id) => !set.sessions.some((s) => s.id === id))
+  if (unknown.length > 0) throw new Error(`only: no session "${unknown.join('", "')}"`)
   const picked = timeline(set.sessions, now).filter((s) => !only || only.includes(s.session.id))
   const project = `.claude/projects/${slugOfPath(repoDir)}`
 
