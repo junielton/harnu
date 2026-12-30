@@ -24,6 +24,7 @@ import {
   type PromptSession
 } from '../src/main/mcp/prompt-index'
 import {
+  createCommandLog,
   excerptOutput,
   maskedCommand,
   withholdsOutput,
@@ -225,7 +226,8 @@ const placed = (secret: string, position: number, chars: number): string => {
 describe('one masked line per Bash call', () => {
   it('records a masked excerpt under the cap', async () => {
     const s = await session(repo, [
-      ...ran('toolu_main', `export ${assignment} && npm test`, `walrus ${TOKEN}`, 1),
+      ...ran('toolu_main', 'npm test', `walrus ${TOKEN}`, 1),
+      ...ran('toolu_set', `export ${assignment} && npm publish`, 'walrus published', 1),
       call('toolu_late', 'npm run slow', 2)
     ])
     await subagent(s, 'agent-a1', ran('toolu_sub', 'ls narwhal', 'narwhal', 3))
@@ -233,6 +235,7 @@ describe('one masked line per Bash call', () => {
     await index.refresh(repo)
     expect((await records()).map((r) => r.toolUseId)).toEqual([
       'toolu_main',
+      'toolu_set',
       'toolu_sub',
       'toolu_wf'
     ])
@@ -248,6 +251,7 @@ describe('one masked line per Bash call', () => {
     expect(all.map((r) => r.toolUseId)).toEqual([
       'toolu_late',
       'toolu_main',
+      'toolu_set',
       'toolu_sub',
       'toolu_wf'
     ])
@@ -257,6 +261,7 @@ describe('one masked line per Bash call', () => {
     expect(main).toMatchObject({ folder: repo, at: at(1), failed: false, cut: false })
     expect(main.command).toContain('npm test')
     expect(main.output).toContain('walrus')
+    expect(all.find((r) => r.toolUseId === 'toolu_set')!.output).toBe('')
     expect(partOf(TOKEN, await onDisk())).toBe(false)
     expect(partOf(PASSWORD, await onDisk())).toBe(false)
   })
@@ -486,6 +491,9 @@ const WITHHELD = [
   `find . -name '.en*' -exec cat {} +`,
   'gh auth token',
   `node -e 'console.log(process.env)'`,
+  `node -e 'console.log(process.env.HOME)'`,
+  `echo '$API_KEY'`,
+  'curl -s -H "Authorization: Bearer $TOKEN" https://api.example.test/x',
   `python3 -c "import os; print(dict(os.environ))"`,
   'gcloud auth print-access-token',
   'cat /proc/self/environ',
@@ -501,9 +509,7 @@ const KEPT = [
   'grep -rn "useEnv" src',
   'echo "$HOME"',
   'cd "$DIR" && npm test',
-  `echo '$API_KEY'`,
   'kubectl get pods',
-  `node -e 'console.log(process.env.HOME)'`,
   'grep -rn "process.env" src',
   'export FOO=1',
   'set -euo pipefail; npm run build',
@@ -513,7 +519,6 @@ const KEPT = [
   `sed -n '5,$p' src/index.ts`,
   `awk '{print $1}' list.txt`,
   'for f in a b; do echo "$f"; done',
-  'curl -s -H "Authorization: Bearer $TOKEN" https://api.example.test/x',
   'wc -l src/*.ts',
   `git commit -m "fix: it's done"`,
   `cat <<'EOF' > notes.md\nit's fine\nEOF`,
@@ -561,7 +566,7 @@ describe('output that comes from a secret source', () => {
     ]) {
       expect(withholdsOutput(c), c).toBe(true)
     }
-    expect(withholdsOutput('gh auth status')).toBe(false)
+    expect(withholdsOutput('gh repo view')).toBe(false)
   })
 
   it('withholds an output that shows the lines of a secret file, whatever the command', async () => {
@@ -682,5 +687,455 @@ describe('who gets no command, and what erases the log', () => {
     expect(await index.keptSessions(repo)).toBe(1)
     await index.forget(repo)
     expect((await records()).map((r) => r.toolUseId)).toEqual(['toolu_b'])
+  })
+})
+
+// ---- Leave it out when in doubt -------------------------------------------------
+
+const all = (commands: readonly string[]): string[] => commands.filter((c) => !withholdsOutput(c))
+const none = (commands: readonly string[]): string[] => commands.filter((c) => withholdsOutput(c))
+
+/** `inner`, handed to a shell `depth` times over. */
+function nested(inner: string, depth: number): string {
+  let command = inner
+  for (let i = 0; i < depth; i++) command = `bash -c ${JSON.stringify(command)}`
+  return command
+}
+
+describe('the string a command hands to another is read too', () => {
+  it('judges it as a command of its own', () => {
+    expect(
+      all([
+        `bash -c 'cat $KEYFILE'`,
+        `zsh -lc 'cat "$F"'`,
+        `eval 'cat $F'`,
+        `sh -c 'cat *'`,
+        `bash -c "cat $(ls -a | head -1)"`,
+        `docker exec web sh -c 'cat $KEYFILE'`,
+        `podman exec db bash -c 'printenv'`,
+        `kubectl exec deploy/web -- sh -c 'cat $F'`,
+        `ssh deploy@host.test 'cat $KEYFILE'`,
+        `ssh -p 2222 -i ~/k host.test "cat \\$HOME/conf/s*"`,
+        `sudo bash -c 'cat $F'`,
+        `env A=1 sh -c 'cat $F'`,
+        `watch -n 5 'cat $F'`,
+        `time nohup bash -c 'cat $F'`,
+        `ls | xargs -I{} sh -c 'cat {}'`,
+        `bash -c 'cd deploy && cat $(ls | head -1)'`,
+        nested('cat $F', 4),
+        nested('ls', 5),
+        `bash -c 'cat "unterminated'`
+      ])
+    ).toEqual([])
+    expect(
+      none([`bash -c 'npm run build'`, nested('ls src', 4), `ssh host.test 'uptime'`])
+    ).toEqual([])
+  })
+})
+
+describe('an environment read in inline code', () => {
+  it('leaves the output out, one variable or all', () => {
+    expect(
+      all([
+        `ruby -e 'puts ENV.to_h'`,
+        `ruby -e 'puts ENV["HOME"]'`,
+        `php -r 'var_dump(getenv());'`,
+        `php -r 'print_r($_ENV);'`,
+        `php -r 'print_r($_SERVER);'`,
+        `perl -e 'print %ENV'`,
+        `deno eval 'console.log(Deno.env.toObject())'`,
+        `bun -e 'console.log(Bun.env)'`,
+        `node -p 'process.env.HOME'`,
+        `python3 -c 'import os;[print(k) for k in os.environ.items()]'`,
+        `python3.12 -c 'import os; print(os.getenv("HOME"))'`,
+        `docker exec -i web python3 <<'EOF'\nimport os\nprint(os.getenv('HOME'))\nEOF`,
+        `node - <<'EOF'\nconsole.log(process.env)\nEOF`
+      ])
+    ).toEqual([])
+    expect(none([`node -e 'console.log(1 + 1)'`, 'python3 manage.py migrate'])).toEqual([])
+  })
+})
+
+describe('a secret’s name in the command', () => {
+  it('leaves the output out', () => {
+    expect(
+      all([
+        'echo $DB_PW',
+        'echo $GH_PAT',
+        'echo $STRIPE_SK',
+        'echo $JWT_SIGNING',
+        'echo $DATABASE_DSN',
+        'echo $ROOT_PW',
+        'echo $SMTP_PASS',
+        'declare -p GH_PAT',
+        './scripts/mint-token.sh',
+        'bash scripts/print-password.sh',
+        'cat secrets/prod.txt',
+        'cat ~/.config/tool/token',
+        './cli get --name apiKey',
+        'ls app/private_key',
+        "mysql -e 'select user, authentication_string from mysql.user'",
+        'curl -s https://api.example.test/oauth/token',
+        'export DB_PASSWORD=x && npm publish'
+      ])
+    ).toEqual([])
+  })
+
+  it('but not in what a search looks for, a source file’s path or a test filter', () => {
+    expect(
+      none([
+        'grep -rn "token" src',
+        'rg -n password app',
+        'git grep -n "secret" -- src',
+        'grep -e auth -e token -r src',
+        "find . -name '*secret*'",
+        'cat src/auth/token.ts',
+        'sed -n 1,40p app/Http/Controllers/Auth/password-reset.php',
+        'cat docs/auth.md',
+        'npm test -- auth',
+        'npm run test:unit -- token',
+        'npx vitest run tests/auth token',
+        'pytest -k password',
+        'php artisan test --filter Token',
+        'go test -run Secret ./...',
+        'git log --author=someone -3',
+        'echo $PWD && ls authors'
+      ])
+    ).toEqual([])
+  })
+})
+
+describe('a secret file by its name', () => {
+  it('is one in the command', () => {
+    expect(
+      all(
+        [
+          '.secrets',
+          '.vault-token',
+          '.vault_pass',
+          'prod.tfvars',
+          '/etc/shadow',
+          '.htpasswd',
+          'api_token.txt',
+          '/run/secrets/db',
+          '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt',
+          'env.local',
+          'config/env.production',
+          'certs/server.key.bak',
+          'certs/server.pem.old',
+          'certs/server.key~',
+          'server.key.orig',
+          'server.key.2',
+          '.env.swp',
+          'id_rsa-1'
+        ].map((file) => `cat ${file}`)
+      )
+    ).toEqual([])
+    expect(none(['cat src/env.ts', 'cat env.d.ts', 'cat notes.old', 'cat src/token.ts'])).toEqual(
+      []
+    )
+  })
+
+  it('is one as the prefix of an output line', async () => {
+    const shown = [
+      'server.key:2:walrus',
+      'id_rsa:2:walrus',
+      'server.key-3-walrus',
+      'certs/server.pem.bak:1:walrus',
+      'prod.env:2:X=walrus',
+      'credentials:2:walrus',
+      'api_token.txt:1:walrus',
+      './.vault_pass:walrus',
+      'x\nprod.env\n2:X=walrus'
+    ]
+    await session(
+      repo,
+      shown.flatMap((out, i) => ran(`toolu_${String(i).padStart(2, '0')}`, 'grep -rn x d', out))
+    )
+    await session(repo, ran('toolu_99', 'grep -rn x src', 'src/token.ts:4: walrus\nname: walrus'))
+    await index.refresh(repo)
+    const kept = (await records()).filter((r) => r.output !== '')
+    expect(kept.map((r) => r.toolUseId)).toEqual(['toolu_99'])
+  })
+})
+
+describe('commands that print a configuration or a state', () => {
+  it('leaves their output out', () => {
+    expect(
+      all([
+        'terraform output',
+        'terraform -chdir=infra output -json',
+        'terraform show',
+        'tofu state pull',
+        'aws configure get region',
+        'aws --profile x configure list',
+        'gcloud secrets versions access latest --secret=db',
+        'az keyvault secret show --name db',
+        'bw get item db',
+        'op item get db',
+        'pass work/db',
+        'heroku config -a app',
+        'heroku config:get X',
+        'supabase status',
+        'redis-cli -h cache config get requirepass',
+        'php artisan config:show database',
+        'composer config --global --list',
+        'npm config ls -l',
+        'htpasswd -nb admin x',
+        'openssl rand -hex 20',
+        'openssl enc -d -aes-256-cbc -in a',
+        'openssl rsa -in a',
+        'docker inspect web',
+        'docker compose -f a.yml config',
+        'helm get values web',
+        'sops -d config/enc.yaml',
+        'ansible-vault view group_vars/all.yml',
+        'gpg -d file.gpg',
+        'git config -l',
+        'git -C app config --list',
+        'curl -sv https://api.example.test',
+        'curl --verbose https://api.example.test'
+      ])
+    ).toEqual([])
+    expect(
+      none([
+        'terraform plan',
+        'docker compose up -d',
+        'git config user.name',
+        'curl -s https://api.example.test/version',
+        'npm run build',
+        'grep -rn "terraform output" docs',
+        'ls terraform'
+      ])
+    ).toEqual([])
+  })
+})
+
+// ---- One log never takes the other down ------------------------------------------
+
+/** A typed prompt, so the prompt index has something of its own. */
+const typed = (text: string, minute = 1): Rec => ({
+  uuid: `h-${++uuid}`,
+  type: 'user',
+  origin: { kind: 'human' },
+  promptSource: 'typed',
+  timestamp: at(minute),
+  message: { role: 'user', content: text }
+})
+
+async function logFile(dir: 'command-log' | 'prompt-index', suffix = '.jsonl'): Promise<string> {
+  const root = path.join(userData.dir, dir)
+  const name = (await fs.readdir(root)).find((n) => n.endsWith(suffix))!
+  return path.join(root, name)
+}
+
+/** What a later Harnu would leave: a schema this one does not know. */
+async function newer(file: string): Promise<void> {
+  const [head, ...rest] = (await fs.readFile(file, 'utf8')).split('\n')
+  await fs.writeFile(file, [head.replace(/"schema":\d+/, '"schema":99'), ...rest].join('\n'))
+}
+
+/** A log that cannot be read at all, for any user: a folder stands where the file was. */
+async function unreadable(file: string): Promise<void> {
+  await fs.rm(file)
+  await fs.mkdir(file)
+}
+
+async function both(): Promise<PromptSession> {
+  const s = await session(repo, [
+    typed('remember the walrus', 1),
+    ...ran('toolu_a', 'echo walrus', 'walrus', 2)
+  ])
+  await index.refresh(repo)
+  return s
+}
+
+const everything = async (): Promise<string> => {
+  const root = userData.dir
+  const names = await fs.readdir(root, { recursive: true, withFileTypes: true })
+  const texts = await Promise.all(
+    names.filter((e) => e.isFile()).map((e) => fs.readFile(path.join(e.parentPath, e.name), 'utf8'))
+  )
+  return texts.join('')
+}
+
+describe('a broken log takes nothing else down', () => {
+  for (const [how, spoil] of [
+    ['from a newer Harnu', newer],
+    ['unreadable', unreadable]
+  ] as const) {
+    it(`prompts are answered when the command log is ${how}, and Forget says so`, async () => {
+      const s = await both()
+      await spoil(await logFile('command-log'))
+      await index.refresh(repo)
+      const answer = await index.search(repo, 'walrus', { build: false })
+      expect(answer.prompts).toHaveLength(1)
+      expect(answer.commands).toBeUndefined()
+      expect(answer.promptIndex).toBe('unavailable')
+
+      await remove(s)
+      await expect(index.forget(repo)).rejects.toThrow(
+        /command log.*not be erased.*typed prompts.*erased/i
+      )
+      expect(await everything()).not.toContain('remember the walrus')
+    })
+
+    it(`commands are answered when the prompt index is ${how}, and Forget says so`, async () => {
+      const s = await both()
+      await spoil(await logFile('prompt-index', '.kept.jsonl'))
+      const answer = await index.search(repo, 'walrus', { build: false })
+      expect(answer.commands).toHaveLength(1)
+
+      await remove(s)
+      await expect(index.forget(repo)).rejects.toThrow(
+        /typed prompts.*not be erased.*command log.*erased/i
+      )
+      expect(await everything()).not.toContain('echo walrus')
+    })
+  }
+
+  it('a command search that runs out of time never costs the prompts', async () => {
+    await both()
+    const slow = newIndex({ commandBudgetMs: 0 })
+    const answer = await slow.search(repo, 'walrus', { build: false })
+    expect(answer.prompts).toHaveLength(1)
+    expect(answer.commands).toBeUndefined()
+    expect(answer.promptIndex).toBe('unavailable')
+  })
+
+  it('finds an accented word without its accents', async () => {
+    await session(repo, ran('toolu_a', 'echo x', 'A CONFIGURAÇÃO está pronta — sim', 1))
+    await index.refresh(repo)
+    expect(await found('configuracao esta')).toEqual(['echo x'])
+  })
+})
+
+// ---- The write loop and the files ------------------------------------------------
+
+function commandLog(over: Partial<Parameters<typeof createCommandLog>[0]> = {}) {
+  return createCommandLog({
+    dir: logDir,
+    refusal: async (folder, ownerRepo, lastAt) => digestRefusal({ folder, ownerRepo, lastAt }),
+    refusalOf: async (folder, ownerRepo, lastAt) => digestRefusal({ folder, ownerRepo, lastAt }),
+    locked: async (_hash, work) => work(),
+    markOf: async (_path, offset) => String(offset),
+    pause: async () => undefined,
+    closed: () => false,
+    ...over
+  })
+}
+
+const listed = (): Map<string, PromptSession[]> => new Map(sessions.map((s) => [s.sessionId, [s]]))
+
+describe('the files', () => {
+  it('pauses inside the write of one long transcript', async () => {
+    const many = Array.from({ length: 2_000 }, (_, i) => ran(`toolu_${i}`, 'ls', 'x', i)).flat()
+    await session(repo, many)
+    let pauses = 0
+    await commandLog({ pause: async () => void pauses++ }).build(repo, listed())
+    // Once for the file, then as it judges the records and as it writes them.
+    expect(pauses).toBeGreaterThanOrEqual(1 + 3 + 3)
+    expect(await records()).toHaveLength(2_000)
+  })
+
+  it('does not parse the log again in a pass with nothing new', async () => {
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    const log = commandLog()
+    await log.build(repo, listed())
+    await log.build(repo, listed())
+    const file = await logFile('command-log')
+    await fs.chmod(file, 0o000)
+    try {
+      await expect(log.build(repo, listed())).resolves.toBeUndefined()
+    } finally {
+      await fs.chmod(file, 0o600)
+    }
+  })
+
+  it('records a call whose result was too long to read, also when it is the last', async () => {
+    await session(repo, ran('toolu_huge', 'cat huge.log', 'x'.repeat(1_100_000)))
+    await index.refresh(repo)
+    expect((await records()).map((r) => [r.command, r.output, r.cut])).toEqual([
+      ['cat huge.log', '', true]
+    ])
+  })
+
+  it('makes an existing folder private', async () => {
+    await fs.mkdir(logDir(), { recursive: true, mode: 0o755 })
+    await fs.chmod(logDir(), 0o755)
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    await index.refresh(repo)
+    expect((await fs.stat(logDir())).mode & 0o777).toBe(0o700)
+  })
+
+  it('writes a set-aside copy anew only when something of it has to go', async () => {
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    await index.refresh(repo)
+    const file = await logFile('command-log')
+    const line = (await fs.readFile(file, 'utf8')).split('\n')[1]
+    await fs.writeFile(file, `{"schema":1,"ma\n${line}\n`)
+    await index.refresh(repo)
+    const aside = await logFile('command-log', '.aside')
+    await index.refresh(repo)
+    // Writing it anew would give it the time of the write.
+    const past = new Date(T0)
+    await fs.utimes(aside, past, past)
+    await newIndex().refresh(repo)
+    await newIndex().refresh(repo)
+    expect((await fs.stat(aside)).mtimeMs).toBe(T0)
+  })
+
+  it('takes away the temporary copy a killed write left', async () => {
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    await index.refresh(repo)
+    const file = await logFile('command-log')
+    const left = path.join(logDir(), `.${path.basename(file)}.x.tmp`)
+    await fs.writeFile(left, 'walrus')
+    await newIndex().refresh(repo)
+    await expect(fs.stat(left)).rejects.toThrow()
+  })
+
+  it('keeps a rewritten log private', async () => {
+    const side = addWorktree(repo, 'side')
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    await session(side, ran('toolu_b', 'ls', 'walrus'))
+    await index.refresh(repo)
+    await setSessionDigests(side, false)
+    await index.refresh(repo)
+    expect((await fs.stat(await logFile('command-log'))).mode & 0o777).toBe(0o600)
+  })
+
+  it('drops a call that waits for its result once its folder is turned off', async () => {
+    const side = addWorktree(repo, 'side')
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    await session(side, [call('toolu_b', 'echo waiting-narwhal', 2)])
+    await index.refresh(repo)
+    expect(await onDisk()).toContain('waiting-narwhal')
+    await setSessionDigests(side, false)
+    await index.refresh(repo)
+    expect(await onDisk()).not.toContain('waiting-narwhal')
+  })
+
+  it('does not take in what is older than what it dropped for size', async () => {
+    const small = newIndex({ commandLogMaxBytes: 20_000 })
+    const many = Array.from({ length: 60 }, (_, i) =>
+      ran(`toolu_${String(i).padStart(2, '0')}`, `echo ${i}`, 'walrus '.repeat(100), i + 100)
+    ).flat()
+    await session(repo, many)
+    await small.refresh(repo)
+    await session(repo, ran('toolu_old', 'echo old', 'walrus', 1))
+    await small.refresh(repo)
+    expect((await records()).map((r) => r.toolUseId)).not.toContain('toolu_old')
+  })
+
+  it('masks again on the way out', async () => {
+    await session(repo, ran('toolu_a', 'ls', 'walrus'))
+    await index.refresh(repo)
+    const file = await logFile('command-log')
+    const [head, line] = (await fs.readFile(file, 'utf8')).split('\n')
+    const spoiled = line.replace('"output":"walrus"', `"output":"walrus ${TOKEN}"`)
+    await fs.writeFile(file, `${head}\n${spoiled}\n`)
+    const [hit] = (await index.search(repo, 'walrus', { build: false })).commands!
+    expect(partOf(TOKEN, hit.output)).toBe(false)
   })
 })
