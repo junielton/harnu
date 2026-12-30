@@ -72,7 +72,7 @@ A small bar floats at the top of the board, next to the zoom controls. Each butt
 | **Rectangle** | **R**, **2** | Click to place a box, or drag to draw one to the size you want.                                                   |
 | **Diamond**   | **D**, **3** | Click to place a diamond, or drag to draw one to the size you want.                                               |
 | **Ellipse**   | **O**, **4** | Click to place an ellipse, or drag to draw one to the size you want.                                              |
-| **Arrow**     | **A**, **5** | Drag from one shape to another to connect them.                                                                   |
+| **Arrow**     | **A**, **5** | Drag from one shape to another to connect them. The shape it would join lights up before you press.               |
 | **Text**      | **T**, **6** | Click anywhere to place a bare label and type.                                                                    |
 | **Eraser**    | **E**, **0** | Click a box or arrow to delete it, or drag across several to delete them all.                                     |
 
@@ -109,14 +109,14 @@ What a click or a drag does depends on the tool:
 | **Rectangle** | Places a standard-size box on the spot.     | Draws a box to the size you dragged (never smaller than a small minimum).      | Places a new box on top of it.                                  | Draws a new box over it; the old one stays put.                 |
 | **Diamond**   | Places a standard-size diamond on the spot. | Draws a diamond to the size you dragged (never smaller than a small minimum).  | Places a new diamond on top of it.                              | Draws a new diamond over it; the old one stays put.             |
 | **Ellipse**   | Places a standard-size ellipse on the spot. | Draws an ellipse to the size you dragged (never smaller than a small minimum). | Places a new ellipse on top of it.                              | Draws a new ellipse over it; the old one stays put.             |
-| **Arrow**     | Nothing.                                    | Nothing — an arrow must start on a shape.                                      | Starts an arrow from that box.                                  | Rubber-bands an arrow; let go on another shape to connect them. |
+| **Arrow**     | Nothing.                                    | Nothing — an arrow must start on a shape.                                      | Starts an arrow from that box.                                  | Draws the arrow; let go on or near another shape to connect it. |
 | **Text**      | Places a label and opens it for typing.     | Same as a click.                                                               | On a text label, edits it. On a box, places a new label on top. | Nothing.                                                        |
 | **Eraser**    | Nothing.                                    | Everything the pointer crosses fades; letting go deletes all of it.            | Deletes it.                                                     | Same as a drag on empty board.                                  |
 
 A few things worth knowing:
 
 - **A new box, diamond, ellipse or label opens its name field straight away** — just type. **Enter** keeps the name, **Esc** throws it away. Leave a new text label empty and it disappears; a new box, diamond or ellipse stays, unnamed.
-- **An arrow only ever joins two shapes.** Let go anywhere else, or back on the shape you started from, and nothing is made. The arrow can start from anywhere on a shape, not only from its four dots.
+- **An arrow only ever joins two shapes.** While you draw, the arrow follows the pointer and the shape it would join is outlined; letting go within a short reach of that shape is enough. Let go on empty board, or back on the shape you started from, and nothing is made. The arrow can start from anywhere on a shape, not only from its four dots.
 - **The eraser is one undo step.** A single stroke can remove many things at once, arrows attached to erased boxes go with them, and one **Ctrl/⌘ + Z** brings them all back. **Esc** during a stroke cancels it and nothing is deleted. If you let go outside the pane, the stroke still finishes and deletes what it marked.
 - **A shape you let go of outside the pane is still drawn**, to the size you dragged. An arrow let go outside is cancelled.
 - **Shapes may overlap.** Placing or drawing a shape on top of another one is allowed.
@@ -130,7 +130,7 @@ Everything else:
 | Place a label quickly | **Double-click** empty board in Select.                                                                       |
 | Connect two things    | Use the Arrow tool, or in Select hover a box and drag from one of the four dots on its edge onto another box. |
 | Select several        | Drag a rectangle round them in Select (no modifier needed), or **Ctrl/⌘ + A** for everything.                 |
-| Add to a selection    | **Shift + drag** a rectangle, or **Shift** or **Ctrl/⌘ + click** a box to toggle it in or out.                |
+| Add to a selection    | **Shift + drag** a rectangle, or **Shift** or **Ctrl/⌘ + click** a box or arrow to toggle it in or out.       |
 | Resize                | Select a shape and drag one of its handles.                                                                   |
 | Delete                | Select, then **Delete** or **Backspace** — or use the Eraser. Arrows attached to a deleted box go with it.    |
 | Duplicate             | Select, then **Ctrl/⌘ + D**.                                                                                  |
@@ -187,6 +187,15 @@ A few things worth knowing:
 
 Styles are saved in the board file when you press **Save**, with the shape they belong to. A session can set the same styles when it draws or edits (see [Agent control](agent-control.md#drawing-on-a-canvas)), and it merges them into what is there, so asking it to recolour a box does not undo the dashed outline you gave it. A board with styles still opens in an older Harnu, which shows the shapes in their default look and keeps the styles if you save it there. An agent in an older build that rewrites a shape's `props` wholesale can drop them, though. Arrow styles are the exception, see [Styling arrows](#styling-arrows).
 
+### Selecting and moving an arrow
+
+In **Select**, click on or close to an arrow's line, or on its label. The arrow keeps its colour and width and shows a **dot on each end** instead of a box.
+
+- **Drag a dot onto another shape** to move that end there. The shape lights up as you get close, so you do not have to let go exactly on it. The arrow keeps its label and style, and one **Ctrl/⌘ + Z** puts it back.
+- **Let go anywhere that cannot take it** and the end goes back where it was: empty board, the empty part of a frame, the shape at the other end, a shape that already has this same arrow, or outside the pane. **Esc** during the drag does the same.
+- **Dragging the line itself does nothing** for now, and with several arrows selected their dots show but cannot be dragged.
+- The dots are drawn over the board, so they are never part of a saved file or an exported picture.
+
 ### Styling arrows
 
 Select an arrow in **Select** (click on the line) and the same **Properties** panel appears with three groups:
@@ -202,7 +211,7 @@ Flowing replaces the line pattern. The dashes stand still when your system asks 
 A few things worth knowing:
 
 - **There is no Accent choice for arrows**, because accent is already what an arrow looks like before you style it. Default is that accent line. When only arrows are selected, the colour buttons are drawn as short coloured lines rather than swatches, so Default (accent) and Muted look different.
-- **A selected arrow shows a selection box**, so you can see which arrow the panel is editing. Dashed and dotted arrows are still easy to click: the whole line counts, not only the painted dashes.
+- **A selected arrow shows a dot on each end**, so you can see which arrow the panel is editing. Dashed and dotted arrows are still easy to click: the whole line counts, not only the painted dashes.
 - **Arrows together with shapes.** Select arrows alongside boxes, ellipses or diamonds and the panel offers only what everything selected accepts: Color (without Accent) and Stroke. A pick changes the arrows and the shapes in one go. If the selection also holds shapes, the **Layers** buttons show and act on the shapes only; an arrow on its own has no Layers, because arrows always draw under shapes. Add a card and only Layers is left, as before.
 - **One change is one undo step**, however many arrows and shapes it touched. Picking Default or Solid puts the arrow back exactly as it was before you styled it, and the saved file carries nothing extra for it.
 - **Colours follow the theme.** An arrow's colour is stored as a name, so a green arrow is the right green in dark and light, and switching theme keeps your selection and any unsaved styling.
@@ -353,7 +362,7 @@ The pane refuses rather than guessing, and says which of these it is:
 - **Unused images are never cleaned up.** Delete an image node, or paste one and never save, and its file stays in `assets/`. Under `.harnu/out/canvas/` — the default board — that folder is gitignored, so it costs you nothing but disk. Under `docs/canvas/` it is **not**: that is a tracked path, so its `assets/` is tracked too, and stale binaries there will follow you into a commit unless you delete them.
 - **Arrows cannot float free.** An arrow always joins two shapes; there is no way to draw one that starts or ends on empty board.
 - **A small set of shapes.** Boxes, ellipses, diamonds and text labels; there are no other outlines (triangles, cylinders, and so on) yet.
-- **Diamonds and ellipses are hit as rectangles.** The Eraser and the Arrow treat them as the rectangle around them, so a press or stroke in the empty corner just outside the outline still counts as the shape.
+- **The Eraser hits diamonds and ellipses as rectangles.** A press or stroke in the empty corner just outside the outline still counts as the shape.
 - **Copy and paste between canvases** isn't there; **Ctrl/⌘ + D** duplicates within one board.
 - **Arrows take only a colour, a line pattern and motion.** There is no arrow width, no Accent colour (it is already the default) and no arrowhead choice; the arrowhead follows the line colour. Arrows cannot be restacked either, so they always draw under shapes.
 - **A node kind Harnu doesn't know** — a component from a _newer_ build than yours — renders as a dashed box, so an unfamiliar board still opens instead of failing. You can move and delete it, and saving keeps it the kind it was, so opening it in the newer build shows it properly again.

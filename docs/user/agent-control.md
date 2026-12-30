@@ -220,6 +220,8 @@ By default a session draws on that folder's own board, stored inside the folder 
 
 **It opens itself.** A session's drawing call opens the pane for you in the background — it doesn't steal focus, and if you're looking at another folder you get the same sidebar pill and native notification any pane gets. You can also find the board in the Explorer under `.harnu/out/canvas/`. If you closed the pane and want it back, ask the session to open it again.
 
+**It can move an arrow to other boxes.** A session re-points an existing arrow to a different box instead of deleting it and drawing a new one, so the arrow keeps its label and style.
+
 **The board has two authors, and it remembers which is which.** Every box and every arrow records who first drew it — the session or you. Three things follow from that:
 
 - When a session redraws its diagram, it only clears **its own** work. Boxes and notes you added survive. (An arrow you drew survives too, unless one of the boxes it connects was the session's and just got removed — an arrow can't outlive a box it's attached to.)
