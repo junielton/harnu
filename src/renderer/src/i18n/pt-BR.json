@@ -788,7 +788,7 @@
       "prompts": " + prompts",
       "none": "Nada foi injetado ainda",
       "hooksOff": "Nada é injetado: os hooks por sessão estão desligados.",
-      "digestsUnreadable": "Os digests de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os digests em todo lugar, também para sessões que já rodaram.",
+      "digestsUnreadable": "Os resumos de sessão estão parados em todas as pastas: não dá para ler {file}. Corrija o arquivo se puder; removê-lo liga os resumos em todo lugar, também para sessões que já rodaram.",
       "notGiven": "Nesta pasta, as sessões novas não recebem a nota de onde você parou.",
       "bothOff": "Os resumos de sessão estão desligados nesta pasta, e as sessões novas não recebem a nota de onde você parou."
     },
@@ -1199,7 +1199,7 @@
     "handoffInjectionOff": "Parar de dar o último handoff às novas sessões",
     "sessionDigestsOn": "Escrever digests de sessão",
     "sessionDigestsOff": "Parar de escrever digests de sessão",
-    "sessionDigestsStopped": "Os digests de sessão estão parados",
+    "sessionDigestsStopped": "Os resumos de sessão estão parados",
     "stateOn": "Ligado",
     "stateOff": "Desligado",
     "memoryLocation": "Guardar memória em…",
