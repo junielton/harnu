@@ -7,9 +7,9 @@ name: CI
 # not the sum of every step: `gates`, `typecheck` and `lint` are the static
 # checks, `test` shards the Vitest suite across a matrix and `coverage` merges
 # the shards' blobs and enforces the coverage thresholds, `build` produces `out/`
-# and runs the voice licence gate on it, and `e2e` boots the built app. Each job
-# is a required status check on its own; none of them depends on another except
-# `coverage` (which needs every `test` shard's blob).
+# and runs the voice licence gate on it, and the `e2e-shard` matrix boots
+# the built app. Nothing depends on another job except `coverage` (which needs
+# every `test` shard's blob) and `e2e` (the one verdict over the e2e shards).
 on:
   pull_request:
   push:
@@ -217,7 +217,7 @@ jobs:
   # The Vitest suite, sharded across a matrix (T576). Each shard runs its slice
   # with coverage and the blob reporter, then uploads `.vitest/blob/`; the
   # `coverage` job merges the blobs. The thresholds in vitest.config.mts are the
-  # gate for the MERGED report, so a shard — which only sees a quarter of the
+  # gate for the MERGED report, so a shard — which only sees a slice of the
   # suite — overrides them to 0 on its own command line and never fails on partial
   # coverage. The config itself keeps the real floor (lesson 004).
   test:
@@ -226,7 +226,7 @@ jobs:
       # Let every shard finish: one red shard must not hide a second one.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -419,8 +419,18 @@ jobs:
   # the MCP server + prefs shells in the real process — the env-bound glue that
   # ADR-0001 keeps out of unit tests. Only the specs under tests/e2e/ci/ run here
   # (the `ci` project); the interactive connectOverCDP specs are local-only smoke.
-  e2e:
+  #
+  # Sharded by whole spec file, balanced by recorded time (scripts/ci/e2e-shards.mjs):
+  # the specs drive one app and one display, so inside a shard they still run one at
+  # a time. Every shard builds the app itself: waiting for a shared build job would
+  # take longer than the build.
+  e2e-shard:
     runs-on: ubuntu-latest
+    strategy:
+      # Let every shard finish: one red shard must not hide a second one.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -459,8 +469,12 @@ jobs:
       # Electron needs a display; xvfb-run provides a virtual one. --no-sandbox is
       # set in the launch args (CI runs as root). No `playwright install` needed —
       # the `_electron` path uses the Electron from node_modules, not a browser.
-      - name: E2E (headless Electron)
-        run: xvfb-run -a npm run e2e:ci
+      # The list goes through a variable so a failing script fails the step.
+      - name: E2E (headless Electron, shard ${{ matrix.shard }}/${{ strategy.job-total }})
+        run: |
+          files=$(node scripts/ci/e2e-shards.mjs ${{ matrix.shard }}/${{ strategy.job-total }})
+          # shellcheck disable=SC2086 # one argument per file
+          xvfb-run -a npm run e2e:ci -- $files
 
       # When the e2e fails, surface it instead of leaving the failure blind:
       # upload the Playwright HTML report + the per-test trace/screenshot the
@@ -469,12 +483,28 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-e2e-failure
+          name: playwright-e2e-failure-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # One verdict for all e2e shards, under the name the check always had. Without
+  # `always()` this job would be skipped when a shard fails, and GitHub counts a
+  # skipped required check as passed. Anything but `success` (failure, cancelled,
+  # skipped) fails it.
+  e2e:
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e shards: $RESULT"
+          [ "$RESULT" = success ]
 
       # ntfy.sh push via the CI_FAIL_NTFY_TOPIC secret; a no-op until that secret
       # exists (empty topic short-circuits the curl).
