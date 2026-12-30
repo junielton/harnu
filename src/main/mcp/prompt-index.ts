@@ -55,6 +55,7 @@ import {
   type PromptHit,
   type SessionRead
 } from './prompt-index-core'
+import { promptWords } from './past-words-index'
 import { ownersOfRemovedFolders } from './removed-folder-owner'
 
 export type { PromptAnswer } from './prompt-index-core'
@@ -1021,7 +1022,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     }
     const prompts: PromptHit[] = []
     const answered = new Set<string>()
-    for (const holders of await rankPrompts(allowed, query, also, pause)) {
+    for (const holders of await rankPrompts(allowed, query, also, pause, promptWords)) {
       if (prompts.length === ANSWER_PROMPTS_MAX) break
       // The oldest whose transcript is still there, which can be resumed; else the oldest.
       let best = holders[0]

@@ -407,7 +407,8 @@ async function bundleBoth(dir) {
     search +
       "export { configurePageCache, pageCacheContents, releasePageCache } from './src/main/mcp/memory-page-cache'\n" +
       "export { createPromptIndex } from './src/main/mcp/prompt-index'\n" +
-      "export { serializeIndex } from './src/main/mcp/prompt-index-core'\n"
+      "export { serializeIndex } from './src/main/mcp/prompt-index-core'\n" +
+      "export { configurePastWords, pastBuilds, pastBytes } from './src/main/mcp/past-words-index'\n"
   )
 }
 
@@ -526,6 +527,30 @@ async function child([mode, work, runs, rounds, idle, ...dirs]) {
     const base = await memory()
     let peak = 0
     const sample = setInterval(() => (peak = Math.max(peak, process.memoryUsage.rss())), 5)
+    // The first search starts the build of the word index: how long until it is there, with the
+    // process otherwise idle and with other work taking 10 ms of every turn.
+    const ready = async (busy) => {
+      let other = busy
+      const work = () => {
+        if (!other) return
+        for (const end = performance.now() + 10; performance.now() < end;);
+        setImmediate(work)
+      }
+      const run = await timed(async () => {
+        work()
+        await search(PAST[0], true)
+        await now.pastBuilds()
+        other = false
+      })
+      return { ms: run.ms, stall: run.stall }
+    }
+    out.busy = await ready(true)
+    now.configurePastWords({ ceiling: 0 })
+    await search(PAST[0], true)
+    now.configurePastWords()
+    out.idle = await ready(false)
+    out.index = now.pastBytes() / MB
+    out.pages = now.pageCacheContents().reduce((all, root) => all + root.bytes, 0) / MB
     out.queries = []
     for (const each of PAST) {
       const without = []
@@ -741,6 +766,10 @@ async function main(args) {
         if (row.incomplete) failed.push(`past: ${query} was answered in part`)
       }
       console.log(`  kept: ${mb(run.kept)}, peak RSS +${run.peak.toFixed(1)} MB`)
+      console.log(
+        `  word index: ${run.index.toFixed(1)} MB counted (pages ${run.pages.toFixed(1)} MB), ready ${ms(run.idle.ms)} ms after the first search (stall ${ms(run.idle.stall)}), ${ms(run.busy.ms)} ms with the thread busy (stall ${ms(run.busy.stall)})`
+      )
+      limit('past sessions stall while the index is built', run.idle.stall, LIMITS.stall, ' ms')
       const added = (phrased) =>
         Math.max(
           ...PAST.map((each, q) =>
