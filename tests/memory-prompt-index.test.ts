@@ -28,7 +28,7 @@ import {
 import { queryMemory } from '../src/main/mcp/memory-store'
 import { MCP_TOOLS } from '../src/main/mcp/tool-catalog'
 import { WIRED_TOOLS, type ToolHandlerCtx } from '../src/main/mcp/tool-handlers'
-import { PROMPT_MAX_CHARS } from '../src/main/mcp/prompt-index-core'
+import { PROMPT_INDEX_SCHEMA, PROMPT_MAX_CHARS } from '../src/main/mcp/prompt-index-core'
 import { findSecret } from '../src/main/mcp/secret-patterns'
 import {
   digestRefusal,
@@ -1158,7 +1158,7 @@ describe('prompts outlive their transcript', () => {
 
     expect(await found('farword')).toEqual([live.sessionId])
     expect(await found('narwhal upgrade')).toEqual([lost.sessionId])
-    expect(await onDisk()).toContain('"schema":6')
+    expect(await onDisk()).toContain(`"schema":${PROMPT_INDEX_SCHEMA}`)
     expect((await fs.readdir(indexDir())).sort()).toEqual([fileOf(repo)])
 
     await fs.rm(live.transcriptPath)
