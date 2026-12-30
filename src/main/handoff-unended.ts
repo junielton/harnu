@@ -5,9 +5,9 @@
  * It quotes one conversation to another, so wrong is worse than nothing. The candidate is a session
  * of the operator's own that Harnu saw start and never saw end, that no process is running, that the
  * CLI did not close itself, of this repository and branch, active in the last week and after the
- * handoff was written, and with something to say: a typed prompt that is not a slash command, an
- * edited file, or a command that failed or never answered. Its transcript is read from the end;
- * what is not read in time is left out.
+ * handoff was written, and with something to say: a typed prompt (a slash command counts with
+ * three words or more after it), an edited file, or a command that failed or never answered. Its
+ * transcript is read from the end; what is not read in time is left out.
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
@@ -37,6 +37,8 @@ const COMMAND_MAX = 400
 const REPLY_MAX = 2_000
 /** A prompt of fewer words than this is a go-ahead, which does not say what the work is. */
 const SHORT_WORDS = 5
+/** A slash command with fewer words after it than this asks for nothing. */
+const COMMAND_WORDS = 3
 /** What of a quoted text the mask looks at, so that its time does not grow with the whole. */
 const SCAN_MAX = 16_000
 /** Dropped at the cut, after the mask: a secret the cut split lies in it. */
@@ -93,6 +95,10 @@ interface Row {
   isSidechain?: boolean
   uuid?: string
   message?: { id?: string; content?: unknown }
+  attachment?: { type?: string; prompt?: unknown }
+  /** Of a `queue-operation` line: what happened to a message typed while the CLI was busy. */
+  operation?: string
+  content?: unknown
 }
 
 const NO_RESULT = 'no result recorded'
@@ -102,6 +108,36 @@ function outcomeOf(failed: boolean | undefined, background: boolean): string {
   if (failed === undefined) return NO_RESULT
   if (failed) return 'failed'
   return background ? 'started in the background' : 'succeeded'
+}
+
+/**
+ * A message's text as `typedPrompts` would give it, whoever sent it: a delivery need not be marked
+ * as typed. Empty for a tool result and for a turn Harnu typed.
+ */
+function asTyped(content: unknown): string[] {
+  return typedPrompts(
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } })
+  )
+}
+
+/**
+ * A queued message as the prompt it would have become. The queue also holds what machines send, in
+ * tags, and no line says who wrote it: only plain text and a paste count as typed.
+ */
+function queuedPrompts(content: unknown): string[] {
+  if (typeof content !== 'string' || /^\s*<(?!pasted_content)/.test(content)) return []
+  return asTyped(content)
+}
+
+/**
+ * Uses up one delivery of `text`, which the CLI may have joined with other queued messages into one.
+ * False when no newer message holds it.
+ */
+function take(delivered: string[], text: string): boolean {
+  const at = delivered.findIndex((d) => `\n${d}\n`.includes(`\n${text}\n`))
+  if (at === -1) return false
+  delivered[at] = `\n${delivered[at]}\n`.replace(`\n${text}\n`, () => '\n').slice(1, -1)
+  return true
 }
 
 /** The lines of a file, newest first; `null` once the start of the file has been passed. */
@@ -151,6 +187,15 @@ export async function readTail(
     /** The newest longer prompt, when the last ones are all go-aheads. */
     let earlier: Prompt | undefined
     const vague = (): boolean => prompts.every((p) => isShort(p.text))
+    const add = (said: Prompt): void => {
+      if (prompts.length < PROMPTS) prompts.push(said)
+      else if (!earlier && vague() && !isShort(said.text)) earlier = said
+    }
+    // Of the queue, newer lines first: what left it, and what the session was handed, in any form.
+    const handed: unknown[] = []
+    const delivered: string[] = []
+    const removed: unknown[] = []
+    let takenBack = false
     const files: string[] = []
     let command: Tail['command']
     /** Results are met before their calls, reading backwards. */
@@ -175,6 +220,22 @@ export async function readTail(
       // The closing line the CLI writes on its way out, newer than any message: it ended.
       if (!last && row?.type === 'cost-state') return null
       if (!row || row.isSidechain) continue
+      if (row.type === 'queue-operation') {
+        if (row.operation === 'popAll') takenBack = true
+        else if (row.operation === 'remove') removed.push(row.content)
+        else if (row.operation === 'enqueue' && !takenBack) {
+          while (handed.length > 0) delivered.push(...asTyped(handed.pop()))
+          const texts = queuedPrompts(row.content)
+          const out = removed.indexOf(row.content)
+          if (out !== -1) {
+            removed.splice(out, 1)
+            for (const text of texts) take(delivered, text)
+          }
+          // Typed and never handed over: a "stop" the session never saw.
+          else for (const text of texts) if (!take(delivered, text)) add({ text, answered: false })
+        }
+        continue
+      }
       const speaks = row.type === 'user' || row.type === 'assistant'
       if (!last && speaks && row.timestamp && row.cwd) {
         last = {
@@ -185,10 +246,10 @@ export async function readTail(
         }
         if (!(await wanted(last))) return null
       }
+      if (row.type === 'user') handed.push(row.message?.content)
+      else if (row.attachment?.type === 'queued_command') handed.push(row.attachment.prompt)
       for (const text of typedPrompts(line)) {
-        const said = { text, answered: replyId !== undefined }
-        if (prompts.length < PROMPTS) prompts.push(said)
-        else if (!earlier && vague() && !isShort(text)) earlier = said
+        add({ text, answered: replyId !== undefined })
         replyWhole ||= replyId !== undefined
       }
       const content = row.message?.content
@@ -234,12 +295,19 @@ export async function readTail(
   }
 }
 
-const isShort = (text: string): boolean => text.trim().split(/\s+/).length < SHORT_WORDS
+const words = (text: string): number => text.split(/\s+/).filter(Boolean).length
+const isShort = (text: string): boolean => words(text) < SHORT_WORDS
+
+/** Is this a request, not a bare slash command? */
+function asksSomething(text: string): boolean {
+  const name = SLASH_COMMAND.exec(text)?.[0]
+  return !name || words(text.slice(name.length)) >= COMMAND_WORDS
+}
 
 /** Would the next session learn anything from it? */
 function worthSaying({ prompts, files, command }: Tail): boolean {
   return (
-    prompts.some((p) => !SLASH_COMMAND.test(p.text)) ||
+    prompts.some((p) => asksSomething(p.text)) ||
     files.length > 0 ||
     command?.outcome === 'failed' ||
     command?.outcome === NO_RESULT
