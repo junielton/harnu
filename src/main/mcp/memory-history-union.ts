@@ -43,6 +43,38 @@ function crop(text: string): string {
   return cropEnd(text.slice(start))
 }
 
+/** A letter or a digit; a byte or a character beyond ASCII is part of a word too. */
+const WORD = /[A-Za-z0-9\u0080-\uFFFF]/
+
+/**
+ * A text by its words. What an editor changes when it only reformats is folded away: white space,
+ * line breaks, list marks, emphasis marks, and the lines that only draw a rule or a table.
+ */
+export const words = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => (/^[|:*_ \t\r-]+$/.test(line) ? '' : line.replace(/^[ \t]*[-*+][ \t]+/, '')))
+    .join(' ')
+    // Only at the edge of a word: `snake_case` and `2*3` are words of their own.
+    .replace(/[*_]+/g, (run, at: number, all: string) =>
+      WORD.test(all[at - 1] ?? '') && WORD.test(all[at + run.length] ?? '') ? run : ''
+    )
+    .split(/[ \t\r\n]+/)
+    .filter(Boolean)
+    .join(' ')
+
+/** What tells whether a paragraph is in `text`, by its words. */
+function reader(text: string): (paragraph: string) => boolean {
+  const lines = new Set(text.split('\n').map(words))
+  const all = ` ${words(text)} `
+  // Its lines, each somewhere in the text, or all of it in one piece however its lines break.
+  return (paragraph) =>
+    paragraph
+      .split('\n')
+      .map(words)
+      .every((line) => line === '' || lines.has(line)) || all.includes(` ${words(paragraph)} `)
+}
+
 interface Parts {
   /** What a page has above its first entry. */
   head: string
@@ -90,13 +122,11 @@ const paragraphs = (text: string): string[] =>
     .map(crop)
     .filter(Boolean)
 
-const linesOf = (texts: string[]): Set<string> => new Set(texts.flatMap((text) => text.split('\n')))
-
 const metaOf = (entry: string): ReturnType<typeof parseEntries>[number]['meta'] | undefined =>
   parseEntries(Buffer.from(entry, 'latin1').toString('utf8'))[0]?.meta
 
 /** An entry is its id, and without one its words. */
-const keyOf = (entry: string): string => metaOf(entry)?.id ?? entry
+const keyOf = (entry: string): string => metaOf(entry)?.id ?? words(entry)
 
 /** `entry` with the mark that it was replaced by `by`, on its own `> entry:` line. */
 const marked = (entry: string, id: string, by: string): string =>
@@ -144,26 +174,30 @@ export class PageEntries {
   private rest(last: string): { head: string; loose: string[] } {
     const first = partsOf(this.whole ?? '', this.seed)
     const now = partsOf(last, this.seed)
-    const had = linesOf([this.whole ?? ''])
-    const taken = new Set([...this.entries.values()].flatMap(paragraphs))
-    const beside = (text: string): string[] =>
-      paragraphs(text).filter((p) => !taken.has(p) && !p.split('\n').every((line) => had.has(line)))
+    const had = reader(this.whole ?? '')
+    const has = reader(last)
+    const taken = new Set([...this.entries.values()].flatMap(paragraphs).map(words))
+    const loose = (text: string): string[] => paragraphs(text).filter((p) => !taken.has(words(p)))
+    /** The newest text where it has all the old one had; else the old, and what is new beside it. */
+    const merge = (old: string, newest: string): string[] => {
+      const mine = loose(newest)
+      return loose(old).every(has) ? mine : [...loose(old), ...mine.filter((p) => !had(p))]
+    }
     // A head that is only the seed gives way to the person's own.
     const bare = first.head === cropEnd(this.seed) && now.head !== ''
     return {
-      head: bare ? now.head : [first.head, ...beside(now.head)].filter(Boolean).join('\n\n'),
-      loose: [...paragraphs(first.tail).filter((p) => !taken.has(p)), ...beside(now.tail)]
+      head: bare ? now.head : merge(first.head, now.head).join('\n\n') || first.head,
+      loose: merge(first.tail, now.tail)
     }
   }
 
   /** Whether `text` has every entry and mark that was added, and the loose text of `rest`. */
   private lacksNothing(text: string, rest: { head: string; loose: string[] }): boolean {
     const own = new Map(partsOf(text, this.seed).entries.map((e) => [keyOf(e), e]))
-    const lines = linesOf([text])
     return (
       [...this.entries.keys()].every((key) => own.has(key)) &&
       [...this.marks.keys()].every((key) => metaOf(own.get(key)!)?.supersededBy) &&
-      [rest.head, ...rest.loose].every((p) => p.split('\n').every((line) => lines.has(line)))
+      [rest.head, ...rest.loose].every(reader(text))
     )
   }
 
