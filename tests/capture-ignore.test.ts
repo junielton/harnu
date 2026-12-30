@@ -1106,3 +1106,28 @@ it('reads a quoted Windows path handed to a shell', () => {
   expect(rules.command('cmd //c "type vault-data\\x"', 'C:/work/proj')).toBe('out')
   expect(rules.command('tool "open vault-data\\x now"', 'C:/work/proj')).toBe('no-output')
 })
+
+it('keeps no output of a program that prints files without naming them', () => {
+  const rules = rulesFor('.env\n', { isDir: () => false })
+  const shown = (command: string, output: string): boolean =>
+    rules.shows(output, output, command, ROOT)
+  for (const command of [
+    'grep -rh KEY .',
+    'grep -r --no-filename KEY .',
+    'rg -I KEY',
+    'git grep -h KEY',
+    'find . -type f | xargs grep -h KEY'
+  ]) {
+    expect(shown(command, 'KEY=quokka'), command).toBe(true)
+  }
+  for (const command of [
+    'find . -type f | xargs cat',
+    'git ls-files | xargs head -5',
+    'fd -t f -x cat'
+  ]) {
+    expect(rules.command(command, ROOT), command).toBe('no-output')
+  }
+  expect(shown('grep -h KEY src/a.ts src/b.ts', 'KEY=1')).toBe(false)
+  expect(shown('grep -rn KEY src', 'src/a.ts:3:KEY=1')).toBe(false)
+  expect(rules.command('git ls-files | xargs grep -n KEY', ROOT)).toBe('keep')
+})
