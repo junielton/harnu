@@ -141,6 +141,19 @@ export function releasePageCache(): void {
   for (const key of [...roots.keys()]) drop(key)
 }
 
+/** The counted bytes of every root: what the search of past sessions has to leave room for. */
+export function pageCacheBytes(): number {
+  let total = 0
+  for (const root of roots.values()) total += root.bytes + root.indexBytes
+  return total
+}
+
+let grown: () => void = () => undefined
+/** `told` runs after what is kept may have grown, so what shares the ceiling can give way. */
+export const onPagesGrown = (told: () => void): void => {
+  grown = told
+}
+
 /** What is kept: each root, its pages, its counted bytes and whether its link index is kept. */
 export function pageCacheContents(): {
   root: string
@@ -217,6 +230,7 @@ export function keepLinkIndex(kept: KeptPages, links: KeptLinks): void {
   const fits = !linksPass(all, root.linkBytes + size) && makeRoom(all, root)
   if (!fits) delete links.index
   root.indexBytes = fits ? size : 0
+  grown()
 }
 
 /** A file's times and size; null when there is none. */
@@ -290,6 +304,7 @@ async function load(key: string, files: readonly PageFile[], asker?: string): Pr
   try {
     const kept = await refresh(root, files)
     release(key, root)
+    grown()
     return kept
   } catch (err) {
     // What was kept may no longer be what the files hold, and nothing will look again.
