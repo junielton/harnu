@@ -1184,3 +1184,12 @@ describe('what was left out before is left out still', () => {
     ).toEqual([])
   })
 })
+
+describe('the end of a key block with no beginning', () => {
+  it('leaves the whole output out', async () => {
+    const end = ['-----END ', 'PRIVATE KEY-----'].join('')
+    await session(repo, ran('toolu_a', './show', `${`${'A'.repeat(64)}\n`.repeat(3)}${end}\n`, 1))
+    await index.refresh(repo)
+    expect((await records()).map((r) => [r.command, r.output])).toEqual([['./show', '']])
+  })
+})
