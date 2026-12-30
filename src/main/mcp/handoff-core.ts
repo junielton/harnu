@@ -12,9 +12,9 @@
 import en from '../handoff-labels/en.json'
 import ptBR from '../handoff-labels/pt-BR.json'
 import { createHash } from 'node:crypto'
+import { fenced } from './fence-core'
 import { entryMatches, isLive, type ParsedEntry } from './memory-entries'
 import { maskCapture } from './prompt-mask-core'
-import { stripControlChars } from './secret-patterns'
 
 export interface HandoffLabels {
   title: string
@@ -593,19 +593,6 @@ function headerTime(at: string | null | undefined): string | undefined {
 export const pageBranch = (page: string): string | undefined =>
   headerBranch(/^branch: (.+)$/m.exec(split(page).frontmatter)?.[1])
 
-/** Characters a reader does not see, which some text keeps on purpose (joiners, direction marks). */
-const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu
-// The second `\s*` follows a `/` only: two that can meet grow with the square of the blanks.
-const FENCE_TAG = /^<\s*(?:\/\s*)?harnu-(?:handoff|session-prompts)/i
-
-/** Text that goes inside a fence: no control characters, and no way to open or close one. */
-function fenced(text: string): string {
-  // A tag is judged by what is seen of it, so nothing unseen inside it lets it through.
-  return stripControlChars(text).replace(/<[^<>]*/g, (at) =>
-    FENCE_TAG.test(at.replace(UNSEEN, '')) ? `‹${at.slice(1)}` : at
-  )
-}
-
 /**
  * The page a starting session gets: its branch's snapshot when there is one, else `hot.md`. A
  * newer `hot.md` of another branch is named, never quoted.
@@ -753,16 +740,24 @@ const DECISION_ROW = /^- e-[0-9a-f]{8} · /
 const ROW_ENDS = /\]\]\) · expires=(\d{4}-\d{2}-\d{2})(?: \(check: [^()]*\))?\r?$/
 
 /**
- * A handoff as it can be told today: without the decision rows that ended since it was written.
+ * A handoff as it can be told today: without the decision rows that ended since it was written, nor
+ * a heading that is left with nothing under it.
  */
 export function dropEndedDecisions(page: string, today: string): string {
+  const ended = (row: string): boolean => {
+    const ends = DECISION_ROW.test(row) ? ROW_ENDS.exec(row)?.[1] : undefined
+    return !!ends && ends < today
+  }
   return page
-    .split('\n')
-    .filter((row) => {
-      const ends = DECISION_ROW.test(row) ? ROW_ENDS.exec(row)?.[1] : undefined
-      return !ends || !(ends < today)
+    .split(/^(?=## )/m)
+    .map((section) => {
+      const rows = section.split('\n')
+      const left = rows.filter((row) => !ended(row))
+      if (left.length === rows.length) return section
+      const bare = left.every((row) => !row.trim() || row.startsWith('## '))
+      return bare ? '' : left.join('\n')
     })
-    .join('\n')
+    .join('')
 }
 
 /**
