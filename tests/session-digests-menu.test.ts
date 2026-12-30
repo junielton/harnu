@@ -105,8 +105,8 @@ describe('the Memory pane line', () => {
     expect(said).toContain(en.memoryPane.empty.off)
     expect(said).toContain(en.memoryPane.turnOn)
     expect(said).not.toContain(en.folderMenu.folderSettings)
-    // The line says one thing: nothing about what a session was last given.
-    expect(said).not.toContain(en.memoryPane.injection.none)
+    // Only the summaries are off, so the line goes on to say what a session was last given.
+    expect(said).toContain(en.memoryPane.injection.none)
   })
 
   // With its button beside it the sentence wraps, so it is readable in a narrow pane.
