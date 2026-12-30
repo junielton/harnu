@@ -36,7 +36,7 @@ vi.mock('../src/main/adapter-registry', async (importOriginal) => ({
 
 import type { AdapterContext, AdapterEvent } from '../src/shared/agent-adapter'
 import { registerFactoryForTests } from '../src/main/adapter-registry'
-import { routeAdapterEvent } from '../src/main/adapter-router'
+import { resetAdapterRouterForTests, routeAdapterEvent } from '../src/main/adapter-router'
 import { registerAdapterRouter } from '../src/main/adapter-router-ipc'
 import { getTaskState } from '../src/main/detect/task-state-hub'
 import { getTelemetryPayload } from '../src/main/telemetry-store'
@@ -147,6 +147,7 @@ it("an adapter's state and tokens reach the row that runs the session", async ()
 it('a session its client does not list yet is looked for when it starts or ends a turn (T545 F5)', async () => {
   h.userData = mkdtempSync(join(realTmpdir(), 'router-list-'))
   h.rekeyed = {}
+  resetAdapterRouterForTests() // the sinks of the test before
   const start = vi.fn(async (_ctx: AdapterContext) => {})
   const undo = registerFactoryForTests('fake-ctx', {
     make: () => ({ id: 'fake-ctx', start, probe: async () => RETURNED_MANIFEST }) as never,

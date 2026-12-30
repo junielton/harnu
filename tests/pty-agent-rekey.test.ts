@@ -63,7 +63,7 @@ import {
   loadExperimentalClients,
   resetExperimentalClientsForTests
 } from '../src/main/experimental-clients'
-import { getTaskState, observeRouted, resetHubForTests } from '../src/main/detect/task-state-hub'
+import { getTaskState, observeRouted } from '../src/main/detect/task-state-hub'
 import { getTelemetryPayload, ingestAdapterTelemetry } from '../src/main/telemetry-store'
 import { createServerPort, realServerPortDeps } from '../src/main/server-port'
 import {
@@ -83,21 +83,13 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
 
   beforeAll(async () => {
     h.userDataDir = mkdtempSync(join(realTmpdir(), 'rekey-ud-'))
+    dir = mkdtempSync(join(realTmpdir(), 'rekey-'))
+    // The host's own router sink is added on import, so the router is not reset after it.
     pty = await import('../src/main/pty')
     pty.registerPtyHandlers(() => ({ webContents: { send: (): void => {} } }) as never)
-  })
-  afterAll(() => {
-    pty.stopHibernationSweep()
-    rmSync(h.userDataDir, { recursive: true, force: true })
-  })
-  beforeEach(async () => {
-    dir = mkdtempSync(join(realTmpdir(), 'rekey-'))
-    resetAdapterRouterForTests()
-    resetHubForTests()
     await loadExperimentalClients(async () => [P], {})
     port = createServerPort({ ...realServerPortDeps(), log: quiet, killGraceMs: 200 })
     const adapter = createServerShapedAdapter({ dir })
-    bound = []
     undo = [
       registerFactoryForTests(P, { make: () => adapter, defaults: SERVER_SHAPED_MANIFEST }),
       // As `registerAdapterRouter` wires them.
@@ -117,16 +109,21 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
       runFile: async () => ({ stdout: '', stderr: '' }),
       servers: port
     })
-  })
+  }, 20_000)
+  beforeEach(() => void (bound = []))
   afterEach(() => {
     for (const p of h.spawned.splice(0)) p.exit({ exitCode: 0 })
+  })
+  afterAll(() => {
+    pty.stopHibernationSweep()
     port.stopAllNow()
     for (const f of undo.reverse()) f()
     resetExperimentalClientsForTests()
     resetAdapterRouterForTests()
-    rmSync(dir, { recursive: true, force: true })
+    for (const d of [dir, h.userDataDir]) rmSync(d, { recursive: true, force: true })
   })
 
+  /** A new session's row, bound to `id`: resumed there, so that each test names its own. */
   const open = (sessionKey: string, resumeNativeId?: string): Promise<unknown> =>
     h.handlers.get('pty:create')!(
       {},
@@ -155,50 +152,50 @@ describe.skipIf(process.platform === 'win32')('a running agent session gets its 
     Object.fromEntries(getTelemetryPayload().perSession.map((t) => [t.sessionId, t.turnTokens]))
 
   it('its dot and its token count stay through the move', async () => {
-    await open('synthetic-1')
-    uses('synthetic-1', 'n-1', 0)
-    works('synthetic-1', 'n-1')
-    uses('synthetic-1', 'n-1', 1200)
-    rekey('synthetic-1', 'n-1')
+    await open('synthetic-1', 'n-1a')
+    uses('synthetic-1', 'n-1a', 0)
+    works('synthetic-1', 'n-1a')
+    uses('synthetic-1', 'n-1a', 1200)
+    rekey('synthetic-1', 'n-1a')
     // The renderer asks `hooks:stateFor` right after it sent the re-key.
-    expect(getTaskState('n-1')).toBe('working')
+    expect(getTaskState('n-1a')).toBe('working')
     expect(getTaskState('synthetic-1')).toBeUndefined()
-    expect(numbers()).toEqual({ 'n-1': 1200 })
-    uses('synthetic-1', 'n-1', 1500)
-    expect(numbers()).toEqual({ 'n-1': 1500 })
+    expect(numbers()).toEqual({ 'n-1a': 1200 })
+    uses('synthetic-1', 'n-1a', 1500)
+    expect(numbers()).toEqual({ 'n-1a': 1500 })
   })
 
   it('goes with the terminal to a second conversation, and back', async () => {
-    await open('synthetic-1')
-    rekey('synthetic-1', 'n-1')
-    moves('synthetic-1', 'n-2')
-    expect(bound.at(-1)).toBe('n-1>n-2')
-    rekey('n-1', 'n-2')
+    await open('synthetic-2', 'n-2a')
+    rekey('synthetic-2', 'n-2a')
+    moves('synthetic-2', 'n-2b')
+    expect(bound.at(-1)).toBe('n-2a>n-2b')
+    rekey('n-2a', 'n-2b')
     // Spent, though the router knows it by the row it was launched as.
     expect(adapterBindings()).toEqual([])
-    works('synthetic-1', 'n-2')
-    expect([getTaskState('n-1'), getTaskState('n-2')]).toEqual([undefined, 'working'])
-    moves('synthetic-1', 'n-1')
-    rekey('n-2', 'n-1')
-    works('synthetic-1', 'n-1')
-    expect([getTaskState('n-1'), getTaskState('n-2')]).toEqual(['working', undefined])
+    works('synthetic-2', 'n-2b')
+    expect([getTaskState('n-2a'), getTaskState('n-2b')]).toEqual([undefined, 'working'])
+    moves('synthetic-2', 'n-2a')
+    rekey('n-2b', 'n-2a')
+    works('synthetic-2', 'n-2a')
+    expect([getTaskState('n-2a'), getTaskState('n-2b')]).toEqual(['working', undefined])
   })
 
   it('a conversation it went on with before the row had its id is told again, at the new row', async () => {
-    await open('synthetic-1')
-    moves('synthetic-1', 'n-2')
-    rekey('synthetic-1', 'n-1')
-    expect(bound.at(-1)).toBe('n-1>n-2')
-    expect(adapterBindings()).toMatchObject([{ harnuSessionId: 'synthetic-1', nativeId: 'n-2' }])
+    await open('synthetic-3', 'n-3a')
+    moves('synthetic-3', 'n-3b')
+    rekey('synthetic-3', 'n-3a')
+    expect(bound.at(-1)).toBe('n-3a>n-3b')
+    expect(adapterBindings()).toMatchObject([{ harnuSessionId: 'synthetic-3', nativeId: 'n-3b' }])
   })
 
   it('a past conversation opened again after its terminal ended speaks for itself', async () => {
-    await open('n-1', 'n-1')
-    moves('n-1', 'n-2')
-    rekey('n-1', 'n-2')
+    await open('n-4a', 'n-4a')
+    moves('n-4a', 'n-4b')
+    rekey('n-4a', 'n-4b')
     h.spawned.at(-1)!.exit({ exitCode: 0 })
-    await open('n-1', 'n-1')
-    works('n-1', 'n-1')
-    expect([getTaskState('n-1'), getTaskState('n-2')]).toEqual(['working', undefined])
+    await open('n-4a', 'n-4a')
+    works('n-4a', 'n-4a')
+    expect([getTaskState('n-4a'), getTaskState('n-4b')]).toEqual(['working', undefined])
   })
 })

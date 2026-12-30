@@ -2825,6 +2825,26 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       expect(rowsOf(store, BETA)).toEqual(['T3'])
     })
 
+    it('one that ended before its client listed it is not shown twice', async () => {
+      const { store, migrated } = await open('T1')
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      cb.onIdentityReleased!({ harnuSessionId: row })
+      await lists(['T1', 'T3'])
+      expect(migrated).toEqual([[row, 'T3']])
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
+    })
+
+    it('one that ended keeps the row it had, and the new one gets its own', async () => {
+      const { store, migrated } = await open('T1')
+      boundTo('T1', 'T2', true)
+      cb.onIdentityReleased!({ harnuSessionId: 'T1' })
+      await lists(['T1', 'T2'])
+      expect(migrated).toEqual([])
+      expect(store.findSessionById('T1')?.boundNativeId).toBeUndefined()
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T2'])
+    })
+
     it('back on the conversation of its own row, it follows nothing any more', async () => {
       const { store, migrated } = await open('T1')
       boundTo('T1', 'T2', true)

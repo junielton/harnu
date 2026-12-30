@@ -159,6 +159,16 @@ export function pruneTaskState(sessionId: string): void {
   ended.delete(sessionId)
 }
 
+/** T545 F5: a running session without hooks is known by another row key now: its state moves with it. */
+export function rekeyTaskState(from: string, to: string): void {
+  const state = states.get(from)
+  const kind = failureKinds.get(from)
+  states.delete(from)
+  failureKinds.delete(from)
+  if (state !== undefined) states.set(to, state)
+  if (kind !== undefined) failureKinds.set(to, kind)
+}
+
 /**
  * A folded per-session task-state edge, forwarded to in-main observers (T79 S2). DISTINCT from
  * the renderer `claude:hook` wire: observers run inside the main process, so a feature (the
