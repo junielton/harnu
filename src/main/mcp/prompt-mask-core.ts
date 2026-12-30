@@ -16,6 +16,7 @@ import {
   cannotBeSecret,
   credentialDefault,
   findSecret,
+  holdsSecret,
   isSecretName,
   PLAIN_MAX,
   redactionMarker,
@@ -82,10 +83,17 @@ function closingQuote(text: string, from: number, quote: string): number {
 }
 
 /**
- * `DEPLOY_KEY`, an env variable's name: its value is a secret when it looks like one. A public key
- * is not.
+ * `DEPLOY_KEY`, `GH_PAT`, `JWT_SIGNING`, an env variable's name: its value is a secret when it looks
+ * like one. A public key is not.
  */
-const ENV_KEY = /^[A-Z][A-Z0-9_]*_KEY$/
+const ENV_KEY = /^[A-Z][A-Z0-9_]*_(?:KEY|PAT|SK|SIGNING|DSN)$/
+/** `DB_PW`, `PGPASS`: a password's name the shared list does not have. */
+const PW_NAME = /^(?:[A-Z][A-Z0-9_]*_PW|PGPASS)$/
+/** A format, not a value: `API_TOKEN=%s`. */
+const FORMAT = /^%[-+0-9.]{0,4}[a-z](?:\\[nrt]){0,2}$/
+
+const namesSecret = (name: string, before: string): boolean =>
+  PW_NAME.test(name) || isSecretName(name, before)
 const KEY_VALUE = /^(?=.{8})(?=.*[A-Za-z])(?=.*\d)/
 /** A longer value is masked whatever it holds: the scan goes on inside one left, and stays linear. */
 const KEY_VALUE_MAX = 200
@@ -96,7 +104,7 @@ const KEY_NAMESPACE =
 /** A count, not a secret: `max_tokens=4096`, `"token_expires_in": 3600`. */
 const COUNT = /^\d[\d,._]*[km]?$/i
 const DECIMAL = /^\d+\.\d+$/
-const PASSWORD_NAME = /pass|pwd|pin|senha/i
+const PASSWORD_NAME = /pass|pwd|pin|senha|_pw$/i
 /** A line and column after a file's name: `token.ts:7:15`. */
 const SOURCE_FILE =
   /\.(?:[cm]?[jt]sx?|vue|php|py|rb|go|rs|java|kt|swift|cs|cpp|h|md|json|ya?ml|sh|sql|css)$/i
@@ -120,7 +128,7 @@ const assignments: Rule = function* (text) {
     const around = text[m.index - 1]
     // `sig` is a secret only as a query field, where it signs the URL.
     const named =
-      isSecretName(name, text.slice(Math.max(0, m.index - 12), m.index)) ||
+      namesSecret(name, text.slice(Math.max(0, m.index - 12), m.index)) ||
       // A query's `sig` signs the URL; its `key` is one when it looks like one.
       ((around === '?' || around === '&') &&
         (name.toLowerCase() === 'sig' || (name === 'key' && TOKEN_LIKE.test(value(m)))))
@@ -148,6 +156,9 @@ const assignments: Rule = function* (text) {
     if (envKey && found.length <= KEY_VALUE_MAX) {
       if (!KEY_VALUE.test(found) || KEY_NAMESPACE.test(found)) continue
     }
+    // A password inside a DSN that is a URL is the URL rule's.
+    if (envKey && name.endsWith('_DSN') && found.includes('://')) continue
+    if (FORMAT.test(trimMarks(found, QUOTE_MARKS))) continue
     const word = found.length <= PLAIN_MAX ? core(found) : ''
     if (separator === ':' && SOURCE_FILE.test(name) && LINE.test(word)) continue
     // One or two digits are a count whatever the name: `pass = 0`, `minPassRate: 70`.
@@ -166,6 +177,8 @@ const assignments: Rule = function* (text) {
     re.lastIndex = Math.max(end, re.lastIndex)
     if (!found || isMask(found)) continue
     if (/^(?:OLD)?PWD$/i.test(name) && FOLDER_VALUE.test(found)) continue
+    // `PGPASS` is often where the password file is.
+    if (name === 'PGPASS' && /^(?:~|\.{1,2})?\//.test(found)) continue
     yield [start, end]
   }
 }
@@ -351,62 +364,371 @@ const curlUser: Rule = function* (text) {
   }
 }
 
-/** A command, and its flag for a password. `repeats`: every such flag of its line is one. */
-const PASSWORD_FLAGS: readonly { command: RegExp; flag: RegExp; repeats?: boolean }[] = [
-  // Nothing may stand between `-p` and the value here: what follows a space is a database.
+// ---- A password a command takes -------------------------------------------------
+
+/** A word of a command line, or a piece of one, without the quotes around it. */
+interface Part {
+  from: number
+  to: number
+  value: string
+}
+
+const QUOTE_MARKS = '"\'`'
+/** More arguments than this is prose that names a command, not the command. */
+const ARGS_MAX = 64
+const GAP = /(?:[ \t]|\\\r?\n)*/y
+
+/** `[from, to)` without its quotes, or the closing quote of the line it stands in. */
+function part(text: string, from: number, to: number): Part {
+  const quote = at(QUOTE, text, from)?.[0]
+  if (quote && from + quote.length <= to) {
+    from += quote.length
+    if (to - quote.length >= from && text.startsWith(quote, to - quote.length)) to -= quote.length
+  }
+  while (to > from && QUOTE_MARKS.includes(text[to - 1])) to--
+  return { from, to, value: text.slice(from, to) }
+}
+
+/** Where the quote at `i` closes on its line, or -1. */
+function quoteEnd(text: string, i: number): number {
+  const quote = text[i]
+  const max = Math.min(text.length, i + QUOTED_MAX)
+  for (let j = i + 1; j < max && text[j] !== '\n'; j++) {
+    if (quote === '"' && text[j] === '\\') j++
+    else if (text[j] === quote) return j
+  }
+  return -1
+}
+
+/** Where the word that starts at `i` ends: quotes and `$( )` hold spaces and operators. */
+function wordEnd(text: string, i: number): number {
+  let depth = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c === '\n' || (depth === 0 && ' \t\r|;&<>'.includes(c))) break
+    if (QUOTE_MARKS.includes(c)) {
+      const end = quoteEnd(text, i)
+      i = end < 0 ? i + 1 : end + 1
+      continue
+    }
+    if (c === '\\') {
+      if (i + 1 >= text.length || text[i + 1] === '\n' || text[i + 1] === '\r') break
+      i += 2
+      continue
+    }
+    if (c === '$' && text[i + 1] === '(') {
+      depth++
+      i++
+    } else if (c === ')' && depth > 0) depth--
+    i++
+  }
+  return i
+}
+
+/** A command's arguments, the word after its `<<<`, and where the command it pipes into starts. */
+interface Line {
+  args: Part[]
+  here?: Part
+  pipe: number
+}
+
+/** The command whose name ends at `from`, up to its operator or to `until`. */
+function readLine(text: string, from: number, until: number): Line {
+  const line: Line = { args: [], pipe: -1 }
+  let i = from
+  const gap = (): number => (i += at(GAP, text, i)![0].length)
+  const word = (): Part => {
+    const start = i
+    i = wordEnd(text, i)
+    return part(text, start, i)
+  }
+  while (line.args.length < ARGS_MAX && gap() < until && i < text.length) {
+    if (text.startsWith('<<<', i)) {
+      i += 3
+      gap()
+      line.here = word()
+      continue
+    }
+    if (wordEnd(text, i) === i) break
+    line.args.push(word())
+  }
+  if (text[i] === '|' && text[i + 1] !== '|') line.pipe = i + 1
+  return line
+}
+
+/** The value of each flag `flag` matches: what follows it in its word, or the next word. */
+function flagValue(
+  text: string,
+  args: Part[],
+  flag: RegExp,
+  { attached = false, every = false } = {}
+): (Part | undefined)[] {
+  const out: (Part | undefined)[] = []
+  for (let i = 0; i < args.length && (every || !out.length); i++) {
+    const { from, to, value } = args[i]
+    const found = flag.exec(value)?.[0]
+    if (found === undefined) continue
+    if (value.length > found.length) out.push(part(text, from + found.length, to))
+    else if (!attached) out.push(args[i + 1])
+  }
+  return out
+}
+
+/** The arguments that are no flag; `takes` are the flags whose next word is theirs. */
+function positionals(args: Part[], takes?: RegExp): Part[] {
+  const out: Part[] = []
+  for (let i = 0; i < args.length; i++) {
+    if (takes?.test(args[i].value)) i++
+    else if (!args[i].value.startsWith('-')) out.push(args[i])
+  }
+  return out
+}
+
+/** `npm … set KEY VALUE` and its kin: the value, when the key's last part says secret. */
+function settingValue(key: Part | undefined, value: Part | undefined): (Part | undefined)[] {
+  const name = key?.value.split(/[.:/]/).pop() ?? ''
+  const secret = isSecretName(name, '') || /(?:pass|pwd)$/i.test(name)
+  return secret && !/^(?:true|false|null|\d{1,3})$/i.test(value?.value ?? '') ? [value] : []
+}
+
+/** `printf 'API_TOKEN=%s\n' VALUE`: the argument that lands after a secret's name. */
+function formatValues(args: Part[]): Part[] {
+  const [format, ...values] = args
+  const out: Part[] = []
+  let n = 0
+  for (const m of (format?.value ?? '').matchAll(/%(?:%|[-+ #0-9.]{0,8}[a-z])/g)) {
+    if (m[0] === '%%') continue
+    const before = format.value.slice(Math.max(0, m.index - 90), m.index)
+    const name = /([\w.-]{2,80})["']?[ \t]?[=:][ \t]?["']?$/.exec(before)?.[1]
+    const value = values[n++]
+    if (name && value && (namesSecret(name, '') || ENV_KEY.test(name))) out.push(value)
+  }
+  return out
+}
+
+/** A port and where it is published: what `-p` is to `docker run`, after an image's name. */
+const PORTS = /^(?:[\d.]{7,15}:)?\d{2,5}:\d{2,5}(?:\/[a-z]{3})?$/
+
+/**
+ * The tools that take a password in the command itself: which one, where it stands, and why that
+ * place means a password there and nowhere else. `find` gets the words after the tool's name.
+ */
+const TOOLS: readonly {
+  tool: RegExp
+  why: string
+  find: (text: string, args: Part[]) => (Part | undefined)[]
+}[] = [
   {
-    command: /\b(?:mysql(?:dump|admin|import)?|mariadb(?:-dump)?)\b/g,
-    flag: /(?<=\s)-p(?=\S)/g,
-    repeats: true
+    tool: /^(?:mysql(?:dump|admin|import)?|mariadb(?:-dump)?)$/,
+    why: '-p with nothing between; what follows a space is a database',
+    find: (text, args) => flagValue(text, args, /^-p(?=.)|^-p$/, { attached: true, every: true })
   },
-  // The first flag after the command is its own; a later `-p` is the port of what it runs.
-  // With `-e`, `-f` or `-d` the password comes from elsewhere, and a later `-p` is not its own.
-  { command: /\bsshpass(?![ \t]+-[efd])(?=[ \t])/g, flag: /(?<=\s)-p[ \t]*(?=\S)/g },
-  { command: /\bredis-cli\b/g, flag: /(?<=\s)-a[ \t]*(?=\S)/g },
   {
-    command: /\bdocker[ \t]+login\b/g,
-    flag: /(?<=\s)(?:-p[ \t]*|--password[ \t=]+)(?=[^\s-])/g
+    tool: /^7z[arz]?$/,
+    why: '-p holds the archive password; alone, it asks',
+    find: (text, args) => flagValue(text, args, /^-p/, { attached: true })
+  },
+  {
+    // With `-e`, `-f` or `-d` the password comes from elsewhere, and a later `-p` is not its own.
+    tool: /^sshpass$/,
+    why: '-p is the password; the first one, a later -p is the port of what it runs',
+    find: (text, args) => (/^-[efd]/.test(args[0]?.value ?? '') ? [] : flagValue(text, args, /^-p/))
+  },
+  {
+    tool: /^redis-cli$/,
+    why: '-a authenticates',
+    find: (text, args) => flagValue(text, args, /^-a/)
+  },
+  {
+    tool: /^docker$/,
+    why: 'login -p is the password; run -p is a port',
+    find: (text, args) => flagValue(text, args, /^(?:-p|--password(?:=|$))/)
+  },
+  {
+    tool: /^(?:zip|unzip)$/,
+    why: '-P is the archive password',
+    find: (text, args) => flagValue(text, args, /^-[A-Za-z]{0,6}P/)
+  },
+  {
+    tool: /^openssl$/,
+    why: '-k and -K are the key; -pass pass: writes the password out',
+    find: (text, args) => [
+      ...flagValue(text, args, /^-[kK]$/),
+      ...flagValue(text, args, /^-pass(?:in|out)?$/, { every: true }).map((p) =>
+        p?.value.startsWith('pass:') ? part(text, p.from + 5, p.to) : undefined
+      )
+    ]
+  },
+  {
+    tool: /^ldap[a-z]+$/,
+    why: '-w is the bind password; -W asks',
+    find: (text, args) => flagValue(text, args, /^-[xvncZM]{0,4}w/)
+  },
+  {
+    tool: /^mongo(?:sh|dump|restore|export|import)?$/,
+    why: '-p is the password; --port is written long',
+    find: (text, args) =>
+      flagValue(text, args, /^(?:-p|--password(?:=|$))/).filter((p) => !PORTS.test(p?.value ?? ''))
+  },
+  {
+    tool: /^(?:smbclient|rpcclient|smbget|smbcacls|net)$/,
+    why: '-U user%password',
+    find: (text, args) =>
+      flagValue(text, args, /^(?:-U|--user(?:=|$))/).map((p) => {
+        const sign = p?.value.indexOf('%') ?? -1
+        return p && sign >= 0 ? part(text, p.from + sign + 1, p.to) : undefined
+      })
+  },
+  {
+    tool: /^net$/,
+    why: 'use \\\\server\\share password',
+    find: (_, args) => {
+      const share = args.findIndex((a) => a.value.startsWith('\\\\'))
+      const next = args[share + 1]
+      return args[0]?.value === 'use' && share > 0 && !/^[/*>]/.test(next?.value ?? '/')
+        ? [next]
+        : []
+    }
+  },
+  {
+    tool: /^htpasswd$/,
+    why: '-b takes the password as its last argument, after the file unless -n',
+    find: (_, args) => {
+      const has = (flag: RegExp): boolean => args.some((a) => flag.test(a.value))
+      if (!has(/^-[A-Za-z]*b/)) return []
+      return [positionals(args, /^-[Cr]$/)[has(/^-[A-Za-z]*n/) ? 1 : 2]]
+    }
+  },
+  {
+    tool: /^curl$/,
+    why: '-u user:password',
+    find: (text, args) =>
+      flagValue(text, args, /^(?:--user(?:=|$)|-[A-Za-z]{0,5}u)/).map((p) => {
+        const sign = p?.value.indexOf(':') ?? -1
+        return p && sign >= 0 ? part(text, p.from + sign + 1, p.to) : undefined
+      })
+  },
+  {
+    tool: /^curl$/,
+    why: '-b with name=value is a cookie; without, a file',
+    find: (text, args) =>
+      flagValue(text, args, /^(?:--cookie(?:=|$)|-[A-Za-z]{0,4}b$)/, { every: true }).filter(
+        (p) => /^[^=\s]+=(?![$`])[^\s]/.test(p?.value ?? '') && !p!.value.startsWith('[')
+      )
+  },
+  {
+    tool: /^(?:npm|pnpm|yarn)$/,
+    why: 'config set writes the key to a file',
+    find: (_, args) => {
+      const words = positionals(args)
+      const set = words.findIndex((w) => w.value === 'set')
+      return set < 0 ? [] : settingValue(words[set + 1], words[set + 2])
+    }
+  },
+  {
+    tool: /^aws$/,
+    why: 'configure set writes the key to a file',
+    find: (_, args) => {
+      const words = positionals(args, /^--(?:profile|region)$/)
+      const set = words.findIndex(
+        (w, i) => w.value === 'set' && words[i - 1]?.value === 'configure'
+      )
+      return set < 0 ? [] : settingValue(words[set + 1], words[set + 2])
+    }
+  },
+  {
+    tool: /^git$/,
+    why: 'config KEY VALUE writes the key to a file',
+    find: (_, args) => {
+      if (args.some((a) => /^(?:--get|--unset|--list$|-l$)/.test(a.value))) return []
+      const words = positionals(args, /^(?:-[Ccf]|--file|--type)$/)
+      if (words[0]?.value !== 'config') return []
+      const key = words[1]?.value === 'set' ? 2 : 1
+      return settingValue(words[key], words[key + 1])
+    }
+  },
+  {
+    tool: /^printf$/,
+    why: 'the format names the secret, an argument holds it',
+    find: (_, args) => formatValues(args)
   }
 ]
 
-/** `mysql -p<password>`, `sshpass -p`, `redis-cli -a`, `docker login -p`. */
-const commandPasswords = PASSWORD_FLAGS.map(
-  ({ command, flag, repeats }): Rule =>
-    function* (text) {
-      const commands = new RegExp(command)
-      const flags = new RegExp(flag)
-      let from = 0
-      // A line that ends in `\` goes on: its command's flags may be on the next.
-      for (const line of text.split(/(?<!\\\r?)\n/)) {
-        commands.lastIndex = 0
-        // Both searches only move on, so a line is read once by each.
-        while (commands.exec(line) !== null) {
-          flags.lastIndex = commands.lastIndex
-          let flagged = flags.exec(line) !== null
-          // No flag after this command, so none after a later one: stop, or each reads the rest.
-          if (!flagged) break
-          let read = flags.lastIndex
-          while (flagged) {
-            let start = flags.lastIndex
-            const quote = at(QUOTE, line, start)?.[0]
-            let end = -1
-            if (quote) {
-              start += quote.length
-              end = closingQuote(line, start, quote)
-            }
-            if (end < 0) end = start + at(/\S*/y, line, start)![0].length
-            flags.lastIndex = read = Math.max(end, flags.lastIndex)
-            const value = line.slice(start, end)
-            if (value && !isMask(value) && !isUsage(value)) yield [from + start, from + end]
-            flagged = !!repeats && flags.exec(line) !== null
-          }
-          if (repeats) break
-          commands.lastIndex = Math.max(read, commands.lastIndex)
-        }
-        from += line.length + 1
-      }
+/** Every name of {@link TOOLS}, and what can give a password to a command. */
+const COMMANDS =
+  /(?<![\p{L}\p{N}_.-])(mysql(?:dump|admin|import)?|mariadb(?:-dump)?|7z[arz]?|sshpass|redis-cli|docker(?=[ \t]+login\b)|zip|unzip|openssl|ldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop)|mongo(?:sh|dump|restore|export|import)?|smbclient|rpcclient|smbget|smbcacls|net(?=[ \t]+(?:use|rpc|ads)\b)|htpasswd|curl|npm|pnpm|yarn|aws|git|printf|echo|sudo|gh(?=[ \t]+auth\b))(?:\.exe)?(?![\p{L}\p{N}_.:-])/gu
+
+/**
+ * Whether these words say their command reads a password from its input: `--password-stdin`,
+ * `--with-token`, or a `sudo` with `-S` among its own flags.
+ */
+function readsPassword(words: string[]): boolean {
+  if (words.some((w) => w === '--password-stdin' || w === '--with-token')) return true
+  for (let i = 0; i < words.length; i++) {
+    if (!/(?:^|\/)sudo$/.test(words[i])) continue
+    for (let j = i + 1; words[j]?.startsWith('-'); j++) {
+      if (/^(?:-[A-Za-z]{0,8}S|--stdin$)/.test(words[j])) return true
+      if (/^-[pug]$/.test(words[j])) j++
     }
-)
+  }
+  return false
+}
+
+/** What `echo` or `printf` writes into a command that reads a password. */
+function pipedValue(text: string, tool: string, line: Line): Part | undefined {
+  if (line.pipe < 0 || (tool !== 'echo' && tool !== 'printf')) return
+  const next = readLine(text, line.pipe, text.length)
+  const words = next.args.flatMap((a) => a.value.split(/\s+/))
+  if (!readsPassword(words)) return
+  const args = [...line.args]
+  while (tool === 'echo' && /^-[neE]+$/.test(args[0]?.value ?? '')) args.shift()
+  if (tool === 'printf' && args.length > 1 && args[0].value.includes('%')) args.shift()
+  if (!args.length) return
+  const value =
+    args.length > 1 ? part(text, args[0].from, args[args.length - 1].to) : { ...args[0] }
+  // With its password cached, `sudo -S tee` writes the line it is given to the file.
+  if (words.includes('tee') && /\s/.test(value.value)) return
+  return value
+}
+
+/** Not the value but where it comes from: `$PW`, `$(pass show x)`, a backtick, `%PW%`. */
+const COMES_FROM = /^(?:\$[\w({@*#?!]|`|%\w+%)/
+
+/** A value written out, so neither a flag nor a word that stands for one. */
+const isWritten = (value: string): boolean =>
+  !/^(?:-|x{3,}$|\{\}$)/i.test(value) &&
+  !COMES_FROM.test(value) &&
+  !isMask(value) &&
+  !isUsage(value)
+
+/**
+ * A password in a command's own text: after a flag of the tool that reads it, at its place among
+ * the arguments, or piped into what asks for one. Each command is read up to the next one's name,
+ * so a line is read once.
+ */
+const commandPasswords: Rule = function* (text) {
+  const re = new RegExp(COMMANDS)
+  const found: Part[] = []
+  let m = re.exec(text)
+  while (m !== null) {
+    const [name, tool] = m
+    const from = m.index + name.length
+    m = re.exec(text)
+    // `zip` in backticks or quotes is the name alone.
+    if (QUOTE_MARKS.includes(text[from] ?? ' ')) continue
+    const line = readLine(text, from, m?.index ?? text.length)
+    const values = TOOLS.filter((t) => t.tool.test(tool)).flatMap((t) => t.find(text, line.args))
+    if (line.here && readsPassword([tool, ...line.args.map((a) => a.value)])) values.push(line.here)
+    values.push(pipedValue(text, tool, line))
+    for (const value of values) if (value && isWritten(value.value)) found.push(value)
+  }
+  let last = 0
+  for (const { from, to } of found.sort((a, b) => a.from - b.from)) {
+    if (from < last) continue
+    last = to
+    yield [from, to]
+  }
+}
 
 // ---- A value, or a word of the sentence -----------------------------------------
 
@@ -440,7 +762,8 @@ const flagValues: Rule = function* (text) {
   const re = new RegExp(FLAG)
   let m: RegExpExecArray | null
   while ((m = re.exec(text)) !== null) {
-    if (!isSecretName(m[1], '')) continue
+    // `--password-stdin` and `--with-token` take no value: what follows is a host or a file.
+    if (!isSecretName(m[1], '') || /stdin$|^with-token$/i.test(m[1])) continue
     let start = re.lastIndex
     const quote = at(FLAG_QUOTE, text, start)?.[0]
     const closing = quote ? closingQuote(text, start + quote.length, quote) : -1
@@ -512,8 +835,6 @@ const PLACES: readonly RegExp[] = [
   /\bgh[ \t]+secret[ \t]+set[ \t][^\n]{0,200}?(?<=[ \t])(?:--body|-b)[ \t=]+/g,
   // SQL, with the role's other options between `WITH` and `PASSWORD`.
   /\b(?:WITH(?:[ \t]+(?:(?:UN)?ENCRYPTED|(?:NO)?(?:LOGIN|SUPERUSER|CREATEDB|CREATEROLE|INHERIT|REPLICATION)|CONNECTION[ \t]+LIMIT[ \t]+\d{1,9}|VALID[ \t]+UNTIL[ \t]+'[^'\n]{0,40}')){0,8}[ \t]+PASSWORD|IDENTIFIED[ \t]+BY)[ \t]+(?=')/gi,
-  // A value piped into a command that reads it from stdin.
-  /\b(?:echo|printf)[ \t]+(?:-[A-Za-z]{1,4}[ \t]+)?(?:["']%s(?:\\n)?["'][ \t]+)?(?=(?:"[^"\n]{1,200}"|'[^'\n]{1,200}'|[^\s|"']{1,200})[ \t]{0,8}\|[^\n|]{0,200}?--(?:password-stdin|with-token))/g,
   // fish: `set -x NAME value`.
   /\bset[ \t]+(?=(?:-[A-Za-z]{1,8}[ \t]+){0,3}(?:-[A-Za-wyz]{0,4}x[A-Za-z]{0,4}|--export)[ \t])(?:--?[A-Za-z]{1,8}[ \t]+){1,4}([A-Za-z_]\w{1,79})[ \t]+(?!-)/gu,
   // A netrc's `password` line with its machine elsewhere.
@@ -530,7 +851,7 @@ const placed = PLACES.map(
       while ((m = re.exec(text)) !== null) {
         const name = m[1]
         const envKey = !!name && ENV_KEY.test(name) && !name.includes('PUBLIC')
-        if (name && !envKey && !isSecretName(name, '')) continue
+        if (name && !envKey && !namesSecret(name, '')) continue
         let start = re.lastIndex
         const tag = m[0].endsWith('>')
         const quote = tag ? undefined : at(QUOTE, text, start)?.[0]
@@ -543,8 +864,9 @@ const placed = PLACES.map(
         re.lastIndex = Math.max(end, re.lastIndex)
         const value = text.slice(start, end)
         if (!value || isMask(value) || (envKey && !KEY_VALUE.test(value))) continue
-        // A getter's second argument is a written default, where a stand-in word stays.
-        if (/^(?:get)?env|^environ/.test(m[0]) && STAND_IN.test(value)) continue
+        // A getter's second argument is a written default, where a stand-in word or a setting stays.
+        if (/^(?:get)?env|^environ/.test(m[0]) && (STAND_IN.test(value) || !holdsSecret(name)))
+          continue
         const how = { separator: '=', quoted: !!quote, env: true, name: name ?? '' }
         if (cannotBeSecret(text, start, end, how)) continue
         yield [start, end]
@@ -630,7 +952,7 @@ const RULES: readonly Rule[] = [
   netrc,
   urlCredentials,
   curlUser,
-  ...commandPasswords,
+  commandPasswords,
   blockScalar,
   ...placed,
   assignments,
