@@ -797,3 +797,20 @@ describe('what the first pass missed', () => {
     expect(w.text()).toContain('Old note')
   })
 })
+
+describe('what the running app showed', () => {
+  it('names the pages written before it says what was left', async () => {
+    status = statusOf({ held: [held('pages/a.md')] })
+    api.memoryHistoryRestoreMemory.mockResolvedValueOnce({
+      ok: true,
+      written: [{ path: 'pages/written.md' }],
+      left: [{ path: 'pages/blocked.md', why: 'in-the-way' }]
+    })
+    await history()
+    await press(q('[data-testid="history-held"] [data-act="restore-all"]'))
+    const text = said()
+    expect(text.indexOf('pages/written.md')).toBeGreaterThan(text.indexOf('1 page restored'))
+    expect(text.indexOf('pages/written.md')).toBeLessThan(text.indexOf('left as it is'))
+    expect(text.indexOf('left as it is')).toBeLessThan(text.indexOf('pages/blocked.md'))
+  })
+})
