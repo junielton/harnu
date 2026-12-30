@@ -178,9 +178,14 @@ function showsSecretFile(output: string): boolean {
 /** What Claude Code writes where it cut a long output short: the last bytes may be half a secret. */
 const CUT_SHORT = /truncated\][ .]*$/
 
+const KEY_LINE = /-----(BEGIN|END) [A-Z0-9 ]{0,40}PRIVATE KEY/
+
+/** The end of a key block with no beginning: the lines over it are the key, with no shape left. */
+const holdsKeyTail = (output: string): boolean => KEY_LINE.exec(output)?.[1] === 'END'
+
 /** What is kept of an output whose command keeps it. */
 export function keptOutput(text: string, headOnly: boolean): { output: string; cut: boolean } {
-  return showsSecretFile(text)
+  return showsSecretFile(text) || holdsKeyTail(text)
     ? { output: '', cut: false }
     : excerptOutput(text, headOnly || CUT_SHORT.test(text.trimEnd().slice(-80)))
 }
