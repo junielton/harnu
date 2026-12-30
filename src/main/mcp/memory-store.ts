@@ -21,6 +21,7 @@ import {
   annotateSuperseded,
   entriesOf,
   isEntryId,
+  isLive,
   isStanding,
   localDate,
   markSuperseded,
@@ -1763,6 +1764,31 @@ export async function queryMemory(
     readPage(main, page)
   }
 
+  // A page that is one decision can have ended: replaced, or past the last day it holds.
+  const today = localDate(Date.now())
+  const retracted = new Set<string>()
+  const pageOfEntry = new Map<string, string>()
+  for (const [page, of] of entries) {
+    for (const each of of) {
+      pageOfEntry.set(each.meta.id, page)
+      if (each.retracted) retracted.add(each.meta.id)
+    }
+  }
+  const sole = (page: string): ParsedEntry | undefined => {
+    const of = entries.get(page)
+    return of?.length === 1 ? of[0] : undefined
+  }
+  const ended = (page: string): boolean => {
+    const entry = sole(page)
+    return !!entry && !isLive(entry, retracted, today)
+  }
+  const successorOf = (page: string): string | undefined => {
+    const entry = sole(page)
+    if (!entry || isStanding(entry, retracted)) return undefined
+    const successor = pageOfEntry.get(entry.meta.supersededBy!)
+    return successor === page ? undefined : successor
+  }
+
   const entryOf = (page: string): PageEntry => searched.get(page)!.entry
   const rankInput = async (search: WordSearch, limit?: number): Promise<RankInput> => {
     const hits: PageHits[] = (await search.found(entryOf, turn)).map((found) => {
@@ -1781,7 +1807,11 @@ export async function queryMemory(
       searched: (page) => searched.has(page),
       graph,
       limit,
-      missingOf: search.missingOf
+      missingOf: search.missingOf,
+      // An exact title or path is the query's to claim, not a phrasing's.
+      query: search === main ? query : undefined,
+      ended,
+      successorOf
     }
   }
 
@@ -1801,7 +1831,7 @@ export async function queryMemory(
       }
       lists.push(rankList(await rankInput(search, QUERY_LIMIT_MAX)))
     }
-    ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, main.missingOf)
+    ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, main.missingOf, successorOf)
   }
   return {
     graph: !graph ? 'off' : index || linkless ? 'on' : 'unavailable',
