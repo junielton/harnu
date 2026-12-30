@@ -243,6 +243,17 @@ describe('a new session that could write', () => {
       }
     )
 
+    it('is not started where the answer is trusted though Codex was given no trust to go by', async () => {
+      const { mid, cwd } = below()
+      world.list = { [mid]: 'trusted' }
+      world.twist = (c, answer) =>
+        c.method === 'thread/start' && c.params.cwd === cwd
+          ? { ...(answer as object), sandbox: { type: 'workspaceWrite' } }
+          : answer
+      expect(await refusal(launch(cwd))).toMatch(CANNOT_TELL)
+      expect(starts()).toBe(0)
+    })
+
     it('is not started where the folder itself is marked untrusted', async () => {
       const { repo, mid, cwd } = below()
       world.list = { [mid]: 'trusted', [repo]: 'trusted', [cwd]: 'untrusted' }
