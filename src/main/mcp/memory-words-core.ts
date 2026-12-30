@@ -8,6 +8,8 @@
  * in a row; a page that writes it also has each part. An identifier joined by signs counts by its
  * parts. The query as written (the old rule) stays as one way to match, so
  * nothing the old search found is lost.
+ *
+ * A page is cut into words once, into a {@link KeptPage}: a search looks words up in it.
  */
 
 import { elideLine, type MemoryFile, type MemoryMatch } from './memory-core'
@@ -97,13 +99,15 @@ function wordBefore(text: string, end: number): boolean {
 
 /**
  * Every word of `text` in order: `on(start, end, whole)`. A run written in camel case gives its
- * parts (`whole` false) and then itself (`whole` true). `line` hears every line break.
+ * parts (`whole` false) and then itself (`whole` true). `line` hears every line break, `run`
+ * every run of letters and digits.
  */
 function scanWords(
   cased: string,
   lower: string,
   on: (start: number, end: number, whole: boolean) => void,
-  line?: () => void
+  line?: () => void,
+  run?: (start: number, end: number) => void
 ): void {
   const upper = (i: number): boolean => cased.charCodeAt(i) !== lower.charCodeAt(i)
   let start = -1
@@ -132,6 +136,7 @@ function scanWords(
       }
       on(part, i, false)
       if (part !== start) on(start, i, true)
+      run?.(start, i)
       start = -1
     }
     if (code === 10) line?.()
@@ -226,6 +231,332 @@ function bits(mask: number): number {
   return count
 }
 
+/** Signs that join the parts of an identifier, then any mark the next part starts with. */
+const BETWEEN = /[-_./\\:]+\p{M}*/uy
+
+/** Whether nothing but joining signs stands from `from` to `to`. */
+function joinsAt(text: string, from: number, to: number): boolean {
+  BETWEEN.lastIndex = from
+  return BETWEEN.test(text) && BETWEEN.lastIndex === to
+}
+
+/** Fed every run of `text` in order, gives the identifiers joined by signs. */
+function joiner(text: string): { run: (start: number, end: number) => void; all: () => string[] } {
+  const found: string[] = []
+  // The identifier at hand: where it starts, where its last run ends, and whether it has two.
+  let from = 0
+  let to = -1
+  let runs = 0
+  const close = (): void => {
+    if (runs > 1) found.push(text.slice(from, to))
+  }
+  return {
+    run: (start, end) => {
+      if (to >= 0 && joinsAt(text, to, start)) runs++
+      else {
+        close()
+        from = start
+        runs = 1
+      }
+      to = end
+    },
+    all: () => {
+      close()
+      runs = 0
+      return found
+    }
+  }
+}
+
+/** The identifiers joined by signs of a text no folding changes. */
+function joinedIn(text: string): string[] {
+  const joined = joiner(text)
+  scanWords(text, text, () => {}, undefined, joined.run)
+  return joined.all()
+}
+
+/**
+ * The words of `cased` and where each stands. A value is the word's place among the page's words and
+ * parts, times two, plus one for a word written whole over its parts (it takes the last one's place).
+ * `lineFirst` is the first place of each line, `joined` the identifiers joined by signs. With
+ * `starts`, only the words that start so are collected, and no identifier is: all that one query
+ * asks of a page read once.
+ */
+function wordsOf(
+  cased: string,
+  lower: string,
+  starts?: ReadonlySet<number>
+): { words: Map<string, number[]>; lineFirst: number[]; places: number; joined: string[] } {
+  const words = new Map<string, number[]>()
+  const lineFirst = [0]
+  let places = 0
+  const joined = joiner(lower)
+  scanWords(
+    cased,
+    lower,
+    (start, end, whole) => {
+      const value = whole ? (places - 1) * 2 + 1 : places++ * 2
+      if (starts && !starts.has(lower.charCodeAt(start))) return
+      const word = lower.slice(start, end)
+      const values = words.get(word)
+      if (values) values.push(value)
+      else words.set(word, [value])
+    },
+    () => lineFirst.push(places),
+    starts ? undefined : joined.run
+  )
+  return { words, lineFirst, places, joined: joined.all() }
+}
+
+/**
+ * One page cut into words: all a search needs of it. {@link data} holds, one after the other:
+ *
+ * - the page as written, lower case, UTF-8;
+ * - where an ASCII capital stood;
+ * - for each line, where its text starts and the place of its first word;
+ * - the identifiers joined by signs, accents folded, one per line, when folding changes them: else
+ *   they are looked for in the text itself;
+ * - for each word, accents folded: `FF word FE places`, the places as differences.
+ *
+ * `FF` and `FE` stand in no UTF-8 text and in no place, so a word is found by one native search.
+ */
+export interface KeptPage {
+  data: Buffer
+  /** Where the text ends, then the capitals, the lines and the identifiers. */
+  textEnd: number
+  capsEnd: number
+  linesEnd: number
+  joinedEnd: number
+  /** The bytes of one number in the capitals and the lines. */
+  wide: 2 | 4
+  /** The page's characters once folded, for BM25's length. */
+  length: number
+  /** The identifiers are kept apart, as folding changes them. */
+  refolded: boolean
+  /** The other characters lower-casing changed: their byte, its length there, and as written. */
+  odd?: [at: number, size: number, written: string][]
+}
+
+/** The bytes one kept page takes, without what an object costs. */
+export function keptBytes(kept: KeptPage): number {
+  return kept.data.length + (kept.odd?.length ?? 0) * 32
+}
+
+const WORD_OPENS = 0xff
+const WORD_CLOSES = 0xfe
+/** A place is written in base 126, so no byte of it reaches {@link WORD_CLOSES}. */
+const PLACE_BASE = 126
+const NEWLINE = 10
+const RETURN = 13
+/**
+ * A written-whole identifier the kept ones hold as the page does: no other sign, and no part that
+ * starts with a mark.
+ */
+const ONLY_JOINED = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[-_./\\:]+[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u
+
+/**
+ * A word in UTF-8, but half a pair as its own three bytes: the split of a capital written as a pair
+ * gives such words, and UTF-8 would make them all one.
+ */
+function wordBytes(word: string): Buffer {
+  if (!/\p{Cs}/u.test(word)) return Buffer.from(word)
+  return Buffer.concat(
+    Array.from(word, (char) => {
+      const point = char.codePointAt(0)!
+      return point < 0xd800 || point > 0xdfff
+        ? Buffer.from(char)
+        : Buffer.of(0xe0 | (point >> 12), 0x80 | ((point >> 6) & 63), 0x80 | (point & 63))
+    })
+  )
+}
+
+const utf8Size = (point: number): number =>
+  point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4
+
+/** Where the written text differs from its lower case. */
+function capitalsOf(content: string, lower: string): { caps: number[]; odd: KeptPage['odd'] } {
+  const caps: number[] = []
+  const odd: NonNullable<KeptPage['odd']> = []
+  for (let i = 0, j = 0, byte = 0; i < content.length;) {
+    const point = content.codePointAt(i)!
+    const units = point > 0xffff ? 2 : 1
+    // `İ` alone lower-cases into one unit more than it was.
+    const lowered = point === 0x130 ? 2 : units
+    let size = 1
+    if (point < 0x80) {
+      if (point >= 65 && point <= 90) caps.push(byte)
+    } else {
+      size = 0
+      for (let at = j; at < j + lowered;) {
+        const low = lower.codePointAt(at)!
+        size += utf8Size(low)
+        at += low > 0xffff ? 2 : 1
+      }
+      // Half a pair has no UTF-8 of its own, so it is kept as it was.
+      if (
+        (point >= 0xd800 && point <= 0xdfff) ||
+        !lower.startsWith(content.slice(i, i + units), j)
+      ) {
+        odd.push([byte, size, content.slice(i, i + units)])
+      }
+    }
+    i += units
+    j += lowered
+    byte += size
+  }
+  return { caps, odd: odd.length ? odd : undefined }
+}
+
+/** `content` cut into words, to be kept and searched as often as asked. */
+export function cutPage(content: string): KeptPage {
+  const cased = fold(content)
+  return cut(content, cased, cased.toLowerCase())
+}
+
+/** {@link cutPage} of a page already folded. */
+function cut(content: string, cased: string, lower: string): KeptPage {
+  const { words, lineFirst, places, joined: identifiers } = wordsOf(cased, lower)
+  const written = content.toLowerCase()
+  const text = Buffer.from(written)
+  const { caps, odd } = capitalsOf(content, written)
+  const kin = identifiers.join('\n')
+  const refolded = lower !== written && kin !== joinedIn(written).join('\n')
+  const joined = Buffer.from(refolded ? kin : '')
+  const lineStarts = [0]
+  for (let at = text.indexOf(NEWLINE); at >= 0; at = text.indexOf(NEWLINE, at + 1)) {
+    lineStarts.push(at + 1)
+  }
+
+  const entries: number[] = []
+  const names: Buffer[] = []
+  let namesSize = 0
+  for (const [word, values] of words) {
+    const name = wordBytes(word)
+    names.push(name)
+    namesSize += name.length
+    let last = 0
+    for (const value of values) {
+      let gap = value - last
+      last = value
+      for (; gap >= 128; gap = Math.floor(gap / PLACE_BASE)) entries.push(128 + (gap % PLACE_BASE))
+      entries.push(gap)
+    }
+    // Where this word's places end.
+    entries.push(-1)
+  }
+
+  const wide = text.length < 0x10000 && places < 0x10000 ? 2 : 4
+  const textEnd = text.length
+  const capsEnd = textEnd + caps.length * wide
+  const linesEnd = capsEnd + lineFirst.length * 2 * wide
+  const joinedEnd = linesEnd + joined.length
+  const data = Buffer.allocUnsafeSlow(joinedEnd + namesSize + words.size + entries.length)
+  text.copy(data, 0)
+  caps.forEach((at, i) => data.writeUIntLE(at, textEnd + i * wide, wide))
+  lineFirst.forEach((place, i) => {
+    data.writeUIntLE(lineStarts[i], capsEnd + i * 2 * wide, wide)
+    data.writeUIntLE(place, capsEnd + (i * 2 + 1) * wide, wide)
+  })
+  joined.copy(data, linesEnd)
+  let at = joinedEnd
+  let entry = 0
+  for (const name of names) {
+    data[at++] = WORD_OPENS
+    at += name.copy(data, at)
+    data[at++] = WORD_CLOSES
+    for (; entries[entry] >= 0; entry++) data[at++] = entries[entry]
+    entry++
+  }
+  const length = cased.length
+  return { data, textEnd, capsEnd, linesEnd, joinedEnd, wide, length, refolded, odd }
+}
+
+/** The bytes a word is looked for by. */
+const soughtAs = (word: string): Buffer =>
+  Buffer.concat([Buffer.of(WORD_OPENS), wordBytes(word), Buffer.of(WORD_CLOSES)])
+
+/** The values of one word of a kept page, as {@link wordsOf} gives them. */
+function valuesOf(kept: KeptPage, sought: Buffer): number[] {
+  const { data } = kept
+  const values: number[] = []
+  let at = data.indexOf(sought, kept.joinedEnd)
+  if (at < 0) return values
+  let value = 0
+  for (at += sought.length; at < data.length && data[at] !== WORD_OPENS;) {
+    let gap = 0
+    let scale = 1
+    for (; data[at] >= 128; at++, scale *= PLACE_BASE) gap += (data[at] - 128) * scale
+    value += gap + data[at++] * scale
+    values.push(value)
+  }
+  return values
+}
+
+const linesIn = (kept: KeptPage): number => (kept.linesEnd - kept.capsEnd) / (2 * kept.wide)
+
+/** Where the text of line `i` (from 0) starts, or with `field` 1 the place of its first word. */
+const lineAt = (kept: KeptPage, i: number, field: 0 | 1): number =>
+  kept.data.readUIntLE(kept.capsEnd + (i * 2 + field) * kept.wide, kept.wide)
+
+/** The last line (from 0) whose text starts, or first word stands, at or before `value`. */
+function lineOf(kept: KeptPage, value: number, field: 0 | 1): number {
+  let from = 0
+  for (let to = linesIn(kept) - 1; from < to;) {
+    const middle = (from + to + 1) >> 1
+    if (lineAt(kept, middle, field) <= value) from = middle
+    else to = middle - 1
+  }
+  return from
+}
+
+/** The text bytes of line `line` (from 1), as `split(/\r?\n/)` cuts it. */
+function lineRange(kept: KeptPage, line: number): [number, number] {
+  const from = lineAt(kept, line - 1, 0)
+  if (line === linesIn(kept)) return [from, kept.textEnd]
+  let to = lineAt(kept, line, 0) - 1
+  if (to > from && kept.data[to - 1] === RETURN) to--
+  return [from, to]
+}
+
+/** The text bytes `from` to `to`, as written. */
+function written(kept: KeptPage, from: number, to: number): string {
+  const bytes = Buffer.from(kept.data.subarray(from, to))
+  const capAt = (i: number): number => kept.data.readUIntLE(kept.textEnd + i * kept.wide, kept.wide)
+  const caps = (kept.capsEnd - kept.textEnd) / kept.wide
+  let first = 0
+  for (let end = caps; first < end;) {
+    const middle = (first + end) >> 1
+    if (capAt(middle) < from) first = middle + 1
+    else end = middle
+  }
+  for (let i = first; i < caps && capAt(i) < to; i++) bytes[capAt(i) - from] -= 32
+  if (!kept.odd) return bytes.toString()
+  let out = ''
+  let done = 0
+  for (const [at, size, as] of kept.odd) {
+    if (at < from || at >= to) continue
+    out += bytes.toString('utf8', done, at - from) + as
+    done = at - from + size
+  }
+  return out + bytes.toString('utf8', done)
+}
+
+/** The page as written. */
+export function pageText(kept: KeptPage): string {
+  return written(kept, 0, kept.textEnd)
+}
+
+/** The last line (from 0) whose first place is at or before `place`. */
+function lineAmong(lineFirst: readonly number[], place: number): number {
+  let from = 0
+  for (let to = lineFirst.length - 1; from < to;) {
+    const middle = (from + to + 1) >> 1
+    if (lineFirst[middle] <= place) from = middle
+    else to = middle - 1
+  }
+  return from
+}
+
 /** The most words one passage holds. `lines` is in line order, `headings` too. */
 function bestPassage(lines: Map<number, number>, headings: readonly number[]): number {
   const held = [...lines]
@@ -245,7 +576,11 @@ function bestPassage(lines: Map<number, number>, headings: readonly number[]): n
 /** What one page holds of the query. */
 interface Scan {
   page: string
-  content: string
+  /** The page as written, and its line `line` (from 1). */
+  text: () => string
+  line: (line: number) => string
+  /** What the page says of itself, when the reader gave it. */
+  outline?: Outline
   /** The page's characters, for BM25's length. */
   length: number
   /** Occurrences of each word, then of each identifier written whole. */
@@ -263,8 +598,10 @@ export interface PageFound extends Found {
 }
 
 export interface WordSearch {
-  /** Look at one page. Every page searched must pass here: BM25 counts them all. */
+  /** Look at one page. Every page searched must pass here or `readKept`: BM25 counts them all. */
   read: (file: MemoryFile) => void
+  /** `read` for a page already cut. `outline` is what the page says of itself, when at hand. */
+  readKept: (page: string, kept: KeptPage, outline?: Outline) => void
   /**
    * The pages that hold something of the query, once every page has been read. `pause` is awaited
    * after every {@link PAGES_PER_PAUSE} of them, so a caller can give its process back.
@@ -285,15 +622,21 @@ export interface Outline {
 
 export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSearch {
   const { keys, shown, parts, wholes } = queryWords(query, asking)
-  const terms = new Map(keys.map((key, at) => [key, at]))
+  /** The words looked for: those of the query, then the other parts of its capitalized ones. */
+  const sought = [...new Set([...keys, ...parts.flatMap((of) => of ?? [])])]
+  const bytes = sought.map(soughtAs)
+  // A word of a live page is collected only when a sought word starts as it does.
+  const starts = new Set(sought.map((word) => word.charCodeAt(0)))
   // The words written with capitals, which a line also holds by their parts in a row.
-  const split = parts.flatMap((of, at) => (of ? [{ at, of }] : []))
-  const pieces = split.flatMap(({ of }) => of)
-  const longest = split.reduce((most, { of }) => Math.max(most, of.length), 0)
-  // A word of the page is cut out and looked up only when a query word or part starts as it does.
-  const starts = new Set([...keys, ...pieces].map((word) => word.charCodeAt(0)))
+  const split = parts.flatMap((of, at) =>
+    of ? [{ at, of: of.map((part) => sought.indexOf(part)) }] : []
+  )
   const substring = substringMatcher(query)
   const needle = query.trim().toLowerCase()
+  const needleBytes = Buffer.from(needle)
+  // No line holds a line break, and half a pair or a replacement mark is not looked up by bytes.
+  const needleAs = /\n/.test(needle) ? 'never' : /[\p{Cs}\uFFFD]/u.test(needle) ? 'text' : 'bytes'
+  const wholeBytes = wholes.map((whole) => Buffer.from(whole))
   const scans: Scan[] = []
   /** Which words each of those pages holds. */
   const heldBy = new Map<string, number>()
@@ -301,92 +644,139 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
   const df = new Array<number>(keys.length + wholes.length).fill(0)
   let pages = 0
   let totalLength = 0
+  /** The words each line holds, for the page or title at hand: all zero between two. */
+  let masks = new Int32Array(256)
 
-  /** Count the words of `text` into `count`, and give each line that holds some its mask. */
+  /**
+   * Count the words of the query into `count`, and give each line that holds some its mask.
+   * `values` are those of one sought word, `lineAtPlace` the line (from 0) of a place.
+   */
   const tally = (
-    cased: string,
-    lower: string,
-    count: number[],
-    lines: Map<number, number>
-  ): void => {
-    let line = 1
-    /** The last words of this line, as many as the longest run of parts. */
-    const recent: string[] = []
-    /** The split words whose parts stood in a row on this line. */
-    let inRow = 0
-    const hold = (at: number): void => {
-      count[at]++
-      lines.set(line, (lines.get(line) ?? 0) | (1 << at))
-    }
-    // Once a line, however often its parts stand there, and not again when it also writes it joined.
-    const close = (): void => {
-      for (const { at } of split) {
-        if (inRow & (1 << at) && !((lines.get(line) ?? 0) & (1 << at))) hold(at)
-      }
-      inRow = 0
-    }
-    const follow = (word: string): void => {
-      recent.push(word)
-      if (recent.length > longest) recent.shift()
-      for (const { at, of } of split) {
-        const from = recent.length - of.length
-        if (from >= 0 && word === of[of.length - 1] && of.every((p, i) => recent[from + i] === p)) {
-          inRow |= 1 << at
-        }
+    values: (word: number) => number[],
+    lineAtPlace: (place: number) => number,
+    lineCount: number,
+    count: number[]
+  ): Map<number, number> => {
+    if (lineCount > masks.length) masks = new Int32Array(lineCount)
+    for (let at = 0; at < keys.length; at++) {
+      for (const value of values(at)) {
+        count[at]++
+        masks[lineAtPlace(value >> 1)] |= 1 << at
       }
     }
-    scanWords(
-      cased,
-      lower,
-      (start, end, whole) => {
-        // A word that starts as no part does still ends a row.
-        if (!starts.has(lower.charCodeAt(start))) {
-          if (!whole) recent.length = 0
-          return
-        }
-        const word = lower.slice(start, end)
-        if (longest && !whole) follow(word)
-        const at = terms.get(word)
-        if (at !== undefined) hold(at)
-      },
-      () => {
-        if (inRow) close()
-        recent.length = 0
-        line++
+    // Parts in a row on one line. Once a line, however often they stand there, and not again when
+    // it also writes the word joined.
+    for (const { at, of } of split) {
+      const places = of.map(
+        (word) => new Set(values(word).flatMap((value) => (value & 1 ? [] : [value >> 1])))
+      )
+      for (const end of places[places.length - 1]) {
+        const start = end - of.length + 1
+        if (start < 0 || !places.every((set, i) => set.has(start + i))) continue
+        const line = lineAtPlace(end)
+        if (lineAtPlace(start) !== line || masks[line] & (1 << at)) continue
+        count[at]++
+        masks[line] |= 1 << at
       }
-    )
-    if (inRow) close()
+    }
+    const lines = new Map<number, number>()
+    for (let i = 0; i < lineCount; i++) {
+      if (!masks[i]) continue
+      lines.set(i + 1, masks[i])
+      masks[i] = 0
+    }
+    return lines
   }
 
+  /** The lines where the query stands as written. */
+  const asWrittenIn = (page: string, kept: KeptPage): number[] => {
+    if (!needle || needleAs === 'never') return []
+    if (needleAs === 'text') return substring({ page, content: pageText(kept) })?.lines ?? []
+    const lines: number[] = []
+    let at = kept.data.indexOf(needleBytes)
+    while (at >= 0 && at + needleBytes.length <= kept.textEnd) {
+      const line = lineOf(kept, at, 0)
+      lines.push(line + 1)
+      if (line + 1 === linesIn(kept)) break
+      at = kept.data.indexOf(needleBytes, lineAt(kept, line + 1, 0))
+    }
+    return lines
+  }
+
+  /** How often each identifier written whole stands in the page. */
+  const countWholes = (kept: KeptPage, count: number[]): void => {
+    wholes.forEach((whole, at) => {
+      let text: string
+      // Folding can give an identifier a sign that joins nothing, and a mark can start a part of
+      // one: then the page is folded again.
+      if (!ONLY_JOINED.test(whole)) text = fold(pageText(kept)).toLowerCase()
+      else {
+        const from = kept.refolded ? kept.linesEnd : 0
+        const to = kept.refolded ? kept.joinedEnd : kept.textEnd
+        const found = kept.data.indexOf(wholeBytes[at], from)
+        if (found < 0 || found + wholeBytes[at].length > to) return
+        text = kept.data.toString('utf8', from, to)
+      }
+      count[keys.length + at] = countWhole(text, whole)
+    })
+  }
+
+  const blank = (page: string, length: number, asWritten: number[]) => ({
+    page,
+    length,
+    count: new Array<number>(df.length).fill(0),
+    held: 0,
+    lines: new Map<number, number>(),
+    asWritten
+  })
+
+  // A page read once: nothing of it is kept for the next query.
   const read = (file: MemoryFile): void => {
     const cased = fold(file.content)
     const lower = cased.toLowerCase()
+    let split: string[] | undefined
     const scan: Scan = {
-      page: file.page,
-      content: file.content,
-      length: cased.length,
-      count: new Array<number>(df.length).fill(0),
-      held: 0,
-      lines: new Map(),
-      asWritten: substring(file)?.lines ?? []
+      ...blank(file.page, cased.length, substring(file)?.lines ?? []),
+      text: () => file.content,
+      line: (line) => (split ??= file.content.split(/\r?\n/))[line - 1]
     }
     // A page that holds no word of the query, even inside a longer one, is not cut into words.
-    const holds = (word: string): boolean => lower.includes(word)
-    const has = (word: string, at: number): boolean => holds(word) || !!parts[at]?.every(holds)
-    if (!keys.some(has) && !wholes.some(holds)) {
-      count(scan)
-      return
+    const holds = (text: string): boolean => lower.includes(text)
+    if (sought.some(holds) || wholes.some(holds)) {
+      const { words, lineFirst } = wordsOf(cased, lower, starts)
+      scan.lines = tally(
+        (word) => words.get(sought[word]) ?? [],
+        (place) => lineAmong(lineFirst, place),
+        lineFirst.length,
+        scan.count
+      )
+      wholes.forEach((whole, at) => {
+        scan.count[keys.length + at] = countWhole(lower, whole)
+      })
     }
-    tally(cased, lower, scan.count, scan.lines)
-    for (const mask of scan.lines.values()) scan.held |= mask
-    wholes.forEach((whole, at) => {
-      scan.count[keys.length + at] = countWhole(lower, whole)
-    })
+    count(scan)
+  }
+
+  const readKept = (page: string, kept: KeptPage, outline?: Outline): void => {
+    const scan: Scan = {
+      ...blank(page, kept.length, asWrittenIn(page, kept)),
+      text: () => pageText(kept),
+      line: (line) => written(kept, ...lineRange(kept, line)),
+      outline
+    }
+    scan.lines = tally(
+      (word) => valuesOf(kept, bytes[word]),
+      (place) => lineOf(kept, place, 1),
+      linesIn(kept),
+      scan.count
+    )
+    countWholes(kept, scan.count)
     count(scan)
   }
 
   /** Every page weighs in the word statistics, and those with something of the query are kept. */
   const count = (scan: Scan): void => {
+    for (const mask of scan.lines.values()) scan.held |= mask
     pages++
     totalLength += scan.length
     scan.count.forEach((count, at) => {
@@ -402,7 +792,13 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     const inTitle = new Array<number>(df.length).fill(0)
     const cased = fold(title)
     const lower = cased.toLowerCase()
-    tally(cased, lower, inTitle, new Map())
+    const { words, lineFirst } = wordsOf(cased, lower, starts)
+    tally(
+      (word) => words.get(sought[word]) ?? [],
+      (place) => lineAmong(lineFirst, place),
+      lineFirst.length,
+      inTitle
+    )
     wholes.forEach((whole, at) => {
       inTitle[keys.length + at] = countWhole(lower, whole)
     })
@@ -431,9 +827,8 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
       const lines = [...holds.keys()].sort((a, b) => a - b)
       const most = lines.reduce((max, line) => Math.max(max, holds.get(line)!), 0)
 
-      const text = scan.content.split(/\r?\n/)
       const whole = scan.asWritten.some(
-        (line) => countWhole(text[line - 1].toLowerCase(), needle) > 0
+        (line) => countWhole(scan.line(line).toLowerCase(), needle) > 0
       )
       const matches: MemoryMatch[] = [...lines]
         .sort(
@@ -443,9 +838,13 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
             a - b
         )
         .slice(0, MEMORY_QUERY_PAGE_MATCHES)
-        .map((line) => ({ page: scan.page, line, text: elideLine(text[line - 1].trim()) }))
+        .map((line) => ({
+          page: scan.page,
+          line,
+          text: elideLine(scan.line(line).trim())
+        }))
 
-      const { title, headings } = entryOf(scan.page, scan.content)
+      const { title, headings } = scan.outline ?? entryOf(scan.page, scan.text())
       const lacks = asWritten.size ? 0 : keys.length - bestPassage(scan.lines, headings)
 
       return {
@@ -467,5 +866,5 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     return pages
   }
 
-  return { read, found, missingOf: (page) => missingIn(heldBy.get(page) ?? 0) }
+  return { read, readKept, found, missingOf: (page) => missingIn(heldBy.get(page) ?? 0) }
 }
