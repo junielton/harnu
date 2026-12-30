@@ -8,6 +8,7 @@ import { pageProse, useMemoryStore } from '../stores/memory'
 import { useMemoryImportStore } from '../stores/memory-import'
 import { useSessionsStore } from '../stores/sessions'
 import { historyWhen, ignoreSecondClick, useMemoryRestore } from '../composables/useMemoryRestore'
+import { revealEntry, useMemoryChecks } from '../composables/useMemoryChecks'
 import { useUiStore } from '../stores/ui'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import Button from './ui/Button.vue'
@@ -67,8 +68,10 @@ const TABS = ['hot', 'decisions', 'timeline', 'graph', 'review'] as const
 type Tab = (typeof TABS)[number]
 const tab = ref<Tab>('hot')
 
-/** What waits for a yes: the number on the "review" tab. */
-const waiting = computed(() => memory.waitingCount(paneFolder.value))
+// Safe store S-10: the checks line of "review" lists them, and the tab counts them.
+const checks = useMemoryChecks(() => paneFolder.value)
+/** What waits for a yes and what needs a look: the number on the "review" tab. */
+const waiting = computed(() => memory.waitingCount(paneFolder.value) + checks.count.value)
 
 // "Needs you" asks this folder's pane for the tab, whether the pane is new or already open.
 watch(
@@ -84,7 +87,20 @@ watch(
 function selectTab(next: Tab): void {
   if (historyOpen.value) void closeHistory(next === tab.value)
   tab.value = next
-  if (next === 'review') void memory.loadConsolidation(paneFolder.value)
+  if (next !== 'review') return
+  void memory.loadConsolidation(paneFolder.value)
+  // Code can move with no write to the memory: opening the tab asks again.
+  void checks.load()
+}
+
+/** Open on a flagged decision: its tab, on the page as it is now, at the entry. */
+async function openDecision(id: string): Promise<void> {
+  await load(true)
+  selectTab('decisions')
+  await nextTick()
+  if (!bodyEl.value) return
+  revealEntry(bodyEl.value, id)
+  bodyEl.value.focus({ preventScroll: true })
 }
 
 // Memory safe store S-4: the history takes the tab's place, and the tab stays as it was.
@@ -212,6 +228,7 @@ async function load(force = false): Promise<void> {
   // What waits is counted on the tab, so it is read before the tab is opened.
   void memory.loadLane(folder)
   void memory.loadGlobal()
+  void checks.load()
   // Read together, so the marker is there on the first paint and nothing moves under it.
   const stands = loadHistory()
   const [data] = await Promise.all([
@@ -237,7 +254,8 @@ let unsubscribe: unknown[] = []
 onMounted(() => {
   unsubscribe = [
     window.api.onMemoryProposalsChanged?.(() => void memory.loadLane(paneFolder.value)),
-    window.api.onMemoryGlobalChanged?.(() => void memory.loadGlobal())
+    window.api.onMemoryGlobalChanged?.(() => void memory.loadGlobal()),
+    window.api.onMemoryChecksChanged?.(() => void checks.load())
   ]
   void load()
 })
@@ -589,6 +607,8 @@ useFocusRegion(props.pane.id, rootEl, {
         v-if="tab === 'review'"
         :folder="paneFolder"
         :worktree-path="worktreePath"
+        :checks="checks"
+        @decision="openDecision"
         @spent="bodyEl?.focus()"
       />
 
