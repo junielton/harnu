@@ -10,6 +10,14 @@
 
 import { isChainParticipant, isNoiseEntry } from '../transcript-truth'
 import type { CommandHit } from './command-log'
+import {
+  holdsWord,
+  lineScanner,
+  mergeLists,
+  PREFIX_FROM,
+  ranking,
+  unionOf
+} from './command-search-core'
 import { cutText, NOT_A_TURN } from './digest-transcript'
 import { compareFound } from './memory-rank-core'
 import {
@@ -94,13 +102,15 @@ export interface PromptHit {
   sessionId: string
   at: string
   text: string
+  /** Around what Claude answered, when that holds a word that was searched for. */
+  reply?: string
   missing?: string[]
 }
 
 /** What `memory_query` adds to its answer. */
 export interface PromptAnswer {
   prompts?: PromptHit[]
-  /** What past commands printed, newest first. */
+  /** What past commands printed, best match first. */
   commands?: CommandHit[]
   /** Only when the list may be incomplete. */
   promptIndex?: 'building' | 'unavailable'
@@ -516,12 +526,125 @@ export async function searchPrompts(
   return [...texts.values()].map((holders) => holders.sort((a, b) => older(a.session, b.session)))
 }
 
+/** The words of each phrasing that count. */
+const wordsOfEach = (phrasings: readonly string[]): string[][] =>
+  phrasings.map((phrasing) => queryWords(phrasing, ASKING_WORDS).keys)
+
+/** A JSON line, so a line break of the text is an escape and one record is one line. */
+const asLine = (text: string): string => `${JSON.stringify(text)}\n`
+
+/**
+ * The prompts close to the query and to its other phrasings, best first, searched with what Claude
+ * answered to each. The query's prompts that hold every word stay where {@link searchPrompts} has
+ * them, at the top; every other follows by how rare the words are that its prompt and reply hold.
+ *
+ * One entry is one text, as there: its holders that hold the same words, the older session first.
+ */
+export async function rankPrompts(
+  sessions: readonly IndexedSession[],
+  query: string,
+  also: readonly string[],
+  pause: () => Promise<unknown>
+): Promise<FoundPrompt[][]> {
+  const asked = [query, ...also]
+  const { words, queries } = unionOf(wordsOfEach(asked))
+  const shown = queryWords(query, ASKING_WORDS).shown
+  const own = queries[0]
+
+  const records: { session: IndexedSession; prompt: Prompt }[] = []
+  const lines: string[] = []
+  for (const session of sessions) {
+    for (const prompt of session.prompts) {
+      if (records.length && records.length % PAGES_PER_PAUSE === 0) await pause()
+      records.push({ session, prompt })
+      lines.push(
+        asLine(prompt.reply === undefined ? prompt.text : `${prompt.text}\n${prompt.reply}`)
+      )
+    }
+  }
+  const ranked = ranking<number>(words.length, queries)
+  const masks = new Map<number, number[]>()
+  const chunk = Buffer.from(lines.join(''))
+  await pause()
+  ranked.count(
+    lineScanner(words)(chunk, (line, _start, _end, mask) => {
+      masks.set(line, Array.from(mask))
+      ranked.add(mask, Date.parse(records[line].prompt.at), line)
+    })
+  )
+  await pause()
+
+  interface Group {
+    holders: FoundPrompt[]
+    full: boolean
+    held: string
+  }
+  const groupsOf = (list: { record: number; full: boolean }[], taken: Set<string>): Group[] => {
+    const groups = new Map<string, Group>()
+    for (const { record, full } of list) {
+      const { session, prompt } = records[record]
+      if (taken.has(prompt.text)) continue
+      const mask = masks.get(record)!
+      const held = mask.join()
+      const missing = shown.filter((_, at) => !holdsWord(mask, own[at]))
+      const found = { session, prompt, line: 0, ...(missing.length ? { missing } : {}) }
+      const group = groups.get(prompt.text)
+      if (!group) groups.set(prompt.text, { holders: [found], full, held })
+      else if (group.held === held) group.holders.push(found)
+    }
+    for (const group of groups.values()) {
+      group.holders.sort((a, b) => older(a.session, b.session))
+    }
+    return [...groups.values()]
+  }
+
+  const leading = (await searchPrompts(sessions, query, pause)).filter(
+    (holders) => !holders[0].missing
+  )
+  const taken = new Set(leading.map((holders) => holders[0].prompt.text))
+  const [first, ...others] = ranked.lists()
+  const lists: Group[][] = [
+    [...leading.map((holders) => ({ holders, full: true, held: '' })), ...groupsOf(first, taken)],
+    ...others.map((list) => groupsOf(list, new Set()))
+  ]
+  return mergeLists(
+    lists,
+    (group) => group.holders[0].prompt.text,
+    (group) => group.full
+  ).map((group) => group.holders)
+}
+
+/** The line of `text` that holds the most of `words`, from 1; 0 when none holds any. */
+function bestLine(text: string, words: readonly string[]): number {
+  if (!words.length) return 0
+  let best = 0
+  let most = 0
+  const chunk = Buffer.from(text.split(/\r?\n/).map(asLine).join(''))
+  lineScanner(words)(chunk, (line, _start, _end, mask) => {
+    const held = words.filter((_, word) => holdsWord(mask, word)).length
+    if (held > most) [best, most] = [line + 1, held]
+  })
+  return best
+}
+
+/** Around the reply's words of the query, or else of another phrasing; nothing without one. */
+function quoteReply(reply: string, asked: readonly string[]): string | null {
+  const masked = maskCapture(reply)
+  for (const phrasing of asked) {
+    const line = bestLine(masked, queryWords(phrasing, ASKING_WORDS).keys)
+    if (line) return cutText(maskCapture(around(masked, line, phrasing)), ANSWER_TEXT_MAX)
+  }
+  return null
+}
+
 /** Where in `line` the first word of the query stands, in characters. */
 function firstWordAt(line: string, query: string): number {
   const keys = new Set(queryWords(query, ASKING_WORDS).keys)
   let at = -1
+  const starts = (word: string): boolean =>
+    keys.has(word) || [...keys].some((key) => key.length >= PREFIX_FROM && word.startsWith(key))
   for (const word of line.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
-    if (queryWords(word[0]).keys.some((key) => keys.has(key))) {
+    if (queryWords(word[0]).keys.some(starts)) {
       at = word.index
       break
     }
@@ -555,13 +678,22 @@ function around(text: string, line: number, query: string): string {
   return out.trim()
 }
 
-/** One found prompt as the answer gives it. */
-export function quotePrompt(found: FoundPrompt, query: string): PromptHit {
-  const quoted = around(maskCapture(found.prompt.text), found.line, query)
+/** One found prompt as the answer gives it, with `also` the other phrasings it was searched by. */
+export function quotePrompt(
+  found: FoundPrompt,
+  query: string,
+  also: readonly string[] = []
+): PromptHit {
+  const text = maskCapture(found.prompt.text)
+  // A prompt the ranking found has no line yet.
+  const line = found.line || bestLine(text, queryWords(query, ASKING_WORDS).keys) || 1
+  const quoted = around(text, line, query)
+  const reply = found.prompt.reply ? quoteReply(found.prompt.reply, [query, ...also]) : null
   return {
     sessionId: found.session.sessionId,
     at: found.prompt.at,
     text: cutText(maskCapture(quoted), ANSWER_TEXT_MAX),
+    ...(reply ? { reply } : {}),
     ...(found.missing ? { missing: found.missing } : {})
   }
 }

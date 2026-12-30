@@ -45,7 +45,7 @@ import {
   parseIndex,
   PROMPT_INDEX_SCHEMA,
   quotePrompt,
-  searchPrompts,
+  rankPrompts,
   serializeIndex,
   stillHeld,
   withKept,
@@ -91,6 +91,8 @@ export interface PromptSearchOptions {
   build?: boolean
   /** Folders blocked for agents: nothing of their sessions is answered. */
   denied?: (folder: string) => boolean
+  /** The query asked in other words: each is searched and the lists are merged. */
+  also?: readonly string[]
 }
 
 export interface PromptIndex {
@@ -962,7 +964,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   async function commandsInTime(
     checkout: string,
     query: string,
-    denied: PromptSearchOptions['denied'],
+    { denied, also = [] }: PromptSearchOptions,
     started: number
   ): Promise<CommandSearch> {
     const none: CommandSearch = { commands: [], stale: false, incomplete: true }
@@ -973,7 +975,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       timer = setTimeout(() => resolve(none), left + COMMAND_GRACE_MS)
       timer.unref()
     })
-    const answer = commands.search(checkout, query, denied, deadline).catch((err) => {
+    const answer = commands.search(checkout, query, denied, deadline, also).catch((err) => {
       console.warn('[command-log] not answered', (err as Error).message)
       return none
     })
@@ -987,8 +989,9 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
   async function search(
     checkout: string,
     query: string,
-    { build: mayBuild = true, denied }: PromptSearchOptions = {}
+    opts: PromptSearchOptions = {}
   ): Promise<PromptAnswer> {
+    const { build: mayBuild = true, denied, also = [] } = opts
     if (!digestTargetAllowed(checkout, homedir())) return {}
     const started = performance.now()
     // The switch first: unreadable, nothing is answered.
@@ -1001,7 +1004,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     const ask = mayBuild && !failing
     if (!sessions) {
       if (ask) void refresh(checkout)
-      const { commands: found } = await commandsInTime(checkout, query, denied, started)
+      const { commands: found } = await commandsInTime(checkout, query, opts, started)
       return {
         ...(found.length ? { commands: found } : {}),
         promptIndex: ask ? 'building' : 'unavailable'
@@ -1018,7 +1021,7 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
     }
     const prompts: PromptHit[] = []
     const answered = new Set<string>()
-    for (const holders of await searchPrompts(allowed, query, pause)) {
+    for (const holders of await rankPrompts(allowed, query, also, pause)) {
       if (prompts.length === ANSWER_PROMPTS_MAX) break
       // The oldest whose transcript is still there, which can be resumed; else the oldest.
       let best = holders[0]
@@ -1031,11 +1034,11 @@ export function createPromptIndex(deps: PromptIndexDeps): PromptIndex {
       // Its session may be in the answer already, with a better text.
       if (!answered.has(best.session.sessionId)) {
         answered.add(best.session.sessionId)
-        prompts.push(quotePrompt(best, query))
+        prompts.push(quotePrompt(best, query, also))
       }
     }
     // After the prompts, which a slow or broken command log must not cost.
-    const ran = await commandsInTime(checkout, query, denied, started)
+    const ran = await commandsInTime(checkout, query, opts, started)
     old ||= ran.stale
     if (old && ask) void refresh(checkout)
     const building = pending.has(checkout) || pending.has(EVERY)
