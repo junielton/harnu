@@ -7011,7 +7011,8 @@ memory yet still shows the empty state, never an error. With digests off for the
 summaries are off for this folder, so nothing is being written." with a primary **Turn on**, which stays with the
 failure sentence when a press left something off. While the history holds
 pages back (`held`, the list Restore memory brings back), it is "The history holds 42 pages, last saved yesterday at
-18:02." with a primary **Restore memory** and **Restore from backup…**; this wins over the digests-off body. Every
+18:02." with a primary **Restore memory** and, on its own line under it, **Restore from backup…**; this wins over the
+digests-off body. Every
 other empty pane offers **Restore from backup…** alone under its body, with or without a history, unless history is off
 (no `git`): a new computer is where a backup is loaded. With
 nothing held but a page removed and still gone (board cards and `index.md` apart), one line, "The history has pages

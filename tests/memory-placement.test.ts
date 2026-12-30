@@ -393,6 +393,7 @@ describe('what the mockup draws', () => {
     const row = acts.closest('[data-testid="memory-backup"]')!
     expect(row.querySelector('[data-act="backup-load"]')).not.toBeNull()
     expect([...row.classList]).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
+    expect((row as HTMLElement).style.gap).toBe('10px')
   })
 
   it('heads what waits with an eyebrow', async () => {
