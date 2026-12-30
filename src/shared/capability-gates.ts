@@ -50,6 +50,8 @@ export interface CapabilityGates {
   messageSession: Gate
   environmentDoc: Gate
   mcpVerbs: Gate
+  /** A credential per spawn, so the server knows which session called (ADR-0031). Read after `mcpVerbs`. */
+  openerProof: Gate
   subagentChildren: Gate
   /** The effort field of the launch form. */
   effortField: Gate
@@ -92,6 +94,7 @@ export function capabilityGates(m: CapabilityManifest): CapabilityGates {
     // `replace` reads as `none` (ADR-0028 §9).
     environmentDoc: gate(m.instructionInjection === 'append', 'not-delivered'),
     mcpVerbs: gate(m.mcpRegistration === 'launch', 'not-registered'),
+    openerProof: gate(m.mcpIdentity === 'session', 'unknown'),
     subagentChildren: gate(m.subagents === 'children', 'no-children'),
     effortField: gate(m.launch.effort, 'hidden'),
     modelChoices: m.launch.models,

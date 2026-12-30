@@ -381,6 +381,11 @@ export type HandlerCaller =
 
 /** Everything a handler may need beyond its own validated `input`. */
 export interface ToolHandlerCtx {
+  /**
+   * The session this connection PROVES is calling (ADR-0031), for naming the owner of what a call
+   * opens. Never `caller`: it adds no permission and takes none. Absent when nothing is proven.
+   */
+  openerSessionId?: string
   /** The resolved gate/target folder for a mutation; `''` if unresolved. */
   folder: string
   /** The full scanned folder list — the fan-out reads (get_fleet/get_session/list_worktrees) use this. */

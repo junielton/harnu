@@ -84,6 +84,7 @@ export const CLAUDE_MANIFEST_DEFAULTS: Omit<CapabilityManifest, 'cliVersion'> = 
   toolCallGate: 'per-call',
   instructionInjection: 'append',
   mcpRegistration: 'launch',
+  mcpIdentity: 'session',
   headless: true,
   answersApprovals: true,
   externalSessions: 'all',

@@ -135,6 +135,12 @@ const ROWS: Array<{
     whenOff: 'not-registered'
   },
   {
+    row: 'Opener proven by the connection (shared server)',
+    off: (m) => (m.mcpIdentity = 'shared'),
+    gate: 'openerProof',
+    whenOff: 'unknown'
+  },
+  {
     row: 'Subagent children under a row',
     off: (m) => (m.subagents = 'none'),
     gate: 'subagentChildren',

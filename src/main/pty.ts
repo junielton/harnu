@@ -147,6 +147,7 @@ import {
   setScreenModel
 } from './terminal-screen'
 import type { SpawnKind } from '../shared/spawn-kind'
+import type { CapabilityManifest } from '../shared/agent-adapter'
 import { adapterFor } from './adapter-registry'
 import { releaseAdapterBinding, routeAdapterEvent } from './adapter-router'
 
@@ -702,6 +703,28 @@ let mcpArgsProvider: () => string[] = () => []
 /** Wire the app-managed MCP argv provider (called once by the integrator). */
 export function setMcpArgsProvider(fn: () => string[]): void {
   mcpArgsProvider = fn
+}
+
+/**
+ * ADR-0031: the MCP registration of one ordinary spawn, with a credential of its own. `args` falls
+ * back to the shared registration by itself; `release` ends the credential with the terminal. Unset
+ * (no server registered) keeps the shared provider above.
+ */
+export interface SessionMcpProvider {
+  args(ptyId: string, manifestOf: () => Promise<CapabilityManifest>): Promise<string[]>
+  release(ptyId: string): void
+}
+
+let sessionMcp: SessionMcpProvider | null = null
+
+/** Wire the per-spawn MCP provider (called once by the MCP server's registration). */
+export function setSessionMcpProvider(provider: SessionMcpProvider): void {
+  sessionMcp = provider
+}
+
+/** The session key the terminal `ptyId` holds now: it moves with `pty:rekey`. */
+export function sessionKeyOfPty(ptyId: string): string | undefined {
+  return sessionIndex.getSessionKey(ptyId)
 }
 
 /**
@@ -1815,6 +1838,8 @@ async function launchPty(opts: CreateOpts, deps: CreatePtyDeps): Promise<string>
   try {
     return await createPtyUnguarded(opts, deps, launch)
   } catch (err) {
+    // A spawn that never became a terminal keeps no credential.
+    if (launch.credentialOf !== undefined) sessionMcp?.release(launch.credentialOf)
     if (launch.announcedKey !== undefined) {
       routeAdapterEvent(DEFAULT_SESSION_PROVIDER, {
         ref: { harnuSessionId: launch.announcedKey },
@@ -1834,6 +1859,8 @@ interface LaunchGuard {
   announcedKey?: string
   /** The row this launch holds in `launchingKeys` until it settles, wired or failed. */
   launchingKey?: string
+  /** The `ptyId` a session credential was asked for, to drop it if the spawn fails. */
+  credentialOf?: string
 }
 
 /**
@@ -2140,7 +2167,15 @@ async function createPtyUnguarded(
       // Prepend Harnu's app-managed --mcp-config (when the MCP server is enabled)
       // BEFORE the user's resolved Boot args so a user --mcp-config can't bury it.
       // S-12: never for a session a run started, whoever spawns or resumes it.
-      args = orderMcpArgs(runWithheld ? [] : mcpArgsProvider(), spawnCfg.args)
+      // ADR-0031: each of these takes a credential of its own, which names this spawn and grants
+      // what the shared config grants.
+      const mcpArgs = runWithheld
+        ? []
+        : sessionMcp
+          ? await sessionMcp.args(id, () => claudeAdapter.probe())
+          : mcpArgsProvider()
+      launch.credentialOf = id
+      args = orderMcpArgs(mcpArgs, spawnCfg.args)
     }
     // Every argv injector runs INSIDE `withOptionArgs`, which hands them only the
     // OPTION portion and re-appends the bare `--` + positional pre-prompt tail
@@ -2340,6 +2375,8 @@ async function createPtyUnguarded(
   /** The end of this PTY. Runs exactly once, whichever way it ends. */
   const finalizeExit = (evt: PtyExit): void => {
     releaseCompanionSpawn(companionOwner, 'pty-exit')
+    // ADR-0031: the credential of this spawn ends with its terminal.
+    sessionMcp?.release(id)
     // After the sideload retry above, which respawns from the same argv.
     removeSpilledPromptFiles(id)
     // BUG-70 §3.2: the fact travels WITH the event rather than suppressing it —

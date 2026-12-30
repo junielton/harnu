@@ -36,6 +36,7 @@ export const BARE_MANIFEST: CapabilityManifest = {
   toolCallGate: 'none',
   instructionInjection: 'none',
   mcpRegistration: 'none',
+  mcpIdentity: 'shared',
   headless: false,
   answersApprovals: false,
   externalSessions: 'none',
