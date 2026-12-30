@@ -235,7 +235,7 @@ describe('a new session that could write', () => {
         const { repo, mid, cwd } = below()
         world.list = { [mid]: 'trusted', [repo]: 'untrusted' }
         const said = await refusal(launch(cwd, { posture }))
-        expect(said).toMatch(/marked/)
+        expect(said).toMatch(/mark .* as untrusted/)
         expect(said).toContain(repo)
         expect(said).not.toContain(mid)
         expect(starts()).toBe(0)
