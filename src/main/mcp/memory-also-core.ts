@@ -7,6 +7,7 @@
 import {
   afterSuccessors,
   budgetMatches,
+  coldLast,
   isFullMatch,
   replacing,
   RRF_K,
@@ -144,7 +145,13 @@ export function mergeRanked(
     const brought = sorted.find((page) => opens.has(page) && !shown.has(page))
     if (brought !== undefined) first = [...first.slice(0, limit - 1), brought]
   }
-  let ordered = up([...first, ...sorted.filter((page) => !first.includes(page))]).slice(0, limit)
+  // Cold pages last among those of their group, so a fresh full match leads before a cold one.
+  const placed = coldLast(
+    [...first, ...sorted.filter((page) => !first.includes(page))],
+    own.standing,
+    own.cold
+  )
+  let ordered = up([...placed]).slice(0, limit)
 
   // The only page with all the words of the query has a place, never in a leading page's or in the
   // one left to a phrasing. It goes right after what replaced it, which stays where it is: only a
