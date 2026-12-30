@@ -27,8 +27,9 @@ it never changes or removes a decision.
   while git does not answer, this is not checked.
 - **Clash:** two decisions may disagree: one says it contradicts the other, both record the same
   numbered decision (`D-3`) of one spec, or they watch the same thing and their first lines use
-  mostly the same words. Lines that name different things (`BUG-12` and `BUG-13`, "chapter 2" and
-  "chapter 3") are not compared.
+  mostly the same words. Lines that each name something else (`BUG-12` and `BUG-13`, "chapter 2"
+  and "chapter 3") are not compared. A value with a unit (`22px`, `5s`, `40%`) is not a name, so two
+  lines that disagree on one still are.
 
 A decision shows at most five flags of one kind; the fifth says how many more there are.
 
