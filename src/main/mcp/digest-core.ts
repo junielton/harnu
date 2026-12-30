@@ -767,7 +767,8 @@ export function shouldNotifyDigestFailure(
 }
 
 /** Why no digest is written: the folder's digests are off, or the session ran before they went back on. */
-export type DigestRefusal = 'off' | 'before-on'
+/** `unknown`: git cannot say whose the folder is. Nothing is written, and nothing is erased. */
+export type DigestRefusal = 'off' | 'before-on' | 'unknown'
 
 /** A session a digest would be written for. */
 export interface DigestSource {
@@ -782,4 +783,6 @@ export interface DigestSource {
    * before the switch went back on is not refused. A switch that is off still refuses.
    */
   requested?: true
+  /** `folder` is one the session only ran a command in, not one it ran in or under. */
+  elsewhere?: boolean
 }
