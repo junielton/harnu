@@ -272,6 +272,7 @@ R31 → AC-15 to AC-17, D-7 · hard to find → AC-2, AC-3.
 
 ## Amendments · Deviations
 
-| date       | kind      | what changed                                                                    | by     |
-| ---------- | --------- | ------------------------------------------------------------------------------- | ------ |
-| 2026-12-30 | deviation | Found by D-S-4. How a restore ended is said in the pane's foot, not in a toast. | leader |
+| date       | kind      | what changed                                                                                                   | by     |
+| ---------- | --------- | -------------------------------------------------------------------------------------------------------------- | ------ |
+| 2026-12-30 | deviation | Found by D-S-4. How a restore ended is said in the pane's foot, not in a toast.                                | leader |
+| 2026-12-30 | deviation | Found by D-S-10. `tests/memory-placement.test.ts` is created by D-S-10 with AC-18 and AC-19; F-S-5 adds to it. | leader |
