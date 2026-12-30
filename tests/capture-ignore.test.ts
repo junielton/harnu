@@ -1147,7 +1147,11 @@ describe('text a search or a diff prints without saying whose', () => {
     'git show HEAD | head -50 | cut -c2-',
     'bash -c "git diff" | cut -c2-',
     'bash -c "grep -rn KEY src | cut -d: -f2"',
-    '(git diff; echo) | tr -d +'
+    '(git diff; echo) | tr -d +',
+    // `tail` cuts a diff's header away; a search over folders names each of its lines.
+    'git diff | tail -5',
+    'git log -p -3 | head -80 | tail -20',
+    'bash -c "git show HEAD" | tail -3'
   ]
 
   it('is not kept, over any folder and through a pipe that can take the names away', () => {
@@ -1164,7 +1168,9 @@ describe('text a search or a diff prints without saying whose', () => {
       'grep -rn KEY src',
       'grep -rn KEY src | head -20',
       'rg KEY src | sort | uniq | wc -l',
-      'git diff | tail -5 | cat',
+      'git diff | head -5 | cat',
+      'rg KEY src | tail -5',
+      'git grep KEY | tail -5',
       'git diff --stat 2>&1 | tee out.txt',
       'git log --oneline | grep fix',
       'ps aux | rg node | cut -c1-80',
