@@ -78,7 +78,7 @@ import {
   sealBriefEntry
 } from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
-import { importSessions, isKeptLocal, noteMemory } from './mcp/digest-import'
+import { importSessions, keepsLocal, noteMemory } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
 
 export { LONG_IDLE_MS } from './mcp/digest-engine'
@@ -298,7 +298,7 @@ const liveDeps: DigestEngineDeps = {
   writeDigest,
   captureRefusal: digestRefusal,
   writeHandoff,
-  keptLocal: (id) => isKeptLocal(app.getPath('home'), id),
+  keptLocal: (session) => keepsLocal(app.getPath('home'), session),
   memoryCheckout,
   folderExists,
   subagentTranscripts,
