@@ -64,7 +64,8 @@ describe('the Harnu adapter', () => {
       codeDir: ROOT,
       log: () => {},
       now,
-      sessions: set.sessions
+      sessions: set.sessions,
+      pages: set.pages
     })
     try {
       const { app, repo } = adapter
@@ -135,6 +136,10 @@ describe('the Harnu adapter', () => {
       }
       expect(units).toBeGreaterThan(0)
       expect(quotes).toBeGreaterThan(0)
+
+      // A file a page names and the repository lost is one the app's own check finds.
+      const found: string[][] = await adapter.findings()
+      expect(found.flat().some((text) => text.includes('src/tariffs/rounding.ts'))).toBe(true)
 
       // The excluded folder left nothing stored.
       expect(await adapter.dump()).not.toContain('hawthorn58')

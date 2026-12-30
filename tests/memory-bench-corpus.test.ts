@@ -751,3 +751,90 @@ describe('parity corpus: what writeClaudeHome must not get wrong', () => {
     expect(existsSync(repo)).toBe(false)
   })
 })
+
+describe('parity corpus: a file a page names and no session commits', () => {
+  const NOW = Date.parse('2026-12-20T12:00:00.000Z')
+  const PUBLIC = join(ROOT, 'tests/fixtures/memory-bench/parity/public')
+  const git = (repo: string, ...args: string[]): string =>
+    execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
+  /** Every commit, newest first: its time in ms, its message and what it changed. */
+  const history = (repo: string) =>
+    git(repo, 'log', '--format=%x01%ct%x09%s', '--name-status')
+      .split('\x01')
+      .slice(1)
+      .map((block) => {
+        const [head, ...changes] = block.trim().split('\n')
+        const [at, message] = head.split('\t')
+        return { at: Number(at) * 1000, message, changes: changes.filter(Boolean) }
+      })
+  type Set = Awaited<ReturnType<typeof loadSet>>
+  /** The writes of a run: the history first, then one session at a time, oldest first. */
+  function play(set: Set, repos: { home: string; repo: string; excluded: string }) {
+    const removed: string[] = []
+    const write = (ids: string[], repo: string) =>
+      removed.push(...writeClaudeHome(set, { home: repos.home, repo, now: NOW, only: ids }).removed)
+    write([], repos.repo)
+    write([], repos.excluded)
+    const old = set.sessions.filter((s) => s.history).map((s) => s.id)
+    if (old.length > 0) write(old, repos.repo)
+    for (const s of [...set.sessions].sort((a, b) => b.daysAgo - a.daysAgo)) {
+      if (!s.history) write([s.id], s.excluded ? repos.excluded : repos.repo)
+    }
+    return removed
+  }
+  const missing = (set: Set): { path: string; daysAgo: number }[] => {
+    const committed = set.sessions.flatMap((s) => (s.commits ?? []).map((c) => c.path))
+    return set.pages.flatMap((p) =>
+      (p.files ?? [])
+        .filter((file: string) => !committed.includes(file))
+        .map((file: string) => ({ path: file, daysAgo: p.daysAgo }))
+    )
+  }
+
+  it.each([
+    ['seed', SEED, 1],
+    ['public', PUBLIC, 3]
+  ])('was in the %s repository and was removed since', async (_name, dir, count) => {
+    const set = await loadSet(dir)
+    const files = missing(set)
+    expect(files).toHaveLength(count)
+    const repos = { home: tmp(), repo: join(tmp(), 'r'), excluded: join(tmp(), 'x') }
+    const removed = play(set, repos)
+    expect(removed.sort()).toEqual(files.map((f) => f.path).sort())
+
+    const commits = history(repos.repo)
+    // Newest first, and no commit is dated before the one under it.
+    expect(commits.map((c) => c.at)).toEqual(commits.map((c) => c.at).sort((a, b) => b - a))
+    const added = commits.at(-1)!
+    const firstSession = Math.min(...commits.slice(0, -1).map((c) => c.at))
+    for (const file of files) {
+      expect(existsSync(join(repos.repo, file.path))).toBe(false)
+      const written = atDaysAgo(file.daysAgo, NOW)
+      expect(added.changes).toContain(`A\t${file.path}`)
+      expect(added.at).toBeLessThan(Math.min(written, firstSession))
+      const gone = commits.find((c) => c.changes.includes(`D\t${file.path}`))!
+      expect(gone.at).toBeGreaterThan(written)
+      expect(gone.at).toBeLessThanOrEqual(NOW)
+    }
+  })
+
+  it('leaves the transcripts and the excluded folder as they were', async () => {
+    const set = await loadSet(PUBLIC)
+    const bare = { ...set, pages: [] }
+    const run = (given: Set) => {
+      const root = tmp()
+      const repos = { home: join(root, 'h'), repo: join(root, 'r'), excluded: join(root, 'x') }
+      play(given, repos)
+      const transcripts = walk(repos.home).map((rel) =>
+        readFileSync(join(repos.home, rel), 'utf8')
+          .replaceAll(root.replace(/[^A-Za-z0-9]/g, '-'), '')
+          .replaceAll(root, '')
+      )
+      return { excluded: git(repos.excluded, 'log', '--all', '--format=%ct %s'), transcripts }
+    }
+    const without = run(bare)
+    const withPages = run(set)
+    expect(withPages.excluded).toBe(without.excluded)
+    expect(withPages.transcripts.sort()).toEqual(without.transcripts.sort())
+  })
+})
