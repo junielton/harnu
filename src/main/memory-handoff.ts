@@ -21,6 +21,7 @@ import { readFileSync, promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { app } from 'electron'
 import { repoRoot } from './data-dir'
+import { loadCaptureIgnore } from './mcp/capture-ignore'
 import { atomicWriteFile } from './mcp/atomic-write'
 import { shortSessionId } from './mcp/digest-core'
 import {
@@ -234,8 +235,9 @@ async function gatherGit(
     state.uncommitted++
     if (!files.has(file)) files.set(file, { added: 0, deleted: 0 })
   }
+  const ignore = loadCaptureIgnore(folder, repoRoot(folder))
   state.files = [...files]
-    .filter(([file]) => !ownFile(file))
+    .filter(([file]) => !ownFile(file) && !ignore.file(file))
     .map(([file, churn]) => ({ path: clean(file), ...churn }))
     .sort((a, b) => b.added + b.deleted - (a.added + a.deleted) || a.path.localeCompare(b.path))
 
