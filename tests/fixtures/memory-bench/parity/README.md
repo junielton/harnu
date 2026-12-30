@@ -198,12 +198,17 @@ const set = await loadSet(dir, { overlay }) // overlay is optional
 // { pages, sessions, questions, phrasings, secrets }: the lines as written, secrets written out in
 // the sessions; each secret also has `value` (the parts joined).
 const written = writeClaudeHome(set, { home, repo, now, only })
-// { now, repo, sessions: [{ id, sessionId, transcript, startedAt, endedAt }] }, oldest first
+// { now, repo, sessions: [{ id, sessionId, transcript, startedAt, endedAt }], removed }
+// `sessions` is oldest first; `removed` names the files this call took out of the repository.
 ```
 
 - `writeClaudeHome` writes `<home>/.claude/projects/<slug of repo>/<sessionId>.jsonl`, sets each
   file's time to the session's end, and makes the commits in `repo`. It runs `git init` there when
   there is no `.git`, and adds commits only to a repository it made.
+- A file a page's `files` names and no session commits is one the project had and lost: it is
+  committed before the first session and removed just after the page was written, so git knows it
+  is gone. A file git never held is not measured. A repository that only excluded sessions are
+  written to gets none of this.
 - `home` and `repo` must be away from the account's real home: not it, not a folder that holds it,
   not inside its `.claude` or `.harnu`.
 - `only` is a list of session ids to write; an id the set does not have throws. Pass the same `now`
