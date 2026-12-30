@@ -40,16 +40,12 @@ jobs:
           # Full history so the CHANGELOG gate can diff against the PR base sha.
           fetch-depth: 0
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # Neither Prettier nor the node gates need Electron's binary or the native
       # rebuild that `npm ci`'s postinstall does, so skip it (T576).
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        uses: ./.github/actions/install
+        with:
+          scripts: 'false'
 
       # Prettier's cache is keyed on file content (the default keys on mtime,
       # which every fresh checkout resets), so an unchanged file is never
@@ -137,12 +133,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # Same Electron binary cache as the other jobs (T65 AC4).
       - name: Cache Electron binaries
         uses: actions/cache@v6
@@ -152,10 +142,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-electron-
 
-      # `npm ci` runs the postinstall hook (electron-builder install-app-deps),
-      # which rebuilds node-pty for Electron. That's expected on CI.
       - name: Install dependencies
-        run: npm ci
+        uses: ./.github/actions/install
+        with:
+          scripts: 'true'
 
       - name: Typecheck
         run: npm run typecheck
@@ -178,16 +168,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # ESLint resolves types through the installed packages but never loads
       # Electron's binary, so skip the postinstall rebuild (T576).
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        uses: ./.github/actions/install
+        with:
+          scripts: 'false'
 
       # `.eslintcache` keyed on file content (the default keys on mtime, which
       # every fresh checkout resets). Restore the newest, save one per commit.
@@ -231,12 +217,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # Same Electron binary cache as the other jobs (T65 AC4).
       - name: Cache Electron binaries
         uses: actions/cache@v6
@@ -247,7 +227,9 @@ jobs:
             ${{ runner.os }}-electron-
 
       - name: Install dependencies
-        run: npm ci
+        uses: ./.github/actions/install
+        with:
+          scripts: 'true'
 
       # `default` alongside `blob`: the blob reporter alone prints nothing but
       # "blob report written", and `coverage` is skipped when a shard fails, so
@@ -298,15 +280,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # Pure node: no Electron binary and no native rebuild.
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        uses: ./.github/actions/install
+        with:
+          scripts: 'false'
 
       - name: Scale-fixture perf suite
         run: npm run test:perf
@@ -333,14 +311,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        uses: ./.github/actions/install
+        with:
+          scripts: 'false'
 
       - name: Download shard blobs
         uses: actions/download-artifact@v8
@@ -370,12 +344,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # Same Electron binary cache as the other jobs (T65 AC4).
       - name: Cache Electron binaries
         uses: actions/cache@v6
@@ -386,7 +354,9 @@ jobs:
             ${{ runner.os }}-electron-
 
       - name: Install dependencies
-        run: npm ci
+        uses: ./.github/actions/install
+        with:
+          scripts: 'true'
 
       - name: Build
         run: npm run build
@@ -425,12 +395,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: npm
-
       # Same Electron binary cache as the other jobs (T65 AC4).
       - name: Cache Electron binaries
         uses: actions/cache@v6
@@ -441,7 +405,9 @@ jobs:
             ${{ runner.os }}-electron-
 
       - name: Install dependencies
-        run: npm ci
+        uses: ./.github/actions/install
+        with:
+          scripts: 'true'
 
       # Needs out/main/index.js + out/renderer (served file://). No
       # --remote-debugging-port at launch, so the packaged renderer loads locally.

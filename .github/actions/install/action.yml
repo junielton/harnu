@@ -1,0 +1,75 @@
+name: Install dependencies
+description: >-
+  Set up Node and fill node_modules: from the cache when an earlier `npm ci` ran on exactly the same
+  inputs, with `npm ci` otherwise.
+
+inputs:
+  scripts:
+    description: >-
+      'true' runs the install scripts (node-pty is rebuilt for Electron), 'false' installs with
+      --ignore-scripts. The two trees are cached under different keys and never mix.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      id: node
+      uses: actions/setup-node@v6
+      with:
+        node-version-file: '.nvmrc'
+        # This action restores npm's download cache itself, and only when it is needed.
+        package-manager-cache: false
+
+    # Everything that decides what `npm ci` writes. package.json is in it because `npm ci` also fails
+    # when it disagrees with the lockfile, and a hit must not hide that. The runner image is in it
+    # because the native module links against the image's libraries.
+    - name: Name the cache
+      id: key
+      shell: bash
+      env:
+        SCRIPTS: ${{ inputs.scripts }}
+        NODE_VERSION: ${{ steps.node.outputs.node-version }}
+        INPUTS_HASH: ${{ hashFiles('package-lock.json', 'package.json', '.npmrc', 'electron-builder.yml', '.github/actions/install/action.yml') }}
+      run: |
+        case "$SCRIPTS" in
+          true) variant=scripts ;;
+          false) variant=no-scripts ;;
+          *) echo "::error::scripts must be 'true' or 'false', got '$SCRIPTS'"; exit 1 ;;
+        esac
+        [ -n "$INPUTS_HASH" ] && [ -n "$NODE_VERSION" ] || { echo '::error::empty cache key part'; exit 1; }
+        echo "key=node-modules-$RUNNER_OS-$RUNNER_ARCH-${ImageOS:-unknown}-$NODE_VERSION-$variant-$INPUTS_HASH" >> "$GITHUB_OUTPUT"
+
+    # No restore-keys: a tree from other inputs is never used, not even as a starting point.
+    - name: Restore node_modules
+      id: modules
+      uses: actions/cache/restore@v6
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Cache npm downloads
+      if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.npm
+        key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: |
+          npm-${{ runner.os }}-${{ runner.arch }}-
+
+    # With scripts, the postinstall hook (electron-builder install-app-deps) rebuilds node-pty for
+    # Electron. That's expected on CI.
+    - name: npm ci
+      if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if [ '${{ inputs.scripts }}' = true ]; then npm ci; else npm ci --ignore-scripts; fi
+
+    # Saved right after the install, before any job step can write into node_modules. When two jobs of
+    # one run save the same key, the first wins and the other only logs it.
+    - name: Save node_modules
+      if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}
