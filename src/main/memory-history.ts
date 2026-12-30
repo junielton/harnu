@@ -1,11 +1,11 @@
 /**
  * When the memory history is taken (memory safe store S-2): the first time a memory is resolved,
  * at app start for the pinned folders and the global root, 2 s after a Harnu write, every 10
- * minutes and at quit. What a snapshot is lives in `mcp/memory-history-core.ts`.
+ * minutes and at quit. A memory that quit could not take comes first at the next start. What a snapshot is lives in `mcp/memory-history-core.ts`.
  */
 
 import { globalRoot } from './mcp/memory-global-store'
-import { historyDirFor, snapshotMemory } from './mcp/memory-history-core'
+import { historyDirFor, oweSnapshot, owedMemories, snapshotMemory } from './mcp/memory-history-core'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { onMemoryNote } from './mcp/memory-write-note'
 import { readUserProjects } from './user-projects'
@@ -32,7 +32,9 @@ function take(key: string): void {
       queued.delete(key)
       const dir = memories.get(key)
       // Another instance was at work: what this run was for is still to be kept.
-      if (dir && (await snapshotMemory(dir)) === 'busy') arm(dir, DEBOUNCE_MS)
+      if (!dir || (await snapshotMemory(dir)) !== 'busy') return
+      if (running) arm(dir, DEBOUNCE_MS)
+      else await oweSnapshot(dir)
     })
     .catch((err) => console.warn('[memory history] a snapshot was not taken:', err))
 }
@@ -54,6 +56,9 @@ function arm(dir: string, ms: number): void {
 export async function registerMemoryHistory(): Promise<void> {
   if (running) return
   running = true
+  const owed = await owedMemories()
+  if (!running) return
+  for (const dir of owed) arm(dir, 0)
   const off = onMemoryNote({
     resolved: (dir) => arm(dir, 0),
     written: (dir) => arm(dir, DEBOUNCE_MS)
@@ -87,10 +92,15 @@ export async function quitMemoryHistory(): Promise<void> {
   const waiting = [...timers.keys()]
   for (const timer of timers.values()) clearTimeout(timer)
   timers.clear()
-  for (const key of new Set([...waiting, ...memories.keys()])) take(key)
+  const all = [...new Set([...waiting, ...memories.keys()])]
+  // Recorded before they are taken: one that the deadline cuts is not forgotten.
+  const taken = Promise.all(all.map((key) => oweSnapshot(memories.get(key)!))).then(() => {
+    all.forEach(take)
+    return chain
+  })
   let deadline: NodeJS.Timeout | undefined
   await Promise.race([
-    chain,
+    taken,
     new Promise<void>((resolve) => {
       deadline = setTimeout(resolve, QUIT_MS)
     })
