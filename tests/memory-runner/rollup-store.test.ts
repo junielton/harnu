@@ -465,7 +465,7 @@ function notices(): Array<Record<string, unknown>> {
 
 const moved = (r: Repo, digests: string, pages: string): Record<string, unknown> => ({
   folderPath: r.path,
-  title: 'Old session digests moved into weekly pages',
+  title: 'Old session summaries moved into weekly pages',
   description: `${digests} went into ${pages}. Nothing was deleted; the originals are in ${path.join(
     '.harnu',
     'memory',
@@ -479,7 +479,7 @@ describe('the operator is told once that digests moved', () => {
     const r = await fixtureRepo()
     const told = notices()
     await started(r)
-    expect(told).toEqual([moved(r, '3 session digests', '2 weekly pages')])
+    expect(told).toEqual([moved(r, '3 session summaries', '2 weekly pages')])
 
     digest(r, '2026-09-23-5e5e5e5e', 'Pin a note')
     await beat(r, DAY)
@@ -498,7 +498,7 @@ describe('the operator is told once that digests moved', () => {
     digest(r, '2026-09-23-5e5e5e5e', 'Pin a note')
     await beat(r, DAY)
 
-    expect(told).toEqual([moved(r, '1 session digest', '1 weekly page')])
+    expect(told).toEqual([moved(r, '1 session summary', '1 weekly page')])
   })
 
   it('waits for a pass that was stopped to finish, and counts what both moved', async () => {
@@ -520,7 +520,7 @@ describe('the operator is told once that digests moved', () => {
     fleet.folders = []
     await beat(r, HOUR)
 
-    expect(told).toEqual([moved(r, '3 session digests', '2 weekly pages')])
+    expect(told).toEqual([moved(r, '3 session summaries', '2 weekly pages')])
   })
 })
 
@@ -998,7 +998,7 @@ describe('one bad file holds back its own week, and says so', () => {
     expect(tick).toMatchObject({ skipped: 'nothing-new' })
     expect(names(r, 'archive')).toEqual([W39_A])
     expect(names(r, 'sessions')).toEqual([W37_A, W37_B, RECENT, W37, W39])
-    expect(told).toEqual([moved(r, '1 session digest', '1 weekly page')])
+    expect(told).toEqual([moved(r, '1 session summary', '1 weekly page')])
     expect((await view(r)).rollupStuck).toBe(stuckOn(r, 'sessions', `${W37}.md`))
   })
 
@@ -1033,7 +1033,7 @@ describe('one bad file holds back its own week, and says so', () => {
 
     await beat(r, DAY)
     expect(names(r, 'archive')).toEqual(OLD)
-    expect(told).toEqual([moved(r, '3 session digests', '2 weekly pages')])
+    expect(told).toEqual([moved(r, '3 session summaries', '2 weekly pages')])
   })
 
   it('names the archive folder where nothing can be written into it', async () => {

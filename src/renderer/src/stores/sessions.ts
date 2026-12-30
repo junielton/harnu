@@ -2331,11 +2331,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
   )
 
-  /** "Needs you" total: parked MCP confirms and open questions, the rows
-   *  of the dock's Needs you section (BUG-2: Needs you owns every session that waits on you). */
+  /** "Needs you" total: the rows of the dock's Needs you section (BUG-2: Needs you owns every session
+   *  that waits on you): parked MCP confirms, open questions, memory proposals and the one lessons row. */
   const inboxCount = computed<number>(
     () =>
-      parkedConfirmCount.value + needsYouQuestionList.value.length + useMemoryStore().waiting.length
+      parkedConfirmCount.value +
+      needsYouQuestionList.value.length +
+      useMemoryStore().waiting.length +
+      (useMemoryStore().globalList?.pending.length ? 1 : 0)
   )
 
   /**

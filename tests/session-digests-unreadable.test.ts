@@ -60,14 +60,13 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }))
 const corrupt = (body = '{ not json'): void => writeFileSync(file, body)
 
 /** What the notice must say: which file, that every folder is stopped, and the way out. */
-/** `word` is what the text calls them: the screen says summaries, main's error still digests. */
-function expectTheReason(said: string, word: 'digests' | 'summaries' = 'digests'): void {
+function expectTheReason(said: string): void {
   expect(said).toContain(file)
   expect(said).toContain('every folder')
   // Removing the file also reaches back, and Cleanup has no age limit: no number is promised.
   expect(said).toContain('Fix the file if you can')
   expect(said).toContain(
-    `removing it turns ${word} on everywhere, also for sessions that already ran.`
+    `removing it turns summaries on everywhere, also for sessions that already ran.`
   )
 }
 
@@ -202,7 +201,7 @@ describe('the renderer while the file cannot be read', () => {
   const reason = (): string => en.memoryPane.injection.digestsUnreadable.replace('{file}', FILE)
 
   it('says in both languages that removing the file reaches back, and promises no number', () => {
-    expectTheReason(en.memoryPane.injection.digestsUnreadable.replace('{file}', file), 'summaries')
+    expectTheReason(en.memoryPane.injection.digestsUnreadable.replace('{file}', file))
     expect(ptBR.memoryPane.injection.digestsUnreadable).not.toMatch(/\d/)
     expect(en.memoryPane.injection.digestsUnreadable).not.toMatch(/\d/)
   })
