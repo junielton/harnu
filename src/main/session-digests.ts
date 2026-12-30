@@ -46,8 +46,8 @@ export class SessionDigestsUnreadable extends Error {
     cause: unknown
   ) {
     super(
-      `${file} cannot be read, so session digests are stopped for every folder. Fix the ` +
-        'file if you can; removing it turns digests on everywhere, also for sessions that ' +
+      `${file} cannot be read, so session summaries are stopped for every folder. Fix the ` +
+        'file if you can; removing it turns summaries on everywhere, also for sessions that ' +
         'already ran.',
       { cause }
     )

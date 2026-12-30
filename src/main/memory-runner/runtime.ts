@@ -120,7 +120,7 @@ const MAX_REPLY_CHARS = 5_000_000
 const BUDGET_NOTICE = 'Memory consolidation paused for today: daily budget reached'
 const STATE_NOTICE = 'Memory consolidation paused for today: its saved state could not be read'
 const LOG_NOTICE = 'Memory consolidation paused: its proposal log cannot be read or written'
-const ROLLUP_NOTICE = 'Old session digests moved into weekly pages'
+const ROLLUP_NOTICE = 'Old session summaries moved into weekly pages'
 
 export type SkipReason =
   | 'nothing-new'
@@ -1163,7 +1163,7 @@ async function tellRollup(
     ?.dispatch('notify.push', {
       folderPath: folder,
       title: ROLLUP_NOTICE,
-      description: `${count(moved.digests, 'session digest')} went into ${count(moved.pages, 'weekly page')}. Nothing was deleted; the originals are in ${shownPath(at, path.join(at.memoryDir, 'archive'))}.`,
+      description: `${moved.digests} session ${moved.digests === 1 ? 'summary' : 'summaries'} went into ${count(moved.pages, 'weekly page')}. Nothing was deleted; the originals are in ${shownPath(at, path.join(at.memoryDir, 'archive'))}.`,
       kind: 'info'
     })
     .catch(() => undefined)

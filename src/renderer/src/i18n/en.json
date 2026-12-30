@@ -2824,7 +2824,8 @@
       "open": "Open the memory proposals of {alias}",
       "lessons": "{count} lesson to share with every project waits for you | {count} lessons to share with every project wait for you",
       "lessonsFrom": "from {folder}",
-      "openLessons": "Open the lessons waiting for you"
+      "openLessons": "Open the lessons waiting for you",
+      "noFolder": "Add a folder to review them."
     }
   },
   "activityBell": {
