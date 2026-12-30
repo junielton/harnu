@@ -432,6 +432,26 @@ describe('resume', () => {
   })
 })
 
+describe('a conversation that is open outside Harnu', () => {
+  // Codex lets one server write a conversation, and a plain terminal's daemon keeps it for a minute.
+  const refuse = (message: string): void => codex.on('thread/resume', (c) => c.fail(message))
+
+  it('is refused in words that say what to do', async () => {
+    refuse('thread thr-7 already has an active writer')
+    const message = await failure(resume('row-1', 'thr-7'))
+    expect(message).toBe(
+      'Codex CLI has this session open in another terminal, or had it until about a minute ago. Quit it there, wait a minute, and open it again.'
+    )
+  })
+
+  it('any other refusal keeps what Codex says', async () => {
+    refuse('no rollout found')
+    expect(await failure(resume('row-1', 'thr-7'))).toBe(
+      'Codex CLI could not resume this session. (no rollout found)'
+    )
+  })
+})
+
 describe('one row per thread', () => {
   it('a thread a running row holds is not opened twice', async () => {
     await adapter.launch(req('row-a'))
