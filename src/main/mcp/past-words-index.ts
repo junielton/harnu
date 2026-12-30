@@ -140,9 +140,9 @@ export function createLogWords(deps: LogWordsDeps): {
   }
 
   function used(file: string, state: State): void {
+    clearTimeout(logs.get(file)?.idle)
     logs.delete(file)
     logs.set(file, state)
-    clearTimeout(state.idle)
     state.idle = setTimeout(() => drop(file), limits.idleMs)
     state.idle.unref()
   }
@@ -267,6 +267,8 @@ export function createLogWords(deps: LogWordsDeps): {
       }
       const tail = await bytesAt(log, Math.max(0, from - TAIL), Math.min(TAIL, from))
       const { mtimeMs } = await log.stat()
+      // Written anew while it was read: what was made of the old file is not held.
+      if ((await fs.stat(file)).ino !== state.ino) return drop(file)
       used(file, { ...state, to: from, mtimeMs, tail, pieces, dirs, bytes, cut })
       trim()
     } finally {
