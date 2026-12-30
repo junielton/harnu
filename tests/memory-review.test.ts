@@ -6,6 +6,10 @@ import { i18n } from '@renderer/i18n'
 import en from '../src/renderer/src/i18n/en.json'
 import MemoryPane from '../src/renderer/src/components/MemoryPane.vue'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
+import SidebarNeedsYou from '../src/renderer/src/components/SidebarNeedsYou.vue'
+import { useHelpersStore } from '@renderer/stores/helpers'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { useUiStore } from '@renderer/stores/ui'
 import { useMemoryStore } from '@renderer/stores/memory'
 import { useSessionsStore } from '@renderer/stores/sessions'
 
@@ -452,5 +456,116 @@ describe('a page opened from a kept list', () => {
     await w.find('[data-act="back"]').trigger('click')
     await flushPromises()
     expect(rowOf(w, 'global/rules/retry-once').isVisible()).toBe(true)
+  })
+})
+
+describe('the lessons row in Needs you', () => {
+  const OTHER = '/home/user/web-api'
+  /** Directories that are gone from disk. */
+  let gone: string[]
+
+  beforeEach(() => {
+    gone = []
+    api.memoryProposalsWaiting = vi.fn(async () => ({ ok: true, data: [] }))
+    api.memoryFolderExists = vi.fn(async (path: string) => !gone.includes(path))
+  })
+
+  function folders(...list: [path: string, pinned: boolean][]): void {
+    const sessions = useSessionsStore()
+    for (const [path, pinned] of list)
+      sessions.folders.push({ path, alias: path, expanded: true, sessions: [], pinned } as never)
+  }
+
+  async function needsYou(): Promise<VueWrapper> {
+    useLayoutStore().needsYouOpen = true
+    const w = mount(SidebarNeedsYou, { global: { plugins: [i18n] }, attachTo: document.body })
+    wrappers.push(w)
+    await flushPromises()
+    return w
+  }
+  const row = (w: VueWrapper): ReturnType<VueWrapper['find']> => w.find('[data-needs-you-lessons]')
+  const changed = async (): Promise<void> => {
+    onGlobal.forEach((cb) => cb())
+    await flushPromises()
+  }
+
+  it('needs you counts lessons for every project', async () => {
+    folders([OTHER, false], [REPO, true])
+    const w = await needsYou()
+    expect(row(w).exists()).toBe(false)
+
+    // Nothing else waits, and no memory pane is open.
+    global.pending = [
+      pending('p1', { originLabel: 'web-api' }),
+      pending('p2', { proposedAt: '2026-12-04T10:00:00.000Z' })
+    ]
+    await changed()
+    expect(row(w).text()).toContain('2 lessons to share with every project wait for you')
+    expect(row(w).text()).toContain('from web-api')
+    expect(row(w).attributes('aria-label')).toBe('Open the lessons waiting for you')
+    expect(useSessionsStore().inboxCount).toBe(1)
+
+    // Over the Automations screen: the screen closes and the first pinned folder's pane is asked for.
+    useUiStore().openScheduler()
+    const add = vi.spyOn(useHelpersStore(), 'addMemoryHelper')
+    await row(w).trigger('click')
+    await flushPromises()
+    expect(useUiStore().activeView).toBeNull()
+    expect(add).toHaveBeenCalledWith(REPO, REPO)
+    expect(useSessionsStore().selectedFolderPath).toBe(REPO)
+    expect(useMemoryStore().proposedAsked).toBe(REPO)
+
+    // The selected folder comes before a pinned one.
+    useSessionsStore().selectFolder(OTHER)
+    await row(w).trigger('click')
+    await flushPromises()
+    expect(add).toHaveBeenLastCalledWith(OTHER, OTHER)
+
+    global.pending = [pending('p2', { originLabel: 'another repo' })]
+    await changed()
+    expect(row(w).text()).toContain('1 lesson to share with every project waits for you')
+    expect(row(w).text()).toContain('from another repo')
+
+    global.pending = []
+    await changed()
+    expect(row(w).exists()).toBe(false)
+    expect(useSessionsStore().inboxCount).toBe(0)
+  })
+
+  it('says what to do when there is no folder to open the pane on', async () => {
+    folders([REPO, true])
+    gone = [REPO]
+    global.pending = [pending('p1')]
+    const w = await needsYou()
+    const add = vi.spyOn(useHelpersStore(), 'addMemoryHelper')
+
+    await row(w).trigger('click')
+    await flushPromises()
+    expect(add).not.toHaveBeenCalled()
+    expect(row(w).text()).toContain('Add a folder to review them.')
+
+    // The directory is back: the same click opens the pane, and the row says where it came from.
+    gone = []
+    await row(w).trigger('click')
+    await flushPromises()
+    expect(add).toHaveBeenCalledWith(REPO, REPO)
+    expect(row(w).text()).toContain('from example-web')
+  })
+
+  it('a proposals row opens its pane over the Automations screen too', async () => {
+    api.memoryProposalsWaiting = vi.fn(async () => ({
+      ok: true,
+      data: [{ folder: REPO, alias: 'example-web', count: 2, since: Date.now() }]
+    }))
+    folders([REPO, true])
+    const w = await needsYou()
+    useUiStore().openScheduler()
+    const add = vi.spyOn(useHelpersStore(), 'addMemoryHelper')
+
+    await w.find('[data-needs-you-memory]').trigger('click')
+    await flushPromises()
+
+    expect(useUiStore().activeView).toBeNull()
+    expect(add).toHaveBeenCalledWith(REPO, REPO)
   })
 })
