@@ -24,13 +24,15 @@ export type RestoreRequest =
       undo?: boolean
     }
   | { kind: 'memory'; scope: MemoryScope }
-  | { kind: 'accept'; scope: MemoryScope }
+  // `token`: what was held when it was shown; only that is accepted.
+  | { kind: 'accept'; scope: MemoryScope; token: string }
 
 export type RestoreAnswer = RestorePageResult | RestoreMemoryResult | AcceptRemovalResult
 
 /** What waits for a yes: the history's own question, or the view's before it undoes a restore. */
 export type RestoreQuestion =
-  Extract<RestoreAnswer, { why: 'confirm' }> | { why: 'undo'; token: undefined }
+  | Extract<RestorePageResult | RestoreMemoryResult, { why: 'confirm' }>
+  | { why: 'undo'; token: undefined }
 
 export interface MemoryRestore {
   /** What is on its way: a second press does nothing while it is. */
@@ -66,7 +68,7 @@ export function useMemoryRestore(): MemoryRestore {
     if (request.kind === 'memory') {
       return window.api.memoryHistoryRestoreMemory(request.scope, token)
     }
-    return window.api.memoryHistoryAcceptRemoval(request.scope)
+    return window.api.memoryHistoryAcceptRemoval(request.scope, request.token)
   }
 
   async function run(request: RestoreRequest, token?: string): Promise<void> {
@@ -83,7 +85,8 @@ export function useMemoryRestore(): MemoryRestore {
     }
     running.value = null
     if (gone) return
-    if (answer && !answer.ok && answer.why === 'confirm') {
+    // An Accept removal that no longer matches is no question: it is pressed again, on new numbers.
+    if (answer && !answer.ok && answer.why === 'confirm' && 'source' in answer) {
       if (at === generation) ask.value = { request, answer, again: token !== undefined }
       return
     }

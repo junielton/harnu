@@ -1113,7 +1113,7 @@
       "held": "{count} page disappeared. It is kept here. | {count} pages disappeared. They are kept here.",
       "heldMixed": "{count} page disappeared or lost most of its text. It is kept here. | {count} pages disappeared or lost most of their text. They are kept here.",
       "restoreAll": "Restore memory",
-      "acceptRemoval": "Accept removal",
+      "acceptRemoval": "Accept removal of {count} page | Accept removal of {count} pages",
       "acceptRemovalHint": "History records these pages as they are now. Older versions stay.",
       "acceptRemovalFailed": "Couldn't accept the removal. Try again.",
       "emptyHolds": "The history holds {count} page, last saved {when}. | The history holds {count} pages, last saved {when}.",
@@ -1167,7 +1167,8 @@
         "noGit": "git was not found. Install it, then try again.",
         "other": "{line}.",
         "unknown": "the history could not be written."
-      }
+      },
+      "acceptChanged": "What is held changed, so nothing was accepted. Check the number and press again."
     },
     "backup": {
       "save": "Save backup…",

@@ -129,7 +129,11 @@ const outcome = computed<Said | null>(() => {
     return failure(t(`memoryPane.history.${key}`))
   }
   if (!answer.ok) {
-    if (answer.why === 'confirm') return null
+    if (answer.why === 'confirm') {
+      return request.kind === 'accept'
+        ? failure(t('memoryPane.history.acceptChanged'), false)
+        : null
+    }
     const said = failure(
       answer.why === 'not-followed'
         ? notFollowed(answer.link, answer.unchecked)
