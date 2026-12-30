@@ -129,8 +129,13 @@ const counts = computed<Record<List, number>>(() => ({
   applied: lane.value?.applied.length ?? 0,
   shared: memory.globalList?.accepted.length ?? 0
 }))
-/** A log that cannot be read takes this project's applied list with it. */
-const lists = computed<List[]>(() => (unreadable.value ? ['shared'] : ['applied', 'shared']))
+/** What could not be read has no list: nothing says it is empty. */
+const lists = computed<List[]>(() => {
+  const shown: List[] = []
+  if (!unreadable.value) shown.push('applied')
+  if (memory.globalList || !memory.globalFailed) shown.push('shared')
+  return shown
+})
 
 const waitingList = ref<HTMLElement | null>(null)
 const keptLists = reactive<Record<List, HTMLElement | null>>({ applied: null, shared: null })
