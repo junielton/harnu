@@ -68,7 +68,7 @@ export interface HistoryStatus {
   pages: number
   held: HeldPage[]
   leftOut: LeftOutFile[]
-  /** The memory folder is a tracked link: no snapshot is taken. Told until one succeeds. */
+  /** The memory folder is a link that is not followed: no snapshot. Told until one succeeds. */
   notFollowed: NotFollowed | null
   /** False when what is at this path cannot be compared with what the history was taken from. */
   projectKnown: boolean
@@ -591,21 +591,37 @@ async function isBack(
   return after !== SEEDS[file] && Buffer.byteLength(after) * 2 >= held.bytes
 }
 
+const isFolder = async (dir: string): Promise<boolean> =>
+  (await statMaybe(dir))?.isDirectory() === true
+
+const realpathOf = (dir: string): Promise<string | null> => fs.realpath(dir).catch(() => null)
+
 async function snapshot(dir: string, accept: boolean): Promise<SnapshotOutcome> {
   const gitDir = historyDirFor(dir)
   await ensureEmpty()
   const ask = asker()
+  const real = await realpathOf(dir)
   // Before anything else: nothing already kept is touched.
   const way = await clonedMemoryLink(dir, ask)
   if (way) {
     refused.set(gitDir, way)
     return 'not-followed'
   }
-  const there = (await statMaybe(dir))?.isDirectory() === true
   // A folder with no memory gets no history.
-  if (!there && !(await statMaybe(path.join(gitDir, 'HEAD')))) return 'missing'
+  if (!(await isFolder(dir)) && !(await statMaybe(path.join(gitDir, 'HEAD')))) return 'missing'
   const project = await faceProject(dir, ask)
   if (!project) return 'busy'
+  // A project that waits for git holds no turn: only the work on the memory takes one. A folder
+  // that leads elsewhere after the wait is asked about again, by the next run.
+  return inTurn(async () =>
+    (await realpathOf(dir)) === real ? keep(dir, accept, project) : 'busy'
+  )
+}
+
+/** Take into the history what the folder holds, its project already asked. */
+async function keep(dir: string, accept: boolean, project: Project): Promise<SnapshotOutcome> {
+  const gitDir = historyDirFor(dir)
+  const there = await isFolder(dir)
   await fs.mkdir(gitDir, { recursive: true, mode: 0o700 })
   const unlock = await takeLock(gitDir)
   if (!unlock) return 'busy'
@@ -806,7 +822,7 @@ export function snapshotMemory(
       return 'failed'
     }
   }
-  return serializeByKey(queues, gitDir, () => inTurn(run))
+  return serializeByKey(queues, gitDir, run)
 }
 
 /** The operator's "Accept removal": what is held is committed as it is now. */
