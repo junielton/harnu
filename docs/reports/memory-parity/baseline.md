@@ -36,12 +36,12 @@ All from the repository root. `P` is
 `npm run memory:parity -- --tool ai-memory --set public --history by-hand`, run under `nice -n 19`, and `R`
 is `docs/reports/memory-parity/baseline`.
 
-| Result file                             | Commit measured | Command                                                                                         |
-| --------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
-| `ai-memory-500.json`                    | `ab5764373`     | `P --pages 500 --out R/ai-memory-500.json`                                                      |
-| `ai-memory-3600-run1.json`              | `1e8d0c2b7`     | `P --pages 3600 --out R/ai-memory-3600-run1.json`                                               |
-| `ai-memory-3600-run2.json`              | `1e8d0c2b7`     | `W --pages 3600 --shell --out R/ai-memory-3600-run2.json`                                       |
-| `ai-memory-3600-capture-assistant.json` | `1e8d0c2b7`     | `W --pages 3600 --shell --with capture-assistant --out R/ai-memory-3600-capture-assistant.json` |
+| Result file                              | Commit measured | Command                                                                                          |
+| ---------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------ |
+| `ai-memory-p500.json`                    | `ab5764373`     | `P --pages 500 --out R/ai-memory-p500.json`                                                      |
+| `ai-memory-p3600-run1.json`              | `1e8d0c2b7`     | `P --pages 3600 --out R/ai-memory-p3600-run1.json`                                               |
+| `ai-memory-p3600-run2.json`              | `1e8d0c2b7`     | `W --pages 3600 --shell --out R/ai-memory-p3600-run2.json`                                       |
+| `ai-memory-p3600-capture-assistant.json` | `1e8d0c2b7`     | `W --pages 3600 --shell --with capture-assistant --out R/ai-memory-p3600-capture-assistant.json` |
 
 `W` is `taskset -c 0,1 nice -n 19 node R/cost-parts.mjs --tool ai-memory --set public --history by-hand`:
 the runner's own `main()`, which also writes the four parts of `chars.text` beside the result
