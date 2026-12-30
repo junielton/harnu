@@ -514,6 +514,18 @@ async function handoffPageNeverCommitted(memoryDir: string): Promise<boolean> {
 }
 
 /**
+ * Whether this memory is in central storage, a folder you picked outside the project: no clone or
+ * pull of the project can have put a page there. Both paths are read through their links, and a
+ * record that says central and names no folder resolves inside the project, so it is not one.
+ */
+async function isCentralMemory(loc: MemoryLocation): Promise<boolean> {
+  if (loc.mode !== 'central') return false
+  const real = (p: string): Promise<string> => fs.realpath(p).catch(() => path.resolve(p))
+  const from = path.relative(await real(loc.checkout), await real(loc.memoryDir))
+  return from.split(path.sep)[0] === '..' || path.isAbsolute(from)
+}
+
+/**
  * The page a session Harnu did not launch is given: the branch's snapshot, else the newest of the
  * repository, never `hot.md`. Its Notes are left out unless the snapshot says they are this
  * machine's. No git runs here: what a snapshot says was settled when it was written.
@@ -831,7 +843,9 @@ async function derive(
     `[memory:handoff] hot.md derived — ${label || '_'} (session ${shortSessionId(sessionId)})`
   )
   // Asked after the page was read, so a page pulled in while this ran is not taken for your own.
-  const notesLocal = handoffNotes(written) !== '' && (await handoffPageNeverCommitted(memoryDir))
+  const notesLocal =
+    handoffNotes(written) !== '' &&
+    ((await isCentralMemory(loc)) || (await handoffPageNeverCommitted(memoryDir)))
   await storeSnapshot(
     memoryDir,
     branchKeyOf(raw),
