@@ -43,6 +43,8 @@ const question = computed(() => {
   if (!asked) return null
   const { request, answer, again } = asked
   const changed = again ? [t('memoryPane.history.confirm.changed')] : []
+  const worded = (would: { path: string; what: string }[]): string[] =>
+    would.map((w) => t(`memoryPane.history.confirm.${w.what}`, { page: w.path }))
   if (request.kind === 'clear' && 'versions' in answer) {
     const whose = 'global' in request.scope ? 'titleGlobal' : 'titleProject'
     const count = answer.versions
@@ -71,7 +73,7 @@ const question = computed(() => {
         t('memoryPane.backup.confirm.otherProject'),
         t('memoryPane.backup.confirm.joins')
       ],
-      would: answer.would
+      would: answer.would.map((w) => w.path)
     }
   }
   if (answer.why !== 'undo' && !('source' in answer)) return null
@@ -117,7 +119,7 @@ const question = computed(() => {
     run: t('memoryPane.history.confirm.run'),
     danger: false,
     lines,
-    would: 'would' in answer ? answer.would : []
+    would: 'would' in answer ? worded(answer.would) : []
   }
 })
 
@@ -320,8 +322,8 @@ function dismiss(): void {
       <template v-if="question.would.length">
         <p style="margin-top: 8px">{{ t('memoryPane.history.confirm.would') }}</p>
         <ul class="text-text-3" style="margin-top: 4px; font-size: 11.5px">
-          <li v-for="w in question.would" :key="w.path" class="[overflow-wrap:anywhere]">
-            {{ t(`memoryPane.history.confirm.${w.what}`, { page: w.path }) }}
+          <li v-for="line in question.would" :key="line" class="[overflow-wrap:anywhere]">
+            {{ line }}
           </li>
         </ul>
       </template>
