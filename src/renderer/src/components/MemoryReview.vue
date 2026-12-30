@@ -133,7 +133,7 @@ const counts = computed<Record<List, number>>(() => ({
 const lists = computed<List[]>(() => {
   const shown: List[] = []
   if (!unreadable.value) shown.push('applied')
-  if (memory.globalList || !memory.globalFailed) shown.push('shared')
+  if (!memory.globalFailed) shown.push('shared')
   return shown
 })
 
