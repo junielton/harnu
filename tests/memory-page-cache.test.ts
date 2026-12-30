@@ -311,6 +311,29 @@ describe('the page cache', () => {
     }
   })
 
+  it('does not cut a page again that did not fit', async () => {
+    const dir = await tmp()
+    const words = (page: number): string =>
+      Array.from({ length: 1500 }, (_, i) => `needle w${page}x${i}`).join('\n')
+    await write(
+      dir,
+      Object.fromEntries(
+        Array.from({ length: 8 }, (_, i) => [`sessions/2099-01-01-wide-${i}`, words(i)])
+      )
+    )
+    settle()
+    const whole = await queryMemory(dir, 'needle')
+    const [all] = pageCacheContents()
+    releasePageCache()
+    // Room for three pages and a half: what is left takes a small page, and none of these.
+    configurePageCache({ maxBytes: Math.round((all.bytes / all.pages.length) * 3.5) })
+    await queryMemory(dir, 'needle')
+    cuts.count = 0
+    expect(await queryMemory(dir, 'needle')).toEqual(whole)
+    expect(pageCacheContents()[0].pages).toHaveLength(3)
+    expect(cuts.count).toBe(0)
+  })
+
   it('holds nothing of a removed page, a blocked folder or a memory that is gone', async () => {
     const a = await tmp()
     const b = await tmp()
