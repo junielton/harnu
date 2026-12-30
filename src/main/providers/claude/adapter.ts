@@ -57,6 +57,7 @@ import { createClaudeProber, type ProbeStore } from './probe'
 import type { HookSource } from '../../hook-source'
 import { createClaudeHookFold } from './hook-events'
 import { claudeProjectsRoot } from './paths'
+import { listLiveClaudeSessions } from './live-sessions'
 import { encodePathToSlug } from '../../../shared/claude-slug'
 
 /** The Claude provider id: the provider a bare session id belongs to (`parseSessionId`). */
@@ -401,6 +402,7 @@ export function createClaudeAdapter(
       return ids === null ? null : [...ids]
     },
     transcriptPath: (cwd, nativeId) => claudeTranscriptPath(projectsRoot(), cwd, nativeId),
+    liveSessionIds: listLiveClaudeSessions,
 
     async runHeadless(req: HeadlessRequest): Promise<ProcessSpec> {
       const args = headlessArgv({
