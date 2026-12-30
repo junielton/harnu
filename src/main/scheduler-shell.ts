@@ -2450,7 +2450,8 @@ function listenForResume(on: boolean): void {
 
 /**
  * Test seam: resolves once no look, run start or run record is under way. A process that is still
- * running is not waited for. Call it after {@link stopSchedulerTicker}, which stops only the timers.
+ * running is not waited for, and neither is a boot run still on its stagger timer. Call it after
+ * {@link stopSchedulerTicker}, which stops only the timers (boot runs still waiting are dropped).
  */
 export async function whenSchedulerSettled(): Promise<void> {
   let looked: Promise<unknown>

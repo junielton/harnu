@@ -973,7 +973,7 @@ describe('delta 1', () => {
     await expect(app.shell.runAutomationNow('a1')).rejects.toThrow(/version 99/)
     const c = await calls(app)
     await expect(c.save({ id: 'a1', name: 'x' })).rejects.toThrow(/version 99/)
-    // A run on boot would be started in the background: wait for anything under way.
+    // The only run on boot has no stagger delay, so by now its start would be under way: wait for it.
     await app.shell.whenSchedulerSettled()
 
     expect(h.spawn).not.toHaveBeenCalled()
