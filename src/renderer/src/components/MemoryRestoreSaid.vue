@@ -227,9 +227,13 @@ watch(
   () => (shown.value = false)
 )
 
-function again(): void {
+function confirm(event: MouseEvent): void {
+  if (props.restore.press(event)) void props.restore.confirm()
+}
+
+function again(event: MouseEvent): void {
   const last = props.restore.said.value
-  if (!last) return
+  if (!last || !props.restore.press(event)) return
   void props.restore.run(last.request)
   emit('spent')
 }
@@ -327,7 +331,7 @@ function dismiss(): void {
         <Button
           :variant="question?.danger ? 'danger' : 'primary'"
           data-act="confirm"
-          @click="restore.confirm()"
+          @click="confirm"
         >
           {{ question?.run }}
         </Button>

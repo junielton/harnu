@@ -48,11 +48,6 @@ const next = ref<string | null>(null)
 /** Whether git is there, as last read: the foot does not blink while another scope is read. */
 const gitThere = ref(false)
 
-/** Rows that moved under a still pointer take no press from it for this long. */
-const MOVED_MS = 1000
-let movedAt = -Infinity
-const topOf = (list: HistoryRow[]): string => `${list[0]?.commit}:${list[0]?.page}`
-
 /** The list asked last: an older answer is dropped. */
 let asked = 0
 onUnmounted(() => asked++)
@@ -88,7 +83,6 @@ async function load(): Promise<void> {
       return
     }
     const held = focused()
-    if (rows.value.length && topOf(rows.value) !== topOf(list.rows)) movedAt = Date.now()
     rows.value = list.rows
     next.value = list.next
     status.value = res.status
@@ -206,8 +200,7 @@ function restoring(row: HistoryRow): boolean {
 }
 
 function restorePage(event: MouseEvent, row: HistoryRow): void {
-  // A key is on the button it is on: only a pointer, `detail` above 0, is caught by moved rows.
-  if (event.detail > 0 && Date.now() - movedAt < MOVED_MS) return
+  if (!props.restore.press(event)) return
   const { commit, page, at } = row
   // The newest row of a page is a restore: pressing it undoes that, which is asked first.
   const undo = !!row.restored && rows.value.find((r) => r.page === page) === row
@@ -233,8 +226,13 @@ const heldText = computed(() => {
   return t(`memoryPane.history.${key}`, { count }, count)
 })
 
+function restoreAll(event: MouseEvent): void {
+  if (props.restore.press(event)) void props.restore.run({ kind: 'memory', scope: target() })
+}
+
 /** Accepts what the line says is held: the token is of the same read. */
-function accept(): void {
+function accept(event: MouseEvent): void {
+  if (!props.restore.press(event)) return
   const token = status.value?.heldToken ?? ''
   void props.restore.run({ kind: 'accept', scope: target(), token })
 }
@@ -370,7 +368,7 @@ const leftOut = computed(() => {
             tone="accent"
             data-act="restore-all"
             :aria-disabled="busy || undefined"
-            @click="restore.run({ kind: 'memory', scope: target() })"
+            @click="restoreAll"
           >
             {{ t('memoryPane.history.restoreAll') }}
           </MemoryRowButton>

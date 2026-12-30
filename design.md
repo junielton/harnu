@@ -6896,9 +6896,9 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   goes back to how it was before the change made {when}." A yes that no longer holds asks again with the new numbers.
   The list is read again when a question comes, so what caused it shows. Hover and loading move nothing.
 - **A second click does nothing.** No button here that writes (nor the empty pane's, nor **Try again**) takes the second
-  click of a double-click, the import strip's rule. A restore adds a row on top, so the rows also move under a still
-  pointer: for one second after the top row changes, a row's **Restore previous** takes no pointer press. The keyboard
-  is never held back.
+  click of a double-click, the import strip's rule. A restore also moves rows under a still pointer: for two seconds
+  after one, no such button takes a pointer press on the same spot (within 6px) as the press that restored. A press
+  anywhere else counts at once, and a key always counts.
 - **How it ended** is said in the pane's foot (`MemoryRestoreSaid.vue`), above the import strip, where it moves no row:
   `--surface`, `border-t --border`, 11px, at most 180px high and scrolling, with **Dismiss** (16px cell). A success is
   told through a `role="status"` region that is there before it has words; a failure is `--warning` and `role="alert"`, with its own sentence and, where pressing again can
