@@ -1072,6 +1072,234 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect((await saveAndRead()).edges[0].props).toEqual({ style })
     })
   })
+
+  test('chooses heads', async () => {
+    test.setTimeout(150_000)
+    await showBoard()
+    const panel = pane().getByTestId('canvas-properties')
+    const startBtn = pane().getByTestId('canvas-head-start')
+    const endBtn = pane().getByTestId('canvas-head-end')
+    const popover = pane().getByTestId('canvas-panel-popover')
+    const option = (value: Head): Locator => pane().getByTestId(`canvas-head-option-${value}`)
+    const headOf = (id: string, end: 'start' | 'end'): Promise<string> =>
+      pane()
+        .locator(`g.x6-edge[data-cell-id="${id}"] path:not([stroke="transparent"])`)
+        .first()
+        .evaluate((line, end) => {
+          const url = line.getAttribute(end === 'start' ? 'marker-start' : 'marker-end')
+          if (!url) return 'none'
+          const id = url.match(/url\(#(.+?)\)/)![1]
+          const marker = line.ownerSVGElement!.querySelector(`marker[id="${id}"]`)!
+          return marker.firstElementChild!.getAttribute('d') ?? 'circle'
+        }, end)
+    const d: Record<Head, RegExp> = {
+      none: /^none$/,
+      arrow: /^M 0 0 L 8 -3/,
+      triangle: /^M 0 0 L 10 -4\.5/,
+      circle: /^circle$/,
+      diamond: /^M 0 0 L 6 -4\.5/,
+      bar: /^M 4 -7/
+    }
+    const focused = (locator: Locator): Promise<void> => expect(locator).toBeFocused()
+
+    await test.step('the Heads group comes first, with a drawing of each head', async () => {
+      await clickLine('e-1')
+      const groups = panel.locator('[data-testid^="canvas-prop-group-"]')
+      await expect(groups.first()).toHaveAttribute('data-testid', 'canvas-prop-group-heads')
+      await expect(panel.getByText('Heads', { exact: true })).toBeVisible()
+      for (const [button, name] of [
+        [startBtn, 'Start of the arrow'],
+        [endBtn, 'End of the arrow']
+      ] as const) {
+        await expect(button).toHaveAttribute('title', name)
+        await expect(button).toHaveAttribute('aria-label', name)
+        await expect(button).toHaveAttribute('aria-haspopup', 'true')
+        await expect(button).toHaveAttribute('aria-expanded', 'false')
+        expect((await boxOf(button)).width).toBeCloseTo(24, 0)
+        expect((await boxOf(button)).height).toBeCloseTo(24, 0)
+        expect((await boxOf(button.locator('svg'))).width).toBeCloseTo(16, 0)
+      }
+      await expect(startBtn).toHaveAttribute('data-head', 'none')
+      await expect(endBtn).toHaveAttribute('data-head', 'arrow')
+    })
+
+    await test.step('the popover has the six heads in two rows of three, beside the panel', async () => {
+      await endBtn.click()
+      await expect(popover).toBeVisible()
+      await expect(endBtn).toHaveAttribute('aria-expanded', 'true')
+      const names = ['None', 'Arrow', 'Outlined triangle', 'Circle', 'Diamond', 'Bar']
+      const boxes: Box[] = []
+      for (const [i, value] of HEADS.entries()) {
+        await expect(option(value)).toHaveAttribute('title', names[i])
+        await expect(option(value)).toHaveAttribute('aria-label', names[i])
+        await expect(option(value)).toHaveAttribute('aria-checked', String(value === 'arrow'))
+        boxes.push(await boxOf(option(value)))
+        expect(boxes[i].width).toBeCloseTo(24, 0)
+        expect(boxes[i].height).toBeCloseTo(24, 0)
+        await expect(option(value).locator('svg')).toHaveCount(1)
+      }
+      expect(boxes[1].y).toBeCloseTo(boxes[0].y, 0)
+      expect(boxes[2].y).toBeCloseTo(boxes[0].y, 0)
+      expect(boxes[3].y).toBeGreaterThan(boxes[0].y + 23)
+      expect(boxes[3].x).toBeCloseTo(boxes[0].x, 0)
+      expect(boxes[5].y).toBeCloseTo(boxes[3].y, 0)
+
+      const surface = await boxOf(panel.locator('[role="group"]').first())
+      const box = await boxOf(popover)
+      const view = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      expect(box.x - (surface.x + surface.width)).toBeCloseTo(8, 0)
+      expect(box.y).toBeGreaterThanOrEqual(view.y)
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height)
+      expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width)
+      await focused(option('arrow'))
+      await capture('heads-popover')
+    })
+
+    await test.step('a choice draws it, closes the popover and gives the focus back', async () => {
+      await option('diamond').click()
+      await expect(popover).toHaveCount(0)
+      await focused(endBtn)
+      expect(await headOf('e-1', 'end')).toMatch(d.diamond)
+      await expect(endBtn).toHaveAttribute('data-head', 'diamond')
+      expect(await selectedIds()).toEqual(['e-1'])
+      expect((await saveAndRead()).edges[0].props).toEqual({
+        style: { tone: 'green', stroke: 'dashed', endHead: 'diamond' }
+      })
+    })
+
+    await test.step('a press anywhere else closes it, and so does Esc', async () => {
+      await startBtn.click()
+      await expect(popover).toBeVisible()
+      await endBtn.click()
+      await expect(popover).toHaveCount(1)
+      await expect(startBtn).toHaveAttribute('aria-expanded', 'false')
+      await expect(endBtn).toHaveAttribute('aria-expanded', 'true')
+      const view = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      await page.mouse.click(view.x + view.width - 20, view.y + view.height - 20)
+      await expect(popover).toHaveCount(0)
+
+      await clickLine('e-1')
+      await startBtn.click()
+      await page.keyboard.press('Escape')
+      await expect(popover).toHaveCount(0)
+      await focused(startBtn)
+      // The Esc was the popover's: the arrow is still selected.
+      expect(await selectedIds()).toEqual(['e-1'])
+      // Pressing its own button again closes it.
+      await startBtn.click()
+      await startBtn.click()
+      await expect(popover).toHaveCount(0)
+    })
+
+    await test.step('all of it by keyboard', async () => {
+      await startBtn.focus()
+      await page.keyboard.press('Enter')
+      await focused(option('none'))
+      for (const [key, value] of [
+        ['ArrowRight', 'arrow'],
+        ['ArrowDown', 'diamond'],
+        ['ArrowRight', 'bar'],
+        ['ArrowRight', 'none'],
+        ['ArrowLeft', 'bar'],
+        ['ArrowUp', 'triangle']
+      ] as const) {
+        await page.keyboard.press(key)
+        await focused(option(value))
+      }
+      // The keys moved inside the popover only: the arrow is where it was.
+      await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
+      await page.keyboard.press('Space')
+      await expect(popover).toHaveCount(0)
+      await focused(startBtn)
+      expect(await headOf('e-1', 'start')).toMatch(d.triangle)
+
+      await page.keyboard.press('Space')
+      await expect(popover).toBeVisible()
+      await page.keyboard.press('Tab')
+      await expect(popover).toHaveCount(0)
+      await expect(endBtn).toHaveAttribute('aria-expanded', 'false')
+
+      await endBtn.focus()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('ArrowLeft')
+      await page.keyboard.press('Enter')
+      await expect(popover).toHaveCount(0)
+      expect(await headOf('e-1', 'end')).toMatch(d.circle)
+      // Enter on the button opens the popover, not the text of the arrow.
+      await expect(pane().getByTestId('diagram-rename-input')).toHaveCount(0)
+    })
+
+    await test.step('several arrows: an empty button, one choice, one undo step', async () => {
+      await showBoard()
+      await clickLine('e-1')
+      await endBtn.click()
+      await option('bar').click()
+      const on = await pointOnLine('e-2')
+      await page.keyboard.down('Shift')
+      await page.mouse.click(on.x, on.y)
+      await page.keyboard.up('Shift')
+      expect(await selectedIds()).toEqual(['e-1', 'e-2'])
+      await expect(endBtn).toHaveAttribute('data-head', 'mixed')
+      await expect(endBtn.locator('svg')).toHaveCount(0)
+      await expect(startBtn).toHaveAttribute('data-head', 'none')
+      await expect(endBtn).toHaveAttribute('aria-label', 'End of the arrow')
+      await endBtn.click()
+      await expect(popover.locator('[aria-checked="true"]')).toHaveCount(0)
+      await focused(option('none'))
+      await option('circle').click()
+      for (const id of ['e-1', 'e-2']) expect(await headOf(id, 'end'), id).toMatch(d.circle)
+      await expect(endBtn).toHaveAttribute('data-head', 'circle')
+      await page.keyboard.press('Control+z')
+      expect(await headOf('e-1', 'end')).toMatch(d.bar)
+      expect(await headOf('e-2', 'end')).toMatch(d.arrow)
+    })
+
+    await test.step('the default takes its key out, and none takes the head away', async () => {
+      await showBoard()
+      await clickLine('e-1')
+      for (const [button, value] of [
+        [endBtn, 'none'],
+        [startBtn, 'bar'],
+        [startBtn, 'none'],
+        [endBtn, 'arrow']
+      ] as const) {
+        await button.click()
+        await option(value).click()
+        const end = button === startBtn ? 'start' : 'end'
+        expect(await headOf('e-1', end), `${end} ${value}`).toMatch(d[value])
+      }
+      await expect(pane().locator('g.x6-edge[data-cell-id="e-1"] [marker-start]')).toHaveCount(0)
+      expect((await saveAndRead()).edges[0].props).toEqual(E1.props)
+    })
+
+    await test.step('every button of the panel has a tooltip and a name', async () => {
+      await endBtn.click()
+      for (const button of await panel.getByRole('button').or(panel.getByRole('radio')).all()) {
+        const title = await button.getAttribute('title')
+        expect(title).toBeTruthy()
+        expect(title).not.toContain('diagramPane.')
+        await expect(button).toHaveAttribute('aria-label', title!)
+      }
+      await page.keyboard.press('Escape')
+    })
+
+    await test.step('a narrow pane keeps the popover inside', async () => {
+      await useSize(520, 640)
+      await showBoard()
+      await clickLine('e-1')
+      const toggle = pane().getByTestId('canvas-properties-toggle')
+      if (await toggle.isVisible()) await toggle.click()
+      await endBtn.click()
+      const box = await boxOf(popover)
+      const view = await boxOf(pane().getByTestId('diagram-canvas-host'))
+      expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width)
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height)
+      expect(box.x).toBeGreaterThanOrEqual(view.x)
+      expect(box.y).toBeGreaterThanOrEqual(view.y)
+      await page.keyboard.press('Escape')
+      await useSize(WIDTH, HEIGHT)
+    })
+  })
 })
 
 // ── The S-3 boards ────────────────────────────────────────────────────────────
@@ -1330,6 +1558,15 @@ function seedTranscript(home: string, cwd: string): void {
     message: { role: 'user', content: 'Draw the board.' }
   }
   writeFileSync(join(dir, `${sessionId}.jsonl`), `${JSON.stringify(line)}\n`)
+}
+
+/** Size the window, and with it the pane. */
+async function useSize(width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
+    [width, height]
+  )
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
 }
 
 /** Boot the app, open a board through `draw_canvas` and put its pane on screen. */
