@@ -367,14 +367,14 @@ const SIGNATURE_BYTES = 512
 const SIGNED_FROM = 4096
 const signatureBytes = (textEnd: number): number => (textEnd < SIGNED_FROM ? 0 : SIGNATURE_BYTES)
 
+/** The bit of the piece ending at `at`: the top twelve bits of a product, one of 4096. */
+const pieceBit = (bytes: Buffer, at: number): number =>
+  Math.imul((bytes[at - 2] << 16) | (bytes[at - 1] << 8) | bytes[at], 0x9e3779b1) >>> 20
+
 /** The bit of each piece of `bytes`; none for fewer than three bytes, which are always looked for. */
 function piecesOf(bytes: Buffer): number[] {
   const out: number[] = []
-  for (let i = 2; i < bytes.length; i++) {
-    const piece = (bytes[i - 2] << 16) | (bytes[i - 1] << 8) | bytes[i]
-    // The top twelve bits of the product: one of 4096.
-    out.push(Math.imul(piece, 0x9e3779b1) >>> 20)
-  }
+  for (let at = 2; at < bytes.length; at++) out.push(pieceBit(bytes, at))
   return out
 }
 
@@ -520,7 +520,10 @@ function cut(content: string, cased: string, lower: string): KeptPage {
   data.fill(0, joinedEnd, namesAt)
   if (namesAt > joinedEnd) {
     for (const name of names) {
-      for (const bit of piecesOf(name)) data[joinedEnd + (bit >> 3)] |= 1 << (bit & 7)
+      for (let end = 2; end < name.length; end++) {
+        const bit = pieceBit(name, end)
+        data[joinedEnd + (bit >> 3)] |= 1 << (bit & 7)
+      }
     }
   }
   let at = namesAt
