@@ -216,78 +216,84 @@ beforeAll(async () => {
   ipc = await import('../src/main/mission-ipc')
 })
 
-describe('mission read latency (Mission v3 §3.8, AC-8; Missions v4 S-40)', () => {
-  it(`the poll: 9 missions with a ${GH_MS / 1000} s gh answer in ≤ 1 s and start no gh`, async () => {
-    const t0 = Date.now()
-    const { views, unreadable } = await ipc.listMissionViews(roots)
-    const cold = Date.now() - t0
-    console.info(`[bench] mission:list: ${cold} ms (gh ${h.ghCalls}×)`)
-    expect(views).toEqual([])
-    expect(unreadable).toEqual([])
-    expect(cold).toBeLessThanOrEqual(1000)
-    expect(h.ghCalls).toBe(0)
-  }, 30_000)
+// Sequential on purpose: the tests walk one PR cache from cold to last-known. The first two assert
+// that no gh has started yet, and the last reads what the observer pass before it resolved.
+describe(
+  'mission read latency (Mission v3 §3.8, AC-8; Missions v4 S-40)',
+  { shuffle: false },
+  () => {
+    it(`the poll: 9 missions with a ${GH_MS / 1000} s gh answer in ≤ 1 s and start no gh`, async () => {
+      const t0 = Date.now()
+      const { views, unreadable } = await ipc.listMissionViews(roots)
+      const cold = Date.now() - t0
+      console.info(`[bench] mission:list: ${cold} ms (gh ${h.ghCalls}×)`)
+      expect(views).toEqual([])
+      expect(unreadable).toEqual([])
+      expect(cold).toBeLessThanOrEqual(1000)
+      expect(h.ghCalls).toBe(0)
+    }, 30_000)
 
-  it('the one-line rows (mission_list) cost no gh either: 3 repos, 9 open missions', async () => {
-    const { missionList } = await import('../src/main/missions/verbs-read')
-    const t0 = Date.now()
-    const rows = (
-      await Promise.all(roots.map((r) => missionList(r, { kind: 'operator' })))
-    ).flatMap((l) => (l.ok ? l.missions : []))
-    const ms = Date.now() - t0
-    console.info(`[bench] mission_list rows: ${ms} ms`)
-    expect(rows).toHaveLength(9)
-    expect(ms).toBeLessThanOrEqual(1000)
-    expect(h.ghCalls).toBe(0)
-  })
-
-  it('the pane view returns within its bound on a COLD cache: no step waits out the 5 s gh', async () => {
-    const t0 = Date.now()
-    const reply = await ipc.buildMissionV4View({
-      folder: roots[1],
-      sessionId: OWNER,
-      missionId: 'mnt-0000b001'
+    it('the one-line rows (mission_list) cost no gh either: 3 repos, 9 open missions', async () => {
+      const { missionList } = await import('../src/main/missions/verbs-read')
+      const t0 = Date.now()
+      const rows = (
+        await Promise.all(roots.map((r) => missionList(r, { kind: 'operator' })))
+      ).flatMap((l) => (l.ok ? l.missions : []))
+      const ms = Date.now() - t0
+      console.info(`[bench] mission_list rows: ${ms} ms`)
+      expect(rows).toHaveLength(9)
+      expect(ms).toBeLessThanOrEqual(1000)
+      expect(h.ghCalls).toBe(0)
     })
-    const ms = Date.now() - t0
-    console.info(`[bench] pane view, cold PR cache: ${ms} ms`)
-    expect(reply.state).toBe('mission')
-    // The view waits 1.5 s for GitHub at most; the 5 s gh is still running when it answers.
-    expect(ms).toBeLessThanOrEqual(3000)
-    expect(ms).toBeLessThan(GH_MS)
-  })
 
-  it('one observer pass costs one gh call per repo, and the next view reads the last-known state within its bound', async () => {
-    const reads = (): number => h.prReads.filter((r) => r === roots[2]).length
-    const before = reads()
-    const t0 = Date.now()
-    // Three open missions of one repo: one PR read, shared (single-flight). Since P5 S-8 the read
-    // goes through the shared GitHub reader: two `gh pr list` calls in a row (every open PR, then
-    // the newest), so it is counted by repo, and earlier tests' reads may still land meanwhile.
-    expect(await ipc.observeOpenMissions([roots[2]])).toBe(3)
-    const passMs = Date.now() - t0
-    console.info(`[bench] observer pass, one repo: ${passMs} ms (reads ${reads() - before}×)`)
-    expect(reads() - before).toBe(1)
-    expect(passMs).toBeLessThanOrEqual(2 * GH_MS + 4000) // one read (two 5 s lists), not one per mission
-
-    // A fresh process: empty PR cache, but the sidecar remembers what the pass resolved.
-    const { flushLinkCache } = await import('../src/main/mission-link-cache')
-    await flushLinkCache()
-    vi.resetModules()
-    const fresh = await import('../src/main/mission-ipc')
-    const t1 = Date.now()
-    const reply = await fresh.buildMissionV4View({
-      folder: roots[2],
-      sessionId: OWNER,
-      missionId: 'mnt-0000b002'
+    it('the pane view returns within its bound on a COLD cache: no step waits out the 5 s gh', async () => {
+      const t0 = Date.now()
+      const reply = await ipc.buildMissionV4View({
+        folder: roots[1],
+        sessionId: OWNER,
+        missionId: 'mnt-0000b001'
+      })
+      const ms = Date.now() - t0
+      console.info(`[bench] pane view, cold PR cache: ${ms} ms`)
+      expect(reply.state).toBe('mission')
+      // The view waits 1.5 s for GitHub at most; the 5 s gh is still running when it answers.
+      expect(ms).toBeLessThanOrEqual(3000)
+      expect(ms).toBeLessThan(GH_MS)
     })
-    const ms = Date.now() - t1
-    console.info(`[bench] pane view, last-known cache: ${ms} ms`)
-    expect(ms).toBeLessThanOrEqual(3000)
-    if (reply.state !== 'mission') throw new Error(JSON.stringify(reply))
-    // #8 was seen merged: the step reads that, not "unknown", though the gh is still slow.
-    expect(reply.stepFacts?.['stp-1']).toMatchObject({ pr: 'merged' })
-  }, 30_000)
-})
+
+    it('one observer pass costs one gh call per repo, and the next view reads the last-known state within its bound', async () => {
+      const reads = (): number => h.prReads.filter((r) => r === roots[2]).length
+      const before = reads()
+      const t0 = Date.now()
+      // Three open missions of one repo: one PR read, shared (single-flight). Since P5 S-8 the read
+      // goes through the shared GitHub reader: two `gh pr list` calls in a row (every open PR, then
+      // the newest), so it is counted by repo, and earlier tests' reads may still land meanwhile.
+      expect(await ipc.observeOpenMissions([roots[2]])).toBe(3)
+      const passMs = Date.now() - t0
+      console.info(`[bench] observer pass, one repo: ${passMs} ms (reads ${reads() - before}×)`)
+      expect(reads() - before).toBe(1)
+      expect(passMs).toBeLessThanOrEqual(2 * GH_MS + 4000) // one read (two 5 s lists), not one per mission
+
+      // A fresh process: empty PR cache, but the sidecar remembers what the pass resolved.
+      const { flushLinkCache } = await import('../src/main/mission-link-cache')
+      await flushLinkCache()
+      vi.resetModules()
+      const fresh = await import('../src/main/mission-ipc')
+      const t1 = Date.now()
+      const reply = await fresh.buildMissionV4View({
+        folder: roots[2],
+        sessionId: OWNER,
+        missionId: 'mnt-0000b002'
+      })
+      const ms = Date.now() - t1
+      console.info(`[bench] pane view, last-known cache: ${ms} ms`)
+      expect(ms).toBeLessThanOrEqual(3000)
+      if (reply.state !== 'mission') throw new Error(JSON.stringify(reply))
+      // #8 was seen merged: the step reads that, not "unknown", though the gh is still slow.
+      expect(reply.stepFacts?.['stp-1']).toMatchObject({ pr: 'merged' })
+    }, 30_000)
+  }
+)
 
 /**
  * Missions v4 · S-8 · AC-20 — the v4 view costs no process: progress, the waiting list and the summary are

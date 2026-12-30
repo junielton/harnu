@@ -5,7 +5,7 @@
  * `tickMcpConfigFor` is where a tick's `--mcp-config` is chosen; the real control server is up so the
  * file it points at is the real one, and what is read back is what `claude` would read.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 
@@ -63,6 +63,10 @@ const bearerIn = async (file: string): Promise<string> => {
 
 beforeAll(async () => {
   h.userDataDir = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-observer-ud-'))
+})
+
+// A server per test: the last case takes it down.
+beforeEach(async () => {
   await registerMcpServer(() => null, {
     bridge: { dispatch: async () => ({}) } as never,
     confirm: createConfirmCore({
@@ -75,7 +79,7 @@ beforeAll(async () => {
   serverToken = await bearerIn(path.join(h.userDataDir, 'harnu.mcp.json'))
 })
 
-afterAll(async () => {
+afterEach(async () => {
   await closeMcpServer()
 })
 

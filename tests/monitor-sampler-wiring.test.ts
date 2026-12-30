@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import * as path from 'node:path'
+import { realTmpdir } from './helpers/tmp'
 
 /**
  * Manual-verification-as-a-test for T127 S1's done criterion: "a manual
@@ -10,6 +13,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
  */
 
 const h = vi.hoisted(() => ({
+  /** `<userData>`, a new one per test: the policy store writes a real file into it. */
+  userDataDir: '',
   ipcHandlers: new Map<string, (...args: unknown[]) => unknown>(),
   ipcListeners: new Map<string, (...args: unknown[]) => unknown>(),
   /**
@@ -38,8 +43,7 @@ vi.mock('electron', () => ({
         memory: { workingSetSize: 1024 }
       }
     ],
-    getPath: () =>
-      '/tmp/claude-1000/-home-u-Workspace-me-harnu--claude-worktrees-feat-system-monitor-s1/1a8b5504-95c7-4832-8978-9e19b4d39df4/scratchpad'
+    getPath: () => h.userDataDir
   },
   ipcMain: {
     handle: (channel: string, cb: (...args: unknown[]) => unknown) =>
@@ -78,6 +82,7 @@ const getWindow = (): unknown => ({
 })
 
 beforeEach(async () => {
+  h.userDataDir = mkdtempSync(path.join(realTmpdir(), 'harnu-monitor-ud-'))
   vi.resetModules()
   h.ipcHandlers.clear()
   h.ipcListeners.clear()
@@ -89,6 +94,7 @@ afterEach(() => {
   mod.stopHeartbeat()
   mod.stopFullSamplerForced()
   vi.useRealTimers()
+  rmSync(h.userDataDir, { recursive: true, force: true })
 })
 
 describe('registerMonitorHandlers — the always-on heartbeat', () => {
@@ -176,7 +182,13 @@ describe('monitor:policyGet / monitor:policySet', () => {
     expect(before).toMatchObject({ maxLive: expect.any(Number) })
     const after = await h.ipcHandlers.get('monitor:policySet')?.(null, { maxLive: 7 })
     expect(after).toMatchObject({ maxLive: 7 })
+    // A fresh module has nothing cached, so this answer can only come from the file.
+    vi.resetModules()
+    const fresh = await import('../src/main/monitor/sampler')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fresh.registerMonitorHandlers(getWindow as any)
     const reread = await h.ipcHandlers.get('monitor:policyGet')?.()
+    fresh.stopHeartbeat()
     expect(reread).toMatchObject({ maxLive: 7 })
   })
 })

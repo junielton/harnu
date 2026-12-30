@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
@@ -41,6 +41,12 @@ beforeAll(async () => {
   await git(repo, 'commit', '-q', '-m', 'init')
 })
 
+// One repo for the file, so each test hands it back clean.
+afterEach(async () => {
+  await git(repo, 'checkout', '-q', '--', '.')
+  await git(repo, 'clean', '-fdq')
+})
+
 afterAll(async () => {
   await fs.rm(root, { recursive: true, force: true })
 })
@@ -79,6 +85,8 @@ describe('workStampOf', () => {
   })
 
   it('moves when a new untracked file appears, and returns to null once everything is reverted', async () => {
+    await set('a.txt', 'two\n', 1_700_000_000)
+    await set('new/dir/x.txt', 'x\n', 1_700_000_000)
     const before = await workStampOf(exec, repo)
     await set('another.txt', 'y\n', 1_700_000_000)
     expect(await workStampOf(exec, repo)).not.toBe(before)

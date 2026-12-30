@@ -8,7 +8,7 @@
  * we typed the arguments we meant to type.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
@@ -51,15 +51,20 @@ async function seedRepo(): Promise<void> {
   await fs.writeFile(path.join(repo, 'build/bundle.js'), 'regenerable\n')
 }
 
-beforeAll(async () => {
-  await seedRepo()
-})
-
-afterAll(async () => {
-  await fs.rm(root, { recursive: true, force: true })
-})
-
 describe('archiveTip / archiveWip against a real repository', () => {
+  // The sweep case deletes the branch and empties the folder, so every case seeds its own repo.
+  beforeEach(async () => {
+    await seedRepo()
+  })
+
+  afterEach(async () => {
+    await fs.rm(root, { recursive: true, force: true })
+  })
+
+  const archiveHead = async (): Promise<void> => {
+    await archiveTip(repo, TIP_REF, (await git(repo, ['rev-parse', 'feat/x'])).trim())
+  }
+
   it('points the tip ref at the branch head', async () => {
     const head = (await git(repo, ['rev-parse', 'feat/x'])).trim()
     const written = await archiveTip(repo, TIP_REF, head)
@@ -68,6 +73,7 @@ describe('archiveTip / archiveWip against a real repository', () => {
   })
 
   it('captures tracked modifications and untracked files, and skips ignored ones', async () => {
+    await archiveHead()
     const commit = await archiveWip(repo, WIP_REF, repo)
     expect((await git(repo, ['rev-parse', WIP_REF])).trim()).toBe(commit)
 
@@ -87,6 +93,7 @@ describe('archiveTip / archiveWip against a real repository', () => {
   })
 
   it('leaves the worktree index and the repo-wide stash untouched', async () => {
+    await archiveWip(repo, WIP_REF, repo)
     const status = await git(repo, ['status', '--porcelain'])
     expect(status).toContain(' M tracked.txt')
     expect(status).toContain('?? adr.md')
@@ -94,6 +101,8 @@ describe('archiveTip / archiveWip against a real repository', () => {
   })
 
   it('survives the sweep: refs outlive a branch delete, a wiped worktree and gc --prune=now', async () => {
+    await archiveHead()
+    await archiveWip(repo, WIP_REF, repo)
     const before = new Map<string, string>()
     for (const rel of ['tracked.txt', 'adr.md', 'notes/deep.txt']) {
       before.set(rel, await fs.readFile(path.join(repo, rel), 'utf8'))
@@ -228,7 +237,7 @@ describe('archiveReflog — commits only the detached HEAD reflog reaches (delta
   let b: string
   const PREFIX = 'refs/archive/detached/wt-x/reflog'
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     rootR = await fs.mkdtemp(path.join(realTmpdir(), 'harnu-reflog-'))
     repoR = path.join(rootR, 'repo')
     await fs.mkdir(repoR)
@@ -249,7 +258,7 @@ describe('archiveReflog — commits only the detached HEAD reflog reaches (delta
     await git(wtR, ['checkout', '-q', '--detach', a])
   })
 
-  afterAll(async () => {
+  afterEach(async () => {
     await fs.rm(rootR, { recursive: true, force: true })
   })
 
@@ -260,6 +269,7 @@ describe('archiveReflog — commits only the detached HEAD reflog reaches (delta
   })
 
   it('keeps that commit through the removal: folder gone, registration pruned, gc --prune=now', async () => {
+    await archiveReflog(repoR, PREFIX, wtR)
     await fs.rm(wtR, { recursive: true, force: true })
     await git(repoR, ['worktree', 'prune'])
     await git(repoR, ['gc', '--prune=now', '-q'])
@@ -267,6 +277,9 @@ describe('archiveReflog — commits only the detached HEAD reflog reaches (delta
   })
 
   it('is idempotent: a second call finds everything already reachable', async () => {
+    await archiveReflog(repoR, PREFIX, wtR)
+    await fs.rm(wtR, { recursive: true, force: true })
+    await git(repoR, ['worktree', 'prune'])
     // from the repo itself: the worktree is gone, so its reflog is unreadable and nothing is added
     expect(await archiveReflog(repoR, PREFIX, repoR)).toEqual([])
   })
