@@ -262,6 +262,22 @@ describe('a new session that could write', () => {
       expect(starts()).toBe(1)
     })
 
+    it.each([['left out'], ['untrusted']])(
+      'is not started in a trusted folder where the .codex above it is not (%s); the message says which',
+      async (level) => {
+        const repo = dir('repo', '.codex')
+        const cwd = dir('repo/pkg')
+        world.folders.set(cwd, { project: repo, above: [repo] })
+        world.list = { [cwd]: 'trusted', ...(level === 'untrusted' ? { [repo]: level } : {}) }
+        const said = await refusal(launch(cwd))
+        expect(said).not.toMatch(/Try again/)
+        expect(said).toContain(`[projects.${JSON.stringify(repo)}]`)
+        expect(said).not.toContain(cwd)
+        expect(starts()).toBe(0)
+        noneLoaded()
+      }
+    )
+
     it.each<[string, (o: { repo: string; mid: string; cwd: string }) => TrustWorld['list']]>([
       ['the repository', ({ repo }) => ({ [repo]: 'trusted' })],
       ['both', ({ repo, mid }) => ({ [repo]: 'trusted', [mid]: 'trusted' })],
