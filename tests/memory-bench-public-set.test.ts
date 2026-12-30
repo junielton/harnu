@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fold, holds, loadSet } from '../scripts/memory-bench-corpus.mjs'
 import { makeFiller } from '../scripts/memory-bench-filler.mjs'
+import { mkRealTmp } from './helpers/tmp'
 import { findSecret } from '../src/main/mcp/secret-patterns'
 
 /**
@@ -291,7 +291,7 @@ describe('public parity set', () => {
 
 // The command is faked by a shell script, so this needs a POSIX shell.
 describe.skipIf(process.platform === 'win32')('phrasings script', () => {
-  const home = mkdtempSync(join(tmpdir(), 'phrasings-test-'))
+  const home = mkRealTmp('phrasings-test-')
   afterAll(() => rmSync(home, { recursive: true, force: true }))
 
   it('asks again for a changed question and never loses a line', { timeout: 60_000 }, () => {
