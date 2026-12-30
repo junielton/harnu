@@ -8,6 +8,7 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { createPageFile } from './atomic-write'
+import { rawRm } from '../raw-fs'
 
 /** Its lock, beside the history's own: one restore at a time, over every Harnu. */
 export const restoreLockOf = (gitDir: string): string => path.join(gitDir, 'harnu-restore.lock')
@@ -67,7 +68,7 @@ const isThere = (file: string): Promise<boolean> =>
 
 const isWhole = (gitDir: string): Promise<boolean> => isThere(path.join(gitDir, READY_FILE))
 
-const remove = (dir: string): Promise<void> => fs.rm(dir, { recursive: true, force: true })
+const remove = (dir: string): Promise<void> => rawRm(dir, { recursive: true, force: true })
 
 /** The half-written marks of a Harnu that was killed as it made one. */
 async function dropHalfMarks(gitDir: string): Promise<void> {
