@@ -29,7 +29,7 @@ import { createPromptIndex } from '../src/main/mcp/prompt-index'
 import { renderBootBlock } from '../src/main/mcp/handoff-core'
 import { createMissionRecord } from '../src/main/missions/record-store'
 import { writeDigest } from '../src/main/memory-digest'
-import { buildTickInput } from '../src/main/memory-runner/core'
+import { buildTickInput, renderRollup } from '../src/main/memory-runner/core'
 import type { TranscriptEntry } from '../src/main/transcript-truth'
 import {
   SECRET_COMMIT_MS,
@@ -460,7 +460,9 @@ async function readTree(dir: string): Promise<string> {
 
 describe('no listed shape survives any copy (memory capture gaps S-1)', () => {
   /** Whether half of the value, from either end, is in `text`. */
-  const holds = (text: string, secret: string): boolean => {
+  const holds = (out: string, secret: string): boolean => {
+    // A marker's kind is Harnu's own word: `url-password` holds the end of a made-up value.
+    const text = out.replace(/\[redacted(?::[a-z-]+)?\]/g, '[x]')
     const half = Math.ceil(secret.length / 2)
     return text.includes(secret.slice(0, half)) || text.includes(secret.slice(-half))
   }
@@ -556,7 +558,7 @@ describe('no listed shape survives any copy (memory capture gaps S-1)', () => {
 
   /** The block a session boots with, from a page typed by hand. */
   function injected(text: string): string {
-    const branch = text.split('\n')[0].replace(/[\s<>`"\\]+/g, '_')
+    const branch = refName(text)
     const hot = [
       '---',
       'kind: handoff',
@@ -675,6 +677,22 @@ describe('no listed shape survives any copy (memory capture gaps S-1)', () => {
       outputs.push(['prompt index', await indexed(text)])
       outputs.push(['injected block', injected(text)])
       outputs.push(['consolidation input', staged(text)])
+      outputs.push([
+        'weekly rollup',
+        renderRollup(
+          '2026-W49',
+          [
+            {
+              file: stamped,
+              date: '2026-12-01',
+              sessionShort: sid.slice(0, 8),
+              title: text,
+              branch: text
+            } as Parameters<typeof renderRollup>[1][number]
+          ],
+          '2026-12-01'
+        )
+      ])
 
       for (const [where, out] of outputs) if (holds(out, secret)) left.push(`${name} · ${where}`)
     }
