@@ -1,6 +1,6 @@
 # Live check for S-3 · The brief (AC-9)
 
-Run on 2026-12-30, on the build of commit `fa43b3c96` (branch `card/ch6-a-s3`).
+Run on 2026-12-30, on the build of commit `d8129da41` (branch `card/ch6-a-s3`).
 
 **The model part was not run.** A real worker needs the operator's login, which the check does not
 use. Everything up to the first model call ran in the real app: the control server, the worktree,
@@ -34,12 +34,12 @@ memory_read and memory_query give the rest of this project's decisions and typed
 ```
 
 No `<harnu-handoff>`, nothing from `hot.md`, neither the `payments` nor the ended decision. The recap
-hook printed nothing. The app logged 331 characters in 47 ms.
+hook printed nothing. The app logged 331 characters in 37 ms.
 
 For contrast, a session the operator starts in the same repository, in the same run, was given the
 `<harnu-handoff>` with the `hot.md` marker.
 
-**Planted fault:** with `agentBrief` changed to return nothing and the app rebuilt, the worker's hook
+**Planted fault** (on an earlier build of this branch): with `agentBrief` changed to return nothing and the app rebuilt, the worker's hook
 printed `{}`.
 
 ## Not covered here
