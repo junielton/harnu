@@ -322,9 +322,11 @@ function wordsOf(
  * - for each line, where its text starts and the place of its first word;
  * - the identifiers joined by signs, accents folded, one per line, when folding changes them: else
  *   they are looked for in the text itself;
- * - for each word, accents folded: `FF word FE places`, the places as differences.
+ * - for each word, accents folded: `FF word FE places`, the places as differences, the words in the
+ *   order of their bytes.
  *
- * `FF` and `FE` stand in no UTF-8 text and in no place, so a word is found by one native search.
+ * `FF` and `FE` stand in no UTF-8 text and in no place, so an `FF` is where an entry opens, from
+ * anywhere in one, and a word is found by halving.
  */
 export interface KeptPage {
   data: Buffer
@@ -380,10 +382,29 @@ function piecesOf(bytes: Buffer): number[] {
 
 const wordsStart = (kept: KeptPage): number => kept.joinedEnd + signatureBytes(kept.textEnd)
 
-/** Where a word's entry opens in a kept page, or -1. */
-const entryAt = (kept: KeptPage, sought: Buffer): number =>
-  kept.data.indexOf(sought, wordsStart(kept))
+/** Where a word's entry opens in a kept page, or -1. `sought` is the word between its two marks. */
+function entryAt(kept: KeptPage, sought: Buffer): number {
+  const { data } = kept
+  // `low` is always where an entry opens, or where they end.
+  for (let low = wordsStart(kept), high = data.length; low < high;) {
+    let at = (low + high) >> 1
+    while (data[at] !== WORD_OPENS) at--
+    let same = 1
+    while (same < sought.length && data[at + same] === sought[same]) same++
+    if (same === sought.length) return at
+    if (sought[same] < data[at + same]) high = at
+    else {
+      for (low = at + same; low < high && data[low] !== WORD_OPENS;) low++
+    }
+  }
+  return -1
+}
 const RETURN = 13
+/** `Buffer.compare` of two words, each with its closing mark, which sorts after every byte of one. */
+function compareClosed(a: Buffer, b: Buffer): number {
+  const shared = a.compare(b, 0, Math.min(a.length, b.length), 0, Math.min(a.length, b.length))
+  return shared || b.length - a.length
+}
 /**
  * A written-whole identifier the kept ones hold as the page does: no other sign, and no part that
  * starts with a mark.
@@ -482,8 +503,11 @@ function cut(content: string, cased: string, lower: string): KeptPage {
   const entries: number[] = []
   const names: Buffer[] = []
   let namesSize = 0
-  for (const [word, values] of words) {
-    const name = wordBytes(word)
+  // In the order of their bytes with the closing mark, which is how they are looked for.
+  const sorted = [...words]
+    .map(([word, values]) => ({ name: wordBytes(word), values }))
+    .sort((a, b) => compareClosed(a.name, b.name))
+  for (const { name, values } of sorted) {
     names.push(name)
     namesSize += name.length
     let last = 0
