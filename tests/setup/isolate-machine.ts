@@ -8,6 +8,7 @@
  * - An empty home folder per test file, under the run's temp root, so nothing reads the real
  *   `~/.claude` and no file sees what another one left there.
  * - No global or system git config, and no repo named by the environment.
+ * - On macOS, git without the launcher that looks up Xcode on every call: see `direct-git.ts`.
  *
  * A real-CLI run (`HARNU_WITH_CLI`, `HARNU_WITH_CLI_LIVE`) asks for the real machine, sign-in
  * included, so the files in `tests/cli/` keep it then. Every other file stays isolated. A test
@@ -18,6 +19,7 @@ import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
 import { expect } from 'vitest'
 import { realTmpdir } from '../helpers/tmp'
+import { withDirectGit } from './direct-git'
 
 // Hooks and `git rebase --exec` export these in a linked worktree, and they beat `git -C`: a
 // fixture's commit would land in the real repo. No test wants that, real CLI or not.
@@ -51,4 +53,7 @@ if (!usesRealCli) {
   process.env.GIT_CONFIG_SYSTEM = '/dev/null'
   // Git older than 2.32 ignores the two above.
   process.env.GIT_CONFIG_NOSYSTEM = '1'
+
+  const gitDir = process.env.HARNU_TEST_GIT_DIR
+  if (gitDir) process.env.PATH = withDirectGit(process.env.PATH ?? '', gitDir)
 }
