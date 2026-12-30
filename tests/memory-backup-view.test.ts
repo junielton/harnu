@@ -331,6 +331,23 @@ describe('the empty pane', () => {
     expect(row.querySelector('[data-act="restore-all"]')).toBeTruthy()
   })
 
+  it('takes no pointer press for Restore memory on a spot that has just written', async () => {
+    status = statusOf({ held: [{ path: 'hot.md', why: 'missing', commit: 'c0' }] })
+    await pane()
+    const restore = (): Element => q('[data-testid="memory-body"] [data-act="restore-all"]')!
+    const at = async (el: Element, x: number): Promise<void> => {
+      vi.setSystemTime(Date.now() + 1)
+      const init = { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: 300 }
+      el.dispatchEvent(new MouseEvent('click', init))
+      await flushPromises()
+    }
+    await at(load()!, 40)
+    await at(restore(), 40)
+    expect(api.memoryHistoryRestoreMemory).not.toHaveBeenCalled()
+    await at(restore(), 140)
+    expect(api.memoryHistoryRestoreMemory).toHaveBeenCalledTimes(1)
+  })
+
   it('does not offer it without git', async () => {
     status = statusOf({ enabled: false })
     await pane()
