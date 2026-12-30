@@ -1140,9 +1140,11 @@
       "forget": "Forget",
       "forgetHint": "Erase what was kept from deleted sessions",
       "confirm": "Forget it? Its prompts, Claude's replies and command output are erased for good. Session summaries stay. | Forget them? Their prompts, Claude's replies and command output are erased for good. Session summaries stay.",
+      "alsoGone": "So are prompts and replies that a transcript no longer holds.",
       "cancel": "Cancel",
       "forgetting": "Forgetting…",
-      "failed": "Couldn't forget. Try again."
+      "failed": "Couldn't forget. Try again.",
+      "partial": "Harnu couldn't read every file, so some text may remain. Try again."
     }
   },
   "explorerPane": {
