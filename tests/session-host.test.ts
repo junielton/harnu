@@ -1466,6 +1466,75 @@ describe('a session that ends after its row took another id (T545 F5)', () => {
   })
 })
 
+// `/resume` in one terminal of a conversation another one had: both rows become that one.
+describe('two terminals whose rows become the same conversation (T545 F5)', () => {
+  const move = (from: string, to: string): void => {
+    for (const fn of [...migrateHandlers]) fn(from, to)
+  }
+  /** `s1` (pty-1) in host A and `s2` (pty-2) in host B. */
+  async function two() {
+    const { host, sessions } = await load()
+    const a = hostEl(80, 24)
+    const b = hostEl(80, 24)
+    host.registerHost('A', a, { focusRegionId: 'main', primary: true })
+    host.registerHost('B', b, { focusRegionId: 'side' })
+    await host.showInHost('A', 's1')
+    await host.showInHost('B', 's2')
+    const terminalsIn = (el: HTMLElement): string[] =>
+      [...el.querySelectorAll('.xterm')].map(
+        (x) => `pty-${fakes.FakeTerminal.all.findIndex((t) => t.element === x) + 1}`
+      )
+    return { host, sessions, terminalsIn, a, b }
+  }
+
+  it.each([
+    ['the running one was there first', ['s2', 's1']],
+    ['the ended one was there first', ['s1', 's2']]
+  ])('one ended: the running one is kept, when %s', async (_, order) => {
+    const { host, sessions, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    for (const row of order) move(row, 'both')
+    // Host B asked last, so it has the terminal; the ended one is gone from the page.
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(terminalsIn(a)).toEqual([])
+    expect(termOf('pty-1').disposed).toBe(true)
+    expect(termOf('pty-2').disposed).toBe(false)
+    expect(sessions.isSessionLive('both')).toBe(true)
+    // Nothing in main moves the ended one's key over the running one's.
+    expect(env.api.ptyRekey.mock.calls).toContainEqual(['s2', 'both'])
+    if (order[0] === 's2') expect(env.api.ptyRekey.mock.calls).toHaveLength(1)
+    // What is typed goes to the running one, and closing the row ends it.
+    expect(host.sessionInHost('B')).toBe('both')
+    sessions.closeSession('both')
+    expect(env.api.ptyDestroy.mock.calls.flat()).toContain('pty-2')
+  })
+
+  it('the host that showed the ended one shows the running one', async () => {
+    const { host, sessions, terminalsIn, a } = await two()
+    await host.showInHost('B', null)
+    env.exit('pty-1')
+    move('s2', 'both')
+    move('s1', 'both')
+    expect(terminalsIn(a)).toEqual(['pty-2'])
+    expect(sessions.isSessionLive('both')).toBe(true)
+  })
+
+  it('in every other case the terminal moves as it did, ended or not', async () => {
+    const { host, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    move('s1', 'real-1')
+    move('s2', 'real-2')
+    expect(env.api.ptyRekey.mock.calls).toEqual([
+      ['s1', 'real-1'],
+      ['s2', 'real-2']
+    ])
+    expect([host.sessionInHost('A'), host.sessionInHost('B')]).toEqual(['real-1', 'real-2'])
+    expect(terminalsIn(a)).toEqual(['pty-1'])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+})
+
 describe('an ended row of another client, opened again (T545 F5)', () => {
   const PROMPT = 'migrate the database'
   type Agent = { provider: string; prompt?: string; resumeNativeId?: string }
