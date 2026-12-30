@@ -787,9 +787,7 @@
       "branch": " · branch {branch}",
       "prompts": " + prompts",
       "none": "Not injected yet",
-      "off": "Injection is off for this folder: choose “{item}” in {menu}.",
       "hooksOff": "Nothing is injected: per-session hooks are switched off.",
-      "digestsOff": "Session digests are off for this folder: choose “{item}” in {menu}.",
       "digestsUnreadable": "Session digests are stopped for every folder: {file} cannot be read. Fix the file if you can; removing it turns digests on everywhere, also for sessions that already ran.",
       "notGiven": "New sessions in this folder are not given the “where we left off” note.",
       "bothOff": "Session summaries are off for this folder, and new sessions are not given the “where we left off” note."
@@ -800,7 +798,6 @@
     "openSession": "Open session",
     "sessionNotFound": "That session isn't loaded.",
     "import": {
-      "idle": "Older sessions may have no digest.",
       "open": "Import older sessions",
       "counting": "Counting sessions…",
       "countingOf": "Counting sessions, {done} of {total}…",

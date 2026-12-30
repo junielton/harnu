@@ -1,29 +1,41 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { X } from '@lucide/vue'
 import Button from './ui/Button.vue'
 import { useMemoryImportStore } from '../stores/memory-import'
 import { useMemoryStore } from '../stores/memory'
 import type { MemoryImportState } from '../../../preload'
 
 /**
- * The foot of the Memory pane (design.md §6 — Memory pane, "Import older sessions"): one line and
- * one button until it is pressed, then what the import would do, its progress and its result.
- * Below the scroll body, so nothing in the list moves as it changes.
+ * The foot of the Memory pane (design.md §6 — Memory pane, "Import strip"): one line, the button
+ * and, while the import is still offered, a close button; once pressed, what the import would do,
+ * its progress and its result. Below the scroll body, so nothing above it moves as it changes.
  */
 const props = defineProps<{ folder: string }>()
-const emit = defineEmits<{ imported: [] }>()
+const emit = defineEmits<{ imported: []; closed: [] }>()
 
 const { t } = useI18n()
 const imports = useMemoryImportStore()
 const memory = useMemoryStore()
 
 const state = computed<MemoryImportState>(() => imports.peek(props.folder) ?? { phase: 'idle' })
+/** Closed just now: its cell stays, so the button does not slide under the pointer. */
+const closedHere = ref(false)
+
+function close(): void {
+  closedHere.value = true
+  imports.closeOffer(props.folder)
+  emit('closed')
+}
 
 onMounted(() => void imports.send(props.folder, 'state'))
 watch(
   () => props.folder,
-  (folder) => void imports.send(folder, 'state')
+  (folder) => {
+    closedHere.value = false
+    void imports.send(folder, 'state')
+  }
 )
 // The pages are on disk by the end of a run: the timeline above has to show them.
 watch(
@@ -52,7 +64,7 @@ const lines = computed<string[]>(() => {
   switch (s.phase) {
     case 'idle':
       // Not said once a run or a count left nothing waiting: it would not be true.
-      out.push(s.complete ? '' : t('memoryPane.import.idle'))
+      out.push(s.complete ? '' : t('memoryPane.import.offer'))
       break
     case 'scanning':
       out.push(
@@ -182,9 +194,23 @@ async function turnOn(): Promise<void> {
       >
         <div v-for="line in lines" :key="line">{{ line }}</div>
       </div>
-      <Button v-if="state.phase === 'idle'" size="xs" variant="ghost" @click="send('scan')">
-        {{ $t('memoryPane.import.open') }}
-      </Button>
+      <template v-if="state.phase === 'idle'">
+        <Button size="xs" variant="ghost" @click="send('scan')">
+          {{ $t('memoryPane.import.open') }}
+        </Button>
+        <!-- A 16px cell, centred on the 24px button beside it. -->
+        <button
+          v-if="imports.offered(folder)"
+          type="button"
+          class="mb-1 flex size-4 shrink-0 items-center justify-center rounded-xs text-text-3 transition-colors hover:bg-surface-2 hover:text-text"
+          :title="$t('memoryPane.import.dismiss')"
+          :aria-label="$t('memoryPane.import.dismiss')"
+          @click="close"
+        >
+          <X :size="12" :stroke-width="1.6" />
+        </button>
+        <span v-else-if="closedHere" class="size-4 shrink-0" aria-hidden="true" />
+      </template>
       <template v-else-if="state.phase === 'ready'">
         <Button size="xs" variant="primary" @click="send('start')">
           {{ $t('memoryPane.import.run') }}
