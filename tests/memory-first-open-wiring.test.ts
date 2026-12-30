@@ -182,8 +182,9 @@ describe('the running app', () => {
     await vi.waitFor(() => expect(pages(repo)).toHaveLength(26), { timeout: 30_000 })
 
     // The 25 newest are the fill's; the one left is the catch-up's, after it.
-    const marks = pages(repo).map(digestMark)
-    expect(marks.filter((m) => m === 'local only')).toHaveLength(25)
+    expect(pages(repo).filter((p) => p.includes(' · imported, last active '))).toHaveLength(25)
+    // It holds words from before the fill, so it stays on this computer too.
+    expect(pages(repo).map(digestMark)).toEqual(Array(26).fill('local only'))
     expect(notices).toEqual([
       {
         command: 'notify.push',

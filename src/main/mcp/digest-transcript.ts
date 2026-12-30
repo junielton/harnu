@@ -25,6 +25,10 @@ export interface TranscriptFacts {
   firstAt: string | null
   /** Last parsed line with a timestamp, normalised ISO. */
   lastAt: string | null
+  /** The oldest time of any line, set only when it is older than {@link firstAt}. */
+  earliestAt?: string
+  /** The sessions its answers name as having asked for them: the ones it was forked from. */
+  requestedBy?: string[]
   /** Closed git-call windows, widened, in result-line order. */
   gitCalls: { startMs: number; endMs: number }[]
   /** Asked-and-answered pairs, the last {@link MAX_PAIRS}. */
@@ -322,7 +326,12 @@ export function scanTranscriptLines(
     if (ms !== null) {
       const iso = new Date(ms).toISOString()
       if (f.firstAt === null) f.firstAt = iso
+      else if (iso < (f.earliestAt ?? f.firstAt)) f.earliestAt = iso
       f.lastAt = iso
+    }
+    const asker = entry.requestSessionId
+    if (typeof asker === 'string' && !f.requestedBy?.includes(asker)) {
+      f.requestedBy = [...(f.requestedBy ?? []), asker]
     }
     const blocks = contentBlocks(entry)
     if (entry.type === 'assistant') foldAssistant(f, entry, ms, blocks)

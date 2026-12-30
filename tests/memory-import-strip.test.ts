@@ -73,10 +73,10 @@ describe('the import store', () => {
 describe('the import strip on what is sent', () => {
   // With consolidation on, a recent imported session goes to the model later, so the strip may
   // promise nothing beyond the import itself. One sentence for both cases: nothing moves.
-  it('says nothing is sent now, and that consolidation may send recent sessions later', async () => {
+  it('says nothing is sent now, and that with consolidation on a model may read the import', async () => {
     await push(READY)
     expect(wrapper.text()).toContain(
-      'Nothing is sent now. Consolidation, if on, may send recent ones later.'
+      'Nothing is sent now. With consolidation on, a model may read what you import.'
     )
     i18n.global.locale.value = 'pt-BR'
     await flushPromises()
