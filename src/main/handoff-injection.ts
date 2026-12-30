@@ -37,7 +37,7 @@ import { buildGlobalHandoffBlock, GLOBAL_BLOCK_JOINER } from './mcp/memory-globa
 import { globalRoot, newestFirst, readGlobalPages } from './mcp/memory-global-store'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { sanitizeQuoted } from './mcp/secret-patterns'
-import { pendingHandoffWrite, readBranchSnapshot } from './memory-handoff'
+import { pendingHandoffWrite, readBranchSnapshot, readLocalSnapshot } from './memory-handoff'
 import { isSafeSessionId } from './session-records'
 import { getUserProjectHandoffInjection } from './user-projects'
 
@@ -379,7 +379,7 @@ const defaults: InjectionDeps = {
   brief: agentBrief,
   globalAllowed: globalStartAllowed,
   claim: claimStart,
-  localPage: async (memoryDir, branch) => readBranchSnapshot(memoryDir, branchKeyOf(branch ?? '')),
+  localPage: readLocalSnapshot,
   compactRecap,
   unendedRecap
 }
@@ -454,8 +454,10 @@ async function handoffFor(
     sessionId,
     source,
     cwd,
-    // "You are on" belongs to `hot.md`: a snapshot is of this branch already.
-    ...(!picked.fromSnapshot && loc.branch ? { branch: sanitizeQuoted(loc.branch) } : {}),
+    // "You are on" is for a page that may be of another branch: `hot.md`, or the newest local one.
+    ...((local || !picked.fromSnapshot) && loc.branch
+      ? { branch: sanitizeQuoted(loc.branch) }
+      : {}),
     hot: picked.page,
     modified,
     newer: picked.newer,

@@ -149,7 +149,7 @@ describe('install / uninstall round-trip (temp settings.json)', () => {
       entries.flatMap((e: any) => e.hooks)
     ) as any[]
     const harnu = all.filter((h) => h._harnu)
-    expect(new Set(harnu.map((h) => h.url)).size).toBe(harnu.length)
+    expect(new Set(harnu.map((h) => h.url ?? h.command)).size).toBe(harnu.length)
   })
 
   it('install then uninstall restores the user file (minus our hooks)', async () => {

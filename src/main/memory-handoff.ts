@@ -32,6 +32,8 @@ import {
   handoffNotes,
   isTypedHandoff,
   lastConclusionFromDigest,
+  NOTES_BEGIN,
+  NOTES_END,
   isImportedDigest,
   isRecoveredDigest,
   lastSessionFromDigest,
@@ -441,6 +443,48 @@ export function readBranchSnapshot(memoryDir: string, branchKey: string): string
   } catch {
     return undefined
   }
+}
+
+/** Whether this machine holds any snapshot of a memory. */
+export async function hasSnapshot(memoryDir: string): Promise<boolean> {
+  return (await listPages(snapshotDir(memoryDir))).length > 0
+}
+
+/** The page of the newest snapshot of a memory, of whatever branch. */
+async function newestSnapshot(memoryDir: string): Promise<string | undefined> {
+  const dir = snapshotDir(memoryDir)
+  const stored = await Promise.all(
+    (await listPages(dir)).map(async (name) => ({
+      file: path.join(dir, name),
+      at: (await fs.stat(path.join(dir, name))).mtimeMs
+    }))
+  )
+  const newest = stored.sort((a, b) => b.at - a.at)[0]
+  return newest ? ((await read(newest.file)) ?? undefined) : undefined
+}
+
+/** Whether git holds a handoff page of this repository, the legacy data dir's included. */
+async function handoffPageTracked(memoryDir: string): Promise<boolean> {
+  return !!(await git(memoryDir, ['ls-files', '--', 'hot.md', ':(top).capy/memory/hot.md']))
+}
+
+/**
+ * The page a session Harnu did not launch is given: the branch's snapshot, else the newest of the
+ * repository, never `hot.md`. A snapshot's Notes were copied from the `hot.md` of its time, so where
+ * git holds that file (committed, or pulled) they are left out.
+ */
+export async function readLocalSnapshot(
+  memoryDir: string,
+  branch?: string
+): Promise<string | undefined> {
+  const page =
+    readBranchSnapshot(memoryDir, branchKeyOf(branch ?? '')) ?? (await newestSnapshot(memoryDir))
+  if (page === undefined || !(await handoffPageTracked(memoryDir))) return page
+  const from = page.indexOf(NOTES_BEGIN)
+  const to = page.lastIndexOf(NOTES_END)
+  return from === -1 || to < from
+    ? page
+    : `${page.slice(0, from + NOTES_BEGIN.length)}\n${page.slice(to)}`
 }
 
 async function storeSnapshot(
