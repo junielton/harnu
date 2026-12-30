@@ -53,6 +53,7 @@ import {
   importFirstOpen,
   importSessions,
   keepsLocal,
+  noteMemory,
   type DigestImporter,
   type FirstOpenDeps,
   type FirstOpenNotice,
@@ -2220,6 +2221,31 @@ describe('S-5: a new repository gets its past sessions', () => {
       expect(await fill()).toBe(1)
       expect(markOf(sid(1))).toBe('local only')
       expect(notices).toMatchObject([{ params: { count: 1 } }])
+    })
+
+    it('leaves a new repository ordinary when its fill found nothing to write', async () => {
+      // Its first session, digested while the app was open: the memory held nothing before it.
+      transcript(sid(1), { at: MARCH })
+      const at = { checkout: realpathSync(repo), memoryDir: memoryDirFor(repo) }
+      expect(await noteMemory(at, userData.dir)).toBe('empty')
+      await end(sid(1))
+      expect(await fill()).toBe(0)
+      store(sid(1), [...linesOf(sid(1)), ...exchange(sid(1), AFTER)])
+      await end(sid(1))
+      expect(heads()).toHaveLength(2)
+      expect(markOf(sid(1))).toBeNull()
+    })
+
+    it('judges old words while a cut fill has not yet written a page', async () => {
+      transcript(sid(1), { at: MARCH, last: BEFORE })
+      expect(await fill({ importSession: async () => 'failed' })).toBe(0)
+      forkOf(sid(1), sid(9), false)
+      await end(sid(9))
+      expect(markOf(sid(9))).toBe('local only')
+      expect(await fill()).toBe(1)
+      forkOf(sid(1), sid(8), false)
+      await end(sid(8))
+      expect(markOf(sid(8))).toBe('local only')
     })
 
     it('leaves a repository that was never filled as it was', async () => {
