@@ -447,6 +447,19 @@ describe('S-11 — among the pages that lack a word, cold is one part of the bou
     expect((await listed(dir, query, { also: ['violet'] }))[0]).toBe(full)
   })
 
+  it('gives a cold page none of the factor: a link does not put it before a fresh one', async () => {
+    // One kind and one text, neither ended: only the age and the link differ.
+    const old = session('2030-01-01', 'a')
+    const fresh = session(RECENT, 'b')
+    const dir = await memory({
+      [old]: digest('2030-01-01', 'the harbor stands here', 'and the lantern'),
+      [fresh]: digest(RECENT, 'the harbor stands here', 'and the lantern'),
+      [concept('about')]: typed(3, {}, 'violet', `[[${old}]]`)
+    })
+    const got = names(await queryMemory(dir, query))
+    expect(got.filter((page) => page !== concept('about'))).toEqual([fresh, old])
+  })
+
   it('puts a cold page after a fresh one of close weight, whatever its kind and links', async () => {
     const expired = concept('a-expired')
     const fresh = 'archive/2031-06-01-bbbbbbbb'
