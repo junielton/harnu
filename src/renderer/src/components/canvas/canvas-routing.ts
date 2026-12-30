@@ -311,9 +311,14 @@ export function installCanvasRouting(graph: Graph): void {
       else schedule()
     })
   }
-  // A restack moves no arrow, but it changes the order new shapes would be written in.
+  // A restack moves no arrow, but it changes the order new shapes would be written in. Many
+  // shapes change place at once, so one count serves them all.
+  let restacked = false
   graph.on('node:change:zIndex', () => {
+    if (restacked) return
+    restacked = true
     queueMicrotask(() => {
+      restacked = false
       const now = settings.get(graph)
       if (now) markInFileOrder(graph, now)
     })
