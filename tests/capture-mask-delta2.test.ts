@@ -62,6 +62,39 @@ describe('a shell expansion that holds the password', () => {
   ])('a place the password comes from stays: %j', (line) => keeps(line))
 })
 
+describe('a CI expression after a flag', () => {
+  const ci = (inside: string): string => j('$', '{{ ', inside, ' }}')
+
+  it.each([
+    `docker login -u bot -p ${ci('secrets.TOKEN')} ghcr.io`,
+    `redis-cli -a ${ci('secrets.TOKEN')} ping`,
+    `mysql -u root -p${ci('env.DB_PASS')} shop`,
+    `sshpass -p ${ci('secrets.SSH_PASS')} ssh a@h`,
+    `run: redis-cli -a ${j('$', '{{secrets.TOKEN}}')} ping`,
+    `docker login -u bot -p ${ci('steps.get-token.outputs.token')} ghcr.io`
+  ])('unquoted names and dots are a reference: %j', (line) => keeps(line))
+
+  it('quoted, it is masked as the first mask did', () => {
+    hides(`docker login -u bot -p "${ci('secrets.TOKEN')}" ghcr.io`, 'secrets.TOKEN')
+  })
+
+  it.each([
+    `redis-cli -a ${ci(`secrets.TOKEN || '${V}'`)} ping`,
+    `redis-cli -a ${ci(`format('{0}', '${V}')`)} ping`,
+    `redis-cli -a ${ci(V)} ping`
+  ])('anything wider is hidden: %j', (line) => hides(line))
+})
+
+describe('a count of tokens read once', () => {
+  it('still reads past a query field that stopped short', () => {
+    hides(`GET /p?tokens=a,tokens=abc&${V}`)
+  })
+
+  it('still reads a quoted value that runs past a blank', () => {
+    hides(`tokens=a,tokens="b ${V}"`)
+  })
+})
+
 describe('one word between backticks', () => {
   it.each([
     `redis-cli -a ${tick(V)}`,
@@ -193,7 +226,9 @@ const SHAPES: [string, (size: number) => string][] = [
   ['another, glued', (n) => fill('A_PAT=', n)],
   ['a third, glued', (n) => fill('A_SIGNING=', n)],
   ['a loose name with a colon', (n) => fill('A_SK:', n)],
-  ['a connection string, glued', (n) => fill('A_DSN=a:', n)]
+  ['a connection string, glued', (n) => fill('A_DSN=a:', n)],
+  ['a count of tokens, glued', (n) => fill('tokens=', n)],
+  ['the same with a colon', (n) => fill('tokens:', n)]
 ]
 
 describe('time grows with the text', () => {
