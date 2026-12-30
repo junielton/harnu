@@ -1253,6 +1253,8 @@
       "slow": "Ainda esquecendo. Você pode fechar; continua sozinho.",
       "done": "Esquecido.",
       "failed": "Não deu para esquecer. Tente de novo.",
+      "promptsLeft": "A saída dos comandos foi apagada; os prompts e as respostas do Claude não. Clique em Esquecer para tentar de novo.",
+      "commandsLeft": "Os prompts e as respostas do Claude foram apagados; a saída dos comandos não. Clique em Esquecer para tentar de novo.",
       "partial": "O Harnu não conseguiu ler todos os arquivos, então algum texto pode ter ficado. Tente de novo."
     }
   },
@@ -1301,8 +1303,8 @@
     "projectMemory": "Memória do projeto",
     "handoffInjectionOn": "Dar o último handoff às novas sessões",
     "handoffInjectionOff": "Parar de dar o último handoff às novas sessões",
-    "sessionDigestsOn": "Escrever digests de sessão",
-    "sessionDigestsOff": "Parar de escrever digests de sessão",
+    "sessionDigestsOn": "Escrever resumos de sessão",
+    "sessionDigestsOff": "Parar de escrever resumos de sessão",
     "sessionDigestsStopped": "Os resumos de sessão estão parados",
     "stateOn": "Ligado",
     "stateOff": "Desligado",

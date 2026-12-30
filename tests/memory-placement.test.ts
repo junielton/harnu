@@ -158,6 +158,7 @@ beforeEach(() => {
     memoryProposalsWaiting: vi.fn(async () => ({ ok: true, data: [] })),
     memoryGlobalList: vi.fn(async () => ({ ok: true, data: { pending: [], accepted: [] } })),
     memoryConsolidationView: vi.fn(async () => ({ ok: false, code: 'outside-roots' })),
+    memoryGraph: vi.fn(async () => ({ ok: false, error: 'read-failed' })),
     memoryImport: vi.fn(async () => ({ ok: true, checkout: REPO, state: { phase: 'idle' } })),
     onMemoryImportChanged: vi.fn(() => () => undefined),
     foldersLoad: vi.fn(async () => []),

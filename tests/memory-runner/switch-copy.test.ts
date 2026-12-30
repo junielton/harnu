@@ -79,7 +79,7 @@ describe('the turn-on path discloses transcript egress in both locales', () => {
     expect(translated).toMatch(/\b30\b/)
     // The paragraph above says another provider means it does not run; this part does.
     expect(text).toMatch(
-      /calls no model, so it also happens with another provider, except for digests still waiting to be read\.$/i
+      /calls no model, so it also happens with another provider, except for summaries still waiting to be read\.$/i
     )
     expect(translated).not.toBe(text)
     expect(`${text}${translated}`).not.toContain('`')

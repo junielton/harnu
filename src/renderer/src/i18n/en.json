@@ -1253,6 +1253,8 @@
       "slow": "Still forgetting. You can close this; it goes on by itself.",
       "done": "Forgotten.",
       "failed": "Couldn't forget. Try again.",
+      "promptsLeft": "The command output is erased; the prompts and Claude's replies are not. Press Forget to try again.",
+      "commandsLeft": "The prompts and Claude's replies are erased; the command output is not. Press Forget to try again.",
       "partial": "Harnu couldn't read every file, so some text may remain. Try again."
     }
   },
@@ -1301,8 +1303,8 @@
     "projectMemory": "Project memory",
     "handoffInjectionOn": "Give new sessions the last handoff",
     "handoffInjectionOff": "Stop giving new sessions the last handoff",
-    "sessionDigestsOn": "Write session digests",
-    "sessionDigestsOff": "Stop writing session digests",
+    "sessionDigestsOn": "Write session summaries",
+    "sessionDigestsOff": "Stop writing session summaries",
     "sessionDigestsStopped": "Session summaries are stopped",
     "stateOn": "On",
     "stateOff": "Off",
@@ -1354,9 +1356,9 @@
     "memoryConsolidationOff": "Turn off memory consolidation",
     "memoryApprovalOn": "Ask before writing memory",
     "memoryApprovalOff": "Write memory without asking",
-    "memoryConsolidationRollupDisclosure": "It also folds session digests older than 30 days into weekly pages and moves the originals to the archive folder of that memory. Nothing is deleted, and turning it off moves nothing back. This part calls no model, so it also happens with another provider, except for digests still waiting to be read.",
+    "memoryConsolidationRollupDisclosure": "It also folds session summaries older than 30 days into weekly pages and moves the originals to the archive folder of that memory. Nothing is deleted, and turning it off moves nothing back. This part calls no model, so it also happens with another provider, except for summaries still waiting to be read.",
     "memoryConsolidationTitle": "Turn on memory consolidation",
-    "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and digests of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, press Turn off in the review tab of Project memory.",
+    "memoryConsolidationDisclosure": "Harnu will send to Anthropic, through your claude CLI and its login (or what Harnu's own environment sets): transcript excerpts and summaries of this repo's sessions, the folder's name, and the titles of its existing decisions and pages. It writes what the sessions decided into the project memory. If this repo is set to use another provider, endpoint or key, it does not run. It stays off until you turn it on. To turn it off, press Turn off in the review tab of Project memory.",
     "memoryConsolidationConfirm": "Turn on"
   },
   "memoryLocation": {
