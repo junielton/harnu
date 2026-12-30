@@ -879,4 +879,44 @@ describe('the seam of the two SessionStart hooks', () => {
     await expect(sessionRecord(typed)).resolves.toMatchObject({ origin: 'yours' })
     await expect(sessionRecord(run)).resolves.toBeUndefined()
   })
+
+  it('a /branch inside a pane inherits from the conversation on screen', async () => {
+    const port = await serve()
+    const id = (n: number): string => `66666666-2222-4333-8444-55555555555${n}`
+    const [agentPane, branched, myPane, agents, again] = [id(1), id(2), id(3), id(4), id(5)]
+    await noteSessionStarted(agentPane, 'spawned')
+    await noteSessionStarted(myPane, 'yours')
+    await noteSessionStarted(agents, 'spawned')
+
+    await boot(port, `inject/-/${agentPane}`, 'fork', { session_id: branched })
+    await sessionRecordsSettled()
+    await expect(sessionRecord(branched)).resolves.toMatchObject({
+      origin: 'spawned',
+      of: agentPane
+    })
+
+    // /resume an agent's conversation in your own pane, then /branch it.
+    await boot(port, `inject/-/${myPane}`, 'resume', { session_id: agents })
+    await boot(port, `inject/-/${myPane}`, 'fork', { session_id: again })
+    await sessionRecordsSettled()
+    await expect(sessionRecord(again)).resolves.toMatchObject({ origin: 'spawned', of: myPane })
+
+    // A compaction keeps the pane it came from; picking it with /resume does not.
+    await boot(port, `inject/-/${myPane}`, 'compact', { session_id: again })
+    await sessionRecordsSettled()
+    expect((await sessionRecord(again))!.of).toBe(myPane)
+    await boot(port, `inject/-/${myPane}`, 'resume', { session_id: again })
+    await sessionRecordsSettled()
+    expect((await sessionRecord(again))!.of).toBeUndefined()
+  })
+
+  it('never looks for a transcript in another project', async () => {
+    const other = '77777777-2222-4333-8444-555555555555'
+    const elsewhere = join(process.env.HOME!, '.claude', 'projects', '-somewhere-else')
+    mkdirSync(elsewhere, { recursive: true })
+    writeFileSync(join(elsewhere, `${other}.jsonl`), '{}\n')
+    await expect(transcriptOf(repo, other)).resolves.toBe(
+      join(process.env.HOME!, '.claude', 'projects', encodePathToSlug(repo), `${other}.jsonl`)
+    )
+  })
 })
