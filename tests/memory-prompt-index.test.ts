@@ -762,7 +762,7 @@ describe('AC-P5 — one repository only', () => {
     expect(await onDisk()).not.toContain('of a bot')
   })
 
-  it('builds every repository in one pass, and forgets one with no session left', async () => {
+  it('builds every repository in one pass, and keeps one a listing misses', async () => {
     const other = await makeRepo('api-gateway')
     await session(repo, [typed('walrus here', 1)])
     const there = await session(other, [typed('walrus there', 2)])
@@ -770,7 +770,8 @@ describe('AC-P5 — one repository only', () => {
     expect((await fs.readdir(indexDir())).length).toBe(2)
     sessions = sessions.filter((s) => s !== there)
     await index.refresh()
-    expect((await fs.readdir(indexDir())).length).toBe(1)
+    expect((await fs.readdir(indexDir())).length).toBe(2)
+    expect(await onDisk()).toContain('walrus there')
   })
 
   it('answers nothing of a folder blocked for agents', async () => {
@@ -1311,5 +1312,183 @@ describe('prompts outlive their transcript', () => {
       warn.mockRestore()
     }
     expect(await fs.readFile(file, 'utf8')).toBe(newer)
+  })
+})
+
+describe('a kept prompt leaves only by Forget, the switch or the size limits', () => {
+  const three = (): Rec[] => [
+    typed('alpha one', 1),
+    said('r1', 2),
+    typed('bravo two', 3),
+    said('r2', 4),
+    typed('charlie three', 5),
+    said('r3', 6)
+  ]
+  const ALL = ['alpha one', 'bravo two', 'charlie three']
+  const kept = async (): Promise<{ text: string; reply?: string }[]> =>
+    (await storedSessions()).flatMap((s) => s.prompts)
+  const texts = async (): Promise<string[]> => (await kept()).map((p) => p.text)
+  const firstLines = (raw: string, n: number): string =>
+    `${raw.split('\n').slice(0, n).join('\n')}\n`
+
+  it.each<[string, (raw: string) => string, string[]]>([
+    ['emptied', () => '', ALL],
+    ['cut after its first prompt', (raw) => firstLines(raw, 2), ALL],
+    ['cut in the middle of a line', (raw) => raw.slice(0, Math.floor(raw.length / 3)), ALL],
+    ['rewritten', () => lines([typed('delta after', 9)]), [...ALL, 'delta after']],
+    ['restored as an older copy', (raw) => firstLines(raw, 3), ALL]
+  ])('keeps what a transcript %s no longer holds', async (_how, change, expected) => {
+    const s = await session(repo, three())
+    await index.refresh(repo)
+    await fs.writeFile(s.transcriptPath, change(await fs.readFile(s.transcriptPath, 'utf8')))
+    await index.refresh(repo)
+    expect(await texts()).toEqual(expected)
+    await fs.rm(s.transcriptPath)
+    await index.refresh(repo)
+    expect(await texts()).toEqual(expected)
+  })
+
+  it('takes a prompt with the same time, or the same words a moment off, for the same one', async () => {
+    const s = await session(repo, [
+      typed('alpha one', 1),
+      typed('bravo two', 3),
+      typed('continue', 5),
+      typed('continue', 6)
+    ])
+    await index.refresh(repo)
+    const off = new Date(Date.parse(at(3)) + 900).toISOString()
+    await fs.writeFile(
+      s.transcriptPath,
+      lines([
+        typed('alpha one, edited', 1),
+        typed('bravo two', 3, { timestamp: off }),
+        typed('continue', 5)
+      ])
+    )
+    await index.refresh(repo)
+    expect(await texts()).toEqual(['alpha one, edited', 'bravo two', 'continue', 'continue'])
+  })
+
+  it('keeps the later reply of an older copy, and gives later text to its own prompt', async () => {
+    const opening = [typed('alpha one', 1), said('Looking.', 2)]
+    const s = await session(repo, [
+      ...opening,
+      said('Final answer.', 3),
+      typed('bravo two', 4),
+      said('r2', 5)
+    ])
+    await index.refresh(repo)
+    await fs.writeFile(s.transcriptPath, lines(opening))
+    await index.refresh(repo)
+    expect((await kept()).map((p) => p.reply)).toEqual(['Final answer.', 'r2'])
+    // The session goes on from the short copy: what follows answers the prompt that file ends with.
+    await append(s, [said('Resumed answer.', 8)])
+    await index.refresh(repo)
+    expect((await kept()).map((p) => p.reply)).toEqual(['Resumed answer.', 'r2'])
+  })
+
+  it('holds what both transcripts of a session listed twice hold', async () => {
+    const s = await session(repo, three())
+    const copy = await session(
+      repo,
+      [...three().slice(0, 2), typed('delta in the copy', 9)],
+      'copy',
+      s.sessionId
+    )
+    await index.refresh(repo)
+    expect(await texts()).toEqual([...ALL, 'delta in the copy'])
+    await append(s, [typed('echo later', 10)])
+    await append(copy, [typed('foxtrot later', 11)])
+    await index.refresh(repo)
+    const all = [...ALL, 'delta in the copy', 'echo later', 'foxtrot later']
+    expect(await texts()).toEqual(all)
+    await fs.rm(s.transcriptPath)
+    await fs.rm(copy.transcriptPath)
+    await index.refresh(repo)
+    expect(await texts()).toEqual(all)
+  })
+
+  it('keeps what a schema-5 file holds when its transcript since became shorter', async () => {
+    const s = await session(repo, [typed('alpha one', 1)])
+    await schema5(repo, [{ from: s, texts: ALL }])
+    await index.refresh(repo)
+    expect((await texts()).sort()).toEqual(ALL)
+  })
+
+  it('keeps the newest 200 of what was kept and what was read', async () => {
+    const s = await session(
+      repo,
+      Array.from({ length: 200 }, (_, i) => typed(`old ${i} end`, i))
+    )
+    await index.refresh(repo)
+    await fs.writeFile(s.transcriptPath, lines([typed('new one', 500)]))
+    await index.refresh(repo)
+    const all = await texts()
+    expect(all).toHaveLength(200)
+    expect([all[0], all.at(-1)]).toEqual(['old 1 end', 'new one'])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'keeps a session one listing misses, and one in a project folder it cannot read',
+    async () => {
+      const a = await session(repo, [typed('alpha one', 1)])
+      const b = await session(repo, [typed('bravo two', 2)], 'shut')
+      await session(repo, [typed('charlie three', 3)])
+      await index.refresh()
+      sessions = sessions.filter((s) => s !== a && s !== b)
+      await fs.chmod(path.dirname(b.transcriptPath), 0o000)
+      try {
+        await index.refresh()
+      } finally {
+        await fs.chmod(path.dirname(b.transcriptPath), 0o700)
+      }
+      expect((await texts()).sort()).toEqual(ALL)
+    }
+  )
+
+  it('loses a row it cannot read, not the file', async () => {
+    const a = await session(repo, [typed('alpha one', 1)])
+    await index.refresh(repo)
+    await fs.rm(a.transcriptPath)
+    sessions = []
+    await session(repo, [typed('bravo two', 2)])
+    await index.refresh(repo)
+    const file = path.join(indexDir(), fileOf(repo))
+    const rows = (await fs.readFile(file, 'utf8')).split('\n')
+    rows.splice(1, 0, '{"sessionId":"not a row"}')
+    const damaged = `${rows.join('\n')}{"sessionId":"cut of`
+    await fs.writeFile(file, damaged)
+    await index.refresh(repo)
+    expect((await texts()).sort()).toEqual(['alpha one', 'bravo two'])
+    const aside = (await fs.readdir(indexDir())).filter((name) => name.endsWith('.aside'))
+    expect(aside).toHaveLength(1)
+    expect(await fs.readFile(path.join(indexDir(), aside[0]), 'utf8')).toBe(damaged)
+    expect(await found('alpha')).toHaveLength(1)
+  })
+
+  it('masks again the prompts and replies an older schema wrote', async () => {
+    const value = ['Zq9', 'xLm2Ra7vT4bN8kW3'].join('')
+    const s = await session(repo, [typed('placeholder', 1)])
+    await fs.mkdir(indexDir(), { recursive: true })
+    const prompt = { at: at(1), text: `walrus DB_PASS=${value}`, reply: `ibex DB_PASS=${value}` }
+    const row = {
+      sessionId: s.sessionId,
+      path: s.transcriptPath,
+      folder: repo,
+      born: 1,
+      firstAt: at(1),
+      lastAt: at(2),
+      prompts: [prompt]
+    }
+    await fs.writeFile(
+      path.join(indexDir(), fileOf(repo, false)),
+      `${JSON.stringify({ schema: 5, checkout: repo })}\n${JSON.stringify(row)}\n`
+    )
+    await fs.rm(s.transcriptPath)
+    sessions = []
+    await index.refresh(repo)
+    expect(await everything()).toContain('walrus')
+    expect(await everything()).toContain('ibex')
+    expect(await everything()).not.toContain(value.slice(0, 5))
   })
 })
