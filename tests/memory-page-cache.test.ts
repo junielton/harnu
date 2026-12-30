@@ -38,6 +38,17 @@ vi.mock('node:fs', async (load) => {
   }
 })
 
+/** How many pages were cut into words. */
+const cuts = vi.hoisted(() => ({ count: 0 }))
+
+vi.mock('../src/main/mcp/memory-words-core', async (load) => {
+  const real = await load<typeof import('../src/main/mcp/memory-words-core')>()
+  return {
+    ...real,
+    cutPage: (content: string) => (cuts.count++, real.cutPage(content))
+  }
+})
+
 const realNow = Date.now.bind(Date)
 /** How far ahead of the files the search's clock is. */
 let ahead = 0
@@ -374,12 +385,47 @@ describe('the page cache', () => {
       'the picking barcode'
     ]
     for (const query of queries) {
+      // Released first: a page kept from the round before would be handed out as it is.
+      releasePageCache()
       configurePageCache({ maxBytes: 0 })
       const read = await queryMemory(dir, query)
       configurePageCache()
       releasePageCache()
       expect(await queryMemory(dir, query), query).toEqual(read)
       expect(read.matches.length, query).toBeGreaterThan(0)
+    }
+  })
+
+  // A kept page says by its signature which words it cannot hold: it must never be wrong.
+  it('finds every kind of word in a kept page as in a page read', async () => {
+    const dir = await tmp()
+    const words = [
+      'a ox cat concatenate',
+      'sincronização acordo naïve café',
+      'keepPages PTYManager sessionStore isHTMLParser',
+      'config.sync.retryLimit src/main/pty.ts memory_query v3.8.1 2099-01-02 BUG-363',
+      'İstanbul ǅ ﬁnal Σίσυφος 漢字仮名 𝔘𝔫𝔦 🙂smile x\u0301y',
+      'supercalifragilisticexpialidocious'
+    ].join(' ')
+    await write(dir, {
+      // Long enough to have one.
+      'sessions/2099-01-01-a': `# A\n\n${words}\n${'some filler text here\n'.repeat(250)}`,
+      'sessions/2099-01-01-b': '# B\n\nNothing of these.\n'
+    })
+    settle()
+    const asked = [
+      ...words.split(/\s+/),
+      ...'keep pages manager parser retry limit pty query frag sync acao cafe naive zzz'.split(' ')
+    ]
+    // With a second word the query stands nowhere as written, so the word has to be looked up.
+    for (const query of asked.flatMap((word) => [word, `${word} filler`])) {
+      // Released first: a page kept from the round before would be handed out as it is.
+      releasePageCache()
+      configurePageCache({ maxBytes: 0 })
+      const read = await queryMemory(dir, query)
+      configurePageCache()
+      releasePageCache()
+      expect(await queryMemory(dir, query), query).toEqual(read)
     }
   })
 
@@ -498,9 +544,12 @@ describe('what is kept is counted', () => {
     expect(kept.pages.length).toBeLessThan(40)
 
     // A page that is not kept is still not taken for a changed one: the index file is left alone.
+    // Nor is it cut again, only to be let go.
     const spy = vi.spyOn(fs, 'readFile')
+    cuts.count = 0
     await queryMemory(dir, 'needle')
     expect(spy.mock.calls.filter(([file]) => String(file).endsWith('links.json'))).toEqual([])
+    expect(cuts.count).toBe(0)
   })
 
   it('keeps a memory that is over the limit without its links', async () => {
