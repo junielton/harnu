@@ -33,13 +33,15 @@ import {
   WorkerNotFoundError
 } from '../scheduler-shell'
 import {
+  choiceChanged,
   chooseFolder,
   movedFolders,
   refusalText as botRefusalText,
   sandboxLine,
   sandboxText,
   type BotRefusal,
-  type BotRefusalKey
+  type BotRefusalKey,
+  type Place
 } from '../bots/bot-sessions'
 import type { Choice } from '../bots/bots-core'
 import { loadRuns } from '../scheduler-store'
@@ -307,35 +309,61 @@ export function mergeAutomation(
   return stampOff(prev, { ...next, triggers })
 }
 
+/** Nothing was saved: these projects are links, and lead there. The save goes through with the same `links` in it. */
+export interface LinkedProjects {
+  links: Record<string, string>
+}
+
 /**
  * Where the projects lead that the operator chooses in this save, for a routine of a general bot: the ones it did not
- * have, and the ones the draft names in `chosen`. Throws the reason why one is no choice. The projects of an ordinary
- * automation are names only.
+ * have, and the ones the draft names in `chosen`. One with a link on the way counts only when the draft has in `links`
+ * where the form said that it leads. Throws the reason why one is no choice. The projects of an ordinary automation
+ * are names only.
  */
-async function choiceOf(id: string, draft: Record<string, unknown>): Promise<Choice | undefined> {
+async function choiceOf(
+  id: string,
+  draft: Record<string, unknown>
+): Promise<Choice | LinkedProjects | undefined> {
   const { automations, bots } = await readBots()
   const prev = automations.find((a) => a.id === id)
   const bot = bots.find((b) => b.id === (prev?.ownerBot ?? draft.ownerBot))
   if (!bot || bot.home === 'repo' || !Array.isArray(draft.folders)) return undefined
   const again = Array.isArray(draft.chosen) ? draft.chosen.filter((f) => typeof f === 'string') : []
+  const shown = isObject(draft.links) ? draft.links : {}
   const folders: Record<string, string | undefined> = {}
+  const links: Record<string, string> = {}
   for (const f of draft.folders) {
     if (typeof f !== 'string' || (prev?.folders.includes(f) && !again.includes(f))) continue
-    folders[f] = await placeOfChoice(bot, f)
+    const { real, linked } = await placeOfChoice(bot, f)
+    if (linked && real !== undefined && real !== shown[f]) links[f] = real
+    else if (!linked && shown[f] !== undefined)
+      throw new Error(botRefusalText(choiceChanged(bot, f)))
+    folders[f] = real
   }
-  return { folders, again }
+  return Object.keys(links).length > 0 ? { links } : { folders, again }
 }
 
-async function placeOfChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<string | undefined> {
-  const real = await chooseFolder(bot, folder)
-  if (typeof real === 'object') throw new Error(botRefusalText(real))
-  return real
+async function placeOfChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<Place> {
+  const place = await chooseFolder(bot, folder)
+  if ('ok' in place) throw new Error(botRefusalText(place))
+  return place
 }
 
-async function save(draft: unknown): Promise<AutomationView> {
+/** The same for **Choose folder** in Needs you, which has no form to show in where a link leads. */
+async function plainChoice(bot: Pick<Bot, 'name'>, folder: string): Promise<Choice> {
+  const { real, linked } = await placeOfChoice(bot, folder)
+  if (linked)
+    throw new Error(
+      `${folder} is a link to ${real}. Choose that folder, or add this one in the form.`
+    )
+  return { folders: { [folder]: real } }
+}
+
+async function save(draft: unknown): Promise<AutomationView | LinkedProjects> {
   if (!isObject(draft)) throw new AutomationInvalidError('not an automation')
   const id = typeof draft.id === 'string' && draft.id.length > 0 ? draft.id : randomUUID()
   const choice = await choiceOf(id, draft)
+  if (choice && 'links' in choice) return choice
   await putAutomation(id, (prev) => mergeAutomation(prev, draft, id), choice)
   return (await get(id)) as AutomationView
 }
@@ -587,10 +615,7 @@ export async function needsAct(raw: unknown): Promise<NeedsActResult> {
       // P8: **Choose folder** is a choice of the operator's, for a bot's routine too.
       const picks = req.action === 'chooseFolder' ? req.folder : undefined
       const owner = input.bots?.find((b) => plan.write.some((a) => a.ownerBot === b.id))
-      const choice =
-        picks !== undefined && owner
-          ? { folders: { [picks]: await placeOfChoice(owner, picks) } }
-          : undefined
+      const choice = picks !== undefined && owner ? await plainChoice(owner, picks) : undefined
       await rewriteAutomations((automations) => {
         const again = planNeedsAct({ automations, watchdogs: input.watchdogs, now: input.now }, req)
         const write = 'write' in again ? again.write : []
