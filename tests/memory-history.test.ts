@@ -209,11 +209,15 @@ describe('AC-3', () => {
     expect(lastKept(dir, 'roadmap/T1-card.md')).toContain('status: ready')
 
     // A global page write has a history of its own.
-    await put(
-      dir,
-      'pages/rule-tidy.md',
-      '---\nkind: rule\ntitle: Tidy\nid: e-0000aaaa\n---\nKeep it tidy.\n'
-    )
+    await appendMemoryEntry({
+      memoryDir: dir,
+      page: 'pages/rule-tidy',
+      entry: 'Keep it tidy.',
+      title: 'Tidy',
+      evidence: ['[[decisions]]'],
+      author: 'agent',
+      now: NOW
+    })
     const global = globalRoot()
     const proposed = await proposeGlobalPage(global, {
       memoryDir: dir,
@@ -224,7 +228,9 @@ describe('AC-3', () => {
     })
     expect(proposed).toMatchObject({ ok: true })
     if (!proposed.ok) return
-    await acceptProposal(global, proposed.proposalId, proposed.proposalId)
+    expect(await acceptProposal(global, proposed.proposalId, { now: new Date(NOW) })).toMatchObject(
+      { ok: true }
+    )
     await pass(2000)
     expect(historyDirFor(global)).not.toBe(historyDirFor(dir))
     expect(tracked(global).filter((p) => p.startsWith('rules/'))).toHaveLength(1)
@@ -490,6 +496,21 @@ describe('AC-5', () => {
     expect((await historyStatus(dir)).held).toEqual([])
   })
 
+  it('removal of a whole lost folder can be accepted', async () => {
+    const { dir } = await newRepo()
+    await fill(dir, 6)
+    await snapshotMemory(dir)
+    await fs.rm(dir, { recursive: true })
+    await snapshotMemory(dir)
+
+    expect(await acceptRemoval(dir)).toBe('committed')
+
+    expect(tracked(dir)).toEqual([])
+    expect(lastKept(dir, 'pages/concept-0.md')).toBe('# Concept 0\n')
+    expect(await historyStatus(dir)).toMatchObject({ held: [], pages: 0, folderMissing: true })
+    await expect(fs.stat(dir)).rejects.toThrow('ENOENT')
+  })
+
   it('an emptied decisions or hot page holds the removals made with it', async () => {
     for (const page of ['hot.md', 'decisions.md']) {
       const { dir } = await newRepo(`emptied-${page}`)
@@ -603,6 +624,8 @@ describe('AC-6', () => {
       format: 'cjs',
       outfile: driver,
       alias: { electron: stub },
+      // The store's import graph reaches documents that Vite imports as text.
+      loader: { '.md': 'text' },
       logLevel: 'error'
     })
   })
