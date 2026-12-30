@@ -114,13 +114,21 @@
     "row": "R18",
     "title": "embeddings",
     "owner": ["B"],
-    "evidence": "read"
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-search-by-meaning/spec.md#D-1",
+      "option": "(a)"
+    }
   },
   {
     "row": "R19",
     "title": "consolidation model, schedule",
     "owner": [],
-    "evidence": "read"
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
   },
   {
     "row": "R19b",
@@ -140,14 +148,22 @@
     "title": "contradictions, stale pages",
     "owner": ["D", "F"],
     "evidence": "bench",
-    "keys": ["cases.conflicts", "cases.missingFile"]
+    "keys": ["cases.conflicts", "cases.missingFile"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-4",
+      "option": "(a)"
+    }
   },
   {
     "row": "R22",
     "title": "decay, expiry, forget",
     "owner": ["D"],
     "evidence": "bench",
-    "keys": ["cases.expired"]
+    "keys": ["cases.expired"],
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-safe-store/spec.md#D-5",
+      "option": "(a)"
+    }
   },
   {
     "row": "R23",
@@ -159,19 +175,31 @@
     "row": "R24",
     "title": "rules across projects",
     "owner": ["F"],
-    "evidence": "read"
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
   },
   {
     "row": "R25",
     "title": "other agents",
     "owner": [],
-    "evidence": "read"
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
   },
   {
     "row": "R26",
     "title": "other machines, people",
     "owner": [],
-    "evidence": "read"
+    "evidence": "read",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-parity-proof/spec.md#D-3",
+      "option": "(a)"
+    }
   },
   {
     "row": "R27",
@@ -239,7 +267,11 @@
     "row": "N1",
     "title": "agent-started sessions",
     "owner": ["A"],
-    "evidence": "probe"
+    "evidence": "probe",
+    "acceptedBy": {
+      "decision": "docs/specs/2026-12-29-memory-every-session/spec.md#D-1",
+      "option": "the brief"
+    }
   },
   {
     "row": "N2",
