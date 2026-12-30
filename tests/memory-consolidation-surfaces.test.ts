@@ -42,6 +42,7 @@ beforeEach(() => {
     memoryConsolidationSet: set,
     // The import strip under the Timeline asks for its state as the pane mounts.
     memoryImport: vi.fn(async () => ({ ok: true, checkout: REPO, state: { phase: 'idle' } })),
+    memoryKeptCount: vi.fn(async () => ({ ok: true, count: 0 })),
     onMemoryImportChanged: vi.fn(() => () => {}),
     memoryProposals: vi.fn(async () => ({ ok: true, data: { parked: [], applied: [] } })),
     memoryGlobalList: vi.fn(async () => ({ ok: true, data: { pending: [], accepted: [] } })),

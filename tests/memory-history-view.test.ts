@@ -107,6 +107,7 @@ beforeEach(() => {
     onMemoryGlobalChanged: vi.fn(off),
     memoryConsolidationView: vi.fn(async () => ({ ok: false, code: 'outside-roots' })),
     memoryImport: vi.fn(async () => ({ ok: true, checkout: REPO, state: { phase: 'idle' } })),
+    memoryKeptCount: vi.fn(async () => ({ ok: true, count: 0 })),
     onMemoryImportChanged: vi.fn(off),
     foldersLoad: vi.fn(async () => []),
     userProjectsList: vi.fn(async () => ({ projects: [], hiddenPaths: [] }))
