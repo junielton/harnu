@@ -32,7 +32,10 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { MCP_TOOLS, type McpOp, type McpToolDef } from './tool-catalog'
 import { strField } from './plan-input'
-import { parseWindowArgs, windowPage } from './memory-window-core'
+import { parseWindowArgs, WINDOW_DEFAULT_CHARS, windowPage } from './memory-window-core'
+import { checkMarks, hasDecisionRows, markDecisionRows } from './handoff-core'
+import type { MemoryFlag } from './memory-checks-core'
+import { flagsForRead } from '../memory-handoff'
 import { asRecord, dispatchSucceeded, errorResult, steerError, textResult } from './tool-result'
 import {
   runCreateSession,
@@ -227,7 +230,8 @@ import {
   readMemoryList,
   readMemoryPage,
   recallForScope,
-  resolveMemoryLocation
+  resolveMemoryLocation,
+  type MemoryQueryAnswer
 } from './memory-store'
 import {
   globalRoot,
@@ -236,7 +240,12 @@ import {
   readGlobalPage,
   readGlobalPages
 } from './memory-global-store'
-import { parseMemoryPage, summarizeGlobalPages, type GlobalSummary } from './memory-core'
+import {
+  MEMORY_READ_MAX_BYTES,
+  parseMemoryPage,
+  summarizeGlobalPages,
+  type GlobalSummary
+} from './memory-core'
 import { searchPromptIndex } from './prompt-index'
 import type { RecallHit, RecallQuery } from './memory-entries'
 import { checkMarkdownReadAllowed, markdownKnownRoots } from '../markdown-read'
@@ -666,12 +675,64 @@ async function summarizeGlobal(): Promise<GlobalSummary> {
 const durableOnly = (ctx: ToolHandlerCtx): boolean =>
   ctx.caller?.kind === 'scoped' && readsDurableMemoryOnly(ctx.caller.scope)
 
+// ---- Flags on what is read (memory chapter 6, S-9) ----------------------------
+
+/** The pages whose entries are checked. */
+const isCheckedPage = (page: string): boolean => page === 'decisions' || page.startsWith('pages/')
+
+/** `flags` for the flagged entries that lines `from` to `to` of `page` are in; nothing with none. */
+function flagsOn(
+  flags: readonly MemoryFlag[],
+  page: string,
+  from: number,
+  to: number
+): { flags?: Array<Pick<MemoryFlag, 'entryId' | 'kind' | 'detail' | 'other'>> } {
+  // A typed page is one entry from its first line to its last, so every window of it is inside.
+  const inside = flags
+    .filter((f) => f.page === page && f.startLine <= to && f.endLine >= from)
+    .map(({ entryId, kind, detail, other }) => ({ entryId, kind, detail, other }))
+  return inside.length > 0 ? { flags: inside } : {}
+}
+
+/** `page` of the handoff with its decision lines marked, as the boot handoff marks them. */
+async function markedHot(
+  memoryDir: string,
+  checkout: string,
+  page: string,
+  room: number
+): Promise<string> {
+  if (!hasDecisionRows(page)) return page
+  return markDecisionRows(page, checkMarks(await flagsForRead(memoryDir, checkout)), room)
+}
+
+/** The answer of a query, its matches and the successors they name carrying their entries' flags. */
+async function flaggedMatches(
+  answer: MemoryQueryAnswer,
+  memoryDir: string,
+  checkout: string,
+  readable?: ReadonlySet<string>
+): Promise<MemoryQueryAnswer> {
+  const checked = (at?: { page: string }): boolean => !!at && isCheckedPage(at.page)
+  if (!answer.matches.some((m) => checked(m) || checked(m.supersededBy))) return answer
+  const flags = await flagsForRead(memoryDir, checkout, { readable })
+  const on = (at: { page: string; line: number }): ReturnType<typeof flagsOn> =>
+    flagsOn(flags, at.page, at.line, at.line)
+  return {
+    ...answer,
+    matches: answer.matches.map((m) => ({
+      ...m,
+      ...(m.supersededBy && { supersededBy: { ...m.supersededBy, ...on(m.supersededBy) } }),
+      ...on(m)
+    }))
+  }
+}
+
 const memoryReadHandler: Handler = async (args, ctx) => {
   // T79: project-memory reads. Gated by the allowlist (like get_session — memory
   // discloses project content); the memory is resolved to the repo's main
   // checkout so every worktree reads the SAME spotlight.
   const folder = strField(args, 'folder') ?? ''
-  const { memoryDir } = await resolveMemoryLocation(folder)
+  const { memoryDir, checkout } = await resolveMemoryLocation(folder)
   const page = strField(args, 'page')
   // U2: `cards`, `sessions`, `learning` and `pages` are reserved list views, handled before the
   // page gate (they never collide with a page file: the gate accepts only hot | decisions | index
@@ -681,8 +742,23 @@ const memoryReadHandler: Handler = async (args, ctx) => {
   // Safe store S-6: a named page answers with a window of it. The app's own reads keep it whole.
   const window = parseWindowArgs(args, page !== undefined && !listView)
   if (!window.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: window.detail })
-  const pageAnswer = (read: { page: string; content: string }): CallToolResult =>
-    textResult({ ok: true, page: read.page, ...windowPage(read.page, read.content, window.value) })
+  const pageAnswer = async (read: { page: string; content: string }): Promise<CallToolResult> => {
+    const view = windowPage(read.page, read.content, window.value)
+    if (read.page === 'hot') {
+      const max = window.value.maxChars ?? WINDOW_DEFAULT_CHARS
+      view.content = await markedHot(memoryDir, checkout, view.content, max)
+    }
+    const flags =
+      isCheckedPage(read.page) && view.content
+        ? flagsOn(
+            await flagsForRead(memoryDir, checkout, { readable: only }),
+            read.page,
+            view.startLine,
+            view.endLine
+          )
+        : {}
+    return textResult({ ok: true, page: read.page, ...view, ...flags })
+  }
   // Which page forms a narrow role may name is judged before this (`scopeCallRefusal`); this holds it
   // to the files those names stand for, so a page that is only a link is never followed.
   const only = durableOnly(ctx) ? new Set(await listDurablePages(memoryDir)) : undefined
@@ -729,6 +805,14 @@ const memoryReadHandler: Handler = async (args, ctx) => {
       global
     })
   }
+  const { hot } = answer.memory
+  if (typeof hot === 'string') {
+    // Within the answer's own bound.
+    const room = MEMORY_READ_MAX_BYTES - Buffer.byteLength(JSON.stringify(answer))
+    const marked = await markedHot(memoryDir, checkout, hot, hot.length + room)
+    answer.memory.hot = marked
+    answer.memory.bytes = (answer.memory.bytes as number) + marked.length - hot.length
+  }
   return textResult(answer)
 }
 
@@ -753,7 +837,11 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
       scope: 'repo',
       only
     })
-    return textResult({ ok: true, query, ...own })
+    return textResult({
+      ok: true,
+      query,
+      ...(await flaggedMatches(own, memoryDir, checkout, only))
+    })
   }
   // An observe run may write nothing, so its search does not store the index it refreshes.
   const persist = !(ctx.caller?.kind === 'scoped' && ctx.caller.scope.role === 'observer')
@@ -769,7 +857,7 @@ const memoryQueryHandler: Handler = async (args, ctx) => {
       ? {}
       : { prompts: () => searchPromptIndex(checkout, query, { build: persist, denied }) })
   })
-  return textResult({ ok: true, query, ...answer })
+  return textResult({ ok: true, query, ...(await flaggedMatches(answer, memoryDir, checkout)) })
 }
 
 const listWorktreesHandler: Handler = async (args, ctx) => {
@@ -4739,8 +4827,11 @@ function badSessionIdMessage(field: string, value: string): string {
  */
 async function recallFor(folder: string, query: RecallQuery): Promise<RecallHit[]> {
   try {
-    const { memoryDir } = await resolveMemoryLocation(folder)
-    return await recallForScope(memoryDir, query)
+    const { memoryDir, checkout } = await resolveMemoryLocation(folder)
+    const hits = await recallForScope(memoryDir, query)
+    if (hits.length === 0) return hits
+    const flags = await flagsForRead(memoryDir, checkout)
+    return hits.map((hit) => ({ ...hit, ...flagsOn(flags, hit.page, hit.line, hit.line) }))
   } catch (err) {
     console.warn('[recall] could not read memory:', err)
     return []
