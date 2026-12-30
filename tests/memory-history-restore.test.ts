@@ -566,6 +566,28 @@ describe('all that was ever kept', () => {
     expect(decisions).toContain('session=another-session')
   })
 
+  it('a mark stays when the replaced entry is written again after a loss', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    const id = /> entry: (e-[0-9a-f]+)/.exec(await read(dir, 'decisions.md'))![1]
+    await appendMemoryEntry({
+      memoryDir: dir,
+      page: 'decisions',
+      entry: '## Poll on events\nReplaces the first.',
+      author: 'agent',
+      now: NOW,
+      supersedes: id
+    })
+    await snapshotMemory(dir)
+    await lose(dir)
+    await kept(dir, '## Poll every minute\nInvented reason one.')
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    const decisions = await read(dir, 'decisions.md')
+    expect(headings(decisions)).toEqual([...FIRST, 'Poll on events'])
+    expect(decisions).toMatch(new RegExp(`> entry: ${id} .*superseded_by=e-`))
+  })
+
   it('a session page written again after a loss keeps what it had', async () => {
     const { dir } = await newRepo()
     await memory(dir)
