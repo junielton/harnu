@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 
@@ -35,6 +35,7 @@ vi.mock('../src/main/pty', () => ({ liveSessionKeys: () => [] }))
 
 import { closeDigestEngine, registerDigestEngine } from '../src/main/memory-digest'
 import { searchPromptIndex } from '../src/main/mcp/prompt-index'
+import { writeCaptureDefault } from '../src/main/memory-ipc'
 
 const SID = '11111111-0000-4000-8000-000000000001'
 
@@ -79,6 +80,17 @@ describe('the app’s prompt index', () => {
 
     closeDigestEngine()
     expect(await searchPromptIndex(repo, 'walrus')).toEqual({})
+  })
+
+  // A row that names no folder cannot be told apart: it goes only where the default is off.
+  it('is told the default, so it erases what it cannot place while capture is off', async () => {
+    registerDigestEngine()
+    const dir = join(userData.dir, 'prompt-index')
+    mkdirSync(dir, { recursive: true })
+    const stray = join(dir, `${'a'.repeat(24)}.kept.jsonl.u.aside`)
+    writeFileSync(stray, '{"text":"puffin"}\n')
+    await expect(writeCaptureDefault(false)).resolves.toEqual({ ok: true, enabled: false })
+    expect(existsSync(stray)).toBe(false)
   })
 
   it('is built by the first catch-up pass, a minute after start', async () => {
