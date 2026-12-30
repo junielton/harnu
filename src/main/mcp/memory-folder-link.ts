@@ -131,6 +131,19 @@ export function asker(): Ask {
   }
 }
 
+/** Where a link points, or null for anything that is no link. */
+const target = (file: string): Promise<string | null> => fs.readlink(file).catch(() => null)
+
+/** `of`, asked once for each path: a walk meets the same folders again and again. */
+function once<T>(of: (file: string) => Promise<T>): (file: string) => Promise<T> {
+  const known = new Map<string, Promise<T>>()
+  return (file) => {
+    let answer = known.get(file)
+    if (!answer) known.set(file, (answer = of(file)))
+    return answer
+  }
+}
+
 /**
  * The way from `root` along `parts`: the links met on it that `keep` takes, however far each one
  * leads, and where it ends, made yet or not. The end is null when it cannot be told: a loop.
@@ -138,7 +151,8 @@ export function asker(): Ask {
 async function follow(
   root: string,
   parts: string[],
-  keep: (link: string) => boolean
+  keep: (link: string) => boolean,
+  read = target
 ): Promise<{ links: string[]; end: string | null }> {
   const links: string[] = []
   const rest = [...parts]
@@ -151,7 +165,7 @@ async function follow(
       continue
     }
     const next = path.join(at, name)
-    const to = await fs.readlink(next).catch(() => null)
+    const to = await read(next)
     if (to === null) {
       at = next
       continue
@@ -224,8 +238,9 @@ async function firstNotFollowed(
   let unasked: NotFollowed | null = null
   const cannot = (link: Link): void => void (unasked ??= { link: shown(link.name), why: 'unknown' })
   const repos = new Map<string, Link[]>()
+  const repoAt = once((folder) => repoOf(folder).catch(() => undefined))
   for (const link of links) {
-    const repo = await repoOf(path.dirname(link.file)).catch(() => undefined)
+    const repo = await repoAt(path.dirname(link.file))
     if (repo === undefined) cannot(link)
     else if (repo !== null) repos.set(repo, [...(repos.get(repo) ?? []), link])
   }
@@ -338,6 +353,8 @@ async function linksOut(
 ): Promise<{ links: Link[]; folders: string[]; missed: string | null }> {
   const links = new Map<string, Link>()
   const out: string[] = []
+  const read = once(target)
+  const statAt = once((file) => statMaybe(file).catch(() => null))
   let missed: string | null = null
   const miss = (dir: string): void => void (missed ??= nameOf(dir))
   const nameOf = (file: string): string =>
@@ -365,12 +382,13 @@ async function linksOut(
       const way = await follow(
         dir,
         [entry.name],
-        (link) => within(link, memory) || within(link, project)
+        (link) => within(link, memory) || within(link, project),
+        read
       )
       if (way.end !== null && within(way.end, memory)) continue
       for (const file of way.links.reverse()) links.set(file, { file, name: nameOf(file) })
       if (way.end === null || !within(way.end, project)) continue
-      if ((await statMaybe(way.end).catch(() => null))?.isDirectory()) out.push(way.end)
+      if ((await statAt(way.end))?.isDirectory()) out.push(way.end)
     }
     await Promise.all(below)
   }
