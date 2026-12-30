@@ -790,7 +790,7 @@ export function createCommandLog(deps: CommandLogDeps): {
         let again = false
         for (const cwd of wanted) {
           const list = await load(folder, cwd)
-          again ||= list.active || list.all
+          again ||= list.active
         }
         // Read again only where a list has something to say: a project without one pays nothing.
         if (!again) break
