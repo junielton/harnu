@@ -21,7 +21,7 @@ export const READ = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)
 /** Never follow a link in the last place of the path. */
 export const NOT_A_LINK = constants.O_NOFOLLOW ?? 0
 
-/** Open a plain file, whatever it is swapped for meanwhile. Null when it is no plain file. */
+/** Open a plain file to read, or as `flags` say, whatever it is swapped for meanwhile. Null when it is no plain file. */
 export async function openPlain(at: string, flags = 0): Promise<FileHandle | null> {
   const file = await fs.open(at, READ | flags)
   const plain = await file.stat().then(

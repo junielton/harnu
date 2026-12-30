@@ -182,6 +182,14 @@ A fifth round, on 2026-12-26 with 2.1.358 on macOS, with a throwaway SSH agent, 
       - **Until 2026-12-30 every folder Harnu knows counted,** the home folder too when Claude ever ran there. A key behind a second link of the operator's (`~/.ssh/id_work` to `~/secrets/id_work`, with `~/secrets` a link) was
         then readable. The SSH agent keeps that wide list: its socket stays closed when it lies in, or is reached through, any folder Harnu knows.
       - **What is left of it:** when a bot worked in the home folder itself, or in a repository whose main checkout is the home folder (dotfiles kept that way), every link under it counts as a bot's again.
+      - **A repository counts as the session's own only when it names the session's folder back:** its git folder is the first `.git` above the folder, or names it in a worktree's `gitdir` or a submodule's `core.worktree`.
+        A bot can write a `.git` file that names any repository. Before this rule, one file made Harnu record a repository of the operator as a place where bots work, and every bot could then read a key behind a second link in it, also after
+        the file was gone (measured, 2026-12-30). A bot can also take the `.git` of its worktree away, so a repository found above a folder where a bot already worked does not count either, unless it is recorded. A git folder that `git init
+--separate-git-dir` keeps apart names nothing back and never counts; the gate still protects its config and hooks, and git works. A repository that a build before this one recorded wrongly stays in `bot-folders` until its line is
+        taken out by hand with Harnu closed. That build was not released.
+      - **Two cases where a bot's link is still followed:** the project was renamed after the bot made the link, or the bot committed the link and it was checked out in another clone. Both need a link in `~/.ssh` that leads there, and cost
+        other bots their programs, not a key.
+      - **A race:** a bot that keeps swapping a link while another bot starts can, rarely, have `/bin` closed to that one (1 of 150 starts, measured 2026-12-30). Its next start works.
       - **The way is followed as the system does it:** `..` goes up from where the link before it leads, not by the name.
     - **A linked folder is closed with all it holds.** One with the operator's real `.gitconfig` in it stops every commit (measured). It stays so: the user page says to link the keys alone.
     - **The cost:** a `known_hosts` that is a link, as some keep it with their dotfiles, is closed with its file, and a push then stops at "Host key verification failed" (measured). With a linked `.pub`, a
