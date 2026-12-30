@@ -36,6 +36,6 @@ export function isSessionLive(session: ClientSession): boolean {
 }
 
 /** The bearer is worth nothing from here on, for good. */
-export function endSession(session: ClientSession): void {
+export function revokeSessionBearer(session: ClientSession): void {
   for (const [hash, s] of byHash) if (s === session) byHash.delete(hash)
 }

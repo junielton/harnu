@@ -164,7 +164,7 @@ import {
   type ClientMcp
 } from '../pty'
 import {
-  endSession,
+  revokeSessionBearer,
   isSessionLive,
   issueSessionBearer,
   sessionOfBearer,
@@ -439,7 +439,7 @@ async function clientSessionMcp(cwd: string): Promise<ClientMcp | undefined> {
   return {
     mcp: { name: MCP_SERVER_NAME, url, headers },
     runsAs: (address) => void (session.address = address),
-    end: () => endSession(session)
+    end: () => revokeSessionBearer(session)
   }
 }
 
