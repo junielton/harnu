@@ -41,6 +41,10 @@ All notable changes to Harnu are recorded here, newest first. Format follows
 - **A bot can no longer send another bot out of its folder with a link.** If a bot put a link in the place of the folder where another bot's routine works, the routine ran where the link led, also in your home folder. Harnu now keeps where a folder really is when you choose it, and a bot starts only there. If the folder leads somewhere else later, also after a pull, nothing runs until you put it back or choose it again in the form. When the folder you choose is a link, the form shows where it leads and saves only when you say yes.
 - **A named pipe in a project no longer holds up Harnu.** A bot, or any program, could put one in the place of a `.git` file. A bot's start then waited for ever, and all of Harnu could freeze.
 - **The message about a linked folder with too many files says what to do.** When a link in `~/.ssh` leads to a folder with more than 10,000 files that a bot needs, it now names the folder and the link, and what to remove.
+- **Harnu's own git no longer runs a program that a bot left for it.** Two ways were still open: a repository whose git folder a bot made in npm's log folder, and a submodule inside the submodule a bot works in. When Harnu then looked at the status or the changes, git could start the bot's program outside its sandbox.
+- **Cleanup no longer waits for ever on a named pipe.** A bot, or any program, could put one in the place of the files git keeps for a worktree.
+- **Harnu again says why a bot's session did not start on newer Linux systems**, such as Ubuntu 26.04, where the system adds a line of its own to the error.
+- **A bot no longer shows as blocked right after you confirm where its linked folder leads.**
 
 ### Security
 
