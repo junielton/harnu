@@ -27,6 +27,8 @@ export interface SessionRecord {
   of?: string
   /** A `create_session` child with no step: a resume or a fork of it reads memory again (S-2). */
   reader?: true
+  /** It held less than the full server (a reader, a step, a run's): no copy of it gets more (S-2). */
+  capped?: true
 }
 
 const ORIGINS = new Set<unknown>(['yours', 'spawned', 'dispatched'])
@@ -81,7 +83,9 @@ function parseRecord(raw: unknown): SessionRecord {
     ...(typeof r.startedAt === 'string' ? { startedAt: r.startedAt } : {}),
     ...(typeof r.endedAt === 'string' ? { endedAt: r.endedAt } : {}),
     ...(typeof r.of === 'string' ? { of: r.of } : {}),
-    ...(r.reader === true ? { reader: true as const } : {})
+    // A grant is read strictly, a cap generously.
+    ...(r.reader === true ? { reader: true as const } : {}),
+    ...(r.capped ? { capped: true as const } : {})
   }
 }
 
@@ -405,13 +409,14 @@ function started(id: string, record: SessionRecord): boolean {
 export function noteSessionStarted(
   id: string,
   origin: SessionOrigin,
-  reader = false
+  holds: { reader?: boolean; capped?: boolean } = {}
 ): Promise<void> {
   return change(() => {
     const record = sessions.get(id) ?? { origin }
     delete record.of
     if (origin === 'spawned') record.origin = 'spawned'
-    if (reader) record.reader = true
+    if (holds.reader) record.reader = true
+    if (holds.capped) record.capped = true
     return started(id, record)
   })
 }
@@ -421,13 +426,18 @@ export function noteSessionStarted(
  * it more than it has: `spawned`, or `yours` while no records were lost. A wake by a peer message
  * says `dispatched` of whatever it wakes, so it names nobody.
  */
-export function noteSessionResumed(id: string, origin: SessionOrigin): Promise<void> {
+export function noteSessionResumed(
+  id: string,
+  origin: SessionOrigin,
+  capped = false
+): Promise<void> {
   return change(() => {
     let record = sessions.get(id)
     if (!record) {
       if (origin === 'dispatched' || (origin === 'yours' && historyLost)) return false
       record = { origin }
     } else if (origin === 'spawned') record.origin = 'spawned'
+    if (capped) record.capped = true
     delete record.of
     return started(id, record)
   })
@@ -454,14 +464,15 @@ export function noteSessionContinued(
     const screen =
       from === of ? pane : (screenRecord?.origin ?? (historyLost ? 'spawned' : 'yours'))
     const origin = RIGHTS[Math.min(RIGHTS.indexOf(pane), RIGHTS.indexOf(screen))]
-    // An agent's session that reads nothing (a run's, a step's copy) has fewer rights than a reader.
+    // A side that is an agent's or capped, and no reader, reads nothing: fewer rights than a reader.
     const readsNothing = (side: SessionOrigin, record?: SessionRecord): boolean =>
-      side === 'spawned' && !record?.reader
+      (side === 'spawned' || !!record?.capped) && !record?.reader
     const reader =
       !!(paneRecord?.reader || screenRecord?.reader) &&
       !readsNothing(pane, paneRecord) &&
       !readsNothing(screen, screenRecord)
     const record = sessions.get(id) ?? { origin, of, ...(reader ? { reader: true as const } : {}) }
+    if (paneRecord?.capped || screenRecord?.capped) record.capped = true
     return started(id, record)
   })
 }
