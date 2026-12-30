@@ -10,10 +10,15 @@ import { promises as fs } from 'node:fs'
 import type { FolderEntry } from '../folder-model'
 import { probeGitMeta } from '../git-probe'
 import { ownersOfRemovedFolders } from './removed-folder-owner'
-import { DIGEST_GATE, digestTargetAllowed } from './digest-core'
+import { DIGEST_GATE, digestTargetAllowed, digestWorth } from './digest-core'
 import { LONG_IDLE_MS, type ImportArgs, type ImportOutcome } from './digest-engine'
 import { readLastMessageAt } from './digest-import-date'
-import { listDigestNames, listSubagentTranscripts, readTranscriptFacts } from './digest-io'
+import {
+  hasSessionDigest,
+  listDigestNames,
+  listSubagentTranscripts,
+  readTranscriptFacts
+} from './digest-io'
 import { hasDigestFile } from './digest-state'
 import type { TranscriptFacts } from './digest-transcript'
 import { formatMemoryDate, resolveMemoryCheckout } from './memory-core'
@@ -216,7 +221,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     if (job.stop) return set(checkout, { phase: 'idle' })
 
     // Listed once for the whole count; the engine asks again right before each write.
-    const digests = await listDigestNames((await resolveMemoryLocation(checkout)).memoryDir)
+    const { memoryDir } = await resolveMemoryLocation(checkout)
+    const digests = await listDigestNames(memoryDir)
     const skipped: ImportCounts['skipped'] = {}
     const seen = new Set<string>()
     // First what costs nothing to tell, so the progress counts only the transcripts to be read.
@@ -224,6 +230,8 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
       s: ImportSession
       gone: boolean
       setting: { enabled: boolean; since?: string }
+      /** Its brief page is already written. */
+      brief: boolean
     }[] = []
     for (const s of all) {
       if (job.stop) break
@@ -237,13 +245,16 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
         : (await present.get(s.folder)) === checkout
       if (!mine && !unchecked) continue
       seen.add(s.sessionId)
-      if (hasDigestFile(digests, s.sessionId)) add(skipped, 'has-digest')
+      // A brief page is no digest: the session is read, and it may have grown into a full one.
+      const page =
+        hasDigestFile(digests, s.sessionId) && (await hasSessionDigest(memoryDir, s.sessionId))
+      if (page === true) add(skipped, 'has-digest')
       else if (unchecked) add(skipped, 'unchecked')
       else if (isRunning(s, live)) add(skipped, 'running')
       else {
         const setting = await deps.setting(s.folder, removed ? checkout : undefined)
         if (!setting.enabled) add(skipped, 'off')
-        else toRead.push({ s, gone: removed, setting })
+        else toRead.push({ s, gone: removed, setting, brief: page === 'brief' })
       }
     }
 
@@ -251,12 +262,15 @@ export function createDigestImporter(deps: ImporterDeps): DigestImporter {
     const total = toRead.length
     for (let i = 0; i < total && !job.stop; i++) {
       set(checkout, { phase: 'scanning', done: i, total })
-      const { s, gone, setting } = toRead[i]!
+      const { s, gone, setting, brief } = toRead[i]!
       const { facts } = await readTranscriptFacts(s.transcriptPath)
       await deps.turn()
-      // The live rule: three turns or a commit. Whether the commit is its own is read at the write.
-      if (facts.userTurns < DIGEST_GATE.minUserTurns && !(await ranGit(s, facts))) {
-        add(skipped, 'too-short')
+      // The live rule. A git call stands for a commit: whether it is its own is read at the write.
+      const committed = facts.userTurns < DIGEST_GATE.minUserTurns && (await ranGit(s, facts))
+      const { userTurns, answered } = facts
+      const worth = digestWorth({ committed, userTurns, answered })
+      if (!worth || (worth === 'brief' && brief)) {
+        add(skipped, worth ? 'has-digest' : 'too-short')
         continue
       }
       const lastAt =

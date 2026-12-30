@@ -13,12 +13,15 @@ import {
   commitsSince,
   GIT_LOG_FORMAT,
   parseGitLog,
+  noteTypedAnswer,
   parseNumstat,
   type DigestFileStat,
-  type GitEvidence
+  type GitEvidence,
+  type HasDigest
 } from './digest-core'
 import { emptyFacts, scanTranscriptLines, type TranscriptFacts } from './digest-transcript'
 import { hasDigestFile } from './digest-state'
+import { digestMark } from './handoff-core'
 import { runFile } from '../spawn-runner'
 
 /** A transcript line longer than this many UTF-8 bytes (newline excluded) is dropped unread. */
@@ -115,6 +118,7 @@ export async function readTranscriptFacts(
   let facts = input.facts
   const offset = await readTranscriptLines(path, input.offset, (lines) => {
     facts = scanTranscriptLines(lines, facts)
+    noteTypedAnswer(lines, facts)
   })
   return offset === null ? input : { facts, offset }
 }
@@ -294,7 +298,21 @@ export async function listDigestNames(memoryDir: string): Promise<string[]> {
   return lists.flat()
 }
 
-/** Whether the memory already holds a digest of `sessionId` (spec "Has a digest"). */
-export async function hasSessionDigest(memoryDir: string, sessionId: string): Promise<boolean> {
-  return hasDigestFile(await listDigestNames(memoryDir), sessionId)
+/**
+ * Whether the memory already holds a digest of `sessionId` (spec "Has a digest"): `true`, or
+ * `'brief'` when every page of it is a brief one, which stands for no digest (capture gaps S-2).
+ * A page that cannot be read counts as a digest.
+ */
+export async function hasSessionDigest(memoryDir: string, sessionId: string): Promise<HasDigest> {
+  let brief = false
+  for (const dir of ['sessions', 'archive']) {
+    const names = await fs.readdir(join(memoryDir, dir)).catch((): string[] => [])
+    for (const name of names) {
+      if (!hasDigestFile([name], sessionId)) continue
+      const page = await fs.readFile(join(memoryDir, dir, name), 'utf8').catch(() => null)
+      if (page === null || digestMark(page) !== 'brief') return true
+      brief = true
+    }
+  }
+  return brief && 'brief'
 }

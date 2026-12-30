@@ -41,6 +41,9 @@ export interface TranscriptFacts {
    * line: its next part is dropped up to that END line (delta 1, D-3). Absent otherwise.
    */
   openKeyBlock?: true
+  /** Set once a prompt the operator typed is seen, and once an answer to one is (capture gaps S-2). */
+  typed?: true
+  answered?: true
   /** Git and ask calls with no result yet. */
   pending: { id: string; kind: 'git' | 'ask'; startMs: number | null }[]
 }

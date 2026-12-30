@@ -69,6 +69,7 @@ import {
 import { nameOf, usesAnotherProvider, type OtherProvider } from './provider'
 import { parseReply } from './reply'
 import {
+  digestMark,
   addTaskEventObserver,
   atomicWriteFile,
   getUserProjectMemoryApproval,
@@ -276,6 +277,11 @@ let rolling: { repo: string; off: boolean } | null = null
 const due = new Map<string, number>()
 /** Digest file of before turn-on → whether it was left out, so no pass judges it a second time. */
 const judged = new Map<string, boolean>()
+/**
+ * Digest file → the size it had when it was seen to be marked `brief` or `local only`. The view
+ * then need not open it again; one that grew is not known any more.
+ */
+const markedAt = new Map<string, number>()
 /** Sessions whose last hub event carried a failure (the `stopFailure` signal). */
 const failed = new Set<string>()
 
@@ -495,26 +501,42 @@ export function signalsOf(digestText: string, board: Board): TickSignals {
 
 const digestFile = (at: Location, name: string): string => path.join(at.memoryDir, 'sessions', name)
 
+const sizeOf = (file: string): Promise<number | null> =>
+  fs.stat(file).then(
+    (s) => s.size,
+    () => null
+  )
+
 /**
- * Whether a digest is left out: older than the backfill window, or written before turn-on with no
- * retrospective signal (D-8). A digest of after turn-on is taken whatever it holds, so it is not
- * read to know it; one of before is judged once while the app runs.
+ * Whether a digest is left out: older than the backfill window, marked as never sent, or written
+ * before turn-on with no retrospective signal (D-8). A digest of after turn-on is opened only for
+ * its mark, and only by a pass that may send it (`open`); one of before is judged once while the
+ * app runs.
  */
 async function isLeftOut(
   at: Location,
   repo: RepoState,
   name: string,
-  board: () => Promise<Board>
-): Promise<boolean> {
+  board: () => Promise<Board>,
+  open: boolean
+): Promise<boolean | 'marked'> {
   const date = name.slice(0, 10)
   if (date < repo.backfillFrom) return true
-  if (date >= repo.enabledAt) return false
   const file = digestFile(at, name)
-  const known = judged.get(file)
+  const before = date < repo.enabledAt
+  const known = before ? judged.get(file) : undefined
   if (known !== undefined) return known
+  const marked = markedAt.get(file)
+  if (marked !== undefined && marked === (await sizeOf(file))) return 'marked'
+  if (!before && !open) return false
   const text = await readOrNull(file)
-  // One that could not be read is not remembered: it is left out of this pass only.
-  if (text === null) return true
+  // One that could not be read is not remembered: of before turn-on it is left out of this pass.
+  if (text === null) return before
+  if (digestMark(text) !== null) {
+    markedAt.set(file, Buffer.byteLength(text))
+    return 'marked'
+  }
+  if (!before) return false
   const left = !Object.values(signalsOf(text, await board())).some(Boolean)
   judged.set(file, left)
   return left
@@ -522,19 +544,25 @@ async function isLeftOut(
 
 /**
  * The digests still to consolidate, oldest first, and those left out before the first of them: the
- * watermark may pass those, and no other.
+ * watermark may pass those, and no other. A marked page of today can still grow into a full one
+ * under the same name, so the watermark does not pass it yet.
  */
 async function sortDigests(
   at: Location,
   repo: RepoState,
-  board: () => Promise<Board>
+  board: () => Promise<Board>,
+  open = true
 ): Promise<{ pending: string[]; leave: string[] }> {
   const pending: string[] = []
   const leave: string[] = []
+  const today = localDate(Date.now())
   for (const name of await listDigests(at.memoryDir)) {
     if (!isPending(name, repo)) continue
-    if (!(await isLeftOut(at, repo, name, board))) pending.push(name)
-    else if (pending.length === 0) leave.push(name)
+    const left = await isLeftOut(at, repo, name, board, open)
+    if (!left) pending.push(name)
+    else if (pending.length === 0 && !(left === 'marked' && name.slice(0, 10) >= today)) {
+      leave.push(name)
+    }
   }
   return { pending, leave }
 }
@@ -1582,6 +1610,7 @@ export async function closeMemoryRunner(): Promise<void> {
   await writes
   due.clear()
   judged.clear()
+  markedAt.clear()
   failed.clear()
   notices = null
 }
@@ -1611,7 +1640,7 @@ export async function memoryConsolidationView(folder: string): Promise<Consolida
   const enabled = await getUserProjectMemoryConsolidation(at.checkout)
   const repo = (await readState()).repos[at.memoryDir]
   const pending = enabled
-    ? (await sortDigests(at, repo ?? newRepoState(Date.now()), boardOf(at))).pending
+    ? (await sortDigests(at, repo ?? newRepoState(Date.now()), boardOf(at), false)).pending
     : []
   const otherModel = repo?.otherModel?.length
   const last = repo?.lastReport ?? null
