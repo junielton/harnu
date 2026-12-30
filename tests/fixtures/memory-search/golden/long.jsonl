@@ -1,0 +1,18 @@
+{"name":"Ab a thousand times","hits":1,"answer":"0744878b5dd131ccdae2225357d91f5217e40b80faae561be05033eb27df2114"}
+{"name":"Ab a thousand times, a long page","hits":1,"answer":"e53e3c1439783ab62ebef38c0ac61e07c185fea3baa501e891f1dca26bd8481e"}
+{"name":"a run that just fits","hits":1,"answer":"c2fce0eca3a508bede56de086f3a7017e63f11f393f082b76532211c5445b44e"}
+{"name":"aB repeated","hits":1,"answer":"78642c790f0e32e454a24987c1ab143aa557d9a5818e6532d6808fa9ba28204d"}
+{"name":"two parts repeated","hits":1,"answer":"040a2f5d147a19736d4b094a5aace06c2aa9158c17b68b0061f42ac07cd1634b"}
+{"name":"a pattern with its own beginnings","hits":2,"answer":"4b86b0a92b4e5f109ba15f1677844c06a40d2655419b781745f49f15af3dcc54"}
+{"name":"the same, long","hits":1,"answer":"9cd29ac7cad8115cfb9ddf1092c32f1945daddedee621e193a1bfa0b8a1d1b5f"}
+{"name":"getUser","hits":1,"answer":"dfeaecdecb08bd0005a7cdf39b203635c01578289d1f7cf3ff46ae5c6c648f36"}
+{"name":"many parts, all there","hits":1,"answer":"fc7951d1d0f266a997cc327c79680ef3c5c84489eae88e4b0ed265300d3ecd8e"}
+{"name":"many parts, over many pages","hits":0,"answer":"dad8692082b50aed6d3a8ebe7455f61dc2798b0345db2f6658a56783054963cd"}
+{"name":"an encoded blob","hits":0,"answer":"4656496c5f41a02e18308663638f5d63a56edadeb190ec8b19b28625dd82cad8"}
+{"name":"a long identifier","hits":0,"answer":"1545b44d1f8a255508c640f0a6c482785885bf20d85d89d59da58d097fc3caf2"}
+{"name":"many words","hits":1,"answer":"614e2f9a35f33d49f2f996b6b62f82ce90136d17851374de57f0487aab494932"}
+{"name":"a long phrase","hits":2,"answer":"18da4ff0c4d5850dbcdbbf720902790d2dfdf9d81784e486a4d3b4d14428d8bb"}
+{"name":"dotted capital i","hits":1,"answer":"aea77d224dd59f319cb340de41a6dbeabb8f39d4b9d34aabaea5e75c75b7e620"}
+{"name":"marks without end","hits":0,"answer":"133abdd77022fc6b02ecda1632890397183b4681e92c7b4c4f53d5ba5bd8fc08"}
+{"name":"capitals written as pairs","hits":0,"answer":"d0649bb1826343d7e5d9c4b9c1c7c00f0ef731b4231061302ef854927ab058c2"}
+{"name":"half pairs","hits":1,"answer":"c25e5e00c27a6a77525f1b98d66571a2eeac28a151cf133e8f5b8545076f3ad4"}
