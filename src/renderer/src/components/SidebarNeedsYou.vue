@@ -60,6 +60,11 @@ function openProposals(folder: string): void {
 
 /** The last click on the lessons row found no folder to open the pane on. */
 const nowhere = ref(false)
+// With another list of folders the sentence may no longer be true.
+watch(
+  () => sessions.folders.length,
+  () => (nowhere.value = false)
+)
 
 /** Lessons belong to no repository: the selected folder's pane, else the first pinned one's. */
 async function openLessons(): Promise<void> {
