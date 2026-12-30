@@ -699,7 +699,7 @@ describe('ordinary lines and ordinary commands', () => {
   ]
   const nothingThere = { isDir: (): boolean => false }
 
-  it('swallows at most three of 175 harmless commands', () => {
+  it('leaves out at most one of 175 harmless commands', () => {
     expect(harmless).toHaveLength(175)
     const rules = rulesFor('build/\n*.log\ndata\nsrc/gen/**\n', nothingThere)
     const lost = harmless.filter((c) => rules.command(c, ROOT) === 'out')
