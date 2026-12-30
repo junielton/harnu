@@ -41,6 +41,7 @@ import {
   restoreLockOf
 } from './memory-history-pack'
 import { rawRm } from '../raw-fs'
+import { DISK_FULL } from '../../shared/disk-full'
 
 /** Raised when a backup is written so that an older Harnu cannot read it. */
 const FORMAT = 1
@@ -54,7 +55,7 @@ const MAX_PAGES = 100_000
 const INCOMING = 'harnu-incoming'
 
 export const isDiskFull = (err: unknown): boolean =>
-  /ENOSPC|no space left|out of disk ?space|disk quota|EDQUOT/i.test(
+  DISK_FULL.test(
     err instanceof Error ? `${(err as NodeJS.ErrnoException).code} ${err.message}` : String(err)
   )
 

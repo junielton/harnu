@@ -1118,6 +1118,11 @@ describe('why a save failed, in words (M3)', () => {
     ],
     ['git not found', 'spawn git ENOENT', 'git was not found. Install it'],
     [
+      "a full disk, in git's other words",
+      git("fatal: sha1 file '<stdout>' write error. Out of diskspace"),
+      'the disk is full. Free some space'
+    ],
+    [
       'another reason, as git says it',
       git("fatal: bad object 'HEAD' in /home/example/.harnu/history/a.git"),
       "bad object 'HEAD' in a.git"
