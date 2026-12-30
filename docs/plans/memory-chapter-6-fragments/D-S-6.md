@@ -17,7 +17,8 @@ and `truncated`. With neither cursor, `decisions` opens on its newest whole entr
 page at the top. To read on, pass `nextLine` as `from_line`; to read back, pass `previousLine` as
 `before_line`. A line longer than the window comes alone, in parts: with `nextLine` pass
 `nextColumn` as `column`, with `previousLine` pass the answer's `column`. Line cursors stay valid
-across appends and `decisions` supersede marks. `global/` pages follow the same rule.
+across appends and supersede marks (on a typed page the added `superseded_by` line shares the number
+of the line above it). `global/` pages follow the same rule.
 
 ## docs/user/project-memory.md
 
