@@ -26,8 +26,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "node scripts/ci/prettier-cached.mjs --write .",
+    "format:check": "node scripts/ci/prettier-cached.mjs --check .",
     "sweep": "bash scripts/worktree-sweep.sh",
     "lint": "node scripts/ci/lint.mjs .",
     "typecheck:node": "node scripts/ci/typecheck.mjs node",
