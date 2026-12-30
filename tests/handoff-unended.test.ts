@@ -826,8 +826,13 @@ describe('what the first tests did not hold', () => {
 
   it('a cut never leaves half a character', async () => {
     const faces = '\u{1F600}'.repeat(2_000)
+    // Two paths, so that one of the cuts falls inside a character.
+    const edits = ['ts', 'tsx'].flatMap((end) => [
+      use(`e-${end}`, 'Edit', { file_path: join(repo, `${faces}.${end}`) }),
+      result(`e-${end}`)
+    ])
     await dead(DEAD, {
-      rows: [prompt(faces), say('a1', faces), use('t1', 'Bash', { command: faces })]
+      rows: [prompt(faces), ...edits, say('a1', faces), use('t1', 'Bash', { command: faces })]
     })
     const given = await recap()
     expect(given).toContain('\u{1F600}')
