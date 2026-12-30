@@ -746,8 +746,10 @@ describe('DiagramPane tools — Arrow', () => {
 
   const newEdges = (doc: CanvasDocument): CanvasDocument['edges'] =>
     doc.edges.filter((e) => e.id !== 'e-1')
-  const preview = (w: VueWrapper): boolean =>
-    w.find('[data-testid="diagram-arrow-preview"]').exists()
+  /** The arrow being drawn: a real one on the board, in the graph only during the drag. */
+  const draft = (w: VueWrapper): Element | null =>
+    w.element.querySelector('g.x6-edge[data-cell-id="harnu-draft-arrow"]')
+  const preview = (w: VueWrapper): boolean => draft(w) !== null
 
   /** Press on `from`'s node, move through the midpoint, release on `to`'s element. */
   function dragArrow(
@@ -846,21 +848,17 @@ describe('DiagramPane tools — Arrow', () => {
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
   })
 
-  it('the preview line is shown mid-drag, from the source centre, and gone after the release', async () => {
+  it('the arrow itself is drawn mid-drag, up to the pointer, and gone after the release', async () => {
     const w = await mountPaneReady(BOARD)
     await armArrow(w)
     down(nodeEl(w, 'n-a'), IN_A)
     move([200, 150])
     await settle()
-    const line = w.find('[data-testid="diagram-arrow-preview"] line')
-    expect(line.exists()).toBe(true)
-    // n-a is 40,40 132×52 → centre (106, 66); the pointer is at (200, 150).
-    // The body sits at the jsdom origin, so body coordinates are client ones.
-    expect(Number(line.attributes('x1'))).toBeCloseTo(106)
-    expect(Number(line.attributes('y1'))).toBeCloseTo(66)
-    expect(Number(line.attributes('x2'))).toBeCloseTo(200)
-    expect(Number(line.attributes('y2'))).toBeCloseTo(150)
-    // An overlay, never a cell: nothing entered the graph, so nothing is dirty.
+    const line = draft(w)?.querySelector('path[marker-end]')
+    // X6 ends the line under the head, a little short of the pointer.
+    const [x, y] = line!.getAttribute('d')!.split(' ').slice(-2).map(Number)
+    expect(Math.hypot(x - 200, y - 150)).toBeLessThan(3)
+    // A preview, not an edit: nothing is dirty.
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
 
     up([200, 150])

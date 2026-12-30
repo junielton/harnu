@@ -868,6 +868,36 @@ textarea,
   opacity: 0.3;
 }
 
+/* Editing arrows by hand (design.md §6). The elements are X6's, outside any Vue template.
+   A selected arrow shows its dots and no box; the box element stays, the selection is read
+   from it. */
+.x6-widget-selection-box-edge {
+  visibility: hidden;
+}
+[data-canvas-only-arrows] .x6-widget-selection-inner {
+  visibility: hidden;
+}
+/* A line is taken within 8px on each side, at any zoom. */
+[data-testid='diagram-canvas-host'] g.x6-edge > path[stroke='transparent'] {
+  stroke-width: 16px;
+  vector-effect: non-scaling-stroke;
+}
+[data-canvas-cursor='grab'],
+[data-canvas-cursor='grab'] * {
+  cursor: grab !important;
+}
+[data-canvas-cursor='grabbing'],
+[data-canvas-cursor='grabbing'] * {
+  cursor: grabbing !important;
+}
+[data-canvas-cursor='pointer'],
+[data-canvas-cursor='pointer'] * {
+  cursor: pointer !important;
+}
+.canvas-dot-halo {
+  transition: opacity 120ms var(--ease);
+}
+
 /* Canvas registered HTML component — `harnu/mockup-card` (design.md §6 →
    "Registered component nodes", T218 U7). A CLASS rather than Tailwind
    utilities for the same reason `.fleet-ring` above is: the element is built in

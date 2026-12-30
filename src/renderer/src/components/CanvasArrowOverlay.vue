@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import type { ArrowOverlayData } from '../composables/useCanvasArrows'
+
+// design.md §6, "Editing arrows by hand". Draws what it is given over the board, in screen
+// pixels, so nothing here grows with the zoom and nothing here is part of the board.
+const props = defineProps<{ data: ArrowOverlayData }>()
+
+/** The circle behind the dot under the pointer stays where it last was, so it can fade out. */
+const halo = ref({ x: 0, y: 0 })
+watch(
+  () => props.data.hot,
+  (hot) => {
+    if (hot) halo.value = { x: hot.x, y: hot.y }
+  },
+  { immediate: true }
+)
+
+const diamond = computed(() => {
+  const o = props.data.outline
+  if (!o) return ''
+  const midX = o.x + o.width / 2
+  const midY = o.y + o.height / 2
+  return `${midX},${o.y} ${o.x + o.width},${midY} ${midX},${o.y + o.height} ${o.x},${midY}`
+})
+
+/** The 8px band under, the 2px line over it. */
+const STROKES = [
+  { width: 8, opacity: 0.28 },
+  { width: 2, opacity: 1 }
+]
+</script>
+
+<template>
+  <svg class="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
+    <g v-if="data.outline" data-testid="canvas-aim-outline" :data-node="data.outline.node">
+      <g
+        v-for="stroke in STROKES"
+        :key="stroke.width"
+        class="fill-none stroke-accent"
+        :stroke-width="stroke.width"
+        :stroke-opacity="stroke.opacity"
+      >
+        <ellipse
+          v-if="data.outline.shape === 'ellipse'"
+          :cx="data.outline.x + data.outline.width / 2"
+          :cy="data.outline.y + data.outline.height / 2"
+          :rx="data.outline.width / 2"
+          :ry="data.outline.height / 2"
+        />
+        <polygon v-else-if="data.outline.shape === 'diamond'" :points="diamond" />
+        <rect
+          v-else
+          :x="data.outline.x"
+          :y="data.outline.y"
+          :width="data.outline.width"
+          :height="data.outline.height"
+          :rx="data.outline.radius"
+        />
+      </g>
+    </g>
+
+    <circle
+      v-if="data.dots.length"
+      data-testid="canvas-dot-halo"
+      class="canvas-dot-halo fill-accent"
+      :cx="halo.x"
+      :cy="halo.y"
+      r="10"
+      :style="{ opacity: data.hot ? 0.35 : 0 }"
+    />
+    <!-- 8px across with its 1.5px line. -->
+    <circle
+      v-for="dot in data.dots"
+      :key="`${dot.edge}:${dot.end}`"
+      data-testid="canvas-end-dot"
+      :data-edge="dot.edge"
+      :data-end="dot.end"
+      class="fill-bg stroke-accent"
+      :cx="dot.x"
+      :cy="dot.y"
+      r="3.25"
+      stroke-width="1.5"
+    />
+
+    <circle
+      v-if="data.aim"
+      data-testid="canvas-aim-dot"
+      class="fill-accent"
+      :cx="data.aim.x"
+      :cy="data.aim.y"
+      r="5"
+    />
+  </svg>
+</template>

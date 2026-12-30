@@ -71,8 +71,9 @@ const AT: Record<string, [number, number]> = {
   'n-a': [100, 60],
   'n-b': [380, 220],
   'n-m': [700, 100],
-  'e-1': [304, 142],
-  'e-2': [250, 150]
+  // On the drawn lines: a press is read by how near it lands to each one.
+  'e-1': [245, 145],
+  'e-2': [250, 282]
 }
 
 /** Two palettes, as two themes would resolve them. Every value is distinct. */

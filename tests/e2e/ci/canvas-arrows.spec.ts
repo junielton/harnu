@@ -144,7 +144,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
 
     for (const end of ['source', 'target'] as const) {
       await expect(dot('e-2', end)).toHaveCount(1)
-      expectNear(centre(await boxOf(dot('e-2', end))), await lineEnd('e-2', end), 1, `${end} dot`)
+      await expectDotOnEnd('e-2', end, end === 'source' ? 'n-a' : 'n-c')
     }
     expect(await selectedIds()).toEqual(['e-2'])
     const box = pane().locator('.x6-widget-selection-box[data-cell-id="e-2"]')
@@ -214,11 +214,7 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await setZoom(1.5)
       await clickLine('e-2')
       for (const end of ['source', 'target'] as const) {
-        await expect
-          .poll(async () =>
-            distance(centre(await boxOf(dot('e-2', end))), await lineEnd('e-2', end))
-          )
-          .toBeLessThanOrEqual(1)
+        await expectDotOnEnd('e-2', end, end === 'source' ? 'n-a' : 'n-c')
         expect((await boxOf(dot('e-2', end))).width).toBeLessThanOrEqual(8.5)
       }
     })
@@ -234,11 +230,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
       expect(await selectedIds()).toEqual(['e-1'])
     })
 
-    await test.step('a drag from there starts no selection band', async () => {
+    await test.step('a drag from there does nothing: no selection band, nothing picked', async () => {
       await page.keyboard.press('Escape')
       await drag({ x: on.x, y: on.y + 7 }, { x: on.x + 60, y: on.y + 60 })
       await expect(pane().locator('.x6-widget-selection-rubberband')).toHaveCount(0)
-      expect(await selectedIds()).toEqual(['e-1'])
+      expect(await selectedIds()).toEqual([])
       await expect(pane().getByTestId('diagram-dirty-dot')).toHaveCount(0)
     })
 
@@ -737,6 +733,33 @@ async function lineAt(id: string, ratio: number): Promise<Point> {
 
 const lineEnd = (id: string, end: End): Promise<Point> => lineAt(id, end === 'source' ? 0 : 1)
 
+/**
+ * The dot is centred on the end of the arrow: on the outline of its shape, where the head's tip
+ * is. The drawn line stops a little short of the tip, under the head.
+ */
+async function expectDotOnEnd(edge: string, end: End, node: string): Promise<void> {
+  await expect
+    .poll(
+      async () => toOutline(centre(await boxOf(dot(edge, end))), await nodeBox(node)),
+      `${end} dot on the outline`
+    )
+    .toBeLessThanOrEqual(1)
+  const at = centre(await boxOf(dot(edge, end)))
+  expectNear(
+    at,
+    await lineEnd(edge, end),
+    2.5 * (await viewScale()),
+    `${end} dot on the line's end`
+  )
+}
+
+/** Distance from `p` to the sides of the rectangle `b`, from inside or outside. */
+const toOutline = (p: Point, b: Box): number => {
+  const outside = outsideBy(p, b)
+  if (outside > 0) return outside
+  return Math.min(p.x - b.x, b.x + b.width - p.x, p.y - b.y, b.y + b.height - p.y)
+}
+
 /** A point of line `id` that is clear of every node and at least 14px from every other line. */
 async function pointOnLine(id: string): Promise<Point> {
   const others = BOARD.edges.map((e) => e.id).filter((e) => e !== id)
@@ -780,7 +803,9 @@ async function cursorAt(p: Point): Promise<string> {
 /** Where a shape's port shows: hover the shape, then read the dot. */
 async function portOf(id: string, side: string): Promise<Point> {
   const box = await nodeBox(id)
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  // The ports show when the pointer enters the shape, so it starts outside.
+  await page.mouse.move(box.x - 60, box.y - 60)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 })
   const port = pane().locator(`g.x6-node[data-cell-id="${id}"] circle[port="${side}"]`)
   await expect(port).toBeVisible()
   return centre(await boxOf(port))

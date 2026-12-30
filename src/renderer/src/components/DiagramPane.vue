@@ -9,12 +9,14 @@ import CanvasToolbar from './CanvasToolbar.vue'
 import CanvasExportMenu, { type CanvasExportChoice } from './CanvasExportMenu.vue'
 import { drawBoardPicture } from '../lib/canvas-picture'
 import CanvasPropertiesPanel from './CanvasPropertiesPanel.vue'
+import CanvasArrowOverlay from './CanvasArrowOverlay.vue'
 import { useHelpersStore, type AnyHelperPane } from '../stores/helpers'
 import { useThemeStore } from '../stores/theme'
 import { useUiStore } from '../stores/ui'
 import { useCanvasSelection } from '../composables/useCanvasSelection'
 import { useCanvasRename } from '../composables/useCanvasRename'
 import { useCanvasGestures } from '../composables/useCanvasGestures'
+import { useCanvasArrows } from '../composables/useCanvasArrows'
 import { useCanvasImages } from '../composables/useCanvasImages'
 import { useCanvasKeys } from '../composables/useCanvasKeys'
 import {
@@ -404,6 +406,7 @@ function setToolState(next: ToolState): void {
   toolState.value = next
   if (effectiveTool(next) !== before) {
     cancelGesture()
+    arrows.cancel()
     applyToolToGraph()
   }
 }
@@ -516,9 +519,25 @@ const {
   cancelGesture,
   cancelErase,
   bodyCursor,
-  drawPreviewStyle,
-  arrowPreviewLine
+  drawPreviewStyle
 } = gestures
+
+// Before the pane's own unmount hook, like the gestures: it puts a preview back on the graph.
+const arrows = useCanvasArrows({
+  graph,
+  bodyEl,
+  hostEl,
+  palette: () => palette,
+  activeTool,
+  selection,
+  toolDone
+})
+const { overlay: arrowOverlay, cursor: arrowCursor } = arrows
+
+function onBodyPress(ev: MouseEvent): void {
+  onBodyMouseDownCapture(ev)
+  arrows.onPress(ev)
+}
 
 const { onPaste, onDragOver, onDrop } = useCanvasImages({
   graph,
@@ -543,8 +562,19 @@ useCanvasKeys({
   undo: onUndo,
   redo: onRedo,
   duplicate: duplicateSelection,
-  remove: deleteSelection,
-  gestures
+  remove: () => {
+    // Removed mid-drag, the arrow would come back by undo as its preview.
+    arrows.cancel()
+    deleteSelection()
+  },
+  gestures: {
+    inFlight: () => gestures.inFlight() || arrows.inFlight(),
+    cancelGesture: () => {
+      cancelGesture()
+      arrows.cancel()
+    },
+    holdSpace: gestures.holdSpace
+  }
 })
 
 // ── Properties panel (T536 U3, design.md §6 "Properties panel") ───────────
@@ -715,10 +745,12 @@ function onPanelToggle(): void {
 
 // ── Undo, redo, zoom ──────────────────────────────────────────────────────
 function onUndo(): void {
+  arrows.cancel()
   graph.value?.undo()
   refreshHistoryFlags()
 }
 function onRedo(): void {
+  arrows.cancel()
   graph.value?.redo()
   refreshHistoryFlags()
 }
@@ -791,6 +823,8 @@ function currentDraft(
   nowIso?: string,
   stack: CanvasStackMode = 'save'
 ): CanvasDocumentDraft {
+  // An arrow being dragged is a preview, not the document.
+  arrows.cancel()
   const g = graph.value
   const cells = g ? ((g.toJSON() as { cells?: unknown[] }).cells ?? []) : []
   return buildCanvasDocumentFromCells(cells, base, nowIso ?? base.meta.updatedAt ?? '', stack)
@@ -1324,7 +1358,12 @@ useFocusRegion(props.pane.id, rootEl, {
       tabindex="0"
       class="no-default-ring relative min-h-0 flex-1 overflow-hidden outline-none"
       :style="{ cursor: bodyCursor }"
-      @mousedown.capture="onBodyMouseDownCapture"
+      :data-canvas-cursor="arrowCursor"
+      @mousedown.capture="onBodyPress"
+      @mousemove="arrows.onHover"
+      @mouseleave="arrows.onLeave"
+      @click.capture="arrows.onClickCapture"
+      @dblclick.capture="arrows.onDoubleClickCapture"
       @pointerdown="focusBody"
       @paste="onPaste"
       @dragover="onDragOver"
@@ -1376,23 +1415,8 @@ useFocusRegion(props.pane.id, rootEl, {
         :style="drawPreviewStyle"
       ></div>
 
-      <!-- The in-flight Arrow: a dashed line from the source's centre to the
-           pointer. An overlay, not a cell, so it never reaches the undo history. -->
-      <svg
-        v-if="arrowPreviewLine"
-        data-testid="diagram-arrow-preview"
-        class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-      >
-        <line
-          :x1="arrowPreviewLine.x1"
-          :y1="arrowPreviewLine.y1"
-          :x2="arrowPreviewLine.x2"
-          :y2="arrowPreviewLine.y2"
-          class="stroke-accent-line"
-          stroke-width="1.5"
-          stroke-dasharray="4 3"
-        />
-      </svg>
+      <!-- The dots of the selected arrow and what a dragged end is aimed at. -->
+      <CanvasArrowOverlay :data="arrowOverlay" />
 
       <!-- Inline rename. Positioned over the node itself rather than in a
            dialog: renaming a box is a one-word edit, and moving the operator's
