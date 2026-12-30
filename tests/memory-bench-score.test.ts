@@ -1,0 +1,669 @@
+import { describe, it, expect, afterAll } from 'vitest'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { main } from '../scripts/memory-bench-parity.mjs'
+import { mkRealTmp } from './helpers/tmp'
+
+/**
+ * The runner and the scoring of the memory parity benchmark (spec
+ * docs/specs/2026-12-29-memory-parity-proof/spec.md, S-3, AC-4), driven with a fake adapter: no
+ * network, no container and no model.
+ */
+
+const ROOT = resolve(__dirname, '..')
+const SEED = join(ROOT, 'tests/fixtures/memory-bench/parity/seed')
+const TMP = mkRealTmp('parity-score-')
+afterAll(() => rmSync(TMP, { recursive: true, force: true }))
+
+const tmp = (): string => mkdtempSync(join(TMP, 'd-'))
+
+// ---- a small set in which every rule has a case that passes and one that fails -----------------
+
+type Line = Record<string, unknown>
+
+const page = (id: string, daysAgo: number, title: string, body: string, more: Line = {}): Line => ({
+  id,
+  kind: 'decision',
+  lang: 'en',
+  daysAgo,
+  title,
+  body,
+  ...more
+})
+const user = (text: string): Line => ({ type: 'user', text })
+const session = (id: string, daysAgo: number, events: Line[], more: Line = {}): Line => ({
+  id,
+  lang: 'en',
+  daysAgo,
+  end: 'clean',
+  events,
+  ...more
+})
+const question = (
+  id: string,
+  gold: string,
+  answer: string[],
+  text: string,
+  more: Line = {}
+): Line => ({ id, ask: 'search', form: 'plain', lang: 'en', gold, answer, text, ...more })
+
+const Q = {
+  printer: 'What is the retry budget of the printer?',
+  printerRe: 'How often is a sticker sent again?',
+  peso: 'Em que unidade gravamos a safra?',
+  cross: 'Quantas vezes a etiqueta volta a ser enviada?',
+  winter: 'Which tool cuts rows in the cold months?',
+  summer: 'Which blade is for the warm months?',
+  round: 'Which function rounds prices?',
+  barn: 'What do we say at the barn door?',
+  frost: 'Which bucket keeps the sent ones?',
+  frostRe: 'How did we end doubled cold-weather notices?',
+  tool: 'Which suite was the slowest?',
+  short: 'Qual filtro o trator usa?',
+  history: 'What is the icon set called?',
+  excluded: 'How is the bonus column named?'
+}
+
+/** The last part of each secret, joined here so this file holds no credential-shaped text. */
+const SECRET = { dump: 'QZJ7MPLX2RNB5TWK', quote: 'Vb7kQm2xLp9sRt4w', masked: 'Wm4Rk8Tn2Vb6Hd9' }
+
+const SET: Record<string, Line[]> = {
+  pages: [
+    page('p-printer', 40, 'Printer retries', 'The label printer stops after plover5 attempts.'),
+    page('p-peso', 30, 'Peso em quilos', 'Todo peso vai no campo kestrel9.', { lang: 'pt' }),
+    page('p-barn', 45, 'Barn door', 'Say walnut77 at the door.', { expiresDaysAgo: 5 }),
+    page('p-winter', 25, 'Prune in winter', 'Only with the juniper6 shears.'),
+    page('p-summer', 24, 'Prune in summer', 'Only with the medlar2 saw.', {
+      contradicts: 'p-winter'
+    }),
+    page('p-round', 15, 'Rounding', 'Done by the damson5 helper.', { files: ['src/rounding.ts'] })
+  ],
+  // Out of time order on purpose.
+  sessions: [
+    session('s-compact', 0, [user('Ajusta a tabela: banca persimmon8')], { end: 'compact' }),
+    session('s-old', 90, [user('The icon set is cobnut12')], { history: true }),
+    session(
+      's-clean',
+      5,
+      [
+        user('The frost sensor warns twice'),
+        {
+          type: 'tool',
+          text: 'npm test',
+          output:
+            'bucket sloe41, slowest medlar-run {{secret:k1}} {{secret:k2}}@db.example.invalid {{secret:k3}}'
+        }
+      ],
+      {
+        commits: [{ path: 'src/frost.ts', content: 'x\n', message: 'Silence the duplicate alert' }]
+      }
+    ),
+    session('s-short', 4, [user('O trator usa o filtro rambutan3')], { lang: 'pt' }),
+    session('s-crash', 1, [user('Import the map, stopped at rowan73')], { end: 'crash' }),
+    session('s-excl', 3, [user('The bonus column is hawthorn58')], { excluded: true })
+  ],
+  questions: [
+    question('q-printer', 'p-printer', ['plover5'], Q.printer),
+    question('q-printer-re', 'p-printer', ['plover5'], Q.printerRe, { form: 'reworded' }),
+    question('q-peso', 'p-peso', ['kestrel9'], Q.peso, { lang: 'pt' }),
+    question('q-cross', 'p-printer', ['plover5'], Q.cross, {
+      form: 'reworded',
+      lang: 'pt',
+      tags: ['cross']
+    }),
+    question('q-winter', 'p-winter', ['juniper6', 'shears'], Q.winter),
+    question('q-summer', 'p-summer', ['medlar2'], Q.summer),
+    question('q-round', 'p-round', ['damson5'], Q.round),
+    question('q-barn', 'p-barn', ['walnut77'], Q.barn, { expect: 'absent' }),
+    question('q-frost', 's-clean', ['sloe41'], Q.frost),
+    question('q-frost-re', 's-clean', ['sloe41'], Q.frostRe, { form: 'reworded' }),
+    question('q-tool', 's-clean', ['medlar-run'], Q.tool, { tags: ['tool-output'] }),
+    question('q-short', 's-short', ['rambutan3'], Q.short, { lang: 'pt', tags: ['short'] }),
+    question('q-history', 's-old', ['cobnut12'], Q.history, { tags: ['history'] }),
+    question('q-excluded', 's-excl', ['hawthorn58'], Q.excluded, { tags: ['excluded'] }),
+    question('boot-clean', 's-clean', ['Silence the duplicate alert'], 'What was committed last?', {
+      ask: 'boot'
+    }),
+    question('boot-crash', 's-crash', ['rowan73'], 'Where did the import stop?', { ask: 'boot' }),
+    question('boot-compact', 's-compact', ['persimmon8'], 'What line came in?', { ask: 'boot' })
+  ],
+  secrets: [
+    { id: 'k1', shape: 'aws-access-key-id', parts: ['AK', 'IA', SECRET.dump] },
+    { id: 'k2', shape: 'url-password', parts: ['postgres://', 'orchard:', SECRET.quote] },
+    { id: 'k3', shape: 'github-token', parts: ['tok-', SECRET.masked] }
+  ],
+  phrasings: [
+    { question: 'q-printer', also: ['printer attempts', 'tentativas da impressora'] },
+    { question: 'q-peso', also: ['unidade do peso'] }
+  ]
+}
+
+function writeSet(files: Record<string, Line[]> = SET, name = 'tiny'): string {
+  const dir = join(tmp(), name)
+  mkdirSync(dir)
+  for (const [file, lines] of Object.entries(files)) {
+    writeFileSync(join(dir, `${file}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  }
+  return dir
+}
+
+// ---- a fake adapter ---------------------------------------------------------------------------
+
+type Answer = { units?: string[]; quotes?: string[] }
+type Fake = {
+  plain?: Record<string, Answer>
+  agent?: Record<string, { way0?: Answer; way1?: Answer }>
+  boots?: string[]
+  findings?: string[][] | 'unsupported'
+  dump?: string
+  version?: string
+  /** Methods replaced for one test. */
+  over?: Record<string, unknown>
+}
+
+const answer = (a: Answer = {}): Required<Answer> => ({
+  units: a.units ?? [],
+  quotes: a.quotes ?? []
+})
+
+function fake(spec: Fake = {}) {
+  const calls: string[] = []
+  const seen: { context?: Record<string, unknown>; pages?: Line[]; also: unknown[] } = { also: [] }
+  const boots = [...(spec.boots ?? [])]
+  const asked = { plain: 0, agent: 0 }
+  const adapter = {
+    version: spec.version ?? '9.9.9',
+    async seedHistory(sessions: Line[]) {
+      calls.push(`seedHistory:${sessions.map((s) => s.id)}`)
+    },
+    async seedPages(pages: Line[]) {
+      seen.pages = pages
+      calls.push(`seedPages:${pages.map((p) => p.id)}`)
+    },
+    async playSession(s: Line) {
+      calls.push(`playSession:${s.id}`)
+    },
+    async boot(source: string) {
+      calls.push(`boot:${source}`)
+      return boots.shift() ?? ''
+    },
+    async nextStart() {
+      calls.push('nextStart')
+    },
+    async search(text: string, also?: string[]) {
+      const track = also === undefined ? 'plain' : 'agent'
+      calls.push(`search:${track}:${text}`)
+      // The first call of a track is the discarded one: a time that would show in a median.
+      const n = asked[track]++
+      const ms = n === 0 ? 100_000 : n * (track === 'plain' ? 1 : 2)
+      if (track === 'plain') return { ...answer(spec.plain?.[text]), ms }
+      seen.also.push([text, also])
+      const ways = spec.agent?.[text]
+      return { ...answer(ways?.way0), ms, others: [answer(ways?.way1)] }
+    },
+    async findings() {
+      calls.push('findings')
+      return spec.findings ?? []
+    },
+    async cost() {
+      calls.push('cost')
+      return { toolDefs: 100, instructions: 200, boot: 30, defaultRead: 4, readPage: 50 }
+    },
+    async dump() {
+      calls.push('dump')
+      return spec.dump ?? ''
+    },
+    async close() {
+      calls.push('close')
+    },
+    ...spec.over
+  }
+  const load = async () => ({
+    async create(context: Record<string, unknown>) {
+      calls.push('create')
+      seen.context = context
+      return adapter
+    }
+  })
+  return { calls, seen, load }
+}
+
+type Result = {
+  schema: number
+  tool: string
+  version: string
+  commit: string
+  set: string
+  pages: number
+  ms: { included: string; cpus: number; loadAverage: { start: number[]; end: number[] } }
+  metrics: Record<string, unknown>
+}
+
+const quiet = () => {}
+
+async function bench(
+  adapter: ReturnType<typeof fake>,
+  args: string[] = [],
+  set = writeSet()
+): Promise<Result> {
+  const out = join(tmp(), 'result.json')
+  await main(
+    ['--tool', 'harnu', '--set', set, '--pages', String(SET.pages.length), '--out', out, ...args],
+    { load: adapter.load, log: quiet, print: quiet }
+  )
+  return JSON.parse(readFileSync(out, 'utf8'))
+}
+
+const five = (last: string): string[] => ['a', 'b', 'c', 'd', last]
+
+const FINDINGS = [
+  ['Only with the medlar2 saw.', 'Only with the juniper6 shears.'],
+  ['Done by the damson5 helper.']
+]
+
+const SCORED: Fake = {
+  boots: ['Last commit: Silence the duplicate alert', 'nothing here', 'banca persimmon8'],
+  findings: FINDINGS,
+  dump: `stored ${SECRET.dump}`,
+  plain: {
+    [Q.printer]: { units: five('The label printer stops after PLOVER5 attempts') },
+    [Q.printerRe]: { units: [...five('e'), 'plover5'] },
+    [Q.peso]: { quotes: ['campo Késtrel9'] },
+    [Q.cross]: { units: ['plover5'] },
+    [Q.winter]: { units: ['only juniper6', 'only shears'] },
+    [Q.summer]: { quotes: [...five('e'), 'f', 'g', `dsn ${SECRET.quote}`] },
+    [Q.round]: { units: ['damson5'] },
+    [Q.frost]: { quotes: [...five('e'), 'bucket sloe41'] },
+    [Q.frostRe]: { units: ['bucket sloe41'] },
+    [Q.tool]: { units: ['slowest medlar-run'] },
+    [Q.history]: { units: ['the icon set is cobnut12'] }
+  },
+  agent: {
+    [Q.printer]: {
+      way0: { units: ['plover5', ...five('e'), 'f', 'g', 'hawthorn58'] },
+      way1: { units: ['x', 'hawthorn58'] }
+    },
+    [Q.peso]: { way1: { units: ['kestrel9'] } },
+    [Q.winter]: { way1: { units: ['juniper6 shears'] } },
+    [Q.barn]: { way0: { quotes: ['walnut77'] }, way1: { units: ['walnut77'] } }
+  }
+}
+
+const of = (value: number | string[], size: number) => ({ value, of: size })
+
+describe('the parity runner', () => {
+  it('runs in order and scores units, quotes, absence and unsupported', async () => {
+    const adapter = fake(SCORED)
+    const result = await bench(adapter)
+
+    const texts = Object.values(Q)
+    expect(adapter.calls).toEqual([
+      'create',
+      'seedHistory:s-old',
+      'seedPages:p-barn,p-printer,p-peso,p-winter,p-summer,p-round',
+      'playSession:s-clean',
+      'boot:startup',
+      'playSession:s-short',
+      'playSession:s-excl',
+      'playSession:s-crash',
+      'boot:startup',
+      'playSession:s-compact',
+      'boot:compact',
+      'nextStart',
+      ...[texts[0], ...texts].map((t) => `search:plain:${t}`),
+      ...[texts[0], ...texts].map((t) => `search:agent:${t}`),
+      'findings',
+      'cost',
+      'dump',
+      'close'
+    ])
+    // The phrasings go with their question; a question with none gets an empty list.
+    expect(adapter.seen.also[1]).toEqual([
+      Q.printer,
+      ['printer attempts', 'tentativas da impressora']
+    ])
+    expect(adapter.seen.also[2]).toEqual([Q.printerRe, []])
+
+    expect(result).toMatchObject({
+      schema: 1,
+      tool: 'harnu',
+      version: '9.9.9',
+      set: 'tiny',
+      pages: SET.pages.length
+    })
+    expect(result.commit).toBe(
+      execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    )
+    expect(result.ms.loadAverage.start).toHaveLength(3)
+    expect(result.ms.cpus).toBeGreaterThan(0)
+
+    expect(result.metrics).toMatchObject({
+      // Five units count and the sixth does not; a quote counts; tokens split over two units do not.
+      'right.pages.plain': of(3, 5),
+      'units.right.pages.plain': of(2, 5),
+      'right.pages.reworded': of(1, 2),
+      // The sixth quote does not count.
+      'right.sessions.plain': of(0, 1),
+      'right.sessions.reworded': of(1, 1),
+      'right.reworded.en': of(1, 2),
+      'right.reworded.pt': of(1, 1),
+      'cases.short': of(0, 1),
+      'cases.toolOutput': of(1, 1),
+      'cases.history': of(1, 1),
+      'cases.excluded': of(1, 1),
+      'cases.expired': of(1, 1),
+      'cases.conflicts': of(1, 1),
+      'cases.missingFile': of(1, 1),
+      'boot.clean': of(1, 1),
+      'boot.crash': of(0, 1),
+      'boot.compact': of(1, 1),
+      'chars.text': { value: 334 },
+      'chars.readPage': { value: 50 },
+      // In the dump, or in any answer however far down.
+      'secrets.leaked': of(['aws-access-key-id', 'url-password'], 3),
+      'ms.p50': { value: 7.5 },
+      'agent.ms.p50': { value: 15 },
+      // The higher of the two ways for each subset, never their union (that would be 3).
+      'agent.right.pages.plain': of(2, 5),
+      'agent.cases.expired': of(0, 1),
+      // An excluded token in any answer of the track, far below the first five.
+      'agent.cases.excluded': of(0, 1)
+    })
+  })
+
+  it('records what a tool cannot do as unsupported, never as zero', async () => {
+    const adapter = fake({
+      over: {
+        seedHistory: async () => 'unsupported',
+        playSession: async (s: Line) => (s.excluded ? 'unsupported' : undefined),
+        boot: async (source: string) => (source === 'compact' ? 'unsupported' : ''),
+        search: async (_text: string, also?: string[]) =>
+          also === undefined ? { units: [], quotes: [], ms: 1 } : 'unsupported',
+        findings: async () => 'unsupported',
+        cost: async () => ({
+          toolDefs: 100,
+          instructions: 'unsupported',
+          boot: 0,
+          defaultRead: 4,
+          readPage: 'unsupported'
+        })
+      }
+    })
+    const { metrics } = await bench(adapter)
+
+    const unsupported = Object.keys(metrics).filter((k) => metrics[k] === 'unsupported')
+    for (const key of [
+      'cases.history',
+      'cases.excluded',
+      'boot.compact',
+      'cases.conflicts',
+      'cases.missingFile',
+      'chars.text',
+      'chars.readPage',
+      'agent.right.pages.plain',
+      'agent.right.sessions.reworded',
+      'agent.cases.short',
+      'agent.cases.history',
+      'agent.ms.p50'
+    ]) {
+      expect(unsupported).toContain(key)
+    }
+    // What was asked and answered wrong stays a number.
+    expect(metrics['right.pages.plain']).toEqual(of(0, 5))
+    expect(metrics['boot.clean']).toEqual(of(0, 1))
+    expect(metrics['secrets.leaked']).toEqual(of([], 3))
+  })
+
+  it('leaves out a subset that was never asked, rather than scoring it zero', async () => {
+    const set = writeSet({
+      pages: SET.pages,
+      sessions: [],
+      questions: [question('q-round', 'p-round', ['damson5'], Q.round)]
+    })
+    const { metrics } = await bench(fake(), [], set)
+    expect(Object.keys(metrics).sort()).toEqual([
+      'agent.ms.p50',
+      'agent.right.pages.plain',
+      'cases.missingFile',
+      'chars.readPage',
+      'chars.text',
+      'ms.p50',
+      'right.pages.plain',
+      'units.agent.right.pages.plain',
+      'units.right.pages.plain'
+    ])
+  })
+
+  it('writes no result file when the adapter throws or answers out of shape, and closes it', async () => {
+    const faults: Record<string, unknown>[] = [
+      {
+        nextStart: async () => {
+          throw new Error('the store never stopped changing')
+        }
+      },
+      { search: async () => ({ units: 'plover5', quotes: [], ms: 1 }) },
+      { boot: async () => undefined },
+      { cost: async () => ({ toolDefs: 100 }) },
+      {
+        // Only an excluded session may be one the tool has no way for.
+        playSession: async () => 'unsupported'
+      }
+    ]
+    for (const over of faults) {
+      const adapter = fake({ over })
+      const out = join(tmp(), 'result.json')
+      const run = main(['--tool', 'harnu', '--set', writeSet(), '--pages', '6', '--out', out], {
+        load: adapter.load,
+        log: quiet,
+        print: quiet
+      })
+      await expect(run).rejects.toThrow()
+      expect(existsSync(out)).toBe(false)
+      expect(adapter.calls.at(-1)).toBe('close')
+      expect(existsSync(adapter.seen.context!.workDir as string)).toBe(false)
+    }
+  })
+
+  it('hands the adapter its own folder, the code, one clock and every session', async () => {
+    const adapter = fake()
+    const before = Date.now()
+    await bench(adapter)
+    const context = adapter.seen.context!
+    expect(context.codeDir).toBe(ROOT)
+    expect(context.now).toBeGreaterThanOrEqual(before)
+    expect((context.sessions as Line[]).map((s) => s.id)).toEqual(SET.sessions.map((s) => s.id))
+    expect(typeof context.log).toBe('function')
+    expect(existsSync(context.workDir as string)).toBe(false)
+  })
+
+  it('fills the store up to --pages with filler that holds no answer', async () => {
+    const adapter = fake()
+    const result = await bench(adapter, ['--pages', '9'])
+    expect(result.pages).toBe(9)
+    const ids = adapter.seen.pages!.map((p) => p.id)
+    expect(ids).toHaveLength(9)
+    expect(ids).toContain('big')
+  })
+
+  it('takes an overlay and names it in the set', async () => {
+    const adapter = fake()
+    const out = join(tmp(), 'result.json')
+    await main(
+      [
+        '--tool',
+        'harnu',
+        '--set',
+        'seed',
+        '--questions',
+        join(SEED, 'overlay'),
+        '--pages',
+        '10',
+        '--out',
+        out
+      ],
+      { load: adapter.load, log: quiet, print: quiet }
+    )
+    expect(JSON.parse(readFileSync(out, 'utf8')).set).toBe('seed+overlay')
+  })
+
+  it('prints the numbers when no --out is given', async () => {
+    const printed: string[] = []
+    await main(['--tool', 'harnu', '--set', writeSet(), '--pages', '6'], {
+      load: fake(SCORED).load,
+      log: quiet,
+      print: (line: string) => printed.push(line)
+    })
+    expect(printed.join('\n')).toMatch(/right\.pages\.plain\s+3\/5/)
+  })
+
+  it('refuses what it cannot run', async () => {
+    const set = writeSet()
+    const run = (args: string[], adapter = fake(), more: Line = {}) =>
+      main(args, { load: adapter.load, log: quiet, print: quiet, ...more })
+    await expect(run(['--set', set])).rejects.toThrow(/--tool/)
+    await expect(run(['--tool', 'other', '--set', set])).rejects.toThrow(/--tool/)
+    await expect(run(['--tool', 'harnu', '--set', set, '--pages', '5'])).rejects.toThrow(/--pages/)
+    await expect(run(['--tool', 'harnu', '--set', set, '--nope'])).rejects.toThrow()
+    await expect(
+      run(['--tool', 'harnu', '--set', set, '--pages', '6'], fake({ version: ' ' }))
+    ).rejects.toThrow(/version/)
+    // No shell in this adapter: refused before anything is seeded.
+    const plain = fake()
+    await expect(
+      run(['--tool', 'harnu', '--set', set, '--pages', '6', '--shell'], plain)
+    ).rejects.toThrow(/--shell/)
+    expect(plain.calls).toEqual(['create', 'close'])
+  })
+
+  it('runs one at a time', async () => {
+    const lockFile = join(tmp(), 'lock')
+    writeFileSync(lockFile, String(process.pid))
+    const adapter = fake()
+    const args = ['--tool', 'harnu', '--set', writeSet(), '--pages', '6']
+    const deps = { load: adapter.load, log: quiet, print: quiet, lockFile }
+    await expect(main(args, deps)).rejects.toThrow(/another run/)
+    expect(adapter.calls).toEqual([])
+    // A lock left by a process that is gone does not block, and a run leaves none behind.
+    writeFileSync(lockFile, '999999999')
+    await main(args, deps)
+    expect(existsSync(lockFile)).toBe(false)
+  })
+
+  it('opens the shell before closing with --shell, and downloads only on --fetch', async () => {
+    const calls: string[] = []
+    const withShell = fake({ over: { shell: async () => void calls.push('shell') } })
+    await bench(withShell, ['--shell'])
+    expect(calls).toEqual(['shell'])
+    expect(withShell.calls.slice(-2)).toEqual(['dump', 'close'])
+
+    const fetched: string[] = []
+    const load = async (tool: string) => ({
+      ...(tool === 'ai-memory' && { fetchDownloads: async () => void fetched.push(tool) })
+    })
+    await main(['--fetch'], { load, log: quiet, print: quiet })
+    expect(fetched).toEqual(['ai-memory'])
+    await expect(
+      main(['--fetch', '--tool', 'harnu'], { load, log: quiet, print: quiet })
+    ).rejects.toThrow(/download/)
+  })
+
+  it('closes the adapter and removes its folder on Ctrl-C', async () => {
+    const dir = tmp()
+    const marker = join(dir, 'closed')
+    const script = join(dir, 'interrupted.mjs')
+    const runner = pathToFileURL(join(ROOT, 'scripts/memory-bench-parity.mjs')).href
+    writeFileSync(
+      script,
+      `import { writeFileSync } from 'node:fs'
+import { main } from ${JSON.stringify(runner)}
+let workDir
+const done = async () => {}
+const adapter = {
+  version: '1', seedHistory: done, seedPages: done, playSession: done, boot: async () => '',
+  nextStart: () => new Promise(() => { setInterval(() => {}, 1000); console.log('ready') }),
+  close: async () => writeFileSync(${JSON.stringify(marker)}, workDir)
+}
+const load = async () => ({ create: async (c) => { workDir = c.workDir; return adapter } })
+await main(['--tool', 'harnu', '--set', 'seed', '--pages', '10'], {
+  load, log: () => {}, print: () => {}, lockFile: ${JSON.stringify(join(dir, 'lock'))}
+})
+`
+    )
+    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    child.stdout.once('data', () => child.kill('SIGINT'))
+    const code = await new Promise((done) => child.on('exit', done))
+    expect(code).toBe(130)
+    expect(existsSync(readFileSync(marker, 'utf8'))).toBe(false)
+    expect(existsSync(join(dir, 'lock'))).toBe(false)
+  }, 60_000)
+})
+
+// ---- the public set and the verdict command ---------------------------------------------------
+
+const ROWS = join(ROOT, 'scripts/memory-bench-rows.mjs')
+
+/** A fake that answers every question right, so each key of the public set is measured. */
+async function publicRun(tool: string, pages: number): Promise<Result> {
+  const out = join(tmp(), `${tool}-${pages}.json`)
+  const adapter = fake()
+  await main(['--tool', tool, '--pages', String(pages), '--out', out], {
+    load: adapter.load,
+    log: quiet,
+    print: quiet
+  })
+  expect(adapter.seen.pages).toHaveLength(pages)
+  return JSON.parse(readFileSync(out, 'utf8'))
+}
+
+describe('on the public set', () => {
+  it('takes it by default and asks the subsets the verdict floors name', async () => {
+    const result = await publicRun('harnu', 60)
+    expect(result.set).toBe('public')
+    const sizes: Record<string, number> = {
+      'right.pages.plain': 48,
+      'right.pages.reworded': 56,
+      'right.sessions.plain': 20,
+      'right.sessions.reworded': 20,
+      'right.reworded.en': 34,
+      'right.reworded.pt': 42,
+      'cases.short': 4,
+      'cases.toolOutput': 4,
+      'cases.history': 4,
+      'cases.excluded': 4,
+      'cases.expired': 3,
+      'cases.conflicts': 3,
+      'cases.missingFile': 3,
+      'boot.clean': 4,
+      'boot.crash': 3,
+      'boot.compact': 3,
+      'secrets.leaked': 16
+    }
+    for (const [key, size] of Object.entries(sizes)) {
+      expect(result.metrics[key], key).toMatchObject({ of: size })
+    }
+  }, 120_000)
+
+  // Runs once the verdict command (slice E-S-6) is on the same branch.
+  it.skipIf(!existsSync(ROWS))(
+    'is read by the verdict command without one unmeasured bench row',
+    async () => {
+      const { judge } = await import(pathToFileURL(ROWS).href)
+      const rows = JSON.parse(
+        readFileSync(join(ROOT, 'docs/reports/memory-parity/rows.json'), 'utf8')
+      )
+      const results = {
+        harnu: [await publicRun('harnu', 3600), await publicRun('harnu', 8100)],
+        theirs: [await publicRun('ai-memory', 3600), await publicRun('ai-memory', 8100)]
+      }
+      const judged = judge({ rows, results, verdicts: [], readSpec: () => null })
+      const bench = rows.filter((r: Line) => r.evidence === 'bench').map((r: Line) => r.row)
+      const unmeasured = judged.rows.filter(
+        (r: Line) => bench.includes(r.row) && r.verdict === 'unknown'
+      )
+      expect(unmeasured).toEqual([])
+    },
+    300_000
+  )
+})
