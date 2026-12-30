@@ -22,6 +22,20 @@ const ROUNDS = 7
 /** No more rounds after this long, so that quadratic work fails and does not hang. */
 const BUDGET_MS = 10_000
 
+/** What {@link expectLinear} reads besides the text. */
+interface Reach {
+  /** The small texts, each set against one four times as long. */
+  sizes?: readonly number[]
+  /** Only to catch a hang: the large text takes less than this on any machine. */
+  ceilingMs?: number
+}
+
+/**
+ * For work that has to hold on 5 MiB: the small sizes first, so that quadratic work fails before
+ * it gets there, then 5 MiB against a quarter of it. Linear work measured 3.6 to 4.3 on the last.
+ */
+export const UP_TO_5_MB: Reach = { sizes: [...SIZES, (5 << 20) / STEP], ceilingMs: 10_000 }
+
 function time(run: (text: string) => unknown, text: string): number {
   const started = performance.now()
   run(text)
@@ -32,9 +46,10 @@ function time(run: (text: string) => unknown, text: string): number {
 export function expectLinear(
   run: (text: string) => unknown,
   make: (size: number) => string,
-  label: string
+  label: string,
+  { sizes = SIZES, ceilingMs = Infinity }: Reach = {}
 ): void {
-  for (const size of SIZES) {
+  for (const size of sizes) {
     const small = make(size)
     const large = make(STEP * size)
     let fast = Infinity
@@ -49,5 +64,6 @@ export function expectLinear(
     }
     const measured = `${fast.toFixed(1)} ms, then ${slow.toFixed(1)} ms`
     expect(ratio(), `${label} at ${size}: ${measured}`).toBeLessThan(LIMIT)
+    expect(slow, `${label} at ${size}: ${measured}`).toBeLessThan(ceilingMs)
   }
 }
