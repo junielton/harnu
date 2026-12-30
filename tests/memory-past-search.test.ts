@@ -841,9 +841,10 @@ describe('what may not be seen', () => {
     const alone = commandsOf(await search('walrus yard frost'))
     expect(alone).toEqual(['echo one', 'echo five', 'echo four'])
 
-    // In a session of the side folder, and run there by one of this folder.
-    await session(unseen(side).slice(0, 400), side)
-    await session(unseen(side).slice(400))
+    // Half of the matching ones in a session of the side folder; the rest, and what matches
+    // nothing, run there by a session of this folder.
+    await session(unseen(side).slice(0, 80), side)
+    await session(unseen(side).slice(80))
     await index.refresh(repo)
     if (off) await setSessionDigests(side, false)
     const denied = off ? undefined : (dir: string): boolean => dir === side
