@@ -260,9 +260,11 @@ const alive = (pid) => {
   }
 }
 
-/** One place per account, whatever `TMPDIR` is, so two runs cannot pass each other. */
-export function lockPath() {
-  const dir = process.platform === 'win32' ? tmpdir() : '/tmp'
+/**
+ * One place per account, whatever `TMPDIR` is, so two runs cannot pass each other. A test hands in
+ * a `dir` of its own, so that it neither stops a real run nor is stopped by one.
+ */
+export function lockPath(dir = process.platform === 'win32' ? tmpdir() : '/tmp') {
   return path.join(dir, `harnu-memory-parity-${process.getuid?.() ?? 0}.lock`)
 }
 
@@ -387,15 +389,15 @@ const stoppable = (adapter, stopped) =>
   })
 
 /**
- * The command. `deps` is how a test drives it: `load(tool)` gives an adapter module, `lockFile`
- * holds the one-run lock.
+ * The command. `deps` is how a test drives it: `load(tool)` gives an adapter module, and the
+ * one-run lock is in the folder `lockDir`, or is the file `lockFile`.
  */
 export async function main(argv, deps = {}) {
   const {
     load = loadAdapter,
     log = (message) => console.error(message),
     print = (line) => console.log(line),
-    lockFile = lockPath()
+    lockFile = lockPath(deps.lockDir)
   } = deps
   const options = parse(argv)
   if (options.help) return print(USAGE)
