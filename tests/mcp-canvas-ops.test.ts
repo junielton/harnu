@@ -382,8 +382,10 @@ describe('U5-1 — each of the seven ops applies correctly and in order (§8.2)'
     const both = moveEnd({ source: 'c', target: 'a' })
     expect(both.ok && both.doc.edges).toEqual([{ ...before, source: 'c', target: 'a' }])
     // The description is how a session learns that the two fields exist.
-    const draw = MCP_TOOLS.find((t) => t.name === 'draw_canvas')!
-    expect(JSON.stringify(draw)).toContain('update_edge{id, any of source,target,label,style}')
+    const draw = MCP_TOOLS.find((t) => t.op === 'draw_canvas')!
+    const ops = (draw.inputSchema as unknown as { shape: { ops: { description?: string } } }).shape
+      .ops
+    expect(ops.description).toContain('update_edge{id, any of source,target,label,style}')
   })
 
   it('update_edge takes the key of a node added earlier in the call', () => {
