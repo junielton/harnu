@@ -3,6 +3,7 @@ import { accessSync, constants as fsConstants, statSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { spawnEnvOnce } from './appimage-env'
+import { BOOT_HOOK_ENV } from './hook-settings-blob'
 import { runFile, spawnChild, type SpawnedChild } from './spawn-runner'
 import { pickAttempt, planEditorLaunch } from './editor-launch'
 import { githubPullsUrlFromRemote, pullsUrlOnGitError } from './github-remote'
@@ -194,7 +195,9 @@ function trySpawnDetached(cmd: string, args: string[]): Promise<boolean> {
     let settled = false
     let child: SpawnedChild
     try {
-      child = spawnChild(cmd, args, { detached: true, stdio: 'ignore' })
+      // The editor is no session: what its terminals run is the operator's (memory chapter 6).
+      const { [BOOT_HOOK_ENV]: _mark, ...env } = process.env
+      child = spawnChild(cmd, args, { detached: true, stdio: 'ignore', env })
     } catch {
       resolve(false)
       return
