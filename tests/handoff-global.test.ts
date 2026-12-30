@@ -7,7 +7,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { request } from 'node:http'
 import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { build } from 'esbuild'
+import { build, type Plugin } from 'esbuild'
 import { mkRealTmp } from './helpers/tmp'
 import { useFakeHome } from './helpers/fake-home'
 
@@ -30,6 +30,7 @@ import {
 } from '../src/main/handoff-injection'
 import { claimStart, globalStartAllowed } from '../src/main/handoff-global'
 import { createHandoffWriter, readBranchSnapshot } from '../src/main/memory-handoff'
+import { clearGitProbeCache } from '../src/main/git-probe'
 import { branchKeyOf, NOTES_BEGIN, NOTES_END } from '../src/main/mcp/handoff-core'
 import { memoryDirFor } from '../src/main/mcp/memory-core'
 import {
@@ -46,6 +47,7 @@ const SID = '7d2ce4e5-af5f-48d9-b20c-ade2f1608e8c'
 const WRITER = '0b9e1d52-6f0a-4c43-9a1e-3f4d2c7a8b10'
 const AGENT = '5a1c9f3e-2b7d-4e60-8a94-c1d2e3f40516'
 const CARD = '9e8d7c6b-5a49-4838-9716-05f4e3d2c1b0'
+const DISPATCHED = 'c4d5e6f7-0819-4a2b-8c3d-9e0f1a2b3c4d'
 const PLANTED = 'PLANTED-BY-THE-REPOSITORY'
 
 let tmp: string
@@ -209,9 +211,9 @@ describe('the handoff in your own terminal', () => {
 
     // A stored agent id gives nothing, whichever kind of agent.
     await noteSessionStarted(AGENT, 'spawned')
-    await noteSessionStarted(CARD, 'dispatched')
+    await noteSessionStarted(DISPATCHED, 'dispatched')
     age(11_000)
-    for (const session_id of [AGENT, CARD])
+    for (const session_id of [AGENT, DISPATCHED])
       for (const source of ['startup', 'compact'])
         expect(await start(one, { session_id, source })).toEqual(NOTHING)
   })
@@ -253,6 +255,8 @@ describe('the handoff in your own terminal', () => {
   it('gives the newest snapshot of the repository to a branch that has none', async () => {
     await derive()
     git('checkout', '-q', '-b', 'another')
+    // The branch is remembered for a minute.
+    clearGitProbeCache()
     const { handoff } = await start(await bridge())
     expect(handoff).toContain('branch main')
     expect(handoff).toContain('You are on another.')
@@ -303,6 +307,15 @@ describe('claimStart', () => {
   })
 })
 
+/** The child is plain node: the documents Vite imports as text are empty, and there is no electron. */
+const forNode: Plugin = {
+  name: 'for-node',
+  setup(bundle) {
+    bundle.onResolve({ filter: /\?raw$|^electron$/ }, () => ({ path: 'empty', namespace: 'empty' }))
+    bundle.onLoad({ filter: /.*/, namespace: 'empty' }, () => ({ contents: 'module.exports = {}' }))
+  }
+}
+
 describe('claimStart between two processes', () => {
   const ids = Array.from({ length: 40 }, (_, i) => `session-${i}`)
   let child: string
@@ -328,7 +341,8 @@ describe('claimStart between two processes', () => {
       platform: 'node',
       format: 'cjs',
       outfile: child,
-      external: ['electron', 'node-pty', 'fsevents'],
+      external: ['node-pty', 'fsevents'],
+      plugins: [forNode],
       logLevel: 'silent'
     })
   })
@@ -336,19 +350,27 @@ describe('claimStart between two processes', () => {
   /** Two processes that are both ready before either is told to go. */
   async function race(): Promise<boolean[][]> {
     const runs = [0, 1].map(() => {
-      const run = spawn(process.execPath, [child], { env: { ...process.env } })
+      const run = spawn(process.execPath, [child], {
+        env: { ...process.env, NODE_PATH: resolve('node_modules') }
+      })
       let out = ''
       let ready!: () => void
       const isReady = new Promise<void>((r) => (ready = r))
+      let err = ''
+      run.stderr.on('data', (c) => (err += c))
       const done = new Promise<boolean[]>((r, reject) => {
         run.stdout.on('data', (c) => {
           out += c
           if (out.includes('\n')) ready()
         })
         run.on('error', reject)
-        run.on('close', () => r(JSON.parse(out.slice(out.indexOf('\n') + 1)) as boolean[]))
+        run.on('close', (code) =>
+          code === 0
+            ? r(JSON.parse(out.slice(out.indexOf('\n') + 1)) as boolean[])
+            : reject(new Error(`claim child exited ${code}: ${err.slice(0, 2000)}`))
+        )
       })
-      return { run, isReady, done }
+      return { run, isReady: Promise.race([isReady, done]), done }
     })
     await Promise.all(runs.map((r) => r.isReady))
     for (const { run } of runs) run.stdin.end('go\n')
