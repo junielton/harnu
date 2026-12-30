@@ -32,6 +32,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import { MCP_TOOLS, type McpOp, type McpToolDef } from './tool-catalog'
 import { strField } from './plan-input'
+import { parseWindowArgs, windowPage } from './memory-window-core'
 import { asRecord, dispatchSucceeded, errorResult, steerError, textResult } from './tool-result'
 import {
   runCreateSession,
@@ -643,16 +644,23 @@ const memoryReadHandler: Handler = async (args) => {
   const folder = strField(args, 'folder') ?? ''
   const { memoryDir } = await resolveMemoryLocation(folder)
   const page = strField(args, 'page')
+  // U2: `cards`, `sessions`, `learning` and `pages` are reserved list views, handled before the
+  // page gate (they never collide with a page file: the gate accepts only hot | decisions | index
+  // at the root, and a `learning/<name>` or `pages/<name>` page has its directory prefix).
+  const listView =
+    page === 'cards' || page === 'sessions' || page === 'learning' || page === 'pages'
+  // Safe store S-6: a named page answers with a window of it. The app's own reads keep it whole.
+  const window = parseWindowArgs(args, page !== undefined && !listView)
+  if (!window.ok) return textResult({ ok: false, error: 'BAD_ARGS', detail: window.detail })
+  const pageAnswer = (read: { page: string; content: string }): CallToolResult =>
+    textResult({ ok: true, page: read.page, ...windowPage(read.page, read.content, window.value) })
   // The global layer is its own root, read through its own gate, whatever the folder.
   if (page?.startsWith('global/')) {
     const read = await readGlobalPage(globalRoot(), page)
     if (!read.ok) return textResult({ ok: false, error: read.error, detail: read.detail })
-    return textResult({ ok: true, page: read.page, content: read.content })
+    return pageAnswer(read)
   }
-  // U2: `cards`, `sessions`, `learning` and `pages` are reserved list views, handled before the
-  // page gate (they never collide with a page file: the gate accepts only hot | decisions | index
-  // at the root, and a `learning/<name>` or `pages/<name>` page has its directory prefix).
-  if (page === 'cards' || page === 'sessions' || page === 'learning' || page === 'pages') {
+  if (listView) {
     const limit = typeof args.limit === 'number' ? args.limit : undefined
     const list = await readMemoryList(memoryDir, {
       view: page,
@@ -665,7 +673,7 @@ const memoryReadHandler: Handler = async (args) => {
   if (page) {
     const read = await readMemoryPage(memoryDir, page)
     if (!read.ok) return textResult({ ok: false, error: read.error, detail: read.detail })
-    return textResult({ ok: true, page: read.page, content: read.content })
+    return pageAnswer(read)
   }
   const global = await summarizeGlobal()
   const answer = await readMemoryDefault(memoryDir, global)
