@@ -585,6 +585,18 @@ describe('with `project_root_markers` in Codex’s settings, outside git', () =>
     expect(wrote.filter((w) => w.includes('project_root_markers'))).toEqual([])
   })
 
+  it('changes nothing in a worktree, whose `.git` is a file', async () => {
+    const repo = dir('repo')
+    const sub = dir('elsewhere/wt/sub/.hg').replace(/\/\.hg$/, '')
+    writeFileSync(join(root, 'elsewhere/wt/.git'), `gitdir: ${repo}/.git/worktrees/wt\n`)
+    world.folders.set(sub, { project: repo, root: join(root, 'elsewhere/wt') })
+    expect(await refusal(launch(sub))).toContain(`${repo} yet`)
+    world.list = { [repo]: 'trusted' }
+    await launch(sub)
+    expect(starts()).toBe(1)
+    expect(wrote.filter((w) => w.includes('project_root_markers'))).toEqual([])
+  })
+
   it.each([[[]], [['config']], [['objects', 'refs']]])(
     'a `.git` folder without a HEAD is no repository, so a marker counts there (%s)',
     async (inside) => {
@@ -938,6 +950,16 @@ describe('anything that is not clear stops the start', () => {
     expect(both).toContain(top)
     expect(logged.join('\n')).not.toMatch(/secret|repo/)
     expect(starts()).toBe(0)
+  })
+
+  it('Codex’s own settings cannot be read: no project is named, though it has settings', async () => {
+    mkdirSync(join(repo, '.codex'), { recursive: true })
+    writeFileSync(join(repo, '.codex/config.toml'), 'x')
+    const was = codex.scripted('config/read')
+    codex.on('config/read', (c) => (world.isSecond(c) ? was(c) : c.fail('/x/config.toml:1:5')))
+    const said = await refusal(launch(repo))
+    expect(said).toMatch(/Check its config\.toml/)
+    expect(said).not.toContain(repo)
   })
 
   it('Codex’s own file, which it could read, is not named as a project’s', async () => {
