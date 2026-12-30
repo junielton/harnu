@@ -11,6 +11,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { managedSettingsPaths } from '../companion/external-install-core'
 import { openPlain } from '../plain-file'
+import { nearestReal } from './files'
 import type { NetworkFacts } from './gate-core'
 
 const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -201,6 +202,15 @@ export const SANDBOX_TEMP = ['/tmp', '/private/tmp'].flatMap((t) => [
   path.join(t, 'claude'),
   path.join(t, `claude-${process.getuid?.() ?? 0}`)
 ])
+/** Every folder that the sandbox opens to the commands of all bots (measured, 2.1.358): these, and npm's logs. */
+export async function sandboxPlaces(): Promise<string[]> {
+  const tmp = process.env.CLAUDE_CODE_TMPDIR
+  return [
+    ...SANDBOX_TEMP,
+    await nearestReal(path.join(os.homedir(), '.npm', '_logs')),
+    ...(tmp ? [path.join(await nearestReal(tmp), `claude-${process.getuid?.() ?? 0}`)] : [])
+  ]
+}
 
 /** All of it, for one start. `env` is the environment the session really starts with. */
 export async function networkFacts(input: {
