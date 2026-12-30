@@ -6558,8 +6558,10 @@ worktree's** stack; with none, the target folder's own, and it is shown. The tar
 git, §3.1). Keys: `tabs.viewsMenu.projectMemory`, `folderMenu.projectMemory`.
 
 **First day.** At the first start with this version that has a folder in the sidebar, one `info` toast (§6 "Toast")
-stays until closed: **"Harnu keeps a memory of each project"**, "What was decided and where you left off.", one action
-**Open memory** and the usual dismiss. It opens the pane of the selected folder, else of the first pinned one. It shows
+stays until closed or until the memory is opened by any
+way in: **"Harnu keeps a memory of each project"**, "What was decided and where you left off.", one action
+**Open memory** and the usual dismiss. It opens the pane of the selected folder, else of the first pinned one,
+passing over a folder whose directory is gone; with no folder to open, the toast waits. It shows
 once, ever, and is **not** kept in the Activity bell, where its button would do nothing. Keys: `memoryPane.announce.*`.
 
 **Header (title bar, 24px).** Reuses the "Pane header" (`h-6`, `--surface`,
