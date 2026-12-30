@@ -66,6 +66,7 @@ import {
   scanArtifactConventions
 } from '../src/main/roadmap-ipc'
 import { memoryNotFollowed, asker, type Ask } from '../src/main/mcp/memory-folder-link'
+import { registerMemoryLocationHandlers } from '../src/main/memory-location-ipc'
 import { setMemoryConsolidation } from '../src/main/memory-runner/runtime'
 import { setLazyDataDirMigration } from '../src/main/data-dir'
 import { defaultPrWatchDeps, runPrWatchPass } from '../src/main/roadmap-pr-watch'
@@ -910,6 +911,28 @@ describe('while the copy of an older data folder is held back', () => {
       expect(await call('memory_read', p, { page: 'hot' })).toContain('OLD-HOT')
     }
   )
+})
+
+describe('where the memory is, when it is closed', () => {
+  it.skipIf(posixOnly)('nothing of it is offered to be moved', async () => {
+    const p = await project('located')
+    h.projects = [p.repo]
+    registerMemoryLocationHandlers()
+    const where = async (): Promise<boolean> => {
+      const out = (await h.ipc.get('memoryLocation:getForFolder')!(null, {
+        folder: p.repo
+      })) as { ok: boolean; exists: boolean }
+      expect(out.ok).toBe(true)
+      return out.exists
+    }
+    await put(path.join(p.away, 'page.md'), OUTSIDE)
+    expect(await where()).toBe(true)
+
+    await linkPage(p, 'pages/rule-x.md', path.join(p.away, 'page.md'))
+    git(p.repo, 'add', '-f', '.harnu/memory/pages/rule-x.md')
+
+    expect(await where()).toBe(false)
+  })
 })
 
 describe('the notice waits for the window', () => {
