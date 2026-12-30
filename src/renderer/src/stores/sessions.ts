@@ -1279,9 +1279,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     if (findSessionById(address)) return address
     const at = (s: Session, nativeId = s.sessionId): boolean =>
       s.provider !== undefined && `${s.provider}:${nativeId}` === address
+    const named = allSessions.value.filter(
+      (s) => s.boundNativeId !== undefined && at(s, s.boundNativeId)
+    )
     const row =
       allSessions.value.find((s) => s.synthetic !== true && at(s)) ??
-      allSessions.value.find((s) => s.boundNativeId !== undefined && at(s, s.boundNativeId))
+      // Two of them can have had it: the one that runs it holds its binding still.
+      named.find((s) => claimOfKey(s.sessionId)?.sid === s.boundNativeId) ??
+      named[0]
     return row?.sessionId ?? address
   }
 
