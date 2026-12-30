@@ -319,8 +319,12 @@ function checkPhrased(set, overlay) {
  */
 function commitOf(codeDir) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  // Without the optional locks `git status` would rewrite that checkout's index.
   const git = (...args) =>
-    execFileSync('git', ['-C', codeDir, ...args], { encoding: 'utf8', env }).trim()
+    execFileSync('git', ['--no-optional-locks', '-C', codeDir, ...args], {
+      encoding: 'utf8',
+      env
+    }).trim()
   const head = git('rev-parse', 'HEAD')
   const changed = git('status', '--porcelain', '--', '.', ':(exclude)docs/reports')
   return changed ? `${head}-dirty` : head
