@@ -1098,7 +1098,14 @@
         "title": "Restaurar uma versão mais antiga?",
         "body": "{count} linha do {page} atual vai sair. Ela fica no histórico, então dá para trazer de volta. | {count} linhas do {page} atual vão sair. Elas ficam no histórico, então dá para trazer de volta.",
         "run": "Restaurar",
-        "cancel": "Cancelar"
+        "cancel": "Cancelar",
+        "titleCheck": "Verifique antes de restaurar",
+        "changed": "Mudou desde a pergunta, então nada foi gravado.",
+        "otherProject": "Este histórico pode ser de outro projeto. Verifique antes de trazer para {project}.",
+        "nothing": "Nada do {page} atual vai sair.",
+        "would": "Estas páginas voltariam:",
+        "bring-back": "{page} volta",
+        "join": "{page} recebe de volta as entradas perdidas"
       },
       "held": "{count} página sumiu. Ela está guardada aqui. | {count} páginas sumiram. Elas estão guardadas aqui.",
       "heldMixed": "{count} página sumiu ou perdeu quase todo o texto. Ela está guardada aqui. | {count} páginas sumiram ou perderam quase todo o texto. Elas estão guardadas aqui.",
@@ -1106,7 +1113,45 @@
       "acceptRemoval": "Aceitar remoção",
       "acceptRemovalHint": "O histórico passa a registrar estas páginas como estão agora. As versões antigas continuam.",
       "acceptRemovalFailed": "Não deu para aceitar a remoção. Tente de novo.",
-      "emptyHolds": "O histórico guarda {count} página, salva pela última vez {when}. | O histórico guarda {count} páginas, salvas pela última vez {when}."
+      "emptyHolds": "O histórico guarda {count} página, salva pela última vez {when}. | O histórico guarda {count} páginas, salvas pela última vez {when}.",
+      "tryAgain": "Tentar de novo",
+      "dismiss": "Fechar",
+      "notFollowed": "A memória fica dentro do projeto; um link rastreado não é seguido: {link}.",
+      "notChecked": "Não deu para verificar o link {link}. Tente de novo.",
+      "writtenBefore": "Estas foram gravadas antes de parar.",
+      "accepted": "Remoção aceita.",
+      "acceptMissing": "A pasta da memória não está lá, então nada foi aceito. Restaure a memória antes.",
+      "leftSome": "{count} página ficou como está: | {count} páginas ficaram como estão:",
+      "showPages": "Páginas ({count})",
+      "cameBack": {
+        "decisions": "{count} decisão voltou | {count} decisões voltaram",
+        "entries": "{count} entrada voltou | {count} entradas voltaram"
+      },
+      "leftOutWhy": {
+        "too-big": "mais de 20 MB",
+        "nested-repo": "um repositório próprio",
+        "unreadable": "não dá para ler",
+        "not-a-file": "não é um arquivo",
+        "broken-link": "um link para o nada",
+        "outside": "leva para fora da memória",
+        "in-the-way": "está onde havia uma página guardada"
+      },
+      "why": {
+        "no-history": "Nada foi registrado ainda, então não há o que trazer de volta. Tente de novo depois que uma página for gravada.",
+        "no-git": "O histórico está desligado: o git não está instalado neste computador. Instale e tente de novo.",
+        "snapshot-failed": "O Harnu não conseguiu guardar o texto atual antes, então nada foi gravado.",
+        "busy": "O histórico está ocupado com outra gravação ou restauração. Se uma parou no meio, isso pode durar até 5 minutos. Tente de novo depois.",
+        "unknown-change": "Essa mudança não está mais no histórico. Escolha uma linha da lista atual.",
+        "no-earlier-version": "Essa mudança criou a página, então não há versão anterior. Escolha uma linha mais antiga.",
+        "left-out": "{page} não é guardada no histórico como está agora, então não foi sobrescrita. Deixe-a menor ou legível e tente de novo.",
+        "link": "{page}: um link não é seguido nem sobrescrito. Coloque um arquivo no lugar e tente de novo.",
+        "in-the-way": "{page}: há algo ali que não é um arquivo. Tire do caminho e tente de novo.",
+        "changed": "{page} mudou durante a restauração, então ficou como está. Tente de novo.",
+        "write-failed": "Não deu para gravar {page}. Verifique o disco e tente de novo.",
+        "unreadable": "Não deu para ler {page}, então ficou como está. Verifique as permissões e tente de novo.",
+        "too-many-versions": "{page} foi gravada a partir da versão guardada e das 500 mais novas. Pode faltar entradas antigas: veja as linhas dela no Histórico.",
+        "folder": "O Harnu não conhece mais esta pasta. Adicione-a de novo na barra lateral."
+      }
     },
     "backup": {
       "save": "Salvar backup…",
