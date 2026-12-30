@@ -6988,10 +6988,12 @@ bottom: a **Back** text button (returns to the tab that was open); a head row wi
   and above the import strip. While one runs, its label says so ("Saving backup…") in a width that does not change and
   all three are `aria-disabled`. **Save backup…** has a tooltip: the file holds every kept version, so a secret removed
   from a page is still in it. A closed file dialog says nothing. **Restore from backup…** of a file from another memory
-  asks first, with the pages that would come back. Clear history is `aria-disabled` while the folder is missing or
+  asks first, with the pages that would come back under that heading, one name per line. A backup in another git format
+  is refused with what to do, without **Try again**. Clear history is `aria-disabled` while the folder is missing or
   anything is held, its tooltip "You can't clear it while pages are missing or cut short: history has the only copy of
   their text."; otherwise it confirms in a `Dialog` `size="sm"` that names what is lost (how many versions, since when)
-  and that a saved backup still holds it; when an older history of this path was kept apart (another project stood
+  and that a saved backup still holds it; when pages cannot be read now, one more sentence says how many will not be in
+  the new history; when an older history of this path was kept apart (another project stood
   there), one more sentence says it stays on disk and where. The button is a destructive (`danger`) **Clear history**.
 - **Empty and off:** "No changes recorded yet."; "Loading history…"; "Couldn't read the history."; without `git`,
   one line, "History is off: git is not installed on this computer.", with no list and no foot.
