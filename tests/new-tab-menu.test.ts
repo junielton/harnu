@@ -153,10 +153,11 @@ describe('the + menu of a strip (AC-37)', () => {
     expect(layout.groups[fileGroup]!.activeTabId).toBe(files[0]!.id)
   })
 
-  it('the dots hold the five views of the folder, then the two ways out of Harnu (T4)', async () => {
+  it('the dots hold the six views of the folder, then the two ways out of Harnu (T4)', async () => {
     const { right } = await twoGroups()
     expect(await openStripMenu(stripOf(right), 'views')).toEqual([
       'roadmap',
+      'project-memory',
       'pr-stack',
       'review',
       'walks',
