@@ -29,7 +29,8 @@ On the project memory page, in the "History" section (the words for the buttons 
 - After **Accept removal**, nothing from before it comes back by itself, `hot.md` included. An older version can still be restored from the history list.
 - A page that is rewritten whole (`hot.md` and the rest) keeps the text it has. When it has none left, it gets the newest earlier version that has some.
 - A page you restored to an older, shorter version yourself is not reported as emptied for it.
-- A page removed on its own, or half of the memory or less, is your own removal and is not held: restore it from the history list.
+- A page removed on its own, or half of the memory or less, is your own removal and is not held: restore it from the history list. When no page is left, everything that went is held, even one page (board cards and the index do not count).
+- **Accept removal** accepts what was on screen. If more has gone by then, nothing is accepted and the new list is shown.
 - A page or folder that cannot be read is named, and the others are restored.
 - When Harnu cannot tell that the history belongs to the project at this path (no `git`, no first commit, a shallow clone, or a history that cannot say which project it belongs to), or another project's history was set aside there, it first shows what would come back and writes only after you confirm.
 - A restore never writes through a symbolic link, and never over a file the history does not have as it is now (one over 20 MB, for example). A memory folder that is not followed is not restored either, and Harnu says which link. If Harnu cannot check whether git tracks that link, it restores nothing and says to try again.
@@ -37,6 +38,9 @@ On the project memory page, in the "History" section (the words for the buttons 
 - What a restore replaces is in the history, so a restore can be restored back.
 
 ## Notes for the leader
+
+- A lock of the history (snapshot or restore) is nobody's after 5 minutes: `STALE_LOCK_MS` in `mcp/memory-history-pack.ts`.
+- `memoryHistory:acceptRemoval` needs `token` = the status's `heldToken`. Without it, or with another, the answer is `{ ok: false, why: 'confirm', token, would: [{ path, what: 'missing' | 'emptied' }] }`.
 
 - For the spec's Deviations (S-2): "`hot.md` losing half is no longer held. It is rewritten whole, so it is held only when it is gone or has no text left."
 - With that, a short rewrite of `hot.md` no longer holds the other removals of the same run. That is right: rewriting it is no sign that anything was lost.
