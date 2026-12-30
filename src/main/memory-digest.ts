@@ -63,7 +63,7 @@ import {
   type DigestState
 } from './mcp/digest-state'
 import { digestRefusal, sessionDigestsStamp } from './session-digests'
-import { digestTriggerFor, type HasDigest } from './mcp/digest-core'
+import { digestTriggerFor, type DigestWorth, type HasDigest } from './mcp/digest-core'
 import { getFleetFolders } from './fleet-model'
 import { importSessions } from './mcp/digest-import'
 import { createPromptIndex, setPromptIndex, type PromptIndex } from './mcp/prompt-index'
@@ -378,6 +378,13 @@ export async function digestOrphanTranscript(
 /** The operator's import of one older session; 'failed' while the engine is not registered. */
 export async function importOlderSession(args: ImportArgs): Promise<ImportOutcome> {
   return (await engine?.importSession(args)) ?? 'failed'
+}
+
+/** What a session of a removed worktree is worth; with no engine, unknown: the gather guesses. */
+export function orphanWorth(
+  args: Parameters<DigestEngine['orphanWorth']>[0]
+): Promise<DigestWorth | null> {
+  return engine ? engine.orphanWorth(args) : Promise.reject(new Error('no digest engine'))
 }
 
 /** Whether `home`'s memory already holds a digest of the session (S-5's orphan gather). */

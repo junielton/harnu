@@ -294,6 +294,15 @@ export function digestWorth(
   return session.answered ? 'brief' : null
 }
 
+/**
+ * Whether a session committed, by what its git can say. A git call stands in only where the commit
+ * cannot be read: no repository, no folder, no branch. `not-found` was read and holds none.
+ */
+export function committedBy(git: GitEvidence, ranGit: boolean, gate = DIGEST_GATE): boolean {
+  if (git.kind === 'repo') return git.commits.length >= gate.minCommits
+  return git.kind !== 'not-found' && ranGit
+}
+
 /** Whether the line is the model answering: not a subagent, an error or a line the CLI made up. */
 function isAnswer(entry: Obj): boolean {
   if (entry.type !== 'assistant' || !isChainParticipant(entry)) return false
@@ -352,6 +361,8 @@ export interface DigestPlanInput {
   last: { head: string | null; userTurns: number; brief?: true } | null
   /** True for a transcript whose folder is gone (S-5). */
   orphan?: boolean
+  /** The session, or a subagent of it, ran a git command that can change history. */
+  ranGit?: boolean
   gate?: DigestGate
 }
 
@@ -374,7 +385,7 @@ export function planDigest(input: DigestPlanInput): DigestPlan {
   const gate = input.gate ?? DIGEST_GATE
   const { git, facts, last } = input
   const n = git.kind === 'repo' ? git.commits.length : 0
-  const committed = n >= gate.minCommits
+  const committed = committedBy(git, !!input.ranGit, gate)
   const { userTurns, answered } = facts
   const worth = digestWorth({ committed, userTurns, answered }, gate)
   const brief = worth === 'brief'
