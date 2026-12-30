@@ -1007,7 +1007,18 @@ const unfollowable: Record<string, (b: Broken) => (() => void) | void> = {
   'the HEAD of the worktree unreadable': ({ main }) =>
     unreadable(join(main, '.git', 'worktrees', 'wt-beside', 'HEAD')),
   'the .git/config of the main checkout unreadable': ({ main }) =>
-    unreadable(join(main, '.git', 'config'))
+    unreadable(join(main, '.git', 'config')),
+  'the commondir of the worktree missing': ({ main }) => damagedCommondir(main, null),
+  'the commondir of the worktree empty': ({ main }) => damagedCommondir(main, ''),
+  'the commondir of the worktree cut short': ({ main }) => damagedCommondir(main, '..')
+}
+
+function damagedCommondir(main: string, content: string | null): () => void {
+  const file = join(main, '.git', 'worktrees', 'wt-beside', 'commondir')
+  const sound = readFileSync(file, 'utf8')
+  if (content === null) rmSync(file)
+  else writeFileSync(file, content)
+  return () => writeFileSync(file, sound)
 }
 
 function unreadable(path: string): () => void {
@@ -1176,6 +1187,21 @@ describe('with the default off, a worktree git cannot follow', () => {
   })
 })
 
+describe('a folder that was not known for a while', () => {
+  useIndexes()
+
+  it('has what its sessions wrote meanwhile taken in once it is', async () => {
+    session(makeRepo('portal'), 'walrus')
+    let known = false
+    const index = newIndex({ refusal: async () => (known ? null : 'unknown') })
+    await index.refresh()
+    expect(holds('walrus')).toEqual(NONE)
+    known = true
+    await index.refresh()
+    expect(holds('walrus')).toEqual(ALL)
+  })
+})
+
 describe('a folder that is no git repository, and what is under it', () => {
   useIndexes()
 
@@ -1225,6 +1251,29 @@ describe('a folder that is no git repository, and what is under it', () => {
     // Back on: only what is active after, as for the folder itself.
     await setSessionDigests(root, true, T0)
     await expect(digestRefusal({ folder: drafts, lastAt: before })).resolves.toBe('before-on')
+  })
+
+  // Before this rule a subfolder did not follow the folder above, so its text was kept.
+  it('erases what was kept under one already off, but not of one that is on by itself', async () => {
+    const { root, drafts } = notes()
+    const own = join(root, 'own')
+    mkdirSync(own)
+    // Switched on by itself first, so no moment is recorded from which it counts.
+    await setSessionDigests(own, true)
+    await setSessionDigests(root, false)
+    const gone = session(drafts, 'okapi')
+    session(drafts, 'tapir')
+    session(own, 'gecko')
+    const older = newIndex({ refusal: async () => null })
+    await older.refresh()
+    remove(gone)
+    await older.refresh()
+    for (const word of ['okapi', 'tapir', 'gecko']) expect(holds(word)).toEqual(ALL)
+
+    session(drafts, 'heron', { minute: 20 })
+    await newIndex().refresh()
+    for (const word of ['okapi', 'tapir', 'heron']) expect(holds(word)).toEqual(NONE)
+    expect(holds('gecko')).toEqual(ALL)
   })
 
   it('keeps the text of a removed subfolder of one that is on', async () => {
@@ -1321,6 +1370,14 @@ describe('an erase that could not be done is remembered', () => {
     mend()
     await later.refresh()
     await expect(readCaptureDefault()).resolves.toEqual(offAnswer)
+  })
+
+  it('is still said after a build of another repository gets through', async () => {
+    const index = await withText()
+    await stuck('walrus')
+    await writeCaptureDefault(false)
+    await index.refreshFolder(makeRepo('api-gateway'))
+    await expect(readCaptureDefault()).resolves.toEqual(failedAnswer)
   })
 
   it('is nothing to say once capture is on again', async () => {
