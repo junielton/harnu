@@ -1207,6 +1207,18 @@ export function wordSearch(
       .map((line) => ({ page: scan.page, line, text: elideLine(textAt(line).trim()) }))
   }
 
+  /** The lines of a page whose links are followed: those that hold most of the query. */
+  const linkLinesOf = (scan: Scan, lines: number[]): number[] => {
+    if (scan.asWritten.length > 0) {
+      // A line the query stands on holds every word, so no line holds more.
+      const holds = heldOn(scan)
+      return lines.filter((line) => holds(line) === keys.length)
+    }
+    let most = 0
+    for (const mask of scan.lines.mask) most = Math.max(most, bits(mask))
+    return lines.filter((_, i) => bits(scan.lines.mask[i]) === most)
+  }
+
   /**
    * A hit whose `matches` are quoted when first read: quoting is most of a page's work, and an answer
    * shows few pages. A copy made from the hit quotes it, by spread or as a source of `Object.assign`;
@@ -1226,7 +1238,11 @@ export function wordSearch(
       get matches() {
         return (matches ??= quote(scan, lines))
       },
-      ...rest
+      ...rest,
+      // Asked of the first few pages only, so the others make no list of their own.
+      get linkLines() {
+        return linkLinesOf(scan, lines)
+      }
     }
   }
 
@@ -1237,20 +1253,12 @@ export function wordSearch(
     const weighed = (scan: Scan): PageFound => {
       const asWritten = scan.asWritten.length > 0
       const missing = asWritten ? [] : missingIn(scan.held)
-      // The lines that hold a word, in order, and those the query stands on.
+      // The lines that hold a word, in order.
       let lines = scan.lines.at
-      let linkLines: number[]
       if (asWritten) {
         // Nearly every line the query stands on holds a word of it already.
         const more = scan.asWritten.filter((line) => !maskOf(scan.lines, line))
         if (more.length) lines = [...lines, ...more].sort((a, b) => a - b)
-        // Such a line holds every word, so no line holds more.
-        const holds = heldOn(scan)
-        linkLines = lines.filter((line) => holds(line) === keys.length)
-      } else {
-        let most = 0
-        for (const mask of scan.lines.mask) most = Math.max(most, bits(mask))
-        linkLines = lines.filter((_, i) => bits(scan.lines.mask[i]) === most)
       }
 
       const textAt = linesOf(scan)
@@ -1268,8 +1276,7 @@ export function wordSearch(
       return hitOf(scan, lines, weight, {
         ...(asWritten ? { asWritten: whole ? 'whole' : 'inside' } : {}),
         ...(missing.length ? { missing } : {}),
-        ...(lacks ? { lacks } : {}),
-        linkLines
+        ...(lacks ? { lacks } : {})
       })
     }
     const pages: PageFound[] = []
