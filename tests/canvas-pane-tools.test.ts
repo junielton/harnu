@@ -972,6 +972,55 @@ describe('DiagramPane tools — Arrow', () => {
     expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
   })
 
+  it('a click between two close shapes joins nothing: an arrow takes a drag', async () => {
+    // A 28px gap: from its middle each shape is within the reach of an end.
+    canvasRead.mockImplementationOnce(async (p: string) => ({
+      ok: true as const,
+      path: p,
+      doc: {
+        ...DOC,
+        nodes: [...DOC.nodes, { ...DOC.nodes[0], id: 'n-x', x: 200, label: 'Cache' }]
+      }
+    }))
+    const w = await mountPaneReady([...BOARD, 'n-x'])
+    await armArrow(w)
+    down(svgOf(w), [186, 66])
+    up([186, 66])
+    await settle()
+    expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
+    expect(pressed(w)).toEqual(['arrow'])
+  })
+
+  it('a click on an end dot moves nothing, with another shape nearer to the pointer', async () => {
+    // A 16px gap: 9px off n-a's side is nearer to n-x.
+    canvasRead.mockImplementationOnce(async (p: string) => ({
+      ok: true as const,
+      path: p,
+      doc: {
+        ...DOC,
+        nodes: [...DOC.nodes, { ...DOC.nodes[0], id: 'n-x', x: 188, label: 'Cache' }]
+      }
+    }))
+    const w = await mountPaneReady([...BOARD, 'n-x'])
+    pinBody(w, 1000, 800)
+    focusPane(w)
+    const line = nodeEl(w, 'e-1')
+    const from = line.querySelector('path[marker-end]')!.getAttribute('d')!.split(' ')
+    const start: [number, number] = [Number(from[1]), Number(from[2])]
+    down(line, start)
+    up(start)
+    await settle()
+    // The dot is selected with the arrow; the line starts on one of n-a's sides.
+    const dot = w.find('[data-testid="canvas-end-dot"][data-end="source"]')
+    expect(dot.exists()).toBe(true)
+    const at: [number, number] = [Number(dot.attributes('cx')), Number(dot.attributes('cy'))]
+    expect(at[0]).toBeCloseTo(172, 0)
+    down(line, [at[0] + 9, at[1]])
+    up([at[0] + 9, at[1]])
+    await settle()
+    expect(w.find('[data-testid="diagram-dirty-dot"]').exists()).toBe(false)
+  })
+
   it('a press on blank board in Arrow shows nothing and creates nothing', async () => {
     const w = await mountPaneReady(BOARD)
     await armArrow(w)

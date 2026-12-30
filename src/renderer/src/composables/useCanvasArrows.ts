@@ -110,8 +110,9 @@ type Gesture =
       /** The cell the preview writes to; a reload puts another in its place. */
       cell: Edge
       look: Look
+      start: Point
     }
-  | { kind: 'draw'; source: string }
+  | { kind: 'draw'; source: string; start: Point }
   | {
       /** A press on a line or a label: a click selects, a drag does nothing. */
       kind: 'take'
@@ -471,12 +472,11 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     const g = graph.value
     const gs = gesture
     if (!g || !gs || ev.button !== 0) return
-    const node =
-      gs.kind === 'move'
-        ? moveTarget(g, gs, ev)
-        : gs.kind === 'draw'
-          ? drawTarget(g, gs.source, ev)
-          : null
+    // A click changes nothing: with the reach, its release could find a shape the press did not.
+    let node: string | null = null
+    if (gs.kind !== 'take' && dragged(g, gs.start, ev)) {
+      node = gs.kind === 'move' ? moveTarget(g, gs, ev) : drawTarget(g, gs.source, ev)
+    }
     // Put back first: what follows is then the one change undo has to know about.
     end()
     if (gs.kind === 'take') {
@@ -499,10 +499,15 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     }
   }
 
-  function finishTake(g: Graph, gs: Extract<Gesture, { kind: 'take' }>, ev: MouseEvent): void {
-    const from = g.clientToLocal(gs.start.x, gs.start.y)
+  /** Did the pointer go far enough from the press, given in client pixels, to be a drag? */
+  function dragged(g: Graph, start: Point, ev: MouseEvent): boolean {
+    const from = g.clientToLocal(start.x, start.y)
     const to = local(g, ev)
-    if (isDrawGesture(from.x, from.y, to.x, to.y, g.zoom())) return
+    return isDrawGesture(from.x, from.y, to.x, to.y, g.zoom())
+  }
+
+  function finishTake(g: Graph, gs: Extract<Gesture, { kind: 'take' }>, ev: MouseEvent): void {
+    if (dragged(g, gs.start, ev)) return
     const edge = g.getCellById(gs.edge)
     if (!edge) return
     if (!gs.toggle) selection.selectOnly(g, [gs.edge])
@@ -516,24 +521,25 @@ export function useCanvasArrows(options: CanvasArrowsOptions): CanvasArrows {
     const g = graph.value
     const target = onBoard(ev)
     if (!g || !target || ev.button !== 0) return
+    const start = { x: ev.clientX, y: ev.clientY }
     let next: Gesture | null = null
     if (activeTool.value === 'arrow') {
       const source = aim(g, local(g, ev), () => false)
-      if (source) next = { kind: 'draw', source }
+      if (source) next = { kind: 'draw', source, start }
     } else if (activeTool.value === 'select') {
       const take = takeAt(g, target, ev)
       if (take.kind === 'end') {
         const cell = g.getCellById(take.edge) as Edge
-        next = { kind: 'move', edge: take.edge, end: take.end, cell, look: lookOf(cell) }
+        next = { kind: 'move', edge: take.edge, end: take.end, cell, look: lookOf(cell), start }
       } else if (take.kind === 'label' || take.kind === 'line') {
         next = {
           kind: 'take',
           edge: take.edge,
-          start: { x: ev.clientX, y: ev.clientY },
+          start,
           toggle: ev.shiftKey || ev.ctrlKey || ev.metaKey
         }
       } else if (take.kind === 'port') {
-        next = { kind: 'draw', source: take.node }
+        next = { kind: 'draw', source: take.node, start }
       }
     }
     if (!next) return
