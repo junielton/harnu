@@ -45,10 +45,8 @@ async function withDigests(
 ): Promise<OrphanTranscriptItem[]> {
   if (items.length === 0) return items
   try {
-    const [{ digestOrphanTranscript, orphanHasDigest }, { digestRefusal }] = await Promise.all([
-      import('../memory-digest'),
-      import('../session-digests')
-    ])
+    const [{ digestOrphanTranscript, orphanHasDigest, orphanWorth }, { digestRefusal }] =
+      await Promise.all([import('../memory-digest'), import('../session-digests')])
     return await digestOrphans(items, {
       repoPaths: ctx.repoPaths,
       probe: {
@@ -65,6 +63,7 @@ async function withDigests(
       sessionsOf: fsOrphanSessions(claudeProjectsRoot()),
       inspect: inspectOrphanTranscript,
       hasDigest: orphanHasDigest,
+      worth: orphanWorth,
       refusal: digestRefusal,
       digest: digestOrphanTranscript
     })

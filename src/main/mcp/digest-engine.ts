@@ -27,6 +27,7 @@ import {
   DIGEST_GATE,
   digestSlug,
   digestTargetAllowed,
+  committedBy,
   digestTriggerFor,
   digestWorth,
   planDigest,
@@ -37,6 +38,7 @@ import {
   type DigestReason,
   type DigestRefusal,
   type DigestSource,
+  type DigestWorth,
   type GitEvidence,
   type HasDigest
 } from './digest-core'
@@ -200,6 +202,8 @@ export interface DigestEngine {
    * and keeps no state: the transcript is frozen, so "has a digest" is the dedup.
    */
   digestTranscriptInto(args: OrphanDigestArgs): Promise<void>
+  /** What a session of a removed folder is worth, its commits read where the branch is left. */
+  orphanWorth(a: OrphanDigestArgs): Promise<DigestWorth | null>
   /**
    * The operator's import of one older session: the same page, masking and write door as a live
    * digest, dated by the session's last activity. Writes no `hot.md` and keeps no state.
@@ -255,8 +259,11 @@ export function createDigestEngine(
   const handoffTimers = new Map<string, unknown>()
   /** When each folder last raised a failure notice (S-8). */
   const lastNoticeAt = new Map<string, number>()
-  /** Sessions a catch-up pass already handed to the digest. */
-  const caughtUp = new Set<string>()
+  /**
+   * The file time a catch-up pass last handed each session to the digest, or found nothing to
+   * write for it. It takes no place again until its transcript changes.
+   */
+  const caughtUp = new Map<string, number>()
   let closed = false
 
   /** The persistable state: every session with a digest, pruned. */
@@ -343,6 +350,16 @@ export function createDigestEngine(
     return sessionWindows(facts, await subagentFacts(id), deps.now()).length > 0
   }
 
+  /** A git call is asked after only where it can change what the session is worth. */
+  async function gitCallStandsIn(
+    id: string,
+    facts: TranscriptFacts,
+    git: GitEvidence
+  ): Promise<boolean> {
+    if (git.kind === 'repo' || facts.userTurns >= DIGEST_GATE.minUserTurns) return false
+    return ranGit(id, facts)
+  }
+
   /**
    * Narrows `repo` evidence to the commits whose committer time falls inside one of the session's
    * git-call windows, its subagents' included (S-4, D-5). The rest are counted, not listed.
@@ -395,7 +412,8 @@ export function createDigestEngine(
     git = own.git
     const otherCommits = own.otherCommits
 
-    const plan = planDigest({ facts, git, last: st.last ?? null })
+    const standsIn = await gitCallStandsIn(id, facts, git)
+    const plan = planDigest({ facts, git, last: st.last ?? null, ranGit: standsIn })
     if (plan.action === 'skip') return tell(plan.reason === 'unchanged' && !!st.last?.brief)
     // Never write a digest into the home directory, the filesystem root, or Claude Code's or
     // the global memory layer's data (S-3); a git checkout is checked as well as a plain folder.
@@ -405,12 +423,12 @@ export function createDigestEngine(
       return
     }
     if (plan.brief) {
-      // A full page gets no brief entry on top, and the catch-up does not repeat a brief page an
-      // import wrote.
+      // A brief page holds one brief entry, and a full page gets none on top.
       const page = await deps.hasDigest?.(session.folder, id)
-      if (page === true || (page === 'brief' && !st.last && reason === 'catch-up')) return
+      tell(page !== true)
+      if (page) return
     }
-    tell(!!plan.brief)
+    tell(false)
 
     const truth = await deps.readTruth(session.transcriptPath)
     // Sanitized here too (S-1b), before the digest page quotes it.
@@ -538,28 +556,42 @@ export function createDigestEngine(
   /** A rev that is safe to hand to git: a branch name, never an option or a range. */
   const safeBranch = (b: string): boolean => /^[A-Za-z0-9._/+@-]+$/.test(b) && !b.startsWith('-')
 
-  async function runOrphanDigest(a: OrphanDigestArgs): Promise<void> {
-    const id = a.sessionId
-    const { facts } = await deps.readFacts(a.transcriptPath)
-
+  async function orphanEvidence(
+    a: OrphanDigestArgs,
+    facts: TranscriptFacts
+  ): Promise<{ branch: string | null; git: GitEvidence; otherCommits: number }> {
     // `HEAD` is what a detached checkout records, not a branch of the session's own.
     const branch = a.branch && a.branch !== 'HEAD' ? a.branch : null
 
     // The folder is gone: its git is not reachable. When the transcript's branch still resolves
     // in the owning repo, that branch's commits are the evidence (D-10); otherwise none is claimed.
-    let git: GitEvidence = { kind: 'unavailable' }
-    let otherCommits = 0
     if (branch && safeBranch(branch)) {
       const since = unixSec(facts.firstAt) ?? Math.floor(deps.now() / 1000) - DAY_SEC
       const probed = await deps.gatherGit(a.memoryFolder, since, null, branch)
       if (probed.kind === 'repo' && probed.head !== null) {
-        const own = await attribute(id, a.memoryFolder, probed, facts)
-        git = own.git
-        otherCommits = own.otherCommits
+        return { branch, ...(await attribute(a.sessionId, a.memoryFolder, probed, facts)) }
       }
     }
+    return { branch, git: { kind: 'unavailable' }, otherCommits: 0 }
+  }
 
-    const plan = planDigest({ facts, git, last: null, orphan: true })
+  async function orphanWorth(a: OrphanDigestArgs): Promise<DigestWorth | null> {
+    const { facts } = await deps.readFacts(a.transcriptPath)
+    const { userTurns, answered } = facts
+    if (userTurns >= DIGEST_GATE.minUserTurns) return 'full'
+    const ran = await ranGit(a.sessionId, facts)
+    const committed = ran && committedBy((await orphanEvidence(a, facts)).git, ran)
+    return digestWorth({ committed, userTurns, answered })
+  }
+
+  async function runOrphanDigest(a: OrphanDigestArgs): Promise<void> {
+    const id = a.sessionId
+    const { facts } = await deps.readFacts(a.transcriptPath)
+
+    const { branch, git, otherCommits } = await orphanEvidence(a, facts)
+    const standsIn = await gitCallStandsIn(id, facts, git)
+
+    const plan = planDigest({ facts, git, last: null, orphan: true, ranGit: standsIn })
     if (plan.action === 'skip') return
     // Cleanup gathers again and again, and there is no state here: a brief page is written once.
     if (plan.brief && (await deps.hasDigest?.(a.memoryFolder, id))) return
@@ -660,7 +692,9 @@ export function createDigestEngine(
       evidence = await pastEvidence(a, facts, gone)
     }
     const { git, otherCommits } = evidence
-    const plan = planDigest({ facts, git, last: null, ...(gone ? { orphan: true } : {}) })
+    const standsIn = await gitCallStandsIn(id, facts, git)
+    const orphan = gone ? { orphan: true } : {}
+    const plan = planDigest({ facts, git, last: null, ranGit: standsIn, ...orphan })
     if (plan.action === 'skip') return 'too-short'
     // Still short, and its brief page is already there.
     if (plan.brief && page === 'brief') return 'has-digest'
@@ -769,6 +803,20 @@ export function createDigestEngine(
     lastNoticeAt.clear()
   }
 
+  /** What a session under the turn gate is worth, by the evidence its digest would be given. */
+  async function liveWorth(s: CatchUpSession, facts: TranscriptFacts): Promise<DigestWorth | null> {
+    const { userTurns, answered } = facts
+    const ran = await ranGit(s.sessionId, facts)
+    let committed = false
+    if (ran) {
+      const since = unixSec(facts.firstAt) ?? Math.floor(deps.now() / 1000) - DAY_SEC
+      const baseline = states.get(s.sessionId)?.last?.head ?? null
+      const probed = await deps.gatherGit(s.folder, since, baseline)
+      committed = committedBy((await attribute(s.sessionId, s.folder, probed, facts)).git, ran)
+    }
+    return digestWorth({ committed, userTurns, answered })
+  }
+
   async function catchUp(sessions: readonly CatchUpSession[]): Promise<string[]> {
     if (closed) return []
     const done: string[] = []
@@ -783,7 +831,7 @@ export function createDigestEngine(
     }
     try {
       const picked = await selectCatchUp(
-        sessions.filter((s) => !caughtUp.has(s.sessionId)),
+        sessions.filter((s) => caughtUp.get(s.sessionId) !== s.mtimeMs),
         snapshot(),
         deps.now(),
         {
@@ -808,20 +856,19 @@ export function createDigestEngine(
           },
           userTurns: async (s) => (await factsOf(s)).userTurns,
           short: async (s) => {
-            const facts = await factsOf(s)
-            const { userTurns, answered } = facts
-            const committed = await ranGit(s.sessionId, facts)
-            const worth = digestWorth({ committed, userTurns, answered })
-            // Its brief page is already written.
+            const worth = await liveWorth(s, await factsOf(s))
+            // Nothing to write, or its brief page is already there.
             const written = worth === 'brief' && (await deps.hasDigest?.(s.folder, s.sessionId))
-            return written ? null : worth
+            if (worth && !written) return worth
+            caughtUp.set(s.sessionId, s.mtimeMs)
+            return null
           }
         },
         { minQuietMs: LONG_IDLE_MS, minUserTurns: DIGEST_GATE.minUserTurns }
       )
       for (const s of picked) {
         if (closed) break
-        caughtUp.add(s.sessionId)
+        caughtUp.set(s.sessionId, s.mtimeMs)
         await digestNow(s.sessionId, 'catch-up')
         done.push(s.sessionId)
       }
@@ -831,5 +878,13 @@ export function createDigestEngine(
     return done
   }
 
-  return { onTaskEdge, digestNow, catchUp, digestTranscriptInto, importSession, close }
+  return {
+    onTaskEdge,
+    digestNow,
+    catchUp,
+    digestTranscriptInto,
+    orphanWorth,
+    importSession,
+    close
+  }
 }

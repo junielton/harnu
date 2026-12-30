@@ -192,7 +192,7 @@ export interface CatchUpOptions {
 /**
  * The catch-up selection: sessions whose transcript was modified within
  * {@link CATCH_UP_MAX_AGE_MS} and at least `minQuietMs` ago, with no digest and no state entry (or a
- * brief one the session has moved past), worth a page; the full ones before
+ * brief one, which the probes judge again), worth a page they do not hold; the full ones before
  * the brief ones, oldest mtime first; at most {@link CATCH_UP_LIMIT}. The probes run only for
  * sessions that pass the cheap checks, in order, until the limit is filled with full ones.
  */
@@ -219,11 +219,6 @@ export async function selectCatchUp<C extends CatchUpCandidate>(
   for (const c of quiet) {
     if (full.length >= limit) break
     if (await probe.hasDigest(c)) continue
-    // A brief digest is looked at again only for a file written since, or with other turns.
-    const seen = Object.hasOwn(state.sessions, c.sessionId) ? state.sessions[c.sessionId] : null
-    if (seen && c.mtimeMs <= seen.lastDigestAt) {
-      if ((await probe.userTurns(c)) === seen.last.userTurns) continue
-    }
     const enough = (await probe.userTurns(c)) >= opts.minUserTurns
     const worth = enough ? 'full' : await probe.short?.(c)
     if (worth === 'full') full.push(c)
