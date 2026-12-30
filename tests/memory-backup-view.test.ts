@@ -308,7 +308,7 @@ describe('the foot of the history', () => {
     ['not-backup', 'That file is not a memory backup.'],
     ['newer', 'Update Harnu'],
     ['damaged', 'cut short or damaged'],
-    ['too-big', 'too big to be a memory backup'],
+    ['too-big', 'That backup is too big to restore.'],
     ['file-unreadable', "couldn't be read"],
     ['disk-full', 'The disk is full'],
     ['write-failed', "Couldn't finish restoring."],
