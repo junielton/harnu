@@ -231,11 +231,15 @@ function bits(mask: number): number {
   return count
 }
 
+const JOINER = /[-_./\\:]/
 /** Signs that join the parts of an identifier, then any mark the next part starts with. */
 const BETWEEN = /[-_./\\:]+\p{M}*/uy
 
 /** Whether nothing but joining signs stands from `from` to `to`. */
 function joinsAt(text: string, from: number, to: number): boolean {
+  // Most gaps are a space: no regex for them.
+  if (!JOINER.test(text[from])) return false
+  if (to === from + 1) return true
   BETWEEN.lastIndex = from
   return BETWEEN.test(text) && BETWEEN.lastIndex === to
 }
@@ -378,27 +382,27 @@ function capitalsOf(content: string, lower: string): { caps: number[]; odd: Kept
   const caps: number[] = []
   const odd: NonNullable<KeptPage['odd']> = []
   for (let i = 0, j = 0, byte = 0; i < content.length;) {
+    const code = content.charCodeAt(i)
+    if (code < 0x80) {
+      if (code >= 65 && code <= 90) caps.push(byte)
+      i++
+      j++
+      byte++
+      continue
+    }
     const point = content.codePointAt(i)!
     const units = point > 0xffff ? 2 : 1
     // `İ` alone lower-cases into one unit more than it was.
     const lowered = point === 0x130 ? 2 : units
-    let size = 1
-    if (point < 0x80) {
-      if (point >= 65 && point <= 90) caps.push(byte)
-    } else {
-      size = 0
-      for (let at = j; at < j + lowered;) {
-        const low = lower.codePointAt(at)!
-        size += utf8Size(low)
-        at += low > 0xffff ? 2 : 1
-      }
-      // Half a pair has no UTF-8 of its own, so it is kept as it was.
-      if (
-        (point >= 0xd800 && point <= 0xdfff) ||
-        !lower.startsWith(content.slice(i, i + units), j)
-      ) {
-        odd.push([byte, size, content.slice(i, i + units)])
-      }
+    let size = 0
+    for (let at = j; at < j + lowered;) {
+      const low = lower.codePointAt(at)!
+      size += utf8Size(low)
+      at += low > 0xffff ? 2 : 1
+    }
+    // Half a pair has no UTF-8 of its own, so it is kept as it was.
+    if ((point >= 0xd800 && point <= 0xdfff) || !lower.startsWith(content.slice(i, i + units), j)) {
+      odd.push([byte, size, content.slice(i, i + units)])
     }
     i += units
     j += lowered
@@ -416,7 +420,8 @@ export function cutPage(content: string): KeptPage {
 /** {@link cutPage} of a page already folded. */
 function cut(content: string, cased: string, lower: string): KeptPage {
   const { words, lineFirst, places, joined: identifiers } = wordsOf(cased, lower)
-  const written = content.toLowerCase()
+  // A page folding leaves as it is was lower-cased already.
+  const written = cased === content ? lower : content.toLowerCase()
   const text = Buffer.from(written)
   const { caps, odd } = capitalsOf(content, written)
   const kin = identifiers.join('\n')
@@ -808,16 +813,20 @@ export function wordSearch(query: string, asking?: ReadonlySet<string>): WordSea
     const inTitle = new Array<number>(df.length).fill(0)
     const cased = fold(title)
     const lower = cased.toLowerCase()
-    const { words, lineFirst } = wordsOf(cased, lower, starts)
-    tally(
-      (word) => words.get(sought[word]) ?? [],
-      (place) => lineAmong(lineFirst, place),
-      lineFirst.length,
-      inTitle
-    )
-    wholes.forEach((whole, at) => {
-      inTitle[keys.length + at] = countWhole(lower, whole)
-    })
+    const holds = (text: string): boolean => lower.includes(text)
+    // Most titles hold nothing of the query, and every hit page weighs one.
+    if (sought.some(holds) || wholes.some(holds)) {
+      const { words, lineFirst } = wordsOf(cased, lower, starts)
+      tally(
+        (word) => words.get(sought[word]) ?? [],
+        (place) => lineAmong(lineFirst, place),
+        lineFirst.length,
+        inTitle
+      )
+      wholes.forEach((whole, at) => {
+        inTitle[keys.length + at] = countWhole(lower, whole)
+      })
+    }
     const norm = K1 * (1 - B + (B * scan.length) / (totalLength / pages || 1))
     let weight = 0
     scan.count.forEach((count, at) => {
