@@ -20,6 +20,9 @@ import { resolveEffectiveMemoryConfig } from '../memory-location'
 import {
   annotateSuperseded,
   entriesOf,
+  isEntryId,
+  isStanding,
+  localDate,
   markSuperseded,
   mintEntryId,
   normalizeWatch,
@@ -74,6 +77,7 @@ import {
   type GlobalSummary
 } from './memory-core'
 import {
+  isCalendarDate,
   markPageRetracted,
   markPageSuperseded,
   parseTypedPage,
@@ -755,6 +759,10 @@ export interface MemoryEntryInput {
   watches?: string[]
   /** Campaign ch.6: the id of the entry this one replaces (same page). */
   supersedes?: string
+  /** Safe store S-7: the last day the entry holds, `YYYY-MM-DD`. */
+  expires?: string
+  /** Safe store S-7: the id of an entry this one disagrees with and does not replace. */
+  contradicts?: string
   /** Memory U3, typed pages: the title the file is named after. */
   title?: string
   /** Memory U3, typed pages: 1..5 `[[<page id>]]` links. */
@@ -769,6 +777,48 @@ export interface MemoryEntryInput {
   linkIndex?: 'later'
 }
 
+/**
+ * Why `expires` or `contradicts` cannot be written, or null. Reads only, and runs before anything
+ * is created, so a refused append leaves the memory as it was. `addressable`: the page holds
+ * entries with ids.
+ */
+async function refuseEntryFields(
+  { memoryDir, now, expires, contradicts, supersedes }: MemoryEntryInput,
+  addressable: boolean
+): Promise<string | null> {
+  if (expires === undefined && contradicts === undefined) return null
+  if (!addressable) {
+    return 'expires and contradicts apply to the decisions page and to a typed page only'
+  }
+  if (expires !== undefined) {
+    if (!isCalendarDate(expires)) {
+      return 'expires is a calendar date written YYYY-MM-DD, with no time, e.g. 2027-03-31'
+    }
+    // Born expired, it would never be recalled: a mistyped year, not an entry anybody wants.
+    const today = localDate(now)
+    if (expires < today) {
+      return `expires is already past: write ${today} (today) or a later date, or leave it out. To end an entry that exists, supersede it`
+    }
+  }
+  if (contradicts === undefined) return null
+  if (!isEntryId(contradicts)) {
+    return "contradicts is one entry id like e-1a2b3c4d, from a `> entry:` line or a typed page's `id:`"
+  }
+  if (contradicts === supersedes) {
+    return 'contradicts and supersedes name the same entry: replacing it settles the disagreement, so send supersedes alone'
+  }
+  const decisions = (await readMaybe(path.join(memoryDir, 'decisions.md'))) ?? ''
+  const files = [{ page: 'decisions', content: decisions }, ...(await readTypedPages(memoryDir))]
+  const found = files.flatMap(entriesOf).find((e) => e.meta.id === contradicts)
+  if (!found) {
+    return `no entry "${contradicts}" in this memory: memory_query shows entry ids (\`> entry: e-…\`)`
+  }
+  if (!isStanding(found, retractedIds(files))) {
+    return `entry "${contradicts}" was replaced or retracted: name the one that holds now (memory_query shows its successor)`
+  }
+  return null
+}
+
 async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> {
   const parsed = parseMemoryPage(input.page)
   if (!parsed.ok) return { ok: false, error: 'BAD_PAGE', detail: parsed.detail }
@@ -781,6 +831,9 @@ async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> 
     const typed = validateTypedPage(input)
     if (!typed.ok) return { ok: false, error: 'BAD_ENTRY', detail: typed.detail }
   }
+
+  const refused = await refuseEntryFields(input, parsed.value.page === 'decisions' || !!kind)
+  if (refused) return { ok: false, error: 'BAD_ENTRY', detail: refused }
 
   await ensureScaffold(input.memoryDir, input.now, input.backlink)
   if (kind) return writeTypedPage(input, kind)
@@ -822,7 +875,9 @@ async function writeMemoryEntry(input: MemoryEntryInput): Promise<AppendResult> 
       meta = {
         id: mintEntryId(input.entry, provenance.at, taken),
         validFrom: provenance.at,
+        ...(input.expires ? { expires: input.expires } : {}),
         ...(input.watches?.length ? { watches: input.watches } : {}),
+        ...(input.contradicts ? { contradicts: input.contradicts } : {}),
         ...(input.supersedes ? { supersedes: input.supersedes } : {})
       }
       if (input.supersedes) {
@@ -993,9 +1048,11 @@ async function writeTypedPage(input: MemoryEntryInput, kind: TypedPageKind): Pro
       kind,
       title,
       valid_from: validFrom,
+      ...(input.expires ? { expires: input.expires } : {}),
       author: input.author,
       evidence: input.evidence ?? [],
       ...(watches.length > 0 ? { watches } : {}),
+      ...(input.contradicts ? { contradicts: input.contradicts } : {}),
       ...(input.supersedes ? { supersedes: input.supersedes } : {}),
       ...(input.proposal ? { proposal: input.proposal } : {}),
       ...(input.taint ? { taint: input.taint } : {})
@@ -1602,10 +1659,15 @@ export async function queryMemory(
 /**
  * Campaign ch.6 (AC-6.3): the live memory entries whose `watches` overlap what a new mission or
  * campaign is about. Reads the same files `memory_query` greps; an absent memory dir recalls nothing.
+ * `now` decides what has expired.
  */
-export async function recallForScope(memoryDir: string, query: RecallQuery): Promise<RecallHit[]> {
+export async function recallForScope(
+  memoryDir: string,
+  query: RecallQuery,
+  now: number = Date.now()
+): Promise<RecallHit[]> {
   if (query.paths.length === 0 && query.topics.length === 0) return []
-  return recallEntries(await readAllMemoryFiles(memoryDir), query)
+  return recallEntries(await readAllMemoryFiles(memoryDir), query, undefined, localDate(now))
 }
 
 // ---- Assisted migration (T89) ----------------------------------------------
