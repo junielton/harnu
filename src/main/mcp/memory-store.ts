@@ -95,6 +95,7 @@ import {
   QUERY_LIMIT_MAX,
   rankList,
   rankMemoryQuery,
+  type RankedList,
   type PageHits,
   type RankInput,
   type RankedAnswer,
@@ -102,7 +103,13 @@ import {
   type RankedPage,
   type PageScope
 } from './memory-rank-core'
-import { PAGES_PER_PAUSE, pageText, wordSearch, type WordSearch } from './memory-words-core'
+import {
+  PAGES_PER_PAUSE,
+  pageText,
+  wordSearch,
+  type Looked,
+  type WordSearch
+} from './memory-words-core'
 import { globalPageFiles, readGlobalPages, type GlobalPage } from './memory-global-store'
 import {
   dropStaleRoots,
@@ -1740,20 +1747,17 @@ export async function queryMemory(
   const own = (repo?.pages ?? []).filter((p) => !opts.only || opts.only.has(p.page))
   const pages = [...own, ...(scope === 'repo' ? [] : global.pages)]
 
-  // The query first, then each phrasing, one after the other over the pages of this one read. The
-  // query's pass also says which pages can hold a hit, and what one search counted is not held
-  // for the next.
+  // One pass over the pages of this one read: each page is read by the query and then by each
+  // phrasing, which share what they look up on it.
   const searched = new Map<string, CachedPage>()
   // The entries of the pages that can hold one.
   const entries = new Map<string, ParsedEntry[]>()
-  const readPage = (search: WordSearch, page: CachedPage): void => {
-    if (page.kept) search.readKept(page.page, page.kept, page.entry)
-    else search.read({ page: page.page, content: page.content! })
-  }
   const main = wordSearch(query)
-  for (let i = 0; i < pages.length; i++) {
-    if (i && i % PAGES_PER_PAUSE === 0) await turn()
-    const page = pages[i]
+  const searches = [main, ...phrasings.also.map((phrasing) => wordSearch(phrasing))]
+  // What the searches of one page looked up, emptied for the next; none when one search reads it.
+  const seen: Looked | undefined = searches.length > 1 ? new Map() : undefined
+  let reads = 0
+  for (const page of pages) {
     if (page.entries) {
       entries.set(page.page, page.entries)
       // A retracted page is out of search (it can still be read by name); the chain is still
@@ -1761,7 +1765,14 @@ export async function queryMemory(
       if (page.entries.some((e) => e.retracted)) continue
     }
     searched.set(page.page, page)
-    readPage(main, page)
+    seen?.clear()
+    for (const search of searches) {
+      // Between two searches too: what stops the process is the reads in a row.
+      if (reads && reads % PAGES_PER_PAUSE === 0) await turn()
+      reads++
+      if (page.kept) search.readKept(page.page, page.kept, page.entry, seen)
+      else search.read({ page: page.page, content: page.content! })
+    }
   }
 
   // A page that is one decision can have ended: replaced, or past the last day it holds.
@@ -1819,16 +1830,9 @@ export async function queryMemory(
   if (!phrasings.also.length) ranked = rankMemoryQuery(await rankInput(main, opts.limit))
   else {
     // Each list goes as deep as an answer can, whatever the answer's own limit.
-    const lists = [rankList(await rankInput(main, QUERY_LIMIT_MAX))]
-    for (const phrasing of phrasings.also) {
+    const lists: RankedList[] = []
+    for (const search of searches) {
       await turn()
-      const search = wordSearch(phrasing)
-      let read = 0
-      for (const page of searched.values()) {
-        if (read && read % PAGES_PER_PAUSE === 0) await turn()
-        read++
-        readPage(search, page)
-      }
       lists.push(rankList(await rankInput(search, QUERY_LIMIT_MAX)))
     }
     ranked = mergeRanked(lists, opts.limit ?? QUERY_LIMIT_DEFAULT, main.missingOf, successorOf)
