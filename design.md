@@ -6951,7 +6951,9 @@ region, outside the row so it outlives it, says "Forgetting…", the slow senten
 
 **History view (`MemoryHistoryView.vue`).** Takes the place of the tab body; the header and the tabs stay. Top to
 bottom: a **Back** text button (returns to the tab that was open); a head row with **History** (13px / 600) and a
-`SegmentedControl` `size=sm` **This project / Every project**; the state line; the list.
+`SegmentedControl` `size=sm` **This project / Every project**; the state line; the list. It opens on **This
+project**, or on **Every project** when the header button is warning of pages held in the memory of every project
+alone.
 
 - **State line** (11px `--text-3`): "Last saved today at 09:41." ("yesterday at …", "{date} at …", "Not saved yet."),
   or the failure in `--warning`, "The last save failed: {reason}". The reason is in plain words with a next step for
