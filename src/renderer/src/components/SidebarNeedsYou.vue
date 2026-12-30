@@ -84,10 +84,13 @@ const lessonsSub = computed(() => {
 /** When the oldest item arrived. A confirm carries only its deadline, `PARK_TTL_MS` later. */
 const oldestAt = computed(() =>
   Math.min(
-    ...confirms.value.map((c) => c.deadline - PARK_TTL_MS),
-    ...questions.value.map((q) => q.since),
-    ...proposals.value.map((r) => r.since),
-    ...lessons.value.slice(0, 1).map((l) => Date.parse(l.proposedAt))
+    ...[
+      ...confirms.value.map((c) => c.deadline - PARK_TTL_MS),
+      ...questions.value.map((q) => q.since),
+      ...proposals.value.map((r) => r.since),
+      ...lessons.value.map((l) => Date.parse(l.proposedAt))
+      // A damaged date would turn the whole age into no number.
+    ].filter(Number.isFinite)
   )
 )
 
