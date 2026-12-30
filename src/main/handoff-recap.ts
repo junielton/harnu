@@ -15,11 +15,15 @@
  */
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { isWithheldSession, tickSessionsReady } from './automations/tick-sessions'
 import { readBranchSnapshot } from './memory-handoff'
 import { branchKeyOf, pickBootPage, renderBootBlock } from './mcp/handoff-core'
+import { localDate } from './mcp/memory-entries'
 import { resolveMemoryLocation } from './mcp/memory-store'
 import { maskCapture } from './mcp/prompt-mask-core'
-import { sessionOrigin, transcriptOf } from './session-records'
+import { verbsOf, type Scope } from './mcp/scope'
+import { scopedSessionFor } from './mcp/scoped-sessions'
+import { sessionOrigin, sessionRecord, transcriptOf } from './session-records'
 
 /** The whole recap (JavaScript string length). */
 const RECAP_MAX_CHARS = 8_000
@@ -57,8 +61,10 @@ async function handoffNamesIt(cwd: string): Promise<boolean> {
       hot: hot?.replace(/^\uFEFF/, ''),
       snapshot: branch ? readBranchSnapshot(memoryDir, branchKeyOf(branch)) : undefined
     })
+    const today = localDate(Date.now())
     return (
-      !!picked && !!renderBootBlock({ sessionId: '', source: 'compact', cwd, hot: picked.page })
+      !!picked &&
+      !!renderBootBlock({ sessionId: '', source: 'compact', cwd, hot: picked.page, today })
     )
   } catch {
     return false
@@ -67,14 +73,28 @@ async function handoffNamesIt(cwd: string): Promise<boolean> {
 
 /**
  * Whether the recap ends by naming `memory_query`: the session has it and nothing beside says so.
- * A `create_session` child has no memory verb. SWITCH that to A-S-2's answer (`verbsOf`, the
- * role's verbs) once it is in: it gives the child the two reads.
+ * An agent session has only the verbs of its role: a step's, or the two reads of a `create_session`
+ * child with no step.
  */
 async function namesMemoryQuery(at: { cwd: string; sessionId: string }): Promise<boolean> {
   const origin = await sessionOrigin(at.sessionId)
-  if (origin === 'spawned') return false
+  if (origin === 'spawned') return roleReadsMemory(at.sessionId)
   // Only a session of yours is given the handoff.
   return !(origin === 'yours' && (await handoffNamesIt(at.cwd)))
+}
+
+/** Whether the role the session was started with holds `memory_query`; false with no role. */
+async function roleReadsMemory(sessionId: string): Promise<boolean> {
+  const step = await scopedSessionFor(sessionId)
+  await tickSessionsReady()
+  // The step session a run started is given no memory reads.
+  const memory = isWithheldSession(sessionId) ? {} : { memory: true as const }
+  let scope: Scope | undefined
+  if (step) scope = { ...step.spawn, sessionId, folder: step.folder, ...memory }
+  else if ((await sessionRecord(sessionId))?.reader) {
+    scope = { role: 'reader', sessionId, folder: '' }
+  }
+  return !!scope && verbsOf(scope).includes('memory_query')
 }
 
 /**
