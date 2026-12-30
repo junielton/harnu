@@ -45,9 +45,13 @@ export function withBoxIcon(props: Props | undefined, icon: string | null): Prop
   return orNone((centred ? mergeCanvasStyle(rest, { align: null }) : rest) ?? {})
 }
 
-/** `props` with this subtitle; one of spaces only is removed, a line break becomes a space. */
+/**
+ * `props` with this subtitle; one of spaces only is removed, a line break becomes a space. What
+ * the file already says, an empty one included, is left as it is.
+ */
 export function withBoxSubtitle(props: Props | undefined, subtitle: string): Props | undefined {
   const line = singleLine(subtitle)
+  if (line === singleLine(boxSubtitleOf(props))) return props
   if (line.trim() !== '') return { ...props, subtitle: line }
   if (props?.subtitle === undefined) return props
   const { subtitle: _old, ...rest } = props
@@ -82,10 +86,27 @@ function shows(box: BoxContent, cutSubtitleCounts: boolean): boolean {
 }
 
 /**
+ * The third step: the second search widened the box to the limit to find a height, so the width
+ * goes back to the smallest one, from the box's own, at which that height still shows the same.
+ * A subtitle the limit cuts would be cut more in a narrower box, so it keeps the limit.
+ */
+function narrowestWidth(
+  content: Omit<BoxContent, 'width' | 'height'>,
+  from: number,
+  limit: BoxSize
+): number {
+  if (boxLayout({ ...content, ...limit }).sub?.cut) return limit.width
+  for (let width = from; width < limit.width; width++) {
+    if (shows({ ...content, width, height: limit.height }, false)) return width
+  }
+  return limit.width
+}
+
+/**
  * The size a box takes so that it shows everything: its own when it already does. Otherwise, in
  * whole units from its size rounded up, the first of (1) a wider box of the same height, up to
  * the limit a session's boxes have, then (2) that width and a taller one, where a cut subtitle
- * counts as shown.
+ * counts as shown, then (3) that height at the narrowest width that still shows the same.
  */
 export function grownBoxSize(
   content: Omit<BoxContent, 'width' | 'height'>,
@@ -101,7 +122,10 @@ export function grownBoxSize(
     }
   }
   for (let height = own.height; height <= own.height + MOST_GROWTH; height++) {
-    if (shows({ ...content, width: widest, height }, true)) return { width: widest, height }
+    const limit = { width: widest, height }
+    if (shows({ ...content, ...limit }, true)) {
+      return { width: narrowestWidth(content, own.width, limit), height }
+    }
   }
   return size
 }
