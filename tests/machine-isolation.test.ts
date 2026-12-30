@@ -37,11 +37,15 @@ describe('the unit suite is isolated from the machine', () => {
 
 describe('git without the macOS launcher', () => {
   it.skipIf(!process.env.HARNU_TEST_GIT_DIR)('is the same git the launcher starts', () => {
-    expect(existsSync(join(process.env.HARNU_TEST_GIT_DIR!, 'git'))).toBe(true)
+    const dir = process.env.HARNU_TEST_GIT_DIR!
+    const direct = join(dir, 'git')
+    expect(existsSync(direct)).toBe(true)
+    // The setup already put the folder in the PATH, so there is nothing left to add.
+    expect(withDirectGit(process.env.PATH!, dir)).toBe(process.env.PATH)
     const ask = (bin: string, ...args: string[]): string =>
       execFileSync(bin, args, { encoding: 'utf8' }).trim()
     for (const question of ['--version', '--exec-path', '--html-path'])
-      expect(ask('git', question)).toBe(ask('/usr/bin/git', question))
+      expect(ask(direct, question)).toBe(ask('/usr/bin/git', question))
   })
 
   it('goes just before the launcher, so a git earlier in the PATH still wins', () => {

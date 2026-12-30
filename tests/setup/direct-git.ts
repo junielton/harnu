@@ -6,7 +6,7 @@
  * command takes, and the real-git tests make thousands of them. Putting the folder it finds just
  * before `/usr/bin` in the PATH runs the same binary without the detour. A git the developer put
  * earlier in the PATH (Homebrew) still comes first, and a test that sets its own PATH keeps the
- * launcher.
+ * launcher. The folder also holds other developer tools (make, python3), which skip their launcher too.
  */
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
