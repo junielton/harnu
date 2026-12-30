@@ -4,7 +4,6 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { i18n } from '@renderer/i18n'
 import FolderMenu from '../src/renderer/src/components/FolderMenu.vue'
@@ -22,6 +21,7 @@ import { useTabsStore } from '../src/renderer/src/stores/tabs'
 import { useHelpersStore } from '../src/renderer/src/stores/helpers'
 import { useNotificationsStore } from '../src/renderer/src/stores/notifications'
 import { claimMemoryAnnouncement } from '../src/main/memory-announce'
+import { realTmpdir } from './helpers/tmp'
 import type { FolderEntry } from '../src/preload'
 
 /**
@@ -185,7 +185,7 @@ beforeEach(async () => {
     hidden: [],
     gone: [],
     layouts: new Map(),
-    home: await mkdtemp(join(tmpdir(), 'memory-entry-'))
+    home: await mkdtemp(join(realTmpdir(), 'memory-entry-'))
   }
   await start()
 })
