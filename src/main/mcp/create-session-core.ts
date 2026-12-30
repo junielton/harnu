@@ -155,12 +155,13 @@ export function checkClient(
     )
   }
   const gates = deps.gates(provider)
-  if (req.missionId !== undefined && !gates.mcpVerbs.on) {
+  // T545 F5: a step's session is one an agent starts, and no other client's gets verbs then.
+  if (req.missionId !== undefined) {
     return clientRefusal(
       'CLIENT_NO_MCP',
-      `${name} has no Harnu verbs, so a session on it cannot work a mission step`,
+      `${name} has no Harnu verbs in a session an agent starts, so it cannot work a mission step`,
       'Start the step on the default client, or start this session without missionId and stepId.',
-      'A session started for a step reports through the mission verbs, which this client does not get.'
+      'A session started for a step reports through the mission verbs, which it does not get there.'
     )
   }
   if (req.bootOverride?.effort !== undefined && !gates.effortField.on) {
