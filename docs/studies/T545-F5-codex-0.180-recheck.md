@@ -58,6 +58,11 @@ operator presses Esc in the terminal, it comes **before**. A `turn/start` while 
 whose request is already open, when the model uses a call id again. In 12 of 12 live tries it then wrote the original
 changes, the ones on the row. Harnu does not update an open row, and relies on this.
 
+**R7, line endings (2026-12-30).** For a file with CRLF endings the `diff` of an `update` keeps them: each line of the
+file ends in `\r\n`, also a new line whose patch had a plain `\n`. The lines the diff adds of its own (`@@ -1,3 +1,3 @@`
+and `\ No newline at end of file`, with the break before it) end in a plain `\n`. A `delete` carries the file as it is; an
+`add` had plain newlines even from a CRLF patch. A patch that changes only the endings came with an empty diff.
+
 **R8, the link.** The parent thread gets an item that names the child:
 
 - by default, `item/completed` of a `collabAgentToolCall` with `senderThreadId` (the parent) and `receiverThreadIds` (the
