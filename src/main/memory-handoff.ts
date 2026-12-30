@@ -59,6 +59,8 @@ import {
 } from './mcp/memory-core'
 import { entriesOf, localDate, parseEntries } from './mcp/memory-entries'
 import { readTypedPages, resolveMemoryLocation, writeHandoffPage } from './mcp/memory-store'
+import { memoryChecks } from './memory-checks'
+import { baseDetail, type MemoryFlag } from './mcp/memory-checks-core'
 import { maskCapture } from './mcp/prompt-mask-core'
 import { cachedPrInputs, landedPrs } from './missions/facts'
 import { openEntry } from './missions/guard'
@@ -639,6 +641,44 @@ async function capturedDigests(memoryDir: string, files: readonly string[]): Pro
     if (!isImportedDigest(content) && digestMark(content) === null) out.push(file)
   }
   return out
+}
+
+// ---- Flags for what an agent is given (memory chapter 6, S-9) ------------------
+
+/** What a read gives the checks. Git slower than this is not waited for: a later read has it. */
+const FLAGS_WAIT_MS = 150
+
+/**
+ * The flags a read hands on; none while the checks have no answer. `readable` is every page a
+ * narrow caller may read: a flag that names an entry outside them is left out, and so is the count
+ * of the flags behind the fifth, which could count such entries.
+ */
+export async function flagsForRead(
+  memoryDir: string,
+  checkout: string,
+  { waitMs = FLAGS_WAIT_MS, readable }: { waitMs?: number; readable?: ReadonlySet<string> } = {}
+): Promise<MemoryFlag[]> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<MemoryFlag[]>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, waitMs), [])
+  })
+  const flags = await Promise.race([memoryChecks(memoryDir, checkout), late])
+  clearTimeout(timer)
+  if (!readable) return flags
+
+  const own = flags.filter((f) => readable.has(f.page))
+  const ids = new Set<string>()
+  if (own.some((f) => f.other)) {
+    for (const page of readable) {
+      const content = await read(path.join(memoryDir, `${page}.md`))
+      if (content === null) continue
+      for (const e of entriesOf({ page, content: content.replace(/^\uFEFF/, '') }))
+        ids.add(e.meta.id)
+    }
+  }
+  return own
+    .filter((f) => !f.other || ids.has(f.other))
+    .map((f) => ({ ...f, detail: baseDetail(f.detail) }))
 }
 
 // ---- The write ----------------------------------------------------------------
