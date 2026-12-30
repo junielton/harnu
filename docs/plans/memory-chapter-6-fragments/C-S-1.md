@@ -11,6 +11,10 @@
   Google OAuth keys, Slack and Discord webhook URLs, Azure account keys, `Cookie` headers, netrc,
   Dockerfile and Kubernetes values, SQL and `docker login` passwords, `sig` query values and env
   variables ending in `_KEY`. A `memory_append` that holds one of the new fixed formats is refused.
+- A default written beside code that reads a secret, such as `process.env.API_KEY || "…"`, is hidden
+  and a `memory_append` that holds one is refused. So are fish `set -x` values, values piped into
+  `--password-stdin` and a long one-word quoted password. A quoted passphrase with spaces after a
+  password name can still be read as a sentence and stay.
 - A `memory_append` with a line that only reads a secret, such as
   `password = process.env.DB_PASSWORD`, is now accepted.
 - Lines such as `max_tokens=4096`, `auth.ts:40`, `Tests pass: all green` or
@@ -33,7 +37,9 @@ headers, `.npmrc`, Docker, Dockerfile, Kubernetes and netrc entries, SQL `WITH P
 `IDENTIFIED BY`, a password inside an address, `curl -u`, `mysql -p`, `docker login -p`,
 `--password`, `sig=` in a link and "the password is …". Code that reads a secret
 (`process.env.API_KEY`), a placeholder or variable (`${API_KEY}`), a count (`max_tokens=4096`), a
-line number (`auth.ts:40`) and ordinary sentences (`auth: add the login screen`) stay. Invisible control characters,
+line number (`auth.ts:40`) and ordinary sentences (`auth: add the login screen`) stay. So a quoted
+passphrase with spaces can stay too. A default written beside such code
+(`process.env.API_KEY || "…"`) is hidden. Invisible control characters,
 text-direction overrides and zero-width spaces are removed from quoted text. **This is a
 best-effort list, not a guarantee**: a secret in a shape Harnu does not know is written as it is, so
 keep secrets out of sessions where you can. Pages written before this version are not rewritten. A
