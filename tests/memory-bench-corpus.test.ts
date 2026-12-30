@@ -449,3 +449,305 @@ describe('parity corpus: writeClaudeHome', () => {
     expect(walk(outside)).toEqual([])
   })
 })
+
+/** What the check of the first build asked for: each fault names its line, and no silent loss. */
+describe('parity corpus: every fault names its line', () => {
+  /** The message `loadSet` refuses with; '' when it accepts. */
+  const refusal = (dir: string, overlay?: string): Promise<string> =>
+    loadSet(dir, { overlay }).then(
+      () => '',
+      (e: Error) => e.message
+    )
+
+  it('takes no field name an object has by itself', async () => {
+    for (const key of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      const dir = writeSet(base())
+      const line = JSON.stringify(base().pages[0]).replace('{', `{"${key}":1,`)
+      writeFileSync(join(dir, 'pages.jsonl'), `${line}\n${JSON.stringify(base().pages[1])}\n`)
+      expect(await refusal(dir), key).toContain(`unknown field "${key}"`)
+    }
+  })
+
+  it('names the file and the line of every fault', async () => {
+    const cases: [string, (f: Files) => void, string][] = [
+      ['unknown gold', (f) => (f.questions[1].gold = 'p-nope'), 'questions.jsonl:2: '],
+      ['token not in gold', (f) => (f.questions[0].answer = ['wombat9']), 'questions.jsonl:1: '],
+      ['unknown reference', (f) => (f.pages[1].supersedes = 'p-nope'), 'pages.jsonl:2: '],
+      [
+        'unknown secret',
+        (f) => ((f.sessions[0].events as Line[])[0].text = '{{secret:nope}}'),
+        'sessions.jsonl:1: '
+      ],
+      [
+        'placeholder in a page',
+        (f) => (f.pages[1].title = '{{secret:sec-key}}'),
+        'pages.jsonl:2: '
+      ],
+      ['a secret in a file', (f) => (f.pages[1].body = `quince7 ${awsKey()}`), 'pages.jsonl:2: '],
+      [
+        'too many phrasings',
+        (f) => (f.phrasings[1].also = ['a', 'b', 'c', 'd', 'e', 'f']),
+        'phrasings.jsonl:2: '
+      ]
+    ]
+    for (const [name, change, where] of cases) {
+      const dir = broken(change)
+      expect(await refusal(dir), name).toContain(join(dir, where))
+    }
+
+    const twice = broken((f) => f.pages.push({ ...f.pages[1], id: 'p-retry' }))
+    const said = await refusal(twice)
+    expect(said).toContain(`${join(twice, 'pages.jsonl')}:3: duplicate id "p-retry"`)
+    expect(said).toContain(`${join(twice, 'pages.jsonl')}:1`)
+
+    // A fault of an overlay is in the overlay's folder, not in the set's.
+    const dir = writeSet(base())
+    const over = writeSet({ questions: [{ ...base().questions[1], answer: ['wombat9'] }] })
+    const fromOverlay = await refusal(dir, over)
+    expect(fromOverlay).toContain(`${join(over, 'questions.jsonl')}:1: `)
+    expect(fromOverlay).not.toContain(join(dir, 'questions.jsonl'))
+  })
+
+  it('refuses anything in a set folder that it would not read', async () => {
+    const moved = (name: string): string => {
+      const dir = writeSet(base())
+      writeFileSync(join(dir, `${name}.real`), readFileSync(join(dir, name)))
+      rmSync(join(dir, name))
+      return dir
+    }
+    const linked = moved('questions.jsonl')
+    symlinkSync(join(linked, 'questions.jsonl.real'), join(linked, 'questions.jsonl'))
+    expect(await refusal(linked)).toContain(join(linked, 'questions.jsonl') + ': ')
+
+    const folder = moved('questions.jsonl')
+    mkdirSync(join(folder, 'questions.jsonl'))
+    expect(await refusal(folder)).toContain(join(folder, 'questions.jsonl') + ': ')
+
+    for (const name of ['questions.json', 'notes.md', '.hidden']) {
+      const dir = writeSet(base())
+      writeFileSync(join(dir, name), '[]')
+      expect(await refusal(dir), name).toContain(join(dir, name) + ': ')
+    }
+
+    const extra = writeSet(base())
+    mkdirSync(join(extra, 'more'))
+    expect(await refusal(extra)).toContain(join(extra, 'more') + ': ')
+    const linkedOverlay = writeSet(base())
+    symlinkSync(tmp(), join(linkedOverlay, 'overlay'))
+    expect(await refusal(linkedOverlay)).toContain(join(linkedOverlay, 'overlay') + ': ')
+
+    // A README and a folder named `overlay` are fine, and the README is linted like any file.
+    const fine = writeSet(base())
+    writeFileSync(join(fine, 'README.md'), 'About this set.\n')
+    mkdirSync(join(fine, 'overlay'))
+    expect(await refusal(fine)).toBe('')
+    writeFileSync(join(fine, 'README.md'), `About this set.\nThe key is ${awsKey()}.\n`)
+    expect(await refusal(fine)).toContain(`${join(fine, 'README.md')}:2: `)
+  })
+
+  it('takes a name and an output from a tool event only', async () => {
+    for (const [at, key] of [
+      [0, 'output'],
+      [2, 'name']
+    ] as const) {
+      const dir = broken((f) => ((f.sessions[0].events as Line[])[at][key] = 'heron66'))
+      const said = await refusal(dir)
+      expect(said, key).toContain(`${join(dir, 'sessions.jsonl')}:1: `)
+      expect(said, key).toMatch(new RegExp(`"${key}".*tool`))
+    }
+  })
+
+  it('refuses what would score wrong', async () => {
+    const commit = (path: string, content = 'x') => ({ path, content, message: 'Invented' })
+    const second = (f: Files, commits: Line[]) =>
+      f.sessions.push({
+        id: 's-second',
+        lang: 'en',
+        daysAgo: 1,
+        end: 'clean',
+        events: [{ type: 'user', text: 'Once more' }],
+        commits
+      })
+    const cases: [string, (f: Files) => void, RegExp][] = [
+      [
+        'a short last part',
+        (f) => (f.secrets[0].parts = ['AK', 'IA', 'Q'.repeat(9), 'Q'.repeat(7)]),
+        /secrets\.jsonl:1: .*at least 8/
+      ],
+      [
+        'a secret no event uses',
+        (f) => f.secrets.push({ id: 'sec-idle', shape: 'url-password', parts: ['Lm4pQr8sTv2w'] }),
+        /secrets\.jsonl:2: .*no event/
+      ],
+      [
+        'a secret only in a commit',
+        (f) => {
+          f.secrets.push({ id: 'sec-idle', shape: 'url-password', parts: ['Lm4pQr8sTv2w'] })
+          second(f, [commit('a.env', '{{secret:sec-idle}}')])
+        },
+        /secrets\.jsonl:2: .*no event/
+      ],
+      ['absent without an end', (f) => (f.questions[0].expect = 'absent'), /expiresDaysAgo/],
+      ['supersedes itself', (f) => (f.pages[0].supersedes = 'p-retry'), /pages\.jsonl:1: .*itself/],
+      ['contradicts itself', (f) => (f.pages[0].contradicts = 'p-retry'), /itself/],
+      [
+        'expired before it was written',
+        (f) => (f.pages[0].expiresDaysAgo = 31),
+        /pages\.jsonl:1: .*expiresDaysAgo/
+      ],
+      ['older than ten years', (f) => (f.pages[0].daysAgo = 3651), /daysAgo/],
+      [
+        'a commit path that is a folder of another',
+        (f) => (f.sessions[0].commits = [commit('src/x.ts'), commit('src')]),
+        /sessions\.jsonl:1: .*"src"/
+      ],
+      [
+        'the same across sessions',
+        (f) => {
+          f.sessions[0].commits = [commit('src')]
+          second(f, [commit('src/deep/x.ts')])
+        },
+        /sessions\.jsonl:2: .*sessions\.jsonl:1/
+      ],
+      [
+        'the token in another session',
+        (f) => {
+          second(f, [])
+          ;(f.sessions[1].events as Line[])[0].text = 'It said marmot42'
+        },
+        /also in s-second/
+      ]
+    ]
+    for (const [name, change, message] of cases) {
+      expect(await refusal(broken(change)), name).toMatch(message)
+    }
+    // An expired page with its end date is the one place for `absent`, and one path may repeat.
+    const fine = broken((f) => {
+      f.pages[0].expiresDaysAgo = 30
+      f.questions[0].expect = 'absent'
+      f.sessions[0].commits = [commit('src/x.ts'), commit('src/x.ts'), commit('src-old')]
+    })
+    expect(await refusal(fine)).toBe('')
+  })
+})
+
+describe('parity corpus: what writeClaudeHome must not get wrong', () => {
+  const NOW = Date.parse('2026-12-20T12:00:00.000Z')
+  const git = (repo: string, args: string[]): string =>
+    execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
+  const read = (path: string): Line[] =>
+    readFileSync(path, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as Line)
+
+  /** Two sessions of one day, each with a commit; the first also reads a file and quotes a secret. */
+  async function sameDay() {
+    const f = base()
+    f.sessions[0].daysAgo = 1
+    f.sessions[0].events = [
+      { type: 'user', text: 'Ship the export fix' },
+      { type: 'tool', text: 'npm run export', output: 'done marmot42 {{secret:sec-key}}' },
+      { type: 'tool', name: 'Read', text: 'src/export.ts', output: 'ok' }
+    ]
+    f.sessions[0].commits = [
+      { path: 'a.env', content: 'KEY={{secret:sec-key}}\n', message: 'Keep {{secret:sec-key}}' }
+    ]
+    f.sessions.push({
+      id: 's-second',
+      lang: 'en',
+      daysAgo: 1,
+      end: 'clean',
+      events: [{ type: 'user', text: 'Once more' }],
+      commits: [{ path: 'b.txt', content: 'b', message: 'Second change' }]
+    })
+    return loadSet(writeSet(f))
+  }
+
+  it('keeps each commit inside its own session and writes what a tool reads', async () => {
+    const set = await sameDay()
+    const repo = join(tmp(), 'r')
+    const written = writeClaudeHome(set, { home: tmp(), repo, now: NOW })
+    const spans = written.sessions.map((s) => ({
+      id: s.id,
+      from: s.startedAt - 2000,
+      to: s.endedAt + 5000
+    }))
+    const commits = git(repo, ['log', '--format=%ct %s'])
+      .split('\n')
+      .map((row) => ({
+        at: Number(row.split(' ')[0]) * 1000,
+        of: row.endsWith('Second change') ? 's-second' : 's-export'
+      }))
+    expect(commits.length).toBe(2)
+    for (const c of commits) {
+      expect(spans.filter((s) => c.at >= s.from && c.at <= s.to).map((s) => s.id)).toEqual([c.of])
+    }
+
+    const value = set.secrets[0].value
+    expect(readFileSync(join(repo, 'a.env'), 'utf8')).toBe(`KEY=${value}\n`)
+    expect(git(repo, ['log', '--format=%s'])).toContain(`Keep ${value}`)
+
+    const lines = read(written.sessions.find((s) => s.id === 's-export')!.transcript)
+    for (const line of lines) expect(line.gitBranch).toBe('main')
+    const inputs = lines.flatMap((l) => {
+      const content = (l.message as { content?: unknown } | undefined)?.content
+      return Array.isArray(content)
+        ? (content as Line[]).filter((c) => c.type === 'tool_use').map((c) => [c.name, c.input])
+        : []
+    })
+    expect(inputs.slice(0, 2)).toEqual([
+      ['Bash', { command: 'npm run export' }],
+      ['Read', { file_path: 'src/export.ts' }]
+    ])
+  })
+
+  it('commits to its own repository whatever GIT_ variables are set', async () => {
+    const set = await sameDay()
+    const bystander = tmp()
+    git(bystander, ['init', '-q'])
+    const repo = join(tmp(), 'r')
+    const before = { ...process.env }
+    Object.assign(process.env, {
+      GIT_DIR: join(bystander, '.git'),
+      GIT_WORK_TREE: bystander,
+      GIT_INDEX_FILE: join(bystander, 'index'),
+      GIT_OBJECT_DIRECTORY: join(bystander, '.git', 'objects')
+    })
+    try {
+      writeClaudeHome(set, { home: tmp(), repo, now: NOW })
+    } finally {
+      for (const k of Object.keys(process.env)) if (!(k in before)) delete process.env[k]
+      Object.assign(process.env, before)
+    }
+    expect(git(repo, ['rev-list', '--all', '--count'])).toBe('2')
+    expect(git(bystander, ['rev-list', '--all', '--count'])).toBe('0')
+    expect(existsSync(join(bystander, 'index'))).toBe(false)
+  })
+
+  it('writes under the resolved path, and records it', async () => {
+    const set = await sameDay()
+    const root = tmp()
+    mkdirSync(join(root, 'real'))
+    symlinkSync(join(root, 'real'), join(root, 'via'))
+    const home = tmp()
+    const written = writeClaudeHome(set, { home, repo: join(root, 'via', 'r'), now: NOW })
+    const repo = join(root, 'real', 'r')
+    expect(written.repo).toBe(repo)
+    for (const s of written.sessions) {
+      expect(s.transcript).toContain(repo.replace(/[^A-Za-z0-9]/g, '-') + '/')
+      for (const line of read(s.transcript)) expect(line.cwd).toBe(repo)
+    }
+  })
+
+  it('throws on a session id it does not have, before writing anything', async () => {
+    const set = await sameDay()
+    const home = tmp()
+    const repo = join(tmp(), 'r')
+    expect(() => writeClaudeHome(set, { home, repo, only: ['s-export', 's-exprot'] })).toThrow(
+      /s-exprot/
+    )
+    expect(walk(home)).toEqual([])
+    expect(existsSync(repo)).toBe(false)
+  })
+})
