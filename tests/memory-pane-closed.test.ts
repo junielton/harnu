@@ -99,4 +99,18 @@ describe('a memory that is not followed', () => {
     expect(text).not.toContain(en.memoryPane.empty.title)
     expect(pane!.text()).not.toContain(en.memoryPane.empty.title)
   })
+
+  it('says why on the review tab too, above what is not the project’s', async () => {
+    await shown('tracked')
+    const review = pane!
+      .findAll('[role="tab"]')
+      .find((tab) => tab.text().startsWith(en.memoryPane.tab.review))!
+
+    await review.trigger('click')
+    await flushPromises()
+
+    expect(pane!.get('[data-testid="memory-closed"]').text()).toContain(
+      en.memoryPane.closed.tracked.replace('{link}', LINK)
+    )
+  })
 })
