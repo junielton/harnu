@@ -505,6 +505,37 @@ describe('a path the history does not have as it is', () => {
     expect((await read(dir, 'decisions.md')).length).toBe(big.length)
   })
 
+  it('a page left out while its folder was there comes back once it is gone', async () => {
+    const { dir } = await newRepo()
+    const was = await memory(dir)
+    await put(dir, 'decisions.md', 'x'.repeat(20 * 1024 * 1024 + 1))
+    await snapshotMemory(dir)
+    await fs.rm(dir, { recursive: true })
+
+    expect(await restoreMemory(dir)).toMatchObject({ ok: true, left: [] })
+    expect(await read(dir, 'decisions.md')).toBe(
+      Buffer.from(was['decisions.md'], 'base64').toString()
+    )
+  })
+
+  it('a long seed page with no entry stamps is answered at once', async () => {
+    const { dir } = await newRepo()
+    await memory(dir)
+    await fs.rm(dir, { recursive: true })
+    await ensureScaffold(dir, NOW)
+    await snapshotMemory(dir)
+    const long = `${await read(dir, 'decisions.md')}\n${'x\n'.repeat(500_000)}`
+    await put(dir, 'decisions.md', long)
+
+    const began = Date.now()
+    const answer = await restoreMemory(dir)
+    expect(Date.now() - began).toBeLessThan(5_000)
+    expect(answer).toMatchObject({ ok: true })
+    if (!answer.ok) return
+    expect(answer.left).toContainEqual({ path: 'decisions.md', why: 'changed' })
+    expect(await read(dir, 'decisions.md')).toBe(long)
+  }, 120_000)
+
   it('a file where a lost folder was is not written over', async () => {
     const { dir } = await newRepo()
     await memory(dir)
@@ -579,50 +610,65 @@ describe('a path the history does not have as it is', () => {
     }
   )
 
-  it.skipIf(!posix)('a removed link comes back as a link, only inside the memory', async () => {
+  it.skipIf(!posix)('a link is not offered as a version of a page', async () => {
     const { dir } = await newRepo()
     await memory(dir)
-    // As the history keeps a link: its target as text, under the mode of a link.
-    const link = (name: string, to: string): void => {
-      const oid = execFileSync(
-        'git',
-        ['--git-dir', historyDirFor(dir), 'hash-object', '-w', '--stdin'],
-        {
-          env: cleanEnv(),
-          input: to,
-          encoding: 'utf8'
-        }
-      ).trim()
-      hgit(dir, 'update-index', '--add', '--cacheinfo', `120000,${oid},${name}`)
-    }
-    hgit(dir, 'read-tree', 'HEAD')
-    link('pages/alias.md', '../hot.md')
-    link('pages/away.md', '../../../code.txt')
-    const tree = hgit(dir, 'write-tree').trim()
-    const env = cleanEnv()
-    const withLinks = execFileSync(
-      'git',
-      ['--git-dir', historyDirFor(dir), 'commit-tree', tree, '-p', 'HEAD', '-m', 'links'],
-      { env, encoding: 'utf8' }
-    ).trim()
-    hgit(dir, 'update-ref', 'HEAD', withLinks)
-
-    // Neither is in the folder, so the next snapshot records their removal.
+    const alias = path.join(dir, 'pages/alias.md')
+    await fs.symlink('../hot.md', alias)
     expect(await snapshotMemory(dir)).toBe('committed')
-    const removed = head(dir)
-    expect(await restorePage(dir, { commit: removed, page: 'pages/alias.md' })).toEqual({
-      ok: true,
-      written: true
+    await fs.rm(alias)
+    expect(await snapshotMemory(dir)).toBe('committed')
+
+    const { rows } = await listHistory(dir, { page: 'pages/alias.md' })
+    expect(rows.map((r) => [r.change, r.link])).toEqual([
+      ['removed', true],
+      ['added', undefined]
+    ])
+    expect(await restorePage(dir, { commit: rows[0].commit, page: rows[0].page })).toEqual({
+      ok: false,
+      why: 'link'
     })
-    expect(await fs.readlink(path.join(dir, 'pages/alias.md'))).toBe('../hot.md')
-    const away = await restorePage(dir, {
-      commit: removed,
-      page: 'pages/away.md',
-      confirm: 'anything'
-    })
-    expect(away).toEqual({ ok: false, why: 'link' })
-    await expect(fs.lstat(path.join(dir, 'pages/away.md'))).rejects.toThrow('ENOENT')
+    await expect(fs.lstat(alias)).rejects.toThrow('ENOENT')
   })
+
+  it.skipIf(!posix)(
+    'a whole memory brings a link back as a link, only if it leads inside',
+    async () => {
+      const { dir } = await newRepo()
+      await memory(dir)
+      const outside = path.join(root, 'elsewhere')
+      await fs.mkdir(outside)
+      const links = {
+        'pages/alias.md': '../hot.md',
+        'pages/away.md': path.join(root, 'outside.txt'),
+        'pages/back.md': '../shelf/../x.md',
+        'pages/round.md': 'none/../../../elsewhere/x.md',
+        'pages/through.md': '../shelf/x.md'
+      }
+      for (const [page, to] of Object.entries(links)) await fs.symlink(to, path.join(dir, page))
+      expect(await snapshotMemory(dir)).toBe('committed')
+      await fs.rm(dir, { recursive: true })
+      // A folder on the way of one of them that now leads out.
+      await fs.mkdir(dir, { recursive: true })
+      await fs.symlink(outside, path.join(dir, 'shelf'))
+
+      const answer = await restoreMemory(dir)
+      expect(answer).toMatchObject({ ok: true })
+      if (!answer.ok) return
+      expect(answer.left).toEqual(
+        ['pages/away.md', 'pages/back.md', 'pages/round.md', 'pages/through.md'].map((p) => ({
+          path: p,
+          why: 'link'
+        }))
+      )
+      expect(answer.written).toContain('pages/alias.md')
+      expect(await fs.readlink(path.join(dir, 'pages/alias.md'))).toBe('../hot.md')
+      for (const left of answer.left) {
+        await expect(fs.lstat(path.join(dir, left.path))).rejects.toThrow('ENOENT')
+      }
+      expect(await fs.readdir(outside)).toEqual([])
+    }
+  )
 })
 
 // ---- Another project, or one that cannot be told ----------------------------------------------
