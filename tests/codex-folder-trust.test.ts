@@ -255,6 +255,11 @@ describe('what saves no trust is never stopped, and no second Codex is asked', (
     expect(starts()).toBe(1)
     expect(seconds()).toEqual([])
   })
+  it('a read-only session, also where Codex cannot read its settings', async () => {
+    codex.on('config/read', (c) => c.fail('bad line'))
+    await launch(unknown(), { posture: 'read-only' })
+    expect(starts()).toBe(1)
+  })
   it('a resume and a fork', async () => {
     const cwd = unknown()
     await adapter.resume!({ ...req(cwd), nativeId: 'thr-old' })
@@ -360,6 +365,21 @@ describe('anything that is not clear stops the start', () => {
     const was = codex.scripted(method)
     codex.on(method, (c) => (world.isSecond(c) && ofRepo(c) ? undefined : was(c)))
     await stopped()
+  })
+
+  it.each([
+    ['only a part of the project’s settings counts', [null, 'left out']],
+    ['its settings are left out, yet the answer is trusted', ['left out']]
+  ])('%s', async (_, reasons) => {
+    world.twist = (c, a) =>
+      c.method === 'config/read' && ofRepo(c)
+        ? {
+            ...(a as object),
+            layers: reasons.map((disabledReason) => ({ name: { type: 'project' }, disabledReason }))
+          }
+        : a
+    await stopped()
+    expect(world.asked.filter((asked) => asked.cwd === repo)).toHaveLength(2 - reasons.length)
   })
 
   it('the second Codex does not start', async () => {
