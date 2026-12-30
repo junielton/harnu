@@ -1147,7 +1147,8 @@
         "not-a-file": "não é um arquivo",
         "broken-link": "um link para o nada",
         "outside": "leva para fora da memória",
-        "in-the-way": "está onde havia uma página guardada"
+        "in-the-way": "está onde havia uma página guardada",
+        "link": "um link"
       },
       "why": {
         "no-history": "Nada foi registrado ainda, então não há o que trazer de volta. Tente de novo depois que uma página for gravada.",
@@ -1203,10 +1204,30 @@
         "titleGlobal": "Limpar o histórico do que todos os projetos compartilham?",
         "body": "Isso apaga todas as versões anteriores: uma página que você excluiu não volta mais. As páginas de hoje ficam. Um backup que você salvou antes ainda guarda o texto antigo.",
         "run": "Limpar histórico",
-        "cancel": "Cancelar"
+        "cancel": "Cancelar",
+        "lost": "O histórico guarda {count} versão salva, de {when}. | O histórico guarda {count} versões salvas, a mais antiga de {when}.",
+        "otherProject": "Este backup não é desta memória: pode ser de outro projeto. Verifique antes de trazer.",
+        "joins": "O histórico dele entra ao lado do que já está aqui."
       },
       "cleared": "Histórico limpo",
-      "clearFailed": "Não deu para limpar o histórico."
+      "clearFailed": "Não deu para limpar o histórico.",
+      "saveHint": "O arquivo guarda todas as versões: um texto que você tirou de uma página continua nele.",
+      "saveInside": "Não dá para salvar dentro da memória ou do histórico. Escolha outro lugar.",
+      "saveFull": "O disco está cheio. Libere espaço ou salve em outro lugar.",
+      "saveElsewhere": "Veja se você pode gravar ali ou escolha outro lugar.",
+      "badFileNext": "Escolha um arquivo feito com “Salvar backup…”.",
+      "newer": "Um Harnu mais novo salvou este backup, então nada foi carregado. Atualize o Harnu e tente de novo.",
+      "damaged": "Este backup está incompleto ou corrompido, então nada foi carregado. Copie de novo ou escolha outro arquivo.",
+      "tooBig": "Esse arquivo é grande demais para ser um backup da memória, então nada foi carregado. Escolha outro.",
+      "unreadable": "Não deu para ler esse arquivo. Veja se ele ainda está lá e se você pode abri-lo.",
+      "loadFull": "O disco está cheio, então nada foi carregado. Libere espaço e tente de novo.",
+      "clearNext": "Verifique o disco e tente de novo.",
+      "why": {
+        "there": "{page}: há ali uma página com outro texto. Tire do caminho e restaure do arquivo de novo.",
+        "link": "{page}: um link não é criado a partir de um arquivo, nem sobrescrito.",
+        "name": "{page}: este computador não aceita esse nome, então fica no arquivo.",
+        "disk-full": "{page} não foi gravada: o disco está cheio. Libere espaço e tente de novo."
+      }
     },
     "kept": {
       "row": "O texto apagado de {count} sessão ainda pode ser encontrado | O texto apagado de {count} sessões ainda pode ser encontrado",
