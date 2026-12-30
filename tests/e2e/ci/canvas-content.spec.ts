@@ -166,6 +166,18 @@ test.describe('canvas box content by hand (S-1)', () => {
       await page.keyboard.press('Escape')
     })
 
+    await test.step('a line break in pasted text becomes a space', async () => {
+      await showBoard()
+      await openName('n-two')
+      await page.keyboard.press('Tab')
+      await app.evaluate(({ clipboard }) => clipboard.writeText('one\ntwo\r\nthree'))
+      await page.keyboard.press('Control+v')
+      await expect(field()).toHaveValue('one two three')
+      await page.keyboard.press('Enter')
+      expect(saved(await saveAndRead(), 'n-two').props?.subtitle).toBe('one two three')
+      await expect(pane().locator('g.x6-node')).toHaveCount(BOARD.nodes.length)
+    })
+
     await test.step('Tab in the name of an ellipse keeps it and opens nothing', async () => {
       await showBoard()
       await openName('n-oval')
