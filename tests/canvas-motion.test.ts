@@ -164,6 +164,36 @@ describe('eight things move', () => {
     await expectShapes(w, ['s-1', 's-3', 's-new'], 'then the new one')
   })
 
+  it('new shapes that change places in the stack are counted again', async () => {
+    const { w, g } = await open(7)
+    await expectShapes(w, ['s-1'], 'one place')
+    g.removeCells(SHAPES.map((id) => g.getCellById(id)!))
+    for (const [id, zIndex] of [
+      ['s-new', 20],
+      ['s-newer', 21]
+    ] as const) {
+      g.addNode({
+        id,
+        shape: 'rect',
+        x: 0,
+        y: 400,
+        width: 132,
+        height: 52,
+        zIndex,
+        data: { origin: 'operator', kind: 'box', props: FLOW }
+      })
+      await settleUntil(() => nodeEl(w, id) !== null)
+    }
+    const both = ['s-new', 's-newer']
+    await settleUntil(() => movingOf(w, both).join() === 's-new', 2000)
+    expect(movingOf(w, both), 'the lower one is first in the file').toEqual(['s-new'])
+
+    // Sent to the front, so a Save now writes it after the other.
+    g.getCellById('s-new')!.setZIndex(30)
+    await settleUntil(() => movingOf(w, both).join() === 's-newer', 2000)
+    expect(movingOf(w, both)).toEqual(['s-newer'])
+  })
+
   it('counts again when a shape stops or starts moving', async () => {
     const { w, g } = await open(6)
     await expectShapes(w, ['s-1', 's-2'], 'before')

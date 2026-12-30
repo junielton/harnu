@@ -5,7 +5,7 @@
  * the real `applyCanvasOps` `update_node` `style` path in `src/main`, so the two
  * implementations of the merge cannot disagree about a single case.
  *
- * Every `patch` is valid for a `box` (which takes all seven keys), because the
+ * Every `patch` is valid for a `box` (which takes every key), because the
  * agent path validates the patch against the node's shape before merging.
  * `props`/`expected` are built with `JSON.parse` where a key is `__proto__`: an
  * object literal would set the prototype instead of an own property, and the
@@ -35,6 +35,18 @@ export const STYLE_MERGE_CASES: readonly StyleMergeCase[] = [
     props: { style: { tone: 'green', stroke: 'dashed' } },
     patch: { stroke: 'dotted', fontSize: 'xl' },
     expected: { style: { tone: 'green', stroke: 'dotted', fontSize: 'xl' } }
+  },
+  {
+    name: 'motion on a border is a key like the others',
+    props: { style: { stroke: 'dotted' } },
+    patch: { motion: 'flow' },
+    expected: { style: { stroke: 'dotted', motion: 'flow' } }
+  },
+  {
+    name: 'motion at its default, none, leaves the key out',
+    props: { style: { stroke: 'dotted', motion: 'flow' } },
+    patch: { motion: 'none' },
+    expected: { style: { stroke: 'dotted' } }
   },
   {
     name: 'null removes a key',

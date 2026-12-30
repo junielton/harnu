@@ -332,10 +332,10 @@ describe('DiagramPane properties panel — when it shows', () => {
 
     // A box, an ellipse and the edge. T536 U5 changed this ON PURPOSE: the arrow used to
     // be ignored by the style groups (so the groups were the box and ellipse's); now it
-    // counts, and only what an arrow takes is shared: tone and stroke.
+    // counts, and only what an arrow takes is shared: tone, stroke and motion.
     await select(w, 'n-a', 'n-e', 'e-1')
     expect(selectedIds(w)).toEqual(['e-1', 'n-a', 'n-e'])
-    expect(groups(w)).toEqual(['tone', 'stroke'])
+    expect(groups(w)).toEqual(['tone', 'stroke', 'motion'])
 
     await pick(w, 'tone', 'red')
     const doc = await saveAndRead(w)

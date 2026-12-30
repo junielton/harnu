@@ -1282,8 +1282,8 @@ describe('T536 U3 — node style', () => {
   })
 
   it('the catalog: which shape takes which keys (design.md §6 Node styles)', () => {
-    // `motion` is the arrow's own key: no shape takes it.
-    const all = CANVAS_STYLE_KEYS.filter((k) => k !== 'motion')
+    // Canvas shapes S-3: `motion` moves the border of the three drawn shapes.
+    const all = [...CANVAS_STYLE_KEYS]
     expect(styleKeysOf('box')).toEqual(all)
     expect(styleKeysOf('frame')).toEqual(['tone'])
     expect(styleKeysOf('ellipse')).toEqual(all.filter((k) => k !== 'corners'))
@@ -1324,7 +1324,7 @@ describe('T536 U3 — node style', () => {
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     if (res.ok) return
     expect(res.error).toContain('"corners"')
-    expect(res.error).toContain('tone, stroke, strokeWidth, fontSize, align, opacity')
+    expect(res.error).toContain('tone, stroke, strokeWidth, fontSize, align, opacity, motion')
   })
 
   it('a shape with no style table says it takes no style', () => {
@@ -1688,7 +1688,7 @@ describe('T536 U5 — edge style', () => {
     expect(res).toMatchObject({ ok: false, code: 'BAD_PROPS' })
     if (res.ok) return
     expect(res.error).toBe(
-      'ops[0]: shape "ellipse" does not take style key "corners" — it takes tone, stroke, strokeWidth, fontSize, align, opacity'
+      'ops[0]: shape "ellipse" does not take style key "corners" — it takes tone, stroke, strokeWidth, fontSize, align, opacity, motion'
     )
   })
 
