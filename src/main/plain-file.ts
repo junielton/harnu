@@ -21,24 +21,33 @@ export const READ = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)
 /** Never follow a link in the last place of the path. */
 export const NOT_A_LINK = constants.O_NOFOLLOW ?? 0
 
-/** Open a plain file to read, or as `flags` say, whatever it is swapped for meanwhile. Null when it is no plain file. */
-export async function openPlain(at: string, flags = 0): Promise<FileHandle | null> {
-  const file = await fs.open(at, READ | flags)
-  const plain = await file.stat().then(
-    (s: Stats) => s.isFile(),
-    () => false
-  )
-  if (plain) return file
-  await file.close()
-  return null
+/** What was opened is no plain file. For a folder it has the code a plain read of one gives. */
+class NotPlain extends Error {
+  readonly code?: string
+  constructor(at: string, is: Stats | null) {
+    super(`not a plain file: ${at}`)
+    if (is?.isDirectory()) this.code = 'EISDIR'
+  }
 }
 
-const notPlain = (at: string): Error => new Error(`not a plain file: ${at}`)
+async function open(at: string, flags: number): Promise<FileHandle> {
+  const file = await fs.open(at, READ | flags)
+  const is = await file.stat().catch(() => null)
+  if (is?.isFile()) return file
+  await file.close()
+  throw new NotPlain(at, is)
+}
 
-/** The text of a plain file. Throws for anything else, and what the system says. */
+/** Open a plain file to read, or as `flags` say, whatever it is swapped for meanwhile. Null when it is no plain file. */
+export const openPlain = (at: string, flags = 0): Promise<FileHandle | null> =>
+  open(at, flags).catch((e) => {
+    if (e instanceof NotPlain) return null
+    throw e
+  })
+
+/** The text of a plain file. Throws for anything else, with `EISDIR` for a folder, and what the system says. */
 export async function readPlain(at: string, flags = 0): Promise<string> {
-  const file = await openPlain(at, flags)
-  if (!file) throw notPlain(at)
+  const file = await open(at, flags)
   try {
     return await file.readFile('utf8')
   } finally {
@@ -50,7 +59,8 @@ export async function readPlain(at: string, flags = 0): Promise<string> {
 export function readPlainSync(at: string): string {
   const file = openSync(at, READ)
   try {
-    if (!fstatSync(file).isFile()) throw notPlain(at)
+    const is = fstatSync(file)
+    if (!is.isFile()) throw new NotPlain(at, is)
     return readFileSync(file, 'utf8')
   } finally {
     closeSync(file)
