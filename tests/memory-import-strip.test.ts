@@ -122,6 +122,7 @@ describe('the second click of a double-click', () => {
   it('says how many sessions git could not check, in both languages', async () => {
     await push({ phase: 'nothing', skipped: { unchecked: 2 } })
     expect(wrapper.text()).toContain('2 git could not check')
+    expect(wrapper.text()).toContain('try again')
     i18n.global.locale.value = 'pt-BR'
     await push({ phase: 'nothing', skipped: { unchecked: 1 } })
     expect(wrapper.text()).toContain(ptOne('skip', 'unchecked'))

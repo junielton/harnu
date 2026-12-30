@@ -19,9 +19,13 @@ vi.mock('../src/main/claude-reader', async (original) => ({
   ...(await original<object>()),
   scanFolders: async () => [{ sessions: fleet.sessions }]
 }))
+const hub = vi.hoisted(() => ({ edge: null as null | ((ev: unknown) => void) }))
 vi.mock('../src/main/detect/task-state-hub', async (original) => ({
   ...(await original<object>()),
-  addTaskEventObserver: () => () => {}
+  addTaskEventObserver: (observer: (ev: unknown) => void) => {
+    hub.edge = observer
+    return () => {}
+  }
 }))
 vi.mock('../src/main/pty', () => ({ liveSessionKeys: () => [] }))
 
@@ -95,6 +99,35 @@ const pages = (repo: string): string[] => {
   }
 }
 
+const realDelay = setTimeout
+/** Moves the app's clock and lets the disk and git work it starts get on. */
+async function steps(n: number, until: () => boolean = () => false): Promise<void> {
+  for (let i = 0; i < n && !until(); i++) {
+    await vi.advanceTimersByTimeAsync(20)
+    await new Promise((done) => realDelay(done, 5))
+  }
+}
+
+/** The app as it starts, its notices taken by `dispatch`. */
+function start(projects: object = {}, dispatch?: () => Promise<void>): void {
+  writeFileSync(
+    join(userData.dir, 'projects.json'),
+    JSON.stringify({ version: 1, projects: [], ...projects })
+  )
+  registerMemoryImportHandlers()
+  setDigestNoticeBridge({
+    dispatch: async (command, payload) => {
+      await dispatch?.()
+      notices.push({ command, payload })
+    }
+  })
+  registerDigestEngine()
+}
+
+/** The pages of the session numbered `n`. */
+const pagesOf = (repo: string, n: number): string[] =>
+  pages(repo).filter((text) => text.includes(`session=${sid(n)}`))
+
 beforeEach(() => {
   tmp = mkRealTmp('first-open-')
   userData.dir = join(tmp, 'userData')
@@ -152,5 +185,98 @@ describe('the running app', () => {
     ])
     // A hidden or blocked repository gets no past sessions.
     expect([...pages(hidden), ...pages(blocked)].map(digestMark)).not.toContain('local only')
+  }, 60_000)
+
+  it('leaves out a hidden worktree and a blocked folder of a shown repository', async () => {
+    const repo = repoAt('proj')
+    const tree = join(repo, '.claude', 'worktrees', 'put-away')
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'feat/x', tree], {
+      stdio: 'ignore'
+    })
+    mkdirSync(join(tree, 'src'))
+    mkdirSync(join(repo, 'private'))
+    session(1, repo, 1)
+    session(2, tree, 2)
+    session(3, join(tree, 'src'), 3)
+    session(4, join(repo, 'private'), 4)
+    start({
+      projects: [
+        {
+          path: join(repo, 'private'),
+          alias: 'p',
+          addedAt: '2026-01-01',
+          worktrees: [],
+          agentDenied: true
+        }
+      ],
+      hiddenPaths: [tree]
+    })
+
+    await vi.advanceTimersByTimeAsync(6_000)
+    await steps(1_000, () => notices.length > 0)
+    expect(notices).toMatchObject([{ payload: { params: { count: 1 } } }])
+    expect(pagesOf(repo, 1).map(digestMark)).toEqual(['local only'])
+    expect([...pagesOf(repo, 2), ...pagesOf(repo, 3), ...pagesOf(repo, 4)]).toEqual([])
+  }, 60_000)
+
+  it('keeps a filled session local only when the app sees it end', async () => {
+    const repo = repoAt('proj')
+    session(1, repo, 1)
+    start()
+    await vi.advanceTimersByTimeAsync(6_000)
+    await steps(1_000, () => notices.length > 0)
+
+    hub.edge!({ sessionId: sid(1), event: 'SessionEnd', ts: Date.now() })
+    await steps(
+      1_000,
+      () =>
+        (
+          pages(repo)
+            .join('')
+            .match(/^_Session /gm) ?? []
+        ).length > 1
+    )
+    const heads = pages(repo)
+      .join('')
+      .split('\n')
+      .filter((l) => l.startsWith('_Session '))
+    expect(heads).toHaveLength(2)
+    for (const head of heads) expect(head).toContain(' · local only · ')
+  }, 60_000)
+
+  it('tries the notice until the app can show it, and posts it once', async () => {
+    const repo = repoAt('proj')
+    session(1, repo, 1)
+    let refused = 0
+    start({}, async () => {
+      if (refused < 3) {
+        refused++
+        throw new Error('not ready')
+      }
+    })
+    await vi.advanceTimersByTimeAsync(6_000)
+    await steps(1_000, () => refused > 0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await steps(200, () => notices.length > 0)
+    expect(refused).toBe(3)
+    expect(notices).toHaveLength(1)
+  }, 60_000)
+
+  it('stops with the app, and goes on at the next start', async () => {
+    const repo = repoAt('proj')
+    for (let n = 1; n <= 8; n++) session(n, repo, n)
+    start()
+    await vi.advanceTimersByTimeAsync(6_000)
+    await steps(1_000, () => pages(repo).length > 0)
+    closeDigestEngine()
+    await steps(300, () => pages(repo).length === 8)
+    expect(pages(repo).length).toBeLessThan(8)
+    expect(notices).toEqual([])
+
+    registerDigestEngine()
+    await vi.advanceTimersByTimeAsync(6_000)
+    await steps(1_000, () => notices.length > 0)
+    expect(pages(repo)).toHaveLength(8)
+    expect(notices).toMatchObject([{ payload: { params: { count: 8 } } }])
   }, 60_000)
 })

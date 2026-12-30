@@ -222,7 +222,7 @@ describe('every state of the Memory chapter has its words', () => {
   /** A line of each new or renamed screen, by the key the slice that draws it reads. */
   const words: Record<string, string> = {
     'scheduler.notice.memoryImportBody':
-      'Past sessions of {folder} added to its memory: {count}. Open Project memory to read them.',
+      'Past sessions of {folder} added to its memory: {count}. They were added on this computer only, no model read them. Open Project memory to read them.',
     'scheduler.notice.memoryImportTitle': 'Past sessions added to memory',
     'keybindings.actions.folder_projectMemory': 'Project memory',
     'memoryPane.global.toast.accepted': 'Shared with every project',
