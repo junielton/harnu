@@ -138,7 +138,8 @@ export function afterSuccessors<T>(
 
 /**
  * The successor that comes up before a page: the one that replaced its decision, when both are hits,
- * unless the page holds the query as written, or is named by it, and the successor less so.
+ * unless the page holds the query as written, or is named by it, and the successor less so. A
+ * replaced page with nothing of the query hands on to the one that replaced it.
  */
 export const replacing =
   (
@@ -147,8 +148,14 @@ export const replacing =
     successorOf?: (page: string) => string | undefined
   ) =>
   (page: string): string | undefined => {
-    const successor = successorOf?.(page)
+    let successor = successorOf?.(page)
+    const seen = new Set([page])
+    while (successor !== undefined && !isHit(successor) && !seen.has(successor)) {
+      seen.add(successor)
+      successor = successorOf!(successor)
+    }
     return successor !== undefined &&
+      successor !== page &&
       isHit(page) &&
       isHit(successor) &&
       claim(successor) <= claim(page)

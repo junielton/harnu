@@ -660,6 +660,31 @@ describe('keeps what a person relies on', () => {
     }
   })
 
+  it('follows a chain through a replaced page that holds no word of the query', async () => {
+    const pages = (last: number): Record<string, string> => ({
+      'pages/decision-a': decision(20, 'First', 'The amber lantern at the harbor.', 21),
+      'pages/decision-b': decision(21, 'Second', 'Nothing of that here.', 22),
+      'pages/decision-c': decision(22, 'Third', 'A lantern near the old harbor.', last),
+      ...fillers('A harbor, amber.')
+    })
+    const chain = await memory(pages(99))
+    const looped = await memory(pages(20))
+    const alone = await memory({
+      'pages/decision-a': decision(20, 'First', 'The amber lantern at the harbor.', 91),
+      'pages/decision-b': decision(21, 'Second', 'Nothing of that here.', 92),
+      'pages/decision-c': decision(22, 'Third', 'A lantern near the old harbor.', 99),
+      ...fillers('A harbor, amber.')
+    })
+    for (const also of [undefined, ['amber lantern']]) {
+      const ask = async (dir: string): Promise<string[]> =>
+        names(await queryMemory(dir, 'harbor amber lantern', { also, limit: 20, graph: false }))
+      const got = await ask(chain)
+      expect(got.indexOf('pages/decision-c'), `${also}`).toBe(got.indexOf('pages/decision-a') - 1)
+      // The same chain closed on itself: nothing moves.
+      expect(await ask(looped), `${also}`).toEqual(await ask(alone))
+    }
+  })
+
   it('counts a pair as two of the three leading full matches', async () => {
     const full = (times: number): string => 'The amber lantern at the harbor. '.repeat(times)
     const dir = await memory({
