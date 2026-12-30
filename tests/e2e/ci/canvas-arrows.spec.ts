@@ -1488,9 +1488,11 @@ test.describe('canvas arrows by hand (S-2)', () => {
       await showBoard({ ...BOARD, edges: [E1, E_BACK] })
       await clickLine('e-1')
       await page.keyboard.press('Delete')
+      shown = { ...BOARD, edges: [E_BACK] }
       await clickLine('e-back')
       await free('alone')
       await page.keyboard.press('Control+z')
+      shown = { ...BOARD, edges: [E1, E_BACK] }
       await expect.poll(async () => (await saveAndRead()).edges.length).toBe(2)
       await page.keyboard.press('Escape')
       await clickLine('e-back')
