@@ -277,6 +277,8 @@ export interface CommandLogDeps {
   /** The digest switch, as the prompt index asks it. */
   refusal(folder: string, checkout: string, lastAt: string | null): Promise<DigestRefusal | null>
   refusalOf(folder: string, checkout: string, lastAt: string | null): Promise<DigestRefusal | null>
+  /** Changes when a switch does; left out, a switch is taken not to turn during a build. */
+  switchStamp?(): Promise<string>
   /** The prompt index's lock of one repository. */
   locked<T>(hash: string, work: () => Promise<T>): Promise<T>
   /** A fingerprint of a transcript up to `offset`. */
@@ -484,11 +486,12 @@ export function createCommandLog(deps: CommandLogDeps): {
     return index
   }
 
-  /** Writes a file of records anew, keeping what `keep` gives of each line. */
+  /** Writes a file of records anew, keeping what `keep` gives of each line, unless `void_`. */
   async function rewrite(
     file: string,
     head: string,
-    keep: (line: string) => Promise<string | null>
+    keep: (line: string) => Promise<string | null>,
+    void_?: () => Promise<boolean>
   ): Promise<void> {
     const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
     const out = await fs.open(tmp, 'wx', 0o600)
@@ -509,7 +512,8 @@ export function createCommandLog(deps: CommandLogDeps): {
       }
       await out.write(buffer)
       await out.close()
-      await fs.rename(tmp, file)
+      if (await void_?.()) await fs.rm(tmp, { force: true })
+      else await fs.rename(tmp, file)
     } catch (err) {
       await out.close().catch(() => undefined)
       await fs.rm(tmp, { force: true })
@@ -539,6 +543,9 @@ export function createCommandLog(deps: CommandLogDeps): {
    * Copies a crash left go.
    */
   async function settle(checkout: string, refused: Refused): Promise<void> {
+    // What is left out was refused by the switch as it was; turned since, the build asks anew.
+    const stamp = await deps.switchStamp?.()
+    const turned = async (): Promise<boolean> => (await deps.switchStamp?.()) !== stamp
     const names = await filesOf(hashOf(checkout))
     if (!names.length) return
     await deps.locked(hashOf(checkout), async () => {
@@ -548,7 +555,7 @@ export function createCommandLog(deps: CommandLogDeps): {
         // Written only under this lock: one found here was left behind.
         if (name.endsWith('.tmp')) await fs.rm(path, { force: true })
         else if (name.endsWith('.aside') && (await holdsRefused(path, refused))) {
-          await rewrite(path, headLine(checkout), allowed(refused))
+          await rewrite(path, headLine(checkout), allowed(refused), turned)
         }
       }
       const index = await indexOf(checkout)
@@ -563,19 +570,24 @@ export function createCommandLog(deps: CommandLogDeps): {
       for (const [folder, at] of index.dirs) dirty ||= await refused({ folder, at })
       if (index.schema > COMMAND_LOG_SCHEMA) {
         const head = JSON.stringify(await headOf(file))
-        if (dirty) await rewrite(file, head, allowed(refused))
+        if (dirty) await rewrite(file, head, allowed(refused), turned)
         throw new Error('the command log was written by a newer Harnu')
       }
       const stale = index.masks < PROMPT_INDEX_SCHEMA
       if (!dirty && !stale) return
       const keep = allowed(refused)
-      await rewrite(file, headLine(checkout), async (line) => {
-        const record = parseRecord(line)
-        if (!record || (await keep(line)) === null) return null
-        if (!stale) return line
-        const { command, output } = record
-        return JSON.stringify({ ...record, command: masked(command), output: masked(output) })
-      })
+      await rewrite(
+        file,
+        headLine(checkout),
+        async (line) => {
+          const record = parseRecord(line)
+          if (!record || (await keep(line)) === null) return null
+          if (!stale) return line
+          const { command, output } = record
+          return JSON.stringify({ ...record, command: masked(command), output: masked(output) })
+        },
+        turned
+      )
       indexes.delete(checkout)
     })
   }
