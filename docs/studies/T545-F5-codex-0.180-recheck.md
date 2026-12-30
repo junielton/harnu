@@ -212,7 +212,7 @@ with a server played by the check. **All pass.** The real server's side is in `t
 ## T1: whether a folder is trusted, and what a start leaves behind
 
 Added on 2026-12-30. `SCENARIOS=trust.mjs ./run.sh`, results in `2026-12-30-trust.json`: Harnu's own adapter in a home that
-trusts nothing. **79 of 79 pass.** The proof is the operator's `config.toml`: no start added an entry, and trusting exactly the
+trusts nothing. **183 of 183 pass.** The proof is the operator's `config.toml`: no start added an entry, and trusting exactly the
 folder a message names was enough for the next start.
 
 - **What Harnu does.** Before a new thread that could write it starts a second Codex, in a home of its own whose config holds
@@ -246,7 +246,8 @@ folder a message names was enough for the next start.
 - **What the second Codex needs besides the list.** With an empty config it fetched plugins, read the login shell's
   profile and opened a connection to its model. Five settings turn that off: with them no request left the machine,
   without them it asked `api.github.com`, `api.openai.com`, `chatgpt.com` and `github.com`.
-- **Cost,** ten starts each: 210 to 279 ms with the check, 79 to 135 ms without, 133 ms more at the median.
+- **Cost,** ten starts each: 211 to 274 ms with the check, 76 to 135 ms without, 133 ms more at the median. In a
+  repository with a `.codex` of its own, 159 ms more (213 to 268 ms).
 - **What is left:** the few milliseconds between the answer and the start. A computer whose `/etc/codex` settings set a sandbox
   gives other answers; there Harnu starts no session that writes, and says so.
 
